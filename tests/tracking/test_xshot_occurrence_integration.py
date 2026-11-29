@@ -664,11 +664,13 @@ def _paired_synthetic_corpus(seed=0):
 
 def test_paired_data_effect_three_arm_shape(monkeypatch, tmp_path):
     """Task 11 (spec 4.1): the nested-HPO paired test returns per-candidate 'nested' + 'shared_params'
-    delta lists for all three arms; 'public' is the baseline (empty lists). `_hpo_once` is monkey-
+    delta lists for all three arms; 'public' is the baseline (empty lists). The shared `hpo_once` is monkey-
     patched to fixed per-tag params so the shape is exercised without a real Optuna sweep."""
+    import scripts._two_arm_trainer as tat
     import scripts.train_xshot_occurrence as tr
 
     def _fake_hpo(
+        spec,
         x,
         y,
         groups,
@@ -687,7 +689,7 @@ def test_paired_data_effect_three_arm_shape(monkeypatch, tmp_path):
             return {"max_depth": 6, "n_estimators": 120}
         return {"max_depth": 2, "n_estimators": 60}
 
-    monkeypatch.setattr(tr, "_hpo_once", _fake_hpo)
+    monkeypatch.setattr(tat, "hpo_once", _fake_hpo)
 
     X, y, groups, is_public = _paired_synthetic_corpus()
     match_ids = np.array([str(g) for g in groups])
@@ -714,13 +716,15 @@ def test_paired_data_effect_three_arm_shape(monkeypatch, tmp_path):
 
 def test_paired_nested_uses_candidate_params_not_public(monkeypatch, tmp_path):
     """KILL-LINE (M4): the 'nested' protocol scores each candidate at ITS OWN tuned params, the
-    'shared_params' protocol at the PUBLIC params. With `_hpo_once` forced to distinct params per
+    'shared_params' protocol at the PUBLIC params. With the shared `hpo_once` forced to distinct params per
     candidate, sc_extended's two delta series MUST differ. If a refactor scored the nested column at
     public params too (the leakage the M4 fix removes), they would collapse to identical -> this fails.
     """
+    import scripts._two_arm_trainer as tat
     import scripts.train_xshot_occurrence as tr
 
     def _fake_hpo(
+        spec,
         x,
         y,
         groups,
@@ -738,7 +742,7 @@ def test_paired_nested_uses_candidate_params_not_public(monkeypatch, tmp_path):
             return {"max_depth": 6, "n_estimators": 200}
         return {"max_depth": 1, "n_estimators": 40}
 
-    monkeypatch.setattr(tr, "_hpo_once", _fake_hpo)
+    monkeypatch.setattr(tat, "hpo_once", _fake_hpo)
 
     X, y, groups, is_public = _paired_synthetic_corpus()
     match_ids = np.array([str(g) for g in groups])

@@ -5,6 +5,23 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+> `scripts/` and `tests/` only; the wheel does not change, so there is no version (PR-S211).
+
+### Changed
+
+- **The xShot and xCross trainers share one module.** `scripts/_two_arm_trainer.py` holds the code that
+  `scripts/train_xshot_occurrence.py` and `scripts/train_xcross_attempt.py` repeated. A `TwoArmSpec` names what differs,
+  and each trainer keeps its names as thin functions. Outputs, stage tokens and objective ids do not change (base-vs-branch
+  toy runs of both trainers, both arm shapes, serial and pooled). The refactor removes 402 lines from `scripts/`.
+
+### Fixed
+
+- **A parquet read in the stage framework or the two trainers no longer aborts the process at exit (rc -6).** In-memory
+  and local-path reads decode from Arrow-owned memory through `scripts/_parquet_bytes.py`, and a test refuses a new
+  in-memory read and any direct read in four trainer files.
+
 ## [4.145.0] — 2026-11-24 — tracking batch seams, multi-game linking, team-relative shape-graph labels, DFL event derivation (ADR-137) (PR-S210)
 
 > **Why a minor release:** the wheel gains public API, and values change for the input classes listed under

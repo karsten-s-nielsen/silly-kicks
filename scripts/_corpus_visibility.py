@@ -38,10 +38,10 @@ def validate_corpus_visibility(provider_by_path: dict[Path, str]) -> None:
 def _check_shard_visibility(path: Path, provider: str) -> None:
     """One detection-aware shard, under the dataset read gate (`scripts._dataset_reads`): the footer read
     holds a slot, and the no-statistics fallback reads the whole file."""
-    import pyarrow as pa
     import pyarrow.parquet as pq
 
     from scripts import _dataset_reads
+    from scripts._parquet_bytes import table_from_parquet_bytes
     from silly_kicks.tracking._provider_visibility import _detection_discarded_message
 
     with _dataset_reads.read_slot():
@@ -71,7 +71,7 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
             # No usable metadata -> read the one column and decide honestly (rare path). From the WHOLE file
             # (one sequential read, this slot reused), never a range read on a mounted path.
             vis = (
-                pq.read_table(pa.BufferReader(_dataset_reads.read_bytes(path)), columns=["visibility"])
+                table_from_parquet_bytes(_dataset_reads.read_bytes(path), columns=["visibility"])
                 .column("visibility")
                 .to_pandas()
             )

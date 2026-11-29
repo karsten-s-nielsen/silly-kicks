@@ -16,7 +16,8 @@ def test_candidate_masks_from_arms_not_providers():
 
 
 def test_trainer_source_has_no_visibility_imports():
-    src = open("scripts/train_xshot_occurrence.py", encoding="utf-8").read()
+    paths = ("scripts/train_xshot_occurrence.py", "scripts/_two_arm_trainer.py")  # the trainer and its shared stages
+    src = "\n".join(open(p, encoding="utf-8").read() for p in paths)
     names = {a.name for n in ast.walk(ast.parse(src)) if isinstance(n, ast.ImportFrom) for a in n.names}
     banned = {"match_visibility", "is_public_row", "is_obtainable_row", "assert_public_corpus", "artifact_label"}
     assert not (names & banned)

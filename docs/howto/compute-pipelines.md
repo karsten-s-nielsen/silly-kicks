@@ -72,12 +72,13 @@ unseeded RNG, no iteration over a hash-ordered set into a result, and no thread 
 
 Every finished unit persists with a checksum; a kill loses at most the units in flight; a relaunch skips
 every verified unit and redoes a unit whose checksum fails. A failed unit writes `<key>.failed.json` and
-is retried on the next run (the controller's plan also counts a `FileSet` result as present only when every
-member is listed: a lost one is `pending` again, in `lost_units`); the campaign controller retries it until it has failed twice
-(`Constraints.unit_attempts`). Then the stage's `max_failures` decides: within it the stage reduces
-without the unit and names it; over it the controller halts the instance and names the unit. A job that
-ends in ERROR is resumed while a retryable failed unit or (after a timeout) a pending unit remains, until
-the stage's jobs have ended in ERROR twice in a row (`Constraints.error_resumes`). A
+is retried on the next run (the plan also counts a `FileSet` result as present only when every member is
+listed: a lost one is `pending` again, in `lost_units`). The campaign driver (`scripts/hf_jobs/driver.py`)
+runs a pending or failed unit until `attempts` (the campaign file) completed or crashed jobs of the run covered
+it; the unit is then spent. A job timeout spends no coverage; a unit that 2 timed-out jobs started is STUCK and is
+not relaunched. Then the stage's `max_failures` decides (`_stages.exceeds_tolerance`): within it the
+driver triggers the reduce, which reduces without the failed units and names them; over it, and for a spent
+unit with no record (a crash) or a lost result, the driver reports the stage and does not reduce it. A
 killed HPO study unit restarts from trial 0 (R1, ADR-128). A failure record (`<key>.failed.json`) holds the
 `error` string and a bounded `traceback`: the frames nearest the raise, then the message.
 
