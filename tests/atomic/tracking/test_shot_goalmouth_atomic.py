@@ -4,6 +4,7 @@ atomic shot domain is {shot, shot_penalty} -- shot_freekick is a `freekick` atom
 
 import pandas as pd
 import pandas.testing as pdt
+import pytest
 
 from silly_kicks.atomic.spadl import config as atomicconfig
 from silly_kicks.atomic.tracking.features import add_shot_goalmouth as atomic_add
@@ -43,3 +44,12 @@ def test_atomic_per_series_wrapper():
 
     s = shot_crossing_y(_to_atomic(actions), frames)
     assert isinstance(s, pd.Series) and s.name == "shot_crossing_y"
+
+
+@pytest.mark.parametrize("atomic", [False, True], ids=["standard", "atomic"])
+def test_the_unresolved_shots_warning_names_the_callers_file(atomic):
+    actions, frames = make_match()
+    frames = frames[~frames["is_ball"].astype(bool)]  # no ball rows: every shot row is unresolved
+    with pytest.warns(UserWarning, match="could not be resolved") as rec:
+        (atomic_add if atomic else std_add)(_to_atomic(actions) if atomic else actions, frames)
+    assert {w.filename for w in rec if "could not be resolved" in str(w.message)} == {__file__}

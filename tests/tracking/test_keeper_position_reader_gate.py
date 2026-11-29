@@ -68,8 +68,8 @@ _OUT_OF_SCOPE: dict[str, str] = {
     "restdefense/_compute.py": "presence guard via the gated _resolve_a_keeper_id (restdefense/_danger.py)",
     "shot_stopping/_compute.py": "event-derived: pre-stamped defending_gk_player_id + psxg, no frame read",
     "feature_glossary.py": "glossary declaration of the defending_gk_player_id column; not a reader",
-    "atomic/spadl/utils.py": "atomic SPADL converter stamps defending_gk_player_id (build); no frame read",
     "atomic/tracking/features.py": "atomic faithful mirror; shares the gated resolver _resolve_action_frame_context",
+    "spadl/utils.py": "keeper identity from keeper actions, both twins; delegates to the gated add_pre_shot_gk_* chain",
     # -- build / parse / schema / fixture: derive or declare the flag, no metric compute --
     "providers/gradientsports/appearances.py": "roster classification at parse time",
     "providers/sportec/parse.py": "build-time row tagging",
@@ -85,7 +85,7 @@ _OUT_OF_SCOPE: dict[str, str] = {
     "tracking/schema.py": "schema dtype/domain declaration",
     "tracking/skillcorner.py": "build-time frame conversion",
     "tracking/sportec.py": "build-time frame conversion",
-    "vaep/features/core.py": "empty-frame schema for xfn column discovery; no row data",
+    "vaep/feature_framework.py": "empty-frame schema for xfn column discovery; no row data",
     # -- physics over ALL players (keeper is one of 22; detection handled at corpus admission) --
     "tracking/_das_pack.py": "DAS native physics input port; all-player simulation (ADR-107)",
     # the shape graph reads is_goalkeeper only to EXCLUDE keepers from its outfield selection (tracking-batch W5.2)
@@ -109,8 +109,6 @@ _OUT_OF_SCOPE: dict[str, str] = {
     "gkdv/_probe.py": "physics-arm dose probe over the engine's drop_reason-gated scored domain",
     "restdefense/_probe.py": "physics-arm instrument-validity probe; engine-domain restricted",
     "restdefense/_counterfactual.py": "Layer-3 ghost-substitution engine; gated by the engine domain filter",
-    # -- comment / docstring-only mentions (never filtered on) --
-    "spadl/utils.py": "comment only; delegates to the gated add_pre_shot_gk_* chain",
 }
 
 

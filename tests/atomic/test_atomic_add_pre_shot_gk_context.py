@@ -24,6 +24,7 @@ from tests.atomic._atomic_test_fixtures import (
     _make_atomic_pass_action,
     _make_atomic_shot_action,
 )
+from tests.tracking import _add_star_catalogue as cat
 
 
 class TestContract:
@@ -535,6 +536,12 @@ class TestAtomicFramesKwargWithTracking:
         shot_row = out[out["action_id"] == 1].iloc[0]
         assert float(shot_row["pre_shot_gk_x"]) == pytest.approx(104.0)
         assert float(shot_row["pre_shot_gk_distance_to_shot"]) == pytest.approx(14.0)
+
+    def test_frames_fill_an_empty_defending_keeper(self):
+        """With frames, a keeper that the events leave empty is filled from the frames, as in standard SPADL."""
+        actions = cat._atomic_actions_full().assign(defending_gk_player_id=pd.array([pd.NA] * 6, dtype="Int64"))
+        out = add_pre_shot_gk_context(actions, frames=cat.make_frames())
+        assert out["defending_gk_player_id"].notna().sum() == 5  # the standard side fills 5 of 6 on this pair
 
 
 class TestAtomicFramesKwargNoModuleImportCycle:

@@ -2,7 +2,9 @@
 
 import os
 import warnings
-from typing import TYPE_CHECKING, Final, TypedDict
+from collections.abc import Callable
+from types import ModuleType
+from typing import Final, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -12,12 +14,6 @@ from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 
 from . import config as spadlconfig
 from .schema import SPADL_COLUMNS
-
-if TYPE_CHECKING:
-    # Type-only import for pyright fidelity. Runtime call site lazy-imports per ADR-005 § 5.
-    from silly_kicks.tracking.features import (  # noqa: F401
-        add_pre_shot_gk_position as _tracking_add_pre_shot_gk_position,
-    )
 
 _SET_PIECE_RESTART_TYPE_NAMES: Final[frozenset[str]] = frozenset(
     {"freekick_short", "freekick_crossed", "corner_short", "corner_crossed", "throw_in", "goalkick"}
@@ -401,7 +397,52 @@ def add_gk_distribution_metrics(
         # Filter to launches:
         launches = actions[actions["is_launch"]]
     """
-    missing = [c for c in _ADD_GK_DISTRIBUTION_REQUIRED_COLUMNS if c not in actions.columns]
+    return _add_gk_distribution_metrics(
+        actions,
+        xt_grid=xt_grid,
+        short_threshold=short_threshold,
+        long_threshold=long_threshold,
+        require_gk_role=require_gk_role,
+        required_columns=_ADD_GK_DISTRIBUTION_REQUIRED_COLUMNS,
+        add_role=add_gk_role,
+        geometry=_pass_geometry,
+        launch_type_ids=frozenset(spadlconfig.actiontype_id[name] for name in _GK_LAUNCH_PASS_TYPE_NAMES),
+        succeeded=_pass_succeeded,
+    )
+
+
+def _pass_geometry(out: pd.DataFrame) -> tuple[np.ndarray, ...]:
+    """start_x, start_y, end_x, end_y, dx, dy of each standard-SPADL row."""
+    start_x, start_y, end_x, end_y = (
+        out[c].to_numpy(dtype=np.float64) for c in ("start_x", "start_y", "end_x", "end_y")
+    )
+    return start_x, start_y, end_x, end_y, end_x - start_x, end_y - start_y
+
+
+def _pass_succeeded(out: pd.DataFrame) -> np.ndarray:
+    """A standard-SPADL pass succeeded when its ``result_id`` says so."""
+    return out["result_id"].to_numpy() == spadlconfig.result_id["success"]
+
+
+def _add_gk_distribution_metrics(
+    actions: pd.DataFrame,
+    *,
+    xt_grid: np.ndarray | None,
+    short_threshold: float,
+    long_threshold: float,
+    require_gk_role: bool,
+    required_columns: tuple[str, ...],
+    add_role: Callable[[pd.DataFrame], pd.DataFrame],
+    geometry: Callable[[pd.DataFrame], tuple[np.ndarray, ...]],
+    launch_type_ids: frozenset[int],
+    succeeded: Callable[[pd.DataFrame], np.ndarray],
+) -> pd.DataFrame:
+    """The body of :func:`add_gk_distribution_metrics`, shared with the atomic twin.
+
+    The twins differ in the columns they need, their ``add_gk_role``, the pass geometry (atomic SPADL stores
+    ``dx``/``dy``), the launch types, and the success rule (atomic: the next atom is a ``receival``).
+    """
+    missing = [c for c in required_columns if c not in actions.columns]
     if missing:
         raise ValueError(
             f"add_gk_distribution_metrics: actions missing required columns: {sorted(missing)}. "
@@ -426,7 +467,7 @@ def add_gk_distribution_metrics(
     out = _sort_actions_chronological_or_action_id(actions)
     if "gk_role" not in out.columns:
         if require_gk_role:
-            out = add_gk_role(out)
+            out = add_role(out)
         else:
             out["gk_role"] = pd.Categorical([None] * len(out), categories=list(_GK_ROLE_CATEGORIES))
 
@@ -442,12 +483,7 @@ def add_gk_distribution_metrics(
     is_distribution = (out["gk_role"] == "distribution").to_numpy()
 
     # Vectorised length computation (defined for all rows; masked to NaN where not distribution).
-    start_x = out["start_x"].to_numpy(dtype=np.float64)
-    start_y = out["start_y"].to_numpy(dtype=np.float64)
-    end_x = out["end_x"].to_numpy(dtype=np.float64)
-    end_y = out["end_y"].to_numpy(dtype=np.float64)
-    dx = end_x - start_x
-    dy = end_y - start_y
+    start_x, start_y, end_x, end_y, dx, dy = geometry(out)
     raw_length = np.sqrt(dx * dx + dy * dy)
     length_m = np.where(is_distribution, raw_length, np.nan)
 
@@ -463,21 +499,18 @@ def add_gk_distribution_metrics(
 
     # is_launch — pass-type AND length > long_threshold.
     type_id = out["type_id"].to_numpy()
-    launch_type_ids = {spadlconfig.actiontype_id[name] for name in _GK_LAUNCH_PASS_TYPE_NAMES}
     is_launch_type = np.isin(type_id, list(launch_type_ids))
     is_launch = is_distribution & is_launch_type & (raw_length > long_threshold)
 
     # xT delta — only on successful distributions when grid provided.
     xt_delta = np.full(n, np.nan, dtype=np.float64)
     if xt_grid is not None:
-        success_id = spadlconfig.result_id["success"]
-        result_id_arr = out["result_id"].to_numpy()
         # NaN coordinates would crash the .astype(int) zone-binning below.
         # Filter to rows where all four coords are finite (guards against
         # caller data with sparse spatial information). Non-finite rows
         # leave xt_delta at NaN (default initialization).
         coords_finite = np.isfinite(start_x) & np.isfinite(start_y) & np.isfinite(end_x) & np.isfinite(end_y)
-        eligible = is_distribution & (result_id_arr == success_id) & coords_finite
+        eligible = is_distribution & succeeded(out) & coords_finite
         if eligible.any():
             zone_x_start = np.clip((start_x[eligible] / (_PITCH_LENGTH_M / 12.0)).astype(int), 0, 11)
             zone_y_start = np.clip((start_y[eligible] / (_PITCH_WIDTH_M / 8.0)).astype(int), 0, 7)
@@ -533,9 +566,9 @@ def add_pre_shot_gk_context(
       ``keeper_*`` action in the lookback window.
     - ``gk_actions_in_possession`` (int) — count of ``keeper_*`` actions
       by the defending GK in the lookback window.
-    - ``defending_gk_player_id`` (float, NaN-coded int) — ``player_id`` of
-      the most recent defending-team ``keeper_*`` action in the window.
-      NaN when no defending GK is identifiable.
+    - ``defending_gk_player_id`` — ``player_id`` of the most recent defending-team ``keeper_*`` action
+      in the window: numeric ids are ``float64`` with ``NaN`` when none is identifiable; with ``frames``,
+      nullable ``Float64`` with ``pd.NA``, filled from the frames where the events leave it empty.
 
     When ``frames`` is supplied, additionally emits 4 GK-position columns
     (``pre_shot_gk_x``, ``pre_shot_gk_y``, ``pre_shot_gk_distance_to_goal``,
@@ -563,7 +596,7 @@ def add_pre_shot_gk_context(
     are treated as "not identifiable" for that row's enrichment lookup;
     when the most-recent defending-keeper-action's ``player_id`` is NaN,
     the shot's GK-context columns receive their per-row default
-    (``gk_was_engaged=False``, ``defending_gk_player_id=NaN``). See ADR-003.
+    (``gk_was_engaged=False``, ``defending_gk_player_id`` missing). See ADR-003.
 
     Parameters
     ----------
@@ -623,6 +656,38 @@ def add_pre_shot_gk_context(
         actions = add_pre_shot_gk_context(actions, frames=frames)
         # Now also has pre_shot_gk_x/_y/_distance_to_{goal,shot} columns.
     """
+    from silly_kicks.tracking.features import add_pre_shot_gk_angle, add_pre_shot_gk_position  # ADR-005 s5: call time
+
+    return _add_pre_shot_gk_context(
+        actions,
+        frames=frames,
+        links=links,
+        lookback_seconds=lookback_seconds,
+        lookback_actions=lookback_actions,
+        shot_type_ids=frozenset(spadlconfig.actiontype_id[name] for name in _GK_SHOT_TYPE_NAMES),
+        keeper_type_ids=frozenset(spadlconfig.actiontype_id[name] for name in _GK_KEEPER_TYPE_NAMES),
+        position=add_pre_shot_gk_position,
+        angle=add_pre_shot_gk_angle,
+    )
+
+
+def _add_pre_shot_gk_context(
+    actions: pd.DataFrame,
+    *,
+    frames: pd.DataFrame | None,
+    links: pd.DataFrame | None,
+    lookback_seconds: float,
+    lookback_actions: int,
+    shot_type_ids: frozenset[int],
+    keeper_type_ids: frozenset[int],
+    position: Callable[..., pd.DataFrame],
+    angle: Callable[..., pd.DataFrame],
+) -> pd.DataFrame:
+    """The body of :func:`add_pre_shot_gk_context`, shared with the atomic twin.
+
+    The type ids come from the caller's config; ``position``/``angle`` are the caller's
+    ``add_pre_shot_gk_position``/``add_pre_shot_gk_angle``, which run when ``frames`` is given.
+    """
     missing = [c for c in _ADD_PRE_SHOT_GK_CONTEXT_REQUIRED_COLUMNS if c not in actions.columns]
     if missing:
         raise ValueError(
@@ -667,8 +732,6 @@ def add_pre_shot_gk_context(
     game_id = sorted_actions["game_id"].to_numpy()
     period_id = sorted_actions["period_id"].to_numpy()
 
-    shot_type_ids = {spadlconfig.actiontype_id[name] for name in _GK_SHOT_TYPE_NAMES}
-    keeper_type_ids = {spadlconfig.actiontype_id[name] for name in _GK_KEEPER_TYPE_NAMES}
     is_shot = np.isin(type_id, list(shot_type_ids))
     is_keeper = np.isin(type_id, list(keeper_type_ids))
 
@@ -745,18 +808,16 @@ def add_pre_shot_gk_context(
             filled = pd.to_numeric(filled, errors="coerce")
         sorted_actions["defending_gk_player_id"] = filled
 
-    # PR-S21: when tracking frames supplied, lazy-import + merge GK-position columns.
-    # PR-S24: also lazy-import + merge GK-angle columns (umbrella emits 6 cols total).
-    # Lazy import preserves ADR-005 § 5 contract (no module-import-time spadl→tracking cycle).
+    # PR-S21/PR-S24: with frames, merge the GK-position and GK-angle columns (6 in all) from the caller's
+    # tracking functions, which the public wrappers import at call time (ADR-005 § 5: no import-time cycle).
     if frames is not None:
         from silly_kicks.tracking._link_identity import remap_links
-        from silly_kicks.tracking.features import add_pre_shot_gk_angle, add_pre_shot_gk_position
 
         # W9.5: the caller's links bind to the row order of `actions`: verify them against it, then map them
         # through the re-sort.
         links = remap_links(links, order, sorted_actions, actions=actions)
-        sorted_actions = add_pre_shot_gk_position(sorted_actions, frames, links=links)
-        sorted_actions = add_pre_shot_gk_angle(sorted_actions, frames=frames, links=links)
+        sorted_actions = position(sorted_actions, frames, links=links)
+        sorted_actions = angle(sorted_actions, frames=frames, links=links)
 
     return sorted_actions
 
@@ -1452,15 +1513,22 @@ def coverage_metrics(
         )
         assert not m["missing"], f"Missing action types: {m['missing']}"
     """
+    return _coverage_metrics(actions, expected_action_types, actiontypes=spadlconfig.actiontypes)
+
+
+def _coverage_metrics(
+    actions: pd.DataFrame, expected_action_types: set[str] | None, *, actiontypes: list[str]
+) -> CoverageMetrics:
+    """The body of :func:`coverage_metrics`, shared with the atomic twin, which passes its own action types."""
     if "type_id" not in actions.columns:
         raise ValueError(f"coverage_metrics: actions missing required 'type_id' column. Got: {sorted(actions.columns)}")
 
     n = len(actions)
     counts: dict[str, int] = {}
     if n > 0:
-        # Reverse map: id -> name. Built from spadlconfig.actiontypes (single
-        # source of truth). Out-of-vocab ids report as "unknown".
-        id_to_name = {i: name for i, name in enumerate(spadlconfig.actiontypes)}
+        # Reverse map: id -> name. Built from the caller's config
+        # (single source of truth). Out-of-vocab ids report as "unknown".
+        id_to_name = {i: name for i, name in enumerate(actiontypes)}
         type_id_arr = actions["type_id"].to_numpy()
         # Tally with deterministic insertion order (numpy iteration order on
         # the input array). Equivalent to pd.value_counts but preserves
@@ -1514,13 +1582,16 @@ def add_names(actions: pd.DataFrame) -> pd.DataFrame:
         # actions now has type_name / result_name / bodypart_name string columns:
         actions[["type_name", "result_name", "bodypart_name"]].head()
     """
-    return (
-        actions.drop(columns=["type_name", "result_name", "bodypart_name"], errors="ignore")
-        .merge(spadlconfig.actiontypes_df(), how="left")  # type: ignore[reportOptionalMemberAccess]
-        .merge(spadlconfig.results_df(), how="left")
-        .merge(spadlconfig.bodyparts_df(), how="left")
-        .set_index(actions.index)
-    )
+    return _add_names(actions, config=spadlconfig, results=True)
+
+
+def _add_names(actions: pd.DataFrame, *, config: ModuleType, results: bool) -> pd.DataFrame:
+    """The body of :func:`add_names`, shared with the atomic twin: atomic SPADL has no results."""
+    names = ["type_name", "result_name", "bodypart_name"] if results else ["type_name", "bodypart_name"]
+    out = actions.drop(columns=names, errors="ignore").merge(config.actiontypes_df(), how="left")
+    if results:
+        out = out.merge(config.results_df(), how="left")
+    return out.merge(config.bodyparts_df(), how="left").set_index(actions.index)
 
 
 def play_left_to_right(actions: pd.DataFrame, home_team_id: int | str) -> pd.DataFrame:

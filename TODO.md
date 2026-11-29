@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.146.0: one catalogue for the tracking `add_*` gates, a declared defensive-credit long form, parquet reads through the helper.** The liveness, purity and id-dtype gates read one case catalogue (`tests/tracking/_add_star_catalogue.py`). `compute_defensive_credits` returns one declared dtype per column (the ids and the string columns are `object`; values are unchanged). Every `pandas.read_parquet` call of a script decodes from Arrow-owned memory, and the DAS reference interpreter gets a parquet engine. Detail in [CHANGELOG.md](CHANGELOG.md).
+**Current — 4.147.0: the atomic twin shares the standard code; the NaN-safety gate reads the catalogue; an atomic own-goal crash.** Atomic functions call the standard implementation through private engines and one endpoint adapter, which fixes six places where the atomic copies were behind. The NaN-safety gate runs one catalogue call per tracking helper. `convert_to_atomic` converts a pass-like own goal. Detail in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

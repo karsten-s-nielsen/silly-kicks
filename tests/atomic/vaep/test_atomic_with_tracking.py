@@ -91,3 +91,10 @@ def test_atomic_vaep_with_tracking_compute_features():
     v = AtomicVAEP(xfns=list(xfns_default) + atomic_tracking_default_xfns)
     X = v.compute_features(game, actions, frames=frames)
     assert any("nearest_defender_distance_a0" in c for c in X.columns)
+
+
+def test_feature_column_names_accepts_frame_aware_xfns():
+    from silly_kicks.atomic.tracking.features import atomic_pitch_control_xfns
+    from silly_kicks.atomic.vaep.features import feature_column_names
+
+    assert len(feature_column_names(atomic_pitch_control_xfns(), nb_prev_actions=3)) == 3

@@ -218,8 +218,11 @@ def _aggregate_defensive_credit(
     links=None,
     params=None,
     visible_area=None,
+    long_form=compute_defensive_credits,
 ) -> pd.DataFrame:
     """actions + per-action aggregate columns (defending-team-scoped). Pure -- returns a NEW frame.
+    ``long_form`` makes the long-form rows of one game; the atomic twin passes its own ``compute_defensive_credits``
+    and so shares this body, which assembles on the caller's frame (ADR-096).
 
     No ``home_team_id`` (P-2): the defending/attacking split derives from ``team_id != acting-team``
     and reprojection uses ``acting_team_attacks_rtl``, so a home_team_id would be a dead required param.
@@ -235,7 +238,7 @@ def _aggregate_defensive_credit(
     parts: list[tuple[np.ndarray, pd.DataFrame]] = []
     for rows, game_actions, game_frames in iter_games(actions, frames):
         game_links = remap_links(links, rows, game_actions)
-        long = compute_defensive_credits(
+        long = long_form(
             game_actions,
             game_frames,
             xg_column=xg_column,

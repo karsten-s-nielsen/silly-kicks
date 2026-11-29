@@ -92,6 +92,23 @@ weights (the model is fit by the consumer), so this obligation lands on the lake
   container; the tracking "33" is unchanged). html regenerated via Graphviz `dot`.
 - Deferred to Track B (its own spec): the DPA / role-responsibility model (arXiv:2606.19931).
 
+## Amendment (2026-11-29): atomic twins share the standard code
+
+The row "Reuse std `_aggregate_defensive_credit` verbatim on atomic -- Infeasible" no longer holds. Its reason was
+that the standard aggregate called the standard long-form compute and assembled on the adapted stream. Since the
+rollup extraction it assembles on the caller's frame (`iter_games` + `_rollup_defending_aggregate`), and the only
+difference left was which long-form compute it called. That is now its keyword `long_form=`, and the atomic copy is
+gone. The same rule now covers every atomic twin that the standard code can serve:
+
+- The atomic public function keeps its name, signature, docstring and `__module__`, and calls the standard code.
+  It is not a re-export: six test gates discover functions by `__module__`.
+- Only `silly_kicks.atomic.spadl.utils._as_standard`/`_strip_standard` build the standard end-point columns
+  (`start = (x, y)`, `end = (x + dx, y + dy)`); a kernel wrapper such as `receiver_zone_density` still passes
+  `x + dx` arrays to its kernel. A start-only feature passes `end=False`. A caller's own endpoint column
+  travels under a `_caller_` prefix and comes back unchanged.
+- What differs is a keyword-only parameter of a private standard function: shot and keeper type ids, the config, the
+  goal masks, `long_form`, the reflection kinds, or the dummy columns.
+
 ## References
 
 - Spec: `docs/superpowers/specs/2026-09-15-tf51-item4-defensive-credit-atomic-mirror-design.md`

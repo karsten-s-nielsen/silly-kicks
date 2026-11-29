@@ -101,7 +101,7 @@ from ._link_identity import (
 )
 from ._packing import PackingParams, secured_reception
 from ._provider_visibility import keeper_detected
-from ._shot_goalmouth import ShotGoalmouthParams, compute_shot_goalmouth
+from ._shot_goalmouth import STANDARD_SHOT_TYPE_IDS, ShotGoalmouthParams, compute_shot_goalmouth
 from ._structural_pass import StructuralPassParams
 from ._visibility import add_visible_area_coverage
 from ._warnings import IgnoredSurfaceInputsWarning, SyntheticEPVWarning
@@ -766,16 +766,29 @@ def add_pre_shot_gk_position(
         enriched = add_pre_shot_gk_position(actions, frames)  # adds 4 GK + 4 provenance columns
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    return _add_pre_shot_gk_position(
+        actions, frames, links=links, shot_type_ids=_STANDARD_SHOT_TYPE_IDS, context_module="silly_kicks.spadl.utils"
+    )
+
+
+def _add_pre_shot_gk_position(
+    actions: pd.DataFrame,
+    frames: pd.DataFrame,
+    *,
+    links: pd.DataFrame | None,
+    shot_type_ids: frozenset[int],
+    context_module: str,
+) -> pd.DataFrame:
+    """The body of :func:`add_pre_shot_gk_position`, shared with the atomic twin, which passes its own shot types
+    and the module of its ``add_pre_shot_gk_context``."""
     if "defending_gk_player_id" not in actions.columns:
         raise ValueError(
             "add_pre_shot_gk_position: actions missing required column "
-            "'defending_gk_player_id'. Run silly_kicks.spadl.utils.add_pre_shot_gk_context "
+            f"'defending_gk_player_id'. Run {context_module}.add_pre_shot_gk_context "
             "first to populate it."
         )
     ctx = _resolve_action_frame_context(actions, frames, links=links)
-    df = _kernels._pre_shot_gk_position(
-        actions["start_x"], actions["start_y"], ctx, shot_type_ids=_STANDARD_SHOT_TYPE_IDS
-    )
+    df = _kernels._pre_shot_gk_position(actions["start_x"], actions["start_y"], ctx, shot_type_ids=shot_type_ids)
     out = actions.copy()
     for col in ("pre_shot_gk_x", "pre_shot_gk_y", "pre_shot_gk_distance_to_goal", "pre_shot_gk_distance_to_shot"):
         out[col] = df[col]
@@ -876,13 +889,27 @@ def add_pre_shot_gk_angle(
     >>> # See tests/test_pre_shot_gk_angle.py for a runnable example.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    return _add_pre_shot_gk_angle(
+        actions, frames, links=links, shot_type_ids=_STANDARD_SHOT_TYPE_IDS, context_module="silly_kicks.spadl.utils"
+    )
+
+
+def _add_pre_shot_gk_angle(
+    actions: pd.DataFrame,
+    frames: pd.DataFrame,
+    *,
+    links: pd.DataFrame | None,
+    shot_type_ids: frozenset[int],
+    context_module: str,
+) -> pd.DataFrame:
+    """The body of :func:`add_pre_shot_gk_angle`, shared with the atomic twin, as :func:`_add_pre_shot_gk_position`."""
     if "defending_gk_player_id" not in actions.columns:
         raise ValueError(
             "add_pre_shot_gk_angle: actions missing required column 'defending_gk_player_id'. "
-            "Run silly_kicks.spadl.utils.add_pre_shot_gk_context first."
+            f"Run {context_module}.add_pre_shot_gk_context first."
         )
     ctx = _resolve_action_frame_context(actions, frames, links=links)
-    df = _kernels._pre_shot_gk_angle(actions["start_x"], actions["start_y"], ctx, shot_type_ids=_STANDARD_SHOT_TYPE_IDS)
+    df = _kernels._pre_shot_gk_angle(actions["start_x"], actions["start_y"], ctx, shot_type_ids=shot_type_ids)
     out = actions.copy()
     for col in ("pre_shot_gk_angle_to_shot_trajectory", "pre_shot_gk_angle_off_goal_line"):
         out[col] = df[col]
@@ -6960,8 +6987,22 @@ def add_shot_goalmouth(
     See NOTICE for full bibliographic citations (Anzer & Bauer 2021).
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    return _add_shot_goalmouth(actions, frames, links=links, params=params)
+
+
+def _add_shot_goalmouth(
+    actions: pd.DataFrame,
+    frames: pd.DataFrame,
+    *,
+    links: pd.DataFrame | None,
+    params: ShotGoalmouthParams | None,
+    shot_type_ids: frozenset[int] = STANDARD_SHOT_TYPE_IDS,
+) -> pd.DataFrame:
+    """The body of :func:`add_shot_goalmouth`, shared with the atomic twin, which passes its own shot types.
+
+    Both public functions call it directly, so ``stacklevel=3`` makes the warning name their caller."""
     out = actions.copy()
-    comp = compute_shot_goalmouth(actions, frames, links=links, params=params)
+    comp = compute_shot_goalmouth(actions, frames, links=links, params=params, shot_type_ids=shot_type_ids)
     for c in comp.columns:
         out[c] = comp[c].to_numpy() if comp[c].dtype != "boolean" else comp[c].array
     # EDGE policy (spec section 4 -- warnings live here, never in the pure engine):
@@ -6974,7 +7015,7 @@ def add_shot_goalmouth(
                 f"add_shot_goalmouth: {bad:.0%} of shot rows could not be resolved "
                 "(no ball frames / goal-end unresolved) -- check frames coverage and "
                 "the GK map for this match.",
-                stacklevel=2,
+                stacklevel=3,
             )
     provenance_cols = ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
     if not any(c in out.columns for c in provenance_cols):

@@ -107,9 +107,14 @@ def goalscore(gamestates: GameStates) -> Features:
         feats = goalscore(states)
     """
     actions = gamestates[0]
-    teamA = actions["team_id"].values[0]
     goals = actions["type_name"].str.contains("shot") & (actions["result_id"] == spadlcfg.result_id["success"])
     owngoals = actions["type_name"].str.contains("shot") & (actions["result_id"] == spadlcfg.result_id["owngoal"])
+    return _goalscore(actions, goals=goals, owngoals=owngoals)
+
+
+def _goalscore(actions: pd.DataFrame, *, goals: pd.Series, owngoals: pd.Series) -> Features:
+    """The body of :func:`goalscore`, shared with the atomic twin, which passes its goal and own-goal atoms."""
+    teamA = actions["team_id"].values[0]
     teamisA = actions["team_id"] == teamA
     teamisB = ~teamisA
     goalsteamA = (goals & teamisA) | (owngoals & teamisB)

@@ -1,27 +1,48 @@
 """Utility functions for working with Atomic-SPADL dataframes."""
 
 import warnings
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.spadl import utils as _spadl_utils  # a module, so its decorated helpers stay out of this namespace
 from silly_kicks.spadl.utils import (
     CoverageMetrics,
-    _chronological_order,
+    _add_gk_distribution_metrics,
+    _add_names,
+    _add_pre_shot_gk_context,
+    _coverage_metrics,
     _sort_actions_chronological_or_action_id,
 )
 
 from . import config as spadlconfig
 from .schema import ATOMIC_SPADL_COLUMNS
 
-if TYPE_CHECKING:
-    # Type-only import for pyright fidelity. Runtime call site lazy-imports per ADR-005 § 5.
-    from silly_kicks.atomic.tracking.features import (  # noqa: F401
-        add_pre_shot_gk_position as _atomic_tracking_add_pre_shot_gk_position,
-    )
+_STANDARD_ENDPOINTS: Final[tuple[str, ...]] = ("start_x", "start_y", "end_x", "end_y")
+_CALLER: Final[str] = "_caller_"  # prefix of a caller's own endpoint column while a standard implementation runs
+
+
+def _as_standard(actions: pd.DataFrame, *, end: bool = True) -> pd.DataFrame:
+    """Atomic actions plus the standard-SPADL end points that a standard implementation reads.
+
+    Start is ``(x, y)`` and end is ``(x + dx, y + dy)``. A feature that reads only the start passes
+    ``end=False``, so it needs no ``dx``/``dy``. A caller's own column of the same name moves to a prefixed
+    name, so it travels with its row through any copy or sort. This is the one place in the atomic package
+    that builds these columns; :func:`_strip_standard` takes them out of the result again.
+    """
+    x, y = actions["x"], actions["y"]
+    out = actions.rename(columns={c: _CALLER + c for c in _STANDARD_ENDPOINTS}).assign(start_x=x, start_y=y)
+    return out.assign(end_x=x + actions["dx"], end_y=y + actions["dy"]) if end else out
+
+
+def _strip_standard(out: pd.DataFrame) -> pd.DataFrame:
+    """``out`` without the end points that :func:`_as_standard` added; a caller's own columns come back unchanged."""
+    out = out.drop(columns=[c for c in _STANDARD_ENDPOINTS if c in out.columns])
+    return out.rename(columns={_CALLER + c: c for c in _STANDARD_ENDPOINTS})
+
 
 _ADD_POSSESSIONS_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
     "game_id",
@@ -162,92 +183,13 @@ def add_gk_role(
         raise ValueError(
             f"add_gk_role: actions missing required columns: {sorted(missing)}. Got: {sorted(actions.columns)}"
         )
-    if penalty_area_x_threshold < 0:
-        raise ValueError(f"add_gk_role: penalty_area_x_threshold must be >= 0, got {penalty_area_x_threshold}")
-    if distribution_lookback_actions < 1:
-        raise ValueError(
-            f"add_gk_role: distribution_lookback_actions must be >= 1, got {distribution_lookback_actions}"
-        )
-
-    sorted_actions = _sort_actions_chronological_or_action_id(actions)
-
-    n = len(sorted_actions)
-    if n == 0:
-        sorted_actions["gk_role"] = pd.Categorical([], categories=list(_GK_ROLE_CATEGORIES))
-        return sorted_actions
-
-    type_id = sorted_actions["type_id"].to_numpy()
-    x = sorted_actions["x"].to_numpy(dtype=np.float64)
-    player_id = sorted_actions["player_id"]
-    game_id = sorted_actions["game_id"]
-
-    save_id = spadlconfig.actiontype_id["keeper_save"]
-    claim_id = spadlconfig.actiontype_id["keeper_claim"]
-    punch_id = spadlconfig.actiontype_id["keeper_punch"]
-    pickup_id = spadlconfig.actiontype_id["keeper_pick_up"]
-
-    is_save = type_id == save_id
-    is_claim = type_id == claim_id
-    is_punch = type_id == punch_id
-    is_pickup = type_id == pickup_id
-    is_keeper = is_save | is_claim | is_punch | is_pickup
-    is_outside_box = x > penalty_area_x_threshold
-    is_sweeping = is_keeper & is_outside_box
-
-    prev_keeper_within_k = np.zeros(n, dtype=bool)
-    is_keeper_series = pd.Series(is_keeper)
-    team_id = sorted_actions["team_id"]
-
-    from silly_kicks.id_compat import ids_isin
-
-    # ADR-068: everything derived from the CURRENT (un-shifted) columns is invariant across k, so
-    # hoist it out of the lookback loop -- most importantly the ADR-019 `ids_isin` content-probe,
-    # which is the loop's dominant cost and was recomputed on every one of the K iterations.
-    cur_player_arr = player_id.to_numpy()
-    cur_game_arr = game_id.to_numpy()
-    if goalkeeper_ids is not None:
-        cur_team_arr = team_id.to_numpy()
-        # Rule (a) — known-GK match: caller declared a GK player_id set. Routed through the ADR-019
-        # seam: a raw `.isin` compares by value, so a caller's {"1"} set against an int64 player_id
-        # column (or the reverse) matches NOTHING and the declaration is silently discarded.
-        cur_is_known_gk = ids_isin(cur_player_arr, goalkeeper_ids).to_numpy()
-        cur_player_na = pd.isna(cur_player_arr)
-
-    for k in range(1, distribution_lookback_actions + 1):
-        shifted_keeper = is_keeper_series.shift(k, fill_value=False).to_numpy(dtype=bool)
-        shifted_player = player_id.shift(k).to_numpy()
-        shifted_game = game_id.shift(k).to_numpy()
-        same_player = cur_player_arr == shifted_player
-        same_game = cur_game_arr == shifted_game
-
-        match = same_player
-
-        if goalkeeper_ids is not None:
-            shifted_team = team_id.shift(k).to_numpy()
-            same_team = cur_team_arr == shifted_team
-
-            match = match | (cur_is_known_gk & same_team)
-
-            # Rule (b) — NaN-team fallback: both player_ids unidentifiable
-            # but same team + prev was keeper. Coarse heuristic; caller
-            # opts in by passing goalkeeper_ids (signals willingness to
-            # accept over-counting risk on dense NaN data).
-            shifted_player_na = pd.isna(shifted_player)
-            match = match | (cur_player_na & shifted_player_na & same_team)
-
-        prev_keeper_within_k |= shifted_keeper & match & same_game
-
-    is_distribution = (~is_keeper) & prev_keeper_within_k
-
-    role = np.full(n, None, dtype=object)
-    role[is_save & ~is_sweeping] = "shot_stopping"
-    role[(is_claim | is_punch) & ~is_sweeping] = "cross_collection"
-    role[is_pickup & ~is_sweeping] = "pick_up"
-    role[is_sweeping] = "sweeping"
-    role[is_distribution] = "distribution"
-
-    sorted_actions["gk_role"] = pd.Categorical(role, categories=list(_GK_ROLE_CATEGORIES))
-    return sorted_actions
+    out = _spadl_utils.add_gk_role(
+        _as_standard(actions, end=False),
+        penalty_area_x_threshold=penalty_area_x_threshold,
+        distribution_lookback_actions=distribution_lookback_actions,
+        goalkeeper_ids=goalkeeper_ids,
+    )
+    return _strip_standard(out)
 
 
 @nan_safe_enrichment
@@ -565,11 +507,6 @@ _ATOMIC_GK_LAUNCH_PASS_TYPE_NAMES: Final[frozenset[str]] = frozenset({"pass", "g
 collapse to ``freekick`` in atomic — the helper treats the collapsed type as
 a launch candidate. Excludes ``clearance``, ``throw_in``, ``cross``."""
 
-_GK_PASS_LENGTH_CATEGORIES: Final[tuple[str, ...]] = ("short", "medium", "long")
-
-_PITCH_LENGTH_M: Final[float] = 105.0
-_PITCH_WIDTH_M: Final[float] = 68.0
-
 _ATOMIC_PASS_FAIL_TYPE_NAMES: Final[frozenset[str]] = frozenset({"interception", "out", "offside"})
 """Atomic-only follow-up action types that mark a preceding pass as failed."""
 
@@ -662,72 +599,35 @@ def add_gk_distribution_metrics(
         # Filter to launches:
         launches = atomic[atomic["is_launch"]]
     """
-    missing = [c for c in _ADD_GK_DISTRIBUTION_REQUIRED_COLUMNS if c not in actions.columns]
-    if missing:
-        raise ValueError(
-            f"add_gk_distribution_metrics: actions missing required columns: {sorted(missing)}. "
-            f"Got: {sorted(actions.columns)}"
-        )
-    if short_threshold < 0:
-        raise ValueError(f"add_gk_distribution_metrics: short_threshold must be >= 0, got {short_threshold}")
-    if long_threshold < 0:
-        raise ValueError(f"add_gk_distribution_metrics: long_threshold must be >= 0, got {long_threshold}")
-    if short_threshold >= long_threshold:
-        raise ValueError(
-            f"add_gk_distribution_metrics: short_threshold ({short_threshold}) must be strictly less "
-            f"than long_threshold ({long_threshold})"
-        )
-    if xt_grid is not None and xt_grid.shape != (12, 8):
-        raise ValueError(f"add_gk_distribution_metrics: xt_grid must have shape (12, 8), got {xt_grid.shape}")
+    return _add_gk_distribution_metrics(
+        actions,
+        xt_grid=xt_grid,
+        short_threshold=short_threshold,
+        long_threshold=long_threshold,
+        require_gk_role=require_gk_role,
+        required_columns=_ADD_GK_DISTRIBUTION_REQUIRED_COLUMNS,
+        add_role=add_gk_role,
+        geometry=_atomic_pass_geometry,
+        launch_type_ids=frozenset(spadlconfig.actiontype_id[name] for name in _ATOMIC_GK_LAUNCH_PASS_TYPE_NAMES),
+        succeeded=_atomic_pass_succeeded,
+    )
 
-    # Operate on a sorted COPY -- never mutate the caller's frame (ADR-033). The sort key matches
-    # add_gk_role's internal ordering, so the require_gk_role path is value/order-identical; the
-    # gk_role-present path now returns a sorted copy (it previously assigned the four columns straight
-    # onto the caller's frame -- the motivating in-place-mutation defect).
-    out = _sort_actions_chronological_or_action_id(actions)
-    if "gk_role" not in out.columns:
-        if require_gk_role:
-            out = add_gk_role(out)
-        else:
-            out["gk_role"] = pd.Categorical([None] * len(out), categories=list(_GK_ROLE_CATEGORIES))
 
+def _atomic_pass_geometry(out: pd.DataFrame) -> tuple[np.ndarray, ...]:
+    """x, y, x + dx, y + dy, dx, dy of each atomic-SPADL row (the stored dx/dy, not end - start)."""
+    x, y, dx, dy = (out[c].to_numpy(dtype=np.float64) for c in ("x", "y", "dx", "dy"))
+    return x, y, x + dx, y + dy, dx, dy
+
+
+def _atomic_pass_succeeded(out: pd.DataFrame) -> np.ndarray:
+    """Pass-success detection: success iff the next row is a ``receival`` in the same (game, period).
+
+    Anything else -- explicit failure follow-ups (``_ATOMIC_PASS_FAIL_TYPE_NAMES``: interception / out /
+    offside), no following row (last row of game/period), or a cross-period boundary -- is treated as
+    failure for xT purposes (``gk_xt_delta = NaN``).
+    """
     n = len(out)
-    if n == 0:
-        out["gk_pass_length_m"] = pd.Series([], dtype=np.float64)
-        out["gk_pass_length_class"] = pd.Categorical([], categories=list(_GK_PASS_LENGTH_CATEGORIES))
-        out["is_launch"] = pd.Series([], dtype=bool)
-        out["gk_xt_delta"] = pd.Series([], dtype=np.float64)
-        return out
-
-    is_distribution = (out["gk_role"] == "distribution").to_numpy()
-
-    x = out["x"].to_numpy(dtype=np.float64)
-    y = out["y"].to_numpy(dtype=np.float64)
-    dx = out["dx"].to_numpy(dtype=np.float64)
-    dy = out["dy"].to_numpy(dtype=np.float64)
-    raw_length = np.sqrt(dx * dx + dy * dy)
-    length_m = np.where(is_distribution, raw_length, np.nan)
-
-    short_mask = is_distribution & (raw_length < short_threshold)
-    long_mask = is_distribution & (raw_length > long_threshold)
-    medium_mask = is_distribution & ~short_mask & ~long_mask
-
-    length_class = np.full(n, None, dtype=object)
-    length_class[short_mask] = "short"
-    length_class[medium_mask] = "medium"
-    length_class[long_mask] = "long"
-
     type_id = out["type_id"].to_numpy()
-    launch_type_ids = {spadlconfig.actiontype_id[name] for name in _ATOMIC_GK_LAUNCH_PASS_TYPE_NAMES}
-    is_launch_type = np.isin(type_id, list(launch_type_ids))
-    is_launch = is_distribution & is_launch_type & (raw_length > long_threshold)
-
-    # Pass-success detection: success iff next row is `receival` in the same
-    # (game, period). Anything else — explicit failure follow-ups
-    # (``_ATOMIC_PASS_FAIL_TYPE_NAMES``: interception / out / offside), no
-    # following row (last row of game/period), or a cross-period boundary —
-    # is treated as failure for xT purposes (``gk_xt_delta = NaN``).
-    receival_id = spadlconfig.actiontype_id["receival"]
     next_type = np.full(n, -1, dtype=type_id.dtype)
     next_type[:-1] = type_id[1:]
 
@@ -739,40 +639,8 @@ def add_gk_distribution_metrics(
     next_period[:-1] = period_id[1:]
     same_game_period = (next_game == game_id) & (next_period == period_id)
 
-    is_success = same_game_period & (next_type == receival_id)
+    return same_game_period & (next_type == spadlconfig.actiontype_id["receival"])
 
-    xt_delta = np.full(n, np.nan, dtype=np.float64)
-    if xt_grid is not None:
-        end_x = x + dx
-        end_y = y + dy
-        # NaN coordinates would crash the .astype(int) zone-binning below.
-        # Filter to rows where all four coords are finite. Non-finite rows
-        # leave xt_delta at NaN (default initialization).
-        coords_finite = np.isfinite(x) & np.isfinite(y) & np.isfinite(end_x) & np.isfinite(end_y)
-        eligible = is_distribution & is_success & coords_finite
-        if eligible.any():
-            zone_x_start = np.clip((x[eligible] / (_PITCH_LENGTH_M / 12.0)).astype(int), 0, 11)
-            zone_y_start = np.clip((y[eligible] / (_PITCH_WIDTH_M / 8.0)).astype(int), 0, 7)
-            zone_x_end = np.clip((end_x[eligible] / (_PITCH_LENGTH_M / 12.0)).astype(int), 0, 11)
-            zone_y_end = np.clip((end_y[eligible] / (_PITCH_WIDTH_M / 8.0)).astype(int), 0, 7)
-            xt_delta[eligible] = xt_grid[zone_x_end, zone_y_end] - xt_grid[zone_x_start, zone_y_start]
-
-    out["gk_pass_length_m"] = length_m
-    out["gk_pass_length_class"] = pd.Categorical(length_class, categories=list(_GK_PASS_LENGTH_CATEGORIES))
-    out["is_launch"] = is_launch
-    out["gk_xt_delta"] = xt_delta
-    return out
-
-
-_ADD_PRE_SHOT_GK_CONTEXT_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
-    "game_id",
-    "period_id",
-    "action_id",
-    "team_id",
-    "player_id",
-    "type_id",
-    "time_seconds",
-)
 
 _ATOMIC_SHOT_TYPE_NAMES: Final[frozenset[str]] = frozenset({"shot", "shot_penalty"})
 """Atomic-SPADL shot types. Note: ``shot_freekick`` is collapsed into
@@ -816,9 +684,9 @@ def add_pre_shot_gk_context(
       ``keeper_*`` action in the lookback window.
     - ``gk_actions_in_possession`` (int) — count of ``keeper_*`` actions
       by the defending GK in the lookback window.
-    - ``defending_gk_player_id`` (float, NaN-coded int) — ``player_id`` of
-      the most recent defending-team ``keeper_*`` action in the window.
-      NaN when no defending GK is identifiable.
+    - ``defending_gk_player_id`` — ``player_id`` of the most recent defending-team ``keeper_*`` action
+      in the window: numeric ids are ``float64`` with ``NaN`` when none is identifiable; with ``frames``,
+      nullable ``Float64`` with ``pd.NA``, filled from the frames where the events leave it empty.
 
     When ``frames`` is supplied, additionally emits 4 GK-position columns
     (``pre_shot_gk_x``, ``pre_shot_gk_y``, ``pre_shot_gk_distance_to_goal``,
@@ -838,7 +706,7 @@ def add_pre_shot_gk_context(
     are treated as "not identifiable" for that row's enrichment lookup;
     when the most-recent defending-keeper-action's ``player_id`` is NaN,
     the shot's GK-context columns receive their per-row default
-    (``gk_was_engaged=False``, ``defending_gk_player_id=NaN``). See ADR-003.
+    (``gk_was_engaged=False``, ``defending_gk_player_id`` missing). See ADR-003.
 
     Parameters
     ----------
@@ -890,116 +758,19 @@ def add_pre_shot_gk_context(
         frames, _ = sportec.convert_to_frames(raw, home_team_id="DFL-CLU-A", home_team_start_left=True)
         atomic = add_pre_shot_gk_context(atomic, frames=frames)
     """
-    missing = [c for c in _ADD_PRE_SHOT_GK_CONTEXT_REQUIRED_COLUMNS if c not in actions.columns]
-    if missing:
-        raise ValueError(
-            f"add_pre_shot_gk_context: actions missing required columns: {sorted(missing)}. "
-            f"Got: {sorted(actions.columns)}"
-        )
-    if lookback_seconds < 0:
-        raise ValueError(f"add_pre_shot_gk_context: lookback_seconds must be >= 0, got {lookback_seconds}")
-    if lookback_actions < 1:
-        raise ValueError(f"add_pre_shot_gk_context: lookback_actions must be >= 1, got {lookback_actions}")
+    from silly_kicks.atomic.tracking.features import add_pre_shot_gk_angle, add_pre_shot_gk_position  # ADR-005 s5
 
-    order = _chronological_order(actions)
-    sorted_actions = actions.iloc[order].reset_index(drop=True)
-
-    n = len(sorted_actions)
-    gk_was_distributing = np.zeros(n, dtype=bool)
-    gk_was_engaged = np.zeros(n, dtype=bool)
-    gk_actions_in_possession = np.zeros(n, dtype=np.int64)
-
-    # defending_gk_player_id preserves the input ``player_id`` dtype: numeric -> float64
-    # NaN-coded; object/string (Sportec / KLOPPY_SPADL_COLUMNS) -> object/None.
-    _pid = sorted_actions["player_id"]
-    player_id_is_object = _pid.dtype == object or pd.api.types.is_string_dtype(_pid)
-    if player_id_is_object:
-        defending_gk_player_id: np.ndarray = np.full(n, None, dtype=object)
-    else:
-        defending_gk_player_id = np.full(n, np.nan, dtype=np.float64)
-
-    if n == 0:
-        sorted_actions["gk_was_distributing"] = gk_was_distributing
-        sorted_actions["gk_was_engaged"] = gk_was_engaged
-        sorted_actions["gk_actions_in_possession"] = gk_actions_in_possession
-        sorted_actions["defending_gk_player_id"] = defending_gk_player_id
-        return sorted_actions
-
-    type_id = sorted_actions["type_id"].to_numpy()
-    team_id = sorted_actions["team_id"].to_numpy()
-    player_id = sorted_actions["player_id"].to_numpy()
-    time_seconds_arr = sorted_actions["time_seconds"].to_numpy(dtype=np.float64)
-    game_id = sorted_actions["game_id"].to_numpy()
-    period_id = sorted_actions["period_id"].to_numpy()
-
-    shot_type_ids = {spadlconfig.actiontype_id[name] for name in _ATOMIC_SHOT_TYPE_NAMES}
-    keeper_type_ids = {spadlconfig.actiontype_id[name] for name in _ATOMIC_KEEPER_TYPE_NAMES}
-    is_shot = np.isin(type_id, list(shot_type_ids))
-    is_keeper = np.isin(type_id, list(keeper_type_ids))
-
-    shot_indices = np.where(is_shot)[0]
-    for shot_idx in shot_indices:
-        shooter_team = team_id[shot_idx]
-        shot_time = time_seconds_arr[shot_idx]
-        shot_game = game_id[shot_idx]
-        shot_period = period_id[shot_idx]
-
-        window_start = max(0, shot_idx - lookback_actions)
-        win = slice(window_start, shot_idx)
-
-        same_game_period = (game_id[win] == shot_game) & (period_id[win] == shot_period)
-        within_time = (shot_time - time_seconds_arr[win]) <= lookback_seconds
-        in_window = same_game_period & within_time
-        defending_in_window = in_window & (team_id[win] != shooter_team)
-
-        defending_keeper_in_window = defending_in_window & is_keeper[win]
-        if not defending_keeper_in_window.any():
-            continue
-
-        relative_indices = np.where(defending_keeper_in_window)[0]
-        gk_id_raw = player_id[window_start + relative_indices[-1]]
-        if pd.isna(gk_id_raw):
-            # Defending keeper action is identified (in window), but its
-            # player_id is NaN — caller's data does not provide enough
-            # information to identify the defending GK. Leave defaults
-            # (gk_was_engaged stays False, defending_gk_player_id stays NaN).
-            continue
-
-        if player_id_is_object:
-            gk_id_for_match: object = gk_id_raw
-            gk_id_for_assign: object = gk_id_raw
-        else:
-            gk_id_for_match = int(gk_id_raw)
-            gk_id_for_assign = float(gk_id_for_match)
-
-        same_gk_in_window = defending_in_window & (player_id[win] == gk_id_for_match)
-        gk_keeper_actions_count = int((same_gk_in_window & is_keeper[win]).sum())
-        gk_was_distributing_in_window = bool((same_gk_in_window & ~is_keeper[win]).any())
-
-        gk_was_engaged[shot_idx] = True
-        gk_was_distributing[shot_idx] = gk_was_distributing_in_window
-        gk_actions_in_possession[shot_idx] = gk_keeper_actions_count
-        defending_gk_player_id[shot_idx] = gk_id_for_assign
-
-    sorted_actions["gk_was_distributing"] = gk_was_distributing
-    sorted_actions["gk_was_engaged"] = gk_was_engaged
-    sorted_actions["gk_actions_in_possession"] = gk_actions_in_possession
-    sorted_actions["defending_gk_player_id"] = defending_gk_player_id
-
-    # PR-S21: when tracking frames supplied, lazy-import + merge GK-position columns
-    # from the atomic-namespace canonical compute. Lazy import preserves ADR-005 § 5.
-    # PR-S24: also lazy-import + merge GK-angle columns (umbrella emits 6 cols total).
-    if frames is not None:
-        from silly_kicks.atomic.tracking.features import add_pre_shot_gk_angle, add_pre_shot_gk_position
-        from silly_kicks.tracking._link_identity import remap_links
-
-        # W9.5: the caller's links bind to the row order of `actions`: verify them against it, then map them
-        # through the re-sort.
-        links = remap_links(links, order, sorted_actions, actions=actions)
-        sorted_actions = add_pre_shot_gk_position(sorted_actions, frames, links=links)
-        sorted_actions = add_pre_shot_gk_angle(sorted_actions, frames=frames, links=links)
-
-    return sorted_actions
+    return _add_pre_shot_gk_context(
+        actions,
+        frames=frames,
+        links=links,
+        lookback_seconds=lookback_seconds,
+        lookback_actions=lookback_actions,
+        shot_type_ids=frozenset(spadlconfig.actiontype_id[name] for name in _ATOMIC_SHOT_TYPE_NAMES),
+        keeper_type_ids=frozenset(spadlconfig.actiontype_id[name] for name in _ATOMIC_KEEPER_TYPE_NAMES),
+        position=add_pre_shot_gk_position,
+        angle=add_pre_shot_gk_angle,
+    )
 
 
 @nan_safe_enrichment
@@ -1032,12 +803,7 @@ def add_names(actions: pd.DataFrame) -> pd.DataFrame:
         atomic = add_names(atomic)
         atomic[["type_name", "bodypart_name"]].head()
     """
-    return (
-        actions.drop(columns=["type_name", "bodypart_name"], errors="ignore")
-        .merge(spadlconfig.actiontypes_df(), how="left")  # type: ignore[reportOptionalMemberAccess]
-        .merge(spadlconfig.bodyparts_df(), how="left")
-        .set_index(actions.index)
-    )
+    return _add_names(actions, config=spadlconfig, results=False)
 
 
 def validate_atomic_spadl(
@@ -1204,24 +970,4 @@ def coverage_metrics(
         )
         assert not m["missing"], f"Missing atomic action types: {m['missing']}"
     """
-    if "type_id" not in actions.columns:
-        raise ValueError(f"coverage_metrics: actions missing required 'type_id' column. Got: {sorted(actions.columns)}")
-
-    n = len(actions)
-    counts: dict[str, int] = {}
-    if n > 0:
-        # Reverse map: id -> name. Built from atomic actiontypes (single source
-        # of truth for atomic). Out-of-vocab ids report as "unknown".
-        id_to_name = {i: name for i, name in enumerate(spadlconfig.actiontypes)}
-        type_id_arr = actions["type_id"].to_numpy()
-        for tid in type_id_arr:
-            if pd.isna(tid):
-                name = "unknown"
-            else:
-                name = id_to_name.get(int(tid), "unknown")
-            counts[name] = counts.get(name, 0) + 1
-
-    expected = set(expected_action_types) if expected_action_types else set()
-    missing = sorted(expected - set(counts.keys())) if expected else []
-
-    return CoverageMetrics(counts=counts, missing=missing, total_actions=n)
+    return _coverage_metrics(actions, expected_action_types, actiontypes=spadlconfig.actiontypes)
