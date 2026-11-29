@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scripts import _two_arm_trainer as tat
 from scripts._paired import is_paired, two_arm_ship
 from scripts._stages import FileSet
 from scripts._study_shared import ARTIFACT_SIZE_LIMIT_BYTES
@@ -85,8 +86,8 @@ def _selection_world(module, monkeypatch, deltas, *, by_provider=None):
             out["sc_extended"]["by_provider"] = by_provider
         return out
 
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, inp))
-    monkeypatch.setattr(mod, "_paired_data_effect", fake_paired)
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
+    monkeypatch.setattr(tat, "paired_data_effect", fake_paired)
     up = {"study": studies, "cv": cv}
     return mod, mod._select_work("only", SimpleNamespace(upstream=lambda name: up[name])), full_rows, seen
 
@@ -209,7 +210,7 @@ def _fit_world(module, monkeypatch, skill, *, size=0):
     written = {}
     store = SimpleNamespace(write_bytes=lambda path, data: written.__setitem__(path, data))
     ctx = SimpleNamespace(upstream=lambda name: sel, store=store, generation=lambda stage: f"gen/{stage}")
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, inp))
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
     model_mod = (
         "silly_kicks.tracking._xshot_occurrence" if "xshot" in module else "silly_kicks.tracking._xcross_attempt"
     )
@@ -265,7 +266,7 @@ def test_assembled_acceptance_carries_the_size_gate(monkeypatch):
     }
     fit = FileSet({"booster.json": b"x" * 10})
     up = {"select": sel, "fit": fit}
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, inp))
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
     out = mod._assemble_work("only", SimpleNamespace(upstream=lambda name: up[name]))
     metrics = json.loads(out.files["metrics.json"])
     assert metrics["acceptance"] == {

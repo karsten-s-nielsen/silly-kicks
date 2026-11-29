@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scripts import _two_arm_trainer as tat
 from scripts._study_shared import study_tags
 
 TRAINERS = ["scripts.train_xshot_occurrence", "scripts.train_xcross_attempt"]
@@ -89,7 +90,7 @@ def test_gf_tag_never_parsed_as_public_fold_tag(module):
 
 
 def _cv_world(module, monkeypatch, fold_params=None):
-    """A local single-arm cv world: the trainer's `_inputs` patched to local inputs, a fake ctx serving the study
+    """A local single-arm cv world: the shared `inputs` patched to local inputs, a fake ctx serving the study
     stage's `single_gf{k}` params."""
     mod = importlib.import_module(module)
     rng = np.random.default_rng(1)
@@ -106,7 +107,7 @@ def _cv_world(module, monkeypatch, fold_params=None):
         is_public=np.ones(len(y), bool),
         config={"negative_subsample": None, "seed": 42},
     )
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, inp))
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
     n = len(_gate_plan(mod)(y, groups))
     fold_params = fold_params or [{"n_estimators": 20 + 10 * k, "max_depth": 2} for k in range(n)]
     studies = {f"single_gf{k}": {"params": fold_params[k]} for k in range(n)}
@@ -201,7 +202,7 @@ def test_failed_payload_carries_skill(module, monkeypatch):
     written = {}
     store = SimpleNamespace(write_bytes=lambda path, data: written.__setitem__(path, data))
     ctx = SimpleNamespace(upstream=lambda name: sel, store=store, generation=lambda stage: f"gen/{stage}")
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, SimpleNamespace(config={})))
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, SimpleNamespace(config={})))
     with pytest.raises(mod.AcceptanceGatesFailedError):
         mod._fit_work("only", ctx)
     (payload,) = [json.loads(v) for k, v in written.items() if k.endswith("only.metrics_FAILED.json")]
@@ -305,7 +306,7 @@ def test_shipped_fit_uses_the_full_rows_study(module, monkeypatch):
         config={"run_paired": False, "ship_order": ["public"], "expect_variant": None},
         providers=np.array(["skillcorner"] * 4),
     )
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, inp))
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
     sel = mod._select_work("only", SimpleNamespace(upstream=lambda name: upstream[name]))
     shipped = sel["shipped"]
     assert sel["candidates"][shipped]["params"] == full
@@ -359,9 +360,9 @@ def test_paired_shipped_fit_uses_the_shipped_arms_full_rows_study(module, monkey
             "ship_order": ["public", "sc_extended"],
         },
     )
-    monkeypatch.setattr(mod, "_inputs", lambda ctx: (None, inp))
+    monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
     monkeypatch.setattr(
-        mod, "_paired_data_effect", lambda *a, **k: {x: {"nested": [0.0], "shared_params": [0.0]} for x in arms}
+        tat, "paired_data_effect", lambda *a, **k: {x: {"nested": [0.0], "shared_params": [0.0]} for x in arms}
     )
     monkeypatch.setattr(paired_mod, "two_arm_ship", lambda deltas: ("sc_extended", "stubbed verdict"))
     up = {"study": studies, "cv": cv}

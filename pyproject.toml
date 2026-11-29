@@ -324,6 +324,8 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "S", "RUF"]
 # DGX parallel launcher shared-corpus helpers: ML-style uppercase X design matrices.
 "scripts/_corpus_mmap.py" = ["N803", "N806"]
 "scripts/_study_shared.py" = ["N803", "N806"]
+# The code that the xS and xCross trainers share: ML-style uppercase X.
+"scripts/_two_arm_trainer.py" = ["N803", "N806"]
 # TF-54b expected-passing pass-completion model: ML-style uppercase X/Z feature matrices (logistic model).
 "silly_kicks/expected_passing/_model.py" = ["N803", "N806"]
 "silly_kicks/expected_passing/_features.py" = ["N806"]

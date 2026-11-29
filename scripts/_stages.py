@@ -570,9 +570,9 @@ def read_listed(store: Store, rel_dir: str, key: str, names: Collection[str]) ->
         return MISSING
     data, members = loaded
     if suffix == ".parquet":
-        import pandas as pd
+        from scripts._parquet_bytes import frame_from_parquet_bytes
 
-        return pd.read_parquet(io.BytesIO(data))
+        return frame_from_parquet_bytes(data)
     if suffix == ".json":
         return json.loads(data)
     return FileSet(members)
