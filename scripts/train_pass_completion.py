@@ -28,6 +28,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
+from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
 from silly_kicks.expected_passing._features import FEATURE_NAMES
 
@@ -303,7 +304,7 @@ def pining_main(argv: list[str] | None = None, *, pining_source: PiningSource) -
         token_inputs={"model": "PassCompletionModel", "feature_names": list(FEATURE_NAMES), **source_token},
         label="match",
     )
-    frames = [pd.read_parquet(f) for f in sorted(res.shard_dir.glob("*.parquet"))]
+    frames = [read_parquet_file(f) for f in sorted(res.shard_dir.glob("*.parquet"))]
     pooled = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=_SHARD_COLUMNS)
     files = fit_bundle(pooled, prov=prov, corpus_label=label, extra=res.manifest())
     wdir = dest / "weights"

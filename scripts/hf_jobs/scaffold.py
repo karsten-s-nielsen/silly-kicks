@@ -38,7 +38,7 @@ import json
 
 import pandas as pd
 
-from scripts._driver_sources import dataset_dir, staged_flat_refs
+from scripts._driver_sources import dataset_dir, read_dataset_parquet, staged_flat_refs
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 _PARAMS = (Param("dataset", str, required=True, help="the staged flat dataset (scripts/hf_jobs/datasets.toml)"),)
@@ -53,7 +53,7 @@ def _key(ref):
 
 
 def _load(ref, ctx):
-    return pd.read_parquet(dataset_dir(ctx.data_root, ctx.params["dataset"]) / ref.files[0])
+    return read_dataset_parquet(dataset_dir(ctx.data_root, ctx.params["dataset"]) / ref.files[0])
 
 
 def _extract_work(frames, ctx) -> pd.DataFrame:

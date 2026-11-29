@@ -31,6 +31,7 @@ from scripts._driver_sources import (  # noqa: F401 -- re-exported (docs/PRIVATE
     resolve_cache_dir,
 )
 from scripts._item_outcome import ItemExcluded  # leaf module; MatchExcluded subclasses it
+from scripts._parquet_bytes import read_parquet_file
 
 
 def _apply_et_direction(frames: pd.DataFrame, et_value, *, label: str):
@@ -949,7 +950,7 @@ def build_skillcorner_frames(paths, match_id, tracking_limit, *, with_velocity: 
         # returns the list-of-struct `player_data` as a NUMPY object array, which the builder's
         # `rec.get("player_data") or []` and `_head_with_player_data`'s `if not rec.get("player_data")`
         # cannot evaluate (numpy truth-value is ambiguous), so coerce it to a plain list.
-        raw = pd.read_parquet(tpath).to_dict("records")
+        raw = read_parquet_file(tpath).to_dict("records")
         for rec in raw:
             pdata = rec.get("player_data")
             if pdata is not None and not isinstance(pdata, list):
@@ -1006,7 +1007,7 @@ def _read_skillcorner_events(paths) -> pd.DataFrame:
     """The SkillCorner dynamic-events table (CSV, or parquet in the newer artifact schema)."""
     ev_path = paths["events"]
     if str(ev_path).endswith(".parquet"):
-        return pd.read_parquet(ev_path)
+        return read_parquet_file(ev_path)
     return pd.read_csv(ev_path, low_memory=False)
 
 

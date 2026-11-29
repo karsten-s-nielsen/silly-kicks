@@ -164,6 +164,8 @@ def time_add_das_and_xfns(
 
 
 def _main(in_dir: str, out_dir: str, repeat: int, limit_gib: float = _DEFAULT_LIMIT_GIB) -> None:
+    from _parquet_bytes import read_parquet_file
+
     out = Path(out_dir) / "timing.json"
     state: dict = {
         "repeat": repeat,
@@ -175,8 +177,8 @@ def _main(in_dir: str, out_dir: str, repeat: int, limit_gib: float = _DEFAULT_LI
     }
     ceiling = _Ceiling(limit_gib, out, state)
     ceiling.start()
-    frames = pd.read_parquet(Path(in_dir) / "frames.parquet")
-    actions = pd.read_parquet(Path(in_dir) / "actions.parquet")
+    frames = read_parquet_file(Path(in_dir) / "frames.parquet")
+    actions = read_parquet_file(Path(in_dir) / "actions.parquet")
     timing = time_add_das_and_xfns(frames, actions, repeat=repeat, warmup=True, state=state)
     ceiling.stop()
     ceiling.sample()  # one final reading (never a trip): a run shorter than one poll interval still has a size

@@ -247,9 +247,9 @@ def population_table(res):
     """
     import pandas as pd
 
-    from scripts._driver import shard_path
+    from scripts._driver import read_shards
 
-    frames = [pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys]
+    frames = read_shards(res)
     non_empty = [f for f in frames if len(f)]
     return pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
 

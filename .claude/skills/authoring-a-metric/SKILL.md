@@ -9,8 +9,9 @@ Read `docs/howto/authoring-a-metric.md` and follow it top-to-bottom. It is the c
 this shim only points at it and owns no substance.
 
 The doc covers, in order: `add_*` vs `compute_*`; package layout; test + validity-driver placement;
-the `metric_contracts` registry (ADR-098); the `add_*` purity registry (ADR-033); the tracking
-liveness gate + call-convention registry; the liveness-fixture precondition; the `*_xfns` leak guard;
+the `metric_contracts` registry (ADR-098); the `add_*` purity registry (ADR-033) and the tracking
+`add_*` catalogue (`tests/tracking/_add_star_catalogue.py`) for the purity, liveness and id-dtype gates; the
+call-convention registry; the liveness-fixture precondition; the `*_xfns` leak guard;
 `feature_glossary` + `NOTICE` + C4; and the additive-vs-value-changing release decision.
 
 For the validity gate a metric must pass, see `docs/howto/construct-validity.md`. For the corpus

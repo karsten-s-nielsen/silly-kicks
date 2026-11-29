@@ -81,7 +81,7 @@ def report(df: pd.DataFrame) -> None:
 
 
 def main(n_matches: int = 3, shard_dir: str | None = None) -> None:
-    from scripts._driver import for_each, shard_path
+    from scripts._driver import for_each, read_shards
 
     # STREAMED, not inverted onto `select_match_ids`: the per-item cost here is the linking plus a
     # seven-sigma sweep over every completed pass in the match, so the shard check already skips
@@ -111,7 +111,7 @@ def main(n_matches: int = 3, shard_dir: str | None = None) -> None:
     # Combined from THIS PASS'S keys, not `_driver.reconcile`: that helper's whole-generation read
     # requires a partition surface (see its docstring), and this driver has none -- so it would
     # otherwise fold in matches from a wider earlier run over the same --shard-dir.
-    frames = [f for f in (pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys) if len(f)]
+    frames = [f for f in read_shards(res) if len(f)]
     if not frames:
         raise ValueError("no scoreable passes in the corpus -- refusing to print a sweep over nothing")
     report(pd.concat(frames, ignore_index=True))

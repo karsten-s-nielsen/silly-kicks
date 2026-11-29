@@ -85,6 +85,7 @@ from scripts._coordination_params_codegen import (
     params_from_artifacts,
     render_generated_params,
 )
+from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import dirty_suffix, store_path_for
 from scripts._reliability import icc1
 from silly_kicks.calibration import (
@@ -298,7 +299,7 @@ class CoordinationReliabilityObjective:
     def _read(self, path: pathlib.Path, variant: str) -> pd.DataFrame:
         if not path.is_file():
             raise FatalEvaluationError(f"layer-a shards missing for {path.name}; run --layer a first (spec 8.4)")
-        frame = pd.read_parquet(path)
+        frame = read_parquet_file(path)
         return frame[frame["variant"] == variant]
 
     def evaluate(self, candidate: Candidate) -> dict[str, float]:
@@ -538,7 +539,7 @@ def _scored_pairs(out: pathlib.Path, joint_summary: Mapping | None) -> set[tuple
     keys = [*preparation_levels(), *(["joint"] if joint_summary is not None else [])]
     # the baseline is stored per variant (population is variant-invariant -- read its "base" file); others unchanged.
     paths = [level_combined_path(out, k, "base") if k == BASELINE_LEVEL else level_combined_path(out, k) for k in keys]
-    tables = [pd.read_parquet(p, columns=["provider", "match_id"]) for p in paths]
+    tables = [read_parquet_file(p, columns=["provider", "match_id"]) for p in paths]
     return table_pairs(*tables)
 
 
@@ -817,7 +818,7 @@ def _joint_source(out: pathlib.Path, joint: Mapping[str, float], *, args=None) -
             path = level_combined_path(out, BASELINE_LEVEL, variant)
         else:
             path, variant = level_combined_path(out, BASELINE_LEVEL, "base"), "base"
-        frame = pd.read_parquet(path) if path.is_file() else pd.DataFrame()
+        frame = read_parquet_file(path) if path.is_file() else pd.DataFrame()
         return (frame[frame["variant"] == variant] if len(frame) else frame), variant, None
     if args is None:
         raise SystemExit("a joint that moves >= 2 parameters needs a corpus to prove its joint pass complete")

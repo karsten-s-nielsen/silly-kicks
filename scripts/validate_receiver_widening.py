@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import GroupKFold
 
+from scripts._parquet_bytes import read_parquet_file
 from scripts.train_receiver_model import _feature_names, _namespace_game_ids, cv_top1
 from silly_kicks.tracking._receiver import ReceiverModel
 
@@ -142,7 +143,7 @@ def _statsbomb_first30() -> list[str]:
 
 def run(rows_path: Path, out: Path, *, prov: dict, n_boot: int = 2000, n_controls: int = 20) -> dict:
     """The gate over an already-checked provenance (``main`` refuses a dirty tree before calling this)."""
-    rows = _namespace_game_ids(pd.read_parquet(rows_path), "statsbomb")
+    rows = _namespace_game_ids(read_parquet_file(rows_path), "statsbomb")
     committed = _committed_model()
     ident, exclude = identify(rows, _statsbomb_first30(), committed, n_controls=n_controls)
     result = {

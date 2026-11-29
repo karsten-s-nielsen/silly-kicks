@@ -5,9 +5,10 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.146.0] — 2026-11-29 — one catalogue for the tracking `add_*` gates, a declared defensive-credit long form, parquet reads through the helper (PR-S211, PR-S212)
 
-> `scripts/` and `tests/` only; the wheel does not change, so there is no version (PR-S211).
+> **Why a minor release:** `compute_defensive_credits` and its atomic mirror return other dtypes for the same values
+> (see "Fixed"). Everything else in PR-S211 and PR-S212 changes `scripts/`, `tests/` and docs only.
 
 ### Changed
 
@@ -15,12 +16,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `scripts/train_xshot_occurrence.py` and `scripts/train_xcross_attempt.py` repeated. A `TwoArmSpec` names what differs,
   and each trainer keeps its names as thin functions. Outputs, stage tokens and objective ids do not change (base-vs-branch
   toy runs of both trainers, both arm shapes, serial and pooled). The refactor removes 402 lines from `scripts/`.
+- **One catalogue for the tracking `add_*` gates (PR-S212).** `tests/tracking/_add_star_catalogue.py` describes each
+  tracking and atomic tracking `add_*` call once, and the liveness, purity and id-dtype gates compute `ENTRIES`,
+  `PURITY_ENTRIES` and `AGGREGATORS` from it. Each gate keeps its own data, population and assertions, and makes the same
+  calls as before (base-vs-branch equality on all 323 gate calls). The refactor removes 307 lines from `tests/`.
 
 ### Fixed
 
 - **A parquet read in the stage framework or the two trainers no longer aborts the process at exit (rc -6).** In-memory
   and local-path reads decode from Arrow-owned memory through `scripts/_parquet_bytes.py`, and a test refuses a new
-  in-memory read and any direct read in four trainer files.
+  in-memory read (PR-S212 widens it to every script).
+- **`compute_defensive_credits` (and its atomic mirror) returns a declared long-form schema (PR-S212; a dtype change).**
+  Each of the 14 columns has one dtype, whatever the rows (none, a defender's, an actor's), the number of games, the
+  input id kinds or the pandas major: `game_id`, `action_id`, `player_id` and `team_id` are `object`, and so are
+  `rule`, `anchor_type`, `sizing` and `resolution`. Before, the dtypes followed the data: a normal call with integer ids
+  gave `int64` ids (and `str` string columns on pandas 3), a credit-less game gave `object`, a multi-game call with one
+  credit-less game turned the other games' ids to `object`, and an actor's row and a defender's row could disagree.
+  The other columns keep their dtypes; the `add_defensive_credit` aggregates do not change.
+- **Every `pandas.read_parquet` call of a script decodes from Arrow-owned memory (PR-S212).** The 81 other calls on a
+  local path go through `scripts/_parquet_bytes.read_parquet_file` and the new `_driver.read_shards`, the `hf_jobs`
+  scaffold template reads its staged dataset through `read_dataset_parquet`, and the test refuses the name
+  `read_parquet` anywhere in `scripts/` outside the helper. pyarrow's own path reads do not change. The price: each read
+  holds one more copy of the compressed file and decodes on one thread.
+- **The DAS parity driver's pandas-2 reference interpreter gets a parquet engine (PR-S212).** The provision recipe names
+  `pyarrow`, and the pre-run probe imports it, so an interpreter without it stops the run before the corpus pass and
+  shows its `ImportError`. The reference leg reads and writes parquet since 2026-09-30.
 
 ## [4.145.0] — 2026-11-24 — tracking batch seams, multi-game linking, team-relative shape-graph labels, DFL event derivation (ADR-137) (PR-S210)
 

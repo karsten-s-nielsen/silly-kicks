@@ -243,7 +243,9 @@ def reference_leg_arrays(
 
 
 def _main(in_parquet: str, out_dir: str, repeat: int = 1, infer_direction: bool = False) -> None:
-    frames = pd.read_parquet(in_parquet)
+    from _parquet_bytes import read_parquet_file  # sys.path[0] is scripts/ in the pinned-interpreter run
+
+    frames = read_parquet_file(in_parquet)
     arrays = reference_leg_arrays(frames, repeat=repeat, infer_direction=infer_direction)
     out = Path(out_dir)
     tk = arrays["team_keys"]

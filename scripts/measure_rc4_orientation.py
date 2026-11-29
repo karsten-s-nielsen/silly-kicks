@@ -104,6 +104,7 @@ def run(*, label: str, tracking_limit: int | None, cache_dir: str | None, shard_
     import pandas as pd
     from _driver import for_each, shard_path
     from _loader_pining import pining_source
+    from _parquet_bytes import read_parquet_file
 
     # ONE match per provider, as REFS (ADR-052 D14): the resume check fires on the ref BEFORE the
     # load, so a resumed run re-downloads nothing, and a load failure is a for_each-recorded failure
@@ -163,7 +164,7 @@ def run(*, label: str, tracking_limit: int | None, cache_dir: str | None, shard_
         }
     }
     for k in res.shard_keys:  # shard_keys, not keys: an S1-excluded provider has a marker, no parquet
-        frame = pd.read_parquet(shard_path(res.shard_dir, k))
+        frame = read_parquet_file(shard_path(res.shard_dir, k))
         if not len(frame):
             raise RuntimeError(
                 f"shard {k!r} is empty: that provider produced no measurement row. Skipping it would "

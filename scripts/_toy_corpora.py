@@ -28,6 +28,8 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from scripts._parquet_bytes import read_parquet_file
+
 #: The generation directory name of every toy flat corpus (a staged corpus has exactly one).
 TOY_GENERATION = "0123456789abcdef"
 
@@ -1060,7 +1062,7 @@ def scaffold_flat_toy(dataset: str) -> Callable[[pathlib.Path], pathlib.Path]:
         root.mkdir(parents=True, exist_ok=True)
         base = build_flat_corpus(root / dataset, n_games=4, providers=["skillcorner"])
         first = sorted((base / "shards").glob("*/*.parquet"))[0]
-        frames = pd.read_parquet(first)
+        frames = read_parquet_file(first)
         span = int(frames["frame_id"].max()) + 1
         copies = [frames.assign(frame_id=frames["frame_id"] + k * span) for k in range(_SCAFFOLD_HEAVY_COPIES)]
         pd.concat(copies, ignore_index=True).to_parquet(first, index=False)

@@ -571,8 +571,8 @@ def _within_tolerance(committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping
     import math
 
     import numpy as np
-    import pandas as pd
 
+    from scripts._parquet_bytes import read_parquet_file
     from scripts.hf_jobs.identity import normalized_json
 
     rel, bounds = float(tol["rel"]), dict(tol.get("abs", {}))
@@ -620,7 +620,7 @@ def _within_tolerance(committed: pathlib.Path, fresh: pathlib.Path, tol: Mapping
             docs = [json.loads(normalized_json(p.read_bytes())) for p in (c, f)]
             walk("", *({k: v for k, v in d.items() if k not in skip} for d in docs))
         elif name.endswith(".parquet"):
-            a, b = pd.read_parquet(c), pd.read_parquet(f)
+            a, b = read_parquet_file(c), read_parquet_file(f)
             if list(a.columns) != list(b.columns) or list(a.dtypes) != list(b.dtypes) or len(a) != len(b):
                 bad.append(f"{name}: columns, dtypes or rows differ")
                 continue

@@ -15,6 +15,7 @@ import silly_kicks.atomic.tracking.features as atf
 from silly_kicks.atomic.spadl import config as ac
 from silly_kicks.spadl import config as sc
 from silly_kicks.tracking.defensive_credit import DefensiveCreditParams
+from tests.tracking.test_defensive_credit_orchestration import _DECLARED
 
 A = atf._defensive_credit_atomic_adapter
 
@@ -162,6 +163,7 @@ def test_long_form_credits_through_public_entry(fitted_xt):
     a, f = _pressured_failed_pass_atomic()
     long = atf.compute_defensive_credits(a, f, xg_column="xg", xt=fitted_xt)
     assert "pressure_pass_fail" in set(long["rule"])  # the scripted rule fired
+    assert long.dtypes.astype(str).to_dict() == _DECLARED  # the mirror returns the declared long form
     fired = long[long["rule"] == "pressure_pass_fail"]
     assert (fired["signed_value"].abs() > 0).all()
 

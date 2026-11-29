@@ -58,6 +58,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.gkdv._probe import (
     MIN_DOMAIN_FRAMES,
     PHYSICS_ARM_PROBE_RATIO,
@@ -607,7 +608,7 @@ def main() -> None:
     _foreign = sorted(set(aggregate_manifests(dest)["commits_seen"]) - {prov["commit"]})
     if _foreign:
         raise SystemExit(f"worker manifest(s) from another commit {_foreign}; this reduce runs at {prov['commit']}")
-    shards = [pd.read_parquet(s) for s in shard_files]
+    shards = [read_parquet_file(s) for s in shard_files]
     combined = pd.concat(shards, ignore_index=True) if shards else pd.DataFrame(columns=_SHARD_COLUMNS)
 
     verdicts = reduce_layer_verdicts(pool_shards(shards))

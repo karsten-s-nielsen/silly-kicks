@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from scripts._parquet_bytes import read_parquet_file
+
 #: SPADL shot action type names whose rows become ``shots.parquet`` (prepare_xshot/xcross's default filter).
 _SHOT_TYPE_NAMES = ("shot", "shot_penalty", "shot_freekick")
 
@@ -79,7 +81,7 @@ def flat_to_pergame(flat_dir: str | Path, out_dir: str | Path) -> int:
         except (OSError, NotImplementedError):  # unprivileged symlink (e.g. Windows CI) -> copy
             shutil.copy(shard, link)
         apath = actions_dir / shard.name
-        actions = pd.read_parquet(apath) if apath.exists() else pd.DataFrame(columns=["type_id"])
+        actions = read_parquet_file(apath) if apath.exists() else pd.DataFrame(columns=["type_id"])
         _shots_frame(actions, shot_ids, id_to_name).to_parquet(gdir / "shots.parquet")
         # xcross's _iter_matches_from_dir reads {game}/actions.parquet (the FULL SPADL actions, to extract
         # crosses); emit it (symlink like frames.parquet -- the _actions shards are large) when present.

@@ -43,6 +43,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._driver import for_each
+from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, objective_id, require_clean_tree
 from silly_kicks.calibration import MIN_EFFECT_SIZE
 
@@ -196,7 +197,7 @@ def invariance_rows(shard: pathlib.Path, *, points: dict, count_no_carrier_as_ag
     This is the `work` callable: it sees ONE match, so the corpus is streamed by construction and
     the 727M-row concatenation that OOM'd the first draft is unreachable here.
     """
-    frames = pd.read_parquet(shard)
+    frames = read_parquet_file(shard)
     require_velocity(frames)
     mirrored = reflect_frames(frames)
     rows = []
@@ -238,13 +239,13 @@ def build_fold(
         if not apath.is_file():
             skipped["no_actions"] += 1
             continue
-        frames = pd.read_parquet(shard)
+        frames = read_parquet_file(shard)
         gids = {str(g) for g in frames["game_id"].dropna().unique()}
         home = next((home_map[g] for g in gids if g in home_map), None)
         if home is None:
             skipped["no_home"] += 1
             continue
-        fold.setdefault(provider, []).append((pd.read_parquet(apath), frames, home))
+        fold.setdefault(provider, []).append((read_parquet_file(apath), frames, home))
     if any(skipped.values()):
         print(f"  fold skips (counted, not defaulted): {skipped}", flush=True)
     return fold
@@ -433,7 +434,7 @@ def main() -> None:
         },
         label="match",
     )
-    counts = pd.concat([pd.read_parquet(p) for p in sorted(res.shard_dir.glob("*.parquet"))], ignore_index=True)
+    counts = pd.concat([read_parquet_file(p) for p in sorted(res.shard_dir.glob("*.parquet"))], ignore_index=True)
     invariance = {}
     for label in points:
         sub = counts[counts["point"] == label]

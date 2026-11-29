@@ -68,6 +68,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.positioning._probe import (
     MIN_DOMAIN_FRAMES,
     PREDICTIVE_ALPHA,
@@ -495,7 +496,7 @@ def main() -> None:
         return
 
     shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    shards = [pd.read_parquet(s) for s in shard_files]
+    shards = [read_parquet_file(s) for s in shard_files]
     verdict = reduce_positioning_verdicts(pool_positioning_shards(shards))
 
     out = {

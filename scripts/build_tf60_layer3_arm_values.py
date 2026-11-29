@@ -296,6 +296,8 @@ def _load_xt_npz(path):
 
 
 def main() -> None:
+    from scripts._parquet_bytes import read_parquet_file
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
     ap.add_argument("--providers", default="gradientsports")
@@ -483,7 +485,7 @@ def main() -> None:
 
     shard_dir = res.shard_dir
     shards = sorted(shard_dir.glob("*.parquet"))
-    combined = pd.concat([pd.read_parquet(s) for s in shards], ignore_index=True) if shards else pd.DataFrame()
+    combined = pd.concat([read_parquet_file(s) for s in shards], ignore_index=True) if shards else pd.DataFrame()
     written = {}
     if len(combined):
         path = dest / "layer3_arm_values.parquet"

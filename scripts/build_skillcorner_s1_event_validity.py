@@ -36,7 +36,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scripts._driver import for_each, read_exclusion, shard_path
+from scripts._driver import for_each, read_exclusion, read_shards, shard_path
 from scripts._events_admission import listing_digest
 from scripts._loader_pining import (
     LoadedMatch,
@@ -45,6 +45,7 @@ from scripts._loader_pining import (
     load_match,
     resolve_cache_dir,
 )
+from scripts._parquet_bytes import read_parquet_file
 
 # --- constants -----------------------------------------------------------------------------
 
@@ -439,7 +440,7 @@ def reduce_verdicts(events_res, tracking_res, *, allow_failed: bool = False) -> 
         )
 
     keys = sorted(set(events_res.keys) | set(tracking_res.keys))
-    events_by_key = {k: pd.read_parquet(shard_path(events_res.shard_dir, k)) for k in events_res.shard_keys}
+    events_by_key = dict(zip(events_res.shard_keys, read_shards(events_res), strict=True))
 
     status: dict[str, str] = {}
     errors: dict[str, str] = {}
@@ -458,7 +459,7 @@ def reduce_verdicts(events_res, tracking_res, *, allow_failed: bool = False) -> 
             rates[k] = (det.get("player_off_pitch_rate"), det.get("ball_off_pitch_rate"))
         else:
             status[k] = "s1_passed"
-            trk = pd.read_parquet(shard_path(tracking_res.shard_dir, k))
+            trk = read_parquet_file(shard_path(tracking_res.shard_dir, k))
             rates[k] = (float(trk["player_off_pitch_rate"].iloc[0]), float(trk["ball_off_pitch_rate"].iloc[0]))
 
     # Corpus reference quantities, recomputed from the shards.

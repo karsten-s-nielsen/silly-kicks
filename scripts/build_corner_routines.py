@@ -72,9 +72,9 @@ def _snapshot_rows(item) -> pd.DataFrame:
 
 
 def _combine_shards(res) -> pd.DataFrame:
-    from scripts._driver import shard_path
+    from scripts._driver import read_shards
 
-    parts = [f for f in (pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys) if not f.empty]
+    parts = [f for f in read_shards(res) if not f.empty]
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
 
 

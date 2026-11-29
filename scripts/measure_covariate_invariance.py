@@ -60,6 +60,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from _input_contract import declare_inputs
+from _parquet_bytes import read_parquet_file
 from _provenance import git_provenance, require_clean_tree
 
 REPO = Path(__file__).resolve().parents[1]
@@ -114,7 +115,7 @@ def _load_frames() -> list[pd.DataFrame]:
         path = SLIM / f"{prov}_slim.parquet"
         if not path.exists():
             continue
-        df = pd.read_parquet(path)
+        df = read_parquet_file(path)
         frames = df[df["__kind"] == "frame"].drop(columns=["__kind"]).reset_index(drop=True)
         frames = frames[[c for c in frames.columns if c in _KEEP]].copy()
         frames["vx"] = frames["speed"].astype(float) if "speed" in frames.columns else 0.0

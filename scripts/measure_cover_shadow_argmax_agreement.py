@@ -50,7 +50,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts._driver import for_each, shard_path
+from scripts._driver import for_each, read_shards
 from scripts._events_admission import events_only_loader
 from scripts._loader_pining import pining_source, resolve_cache_dir
 from scripts._provenance import git_provenance, require_clean_tree
@@ -373,7 +373,7 @@ def main() -> int:
     # Combined from THIS PASS'S shard keys rather than `_driver.reconcile`: there is no partition
     # surface here, so a whole-generation read would fold in matches from a wider earlier run.
     # `shard_keys`, not `keys`: an S1-excluded key has a `.excluded.json` marker and no parquet.
-    parts = [f for f in (pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys) if len(f)]
+    parts = [f for f in read_shards(res) if len(f)]
     df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     if df.empty:
         print("no scoreable actions", file=sys.stderr)

@@ -73,7 +73,7 @@ def _xfns_columns() -> set[str]:
     """Columns produced by every module-level ``*_default_xfns`` list on the liveness scene."""
     from silly_kicks.tracking import features as tracking_features
     from silly_kicks.vaep.feature_framework import is_frame_aware
-    from tests.tracking.test_aggregator_column_liveness import _actions, _frames
+    from tests.tracking._add_star_catalogue import _actions, _frames
 
     actions, frames = _actions(), _frames()
     gamestates = [actions]
@@ -126,7 +126,7 @@ def _spadl_enricher_columns() -> set[str]:
         _make_atomic_receival,
         _make_atomic_shot_action,
     )
-    from tests.tracking.test_aggregator_column_liveness import _actions, _frames
+    from tests.tracking._add_star_catalogue import _actions, _frames
 
     cols: set[str] = set()
 
@@ -157,7 +157,7 @@ def _vaep_columns() -> set[str]:
     from silly_kicks.vaep import features as vaep_features
     from silly_kicks.vaep.base import xfns_default
     from silly_kicks.vaep.hybrid import hybrid_xfns_default
-    from tests.tracking.test_aggregator_column_liveness import _actions
+    from tests.tracking._add_star_catalogue import _actions
 
     # The prev-only hybrid features need >= 1 previous action; use the VAEP default depth (3).
     gamestates = vaep_features.gamestates(add_names(_actions()), 3)

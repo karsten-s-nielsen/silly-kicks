@@ -185,7 +185,7 @@ def fit_xt_from_count_pass(
     deliberate decision), never a silent shrink. ``allow_failed=True`` fits without them and RECORDS
     the failed keys in the provenance -- the ``--allow-dirty`` idiom.
     """
-    from scripts._driver import shard_path
+    from scripts._driver import read_shards
 
     if res.failures and not allow_failed:
         raise RuntimeError(
@@ -193,7 +193,7 @@ def fit_xt_from_count_pass(
             f"retry only them (a failure wrote no shard), or pass allow_failed=True to fit without "
             f"them (recorded in XtFitProvenance)."
         )
-    frames = [pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys]
+    frames = read_shards(res)
     total = counts_from_frames(frames, l=l, w=w)
     xt = ExpectedThreat(l=l, w=w).fit_from_counts(**total.as_fit_kwargs())
     prov = XtFitProvenance(

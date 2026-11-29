@@ -32,6 +32,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from scripts._parquet_bytes import read_parquet_file
+
 _MIN_PER_TEAM = 5
 _RNG_SEED = 20261016
 
@@ -357,7 +359,7 @@ def main() -> None:
     ap.add_argument("--allow-dirty", action="store_true")
     args = ap.parse_args()
 
-    from scripts._driver import for_each, shard_path
+    from scripts._driver import for_each, read_shards
     from scripts._input_contract import declare_inputs
     from scripts._loader_pining import _base_url, _list_matches, _resolve_token, pining_source
     from scripts._provenance import git_provenance, require_clean_tree
@@ -442,7 +444,7 @@ def main() -> None:
                 ev = _download_first(gi_dir, gi_artifacts[gid], _GI_EV_TRIES, tok=tok, base=base, mid=gid)
                 gi = None
                 if ev is not None:
-                    gi = pd.read_parquet(ev) if str(ev).endswith(".parquet") else pd.read_csv(ev, low_memory=False)
+                    gi = read_parquet_file(ev) if str(ev).endswith(".parquet") else pd.read_csv(ev, low_memory=False)
                 if gi is not None:
                     pt = gi_possession_times(gi)
                     rows["first_possession_time"] = [
@@ -471,7 +473,7 @@ def main() -> None:
         token_inputs={"metric": "corner_validity", "schema": "corner-validity-3"},
         label="match",
     )
-    parts = [f for f in (pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys) if not f.empty]
+    parts = [f for f in read_shards(res) if not f.empty]
     samples = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     if not samples.empty:
         samples["season"] = samples["game_id"].map(lambda g: season_map.get(str(g)))
@@ -500,9 +502,7 @@ def main() -> None:
             label="match",
         )
         d_cols = ["init_x", "init_y", "kick_x", "kick_y"]
-        d_parts = [
-            f for f in (pd.read_parquet(shard_path(d_res.shard_dir, k)) for k in d_res.shard_keys) if not f.empty
-        ]
+        d_parts = [f for f in read_shards(d_res) if not f.empty]
         div = pd.concat(d_parts, ignore_index=True) if d_parts else pd.DataFrame(columns=d_cols)
         if not div.empty:
             verdicts["sb360_init_divergence"] = sb360_init_divergence(

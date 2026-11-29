@@ -673,7 +673,7 @@ def _tf19_block(ctx, inp, model, shipped, candidates) -> dict:
     ablation, the CV-held-out permutation importance and the TF-19 substitution probe on the held-out cohort."""
     import tempfile
 
-    from scripts._parquet_bytes import frame_from_parquet_bytes
+    from scripts._parquet_bytes import read_parquet_file
     from scripts._stages import materialize_fileset
     from silly_kicks.tracking import _xcross_eval as ev
 
@@ -696,8 +696,8 @@ def _tf19_block(ctx, inp, model, shipped, candidates) -> dict:
                 "deliverable). Check --probe-dataset / --probe-providers. Refusing to ship a spurious "
                 "tf19_ready=False."
             )
-        pf = frame_from_parquet_bytes((ps / "frames.parquet").read_bytes())
-        pa = frame_from_parquet_bytes((ps / "actions.parquet").read_bytes())
+        pf = read_parquet_file(ps / "frames.parquet")
+        pa = read_parquet_file(ps / "actions.parquet")
         probe_meta = json.loads((ps / "meta.json").read_text(encoding="utf-8"))
     run_paired = cfg["run_paired"]
     phome = probe_meta["home_team_id"]

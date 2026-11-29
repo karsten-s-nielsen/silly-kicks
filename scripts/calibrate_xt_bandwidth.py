@@ -29,6 +29,7 @@ from ruthless import InProcessBackend, render_json, render_summary_md
 from ruthless.strategies.optuna_ import OptunaStrategy
 
 import silly_kicks
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.calibration._spaces import grid_from_str, xt_bandwidth_config
 from silly_kicks.calibration._xt_bandwidth_objective import XtBandwidthObjective
 
@@ -294,7 +295,7 @@ def _assemble_corpus(args) -> pd.DataFrame:
         # returned ['idsse:M2', 'skillcorner:m1']. `shard_keys`, not `keys`: an excluded key has a
         # `.excluded.json` marker and no parquet, so it would FileNotFoundError here.
         shards = [shard_path(res.shard_dir, k) for k in res.shard_keys]
-        frames = [f for f in (pd.read_parquet(s) for s in shards) if len(f)]
+        frames = [f for f in (read_parquet_file(s) for s in shards) if len(f)]
         combined = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
         # Re-applied to the COMBINED frame. Per-match shards may carry different column subsets and
         # `concat` unions them in first-seen order; projecting again restores `_CORPUS_COLS` order

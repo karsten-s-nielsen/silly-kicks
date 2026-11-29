@@ -26,6 +26,7 @@ from typing import Literal
 
 import pandas as pd
 
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.coordination import (
     COORD_WINDOW_COLUMNS,
     COORDINATION_CLUSTER_PLAYER_COLUMNS,
@@ -321,12 +322,12 @@ def write_worker_partial(dest, name: str, res, prov, timer, *, tag: str, extra: 
     ``manifest_<name>.<tag>.json`` naming exactly what it was handed (``listed``) and what became of each key
     (``produced`` / ``excluded_keys`` / ``failed_keys``) -- the evidence :func:`combine_workers` proves completeness
     from. Returns the share."""
-    from scripts._driver import shard_path
+    from scripts._driver import read_shards
     from scripts._partition import write_table_atomically
 
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
-    parts = [pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys]
+    parts = read_shards(res)
     non_empty = [f for f in parts if len(f)]
     share = pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
     write_table_atomically(share, dest / f"{name}.{tag}.parquet", tag=tag)
@@ -373,7 +374,7 @@ def write_worker_partial_by_variant(
     for variant in variants:
         parts: list[pd.DataFrame] = []
         for k in res.shard_keys:
-            df = pd.read_parquet(shard_path(res.shard_dir, k))
+            df = read_parquet_file(shard_path(res.shard_dir, k))
             sub = df[df["variant"] == variant] if len(df) else df
             if len(sub):
                 parts.append(sub.reset_index(drop=True))
@@ -493,7 +494,7 @@ def combine_workers(
         # reduce-memory (rev 3): string cols -> shared sorted CategoricalDtype, concat stays categorical.
         table = _read_concat_categorical(paths)
     else:
-        shares = [pd.read_parquet(p) for p in paths]
+        shares = [read_parquet_file(p) for p in paths]
         non_empty = [s for s in shares if len(s)]
         table = pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
     order = [c for c in _ORDER_COLUMNS if c in table.columns]

@@ -78,9 +78,9 @@ def load_design_matrix(
         mm = np.load(path / "X.npy", mmap_mode="r")
         X = pd.DataFrame(mm, columns=meta["columns"], copy=False)
     else:
-        from scripts._parquet_bytes import frame_from_parquet_bytes
+        from scripts._parquet_bytes import read_parquet_file
 
-        X = frame_from_parquet_bytes((path / "X.parquet").read_bytes())
+        X = read_parquet_file(path / "X.parquet")
         X = X[meta["columns"]]  # restore column order
     y = np.load(path / "y.npy", allow_pickle=False)
     groups = np.load(path / "groups.npy", allow_pickle=False)

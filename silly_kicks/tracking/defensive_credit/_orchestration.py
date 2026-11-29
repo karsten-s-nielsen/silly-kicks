@@ -24,25 +24,26 @@ from ._line_break_signal import precompute_line_break_between_lines
 from ._params import DEFENSIVE_CREDIT_RULES, RULE_FAILED_MARKING_THROUGH_BALL, DefensiveCreditParams
 from ._rules import RULE_REGISTRY, CreditRow, RuleContext
 
-_LONG_COLS = [
-    "game_id",
-    "period_id",
-    "action_id",
-    "player_id",
-    "team_id",
-    "rule",
-    "signed_value",
-    "anchor_type",
-    "frame_id",
-    "sizing",
-    "resolution",
-    # Task 6 (ADR-077), appended ADDITIVELY at the END: the per-credit resolution ANCHOR (action-LTR)
-    # + box-aware search radius the FOV companion rebuilds each credit's region from. NaN on the
-    # event-resolved anchor_actor rows; region_radius NaN on the lane corridor rows.
-    "origin_x",
-    "origin_y",
-    "region_radius",
-]
+#: The long form's declared columns and dtypes, applied in one step to every result (rows or none): the dtypes do not
+#: depend on which rules fired, on the number of games or on the input id kinds. Ids are ``object`` (they keep the
+#: value and kind of their source row). The last three columns (ADR-077) are the per-credit resolution anchor
+#: (action-LTR) and the box-aware search radius the FOV companion rebuilds each credit's region from.
+_LONG_COLUMNS: dict[str, str] = {
+    "game_id": "object",
+    "period_id": "int64",
+    "action_id": "object",
+    "player_id": "object",
+    "team_id": "object",
+    "rule": "object",
+    "signed_value": "float64",
+    "anchor_type": "object",
+    "frame_id": "Int64",
+    "sizing": "object",
+    "resolution": "object",
+    "origin_x": "float64",
+    "origin_y": "float64",
+    "region_radius": "float64",
+}
 
 _SHOT_TYPE = spadlconfig.actiontype_id["shot"]
 _GOAL_RESULT = spadlconfig.result_id["success"]
@@ -89,7 +90,8 @@ def compute_defensive_credits(
     links: pd.DataFrame | None = None,
     params: DefensiveCreditParams | None = None,
 ) -> pd.DataFrame:
-    """Long-form: one row per (triggering action, credited player, rule). Pure.
+    """Long-form: one row per (triggering action, credited player, rule). Pure. Each column has one declared dtype
+    (``_LONG_COLUMNS``; the ids are ``object``), whatever the rows, the number of games or the input id kinds.
 
     Examples
     --------
@@ -199,27 +201,10 @@ def _credit_rows_one_game(
 
 def _to_long_form(rows: list[CreditRow], act: pd.DataFrame) -> pd.DataFrame:
     if not rows:
-        return _empty_long_form(act)
-    df = pd.DataFrame([r.__dict__ for r in rows])  # 9 fields; period_id is NOT per-credit -> merge it
-    pid = act[["action_id", "period_id"]].drop_duplicates("action_id")
-    df = df.merge(pid, on="action_id", how="left")
-    df = df[_LONG_COLS]  # reorder to the canonical schema (period_id now present via the merge)
-    df["signed_value"] = df["signed_value"].astype("float64")
-    df["frame_id"] = df["frame_id"].astype("Int64")
-    df["period_id"] = df["period_id"].astype("int64")
-    for c in ("origin_x", "origin_y", "region_radius"):  # Task 6 region-anchor columns
-        df[c] = df[c].astype("float64")
-    return df.reset_index(drop=True)
-
-
-def _empty_long_form(act: pd.DataFrame) -> pd.DataFrame:
-    empty = {c: pd.Series([], dtype="object") for c in _LONG_COLS}  # resolution stays object
-    empty["signed_value"] = pd.Series([], dtype="float64")
-    empty["frame_id"] = pd.Series([], dtype="Int64")
-    empty["period_id"] = pd.Series([], dtype="int64")
-    for c in ("origin_x", "origin_y", "region_radius"):
-        empty[c] = pd.Series([], dtype="float64")
-    return pd.DataFrame(empty)
+        return pd.DataFrame(columns=list(_LONG_COLUMNS)).astype(_LONG_COLUMNS)
+    df = pd.DataFrame([r.__dict__ for r in rows])  # period_id is NOT per-credit -> merge it
+    df = df.merge(act[["action_id", "period_id"]].drop_duplicates("action_id"), on="action_id", how="left")
+    return df[list(_LONG_COLUMNS)].astype(_LONG_COLUMNS).reset_index(drop=True)  # a missing column raises
 
 
 def _aggregate_defensive_credit(
