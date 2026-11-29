@@ -30,6 +30,8 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
+from scripts._parquet_bytes import read_parquet_file
+
 
 class EvalDataUnavailableError(RuntimeError):
     """The real head-to-head eval corpus is not reachable here (fail-loud; never synthetic in the job)."""
@@ -455,7 +457,7 @@ def _eval_from_rows(name: str, path: Path, feature_set: str) -> dict:
     if name not in _ROW_TRAINERS:
         raise EvalDataUnavailableError(f"{name}: no extract-row eval")
     names = import_module(_ROW_TRAINERS[name])._feature_names(feature_set)
-    rows = pd.read_parquet(path)
+    rows = read_parquet_file(path)
     return {
         "features": rows[names].reset_index(drop=True),
         "y": rows["_y"].to_numpy(int),
@@ -592,13 +594,13 @@ def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> d
 
     feats_list, true_list, groups = [], [], []
     for f in shards:
-        frames = pd.read_parquet(f)
+        frames = read_parquet_file(f)
         gid = str(frames["game_id"].iloc[0])
         hid = _home_for(gid, home)
         if hid is None:
             continue
         apath = actions_dir / f.name
-        actions = pd.read_parquet(apath) if apath.exists() else None
+        actions = read_parquet_file(apath) if apath.exists() else None
         feats, labs, _meta = prepare_ghost_gk_training_data(
             frames,
             home_team_id=hid,
@@ -639,14 +641,14 @@ def _owner_eval_classifier(shards, home, actions_dir, prepare, feature_set: str 
     (26-feat position_only vs 27-feat faithful); xgboost ``predict_proba`` is strict on feature names."""
     feats_list, y_list, groups = [], [], []
     for f in shards:
-        frames = pd.read_parquet(f)
+        frames = read_parquet_file(f)
         gid = str(frames["game_id"].iloc[0])
         hid = _home_for(gid, home)
         apath = actions_dir / f.name
         if hid is None or not apath.exists():
             continue
         feats, labels, grp = prepare(
-            frames, _with_type_name(pd.read_parquet(apath)), home_team_id=hid, feature_set=feature_set
+            frames, _with_type_name(read_parquet_file(apath)), home_team_id=hid, feature_set=feature_set
         )
         if len(feats) == 0:
             continue
@@ -679,13 +681,13 @@ def _owner_eval_ghost_outfield(shards, home, actions_dir) -> dict:
 
     parts, true_list, groups = [], [], []
     for f in shards:
-        frames = pd.read_parquet(f)
+        frames = read_parquet_file(f)
         gid = str(frames["game_id"].iloc[0])
         hid = _home_for(gid, home)
         if hid is None:
             continue
         apath = actions_dir / f.name
-        actions = pd.read_parquet(apath) if apath.exists() else None
+        actions = read_parquet_file(apath) if apath.exists() else None
         data = extract_match(frames, actions, "faithful", home_team_id=hid, subsample_fps=1.0)
         if data is None or len(data) == 0:
             continue
@@ -710,7 +712,7 @@ def _owner_eval_receiver(shards, home, actions_dir) -> dict:
         if not apath.exists():
             continue
         rows = extract_candidate_rows(
-            pd.read_parquet(apath), pd.read_parquet(f), feature_set="public", labeling_strategy="id"
+            read_parquet_file(apath), read_parquet_file(f), feature_set="public", labeling_strategy="id"
         )
         if len(rows):
             parts.append(rows)

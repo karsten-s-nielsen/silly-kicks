@@ -28,6 +28,7 @@ from ruthless import InProcessBackend, render_json, render_summary_md
 from ruthless.strategies.optuna_ import OptunaStrategy
 
 import silly_kicks
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.calibration import stage1_config, stage2_config
 from silly_kicks.calibration._carrier_objective import CarrierAccuracyObjective
 from silly_kicks.calibration._vaep_brier_objective import AugmentedVaepBrierObjective
@@ -274,7 +275,7 @@ def _load_xt_corpus_pining(args, calib_ids) -> tuple[pd.DataFrame, set[str]]:
     # actions is not in the corpus in the sense that check is about.
     parts, corpus_ids = [], set()
     for k in res.shard_keys:
-        frame = pd.read_parquet(shard_path(res.shard_dir, k))
+        frame = read_parquet_file(shard_path(res.shard_dir, k))
         if len(frame):
             parts.append(frame)
             corpus_ids.add(k.split("__", 1)[1])

@@ -135,12 +135,12 @@ carrier scene really exercises offside and the out-of-order scene really mispair
 every other job. It runs in parallel, off the critical path.
 
 **Claims about a gate's behaviour must quote the assertion body, not its registration.**
-A gate's registry (`ENTRIES`, `PURITY_ENTRIES`, `AGGREGATORS`, `_PUBLIC_MODULE_FILES`,
-`_EXHAUSTIVE_EMITTED`) tells you *whether* a helper is exercised — never *what is asserted
+A gate's registry (`ENTRIES`, `PURITY_ENTRIES`, `AGGREGATORS` -- computed from `tests/tracking/_add_star_catalogue.py`
+-- `_PUBLIC_MODULE_FILES`, `_EXHAUSTIVE_EMITTED`) tells you *whether* a helper is exercised — never *what is asserted
 about it*. Two PR-S119 review errors came from this, one on each side: a reviewer read the
 liveness gate's registration and concluded a partially-`pd.NA` column would fail, when
-`tests/tracking/test_aggregator_column_liveness.py:416` asserts only
-`not out[c].notna().any()` (100%-null), and `:448`'s non-constant check is
+`test_aggregator_columns_live` asserts only
+`not out[c].notna().any()` (100%-null), and its non-constant check is
 float-dtype-gated so non-numeric columns are exempt entirely; and a plan asserted the
 synthetic reachability grid was exactly y-symmetric and that symmetrizing it would cost
 "≤ 1 ulp", when neither had been run (measured: 4.44e-16 across 3752/6400 cells). Same

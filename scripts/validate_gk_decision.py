@@ -35,6 +35,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts._parquet_bytes import read_parquet_file
 from scripts._reliability import icc1  # repo root joined sys.path just above
 
 _RNG = np.random.default_rng(20260912)
@@ -327,7 +328,7 @@ def load_gi_match(ref, *, token, cache_dir):
         raise RuntimeError(
             f"skillcorner {ref.match_id}: GI events/metadata resolved in the manifest but did not download"
         )
-    gi = pd.read_parquet(ev_path) if ev_path.suffix == ".parquet" else pd.read_csv(ev_path, low_memory=False)
+    gi = read_parquet_file(ev_path) if ev_path.suffix == ".parquet" else pd.read_csv(ev_path, low_memory=False)
     meta = json.loads(md_path.read_text(encoding="utf-8"))
     return ref.match_id, gi, _gk_ids_from_meta(meta)
 
@@ -412,9 +413,9 @@ def _per_keeper_match(samples: pd.DataFrame, value_col: str) -> pd.DataFrame:
 def _combine_shards(res) -> pd.DataFrame:
     """Concat a pass's per-match shards, reading from ``shard_keys`` (a marker-only excluded key has no
     parquet, ADR-052 D13/interp 11) and dropping empties."""
-    from scripts._driver import shard_path
+    from scripts._driver import read_shards
 
-    parts = [f for f in (pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys) if not f.empty]
+    parts = [f for f in read_shards(res) if not f.empty]
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
 

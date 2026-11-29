@@ -169,7 +169,7 @@ def _aggregate(long: pd.DataFrame, counters: dict, *, n_matches: int, providers,
 def run(out, *, providers=None, match_ids=None, provenance=None, cache_dir=None, source=None) -> dict:
     """Validate ball-contact detection and write the memo. ``source=(refs, load)`` injects a loader
     for tests (no network). ``run`` is called directly by tests; enforcement lives in ``main``."""
-    from scripts._driver import for_each, shard_path
+    from scripts._driver import for_each, read_shards
     from scripts._provenance import git_provenance
 
     prov_run = provenance or git_provenance()
@@ -211,7 +211,7 @@ def run(out, *, providers=None, match_ids=None, provenance=None, cache_dir=None,
     if res.failures:
         raise RuntimeError(f"ball-contact validation failures: {res.failures}")
 
-    parts = [pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys]
+    parts = read_shards(res)
     long = (
         pd.concat(parts, ignore_index=True)
         if parts

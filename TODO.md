@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.145.0: tracking batch seams, multi-game linking, team-relative shape-graph labels, DFL event derivation (ADR-137).** Pitch control and shape graphs gain batch calls (`compute_pitch_control_batch_from_index`, `compute_shape_graphs`) that are bit-identical to the per-frame calls. The linkers link within each (game, period) and stamp each pointer with `action_row` and `action_fingerprint`; every `links=` acceptor checks them. `infer_positions` lateral labels are team-relative: for a team that attacks +x, L and R swap (the W5.7 role gate on the 20 public SkillCorner matches passed). The DFL parser runs on a public event contract, and `silly_kicks.backends` reports the numba backend. Values change only for the input classes in the CHANGELOG's approved list. Detail in [CHANGELOG.md](CHANGELOG.md).
+**Current — 4.146.0: one catalogue for the tracking `add_*` gates, a declared defensive-credit long form, parquet reads through the helper.** The liveness, purity and id-dtype gates read one case catalogue (`tests/tracking/_add_star_catalogue.py`). `compute_defensive_credits` returns one declared dtype per column (the ids and the string columns are `object`; values are unchanged). Every `pandas.read_parquet` call of a script decodes from Arrow-owned memory, and the DAS reference interpreter gets a parquet engine. Detail in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

@@ -127,6 +127,8 @@ def _upstream_provenance(table_path: str, *, allow_dirty: bool) -> dict:
 
 
 def main() -> None:
+    from scripts._parquet_bytes import read_parquet_file
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", required=True)
     ap.add_argument("--providers", default="gradientsports")
@@ -180,11 +182,11 @@ def main() -> None:
         # The corpus pass is a SEPARATE, shardable, resumable, partitionable driver. Consuming its
         # output here means a crash in the analysis below costs seconds to retry, not another
         # corpus walk -- which is exactly what was lost the first time this ran.
-        spells = pd.read_parquet(args.spells)
+        spells = read_parquet_file(args.spells)
     else:
         # Imported HERE, not at the top: the `--spells` path must not require the pining loader (or
         # its credentials) merely to re-run the cheap analysis on an already-built table.
-        from scripts._driver import for_each, shard_path
+        from scripts._driver import for_each, read_shards
         from scripts._loader_pining import pining_source, resolve_cache_dir
         from silly_kicks.causal import build_opportunities, layer2_config
         from silly_kicks.causal._confounders import join_layer2_confounders
@@ -235,7 +237,7 @@ def main() -> None:
         # Combined from THIS PASS'S keys, not `_driver.reconcile`: this driver has no partition
         # surface (no --match-ids-json, no worker tag), so a whole-generation read would fold in
         # matches from a wider earlier run over the same --out. See `reconcile`'s docstring.
-        parts = [f for f in (pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys) if len(f)]
+        parts = [f for f in read_shards(res) if len(f)]
         spells = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     X = build_design_matrix(spells, LAYER2_CONFOUNDERS)
     Z = spells["Z"].to_numpy(dtype=int)
@@ -284,7 +286,7 @@ def main() -> None:
     # ONCE and PERSISTED, and this script consumes the table rather than recomputing it per anchor.
     icc = None
     if args.arm_values:
-        av = pd.read_parquet(args.arm_values)
+        av = read_parquet_file(args.arm_values)
         for col in ("arm_value", "keeper_key", "game_id"):
             if col not in av.columns:
                 raise ValueError(f"--arm-values table missing required column {col!r}")

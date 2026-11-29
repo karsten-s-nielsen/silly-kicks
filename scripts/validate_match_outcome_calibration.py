@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._parquet_bytes import read_parquet_file
 from scripts.train_match_outcome_dependence import fit_rho
 from silly_kicks.id_compat import ids_match
 from silly_kicks.match_outcome import MatchOutcomeParams, apply_dependence, goal_count_pmf
@@ -392,7 +393,7 @@ def main() -> None:
         token_inputs={"metric": "match_outcome_calibration_stats", "schema": _STATS_SHARD_SCHEMA_VERSION},
         label="match",
     )
-    stats_shards = [pd.read_parquet(s) for s in sorted(stats_res.shard_dir.glob("*.parquet"))]
+    stats_shards = [read_parquet_file(s) for s in sorted(stats_res.shard_dir.glob("*.parquet"))]
     by_game, cv_matches = stats_from_shards(stats_shards)
 
     # Phase 2: per-fold rho (grouped by game_id, evaluated held-out; NEVER the bundled weights).
@@ -417,7 +418,7 @@ def main() -> None:
         label="match",
     )
 
-    shards = [pd.read_parquet(s) for s in sorted(res.shard_dir.glob("*.parquet"))]
+    shards = [read_parquet_file(s) for s in sorted(res.shard_dir.glob("*.parquet"))]
     summary = reduce_calibration(shards)
 
     out = {

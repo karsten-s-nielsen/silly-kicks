@@ -14,6 +14,7 @@ import argparse
 from pathlib import Path
 
 import pandas as pd
+from _parquet_bytes import read_parquet_file
 
 
 def main() -> None:
@@ -32,8 +33,8 @@ def main() -> None:
 
     noop, changed, period5 = [], [], []
     for name in common:
-        b = pd.read_parquet(base_dir / name)
-        t = pd.read_parquet(tree_dir / name)
+        b = read_parquet_file(base_dir / name)
+        t = read_parquet_file(tree_dir / name)
         if 5 in set(b["period_id"].dropna().astype(int).unique()):
             period5.append(name)
 

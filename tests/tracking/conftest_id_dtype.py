@@ -5,13 +5,11 @@
 public `add_*` exports so the meta-assertion (B3) catches an aggregator added but not wired in.
 """
 
-import functools
-
-import numpy as np
 import pandas as pd
 
 import silly_kicks.keeper_identity as _keeper_identity_mod
 from silly_kicks.tracking import features as F
+from tests.tracking._add_star_catalogue import ID_DTYPE_EXEMPT, id_dtype_aggregators
 
 
 def make_actions() -> pd.DataFrame:
@@ -105,152 +103,9 @@ def _frow(pid, team, gk, x, y, t, t_a, *, is_ball=False):
     )
 
 
-@functools.cache
-def _xt():
-    # Any VALID fitted xT suffices -- the gate asserts dtype-invariance with a shared artifact,
-    # so this is NOT required to track tests/conftest.py::fitted_xt. Built LAZILY so an xT-API
-    # problem breaks only the two influence tests, not collection of the whole gate.
-    from silly_kicks.xthreat import ExpectedThreat
-
-    xt = ExpectedThreat(l=16, w=12)
-    xt.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-    return xt
-
-
-def _named(fn, name):
-    fn.__name__ = name
-    return fn
-
-
-def _a(fn, name, **extra):  # no home_team_id (teams resolved from id columns internally)
-    """Aggregators that take no ``home_team_id``.
-
-    Two populations share this constructor, and the distinction matters when reading a green
-    result. The original members never had the parameter -- teams are resolved from the id
-    COLUMNS. The ADR-051 D3 members (``add_defensive_line``, ``add_packing``,
-    ``add_structural_pass``, ``add_line_break`` in both methods, ``add_off_ball_context``) had it
-    REMOVED in 4.80.0 and now resolve DIRECTION from ``frames`` -- via the goal map or via
-    ``acting_team_attacks_rtl``. Either way the resolution reads the same ``frames`` this gate
-    permutes, so it stays ON the gate's axis rather than beside it.
-
-    A THIRD population joined in the same release: ``add_team_shape``, ``add_shape_graph`` and
-    ``add_obso`` never READ the parameter at all -- they had already been re-keyed onto
-    ``acting_team_attacks_rtl`` by ADR-028/041 and were left carrying a dead argument. For those
-    the removal is signature-only and moves no value; they are here because the parameter is
-    gone, not because anything about their resolution changed.
-
-    The lambda still accepts ``home_team_id`` and ignores it: the gate's third permutation axis
-    is structural, and dropping the parameter here would change the call shape for every entry.
-    """
-    return _named(lambda a, f, home_team_id: fn(a, f, **extra), name)
-
-
-def _ah(fn, name, **extra):  # keyword-only home_team_id
-    return _named(lambda a, f, home_team_id: fn(a, f, home_team_id=home_team_id, **extra), name)
-
-
-def _axh(fn, name):  # positional xt + keyword home_team_id (influence/cover-shadow family)
-    return _named(lambda a, f, home_team_id: fn(a, f, _xt(), home_team_id=home_team_id), name)
-
-
-def _axm(fn, name):  # positional xt, no home_team_id (direction derived from frames)
-    """The xt-taking aggregators after the re-key.
-
-    `goal_map` is left to DEFAULT (None), so the aggregator derives it from the same `frames`
-    this gate is permuting the id dtypes of. That is the point: the map is built from those
-    frames, so it is on the gate's axis rather than beside it -- injecting a pre-built map
-    would pin the goal ends outside the permutation and hide exactly the mis-resolution this
-    gate exists to catch.
-
-    ADR-051 D3 (4.80.0) added `add_player_influence`, which reaches the same place by the OTHER
-    mechanism: it takes no map at all and resolves direction through `acting_team_attacks_rtl`,
-    whose `(game_id, period_id, team_id)` merge against `frames` is precisely an id-dtype join.
-    So the call shape is identical and the reasoning above carries -- but note the axis it
-    exercises is the MERGE, not a map lookup, which is why a mismatched spelling now surfaces as
-    an all-<NA> flip rather than a silent all-False one.
-
-    ``add_xt_gk`` also moved here in 4.80.0, for the third reason above rather than either of
-    these two: its ``home_team_id`` was DEAD (kept "for GK-feature-family signature parity",
-    a rationale ADR-055 invalidated when it re-keyed two of that family). xT-GK scores on
-    LTR-normalized SPADL coordinates and consults no direction input at all, so this entry
-    exercises the actions/frames id axes only -- which is what it exercised before, the
-    difference being that the third axis is no longer pretended.
-    """
-    return _named(lambda a, f, home_team_id: fn(a, f, _xt()), name)
-
-
-def _das(a, f):
-    """add_das with its contract column supplied, IN THE SWEPT team-id dtype.
-
-    ``team_in_possession`` is not a TRACKING_FRAMES_COLUMNS field (production derives it via
-    ``derive_team_in_possession``), and this fixture's synthetic ball never resolves a carrier,
-    so the shared frames carry none. Broadcasting the frames' OWN first team id keeps the
-    possession value on whatever dtype the sweep is currently applying -- which is the whole
-    point: the acting team's id must reconcile against a frame-derived team id across dtypes.
-
-    Before ADR-043 narrowed the catch, add_das swallowed ``_validate_das_inputs``' missing-column
-    ValueError and returned all-NaN columns, so this gate compared all-NaN to all-NaN and was
-    VACUOUS for add_das. Supplying the column is what gives it teeth.
-    """
-    f = f.copy()
-    f["team_in_possession"] = f["team_id"].dropna().iloc[0]
-    return F.add_das(a, f)
-
-
-def _defensive_credit(a, f):
-    """add_defensive_credit with its xg/block/on-target contract columns supplied (P-2: no home_team_id).
-
-    The defending/attacking split resolves acting-team-vs-frame-team ids across the swept dtypes,
-    so this gate has teeth for the ADR-019 id-compat path (ids_differ in the aggregate)."""
-    a = a.copy()
-    a["xg"] = 0.2
-    a["shot_blocked"] = pd.array([pd.NA] * len(a), dtype="boolean")
-    a["cross_blocked"] = pd.array([pd.NA] * len(a), dtype="boolean")
-    a["shot_on_target_derived"] = pd.array([pd.NA] * len(a), dtype="boolean")
-    return F.add_defensive_credit(a, f, xg_column="xg", xt=_xt())
-
-
-AGGREGATORS = [
-    _a(F.add_action_context, "add_action_context"),
-    _a(F.add_actor_pre_window, "add_actor_pre_window"),
-    _named(lambda a, f, home_team_id: _das(a, f), "add_das"),
-    _named(lambda a, f, home_team_id: _defensive_credit(a, f), "add_defensive_credit"),
-    _a(F.add_elastic_sync, "add_elastic_sync"),
-    _a(F.add_obso, "add_obso"),
-    _a(F.add_pausa, "add_pausa"),
-    _a(F.add_pitch_control, "add_pitch_control"),
-    _named(lambda a, f, home_team_id: F.add_pre_shot_gk_angle(a, frames=f), "add_pre_shot_gk_angle"),
-    _a(F.add_pre_shot_gk_position, "add_pre_shot_gk_position"),
-    _a(F.add_press_commitment, "add_press_commitment"),
-    _a(F.add_pressure_on_actor, "add_pressure_on_actor"),
-    _a(F.add_shot_goalmouth, "add_shot_goalmouth"),
-    _a(F.add_space_creation, "add_space_creation"),
-    _a(F.add_defensive_line, "add_defensive_line", n=4),
-    _a(F.add_line_break, "add_line_break"),
-    _a(F.add_off_ball_context, "add_off_ball_context"),
-    _ah(F.add_off_ball_runs, "add_off_ball_runs"),
-    _a(F.add_packing, "add_packing"),
-    _a(F.add_shape_graph, "add_shape_graph"),
-    _a(F.add_structural_pass, "add_structural_pass"),
-    _a(F.add_team_shape, "add_team_shape"),
-    _ah(F.add_ghost_gk, "add_ghost_gk"),
-    _axm(F.add_cover_shadows, "add_cover_shadows"),
-    _axm(F.add_off_ball_run_values, "add_off_ball_run_values"),
-    _axm(F.add_gk_influence, "add_gk_influence"),
-    _axm(F.add_player_influence, "add_player_influence"),
-    # --- ALTERNATE-METHOD variants (Phase 2) -------------------------------------------
-    # The registrations above call DEFAULT arguments only, so a method-dispatched branch was
-    # never swept. That is not hypothetical: the ADR-027 defect lived in the Ward branch of
-    # `add_line_break` (a raw `t != action_team`, which both crashed on a NaN team and
-    # silently mis-computed the opponent on Int64-vs-string ids) and THIS GATE MISSED IT --
-    # the behavioural NaN-safety gate caught it instead. Naming convention `name[variant]`;
-    # the meta-assertion strips the suffix so a variant never substitutes for its base.
-    _a(F.add_line_break, "add_line_break[ward]", method="ward"),
-    _a(F.add_pitch_control, "add_pitch_control[voronoi]", method="voronoi"),
-    _a(F.add_pitch_control, "add_pitch_control[fernandez_bornn]", method="fernandez_bornn"),
-    _a(F.add_pressure_on_actor, "add_pressure_on_actor[bekkers_pi]", methods=("bekkers_pi",)),
-    _a(F.add_pressure_on_actor, "add_pressure_on_actor[link_zones]", methods=("link_zones",)),
-]
+# The swept aggregators, computed from the catalogue (tests/tracking/_add_star_catalogue.py): each takes the
+# gate signature `(actions, frames, home_team_id)`; a method variant is named `name[variant]`.
+AGGREGATORS = id_dtype_aggregators()
 
 
 # Public add_* surface -- the meta-assertion (B3) checks AGGREGATORS covers all LINKED ones.
@@ -271,16 +126,7 @@ REGISTERED_AGGREGATORS = _add_star_names(F) | _add_star_names(_keeper_identity_m
 # unaccounted public function rather than passing unnoticed.
 NON_LINKED_AGGREGATORS: dict[str, str] = {
     # "add_xxx": "reason it compares no action/frame/home_team ids",
-    "add_ball_contacts": (
-        "Links each action to the ball-contact table by TIME WINDOW (period_id + time_seconds), never "
-        "by an action-vs-frame player/team id, so this gate's permutation (which varies actions/frames/"
-        "home_team_id dtypes) reaches no such comparison. Its only id-scalar is `first_contact_in_window`'s "
-        "`period_id` -- a PERIOD NUMBER, not an entity id (classified NOT_INVARIANT in "
-        "tests/invariants/test_public_id_scalar_registry.py). The emitted `first_contact_player_id` is an "
-        "OUTPUT id column (excluded by `_is_id_col` from the value comparison), and detect_ball_contacts "
-        "attributes contacts to frame player ids positionally within a frame (no caller-supplied id axis). "
-        "Dtype-robustness of the contacts table itself is covered by tests/tracking/test_ball_contact.py."
-    ),
+    **ID_DTYPE_EXEMPT,  # the catalogue's reasons: add_ball_contacts, add_visible_area_coverage
     "add_defending_gk_player_id": (
         "Takes NO frames -- its second positional is a keeper_map, not a frames DataFrame -- so this "
         "gate's permutation (which varies actions/frames/home_team_id dtypes) reaches no action-vs-"
@@ -294,16 +140,5 @@ NON_LINKED_AGGREGATORS: dict[str, str] = {
         "test_roster_keys_match_across_id_dtypes_via_id_compat (int AND string roster keys both "
         "resolve). The enumerated id-scalar registry cross-check does not flag it: it has no id-scalar "
         "(`*_id`) parameter."
-    ),
-    "add_visible_area_coverage": (
-        "Takes NO frames -- inspect.signature is (actions, *, visible_area, links) -- so there is no "
-        "action-vs-frame id comparison for THIS gate's permutation (which varies actions/frames/"
-        "home_team_id dtypes) to reach, and no home_team_id either. It does have an id join, and "
-        "an earlier version of this note wrongly called it same-source: `action_id` arrives from "
-        "THREE places -- the caller's `actions`, the provider port's `visible_area`, and `links` -- "
-        "and a dtype skew between them silently reported `no_polygon` for every row (measured). "
-        "That is fixed (the join canonicalizes) and covered by its OWN gate, "
-        "tests/tracking/test_visibility.py::test_the_action_id_JOIN_is_dtype_invariant, which "
-        "permutes the join dtypes directly -- the axis this gate does not have."
     ),
 }

@@ -72,6 +72,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).parent))
 from _loader_pining import _base_url, _list_matches, _resolve_token, pining_source, resolve_cache_dir
 
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.id_compat import ids_match, same_id
 
 _SB_COMPETITION_ID = 43  # FIFA World Cup
@@ -800,7 +801,7 @@ def run(
     debug_store: dict[tuple[str, int], dict] = {}
     seen_vocab: set = set()
     for k in res.shard_keys:
-        shard = pd.read_parquet(shard_path(res.shard_dir, k))
+        shard = read_parquet_file(shard_path(res.shard_dir, k))
         for rec in shard.to_dict("records"):
             bundle = json.loads(rec["payload"])
             mid = rec["match_id"]

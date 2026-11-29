@@ -2,9 +2,8 @@
 
 Every in-memory parquet read of ``scripts/`` goes through here (`tests/scripts/test_parquet_bytes.py` scans for
 another): a staged-dataset file (`_driver_sources.read_dataset_parquet`), a stage result (`_stages.read_listed`),
-the visibility fallback (`_corpus_visibility`), and the local files the two trainers read
-(`_corpus_mmap.load_design_matrix`, the probe reads of `train_xcross_attempt._tf19_block`), because pandas opens a
-local path as a Python file object.
+the visibility fallback (`_corpus_visibility`), and every local parquet file a script reads (`read_parquet_file`;
+`_driver.read_shards`), because pandas opens a local path as a Python file object.
 
 Why an Arrow-owned copy. pyarrow's dataset reader (`pyarrow.parquet.read_table`, and `pandas.read_parquet` through
 it) decodes the row groups on Arrow's CPU pool, also with ``use_threads=False``. A pool thread can drop the last
@@ -28,6 +27,7 @@ in-memory file needs no read coalescing on Arrow's IO pool; the values are the s
 
 from __future__ import annotations
 
+import pathlib
 from collections.abc import Sequence
 
 import pandas as pd
@@ -42,9 +42,15 @@ def _arrow_owned(data: bytes):
     return pa.BufferReader(buf)
 
 
-def frame_from_parquet_bytes(data: bytes) -> pd.DataFrame:
+def frame_from_parquet_bytes(data: bytes, columns: Sequence[str] | None = None) -> pd.DataFrame:
     """The parquet file ``data`` as a DataFrame (what `pandas.read_parquet` gives), decoded from Arrow memory."""
-    return pd.read_parquet(_arrow_owned(data), use_threads=False, pre_buffer=False)
+    cols = None if columns is None else list(columns)
+    return pd.read_parquet(_arrow_owned(data), columns=cols, use_threads=False, pre_buffer=False)
+
+
+def read_parquet_file(path, columns: Sequence[str] | None = None) -> pd.DataFrame:
+    """The local parquet file ``path``, read whole into memory and decoded as `frame_from_parquet_bytes` decodes."""
+    return frame_from_parquet_bytes(pathlib.Path(path).read_bytes(), columns)
 
 
 def table_from_parquet_bytes(data: bytes, columns: Sequence[str]):

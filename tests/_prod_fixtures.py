@@ -16,7 +16,7 @@ import pandas as pd
 
 from silly_kicks.tracking.schema import TRACKING_FRAMES_COLUMNS
 from silly_kicks.vaep.feature_framework import gamestates
-from tests.tracking.test_aggregator_column_liveness import make_actions, make_frames
+from tests.tracking._add_star_catalogue import make_actions, make_frames
 
 FIELD_LENGTH = 105.0
 FIELD_WIDTH = 68.0

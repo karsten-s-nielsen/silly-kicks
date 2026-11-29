@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from scripts._parquet_bytes import read_parquet_file
 
 #: END-FREE, leakage-safe input columns a candidate feature-builder may read (spec sec 6.4). NEVER
 #: end_x/end_y (target leakage) NOR result_id (the label).
@@ -158,7 +159,9 @@ def main() -> None:
         label="match",
     )
     shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    pooled = pd.concat([pd.read_parquet(s) for s in shard_files], ignore_index=True) if shard_files else pd.DataFrame()
+    pooled = (
+        pd.concat([read_parquet_file(s) for s in shard_files], ignore_index=True) if shard_files else pd.DataFrame()
+    )
     if not len(pooled):
         raise SystemExit("no rows collected from the corpus; nothing to evolve")
 

@@ -40,6 +40,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._parquet_bytes import read_parquet_file
 
 # --- Claim-gate constants (registered; mirror validate_xcross_causal.py) -------------------
 _OVERLAP_MIN = 0.5  # min fraction of treated inside the control PS range to claim common support
@@ -411,7 +412,7 @@ def _generation_dir(out: Path) -> Path:
 def load_shards(out: Path) -> pd.DataFrame:
     """Every shard of the CURRENT generation under ``out``, concatenated. Empty when none exist."""
     shards = sorted(_generation_dir(Path(out)).glob("*.parquet"))
-    parts = [pd.read_parquet(s) for s in shards]
+    parts = [read_parquet_file(s) for s in shards]
     parts = [p for p in parts if len(p)]
     return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 

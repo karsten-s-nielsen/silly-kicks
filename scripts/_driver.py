@@ -292,6 +292,13 @@ def shard_select(seq, index, n):
     return list(seq)[index::n]
 
 
+def read_shards(result):
+    """The shards of a `for_each` result, in ``shard_keys`` order (an empty frame for an item that produced nothing)."""
+    from scripts._parquet_bytes import read_parquet_file
+
+    return [read_parquet_file(shard_path(result.shard_dir, k)) for k in result.shard_keys]
+
+
 def write_shard(path, frame, *, tag: str) -> None:
     """Write one item's result, atomically. A ``None`` or empty frame STILL writes a file.
 
@@ -542,10 +549,11 @@ def reconcile(generation, combined_path, *, tag: str):
     """
     import pandas as pd
 
+    from scripts._parquet_bytes import read_parquet_file
     from scripts._partition import write_table_atomically
 
     shards = sorted(pathlib.Path(generation).glob("*.parquet"))
-    frames = [pd.read_parquet(s) for s in shards]
+    frames = [read_parquet_file(s) for s in shards]
     non_empty = [f for f in frames if len(f)]
     combined = pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
     if len(combined):
@@ -897,7 +905,7 @@ def cohort_cache(path, *, build):
 
     ``path=None`` is a pure passthrough, so a caller that does not opt in behaves exactly as before.
     """
-    import pandas as pd
+    from scripts._parquet_bytes import read_parquet_file
 
     if path is None:
         return build()
@@ -906,7 +914,7 @@ def cohort_cache(path, *, build):
         # Before the multi-minute load, not after it: pandas only raises at to_parquet time.
         raise ValueError("--cohort-cache requires a parquet engine: pip install pyarrow")
     if path.exists():
-        return pd.read_parquet(path)
+        return read_parquet_file(path)
     df = build()
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(path, index=False)

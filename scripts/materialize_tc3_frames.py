@@ -37,6 +37,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._driver import for_each, join_key
+from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
 from silly_kicks.tracking._provider_visibility import (
     _DETECTION_AWARE_PROVIDERS,
@@ -131,7 +132,7 @@ def preflight_reference_parity(
     `_loader_pining_to_cache.py` writes), so there is no new flag and no ordering assumption left to
     break.
     """
-    reference = pd.read_parquet(reference_path)
+    reference = read_parquet_file(reference_path)
     if "source_provider" not in reference.columns:
         raise SystemExit(f"{reference_path}: no `source_provider` column; cannot identify its match")
     provider = str(reference["source_provider"].dropna().iloc[0])

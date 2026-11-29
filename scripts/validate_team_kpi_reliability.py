@@ -45,6 +45,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts._parquet_bytes import read_parquet_file
 from scripts._reliability import (  # repo root joined sys.path just above
     _COMPARABILITY_ICC_TOL,
     _MIN_TEAMS,
@@ -359,7 +360,9 @@ def main() -> None:
         label="match",
     )
     shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    samples = pd.concat([pd.read_parquet(s) for s in shard_files], ignore_index=True) if shard_files else pd.DataFrame()
+    samples = (
+        pd.concat([read_parquet_file(s) for s in shard_files], ignore_index=True) if shard_files else pd.DataFrame()
+    )
     verdicts = {
         "reliability": reduce_reliability(samples, list(TEAM_KPI_METRIC_COLUMNS)),
         "possession_ground_truth": reduce_possession_ground_truth(samples),

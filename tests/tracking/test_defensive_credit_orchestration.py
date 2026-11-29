@@ -93,6 +93,53 @@ def test_no_defender_no_row(fitted_xt):
     assert out.empty
 
 
+# The declared long form, spelled out here so that a change of one declared dtype in the library turns the test red.
+_DECLARED = dict.fromkeys(["game_id", "action_id", "player_id", "team_id", "rule", "anchor_type", "sizing"], "object")
+_DECLARED |= {"period_id": "int64", "resolution": "object", "signed_value": "float64", "frame_id": "Int64"}
+_DECLARED |= dict.fromkeys(["origin_x", "origin_y", "region_radius"], "float64")
+
+
+def _game(game, act_kind, frm_kind, rows) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """One game whose credit rows are `rows`: "none", "defender" (a pressured missed shot) or "actor" (a failed pass
+    under pressure: the presser's row from the frames and the passer's row from the action)."""
+    actions, frames = _shot_scene(None)
+    if rows == "actor":
+        actions = one_action(type_name="pass", result_name="fail", start_x=95.0, start_y=34.0, xg=np.nan)
+        for c in ("shot_blocked", "shot_on_target_derived"):
+            actions[c] = pd.array([pd.NA], dtype="boolean")
+    actions["game_id"], actions["action_id"], frames["game_id"] = game, game, game
+    if rows == "none":  # the defender moves away
+        frames.loc[frames["player_id"] == 900, "x"] = 80.0
+    if act_kind == "str":
+        actions = actions.astype({c: str for c in ("game_id", "action_id", "team_id", "player_id")})
+    ids = frames[["game_id", "player_id", "team_id"]].astype("Int64")  # production: NA ball row, category team
+    frames[ids.columns] = (
+        ids.astype("string").astype(object) if frm_kind == "str" else ids.astype({"team_id": "category"})
+    )
+    return actions, frames
+
+
+def _credits(xt, *games: tuple[pd.DataFrame, pd.DataFrame]) -> pd.DataFrame:
+    actions, frames = (pd.concat(p, ignore_index=True) for p in zip(*games, strict=True))
+    return compute_defensive_credits(actions, frames, xg_column="xg", xt=xt)
+
+
+@pytest.mark.parametrize("act_kind", ["int", "str"])
+@pytest.mark.parametrize("frm_kind", ["production", "str"])
+def test_the_long_form_has_its_declared_dtypes_for_any_rows_games_and_id_kinds(fitted_xt, act_kind, frm_kind):
+    games = {rows: _game(g, act_kind, frm_kind, rows) for g, rows in enumerate(("none", "defender", "actor"), 1)}
+    calls = {rows: _credits(fitted_xt, game) for rows, game in games.items()}
+    empty4 = _game(4, act_kind, frm_kind, "none")  # a second credit-less game with its own ids
+    calls |= {
+        "all three": _credits(fitted_xt, *games.values()),
+        "two empty": _credits(fitted_xt, games["none"], empty4),
+    }
+    actors = calls["actor"]["player_id"].astype(str).tolist()  # non-vacuous: each row source fired as named
+    assert calls["none"].empty and len(calls["defender"]) and "100" in actors and "900" in actors
+    wrong = {k: {c: str(t) for c, t in out.dtypes.items()} for k, out in calls.items()}
+    assert all(w == _DECLARED for w in wrong.values()), wrong
+
+
 def test_frame_lookup_is_period_aware_within_one_game(fitted_xt):
     # Spec W9.4 (owner ruling 2026-11-23, review A-02): the frame key is (period_id, frame_id). Frame 500 repeats
     # in both periods of one game: period 1 has a near defender, period 2 only a far one. A period-2 shot must

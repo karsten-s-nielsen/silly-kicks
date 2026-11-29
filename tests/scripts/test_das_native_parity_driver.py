@@ -458,7 +458,7 @@ def test_resolve_reference_python_accepts_existing_file(tmp_path, monkeypatch):
 
 def test_probe_reference_env_rejects_pandas3(monkeypatch):
     class R:
-        stdout = "3.0.6\n2.5.3\n2.0.15\n3.12.0\n"  # pandas / numpy / accessible-space / python
+        stdout = "3.0.6\n2.5.3\n2.0.15\n3.12.0\n26.0.1\n"  # pandas / numpy / accessible-space / python / pyarrow
 
     monkeypatch.setattr(D.subprocess, "run", lambda *a, **k: R())
     with pytest.raises(RuntimeError):
@@ -467,14 +467,16 @@ def test_probe_reference_env_rejects_pandas3(monkeypatch):
 
 def test_probe_reference_env_returns_versions(monkeypatch):
     class R:
-        stdout = "2.3.3\n2.5.3\n2.0.15\n3.12.0\n"
+        stdout = "2.3.3\n2.5.3\n2.0.15\n3.12.0\n26.0.1\n"
 
     monkeypatch.setattr(D.subprocess, "run", lambda *a, **k: R())
+    assert "pyarrow" in D._PROVISION_HINT and "pyarrow" in D._PROBE_CODE  # the leg reads and writes parquet
     assert D._probe_reference_env("pyx") == {
         "pandas": "2.3.3",
         "numpy": "2.5.3",
         "accessible_space": "2.0.15",
         "python": "3.12.0",
+        "pyarrow": "26.0.1",
     }
 
 

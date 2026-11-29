@@ -18,6 +18,7 @@ import pandas as pd
 
 from scripts import _rq_metrics as rqm
 from scripts._corpus import artifact_label
+from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
 from scripts.validate_cover_shadow_rq1 import refuse_dirty_upstream  # single-source the ADR-037 refusal
 
@@ -90,7 +91,7 @@ def main() -> None:
     require_clean_tree(prov, allow_dirty=args.allow_dirty)  # THIS tree
     refuse_dirty_upstream(args.pass_scores, args.expect_commit)  # the upstream it derives from
 
-    df = pd.read_parquet(args.pass_scores)
+    df = read_parquet_file(args.pass_scores)
     metrics = compute_pass_risk_metrics(df)
     corpus_label = artifact_label(all_obtainable=True)  # ship-mask (F5): the GS WC2022 corpus (ADR-132)
     metrics["corpus_visibility"] = corpus_label

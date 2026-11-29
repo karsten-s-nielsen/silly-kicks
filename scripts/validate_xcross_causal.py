@@ -196,7 +196,7 @@ def run(
     # scripts/ on sys.path at runtime (mirrors the trainer)
     from _loader_pining import pining_source, resolve_cache_dir
 
-    from scripts._driver import for_each, shard_path
+    from scripts._driver import for_each, read_shards
     from silly_kicks.causal.opportunities import build_opportunities
 
     meta = _load_model_metadata()
@@ -239,7 +239,7 @@ def run(
     # Combined from THIS PASS'S keys, not `_driver.reconcile`: no partition surface here (no
     # --match-ids-json, no worker tag), so a whole-generation read would fold in matches from a
     # wider earlier run over the same --out. See `reconcile`'s docstring.
-    shards = [pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys]
+    shards = read_shards(res)
     opportunities = [f for f in shards if len(f)]
     all_opp = pd.concat(opportunities, ignore_index=True) if opportunities else pd.DataFrame(columns=["provider"])
 

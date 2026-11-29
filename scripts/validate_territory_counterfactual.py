@@ -46,6 +46,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._parquet_bytes import read_parquet_file
 from scripts._synthetic_interception import perturb_interception
 
 # ---------------------------------------------------------------------------------------------------
@@ -761,7 +762,7 @@ def main() -> None:
     )
 
     shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    shard_frames = [pd.read_parquet(s) for s in shard_files]
+    shard_frames = [read_parquet_file(s) for s in shard_files]
     if not shard_frames:
         raise SystemExit("no match shards collected; nothing to validate")
 

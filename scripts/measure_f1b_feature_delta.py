@@ -48,6 +48,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._driver import for_each, reconcile
+from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
 
 #: The trained-model feature-contract tolerance (silly_kicks/tracking/_feature_contract.py). A per-row
@@ -394,11 +395,11 @@ def _with_type_name(actions: pd.DataFrame | None) -> pd.DataFrame | None:
 
 
 def _measure_one_match(fp: pathlib.Path, data_dir: pathlib.Path) -> pd.DataFrame:
-    frames = pd.read_parquet(fp)
+    frames = read_parquet_file(fp)
     _assert_float64_coords(frames, fp)
     skey = _sidecar_key(fp)
     actions_p = data_dir / "_actions" / f"{skey}.parquet"
-    actions = _with_type_name(pd.read_parquet(actions_p)) if actions_p.is_file() else None
+    actions = _with_type_name(read_parquet_file(actions_p)) if actions_p.is_file() else None
     home = _load_home_team_id(data_dir, skey)
     match_key = _match_key(fp, data_dir)
 

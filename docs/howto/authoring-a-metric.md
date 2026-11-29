@@ -70,9 +70,11 @@ Every column-emitting family single-sources its contract in `silly_kicks.metric_
 ## 4. `add_*` → purity registry (ADR-033)
 
 Every public `add_*` must NOT mutate any caller-supplied DataFrame/Series/ndarray and MUST return a
-NEW object. Register it in `PURITY_ENTRIES` (key `"<package>:<add_name>"`) in
-`tests/test_add_star_purity.py`. Two meta-assertions pin the gate surface to the public export
-(`__all__` UNION `.features.__all__`), so an unregistered public `add_*` reds CI.
+NEW object. Register a `tracking` or `atomic.tracking` `add_*` once, as `Case`s in
+`tests/tracking/_add_star_catalogue.py` (one case per distinct call, naming the gates that make it): the purity,
+liveness and id-dtype gates compute `PURITY_ENTRIES`, `ENTRIES` and `AGGREGATORS` from it. Register any other
+`add_*` in `PURITY_ENTRIES` in `tests/test_add_star_purity.py`. Two meta-assertions pin the gate surface to the
+public export (`__all__` UNION `.features.__all__`), so an unregistered public `add_*` reds CI.
 
 **Contributor contract (the real backstop):** any `add_*` that CONDITIONALLY adds columns (a
 present/absent branch) MUST register **≥2 purity variants** — one per branch. The AST heuristic only
@@ -82,7 +84,8 @@ nudges toward the one known bug shape; it is not a proof. Also decorate NaN-tole
 
 ## 5. Tracking `add_*` → liveness gate + call-convention registry
 
-- **Liveness (non-NaN AND non-constant):** register in `tests/tracking/test_aggregator_column_liveness.py`.
+- **Liveness (non-NaN AND non-constant):** a liveness `Case` in the catalogue (step 4); the gate is
+  `tests/tracking/test_aggregator_column_liveness.py`.
   Every column the `add_*` adds must be non-null on the multi-domain fixture, and every float metric
   column with ≥2 observations must carry >1 distinct value. A by-design constant goes in
   `STRUCTURAL_CONSTANTS` WITH a justification + dedicated invariant test — never a silent exclusion

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from _parquet_bytes import read_parquet_file
 
 from silly_kicks.tracking import _xshot_occurrence as xs
 
@@ -34,7 +35,7 @@ _KEEP = {
 
 
 def _load(provider: str) -> pd.DataFrame:
-    df = pd.read_parquet(SLIM / f"{provider}_slim.parquet")
+    df = read_parquet_file(SLIM / f"{provider}_slim.parquet")
     frames = df[df["__kind"] == "frame"].drop(columns=["__kind"]).reset_index(drop=True)
     frames = frames[[c for c in frames.columns if c in _KEEP]].copy()
     # PR 5: carry the REAL speed through instead of zeroing velocity.

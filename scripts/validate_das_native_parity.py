@@ -52,6 +52,7 @@ from scripts._input_contract import declare_inputs
 # over ``list_match_refs``) and loads one full match per item; exposed at module scope so a test can
 # inject a fake corpus through it (tests/scripts/_fake_corpus.install_fake_corpus patches this name).
 from scripts._loader_pining import pining_source, resolve_cache_dir
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking._das_pack import PackedFrames, Reason
 from silly_kicks.tracking._das_params import DAS_PARAMS
@@ -258,12 +259,12 @@ def _frame_flags(packed: PackedFrames) -> pd.DataFrame:
 _REFERENCE_MODULE = Path(__file__).with_name("_das_reference_leg.py")
 _PROVISION_HINT = (
     "python3.12 -m venv ~/das-parity/py2ref && "
-    "~/das-parity/py2ref/bin/pip install 'accessible-space==2.0.15' 'pandas<3'"
+    "~/das-parity/py2ref/bin/pip install 'accessible-space==2.0.15' 'pandas<3' pyarrow"
 )
 _PROBE_CODE = (
-    "import importlib.metadata as m, pandas, numpy, platform, sys;"
+    "import importlib.metadata as m, pandas, numpy, platform, pyarrow, sys;"  # pyarrow: the leg reads parquet
     "sys.stdout.write('\\n'.join([pandas.__version__, numpy.__version__, "
-    "m.version('accessible-space'), platform.python_version()]) + '\\n')"
+    "m.version('accessible-space'), platform.python_version(), pyarrow.__version__]) + '\\n')"
 )
 
 
@@ -290,13 +291,14 @@ def _resolve_reference_python(arg: str | None) -> str:
 
 def _probe_reference_env(reference_python: str) -> dict[str, str]:
     """Invoke the reference interpreter ONCE before the corpus pass; return its version strings (stamped
-    into the artifact) and raise via ``_check_reference_env`` on pandas>=3 or a wrong accessible-space."""
+    into the artifact) and raise via ``_check_reference_env`` on pandas>=3 or a wrong accessible-space. Its stderr is
+    not captured: a missing package (pyarrow: the leg reads parquet) shows its ImportError, and the run stops."""
     out = subprocess.run(  # noqa: S603 -- resolved documented-prerequisite interpreter + fixed probe code
-        [reference_python, "-c", _PROBE_CODE], capture_output=True, text=True, check=True
+        [reference_python, "-c", _PROBE_CODE], stdout=subprocess.PIPE, text=True, check=True
     )
-    pv, nv, av, pyv = [s for s in out.stdout.splitlines() if s][:4]
+    pv, nv, av, pyv, pav = [s for s in out.stdout.splitlines() if s][:5]
     _check_reference_env(pv, av)
-    return {"pandas": pv, "numpy": nv, "accessible_space": av, "python": pyv}
+    return {"pandas": pv, "numpy": nv, "accessible_space": av, "python": pyv, "pyarrow": pav}
 
 
 def _reference_leg_subprocess(
@@ -321,8 +323,8 @@ def _reference_leg_subprocess(
             ],
             check=True,
         )
-        team = pd.read_parquet(d / "team.parquet")
-        player = pd.read_parquet(d / "player.parquet")
+        team = read_parquet_file(d / "team.parquet")
+        player = read_parquet_file(d / "player.parquet")
         return {
             "team_keys": team[list(_FRAME_KEYS)].to_numpy(),
             "team_as": team["as"].to_numpy(dtype=float),
@@ -900,7 +902,7 @@ def reduce_parity_artifact(refs, shard_root: Path, dest: Path, *, prov: dict, di
             f"artifact is invalid: {sorted(seen)}. Re-run the map with one --reference-python."
         )
     reference_env: dict = next(iter(seen.values())) if seen else {}
-    shards = [pd.read_parquet(s) for s in shard_files]
+    shards = [read_parquet_file(s) for s in shard_files]
     parity = reduce_parity(shards)
     scored_providers = {p: parity[p]["n_matches_scored"] for p in parity}
     # Sum the per-worker manifests, then rebuild the exact `res.manifest()` shape so the artifact's

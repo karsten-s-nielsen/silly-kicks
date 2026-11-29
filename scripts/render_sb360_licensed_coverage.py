@@ -19,6 +19,7 @@ import pathlib
 import sys
 
 import pandas as pd
+from _parquet_bytes import read_parquet_file
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
@@ -175,7 +176,7 @@ def main() -> None:
     )
     args = ap.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    df = pd.read_parquet(args.out.parent / "coverage.parquet")
+    df = read_parquet_file(args.out.parent / "coverage.parquet")
     meta = json.loads((args.out.parent / "manifest_all.json").read_text(encoding="utf-8"))
     args.out.write_text(render(df, meta), encoding="utf-8")
     print(f"wrote {args.out}")

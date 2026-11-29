@@ -56,6 +56,8 @@ def summarise(open_goal_values) -> dict:
 
 
 def main() -> None:
+    from scripts._parquet_bytes import read_parquet_file
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", required=True, help="output directory for opengoal_distribution.json")
     ap.add_argument("--providers", default="gradientsports")
@@ -146,7 +148,7 @@ def main() -> None:
     # matches from a wider earlier run over the same --out.
     values: list[float] = []
     for k in res.shard_keys:  # shard_keys, not keys: an excluded key has a marker and no parquet
-        shard = pd.read_parquet(shard_path(res.shard_dir, k))
+        shard = read_parquet_file(shard_path(res.shard_dir, k))
         if len(shard):  # an empty shard has no columns to read
             values.extend(shard["open_goal"].tolist())
 

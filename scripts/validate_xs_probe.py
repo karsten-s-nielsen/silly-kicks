@@ -144,7 +144,7 @@ def run(
     ghost_model = GhostGkModel.from_variant("default")  # INSTANCE so build_ghost_frames honors carrier_params
     xs_model = XShotOccurrenceModel.from_variant("default")  # GS-free public weights
 
-    from scripts._driver import for_each, shard_path
+    from scripts._driver import for_each, read_shards
 
     # Per-match metadata that the tidy delta frame CANNOT carry: it comes from `build_ghost_frames`'s
     # report and from `targets`, neither of which is a column. `for_each` calls `work(item)` and then
@@ -230,7 +230,7 @@ def run(
     # requires a partition surface, and `--match-ids-json` here is a reproducibility PIN, not a
     # worker slice (no `providers_for_slice`, no `worker_tag`). A whole-generation read would fold
     # in matches from a wider earlier run over the same --out.
-    shards = [pd.read_parquet(shard_path(res.shard_dir, k)) for k in res.shard_keys]
+    shards = read_shards(res)
     combined = pd.concat([f for f in shards if len(f)], ignore_index=True)
     per_variant_deltas = {
         v: [combined[combined["variant"] == v].drop(columns="variant").reset_index(drop=True)] for v in variants

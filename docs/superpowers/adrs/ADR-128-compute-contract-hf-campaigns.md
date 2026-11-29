@@ -101,10 +101,12 @@ on the typed `huggingface_hub` API from preflight to adoption and publish.
   directly on the mount took 126-462 s per file at only 4 readers. Cycle 1's tc3 EIO came from 8 workers
   doing that. So every staged-dataset read is ONE whole-file read under a job-wide counting semaphore over
   every worker process (lock files; the kernel drops a dead holder's lock), parsed from memory
-  (`_driver_sources.read_dataset_parquet` / `read_dataset_json`). Parquet bytes in memory and the local files
-  of the two trainers decode from an Arrow-owned copy (`scripts/_parquet_bytes.py`): a pyarrow pool thread can
-  release a Python-owned source after the read returned, which aborts a finalizing process (rc -6). `tests/scripts/test_parquet_bytes.py` refuses a new in-memory read in
-  `scripts/` or `silly_kicks/` and any direct read in four trainer files.
+  (`_driver_sources.read_dataset_parquet` / `read_dataset_json`). Parquet bytes in memory and every
+  `pandas.read_parquet` call of a script decode from an Arrow-owned copy (`scripts/_parquet_bytes.py`: `read_parquet_file`,
+  `_driver.read_shards`): a pyarrow pool thread can release a Python-owned source after the read returned, which
+  aborts a finalizing process (rc -6). `tests/scripts/test_parquet_bytes.py` refuses a new in-memory read in
+  `scripts/` or `silly_kicks/`, the name `read_parquet` anywhere in `scripts/` outside the helper, and `read_table` in
+  four trainer files.
   8 workers at a cap of 4 read all 360 tc3
   files clean in 69 s. Two reads stay metadata reads, each holding a slot: the footer of one shard
   (`read_dataset_schema`) and the footer statistics of every detection-aware shard (`validate_corpus_visibility`,

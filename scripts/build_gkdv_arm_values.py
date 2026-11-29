@@ -126,6 +126,8 @@ def _attacking_team_id(frame_slice, defending_team_id):
 
 
 def main() -> None:
+    from scripts._parquet_bytes import read_parquet_file
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
     ap.add_argument("--providers", default="gradientsports")
@@ -406,7 +408,7 @@ def main() -> None:
 
     shard_dir = res.shard_dir
     shards = sorted(shard_dir.glob("*.parquet"))
-    combined = pd.concat([pd.read_parquet(s) for s in shards], ignore_index=True) if shards else pd.DataFrame()
+    combined = pd.concat([read_parquet_file(s) for s in shards], ignore_index=True) if shards else pd.DataFrame()
     written = _write_arm_tables(combined, dest, tag=worker_tag)
 
     # The arm-values table is what the S6.1 ICC number derives from, so it carries its own

@@ -76,7 +76,7 @@ def test_precomputed_ghosts_UNMARKED_and_velocity_less_still_RAISE():
     ``build_leg_a`` cannot catch this -- it carries NO precomputed ghost columns, so
     ``notna().any()`` is False and the short-circuit is skipped.
     """
-    from tests.test_add_star_purity import _frames_with_ghost, make_actions
+    from tests.tracking._add_star_catalogue import _frames_with_ghost, make_actions
 
     frames = _frames_with_ghost().copy()
     frames = frames.drop(columns=[c for c in ("vx", "vy") if c in frames.columns])

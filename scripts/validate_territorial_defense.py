@@ -38,6 +38,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._parquet_bytes import read_parquet_file
 from silly_kicks._frame_index import group_rows
 from silly_kicks.keeper_identity import apply_actor_identities_to_frames
 
@@ -567,7 +568,7 @@ def main() -> None:
     )
 
     shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    shards = [pd.read_parquet(s) for s in shard_files]
+    shards = [read_parquet_file(s) for s in shard_files]
     combined = pd.concat(shards, ignore_index=True) if shards else pd.DataFrame(columns=_EMITTED_SHARD_COLUMNS)
 
     # Per-defender table for the face-validity prior + the "A" deliverable (named_defender_signs) --
