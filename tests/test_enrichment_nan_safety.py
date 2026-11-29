@@ -25,6 +25,7 @@ import silly_kicks.spadl as std_spadl
 import silly_kicks.spadl.config as spadlcfg
 import silly_kicks.spadl.utils as std_utils
 import silly_kicks.tracking as tracking_pkg
+from tests.tracking import _add_star_catalogue as catalogue
 
 # ADR-041 opt-out: auto-enumerating gate: sweeps EVERY registered aggregator on defaults, so the OBSO family's
 # synthetic-EPV notice is expected and irrelevant here.
@@ -58,49 +59,6 @@ def _discover(module) -> tuple:
 STD_ENRICHMENTS = _discover(std_spadl)
 ATOMIC_ENRICHMENTS = _discover(atomic_spadl)
 TRACKING_ENRICHMENTS = _discover(tracking_pkg) + _discover(keeper_identity_pkg)
-# Split: helpers needing only (actions, frames) vs those needing extra kwargs
-_TRACKING_NEEDS_EXTRA = {
-    "add_cover_shadows",
-    "add_das",
-    "add_defensive_credit",
-    "add_defensive_line",
-    "add_ghost_gk",
-    "add_gk_influence",
-    "add_line_break",
-    "add_off_ball_context",
-    "add_off_ball_runs",
-    "add_packing",
-    "add_player_influence",
-    # ADR-063: honours the velocity contract -- velocity DECLARED with vx/vy ABSENT is the
-    # "forgot derive_velocities()" case and RAISES (the same supply-the-contract-columns
-    # precedent as add_das/add_xcross_attempt). Moved out of the standard-signature test, where
-    # they previously passed only because the loose unconditional zero-fill silently accepted them.
-    "add_pitch_control",
-    "add_obso",
-    "add_pausa",
-    "add_pre_shot_gk_angle",
-    "add_pre_shot_gk_position",
-    "add_press_commitment",
-    "add_shape_graph",
-    "add_space_creation",
-    "add_structural_pass",
-    "add_team_shape",
-    # ADR-055: not "needs extra kwargs" in the usual sense -- it takes NO frames at all
-    # (`(actions, *, visible_area, links)`), so the standard-signature test cannot call it.
-    "add_visible_area_coverage",
-    # ADR-054 keeper-identity placement: takes `(actions, keeper_map)`, not `(actions, frames)`,
-    # so the standard-signature test cannot call it -- its own branch builds a keeper_map.
-    "add_defending_gk_player_id",
-    "add_off_ball_run_values",
-    # Cycle B: newly VISIBLE to the registry once discovery widened to the package. All three
-    # were outside `tracking.features` and therefore outside the old scan; two of them were
-    # already decorated, so the claim existed while nothing exercised it.
-    "add_sync_score",
-    "add_xshot_occurrence",
-    "add_xcross_attempt",
-}
-_TRACKING_STANDARD_SIG = tuple(fn for fn in TRACKING_ENRICHMENTS if fn.__name__ not in _TRACKING_NEEDS_EXTRA)
-_TRACKING_EXTRA_KWARGS = tuple(fn for fn in TRACKING_ENRICHMENTS if fn.__name__ in _TRACKING_NEEDS_EXTRA)
 
 
 # ---------------------------------------------------------------------------
@@ -377,479 +335,71 @@ def test_gk_distribution_metrics_excludes_nan_coords(std_nan_laced_actions) -> N
 
 
 # ---------------------------------------------------------------------------
-# Tracking-namespace NaN-safety (PR-S27): auto-discovers @nan_safe_enrichment
-# helpers in silly_kicks.tracking.features and fuzzes with a NaN-laced
-# (actions, frames) fixture pair.
+# Tracking-namespace NaN-safety: the catalogue (tests/tracking/_add_star_catalogue.py) holds ONE call per
+# @nan_safe_enrichment tracking helper (`nan_entries()`), and this gate runs it on the catalogue pair laced
+# below. The pair carries every contract column (vx/vy, ball_state, the credit columns), so no helper needs
+# a top-up here; a helper that needs a new input gets it in its catalogue case.
 # ---------------------------------------------------------------------------
 
 
+def _laced(actions: pd.DataFrame) -> pd.DataFrame:
+    """Nullable ``Int64`` ids with ``pd.NA`` and one NaN in each coordinate column; rows 0 and 5 stay clean."""
+    a = actions.astype({"team_id": "Int64", "player_id": "Int64"})
+    a.loc[1, "player_id"] = pd.NA
+    a.loc[2, "team_id"] = pd.NA
+    for row, col in ((1, "start_x"), (2, "start_y"), (3, "end_x"), (4, "end_y")):
+        a.loc[row, col] = np.nan
+    return a
+
+
 @pytest.fixture
-def tracking_nan_laced_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """NaN-laced (actions, frames) pair for tracking helper fuzz."""
-    actions = pd.DataFrame(
-        {
-            "game_id": [1] * 5,
-            "action_id": list(range(5)),
-            "period_id": [1] * 5,
-            "time_seconds": [1.0, 2.0, 3.0, 4.0, 5.0],
-            "team_id": pd.array([1, 2, pd.NA, 1, 2], dtype="Int64"),
-            "player_id": pd.array([101, pd.NA, 201, 102, 202], dtype="Int64"),
-            "start_x": [50.0, np.nan, 60.0, 70.0, 80.0],
-            "start_y": [34.0, 34.0, np.nan, 34.0, 34.0],
-            "end_x": [55.0, 65.0, 70.0, np.nan, 85.0],
-            "end_y": [34.0, 34.0, 34.0, 34.0, np.nan],
-            "type_id": [0] * 5,
-        }
-    )
-    # Minimal frames: 1 frame per second, both teams + GKs
-    frame_rows = []
-    for t in range(1, 6):
-        frame_rows.extend(
-            [
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=np.nan,
-                    team_id=np.nan,
-                    is_ball=True,
-                    is_goalkeeper=False,
-                    x=50.0,
-                    y=34.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=100,
-                    team_id=1,
-                    is_ball=False,
-                    is_goalkeeper=True,
-                    x=5.0,
-                    y=34.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=101,
-                    team_id=1,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=30.0,
-                    y=20.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=102,
-                    team_id=1,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=32.0,
-                    y=40.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=103,
-                    team_id=1,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=34.0,
-                    y=50.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=104,
-                    team_id=1,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=36.0,
-                    y=60.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=200,
-                    team_id=2,
-                    is_ball=False,
-                    is_goalkeeper=True,
-                    x=100.0,
-                    y=34.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=201,
-                    team_id=2,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=70.0,
-                    y=20.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=202,
-                    team_id=2,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=72.0,
-                    y=40.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=203,
-                    team_id=2,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=74.0,
-                    y=50.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-                dict(
-                    game_id=1,
-                    period_id=1,
-                    frame_id=t,
-                    time_seconds=float(t),
-                    frame_rate=25.0,
-                    player_id=204,
-                    team_id=2,
-                    is_ball=False,
-                    is_goalkeeper=False,
-                    x=76.0,
-                    y=60.0,
-                    source_provider="sportec",
-                    team_attacking_direction="ltr",
-                ),
-            ]
-        )
-    frames = pd.DataFrame(frame_rows)
-    return actions, frames
+def tracking_nan_laced_pair() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The catalogue pair with the NaN identifiers and coordinates of :func:`_laced` (row 0 is clean and linked)."""
+    return _laced(catalogue.make_actions()), catalogue.make_frames()
 
 
-@pytest.mark.parametrize("helper", _TRACKING_STANDARD_SIG, ids=lambda h: h.__name__)
-def test_tracking_helper_nan_safe(helper, tracking_nan_laced_fixture) -> None:
-    """Every @nan_safe_enrichment tracking helper with (actions, frames) sig
-    survives NaN-laced input without crashing.
-    """
-    actions, frames = tracking_nan_laced_fixture
-    out = helper(actions, frames)
-    assert isinstance(out, pd.DataFrame), f"{helper.__name__} returned {type(out).__name__}, expected pd.DataFrame"
-    assert len(out) == len(actions), (
-        f"{helper.__name__} changed row count on NaN-laced input ({len(actions)} -> {len(out)})"
-    )
+def _das_ran(actions: pd.DataFrame, out: pd.DataFrame) -> None:
+    # ADR-043: the simulation really ran (some row scored), and the NaN-team row took the documented per-row
+    # default (NaN out, named cause) rather than the whole call degrading.
+    nan_team = actions["team_id"].isna().to_numpy()
+    assert (out["das_source"] == "computed").any(), "add_das degraded wholesale; gate is vacuous again"
+    assert out.loc[nan_team, "das_team"].isna().all()
+    assert (out.loc[nan_team, "das_source"] == "team_unresolved").all()
 
 
-@pytest.mark.parametrize("helper", _TRACKING_EXTRA_KWARGS, ids=lambda h: h.__name__)
-def test_tracking_helper_extra_kwargs_nan_safe(helper, tracking_nan_laced_fixture) -> None:
-    """Tracking helpers needing extra kwargs or columns survive NaN-laced input."""
-    actions, frames = tracking_nan_laced_fixture
-    name = helper.__name__
-    if name in (
-        # ADR-051 D3 (4.80.0): these five no longer take `home_team_id` -- direction comes
-        # from the goal map or from `acting_team_attacks_rtl`, both derived from `frames`.
-        "add_defensive_line",
-        "add_line_break",
-        "add_off_ball_context",
-        "add_structural_pass",
-        # 4.80.0 dead-parameter removal (these two were already direction-correct; the
-        # argument they carried was never read).
-        "add_team_shape",
-        "add_shape_graph",
-    ):
-        out = helper(actions, frames)
-    elif name == "add_off_ball_runs":
-        out = helper(actions, frames, home_team_id=1)
-    elif name == "add_space_creation":
-        # ADR-063: velocity-requiring -- RAISES on velocity-less-undeclared frames, so supply
-        # vx/vy (the add_das supply-the-contract-columns precedent) to reach the NaN-IDENTIFIER
-        # surface. home_team_id is a dead-but-present parameter (ADR-051 D3).
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames, home_team_id=1)
-    elif name == "add_sync_score":
-        # Takes (actions, LINKS) rather than (actions, frames) -- the only helper in the
-        # registry with that shape, which is why it needs its own branch rather than a
-        # column top-up.
-        from silly_kicks.tracking import link_actions_to_frames
+def _keeper_resolved(actions: pd.DataFrame, out: pd.DataFrame) -> None:
+    nan_team = actions["team_id"].isna().to_numpy()
+    assert out.loc[nan_team, "defending_gk_player_id"].isna().all()
+    assert out.loc[~nan_team, "defending_gk_player_id"].notna().any()
 
-        out = helper(actions, link_actions_to_frames(actions, frames)[0])
-    elif name == "add_xshot_occurrence":
-        # `ball_state` as above, PLUS vx/vy -- the same supply-the-contract-columns precedent as
-        # add_xcross_attempt below, and for the identical reason. The ADR-054 amendment gave xShot
-        # the SAME two-prong velocity guard as xCross: velocity DECLARED with vx/vy ABSENT is the
-        # "forgot derive_velocities()" case and RAISES. The shared fixture supplies neither, so
-        # without the vector the gate would measure that refusal instead of the NaN-IDENTIFIER
-        # surface it exists to fuzz.
-        #
-        # It previously did NOT supply vx/vy because the extractor merely WARNED and fell back to
-        # distance-only carrier inference; adding the guard moved it onto xCross's footing, so it
-        # needs the vector here too.
-        fr = frames.copy()
-        if "ball_state" not in fr.columns:
-            fr["ball_state"] = "alive"
-        fr["vx"] = 0.0
-        fr["vy"] = 0.0
-        out = helper(actions, fr)
-        # Non-vacuity, mirroring add_xcross_attempt: the scorer must actually have run rather than
-        # the whole call degrading, or the NaN-identifier assertions downstream mean nothing.
-        assert "xshot_occurrence" in out.columns
-    elif name == "add_xcross_attempt":
-        # `ball_state` as above, PLUS vx/vy -- the same supply-the-contract-columns precedent as
-        # add_das below, and for the identical reason. This extractor now honours the ADR-054
-        # velocity contract: velocity DECLARED with vx/vy ABSENT is the "forgot
-        # derive_velocities()" case and RAISES. The shared fixture supplies neither, so without
-        # the vector the gate would measure that refusal instead of the NaN-IDENTIFIER surface.
-        #
-        # It previously "passed" here only because the aggregator crashed with a bare
-        # `KeyError: 'vx'` -- the same vacuous pass ADR-043 records for add_das before its catch
-        # was narrowed.
-        fr = frames.copy()
-        if "ball_state" not in fr.columns:
-            fr["ball_state"] = "alive"
-        fr["vx"] = 0.0
-        fr["vy"] = 0.0
-        out = helper(actions, fr)
-        # Non-vacuity, mirroring add_das below: the scorer must actually have run rather than the
-        # whole call degrading, or the NaN-identifier assertions downstream mean nothing.
-        assert "xcross_attempt" in out.columns
-    elif name == "add_das":
-        # Same supply-the-contract-columns precedent as add_packing / add_ghost_gk: vx, vy
-        # and team_in_possession are NOT in TRACKING_FRAMES_COLUMNS (derive_velocities /
-        # derive_team_in_possession produce them) and are add_das's documented contract.
-        #
-        # This branch is new in ADR-043 and it is NOT a relaxation -- it is the gate finally
-        # getting teeth. Before the catch was narrowed, add_das swallowed the missing-vx
-        # ValueError and returned an all-NaN column, so this helper passed the NaN-safety
-        # gate VACUOUSLY: it never got past _validate_das_inputs and never touched the
-        # NaN-IDENTIFIER surface (NaN team_id / player_id on the ball rows) the gate exists
-        # to fuzz. Supplying the contract columns is what makes it actually run.
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        frames["team_in_possession"] = 1
-        out = helper(actions, frames)
-        # Non-vacuity: prove the simulation really ran (some row scored) AND that the
-        # NaN-identifier row took the documented per-row default (NaN out, named cause)
-        # rather than the whole call degrading.
-        assert (out["das_source"] == "computed").any(), "add_das degraded wholesale; gate is vacuous again"
-        nan_team = actions["team_id"].isna().to_numpy()
-        assert out.loc[nan_team, "das_team"].isna().all()
-        assert (out.loc[nan_team, "das_source"] == "team_unresolved").all()
-    elif name == "add_packing":
-        # The shared fixture carries no result_id (it is not an identifier column);
-        # add_packing's completion gate requires it. Supply a constant success so the
-        # NaN-IDENTIFIER surface (NaN team/player/coords) is what gets fuzzed -- the
-        # add_xt_gk branch's supply-the-contract-columns precedent.
-        acts = actions.copy()
-        acts["result_id"] = 1
-        # ADR-051 D3 (4.80.0): no `home_team_id`; the goal map is built from `frames`. This
-        # branch stays SEPARATE from the no-kwarg group above because of the `result_id`
-        # top-up, not because of the signature.
-        out = helper(acts, frames)
-    elif name == "add_off_ball_run_values":
-        import numpy as np
 
-        from silly_kicks.xthreat import ExpectedThreat
+def _has(column: str):
+    def check(actions: pd.DataFrame, out: pd.DataFrame) -> None:
+        assert column in out.columns, f"{column} is missing: the scorer did not run"
 
-        # Same supply-the-contract-columns precedent as add_packing: the shared fixture
-        # carries no result_id, and TF-35's domain is "completed pass/cross", so without
-        # one every row is off-domain and the NaN-IDENTIFIER surface (NaN team/player/
-        # coords) -- the thing this gate actually fuzzes -- is never reached.
-        acts = actions.copy()
-        acts["result_id"] = 1
-        xt = ExpectedThreat(l=16, w=12)
-        xt.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-        out = helper(acts, frames, xt)
-    elif name in ("add_gk_influence", "add_cover_shadows"):
-        # ADR-055: these two take an optional `goal_map` and no `home_team_id`. Omitted, so
-        # the aggregator derives the map from the SAME NaN-bearing frames this gate feeds
-        # it -- which is the behaviour under test: a NaN team id must route to the
-        # documented per-row default, including through goal-end resolution.
-        #
-        # ADR-063: supply vx/vy (the same supply-the-contract-columns precedent as add_das):
-        # these velocity-requiring aggregators now RAISE on velocity-less-undeclared frames,
-        # so without the vector the gate would measure that refusal instead of the
-        # NaN-IDENTIFIER surface it exists to fuzz.
-        import numpy as np
+    return check
 
-        from silly_kicks.xthreat import ExpectedThreat
 
-        xt = ExpectedThreat(l=16, w=12)
-        xt.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames, xt)
-    elif name == "add_player_influence":
-        import numpy as np
+#: Non-vacuity: the scorer actually ran, or the NaN-identifier assertions mean nothing.
+_NON_VACUITY = {
+    "add_das": _das_ran,
+    "add_defending_gk_player_id": _keeper_resolved,
+    "add_xcross_attempt": _has("xcross_attempt"),
+    "add_xshot_occurrence": _has("xshot_occurrence"),
+}
 
-        from silly_kicks.xthreat import ExpectedThreat
 
-        xt = ExpectedThreat(l=16, w=12)
-        xt.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-        # ADR-051 D3 (4.80.0): direction comes from `acting_team_attacks_rtl`, not an argument.
-        # ADR-063: supply vx/vy -- velocity-requiring, RAISES on velocity-less-undeclared frames.
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames, xt)
-    elif name == "add_pitch_control":
-        # ADR-063: pitch control now honours the velocity contract -- supply vx/vy so the gate
-        # exercises the NaN-IDENTIFIER surface rather than the missing-velocity refusal.
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames)
-    elif name in ("add_obso", "add_pausa"):
-        # ADR-063: OBSO-derived, velocity-requiring via the shared _precompute_obso_lookup seam --
-        # supply vx/vy (+ xt to avoid the synthetic-EPV path) so the gate reaches the NaN-IDENTIFIER
-        # surface rather than the missing-velocity refusal. add_pausa computes OBSO via add_obso.
-        import numpy as np
+def test_the_nan_gate_runs_exactly_the_decorated_tracking_helpers() -> None:
+    """ADR-056: the catalogue's NaN calls are exactly the discovered population, no more and no fewer."""
+    assert set(catalogue.nan_entries()) == {fn.__name__ for fn in TRACKING_ENRICHMENTS}
 
-        from silly_kicks.xthreat import ExpectedThreat
 
-        xt = ExpectedThreat(l=16, w=12)
-        xt.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames, xt=xt)
-    elif name == "add_ghost_gk":
-        import numpy as np
-
-        from silly_kicks.tracking._ghost_gk import GHOST_GK_FEATURE_NAMES, GhostGkModel
-
-        rng = np.random.default_rng(42)
-        X_train = pd.DataFrame(rng.standard_normal((50, 26)), columns=GHOST_GK_FEATURE_NAMES)
-        X_train["phase"] = rng.integers(0, 3, 50).astype(float)
-        X_train["team_in_possession"] = rng.integers(0, 2, 50).astype(float)
-        X_train["ball_in_own_half"] = rng.integers(0, 2, 50).astype(float)
-        labels = pd.DataFrame({"gk_x": rng.uniform(2, 20, 50), "gk_y": rng.uniform(25, 45, 50)})
-        m = GhostGkModel(n_estimators=5)
-        m.fit(X_train, labels)
-        # PR-S81: the serve-carrier fix makes add_ghost_gk run infer_ball_carrier, which
-        # needs ball_state (a TRACKING_FRAMES_COLUMNS field the minimal fixture omits) +
-        # vx/vy. Provide them so the carrier resolves; NaN-laced identifiers stay fuzzed.
-        frames = frames.copy()
-        frames["ball_state"] = "alive"
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames, model=m, home_team_id=1)
-    elif name == "add_defensive_credit":
-        import numpy as np
-
-        from silly_kicks.xthreat import ExpectedThreat
-
-        # Supply the xg/block/on-target contract columns (+ a result_id the shared fixture lacks,
-        # like add_packing) so the NaN-IDENTIFIER surface (NaN team/player) is what gets fuzzed.
-        acts = actions.copy()
-        acts["result_id"] = 1
-        acts["xg"] = 0.2
-        acts["shot_blocked"] = pd.array([pd.NA] * len(acts), dtype="boolean")
-        acts["cross_blocked"] = pd.array([pd.NA] * len(acts), dtype="boolean")
-        acts["shot_on_target_derived"] = pd.array([pd.NA] * len(acts), dtype="boolean")
-        xt = ExpectedThreat(l=16, w=12)
-        xt.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-        out = helper(acts, frames, xg_column="xg", xt=xt)
-    elif name == "add_pre_shot_gk_position":
-        # Needs defending_gk_player_id column pre-populated
-        acts = actions.copy()
-        acts["defending_gk_player_id"] = pd.array([200, pd.NA, 200, 200, pd.NA], dtype="Int64")
-        out = helper(acts, frames)
-    elif name == "add_pre_shot_gk_angle":
-        # frames is keyword-only + needs defending_gk_player_id
-        acts = actions.copy()
-        acts["defending_gk_player_id"] = pd.array([200, pd.NA, 200, 200, pd.NA], dtype="Int64")
-        out = helper(acts, frames=frames)
-    elif name == "add_visible_area_coverage":
-        # ADR-055: takes NO frames -- `(actions, *, visible_area, links)`. The NaN-IDENTIFIER
-        # surface this gate fuzzes is `actions.action_id`, which is the join key against
-        # `visible_area`, so a NaN there must route to the documented `no_polygon` default rather
-        # than raise or drop the row. The polygon itself is a valid half-pitch: fuzzing IT would
-        # test `as_polygon`, which `tests/tracking/test_visibility.py` already covers.
-        import numpy as np
-
-        half = np.array([[0.0, 0.0], [52.5, 0.0], [52.5, 68.0], [0.0, 68.0]])
-        visible = pd.DataFrame({"action_id": list(actions["action_id"]), "polygon": [half] * len(actions)})
-        out = helper(actions, visible_area=visible)
-    elif name == "add_press_commitment":
-        # The velocity contract raises loud on missing vx/vy (correct) -- supply them so the
-        # NaN-IDENTIFIER surface (NaN team/player) is what gets fuzzed, not the velocity guard.
-        frames = frames.copy()
-        frames["vx"] = 0.0
-        frames["vy"] = 0.0
-        out = helper(actions, frames)
-    elif name == "add_defending_gk_player_id":
-        # Takes `(actions, keeper_map)`, not frames. The NaN-IDENTIFIER surface this gate fuzzes is
-        # `actions.team_id`: the fixture's row 2 has a NaN team, which cannot resolve an opponent,
-        # so it must route to the documented per-row NA default rather than crash. The map covers
-        # the fixture teams (1, 2) so the resolvable rows produce a real stamp.
-        from silly_kicks.id_compat import canonical_id
-        from silly_kicks.keeper_identity import KeeperIdentity
-
-        keeper_map = {
-            (canonical_id(1), 1, canonical_id(1)): KeeperIdentity(gk_id=100, source="roster", conflict=False),
-            (canonical_id(1), 1, canonical_id(2)): KeeperIdentity(gk_id=200, source="roster", conflict=False),
-        }
-        out = helper(actions, keeper_map)
-        # Non-vacuity: the NaN-team row (row 2) took the documented NA default, and a resolvable
-        # row produced a real stamp -- so the helper actually ran rather than degrading wholesale.
-        nan_team = actions["team_id"].isna().to_numpy()
-        assert out.loc[nan_team, "defending_gk_player_id"].isna().all()
-        assert out.loc[~nan_team, "defending_gk_player_id"].notna().any()
-    else:
-        out = helper(actions, frames)
+@pytest.mark.parametrize("name", sorted(catalogue.nan_entries()))
+def test_tracking_helper_nan_safe(name, tracking_nan_laced_pair) -> None:
+    """Every @nan_safe_enrichment tracking helper survives the NaN-laced pair, through its catalogue call."""
+    actions, frames = tracking_nan_laced_pair
+    out = catalogue.nan_entries()[name](actions, frames)
     assert isinstance(out, pd.DataFrame), f"{name} returned {type(out).__name__}, expected pd.DataFrame"
     assert len(out) == len(actions), f"{name} changed row count on NaN-laced input ({len(actions)} -> {len(out)})"
+    if name in _NON_VACUITY:
+        _NON_VACUITY[name](actions, out)

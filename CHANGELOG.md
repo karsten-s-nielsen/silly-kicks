@@ -5,6 +5,47 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.147.0] — 2026-11-29 — the atomic twin shares the standard code; the NaN-safety gate reads the catalogue; an atomic own-goal crash (PR-S213)
+
+> **Why a minor release:** with frames, atomic `add_pre_shot_gk_context` returns `defending_gk_player_id` as nullable
+> `Float64` (see "Fixed"), as 4.146.0 did for a dtype change. Standard outputs do not change.
+
+### Changed
+
+- **The atomic twin calls the standard code.** Atomic `add_action_context`, `pressure_on_actor`, `add_pressure_on_actor`,
+  `pitch_control_at_target`, `add_pitch_control`, `add_actor_pre_window`, `add_pre_shot_gk_position`,
+  `add_pre_shot_gk_angle`, `add_shot_goalmouth`, the `add_defensive_credit` aggregate, `add_gk_role`,
+  `add_pre_shot_gk_context`, `add_gk_distribution_metrics`, `coverage_metrics`, `add_names`, the xG labels, the VAEP
+  formula's `_prev`, and the VAEP features `play_left_to_right`, `actiontype_onehot`, `goalscore` and
+  `feature_column_names` keep their signatures and docstrings and call the standard implementation. What differs (type
+  ids, config, goal masks, the long-form producer, reflection kinds, dummy columns) is a keyword-only parameter of a
+  private standard function. One adapter, `silly_kicks.atomic.spadl.utils._as_standard`/`_strip_standard`, builds the
+  end points `start = (x, y)`, `end = (x + dx, y + dy)` in place of four hand-made copies. Standard outputs do not
+  change, and atomic outputs change only as "Fixed" says (base-vs-branch equality on 349 calls, warnings included).
+- **The NaN-safety gate reads the catalogue.** `tests/test_enrichment_nan_safety.py` runs one catalogue call per
+  `@nan_safe_enrichment` tracking helper (`nan_entries()`) on the catalogue pair, laced with `Int64`/`pd.NA` ids and NaN
+  coordinates, and asserts that this population equals the discovered one. Its own name list, 20-branch test and
+  192-line fixture are gone.
+
+### Fixed
+
+- **Atomic enrichers keep one copy of the frame-link columns on a second call** (`add_action_context`,
+  `add_pre_shot_gk_position`, `add_actor_pre_window`, `add_pressure_on_actor`). Before, they added `_x`/`_y` copies.
+- **Atomic `add_pre_shot_gk_context` fills `defending_gk_player_id` from the frames**, as the standard one does; the
+  six pre-shot columns follow. With frames, the column changes from `float64` (`NaN`) to the standard's nullable
+  `Float64` (`pd.NA`), a dtype change for atomic callers.
+- **Atomic `add_shot_goalmouth` warns when more than half of the shot rows are unresolved**, as the standard one does.
+  Both warnings name the caller's line.
+- **Atomic `feature_column_names` accepts frame-aware feature functions** such as `atomic_pitch_control_xfns()`.
+  Before, it raised `TypeError`.
+- **Atomic `add_structural_pass` keeps a caller's own `start_x`/`start_y`/`end_x`/`end_y` columns** (it dropped them),
+  and **atomic `add_cover_shadows` accepts actions that carry their own `start_x`/`start_y`** (it raised `TypeError`).
+- **`convert_to_atomic` converts an own goal from a pass-like action** (`pass`, `cross`, `throw_in`, the free kicks,
+  the corners, `clearance`, `goalkick`) that another action follows in the same period: the action, then its
+  `owngoal` atom, in time order. Before, it raised `ValueError: non-chronological action_id` when the next action came
+  later, and it kept a pass extra (`receival`, `interception`, `out` or `offside`) that did not happen when the next
+  action had the same time or a NaN time.
+
 ## [4.146.0] — 2026-11-29 — one catalogue for the tracking `add_*` gates, a declared defensive-credit long form, parquet reads through the helper (PR-S211, PR-S212)
 
 > **Why a minor release:** `compute_defensive_credits` and its atomic mirror return other dtypes for the same values

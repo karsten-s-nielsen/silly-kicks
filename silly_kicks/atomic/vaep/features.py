@@ -5,12 +5,16 @@ import pandas as pd
 
 import silly_kicks.atomic.spadl.config as atomicspadl
 import silly_kicks.spadl.config as stdspadl
-from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.atomic.spadl.utils import _STANDARD_ENDPOINTS, _as_standard
+from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS
 from silly_kicks.vaep.feature_framework import (
     Actions,
     Features,
     FeatureTransfomer,
     GameStates,
+    _feature_column_names,
+    _onehot_types,
+    _play_left_to_right,
     actiontype_categorical,
     gamestates,
     simple,
@@ -21,7 +25,7 @@ from silly_kicks.vaep.features.bodypart import (
     bodypart_detailed_onehot,
     bodypart_onehot,
 )
-from silly_kicks.vaep.features.context import player_possession_time, team
+from silly_kicks.vaep.features.context import _goalscore, player_possession_time, team
 from silly_kicks.vaep.features.temporal import speed, time, time_delta
 
 __all__ = [
@@ -109,12 +113,7 @@ def feature_column_names(fs: list[FeatureTransfomer], nb_prev_actions: int = 3) 
         "type_id",
         "type_name",
     ]
-    dummy_actions = pd.DataFrame(np.zeros((10, len(spadlcolumns))), columns=spadlcolumns)
-    for c in spadlcolumns:
-        if "name" in c:
-            dummy_actions[c] = dummy_actions[c].astype(str)
-    gs = gamestates(dummy_actions, nb_prev_actions)  # type: ignore
-    return list(pd.concat([f(gs) for f in fs], axis=1).columns)
+    return _feature_column_names(fs, nb_prev_actions, columns=spadlcolumns)
 
 
 def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameStates:
@@ -159,19 +158,7 @@ def play_left_to_right(gamestates: GameStates, home_team_id: int | str) -> GameS
         ltr_states = play_left_to_right(states, home_team_id=100)
         # All away-team rows in each slot now have flipped (x, y) and negated (dx, dy).
     """
-    from silly_kicks.id_compat import ids_match
-
-    a0 = gamestates[0]
-    away_idx = ~ids_match(a0.team_id, home_team_id)
-    # ADR-045: single seam for the transform, IN-PLACE contract preserved -- reflect() is
-    # pure, so assign its result back into the caller's own frame. dx/dy negation is already
-    # correct here; this is a migration, not a fix.
-    for actions in gamestates:
-        reflected = reflect(actions, away_idx, kinds=ATOMIC_SPADL_REFLECTION_KINDS)
-        for col in reflected.columns:
-            if ATOMIC_SPADL_REFLECTION_KINDS.get(col) not in ("invariant", "magnitude"):
-                actions[col] = reflected[col]
-    return gamestates
+    return _play_left_to_right(gamestates, home_team_id, kinds=ATOMIC_SPADL_REFLECTION_KINDS)
 
 
 @simple
@@ -198,11 +185,7 @@ def actiontype_onehot(actions: Actions) -> Features:
         feats = actiontype_onehot(states)
         # feats has 32 boolean columns per slot (one per atomic action type).
     """
-    X = {}
-    for type_id, type_name in enumerate(atomicspadl.actiontypes):
-        col = "actiontype_" + type_name
-        X[col] = actions["type_id"] == type_id
-    return pd.DataFrame(X, index=actions.index)
+    return _onehot_types(actions, actiontypes=atomicspadl.actiontypes)
 
 
 @simple
@@ -365,22 +348,9 @@ def goalscore(gamestates: GameStates) -> Features:
         # feats has 'goalscore_team', 'goalscore_opponent', 'goalscore_diff'.
     """
     actions = gamestates[0]
-    teamA = actions["team_id"].values[0]
     goals = actions.type_name == "goal"
     owngoals = actions["type_name"].str.contains("owngoal")
-
-    teamisA = actions["team_id"] == teamA
-    teamisB = ~teamisA
-    goalsteamA = (goals & teamisA) | (owngoals & teamisB)
-    goalsteamB = (goals & teamisB) | (owngoals & teamisA)
-    goalscoreteamA = goalsteamA.cumsum() - goalsteamA
-    goalscoreteamB = goalsteamB.cumsum() - goalsteamB
-
-    scoredf = pd.DataFrame(index=actions.index)
-    scoredf["goalscore_team"] = (goalscoreteamA * teamisA) + (goalscoreteamB * teamisB)
-    scoredf["goalscore_opponent"] = (goalscoreteamB * teamisA) + (goalscoreteamA * teamisB)
-    scoredf["goalscore_diff"] = scoredf["goalscore_team"] - scoredf["goalscore_opponent"]
-    return scoredf
+    return _goalscore(actions, goals=goals, owngoals=owngoals)
 
 
 def _atomic_xt_delta_map(a0: pd.DataFrame, model) -> dict[tuple, float]:
@@ -436,10 +406,7 @@ def _atomic_xt_delta_map(a0: pd.DataFrame, model) -> dict[tuple, float]:
             # (GS / SkillCorner) ever renumbers.
             "type_id": [stdspadl.actiontype_id[atomicspadl.actiontypes[int(t)]] for t in type_id[move_idx]],
             "result_id": np.where(success[move_idx], stdspadl.result_id["success"], stdspadl.result_id["fail"]),
-            "start_x": sub["x"].to_numpy(dtype=float),
-            "start_y": sub["y"].to_numpy(dtype=float),
-            "end_x": (sub["x"] + sub["dx"]).to_numpy(dtype=float),
-            "end_y": (sub["y"] + sub["dy"]).to_numpy(dtype=float),
+            **{c: v.to_numpy(dtype=float) for c, v in _as_standard(sub)[list(_STANDARD_ENDPOINTS)].items()},
         }
     )
     # NOTE: synth feeds atomic (x, y) / (x+dx, y+dy) into model.rate(), which bins via

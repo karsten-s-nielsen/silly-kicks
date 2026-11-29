@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 import silly_kicks.atomic.spadl.config as atomicconfig
 import silly_kicks.spadl.config as spadlcfg
@@ -56,3 +57,20 @@ def test_tail_ids_after_dedup() -> None:
     }
     for name, idx in expected.items():
         assert atomicconfig.actiontype_id[name] == idx
+
+
+@pytest.mark.parametrize("next_time", [30.0, 20.0, float("nan")], ids=["later", "equal", "nan"])
+@pytest.mark.parametrize(
+    "own_goal_type",
+    "pass cross throw_in freekick_short freekick_crossed corner_crossed corner_short clearance goalkick".split(),
+)
+def test_a_pass_like_own_goal_is_followed_by_its_owngoal_atom(own_goal_type, next_time) -> None:
+    """The ball ends in the net, so no receival or interception sits between the action and its own goal."""
+    t, r = spadlcfg.actiontype_id, spadlcfg.result_id
+    cols = {"game_id": 1, "period_id": 1, "start_y": 34.0, "end_y": 34.0, "bodypart_id": 0}
+    actions = pd.DataFrame(
+        {**cols, "original_event_id": ["0", "1"], "action_id": [0, 1], "time_seconds": [20.0, next_time]}
+        | {"team_id": [6, 5], "player_id": [20, 11], "start_x": [10.0, 52.5], "end_x": [0.0, 60.0]}
+        | {"type_id": [t[own_goal_type], t["pass"]], "result_id": [r["owngoal"], r["success"]]}
+    )
+    assert atomicconfig.actiontypes[convert_to_atomic(actions)["type_id"].iloc[1]] == "owngoal"

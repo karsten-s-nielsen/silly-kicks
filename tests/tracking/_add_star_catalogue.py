@@ -5,10 +5,13 @@ the call. ``gates`` names the gates that make exactly this call, each on its OWN
 
 * the liveness gate (``tests/tracking/test_aggregator_column_liveness.py``): this module's fixture;
 * the purity gate (``tests/test_add_star_purity.py``): fresh copies of the same fixture at each call;
-* the id-dtype gate (``tests/tracking/conftest_id_dtype.py``): its own fixture, with permuted id dtypes.
+* the id-dtype gate (``tests/tracking/conftest_id_dtype.py``): its own fixture, with permuted id dtypes;
+* the NaN-safety gate (``tests/test_enrichment_nan_safety.py``): this module's fixture with NaN ids and coordinates,
+  ONE case per ``@nan_safe_enrichment`` function.
 
-A ``scene`` replaces the base pair for the gates in ``scene_gates``. The gates compute ``ENTRIES``, ``PURITY_ENTRIES``
-and ``AGGREGATORS`` from :data:`CASES`: register a new tracking ``add_*`` here once, one case per distinct call.
+A ``scene`` replaces the base pair for the gates in ``scene_gates``. The gates compute ``ENTRIES``, ``PURITY_ENTRIES``,
+``AGGREGATORS`` and the NaN calls from :data:`CASES`: register a new tracking ``add_*`` here once, one case per
+distinct call.
 """
 
 from __future__ import annotations
@@ -21,13 +24,14 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.tracking as tracking
+from silly_kicks import keeper_identity
 from silly_kicks.atomic import spadl as asp
 from silly_kicks.atomic import tracking as atr
 from silly_kicks.atomic.tracking import features as atf
 from silly_kicks.tracking import features as F
 from silly_kicks.tracking.pitch_control import PitchControlCache
 
-LIVENESS, PURITY, ID_DTYPE = "liveness", "purity", "id_dtype"
+LIVENESS, PURITY, ID_DTYPE, NAN = "liveness", "purity", "id_dtype", "nan_safe"
 _HOME = 5  # the fixture's home team: liveness and purity pass it; the id-dtype gate passes its own permutation
 
 # ---------------------------------------------------------------------------
@@ -804,7 +808,7 @@ def _with_links(a, f):
 
 
 def _with_pointers(a, f):
-    return [a, _fresh_links()]
+    return [a, tracking.link_actions_to_frames(a, f)[0]]
 
 
 def _legacy(inputs):
@@ -828,6 +832,21 @@ def _atomic_credit(a, f):
     return _with_credit_columns(_atomic_actions_full(), f)
 
 
+def _keeper_map(a, f):
+    """Each team's own keeper (the fixture's team 5 keeps with player 1, team 6 with player 2)."""
+    from silly_kicks.id_compat import canonical_id
+
+    keepers = {5: 1, 6: 2}
+    key = (canonical_id(1), 1)
+    return [
+        a,
+        {
+            (*key, canonical_id(t)): keeper_identity.KeeperIdentity(gk_id=gk, source="roster", conflict=False)
+            for t, gk in keepers.items()
+        },
+    ]
+
+
 def _own(build):
     """Inputs that a case builds from scratch (a purity variant with its own fixture)."""
     return lambda _a, _f: build()
@@ -848,7 +867,7 @@ class Case:
     name: str
     call: Callable[[list, object], pd.DataFrame]
     inputs: Callable[[pd.DataFrame, pd.DataFrame], list] = _pair
-    gates: frozenset[str] = frozenset({LIVENESS, PURITY, ID_DTYPE})
+    gates: frozenset[str] = frozenset({LIVENESS, PURITY, ID_DTYPE, NAN})
     variant: str = "default"
     pkg: str = "tracking"
     scene: Callable[[], tuple[pd.DataFrame, pd.DataFrame]] | None = None
@@ -885,8 +904,8 @@ def _gs_player_ids(i, h):
     return tracking.add_gradientsports_player_ids(i[0], i[1], home_team_id=h, away_team_id=6)[0]
 
 
-_L, _P, _I = frozenset({LIVENESS}), frozenset({PURITY}), frozenset({ID_DTYPE})
-_LP, _PI = _L | _P, _P | _I
+_L, _P, _I, _N = frozenset({LIVENESS}), frozenset({PURITY}), frozenset({ID_DTYPE}), frozenset({NAN})
+_LP, _PI, _LPI = _L | _P, _P | _I, _L | _P | _I
 _AT = "atomic.tracking"
 
 
@@ -921,21 +940,23 @@ CASES: tuple[Case, ...] = (
     _va("add_action_context", _k(F.add_action_context, "visible_area")),
     Case("add_actor_pre_window", _k(F.add_actor_pre_window)),
     # Branches on the action time base (time_seconds vs start_time), so a purity variant per branch.
-    Case("add_ball_contacts", _k(F.add_ball_contacts), gates=_LP, variant="time_seconds", scene=_ball_contact_scene),
+    Case(
+        "add_ball_contacts", _k(F.add_ball_contacts), gates=_LP | _N, variant="time_seconds", scene=_ball_contact_scene
+    ),
     _p("add_ball_contacts", "start_time", _k(F.add_ball_contacts), _start_time),
     # detailed=True is REQUIRED for liveness, not incidental: `max_single_defender_player_id` is gated to the
     # exact path (the cheap path's argmax measured 0.157 agreement, so it never names anyone), and under the
     # default `detailed=False` that column is 100% NA -- which liveness correctly rejects.
     Case("add_cover_shadows", _kx(F.add_cover_shadows, detailed=True), _with_xt, gates=_L),
-    Case("add_cover_shadows", _kx(F.add_cover_shadows), _with_xt, gates=_PI),
+    Case("add_cover_shadows", _kx(F.add_cover_shadows), _with_xt, gates=_PI | _N),
     # add_das branches on `links is not None and "frame_id" in links.columns`: a purity variant per branch.
     # Liveness and purity derive the possession input from the inferred carrier; the id-dtype gate broadcasts
     # the frames' first team id (`_das_possession_from_frames`).
     Case("add_das", _k(F.add_das, "links"), _possession, gates=_LP, variant="internal_link"),
     _p("add_das", "supplied_links", _k(F.add_das, "links"), lambda a, f: [*_possession(a, f), _fresh_links()]),
-    Case("add_das", _k(F.add_das), _das_possession_from_frames, gates=_I),
+    Case("add_das", _k(F.add_das), _das_possession_from_frames, gates=_I | _N),
     Case("add_defensive_credit", _CREDIT, _with_xt, gates=_L, scene=_defensive_credit_scene),
-    Case("add_defensive_credit", _CREDIT, _with_credit_columns, gates=_PI, variant="no_visible_area"),
+    Case("add_defensive_credit", _CREDIT, _with_credit_columns, gates=_PI | _N, variant="no_visible_area"),
     _va("add_defensive_credit", _CREDIT, _with_credit_columns),
     Case("add_defensive_line", _k(F.add_defensive_line, "visible_area", n=4), variant="no_visible_area"),
     _va("add_defensive_line", _k(F.add_defensive_line, "visible_area", n=4)),
@@ -951,8 +972,8 @@ CASES: tuple[Case, ...] = (
     Case("add_line_break", _k(F.add_line_break)),
     # ADR-033 requires both branches of the xt=/epv_grid= input mode (ADR-041): the synthetic default and the
     # injected xT build the EPV grid differently and write a different provenance label.
-    Case("add_obso", _k(F.add_obso, "xt")),
-    _p("add_obso", "xt_supplied", _k(F.add_obso, "xt"), _with_xt),
+    Case("add_obso", _k(F.add_obso, "xt"), gates=_LPI),
+    Case("add_obso", _k(F.add_obso, "xt"), _with_xt, gates=_P | _N, variant="xt_supplied"),
     Case("add_off_ball_context", _k(F.add_off_ball_context)),
     # TF-35 (ADR-042): liveness's on-domain rows are actions 0 (pass -> receiver 11) and 4 (cross -> receiver 12);
     # both windows carry two sprinters, so run_value_target and the disruptive columns are live and differ. The
@@ -972,8 +993,8 @@ CASES: tuple[Case, ...] = (
     Case("add_packing", _k(F.add_packing, "visible_area"), variant="defaults"),
     _p("add_packing", "nondefault_params", _k(F.add_packing, params=_PACKING_PARAMS)),
     _va("add_packing", _k(F.add_packing, "visible_area")),
-    Case("add_pausa", _k(F.add_pausa, "xt")),
-    _p("add_pausa", "xt_supplied", _k(F.add_pausa, "xt"), _with_xt),
+    Case("add_pausa", _k(F.add_pausa, "xt"), gates=_LPI),
+    Case("add_pausa", _k(F.add_pausa, "xt"), _with_xt, gates=_P | _N, variant="xt_supplied"),
     Case("add_pitch_control", _k(F.add_pitch_control)),
     Case("add_player_influence", _kx(F.add_player_influence, "visible_area"), _with_xt, variant="no_visible_area"),
     _va("add_player_influence", _kx(F.add_player_influence, "visible_area"), _with_xt),
@@ -988,23 +1009,27 @@ CASES: tuple[Case, ...] = (
     Case("add_shape_graph", _k(F.add_shape_graph, "links"), variant="internal_link"),
     _p("add_shape_graph", "supplied_links", _k(F.add_shape_graph, "links"), _with_links),
     Case("add_shot_goalmouth", _k(F.add_shot_goalmouth), scene=_shot_goalmouth_scene, scene_gates=_LP),
-    Case("add_space_creation", _kh(F.add_space_creation, "xt", "visible_area"), gates=_LP),
+    Case("add_space_creation", _kh(F.add_space_creation, "xt", "visible_area"), gates=_LP | _N),
     Case("add_space_creation", _k(F.add_space_creation), gates=_I),
     _p("add_space_creation", "xt_supplied", _kh(F.add_space_creation, "xt", "visible_area"), _with_xt),
     _va("add_space_creation", _kh(F.add_space_creation, "xt", "visible_area"), _with_xt),
     Case("add_structural_pass", _k(F.add_structural_pass)),
     # Current pointers join by action_row; legacy pointers (no action_row) take the action_id branch. Liveness
     # compares the output with the links (ref=1).
-    Case("add_sync_score", _k(tracking.add_sync_score), _with_pointers, gates=_LP, variant="current_links", ref=1),
+    Case("add_sync_score", _k(tracking.add_sync_score), _with_pointers, gates=_LP | _N, variant="current_links", ref=1),
     _p("add_sync_score", "legacy_links", _k(tracking.add_sync_score), lambda a, f: _legacy(_with_pointers(a, f))),
     Case("add_team_shape", _k(F.add_team_shape, "visible_area"), variant="no_visible_area"),
     _va("add_team_shape", _k(F.add_team_shape, "visible_area")),
     Case("add_visible_area_coverage", _coverage, _own(_varying_visible_area_inputs), gates=_L),
     _p("add_visible_area_coverage", "polygon_present", _coverage, _own(_visible_area_inputs(True))),
     _p("add_visible_area_coverage", "polygon_absent", _coverage, _own(_visible_area_inputs(False))),
-    Case("add_xcross_attempt", _kh(tracking.add_xcross_attempt, "links"), gates=_LP, variant="internal_link"),
+    Case("add_visible_area_coverage", _coverage, lambda a, f: [a, _full_pitch_visible(a)], gates=_N),
+    Case(
+        "add_defending_gk_player_id", lambda i, h: keeper_identity.add_defending_gk_player_id(*i), _keeper_map, gates=_N
+    ),
+    Case("add_xcross_attempt", _kh(tracking.add_xcross_attempt, "links"), gates=_LP | _N, variant="internal_link"),
     _p("add_xcross_attempt", "supplied_links", _kh(tracking.add_xcross_attempt, "links"), _with_links),
-    Case("add_xshot_occurrence", _kh(tracking.add_xshot_occurrence, "links"), gates=_LP, variant="internal_link"),
+    Case("add_xshot_occurrence", _kh(tracking.add_xshot_occurrence, "links"), gates=_LP | _N, variant="internal_link"),
     _p("add_xshot_occurrence", "supplied_links", _kh(tracking.add_xshot_occurrence, "links"), _with_links),
     # Id-dtype method variants. Default arguments alone never sweep a method-dispatched branch, and the ADR-027
     # defect lived in the Ward branch of `add_line_break` (a raw `t != action_team`) -- the behavioural NaN-safety
@@ -1096,6 +1121,18 @@ def purity_entries() -> dict[str, list[tuple]]:
         build, invoke = (lambda c=c: c.inputs(*_pair_for(c, PURITY))), (lambda inputs, c=c: c.call(inputs, _HOME))
         entries.setdefault(f"{c.pkg}:{c.name}", []).append((c.variant, build, invoke))
     return entries
+
+
+def nan_entries() -> dict[str, Callable[[pd.DataFrame, pd.DataFrame], pd.DataFrame]]:
+    """``name -> run(actions, frames)``: the NaN-safety gate's ONE call per function, on its own laced pair."""
+    cases = [c for c in CASES if NAN in c.gates]
+    entries = {c.name: functools.partial(_nan_run, c) for c in cases}
+    assert len(entries) == len(cases), "the NaN gate runs ONE case per function"
+    return entries
+
+
+def _nan_run(case: Case, actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
+    return case.call(case.inputs(actions, frames), _HOME)
 
 
 def id_dtype_aggregators() -> list[Callable[..., pd.DataFrame]]:

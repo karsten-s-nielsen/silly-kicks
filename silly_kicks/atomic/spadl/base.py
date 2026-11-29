@@ -125,6 +125,8 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
         & samegame
         & sameperiod  # & samephase
         & ~next_actions.type_id.isin(interception_ids)
+        # An own goal ends in the net, as a goal ends a shot: no receiver touches the ball before the restart.
+        & (actions.result_id != _spadl.result_id["owngoal"])
     )
 
     prev = actions[extra_idx]

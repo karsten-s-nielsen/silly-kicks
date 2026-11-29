@@ -2,11 +2,7 @@
 
 import pandas as pd
 
-
-def _prev(x: pd.Series) -> pd.Series:
-    prev_x = x.shift(1)
-    prev_x[:1] = x.values[0]
-    return prev_x  # type: ignore[reportReturnType]
+from silly_kicks.vaep.formula import _prev
 
 
 def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:

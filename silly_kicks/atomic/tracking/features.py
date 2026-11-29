@@ -20,10 +20,12 @@ if TYPE_CHECKING:
 
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.atomic.spadl import config as atomicconfig
+from silly_kicks.atomic.spadl.utils import _as_standard, _strip_standard
 from silly_kicks.id_compat import ids_equal
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import _kernels
-from silly_kicks.tracking._link_identity import append_pointer_columns, assemble_by_game, iter_games, remap_links
+from silly_kicks.tracking import features as _tf
+from silly_kicks.tracking._link_identity import append_pointer_columns
 from silly_kicks.tracking._packing import PackingParams
 from silly_kicks.tracking._shot_goalmouth import ShotGoalmouthParams
 from silly_kicks.tracking._structural_pass import (
@@ -33,6 +35,7 @@ from silly_kicks.tracking._structural_pass import (
 from silly_kicks.tracking._xcross_attempt import add_xcross_attempt, xcross_attempt_xfns
 from silly_kicks.tracking._xshot_occurrence import add_xshot_occurrence, xshot_occurrence_xfns
 from silly_kicks.tracking.defensive_credit import DefensiveCreditParams
+from silly_kicks.tracking.defensive_credit._orchestration import _aggregate_defensive_credit
 from silly_kicks.tracking.feature_framework import lift_to_states
 from silly_kicks.tracking.features import (
     actor_reachable_area_m2,
@@ -62,6 +65,7 @@ from silly_kicks.tracking.pressure import Method, PressureParams
 from silly_kicks.tracking.utils import _resolve_action_frame_context
 
 _ATOMIC_SHOT_TYPE_IDS = frozenset(spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty"))
+_CONTEXT_MODULE = "silly_kicks.atomic.spadl.utils"  # where atomic callers fill defending_gk_player_id
 
 __all__ = [
     "PackingParams",
@@ -145,17 +149,6 @@ __all__ = [
 ]
 
 
-def _structural_pass_atomic_endpoints(actions: pd.DataFrame) -> pd.DataFrame:
-    """Synthesize start_x/start_y/end_x/end_y from atomic x,y,dx,dy. structural_pass
-    needs the RECEIVER (end), so a passer-only x->start_x rename is insufficient."""
-    adapted = actions.copy()
-    adapted["start_x"] = adapted["x"]
-    adapted["start_y"] = adapted["y"]
-    adapted["end_x"] = adapted["x"] + adapted["dx"]
-    adapted["end_y"] = adapted["y"] + adapted["dy"]
-    return adapted
-
-
 def add_structural_pass(actions, frames, *, links=None, params=None):
     """Atomic-SPADL aggregator for structural-pass primitives (TF-45). Synthesizes
     end_x/end_y from x+dx / y+dy (atomic has no end_*), delegates to the standard
@@ -172,9 +165,7 @@ def add_structural_pass(actions, frames, *, links=None, params=None):
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     from silly_kicks.tracking.features import add_structural_pass as _std
 
-    adapted = _structural_pass_atomic_endpoints(actions)
-    result = _std(adapted, frames, links=links, params=params)
-    return result.drop(columns=["start_x", "start_y", "end_x", "end_y"])
+    return _strip_standard(_std(_as_standard(actions), frames, links=links, params=params))
 
 
 def structural_pass_xfns(*, params=None):
@@ -193,7 +184,7 @@ def structural_pass_xfns(*, params=None):
     inner = _std_xfns(params=params)[0]
 
     def _atomic_transformer(states, frames):
-        adapted_states = [_structural_pass_atomic_endpoints(s) for s in states]
+        adapted_states = [_as_standard(s) for s in states]
         return inner(adapted_states, frames)
 
     _atomic_transformer._frame_aware = True  # type: ignore[attr-defined]
@@ -222,7 +213,7 @@ def _packing_atomic_adapter(actions: pd.DataFrame, params: PackingParams) -> pd.
     shot, so its synthesized result is fail. Name-mapped deliberately -- do NOT
     "simplify" to raw id passthrough (a future config renumber would silently
     break it)."""
-    adapted = _structural_pass_atomic_endpoints(actions)
+    adapted = _as_standard(actions)
     n = len(actions)
     type_id = actions["type_id"].to_numpy()
 
@@ -280,8 +271,8 @@ def _defensive_credit_atomic_adapter(actions: pd.DataFrame, params: DefensiveCre
     succeed iff the next atom is ``goal``; bad_touch and every off-domain atom -> ``fail``.
     ``possession_id`` is NOT synthesized here -- ``with_possessions`` derives it downstream from
     time/team, not from ``result_id``. Pure: the caller frame is never mutated
-    (``_structural_pass_atomic_endpoints`` copies)."""
-    adapted = _structural_pass_atomic_endpoints(actions)  # start/end + copy
+    (``_as_standard`` returns a new frame)."""
+    adapted = _as_standard(actions)
     n = len(actions)
     type_id = actions["type_id"].to_numpy()
 
@@ -380,46 +371,6 @@ def compute_defensive_credits(
     )
 
 
-def _aggregate_defensive_credit(
-    actions,
-    frames,
-    *,
-    xg_column,
-    xt,
-    blocked_column="shot_blocked",
-    on_target_column="shot_on_target_derived",
-    links=None,
-    params=None,
-    visible_area=None,
-):
-    """Atomic per-action defending-team aggregate: computes the atomic long-form and applies the
-    shared ``_rollup_defending_aggregate`` (TF-51 Item 4) on the CALLER's atomic frame -- so the
-    adapter's synthesized ``type_id``/``result_id``/``start_*`` never leak into the enrichment."""
-    from silly_kicks.tracking.defensive_credit._orchestration import _rollup_defending_aggregate
-
-    params = params or DefensiveCreditParams()
-    # One game at a time (spec 2026-11-08 tracking-batch section 4.9 W9.4): the shared rollup keys on
-    # action_id, which names one action only inside a game.
-    parts = []
-    for rows, game_actions, game_frames in iter_games(actions, frames):
-        game_links = remap_links(links, rows, game_actions)
-        long = compute_defensive_credits(
-            game_actions,
-            game_frames,
-            xg_column=xg_column,
-            xt=xt,
-            blocked_column=blocked_column,
-            on_target_column=on_target_column,
-            links=game_links,
-            params=params,
-        )
-        rolled = _rollup_defending_aggregate(
-            game_actions, long, params=params, visible_area=visible_area, links=game_links
-        )
-        parts.append((rows, rolled))
-    return assemble_by_game(parts)
-
-
 def add_defensive_credit(
     actions,
     frames,
@@ -462,6 +413,7 @@ def add_defensive_credit(
         links=pointers,
         params=params,
         visible_area=visible_area,
+        long_form=compute_defensive_credits,
     )
     provenance_cols = ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
     if not any(c in out.columns for c in provenance_cols) and len(pointers) > 0:
@@ -803,19 +755,8 @@ def add_action_context(
         enriched = add_action_context(atomic_actions, frames)
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    ctx = _resolve_action_frame_context(actions, frames, links=links)
-    out = actions.copy()
-    out["nearest_defender_distance"] = _kernels._nearest_defender_distance(actions["x"], actions["y"], ctx)
-    out["actor_speed"] = _kernels._actor_speed_from_ctx(ctx)
-    end_x = actions["x"] + actions["dx"]
-    end_y = actions["y"] + actions["dy"]
-    rz = _kernels._receiver_zone_density(end_x, end_y, ctx, radius=receiver_zone_radius)
-    out["receiver_zone_density"] = rz.astype("Int64")
-    dt = _kernels._defenders_in_triangle_to_goal(actions["x"], actions["y"], ctx)
-    out["defenders_in_triangle_to_goal"] = dt.astype("Int64")
-    return append_pointer_columns(
-        out, actions, ctx.pointers, ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
-    )
+    out = _tf.add_action_context(_as_standard(actions), frames, links=links, receiver_zone_radius=receiver_zone_radius)
+    return _strip_standard(out)
 
 
 atomic_tracking_default_xfns = [
@@ -975,20 +916,14 @@ def add_pre_shot_gk_position(
         enriched = add_pre_shot_gk_position(atomic, frames)
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    if "defending_gk_player_id" not in actions.columns:
-        raise ValueError(
-            "add_pre_shot_gk_position: actions missing required column "
-            "'defending_gk_player_id'. Run silly_kicks.atomic.spadl.utils.add_pre_shot_gk_context "
-            "first to populate it."
-        )
-    ctx = _resolve_action_frame_context(actions, frames, links=links)
-    df = _kernels._pre_shot_gk_position(actions["x"], actions["y"], ctx, shot_type_ids=_ATOMIC_SHOT_TYPE_IDS)
-    out = actions.copy()
-    for col in ("pre_shot_gk_x", "pre_shot_gk_y", "pre_shot_gk_distance_to_goal", "pre_shot_gk_distance_to_shot"):
-        out[col] = df[col]
-    return append_pointer_columns(
-        out, actions, ctx.pointers, ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
+    out = _tf._add_pre_shot_gk_position(
+        _as_standard(actions, end=False),
+        frames,
+        links=links,
+        shot_type_ids=_ATOMIC_SHOT_TYPE_IDS,
+        context_module=_CONTEXT_MODULE,
     )
+    return _strip_standard(out)
 
 
 atomic_pre_shot_gk_default_xfns = [
@@ -1060,17 +995,14 @@ def add_pre_shot_gk_angle(
     >>> # See tests/test_pre_shot_gk_angle.py for a runnable example.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    if "defending_gk_player_id" not in actions.columns:
-        raise ValueError(
-            "add_pre_shot_gk_angle: actions missing required column 'defending_gk_player_id'. "
-            "Run silly_kicks.atomic.spadl.utils.add_pre_shot_gk_context first."
-        )
-    ctx = _resolve_action_frame_context(actions, frames, links=links)
-    df = _kernels._pre_shot_gk_angle(actions["x"], actions["y"], ctx, shot_type_ids=_ATOMIC_SHOT_TYPE_IDS)
-    out = actions.copy()
-    for col in ("pre_shot_gk_angle_to_shot_trajectory", "pre_shot_gk_angle_off_goal_line"):
-        out[col] = df[col]
-    return out
+    out = _tf._add_pre_shot_gk_angle(
+        _as_standard(actions, end=False),
+        frames,
+        links=links,
+        shot_type_ids=_ATOMIC_SHOT_TYPE_IDS,
+        context_module=_CONTEXT_MODULE,
+    )
+    return _strip_standard(out)
 
 
 atomic_pre_shot_gk_angle_default_xfns = [
@@ -1149,20 +1081,7 @@ def add_actor_pre_window(
     >>> # See tests/atomic/tracking/test_pre_window_features_atomic.py for runnable examples.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    df = _kernels._actor_pre_window_kernel(actions, frames, pre_seconds=pre_seconds)
-    out = actions.copy()
-    out["actor_arc_length_pre_window"] = df["actor_arc_length_pre_window"]
-    out["actor_displacement_pre_window"] = df["actor_displacement_pre_window"]
-    from silly_kicks.tracking.utils import link_actions_to_frames
-
-    if links is not None:
-        pointers = links
-    else:
-        pointers, _report = link_actions_to_frames(actions, frames)
-    out = append_pointer_columns(
-        out, actions, pointers, ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
-    )
-    return out
+    return _tf.add_actor_pre_window(actions, frames, links=links, pre_seconds=pre_seconds)
 
 
 atomic_actor_pre_window_default_xfns = [lift_to_states(actor_arc_length_pre_window)]
@@ -1192,55 +1111,7 @@ def pressure_on_actor(
     >>> # See tests/atomic/tracking/test_pressure_*_atomic.py for runnable examples per method.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    from silly_kicks.tracking.pressure import (
-        AndrienkoParams,
-        BekkersParams,
-        LinkParams,
-        validate_params_for_method,
-    )
-
-    validate_params_for_method(method, params)
-    if method == "andrienko_oval":
-        ap = params if isinstance(params, AndrienkoParams) else AndrienkoParams()
-        ctx = _resolve_action_frame_context(actions, frames, links=links)
-        s = _kernels._pressure_andrienko(actions["x"], actions["y"], ctx, params=ap)
-    elif method == "link_zones":
-        lp = params if isinstance(params, LinkParams) else LinkParams()
-        ctx = _resolve_action_frame_context(actions, frames, links=links)
-        s = _kernels._pressure_link(actions["x"], actions["y"], ctx, params=lp)
-    elif method == "bekkers_pi":
-        bp = params if isinstance(params, BekkersParams) else BekkersParams()
-        from silly_kicks.tracking._velocity_availability import velocity_unavailable_by_design
-
-        if velocity_unavailable_by_design(frames):
-            # DECLARED velocity-unavailable (SB360 freeze-frame): honest-NaN (ADR-063 amendment).
-            # MIRRORS tracking.features.pressure_on_actor -- bekkers_pi's active-pressing
-            # speed_threshold filter is a velocity-GATED discrete term, so its zero-velocity form is
-            # artifact-dependent (Tier-3): SUPPRESS, do not lift or raise-impossibly on a freeze-frame.
-            return pd.Series(np.nan, index=actions.index, name="pressure_on_actor__bekkers_pi")
-        if "vx" not in frames.columns or "vy" not in frames.columns:
-            raise ValueError(
-                "pressure_on_actor(method='bekkers_pi'): frames missing velocity columns "
-                "'vx'/'vy'. Run silly_kicks.tracking.preprocess.derive_velocities(frames) "
-                "first, or use a provider that emits velocities natively."
-            )
-        # No whole-batch ball-row guard: _pressure_bekkers falls back per-action to
-        # the base model (pressure-on-player only) when ball rows are missing.
-        # ball-carrier-max is an improvement, not a requirement (Bekkers 2025 section 2.4). (3.30.0)
-        ctx = _resolve_action_frame_context(actions, frames, links=links)
-        from silly_kicks.tracking.features import _build_ball_xy_v_per_action
-
-        ball_xy_v = _build_ball_xy_v_per_action(actions, frames, ctx)
-        s = _kernels._pressure_bekkers(
-            actions["x"],
-            actions["y"],
-            ctx,
-            params=bp,
-            ball_xy_v_per_action=ball_xy_v,
-        )
-    else:
-        raise ValueError(f"Unknown method '{method}'.")
-    return s.rename(f"pressure_on_actor__{method}")
+    return _tf.pressure_on_actor(_as_standard(actions, end=False), frames, method=method, params=params, links=links)
 
 
 @nan_safe_enrichment
@@ -1260,26 +1131,10 @@ def add_pressure_on_actor(
     >>> # See tests/atomic/tracking/test_pressure_*_atomic.py for runnable examples.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    from silly_kicks.tracking.pressure import validate_params_for_method
-
-    if params_per_method is None:
-        params_per_method = {}
-    for m in methods:
-        validate_params_for_method(m, params_per_method.get(m))
-    out = actions.copy()
-    for m in methods:
-        s = pressure_on_actor(actions, frames, method=m, params=params_per_method.get(m), links=links)
-        out[f"pressure_on_actor__{m}"] = s.values
-    from silly_kicks.tracking.utils import link_actions_to_frames
-
-    if links is not None:
-        pointers = links
-    else:
-        pointers, _report = link_actions_to_frames(actions, frames)
-    out = append_pointer_columns(
-        out, actions, pointers, ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
+    out = _tf.add_pressure_on_actor(
+        _as_standard(actions, end=False), frames, links=links, methods=methods, params_per_method=params_per_method
     )
-    return out
+    return _strip_standard(out)
 
 
 atomic_pressure_default_xfns = [lift_to_states(pressure_on_actor)]
@@ -1317,18 +1172,8 @@ def pitch_control_at_target(
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     from silly_kicks.tracking.features import pitch_control_at_target as _std_pc
 
-    if frames is None:
-        return _std_pc(actions, None, method=method, pitch_control_cache=pitch_control_cache)
-
-    # The standard kernel now samples the action DESTINATION (end_x, end_y) (ADR-032). Atomic SPADL has no
-    # end_*; synthesize it from x,y,dx,dy (mirrors _structural_pass_atomic_endpoints) so the destination
-    # re-aim + ADR-028 reprojection apply uniformly.
-    adapted = actions.copy()
-    adapted["start_x"] = adapted["x"]
-    adapted["start_y"] = adapted["y"]
-    adapted["end_x"] = adapted["x"] + adapted["dx"]
-    adapted["end_y"] = adapted["y"] + adapted["dy"]
-    return _std_pc(adapted, frames, links=links, method=method, pitch_control_cache=pitch_control_cache)
+    # The standard kernel samples the action DESTINATION (end_x, end_y), ADR-032; the adapter gives (x + dx, y + dy).
+    return _std_pc(_as_standard(actions), frames, links=links, method=method, pitch_control_cache=pitch_control_cache)
 
 
 @nan_safe_enrichment
@@ -1349,10 +1194,7 @@ def add_pitch_control(
         enriched = add_pitch_control(actions, frames)
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    out = actions.copy()
-    s = pitch_control_at_target(actions, frames, links=links, method=method)
-    out[s.name] = s.values
-    return out
+    return _strip_standard(_tf.add_pitch_control(_as_standard(actions), frames, links=links, method=method))
 
 
 def atomic_pitch_control_xfns(
@@ -1420,12 +1262,8 @@ def add_cover_shadows(
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     from silly_kicks.tracking.features import add_cover_shadows as _std_cs
 
-    adapted = actions.rename(
-        columns={"x": "start_x", "y": "start_y"},
-        errors="ignore",
-    )
     result = _std_cs(
-        adapted,
+        _as_standard(actions, end=False),
         frames,
         xt,
         links=links,
@@ -1434,12 +1272,7 @@ def add_cover_shadows(
         detailed=detailed,
         method=method,
     )
-    # Rename back
-    result = result.rename(
-        columns={"start_x": "x", "start_y": "y"},
-        errors="ignore",
-    )
-    return result
+    return _strip_standard(result)
 
 
 @nan_safe_enrichment
@@ -1502,19 +1335,7 @@ def add_shot_goalmouth(
     See NOTICE for full bibliographic citations (Anzer & Bauer 2021).
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    from silly_kicks.tracking._shot_goalmouth import compute_shot_goalmouth
-    from silly_kicks.tracking.utils import link_actions_to_frames
-
-    out = actions.copy()
-    comp = compute_shot_goalmouth(actions, frames, links=links, params=params, shot_type_ids=_ATOMIC_SHOT_TYPE_IDS)
-    for c in comp.columns:
-        out[c] = comp[c].to_numpy() if comp[c].dtype != "boolean" else comp[c].array
-    provenance_cols = ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
-    if not any(c in out.columns for c in provenance_cols):
-        pointers = links if links is not None else link_actions_to_frames(actions, frames)[0]
-        if len(pointers) > 0:
-            out = append_pointer_columns(out, actions, pointers, provenance_cols)
-    return out
+    return _tf._add_shot_goalmouth(actions, frames, links=links, params=params, shot_type_ids=_ATOMIC_SHOT_TYPE_IDS)
 
 
 def _atomic_shot_goalmouth_series(actions: pd.DataFrame, frames: pd.DataFrame, col: str) -> pd.Series:

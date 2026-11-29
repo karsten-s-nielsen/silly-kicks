@@ -11,6 +11,9 @@ import math
 import pandas as pd
 import pytest
 
+from silly_kicks.atomic.tracking import features as atf
+from tests.tracking import _add_star_catalogue as cat
+
 
 @pytest.fixture
 def atomic_actions_and_frames():
@@ -347,3 +350,20 @@ def test_atomic_pre_shot_gk_recognizes_shot_penalty():
     frames = pd.DataFrame(rows)
     out = pre_shot_gk_x(rows_actions, frames)
     assert math.isclose(float(out.iloc[0]), 104.0, abs_tol=1e-6)
+
+
+_PROVENANCE = ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
+_ENDPOINTS = ["start_x", "start_y", "end_x", "end_y"]
+
+
+@pytest.mark.parametrize(
+    "name",
+    "action_context actor_pre_window cover_shadows pre_shot_gk_position pressure_on_actor structural_pass".split(),
+)
+def test_the_callers_endpoint_and_provenance_columns_come_back_unchanged(name):
+    """A second call keeps one copy of each provenance column, and a caller's own endpoint columns pass through."""
+    a, f = cat._atomic_actions_full(), cat.make_frames()
+    a = atf.add_actor_pre_window(a, f).drop(columns=["actor_arc_length_pre_window", "actor_displacement_pre_window"])
+    a = a.assign(**dict.fromkeys(_ENDPOINTS, 777.0))
+    out = getattr(atf, f"add_{name}")(a, f, *([cat._fresh_xt()] if name == "cover_shadows" else []))
+    pd.testing.assert_frame_equal(out[_PROVENANCE + _ENDPOINTS], a[_PROVENANCE + _ENDPOINTS])

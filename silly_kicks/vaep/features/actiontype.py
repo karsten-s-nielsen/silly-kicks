@@ -1,17 +1,16 @@
 """Action-type feature transformers.
 
 Two transformers: integer-typed and one-hot-encoded action-type per gamestate
-slot. The integer-typed variant delegates to ``actiontype_categorical`` in
-:mod:`silly_kicks.vaep.feature_framework` so standard and atomic VAEP share
-the same SPADL-config-parameterized helper.
+slot. Both delegate to SPADL-config-parameterized helpers in
+:mod:`silly_kicks.vaep.feature_framework` (``actiontype_categorical``, ``_onehot_types``)
+so standard and atomic VAEP share them.
 """
-
-import pandas as pd  # type: ignore
 
 import silly_kicks.spadl.config as spadlcfg
 from silly_kicks.vaep.feature_framework import (
     Actions,
     Features,
+    _onehot_types,
     actiontype_categorical,
     simple,
 )
@@ -66,8 +65,4 @@ def actiontype_onehot(actions: Actions) -> Features:
 
         feats = actiontype_onehot(states)
     """
-    X = {}
-    for type_id, type_name in enumerate(spadlcfg.actiontypes):
-        col = "actiontype_" + type_name
-        X[col] = actions["type_id"] == type_id
-    return pd.DataFrame(X, index=actions.index)
+    return _onehot_types(actions, actiontypes=spadlcfg.actiontypes)

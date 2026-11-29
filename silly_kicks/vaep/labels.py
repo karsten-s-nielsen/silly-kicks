@@ -243,10 +243,19 @@ def _concedes_action(actions: pd.DataFrame, nr_actions: int) -> pd.DataFrame:
     return pd.DataFrame(result, columns=["concedes"])
 
 
-def _scores_xg(actions: pd.DataFrame, nr_actions: int, xg_column: str) -> pd.DataFrame:
-    """Compute xG-weighted scoring labels using shift-based vectorization."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
+def _scores_xg(
+    actions: pd.DataFrame,
+    nr_actions: int,
+    xg_column: str,
+    *,
+    goal: pd.Series | None = None,
+    owngoal: pd.Series | None = None,
+) -> pd.DataFrame:
+    """Compute xG-weighted scoring labels using shift-based vectorization.
+
+    The atomic twin passes its own ``goal``/``owngoal`` masks (atomic SPADL has goal and own-goal atoms)."""
+    goal = _is_goal(actions) if goal is None else goal
+    owngoal = _is_owngoal(actions) if owngoal is None else owngoal
     xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0)  # type: ignore[reportOptionalMemberAccess]
     team_id = actions["team_id"]
 
@@ -264,10 +273,19 @@ def _scores_xg(actions: pd.DataFrame, nr_actions: int, xg_column: str) -> pd.Dat
     return pd.DataFrame({"scores": result})
 
 
-def _concedes_xg(actions: pd.DataFrame, nr_actions: int, xg_column: str) -> pd.DataFrame:
-    """Compute xG-weighted conceding labels using shift-based vectorization."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
+def _concedes_xg(
+    actions: pd.DataFrame,
+    nr_actions: int,
+    xg_column: str,
+    *,
+    goal: pd.Series | None = None,
+    owngoal: pd.Series | None = None,
+) -> pd.DataFrame:
+    """Compute xG-weighted conceding labels using shift-based vectorization.
+
+    The atomic twin passes its own ``goal``/``owngoal`` masks (atomic SPADL has goal and own-goal atoms)."""
+    goal = _is_goal(actions) if goal is None else goal
+    owngoal = _is_owngoal(actions) if owngoal is None else owngoal
     xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0)  # type: ignore[reportOptionalMemberAccess]
     team_id = actions["team_id"]
 
