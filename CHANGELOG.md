@@ -5,6 +5,28 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.148.0] — 2026-11-29 — xShot and xCross train through a public interface; the campaign tool runs a chosen set of jobs (PR-S214)
+
+> **Why a minor release:** four new public names in `silly_kicks.tracking` and a new campaign option (`--jobs`).
+> No output changes: the trained artifacts, metrics, stage tokens and objective ids are byte-equal.
+
+### Added
+
+- **`TwoArmTraining`, `XCrossTraining`, `XSHOT_TRAINING`, `XCROSS_TRAINING`** (`silly_kicks.tracking`): the public
+  training interface of the xShot and xCross models: the model class (read at call time), the feature names of each
+  variant, the training-data function, the pinned parameters, the objective with its fold functions, the gate CV, the
+  skill gates, and the nested paired comparison (`paired_data_effect`). The two trainers and
+  `scripts/_two_arm_trainer.py` now import public library names only (31 private imports before).
+- **`campaign <file> <command> --jobs NAME[,NAME...]`** runs only the named jobs (every tier of a name). Each instance
+  keeps its id, run key, store and arguments. A selection writes its own preflight report, and `cancel` with `--jobs`
+  cancels only the selected jobs. Without `--jobs`, nothing changes (the preflight report keeps its path and bytes).
+
+### Changed
+
+- The xShot gate CV and the model-fit and model-compare code of the two trainers moved into the library. The trained
+  artifacts, metrics, stage tokens and objective ids are byte-equal (toy corpus, both trainers and arm shapes, serial and
+  pooled). `_write_probe_sample` closes its `meta.json` file.
+
 ## [4.147.0] — 2026-11-29 — the atomic twin shares the standard code; the NaN-safety gate reads the catalogue; an atomic own-goal crash (PR-S213)
 
 > **Why a minor release:** with frames, atomic `add_pre_shot_gk_context` returns `defending_gk_player_id` as nullable

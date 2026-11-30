@@ -75,6 +75,10 @@ registry pins each instance's corpus-scope and search-size args (`base_args`). R
 
 ## The command sequence
 
+`--jobs NAME[,NAME...]` narrows any command to the named jobs (every tier of a name), with the same run keys and
+arguments. A selection has its own preflight report; the newer of it and the full report decides the launch, so
+run `preflight --jobs ...` with the same names or a full `preflight`. `cancel --jobs ...` cancels only those jobs.
+
 Run long commands in the background. The controller is the minimal driver (`scripts/hf_jobs/driver.py`,
 ADR-128 amendment 2026-11-02).
 

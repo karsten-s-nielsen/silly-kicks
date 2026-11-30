@@ -1,28 +1,28 @@
 """The code that the xShot and xCross trainers share (``scripts/train_xshot_occurrence.py``,
 ``scripts/train_xcross_attempt.py``).
 
-What differs between the two comes in as a ``TwoArmSpec``: the temp-dir prefix, the artifact folder, the model and
-objective classes, the gate-fold plan and the study-resume decision. Each trainer keeps its stage names as thin
-functions that pass its spec, so its stage names, CLI and outputs do not change. The model and objective classes
-are named as ``"<module>:<class>"`` and imported when a function runs, so the trainers' imports stay lazy.
+What differs between the two comes in as a ``TwoArmSpec``: the temp-dir prefix, the artifact folder, the model's
+public training interface (``silly_kicks.tracking.XSHOT_TRAINING`` / ``XCROSS_TRAINING``) and the study-resume
+decision. Each trainer keeps its stage names as thin functions that pass its spec, so its stage names, CLI and outputs
+do not change. The interface reads the model class when it is called (a test patch of the model module reaches it)
+and imports the objective modules, which need ``ruthless``, only then. The model work (fit, score, compare) lives
+behind the interface; this module keeps the stages, the stores and the files.
 """
 
 from __future__ import annotations
 
-import importlib
 import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from scripts._stages import FileSet
 from scripts._study_shared import artifact_size_gate
-from silly_kicks.tracking._artifact_integrity import skill_gates
+from silly_kicks.tracking import TwoArmTraining, subsample_negatives
 
 
 @dataclass(frozen=True)
@@ -32,16 +32,8 @@ class TwoArmSpec:
     name: str  # the trainer module stem, for example "train_xshot_occurrence"
     prefix: str  # the prefix of the temp dirs
     artifact: str  # the artifact folder name
-    model: str  # "<module>:<class>"; the module also gives `_pinned_params`
-    objective: str  # "<module>:<class>"; the module also gives `eval_fold` and `cv_fold_plan`
-    cv_plan: Callable[[Any, Any], list]  # the gate-fold plan: (y, groups) -> [(fold, train_rows, test_rows), ...]
+    training: TwoArmTraining  # the model's public training interface
     study_resume: bool  # whether a study store outlives its unit (see tests/scripts/test_study_resume_r1.py)
-
-
-def _load(ref: str, name: str | None = None) -> Any:
-    """The object ``ref`` (``"<module>:<name>"``) names, or the attribute ``name`` of ref's module."""
-    mod_name, _, attr = ref.partition(":")
-    return getattr(importlib.import_module(mod_name), name or attr)
 
 
 # ---- the defs with no trainer-specific part ----------------------------------------------------
@@ -54,21 +46,8 @@ def _source_key(item):
     return key if key is not None else (str(item[0]), str(item[1]))
 
 
-def _public_folds(X, y, groups, is_public):
-    """The public held-out CV split, single-sourced so a parallel study worker and the serial paired
-    loop derive the SAME fold-k ``trainable`` mask. Returns ``(Xp, yp, [(te_idx, trainable_mask), ...])``.
-    """
-    from sklearn.model_selection import StratifiedGroupKFold
-
-    Xp, yp, gp = X[is_public], y[is_public], groups[is_public]
-    k = max(2, min(5, len(np.unique(gp))))
-    skf = StratifiedGroupKFold(n_splits=k, shuffle=True, random_state=42)
-    folds = []
-    for _fold, (_tr, te) in enumerate(skf.split(Xp, yp, gp)):
-        te_games = set(np.asarray(gp)[te].tolist())
-        trainable = ~(is_public & np.isin(groups, list(te_games)))  # drop fold-k public games from ALL arms
-        folds.append((te, trainable))
-    return Xp, yp, folds
+#: The public held-out CV split (the library's single source; the trainers and their tests read this name).
+_public_folds = TwoArmTraining.public_folds
 
 
 class AcceptanceGatesFailedError(RuntimeError):
@@ -153,7 +132,7 @@ def hpo_once(
     from scripts._provenance import objective_id, store_path_for
     from scripts._study_shared import TrialPrinter, read_study_shard, write_study_shard
 
-    objective_cls = _load(spec.objective)
+    objective_cls = spec.training.objective_class()
     # The id depends on the objective CLASS, never its data, so it is known before the shard check.
     oid = objective_id(objective_cls, declare_inputs(**objective_inputs, tag=tag), prov=prov)
     if study_shard_dir is not None:
@@ -201,48 +180,6 @@ def hpo_once(
     return params
 
 
-def fit_score(spec: TwoArmSpec, X_tr, y_tr, X_te, y_te, params, *, negative_subsample=None, seed=42) -> float:
-    """Fit XGBoost at ``params`` on (X_tr, y_tr); return PR-AUC on (X_te, y_te).
-
-    ``params`` and the eval slice are explicit, so ONE path serves both protocols: the candidate's OWN tuned
-    params (nested) and the public params (shared). Degenerate (single-class) folds return NaN (the caller
-    drops them). Keeps the base_score override and the train-only negative subsampling.
-    """
-    return fit_scores(spec, X_tr, y_tr, X_te, y_te, params, negative_subsample=negative_subsample, seed=seed)[0]
-
-
-def fit_scores(spec: TwoArmSpec, X_tr, y_tr, X_te, y_te, params, *, slices=None, negative_subsample=None, seed=42):
-    """`fit_score` from ONE fit, plus the PR-AUC on each named row slice of the held-out fold (ADR-132: the
-    per-provider deltas). Returns ``(pooled, {name: slice_pr_auc})``; a degenerate fit, held-out fold or slice
-    (one class) gives NaN. ``_pinned_params`` comes from the model's module; ``subsample_negatives`` is
-    single-sourced from ``_xshot_occurrence`` for both trainers."""
-    import xgboost as xgb
-    from sklearn.metrics import average_precision_score
-
-    from silly_kicks.tracking._xshot_occurrence import subsample_negatives
-
-    _pinned_params = _load(spec.model, "_pinned_params")
-    slices = dict(slices or {})
-    nan = float("nan")
-    if len(np.unique(y_tr)) < 2 or len(np.unique(y_te)) < 2:
-        return nan, {name: nan for name in slices}
-    if negative_subsample:  # TRAIN only; the held-out fold (X_te, y_te) is never subsampled
-        X_tr, y_tr, _ = subsample_negatives(X_tr, y_tr, y_tr, fraction=negative_subsample, seed=seed)
-        if len(np.unique(y_tr)) < 2:
-            return nan, {name: nan for name in slices}
-    p_ = dict(_pinned_params(params))
-    p_["base_score"] = float(y_tr.mean())  # XGBoost's default base_score is wrong for this balance
-    clf = xgb.XGBClassifier(**p_)
-    clf.fit(X_tr.to_numpy(float), y_tr)
-    proba = clf.predict_proba(X_te.to_numpy(float))[:, 1]
-    y_te = np.asarray(y_te)
-    by = {
-        name: float(average_precision_score(y_te[sel], proba[sel])) if len(np.unique(y_te[sel])) == 2 else nan
-        for name, sel in slices.items()
-    }
-    return float(average_precision_score(y_te, proba)), by
-
-
 def fit_study_for_test(spec: TwoArmSpec, X, y, groups, tag, n_trials, seed=42):
     """Test-only seam: run one HPO study on ``(X, y, groups)`` and return ``(params, booster)``,
     mirroring the shipped fit path so a shared-mmap study can be proven byte-identical to an in-memory one."""
@@ -250,7 +187,7 @@ def fit_study_for_test(spec: TwoArmSpec, X, y, groups, tag, n_trials, seed=42):
 
     import xgboost as xgb
 
-    _pinned_params = _load(spec.model, "_pinned_params")
+    _pinned_params = spec.training.pinned_params
     y = np.asarray(y)
     d = tempfile.mkdtemp(prefix=f"{spec.prefix}_study_")  # test seam: OS temp, no lock-sensitive cleanup
     # A fixed clean identity: this seam is test-only and its store is a fresh tempdir.
@@ -294,91 +231,41 @@ def paired_data_effect(
     params_for=None,
     providers=None,
 ) -> dict:
-    """Nested-HPO paired comparison on the common public held-out folds (spec 4.1).
+    """Nested-HPO paired comparison on the common public held-out folds (spec 4.1): the library's
+    ``TwoArmTraining.paired_data_effect``, with each ``{name}_f{fold}`` study's params from ``params_for(tag)``
+    (ADR-128: the ``study`` stage's frozen params) or, without it, from ``hpo_once`` on the candidate's own fold-k
+    trainable rows (looked up here at call time, so a test patch of ``hpo_once`` reaches it)."""
 
-    ``params_for(tag)`` (ADR-128) serves each ``{name}_f{fold}`` study's frozen params from the ``study``
-    stage instead of running ``hpo_once`` here; the studies are deterministic, so the deltas are identical.
-
-    The historical version tuned HPO ONCE, outside the outer CV, on the public arm -- so `public`
-    tuned on exactly the matches that ARE the evaluation universe (differential leakage favouring
-    `public`, deciding the ship). Here, for each outer fold k, EVERY candidate is tuned on its OWN
-    training data with fold k's public games EXCLUDED, then fitted at those params and scored on
-    fold k. `candidates` maps name -> row mask. Returns, per candidate, per-fold PR-AUC deltas vs
-    `public` under both protocols:
-      * "nested"        -- PRIMARY, decides the ship (each candidate at ITS OWN tuned params)
-      * "shared_params" -- REPORTED for comparability with 4.9.0/4.18.0 (candidate at PUBLIC params)
-      * "by_provider"   -- with ``providers`` (row-aligned identities; ADR-132): per provider P, the nested
-                           per-fold delta on P's public held-out rows, one entry per fold (NaN allowed). REPORTED,
-                           never deciding.
-    """
-    Xp, yp, folds = _public_folds(X, y, groups, is_public)
-    out: dict[str, dict] = {name: {"nested": [], "shared_params": []} for name in candidates}
-    prov_p = None if providers is None else np.asarray(providers).astype(str)[is_public]
-    prov_names = [] if prov_p is None else sorted(set(prov_p.tolist()))
-    if prov_p is not None:
-        for name in candidates:
-            if name != "public":
-                out[name]["by_provider"] = {pv: [] for pv in prov_names}
-
-    for fold, (te, trainable) in enumerate(folds):
-        X_te, y_te = Xp.iloc[te], yp[te]  # the PUBLIC held-out fold (positional)
-        slices = {} if prov_p is None else {pv: prov_p[te] == pv for pv in prov_names}
-
-        fold_params = {
-            name: params_for(f"{name}_f{fold}")
-            if params_for is not None
-            else hpo_once(
-                spec,
-                X[mask & trainable],
-                y[mask & trainable],
-                groups[mask & trainable],
-                out_dir,
-                f"{name}_f{fold}",  # real dir + unique tag -> no study-db collision
-                n_trials,
-                objective_inputs=objective_inputs,
-                prov=prov,
-                negative_subsample=negative_subsample,
-                seed=seed,
-                study_shard_dir=study_shard_dir,
-            )
-            for name, mask in candidates.items()
-        }
-        d_pub, s_pub = fit_scores(
+    def tuned(name, fold, rows):
+        tag = f"{name}_f{fold}"  # real dir + unique tag -> no study-db collision
+        if params_for is not None:
+            return params_for(tag)
+        return hpo_once(
             spec,
-            X[candidates["public"] & trainable],
-            y[candidates["public"] & trainable],
-            X_te,
-            y_te,
-            fold_params["public"],
-            slices=slices,
+            X[rows],
+            y[rows],
+            groups[rows],
+            out_dir,
+            tag,
+            n_trials,
+            objective_inputs=objective_inputs,
+            prov=prov,
             negative_subsample=negative_subsample,
             seed=seed,
+            study_shard_dir=study_shard_dir,
         )
-        for name, mask in candidates.items():
-            if name == "public":
-                continue
-            m = mask & trainable
-            d_nested, s_nested = fit_scores(
-                spec,
-                X[m],
-                y[m],
-                X_te,
-                y_te,
-                fold_params[name],
-                slices=slices,
-                negative_subsample=negative_subsample,
-                seed=seed,
-            )
-            for pv in slices:
-                out[name]["by_provider"][pv].append(float(s_nested[pv] - s_pub[pv]))
-            d_shared = fit_score(
-                spec, X[m], y[m], X_te, y_te, fold_params["public"], negative_subsample=negative_subsample, seed=seed
-            )
-            if not (np.isnan(d_pub) or np.isnan(d_nested)):
-                out[name]["nested"].append(float(d_nested - d_pub))
-            if not (np.isnan(d_pub) or np.isnan(d_shared)):
-                out[name]["shared_params"].append(float(d_shared - d_pub))
-    return out
+
+    return spec.training.paired_data_effect(
+        X,
+        y,
+        groups,
+        is_public,
+        candidates=candidates,
+        params_for=tuned,
+        negative_subsample=negative_subsample,
+        seed=seed,
+        providers=providers,
+    )
 
 
 _INPUTS: dict = {}
@@ -410,7 +297,7 @@ def study_rows(spec: TwoArmSpec, inp, tag: str) -> np.ndarray:
     tag ``{arm}_gf{k}`` (ADR-131, checked first) -> the arm's rows outside gate fold k."""
     from scripts._study_shared import gate_fold_rows
 
-    gf = gate_fold_rows(tag, lambda arm: _arm_rows(inp, arm), spec.cv_plan, inp.y, inp.groups)
+    gf = gate_fold_rows(tag, lambda arm: _arm_rows(inp, arm), spec.training.gate_fold_plan, inp.y, inp.groups)
     if gf is not None:
         return gf
     if tag == "single":
@@ -427,15 +314,15 @@ _FOLD_DATA: dict = {}
 _FOLD_PLAN: dict = {}
 
 
-def study_fold_task(objective, corpus_dir, rows_path, plan_path, fold_i, params, ns, seed):
+def study_fold_task(training, corpus_dir, rows_path, plan_path, fold_i, params, ns, seed):
     """One CV fold of one HPO trial, in an InnerPool child (module-level: pickled by reference).
 
     Re-derives exactly the rows `hpo_once` hands its objective (``X.iloc[rows]``, ``y[rows]``) from the
     memory-mapped study inputs, then evaluates the SAME fold the serial objective would, with the
-    ``eval_fold`` of the module of ``objective`` (``"<module>:<class>"``)."""
+    ``eval_fold`` of ``training`` (the model's ``TwoArmTraining``)."""
     from scripts._corpus_mmap import load_design_matrix
 
-    eval_fold = _load(objective, "eval_fold")
+    eval_fold = training.eval_fold
     dkey = (str(corpus_dir), str(rows_path))
     if dkey not in _FOLD_DATA:
         X, y, _groups = load_design_matrix(Path(corpus_dir))
@@ -458,7 +345,7 @@ def study_work(spec: TwoArmSpec, tag, ctx) -> dict:
 
     from scripts._stages import int_key
 
-    cv_fold_plan = _load(spec.objective, "cv_fold_plan")
+    cv_fold_plan = spec.training.cv_fold_plan
     root, inp = inputs(spec, ctx)
     cfg = inp.config
     rows = study_rows(spec, inp, tag)
@@ -480,7 +367,7 @@ def study_work(spec: TwoArmSpec, tag, ctx) -> dict:
 
             def _fold_map(params: dict) -> dict:
                 items = {
-                    int_key(i): (spec.objective, corpus_dir, rows_path, plan_path, i, params, ns, seed)
+                    int_key(i): (spec.training, corpus_dir, rows_path, plan_path, i, params, ns, seed)
                     for i, _, _ in plan
                 }
                 return pool.map_keyed(study_fold_task, items)
@@ -574,15 +461,12 @@ def fit_work(spec: TwoArmSpec, key, ctx):
     failed gate writes the legacy ``metrics_FAILED.json`` payload beside the unit and raises."""
     import tempfile
 
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
-    from silly_kicks.tracking._xshot_occurrence import subsample_negatives
-
-    model_cls = _load(spec.model)
+    model_cls = spec.training.model_class()
     _root, inp = inputs(spec, ctx)
     cfg = inp.config
     sel = ctx.upstream("select")
     shipped, candidates = sel["shipped"], sel["candidates"]
-    acceptance = skill_gates(candidates[shipped]["metrics"])
+    acceptance = spec.training.skill_gates(candidates[shipped]["metrics"])
     print(f"Shipped variant: {shipped}; gates: {acceptance}")
     if not all(acceptance.values()):
         failed = {"candidates": candidates, "acceptance": acceptance, "shipped_variant": shipped}
@@ -604,7 +488,9 @@ def fit_work(spec: TwoArmSpec, key, ctx):
     model.provider_list = candidates[shipped]["providers"]
     model.training_commit = cfg["run_prov"]["commit"]
     model.stoppage_provenance = cfg.get("stoppage")  # ADR-130
-    model.fit(Xfit, pd.Series(yfit), carrier_params=DEFAULT_CARRIER_PARAMS, horizon_seconds=cfg["horizon_seconds"])
+    model.fit(
+        Xfit, pd.Series(yfit), carrier_params=spec.training.carrier_params, horizon_seconds=cfg["horizon_seconds"]
+    )
     with tempfile.TemporaryDirectory() as tmp:
         art = Path(tmp) / spec.artifact
         model.save(art)

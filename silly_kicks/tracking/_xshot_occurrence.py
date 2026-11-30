@@ -25,6 +25,7 @@ from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import align_join_keys, ids_match
 from silly_kicks.spadl import config as _spc
 from silly_kicks.tracking import _geometry as _geo
+from silly_kicks.tracking._artifact_integrity import skill_gates
 from silly_kicks.tracking._ball_carrier import (
     DEFAULT_CARRIER_PARAMS,
     derive_team_in_possession,
@@ -36,7 +37,8 @@ from silly_kicks.tracking._link_identity import (
     require_links_bound,
 )
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
-from silly_kicks.tracking._stoppages import training_frame_mask
+from silly_kicks.tracking._stoppages import require_stoppage_state, training_frame_mask
+from silly_kicks.tracking._two_arm_training import TwoArmTraining, _gate_fold, _gate_fold_plan
 from silly_kicks.tracking._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -1222,3 +1224,90 @@ def xshot_occurrence_xfns(
     _transformer._frame_aware = True  # type: ignore[attr-defined]
     _transformer.__name__ = "xshot_occurrence_xfn"
     return [_transformer]
+
+
+# ---- the training interface (``silly_kicks.tracking.XSHOT_TRAINING``) ---------------------------------------
+
+
+def _model_class() -> type:
+    """``XShotOccurrenceModel`` as this module holds it at call time (a patch of the attribute reaches it)."""
+    return XShotOccurrenceModel
+
+
+def _prepare_training_data(*args, **kwargs):
+    """``prepare_xshot_training_data`` as this module holds it at call time (a patch of the attribute reaches it)."""
+    return prepare_xshot_training_data(*args, **kwargs)
+
+
+def _objective_class() -> type:
+    from silly_kicks.tracking._xshot_occurrence_objective import XShotOccurrenceObjective
+
+    return XShotOccurrenceObjective
+
+
+def _cv_fold_plan(y, groups):
+    from silly_kicks.tracking._xshot_occurrence_objective import cv_fold_plan
+
+    return cv_fold_plan(y, groups)
+
+
+def _eval_fold(*args, **kwargs):
+    from silly_kicks.tracking._xshot_occurrence_objective import eval_fold
+
+    return eval_fold(*args, **kwargs)
+
+
+def _gate_fold_xshot(x, y, fold_i, tr, te, params, *, seed=42, negative_subsample=None, return_oof=False):
+    """xShot's gate fold: the shared fold at xShot's own pinned parameters."""
+    return _gate_fold(
+        x,
+        y,
+        fold_i,
+        tr,
+        te,
+        params,
+        pinned_params=_pinned_params,
+        seed=seed,
+        negative_subsample=negative_subsample,
+        return_oof=return_oof,
+    )
+
+
+def _gate_combine(fold_results, positive_rate: float) -> dict:
+    """The gate metrics from the folds in FOLD order, on the TRUE balance (``positive_rate`` = y.mean())."""
+    kept = [r for r in fold_results if r is not None]
+    lls = [r[0] for r in kept]
+    brs = [r[1] for r in kept]
+    prs = [r[2] for r in kept if r[2] is not None]
+    base = float(positive_rate)
+    return {
+        "pr_auc": float(np.mean(prs)) if prs else float("nan"),
+        "brier": float(np.mean(brs)) if brs else float("nan"),
+        "log_loss": float(np.mean(lls)) if lls else float("inf"),
+        "pr_auc_std": float(np.std(prs)) if prs else float("nan"),
+        "positive_rate": base,
+        "base_rate_brier": base * (1 - base),
+        "n_usable_folds": len(lls),  # P5
+    }
+
+
+XSHOT_TRAINING = TwoArmTraining(
+    name="xshot_occurrence",
+    model_class=_model_class,
+    feature_names={
+        "faithful": tuple(XSHOT_FEATURE_NAMES_FAITHFUL),
+        "position_only": tuple(XSHOT_FEATURE_NAMES_POSITION_ONLY),
+    },
+    prepare_training_data=_prepare_training_data,
+    default_action_types=_DEFAULT_SHOT_TYPES,
+    pinned_params=_pinned_params,
+    skill_gates=skill_gates,
+    objective_class=_objective_class,
+    cv_fold_plan=_cv_fold_plan,
+    eval_fold=_eval_fold,
+    gate_fold_plan=_gate_fold_plan,
+    gate_fold=_gate_fold_xshot,
+    gate_combine=_gate_combine,
+    carrier_params=DEFAULT_CARRIER_PARAMS,
+    require_stoppage_state=require_stoppage_state,
+)

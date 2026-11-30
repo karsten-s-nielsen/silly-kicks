@@ -53,6 +53,8 @@ __all__ = [
     "VISIBLE_AREA_OBSERVED",
     "VISIBLE_AREA_SOURCE_VALUES",
     "VISIBLE_AREA_UNLINKED",
+    "XCROSS_TRAINING",
+    "XSHOT_TRAINING",
     "Z_SOURCE_VALUES",
     "ActionFrameContext",
     "AndrienkoParams",
@@ -108,11 +110,13 @@ __all__ = [
     "TimeBaseDiagnosis",
     "TrackingConversionReport",
     "TrackingFeaturesReport",
+    "TwoArmTraining",
     "UnverifiableFeatureContractWarning",
     "VelocityRegimeDiagnosis",
     "VoronoiParams",
     "XCrossAttemptModel",
     "XCrossFeatureSet",
+    "XCrossTraining",
     "XShotFeatureSet",
     "XShotOccurrenceModel",
     "ZProvenanceDiagnosis",
@@ -430,6 +434,7 @@ from ._snapshot import snapshot_to_tracking_frames
 from ._space_creation import SpaceCreationParams, compute_space_created
 from ._structural_pass import StructuralPassParams, compute_structural_pass_metrics
 from ._team_shape import compute_team_shape
+from ._two_arm_training import TwoArmTraining, XCrossTraining
 from ._velocity_availability import zero_velocity_if_unavailable
 from ._visibility import (
     REGION_OBSERVATION_DEGENERATE_REGION,
@@ -464,7 +469,9 @@ from ._xcross_attempt import (
     prepare_xcross_training_data,
     xcross_attempt_xfns,
 )
+from ._xcross_eval import XCROSS_TRAINING
 from ._xshot_occurrence import (
+    XSHOT_TRAINING,
     XShotFeatureSet,
     XShotOccurrenceModel,
     add_xshot_occurrence,

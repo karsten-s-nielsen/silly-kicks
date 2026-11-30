@@ -112,14 +112,14 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
 
         // --- Relationships: Calibration harness (TF-24) ---
         calibration -> ruthless "Drives Optuna TPE studies (CachedObjective fast path) via" "OptunaStrategy"
-        calibration -> tracking "Enriches frames + infers ball carrier via" "add_* aggregators + infer_ball_carrier"
+        calibration -> tracking "Enriches frames, infers the ball carrier, trains xShot/xCross via" "add_* aggregators + infer_ball_carrier + XSHOT_TRAINING / XCROSS_TRAINING"
         calibration -> vaep "Computes held-out scores/concedes labels via" "vaep.labels"
         calibration -> xthreat "Fits the frozen exogenous xT grid via" "ExpectedThreat.fit() on a disjoint corpus"
         calibration -> spadl "Converts provider events to SPADL via" "convert_to_actions()"
         calibration -> mlLibs "Trains disposable XGBoost classifiers (deterministic) via" "XGBoost"
         calibration -> kloppy "Parses SkillCorner/Sportec provider data via" "kloppy.skillcorner / kloppy.sportec"
         calibration -> pining "Loads SkillCorner/IDSSE/Gradient-Sports/SB360 matches from" "Bearer -> 302 -> presigned S3"
-        campaignCtl -> hfJobs "launches jobs, reads labels"
+        campaignCtl -> hfJobs "launches the jobs (or the --jobs selection), reads labels"
         campaignCtl -> hfHub "reads datasets, publishes models (ADR-088)"
         hfJobs -> stageContract "runs --stages S --shard I/N"
         stageContract -> calibration "runs trainers and drivers"

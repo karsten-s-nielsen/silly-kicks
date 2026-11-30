@@ -84,6 +84,8 @@ class Campaign:
     #: model: the `_integrity` check) or ``refit`` (new data replaces the model on purpose: each arm passes on its
     #: own acceptance gates, and the comparison with the committed model is reported, not gated).
     mode: str = "rematerialize"
+    #: The ``--jobs`` names this campaign was narrowed to (sorted), or None for the whole file (ADR-128 amendment).
+    selection: tuple[str, ...] | None = None
 
     def mount_cap_for(self, dataset: str) -> int:
         return int(self.mount_cap_by_dataset.get(dataset, self.mount_cap))
@@ -169,6 +171,19 @@ def load_campaign(path: str | pathlib.Path) -> Campaign:
         storage_headroom_bytes=int(c.get("storage_headroom_bytes", defaults["storage_headroom_bytes"].default)),
         mode=mode,
     )
+
+
+def select_jobs(c: Campaign, value: str) -> Campaign:
+    """The campaign narrowed to the jobs that ``--jobs`` names (every tier of a name), in file order (ADR-128).
+
+    An unknown, empty or repeated name is refused, so an empty or mistyped value can never launch the whole file.
+    Each selected instance keeps its id, run key, store and arguments: they depend on the job, never on the
+    selection."""
+    names = value.split(",")
+    known = sorted({j.job for j in c.jobs})
+    if not value or "" in names or len(set(names)) != len(names) or not set(names) <= set(known):
+        raise ValueError(f"--jobs {value!r}: give distinct job names of {c.name}, comma-separated (known: {known})")
+    return dataclasses.replace(c, jobs=tuple(j for j in c.jobs if j.job in names), selection=tuple(sorted(names)))
 
 
 def run_key(c: Campaign, commit: str, job: str, tier: str, *, replica: int | None = None) -> str:
@@ -374,9 +389,9 @@ def cmd_preflight(c: Campaign, commit: str, *, api: Any) -> dict:
             ),
         ]
     )
-    report = preflight.assemble_report(c.name, commit, c.sha256, checks)
+    report = preflight.assemble_report(c.name, commit, c.sha256, checks, jobs=c.selection)
     BucketStore(c.bucket, "", api=api).upload_bytes(
-        preflight.REPORT_REL.format(campaign=c.name, commit7=commit[:7]), json.dumps(report, indent=2).encode("utf-8")
+        preflight.report_rel(c.name, commit, c.selection), json.dumps(report, indent=2).encode("utf-8")
     )
     return report
 
@@ -422,6 +437,8 @@ def cmd_cancel(c: Campaign, commit: str, *, api: Any) -> list[str]:
 
     ids = []
     for info in launcher.jobs_for(api, campaign=c.name, commit=commit):
+        if c.selection is not None and dict(info.labels or {}).get("job") not in c.selection:
+            continue  # a selection cancels its own jobs only; without one, every job of the commit
         if str(getattr(getattr(info, "status", None), "stage", "")) not in launcher.TERMINAL:
             print(f"cancel {info.id} {dict(info.labels or {})}", file=sys.stderr)
             api.cancel_job(job_id=info.id)

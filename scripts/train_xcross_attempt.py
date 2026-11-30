@@ -46,7 +46,7 @@ from scripts._two_arm_trainer import (
     _public_folds,
     _source_key,
 )
-from silly_kicks.tracking._artifact_integrity import skill_gates
+from silly_kicks.tracking import XCROSS_TRAINING
 
 sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 
@@ -77,7 +77,8 @@ def _write_probe_sample(ps: Path, cohort: dict, provider_filter: list) -> None:
         "probe_providers": list(provider_filter),  # the capture filter used
         "match_groups": cohort["match_groups"],  # match_id -> [game_id, ...] (M6 fold membership)
     }
-    json.dump(meta, open(ps / "meta.json", "w"), indent=2)
+    with open(ps / "meta.json", "w") as fh:
+        json.dump(meta, fh, indent=2)
 
 
 def _gated_probe_matches(meta: dict, admitted: bool) -> list:
@@ -125,9 +126,8 @@ def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, provi
     from collections.abc import Mapping
 
     from scripts._study_shared import cv_skill, cv_unit
-    from silly_kicks.tracking import _xcross_eval as ev
 
-    plan = ev._cv_score_plan(y, groups)
+    plan = XCROSS_TRAINING.gate_fold_plan(y, groups)
     nested = not isinstance(params, Mapping)
     fold_params = [dict(fp) for fp in params] if nested else [dict(params)] * len(plan)
     if len(fold_params) != len(plan):
@@ -135,7 +135,7 @@ def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, provi
     base = float(np.asarray(y, dtype=int).mean())
     units = [
         cv_unit(
-            ev._cv_score_fold(
+            XCROSS_TRAINING.gate_fold(
                 X, y, i, tr, te, fold_params[i], seed=seed, negative_subsample=negative_subsample, return_oof=True
             ),
             base,
@@ -147,7 +147,7 @@ def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, provi
         )
         for i, tr, te in plan
     ]
-    s = ev._cv_score_combine([u["fold"] for u in units])
+    s = XCROSS_TRAINING.gate_combine([u["fold"] for u in units])
     return {
         **s,
         "positive_rate": base,
@@ -170,21 +170,12 @@ def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, provi
 STUDY_RESUME = False
 
 
-def _cv_plan(y, groups):
-    """The gate-fold plan (``_xcross_eval._cv_score_plan``), imported when it is called."""
-    from silly_kicks.tracking._xcross_eval import _cv_score_plan
-
-    return _cv_score_plan(y, groups)
-
-
 #: What differs from the other trainer; the shared stages live in `scripts/_two_arm_trainer.py`.
 SPEC = _tat.TwoArmSpec(
     name="train_xcross_attempt",
     prefix="xcross",
     artifact="xcross_attempt_v1",
-    model="silly_kicks.tracking._xcross_attempt:XCrossAttemptModel",
-    objective="silly_kicks.tracking._xcross_attempt_objective:XCrossAttemptObjective",
-    cv_plan=_cv_plan,
+    training=XCROSS_TRAINING,
     study_resume=STUDY_RESUME,
 )
 
@@ -294,15 +285,13 @@ def _extract_declare(p) -> dict:
     """What determines a feature shard's CONTENT (the legacy `_extract` token inputs, unchanged). The probe
     provider filters are NOT declared: they select which matches are copied into a cohort, not what a
     feature row contains."""
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
-
     return {
         "extractor": "prepare_xcross_training_data",
         # feature_set changes the X columns (16 vs 15) -> MUST key the shard generation (4.77.1).
         "feature_set": p["feature_set"],
         "horizon_seconds": p["horizon_seconds"],
         "wide_area_only": True,
-        "carrier_params": dict(DEFAULT_CARRIER_PARAMS),
+        "carrier_params": dict(XCROSS_TRAINING.carrier_params),
     }
 
 
@@ -348,12 +337,11 @@ def _load_match(ref: _PergameRef, ctx):
     xcross USES home to sign score_differential (PA-H1), so the training dataset's ``home_teams.json``
     overrides the first-team heuristic (keyed by game_id; TF-65 C2). The probe pass never had a map."""
     from scripts._driver_sources import dataset_dir, read_dataset_parquet
-    from silly_kicks.tracking._stoppages import require_stoppage_state
 
     root = dataset_dir(ctx.data_root, ctx.params[ref.dataset_param])
     frames = read_dataset_parquet(root / ref.files[0])
     # ADR-130: fail closed on a dataset staged without it; this load serves the extract and the probe stages.
-    require_stoppage_state(frames, ref.prov)
+    XCROSS_TRAINING.require_stoppage_state(frames, ref.prov)
     actions = read_dataset_parquet(root / ref.files[1])
     home = None
     home_map = _home_map(ctx) if ref.dataset_param == "dataset" else None
@@ -367,21 +355,18 @@ def _load_match(ref: _PergameRef, ctx):
 
 
 def _prepare(item, ctx):
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
-    from silly_kicks.tracking._xcross_attempt import XCROSS_FEATURE_NAMES_FAITHFUL, prepare_xcross_training_data
-
-    collision = set(_SIDE_COLS) & set(XCROSS_FEATURE_NAMES_FAITHFUL)
+    collision = set(_SIDE_COLS) & set(XCROSS_TRAINING.feature_names["faithful"])
     if collision:
         raise ValueError(f"side columns {sorted(collision)} collide with feature names")
     _prov, _mid, actions, frames, home = item
-    return prepare_xcross_training_data(
+    return XCROSS_TRAINING.prepare_training_data(
         frames,
         actions,
         home_team_id=home,
         feature_set=ctx.params["feature_set"],
         horizon_seconds=ctx.params["horizon_seconds"],
         wide_area_only=True,
-        carrier_params=DEFAULT_CARRIER_PARAMS,  # 4.7.0 values; shared constant (anti-drift)
+        carrier_params=XCROSS_TRAINING.carrier_params,  # 4.7.0 values; shared constant (anti-drift)
     )
 
 
@@ -390,9 +375,8 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
     prov, mid, actions, frames, _home = item
     from scripts._study_shared import stoppage_side_columns
     from silly_kicks.spadl import config as spc
-    from silly_kicks.tracking._xcross_attempt import _DEFAULT_CROSS_TYPES
 
-    crosses = actions[actions["type_id"].isin([spc.actiontype_id[t] for t in _DEFAULT_CROSS_TYPES])]
+    crosses = actions[actions["type_id"].isin([spc.actiontype_id[t] for t in XCROSS_TRAINING.default_action_types])]
     side = stoppage_side_columns(
         frames,
         horizon_seconds=ctx.params["horizon_seconds"],
@@ -414,10 +398,9 @@ def _extract_counters(item, _frame) -> dict:
     """The ADR-126 integrity inputs of one match (crosses by the label's own ``type_id`` set, frames,
     duration): counters only, never in a token or the artifact (ADR-128 plan Task 20)."""
     from scripts._integrity_counters import integrity_counters
-    from silly_kicks.tracking._xcross_attempt import _DEFAULT_CROSS_TYPES
 
     _prov, _mid, actions, frames, _home = item
-    return integrity_counters(frames, actions, _DEFAULT_CROSS_TYPES)
+    return integrity_counters(frames, actions, XCROSS_TRAINING.default_action_types)
 
 
 def _capture_record(prov, mid, groups) -> pd.DataFrame:
@@ -502,9 +485,7 @@ def _probe_comparison_work(key, ctx) -> FileSet:
 
 
 def _feature_names(feature_set: str) -> list[str]:
-    from silly_kicks.tracking._xcross_attempt import XCROSS_FEATURE_NAMES_FAITHFUL, XCROSS_FEATURE_NAMES_POSITION_ONLY
-
-    return list(XCROSS_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else XCROSS_FEATURE_NAMES_FAITHFUL)
+    return list(XCROSS_TRAINING.feature_names["position_only" if feature_set == "position_only" else "faithful"])
 
 
 def _cv_n_splits(groups) -> int:
@@ -622,16 +603,15 @@ def _cv_work(key, ctx):
     ``{arm}_gf{k}`` (ADR-131). Returns the fold's FileSet: the metrics tuple, the arm's TRUE base rate and the held-out
     arrays, so the reduce never re-loads the design matrix."""
     from scripts._study_shared import cv_unit, cv_unit_fileset, gate_fold_params
-    from silly_kicks.tracking import _xcross_eval as ev
 
     _root, inp = _inputs(ctx)
     arm, _, fold_s = key.rpartition("__")
     rows = _arm_rows(inp, arm)
     X, y, groups, providers = inp.X.iloc[rows], inp.y[rows], inp.groups[rows], inp.providers[rows]
     fold_i = int(fold_s)
-    _i, tr, te = ev._cv_score_plan(y, groups)[fold_i]
+    _i, tr, te = XCROSS_TRAINING.gate_fold_plan(y, groups)[fold_i]
     cfg = inp.config
-    out = ev._cv_score_fold(
+    out = XCROSS_TRAINING.gate_fold(
         X,
         y,
         fold_i,
@@ -649,7 +629,6 @@ def _cv_reduce(results, ctx) -> dict:
     """``{arm: _cv_metrics dict}``, each arm's folds combined in FOLD order (sorted fold keys), plus the ADR-131
     ``skill`` dict from the pooled held-out rows and the per-fold nested ``fold_params``."""
     from scripts._study_shared import cv_skill, gate_fold_params, read_cv_unit
-    from silly_kicks.tracking import _xcross_eval as ev
 
     by_arm: dict[str, list] = {}
     for key in sorted(results):
@@ -659,7 +638,7 @@ def _cv_reduce(results, ctx) -> dict:
     for arm, units in sorted(by_arm.items()):
         base = units[0]["positive_rate"]
         out[arm] = {
-            **ev._cv_score_combine([u["fold"] for u in units]),
+            **XCROSS_TRAINING.gate_combine([u["fold"] for u in units]),
             "positive_rate": base,
             "base_rate_brier": base * (1 - base),
             "skill": cv_skill(units, nested=True),
@@ -675,17 +654,16 @@ def _tf19_block(ctx, inp, model, shipped, candidates) -> dict:
 
     from scripts._parquet_bytes import read_parquet_file
     from scripts._stages import materialize_fileset
-    from silly_kicks.tracking import _xcross_eval as ev
 
     cfg = inp.config
     ns, seed = cfg["negative_subsample"], cfg["seed"]
     X, y, groups = inp.X, inp.y, inp.groups
     ship_mask = inp.arms[shipped]
     shipped_params = candidates[shipped]["params"]
-    gk_ablation = ev.gk_block_ablation(
+    gk_ablation = XCROSS_TRAINING.gk_block_ablation(
         X[ship_mask], y[ship_mask], groups[ship_mask], shipped_params, seed=seed, negative_subsample=ns
     )
-    perm_imp = ev.permutation_importance_report(
+    perm_imp = XCROSS_TRAINING.permutation_importance_report(
         X[ship_mask], y[ship_mask], groups[ship_mask], shipped_params, n_repeats=10, seed=seed
     )
     with tempfile.TemporaryDirectory() as tmp:
@@ -728,7 +706,7 @@ def _tf19_block(ctx, inp, model, shipped, candidates) -> dict:
             "the substitution-probe statistic below is NOT held-out.",
             file=sys.stderr,
         )
-    probe = ev.gk_substitution_probe(model, pf, actions=pa, home_team_id=phome, n_frames=200, seed=seed)
+    probe = XCROSS_TRAINING.gk_substitution_probe(model, pf, actions=pa, home_team_id=phome, n_frames=200, seed=seed)
     if not probe.get("tf19_ready", False):
         print(
             f"NOTE: tf19_ready=False ({probe.get('tf19_reason')}) -- surface ships, but flagged "
@@ -752,7 +730,6 @@ def _assemble_work(key, ctx):
     import tempfile
 
     from scripts._corpus_identity import canonical_providers, corpus_identity, reproducibility
-    from silly_kicks.tracking._xcross_attempt import XCrossAttemptModel
 
     _root, inp = _inputs(ctx)
     cfg = inp.config
@@ -775,7 +752,7 @@ def _assemble_work(key, ctx):
         **reproducibility(shipped, candidates[shipped]["providers"], training_commit=run_prov["commit"]),
         "candidates": candidates,
         "acceptance": {
-            **skill_gates(candidates[shipped]["metrics"]),
+            **XCROSS_TRAINING.skill_gates(candidates[shipped]["metrics"]),
             "artifact_size_lt_5mb": artifact_size_gate(fit.files)[1],  # ADR-132 (spec 5.6)
         },
         "stoppage": cfg.get("stoppage"),  # ADR-130
@@ -787,7 +764,7 @@ def _assemble_work(key, ctx):
         art.mkdir()
         for name, data in fit.files.items():
             (art / name).write_bytes(data)
-        model = XCrossAttemptModel.load(art)  # the shipped artifact itself: bit-identical predictions
+        model = XCROSS_TRAINING.model_class().load(art)  # the shipped artifact itself: bit-identical predictions
     metrics.update(_tf19_block(ctx, inp, model, shipped, candidates))
     files = dict(fit.files)
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes

@@ -6,7 +6,8 @@ Three shipped-surface GK validations, all REPORTED (never assert "GK wins"):
 - permutation_importance_report -> CV-held-out feature weights incl. score_differential (context)
 
 Not promoted to ruthless-efficiency (an optimisation/search substrate, not model-evaluation);
-promote to a public model-eval home only if/when a 2nd consumer (TF-19 / retro-xS) lands.
+promote to a public model-eval home only if/when a 2nd consumer (TF-19 / retro-xS) lands. The xCross trainer reaches
+the three through ``XCROSS_TRAINING`` (defined below), its public training interface; no general eval API.
 See docs/superpowers/specs/2026-06-06-tf17-xcross-pr-b-design.md.
 """
 
@@ -22,8 +23,15 @@ import pandas as pd
 # >= 0.01 (1 pp of P(cross)) in absolute terms (TF19_PROBE_ABS_FLOOR). The constants are
 # OWNED by _model_eval (ADR-037) and RE-EXPORTED here: the frozen wrapper surface (and its
 # monkeypatch tests) read them as _xcross_eval module attributes.
+from silly_kicks.tracking._artifact_integrity import skill_gates
+from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
 from silly_kicks.tracking._model_eval import TF19_PROBE_ABS_FLOOR, TF19_PROBE_RATIO
+from silly_kicks.tracking._stoppages import require_stoppage_state
+from silly_kicks.tracking._two_arm_training import XCrossTraining, _gate_fold, _gate_fold_plan
 from silly_kicks.tracking._xcross_attempt import (
+    _DEFAULT_CROSS_TYPES,
+    XCROSS_FEATURE_NAMES_FAITHFUL,
+    XCROSS_FEATURE_NAMES_POSITION_ONLY,
     XCROSS_GK_BLOCK,
     _pinned_params,
 )
@@ -31,15 +39,8 @@ from silly_kicks.tracking._xcross_attempt import (
 
 def _cv_score_plan(y, groups) -> list[tuple[int, np.ndarray, np.ndarray]]:
     """The gate's fold construction (``random_state=42``), single-sourced so the trainer's ``cv`` stage
-    fold units walk the SAME folds as `_cv_score` (ADR-128). ``StratifiedGroupKFold.split`` reads ``X``
-    only for its length, so a zeros column stands in for it."""
-    from sklearn.model_selection import StratifiedGroupKFold
-
-    y = np.asarray(y, dtype=int)
-    groups = np.asarray(groups).astype(str)
-    n_splits = max(2, min(5, len(np.unique(groups))))
-    skf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)  # gate's fold construction
-    return [(i, tr, te) for i, (tr, te) in enumerate(skf.split(np.zeros((len(y), 1)), y, groups))]
+    fold units walk the SAME folds as `_cv_score` (ADR-128); shared with xShot (`_two_arm_training`)."""
+    return _gate_fold_plan(y, groups)
 
 
 #: One fold's metrics tuple: ``(log_loss, brier, pr_auc | None)``.
@@ -90,28 +91,20 @@ def _cv_score_fold(
 ) -> FoldMetrics | tuple[FoldMetrics, np.ndarray, float] | None:
     """One fold of `_cv_score`: ``(log_loss, brier, pr_auc | None)``, or None for a skipped fold.
     ``seed`` drives ONLY ``negative_subsample`` (``seed + fold_i``), exactly as `_cv_score` does. With ``return_oof``
-    (ADR-131): ``(that tuple, held-out predictions, the training rows' TRUE positive rate)``."""
-    import xgboost as xgb
-    from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
-
-    from silly_kicks.tracking._xshot_occurrence import subsample_negatives
-
-    y = np.asarray(y, dtype=int)
-    if len(np.unique(y[tr])) < 2:
-        return None
-    Xtr, ytr = X.iloc[tr], y[tr]
-    if negative_subsample:  # TRAIN fold only; the eval fold keeps the true balance
-        Xtr, ytr, _ = subsample_negatives(Xtr, ytr, ytr, fraction=negative_subsample, seed=seed + fold_i)
-        if len(np.unique(ytr)) < 2:
-            return None
-    p_ = dict(_pinned_params(params))
-    p_["base_score"] = float(ytr.mean())
-    clf = xgb.XGBClassifier(**p_)
-    clf.fit(Xtr.to_numpy(float), ytr)
-    p = clf.predict_proba(X.iloc[te].to_numpy(float))[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
-    res = (float(log_loss(y[te], p, labels=[0, 1])), float(brier_score_loss(y[te], p)), pr)
-    return (res, p, float(y[tr].mean())) if return_oof else res
+    (ADR-131): ``(that tuple, held-out predictions, the training rows' TRUE positive rate)``. The shared fold of
+    `_two_arm_training`, at xCross's own pinned parameters."""
+    return _gate_fold(
+        X,
+        y,
+        fold_i,
+        tr,
+        te,
+        params,
+        pinned_params=_pinned_params,
+        seed=seed,
+        negative_subsample=negative_subsample,
+        return_oof=return_oof,
+    )
 
 
 def _cv_score_combine(fold_results) -> dict:
@@ -338,3 +331,63 @@ def permutation_importance_report(
         "note": "CV-held-out, architecture-representative; NOT measured on the production "
         "weights' own training data. score_differential importance is qualified by coverage.",
     }
+
+
+# ---- the training interface (``silly_kicks.tracking.XCROSS_TRAINING``) ---------------------------------------
+
+
+def _model_class() -> type:
+    """``XCrossAttemptModel`` as its module holds it at call time (a patch of the attribute reaches it)."""
+    from silly_kicks.tracking import _xcross_attempt
+
+    return _xcross_attempt.XCrossAttemptModel
+
+
+def _prepare_training_data(*args, **kwargs):
+    """``prepare_xcross_training_data`` as its module holds it at call time (a patch of the attribute reaches it)."""
+    from silly_kicks.tracking import _xcross_attempt
+
+    return _xcross_attempt.prepare_xcross_training_data(*args, **kwargs)
+
+
+def _objective_class() -> type:
+    from silly_kicks.tracking._xcross_attempt_objective import XCrossAttemptObjective
+
+    return XCrossAttemptObjective
+
+
+def _cv_fold_plan(y, groups):
+    from silly_kicks.tracking._xcross_attempt_objective import cv_fold_plan
+
+    return cv_fold_plan(y, groups)
+
+
+def _eval_fold(*args, **kwargs):
+    from silly_kicks.tracking._xcross_attempt_objective import eval_fold
+
+    return eval_fold(*args, **kwargs)
+
+
+XCROSS_TRAINING = XCrossTraining(
+    name="xcross_attempt",
+    model_class=_model_class,
+    feature_names={
+        "faithful": tuple(XCROSS_FEATURE_NAMES_FAITHFUL),
+        "position_only": tuple(XCROSS_FEATURE_NAMES_POSITION_ONLY),
+    },
+    prepare_training_data=_prepare_training_data,
+    default_action_types=_DEFAULT_CROSS_TYPES,
+    pinned_params=_pinned_params,
+    skill_gates=skill_gates,
+    objective_class=_objective_class,
+    cv_fold_plan=_cv_fold_plan,
+    eval_fold=_eval_fold,
+    gate_fold_plan=_cv_score_plan,
+    gate_fold=_cv_score_fold,
+    gate_combine=_cv_score_combine,
+    carrier_params=DEFAULT_CARRIER_PARAMS,
+    require_stoppage_state=require_stoppage_state,
+    gk_block_ablation=gk_block_ablation,
+    permutation_importance_report=permutation_importance_report,
+    gk_substitution_probe=gk_substitution_probe,
+)
