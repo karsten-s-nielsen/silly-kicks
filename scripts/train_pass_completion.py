@@ -30,7 +30,7 @@ import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
 from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
-from silly_kicks.expected_passing._features import FEATURE_NAMES
+from silly_kicks.expected_passing import PASS_COMPLETION_TRAINING
 
 #: The owner-tier pining corpus as ``(refs, load, corpus_label, source_token)``, built from the parsed
 #: arguments and the ``--match-ids-json`` selection. ``scripts/_pass_completion_pining.py`` injects it, so
@@ -52,61 +52,16 @@ def pass_rows_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame
     return out.reset_index(drop=True)
 
 
-def _predict(model, rows: pd.DataFrame) -> np.ndarray:
-    return np.asarray(
-        model.predict_completion(
-            rows["start_x"].to_numpy(),
-            rows["start_y"].to_numpy(),
-            rows["end_x"].to_numpy(),
-            rows["end_y"].to_numpy(),
-        ),
-        dtype=float,
-    )
-
-
 def cross_val_metrics(pooled: pd.DataFrame) -> dict:
-    """GroupKFold-by-match out-of-fold AUC / ECE / Brier + the held-out base rate (pure).
+    """The library's GroupKFold-by-match out-of-fold metrics, with one progress line per fold."""
+    import time
 
-    The base rate is the label mean over the finite-prediction rows -- the ``brier_noskill`` a Brier
-    skill score is measured against downstream (spec PLAN-09).
-    """
-    from sklearn.metrics import roc_auc_score
-    from sklearn.model_selection import GroupKFold
+    from scripts._study_shared import print_fold
 
-    from silly_kicks._calibration_metrics import ece
-    from silly_kicks.expected_passing import PassCompletionModel
-
-    success = spadlconfig.result_id["success"]
-    y = (pooled["result_id"].to_numpy() == success).astype(int)
-    groups = pooled["game_id"].to_numpy()
-    n_splits = min(5, len(np.unique(groups)))
-    oof = np.full(len(y), np.nan)
-    if n_splits < 2:
-        oof = _predict(PassCompletionModel().fit(pooled), pooled)
-    else:
-        import time
-
-        from scripts._study_shared import print_fold
-
-        t0 = time.monotonic()
-        for k, (tr, te) in enumerate(GroupKFold(n_splits=n_splits).split(pooled, y, groups), start=1):
-            m = PassCompletionModel().fit(pooled.iloc[tr])
-            oof[te] = _predict(m, pooled.iloc[te])
-            print_fold("pass_completion", k, n_splits, t0)
-
-    keep = np.isfinite(oof)
-    yk = y[keep]
-    ok = oof[keep]
-    auc = float(roc_auc_score(yk, ok)) if len(np.unique(yk)) > 1 else float("nan")
-    brier = float(np.mean((ok - yk) ** 2)) if len(ok) else float("nan")
-    base_rate = float(yk.mean()) if len(yk) else float("nan")
-    return {
-        "auc": auc,
-        "ece": float(ece(yk, ok)) if len(ok) else float("nan"),
-        "brier": brier,
-        "base_rate": base_rate,
-        "n_oof": len(ok),
-    }
+    t0 = time.monotonic()
+    return PASS_COMPLETION_TRAINING.cross_val_metrics(
+        pooled, on_fold=lambda k, n: print_fold("pass_completion", k, n, t0)
+    )
 
 
 def render_model_card(metrics: dict) -> str:
@@ -254,7 +209,10 @@ PIPELINE = Pipeline(
             work=lambda lm, ctx: pass_rows_for_match(lm.actions, lm.match_id),
             needs=("refs",),
             reduce=_extract_reduce,
-            declare=lambda p: {"model": "PassCompletionModel", "feature_names": list(FEATURE_NAMES)},
+            declare=lambda p: {
+                "model": "PassCompletionModel",
+                "feature_names": list(PASS_COMPLETION_TRAINING.feature_names),
+            },
             cross_commit_version="pass-completion-shard-1",
             uses_dataset=True,
             max_failures=None,  # the legacy for_each recorded failures and fit over the rest
@@ -290,7 +248,6 @@ def pining_main(argv: list[str] | None = None, *, pining_source: PiningSource) -
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)  # before any corpus work (ADR-052)
 
     from scripts._driver import for_each
-    from silly_kicks.expected_passing._features import FEATURE_NAMES
 
     match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
     dest = Path(args.out)
@@ -301,7 +258,11 @@ def pining_main(argv: list[str] | None = None, *, pining_source: PiningSource) -
         load=load,
         work=lambda item: pass_rows_for_match(item[2], item[1]),
         shard_root=dest / "shards",
-        token_inputs={"model": "PassCompletionModel", "feature_names": list(FEATURE_NAMES), **source_token},
+        token_inputs={
+            "model": "PassCompletionModel",
+            "feature_names": list(PASS_COMPLETION_TRAINING.feature_names),
+            **source_token,
+        },
         label="match",
     )
     frames = [read_parquet_file(f) for f in sorted(res.shard_dir.glob("*.parquet"))]

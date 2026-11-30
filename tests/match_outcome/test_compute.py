@@ -113,3 +113,27 @@ def test_default_is_both_corrections():
     assert abs(default[10]["p_win"] - indep[10]["p_win"]) > 1e-3  # corrections move the number
     for r in (default, indep):  # both remain valid simplices
         assert abs(r[10]["p_win"] + r[10]["p_draw"] + r[10]["p_loss"] - 1.0) < 1e-12
+
+
+def test_two_spellings_of_one_team_score_as_one_team():
+    # ADR-019: 10 and "10" are ONE team, and its row takes the first spelling (base excluded the match). With the
+    # default params, spadl.add_possessions must also see one team (no possession break at a spelling change).
+    one = _two_team([0.5, 0.2], [0.3])
+    two = one.astype({"team_id": object})
+    two.loc[1, "team_id"] = "10"  # team 10's second shot
+    for params in (_INDEP, MatchOutcomeParams()):
+        (s1, r1), (s2, r2) = (compute_match_outcome(x, xg_column="xg", params=params) for x in (one, two))
+        assert r2 == r1 and r1.n_matches_scored == 1
+        pd.testing.assert_frame_equal(s2, s1)
+
+
+def test_one_type_ids_compute_no_canonical_key(monkeypatch):
+    # The speed path: one-type game_id and team_id columns key by their raw ids, never by canonical keys (ADR-019).
+    import silly_kicks.id_compat as idc
+    from silly_kicks.match_outcome import _compute
+
+    for mod in (idc, _compute):
+        monkeypatch.setattr(mod, "canonical_id_series", lambda s: pytest.fail("keyed"), raising=False)
+    actions = _two_team([0.3, 0.2], [0.1])
+    for frame in (actions, actions.astype({"team_id": str})):
+        compute_match_outcome(frame, xg_column="xg")

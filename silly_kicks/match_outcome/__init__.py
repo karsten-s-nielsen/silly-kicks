@@ -13,12 +13,15 @@ from ._config import MatchOutcomeParams
 from ._dependence import DependenceModel, MatchOutcomeIntegrityError, apply_dependence, dixon_coles_tau
 from ._pmf import goal_count_pmf, match_outcome_probabilities
 from ._report import MatchOutcomeReport
+from ._training import MATCH_OUTCOME_DEPENDENCE_TRAINING, MatchOutcomeDependenceTraining
 
 __all__ = [
     "MATCH_OUTCOME_COLUMNS",
+    "MATCH_OUTCOME_DEPENDENCE_TRAINING",
     "MATCH_OUTCOME_KEYS",
     "MATCH_OUTCOME_METRIC_COLUMNS",
     "DependenceModel",
+    "MatchOutcomeDependenceTraining",
     "MatchOutcomeIntegrityError",
     "MatchOutcomeParams",
     "MatchOutcomeReport",

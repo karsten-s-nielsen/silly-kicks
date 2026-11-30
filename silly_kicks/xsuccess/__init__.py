@@ -11,5 +11,6 @@ See NOTICE for full bibliographic citations.
 from __future__ import annotations
 
 from ._model import XSuccessIntegrityError, XSuccessModel
+from ._training import XSUCCESS_TRAINING, XSuccessTraining
 
-__all__ = ["XSuccessIntegrityError", "XSuccessModel"]
+__all__ = ["XSUCCESS_TRAINING", "XSuccessIntegrityError", "XSuccessModel", "XSuccessTraining"]

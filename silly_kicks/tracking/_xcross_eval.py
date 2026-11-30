@@ -122,6 +122,12 @@ def _cv_score_combine(fold_results) -> dict:
     }
 
 
+def _gate_combine(fold_results, positive_rate: float) -> dict:
+    """The gate metrics: `_cv_score_combine` plus the TRUE balance and its Brier baseline, in the trainer key order."""
+    r = float(positive_rate)
+    return {**_cv_score_combine(fold_results), "positive_rate": r, "base_rate_brier": r * (1 - r)}
+
+
 def _cv_score(
     X: pd.DataFrame,
     y,
@@ -384,7 +390,7 @@ XCROSS_TRAINING = XCrossTraining(
     eval_fold=_eval_fold,
     gate_fold_plan=_cv_score_plan,
     gate_fold=_cv_score_fold,
-    gate_combine=_cv_score_combine,
+    gate_combine=_gate_combine,
     carrier_params=DEFAULT_CARRIER_PARAMS,
     require_stoppage_state=require_stoppage_state,
     gk_block_ablation=gk_block_ablation,

@@ -1086,3 +1086,49 @@ class TestBoundaryMetricsErrors:
                 heuristic=pd.Series([0, 0, 1, 1]),
                 native=pd.Series([0, 0, 1]),
             )
+
+
+@pytest.mark.parametrize("rules", [{}, {"merge_brief_opposing_actions": 2, "brief_window_seconds": 2.0}])
+def test_two_spellings_of_one_team_are_one_team(rules):
+    # ADR-019: 100 and "100" are ONE team, so a spelling change is no team change, and team 100 coming back after
+    # one brief 200 action is merged as it is for one spelling.
+    teams = [100, 100, 200, 100, 100]
+    one = _df([_make_action(action_id=i, time_seconds=float(i), team_id=t) for i, t in enumerate(teams)])
+    two = one.astype({"team_id": object})
+    two.loc[3, "team_id"] = "100"
+    want = add_possessions(one, **rules)["possession_id"].tolist()
+    assert add_possessions(two, **rules)["possession_id"].tolist() == want
+    assert want == ([0, 0, 1, 2, 2] if not rules else [0, 0, 0, 0, 0])  # the rule is live on this input
+
+
+@pytest.mark.parametrize("rules", [{}, {"merge_brief_opposing_actions": 2, "brief_window_seconds": 2.0}])
+def test_two_spellings_of_one_game_are_one_game(rules):
+    # ADR-019: 7 and "7" are ONE game: the "7" row sorts inside game 7, starts no possession, counts inside it and keeps
+    # its spelling, and the merge sees it in the same game.
+    rows = [(7, 100), (7, 100), (7, 200), (7, 100), (7, 100), (7, 200), (7, 200), (10, 100), (10, 200)]
+    times = [0.0, 1.0, 2.0, 3.0, 4.0, 8.0, 9.0, 10.0, 11.0]  # row 5 changes team 5 s after row 3: no flip-back
+    one = _df([_make_action(action_id=i, game_id=g, time_seconds=times[i], team_id=t) for i, (g, t) in enumerate(rows)])
+    two = one.astype({"game_id": object})
+    two.loc[6, "game_id"] = "7"  # inside possession 1 of game 7, not its first row
+    want, got = add_possessions(one, **rules), add_possessions(two, **rules).sort_values("action_id")
+    assert want["possession_id"].tolist() == ([0, 0, 1, 2, 2, 3, 3, 0, 1] if not rules else [0, 0, 0, 0, 0, 1, 1, 0, 1])
+    assert got["possession_id"].tolist() == want["possession_id"].tolist()
+    assert got["game_id"].tolist() == two["game_id"].tolist()  # each row keeps its own spelling
+    mixed = one.astype({"game_id": object})
+    mixed.loc[7:, "game_id"] = "10"  # two games of two types, no second spelling: today's order (7 before "10")
+    assert add_possessions(mixed, **rules)["action_id"].tolist() == list(range(9))
+
+
+@pytest.mark.parametrize("rules", [{}, {"merge_brief_opposing_actions": 2, "brief_window_seconds": 2.0}])
+def test_one_type_ids_take_the_fast_path(monkeypatch, rules):
+    # The speed path: a one-type game_id or team_id column cannot hold two spellings, so it computes no canonical key
+    # and no ids_equal (on 1,500 rows, game keys or ids_equal on boxed-int team ids cost more than add_possessions).
+    import silly_kicks.id_compat as idc
+
+    real = idc.canonical_id_series
+    monkeypatch.setattr(idc, "canonical_id_series", lambda s: pytest.fail("keyed") if s.name == "game_id" else real(s))
+    monkeypatch.setattr(idc, "ids_equal", lambda *a: pytest.fail("ids_equal on one-type team ids"))
+    pairs = [(7, 100), (7, 200), (7, 100), (10, 100), (10, 200)]  # a flip-back in game 7 for the merge rule
+    rows = [_make_action(action_id=i, game_id=g, time_seconds=float(i), team_id=t) for i, (g, t) in enumerate(pairs)]
+    for types in ({}, {"game_id": str, "team_id": str}, {"team_id": object}):  # int64, strings, object ints
+        add_possessions(_df(rows).astype(types), **rules)

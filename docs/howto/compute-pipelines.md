@@ -60,6 +60,9 @@ module to read only staged datasets (the I1 gate, below).
   upstream output.
 - `Pipeline(name, module, stages, params, output)`: declaration order is the DAG order; `output` names the
   stage whose `FileSet` `--run-all --out` exports.
+- Model code lives in the library: a trainer with a public training record (the four open-data and the two two-arm
+  trainers; for example `XSUCCESS_TRAINING`; ADR-128 amendments of cycles 4 and 5) reads its model from it, keeps the
+  stages, the stores and the files, and imports public library names only (`tests/test_training_interfaces.py`).
 
 ## Determinism rules
 

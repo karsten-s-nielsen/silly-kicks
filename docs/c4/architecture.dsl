@@ -113,6 +113,10 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         // --- Relationships: Calibration harness (TF-24) ---
         calibration -> ruthless "Drives Optuna TPE studies (CachedObjective fast path) via" "OptunaStrategy"
         calibration -> tracking "Enriches frames, infers the ball carrier, trains xShot/xCross via" "add_* aggregators + infer_ball_carrier + XSHOT_TRAINING / XCROSS_TRAINING"
+        calibration -> xsuccess "Trains the action-completion model via" "XSUCCESS_TRAINING"
+        calibration -> expected_passing "Trains the pass-completion model via" "PASS_COMPLETION_TRAINING"
+        calibration -> win_probability "Trains the win-probability model via" "WIN_PROBABILITY_TRAINING"
+        calibration -> match_outcome "Fits the Dixon-Coles team dependence (rho) via" "MATCH_OUTCOME_DEPENDENCE_TRAINING"
         calibration -> vaep "Computes held-out scores/concedes labels via" "vaep.labels"
         calibration -> xthreat "Fits the frozen exogenous xT grid via" "ExpectedThreat.fit() on a disjoint corpus"
         calibration -> spadl "Converts provider events to SPADL via" "convert_to_actions()"

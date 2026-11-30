@@ -136,13 +136,13 @@ def test_reproducibility_public_and_restricted():
 
 
 def test_in_job_trainers_record_the_corpus_digest():
-    """HFU spec 17.2 (owner 2026-11-09: digest only): every `corpus_identity` call in a `scripts/train_*.py` passes the
-    literal `all_public=False`, so a job never records match ids; `adopt` rehydrates the canonical public ids."""
+    """HFU spec 17.2 (owner 2026-11-09: digest only): every `corpus_identity` call of an in-job trainer (scripts/train_*
+    and scripts/_two_arm_trainer.py) passes the literal `all_public=False`; `adopt` rehydrates the public ids."""
     import ast
     import pathlib
 
     calls = []
-    for path in sorted(pathlib.Path("scripts").glob("train_*.py")):
+    for path in [*sorted(pathlib.Path("scripts").glob("train_*.py")), pathlib.Path("scripts/_two_arm_trainer.py")]:
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
                 continue
@@ -151,7 +151,7 @@ def test_in_job_trainers_record_the_corpus_digest():
             if name == "corpus_identity":
                 flag = next((k.value for k in node.keywords if k.arg == "all_public"), None)
                 calls.append((path.name, isinstance(flag, ast.Constant) and flag.value is False))
-    assert len(calls) >= 2 and all(ok for _, ok in calls), calls
+    assert ("_two_arm_trainer.py", True) in calls and all(ok for _, ok in calls), calls
 
 
 # ---- HFU spec 18.6: canonical probe match ids ---------------------------------------------------------------

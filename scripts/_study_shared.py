@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._corpus_mmap import load_design_matrix, persist_design_matrix
+from silly_kicks.tracking import TwoArmTraining
 
 
 @dataclass
@@ -200,35 +201,12 @@ def load_study_inputs(shard_root: str | Path) -> StudyInputs:
     )
 
 
-#: The extract side columns that carry a match's stoppage counts (ADR-130), one per `STOPPAGE_SUMMARY_KEYS` entry.
-STOPPAGE_SIDE_PREFIX = "_st_"
-
-
-def stoppage_side_columns(frames: pd.DataFrame, *, horizon_seconds: float, label_times: pd.DataFrame) -> dict:
-    """The per-match stoppage counts as extract side columns (``_st_<key>``), broadcast on every row of the match."""
-    from silly_kicks.tracking._stoppages import stoppage_summary
-
-    counts = stoppage_summary(frames, horizon_seconds=horizon_seconds, label_times=label_times)
-    return {f"{STOPPAGE_SIDE_PREFIX}{k}": int(v) for k, v in counts.items()}
-
-
-def stoppage_block(combined: pd.DataFrame) -> dict:
-    """The trained model's stoppage record (``metrics.json`` and ``metadata.json``; ADR-130): the rule version and,
-    per provider, the summed per-match counts of the extract side columns (one row per match, so a count is not
-    multiplied by the match's row count)."""
-    from silly_kicks.tracking._stoppages import STOPPAGE_RULE_VERSION, STOPPAGE_SUMMARY_KEYS
-
-    cols = [f"{STOPPAGE_SIDE_PREFIX}{k}" for k in STOPPAGE_SUMMARY_KEYS]
-    per_match = combined.drop_duplicates(["_provider", "_match_id"])
-    providers = (
-        {
-            str(p): {k: int(g[f"{STOPPAGE_SIDE_PREFIX}{k}"].sum()) for k in STOPPAGE_SUMMARY_KEYS}
-            for p, g in per_match.groupby("_provider", sort=True)
-        }
-        if set(cols) <= set(combined.columns)
-        else {}
-    )
-    return {"rule_version": STOPPAGE_RULE_VERSION, "providers": providers}
+#: The stoppage side columns, the stoppage record and the pooled skill live on the library's `TwoArmTraining`;
+#: these names stay bound here for the trainers and their tests.
+STOPPAGE_SIDE_PREFIX = TwoArmTraining.stoppage_side_prefix
+stoppage_side_columns = TwoArmTraining.stoppage_side_columns
+stoppage_block = TwoArmTraining.stoppage_block
+cv_skill = TwoArmTraining.cv_skill
 
 
 # --- The cv stage's nested gate (ADR-131): fold-unit payloads and the pooled skill --------------------------------
@@ -329,31 +307,3 @@ def read_cv_unit(fs) -> dict:
     arrays = ("te", "p", "y", "groups", "providers")
     unit.update({k: _from_npy(fs.files[f"{k}.npy"]) for k in arrays if f"{k}.npy" in fs.files})
     return unit
-
-
-def cv_skill(units: list[dict], *, nested: bool) -> dict | None:
-    """The ADR-131 ``skill`` dict of one arm from its cv units in FOLD order (the list position is the gate fold).
-    The usable folds' held-out rows are pooled in ascending arm-row order, so the result does not depend on the order
-    the units completed in. None when no fold was usable (the skill gates then fail closed). ADR-132: plus
-    ``skill["by_provider"]`` (``provider_skill`` against each row's own provider training-fold rate) when every
-    usable unit carries its providers."""
-    from silly_kicks.tracking._artifact_integrity import forecast_skill, provider_skill
-
-    usable = [(k, u) for k, u in enumerate(units) if u["fold"] is not None]
-    if not usable:
-        return None
-    te = np.concatenate([u["te"] for _, u in usable])
-    order = np.argsort(te, kind="stable")
-    y = np.concatenate([u["y"] for _, u in usable])[order]
-    p = np.concatenate([u["p"] for _, u in usable])[order]
-    r = np.concatenate([np.full(len(u["te"]), u["train_rate"], dtype=np.float64) for _, u in usable])[order]
-    fold = np.concatenate([np.full(len(u["te"]), k) for k, u in usable])[order]
-    groups = np.concatenate([u["groups"] for _, u in usable])[order]
-    skill = forecast_skill(y, p, r, fold, groups, nested=nested)
-    if all("providers" in u for _, u in usable):
-        prov = np.concatenate([u["providers"] for _, u in usable])[order]
-        r_prov = np.concatenate(
-            [np.array([u["train_rate_by_provider"][v] for v in u["providers"].tolist()]) for _, u in usable]
-        ).astype(np.float64)[order]
-        skill["by_provider"] = provider_skill(y, p, r_prov, prov, groups, fold)
-    return skill

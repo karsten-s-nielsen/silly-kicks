@@ -8,7 +8,7 @@ import pathlib
 _PKG = pathlib.Path(__file__).parents[2] / "silly_kicks" / "xsuccess"
 _ALLOWED_SILLY = {"silly_kicks.spadl", "silly_kicks.id_compat"}
 _ALLOWED_TOP = {"numpy", "pandas"}
-_ALLOWED_STDLIB = {"__future__", "importlib", "hashlib", "json", "warnings", "pathlib", "dataclasses"}
+_ALLOWED_STDLIB = {"__future__", "importlib", "hashlib", "json", "warnings", "pathlib", "dataclasses", "collections"}
 _FORBIDDEN_SUBSTR = ("silly_kicks.tracking",)
 
 

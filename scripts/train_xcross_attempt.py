@@ -35,11 +35,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `f
 
 from scripts import _two_arm_trainer as _tat
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, join_key, main
-from scripts._study_shared import artifact_size_gate
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
-    _arm_rows,
     _build_candidate_masks,
+    _cv_units,
     _extract_reduce,
     _mid_of,
     _prep_reduce,
@@ -114,47 +113,9 @@ def _gated_probe_matches(meta: dict, admitted: bool) -> list:
 
 
 def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, providers=None) -> dict:
-    """Label-stratified, match-grouped CV -> gate metrics on the TRUE balance.
-
-    M4: the folds are `_xcross_eval`'s plan / fold / combine, the SAME pieces `_cv_score` composes for the GK-block
-    ablation (identical folds for any seed/negative_subsample -- no drift). ``params`` is one params dict for every
-    fold, or a sequence of per-fold dicts (ADR-131 nested CV: fold k at the params of its study ``{arm}_gf{k}``).
-    Adds the two gate-specific keys (positive_rate, base_rate_brier) and the ADR-131 ``skill`` and ``fold_params``
-    keys -- the same result as the staged `cv` reduce. ``providers`` (row-aligned) adds the ADR-132
-    ``skill["by_provider"]``; without it the per-provider gates fail closed.
-    """
-    from collections.abc import Mapping
-
-    from scripts._study_shared import cv_skill, cv_unit
-
-    plan = XCROSS_TRAINING.gate_fold_plan(y, groups)
-    nested = not isinstance(params, Mapping)
-    fold_params = [dict(fp) for fp in params] if nested else [dict(params)] * len(plan)
-    if len(fold_params) != len(plan):
-        raise ValueError(f"per-fold params: {len(fold_params)} given for {len(plan)} gate folds")
-    base = float(np.asarray(y, dtype=int).mean())
-    units = [
-        cv_unit(
-            XCROSS_TRAINING.gate_fold(
-                X, y, i, tr, te, fold_params[i], seed=seed, negative_subsample=negative_subsample, return_oof=True
-            ),
-            base,
-            tr,
-            te,
-            y,
-            groups,
-            providers,
-        )
-        for i, tr, te in plan
-    ]
-    s = XCROSS_TRAINING.gate_combine([u["fold"] for u in units])
-    return {
-        **s,
-        "positive_rate": base,
-        "base_rate_brier": base * (1 - base),
-        "skill": cv_skill(units, nested=nested),
-        "fold_params": fold_params,
-    }
+    return _tat.cv_metrics(
+        SPEC.training, X, y, groups, params, negative_subsample=negative_subsample, seed=seed, providers=providers
+    )
 
 
 # ---- ADR-128 stage contract --------------------------------------------------------------------------
@@ -170,6 +131,19 @@ def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, provi
 STUDY_RESUME = False
 
 
+def _tf19_metrics(ctx, inp, fit, shipped, candidates) -> dict:
+    """``SPEC.extra_metrics``: the TF-19 block of ``metrics.json`` (`_tf19_block`), on the shipped artifact itself."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        art = Path(tmp) / "xcross_attempt_v1"
+        art.mkdir()
+        for name, data in fit.files.items():
+            (art / name).write_bytes(data)
+        model = XCROSS_TRAINING.model_class().load(art)  # the shipped artifact itself: bit-identical predictions
+    return _tf19_block(ctx, inp, model, shipped, candidates)
+
+
 #: What differs from the other trainer; the shared stages live in `scripts/_two_arm_trainer.py`.
 SPEC = _tat.TwoArmSpec(
     name="train_xcross_attempt",
@@ -177,6 +151,9 @@ SPEC = _tat.TwoArmSpec(
     artifact="xcross_attempt_v1",
     training=XCROSS_TRAINING,
     study_resume=STUDY_RESUME,
+    extractor="prepare_xcross_training_data",
+    region_flag="wide_area_only",
+    extra_metrics=_tf19_metrics,
 )
 
 
@@ -282,17 +259,7 @@ _PARAMS = (
 
 
 def _extract_declare(p) -> dict:
-    """What determines a feature shard's CONTENT (the legacy `_extract` token inputs, unchanged). The probe
-    provider filters are NOT declared: they select which matches are copied into a cohort, not what a
-    feature row contains."""
-    return {
-        "extractor": "prepare_xcross_training_data",
-        # feature_set changes the X columns (16 vs 15) -> MUST key the shard generation (4.77.1).
-        "feature_set": p["feature_set"],
-        "horizon_seconds": p["horizon_seconds"],
-        "wide_area_only": True,
-        "carrier_params": dict(XCROSS_TRAINING.carrier_params),
-    }
+    return _tat.extract_declare(SPEC, p)
 
 
 class _PergameRef(NamedTuple):
@@ -591,60 +558,12 @@ def _prep_work(key, ctx):
     return FileSet(files)
 
 
-def _cv_units(ctx) -> list[str]:
-    from scripts._stages import int_key
-
-    arms = ctx.upstream("prep")["cv_arms"]
-    return [join_key((arm, int_key(k))) for arm in sorted(arms) for k in range(int(arms[arm]))]
-
-
 def _cv_work(key, ctx):
-    """One fold of `_cv_metrics` (`_xcross_eval`'s fold) for one arm, at the params of that gate fold's nested study
-    ``{arm}_gf{k}`` (ADR-131). Returns the fold's FileSet: the metrics tuple, the arm's TRUE base rate and the held-out
-    arrays, so the reduce never re-loads the design matrix."""
-    from scripts._study_shared import cv_unit, cv_unit_fileset, gate_fold_params
-
-    _root, inp = _inputs(ctx)
-    arm, _, fold_s = key.rpartition("__")
-    rows = _arm_rows(inp, arm)
-    X, y, groups, providers = inp.X.iloc[rows], inp.y[rows], inp.groups[rows], inp.providers[rows]
-    fold_i = int(fold_s)
-    _i, tr, te = XCROSS_TRAINING.gate_fold_plan(y, groups)[fold_i]
-    cfg = inp.config
-    out = XCROSS_TRAINING.gate_fold(
-        X,
-        y,
-        fold_i,
-        tr,
-        te,
-        gate_fold_params(ctx, arm, fold_i),
-        seed=cfg["seed"],
-        negative_subsample=cfg["negative_subsample"],
-        return_oof=True,
-    )
-    return cv_unit_fileset(cv_unit(out, float(np.asarray(y, dtype=int).mean()), tr, te, y, groups, providers))
+    return _tat.cv_work(SPEC, key, ctx)
 
 
 def _cv_reduce(results, ctx) -> dict:
-    """``{arm: _cv_metrics dict}``, each arm's folds combined in FOLD order (sorted fold keys), plus the ADR-131
-    ``skill`` dict from the pooled held-out rows and the per-fold nested ``fold_params``."""
-    from scripts._study_shared import cv_skill, gate_fold_params, read_cv_unit
-
-    by_arm: dict[str, list] = {}
-    for key in sorted(results):
-        arm, _, _fold = key.rpartition("__")
-        by_arm.setdefault(arm, []).append(read_cv_unit(results[key]))
-    out = {}
-    for arm, units in sorted(by_arm.items()):
-        base = units[0]["positive_rate"]
-        out[arm] = {
-            **XCROSS_TRAINING.gate_combine([u["fold"] for u in units]),
-            "positive_rate": base,
-            "base_rate_brier": base * (1 - base),
-            "skill": cv_skill(units, nested=True),
-            "fold_params": [gate_fold_params(ctx, arm, k) for k in range(len(units))],
-        }
-    return out
+    return _tat.cv_reduce(SPEC, results, ctx)
 
 
 def _tf19_block(ctx, inp, model, shipped, candidates) -> dict:
@@ -726,50 +645,7 @@ def _tf19_block(ctx, inp, model, shipped, candidates) -> dict:
 
 
 def _assemble_work(key, ctx):
-    """The legacy metrics block + the TF-19 block, and the bundle FileSet."""
-    import tempfile
-
-    from scripts._corpus_identity import canonical_providers, corpus_identity, reproducibility
-
-    _root, inp = _inputs(ctx)
-    cfg = inp.config
-    sel = ctx.upstream("select")
-    shipped, candidates = sel["shipped"], sel["candidates"]
-    fit = ctx.upstream("fit")
-    run_prov = cfg["run_prov"]
-    metrics = {
-        "run_commit": run_prov["commit"],
-        "run_tree_dirty": run_prov["dirty"],
-        "run_tree_state": run_prov["tree_state"],
-        "shipped_variant": shipped,
-        "n_rows": len(inp.X),
-        "n_positive": int(np.asarray(inp.y).sum()),
-        "providers": canonical_providers(inp.providers),
-        # Corpus IDENTITY (spec section 5): always the digest in-job (HFU spec 17.2, owner 2026-11-09: digest only);
-        # `adopt` rehydrates the canonical public ids off-HF.
-        **corpus_identity(inp.providers.tolist(), inp.match_ids.tolist(), all_public=False),
-        # ADR-067 M4 caveat, emitted here -- never hand-added at bundling (spec 0.11).
-        **reproducibility(shipped, candidates[shipped]["providers"], training_commit=run_prov["commit"]),
-        "candidates": candidates,
-        "acceptance": {
-            **XCROSS_TRAINING.skill_gates(candidates[shipped]["metrics"]),
-            "artifact_size_lt_5mb": artifact_size_gate(fit.files)[1],  # ADR-132 (spec 5.6)
-        },
-        "stoppage": cfg.get("stoppage"),  # ADR-130
-        "estimates_are_cv_not_shipped_fit": True,
-        "artifact_size_bytes": sum(len(b) for b in fit.files.values()),
-    }
-    with tempfile.TemporaryDirectory() as tmp:
-        art = Path(tmp) / "xcross_attempt_v1"
-        art.mkdir()
-        for name, data in fit.files.items():
-            (art / name).write_bytes(data)
-        model = XCROSS_TRAINING.model_class().load(art)  # the shipped artifact itself: bit-identical predictions
-    metrics.update(_tf19_block(ctx, inp, model, shipped, candidates))
-    files = dict(fit.files)
-    files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
-    print(f"Wrote artifact + metrics ({sorted(files)})")
-    return FileSet(files)
+    return _tat.assemble_work(SPEC, key, ctx)
 
 
 PIPELINE = Pipeline(

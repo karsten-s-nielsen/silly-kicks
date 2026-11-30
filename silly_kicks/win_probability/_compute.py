@@ -24,12 +24,12 @@ _DEFAULT_PARAMS = WinProbabilityParams.default()
 
 
 def _strength_map(actions: pd.DataFrame, strength_column: str | None) -> dict:
-    """{(canonical game, team): base_strength} from a per-row strength column (constant per team)."""
+    """{(canonical game, canonical team): base_strength} from a per-row strength column (constant per team)."""
     out: dict = {}
     if strength_column is None or strength_column not in actions.columns:
         return out
-    cg = canonical_id_series(actions["game_id"])
-    for (g, t), sub in actions.assign(_cg=cg.to_numpy()).groupby(["_cg", "team_id"], sort=False):
+    cg, ct = (canonical_id_series(actions[c]).to_numpy() for c in ("game_id", "team_id"))
+    for (g, t), sub in actions.assign(_cg=cg, _ct=ct).groupby(["_cg", "_ct"], sort=False):
         vals = sub[strength_column].dropna()
         if len(vals):
             out[(g, t)] = float(vals.iloc[0])
@@ -45,8 +45,8 @@ def _score_states(states: pd.DataFrame, model: WinProbabilityModel, strength: di
     pd_ = np.full(n, np.nan)
     pl = np.full(n, np.nan)
     lev = np.full(n, np.nan)
-    cg = canonical_id_series(states["game_id"]).to_numpy()
-    grp = states.assign(_cg=cg).groupby(["_cg", "team_id", "man_advantage"], sort=False)
+    cg, ct = (canonical_id_series(states[c]).to_numpy() for c in ("game_id", "team_id"))
+    grp = states.assign(_cg=cg, _ct=ct).groupby(["_cg", "_ct", "man_advantage"], sort=False)
     for (g, t, _man_adv_key), sub in grp:
         home = bool(sub["home"].iloc[0])
         bs = strength.get((g, t), 0.0)
@@ -98,7 +98,7 @@ def compute_win_probability(
 
     cg = canonical_id_series(actions["game_id"])
     nteams = (
-        pd.DataFrame({"_cg": cg.to_numpy(), "team_id": actions["team_id"].to_numpy()})
+        pd.DataFrame({"_cg": cg.to_numpy(), "team_id": canonical_id_series(actions["team_id"]).to_numpy()})
         .groupby("_cg", sort=False)["team_id"]
         .nunique(dropna=True)
     )

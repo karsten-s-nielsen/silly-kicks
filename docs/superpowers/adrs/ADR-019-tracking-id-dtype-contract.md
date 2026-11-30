@@ -211,3 +211,11 @@ complete over *id-scalar arguments of public functions*; these are internal comp
 columns of one frame, which that surface does not reach — the same bound the 4.79.0
 `_elastic_sync` dict-key defect established. The lesson repeats rather than extends: a
 completeness-by-enumeration gate bounds **the surface it enumerates**, never the defect class.
+
+## Amendment (4.149.0, PR-S215) — a one-type id column keeps its raw keys
+
+`id_compat._is_one_type` and `_id_keys` decide how a library function keys an id column. A column of one type
+(`infer_dtype` integer, floating, string or empty) cannot spell an id two ways, so its raw ids are its keys; a
+mixed-type column takes `canonical_id_series`. The reason is speed (pandas 2.3.3, 60,000 rows): on one-type ids the
+canonical keys cost `WinProbabilityModel.fit` 57 to 98 %, `compute_match_outcome` 21 to 42 % and both
+`add_possessions` homes up to five times (boxed integer team ids). The game-key cycle designs the shared mechanism.

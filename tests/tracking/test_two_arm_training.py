@@ -6,6 +6,7 @@ import loads neither the HPO stack nor the new module's heavy dependencies at mo
 from __future__ import annotations
 
 import ast
+import dataclasses
 import pathlib
 import pickle
 import subprocess
@@ -92,3 +93,58 @@ def test_the_new_module_has_no_module_level_heavy_import():
     assert not top & {"xgboost", "optuna", "ruthless"}
     models = {n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module}
     assert not {m for m in models if m.startswith("silly_kicks.tracking._x")}, "the neutral module imports a model"
+
+
+def test_the_neutral_module_imports_no_model_module_anywhere():
+    # B3 (C's ruling 4): the home of the twins imports no model module, function-local imports included.
+    paths = []
+    for n in ast.walk(ast.parse(pathlib.Path(tat_lib.__file__).read_text(encoding="utf-8"))):
+        if isinstance(n, ast.ImportFrom):
+            base = f"silly_kicks.tracking.{n.module or ''}".rstrip(".") if n.level else (n.module or "")
+            paths += [(n.lineno, base)] + [(n.lineno, f"{base}.{a.name}") for a in n.names]
+        elif isinstance(n, ast.Import):
+            paths += [(n.lineno, a.name) for a in n.names]
+    assert sorted({ln for ln, p in paths if p.startswith("silly_kicks.tracking._x")}) == []
+
+
+def test_xcross_gate_combine_takes_the_positive_rate_in_the_trainer_key_order():
+    # The owner's word: XCROSS_TRAINING.gate_combine takes (folds, positive_rate), as xShot's does; the keys keep the
+    # order that the xCross trainer writes today.
+    folds = [(0.5, 0.2, 0.7), None, (0.4, 0.1, None)]
+    got = XCROSS_TRAINING.gate_combine(folds, 0.25)
+    keys = ["pr_auc", "brier", "log_loss", "pr_auc_std", "n_usable_folds", "positive_rate", "base_rate_brier"]
+    assert list(got) == keys
+    assert got == {**ev._cv_score_combine(folds), "positive_rate": 0.25, "base_rate_brier": 0.25 * 0.75}
+
+
+def test_public_folds_gives_fixed_fold_rows():
+    # B3 value test: the fold rows of a fixed input (5 public groups; group "f" is not public and is never dropped)
+    # are the seeded StratifiedGroupKFold split of the public rows 0-9 (the oracle; the fold order differs by sklearn).
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    g, y = np.repeat(["a", "b", "c", "d", "e", "f"], 2), np.tile([0, 1], 6)
+    _, _, folds = TwoArmTraining.public_folds(pd.DataFrame({"x": range(12)}), y, g, g != "f")
+    skf = StratifiedGroupKFold(5, shuffle=True, random_state=42)
+    want = [te.tolist() for _, te in skf.split(y[:10], y[:10], g[:10])]
+    assert [te.tolist() for te, _ in folds] == want
+    assert [np.flatnonzero(~tr).tolist() for _, tr in folds] == want
+
+
+def test_fit_scores_gives_fixed_pooled_and_slice_values():
+    # B3 value test: the held-out PR-AUC (pooled, per slice) of a fixed noisy input, without and with the train-only
+    # thinning (its seed changes the values), each fit at the instance's pinned parameters (the spy).
+    pytest.importorskip("xgboost")
+    rng = np.random.default_rng(0)
+    a = rng.normal(size=32)
+    X, y = pd.DataFrame({"a": a, "b": rng.normal(size=32)}), (a + rng.normal(size=32) > 0.5).astype(int)
+    slices = {"low": X["b"].to_numpy()[24:] < 0, "high": X["b"].to_numpy()[24:] >= 0}
+    seen: list = []
+    training = dataclasses.replace(
+        XSHOT_TRAINING, pinned_params=lambda p: seen.append(p) or XSHOT_TRAINING.pinned_params(p)
+    )
+    got = [
+        training.fit_scores(X[:24], y[:24], X[24:], y[24:], {}, slices=slices, negative_subsample=ns, seed=3)
+        for ns in (None, 0.5)
+    ]
+    assert got == [(10 / 21, {"low": 0.75, "high": 1 / 3}), (0.42499999999999993, {"low": 0.45, "high": 0.5})]
+    assert seen == [{}, {}]

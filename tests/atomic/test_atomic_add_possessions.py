@@ -633,3 +633,47 @@ class TestAtomicMaxGapDefaultIs7Seconds:
         )
         result = add_possessions(actions, max_gap_seconds=5.0)
         assert result["possession_id"].iloc[0] != result["possession_id"].iloc[1]
+
+
+@pytest.mark.parametrize("rules", [{}, {"merge_brief_opposing_actions": 2, "brief_window_seconds": 2.0}])
+def test_two_spellings_of_one_team_are_one_team(rules):
+    # ADR-019: 100 and "100" are ONE team, so a spelling change is no team change, and team 100 coming back after
+    # one brief 200 action is merged as it is for one spelling.
+    teams = [100, 100, 200, 100, 100]
+    one = _df([_make_atomic_action(action_id=i, time_seconds=float(i), team_id=t) for i, t in enumerate(teams)])
+    two = one.astype({"team_id": object})
+    two.loc[3, "team_id"] = "100"
+    want = add_possessions(one, **rules)["possession_id"].tolist()
+    assert add_possessions(two, **rules)["possession_id"].tolist() == want
+    assert want == ([0, 0, 1, 2, 2] if not rules else [0, 0, 0, 0, 0])  # the rule is live on this input
+
+
+@pytest.mark.parametrize("card", [False, True])
+@pytest.mark.parametrize("rules", [{}, {"merge_brief_opposing_actions": 2, "brief_window_seconds": 2.0}])
+def test_two_spellings_of_one_game_are_one_game(rules, card):
+    # ADR-019: 7 and "7" are ONE game, on the card-free path and on the card path (a card inherits its possession).
+    rows = [(7, 100), (7, 100), (7, 200), (7, 100), (7, 100), (7, 200), (7, 200), (10, 100), (10, 200)]
+    times = [0.0, 1.0, 2.0, 3.0, 4.0, 8.0, 9.0, 10.0, 11.0]  # row 5 changes team 5 s after row 3: no flip-back
+    kind = ["pass"] * 6 + ["yellow_card" if card else "pass"] + ["pass"] * 2  # the card is row 6, the "7" row
+    one = _df(
+        [
+            _make_atomic_action(action_id=i, game_id=g, time_seconds=times[i], team_id=t, type_name=kind[i])
+            for i, (g, t) in enumerate(rows)
+        ]
+    )
+    two = one.astype({"game_id": object})
+    two.loc[6, "game_id"] = "7"  # inside possession 1 of game 7, not its first row
+    want, got = add_possessions(one, **rules), add_possessions(two, **rules).sort_values("action_id")
+    assert want["possession_id"].tolist() == ([0, 0, 1, 2, 2, 3, 3, 0, 1] if not rules else [0, 0, 0, 0, 0, 1, 1, 0, 1])
+    assert got["possession_id"].tolist() == want["possession_id"].tolist()
+    assert got["game_id"].tolist() == two["game_id"].tolist()  # each row keeps its own spelling
+
+
+@pytest.mark.parametrize("rules", [{}, {"merge_brief_opposing_actions": 2, "brief_window_seconds": 2.0}])
+def test_one_type_team_ids_take_the_fast_path(monkeypatch, rules):
+    # The speed path, as the standard add_possessions: a one-type team_id column computes no ids_equal.
+    monkeypatch.setattr("silly_kicks.id_compat.ids_equal", lambda *a: pytest.fail("ids_equal on one-type team ids"))
+    teams = [100, 200, 100, 100, 200]
+    one = _df([_make_atomic_action(action_id=i, time_seconds=float(i), team_id=t) for i, t in enumerate(teams)])
+    for types in ({}, {"team_id": str}, {"team_id": object}, {"team_id": float}):  # int64, str, object ints, float
+        add_possessions(one.astype(types), **rules)

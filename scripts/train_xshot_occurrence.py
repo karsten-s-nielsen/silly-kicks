@@ -22,7 +22,6 @@ Requires: silly-kicks[train,xgboost].
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -34,11 +33,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `f
 
 from scripts import _two_arm_trainer as _tat
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
-from scripts._study_shared import artifact_size_gate
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
-    _arm_rows,
     _build_candidate_masks,
+    _cv_units,
     _extract_reduce,
     _mid_of,
     _prep_reduce,
@@ -56,7 +54,7 @@ sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 _SIDE_COLS = ("_y", "_group", "_provider", "_match_id")
 
 
-#: The gate-fold plan and combine live in the library (``XSHOT_TRAINING``); the ``cv`` stage and the tests read these.
+#: The gate-fold plan and combine live in the library (``XSHOT_TRAINING``); the tests read these names.
 _cv_metrics_plan = XSHOT_TRAINING.gate_fold_plan
 _cv_metrics_combine = XSHOT_TRAINING.gate_combine
 
@@ -69,40 +67,9 @@ def _cv_metrics_fold(X, y, fold_i, tr, te, params, negative_subsample=None, seed
 
 
 def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, providers=None) -> dict:
-    """Label-stratified, match-grouped CV -> gate metrics on the TRUE balance.
-
-    ``params`` is one params dict for every fold, or a sequence of per-fold dicts (ADR-131 nested CV: fold k at the
-    params of its study ``{arm}_gf{k}``). ``negative_subsample`` thins negatives in the TRAIN fold only; the held-out
-    fold (and hence every reported metric + the base-rate baselines) always uses the true, unsubsampled balance
-    (PR-S80 M3 -- the fix for the prior pre-split contamination footgun). ADR-128: the composition of
-    `_cv_metrics_plan` / `_cv_metrics_fold` / `_cv_metrics_combine` (exact-equality tested), plus the ADR-131
-    ``skill`` and ``fold_params`` keys -- the same result as the staged `cv` reduce. ``providers`` (row-aligned)
-    adds the ADR-132 ``skill["by_provider"]``; without it the per-provider gates fail closed.
-    """
-    from collections.abc import Mapping
-
-    from scripts._study_shared import cv_skill, cv_unit
-
-    plan = _cv_metrics_plan(y, groups)
-    nested = not isinstance(params, Mapping)
-    fold_params = [dict(fp) for fp in params] if nested else [dict(params)] * len(plan)
-    if len(fold_params) != len(plan):
-        raise ValueError(f"per-fold params: {len(fold_params)} given for {len(plan)} gate folds")
-    rate = float(np.asarray(y).mean())
-    units = [
-        cv_unit(
-            _cv_metrics_fold(X, y, i, tr, te, fold_params[i], negative_subsample, seed, return_oof=True),
-            rate,
-            tr,
-            te,
-            y,
-            groups,
-            providers,
-        )
-        for i, tr, te in plan
-    ]
-    m = _cv_metrics_combine([u["fold"] for u in units], rate)
-    return {**m, "skill": cv_skill(units, nested=nested), "fold_params": fold_params}
+    return _tat.cv_metrics(
+        SPEC.training, X, y, groups, params, negative_subsample=negative_subsample, seed=seed, providers=providers
+    )
 
 
 # ---- ADR-128 stage contract --------------------------------------------------------------------------
@@ -126,6 +93,9 @@ SPEC = _tat.TwoArmSpec(
     artifact="xshot_occurrence_v1",
     training=XSHOT_TRAINING,
     study_resume=STUDY_RESUME,
+    extractor="prepare_xshot_training_data",
+    region_flag="attacking_third_only",
+    extra_metrics=None,
 )
 
 
@@ -192,19 +162,9 @@ _PARAMS = (
     ),
 )
 
-#: What determines an extract shard's CONTENT (the legacy `_extract` token inputs, unchanged): the
-#: extractor, the label horizon, the domain filter and the carrier params the features are built against.
-#: `feature_set` changes the X columns (27 vs 26), so it MUST key the generation (the 4.77.1 trap).
-
 
 def _extract_declare(p) -> dict:
-    return {
-        "extractor": "prepare_xshot_training_data",
-        "feature_set": p["feature_set"],
-        "horizon_seconds": p["horizon_seconds"],
-        "attacking_third_only": True,
-        "carrier_params": dict(XSHOT_TRAINING.carrier_params),
-    }
+    return _tat.extract_declare(SPEC, p)
 
 
 class _PergameRef(NamedTuple):
@@ -365,87 +325,16 @@ def _prep_work(key, ctx):
     return FileSet(files)
 
 
-def _cv_units(ctx) -> list[str]:
-    from scripts._stages import int_key, join_key
-
-    arms = ctx.upstream("prep")["cv_arms"]
-    return [join_key((arm, int_key(k))) for arm in sorted(arms) for k in range(int(arms[arm]))]
-
-
 def _cv_work(key, ctx):
-    """One fold of `_cv_metrics` for one arm, at the params of that gate fold's nested study ``{arm}_gf{k}``
-    (ADR-131). Returns the fold's FileSet: the metrics tuple, the arm's TRUE base rate and the held-out arrays, so the
-    reduce never re-loads the design matrix."""
-    from scripts._study_shared import cv_unit, cv_unit_fileset, gate_fold_params
-
-    _root, inp = _inputs(ctx)
-    arm, _, fold_s = key.rpartition("__")
-    rows = _arm_rows(inp, arm)
-    X, y, groups, providers = inp.X.iloc[rows], inp.y[rows], inp.groups[rows], inp.providers[rows]
-    fold_i = int(fold_s)
-    _i, tr, te = _cv_metrics_plan(y, groups)[fold_i]
-    cfg = inp.config
-    params = gate_fold_params(ctx, arm, fold_i)
-    out = _cv_metrics_fold(X, y, fold_i, tr, te, params, cfg["negative_subsample"], cfg["seed"], return_oof=True)
-    return cv_unit_fileset(cv_unit(out, float(np.asarray(y).mean()), tr, te, y, groups, providers))
+    return _tat.cv_work(SPEC, key, ctx)
 
 
 def _cv_reduce(results, ctx) -> dict:
-    """``{arm: _cv_metrics dict}``, each arm's folds combined in FOLD order (sorted fold keys), plus the ADR-131
-    ``skill`` dict from the pooled held-out rows and the per-fold nested ``fold_params``."""
-    from scripts._study_shared import cv_skill, gate_fold_params, read_cv_unit
-
-    by_arm: dict[str, list] = {}
-    for key in sorted(results):
-        arm, _, _fold = key.rpartition("__")
-        by_arm.setdefault(arm, []).append(read_cv_unit(results[key]))
-    return {
-        arm: {
-            **_cv_metrics_combine([u["fold"] for u in units], units[0]["positive_rate"]),
-            "skill": cv_skill(units, nested=True),
-            "fold_params": [gate_fold_params(ctx, arm, k) for k in range(len(units))],
-        }
-        for arm, units in sorted(by_arm.items())
-    }
+    return _tat.cv_reduce(SPEC, results, ctx)
 
 
 def _assemble_work(key, ctx):
-    """The legacy metrics block (`:659-678`) + the bundle FileSet."""
-    from scripts._corpus_identity import canonical_providers, corpus_identity, reproducibility
-    from scripts._stages import FileSet
-
-    _root, inp = _inputs(ctx)
-    cfg = inp.config
-    sel = ctx.upstream("select")
-    shipped, candidates = sel["shipped"], sel["candidates"]
-    fit = ctx.upstream("fit")
-    run_prov = cfg["run_prov"]
-    metrics = {
-        "run_commit": run_prov["commit"],
-        "run_tree_dirty": run_prov["dirty"],
-        "run_tree_state": run_prov["tree_state"],
-        "shipped_variant": shipped,
-        "n_rows": len(inp.X),
-        "n_positive": int(np.asarray(inp.y).sum()),
-        "providers": canonical_providers(inp.providers),
-        # Corpus IDENTITY (spec section 5): always the digest in-job (HFU spec 17.2, owner 2026-11-09: digest only);
-        # `adopt` rehydrates the canonical public ids off-HF. n_rows alone could not tell 17 public matches from 27.
-        **corpus_identity(inp.providers.tolist(), inp.match_ids.tolist(), all_public=False),
-        # ADR-067 M4 caveat, emitted here -- never hand-added at bundling (spec 0.11).
-        **reproducibility(shipped, candidates[shipped]["providers"], training_commit=run_prov["commit"]),
-        "candidates": candidates,
-        "acceptance": {
-            **XSHOT_TRAINING.skill_gates(candidates[shipped]["metrics"]),
-            "artifact_size_lt_5mb": artifact_size_gate(fit.files)[1],  # ADR-132 (spec 5.6)
-        },
-        "stoppage": cfg.get("stoppage"),  # ADR-130
-        "estimates_are_cv_not_shipped_fit": True,
-        "artifact_size_bytes": sum(len(b) for b in fit.files.values()),
-    }
-    files = dict(fit.files)
-    files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
-    print(f"Wrote artifact + metrics ({sorted(files)})")
-    return FileSet(files)
+    return _tat.assemble_work(SPEC, key, ctx)
 
 
 PIPELINE = Pipeline(

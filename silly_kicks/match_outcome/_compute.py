@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
-from silly_kicks.id_compat import canonical_id_series, ids_match
+from silly_kicks.id_compat import _id_keys, ids_match
 from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import MATCH_OUTCOME_COLUMNS
@@ -52,16 +52,18 @@ def compute_match_outcome(
     --------
     Injected per-shot xG (e.g. StatsBomb's ``statsbomb_xg``) yields per-team outcome probabilities::
 
+        from silly_kicks.id_compat import ids_match
+
         samples, report = compute_match_outcome(actions, xg_column="xg")
-        home_xp = samples.loc[samples["team_id"] == home_team_id, "xpoints"]
+        home_xp = samples.loc[ids_match(samples["team_id"], home_team_id), "xpoints"]
     """
     if len(actions) == 0:
         return _finalize([]), MatchOutcomeReport(params, 0, 0, 0, 0, 0, 0, 0)
 
     # Distinct-team count per game in ONE vectorized groupby (never a per-game rescan; ADR-068).
-    canon = canonical_id_series(actions["game_id"])
+    canon = _id_keys(actions["game_id"])
     nteams = (
-        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": actions["team_id"].to_numpy()})
+        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": _id_keys(actions["team_id"]).to_numpy()})
         .groupby("_cg", sort=False)["team_id"]
         .nunique(dropna=True)
     )
@@ -83,7 +85,8 @@ def compute_match_outcome(
     rows: list[dict] = []
     for game_id in pd.unique(a_scored["game_id"]):
         ga = game_groups.get(game_id)
-        teams = list(pd.unique(ga["team_id"].dropna()))
+        ct = _id_keys(ga["team_id"])  # one row per team (ADR-019 keys), under its first spelling
+        teams = list(pd.unique(ga.loc[ct.notna() & ~ct.duplicated(), "team_id"]))
         pmfs = [_team_pmf(ga.iloc[ids_match(ga["team_id"], t).to_numpy()], xg_column, params) for t in teams]
         for idx, t in enumerate(teams):  # exactly two scored teams -> opponent is the other row
             own, opp = pmfs[idx], pmfs[1 - idx]

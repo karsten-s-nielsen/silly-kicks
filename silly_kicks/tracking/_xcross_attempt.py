@@ -35,6 +35,7 @@ from silly_kicks.tracking._link_identity import (
 )
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
 from silly_kicks.tracking._stoppages import training_frame_mask
+from silly_kicks.tracking._two_arm_training import _pinned_params
 from silly_kicks.tracking._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -113,7 +114,6 @@ _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xcross-attempt-position-only-v1"
 #: for ``sc_extended`` never silently receives a velocity-less model. Auto-select never routes here.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
 _HUB_VARIANTS = frozenset(_HUB_REPOS)
-_INT_PARAMS = ("n_estimators", "max_depth", "min_child_weight")
 
 
 def _polar(dx: float, dy: float) -> tuple[float, float]:
@@ -631,28 +631,6 @@ def _feature_contract_block(feature_set: XCrossFeatureSet = "faithful") -> dict:
             "goal_width": _GOAL_HALF_WIDTH_M * 2.0,
         },
     )
-
-
-def _pinned_params(overrides: dict | None) -> dict:
-    """Pinned-deterministic XGBoost params (mirror xS _pinned_params exactly -- M5)."""
-    base = {
-        "n_estimators": 100,
-        "max_depth": 4,
-        "learning_rate": 0.3,
-        "tree_method": "hist",
-        "n_jobs": 1,
-        "subsample": 1.0,
-        "colsample_bytree": 1.0,
-        "random_state": 42,
-        "eval_metric": "logloss",
-        "verbosity": 0,
-    }
-    if overrides:
-        base.update(overrides)
-    for k in _INT_PARAMS:
-        if base.get(k) is not None:
-            base[k] = round(float(base[k]))
-    return base
 
 
 class XCrossAttemptModel:
