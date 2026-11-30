@@ -24,8 +24,8 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 | TF-13 | `_gk_resolve.py` | `defending_gk_from_frames`/`acting_gk_from_frames`/`gk_distribution_mask`/`resolve_defended_goals`/`GoalMap`/`GoalEndUnresolvedError`/`action_ltr_goal_map` |
 | TF-14 | `_defensive_line.py` | `compute_defensive_line`/`add_defensive_line` |
 | TF-15 | `_gk_influence.py` | `compute_gk_influence`/`add_gk_influence` |
-| TF-16 | `_xshot_occurrence.py` | `XShotOccurrenceModel`/`add_xshot_occurrence`/`compute_xshot_occurrence` |
-| TF-17 | `_xcross_attempt.py` | `XCrossAttemptModel`/`add_xcross_attempt` |
+| TF-16 | `_xshot_occurrence.py` | `XShotOccurrenceModel`/`add_xshot_occurrence`/`compute_xshot_occurrence`/`XSHOT_TRAINING` |
+| TF-17 | `_xcross_attempt.py` | `XCrossAttemptModel`/`add_xcross_attempt`; `_xcross_eval.py`: `XCROSS_TRAINING` |
 | TF-18 | `_ghost_gk.py` | `GhostGkModel`/`compute_ghost_gk`/`add_ghost_gk`/`serve_ghost_gk_positions` |
 | TF-28 | `_das*.py` | native engine `_das_pack`→`_das_engine`/`_das_numba`→`_das` (ADR-107/108); `get_das`/`get_individual_das`/`get_xc`/`add_das`/`das_at_action`; `individual_das_paired` gkdv seam |
 | TF-30 | `_cover_shadows.py` | `add_cover_shadows` |
@@ -48,7 +48,7 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 
 - **VAEP** (`vaep/`): GBM classifiers; `HybridVAEP` removes a0 result leakage; `xg_column` labels; own goals counted by RESULT (`_is_owngoal`, ADR-018); `rate_adjusted` (ADR-095), `rate_ximpact` (ADR-101). → `docs/context/vaep.md`.
 - **xT** (`xthreat/`): `ExpectedThreat(method="singh_counts"|"kde_smoothed")` (`value_iteration`, `fit_from_counts`, `to_dict`/`from_dict`/`save`/`load`); y-inverted store, `physical_grid`/`values_at_points`/`require_fitted_xt`/`compute_threat_pc` (ADR-021/022/041/100/102). → `docs/context/xt.md`.
-- **xT-GK** (`xtgk/`): `compute_xt_gk_v2`/`MarkovPossessionValue`/`GkRetentionModel`/`EmpiricalTurnoverValue`/`flat_zones` (ADR-036; not construct-validated). v1 RETIRED (ADR-121; v2 supersedes the frozen ADR-024 parametric surface). → `docs/context/xt-gk.md`.
+- **xT-GK** (`xtgk/`): `compute_xt_gk_v2`/`MarkovPossessionValue`/`GkRetentionModel`/`EmpiricalTurnoverValue`/`flat_zones` (ADR-036; not construct-validated). v1 RETIRED (ADR-121). → `docs/context/xt-gk.md`.
 - **GKDV** (`gkdv/`): `build_ghost_frames`/`delta_das`/`delta_threat_suppression`/`GkdvParams` (spearman-only, no `pitch_control_cache`); probes `layer0_instrument_verdict`/`PHYSICS_ARM_PROBE_RATIO` (ADR-043/075/082). → `docs/context/gkdv.md`.
 - **Restdefense** (`restdefense/`): `compute_rest_defense`/`count_goalside`/`rd_danger_behind_line`; `build_restdefense_ghost_frames` (ADR-080/081/089); GK-ghost `sweeper`/`GhostGridSpec`/`DEFAULT_GHOST_GRID`/`predict_density` (ADR-083); `GhostOutfieldModel`/`serve_ghost_outfield_positions`/`GHOST_OUTFIELD_SOURCE_VALUES` (ADR-087). → `docs/context/rest-defense.md`.
 - **Event metrics** (`shot_stopping/`,`territory/`,`duels/`,`match_outcome/`,`win_probability/`,`xsuccess/`,`expected_passing/`): `compute_shot_stopping`/`goals_prevented`/`psxg_column`; `compute_territorial_dominance`/`trim_fraction`/`TERRITORY_METHODS`; `compute_duel_ratings`/`update_glicko`/`duel_winner_source`; `compute_match_outcome`/`goal_count_pmf`/`same_possession`/`dixon_coles`/`DependenceModel`; `compute_win_probability`/`goal_leverage`/`certify_coherence`/`WinProbabilityModel`; `XSuccessModel`/`adjusted_value`/END-BLIND; `PassCompletionModel`/`destination_profiles`. → `docs/context/event-metrics.md`, `gk-metrics.md`.
@@ -100,7 +100,7 @@ Procedural checklists in `docs/howto/` (class-2, sibling to `docs/context`) — 
 - **The defended goal end has ONE implementation** `resolve_defended_goals -> GoalMap` (build once per match, thread in; keys canonical strings; `attacked_goal` is a real lookup; `GoalEndUnresolvedError` refuses at the edge). Detection is Gate C (`gate_c_must_move`/`test_goal_map_consumers`). (ADR-055; `docs/context/orientation.md`)
 - **Direction NEVER from team identity; "unresolved" is a `<NA>` VALUE** — `acting_team_attacks_rtl` returns `boolean`; `_unresolvable_direction_mask` deleted; guarded by `test_d3_direction_invariance`. The goal-relative transform is a 180° POINT reflection (`to_goal_relative_x`/`to_goal_relative_y`; bump `GEOMETRY_VERSION` on numeric change). (ADR-051; `docs/context/orientation.md`)
 - **Reflection goes through `silly_kicks/reflection.py`** — `ReflectionKind` per column, `reflect`/`reflect_columns`, `on_unknown="warn"` (`UndeclaredGeometricColumnWarning`); guards per-row not aggregate. (ADR-045; `docs/context/orientation.md`)
-- **`ExpectedThreat.xT` stored y-INVERTED** — `physical_grid`/`values_at_points` neutralize it, `require_fitted_xt` guards; `compute_threat_pc` REFUSES an unfitted xT (was 0.0). (ADR-041; `docs/context/xt.md`)
+- **`ExpectedThreat.xT` stored y-INVERTED** — `physical_grid`/`values_at_points` neutralize it, `require_fitted_xt` guards; `compute_threat_pc` REFUSES an unfitted xT. (ADR-041; `docs/context/xt.md`)
 - **xShot/xCross gate = nested-CV skill** (`skill_gates`; ADR-131/132; `docs/context/trained-models.md`)
 - **Trained artifacts are parameters-only, pickle-free, fail-closed** — npz/booster-JSON + JSON metadata + `SHA256SUMS`; `load()` runs `verify_chirality` + `_feature_contract` (declared constants compare first, `IntegrityError`); `load_xgb_booster_base_score_safe` strips the bracketed base_score. (ADR-011/016/040/044/050; `docs/context/trained-models.md`)
 - **Ghost-GK leaf walk numba-accelerated bit-identically** — `_vectorized_leaf_values`/`_FlatTrees` numpy port, `SILLY_KICKS_GHOST_FORCE_NUMPY`, default `kde_backend="auto"` exact. (ADR-076; `docs/context/trained-models.md`)

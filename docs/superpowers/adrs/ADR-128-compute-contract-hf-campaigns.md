@@ -553,3 +553,14 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
 - **Plans:** `docs/superpowers/plans/2026-10-18-compute-contract-hf-campaigns-plan.md`
 - **ADRs:** supersedes in part ADR-122 and ADR-123 (the launch path and the per-trainer phase flags);
   builds on ADR-037, ADR-052, ADR-056, ADR-088, ADR-123 Amendment B, ADR-126.
+
+## Amendment (2026-11-29, refactor cycle 4): a job selection, and a public training interface
+
+- `campaign <file> <command> --jobs` narrows the loaded campaign once, before any command runs. A selected instance has
+  the same id, run key, store and arguments as in the full campaign. Each selection has its own preflight report
+  (`preflight-jobs-<12 hex>.json` beside `preflight.json`); the newer of a selection's own report and the full one
+  decides its launch, and a full launch needs the full report. `cancel` with `--jobs` cancels the selected jobs only.
+- A trainer takes its model from a public training interface in the library (first: `XSHOT_TRAINING` and
+  `XCROSS_TRAINING`, type `TwoArmTraining`). The scripts keep the stages, the stores and the files; the model work
+  (fit, score, compare) lives in the library. The interface reads the model class and the training-data function at
+  call time and imports the objective modules (which need `ruthless`) only then.

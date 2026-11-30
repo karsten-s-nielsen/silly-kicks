@@ -11,6 +11,7 @@ from __future__ import annotations
 import concurrent.futures
 import dataclasses
 import datetime
+import hashlib
 import inspect
 import json
 import os
@@ -338,9 +339,15 @@ def run_checks(checks: list[tuple[str, Callable[[], Check]]], *, say: Callable[[
 
 
 def assemble_report(
-    campaign: str, commit: str, campaign_sha256: str, checks: list[Check], *, now: str | None = None
+    campaign: str,
+    commit: str,
+    campaign_sha256: str,
+    checks: list[Check],
+    *,
+    now: str | None = None,
+    jobs: tuple[str, ...] | None = None,
 ) -> dict:
-    return {
+    report = {
         "campaign": campaign,
         "commit": commit,
         "campaign_sha256": campaign_sha256,
@@ -348,14 +355,34 @@ def assemble_report(
         "checks": [dataclasses.asdict(c) for c in checks],
         "ok": all(c.ok for c in checks),
     }
+    if jobs:
+        report["jobs"] = list(jobs)  # a selection's report names it; a report without one keeps its bytes
+    return report
 
 
-def require_preflight(campaign: str, commit: str, campaign_sha256: str, *, store: Any) -> dict:
-    """The launch gate: a passing report for THIS commit and THIS campaign-file hash, or refuse."""
-    raw = store.read_bytes(REPORT_REL.format(campaign=campaign, commit7=commit[:7]))
-    if raw is None:
+def report_rel(campaign: str, commit: str, selection: tuple[str, ...] | None) -> str:
+    """The report path: today's ``REPORT_REL`` without a selection; one file for each selection beside it, so a later
+    preflight of another selection never replaces the report that a running controller reads."""
+    rel = REPORT_REL.format(campaign=campaign, commit7=commit[:7])
+    if not selection:
+        return rel
+    digest = hashlib.sha256(",".join(sorted(selection)).encode("utf-8")).hexdigest()[:12]
+    return rel.replace("preflight.json", f"preflight-jobs-{digest}.json")
+
+
+def require_preflight(
+    campaign: str, commit: str, campaign_sha256: str, *, store: Any, selection: tuple[str, ...] | None = None
+) -> dict:
+    """The launch gate: a passing report for THIS commit and THIS campaign-file hash, or refuse. A selection is
+    judged on the NEWER of the two reports that apply to it (its own and the full one; a tie keeps its own), so the
+    newest preflight for these jobs decides, as the single report does without a selection."""
+    raws = [
+        store.read_bytes(report_rel(campaign, commit, sel)) for sel in ((selection, None) if selection else (None,))
+    ]
+    reports = [json.loads(raw) for raw in raws if raw is not None]
+    if not reports:
         raise SystemExit(f"no preflight report for {campaign}@{commit[:7]}: run `campaign <file> preflight` first")
-    rep = json.loads(raw)
+    rep = max(reports, key=lambda r: str(r.get("created_at", "")))  # max keeps the first (its own) on a tie
     if rep.get("commit") != commit:
         raise SystemExit(f"preflight report is for commit {rep.get('commit', '?')[:12]}, not {commit[:12]}")
     if rep.get("campaign_sha256") != campaign_sha256:

@@ -935,13 +935,15 @@ def test_the_default_gate_is_require_preflight_for_this_commit_and_campaign(monk
 
     seen: dict = {}
     monkeypatch.setattr(
-        preflight, "require_preflight", lambda name, commit, sha, *, store: seen.update(a=(name, commit, sha, store))
+        preflight,
+        "require_preflight",
+        lambda name, commit, sha, *, store, selection: seen.update(a=(name, commit, sha, store), selection=selection),
     )
     camp = _campaign()
     _default_gate(camp, _COMMIT, _FakeApi())()
     name, commit, sha, store = seen["a"]
     assert (name, commit, sha) == ("cycle1", _COMMIT, camp.sha256)
-    assert (store.bucket, store.prefix) == (camp.bucket, "")
+    assert (store.bucket, store.prefix) == (camp.bucket, "") and seen["selection"] is None
 
 
 @pytest.mark.parametrize(
@@ -2344,3 +2346,13 @@ def test_an_escalate_launch_keeps_one_worker_under_an_override(tmp_path) -> None
     plan["stages"][0]["memory_units"] = ["b"]  # b deferred for memory (the engine's plan field)
     d = _dec(_inst(), plan, units_per_job_by_stage={"job/fit": 3})
     assert [(lx.escalate, lx.workers, lx.keys) for lx in d.launches] == [(True, 1, ("b",))]
+
+
+def test_main_applies_the_job_selection_before_every_command(monkeypatch) -> None:
+    from scripts.hf_jobs import campaign as C
+
+    seen: list = []
+    monkeypatch.setattr(C, "cmd_status", lambda camp, *a, **k: (seen.append(camp), [])[1])
+    real = C.load_campaign("scripts/hf_jobs/campaigns/cycle1.toml")
+    assert main(["camp.toml", "status", "--jobs", "ghost_gk"], **{**_main_args(), "load": lambda _f: real}) == 0
+    assert seen[0].selection == ("ghost_gk",) and {j.job for j in seen[0].jobs} == {"ghost_gk"}

@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.147.0: the atomic twin shares the standard code; the NaN-safety gate reads the catalogue; an atomic own-goal crash.** Atomic functions call the standard implementation through private engines and one endpoint adapter, which fixes six places where the atomic copies were behind. The NaN-safety gate runs one catalogue call per tracking helper. `convert_to_atomic` converts a pass-like own goal. Detail in [CHANGELOG.md](CHANGELOG.md).
+**Current — 4.148.0: xShot and xCross train through a public interface; the campaign tool runs a chosen set of jobs.** `XSHOT_TRAINING` / `XCROSS_TRAINING` (`TwoArmTraining`) carry what the two trainers need from the library, and the model-fit and model-compare code moved behind them; the trainers import public names only. `campaign <file> <command> --jobs` runs only the named jobs, with its own preflight report. Detail in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 

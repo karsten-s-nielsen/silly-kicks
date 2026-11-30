@@ -324,7 +324,7 @@ def _default_gate(campaign, commit: str, api) -> Callable[[], object]:
         from scripts.hf_jobs.store import BucketStore
 
         root = BucketStore(campaign.bucket, "", api=api)  # the report lives under _campaign/, not a run key
-        return require_preflight(campaign.name, commit, campaign.sha256, store=root)
+        return require_preflight(campaign.name, commit, campaign.sha256, store=root, selection=campaign.selection)
 
     return gate
 
@@ -544,6 +544,7 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
             "prune",
         ],
     )
+    parser.add_argument("--jobs", default=None, help="run only these job names (comma-separated; all their tiers)")
     parser.add_argument("--replica", type=int, default=None)
     parser.add_argument("--poll-s", type=float, default=30.0)
     parser.add_argument("--dry-run", action="store_true", help="launch/resume: print the decision, launch nothing")
@@ -568,6 +569,10 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
 
     campaign = (load or _load_campaign)(args.file)
+    if args.jobs is not None:  # applied once, here: every command sees only the selected jobs (ADR-128 amendment)
+        from scripts.hf_jobs.campaign import select_jobs
+
+        campaign = select_jobs(campaign, args.jobs)
     if args.command == "compare":  # local files only: no HF API, no commit
         return _compare(campaign, args.staging, args.baseline)
     commit = (head or _git_head)()

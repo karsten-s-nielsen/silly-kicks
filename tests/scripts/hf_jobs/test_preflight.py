@@ -383,3 +383,61 @@ def test_storage_fails_when_a_repo_has_no_private_field():
     api.list_datasets = lambda *, author: [types.SimpleNamespace(id="org/private-a")]
     c = P.check_storage(api, org="org", limit_bytes=100 * GB, headroom_bytes=20 * GB)
     assert not c.ok and "org/private-a" in c.detail and "private" in c.detail
+
+
+class _DictStore:
+    def __init__(self) -> None:
+        self.files: dict[str, bytes] = {}
+
+    def read_bytes(self, rel):
+        return self.files.get(rel)
+
+
+def test_two_selections_at_one_commit_each_keep_their_own_report():
+    store = _DictStore()
+    for sel in (("ghost_gk",), ("xsuccess",)):
+        rep = P.assemble_report("cycle1", SHA, "h1", [_ok("ref")], jobs=sel)
+        store.files[P.report_rel("cycle1", SHA, sel)] = json.dumps(rep).encode()
+    for sel in (("ghost_gk",), ("xsuccess",)):  # a second preflight never stops the controller of the first
+        assert P.require_preflight("cycle1", SHA, "h1", store=store, selection=sel)["jobs"] == list(sel)
+    with pytest.raises(SystemExit, match="no preflight"):
+        P.require_preflight("cycle1", SHA, "h1", store=store)  # a full launch needs the full report
+    store.files[P.report_rel("cycle1", SHA, None)] = json.dumps(P.assemble_report("cycle1", SHA, "h1", [])).encode()
+    assert P.require_preflight("cycle1", SHA, "h1", store=store, selection=("other",))["ok"]  # the full one covers
+
+    def at(hour, ok, jobs=None):  # a report at a given hour that passes or fails
+        checks = [P.Check("storage", ok, "x")]
+        return json.dumps(
+            P.assemble_report("cycle1", SHA, "h1", checks, now=f"2026-11-29T{hour}:00:00+00:00", jobs=jobs)
+        )
+
+    sel = ("ghost_gk",)
+    for own, full, passes in (
+        (at(11, False, sel), at(10, True), False),
+        (at(10, True, sel), at(11, False), False),
+        (at(10, False, sel), at(11, True), True),
+        (at(10, False, sel), at(10, True), False),  # a tie keeps the selection's own report
+        (at(10, True, sel), at(10, False), True),
+    ):  # the newer of the two decides, both orders
+        store = _DictStore()
+        store.files.update(
+            {P.report_rel("cycle1", SHA, sel): own.encode(), P.report_rel("cycle1", SHA, None): full.encode()}
+        )
+        if passes:
+            assert P.require_preflight("cycle1", SHA, "h1", store=store, selection=sel)["ok"]
+        else:
+            with pytest.raises(SystemExit, match="preflight failed"):
+                P.require_preflight("cycle1", SHA, "h1", store=store, selection=sel)
+
+
+def test_a_report_without_a_selection_keeps_its_path_and_bytes():
+    rep = P.assemble_report(
+        "cycle1", SHA, "h1", [_ok("ref"), P.Check("plans", False, "x")], now="2026-11-29T00:00:00+00:00"
+    )
+    assert P.REPORT_REL.format(campaign="cycle1", commit7=SHA[:7]) == "_campaign/cycle1/aaaaaaa/preflight.json"
+    assert json.dumps(rep, indent=2) == (
+        '{\n  "campaign": "cycle1",\n  "commit": "' + SHA + '",\n  "campaign_sha256": "h1",\n'
+        '  "created_at": "2026-11-29T00:00:00+00:00",\n  "checks": [\n    {\n      "name": "ref",\n      "ok": true,\n'
+        '      "detail": "ok"\n    },\n    {\n      "name": "plans",\n      "ok": false,\n      "detail": "x"\n'
+        '    }\n  ],\n  "ok": false\n}'
+    )

@@ -304,6 +304,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/tracking/_shape_graph.py",
     "silly_kicks/tracking/_shot_goalmouth.py",
     "silly_kicks/tracking/_structural_pass.py",
+    "silly_kicks/tracking/_two_arm_training.py",
     # zero_velocity_if_unavailable exported for restdefense._danger (TF-60 PR2); its pre-existing
     # velocity-availability helpers are deferred one at a time in `_EXAMPLES_DEBT`.
     "silly_kicks/tracking/_velocity_availability.py",

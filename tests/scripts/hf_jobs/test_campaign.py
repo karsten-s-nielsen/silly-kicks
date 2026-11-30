@@ -7,6 +7,7 @@ real cycle1 campaign with the seven checks stubbed.
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import re
 
@@ -172,3 +173,60 @@ def test_tf46_refit_holds_exactly_the_eight_refit_instances():
         for variant in ("default", "position_only")
     }
     assert c.mode == "refit" and got == want and c.concurrency_cap == 8
+
+
+CAMPAIGNS = sorted(pathlib.Path("scripts/hf_jobs/campaigns").glob("*.toml"))
+
+
+@pytest.mark.parametrize("path", CAMPAIGNS, ids=lambda p: p.stem)
+def test_a_selection_gives_each_jobs_instances_unchanged(path) -> None:
+    c = C.load_campaign(path)
+    full = C.instances(c, SHA)
+    for name in sorted({j.job for j in c.jobs}):
+        sel = C.select_jobs(c, name)
+        assert sel.selection == (name,) and {j.job for j in sel.jobs} == {name}
+        assert C.instances(sel, SHA) == [i for i in full if i.job == name]
+
+
+@pytest.mark.parametrize("bad", ["", "ghost_gk,,xsuccess", "ghost_gk,ghost_gk", "no_such_job"])
+def test_a_selection_refuses_a_bad_value(bad) -> None:
+    with pytest.raises(ValueError, match="--jobs"):
+        C.select_jobs(C.load_campaign(CYCLE1), bad)
+
+
+def test_cmd_cancel_with_a_selection_cancels_only_the_selected_jobs() -> None:
+    a = _jobinfo(id="a", status={"stage": "RUNNING"}, labels={"job": "ghost_gk"})
+    b = _jobinfo(id="b", status={"stage": "RUNNING"}, labels={"job": "xsuccess"})
+    api = _ListApi([a, b])
+    assert C.cmd_cancel(dataclasses.replace(_campaign(), selection=("ghost_gk",)), SHA, api=api) == ["a"]
+    assert api.canceled == ["a"]
+
+
+def test_cmd_cancel_without_a_selection_cancels_every_job_of_the_commit() -> None:
+    a = _jobinfo(id="a", status={"stage": "RUNNING"}, labels={"job": "ghost_gk"})
+    b = _jobinfo(id="b", status={"stage": "RUNNING"}, labels={"job": "not_in_the_file"})
+    assert C.cmd_cancel(_campaign(), SHA, api=_ListApi([a, b])) == ["a", "b"]
+
+
+def test_cmd_preflight_of_a_selection_writes_its_own_report(monkeypatch) -> None:
+    for name in (
+        "check_ref",
+        "check_lock",
+        "check_numba",
+        "check_api",
+        "check_datasets",
+        "check_plans",
+        "check_storage",
+    ):
+        monkeypatch.setattr(preflight, name, lambda *a, _n=name, **k: preflight.Check(_n, True, "ok"))
+    uploaded: dict[str, bytes] = {}
+    monkeypatch.setattr(
+        store_mod,
+        "BucketStore",
+        lambda *a, **k: type(
+            "S", (), {"upload_bytes": staticmethod(lambda rel, data: uploaded.__setitem__(rel, data))}
+        )(),
+    )
+    report = C.cmd_preflight(C.select_jobs(C.load_campaign(CYCLE1), "ghost_gk"), SHA, api=_ListApi([]))
+    assert report["jobs"] == ["ghost_gk"]
+    assert list(uploaded) == [preflight.report_rel("cycle1", SHA, ("ghost_gk",))]

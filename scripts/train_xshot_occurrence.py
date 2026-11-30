@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Literal, NamedTuple, overload
+from typing import NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -45,7 +45,7 @@ from scripts._two_arm_trainer import (
     _public_folds,
     _source_key,
 )
-from silly_kicks.tracking._artifact_integrity import skill_gates
+from silly_kicks.tracking import XSHOT_TRAINING
 
 sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 
@@ -56,73 +56,16 @@ sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
 _SIDE_COLS = ("_y", "_group", "_provider", "_match_id")
 
 
-def _cv_metrics_plan(y, groups) -> list[tuple[int, np.ndarray, np.ndarray]]:
-    """The seeded split `_cv_metrics` walks, single-sourced so the ``cv`` stage's fold units walk the SAME
-    folds. ``StratifiedGroupKFold.split`` reads ``X`` only for its length, so a zeros column stands in."""
-    from sklearn.model_selection import StratifiedGroupKFold
-
-    n_splits = max(2, min(5, len(np.unique(groups))))
-    skf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
-    y = np.asarray(y)
-    return [(i, tr, te) for i, (tr, te) in enumerate(skf.split(np.zeros((len(y), 1)), y, groups))]
+#: The gate-fold plan and combine live in the library (``XSHOT_TRAINING``); the ``cv`` stage and the tests read these.
+_cv_metrics_plan = XSHOT_TRAINING.gate_fold_plan
+_cv_metrics_combine = XSHOT_TRAINING.gate_combine
 
 
-@overload
-def _cv_metrics_fold(
-    X, y, fold_i, tr, te, params, negative_subsample=..., seed=..., *, return_oof: Literal[False] = ...
-) -> tuple[float, float, float | None] | None: ...
-
-
-@overload
-def _cv_metrics_fold(
-    X, y, fold_i, tr, te, params, negative_subsample=..., seed=..., *, return_oof: Literal[True]
-) -> tuple[tuple[float, float, float | None], np.ndarray, float] | None: ...
-
-
-def _cv_metrics_fold(
-    X, y, fold_i, tr, te, params, negative_subsample=None, seed=42, *, return_oof: bool = False
-) -> tuple[float, float, float | None] | tuple[tuple[float, float, float | None], np.ndarray, float] | None:
-    """One fold of `_cv_metrics`: ``(log_loss, brier, pr_auc | None)``, or None for a skipped fold. With
-    ``return_oof`` (ADR-131): ``(that tuple, held-out predictions, the training rows' TRUE positive rate)``."""
-    import xgboost as xgb
-    from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
-
-    from silly_kicks.tracking._xshot_occurrence import _pinned_params, subsample_negatives
-
-    y = np.asarray(y)
-    if len(np.unique(y[tr])) < 2:
-        return None
-    Xtr, ytr = X.iloc[tr], y[tr]
-    if negative_subsample:  # TRAIN fold only; eval fold (te) keeps the true balance
-        Xtr, ytr, _ = subsample_negatives(Xtr, ytr, ytr, fraction=negative_subsample, seed=seed + fold_i)
-        if len(np.unique(ytr)) < 2:
-            return None
-    p_ = dict(_pinned_params(params))
-    p_["base_score"] = float(ytr.mean())
-    clf = xgb.XGBClassifier(**p_)
-    clf.fit(Xtr.to_numpy(float), ytr)
-    p = clf.predict_proba(X.iloc[te].to_numpy(float))[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
-    res = (float(log_loss(y[te], p, labels=[0, 1])), float(brier_score_loss(y[te], p)), pr)
-    return (res, p, float(y[tr].mean())) if return_oof else res
-
-
-def _cv_metrics_combine(fold_results, positive_rate: float) -> dict:
-    """The gate metrics from the folds in FOLD order, on the TRUE balance (``positive_rate`` = y.mean())."""
-    kept = [r for r in fold_results if r is not None]
-    lls = [r[0] for r in kept]
-    brs = [r[1] for r in kept]
-    prs = [r[2] for r in kept if r[2] is not None]
-    base = float(positive_rate)
-    return {
-        "pr_auc": float(np.mean(prs)) if prs else float("nan"),
-        "brier": float(np.mean(brs)) if brs else float("nan"),
-        "log_loss": float(np.mean(lls)) if lls else float("inf"),
-        "pr_auc_std": float(np.std(prs)) if prs else float("nan"),
-        "positive_rate": base,
-        "base_rate_brier": base * (1 - base),
-        "n_usable_folds": len(lls),  # P5
-    }
+def _cv_metrics_fold(X, y, fold_i, tr, te, params, negative_subsample=None, seed=42, *, return_oof=False):
+    """One gate fold (``XSHOT_TRAINING.gate_fold``), with this trainer's positional ``negative_subsample, seed``."""
+    return XSHOT_TRAINING.gate_fold(
+        X, y, fold_i, tr, te, params, seed=seed, negative_subsample=negative_subsample, return_oof=return_oof
+    )
 
 
 def _cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42, providers=None) -> dict:
@@ -181,9 +124,7 @@ SPEC = _tat.TwoArmSpec(
     name="train_xshot_occurrence",
     prefix="xshot",
     artifact="xshot_occurrence_v1",
-    model="silly_kicks.tracking._xshot_occurrence:XShotOccurrenceModel",
-    objective="silly_kicks.tracking._xshot_occurrence_objective:XShotOccurrenceObjective",
-    cv_plan=_cv_metrics_plan,
+    training=XSHOT_TRAINING,
     study_resume=STUDY_RESUME,
 )
 
@@ -257,14 +198,12 @@ _PARAMS = (
 
 
 def _extract_declare(p) -> dict:
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
-
     return {
         "extractor": "prepare_xshot_training_data",
         "feature_set": p["feature_set"],
         "horizon_seconds": p["horizon_seconds"],
         "attacking_third_only": True,
-        "carrier_params": dict(DEFAULT_CARRIER_PARAMS),
+        "carrier_params": dict(XSHOT_TRAINING.carrier_params),
     }
 
 
@@ -293,11 +232,10 @@ def _extract_load(ref: _PergameRef, ctx):
     ``team_id`` of the frames (the legacy rule)."""
     from scripts._driver_sources import dataset_dir, read_dataset_parquet
     from scripts.hf_jobs.repackage import _id_to_name, _shot_type_ids, _shots_frame
-    from silly_kicks.tracking._stoppages import require_stoppage_state
 
     root = dataset_dir(ctx.data_root, ctx.params["dataset"])
     frames = read_dataset_parquet(root / ref.files[0])
-    require_stoppage_state(frames, ref.prov)  # ADR-130: fail closed on a dataset staged without it
+    XSHOT_TRAINING.require_stoppage_state(frames, ref.prov)  # ADR-130: fail closed on a dataset staged without it
     apath = root / ref.files[1]
     actions = read_dataset_parquet(apath) if apath.exists() else pd.DataFrame(columns=["type_id"])
     shots = _shots_frame(actions, _shot_type_ids(), _id_to_name())
@@ -307,10 +245,7 @@ def _extract_load(ref: _PergameRef, ctx):
 def _extract_work(item, ctx) -> pd.DataFrame | None:
     """One match -> its tidy feature rows + the four side columns (the legacy `_extract._work`), or None
     ("ran, produced no usable row")."""
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
-    from silly_kicks.tracking._xshot_occurrence import XSHOT_FEATURE_NAMES_FAITHFUL, prepare_xshot_training_data
-
-    collision = set(_SIDE_COLS) & set(XSHOT_FEATURE_NAMES_FAITHFUL)
+    collision = set(_SIDE_COLS) & set(XSHOT_TRAINING.feature_names["faithful"])
     if collision:
         raise ValueError(f"side columns {sorted(collision)} collide with feature names")
     prov, mid, shots, frames, home = item
@@ -321,14 +256,14 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
         horizon_seconds=ctx.params["horizon_seconds"],
         label_times=shots.reindex(columns=["period_id", "time_seconds"]),
     )
-    X, y, groups = prepare_xshot_training_data(
+    X, y, groups = XSHOT_TRAINING.prepare_training_data(
         frames,
         shots,
         home_team_id=home,
         feature_set=ctx.params["feature_set"],
         horizon_seconds=ctx.params["horizon_seconds"],
         attacking_third_only=True,
-        carrier_params=DEFAULT_CARRIER_PARAMS,  # 4.7.0 values; shared constant (anti-drift)
+        carrier_params=XSHOT_TRAINING.carrier_params,  # 4.7.0 values; shared constant (anti-drift)
     )
     if not len(X):
         return None
@@ -345,16 +280,13 @@ def _extract_counters(item, _frame) -> dict:
     """The ADR-126 integrity inputs of one match (shots by the label's own ``type_id`` set, frames,
     duration): counters only, never in a token or the artifact (ADR-128 plan Task 20)."""
     from scripts._integrity_counters import integrity_counters
-    from silly_kicks.tracking._xshot_occurrence import _DEFAULT_SHOT_TYPES
 
     _prov, _mid, shots, frames, _home = item
-    return integrity_counters(frames, shots, _DEFAULT_SHOT_TYPES)
+    return integrity_counters(frames, shots, XSHOT_TRAINING.default_action_types)
 
 
 def _feature_names(feature_set: str) -> list[str]:
-    from silly_kicks.tracking._xshot_occurrence import XSHOT_FEATURE_NAMES_FAITHFUL, XSHOT_FEATURE_NAMES_POSITION_ONLY
-
-    return list(XSHOT_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else XSHOT_FEATURE_NAMES_FAITHFUL)
+    return list(XSHOT_TRAINING.feature_names["position_only" if feature_set == "position_only" else "faithful"])
 
 
 def _cv_n_splits(groups) -> int:
@@ -503,7 +435,7 @@ def _assemble_work(key, ctx):
         **reproducibility(shipped, candidates[shipped]["providers"], training_commit=run_prov["commit"]),
         "candidates": candidates,
         "acceptance": {
-            **skill_gates(candidates[shipped]["metrics"]),
+            **XSHOT_TRAINING.skill_gates(candidates[shipped]["metrics"]),
             "artifact_size_lt_5mb": artifact_size_gate(fit.files)[1],  # ADR-132 (spec 5.6)
         },
         "stoppage": cfg.get("stoppage"),  # ADR-130
