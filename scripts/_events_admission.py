@@ -16,11 +16,11 @@ ModuleNotFoundError; the qualified form resolves wherever ``scripts`` is importa
 from __future__ import annotations
 
 import dataclasses
-import hashlib
 import json
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 
+from scripts._events_verdicts import listing_digest
 from scripts._loader_pining import LoadedMatch, MatchExcluded, MatchRef, load_match
 
 #: The Task-0 verdict artifact (committed at commit 2). Required only when a SkillCorner ref is loaded.
@@ -38,20 +38,6 @@ class AdmissionRefusedError(RuntimeError):
     """The events-only pass refuses BEFORE loading: a missing/unprovenanced/dirty/tampered artifact, or
     an unmeasured requested match without ``--allow-unmeasured`` (spec §4.1). Refusal, not silent
     exclusion, so the corpus never shrinks unnoticed."""
-
-
-def listing_digest(matches: Mapping[str, Mapping[str, object]]) -> str:
-    """A stable digest of the verdict listing -- single-sourced by the Task-0 producer and this reader.
-
-    Over the sorted ``(key, status, event_verdict)`` triples, so a regenerated artifact whose verdicts
-    changed gets a new digest (which joins the pass's ``token_inputs``), and a tampered listing fails
-    the load-time check.
-    """
-    h = hashlib.sha256()
-    for key in sorted(matches):
-        rec = matches[key]
-        h.update(f"{key}\x1f{rec.get('status')}\x1f{rec.get('event_verdict')}\x1e".encode())
-    return h.hexdigest()
 
 
 @dataclasses.dataclass(frozen=True)

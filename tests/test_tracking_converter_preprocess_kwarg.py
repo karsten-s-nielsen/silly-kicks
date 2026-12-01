@@ -42,6 +42,8 @@ def _toy_gradientsports_raw_frames(n: int = 60, hz: float = 30.0) -> pd.DataFram
                     "z": np.nan,
                     "speed_native": np.nan,
                     "ball_state": "alive",
+                    "visibility_native": "VISIBLE",  # the raw GS flags (4.144.0)
+                    "confidence_native": "HIGH",
                 }
             )
     # Add a few ball rows
@@ -62,6 +64,8 @@ def _toy_gradientsports_raw_frames(n: int = 60, hz: float = 30.0) -> pd.DataFram
                 "z": 0.0,
                 "speed_native": np.nan,
                 "ball_state": "alive",
+                "visibility_native": "VISIBLE",
+                "confidence_native": None,  # a GS ball object carries no confidence
             }
         )
     df = pd.DataFrame(rows)

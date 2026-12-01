@@ -1,0 +1,5 @@
+provider=gradientsports rho=variant:gs
+  kappa=1.0: v2_auc=0.4385 lift=-0.0615
+  kappa=1.5: v2_auc=0.4385 lift=-0.0615
+  kappa=2.0: v2_auc=0.4385 lift=-0.0615
+wrote /home/karsten/refit144/po_rk/docs/research/xtgk_v2_construct_validity/faithfulness_audit.md

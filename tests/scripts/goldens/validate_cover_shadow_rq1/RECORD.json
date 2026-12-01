@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--pass-scores",
+    "{data}/_campaign/rqps/pass_scores.parquet",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_cover_shadow_rq1",
+  "entry_point_sha256": "96cb942661bed5345894b9ab667b8625f52fd6a17c6d6634fdea7877c8260b6b",
+  "files": {
+    "README.md": "a039457e97ffbebaf2a8c1b209c5412605e28ea0ebc9eea95b953c7256772a64",
+    "metrics.json": "c7ad75ff29978f0304944233a1b1bf1206ffa9d8b7110a1584c86e448e39cd67"
+  },
+  "fixture": "validate_cover_shadow_rq1",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

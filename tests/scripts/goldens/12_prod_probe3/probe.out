@@ -1,0 +1,5 @@
+[A] 36k artifact not present on DGX at /home/karsten/refit144/tmp/tmp7vf1qv48/data/Development/silly-kicks/silly_kicks/tracking/_ghost_gk_weights/default
+[B] row 149: n_twins=8 spread_seen=3.490008 spread_leave_self_out=3.471661 rel_delta=5.257e-03
+[B] row 99: n_twins=8 spread_seen=3.490008 spread_leave_self_out=3.471661 rel_delta=5.257e-03
+[B] row 109: n_twins=16 spread_seen=3.350733 spread_leave_self_out=1.109249 rel_delta=6.690e-01
+[B] peak GB 0.36

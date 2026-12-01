@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import inspect
+import io
 import json
 from types import SimpleNamespace
 
@@ -256,6 +257,7 @@ def test_assembled_acceptance_carries_the_size_gate(monkeypatch):
         y=np.array([0, 1, 0, 1]),
         providers=np.array(["skillcorner"] * n),
         match_ids=np.array(["1", "1", "2", "2"]),
+        groups=np.array(["1", "1", "2", "2"]),
         config={"run_prov": {"commit": "c" * 40, "dirty": False, "tree_state": "clean"}},
     )
     skill = _passing_skill()
@@ -266,10 +268,18 @@ def test_assembled_acceptance_carries_the_size_gate(monkeypatch):
         },
     }
     fit = FileSet({"booster.json": b"x" * 10})
-    up = {"select": sel, "fit": fit}
+    # refit 4.144.0: assemble also writes the cv stage's out-of-fold table; this run has no cv units
+    up = {"select": sel, "fit": fit, "prep": {"cv_arms": {}}}
     monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
-    ctx = SimpleNamespace(upstream=lambda name: up[name])
+    ctx = SimpleNamespace(
+        upstream=lambda name: up[name],
+        generation=lambda stage: f"gen/{stage}",
+        store=SimpleNamespace(names=lambda g: []),
+    )
     out = mod._assemble_work("only", ctx)
+    from scripts._study_shared import OOF_FILE
+
+    assert pd.read_parquet(io.BytesIO(out.files[OOF_FILE])).empty
     metrics = json.loads(out.files["metrics.json"])
     assert metrics["acceptance"] == {
         **skill_gates(sel["candidates"]["public"]["metrics"]),
@@ -286,3 +296,23 @@ def test_extract_declares_the_region_filter_on(module):
     # The extract token says the region filter is on; False would key a filtered shard as an unfiltered one.
     spec = importlib.import_module(module).SPEC
     assert tat.extract_declare(spec, {"feature_set": "faithful", "horizon_seconds": 5.0})[spec.region_flag] is True
+
+
+@pytest.mark.parametrize("module", TRAINERS)
+@pytest.mark.parametrize(("value", "want"), [("", frozenset()), ("gradientsports", frozenset({"gradientsports"}))])
+def test_fit_work_passes_the_detection_off_switch(module, monkeypatch, value, want):
+    """The final fit receives the run's `detection_off` (the model records it in its bundle): a control fit with
+    ``gradientsports`` switched off is never saved as a fit with the rule on (refit spec 5.10; 4.148.0 moved the fit
+    into `scripts/_two_arm_trainer.fit_work`)."""
+    mod, ctx, _ = _fit_world(module, monkeypatch, _passing_skill())
+    tat.inputs(mod.SPEC, ctx)[1].config["detection_off"] = value
+    model_mod = (
+        "silly_kicks.tracking._xshot_occurrence" if "xshot" in module else "silly_kicks.tracking._xcross_attempt"
+    )
+    cls = getattr(
+        importlib.import_module(model_mod), "XShotOccurrenceModel" if "xshot" in module else "XCrossAttemptModel"
+    )
+    seen: list[dict] = []
+    monkeypatch.setattr(cls, "fit", lambda self, *a, **k: seen.append(k) or self)
+    mod._fit_work("only", ctx)
+    assert [k["detection_off"] for k in seen] == [want]

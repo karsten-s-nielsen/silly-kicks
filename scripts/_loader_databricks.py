@@ -499,19 +499,3 @@ def load_retention_cohort(data_source: str) -> pd.DataFrame:
     # rows (rare/anomalous, unlabelable) and re-sort stably in pandas.
     df = df[df["time_seconds"].notna()].copy()
     return df.sort_values(["game_id", "period_id", "time_seconds", "action_id"], kind="stable").reset_index(drop=True)
-
-
-def resolve_retention_model(provider: str, weights_dir: str | None = None):
-    """Load the rho model for ``provider``, or from an explicit artifact dir.
-
-    ``weights_dir`` exists for the ADR-036 two-leg SP5 re-run: leg 1 scores the CORRECTED cohort
-    under the PRE-FIX rho, leg 2 under the retrained one, so the delta is attributable between
-    "the origins moved" and "rho moved".
-    """
-    from pathlib import Path
-
-    from silly_kicks.xtgk._retention import GkRetentionModel, variant_key_for_provider
-
-    if weights_dir:
-        return GkRetentionModel.load(Path(weights_dir))
-    return GkRetentionModel.from_variant(variant_key_for_provider(provider))

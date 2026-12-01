@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl.schema import is_time_unmeasured
 from silly_kicks.tracking._link_identity import require_links_bound
 
 _G = 9.81
@@ -763,7 +764,8 @@ def compute_shot_goalmouth(
     out["shot_z_profile"] = pd.array([pd.NA] * n, dtype="object")
     if n == 0 or "type_id" not in actions.columns:
         return out
-    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy()
+    # ADR-135 (spec r15 section 5.4): the ball after a shot whose time is not the kick is not its flight: NaN
+    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy() & ~is_time_unmeasured(actions)
     if not is_shot.any():
         return out
 

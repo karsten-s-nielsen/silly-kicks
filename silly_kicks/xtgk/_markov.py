@@ -85,7 +85,7 @@ class MarkovPossessionValue:
         }
         # Q3 (ADR-036 §6): the caller (owner-run) summarizes the injected reward's quality
         # (OOD-rate, xg-CI width) from fct_shot_xg and passes it here — silly-kicks records but
-        # never interprets ood_flag/CI semantics (no xG model shipped).
+        # never interprets ood_flag/CI semantics.
         if reward_provenance is not None:
             self.provenance["reward_provenance"] = reward_provenance
         return self

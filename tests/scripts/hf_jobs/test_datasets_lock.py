@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import pathlib
 
 import pytest
 
@@ -90,6 +91,67 @@ def test_record_refuses_a_kind_mismatch(tmp_path):
         D.record("tc3", policy=arm_policy, api=_Api(), fs=None, lock_path=tmp_path / "lock.json")
 
 
+_SB_BODY = """[datasets.sb]
+repo = "silly-kicks/fx-sb"
+kind = "flat_tc3"
+access = "mount"
+read_concurrency = 4
+raw = "restricted"
+provenance = "extended"
+home_teams = false
+"""
+
+
+def _record_flat(tmp_path, monkeypatch, files, homes=None):
+    class _Api:
+        def dataset_info(self, repo, revision=None, **kw):
+            return type("I", (), {"sha": "f" * 40, "private": True})()
+
+        def list_repo_files(self, repo, repo_type=None, revision=None):
+            return list(files)
+
+    p = tmp_path / "datasets.toml"
+    p.write_text(_SB_BODY, encoding="utf-8")
+    monkeypatch.setattr(D, "DECLARED", p)
+    # the SB360 freeze-frame shards carry `source_provider = "snapshot"` (a non-tracking source, `arm_policy`)
+    monkeypatch.setattr(D, "_source_provider", lambda fs, path: "snapshot")
+    monkeypatch.setattr(D, "measure_id_kinds", lambda *a, **k: {"statsbomb": "int"})
+    # each unit's `_home/<stem>.json` record (`homes`: stem -> record; none given: records without a licensing field)
+    monkeypatch.setattr(D, "_home_record", lambda fs, path: (homes or {}).get(pathlib.PurePosixPath(path).stem, {}))
+    return D.record("sb", policy=arm_policy, api=_Api(), fs=object(), lock_path=tmp_path / "lock.json")
+
+
+def _sb_files(stems, *, areas):
+    out = []
+    for s in stems:
+        out += [f"shards/g/{s}.parquet", f"_actions/{s}.parquet", f"_home/{s}.json"]
+    return out + [f"_visible_area/{s}.parquet" for s in areas]
+
+
+def test_record_notes_that_every_unit_has_a_visible_area(tmp_path, monkeypatch):
+    """`staged_source` declares a unit's visible-area file from this field (a job reads no file to enumerate)."""
+    stems = ["statsbomb__1", "statsbomb__2"]
+    assert _record_flat(tmp_path, monkeypatch, _sb_files(stems, areas=stems))["visible_area"] is True
+    assert _record_flat(tmp_path, monkeypatch, _sb_files(stems, areas=[]))["visible_area"] is False
+
+
+def test_record_keeps_each_units_staged_licensing_visibility(tmp_path, monkeypatch):
+    """A unit's `_home` record carries the pining manifest's licensing visibility (`stage_tracking_corpus`). The lock
+    keeps it, so the launcher labels a run's corpus from the lock (ADR-123 Amendment B, owner ruling 74); a unit whose
+    record has none gets no field (the label reads it as ``private``)."""
+    stems = ["statsbomb__1", "statsbomb__2"]
+    homes = {"statsbomb__1": {"home_team_id": 1, "visibility": "public"}, "statsbomb__2": {"home_team_id": 2}}
+    units = _record_flat(tmp_path, monkeypatch, _sb_files(stems, areas=stems), homes)["units"]
+    assert [u.get("visibility") for u in units] == ["public", None]
+    assert "visibility" not in units[1]
+
+
+def test_record_refuses_a_corpus_with_a_visible_area_for_only_some_units(tmp_path, monkeypatch):
+    stems = ["statsbomb__1", "statsbomb__2"]
+    with pytest.raises(ValueError, match=r"_visible_area/ holds 1 of 2 units \(missing: statsbomb__2\)"):
+        _record_flat(tmp_path, monkeypatch, _sb_files(stems, areas=stems[:1]))
+
+
 # ---- the fixture-fidelity guard (ADR-128): toy ids must mirror the staged data's ids --------------------
 
 
@@ -163,3 +225,11 @@ def test_measure_id_kinds_reads_one_frames_and_one_actions_file_per_provider(tmp
         "gradientsports": "int",
         "skillcorner": "str",
     }
+
+
+def test_every_declared_dataset_has_a_lock_record_that_names_its_repository():
+    # a declared dataset with no lock record, or a record of another repository, fails here, not at a launch
+    lock = json.loads(D.LOCK.read_text(encoding="utf-8"))
+    for name, decl in D.declared().items():
+        assert name in lock, name
+        assert lock[name].get("repo") == decl.repo, (name, lock[name].get("repo"), decl.repo)

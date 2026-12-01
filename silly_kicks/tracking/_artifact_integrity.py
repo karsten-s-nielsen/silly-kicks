@@ -153,8 +153,7 @@ def forecast_skill(
     lift = np.empty(SKILL_BOOTSTRAP_DRAWS)
     n_empty = n_one_class = 0
     for b in range(SKILL_BOOTSTRAP_DRAWS):
-        idx = rng.integers(0, n_matches, n_matches)
-        w = np.bincount(idx, minlength=n_matches)[inv].astype(np.float64)
+        w = _match_weights(rng, inv, n_matches)
         brier_gain[b] = (w * (bref - bm)).sum() / w.sum()
         log_loss_gain[b] = (w * (lref - lm)).sum() / w.sum()
         lift[b], e, o = _within_fold_lift(folds, w)
@@ -194,6 +193,39 @@ def forecast_skill(
     }
 
 
+def _match_weights(rng: np.random.Generator, inv: np.ndarray, n_matches: int) -> np.ndarray:
+    """One match-bootstrap draw (the pinned draw call): each row's weight is its match's multiplicity."""
+    idx = rng.integers(0, n_matches, n_matches)
+    return np.bincount(idx, minlength=n_matches)[inv].astype(np.float64)
+
+
+def _provider_bound(brier_gain_row: np.ndarray, log_loss_gain_row: np.ndarray, groups: np.ndarray) -> dict[str, Any]:
+    """The match-bootstrap lower bounds of one provider's Brier and log-loss gains: a REPORT, no gate reads it.
+
+    The pooled constants and draw call (:func:`forecast_skill`), with a fresh generator per provider.
+    """
+    _, inv = np.unique(groups, return_inverse=True)
+    n_matches = int(inv.max()) + 1
+    rng = np.random.default_rng(SKILL_BOOTSTRAP_SEED)
+    brier_gain = np.empty(SKILL_BOOTSTRAP_DRAWS)
+    log_loss_gain = np.empty(SKILL_BOOTSTRAP_DRAWS)
+    for b in range(SKILL_BOOTSTRAP_DRAWS):
+        w = _match_weights(rng, inv, n_matches)
+        brier_gain[b] = (w * brier_gain_row).sum() / w.sum()
+        log_loss_gain[b] = (w * log_loss_gain_row).sum() / w.sum()
+    q = SKILL_LOWER_PERCENTILE
+    return {
+        "unit": "match",
+        "draws": SKILL_BOOTSTRAP_DRAWS,
+        "seed": SKILL_BOOTSTRAP_SEED,
+        "level": SKILL_LEVEL,
+        "brier_gain_lb": float(np.percentile(brier_gain, q)),
+        "log_loss_gain_lb": float(np.percentile(log_loss_gain, q)),
+        "frac_brier_gain_le_0": float(np.mean(brier_gain <= 0)),
+        "frac_log_loss_gain_le_0": float(np.mean(log_loss_gain <= 0)),
+    }
+
+
 def _point_skill(model_loss: np.ndarray, ref_loss: np.ndarray) -> float:
     """``1 - mean(model) / mean(reference)``; NaN when the reference loss is zero or not finite (fail-closed)."""
     ref = float(ref_loss.mean())
@@ -211,9 +243,10 @@ def provider_skill(
     positive rate (stricter than the pooled reference: recognising the provider alone earns no skill); ``providers``
     are the row-aligned licensing identities; ``groups`` the bare match ids. Per provider: ``n_matches`` (distinct
     ``(provider, group)``), ``n_oof_rows``, ``n_positive``, ``row_share``, the point ``brier_skill`` and
-    ``log_loss_skill`` (``SKILL_LOG_CLIP``; NaN on a NaN reference or a zero reference loss) and the within-fold
-    ``pr_auc_lift`` over the provider's rows (NaN allowed). No bootstrap: a 7-match provider's cluster bound is too
-    wide to be useful (spec 5.7).
+    ``log_loss_skill`` (``SKILL_LOG_CLIP``; NaN on a NaN reference or a zero reference loss), the within-fold
+    ``pr_auc_lift`` over the provider's rows (NaN allowed) and a match-cluster ``bootstrap`` block (ADR-132 item 5): the
+    lower bounds of the Brier and log-loss gains with the fractions of draws at or below 0. The bound is a REPORT: a
+    7-match provider's cluster bound is too wide to gate on, and :func:`skill_gates` reads the point skills only.
     """
     y = np.asarray(y).astype(np.int64)
     p = np.asarray(p, dtype=np.float64)
@@ -229,6 +262,7 @@ def provider_skill(
         rc = np.clip(rs, SKILL_LOG_CLIP, 1 - SKILL_LOG_CLIP)
         lm = -(ys * np.log(pc) + (1 - ys) * np.log(1 - pc))
         lref = -(ys * np.log(rc) + (1 - ys) * np.log(1 - rc))
+        bm, bref = (ys - ps) ** 2, (ys - rs) ** 2
         folds = [_PresortedFold(np.flatnonzero(fold[sel] == k), ys, ps) for k in np.unique(fold[sel])]
         lift, _, _ = _within_fold_lift(folds, np.ones(len(ys)))
         out[prov] = {
@@ -236,9 +270,10 @@ def provider_skill(
             "n_oof_rows": int(sel.sum()),
             "n_positive": int(ys.sum()),
             "row_share": float(sel.sum() / len(y)),
-            "brier_skill": _point_skill((ys - ps) ** 2, (ys - rs) ** 2),
+            "brier_skill": _point_skill(bm, bref),
             "log_loss_skill": _point_skill(lm, lref),
             "pr_auc_lift": float(lift),
+            "bootstrap": _provider_bound(bref - bm, lref - lm, groups[sel]),
         }
     return out
 

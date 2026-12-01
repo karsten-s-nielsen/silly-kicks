@@ -121,7 +121,7 @@ def _frow(pid, team, gk, x, y, t, *, is_ball=False, vx=4.3, vy=0.0):
         # does NOT reject uniform "ltr" -- it raises only on a SINGLE team self-contradicting.)
         team_attacking_direction="ltr" if _is_home_team else "rtl",
         confidence=None,
-        visibility=None,
+        visibility=True,  # Gradient Sports is detection-aware since 4.144.0: every object here detected
         source_provider="gradientsports",
         is_goalkeeper_source="native",
     )
@@ -230,6 +230,68 @@ def _actions() -> pd.DataFrame:
 @functools.cache
 def _frames() -> pd.DataFrame:
     return make_frames()
+
+
+def _masked_scene_frames() -> pd.DataFrame:
+    """The shared frames with some undetected objects that vary by frame (refit 4.144.0): two outfield
+    players hidden on different frame cadences, so the masked-position counts of xShot / xCross vary across actions."""
+    frames = _frames().copy()
+    fid = frames["frame_id"].astype(int)
+    players = ~frames["is_ball"].astype(bool) & ~frames["is_goalkeeper"].astype(bool)
+    ids = sorted(frames.loc[players, "player_id"].dropna().unique().tolist())
+    first = (frames["player_id"] == ids[0]) & (fid % 2 == 0)
+    last = (frames["player_id"] == ids[-1]) & (fid % 3 == 0)
+    frames["visibility"] = (~(players & (first | last))).astype(object)
+    return frames
+
+
+def _masked_scene() -> tuple[pd.DataFrame, pd.DataFrame]:
+    return _actions(), _masked_scene_frames()
+
+
+def _refit_recipe(cls, root):
+    """The bundled default with the refit recipe (``detection_off`` = [], the mask on) -- the bundles of commit 3."""
+    import warnings
+
+    from silly_kicks.tracking._provider_visibility import PredatesDetectionMaskWarning
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", PredatesDetectionMaskWarning)
+        m = cls.load(root / "default")
+    m.detection_off = frozenset()
+    return m
+
+
+def _xshot_refit_call(i, h):
+    from silly_kicks.tracking import _xshot_occurrence as xs
+
+    m = _refit_recipe(xs.XShotOccurrenceModel, xs._XSHOT_WEIGHTS_ROOT)
+    return tracking.add_xshot_occurrence(i[0], i[1], model=m, home_team_id=h)
+
+
+def _xcross_refit_call(i, h):
+    from silly_kicks.tracking import _xcross_attempt as xc
+
+    m = _refit_recipe(xc.XCrossAttemptModel, xc._XCROSS_WEIGHTS_ROOT)
+    return tracking.add_xcross_attempt(i[0], i[1], model=m, home_team_id=h)
+
+
+def _xg_scene_inputs():
+    """A shot-context xG call on detection-aware frames: an open-play shot whose scene masks one defender, and two
+    penalties (the penalty constant), so xg, xg_source and xg_n_masked_positions are each live."""
+    from tests.xg.test_compute import _match, _model
+    from tests.xg.test_scene import _frame, _frames
+
+    frames = _frames(_frame(100, 10.0), provider="gradientsports")
+    frames["visibility"] = pd.Series([True] * len(frames), dtype=object)
+    frames.loc[frames["player_id"] == 201, "visibility"] = False
+    return _match(), frames, _model("shot_context")
+
+
+def _xg_call(i, h):
+    import silly_kicks.xg as xg
+
+    return xg.add_xg(i[0], i[1], model=i[2])
 
 
 def _gs_jersey_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -1027,9 +1089,13 @@ CASES: tuple[Case, ...] = (
     Case(
         "add_defending_gk_player_id", lambda i, h: keeper_identity.add_defending_gk_player_id(*i), _keeper_map, gates=_N
     ),
-    Case("add_xcross_attempt", _kh(tracking.add_xcross_attempt, "links"), gates=_LP | _N, variant="internal_link"),
+    Case("add_xcross_attempt", _kh(tracking.add_xcross_attempt, "links"), gates=_P | _N, variant="internal_link"),
+    # liveness: the refit recipe (the mask on) on detection-aware frames with undetected players, so the masked-position
+    # count is live (refit 4.144.0)
+    Case("add_xcross_attempt", _xcross_refit_call, gates=_L, scene=_masked_scene),
     _p("add_xcross_attempt", "supplied_links", _kh(tracking.add_xcross_attempt, "links"), _with_links),
-    Case("add_xshot_occurrence", _kh(tracking.add_xshot_occurrence, "links"), gates=_LP | _N, variant="internal_link"),
+    Case("add_xshot_occurrence", _kh(tracking.add_xshot_occurrence, "links"), gates=_P | _N, variant="internal_link"),
+    Case("add_xshot_occurrence", _xshot_refit_call, gates=_L, scene=_masked_scene),
     _p("add_xshot_occurrence", "supplied_links", _kh(tracking.add_xshot_occurrence, "links"), _with_links),
     # Id-dtype method variants. Default arguments alone never sweep a method-dispatched branch, and the ADR-027
     # defect lived in the Ward branch of `add_line_break` (a raw `t != action_team`) -- the behavioural NaN-safety
@@ -1084,6 +1150,9 @@ CASES: tuple[Case, ...] = (
             ),
         )
     ),
+    # the library xG (silly_kicks.xg): liveness on the shot-context call shape (purity holds its three call shapes in
+    # tests/test_add_star_purity.py, under the `xg:` prefix)
+    Case("add_xg", _xg_call, lambda a, f: list(_xg_scene_inputs()), gates=_L, pkg="xg"),
 )
 
 

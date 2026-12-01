@@ -317,3 +317,21 @@ def test_pre_shot_gk_default_xfns_count():
     from silly_kicks.tracking.features import pre_shot_gk_default_xfns
 
     assert len(pre_shot_gk_default_xfns) == 4
+
+
+@pytest.mark.parametrize("source", ["placeholder", "order_only"])
+def test_pre_shot_gk_features_are_nan_on_a_shot_with_an_unmeasured_time(shot_actions_and_frames_with_gk, source):
+    # ADR-135 (spec r15 section 5.4): the keeper position and angle at a shot whose time is not the kick are NaN
+    from silly_kicks.tracking.features import add_pre_shot_gk_angle, add_pre_shot_gk_position
+
+    actions, frames = shot_actions_and_frames_with_gk
+    pos_cols = ["pre_shot_gk_x", "pre_shot_gk_y", "pre_shot_gk_distance_to_goal", "pre_shot_gk_distance_to_shot"]
+    measured = add_pre_shot_gk_position(actions.assign(time_source="event"), frames)
+    assert measured[pos_cols].notna().all(axis=None)  # non-vacuity: the measured shot has a keeper position
+    unmeasured = add_pre_shot_gk_position(actions.assign(time_source=source), frames)
+    assert unmeasured[pos_cols].isna().all(axis=None)
+    angle_m = add_pre_shot_gk_angle(actions.assign(time_source="event"), frames)
+    angle_u = add_pre_shot_gk_angle(actions.assign(time_source=source), frames)
+    new = [c for c in angle_m.columns if c not in actions.columns and c.startswith("pre_shot_gk")]
+    assert new and angle_m[new].notna().any(axis=None)
+    assert angle_u[new].isna().all(axis=None)

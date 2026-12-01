@@ -154,6 +154,7 @@ _MAPPED_EVENT_TYPES: frozenset[str] = frozenset(
         # makes legacy callers' rows surface in unrecognized_counts (loud)
         # rather than silently mapping to non_action.
         "ShotAtGoal",
+        "Penalty",  # typed shot_penalty when it carries a nested shot with an outcome (ADR-135)
         "TacklingGame",
         "Foul",
         "FreeKick",
@@ -526,6 +527,65 @@ def _resolve_per_period_flips_sportec(
     )
 
 
+def _present(events: pd.DataFrame, col: str) -> pd.Series:
+    """True where ``col`` holds a non-empty value (False everywhere when the column is absent).
+
+    Plain ``bool``, never the nullable ``boolean``: the mask indexes numpy arrays, and under pandas 2.1 (the declared
+    floor) a nullable mask becomes an object array, which numpy refuses as an index."""
+    if col not in events.columns:
+        return pd.Series(False, index=events.index)
+    return (events[col].notna() & events[col].astype("string").str.len().fillna(0).gt(0)).astype(bool)
+
+
+def _keep_penalties_with_a_shot(events: pd.DataFrame) -> pd.DataFrame:
+    """Keep a DFL ``Penalty`` only when it carries a nested shot with an outcome (ADR-135).
+
+    - A ``Penalty`` with no nested shot (no ``shot_player`` / ``shot_team``) is excluded by name, with no warning.
+    - A ``Penalty`` with a nested shot but no ``shot_outcome_type`` cannot be typed: its bronze comes from a parser
+      of silly-kicks 4.145.0 or earlier, which did not read the outcome, or the provider file has no outcome tag. It
+      is excluded with a ``UserWarning`` that names its event ids and the repair (parse the raw file again with
+      ``parse_dfl_events``).
+    - A kept ``Penalty`` with an empty ``player_id`` takes the nested shooter (``shot_player``); a non-empty
+      ``player_id`` is never overridden (ADR-001).
+
+    Returns ``events`` itself when it has no ``Penalty`` row, else a filtered copy (the input is never mutated).
+    """
+    is_penalty = events["event_type"].eq("Penalty")
+    if not is_penalty.any():
+        return events
+    nested = _present(events, "shot_player") | _present(events, "shot_team")
+    outcome = _present(events, "shot_outcome_type")
+    untyped = is_penalty & nested & ~outcome
+    if untyped.any():
+        ids = events.loc[untyped, "event_id"].astype(str).tolist() if "event_id" in events.columns else []
+        warnings.warn(
+            f"Sportec: {int(untyped.sum())} Penalty row(s) with a nested shot but no shot_outcome_type excluded "
+            f"(event ids {ids}). Either the bronze comes from a parser of silly-kicks 4.145.0 or earlier, which did "
+            "not read the nested outcome, or the provider file has no outcome tag. Repair: parse the raw DFL event "
+            "file again with parse_dfl_events.",
+            UserWarning,
+            stacklevel=3,
+        )
+    kept = events.loc[~is_penalty | (nested & outcome)].copy()
+    fill = kept["event_type"].eq("Penalty") & ~_present(kept, "player_id") & _present(kept, "shot_player")
+    if fill.any():
+        kept.loc[fill, "player_id"] = kept.loc[fill, "shot_player"]
+    return kept
+
+
+def _fill_free_kick_shooter(events: pd.DataFrame) -> pd.DataFrame:
+    """A direct free kick holds its shot as a nested ``ShotAtGoal``, and DFL's ``FreeKick`` element names no player:
+    a ``FreeKick`` row with a nested shooter (``shot_player``) and an empty ``player_id`` takes it, as a kept
+    ``Penalty`` does. A non-empty ``player_id`` is never overridden (ADR-001). Returns ``events`` itself when no row
+    needs it, else a filled copy (the input is never mutated)."""
+    fill = events["event_type"].eq("FreeKick") & ~_present(events, "player_id") & _present(events, "shot_player")
+    if not fill.any():
+        return events
+    out = events.copy()
+    out.loc[fill, "player_id"] = out.loc[fill, "shot_player"]
+    return out
+
+
 def convert_to_actions(
     events: pd.DataFrame,
     home_team_id: str,
@@ -621,6 +681,8 @@ def convert_to_actions(
         events["event_type"] = events["event_type"].replace(_EVENT_TYPE_ALIASES)
 
     event_type_counts = Counter(events["event_type"])
+    events = _keep_penalties_with_a_shot(events)
+    events = _fill_free_kick_shooter(events)
 
     # PR-S23 / silly-kicks 3.0.1: native Sportec/DFL bronze events ship
     # PER_PERIOD_ABSOLUTE (teams switch ends after halftime; verified
@@ -640,7 +702,9 @@ def convert_to_actions(
     # absolute-frame data). Strict mode under SILLY_KICKS_ASSERT_INVARIANTS=1.
     _detector_input = events.assign(
         _sk_match_id=events["match_id"] if "match_id" in events.columns else 0,
-        _sk_is_shot=(events["event_type"] == "ShotAtGoal"),
+        # a kept Penalty carries its shot; a direct free kick's shot is nested in its FreeKick event
+        _sk_is_shot=events["event_type"].isin(("ShotAtGoal", "Penalty"))
+        | (events["event_type"].eq("FreeKick") & _present(events, "shot_outcome_type")),
     )
     _x_col = "x_source_position" if "x_source_position" in events.columns else "x_position_from_tracking"
     _period_col = "period" if "period" in events.columns else "period_id"
@@ -681,6 +745,7 @@ def convert_to_actions(
         actions["cross_native"] = _native_cross_flag(actions["type_id"])
         actions.loc[_synthesized_rows(actions), "cross_native"] = pd.NA  # a synthesized GK row has no DFL label
         actions = classify_deliveries(actions)
+        actions["time_source"] = "event"  # the provider's event clock (ADR-135)
         actions["action_id"] = range(len(actions))
         actions = _add_dribbles(actions)
 
@@ -692,6 +757,8 @@ def convert_to_actions(
     else:
         actions = raw_actions
 
+    if "time_source" not in actions.columns:
+        actions["time_source"] = "event"  # the empty-input path (ADR-135)
     extras = list(preserve_native) if preserve_native else None
     actions = _finalize_output(actions, schema=SPORTEC_SPADL_COLUMNS, extra_columns=extras)
 
@@ -894,7 +961,20 @@ def _build_raw_actions(
     bodypart_ids[is_head] = spadlconfig.bodypart_id["head"]
 
     # --- Set pieces ---
-    is_freekick = et == "FreeKick"
+    # A direct free kick's shot is nested in its FreeKick event (`<FreeKick><ShotAtGoal AfterFreeKick="true">`): the row
+    # carries the shot's player and outcome, and it is a shot (below), never a completed free-kick pass.
+    fk_nested = (et == "FreeKick") & (_present(rows, "shot_player") | _present(rows, "shot_team")).to_numpy()
+    is_fk_shot = fk_nested & _present(rows, "shot_outcome_type").to_numpy()
+    untyped = fk_nested & ~is_fk_shot
+    if untyped.any():
+        ids = rows["event_id"].astype(str).to_numpy()[untyped].tolist() if "event_id" in rows.columns else []
+        warnings.warn(
+            f"Sportec: {int(untyped.sum())} FreeKick row(s) with a nested shot but no shot_outcome_type stay free "
+            f"kicks (event ids {ids}): the bronze comes from a parser of silly-kicks 4.145.0 or earlier, which did not "
+            "read a free kick's shot outcome. Parse the raw file again with parse_dfl_events.",
+            stacklevel=2,
+        )
+    is_freekick = (et == "FreeKick") & ~is_fk_shot
     fk_exec = _opt("freekick_execution_mode", "").fillna("").to_numpy()
     is_fk_crossed = is_freekick & np.isin(fk_exec, ["cross", "long", "longBall", "highPass"])
     type_ids[is_freekick & ~is_fk_crossed] = spadlconfig.actiontype_id["freekick_short"]
@@ -944,12 +1024,17 @@ def _build_raw_actions(
     _warn_unexpected_play_eval(play_eval[is_pass_or_setpiece])
 
     # --- Shot ---
-    is_shot = et == "ShotAtGoal"
+    # A Penalty that reaches here carries a nested shot with an outcome (_keep_penalties_with_a_shot); its
+    # penalty_team makes it shot_penalty below.
+    is_shot = (et == "ShotAtGoal") | (et == "Penalty") | is_fk_shot
     after_fk = _opt("shot_after_free_kick", "").fillna("").astype(str).str.lower().eq("true").to_numpy()
     has_penalty = (_opt("penalty_team", None).notna() | _opt("penalty_causing_player", None).notna()).to_numpy()
     is_shot_penalty = is_shot & has_penalty
-    is_shot_freekick = is_shot & after_fk & ~is_shot_penalty
+    is_shot_freekick = is_shot & (after_fk | is_fk_shot) & ~is_shot_penalty
     is_shot_plain = is_shot & ~is_shot_penalty & ~is_shot_freekick
+    # Shot head bodypart: DFL's TypeOfShot names a header ("head"); every other shot keeps the default foot.
+    is_shot_head = is_shot & _opt("shot_type_of_shot", "").fillna("").astype(str).eq("head").to_numpy()
+    bodypart_ids[is_shot_head] = spadlconfig.bodypart_id["head"]
     type_ids[is_shot_plain] = spadlconfig.actiontype_id["shot"]
     type_ids[is_shot_freekick] = spadlconfig.actiontype_id["shot_freekick"]
     type_ids[is_shot_penalty] = spadlconfig.actiontype_id["shot_penalty"]

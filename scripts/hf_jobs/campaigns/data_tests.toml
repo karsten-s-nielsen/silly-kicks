@@ -1,0 +1,40 @@
+# The data-test campaign (refit 4.144.0, owner rulings 66 and 72): the 36 test modules that hold an
+# e2e-marked test CI never runs (`scripts.hf_jobs.test_campaign.DATA_TEST_MODULES`: the marker population minus the
+# full-corpus oracle and the 5 Databricks modules, derived from the tree and asserted exactly by its test). Each unit
+# runs one module's e2e tests by its file path. A check campaign: nothing is adopted or published; the report names
+# pass, fail, skipped (with each skip reason) or "cannot run" for each module, then the P2 list.
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/data_tests.toml <command>
+
+[campaign]
+name = "data_tests"
+mode = "rematerialize"
+# Before commit 2 (refit spec 8 h, step 3b): the stage record and the cost record come from the candidate store.
+records = "candidate"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+# The job mounts four datasets under their canonical names, below the root it gives the tests in
+# SILLY_KICKS_STAGED_DATA_ROOT: the staged tracking corpus, the StatsBomb open-data snapshot (the goalmouth pipeline),
+# the raw provider files, and the staged SB360 corpus (`mounts`). A module reads them through the test-side seam
+# `tests/_staged_source.py` (owner rulings 72, 79). A module that cannot read a staged dataset (`P2_LIST`, with its
+# reason in `P2_REASONS`: the pining loader under test, or data no staged dataset holds) skips with its reason; the DGX
+# round of the release checks runs those modules, and the layer-3 arms e2e's SB360 test, with the pining token; no
+# pining token goes to an HF job (owner rulings 90, 91).
+[[jobs]]
+job = "data_tests"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+probe_dataset = "sb_open"
+pool_dataset = "raw_provider"
+mounts = ["sb360_corpus"]

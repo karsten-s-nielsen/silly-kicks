@@ -11,67 +11,27 @@ moment-of-truth windows (corner delivery, goal-kick strike) recovered from ball 
 restart-tagged possession starts at the RECEPTION; own build-up; baseline.
 'unit' = keeper + the 4 deepest outfielders of her team, all is_detected.
 Read-only research; prints aggregates only.
+
+Refit 4.144.0 (owner ruling 27): an ADR-128 pipeline over the staged private snapshot of SkillCorner Open Data
+(`scripts._sc_open_data`), one unit per match; the report stage writes what the main printed (``report.txt``) and
+its three tables. Run: ``python -m docs.research.gk-observability.gk_observability_multi --run-all --out <dir>``.
 """
-import argparse, os, sys, io, json, subprocess, collections
-from pathlib import Path
+
+from __future__ import annotations
+
+import collections
+import contextlib
+import io
+
 import numpy as np
 import pandas as pd
-import pyarrow as pa
-import pyarrow.json as pj
-import pyarrow.parquet as pq
 import pyarrow.compute as pc
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-BASE = "https://ozqgk9a3ji.execute-api.us-east-1.amazonaws.com/v1"
-TOK = os.environ["PINING_FOR_THE_DATA_TOKEN"]
-OUT = Path(__file__).resolve().parent
-CACHE_PUB = OUT / "pining_sc_public_cache"
+from scripts._sc_open_data import dataset_root, load_snapshot_match, refs_work, unit_refs, unit_row, units_in_order
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
+
+TIER = "public"
 SET_PIECE_WINDOW = 150  # frames (15 s at 10 fps)
-TRK_COLS = ["frame", "period", "ball_data", "possession", "player_data"]
-TRK_SCHEMA = pa.schema([
-    ("frame", pa.int64()),
-    ("period", pa.int64()),
-    ("ball_data", pa.struct([("x", pa.float64()), ("y", pa.float64()), ("z", pa.float64()),
-                             ("is_detected", pa.bool_())])),
-    ("possession", pa.struct([("player_id", pa.int64()), ("group", pa.string())])),
-    ("player_data", pa.list_(pa.struct([("x", pa.float64()), ("y", pa.float64()),
-                                        ("player_id", pa.int64()), ("is_detected", pa.bool_())]))),
-])
-
-
-def curl_to(path, dest):
-    subprocess.run(["curl", "-sL", "-o", str(dest), "-H", f"Authorization: Bearer {TOK}",
-                    f"{BASE}/{path}"], check=True)
-    return dest
-
-
-def cached(cache, name, path):
-    cache.mkdir(parents=True, exist_ok=True)
-    dest = cache / name
-    if not dest.exists() or dest.stat().st_size < 100:
-        curl_to(path, dest)
-    return dest
-
-
-# ---- loader: returns (meta: dict, ev: DataFrame, t: pyarrow.Table[TRK_COLS]) --------------
-def load_public(mid):
-    meta = json.loads(cached(CACHE_PUB, f"{mid}_match.json",
-                             f"skillcorner/matches/{mid}/{mid}_match").read_text("utf-8"))
-    ev = pd.read_csv(cached(CACHE_PUB, f"{mid}_dynamic_events.csv",
-                            f"skillcorner/matches/{mid}/{mid}_dynamic_events"), low_memory=False)
-    pq_path = CACHE_PUB / f"{mid}_tracking.parquet"
-    if not pq_path.exists():
-        raw = curl_to(f"skillcorner/matches/{mid}/{mid}_tracking_extrapolated",
-                      CACHE_PUB / f"{mid}_tracking_extrapolated.jsonl")
-        with open(raw, "rb") as fh:
-            if fh.read(2) == b"\x1f\x8b":
-                raise RuntimeError(f"{mid}: gzipped tracking not handled")
-        t_full = pj.read_json(str(raw), read_options=pj.ReadOptions(block_size=1 << 24),
-                              parse_options=pj.ParseOptions(explicit_schema=TRK_SCHEMA,
-                                                            unexpected_field_behavior="ignore"))
-        pq.write_table(t_full, pq_path)
-        os.remove(raw)  # keep only the compact parquet cache
-    return meta, ev, pq.read_table(pq_path, columns=TRK_COLS)
 
 
 def norm_restart(v):
@@ -84,13 +44,9 @@ def norm_restart(v):
     return "other"
 
 
-acc = collections.defaultdict(lambda: np.zeros(3))   # context -> [n, gk_det, unit_det]
-per_gk = []
-curve = {"opp": collections.defaultdict(lambda: np.zeros(2)),
-         "own": collections.defaultdict(lambda: np.zeros(2))}
-
-
-def process_match(mid, meta, ev, t, print_taxonomy=False):
+def process_match(mid, meta, ev, t, acc, per_gk, curve, print_taxonomy=False):
+    """One match's frames into the accumulators ``acc`` (context -> [n, gk_det, unit_det]), ``per_gk`` (rows)
+    and ``curve`` (possession side -> ball-distance bin -> [n, gk_det])."""
     half = float(meta.get("pitch_length") or 105.0) / 2.0
     halfw = float(meta.get("pitch_width") or 68.0) / 2.0
     home_id, away_id = int(meta["home_team"]["id"]), int(meta["away_team"]["id"])
@@ -282,51 +238,120 @@ def process_match(mid, meta, ev, t, print_taxonomy=False):
                 curve[key][bi] += [sel.sum(), gk_det[sel].sum()]
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--tier", choices=["public"], default="public",
-                    help="public tier only (the restricted-pilot path lives in the external workstream SSOT)")
-    args = ap.parse_args()
-    mj = json.loads(subprocess.run(["curl", "-sL", "-H", f"Authorization: Bearer {TOK}",
-                                    f"{BASE}/skillcorner/matches"], capture_output=True).stdout)
-    matches = [m["id"] for m in mj["matches"] if m.get("visibility") == "public"]
-    loader = load_public
-    print(f"tier={args.tier}  matches={len(matches)}")
-    for i, mid in enumerate(matches):
-        try:
-            meta, ev, t = loader(mid)
-            process_match(mid, meta, ev, t, print_taxonomy=(i == 0))
-            print(f"[ok {mid}]")
-        except Exception as e:
-            print(f"[ERR {mid}] {type(e).__name__}: {e}")
+def new_accumulators():
+    """Empty ``(acc, per_gk, curve)`` for `process_match`."""
+    curve = {"opp": collections.defaultdict(lambda: np.zeros(2)), "own": collections.defaultdict(lambda: np.zeros(2))}
+    return collections.defaultdict(lambda: np.zeros(3)), [], curve
 
-    print("\n==== GK DETECTION BY CONTEXT (pooled; unit = keeper + 4 deepest outfielders all detected) ====")
-    spread = pd.DataFrame(per_gk)
-    rows = []
-    for name in sorted(acc):
-        n, g, u = acc[name]
-        s = spread[spread.context == name]
-        rows.append((name, int(n), g / n, u / n, s.gk_rate.quantile(0.25) if len(s) else np.nan,
-                     s.gk_rate.quantile(0.75) if len(s) else np.nan, len(s)))
-    tab = pd.DataFrame(rows, columns=["context", "frames", "gk_det", "unit_det", "gk_q25", "gk_q75", "gk_matches"])
-    with pd.option_context("display.width", 220, "display.max_colwidth", 60, "display.max_rows", 200):
-        print(tab.round(3).to_string(index=False))
-    print("\n==== GK DETECTION vs BALL DISTANCE, split by possession ====")
-    for bi in range(10):
-        c = 5.25 + 10.5 * bi
-        no, go = curve["opp"][bi]
-        nw, gw = curve["own"][bi]
-        print(f"  ball {c:5.1f} m from own goal | OPP poss: {go/no if no else float('nan'):.3f} (n={int(no):,})"
-              f" | OWN poss: {gw/nw if nw else float('nan'):.3f} (n={int(nw):,})")
-    tab.to_csv(OUT / f"gk_observability_{args.tier}.csv", index=False)
-    spread.to_csv(OUT / f"gk_observability_{args.tier}_pergk.csv", index=False)
-    cv = pd.DataFrame([dict(bin_center_m=5.25 + 10.5 * bi,
-                            opp_n=int(curve["opp"][bi][0]), opp_gk_det=(curve["opp"][bi][1] / curve["opp"][bi][0]) if curve["opp"][bi][0] else np.nan,
-                            own_n=int(curve["own"][bi][0]), own_gk_det=(curve["own"][bi][1] / curve["own"][bi][0]) if curve["own"][bi][0] else np.nan)
-                       for bi in range(10)])
-    cv.to_csv(OUT / f"gk_observability_{args.tier}_curve.csv", index=False)
-    print("\nCSV:", OUT / f"gk_observability_{args.tier}.csv")
+
+def match_contributions(root, ref) -> dict:
+    """One match's share of the accumulators, what `process_match` printed (the taxonomy, first match only) and the
+    error of a match that failed (its share up to the failure is kept, as the legacy loop kept it)."""
+    acc, per_gk, curve = new_accumulators()
+    buf, error = io.StringIO(), None
+    with contextlib.redirect_stdout(buf):
+        try:
+            meta, ev, t = load_snapshot_match(root, ref)
+            process_match(ref.match_id, meta, ev, t, acc, per_gk, curve, print_taxonomy=(ref.index == 0))
+        except Exception as e:
+            error = f"{type(e).__name__}: {e}"
+    return {
+        "match_id": ref.match_id,
+        "index": ref.index,
+        "printed": buf.getvalue(),
+        "error": error,
+        "acc": {name: [int(x) for x in v] for name, v in acc.items()},
+        "per_gk": [
+            {**r, "n": int(r["n"]), "team": int(r["team"]), "gk_rate": float(r["gk_rate"]),
+             "unit_rate": float(r["unit_rate"])}
+            for r in per_gk
+        ],  # fmt: skip
+        "curve": {k: {str(b): [int(x) for x in v] for b, v in d.items()} for k, d in curve.items()},
+    }
+
+
+def render(units: list[dict]) -> tuple[str, dict[str, str]]:
+    """What the main printed and the three tables it wrote, from every match's share in listing order."""
+    acc, per_gk, curve = new_accumulators()
+    files: dict[str, str] = {}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        print(f"tier={TIER}  matches={len(units)}")
+        for u in units:
+            print(u["printed"], end="")
+            print(f"[ok {u['match_id']}]" if u["error"] is None else f"[ERR {u['match_id']}] {u['error']}")
+            for name, v in u["acc"].items():
+                acc[name] += v
+            per_gk.extend(u["per_gk"])
+            for key, d in u["curve"].items():
+                for b, v in d.items():
+                    curve[key][int(b)] += v
+
+        print("\n==== GK DETECTION BY CONTEXT (pooled; unit = keeper + 4 deepest outfielders all detected) ====")
+        spread = pd.DataFrame(per_gk)
+        rows = []
+        for name in sorted(acc):
+            n, g, u = acc[name]
+            s = spread[spread.context == name]
+            rows.append((name, int(n), g / n, u / n, s.gk_rate.quantile(0.25) if len(s) else np.nan,
+                         s.gk_rate.quantile(0.75) if len(s) else np.nan, len(s)))
+        tab = pd.DataFrame(rows, columns=["context", "frames", "gk_det", "unit_det", "gk_q25", "gk_q75", "gk_matches"])
+        with pd.option_context("display.width", 220, "display.max_colwidth", 60, "display.max_rows", 200):
+            print(tab.round(3).to_string(index=False))
+        print("\n==== GK DETECTION vs BALL DISTANCE, split by possession ====")
+        for bi in range(10):
+            c = 5.25 + 10.5 * bi
+            no, go = curve["opp"][bi]
+            nw, gw = curve["own"][bi]
+            print(f"  ball {c:5.1f} m from own goal | OPP poss: {go/no if no else float('nan'):.3f} (n={int(no):,})"
+                  f" | OWN poss: {gw/nw if nw else float('nan'):.3f} (n={int(nw):,})")
+        files[f"gk_observability_{TIER}.csv"] = tab.to_csv(index=False)
+        files[f"gk_observability_{TIER}_pergk.csv"] = spread.to_csv(index=False)
+        cv = pd.DataFrame([dict(bin_center_m=5.25 + 10.5 * bi,
+                                opp_n=int(curve["opp"][bi][0]), opp_gk_det=(curve["opp"][bi][1] / curve["opp"][bi][0]) if curve["opp"][bi][0] else np.nan,
+                                own_n=int(curve["own"][bi][0]), own_gk_det=(curve["own"][bi][1] / curve["own"][bi][0]) if curve["own"][bi][0] else np.nan)
+                           for bi in range(10)])
+        files[f"gk_observability_{TIER}_curve.csv"] = cv.to_csv(index=False)
+        print("\nCSV:", f"gk_observability_{TIER}.csv")
+    return buf.getvalue(), files
+
+
+# ---- the ADR-128 pipeline -------------------------------------------------------------------------------------------
+
+
+def _report(key, ctx) -> FileSet:
+    text, files = render(ctx.upstream("matches"))
+    print(text, end="")
+    return FileSet({"report.txt": text.encode("utf-8"), **{n: s.encode("utf-8") for n, s in files.items()}})
+
+
+PIPELINE = Pipeline(
+    name="gk_observability_multi",
+    module="docs.research.gk-observability.gk_observability_multi",
+    params=(Param("dataset", str, "sc_open", help="the SkillCorner Open Data snapshot"),),
+    stages=(
+        Stage(
+            name="refs",
+            units=lambda ctx: ["only"],
+            work=refs_work,
+            reduce=lambda r, ctx: r["only"],
+            uses_dataset=True,
+            dataset_files=lambda ctx: ["matches.json"],
+        ),
+        ItemStage(
+            name="matches",
+            refs=unit_refs,
+            key=lambda ref: ref.key,
+            work=lambda ref, ctx: unit_row(match_contributions(dataset_root(ctx), ref)),
+            needs=("refs",),
+            reduce=lambda r, ctx: units_in_order(r),
+            uses_dataset=True,
+        ),
+        Stage(name="report", units=lambda ctx: ["only"], work=_report, needs=("matches",), reduce=lambda r, ctx: r["only"]),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

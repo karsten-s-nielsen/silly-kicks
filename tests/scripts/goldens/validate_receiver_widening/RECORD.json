@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--rows",
+    "{data}/_campaign/toyrun/candidate_rows.parquet",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_receiver_widening",
+  "entry_point_sha256": "6ce494da5506f9e2de1515fcb54435f349d1cebaba4e142583a694516491b954",
+  "files": {
+    "receiver_gate.json": "e39899ecdaefd635750402a42bb3992a233e787655e61fef29937495dd84b477"
+  },
+  "fixture": "validate_receiver_widening",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

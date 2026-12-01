@@ -207,3 +207,34 @@ def test_only_the_xcross_default_build_drops_the_in_sample_gate():
         if not b.in_sample_gate
     }
     assert off == {("xcross_attempt", "default")}
+
+
+# ---- the `retrain` mode (ADR-130): the public CV parity is one-sided; a `cv_tolerance` spec stays two-sided -----
+
+
+@pytest.mark.parametrize(
+    ("fresh", "one_sided_ok", "two_sided_ok"),
+    [(0.0055, True, False), (0.0068, True, True), (0.0069, False, False)],  # ece, lower is better; committed 0.0065
+)
+def test_retrain_mode_public_parity_is_one_sided(fresh, one_sided_ok, two_sided_ok):
+    spec = reg.REGISTRY["win_probability"]
+    kw = {"fresh_metrics": {"ece": fresh}, "committed_metrics": {"ece": 0.0065}, "headtohead": _h2h(spec)}
+    one, d = certify(spec, "public", cv_one_sided=True, **kw)
+    two, _ = certify(spec, "public", **kw)
+    assert (one, two) == (one_sided_ok, two_sided_ok)
+    assert d["cv_parity"]["sided"] == "one"
+
+
+@pytest.mark.parametrize("offset", [2e-6, -2e-6])
+def test_cv_tolerance_spec_stays_two_sided(offset):
+    spec = reg.REGISTRY["match_outcome_dependence"]
+    rho = 0.021614208683848977
+    got, d = certify(
+        spec,
+        "public",
+        fresh_metrics={"rho": rho + offset},
+        committed_metrics={"rho": rho},
+        headtohead=_h2h(spec),
+        cv_one_sided=True,
+    )
+    assert not got and d["cv_parity"]["sided"] == "two" and d["cv_parity"]["abs_tol"] == 1e-6

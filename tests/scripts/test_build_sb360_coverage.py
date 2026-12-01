@@ -9,11 +9,11 @@ from __future__ import annotations
 import ast
 import inspect
 import math
-import pathlib
 
 import pytest
 
 import scripts.build_sb360_coverage as mod
+from tests.scripts._stage_harness import stage_declares
 
 
 def test_competition_ids_are_resolved_and_name_asserted():
@@ -124,38 +124,6 @@ def test_partition_naming_no_ids_for_a_cell_drops_it():
     assert mod._ids_for_cell(None, 44, 107) == (False, None)
 
 
-def test_default_shard_root_is_covered_by_the_anchored_gitignore_glob():
-    """An un-ignored shard root is a provenance defect, not untidiness.
-
-    `.gitignore:90` is `/*_shards/` -- ANCHORED to the repo root on purpose, so an unanchored
-    glob cannot silence intentionally-tracked paths at depth. A nested shard dir therefore is
-    NOT ignored, dirties the tree, and makes the NEXT artifact-writing run refuse on its
-    predecessor's own scratch. The documented operator response is `--allow-dirty`, which
-    stamps `run_tree_dirty: true` onto a run whose CODE was clean -- laundering the fact
-    ADR-052 wired the gate to preserve.
-
-    Asserted structurally rather than by shelling to git, so it holds in a bare checkout.
-    """
-    root = pathlib.PurePosixPath(mod.DEFAULT_SHARD_ROOT)
-    assert len(root.parts) == 1, (
-        f"default shard root {mod.DEFAULT_SHARD_ROOT!r} is nested; the anchored /*_shards/ glob "
-        f"only covers TOP-LEVEL directories"
-    )
-    assert root.name.endswith("_shards"), (
-        f"default shard root {mod.DEFAULT_SHARD_ROOT!r} does not end in '_shards', so the glob does not match it"
-    )
-
-
-def test_driver_offers_allow_dirty_and_calls_require_clean_tree_from_main():
-    """ADR-037. Enforcement belongs in main(), not in the work function."""
-    src = inspect.getsource(mod)
-    tree = ast.parse(src)
-    main_fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "main")
-    called = {n.func.id for n in ast.walk(main_fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    assert "require_clean_tree" in called
-    assert "--allow-dirty" in src
-
-
 def test_driver_never_shells_out_to_rev_parse():
     """Matched on CALLS, so prose describing the defect is not mistaken for committing it."""
     tree = ast.parse(inspect.getsource(mod))
@@ -183,15 +151,16 @@ def test_statsbombpy_is_imported_lazily():
 def test_measure_match_against_real_open_360():
     """Deselected from the normal suite: network + slow. Self-skips without statsbombpy."""
     pytest.importorskip("statsbombpy")
-    from statsbombpy import sb  # type: ignore[import-not-found]
+    import scripts._sb_open_data as sbod
 
-    catalogue = mod._load_catalogue()
+    sbod.assert_statsbomb_open_data_mode()
+    catalogue = sbod._open_competitions(None)
     row = mod.resolve_competition(44, 107, catalogue=catalogue, expect_name="Major League Soccer")
     assert row["competition_gender"] == "male"
 
     from scripts._sb_open_data import OpenDataRef, fetch_open_360_raw
 
-    matches = {m["match_id"]: m for m in mod._values(sb.matches(competition_id=44, season_id=107, fmt="dict"))}
+    matches = sbod._open_matches(44, 107, None)
     match_id = sorted(matches)[0]
     home = matches[match_id]["home_team"]
     home_id = home.get("home_team_id", home.get("id")) if isinstance(home, dict) else home
@@ -275,25 +244,6 @@ def test_shard_schema_and_generation_token_move_together():
     )
 
 
-def test_the_token_is_what_actually_reaches_for_each():
-    """Pinning a constant proves nothing if `token_inputs` hard-codes a different literal."""
-    src = inspect.getsource(mod.main)
-    tree = ast.parse(src.lstrip())
-    schema_values = [
-        v
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Dict)
-        for k, v in zip(node.keys, node.values, strict=True)
-        if isinstance(k, ast.Constant) and k.value == "schema"
-    ]
-    assert schema_values, "no `schema` key in main()'s token_inputs -- the generation is unpinned"
-    for value in schema_values:
-        assert isinstance(value, ast.Name) and value.id == "_SHARD_SCHEMA_VERSION", (
-            "token_inputs['schema'] must reference _SHARD_SCHEMA_VERSION, not a literal -- a "
-            f"literal drifts from the pinned constant silently (got {ast.dump(value)})"
-        )
-
-
 def test_emitted_columns_are_what_measure_match_actually_builds():
     """Non-vacuity: the declaration must track the real dict, not a stale copy of it."""
     tree = ast.parse(inspect.getsource(mod.measure_match).lstrip())
@@ -310,3 +260,89 @@ def test_emitted_columns_are_what_measure_match_actually_builds():
         "_EMITTED_SHARD_COLUMNS disagrees with the dict measure_match actually builds: "
         f"declared={mod._EMITTED_SHARD_COLUMNS} built={built[0]}"
     )
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) ---------------------------------------------------------------
+
+MODULE = "scripts.build_sb360_coverage"
+
+
+def _run(tmp_path, monkeypatch, *args):
+    pytest.importorskip("statsbombpy")  # the open-data pin needs it (the hfjobs group: CI goldens job, HF)
+    import json
+
+    from scripts._toy_corpora import TOY_PARAMS, toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
+    from tests.scripts._stage_harness import export, run_in_process
+
+    argv = list(args) or list(TOY_PARAMS[MODULE])
+    with preserved_open_data_paths(), toy_session(MODULE, tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        ctx = run_in_process(mod.PIPELINE, argv, store=tmp_path / "store", data_root=data)
+        out = export(ctx, tmp_path / "out")
+    return out, json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_the_pipeline_writes_the_coverage_rows_and_the_manifest(tmp_path, monkeypatch):
+    """End to end on the toy (the committed WWC2023 360 slice served as open data, twice): one row per
+    (match, SPADL action type), the declared columns, both matches; the manifest counts and stamps the run."""
+    import pandas as pd
+
+    out, manifest = _run(tmp_path, monkeypatch)
+    assert sorted(f.name for f in out.iterdir()) == ["coverage.parquet", "manifest.json"]
+    rows = pd.read_parquet(out / "coverage.parquet")
+    assert tuple(rows.columns) == mod._EMITTED_SHARD_COLUMNS
+    assert sorted(set(rows["match_id"])) == [3893795, 3893799] and set(rows["competition_id"]) == {72}
+    assert rows["n_events"].sum() > 0 and rows["n_with_polygon"].sum() > 0  # the frames were read
+    assert (manifest["n_attempted"], manifest["n_failed"]) == (2, 0)
+    assert manifest["competitions"] == ["72:107"] and manifest["schema"] == mod._SHARD_SCHEMA_VERSION
+    assert manifest["run_commit"] and isinstance(manifest["run_tree_dirty"], bool)
+
+
+def test_a_failed_match_is_counted_and_the_rest_are_measured(tmp_path, monkeypatch):
+    """As the legacy `for_each` pass did: a match that fails is recorded (``n_failed``), the others still measure."""
+    import pandas as pd
+
+    real = mod.measure_match
+
+    def flaky(item):
+        if item[0].match_id == "3893799":
+            raise ValueError("planted failure")
+        return real(item)
+
+    monkeypatch.setattr(mod, "measure_match", flaky)
+    out, manifest = _run(tmp_path, monkeypatch)
+    assert (manifest["n_attempted"], manifest["n_failed"]) == (2, 1)
+    assert set(pd.read_parquet(out / "coverage.parquet")["match_id"]) == {3893795}
+
+
+def test_a_competition_that_resolves_to_another_name_stops_the_listing(tmp_path, monkeypatch):
+    """The name guard holds in the pipeline: a cell whose id names another competition refuses before sampling."""
+    from tests.scripts._stage_harness import StageIncompleteError
+
+    monkeypatch.setitem(mod.EXPECTED_NAMES, (72, 107), "Not The Women's World Cup")
+    with pytest.raises(StageIncompleteError, match="refs"):
+        _run(tmp_path, monkeypatch)
+
+
+def test_the_schema_token_is_what_the_matches_stage_declares(monkeypatch):
+    """Pinning the constant proves nothing if the stage declares another literal: it reads the constant."""
+    stage = next(s for s in mod.PIPELINE.stages if s.name == "matches")
+    monkeypatch.setattr(mod, "_SHARD_SCHEMA_VERSION", "sb360-coverage-probe")
+    assert stage_declares(stage, {})["schema"] == "sb360-coverage-probe"
+
+
+def test_the_listing_takes_the_first_ids_per_cell_unless_a_partition_names_them():
+    """`--matches-per-cell` caps a cell at its lowest ids; a partition's ids win; a partition naming none drops it."""
+    manifests = {(72, 107): {5: {"home_team": {"home_team_id": 1}}, 3: {"home_team": {"home_team_id": 2}},
+                             9: {"home_team": {"home_team_id": 3}}}}  # fmt: skip
+    cells = [{"competition_id": 72, "season_id": 107}]
+
+    def ids(**kw):
+        refs = mod._list_match_refs(cells, manifest=lambda c, s: manifests[(c, s)], **kw)
+        return [(r.match_id, r.home_team_id) for r in refs]
+
+    assert ids(override=None, matches_per_cell=2) == [("3", 2), ("5", 1)]
+    assert ids(override={"72:107": [9]}, matches_per_cell=2) == [("9", 3)]
+    assert ids(override={"44:107": [9]}, matches_per_cell=2) == []

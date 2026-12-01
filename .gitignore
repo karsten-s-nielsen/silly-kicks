@@ -40,7 +40,8 @@ credentials.json
 # Downloaded test datasets (not committed)
 tests/datasets/wyscout_public/
 
-# StatsBomb open-data raw events cache for scripts/build_worldcup_fixture.py
+# The raw events cache that scripts/build_worldcup_fixture.py wrote before refit 4.144.0 (it now reads the pinned
+# open-data snapshot); a stale local copy stays untracked.
 tests/datasets/statsbomb/raw/.cache/
 
 # Training artifacts (full model + feature cache — bundled weights are in silly_kicks/)

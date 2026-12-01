@@ -97,7 +97,7 @@ def _frow(pid, team, gk, x, y, t, t_a, *, is_ball=False):
         # SINGLE team self-contradicts in a period; snapshot frames use uniform "ltr" by convention.)
         team_attacking_direction="ltr" if _is_home_team else "rtl",
         confidence=None,
-        visibility=None,
+        visibility=True,  # Gradient Sports is detection-aware since 4.144.0: every object here detected
         source_provider="gradientsports",
         is_goalkeeper_source="native",
     )

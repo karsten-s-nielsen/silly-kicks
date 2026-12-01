@@ -1,202 +1,107 @@
-"""Resume + bundle-fidelity for the TF-48 SB acceptance harness (ADR-052).
+"""The TF-48 SB acceptance harness as an ADR-128 pipeline (refit 4.144.0), and its bundle encoder.
 
-This driver is the hardest case in the migration: one match produces SIX heterogeneous outputs
-(matched-shot rows, unmatched rows, a per-match report, sweep rows, a z-compare row, and the nested
-``--debug-shots`` kernel capture), so its shard carries a JSON BUNDLE rather than a tidy table. Two
-things therefore have to hold, and only the pair is evidence:
-
-* a second run does no work, and
-* the report it writes is IDENTICAL -- which is what proves the bundle lost none of the six.
-
-Its only other coverage is `tests/tracking/test_shot_goalmouth_sb_e2e.py`, which is `@e2e` and
-owner-token gated, i.e. it does not run here at all.
-"""
+One match produces SIX heterogeneous outputs (matched-shot rows, unmatched rows, a per-match report, sweep rows, a
+z-compare row, and the nested ``--debug-shots`` kernel capture), so a unit's result is ONE row carrying a JSON BUNDLE.
+Its sources: the staged Gradient Sports tracking corpus (frames, actions, and each unit's ``_home`` match date and
+team names), the staged StatsBomb open-data snapshot (the WC2022 matches and their shot events) and, for
+``--z-compare``, the raw Gradient Sports tracking files. The owner-gated acceptance floors stay in
+`tests/tracking/test_shot_goalmouth_sb_e2e.py`."""
 
 from __future__ import annotations
 
 import json
-import sys
-import types
 
 import numpy as np
 import pandas as pd
 import pytest
 
 import scripts.validate_shot_goalmouth_sb as sbmod
-from tests.tracking._goal_map_helpers import goal_map_for
-
-_HOME_TEAM, _AWAY_TEAM = "A", "B"
 
 
-def _sb_events() -> pd.DataFrame:
-    gk = [{"teammate": False, "position": {"name": "Goalkeeper"}, "location": [118.0, 43.0]}]
-    return pd.DataFrame(
+def test_sb_shots_frame_flattens_the_shots_as_statsbombpy_did():
+    gk = {"teammate": False, "position": {"id": 1, "name": "Goalkeeper"}, "location": [118, 41]}
+    events = [
+        {"type": {"id": 30, "name": "Pass"}, "period": 1, "minute": 1, "second": 2},
         {
-            "type": ["Shot", "Shot"],
-            "period": [1, 1],
-            "minute": [10, 20],
-            "second": [0, 0],
-            "team": ["Alpha", "Beta"],
-            "shot_outcome": ["Goal", "Saved"],
-            "shot_end_location": [[120.0, 36.0, 1.2], [120.0, 44.0, 0.9]],
-            "shot_freeze_frame": [gk, gk],
-        }
-    )
-
-
-def _enriched(spadlconfig) -> pd.DataFrame:
-    """Two shot actions whose clocks line up with the stub SB events.
-
-    The `pd.NA` on-target verdict is deliberate: it is the one value whose shard encoding is not
-    obvious, and the harness asks `pd.isna` about it downstream.
-    """
-    shot = spadlconfig.actiontype_id["shot"]
-    return pd.DataFrame(
-        {
-            "game_id": ["g", "g"],
-            "action_id": [1, 2],
-            "type_id": [shot, shot],
-            "type_name": ["shot", "shot"],
-            "result_name": ["success", "fail"],
-            "period_id": [1, 1],
-            "team_id": [_HOME_TEAM, _AWAY_TEAM],
-            "time_seconds": [600.0, 1200.0],
-            "start_x": [95.0, 90.0],
-            "start_y": [30.0, 40.0],
-            "shot_crossing_source": ["observed", "observed"],
-            "shot_fit_end_reason": ["plane_straddle", "window_cap"],
-            "shot_z_profile": ["airborne", "rolling"],
-            "shot_crossing_y": [33.0, 36.0],
-            "shot_crossing_z": [1.1, 0.8],
-            "shot_on_target_derived": pd.array([True, pd.NA], dtype="boolean"),
-        }
-    )
-
-
-def _frames() -> pd.DataFrame:
-    return pd.DataFrame(
-        {
-            "game_id": ["g"] * 6,
-            "period_id": [1] * 6,
-            "frame_id": [1, 2, 3, 4, 5, 6],
-            "time_seconds": [600.0, 600.0, 1200.0, 1200.0, 600.0, 1200.0],
-            "team_id": [_HOME_TEAM, _AWAY_TEAM, _HOME_TEAM, _AWAY_TEAM, _HOME_TEAM, _AWAY_TEAM],
-            "is_goalkeeper": [True, True, True, True, False, False],
-            "is_ball": [False, False, False, False, True, True],
-            "x": [5.0, 100.0, 5.0, 100.0, 50.0, 60.0],
-            "y": [30.0, 38.0, 30.0, 38.0, 34.0, 34.0],
-            "z": [0.0, 0.0, 0.0, 0.0, 0.5, 0.5],
-        }
-    )
-
-
-@pytest.fixture()
-def stub_sb(monkeypatch):
-    """Stub both remote sources and the enrichment; count entries into the real per-match work."""
-    from silly_kicks.spadl import config as spadlconfig
-    from silly_kicks.tracking import _gk_geometry, _gk_resolve, features
-
-    entered: list[str] = []
-    enriched, frames = _enriched(spadlconfig), _frames()
-
-    fake = types.ModuleType("statsbombpy")
-    fake.sb = types.SimpleNamespace(  # type: ignore[attr-defined]
-        matches=lambda **_kw: pd.DataFrame(
-            {"home_team": ["Alpha", "Gamma"], "away_team": ["Beta", "Delta"], "match_id": [7001, 7002]}
-        ),
-        events=lambda **_kw: _sb_events(),
-    )
-    monkeypatch.setitem(sys.modules, "statsbombpy", fake)
-
-    manifest = [
-        {"id": "1001", "date": "2022-11-21", "home": "Alpha", "away": "Beta"},
-        # Names that map to NO stub SB team, so this match exercises the zero-matched-shot path --
-        # its report and unmatched rows still have to survive the shard round trip.
-        {"id": "1002", "date": "2022-11-22", "home": "Gamma", "away": "Delta"},
+            "type": {"id": 16, "name": "Shot"},
+            "period": 2,
+            "minute": 55,
+            "second": 7,
+            "team": {"id": 102, "name": "Netherlands"},
+            "shot": {"outcome": {"id": 97, "name": "Goal"}, "end_location": [120.0, 38.5, 0.4], "freeze_frame": [gk]},
+        },
     ]
-    monkeypatch.setattr(sbmod, "_resolve_token", lambda *_a, **_k: "tok")
-    monkeypatch.setattr(sbmod, "_base_url", lambda *_a, **_k: "http://stub")
-    monkeypatch.setattr(sbmod, "_list_matches", lambda *_a, **_k: manifest)
-
-    from _fake_corpus import make_loaded, make_ref
-
-    def _add(actions, frames_arg, **_kw):
-        entered.append("enrich")
-        return enriched.copy()
-
-    # The refs+load source factory (Task 8.5): list refs OFFLINE, load one match at a time.
-    _refs = [make_ref("gradientsports", m["id"]) for m in manifest]
-
-    def _load(ref, **kw):
-        return make_loaded("gradientsports", ref.match_id, actions=enriched, frames=frames, home_team_id=_HOME_TEAM)
-
-    monkeypatch.setattr(sbmod, "pining_source", lambda *a, **kw: (_refs, _load))
-    monkeypatch.setattr(sbmod, "resolve_cache_dir", lambda c=None: c)
-    monkeypatch.setattr(features, "add_shot_goalmouth", _add)
-    # ADR-055: a GoalMap, not a plain dict -- and built through `goal_map_for`, which keys via
-    # `GoalMap._key`. A hand-written `{("g", 1, _HOME_TEAM): 0.0}` would be keyed on RAW
-    # tuples while every accessor canonicalizes its lookup, so the stub would miss on every
-    # call and the harness would silently score NaN instead of failing.
-    monkeypatch.setattr(
-        _gk_resolve,
-        "resolve_defended_goals",
-        lambda _f: goal_map_for({_HOME_TEAM: 0.0, _AWAY_TEAM: 105.0}, game_id="g", period_id=1),
+    shots = sbmod.sb_shots_frame(events)
+    assert len(shots) == 1
+    row = shots.iloc[0]
+    assert (row["type"], row["period"], row["minute"], row["second"], row["team"], row["shot_outcome"]) == (
+        "Shot",
+        2,
+        55,
+        7,
+        "Netherlands",
+        "Goal",
     )
-    monkeypatch.setattr(_gk_geometry, "_truthy_bool", lambda s: s.astype(bool))
-    return entered
+    assert row["shot_end_location"] == [120.0, 38.5, 0.4]
+    assert sbmod._extract_sb_gk_y(row) == 41.0  # the freeze frame keeps its nested dicts
 
 
-def _run(tmp_path, stub, **kw) -> dict:
-    return sbmod.run("all", str(tmp_path / "report.json"), None, None, **kw)
+def test_the_gs_manifest_is_the_staged_home_records(tmp_path):
+    from scripts._toy_corpora import GOALMOUTH_TOY_MATCHES, _goalmouth_toy
+
+    _goalmouth_toy(tmp_path)
+    manifest = sbmod.gs_manifest(tmp_path, "toygm")
+    assert manifest == [
+        {"id": mid, "date": d, "home": h, "away": a} for mid, (d, h, a, *_rest) in GOALMOUTH_TOY_MATCHES.items()
+    ]
+    pilot, holdout = sbmod._pilot_holdout_split(manifest)
+    assert sorted(pilot + holdout) == sorted(GOALMOUTH_TOY_MATCHES)
 
 
-def test_sb_harness_second_run_does_NO_work(tmp_path, stub_sb):
-    _run(tmp_path, stub_sb)
-    first = len(stub_sb)
-    assert first >= 2, "the first run should have enriched both matches"
+def test_a_staged_unit_without_its_match_meta_is_refused(tmp_path):
+    from scripts._toy_corpora import _goalmouth_toy
 
-    _run(tmp_path, stub_sb)
-
-    assert len(stub_sb) == first, "the second run re-entered the enrichment"
-
-
-def test_sb_harness_resumed_report_is_IDENTICAL(tmp_path, stub_sb):
-    """The bundle-fidelity assertion. Every one of the six per-match outputs reaches the report
-    through the shard, so an equal report is the statement that none of them was dropped."""
-    before = _run(tmp_path, stub_sb, sweep=True)
-    after = _run(tmp_path, stub_sb, sweep=True)
-
-    assert json.dumps(after, sort_keys=True, default=str) == json.dumps(before, sort_keys=True, default=str)
-    # ...and non-vacuously so: the report actually carries the side outputs being claimed.
-    assert before["per_match_reports"] and before["sweep"] and before["unmatched"]
-    assert before["n_matched"] > 0
+    _goalmouth_toy(tmp_path)
+    rec = tmp_path / "toygm" / "_home" / "gradientsports__9001.json"
+    rec.write_text(json.dumps({"home_team_id": "101"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="match date and team names"):
+        sbmod.gs_manifest(tmp_path, "toygm")
 
 
-def test_the_sb_resume_oracle_would_CATCH_a_lost_resume(tmp_path, stub_sb):
-    """Without this, a green oracle is indistinguishable from one that never sharded anything."""
-    _run(tmp_path, stub_sb)
-    first = len(stub_sb)
-    for shard in (tmp_path / "report_shards").rglob("*.parquet"):
-        shard.unlink()
+def _run(tmp_path, *extra, store="s"):
+    from scripts._toy_corpora import TOY_PARAMS, toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
+    from tests.scripts._stage_harness import export, run_in_process
 
-    _run(tmp_path, stub_sb)
+    pipe = sbmod.PIPELINE
+    with preserved_open_data_paths(), toy_session(pipe.module, tmp_path / "data") as (data, env):
+        with pytest.MonkeyPatch.context() as mp:
+            for k, v in env.items():
+                mp.setenv(k, v)
+            ctx = run_in_process(pipe, [*TOY_PARAMS[pipe.module], *extra], store=tmp_path / store, data_root=data)
+            out = export(ctx, tmp_path / f"out_{store}_{len(extra)}")
+    return json.loads((out / "shot_goalmouth_sb_report.json").read_text(encoding="utf-8"))
 
-    assert len(stub_sb) > first, "the oracle cannot detect a lost resume -- it is vacuous"
+
+def test_the_pipeline_matches_every_toy_shot(tmp_path):
+    pytest.importorskip("statsbombpy")
+    report = _run(tmp_path)
+    assert report["n_matched"] == 10 and report["n_unmatched"] == 0
+    assert {"Goal", "Saved", "Off T"} <= set(report["sb_vocab_observed"])
+    assert report["handedness_sign"] in (1, -1) and report["goals"]["n"] > 0
+    assert sorted(report["per_match_reports"]) == ["9001", "9002"]
+    assert report["run_commit"]
 
 
-def test_an_optional_PASS_is_declared_so_it_cannot_reuse_a_pass_that_skipped_it(tmp_path, stub_sb):
-    """`--sweep` / `--debug-shots` / `--tracking-limit` ADD records to the bundle. If they were not
-    declared inputs, a `--sweep` run over a directory built without it would skip every match and
-    report an EMPTY sweep -- a measurement that never ran, indistinguishable from one that found
-    nothing."""
-    plain = _run(tmp_path, stub_sb)
-    assert plain["sweep"] == []
-    entered_after_plain = len(stub_sb)
-
-    swept = _run(tmp_path, stub_sb, sweep=True)
-
-    assert len(stub_sb) > entered_after_plain, "the sweep run reused the non-sweep shards"
-    assert swept["sweep"], "and it produced no sweep rows"
+def test_an_optional_pass_is_part_of_the_unit_identity(tmp_path):
+    """``--sweep`` / ``--debug-shots`` / ``--z-compare`` / ``--tracking-limit`` ADD records to the bundle, so each is
+    a parameter of the match stage: a ``--sweep`` run over a store built without it re-runs every match and reports
+    the sweep, never an empty one."""
+    st = next(s for s in sbmod.PIPELINE.stages if s.name == "matches")
+    assert {"sweep", "z_compare", "debug_shots", "tracking_limit"} <= set(st.params)
+    pytest.importorskip("statsbombpy")
+    assert _run(tmp_path)["sweep"] == []
+    assert _run(tmp_path, "--sweep")["sweep"], "the sweep run reused the units built without it"
 
 
 def test_the_shard_encoder_preserves_a_MISSING_on_target_verdict():

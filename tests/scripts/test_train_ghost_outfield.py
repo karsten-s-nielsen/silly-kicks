@@ -222,7 +222,7 @@ def test_publish_verify_only_and_contract_refusal(tmp_path):
     GhostOutfieldModel(n_estimators=15, max_depth=3).fit(frames, None, home_team_id=1).save(art)
 
     # --verify-only: loads + verifies (SHA/chirality/contract), no upload, no network.
-    publish_main(["--artifact-dir", str(art), "--verify-only"])
+    publish_main(["--artifact-dir", str(art), "--verify-only", "--tag", "release-test"])
 
     # Contract-less artifact is REFUSED (the 4.94.0-class re-break of from_hub).
     meta = json.loads((art / "metadata.json").read_text())
@@ -230,7 +230,7 @@ def test_publish_verify_only_and_contract_refusal(tmp_path):
     with open(art / "metadata.json", "w", newline="\n") as f:
         json.dump(meta, f, indent=2)
     with pytest.raises(SystemExit):
-        publish_main(["--artifact-dir", str(art), "--verify-only"])
+        publish_main(["--artifact-dir", str(art), "--verify-only", "--tag", "release-test"])
 
 
 def test_real_publish_requires_a_model_card(tmp_path):
@@ -244,11 +244,20 @@ def test_real_publish_requires_a_model_card(tmp_path):
     GhostOutfieldModel(n_estimators=15, max_depth=3).fit(frames, None, home_team_id=1).save(art)
     # no --model-card -> refuse (before network)
     with pytest.raises(SystemExit, match="model-card"):
-        publish_main(["--artifact-dir", str(art), "--repo-id", "silly-kicks/x"])
+        publish_main(["--artifact-dir", str(art), "--repo-id", "silly-kicks/x", "--tag", "release-test"])
     # a non-existent card -> refuse (before network)
     with pytest.raises(SystemExit, match="does not exist"):
         publish_main(
-            ["--artifact-dir", str(art), "--repo-id", "silly-kicks/x", "--model-card", str(tmp_path / "nope.md")]
+            [
+                "--artifact-dir",
+                str(art),
+                "--repo-id",
+                "silly-kicks/x",
+                "--model-card",
+                str(tmp_path / "nope.md"),
+                "--tag",
+                "release-test",
+            ]
         )
 
 

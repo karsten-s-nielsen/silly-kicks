@@ -15,9 +15,11 @@ See NOTICE for full bibliographic citations.
 from __future__ import annotations
 
 import ast
+import bisect
 import dataclasses
 import hashlib
 import json
+import math
 import os
 import warnings
 from collections.abc import Callable
@@ -29,13 +31,17 @@ import pandas as pd
 from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
-from silly_kicks.id_compat import ids_match, same_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import SHOOTOUT_PERIOD, goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.spadl.schema import is_order_only
 
 from . import _geometry as _geo
 from . import _provider_visibility as _pv
 from ._ball_carrier import DEFAULT_CARRIER_PARAMS, infer_ball_carrier
+from ._feature_contract import REVISION_CONTRACT_KEYS
 from ._gk_resolve import GoalMap, resolve_defended_goals
+from ._hub_pins import HubPin, snapshot_pinned
 from ._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -259,6 +265,24 @@ class GhostGkDensity:
 # ---------------------------------------------------------------------------
 # Errors + constants
 # ---------------------------------------------------------------------------
+
+
+#: The Hub pins of this release (refit 4.144.0): repository -> its revision and the sha256 of its
+#: LF-normalized SHA256SUMS. A default `from_hub` load takes the pin; the release sets its tags with the model commit.
+_HUB_PINS: dict[str, HubPin] = {
+    "silly-kicks/ghost-gk-sweeper-position-only-v1": HubPin(
+        revision="cde88224cd226610ddef5f36ea560e709350d2c7",
+        sums_sha256="f36a73a30d5e7e9f1500f7887cc80655e8a05dff2123762c0de3a4ef83e07cdf",
+    ),
+    "silly-kicks/ghost-gk-sweeper-v1": HubPin(
+        revision="ad077025d46dbdc2494ff84aa257bf207e516cbd",
+        sums_sha256="3616e01dd85c818d144f49b9af8d4014728583004638d6ffc379b0e500d23ad9",
+    ),
+    "silly-kicks/ghost-gk-v1": HubPin(
+        revision="9ab55acf17b71486470d7cb6e6a149dfbf5d66a6",
+        sums_sha256="f302a7c0b0904a160385dc2aeb4b86401bc757e6509b18367f1a6a78ca447004",
+    ),
+}
 
 
 class IntegrityError(Exception):
@@ -528,169 +552,173 @@ GHOST_GK_FEATURE_NAMES_POSITION_ONLY = [f for f in GHOST_GK_FEATURE_NAMES if f n
 # ---------------------------------------------------------------------------
 
 
+#: One score change of a match: ``(period_id, time_seconds)`` from which ``home - away`` holds.
+_ScoreChanges = tuple[list[tuple[int, float]], list[float]]
+
+
+def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str, teams: np.ndarray) -> _ScoreChanges:
+    """The score changes of one match from its goal rows (the library rule, ``spadl/_goals.py``).
+
+    A goal is a successful shot, penalty or direct free kick; an own goal, of any type, counts for the other team of
+    the two-team table. A shoot-out row (period 5) is no goal. Team ids match through ``ids_match`` (ADR-019): a naive
+    ``str(t) == str(home_team_id)`` renders a float-backed id as "366.0" against "366", so every goal would fall to the
+    away side (a four-goal swing on a 3-goal fixture, measured).
+    """
+    own = owngoal_mask(match).to_numpy(dtype=bool)
+    # a shoot-out kick, or a row with no period, does not change the match score (`in_match_mask`, ADR-135)
+    scored = (goal_mask(match).to_numpy(dtype=bool) | own) & in_match_mask(match)
+    if not scored.any():
+        return [], []
+    goals = match.loc[scored, ["period_id", "time_seconds", "team_id"]].assign(_own=own[scored])
+    goals = goals.sort_values(["period_id", "time_seconds"], kind="mergesort")
+    scoring = goals["team_id"].copy()
+    if goals["_own"].any() and len(teams) == 2:
+        flip = {teams[0]: teams[1], teams[1]: teams[0]}
+        scoring.loc[goals["_own"].to_numpy()] = goals.loc[goals["_own"].to_numpy(), "team_id"].map(flip)
+    is_home = ids_match(scoring, home_team_id).to_numpy(dtype=bool)
+    diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
+    keys = list(zip(goals["period_id"].astype(int).tolist(), goals["time_seconds"].astype(float).tolist(), strict=True))
+    return keys, diffs.tolist()
+
+
+def _running_score_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreChanges | None:
+    """The score changes of one SkillCorner match from its running score (spec r15 section 4.15).
+
+    Reads ``team_score`` / ``opponent_team_score`` on the native rows outside period 5, where the row team is the
+    event team, and takes each value to the home or the away side by ``ids_match``. ``None`` when a value is missing
+    or a side's score ever decreases (from 0-0): the match then uses the goal rows; the two sources are never added.
+
+    The effect rule: a new score takes effect at the row time of the native row AFTER the first native row that shows
+    it. A SkillCorner row time is the possession's end, and the higher score first shows at the scoring possession
+    (1,325 of 2,358 measured goals), at the kick-off possession (1,029) or two possessions early (4); the effect lies
+    64.0 / 83.9 / 127.2 s (quantiles 0.1 / 0.5 / 0.9) after the scoring possession's end and 0.0 / 1.5 / 6.2 s after
+    the kick-off reception (``sc_score_lag.py``). A period-5 frame takes the score of the last native row before it.
+    """
+    keep = (match["action_provenance"] == "native").to_numpy(dtype=bool) & in_match_mask(match)
+    native = match.loc[keep].sort_values(["period_id", "time_seconds"], kind="mergesort")
+    if native.empty:
+        return None
+    own_score = pd.to_numeric(native["team_score"], errors="coerce").to_numpy(dtype=np.float64, na_value=np.nan)
+    opp_score = pd.to_numeric(native["opponent_team_score"], errors="coerce").to_numpy(
+        dtype=np.float64, na_value=np.nan
+    )
+    if not (np.isfinite(own_score).all() and np.isfinite(opp_score).all()):
+        return None
+    is_home = ids_match(native["team_id"], home_team_id).to_numpy(dtype=bool)
+    home = np.where(is_home, own_score, opp_score)
+    away = np.where(is_home, opp_score, own_score)
+    prev_home = np.r_[0.0, home[:-1]]
+    prev_away = np.r_[0.0, away[:-1]]
+    if (home < prev_home).any() or (away < prev_away).any():
+        return None
+    rows = list(
+        zip(native["period_id"].astype(int).tolist(), native["time_seconds"].astype(float).tolist(), strict=True)
+    )
+    keys: list[tuple[int, float]] = []
+    diffs: list[float] = []
+    for i in np.flatnonzero((home != prev_home) | (away != prev_away)):
+        if i + 1 < len(rows):
+            keys.append(rows[i + 1])
+            diffs.append(float(home[i] - away[i]))
+    keys.append((SHOOTOUT_PERIOD, -math.inf))
+    diffs.append(float(home[-1] - away[-1]))
+    return keys, diffs
+
+
 def _build_score_lookup(
     actions: pd.DataFrame,
     home_team_id: int | str,
-) -> Callable[[Any, float], float]:
-    """Build (game_id, time_seconds) -> score_diff callback (home perspective).
+) -> Callable[[Any, int, float], float]:
+    """Build the ``(game_id, period_id, time_seconds) -> score_diff`` callback (home perspective).
 
-    Returns home_score - away_score at the queried time. The **caller**
-    must negate for away-team GKs.
+    Returns home score minus away score at that moment of the match: a goal of an earlier period counts, one of the
+    same period counts from its time, one of a later period does not (spec r15 section 4.11). The **caller**
+    must negate for away-team GKs. An unknown game scores 0.
 
-    Own goals (result_name == "owngoal") are attributed to the opponent
-    of the acting team.
+    Two sources per match, never added:
 
-    Note: Uses str() comparison internally for team ID matching.
-    Assumes actions and frames share team ID type from the same provider
-    (always true in practice --- both come from the same kloppy/converter
-    pipeline). If actions have int team_id=1 and caller passes
-    home_team_id="001", str(1) != "001" would mismatch.
+    - the SkillCorner running score (``team_score`` / ``opponent_team_score`` with ``action_provenance``), by the
+      effect rule of :func:`_running_score_changes`;
+    - else the goal rows of the library rule (``goal_mask`` / ``owngoal_mask``). A shoot-out row (period 5) is
+      no goal, so a period-5 frame takes the score at the end of period 4.
 
     Examples
     --------
     Build the score-differential lookup for a match and query it::
 
         fn = _build_score_lookup(actions, home_team_id=1)
-        fn("100", 30.0)  # e.g. 1.0
+        fn("100", 2, 30.0)  # e.g. 1.0
     """
+    has_running = {"team_score", "opponent_team_score", "action_provenance"} <= set(actions.columns)
+    teams = actions["team_id"].dropna().unique()  # a null-actor row (team NaN) is no team of the own-goal flip
+    lookup: dict[str, _ScoreChanges] = {}
+    for gid, match in actions.groupby(canonical_id_series(actions["game_id"]).to_numpy(), sort=False):
+        changes = _running_score_changes(match, home_team_id) if has_running else None
+        lookup[str(gid)] = changes if changes is not None else _goal_row_changes(match, home_team_id, teams)
 
-    # Resolve type/result columns (supports both ID and name DataFrames)
-    if "type_name" in actions.columns:
-        shots = actions[actions["type_name"] == "shot"].copy()
-    else:
-        shot_id = spadlconfig.actiontype_id["shot"]
-        shots = actions[actions["type_id"] == shot_id].copy()
-
-    if "result_name" in actions.columns:
-        goals = shots[shots["result_name"].isin(["success", "owngoal"])].copy()
-    else:
-        success_id = spadlconfig.result_id["success"]
-        owngoal_id = spadlconfig.result_id["owngoal"]
-        goals = shots[shots["result_id"].isin([success_id, owngoal_id])].copy()
-
-    if len(goals) == 0:
-
-        def _zero(_game_id: Any, _time_s: float) -> float:
+    def _score(game_id: Any, period_id: int, time_s: float) -> float:
+        key = canonical_id(game_id)
+        changes = lookup.get(key) if isinstance(key, str) else None  # a missing game id scores 0
+        if changes is None:
             return 0.0
-
-        return _zero
-
-    # Flip own-goal team attribution
-    if "result_name" in goals.columns:
-        is_own = goals["result_name"] == "owngoal"
-    else:
-        is_own = goals["result_id"] == spadlconfig.result_id["owngoal"]
-
-    # For own goals, the scoring team is the OPPONENT of the actor
-    goals = goals.copy()
-    goals["_scoring_team"] = goals["team_id"].copy()
-    if is_own.any():
-        all_teams = actions["team_id"].unique()
-        if len(all_teams) == 2:
-            team_a, team_b = all_teams[0], all_teams[1]
-            flip_map = {team_a: team_b, team_b: team_a}
-            goals.loc[is_own, "_scoring_team"] = goals.loc[is_own, "team_id"].map(flip_map)
-
-    goals = goals.sort_values(["game_id", "time_seconds"]).reset_index(drop=True)
-
-    # Build per-game cumulative score arrays.
-    #
-    # `is_home` MUST route through the ADR-019 seam, not a naive `str(t) == str(home_team_id)`:
-    # the latter renders a float-backed id as "366.0" against a scalar "366", so EVERY goal
-    # falls to the away side. Measured on a 3-goal fixture (2 home, 1 away) with a float64
-    # `team_id`: score_diff came back -3 instead of +1. That feeds `score_diff`, one of the 26
-    # ghost-GK features, so the error is a four-goal swing on a trained-model input rather than
-    # a rounding nuisance. `ids_match` is vectorized, so this is also cheaper than the
-    # per-element Python loop it replaces.
-    _lookup: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    for gid, grp in goals.groupby("game_id"):
-        times = np.asarray(grp["time_seconds"].values, dtype=np.float64)
-        is_home = ids_match(grp["_scoring_team"], home_team_id).to_numpy()
-        home_cum = np.cumsum(is_home.astype(np.float64))
-        away_cum = np.cumsum((~is_home).astype(np.float64))
-        diffs = home_cum - away_cum
-        _lookup[str(gid)] = (times, diffs)
-
-    def _score(game_id: Any, time_s: float) -> float:
-        key = str(game_id)
-        if key not in _lookup:
-            return 0.0
-        times, diffs = _lookup[key]
-        idx = int(np.searchsorted(times, time_s, side="right")) - 1
-        if idx < 0:
-            return 0.0
-        return float(diffs[idx])
+        keys, diffs = changes
+        i = bisect.bisect_right(keys, (int(period_id), float(time_s)))
+        return diffs[i - 1] if i > 0 else 0.0
 
     return _score
 
 
+#: Set-piece types of the phase (throw_in excluded: it does not alter GK positioning expectations).
+_PHASE_SET_PIECES = ("freekick_crossed", "freekick_short", "corner_crossed", "corner_short")
+
+
 def _build_phase_lookup(
     actions: pd.DataFrame,
-) -> Callable[[Any, float], int]:
-    """Build (game_id, time_seconds) -> phase callback.
+) -> Callable[[Any, int, float], int]:
+    """Build the ``(game_id, period_id, time_seconds) -> phase`` callback.
 
-    Returns 0 (open_play), 1 (set_piece), or 2 (goal_kick).
-    A set-piece phase decays to open play after _SET_PIECE_DECAY_SECONDS.
-    throw_in is excluded --- does not alter GK positioning expectations.
+    Returns 0 (open_play), 1 (set_piece), or 2 (goal_kick). A set-piece row opens a window that decays to open play
+    after _SET_PIECE_DECAY_SECONDS, inside its own period only (spec r15 section 4.11); the next set-piece row of
+    the period ends it. throw_in is excluded --- it does not alter GK positioning expectations. An ``"order_only"`` row
+    (``is_order_only``: its time keeps the row order only) opens no window and ends none (section 5.2); a table
+    without ``time_source`` keeps every row.
 
     Examples
     --------
     Build the phase lookup for a match and query it::
 
         fn = _build_phase_lookup(actions)
-        fn("100", 33.0)  # e.g. 1 (set_piece)
+        fn("100", 1, 33.0)  # e.g. 1 (set_piece)
     """
-
-    # Set-piece types (excluding throw_in per spec)
-    _SP_TYPES = {"freekick_crossed", "freekick_short", "corner_crossed", "corner_short"}
-    _GK_TYPE = "goalkick"
-
-    # Resolve type column
-    if "type_name" in actions.columns:
-        sp_mask = actions["type_name"].isin(_SP_TYPES | {_GK_TYPE})
-        sp = actions[sp_mask].copy()
-        if len(sp) > 0:
-            sp["_phase_code"] = sp["type_name"].apply(lambda t: 2 if t == _GK_TYPE else 1)
-        else:
-            sp["_phase_code"] = pd.Series(dtype=int)
+    goal_kick = "goalkick"
+    kept = actions.loc[~is_order_only(actions)]
+    if "type_name" in kept.columns:
+        types = kept["type_name"].to_numpy(dtype=object)
+        is_gk = types == goal_kick
+        is_sp = np.isin(types, _PHASE_SET_PIECES)
     else:
-        sp_ids = {spadlconfig.actiontype_id[t] for t in _SP_TYPES if t in spadlconfig.actiontype_id}
-        gk_id = spadlconfig.actiontype_id.get(_GK_TYPE)
-        if gk_id is not None:
-            sp_ids.add(gk_id)
-        sp = actions[actions["type_id"].isin(sp_ids)].copy()
-        if len(sp) > 0:
-            sp["_phase_code"] = sp["type_id"].apply(lambda tid: 2 if tid == gk_id else 1)
-        else:
-            sp["_phase_code"] = pd.Series(dtype=int)
+        type_ids = kept["type_id"].to_numpy()
+        is_gk = type_ids == spadlconfig.actiontype_id[goal_kick]
+        is_sp = np.isin(type_ids, [spadlconfig.actiontype_id[t] for t in _PHASE_SET_PIECES])
+    codes = np.where(is_gk, 2, np.where(is_sp, 1, 0))
+    sp = kept.loc[codes > 0, ["game_id", "period_id", "time_seconds"]].assign(_code=codes[codes > 0])
+    sp = sp.assign(_game=canonical_id_series(sp["game_id"]).to_numpy())
+    sp = sp.sort_values(["_game", "period_id", "time_seconds"], kind="mergesort")
+    lookup: dict[tuple[str, int], tuple[np.ndarray, np.ndarray]] = {}
+    for (gid, pid), grp in sp.groupby(["_game", "period_id"], sort=False):
+        times = grp["time_seconds"].to_numpy(dtype=np.float64)
+        lookup[(str(gid), int(np.asarray(pid).item()))] = (times, grp["_code"].to_numpy(dtype=np.int64))
 
-    if len(sp) == 0:
-
-        def _open(_game_id: Any, _time_s: float) -> int:
+    def _phase(game_id: Any, period_id: int, time_s: float) -> int:
+        key = canonical_id(game_id)
+        entry = lookup.get((key, int(period_id))) if isinstance(key, str) else None
+        if entry is None:
             return 0
-
-        return _open
-
-    sp = sp.sort_values(["game_id", "time_seconds"]).reset_index(drop=True)
-
-    _lookup: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    for gid, grp in sp.groupby("game_id"):
-        times = np.asarray(grp["time_seconds"].values, dtype=np.float64)
-        codes = np.asarray(grp["_phase_code"].values, dtype=np.int64)
-        _lookup[str(gid)] = (times, codes)
-
-    def _phase(game_id: Any, time_s: float) -> int:
-        key = str(game_id)
-        if key not in _lookup:
-            return 0
-        times, codes = _lookup[key]
+        times, phase_codes = entry
         idx = int(np.searchsorted(times, time_s, side="right")) - 1
-        if idx < 0:
+        if idx < 0 or time_s - times[idx] > _SET_PIECE_DECAY_SECONDS:
             return 0
-        elapsed = time_s - times[idx]
-        if elapsed > _SET_PIECE_DECAY_SECONDS:
-            return 0
-        return int(codes[idx])
+        return int(phase_codes[idx])
 
     return _phase
 
@@ -698,6 +726,176 @@ def _build_phase_lookup(
 # ---------------------------------------------------------------------------
 # Feature engineering
 # ---------------------------------------------------------------------------
+
+
+def _value_range(values: np.ndarray) -> float:
+    """``max - min`` of ``values`` skipping NaN, in their own dtype (pandas ``Series.max() - Series.min()``)."""
+    if values.dtype.kind == "f":
+        if np.isnan(values).all():
+            return np.nan
+        return float(np.nanmax(values) - np.nanmin(values))
+    s = pd.Series(values)
+    return float(s.max() - s.min())
+
+
+def _ghost_feature_row(
+    *,
+    xs: np.ndarray,
+    ys: np.ndarray,
+    vxs: np.ndarray | None,
+    vys: np.ndarray | None,
+    is_ball: np.ndarray,
+    is_gk: np.ndarray,
+    is_gk_team: np.ndarray,
+    period0: Any,
+    time0: Any,
+    goal_x: float,
+    score_diff: float,
+    phase: int,
+    ball_carrier_team_id: Any,
+    gk_team_id: Any,
+    prev_defensive_line_x: float | None,
+    prev_defending_centroid_x: float | None,
+    dt: float,
+) -> list:
+    """The 26 ghost-GK feature values of ONE frame, in ``GHOST_GK_FEATURE_NAMES`` order: the one computation behind
+    ``extract_ghost_gk_features`` and the batch build (refit spec 5.3). The arrays are the frame's rows in frame order,
+    ``xs``/``ys`` in their stored dtype; the masks are boolean (``is_gk_team``: ``ids_match`` of the row's team with
+    the keeper's). ``time0`` is None when the frames carry no ``time_seconds``."""
+    # --- Coordinate transform (ADR-089 both-axes; helpers are module-level, shared with serve) ---
+    flip = goal_x > 50.0
+
+    # --- Ball: the frame's first ball row ---
+    ball_pos = np.flatnonzero(is_ball)
+    if len(ball_pos) > 0:
+        i = ball_pos[0]
+        bx_raw = float(xs[i])
+        by_raw = float(ys[i])
+        bvx_raw = float(vxs[i]) if vxs is not None else np.nan
+        bvy_raw = float(vys[i]) if vys is not None else np.nan
+    else:
+        bx_raw = by_raw = bvx_raw = bvy_raw = np.nan
+
+    ball_x = _to_gr_x(bx_raw, flip)
+    ball_y = _to_gr_y(by_raw, flip)
+    ball_vx = _to_gr_vx(bvx_raw, flip)
+    ball_vy = _to_gr_vy(bvy_raw, flip)
+    ball_speed = float(np.sqrt(bvx_raw**2 + bvy_raw**2)) if not np.isnan(bvx_raw) else np.nan
+    ball_dist = float(np.sqrt(ball_x**2 + (ball_y - _GOAL_Y) ** 2)) if not np.isnan(ball_x) else np.nan
+
+    # --- Player splits (the attacking split is `~ids_match`: an NA-team player is attacking, as before) ---
+    players = ~is_ball
+    defending = players & is_gk_team & ~is_gk
+    attacking = players & ~is_gk_team & ~is_gk
+    gk_rows = players & is_gk_team & is_gk
+    n_def, n_atk = int(defending.sum()), int(attacking.sum())
+    if n_def > 0:
+        def_x64 = xs[defending].astype(np.float64)
+        def_xs = (_FIELD_LENGTH - def_x64) if flip else def_x64
+        def_y64 = ys[defending].astype(np.float64)
+        def_ys = (_FIELD_WIDTH - def_y64) if flip else def_y64
+    if n_atk > 0:
+        atk_x64 = xs[attacking].astype(np.float64)
+        atk_y64 = ys[attacking].astype(np.float64)
+        atk_xs = (_FIELD_LENGTH - atk_x64) if flip else atk_x64
+        atk_ys = (_FIELD_WIDTH - atk_y64) if flip else atk_y64
+
+    # --- Defensive line ---
+    if n_def > 0:
+        sorted_xs = np.sort(def_xs)
+        n_back = min(4, len(sorted_xs))
+        defensive_line_x = float(np.median(sorted_xs[:n_back]))
+        deepest_defender_x = float(sorted_xs[0])
+        defensive_line_width = _value_range(ys[defending])
+    else:
+        defensive_line_x = deepest_defender_x = defensive_line_width = np.nan
+
+    if gk_rows.any() and not np.isnan(defensive_line_x):
+        gk_x_gr = _to_gr_x(float(xs[np.flatnonzero(gk_rows)[0]]), flip)
+        defensive_line_depth = abs(defensive_line_x - gk_x_gr)
+    else:
+        defensive_line_depth = np.nan
+
+    # --- Attacking players ---
+    if n_atk > 0:
+        nearest_atk_x = float(np.min(atk_xs))
+        atk_cx = float(np.mean(atk_xs))
+        atk_cy = float(np.mean(atk_ys))
+        # atk_xs/atk_ys are goal-relative (both axes, ADR-089), which is what the helper expects.
+        in_box = _geo.in_penalty_area_goal_relative_array(atk_xs, atk_ys)
+        attackers_in_box = int(np.sum(in_box))
+    else:
+        nearest_atk_x = atk_cx = atk_cy = np.nan
+        attackers_in_box = 0
+
+    # --- Defenders behind ball ---
+    defenders_behind_ball = int(np.sum(def_xs < ball_x)) if n_def > 0 and not np.isnan(ball_x) else 0
+
+    # --- Spatial geometry ---
+    ball_to_goal_angle = float(np.arctan2(ball_y - _GOAL_Y, ball_x)) if not np.isnan(ball_x) else np.nan
+
+    if n_atk > 0 and not np.isnan(ball_x):
+        dists = np.sqrt((atk_xs - ball_x) ** 2 + (atk_ys - ball_y) ** 2)
+        ball_to_nearest_atk = float(np.min(dists))
+    else:
+        ball_to_nearest_atk = np.nan
+
+    if n_def >= 3:
+        coords = np.column_stack([def_xs, def_ys])
+        try:
+            hull = ConvexHull(coords)
+            compactness = float(hull.volume)
+        except QhullError:
+            compactness = np.nan
+    else:
+        compactness = np.nan
+
+    ball_in_own_half = 1.0 if (not np.isnan(ball_x) and ball_x < _FIELD_LENGTH / 2) else 0.0
+    # ADR-019 scalar-vs-scalar seam: `same_id` returns False for None/pd.NA/NaN on either side.
+    team_in_poss = 1.0 if same_id(ball_carrier_team_id, gk_team_id) else 0.0
+    period_clamped = min(int(period0), 2)
+    time_s = float(time0) if time0 is not None else 0.0
+
+    # --- Velocity (actual dt from consecutive frames) ---
+    if prev_defensive_line_x is not None and not np.isnan(defensive_line_x):
+        def_line_speed = (defensive_line_x - prev_defensive_line_x) / dt
+    else:
+        def_line_speed = np.nan
+
+    if prev_defending_centroid_x is not None and n_def > 0:
+        def_cx = float(np.mean(def_xs))
+        def_centroid_vx = (def_cx - prev_defending_centroid_x) / dt
+    else:
+        def_centroid_vx = np.nan
+
+    return [
+        ball_x,
+        ball_y,
+        ball_vx,
+        ball_vy,
+        ball_dist,
+        defensive_line_x,
+        defensive_line_depth,
+        defensive_line_width,
+        attackers_in_box,
+        nearest_atk_x,
+        atk_cx,
+        atk_cy,
+        defenders_behind_ball,
+        deepest_defender_x,
+        phase,
+        team_in_poss,
+        score_diff,
+        time_s,
+        period_clamped,
+        ball_to_goal_angle,
+        ball_to_nearest_atk,
+        compactness,
+        ball_in_own_half,
+        ball_speed,
+        def_line_speed,
+        def_centroid_vx,
+    ]
 
 
 def extract_ghost_gk_features(
@@ -762,158 +960,34 @@ def extract_ghost_gk_features(
         features = extract_ghost_gk_features(frame, gk_team_id=1, goal_x=0.0)
         features.shape  # (1, 26)
     """
-    # --- Coordinate transform (ADR-089 both-axes; helpers are module-level, shared with serve) ---
-    flip = goal_x > 50.0
-
-    # --- Ball ---
-    ball = frame_data[frame_data["is_ball"].astype(bool)]
-    if len(ball) > 0:
-        bx_raw = float(ball["x"].iloc[0])
-        by_raw = float(ball["y"].iloc[0])
-        bvx_raw = float(ball["vx"].iloc[0]) if "vx" in ball.columns else np.nan
-        bvy_raw = float(ball["vy"].iloc[0]) if "vy" in ball.columns else np.nan
-    else:
-        bx_raw = by_raw = bvx_raw = bvy_raw = np.nan
-
-    ball_x = _to_gr_x(bx_raw, flip)
-    ball_y = _to_gr_y(by_raw, flip)
-    ball_vx = _to_gr_vx(bvx_raw, flip)
-    ball_vy = _to_gr_vy(bvy_raw, flip)
-    ball_speed = float(np.sqrt(bvx_raw**2 + bvy_raw**2)) if not np.isnan(bvx_raw) else np.nan
-    ball_dist = float(np.sqrt(ball_x**2 + (ball_y - _GOAL_Y) ** 2)) if not np.isnan(ball_x) else np.nan
-
-    # --- Player splits ---
-    players = frame_data[~frame_data["is_ball"].astype(bool)]
-    # ADR-019: gk_team_id is a caller-supplied scalar and need NOT share the frames'
-    # team_id dtype (GS emits nullable Int64; sportec/kloppy carry object strings). A raw
-    # compare is silently all-False across dtypes -> an EMPTY defending split and a corrupt
-    # feature row rather than an error.
-    #
-    # The attacking split is `~ids_match`, NOT `ids_differ`: ids_differ requires BOTH sides
-    # present, so it would move an NA-team player out of `attacking` (where the original
-    # `!=` put it) into neither split. `~ids_match` reproduces the original NA semantics
-    # exactly -- for an NA player team_id AND for an NA gk_team_id.
-    _is_gk_team = ids_match(players["team_id"], gk_team_id)
-    _is_gk_flag = players["is_goalkeeper"].astype(bool)
-    defending = players[_is_gk_team & ~_is_gk_flag]
-    attacking = players[~_is_gk_team & ~_is_gk_flag]
-    gk_rows = players[_is_gk_team & _is_gk_flag]
-
-    # --- Defensive line ---
-    if len(defending) > 0:
-        def_xs = np.asarray(defending["x"].apply(lambda v: _to_gr_x(v, flip)).values)
-        sorted_xs = np.sort(def_xs)
-        n_back = min(4, len(sorted_xs))
-        defensive_line_x = float(np.median(sorted_xs[:n_back]))
-        deepest_defender_x = float(sorted_xs[0])
-        defensive_line_width = float(defending["y"].max() - defending["y"].min())
-    else:
-        defensive_line_x = deepest_defender_x = defensive_line_width = np.nan
-
-    if len(gk_rows) > 0 and not np.isnan(defensive_line_x):
-        gk_x_gr = _to_gr_x(float(gk_rows["x"].iloc[0]), flip)
-        defensive_line_depth = abs(defensive_line_x - gk_x_gr)
-    else:
-        defensive_line_depth = np.nan
-
-    # --- Attacking players ---
-    if len(attacking) > 0:
-        atk_xs = np.asarray(attacking["x"].apply(lambda v: _to_gr_x(v, flip)).values)
-        atk_ys = np.asarray(attacking["y"].apply(lambda v: _to_gr_y(v, flip)).values)
-        nearest_atk_x = float(np.min(atk_xs))
-        atk_cx = float(np.mean(atk_xs))
-        atk_cy = float(np.mean(atk_ys))
-        # atk_xs/atk_ys are goal-relative (both axes, ADR-089), which is what the helper expects.
-        in_box = _geo.in_penalty_area_goal_relative_array(atk_xs, atk_ys)
-        attackers_in_box = int(np.sum(in_box))
-    else:
-        nearest_atk_x = atk_cx = atk_cy = np.nan
-        attackers_in_box = 0
-
-    # --- Defenders behind ball ---
-    if len(defending) > 0 and not np.isnan(ball_x):
-        def_xs_arr = np.asarray(defending["x"].apply(lambda v: _to_gr_x(v, flip)).values)
-        defenders_behind_ball = int(np.sum(def_xs_arr < ball_x))
-    else:
-        defenders_behind_ball = 0
-
-    # --- Spatial geometry ---
-    ball_to_goal_angle = float(np.arctan2(ball_y - _GOAL_Y, ball_x)) if not np.isnan(ball_x) else np.nan
-
-    if len(attacking) > 0 and not np.isnan(ball_x):
-        atk_xs_rel = np.asarray(attacking["x"].apply(lambda v: _to_gr_x(v, flip)).values)
-        atk_ys_rel = np.asarray(attacking["y"].apply(lambda v: _to_gr_y(v, flip)).values)
-        dists = np.sqrt((atk_xs_rel - ball_x) ** 2 + (atk_ys_rel - ball_y) ** 2)
-        ball_to_nearest_atk = float(np.min(dists))
-    else:
-        ball_to_nearest_atk = np.nan
-
-    if len(defending) >= 3:
-        coords = np.column_stack(
-            [
-                np.asarray(defending["x"].apply(lambda v: _to_gr_x(v, flip)).values),
-                np.asarray(defending["y"].apply(lambda v: _to_gr_y(v, flip)).values),
-            ]
-        )
-        try:
-            hull = ConvexHull(coords)
-            compactness = float(hull.volume)
-        except QhullError:
-            compactness = np.nan
-    else:
-        compactness = np.nan
-
-    ball_in_own_half = 1.0 if (not np.isnan(ball_x) and ball_x < _FIELD_LENGTH / 2) else 0.0
-    # ADR-019 scalar-vs-scalar seam. `ball_carrier_team_id` may reach here from the public
-    # `carrier=` cache kwarg with a dtype the frames do not share, in which case a raw
-    # compare pins team_in_possession to 0 for every row. `same_id` also subsumes the
-    # try/except this replaced: it returns False for None/pd.NA/NaN on either side rather
-    # than raising (the fence's stated reason -- "pd.NA comparison raises TypeError" -- is
-    # handled inside `_canonical`), so the None/NA/NaN behaviour is unchanged.
-    team_in_poss = 1.0 if same_id(ball_carrier_team_id, gk_team_id) else 0.0
-    period_clamped = min(int(frame_data["period_id"].iloc[0]), 2)
-    time_s = float(frame_data["time_seconds"].iloc[0]) if "time_seconds" in frame_data.columns else 0.0
-
-    # --- Velocity (actual dt from consecutive frames) ---
-    if prev_defensive_line_x is not None and not np.isnan(defensive_line_x):
-        def_line_speed = (defensive_line_x - prev_defensive_line_x) / dt
-    else:
-        def_line_speed = np.nan
-
-    if prev_defending_centroid_x is not None and len(defending) > 0:
-        def_cx = float(np.mean(np.asarray(defending["x"].apply(lambda v: _to_gr_x(v, flip)).values)))
-        def_centroid_vx = (def_cx - prev_defending_centroid_x) / dt
-    else:
-        def_centroid_vx = np.nan
-
-    row = [
-        ball_x,
-        ball_y,
-        ball_vx,
-        ball_vy,
-        ball_dist,
-        defensive_line_x,
-        defensive_line_depth,
-        defensive_line_width,
-        attackers_in_box,
-        nearest_atk_x,
-        atk_cx,
-        atk_cy,
-        defenders_behind_ball,
-        deepest_defender_x,
-        phase,
-        team_in_poss,
-        score_diff,
-        time_s,
-        period_clamped,
-        ball_to_goal_angle,
-        ball_to_nearest_atk,
-        compactness,
-        ball_in_own_half,
-        ball_speed,
-        def_line_speed,
-        def_centroid_vx,
-    ]
+    is_ball = frame_data["is_ball"].astype(bool).to_numpy()
+    players = ~is_ball
+    # ADR-019: gk_team_id is a caller-supplied scalar and need NOT share the frames' team_id dtype; `ids_match`
+    # (never a raw compare). The split reads the PLAYER rows only, as `is_goalkeeper` may be NA on the ball row.
+    is_gk_team = np.zeros(len(frame_data), dtype=bool)
+    is_gk = np.zeros(len(frame_data), dtype=bool)
+    player_rows = frame_data[players]
+    is_gk_team[players] = ids_match(player_rows["team_id"], gk_team_id).to_numpy(dtype=bool)
+    is_gk[players] = player_rows["is_goalkeeper"].astype(bool).to_numpy()
+    row = _ghost_feature_row(
+        xs=frame_data["x"].to_numpy(),
+        ys=frame_data["y"].to_numpy(),
+        vxs=frame_data["vx"].to_numpy() if "vx" in frame_data.columns else None,
+        vys=frame_data["vy"].to_numpy() if "vy" in frame_data.columns else None,
+        is_ball=is_ball,
+        is_gk=is_gk,
+        is_gk_team=is_gk_team,
+        period0=frame_data["period_id"].iloc[0],
+        time0=frame_data["time_seconds"].iloc[0] if "time_seconds" in frame_data.columns else None,
+        goal_x=goal_x,
+        score_diff=score_diff,
+        phase=phase,
+        ball_carrier_team_id=ball_carrier_team_id,
+        gk_team_id=gk_team_id,
+        prev_defensive_line_x=prev_defensive_line_x,
+        prev_defending_centroid_x=prev_defending_centroid_x,
+        dt=dt,
+    )
     # Feature-set-driven final assembly of ONE computation (DRY): position_only selects the same
     # values minus the 5 velocity features. On a lone freeze frame the dropped velocity features would
     # be NaN (no vx/vy, no predecessor for the cross-frame derivatives) -- but they are not selected,
@@ -933,8 +1007,8 @@ def _extract_all_ghost_gk_features(
     *,
     home_team_id: str | int,
     carrier: pd.DataFrame | None = None,
-    score_at_time: Callable[[Any, float], float] | None = None,
-    phase_at_time: Callable[[Any, float], int] | None = None,
+    score_at_time: Callable[[Any, int, float], float] | None = None,
+    phase_at_time: Callable[[Any, int, float], int] | None = None,
     subsample_fps: float | None = None,
     link_frame_ids: set[int] | None = None,
     feature_set: GhostFeatureSet = "faithful",
@@ -955,9 +1029,9 @@ def _extract_all_ghost_gk_features(
     carrier : pd.DataFrame | None
         Per-frame ball_carrier_team_id (from derive_team_in_possession).
     score_at_time : callable | None
-        (game_id, time_seconds) -> score_diff (home perspective).
+        (game_id, period_id, time_seconds) -> score_diff (home perspective).
     phase_at_time : callable | None
-        (game_id, time_seconds) -> int (0=open, 1=set_piece, 2=goal_kick).
+        (game_id, period_id, time_seconds) -> int (0=open, 1=set_piece, 2=goal_kick).
     subsample_fps : float | None
         Thin frames to target fps before extraction.
     link_frame_ids : set[int] | None, default None
@@ -997,10 +1071,15 @@ def _extract_all_ghost_gk_features(
                 f"home_team_id={home_team_id!r} cannot be coerced to frames['team_id'] dtype {frame_team_dtype}"
             ) from exc
 
-    # --- Pre-index carrier for O(1) lookup ---
+    # --- Carrier: one map built once (the MultiIndex lookup stays only for duplicate frame keys) ---
+    carrier_map: dict | None = None
     carrier_idx: pd.Series | None = None
     if carrier is not None and "ball_carrier_team_id" in carrier.columns:
-        carrier_idx = carrier.set_index(["game_id", "period_id", "frame_id"])["ball_carrier_team_id"]
+        c_keys = list(zip(carrier["game_id"], carrier["period_id"], carrier["frame_id"], strict=True))
+        if len(set(c_keys)) == len(c_keys):
+            carrier_map = dict(zip(c_keys, carrier["ball_carrier_team_id"].to_numpy(), strict=True))
+        else:
+            carrier_idx = carrier.set_index(["game_id", "period_id", "frame_id"])["ball_carrier_team_id"]
 
     # --- Subsample ---
     work = frames
@@ -1026,53 +1105,71 @@ def _extract_all_ghost_gk_features(
     # `subsample_fps` is set.
     _goal_map = resolve_defended_goals(work)
 
-    # --- Group and iterate ---
+    # --- One array build (refit spec 5.3): the frames' columns as arrays, each frame's rows by position ---
+    # The frames are grouped ONCE (`groupby().indices`, the positions behind `group_rows`, ADR-068) in the sorted key
+    # order of the former per-frame loop, each frame's rows in their stored order. The keeper rows are read by ONE
+    # `iterrows` over the keeper subset, so each keeper's values carry the same upcast as before; the team split is ONE
+    # `ids_match` per keeper team (ADR-019), sliced per frame; the score and phase lookups run once per frame.
     group_keys = ["game_id", "period_id", "frame_id"]
-    grouped = list(work.groupby(group_keys, sort=True))
+    is_ball_all = work["is_ball"].astype(bool).to_numpy()
+    is_gk_all = work["is_goalkeeper"].astype(bool).to_numpy()
+    xs_all = work["x"].to_numpy()
+    ys_all = work["y"].to_numpy()
+    vxs_all = work["vx"].to_numpy() if "vx" in work.columns else None
+    vys_all = work["vy"].to_numpy() if "vy" in work.columns else None
+    time_all = work["time_seconds"].to_numpy() if "time_seconds" in work.columns else None
+    period_all = work["period_id"].to_numpy()
+    keeper_sel = is_gk_all & ~is_ball_all
+    keeper_rows = dict(
+        zip(np.flatnonzero(keeper_sel).tolist(), (r for _, r in work[keeper_sel].iterrows()), strict=True)
+    )
+    team_masks: dict[Any, np.ndarray] = {}
 
-    feature_rows: list[pd.DataFrame] = []
+    def _team_mask(team: Any) -> np.ndarray:
+        key = canonical_id(team)
+        if key not in team_masks:
+            team_masks[key] = ids_match(work["team_id"], team).to_numpy(dtype=bool)
+        return team_masks[key]
+
+    grouped = work.groupby(group_keys, sort=True)
+    positions = grouped.indices
+    feature_values: list[list] = []
     meta_rows: list[dict] = []
     prev_state: dict[tuple, tuple[float, float]] = {}
     prev_timestamps: dict[tuple, float] = {}
+    _names = GHOST_GK_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else GHOST_GK_FEATURE_NAMES
+    _take = [GHOST_GK_FEATURE_NAMES.index(c) for c in _names]
 
-    for (gid, pid, fid), frame_data in grouped:
-        gk_rows = frame_data[frame_data["is_goalkeeper"].astype(bool) & ~frame_data["is_ball"].astype(bool)]
-        time_s = float(frame_data["time_seconds"].iloc[0]) if "time_seconds" in frame_data.columns else 0.0
+    for gid, pid, fid in grouped.size().index:
+        pos = np.asarray(positions[(gid, pid, fid)], dtype=np.intp)
+        time_s = float(time_all[pos[0]]) if time_all is not None else 0.0
 
-        # PR-S66 §5: when link_frame_ids is set, build a feature row only for
-        # linked frames, but ALWAYS walk every frame below to update the velocity
-        # state so a linked frame's predecessor is its true (cross-period) neighbour
-        # rather than the previous *linked* frame.
-        # fid is the groupby key (int/np.int); membership in the int set matches
-        # by value regardless of numpy-vs-python int, so no explicit cast needed.
+        # PR-S66 §5: when link_frame_ids is set, build a feature row only for linked frames, but ALWAYS walk
+        # every frame below to update the velocity state so a linked frame's predecessor is its true
+        # (cross-period) neighbour rather than the previous *linked* frame.
         fid_linked = link_frame_ids is None or fid in link_frame_ids
+        f_is_ball, f_is_gk = is_ball_all[pos], is_gk_all[pos]
+        f_xs, f_ys = xs_all[pos], ys_all[pos]
+        f_vxs = vxs_all[pos] if vxs_all is not None else None
+        f_vys = vys_all[pos] if vys_all is not None else None
+        period = int(period_all[pos[0]])  # the lookups never cross a period end
+        frame_score: dict = {}
 
-        for _, gk_row in gk_rows.iterrows():
+        for p in pos[keeper_sel[pos]].tolist():
+            gk_row = keeper_rows[p]
             gk_team = gk_row["team_id"]
             goal_x = _goal_map.get(gid, pid, gk_team, allow_guess=True)
             if goal_x is None:
-                # No usable end -> no ghost. The former fallback was
-                # `0.0 if same_id(gk_team, home_team_id) else 105.0`, a CONSTANT 105.0 for any
-                # NA-team keeper -- wrong for half the possible cases, and silently, because the
-                # feature vector is then computed in the mirrored goal-relative frame.
+                # No usable end -> no ghost (the former identity fallback was wrong for half the cases).
                 continue
             flip = goal_x > 50.0
+            f_is_gk_team = _team_mask(gk_team)[pos]
 
-            # Cheap defensive-line-x + centroid in goal-relative coords, computed
-            # for EVERY frame to drive the velocity state. These mirror exactly
-            # extract_ghost_gk_features' defensive_line_x and the stored centroid
-            # (median of the back-4 goal-relative x; mean goal-relative x) — see
-            # TestExtractionRestriction golden which guards bit-identical velocity.
-            # ADR-019: must use the SAME id-identity rule as extract_ghost_gk_features'
-            # defending split -- the TestExtractionRestriction golden guards that the
-            # velocity state computed here is bit-identical to the extractor's.
-            defending = frame_data[
-                ids_match(frame_data["team_id"], gk_team)
-                & ~frame_data["is_goalkeeper"].astype(bool)
-                & ~frame_data["is_ball"].astype(bool)
-            ]
-            if len(defending) > 0:
-                _dxs = defending["x"].to_numpy(dtype="float64")
+            # Cheap defensive-line-x + centroid in goal-relative coords, for EVERY frame, to drive the velocity
+            # state: the same split and arithmetic as the feature row (TestExtractionRestriction golden).
+            defending = f_is_gk_team & ~f_is_gk & ~f_is_ball
+            if defending.any():
+                _dxs = f_xs[defending].astype(np.float64)
                 _gr = (_FIELD_LENGTH - _dxs) if flip else _dxs
                 _sorted_xs = np.sort(_gr)
                 _n_back = min(4, len(_sorted_xs))
@@ -1089,54 +1186,54 @@ def _extract_all_ghost_gk_features(
             actual_dt = (time_s - prev_ts) if prev_ts is not None and time_s > prev_ts else _VELOCITY_WINDOW_S
 
             if fid_linked:
+                if "score" not in frame_score:
+                    frame_score["score"] = score_at_time(gid, period, time_s) if score_at_time is not None else None
+                    frame_score["phase"] = phase_at_time(gid, period, time_s) if phase_at_time is not None else 0
                 # Score: callback returns home perspective, negate for away
-                if score_at_time is not None:
-                    sd = score_at_time(gid, time_s)
-                    if not same_id(gk_team, home_team_id):
-                        sd = -sd
-                else:
+                sd = frame_score["score"]
+                if sd is None:
                     sd = 0.0
+                elif not same_id(gk_team, home_team_id):
+                    sd = -sd
+                ph = frame_score["phase"]
 
-                # Phase
-                ph = phase_at_time(gid, time_s) if phase_at_time is not None else 0
-
-                # Carrier
                 carrier_team = None
-                if carrier_idx is not None:
-                    key = (gid, pid, fid)
-                    if key in carrier_idx.index:
-                        carrier_team = carrier_idx[key]  # type: ignore[call-overload]
+                if carrier_map is not None:
+                    carrier_team = carrier_map.get((gid, pid, fid))
+                elif carrier_idx is not None and (gid, pid, fid) in carrier_idx.index:
+                    carrier_team = carrier_idx[(gid, pid, fid)]  # type: ignore[call-overload]
 
-                feat = extract_ghost_gk_features(
-                    frame_data,
-                    gk_team_id=gk_team,
+                values = _ghost_feature_row(
+                    xs=f_xs,
+                    ys=f_ys,
+                    vxs=f_vxs,
+                    vys=f_vys,
+                    is_ball=f_is_ball,
+                    is_gk=f_is_gk,
+                    is_gk_team=f_is_gk_team,
+                    period0=period_all[pos[0]],
+                    time0=time_all[pos[0]] if time_all is not None else None,
                     goal_x=goal_x,
                     score_diff=sd,
                     phase=ph,
                     ball_carrier_team_id=carrier_team,
+                    gk_team_id=gk_team,
                     prev_defensive_line_x=prev_dl_x,
                     prev_defending_centroid_x=prev_dc_x,
                     dt=actual_dt,
-                    feature_set=feature_set,
                 )
-                feature_rows.append(feat)
+                feature_values.append([values[i] for i in _take])
 
-                # GK position in goal-relative coords for labels (ADR-089: both axes flip,
-                # so the target matches the both-axes features and serve_ghost_gk_positions'
-                # inverse).
-                gk_x_raw = float(gk_row["x"])
-                gk_y_raw = float(gk_row["y"])
-                gk_x_gr = _to_gr_x(gk_x_raw, flip)
-                gk_y_gr = _to_gr_y(gk_y_raw, flip)
-
+                # GK position in goal-relative coords for labels (ADR-089: both axes flip, so the target matches
+                # the both-axes features and serve_ghost_gk_positions' inverse).
                 meta_rows.append(
                     {
                         "game_id": gid,
                         "period_id": pid,
                         "frame_id": fid,
                         "gk_team_id": gk_team,
-                        "gk_x_gr": gk_x_gr,
-                        "gk_y_gr": gk_y_gr,
+                        "gk_x_gr": _to_gr_x(float(gk_row["x"]), flip),
+                        "gk_y_gr": _to_gr_y(float(gk_row["y"]), flip),
                         "gk_player_id": gk_row["player_id"],
                         "gk_visibility": gk_row.get("visibility"),
                     }
@@ -1146,7 +1243,7 @@ def _extract_all_ghost_gk_features(
             prev_state[state_key] = (dl_x, def_cx)
             prev_timestamps[state_key] = time_s
 
-    if not feature_rows:
+    if not feature_values:
         # feature_set-appropriate empty columns, matching the non-empty concat below (a hardcoded
         # faithful 26-col empty frame would fail the position_only width-check in prepare).
         _empty_names = (
@@ -1168,7 +1265,8 @@ def _extract_all_ghost_gk_features(
             ),
         )
 
-    features = pd.concat(feature_rows, ignore_index=True)
+    # one frame of all rows: the dtypes the former concat of one-row frames inferred
+    features = pd.DataFrame(feature_values, columns=_names)
     meta = pd.DataFrame(meta_rows)
     return features, meta
 
@@ -1846,6 +1944,8 @@ def _feature_contract_block(feature_set: GhostFeatureSet = "faithful") -> dict:
             # against a 20.16 extractor and every key-name gate stayed green.
             "penalty_area_half_width": float(spadlconfig.penalty_area_half_width),
             "penalty_area_depth": float(spadlconfig.penalty_area_depth),
+            # the form of the score and phase inputs (ADR-135, spec r15 section 4.14)
+            "match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"],
         },
     )
 
@@ -1882,6 +1982,9 @@ class GhostGkModel:
         grid_spec: GhostGridSpec = DEFAULT_GHOST_GRID,
     ):
         self.feature_set: GhostFeatureSet = feature_set
+        # The recipe (refit 4.144.0): the providers this fit read as fully observed. Fresh = the mask on;
+        # `fit` keeps the set it is given, `save` always writes it, `load` reads it (no record: main's set + warning).
+        self.detection_off: frozenset[str] = frozenset()
         # First-class per-model grid (TF-60 PR3). `default` uses DEFAULT_GHOST_GRID (the module
         # constants), so the refactor is byte-identical for the frozen variants; the additive
         # `sweeper` variant carries an extended label domain (x_max=52.5).
@@ -1934,6 +2037,7 @@ class GhostGkModel:
         labels: pd.DataFrame,
         *,
         carrier_params: dict | None = None,
+        detection_off: frozenset[str] = frozenset(),
     ) -> GhostGkModel:
         """Train on feature matrix + (gk_x, gk_y) labels.
 
@@ -1957,6 +2061,7 @@ class GhostGkModel:
             model.fit(X_train, labels_train)
         """
         self.carrier_params = dict(carrier_params) if carrier_params else dict(DEFAULT_CARRIER_PARAMS)
+        self.detection_off = _pv.validate_detection_off(detection_off, model="ghost_gk")  # the recipe
         from sklearn.ensemble import HistGradientBoostingRegressor
 
         # Canonical fit-time column order (predict_mean / predict_density index X
@@ -2305,6 +2410,7 @@ class GhostGkModel:
             "feature_set": self.feature_set,
             "chirality": _chirality_block(self),
             "feature_contract": _feature_contract_block(self.feature_set),
+            "detection_off": sorted(self.detection_off),  # always written; never by a stamp
         }
         meta_path = path / "metadata.json"
         with open(meta_path, "w", newline="\n") as f:
@@ -2414,6 +2520,7 @@ class GhostGkModel:
             max_depth=metadata.get("max_depth", 8),
             feature_set=metadata.get("feature_set", "faithful"),
         )
+        model.detection_off = _pv.recorded_detection_off(metadata, model="ghost_gk", source=str(path))
         model._tree_nodes = tree_nodes
         model._tree_nodes_y = tree_nodes_y
         # Rebuild the flat-tree cache (derived state, not serialized) for the numba leaf kernels.
@@ -2541,7 +2648,7 @@ class GhostGkModel:
         raise FileNotFoundError(msg)
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> GhostGkModel:
+    def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> GhostGkModel:
         """Download from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[ghost-gk]``.
@@ -2566,7 +2673,9 @@ class GhostGkModel:
             msg = "Ghost GK full model requires: pip install silly-kicks[ghost-gk]"
             raise ImportError(msg) from None
 
-        local_dir = snapshot_download(repo_id=repo_id)
+        local_dir = snapshot_pinned(
+            repo_id, revision=revision, pins=_HUB_PINS, error_cls=IntegrityError, download=snapshot_download
+        )  # the release pin, its digest checked; an explicit revision as asked
         return cls.load(Path(local_dir))
 
 

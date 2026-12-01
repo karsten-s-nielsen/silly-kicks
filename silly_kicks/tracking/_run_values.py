@@ -192,6 +192,10 @@ def detect_off_ball_runs(
 ) -> pd.DataFrame:
     """Detect qualifying off-ball runs in the pre-action window, one row per runner.
 
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
+
     Candidacy is the SHARED TF-4/TF-35 predicate
     (:func:`silly_kicks.tracking._off_ball_runs._prepare_run_candidates`): same team
     as the actor, not the actor, not a goalkeeper, positions present, ball alive. A

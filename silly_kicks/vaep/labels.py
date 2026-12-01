@@ -10,27 +10,13 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadl
 from silly_kicks.id_compat import ids_differ, ids_equal, ids_match, same_id
+from silly_kicks.spadl._goals import goal_mask as _is_goal
+from silly_kicks.spadl._goals import owngoal_mask as _is_owngoal
+from silly_kicks.spadl.schema import is_order_only
 
-# Single-source goal/own-goal predicates (ADR-0NN). Extracted so the definition lives in ONE place
-# instead of being copy-pasted across the ~8 label functions (the copy-paste that hid the own-goal
-# undercount). Kept on `type_name` to preserve the label input contract, with an explicit shot-type
-# name-set rather than a fragile ``str.contains("shot")`` substring.
-_SHOT_TYPE_NAMES = frozenset({"shot", "shot_penalty", "shot_freekick"})
-
-
-def _is_goal(actions: pd.DataFrame) -> pd.Series:
-    """A goal is a successful shot-class action (shot / shot_penalty / shot_freekick)."""
-    return actions["type_name"].isin(_SHOT_TYPE_NAMES) & (actions["result_id"] == spadl.result_id["success"])
-
-
-def _is_owngoal(actions: pd.DataFrame) -> pd.Series:
-    """An own goal is unambiguous by RESULT (own goals are ``bad_touch``, not shots) — NO type gate.
-
-    This is the fix for the codebase-wide undercount: own goals (every converter emits them as
-    ``bad_touch``) never matched the former shot-type-substring gate, so they never registered in
-    scores/concedes/xG labels.
-    """
-    return actions["result_id"] == spadl.result_id["owngoal"]
+# The goal and own-goal predicates are the library's one goal rule (ADR-135, ADR-018), in
+# silly_kicks.spadl._goals, imported above as _is_goal / _is_owngoal. They read type_id, else type_name,
+# so the label input contract (type_name + result_id) holds.
 
 
 def _warn_if_nr_actions_ignored(nr_actions: int, window: str) -> None:
@@ -397,9 +383,15 @@ def _scores_time(
     window_seconds: float,
     xg_column: str | None,
 ) -> pd.DataFrame:
-    """Time-windowed scoring labels using searchsorted for strict inequality."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
+    """Time-windowed scoring labels using searchsorted for strict inequality.
+
+    The label is nullable ``boolean`` (``float`` with ``xg_column``); an ``"order_only"`` row's label is missing.
+    """
+    # ADR-135 (spec r15 section 4.13): an "order_only" row opens no window (its label is missing) and is no goal and
+    # no own goal, so it changes no other row's label.
+    order_only = is_order_only(actions)
+    goal = _is_goal(actions) & ~order_only
+    owngoal = _is_owngoal(actions) & ~order_only
     team_id = np.asarray(actions["team_id"].values)
     time_s = np.asarray(actions["time_seconds"].values, dtype=np.float64)
 
@@ -466,7 +458,7 @@ def _scores_time(
                 else:
                     result[global_i] = True
 
-    return pd.DataFrame({"scores": result})
+    return pd.DataFrame({"scores": _time_label(result, order_only, xg_column)})
 
 
 def _concedes_time(
@@ -474,9 +466,15 @@ def _concedes_time(
     window_seconds: float,
     xg_column: str | None,
 ) -> pd.DataFrame:
-    """Time-windowed conceding labels using searchsorted for strict inequality."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
+    """Time-windowed conceding labels using searchsorted for strict inequality.
+
+    The label is nullable ``boolean`` (``float`` with ``xg_column``); an ``"order_only"`` row's label is missing.
+    """
+    # ADR-135 (spec r15 section 4.13): an "order_only" row opens no window (its label is missing) and is no goal and
+    # no own goal, so it changes no other row's label.
+    order_only = is_order_only(actions)
+    goal = _is_goal(actions) & ~order_only
+    owngoal = _is_owngoal(actions) & ~order_only
     team_id = np.asarray(actions["team_id"].values)
     time_s = np.asarray(actions["time_seconds"].values, dtype=np.float64)
 
@@ -539,7 +537,15 @@ def _concedes_time(
                 else:
                     result[global_i] = True
 
-    return pd.DataFrame({"concedes": result})
+    return pd.DataFrame({"concedes": _time_label(result, order_only, xg_column)})
+
+
+def _time_label(result: np.ndarray, order_only: np.ndarray, xg_column: str | None) -> pd.Series | np.ndarray:
+    """The ``"time"`` label column: nullable ``boolean`` (``float`` with ``xg_column``), missing on an
+    ``"order_only"`` row, so its dtype does not depend on the data (ADR-135, spec r15 section 4.13)."""
+    if xg_column:
+        return np.where(order_only, np.nan, result.astype(float))
+    return pd.Series(pd.array(result.astype(bool), dtype="boolean")).mask(order_only)
 
 
 def goal_from_shot(actions: pd.DataFrame) -> pd.DataFrame:

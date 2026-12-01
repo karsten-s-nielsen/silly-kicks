@@ -144,6 +144,9 @@ def test_train_main_writes_loadable_artifact(tmp_path, monkeypatch):
     from scripts._corpus_identity import open_data_identity
 
     metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+    # the refit's acceptance gates and their detail sit beside rho and the identity
+    assert set(metrics.pop("acceptance")) == {"rho_inside_bounds", "fit_reaches_the_likelihood_optimum"}
+    assert "nll_fresh" in metrics.pop("acceptance_detail")
     assert metrics == {
         "rho": m.rho,
         **open_data_identity([mid for _p, mid, *_ in _with_one_sided_game(_fake_corpus())]),
@@ -206,7 +209,12 @@ def test_fit_artifact_writes_the_open_identity_metrics():
         _extract_reduce(dict(sorted(shards.items())), None), {"commit": "c" * 40, "dirty": False}, match_ids=ids
     )
     model = json.loads(art.files["model.json"])
-    assert json.loads(art.files["metrics.json"]) == {"rho": model["rho"], **open_data_identity(ids)}
+    metrics = json.loads(art.files["metrics.json"])
+    # a refit also writes its acceptance gates and their detail (adopt certifies a refit by the gates)
+    gates, detail = metrics.pop("acceptance"), metrics.pop("acceptance_detail")
+    assert metrics == {"rho": model["rho"], **open_data_identity(ids)}
+    assert set(gates) == {"rho_inside_bounds", "fit_reaches_the_likelihood_optimum"}
+    assert {"nll_fresh", "nll_rho_zero", "oof_nll_fresh"} <= set(detail)
     assert art.files["SHA256SUMS"].decode("ascii").split() == [
         art.files["SHA256SUMS"].split()[0].decode(),
         "model.json",

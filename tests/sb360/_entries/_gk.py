@@ -105,8 +105,8 @@ _entry(
         "ghost_gk_source": "no_support",
     },
     applicability_deltas={
-        "ghost_gk_x": {"extreme": 0.0, "near": 6.118495295800017},
-        "ghost_gk_y": {"extreme": 0.0, "near": 0.8690661909824939},
+        "ghost_gk_x": {"extreme": 0.0, "near": 0.09202586724200046},
+        "ghost_gk_y": {"extreme": 0.0, "near": 0.583777712581707},
         "ghost_gk_source": {"extreme": 0.0, "near": 0.0},
     },
 )
@@ -217,7 +217,7 @@ _entry(
         "gk_closing_time_mean_s__six_yard_box": "no_support",
     },
     applicability_deltas={
-        "gk_pitch_control_share_weighted": {"extreme": 1.139729816079793e-08, "near": 0.006220818992856925},
+        "gk_pitch_control_share_weighted": {"extreme": 9.987846882886231e-09, "near": 0.0},
         "gk_reachable_area_m2": {"extreme": 0.0, "near": 0.0},
         "gk_closing_time_min_s__six_yard_box": {"extreme": 0.0, "near": 0.0},
         "gk_closing_time_mean_s__six_yard_box": {"extreme": 0.0, "near": 0.0},
@@ -639,10 +639,10 @@ _entry(
         },
     },
     applicability={
-        "xcross_attempt": "no_support",
+        "xcross_attempt": "region_support",
     },
     applicability_deltas={
-        "xcross_attempt": {"extreme": 0.0, "near": 0.0},
+        "xcross_attempt": {"extreme": 0.0, "near": 0.03840378299355507},
     },
 )
 
@@ -673,9 +673,9 @@ _entry(
         },
     },
     applicability={
-        "xshot_occurrence": "no_support",
+        "xshot_occurrence": "region_support",
     },
     applicability_deltas={
-        "xshot_occurrence": {"extreme": 0.0, "near": 0.0},
+        "xshot_occurrence": {"extreme": 0.0, "near": 0.013977420516312122},
     },
 )

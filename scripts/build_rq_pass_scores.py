@@ -3,22 +3,24 @@
 The EXPENSIVE half of the cover-shadow RQ1 + pass-risk validation cycle: one shard per match, run
 once; the two ``validate_*`` consumers read the persisted table and iterate the metrics cheaply.
 
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per Gradient Sports match,
+then ``pass_scores.parquet`` and ``manifest.json``. Usage, on HF or locally:
+  python -m scripts.build_rq_pass_scores --dataset tracking_corpus [--receiver-model KEY] --run-all --out <DIR>
+
 Spec: docs/superpowers/specs/2026-08-19-cover-shadow-rq1-and-pass-risk-calibration-design.md
 """
 
 from __future__ import annotations
 
-import argparse
+import functools
+import io
 import json
-import pathlib
 
 import numpy as np
 import pandas as pd
 
 from scripts import _rq_corpus as rqc
-from scripts._driver import for_each, reconcile
-from scripts._loader_pining import pining_source, resolve_cache_dir
-from scripts._provenance import git_provenance, require_clean_tree
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking import (
     link_actions_to_frames,
@@ -132,71 +134,122 @@ def score_match(actions: pd.DataFrame, frames: pd.DataFrame, *, receiver_model=N
     return df[_EMITTED_SHARD_COLUMNS]  # deterministic column order, AFTER the schema assertion
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Shard per-pass cover-shadow + pitch-control scores over GS WC2022.")
-    ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("--shard-root", type=pathlib.Path, required=True)
-    ap.add_argument("--cache-dir", default=None)
-    ap.add_argument("--receiver-model", default=None, help="receiver variant key -> DE-LEAK the failed target (Task 8)")
-    ap.add_argument("--allow-dirty", action="store_true")
-    ap.add_argument("--min-passes", type=int, default=_MIN_PASSES)  # injectable floors
-    ap.add_argument("--min-completed", type=int, default=_MIN_COMPLETED)
-    args = ap.parse_args()
+@functools.cache
+def _receiver(key: str | None):
+    """The receiver model of a variant key (the de-leak of the failed target); None keeps the leaked target."""
+    if not key:
+        return None
+    from silly_kicks.tracking._receiver import ReceiverModel
 
-    prov = git_provenance()  # a DICT: prov["commit"], prov["dirty"]
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)  # BEFORE any corpus work
+    return ReceiverModel.from_variant(key)
 
-    receiver_model = None
-    if args.receiver_model:
-        from silly_kicks.tracking._receiver import ReceiverModel
 
-        receiver_model = ReceiverModel.from_variant(args.receiver_model)
-
+def _declare(params) -> dict[str, object]:
+    """What determines a shard's CONTENT: the schema, the cover-shadow and pitch-control settings, the geometry
+    version and the receiver model (the de-leak is a content input)."""
     cs = CoverShadowParams()
-    token_inputs = {
+    return {
         "schema": _SHARD_SCHEMA_VERSION,
         "sigma": cs.sigma,
         "lambda_ctrl": cs.lambda_ctrl,
         "pc_method": "spearman",
         "geometry_version": GEOMETRY_VERSION,
-        "receiver_model": args.receiver_model or "none",  # de-leak is a content input -> new generation
+        "receiver_model": params.get("receiver_model") or "none",
     }
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    refs, load = pining_source(["gradientsports"], cache_dir=cache_dir)
-    res = for_each(
-        refs,
-        key=lambda ref: ref.match_id,  # pre-migration key was t[1] (match_id); _KEY_EXCEPTIONS
-        load=load,
-        work=lambda t: score_match(t[2], t[3], receiver_model=receiver_model),
-        shard_root=args.shard_root,
-        token_inputs=token_inputs,
-        label="match",
-    )
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    combined = reconcile(res.shard_dir, args.out / "pass_scores.parquet", tag="all")
 
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    return staged_source(ctx.data_root, ctx.params["dataset"], providers=["gradientsports"])[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce, the reconcile order
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def _report(key, ctx) -> FileSet:
+    combined = ctx.upstream("matches")
     n_passes = len(combined)
     n_completed = int(combined["is_completed"].sum()) if n_passes else 0
-    if not (n_passes >= args.min_passes and bool(combined["is_fail"].any()) and bool(combined["is_completed"].any())):
-        raise SystemExit(f"vacuous pass set: n_passes={n_passes} (need >= {args.min_passes}, both classes present)")
-    if n_completed < args.min_completed:
+    if not (
+        n_passes >= ctx.params["min_passes"]
+        and bool(combined["is_fail"].any())
+        and bool(combined["is_completed"].any())
+    ):
         raise SystemExit(
-            f"too few completed passes for the leakage-free headline: {n_completed} < {args.min_completed}"
+            f"vacuous pass set: n_passes={n_passes} (need >= {ctx.params['min_passes']}, both classes present)"
         )
-
+    if n_completed < ctx.params["min_completed"]:
+        raise SystemExit(
+            f"too few completed passes for the leakage-free headline: {n_completed} < {ctx.params['min_completed']}"
+        )
+    stage = ctx.summary("matches")
     manifest = {
         "schema": _SHARD_SCHEMA_VERSION,
         "n_matches": int(combined["game_id"].nunique()),
         "n_passes": n_passes,
         "n_completed": n_completed,
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "generation": ctx.tokens["matches"],
+        "n_attempted": stage["n_units"],
+        "n_failed": stage["n_failed"],
+        "n_counters_unrecorded": 0,  # a pipeline unit's result is stored with its checksum: nothing to replay
+        "n_excluded": stage["n_excluded"],
     }
-    manifest.update(res.manifest())
-    (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(manifest, indent=2))
+    buf = io.BytesIO()
+    combined.to_parquet(buf)
+    return FileSet(
+        {
+            "pass_scores.parquet": buf.getvalue(),
+            "manifest.json": (json.dumps(manifest, indent=2) + "\n").encode("utf-8"),
+        }
+    )
+
+
+PIPELINE = Pipeline(
+    name="build_rq_pass_scores",
+    module="scripts.build_rq_pass_scores",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("receiver_model", str, None, help="receiver variant key -> DE-LEAK the failed target"),
+        Param("min_passes", int, _MIN_PASSES, help="the floor on the pass count (a vacuous run refuses)"),
+        Param("min_completed", int, _MIN_COMPLETED, help="the floor on the completed passes"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.game,  # the pre-migration key (the match id); _KEY_EXCEPTIONS
+            load=_load,
+            work=lambda item, ctx: score_match(
+                item.actions, item.frames, receiver_model=_receiver(ctx.params["receiver_model"])
+            ),
+            reduce=_reduce,
+            params=("receiver_model",),
+            declare=_declare,
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("min_passes", "min_completed"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

@@ -1067,7 +1067,7 @@ def test_compute_territorial_defense_is_subquadratic(monkeypatch):
 
 
 # ============================ ELASTIC-NW align (TF-57) ============================
-def test_elastic_align_is_subquadratic():
+def test_elastic_align_is_subquadratic(monkeypatch):
     """align_events_to_frames calls group_rows in BOTH _detect_candidate_frames (feasible
     (frame,player) groups) and _build_frame_lookups (merged player-ball distances). This scales the
     episode + frame dimensions TOGETHER so a rescan-in-loop (O(episodes*frames)) would go quadratic;
@@ -1134,6 +1134,16 @@ def test_elastic_align_is_subquadratic():
         return c["n"]
 
     assert_subquadratic_growth(measure, sizes=(32, 64, 128), label="elastic_align")
+    # Refit spec 9: the candidate players are canonicalized in ONE pass per call, not once per candidate frame
+    # (and the frame lookups' two id columns once each), whatever the candidate count.
+    from silly_kicks.tracking import _elastic_sync
+
+    counts = []
+    for n in (32, 128):
+        canon = call_counter(monkeypatch, _elastic_sync, "canonical_id_series")
+        align_events_to_frames(*_fixture(n))
+        counts.append(canon["n"])
+    assert counts[0] == counts[1] == 3
 
 
 # ============================ TF-58 coordination (ADR-073) ============================
@@ -1507,3 +1517,100 @@ def test_line_breaking_guard_discriminates(monkeypatch):
 
     with pytest.raises(AssertionError, match="super-linear"):
         assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="planted rescan")
+
+
+# ============================ ghost-GK feature build (refit spec 5.3) ============================
+def test__extract_all_ghost_gk_features_is_subquadratic(monkeypatch):
+    """One array build: the rows scanned by masks, groupbys and takes grow with the frames, and the team split is
+    ONE `ids_match` per keeper team, not one per frame and keeper."""
+    from silly_kicks.tracking import _ghost_gk
+    from tests.tracking.test_ghost_gk import _make_multi_frame_fixture
+
+    def measure(n):
+        frames = _make_multi_frame_fixture(n_frames=n)
+        with rows_scanned_counter() as c:
+            _ghost_gk._extract_all_ghost_gk_features(frames, home_team_id=1)
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_extract_all_ghost_gk_features")
+    compares = call_counter(monkeypatch, _ghost_gk, "ids_match")
+    _ghost_gk._extract_all_ghost_gk_features(_make_multi_frame_fixture(n_frames=64), home_team_id=1)
+    assert compares["n"] == 2  # two keeper teams, whatever the frame count
+
+
+# ============================ library xG shot scenes (refit 4.144.0, ADR-136) ============================
+def _xg_shot_inputs(n):
+    """``n`` shots of one match, each 0.04 s after its own 7-row frame: shots and frames scale together, so a
+    per-shot rescan of the frame table would be O(shots * frames)."""
+    from tests.xg.test_scene import SHOT, _frame, _frames
+
+    times = 10.0 + np.arange(n) * 2.0
+    frames = _frames(*(_frame(i, float(t)) for i, t in enumerate(times)))
+    actions = pd.DataFrame(
+        {
+            "game_id": 1,
+            "period_id": 1,
+            "action_id": np.arange(n),
+            "original_event_id": [f"shot-{i}" for i in range(n)],
+            "time_seconds": times + 0.04,
+            "team_id": 100,
+            "player_id": 9,
+            "type_id": SHOT,
+            "start_x": 90.0,
+            "start_y": 30.0,
+        }
+    )
+    return actions, frames
+
+
+def test__frame_pass_is_subquadratic():
+    # One merge_asof picks every shot's frame, and each shot reads its frame through ONE group_rows index keyed by
+    # (game, period, frame); the scenes path (goal map and scene rows) is the heavier of the two callers.
+    from silly_kicks.xg import shot_scenes_from_frames
+
+    def measure(n):
+        actions, frames = _xg_shot_inputs(n)
+        with rows_scanned_counter() as c:
+            scenes = shot_scenes_from_frames(actions, frames)
+        assert scenes["action_id"].nunique() == n  # every shot has its scene: the guard measures real work
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_frame_pass")
+
+
+# ============================ corner frame snapshots (refit 4.144.0) ============================
+def _corner_frames(n):
+    """``n`` frames 0.1 s apart in period 1, eleven players of team ``h`` and eleven of ``a`` per frame."""
+    pids = np.arange(22)
+    frame_id = np.repeat(np.arange(n), 22)
+    return pd.DataFrame(
+        {
+            "period_id": 1,
+            "frame_id": frame_id,
+            "time_seconds": frame_id * 0.1,
+            "team_id": np.tile(np.where(pids < 11, "h", "a"), n),
+            "player_id": np.tile(pids, n),
+            "x": np.tile(pids * 4.0, n),
+            "y": np.tile(pids * 2.0, n),
+            "is_ball": False,
+        }
+    )
+
+
+def test_frame_snapshots_is_subquadratic():
+    # FrameSnapshots indexes a match's player rows ONCE (group_rows by period and team) and every corner lookup takes
+    # only its frame's rows of its group; frames and lookups scale together, so a per-lookup rescan of the frame table
+    # would be O(lookups * frames). Not counted: each lookup's nearest-time argmin reads its group's time array, numpy
+    # work of O(group) per corner, immaterial at the ~10 corners of a match.
+    from silly_kicks.corners._encode import FrameSnapshots
+
+    def measure(n):
+        frames = _corner_frames(n)
+        with rows_scanned_counter() as c:
+            snaps = FrameSnapshots(frames)
+            for i in range(n):
+                got = snaps.nearest(1, i * 0.1 + 0.03, "h")
+                assert got is not None and len(got) == 11  # one frame of team h: the guard measures real lookups
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="FrameSnapshots")

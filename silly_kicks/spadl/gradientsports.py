@@ -75,6 +75,7 @@ import pandas as pd
 from silly_kicks.tracking import direction
 
 from . import config as spadlconfig
+from ._goals import SHOOTOUT_PERIOD
 from .base import _derive_end_coordinates, _native_cross_flag, classify_deliveries, sort_actions_chronologically
 from .orientation import PER_PERIOD_ABSOLUTE, to_spadl_ltr, validate_input_convention
 from .schema import GRADIENTSPORTS_SPADL_COLUMNS, ConversionReport
@@ -159,12 +160,14 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
 def _dispatch_bodypart(body_type: pd.Series) -> np.ndarray:
     """Map Gradient Sports body_type codes to SPADL bodypart_id (vectorized).
 
-    Mapping: L → foot_left, R → foot_right, H → head, O → other, null → foot.
+    Mapping: L → foot_left, R → foot_right, H or HE → head (the WC2022 events code a header ``HE``), O → other,
+    null or any other code → foot.
     """
     mapping: dict[object, str] = {
         "L": "foot_left",
         "R": "foot_right",
         "H": "head",
+        "HE": "head",
         "O": "other",
     }
     name_series = body_type.map(mapping).fillna("foot")
@@ -365,14 +368,53 @@ def _resolve_team_ids(events: pd.DataFrame) -> pd.arrays.IntegerArray:
 
 #: The kickoff game event of each period, whose ``start_time`` anchors that period's clock (ADR-133).
 _KICKOFF_GAME_EVENT = {1: "FIRSTKICKOFF", 2: "SECONDKICKOFF", 3: "THIRDKICKOFF", 4: "FOURTHKICKOFF"}
-#: The penalty-shootout period. It has no kickoff, so a caller that splits it out anchors it at its first event.
-_SHOOTOUT_PERIOD = 5
+#: The penalty-shootout period. It has no kickoff, so its clock counts from its first event.
+
+
+def _split_shootout(events: pd.DataFrame) -> pd.DataFrame:
+    """The penalty shoot-out in period 5, with no location (action-time repair spec r15 section 4.12).
+
+    The feed stores the shoot-out in period 4, after the ``END`` game event of period 4. When a penalty kick (``SH``
+    with set piece ``P``) follows that ``END``, each period-4 row with a later ``start_time`` gets period 5. Rows
+    after the ``END`` with no penalty kick stay in period 4, and an input with no ``END`` of period 4 moves no row: the
+    converter does not guess where a shoot-out starts. An input that already holds period 5 keeps it.
+
+    A shoot-out row has no location: the feed has no tracking there and gives no position, or one stopped ball
+    position, for these rows. More than one distinct position means the feed may carry real kick positions; the
+    converter then warns and still gives none. The penalty mark is in the columns of ``add_restart_coordinates``.
+    """
+    period = events["period_id"].to_numpy()
+    start = events["start_time"].to_numpy(dtype="float64")
+    moved = np.zeros(len(events), dtype=bool)
+    if not (period == SHOOTOUT_PERIOD).any():
+        ge = events["game_event_type"].fillna("").to_numpy()
+        end_of_4 = (period == 4) & (ge == "END") & np.isfinite(start)
+        if end_of_4.any():
+            after = (period == 4) & np.isfinite(start) & (start > start[end_of_4].min())
+            pe = events["possession_event_type"].fillna("").to_numpy()
+            sp = events["set_piece_type"].fillna("").to_numpy()
+            if (after & (pe == "SH") & (sp == "P")).any():
+                moved = after
+    shootout = (period == SHOOTOUT_PERIOD) | moved
+    if not shootout.any():
+        return events
+    positions = events.loc[shootout, ["ball_x", "ball_y"]].dropna().drop_duplicates()
+    if len(positions) > 1:
+        warnings.warn(
+            f"gradientsports: the shoot-out rows hold {len(positions)} distinct ball positions; the feed may carry "
+            "real kick positions, but the shoot-out rows still get no location.",
+            stacklevel=3,
+        )
+    out = events.copy()
+    out.loc[moved, "period_id"] = SHOOTOUT_PERIOD
+    out.loc[shootout, ["ball_x", "ball_y"]] = np.nan
+    return out
 
 
 def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
     """Per period, the video time its clock counts from (ADR-133).
 
-    Periods 1-4: the ``start_time`` of the period's kickoff game event. Period 5 (a caller's split-out shootout):
+    Periods 1-4: the ``start_time`` of the period's kickoff game event. Period 5 (the shoot-out, ``_split_shootout``):
     the first ``start_time`` of its rows. Read on the full input, before the exclusion filter drops the kickoffs.
     """
     ge = events["game_event_type"].fillna("").to_numpy()
@@ -383,9 +425,9 @@ def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
         hit = (period == p) & (ge == kickoff) & np.isfinite(start)
         if hit.any():
             anchors[p] = float(start[hit].min())
-    shootout = (period == _SHOOTOUT_PERIOD) & np.isfinite(start)
+    shootout = (period == SHOOTOUT_PERIOD) & np.isfinite(start)
     if shootout.any():
-        anchors[_SHOOTOUT_PERIOD] = float(start[shootout].min())
+        anchors[SHOOTOUT_PERIOD] = float(start[shootout].min())
     return anchors
 
 
@@ -485,6 +527,7 @@ def convert_to_actions(
     _validate_preserve_native(events, preserve_native, provider="gradientsports", schema=GRADIENTSPORTS_SPADL_COLUMNS)
 
     total_events_input = len(events)
+    events = _split_shootout(events)  # the shoot-out is period 5
 
     # PR-S23 / silly-kicks 3.0.1: validator re-enabled after TF-22 detector
     # hardening. Gradient Sports events ship PER_PERIOD_ABSOLUTE; the detector now
@@ -881,6 +924,8 @@ def convert_to_actions(
     _flag[~_real] = pd.NA
     actions["cross_native"] = _flag
     actions = classify_deliveries(actions)
+    # The GS event time is on the provider's own tracking clock; its synthetic rows take their source row's (ADR-135).
+    actions["time_source"] = "tracking"
 
     # ------------------------------------------------------------------
     # Component 1 own-goal geometry tripwire (post-LTR). SPADL-LTR puts the acting team attacking

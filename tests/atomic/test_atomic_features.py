@@ -51,3 +51,39 @@ def test_same_index(atomic_spadl_actions: pd.DataFrame) -> None:
     for fn in xfns:
         features = fn(gamestates)
         tm.assert_index_equal(features.index, atomic_spadl_actions.index)
+
+
+def test_goalscore_counts_no_goal_of_the_shootout() -> None:
+    """The owner (2026-11-19): a shoot-out atom (period 5) counts no goal; it holds the end score of the match."""
+    from silly_kicks.atomic.vaep.features import goalscore
+
+    actions = pd.DataFrame(
+        {
+            "game_id": [1] * 4,
+            "period_id": [2, 5, 5, 5],
+            "action_id": [0, 1, 2, 3],
+            "team_id": [1, 2, 1, 2],
+            "type_name": ["goal", "goal", "goal", "pass"],
+        }
+    )
+    out = goalscore([actions])
+    assert out["goalscore_team"].tolist() == [0, 0, 1, 0]
+    assert out["goalscore_opponent"].tolist() == [0, 1, 0, 1]
+
+
+def test_goalscore_counts_no_own_goal_of_the_shootout() -> None:
+    """The owner (2026-11-19): no goal of a shoot-out atom, an own-goal atom included."""
+    from silly_kicks.atomic.vaep.features import goalscore
+
+    actions = pd.DataFrame(
+        {
+            "game_id": [1] * 3,
+            "period_id": [2, 5, 5],
+            "action_id": [0, 1, 2],
+            "team_id": [1, 2, 1],
+            "type_name": ["pass", "owngoal", "pass"],
+        }
+    )
+    out = goalscore([actions])
+    assert out["goalscore_team"].tolist() == [0, 0, 0]
+    assert out["goalscore_opponent"].tolist() == [0, 0, 0]

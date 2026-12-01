@@ -1,0 +1,85 @@
+{
+  "lock_commit": null,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "n_spells": 142,
+  "n_treated": 1,
+  "treated_prevalence": 0.007042253521126761,
+  "spells_source": "inline corpus pass",
+  "upstream_provenance": {},
+  "sizes": [],
+  "att": {
+    "Y_attempt": {
+      "base_rate": 0.09154929577464789,
+      "anchors": {
+        "0.1": {
+          "power_by_size": {},
+          "matched_n_by_size": {},
+          "n_degenerate_by_size": {},
+          "n_distinct_outcome_draws": {},
+          "true_effect": 0.009154929577464789,
+          "base_rate": 0.09154929577464789,
+          "n_replicates": 200
+        },
+        "0.15": {
+          "power_by_size": {},
+          "matched_n_by_size": {},
+          "n_degenerate_by_size": {},
+          "n_distinct_outcome_draws": {},
+          "true_effect": 0.013732394366197184,
+          "base_rate": 0.09154929577464789,
+          "n_replicates": 200
+        },
+        "0.2": {
+          "power_by_size": {},
+          "matched_n_by_size": {},
+          "n_degenerate_by_size": {},
+          "n_distinct_outcome_draws": {},
+          "true_effect": 0.018309859154929577,
+          "base_rate": 0.09154929577464789,
+          "n_replicates": 200
+        }
+      }
+    },
+    "Y_close_attempt": {
+      "base_rate": 0.06338028169014084,
+      "anchors": {
+        "0.1": {
+          "power_by_size": {},
+          "matched_n_by_size": {},
+          "n_degenerate_by_size": {},
+          "n_distinct_outcome_draws": {},
+          "true_effect": 0.006338028169014085,
+          "base_rate": 0.06338028169014084,
+          "n_replicates": 200
+        },
+        "0.15": {
+          "power_by_size": {},
+          "matched_n_by_size": {},
+          "n_degenerate_by_size": {},
+          "n_distinct_outcome_draws": {},
+          "true_effect": 0.009507042253521126,
+          "base_rate": 0.06338028169014084,
+          "n_replicates": 200
+        },
+        "0.2": {
+          "power_by_size": {},
+          "matched_n_by_size": {},
+          "n_degenerate_by_size": {},
+          "n_distinct_outcome_draws": {},
+          "true_effect": 0.01267605633802817,
+          "base_rate": 0.06338028169014084,
+          "n_replicates": 200
+        }
+      }
+    }
+  },
+  "n_min_per_outcome": {
+    "Y_attempt": null,
+    "Y_close_attempt": null
+  },
+  "N_MIN_MATCHED": null,
+  "icc": null,
+  "note": "FIREWALL: no observed-outcome ATT is computed here. att_power_curve accepts no outcome vector -- only an InjectionSpec it draws from."
+}

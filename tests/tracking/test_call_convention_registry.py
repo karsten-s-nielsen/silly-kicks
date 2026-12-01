@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 
 import silly_kicks.tracking as T
+import silly_kicks.xg as XG
+
+#: The packages whose public add_* hold the canonical frame-consumer call shape (the library xG reads frames too).
+_PACKAGES = (T, XG)
 
 #: Frame-consuming add_* whose signature legitimately does not fit the canonical (actions, frames, ...) shape.
 _CALL_SHAPE_EXEMPT = {
@@ -12,22 +17,38 @@ _CALL_SHAPE_EXEMPT = {
 }
 
 
+def _public_add() -> dict[str, Callable[..., object]]:
+    return {n: getattr(pkg, n) for pkg in _PACKAGES for n in pkg.__all__ if n.startswith("add_")}
+
+
 def _public_add_names() -> set[str]:
-    return {n for n in T.__all__ if n.startswith("add_")}
+    return set(_public_add())
 
 
 def _takes_frames(fn) -> bool:
     return "frames" in inspect.signature(fn).parameters
 
 
+#: Public frame-consuming transforms that are not add_* but take the same (actions, frames, *, ...) shape (ADR-135).
+#: Held to the same call-shape rules as every add_*.
+_FRAME_TRANSFORMS = {"sync_action_times"}
+
+
 def _frame_consumers() -> dict[str, inspect.Signature]:
     out = {}
-    for name in _public_add_names():
-        fn = getattr(T, name)
+    adds = _public_add()
+    for name in set(adds) | _FRAME_TRANSFORMS:
+        fn = adds.get(name) or getattr(T, name)
         sig = inspect.signature(fn)
         if "frames" in sig.parameters:
             out[name] = sig
     return out
+
+
+def test_registered_frame_transforms_are_exported_and_take_frames():
+    for name in _FRAME_TRANSFORMS:
+        assert name in T.__all__, f"{name}: not a public tracking export"
+        assert _takes_frames(getattr(T, name)), f"{name}: takes no frames"
 
 
 def test_frames_is_never_keyword_only():
@@ -67,3 +88,9 @@ def test_exemptions_carry_a_reason():
 def test_exemptions_are_all_real_exports():
     stale = set(_CALL_SHAPE_EXEMPT) - _public_add_names()
     assert not stale, f"exemption names a non-exported add_*: {sorted(stale)}"
+
+
+def test_the_population_spans_every_registered_package():
+    """Non-vacuity: the library xG's add_xg is held to the canonical shape with the tracking add_*."""
+    assert "add_xg" in _frame_consumers()
+    assert {n for n in T.__all__ if n.startswith("add_")} <= _public_add_names()

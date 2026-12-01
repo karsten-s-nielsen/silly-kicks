@@ -1,0 +1,50 @@
+# The HF move (refit 4.144.0; spec section 10): the moved entry points of group F of the spec's move appendix,
+# each an ADR-128 pipeline over its staged datasets. A check campaign: nothing is adopted or published from it; its
+# outputs are compared with the stage of record's by the cross-machine rule (refit spec section 9).
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/move_f.toml <command>
+
+[campaign]
+name = "move_f"
+mode = "rematerialize"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "make_xshot_directional_fixture"
+tier = "owner"
+variants = ["default"]
+# No dataset and no campaign input: it reads the committed slim fixtures of the job's own checkout.
+
+[[jobs]]
+job = "measure_platform_probe"
+tier = "owner"
+variants = ["default"]
+# No data: its HF leg measures the bundled feature contracts on the job's platform (the DGX and Mac legs stay local).
+
+[[jobs]]
+job = "probe_tracking_baselines"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+# Owner ruling 13: Metrica is the committed test dataset; the output replaces the committed JSON only after the owner
+# has seen the differences and the tests that read it.
+
+# The xT-GK entry points on the library xG (refit 4.144.0; the library xG spec, section 5.6): no dataset; each reads
+# the build_xtgk_cohort runs of its two cohorts (one per provider). The [[jobs.campaign_inputs]] entries (bucket,
+# run key, path, sha256: each run's cohort.parquet and manifest.json) are added from those runs' retrieved outputs
+# before this campaign launches.
+
+[[jobs]]
+job = "validate_xtgk_possession_value"
+tier = "owner"
+variants = ["default"]

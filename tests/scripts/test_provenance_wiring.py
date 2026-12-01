@@ -63,6 +63,20 @@ ARTIFACT_DRIVERS = (
     # the release's ship claim ("unification, measured no-op" vs a weights comparison).
     "materialize_tc3_frames",
     "measure_box_constant_delta",
+    # Refit 4.144.0: the DGX staging of the corner dataset the corner jobs fit and validate on,
+    # from the pining corpus (external data) -- the corner refit's input, so provenance (its per-worker manifest
+    # records run_commit / run_tree_dirty).
+    "stage_corners",
+    # Refit 4.144.0: the four DGX stagers of the HF move, on the same `scripts._stage_core`
+    # seam (its per-worker manifest records run_commit / run_tree_dirty); each stages pining data (external) that
+    # the moved entry points read on HF.
+    "stage_tracking_corpus",
+    "stage_events_corpus",
+    "stage_sb360_corpus",
+    "stage_raw_provider",
+    # Refit 4.144.0: the moved sigma sweep is an ADR-128 pipeline whose output is its table (it
+    # printed it before the move), over the staged tracking corpus -- external data, so provenance.
+    "tune_structural_pass_sigma",
     # F1b (ADR-106) float32-storage feature-delta measurement. Runs each frame-geometry model's
     # shared extractor on a real corpus with float64 vs float32-rounded coordinates and writes
     # docs/research/f1b_float32/metrics.json (per-feature max/mean |delta| + gk_completion
@@ -167,7 +181,7 @@ ARTIFACT_DRIVERS = (
     # provenance guard at all -- the same class as `validate_xcross_causal` above, and invisible
     # for exactly the same reason (the old anti-rot assertion was a FLOOR).
     #
-    # Databricks read-only gold marts (`_loader_databricks.load_xtgk_cohort`).
+    # The declared build_xtgk_cohort runs (the library xG, refit 4.144.0; it read the Databricks gold marts before).
     "validate_xtgk_possession_value",
     # StatsBomb open data via statsbombpy, plus the pining corpus (`load_matches`).
     "validate_shot_goalmouth_sb",
@@ -225,13 +239,13 @@ ARTIFACT_DRIVERS = (
     # number over external data; owner-run. No bundled weights (pure solver).
     "build_tf56_positioning_validity",
     # TF-58 D1 (ADR-110). The four-pass Tier-B coordination-parameter derivation: walks the ~980-match
-    # pining corpus (`corpus_source` -> `for_each`) and, in --pass reduce, writes <--out>/derivation.json
+    # staged corpus (one stage per pass) and, in its last stage, writes derivation.json
     # (the released base defaults + per-provider values + thin-provider precision + the occlusion width/gk-rate
     # check) and the regenerated params module beside it; commit 2 copies both into the repo -- cited numbers
     # over external data, so provenance.
     "derive_coordination_params",
     # TF-58 D2 (ADR-110). The gated Tier-C sensitivity calibration: walks the corpus per preparation level
-    # (`--layer a`), runs the ruthless OAT/confirm grid, and writes <--out>/calibration.json + the final params
+    # (one stage each), runs the ruthless OAT/confirm grid, and writes calibration.json + the final params
     # module (commit 2 copies both in) -- cited numbers over external data that decide the shipped defaults, so
     # provenance.
     "calibrate_coordination",
@@ -250,6 +264,23 @@ ARTIFACT_DRIVERS = (
     # per-provider ratio bar) -- the numbers that fix the shipped CROSS_START_X, over external data, so
     # provenance.
     "build_cross_definition",
+    # Refit 4.144.0 (the library xG). Fits the geometric and shot-context xG on the staged sb_open open data,
+    # holding out the matches of the staged tracking corpus, and writes the private artifact's metrics.json -- the
+    # fit population and the reproduction inputs the validation and the memo cite, so provenance.
+    "train_xg",
+    # Refit 4.144.0 (the xT-GK cohort on the library xG). Walks the staged tracking corpus and writes the cohort table
+    # and its manifest (the xG model's run key and checksums, the shot counts) that the four xT-GK checks cite,
+    # over external data, so provenance.
+    "build_xtgk_cohort",
+    # Refit 4.144.0 (the validation of the library xG). Reads the declared train_xg runs, the held-out open data and
+    # the staged tracking corpus and writes the metrics.json the xG memo cites, over external data, so provenance.
+    "validate_xg",
+    # Refit 4.144.0 (the HF move, on the library xG). The three xT-GK v2 reports (construct validity, the kappa sweep,
+    # keeper discrimination): each reads a declared cohort run and writes the report and its provenance block that
+    # go to the owner, over external data, so provenance.
+    "validate_xtgk_v2",
+    "xtgk_v2_kappa_sweep",
+    "xtgk_v2_keeper_discrimination",
     # W5.7 of the 2026-11-08 tracking-batch cycle (spec section 4.5, owner ruling R15). A local-only stage pipeline
     # over the 20 public SkillCorner matches (pining) that writes docs/research/shape-graph-positions/metrics.json --
     # the role gate verdict over external data, so provenance (the scoped code identity).
@@ -259,29 +290,58 @@ ARTIFACT_DRIVERS = (
 
 #: Matched the derivation rule but is correctly NOT an artifact driver; reason required.
 #:
-#: The discriminator is NOT "consumes external data" -- `build_worldcup_fixture` downloads
+#: The discriminator is NOT "consumes external data" -- `build_worldcup_fixture` reads
 #: StatsBomb open data and is still correctly here. It is: **does the output carry numbers
 #: someone cites?** A test fixture does not; it is verified by being committed and by the tests
 #: that read it, and its generator must stay runnable on a DIRTY tree, because a fixture is
 #: regenerated exactly when the code consuming it is being changed. That second prong is
 #: `render_sb360_matrix`'s recorded reason, and it generalises to this whole class.
 _NOT_A_DRIVER: dict[str, str] = {
+    "make_campaign_log_fixture": (
+        "writes the committed back-test FIXTURE of the watch (tests/fixtures/campaign_logs/*.jsonl.gz) from two saved "
+        "campaigns' HF logs, read-only outside the repo: a test input, not a cited number. It does no corpus work, and "
+        "its gzip output is byte-reproducible (no name, mtime 0), which tests/scripts/hf_jobs/test_watch_backtest.py "
+        "reads (refit 4.144.0)."
+    ),
     "render_sb360_matrix": (
         "reads a COMMITTED registry and writes a document. It does no corpus work and consumes no "
         "external data, so the guard would add nothing and would make the report unrenderable "
         "during the session that produces it -- a guarded driver cannot run on the dirty tree that "
         "produces its own inputs. The script's own docstring line 3 says the same."
     ),
+    "build_idsse_per_period_fixture": (
+        "writes the committed idsse full-match test FIXTURE (per_period_match.parquet) from the public raw "
+        "DFL files: the parser's bronze as it is, not a cited artifact. A fixture regenerated during a parser change "
+        "must run on the dirty tree carrying that change."
+    ),
     "build_worldcup_fixture": (
-        "writes the committed WC2018 test FIXTURE (spadl-WorldCup-2018.h5), not a cited artifact. "
-        "It does download StatsBomb open data, so it is not exempt for lack of an external source "
+        "writes the committed WC2018 test FIXTURE (games.parquet + actions.parquet), not a cited artifact. "
+        "It reads StatsBomb open data (the pinned snapshot), so it is not exempt for lack of an external source "
         "-- it is exempt because a fixture regenerated during a conversion change must run on the "
-        "dirty tree carrying that change."
+        "dirty tree carrying that change. Since refit 4.144.0 it is an ADR-128 pipeline whose run stamps its "
+        "commit anyway."
+    ),
+    "make_xshot_directional_fixture": (
+        "builds the committed frozen directional feature-vector fixture for the xShot CI liveness tripwire from the "
+        "COMMITTED slim provider fixtures (no corpus pass, no external data). Output is a test input, not a cited "
+        "number; since refit 4.144.0 it is an ADR-128 pipeline whose run stamps its commit anyway."
+    ),
+    "probe_tracking_baselines": (
+        "writes the committed test INPUT tests/datasets/tracking/empirical_probe_baselines.json (the synthetic "
+        "generators' frame rates and edge-case rates), not a cited number. It reads the staged tracking corpus, so it "
+        "is not exempt for lack of an external source -- it is exempt as a fixture builder, like "
+        "build_worldcup_fixture; since refit 4.144.0 it is an ADR-128 pipeline whose run stamps its commit anyway, "
+        "and its output replaces the committed file only after the owner's review (ruling 13)."
     ),
     "make_xcross_directional_fixture": (
         "builds the committed frozen directional feature-vector fixture for the xCross CI gates "
         "from SYNTHETIC states. Output is a test input, not a cited number, and it is rebuilt "
         "precisely when the extractor it feeds is being changed."
+    ),
+    "build_skillcorner_bronze_fixture": (
+        "rebuilds the committed SkillCorner event-anchored test FIXTURE (sk_metrica_builder/) from the local pining "
+        "CACHE of open-data match 2011166 (no network, no token). Output is a test input, not a cited number, and it "
+        "is rebuilt exactly when the bronze builder or converter it feeds is being changed (refit 4.144.0)."
     ),
     "regenerate_gs_et_native_gk": (
         "regenerates the committed gs_et ET tracking fixture from the local pining CACHE (no "
@@ -384,11 +444,24 @@ def _is_stage_pipeline(tree: ast.AST) -> bool:
     return declares and runs_main
 
 
+def _is_stager(tree: ast.AST) -> bool:
+    """Refit 4.144.0: a DGX stager builds its CLI with ``scripts._stage_core.add_args`` (``--out``,
+    ``--allow-dirty``) and writes the staged dataset through the seam (`stage_units`, `write_manifest`). Its
+    ``main`` and its ``require_clean_tree`` call are its own; its flags are the seam's (`_flag_source`)."""
+    return any(
+        isinstance(n, ast.ImportFrom)
+        and n.module == "scripts._stage_core"
+        and any(a.name == "add_args" for a in n.names)
+        for n in ast.walk(tree)
+    )
+
+
 def _is_artifact_driver(tree: ast.AST) -> bool:
     return (
         (_declares_an_out_flag(tree) and _writes_a_document(tree))
         or _writes_bundled_weights(tree)
         or _is_stage_pipeline(tree)
+        or _is_stager(tree)
     )
 
 
@@ -487,6 +560,25 @@ def _cli_source(name: str) -> str:
     return _source(name)
 
 
+def _flag_source(name: str) -> str:
+    """Where ``name``'s CLI FLAGS are declared: `_cli_source`, or ``scripts/_stage_core.py`` for a DGX stager."""
+    if _is_stager(ast.parse(_source(name))):
+        return _source("_stage_core")
+    return _cli_source(name)
+
+
+def test_the_staging_cli_carries_the_dirty_hatch():
+    """Refit 4.144.0: every DGX stager takes its flags from `scripts._stage_core.add_args`, so THAT
+    function must offer the dirty hatch and the out flag; each stager's own ``main`` runs the guard (checked per
+    driver below)."""
+    add_args = _function(_source("_stage_core"), "add_args")
+    assert add_args is not None
+    flags = {n.value for n in ast.walk(add_args) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    assert {"--allow-dirty", "--out"} <= flags, sorted(flags)
+    stagers = [n for n in ARTIFACT_DRIVERS if _is_stager(ast.parse(_source(n)))]
+    assert {"stage_corners", "stage_tracking_corpus", "stage_raw_provider"} <= set(stagers), stagers
+
+
 def test_the_stage_cli_carries_the_provenance_contract():
     """ADR-128: every stage-contract module inherits its CLI from `scripts._stages.main`, so THAT entry
     point must import the shared helper, offer the dirty hatch and run the clean-tree guard -- once."""
@@ -510,7 +602,7 @@ def test_driver_imports_the_shared_provenance_helper(name):
 def test_driver_offers_an_allow_dirty_escape_hatch(name):
     """The hatch must exist (a dev run is legitimate) and its artifact stays marked -- so the
     absence of `--allow-dirty` is itself evidence the guard was never wired."""
-    assert "--allow-dirty" in _cli_source(name), f"{name}.py has no --allow-dirty flag"
+    assert "--allow-dirty" in _flag_source(name), f"{name}.py has no --allow-dirty flag"
 
 
 def _shells_out_to_rev_parse(src: str) -> bool:
@@ -600,6 +692,8 @@ def test_the_guard_precedes_the_corpus_walk_within_main(name):
         _calls_in(main_fn, "load_matches")
         + _calls_in(main_fn, "load_statsbomb_matches")
         + _calls_in(main_fn, "for_each")
+        # A DGX stager's walk is its own `stage(...)` over the `scripts._stage_core` seam.
+        + (_calls_in(main_fn, "stage") if _is_stager(ast.parse(_source(name))) else [])
     )
     if not walk:
         pytest.skip("corpus walk is delegated out of main(); the entry-point gate covers it")

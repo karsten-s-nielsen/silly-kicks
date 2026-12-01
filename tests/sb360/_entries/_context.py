@@ -52,7 +52,7 @@ _entry(
         "defenders_in_triangle_to_goal": "no_support",
     },
     applicability_deltas={
-        "nearest_defender_distance": {"extreme": 0.0, "near": 28.098694739347096},
+        "nearest_defender_distance": {"extreme": 0.0, "near": 7.361882891859324},
         "actor_speed": {"extreme": 0.0, "near": 0.0},
         "receiver_zone_density": {"extreme": 0.0, "near": 0.0},
         "defenders_in_triangle_to_goal": {"extreme": 0.0, "near": 0.0},
@@ -121,8 +121,8 @@ _entry(
         "actor_displacement_pre_window": "support_data_defined",
     },
     applicability_deltas={
-        "actor_arc_length_pre_window": {"extreme": 3.844281922815732, "near": 0.0},
-        "actor_displacement_pre_window": {"extreme": 3.844281922815725, "near": 0.0},
+        "actor_arc_length_pre_window": {"extreme": 3.844282844319487, "near": 0.0},
+        "actor_displacement_pre_window": {"extreme": 3.844282844319487, "near": 0.0},
     },
 )
 
@@ -236,7 +236,7 @@ _entry(
         "pressure_on_actor__bekkers_pi": "no_support",
     },
     applicability_deltas={
-        "pressure_on_actor__andrienko_oval": {"extreme": 0.0, "near": 44.15914354723026},
+        "pressure_on_actor__andrienko_oval": {"extreme": 0.0, "near": 62.87147246662998},
         "pressure_on_actor__bekkers_pi": {"extreme": 0.0, "near": 0.0},
     },
 )

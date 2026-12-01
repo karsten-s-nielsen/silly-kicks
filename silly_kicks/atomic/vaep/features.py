@@ -7,6 +7,7 @@ import silly_kicks.atomic.spadl.config as atomicspadl
 import silly_kicks.spadl.config as stdspadl
 from silly_kicks.atomic.spadl.utils import _STANDARD_ENDPOINTS, _as_standard
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS
+from silly_kicks.spadl._goals import in_match_mask
 from silly_kicks.vaep.feature_framework import (
     Actions,
     Features,
@@ -348,8 +349,9 @@ def goalscore(gamestates: GameStates) -> Features:
         # feats has 'goalscore_team', 'goalscore_opponent', 'goalscore_diff'.
     """
     actions = gamestates[0]
-    goals = actions.type_name == "goal"
-    owngoals = actions["type_name"].str.contains("owngoal")
+    in_match = in_match_mask(actions)  # a shoot-out atom (period 5) counts no goal (the owner, 2026-11-19)
+    goals = (actions.type_name == "goal") & in_match
+    owngoals = actions["type_name"].str.contains("owngoal") & in_match
     return _goalscore(actions, goals=goals, owngoals=owngoals)
 
 

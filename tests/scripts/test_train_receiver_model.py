@@ -80,7 +80,7 @@ def test_main_trains_bundle_with_provenance_and_m2_distribution(tmp_path):
     assert m.feature_set == "public"
 
 
-def _gs_match(game_id: int):
+def _gs_match(game_id: int) -> tuple[str, int, pd.DataFrame, pd.DataFrame, int]:
     """A GS-style match: REAL tracking frames WITH velocity (the owner variant requires it), completed
     passes only. `--provider gradientsports` must route here via load_matches, NOT to SB360."""
     P, S = _T["pass"], _R["success"]
@@ -103,6 +103,7 @@ def _gs_match(game_id: int):
         fr = pd.DataFrame(rows, columns=["is_ball", "player_id", "team_id", "is_goalkeeper", "x", "y", "vx", "vy"])
         fr["game_id"], fr["period_id"], fr["time_seconds"], fr["frame_id"] = game_id, 1, t, fid
         fr["source_provider"] = "gradientsports"
+        fr["visibility"] = True  # GS is detection-aware since 4.144.0: every object detected here
         frames.append(fr.astype({"player_id": "Int64", "team_id": "Int64"}))
         aid, t, fid = aid + 2, t + 5.0, fid + 1
     return ("gradientsports", game_id, pd.DataFrame(acts, columns=_ACT_COLS), pd.concat(frames, ignore_index=True), 1)
@@ -168,6 +169,7 @@ def _one_pass_match(*, receiver_in_frame: bool):
     fr = pd.DataFrame(rows, columns=["is_ball", "player_id", "team_id", "is_goalkeeper", "x", "y", "vx", "vy"])
     fr["game_id"], fr["period_id"], fr["time_seconds"], fr["frame_id"] = 7, 1, 10.0, 700
     fr["source_provider"] = "gradientsports"
+    fr["visibility"] = True  # GS is detection-aware since 4.144.0: every object detected here
     return pd.DataFrame(acts, columns=_ACT_COLS), fr.astype({"player_id": "Int64", "team_id": "Int64"})
 
 
@@ -426,3 +428,16 @@ def test_main_labels_the_bundle_from_the_declared_visibility(tmp_path, vis, want
     args = ["--dataset", "sb", "--min-rows", "1", "--min-passes", "1", "--corpus-visibility", vis]
     _ctx, man = _run(tmp_path, *args, "--corpus-n-matches", "2")
     assert man["corpus_visibility"] == want and man["corpus_n_matches"] == 2
+
+
+@pytest.mark.parametrize("strategy", ["id", "trajectory"])
+def test_candidate_rows_keep_the_actions_id_dtype_on_an_all_numeric_table(strategy):
+    # game_id and action_id come from the actions columns by position, never from an iterrows row (which
+    # upcasts an all-numeric row to float)
+    from scripts.train_receiver_model import extract_candidate_rows
+
+    a, fr = _one_pass_match(receiver_in_frame=True) if strategy == "id" else _traj_match(receiver_on_ray=True)
+    rows = extract_candidate_rows(a, fr, feature_set="public", labeling_strategy=strategy)
+    assert len(rows) > 0
+    assert rows["game_id"].dtype == a["game_id"].dtype
+    assert rows["action_id"].dtype == a["action_id"].dtype

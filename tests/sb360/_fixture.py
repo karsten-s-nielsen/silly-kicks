@@ -29,7 +29,7 @@ import pandas as pd
 
 from silly_kicks.tracking import link_actions_to_frames, snapshot_to_tracking_frames
 
-FIXTURE_VERSION = "sb360-fixture-3"
+FIXTURE_VERSION = "sb360-fixture-4"
 
 HOME_TEAM_ID = 1
 AWAY_TEAM_ID = 2
@@ -58,6 +58,7 @@ _ACTIONS: tuple[tuple, ...] = (
     (7, "interception", HOME_TEAM_ID, 13, 35.0, 44.0, 39.0, 40.0, 440.0),
     (8, "interception", HOME_TEAM_ID, 13, 40.0, 30.0, 44.0, 34.0, 460.0),
     (9, "pass", AWAY_TEAM_ID, 21, 50.0, 34.0, 70.0, 34.0, 480.0),
+    (10, "shot", HOME_TEAM_ID, 12, 93.0, 40.0, 105.0, 34.0, 500.0),
 )
 
 #: Actions whose frames use the suppression layout (TF-54b territorial_defense domain).
@@ -73,14 +74,33 @@ _SUPPRESSION_BASE: dict[int, tuple[float, float]] = {
     25: (10.0, 34.0),  # away receiver -> broken in behind, in D's zone
 }
 
+#: The PRESSED SHOT (action 10), sb360-fixture-4 (refit 4.144.0; owner ruling 2026-11-22). The defensive-credit shot
+#: rules apply to real shots only (the 2026-11-21 correction); on fixture-3 the one shot (action 2) had no outfield
+#: defender inside the 3.0 m in-box pressure radius, so no credit existed and every add_defensive_credit verdict
+#: compared zeros. Action 10 is a second home shot in its own frame, pressed by away #27. Bases are set so that, at the
+#: snapshot instant t = 500 s, base + `_offset(10, index, 500)` lands the shooter #12 at (92.0, 39.9), 1.00 m from the
+#: ball at the action start (93, 40), and #27 at (92.5, 40.5), 0.71 m from it: inside the pressure radius, behind the
+#: ball (outside the shot lane toward x = 105, so `shot_block` does not fire), and the player nearest a ball in Leg A,
+#: so the applicability `near` probe relocates the pressing defender. Possession at that frame therefore reads as
+#: the away team's, so the possession-gated scores (xShot, xCross) are NaN on action 10 by design (S1); action 2
+#: keeps the fixture-3 scene, so their verdicts still rest on it. Actions 0-9 are UNCHANGED.
+_PRESSURE_ACTION_ID = 10
+_PRESSURE_BASE: dict[int, tuple[float, float]] = {
+    12: (90.25824007703099, 38.46158020607092),
+    27: (91.3364883823101, 42.49699336678939),
+}
+
 #: Acting player per action_id (for the `is_actor` freeze-frame flag, TF-54b actor bridge).
 _ACTOR_BY_ACTION: dict[int, int] = {aid: pid for aid, _, _, pid, _, _, _, _, _ in _ACTIONS}
 
 
 def _base_pos(action_id: int, player: dict) -> tuple[float, float]:
-    """Base position for ``player`` in ``action_id``'s frame -- the suppression override on 6-9."""
+    """Base position for ``player`` in ``action_id``'s frame -- the suppression override on 6-9, the pressure override
+    on the pressed shot (10)."""
     if action_id in _SUPPRESSION_ACTION_IDS and player["player_id"] in _SUPPRESSION_BASE:
         return _SUPPRESSION_BASE[player["player_id"]]
+    if action_id == _PRESSURE_ACTION_ID and player["player_id"] in _PRESSURE_BASE:
+        return _PRESSURE_BASE[player["player_id"]]
     return float(player["base_x"]), float(player["base_y"])
 
 
@@ -245,6 +265,7 @@ def _actions_frame() -> pd.DataFrame:
                 "shot_blocked": pd.NA,
                 "cross_blocked": pd.NA,
                 "cross_native": pd.NA,  # ADR-133 SPADL column
+                "time_source": "event",  # ADR-135 SPADL column (the source of each row's time)
                 "type_name": tname,
             }
         )

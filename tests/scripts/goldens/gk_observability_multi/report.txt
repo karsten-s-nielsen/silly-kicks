@@ -1,0 +1,55 @@
+tier=public  matches=2
+[taxonomy from 1925299]
+  possession groups: ['away team', 'home team']
+  team_in_possession_phase_type: {'direct': np.int64(8), 'finish': np.int64(7), 'build_up': np.int64(6), 'create': np.int64(4), 'quick_break': np.int64(1)}
+  team_out_of_possession_phase_type: {'high_block': np.int64(12), 'medium_block': np.int64(7), 'low_block': np.int64(7)}
+  game_interruption_before: {nan: np.int64(17), 'free_kick_against': np.int64(3), 'goal_kick_against': np.int64(2), 'corner_for': np.int64(2), 'kick_off_for': np.int64(1), 'throw_in_for': np.int64(1)}
+  start_type: {'pass_reception': np.int64(26)}
+[ok 1925299]
+[ok 1925300]
+
+==== GK DETECTION BY CONTEXT (pooled; unit = keeper + 4 deepest outfielders all detected) ====
+                                           context  frames  gk_det  unit_det  gk_q25  gk_q75  gk_matches
+                     00 baseline (all live frames)    2800   0.705     0.368   0.686   0.719           4
+                    10 OPP poss | ball in own half     624   0.744     0.386   0.721   0.775           4
+        11 OPP poss | ball in own def third (<35m)     477   0.736     0.388   0.717   0.786           4
+            12 OPP poss | ball in own penalty area      65   0.677     0.292   0.661   0.694           4
+13 OPP poss | ball 35-52m (own half, beyond third)     147   0.769     0.381   0.722   0.814           4
+                 2x OPP phase=build_up | ball <35m     108   0.787     0.389   0.788   0.848           3
+                   2x OPP phase=create | ball <35m     123   0.715     0.341   0.688   0.753           3
+                   2x OPP phase=direct | ball <35m      83   0.639     0.325   0.629   0.649           2
+                   2x OPP phase=finish | ball <35m     112   0.759     0.438   0.720   0.856           4
+              2x OPP phase=quick_break | ball <35m      32   0.812     0.625   0.792   0.875           2
+        3x OWN block=high_block | ball in own half     180   0.739     0.333   0.712   0.740           4
+         3x OWN block=low_block | ball in own half     242   0.715     0.409   0.677   0.747           3
+      3x OWN block=medium_block | ball in own half     182   0.780     0.407   0.743   0.826           4
+        40 OWN poss | ball in own def third (<35m)     471   0.684     0.348   0.653   0.714           4
+            41 OWN poss | ball in own penalty area     174   0.684     0.368   0.653   0.724           4
+                    42 OWN poss | ball in opp half     624   0.692     0.365   0.680   0.702           4
+                 5x OWN phase=build_up | ball <35m     104   0.760     0.385   0.752   0.766           2
+                   5x OWN phase=create | ball <35m      65   0.677     0.369   0.605   0.730           3
+                   5x OWN phase=direct | ball <35m     144   0.611     0.382   0.621   0.691           3
+                   5x OWN phase=finish | ball <35m     169   0.692     0.314   0.662   0.760           4
+              5x OWN phase=quick_break | ball <35m      81   0.778     0.383   0.771   0.780           2
+                         60 DEFENDING corner (15s)     240   0.708     0.379   0.700   0.717           2
+                   60b DEFENDING corner (first 5s)     200   0.745     0.405   0.722   0.768           2
+          61 DEFENDING free kick in own half (15s)     137   0.701     0.314   0.691   0.711           2
+                61b DEFENDING free kick <35m (15s)     104   0.712     0.288   0.705   0.719           2
+          62 DEFENDING throw-in in own third (15s)      60   0.683     0.350   0.642   0.725           2
+                            70 OWN goal kick (15s)     360   0.667     0.381   0.660   0.696           4
+                      70b OWN goal kick (first 5s)     200   0.680     0.380   0.655   0.705           4
+        71 OPP goal kick (15s) [sanity: expect ~0]     360   0.742     0.386   0.696   0.754           4
+
+==== GK DETECTION vs BALL DISTANCE, split by possession ====
+  ball   5.2 m from own goal | OPP poss: 0.713 (n=129) | OWN poss: 0.642 (n=134)
+  ball  15.8 m from own goal | OPP poss: 0.738 (n=206) | OWN poss: 0.676 (n=182)
+  ball  26.2 m from own goal | OPP poss: 0.769 (n=108) | OWN poss: 0.734 (n=124)
+  ball  36.8 m from own goal | OPP poss: 0.737 (n=95) | OWN poss: 0.727 (n=110)
+  ball  47.2 m from own goal | OPP poss: 0.779 (n=86) | OWN poss: 0.681 (n=94)
+  ball  57.8 m from own goal | OPP poss: 0.670 (n=94) | OWN poss: 0.667 (n=84)
+  ball  68.2 m from own goal | OPP poss: 0.673 (n=110) | OWN poss: 0.688 (n=96)
+  ball  78.8 m from own goal | OPP poss: 0.669 (n=124) | OWN poss: 0.697 (n=109)
+  ball  89.2 m from own goal | OPP poss: 0.720 (n=182) | OWN poss: 0.659 (n=205)
+  ball  99.8 m from own goal | OPP poss: 0.724 (n=134) | OWN poss: 0.762 (n=130)
+
+CSV: /home/karsten/refit144/rk/docs/research/gk-observability/gk_observability_public.csv

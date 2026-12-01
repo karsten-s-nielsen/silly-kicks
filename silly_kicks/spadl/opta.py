@@ -233,6 +233,7 @@ def convert_to_actions(
     actions = classify_deliveries(actions)
     actions = _derive_end_coordinates(actions)
     actions = _fix_interceptions(actions)
+    actions["time_source"] = "event"  # the provider's event clock (ADR-135)
     actions["action_id"] = range(len(actions))
     actions = _add_dribbles(actions)
 

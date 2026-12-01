@@ -16,37 +16,26 @@ For each SB360 match this measures THREE segregated things (round-4 review), kep
 
 Plus frame-existence coverage per GK-domain action type and the roster keeper-resolution rate.
 
-Licensed data is NEVER committed (ADR-009:11; ADR-038 fail-closed default): per-match shards go to a
-GITIGNORED ``--shard-root``; only the reconciled aggregate lands under ``--out``. Adopts the ADR-052
-seam (``for_each``, per-match shards, resumable) and the ADR-037 provenance rule
-(``require_clean_tree`` in ``main()``, before any corpus work; ``run_commit``/``run_tree_dirty``
-stamped into the artifact).
+Licensed data is NEVER committed (ADR-009:11; ADR-038 fail-closed default): the per-match units live in the job's
+store; only the reconciled aggregate (``coverage.parquet``) and its manifest are the output. An ADR-128 pipeline
+(refit 4.144.0, the HF move) over the staged SB360 corpus (resumable units; ``require_clean_tree`` in the uniform
+CLI before any corpus work; ``run_commit``/``run_tree_dirty`` stamped into the manifest). Usage:
+  python -m scripts.validate_sb360_licensed_corpus --dataset sb360_corpus --run-all \
+      --out docs/research/sb360_licensed_coverage
 """
 
 from __future__ import annotations
 
-import argparse
 import functools
+import io
 import json
-import pathlib
-import sys
 from typing import TYPE_CHECKING
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-
-from scripts._driver import for_each, reconcile
-from scripts._provenance import git_provenance, require_clean_tree
 from scripts._sb_battery import run_add_star_battery
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 if TYPE_CHECKING:
     import pandas as pd
-
-_REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-#: TOP-LEVEL and ending in ``_shards`` so the anchored ``/*_shards/`` .gitignore glob covers it -- a
-#: nested ``docs/research/.../_shards`` is NOT covered, and a licensed shard leaking there would be
-#: committed. The reconciled aggregate is the ONLY thing that lands under ``--out``.
-DEFAULT_SHARD_ROOT = "sb360_licensed_shards"
 
 #: SPADL type names where the DEFENDING keeper is the metric's subject (matches build_sb360_coverage).
 _GK_DOMAIN_TYPES = ("shot", "shot_penalty", "shot_freekick", "cross", "goalkick", "keeper_save")
@@ -185,99 +174,97 @@ def measure_match(item) -> pd.DataFrame:
     return frame[list(_EMITTED_SHARD_COLUMNS)]
 
 
-def _fixture_items():
-    """The committed open-360 golden slice (WWC2023, 6 freeze-frames) -- CI-reachable, no network."""
-    from scripts._loader_pining import build_statsbomb_match
-
-    slice_dir = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "three-sixty"
-    paths = {"events": slice_dir / "events.json", "freeze_frames": slice_dir / "frames.json"}
-    actions, frames, home, visible_area, _report = build_statsbomb_match(paths, 3893795)
-    yield (3893795, actions, frames, visible_area, home)
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
 
-def _pining_source(match_ids, token, cache_dir):
-    """The licensed SB360 corpus as ``(refs, load)`` (spec section 4.5): a cheap ref list + a
-    single-match loader yielding the ``(mid, actions, frames, visible_area, home)`` tuple
-    ``measure_match`` consumes."""
-    from scripts._loader_pining import pining_source
+def _pin(params) -> list[str] | None:
+    """The ``--match-ids-json`` slice (a JSON list of match ids; None: every staged match)."""
+    import pathlib
 
-    refs, base_load = pining_source(
-        ["statsbomb"], match_ids={"statsbomb": match_ids} if match_ids else None, token=token, cache_dir=cache_dir
-    )
-
-    def load(ref):
-        lm = base_load(ref)
-        return (lm.match_id, lm.actions, lm.frames, lm.visible_area, lm.home_team_id)
-
-    return refs, load
+    pin = params["match_ids_json"]
+    return [str(m) for m in json.loads(pathlib.Path(pin).read_text(encoding="utf-8"))] if pin else None
 
 
-def _item_key(x):
-    """Key BOTH the fixture tuples and the pining refs by match_id (the pre-migration key)."""
-    return x.match_id if hasattr(x, "match_id") else str(x[0])
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    pin = _pin(ctx.params)
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=["statsbomb"], match_ids={"statsbomb": pin} if pin else None
+    )[0]
 
 
-def main(argv=None) -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--shard-root", type=pathlib.Path, default=pathlib.Path(DEFAULT_SHARD_ROOT))
-    ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path("docs/research/sb360_licensed_coverage"))
-    ap.add_argument("--match-ids-json", type=pathlib.Path, default=None, help="JSON list of match ids to slice.")
-    ap.add_argument("--fixture-only", action="store_true", help="Run the committed open-360 slice; no network.")
-    ap.add_argument("--tag", default="all")
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
-    )
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args(argv)
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
 
-    # FIRST, before any corpus work (ADR-037): the bare HEAD SHA is identical clean-or-dirty.
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)
+    lm = staged_load(ctx.data_root, ctx.params["dataset"], ref)
+    return (lm.match_id, lm.actions, lm.frames, lm.visible_area, lm.home_team_id)
 
-    if args.fixture_only:
-        items, load = _fixture_items(), None
-    else:
-        match_ids = json.loads(args.match_ids_json.read_text()) if args.match_ids_json else None
-        items, load = _pining_source(match_ids, token=None, cache_dir=args.cache_dir)
 
-    res = for_each(
-        items,
-        key=_item_key,
-        load=load,
-        work=measure_match,
-        shard_root=args.shard_root,
-        token_inputs={"schema": _SHARD_SCHEMA_VERSION},
-        tag=args.tag,
-        label="match",
-    )
-    args.out.mkdir(parents=True, exist_ok=True)
-    reconcile(res.shard_dir, args.out / "coverage.parquet", tag=args.tag)
-    # Stamp the CANONICAL research-artifact provenance (ADR-037/ADR-056): `run_commit` +
-    # `run_tree_dirty` (+ `run_tree_state`), NOT git_provenance()'s raw `commit`/`dirty` keys -- the
-    # `test_artifact_provenance_output` gate reads `run_commit`/`run_tree_dirty` by name. Matches the
-    # convention in build_gkdv_arm_values.py.
-    (args.out / f"manifest_{args.tag}.json").write_text(
-        json.dumps(
-            {
-                **res.manifest(),
-                "run_commit": prov["commit"],
-                "run_tree_dirty": prov["dirty"],
-                "run_tree_state": prov["tree_state"],
+def _reduce(results, ctx):
+    import pandas as pd
+
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import pipeline_manifest_fields
+
+    # The CANONICAL research-artifact provenance (ADR-037/ADR-056): `run_commit` + `run_tree_dirty` (+
+    # `run_tree_state`) -- the `test_artifact_provenance_output` gate reads them by name.
+    manifest = {
+        **pipeline_manifest_fields(ctx, "matches"),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
+    }
+    files = {f"manifest_{ctx.params['tag']}.json": json.dumps(manifest, indent=2).encode()}
+    combined = ctx.upstream("matches")
+    if len(combined):  # as before the move (`reconcile`): a corpus that measured nothing writes no table
+        buf = io.BytesIO()
+        combined.to_parquet(buf, index=False)
+        files["coverage.parquet"] = buf.getvalue()
+    return FileSet(files)
+
+
+PIPELINE = Pipeline(
+    name="validate_sb360_licensed_corpus",
+    module="scripts.validate_sb360_licensed_corpus",
+    params=(
+        Param("dataset", str, required=True, help="the staged SB360 corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("match_ids_json", str, None, help="JSON list of match ids to slice"),
+        Param("tag", str, "all", help="the manifest's name tag (manifest_<tag>.json)"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=lambda item, ctx: measure_match(item),
+            reduce=_reduce,
+            # The slice joins the token (the stage's reduce, the coverage table, is reused whenever it matches); the
+            # shard schema moves with `_EMITTED_SHARD_COLUMNS` (the 4.77.1 stale-shard rule).
+            params=("match_ids_json",),
+            declare=lambda params: {
+                "schema": _SHARD_SCHEMA_VERSION,
+                "match_ids": sorted(_pin(params) or []),
             },
-            indent=2,
+            uses_dataset=True,
         ),
-        encoding="utf-8",
-    )
-    # `res.attempted` already EXCLUDES skips (a skipped item is never counted attempted), so the old
-    # `attempted - skipped - failed` subtracted skips twice. "processed this pass" = shard-bearing
-    # keys minus the ones skipped from a prior pass.
-    print(
-        f"attempted={res.attempted} processed={len(res.shard_keys) - res.skipped} "
-        f"skipped={res.skipped} failed={res.failed}"
-    )
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("match_ids_json", "tag"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

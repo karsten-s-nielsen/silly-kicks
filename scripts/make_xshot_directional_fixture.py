@@ -9,18 +9,23 @@ arch-robust (it asserts a ranking, AUC, not exact values). The label is the expe
 distance -- a live model must rank near > far; a dead/constant model cannot. Real player geometry
 (openGoal, GK/defender distances) is preserved because the rows come from real frames.
 
-Run once to (re)generate the committed parquet:
-    python scripts/make_xshot_directional_fixture.py
+An ADR-128 pipeline (refit 4.144.0, the HF move): one unit, no dataset. It reads the committed slim fixtures of
+its own checkout and gives the fixture table as its output. It does not write into the repository: to adopt a
+new fixture, copy the run's ``frozen_rows.parquet`` over the committed file.
+
+    python -m scripts.make_xshot_directional_fixture --run-all --out <dir>
 """
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from _parquet_bytes import read_parquet_file
 
+from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, Pipeline, Stage, main
 from silly_kicks.tracking import _xshot_occurrence as xs
 
 REPO = Path(__file__).resolve().parents[1]
@@ -54,7 +59,9 @@ def _load(provider: str) -> pd.DataFrame:
     return frames
 
 
-def main() -> None:
+def frozen_rows() -> pd.DataFrame:
+    """The fixture table: the in-domain near-goal rows (label 1) and far rows (label 0) of the committed slim
+    fixtures, as feature vectors."""
     rows = []
     for prov in ("sportec", "skillcorner", "metrica"):
         if not (SLIM / f"{prov}_slim.parquet").exists():
@@ -67,7 +74,12 @@ def main() -> None:
             continue
         def_team = means.idxmin()  # team defending the x=0 goal (lower mean x)
         for _, g in frames.groupby(["game_id", "period_id", "frame_id"], dropna=False):
-            feat = xs.extract_xshot_features(g, gk_team_id=def_team, goal_x=0.0)
+            # Refit 4.144.0: the slim frames come through the kloppy gateway, whose SkillCorner rows carry
+            # no detection flag, so the detection-aware extractor would refuse them. This fixture pins DIRECTION, not
+            # detection: it reads every provider as observed, the rule `main` used (`MAIN_DETECTION_OFF_XSHOT`).
+            feat = xs.extract_xshot_features(
+                g, gk_team_id=def_team, goal_x=0.0, detection_off=xs.MAIN_DETECTION_OFF_XSHOT
+            )
             r = feat["r"].iloc[0]
             if np.isnan(r):
                 continue
@@ -95,14 +107,31 @@ def main() -> None:
     far = df[df["r_val"] >= hi].copy()
     far["label"] = 0
     frozen = pd.concat([near, far], ignore_index=True)[[*xs.XSHOT_FEATURE_NAMES_FAITHFUL, "label", "provider"]]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    frozen.to_parquet(OUT)
-    print(f"Wrote {len(frozen)} rows ({int(frozen['label'].sum())} near/pos) to {OUT}")
+    print(f"{len(frozen)} rows ({int(frozen['label'].sum())} near/pos)")
     print(
         f"  near r range: {near['r_val'].min():.1f}-{near['r_val'].max():.1f}; "
         f"far r range: {far['r_val'].min():.1f}-{far['r_val'].max():.1f}"
     )
+    return frozen
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+
+def _fixture(key, ctx) -> FileSet:
+    buf = io.BytesIO()
+    frozen_rows().to_parquet(buf)
+    return FileSet({"frozen_rows.parquet": buf.getvalue()})
+
+
+PIPELINE = Pipeline(
+    name="make_xshot_directional_fixture",
+    module="scripts.make_xshot_directional_fixture",
+    params=(),
+    stages=(Stage(name="fixture", units=lambda ctx: ["only"], work=_fixture, reduce=lambda r, ctx: r["only"]),),
+    output="fixture",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

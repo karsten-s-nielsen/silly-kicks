@@ -183,13 +183,24 @@ def _resolve_extractor(arm: str):
     return extract_xshot_features
 
 
-def _extract_kwargs(arm: str, gk_team, goal_x: float, cpid, *, feature_set: str = "faithful") -> dict:
+def _extract_kwargs(
+    arm: str,
+    gk_team,
+    goal_x: float,
+    cpid,
+    *,
+    feature_set: str = "faithful",
+    detection_off: frozenset[str] = frozenset(),
+) -> dict:
     """Arm-specific extractor kwargs. The probe measures positional sensitivity; score held at
     NaN for arm='xcross' exactly as the legacy probe did (xs features carry no score input).
 
     ``feature_set`` (default "faithful") threads the SCORED model's variant to the extractor so a
     velocity-less position_only model is probed on its own 15/26-col vector -- a faithful model gets
-    the identical extract as before (byte-equivalent; the golden pin is on faithful output)."""
+    the identical extract as before (byte-equivalent; the golden pin is on faithful output).
+
+    ``detection_off`` (refit 4.144.0) is the SCORED model's recipe: its rows are built as at
+    its fit (:func:`_model_detection_off`)."""
     if arm == "xcross":
         return {
             "gk_team_id": gk_team,
@@ -197,8 +208,23 @@ def _extract_kwargs(arm: str, gk_team, goal_x: float, cpid, *, feature_set: str 
             "carrier_player_id": cpid,
             "score_differential": float("nan"),
             "feature_set": feature_set,
+            "detection_off": detection_off,
         }
-    return {"gk_team_id": gk_team, "goal_x": goal_x, "feature_set": feature_set}
+    return {"gk_team_id": gk_team, "goal_x": goal_x, "feature_set": feature_set, "detection_off": detection_off}
+
+
+def _model_detection_off(model, arm: str) -> frozenset[str]:
+    """The scored model's ``detection_off``; a model object with no recipe is read with ``main``'s set."""
+    from silly_kicks.tracking._provider_visibility import MAIN_DETECTION_OFF
+
+    main = MAIN_DETECTION_OFF["xcross_attempt" if arm == "xcross" else "xshot_occurrence"]
+    return frozenset(getattr(model, "detection_off", main))
+
+
+def _player_mask(grp: pd.DataFrame, player_id) -> np.ndarray:
+    """Row mask of ``player_id`` in ``grp``, dtype-safe (ADR-019). The ball row of real frames has NO player id
+    (``pd.NA``, ADR-058): a raw ``==`` on the id array raises ``boolean value of NA is ambiguous`` there."""
+    return ids_match(grp["player_id"], player_id).to_numpy()
 
 
 def _nearest_def_mask(grp: pd.DataFrame, gk_team, cpid) -> np.ndarray | None:
@@ -212,7 +238,7 @@ def _nearest_def_mask(grp: pd.DataFrame, gk_team, cpid) -> np.ndarray | None:
     cx, cy = float(carr["x"].iloc[0]), float(carr["y"].iloc[0])
     d2 = (defenders["x"].to_numpy(float) - cx) ** 2 + (defenders["y"].to_numpy(float) - cy) ** 2
     nd_id = defenders["player_id"].to_numpy()[int(np.argmin(d2))]
-    return grp["player_id"].to_numpy() == nd_id
+    return _player_mask(grp, nd_id)
 
 
 def _model_relevant_def_pool(grp: pd.DataFrame, gk_team, cpid, *, k: int = 5) -> np.ndarray:
@@ -302,7 +328,14 @@ def _panel_deltas(model, frames, *, arm, n_frames, n_random, seed, advance_m) ->
         pid = grp["period_id"].iloc[0]
         fid = grp["frame_id"].iloc[0]
         moves = [(dx, dy) for _name, dx, dy in _displacement_panel(goal_x)]
-        kw = _extract_kwargs(arm, gk_team, goal_x, cpid, feature_set=getattr(model, "feature_set", "faithful"))
+        kw = _extract_kwargs(
+            arm,
+            gk_team,
+            goal_x,
+            cpid,
+            feature_set=getattr(model, "feature_set", "faithful"),
+            detection_off=_model_detection_off(model, arm),
+        )
         # GK
         gk_mask = grp["is_goalkeeper"].astype(bool) & (grp["team_id"] == gk_team)
         gk_deltas = _delta_for_move(model, grp, gk_mask, moves, extract_fn, kw)
@@ -320,7 +353,7 @@ def _panel_deltas(model, frames, *, arm, n_frames, n_random, seed, advance_m) ->
         if len(out_ids):
             pick = rng.choice(out_ids, size=min(n_random, len(out_ids)), replace=False)
             for pick_i, rid in enumerate(pick):
-                rb_mask = grp["player_id"].to_numpy() == rid
+                rb_mask = _player_mask(grp, rid)
                 rb_deltas = _delta_for_move(model, grp, rb_mask, moves, extract_fn, kw)
                 rb_off = _moved_off_pitch(grp, rb_mask, moves)
                 rows += _tidy_rows(gid, pid, fid, "placebo_out", pick_i, moves, rb_deltas, rb_off, False, False)
@@ -380,7 +413,14 @@ def _targets_deltas(
         trow = tkey.loc[(canonical_id(gid), canonical_id(pid), canonical_id(fid))]
         ghost_clamped = bool(trow["ghost_clamped"])
         ghost_oob = bool(trow["ghost_out_of_box"])
-        kw = _extract_kwargs(arm, gk_team, goal_x, cpid, feature_set=getattr(model, "feature_set", "faithful"))
+        kw = _extract_kwargs(
+            arm,
+            gk_team,
+            goal_x,
+            cpid,
+            feature_set=getattr(model, "feature_set", "faithful"),
+            detection_off=_model_detection_off(model, arm),
+        )
         gk_mask = grp["is_goalkeeper"].astype(bool) & (grp["team_id"] == gk_team)
         if int(gk_mask.sum()) > 1:
             warnings.warn(
@@ -435,13 +475,13 @@ def _targets_deltas(
         for grp, gid, pid, fid, moves, kw, out_ids, attacker_ids, ghost_clamped, ghost_oob, base_p in contexts:
             if len(out_ids):  # placebo draw FIRST -> v1 rng stream is byte-identical
                 rid = rng_r.choice(out_ids, size=1, replace=False)[0]
-                pl_mask = grp["player_id"].to_numpy() == rid
+                pl_mask = _player_mask(grp, rid)
                 pl_deltas = _delta_for_move(model, grp, pl_mask, moves, extract_fn, kw, base_p=base_p)
                 pl_off = _moved_off_pitch(grp, pl_mask, moves)
                 rows += _tidy_rows(gid, pid, fid, "placebo_out", r, moves, pl_deltas, pl_off, ghost_clamped, ghost_oob)
             if attacker_ids is not None and len(attacker_ids):  # v2 only: reported, never banded
                 aid = rng_r.choice(attacker_ids, size=1, replace=False)[0]
-                a_mask = grp["player_id"].to_numpy() == aid
+                a_mask = _player_mask(grp, aid)
                 a_deltas = _delta_for_move(model, grp, a_mask, moves, extract_fn, kw, base_p=base_p)
                 a_off = _moved_off_pitch(grp, a_mask, moves)
                 rows += _tidy_rows(gid, pid, fid, "attacker_diag", r, moves, a_deltas, a_off, ghost_clamped, ghost_oob)

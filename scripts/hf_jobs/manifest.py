@@ -22,6 +22,8 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from scripts.hf_jobs.credits import STATSBOMB_CREDIT, STATSBOMB_DATASETS
+
 #: The repository root: manifest paths (wheel dirs, cards) are repo-relative, whatever the working dir.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = REPO_ROOT / "docs" / "artifacts" / "manifest.toml"
@@ -275,19 +277,23 @@ def _card_artifact(card: str, man: Manifest) -> Artifact:
 
 def required_regions(card: str, man: Manifest) -> set[str]:
     """The regions a card must carry: a mirror card's refit head + one row per table label; a Hub-only
-    card's wheel-sibling note + its own re-fit sentence; a wheel card's provenance line."""
+    card's wheel-sibling note + its own re-fit sentence; a wheel card's provenance line; and, for a model fit on
+    StatsBomb data, the data credit (owner ruling 22)."""
     a = _card_artifact(card, man)
+    credit = {"data_credit"} if a.dataset in STATSBOMB_DATASETS else set()  # owner ruling 22
     if a.kind == "hub" and a.mirror_of:
-        return {"refit_head"} | {row_region(label) for label in table_rows(man.artifacts[a.mirror_of])}
+        return {"refit_head"} | {row_region(label) for label in table_rows(man.artifacts[a.mirror_of])} | credit
     if a.kind == "hub" and a.wheel_sibling:
-        return {"hub_note", "hub_refit"}
+        return {"hub_note", "hub_refit"} | credit
     if a.kind == "wheel":
-        return {"provenance"}
-    return set()
+        return {"provenance"} | credit
+    return credit
 
 
 def render_region(name: str, card: str, man: Manifest) -> str:
     """The text of generated region ``name`` of ``card``, from the manifest and the artifact files."""
+    if name == "data_credit":  # the same line on every StatsBomb-fit card, a wheel card the manifest does not name too
+        return STATSBOMB_CREDIT
     a = _card_artifact(card, man)
     if name == "refit_head":
         w = man.artifacts[a.mirror_of or ""]

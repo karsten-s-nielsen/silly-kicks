@@ -24,12 +24,12 @@ below is the CI-safe teeth.
 
 from __future__ import annotations
 
-import argparse
 import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from scripts._stages import FileSet, Param, Pipeline, Stage, main
 from silly_kicks.tracking._artifact_integrity import MODEL_INTEGRITY_TOL, base_rate_plausible, skill_gates
 
 _MIN_USABLE_FOLDS = 5
@@ -120,52 +120,66 @@ def is_go(v: Mapping[str, Any]) -> bool:
     return bool(v["reproduced"] and v["base_rate_ok"] and v["lift_ok"] and v["calibration_ok"] and v["enough_folds"])
 
 
-def _load(p: str | Path) -> dict:
-    return json.loads(Path(p).read_text(encoding="utf-8"))
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+_REPO = Path(__file__).resolve().parent.parent
 
 
-def main(argv: list[str] | None = None) -> None:
+def _verdict(key, ctx) -> FileSet:
+    """The gate on the fresh re-fit's ``metrics.json`` (the ONE declared campaign input) against the shipped one (a
+    file of the checkout, ``--shipped``, absolute or repository-relative)."""
+    from scripts._driver_sources import declared_run_files
     from scripts._input_contract import declare_inputs
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--family", required=True, help="model family, e.g. xshot_occurrence")
-    ap.add_argument("--shipped", required=True, help="path to the SHIPPED metrics.json")
-    ap.add_argument("--fresh", required=True, help="path to a FRESH re-fit metrics.json (same corpus)")
-    ap.add_argument("--n-events", type=int, required=True, help="shot/cross count in the fresh corpus")
-    ap.add_argument("--fps", type=float, required=True, help="frames per second (or n_rows/duration_s)")
-    ap.add_argument("--horizon-s", type=float, default=1.0)
-    ap.add_argument("--rel-tol", type=float, default=0.05)
-    ap.add_argument("--out", required=True, help="verdict metrics.json output path")
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; stamped)")
-    args = ap.parse_args(argv)
-
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    shipped = _load(args.shipped)
-    fresh = dict(_load(args.fresh), n_events=args.n_events, fps=args.fps, horizon_s=args.horizon_s)
-    v = verdict(args.family, shipped, fresh, rel_tol=args.rel_tol)
+    fresh_path = declared_run_files(("metrics.json",), producer="fresh re-fit")["metrics.json"]
+    shipped_arg = Path(ctx.params["shipped"])
+    shipped = json.loads((shipped_arg if shipped_arg.is_absolute() else _REPO / shipped_arg).read_text("utf-8"))
+    p = ctx.params
+    fresh = dict(
+        json.loads(fresh_path.read_text("utf-8")), n_events=p["n_events"], fps=p["fps"], horizon_s=p["horizon_s"]
+    )
+    v = verdict(p["family"], shipped, fresh, rel_tol=p["rel_tol"])
     out = {
         "verdict": v,
         "go": is_go(v),
         "input_contract": declare_inputs(
-            driver="validate_trained_artifact_integrity",
-            family=args.family,
-            rel_tol=args.rel_tol,
+            driver="validate_trained_artifact_integrity", family=p["family"], rel_tol=p["rel_tol"]
         ),
-        # Canonical research-artifact provenance (ADR-037): the TOP-LEVEL `run_commit` /
-        # `run_tree_dirty` shape that `test_artifact_provenance_output.py` enforces across
-        # docs/research. `git_provenance()` returns the raw `commit`/`dirty` keys, which the gate
-        # does NOT read -- splatting them (`**prov`) emits an untraceable artifact. Map them here,
-        # exactly as the sibling drivers (build_rq_pass_scores, derive_opengoal_range, ...) do.
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov["tree_state"],
-        "platform": prov["platform"],
-        "machine": prov["machine"],
+        # Canonical research-artifact provenance (ADR-037): the TOP-LEVEL `run_commit` / `run_tree_dirty` shape that
+        # `test_artifact_provenance_output.py` enforces across docs/research (never the raw `commit` / `dirty` keys).
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
+        "platform": ctx.prov.get("platform"),
+        "machine": ctx.prov.get("machine"),
     }
-    Path(args.out).write_text(json.dumps(out, indent=2, sort_keys=True), encoding="utf-8")
-    print(json.dumps({"family": args.family, "go": out["go"], "verdict": v}, indent=2))
+    print(json.dumps({"family": p["family"], "go": out["go"], "verdict": v}, indent=2))
+    return FileSet({"metrics.json": json.dumps(out, indent=2, sort_keys=True).encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="validate_trained_artifact_integrity",
+    module="scripts.validate_trained_artifact_integrity",
+    params=(
+        Param("family", str, None, help="model family, e.g. xshot_occurrence"),
+        Param("shipped", str, None, help="the SHIPPED metrics.json (a checkout path, absolute or repository-relative)"),
+        Param("n_events", int, None, help="shot/cross count in the fresh corpus"),
+        Param("fps", float, None, help="frames per second (or n_rows/duration_s)"),
+        Param("horizon_s", float, 1.0),
+        Param("rel_tol", float, 0.05),
+    ),
+    stages=(
+        Stage(
+            name="verdict",
+            units=lambda ctx: ["only"],
+            work=_verdict,
+            reduce=lambda r, ctx: r["only"],
+            params=("family", "shipped", "n_events", "fps", "horizon_s", "rel_tol"),
+        ),
+    ),
+    output="verdict",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

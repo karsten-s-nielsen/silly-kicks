@@ -1,0 +1,10 @@
+import s 0.51
+load s 0.35
+training_leaves (160, 12) int64 bytes GB 0.0
+leaf traversal 8q s 0.0
+leaf_match_weights q=1: 0.00s  (0.00s/query)  W (1, 160) 0.00GB
+   nonzero rows q0: 93 frac 0.5812
+leaf_match_weights q=2: 0.00s  (0.00s/query)  W (2, 160) 0.00GB
+   nonzero rows q0: 93 frac 0.5812
+leaf_match_weights q=4: 0.00s  (0.00s/query)  W (4, 160) 0.00GB
+   nonzero rows q0: 93 frac 0.5812

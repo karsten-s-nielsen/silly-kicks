@@ -1,0 +1,17 @@
+{
+  "argv": [],
+  "entry_point": "docs.research.gk-observability.gk_observability_multi",
+  "entry_point_sha256": "1477c6c7544a6eec1df3c5605cad9cca8fd1c29ad1d04d5dd3875872874fa252",
+  "files": {
+    "gk_observability_public.csv": "baa3306ac5668ef78131e67f14561af374bb842dca439967c1e39b6307851942",
+    "gk_observability_public_curve.csv": "f239815f47665576fe064cbcbe71039e02dcf052f0b85db607995f0ac58dd672",
+    "gk_observability_public_pergk.csv": "b301d63fe0da82273b175658cea5df2c0045231a840ec579130a09b4debe2068",
+    "report.txt": "1ce3749718996fd81823624f73beda8d348896c535c644b65fd02db266e886c3"
+  },
+  "fixture": "gk_observability_multi",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

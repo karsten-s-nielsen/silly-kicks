@@ -421,6 +421,82 @@ def _df_play_gk_save() -> pd.DataFrame:
 
 
 class TestSportecActionMappingShotsTacklesFoulsGK:
+    @pytest.mark.parametrize(
+        ("type_of_shot", "bodypart"),
+        [("head", "head"), ("leftLeg", "foot"), ("rightLeg", "foot"), (None, "foot")],
+    )
+    def test_shot_body_part_comes_from_type_of_shot(self, type_of_shot, bodypart):
+        """Owner ruling 98: a DFL shot is a header when its ``TypeOfShot`` says so (the xG header term reads it);
+        every other shot keeps the converter's default foot."""
+        df = _df_shot_default()
+        df["shot_type_of_shot"] = [type_of_shot]
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        shot = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]]
+        assert shot["bodypart_id"].tolist() == [spadlconfig.bodypart_id[bodypart]]
+
+    def test_shot_body_part_reads_a_nullable_type_of_shot(self):
+        """The DFL bronze carries ``shot_type_of_shot`` as a nullable string (``<NA>`` off shots and on shots it leaves
+        unset): the header mask must stay boolean."""
+        df = pd.concat([_df_shot_default(), _df_shot_default().assign(event_id=["e2"], timestamp_seconds=[70.0])])
+        df["shot_type_of_shot"] = pd.array(["head", pd.NA], dtype="string")
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        shots = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]]
+        heads = [spadlconfig.bodypart_id["head"], spadlconfig.bodypart_id["foot"]]
+        assert shots["bodypart_id"].tolist() == heads
+
+    @pytest.mark.parametrize(("outcome", "result"), [("blocked", "fail"), ("successful", "success")])
+    def test_a_direct_free_kick_shot_is_a_free_kick_shot(self, outcome, result):
+        """Owner ruling 103: DFL nests a direct free kick's shot in the FreeKick event (``<FreeKick
+        ExecutionMode="direct"><ShotAtGoal AfterFreeKick="true">``), so the row carries the shot's outcome. It is a
+        ``shot_freekick`` with the shot's result, never a completed short free kick."""
+        df = _df_freekick().assign(
+            x=[80.0],
+            freekick_execution_mode=["direct"],
+            shot_player=["P1"],
+            shot_after_free_kick=["true"],
+            shot_outcome_type=[outcome],
+        )
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id["shot_freekick"]]
+        assert actions["result_id"].tolist() == [spadlconfig.result_id[result]]
+
+    @pytest.mark.parametrize("after_fk", [["true"], [None]])
+    def test_a_free_kick_shot_takes_its_nested_shooter(self, after_fk):
+        """DFL's FreeKick element names no player: the shot row takes the nested shooter (``shot_player``), as a
+        kept Penalty does; it is a free-kick shot with or without ``AfterFreeKick``."""
+        df = _df_freekick().assign(
+            player_id=[""],
+            shot_player=["P9"],
+            shot_after_free_kick=after_fk,
+            shot_outcome_type=["saved"],  # the parser shape
+        )
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        assert actions["player_id"].tolist() == ["P9"] and df["player_id"].tolist() == [""]  # the input is untouched
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id["shot_freekick"]]
+        named = _df_freekick().assign(shot_player=["P9"], shot_outcome_type=["saved"])  # a named taker stays (ADR-001)
+        assert sportec_mod.convert_to_actions(named, home_team_id="T-HOME", home_team_start_left=True)[0][
+            "player_id"
+        ].tolist() == ["P1"]
+
+    def test_the_convention_check_counts_a_free_kick_shot_as_a_shot(self, monkeypatch):
+        seen: dict = {}
+
+        def capture(df, **kw):
+            seen["shots"] = df.loc[df[kw["is_shot_col"]].to_numpy(dtype=bool), "event_id"].tolist()
+
+        monkeypatch.setattr(sportec_mod, "validate_input_convention", capture)
+        df = _df_freekick().assign(shot_player=["P1"], shot_outcome_type=["saved"], x_position_from_tracking=[80.0])
+        sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        assert seen["shots"] == ["e1"]
+
+    def test_a_free_kick_shot_without_an_outcome_warns_and_keeps_its_type(self):
+        """A bronze from a parser before owner ruling 104 holds the nested shot but not its outcome: the row cannot
+        be typed as a shot, so it stays a free kick and the warning names it and the repair."""
+        df = _df_freekick().assign(shot_player=["P1"], shot_after_free_kick=["true"])
+        with pytest.warns(UserWarning, match="e1"):
+            actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id["freekick_short"]]
+
     def test_shot_default_maps_to_shot(self):
         actions, _ = sportec_mod.convert_to_actions(
             _df_shot_default(), home_team_id="T-HOME", home_team_start_left=True

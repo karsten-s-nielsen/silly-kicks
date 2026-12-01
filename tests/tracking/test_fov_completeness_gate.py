@@ -177,6 +177,18 @@ def test_ghost_gk_columns_are_exempted_with_a_reason():
         assert isinstance(reason, str) and reason.strip(), f"{col} exemption carries no reason"
 
 
+def test_the_learned_shot_and_cross_models_are_exempted_with_a_reason():
+    """Owner ruling 137 (refit 4.144.0): sb360-fixture-4's pressed shot makes ``xshot_occurrence`` and
+    ``xcross_attempt`` ``region_support``. Like the ghost keeper they are LEARNED models whose FOV dependence is
+    their whole-frame receptive field, so they are EXEMPT with a reason, not companioned."""
+    rs = _region_support_columns()
+    assert {"xshot_occurrence", "xcross_attempt"} <= rs  # they ARE region_support, hence required
+    for col in ("xshot_occurrence", "xcross_attempt"):
+        assert col in _OBSERVABILITY_EXEMPT, f"{col} is region_support but neither companioned nor exempt"
+        reason = _OBSERVABILITY_EXEMPT[col]
+        assert isinstance(reason, str) and reason.strip(), f"{col} exemption carries no reason"
+
+
 def test_gate_scope_justification_present():
     """M2: the gate module documents WHY the excluded columns are excluded -- BOTH the
     ``support_data_defined`` (temporal, not area) exclusion AND the boundary-surface exclusion -- and

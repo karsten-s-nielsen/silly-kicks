@@ -2,7 +2,7 @@
 from __future__ import annotations
 import pathlib, sys, warnings
 import numpy as np, pandas as pd
-REPO = pathlib.Path(r"D:/Development/karstenskyt__silly-kicks_part-deux")
+REPO = pathlib.Path(r"<repo>")
 sys.path.insert(0, str(REPO))
 OUT = pathlib.Path(__file__).resolve().parent
 warnings.filterwarnings("ignore")

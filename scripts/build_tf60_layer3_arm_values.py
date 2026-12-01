@@ -7,20 +7,15 @@ rd_compactness_x), and the resolved keeper the keeper arm belongs to (keeper_key
 locked anchor needs (outfield arm vs superiority / -compactness; keeper arm named-set Mann-Whitney).
 
 xT is fit ONCE on the corpus and injected, the ESTABLISHED convention for a reported-not-gated corpus
-measurement driver that needs an ExpectedThreat. The fit is a cross-item barrier -- no match can be
-scored until every match's actions are read -- but xT is EVENT-ONLY and its per-match zone counts are
-ADDITIVE (ADR-102), so it is a resumable count pass (scripts/_xt_corpus.py): each match's sparse zone
-counts become a shard, the reduce sums them and calls fit_from_counts (byte-identical to a pooled
-fit). The arm MEASUREMENT is the expensive per-match step, and it runs as its own resume-before-load
-for_each pass over match refs, so neither the fit nor the arms re-load a finished match on a resume.
+measurement driver that needs an ExpectedThreat. xT is EVENT-ONLY and its per-match zone counts are ADDITIVE
+(ADR-102), so the fit is its own resumable stage: one unit per match counts its zones (`scripts/_xt_corpus`), and
+the stage's reduce sums them and calls fit_from_counts (byte-identical to a pooled fit). The arm MEASUREMENT
+(DAS-bound, ~minutes/match) is the expensive per-match step and runs as the second unit stage, each unit reading
+the one fitted surface.
 
-The arm MEASUREMENT (DAS-bound, ~minutes/match) dominates, and a single process holding the whole
-corpus's frames does not fit in memory at corpus scale. So a parallel run is decoupled into a FIT step
-(--xt-out: run the events-only count pass, reduce to ONE ExpectedThreat, write it as npz) and N ARMS
-workers (--xt-in: each loads the shared surface + only its own --match-ids-json slice's frames). All
-workers digest the SAME full-corpus token, so they write into ONE shard generation and combine (ADR-052).
-The npz keeps the surface pickle-free (ADR-011); singh_counts is deterministic so its grids are the
-whole model. A plain single-process run (no --xt-*) fits xT inline via the same count pass.
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus. The executor shards and resumes
+both unit stages, so the DGX decoupling (`--xt-out` fit step, `--xt-in` arms workers, `--match-ids-json` slices,
+`--list-matches`) is not carried: the fitted surface is a stage output every arms unit reads.
 
 Two correctness constraints inherited from the arms (both load-bearing):
 * No PitchControlCache: it keys on frame IDENTITY and excludes player positions, so a ghost frame --
@@ -30,9 +25,9 @@ Two correctness constraints inherited from the arms (both load-bearing):
   whose ghost is missing/NaN; scoring those as delta=0 would read as "no deterrence" and bias the
   keeper/possession aggregates toward the null. The RestDefenseGhostReport conservation is asserted.
 
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/build_tf60_layer3_arm_values.py --out <DIR> [--providers gradientsports] \
-      [--max-per-provider N] [--tracking-limit N] [--match-ids-json <FILE>] [--list-matches]
+Usage:
+  python -m scripts.build_tf60_layer3_arm_values --dataset tracking_corpus [--providers gradientsports] \
+      [--max-per-provider N] [--tracking-limit N] --run-all --out <DIR>
 
 The keeper arm uses the SWEEPER ghost-GK variant (an advanced in-possession keeper can sit past the
 frozen default model's 30 m label ceiling; parent spec section 9 / AGENTS.md), never the frozen default.
@@ -40,11 +35,15 @@ frozen default model's 30 m label ceiling; parent spec section 9 / AGENTS.md), n
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
-from pathlib import Path
+
+import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._research_models import models_params, models_token
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
+from scripts._xt_corpus import xt_count_stage
 
 #: The columns measure_match emits, pinned to the shard-generation token they travel with. These two
 #: MUST move together: the for_each fingerprint digests token_inputs only, never the source, so a
@@ -69,16 +68,36 @@ _EMITTED_SHARD_COLUMNS = (
 )
 
 
-def input_contract() -> dict:
+#: The refit models a re-run reads: the manifest wheel artifacts of the two ghost arms.
+_MODELS = ("outfield_default", "ghost_sweeper")
+
+
+def _models(params) -> tuple:
+    """``(ghost-outfield model, ghost-GK sweeper model, their folders)``: a re-run's declared refit models, else the
+    bundled variants."""
+    from scripts._research_models import load_model, model_dirs
+    from silly_kicks.tracking import GhostGkModel, GhostOutfieldModel
+
+    dirs = model_dirs(params, _MODELS)
+    return (
+        load_model(dirs, "outfield_default", GhostOutfieldModel, "default"),
+        load_model(dirs, "ghost_sweeper", GhostGkModel, "sweeper"),
+        dirs,
+    )
+
+
+def input_contract(dirs=None) -> dict:
     """Declare WHICH SYMBOLS these numbers depend on (ADR-056).
 
     The arm/counterfactual/compute extractor modules, the two arm-config param blocks (RestDefenseParams
     + GkdvParams field VALUES), and the two ghost models (declared by name -- their own chirality /
     feature-contract stamps pin the artifact, ADR-050). The xT surface is corpus-fit (declared as a
-    covariate token), so a corpus change moves the digest via the manifest's loaded match ids.
+    covariate token), so a corpus change moves the digest via the manifest's loaded match ids. A re-run (``dirs``
+    naming the refit models) declares each model FILE with its sha256 instead of the class names.
     """
     from dataclasses import asdict
 
+    from scripts._research_models import model_provenance
     from silly_kicks.gkdv import GkdvParams
     from silly_kicks.restdefense import RestDefenseParams
 
@@ -92,8 +111,12 @@ def input_contract() -> dict:
             "silly_kicks.restdefense._compute",
         ),
         models=(
-            "silly_kicks.tracking._ghost_outfield.GhostOutfieldModel",
-            "silly_kicks.tracking._ghost_gk.GhostGkModel",
+            model_provenance(dirs)
+            if dirs is not None and any(d is not None for d in dirs.values())
+            else (
+                "silly_kicks.tracking._ghost_outfield.GhostOutfieldModel",
+                "silly_kicks.tracking._ghost_gk.GhostGkModel",
+            )
         ),
     )
 
@@ -229,293 +252,136 @@ def _aggregate_manifests(dest) -> dict:
     return corpus
 
 
-def _dump_xt_npz(xt, corpus_ids, path) -> None:
-    """Serialize a fitted ExpectedThreat to npz -- pickle-free, the codebase's model-serialization
-    convention (ADR-011: bundled models are npz + JSON, never pickle; this keeps the repo's zero-pickle
-    record intact even for a transient scripts-only artifact).
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    singh_counts is deterministic, so the fitted numeric grids fully capture the surface: the __init__
-    scalars (l/w/eps/method) rebuild ``grid`` + ``params`` and every fitted ndarray is persisted. The FIT
-    path constructs ``ExpectedThreat()`` with default params, so a default reconstruction on load is exact
-    (the scalars are re-pinned on load; a non-ndarray fitted attribute would be dropped, which the
-    round-trip test in tests/scripts/test_build_tf60_layer3_arm_values.py forbids).
-    """
-    import numpy as np
-
-    # This driver only ever serializes a DEFAULT singh_counts surface (main() fits ExpectedThreat() with
-    # no params), so params stays None and a default reconstruction on load is exact. A non-default params
-    # (e.g. kde_smoothed) would NOT survive default reconstruction -> fail closed rather than silently.
-    if getattr(xt, "params", None) is not None or str(xt.method) != "singh_counts":
-        raise RuntimeError(f"_dump_xt_npz only supports the default singh_counts surface (got method={xt.method!r})")
-
-    # l/w/eps/method are re-pinned from meta; grid/params are rebuilt by __init__. Every OTHER fitted
-    # attribute must be an ndarray or a list of ndarrays, or the round-trip is silently lossy (heatmaps is
-    # a list of ndarrays) -> fail closed on anything else.
-    rebuildable = {"l", "w", "eps", "method", "grid", "params"}
-    plain_arrays: dict = {}
-    list_arrays: dict = {}  # attr -> list[ndarray]
-    for k, v in vars(xt).items():
-        if isinstance(v, np.ndarray):
-            plain_arrays[k] = v
-        elif isinstance(v, list) and v and all(isinstance(e, np.ndarray) for e in v):
-            list_arrays[k] = v
-        elif k not in rebuildable:
-            raise RuntimeError(f"ExpectedThreat has non-serializable fitted state {k!r} ({type(v).__name__})")
-    arrays = dict(plain_arrays)
-    for k, elems in list_arrays.items():
-        for i, e in enumerate(elems):
-            arrays[f"{k}__{i}"] = e
-    meta = {
-        "l": int(xt.l),
-        "w": int(xt.w),
-        "eps": float(xt.eps),
-        "method": str(xt.method),
-        "plain_array_keys": sorted(plain_arrays),
-        "list_array_keys": {k: len(v) for k, v in list_arrays.items()},
-        "corpus_ids": sorted(str(m) for m in corpus_ids),
-    }
-    with open(path, "wb") as fh:  # file handle -> exact filename (np.savez would append .npz)
-        np.savez(fh, _xt_meta_json=json.dumps(meta), **arrays)
+#: The counts of the unit `_work` just measured, for `counters` of the SAME item (the executor calls `work(item)`
+#: and then `counters(item, frame)` in that order, single-threaded per unit, so the stash is well-defined).
+_META: dict = {}
 
 
-def _load_xt_npz(path):
-    """Reconstruct (xt, corpus_ids) from :func:`_dump_xt_npz`. ``allow_pickle=False`` makes the load truly
-    pickle-free: a tampered or foreign npz can only fail to parse, never execute code."""
-    import numpy as np
-
-    from silly_kicks.xthreat import ExpectedThreat
-
-    z = np.load(path, allow_pickle=False)
-    meta = json.loads(z["_xt_meta_json"].item())
-    xt = ExpectedThreat(l=meta["l"], w=meta["w"], eps=meta["eps"], method=meta["method"])
-    for k in meta["plain_array_keys"]:
-        setattr(xt, k, z[k])
-    for k, n in meta["list_array_keys"].items():
-        setattr(xt, k, [z[f"{k}__{i}"] for i in range(n)])
-    return xt, list(meta["corpus_ids"])
+def _providers(ctx_or_params) -> list[str]:
+    params = getattr(ctx_or_params, "params", ctx_or_params)
+    return [p for p in str(params["providers"]).split(",") if p]
 
 
-def main() -> None:
-    from scripts._parquet_bytes import read_parquet_file
+def _selection(ctx):
+    from scripts._driver_sources import staged_source
 
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--providers", default="gradientsports")
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help=(
-            'JSON {"gradientsports": ["10502", ...]} pinning WHICH matches this process handles. '
-            "Split the id list N ways for N processes sharing one --out. In a parallel run the generation "
-            "token is keyed on the SHARED --xt-in corpus (not this slice), so the shards combine; in a "
-            "single-process run it is keyed on the loaded corpus the inline xT was fit on."
-        ),
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=_providers(ctx), max_per_provider=ctx.params["max_per_provider"]
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    from scripts._xt_corpus import xt_from_stage
+
+    ghost_outfield_model, ghost_gk_model, _dirs = _models(ctx.params)
+    shard = measure_match(
+        item.match_id,
+        item.actions,
+        item.frames,
+        home_team_id=item.home_team_id,
+        xt=xt_from_stage(ctx),
+        ghost_outfield_model=ghost_outfield_model,
+        ghost_gk_model=ghost_gk_model,
     )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; manifest is marked)")
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    ap.add_argument(
-        "--xt-out",
-        default=None,
-        help=(
-            "FIT step for a parallel run: load the corpus actions ONLY (frames discarded -> no OOM), fit "
-            "ONE ExpectedThreat, write {xt, corpus_ids} as npz to this path, and exit. arm_values cannot be "
-            "sliced because the xT-fit is a cross-item barrier; this decouples the fit so N workers can "
-            "share the identical surface via --xt-in."
-        ),
+    # Corpus counters from the outfield arm's report (both arms share the same domain; the outfield
+    # arm is the scoreable one on velocity-less providers -- the DAS leg NaNs but the frame is still
+    # scored). n_frames_in/scored describe the counterfactual domain, drop_reasons the counted drops.
+    _META.clear()
+    _META.update({"n_frames_scored": len(shard), "n_frames_in": len(shard), "n_matches": 1})
+    return shard
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import aggregate_pipeline_run
+
+    combined = ctx.upstream("matches")
+    corpus = aggregate_pipeline_run(
+        ctx, "matches", _aggregate_manifests, defaults={"n_frames_in": 0, "n_frames_scored": 0, "n_matches": 0}
     )
-    ap.add_argument(
-        "--xt-in",
-        default=None,
-        help=(
-            "ARMS step for a parallel worker: load the shared {xt, corpus_ids} npz written by --xt-out "
-            "instead of fitting. The corpus_ids (the FULL corpus the xT was fit on) key the shard "
-            "generation, so every worker -- each handling its own --match-ids-json slice -- writes into ONE "
-            "shared generation and the shards combine."
-        ),
-    )
-    ap.add_argument("--cache-dir", default=None, help="raw-artifact cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)")
-    ap.add_argument(
-        "--allow-failed",
-        action="store_true",
-        help="fit the xT surface without matches that FAILED the count pass (recorded in provenance)",
-    )
-    ap.add_argument(
-        "--allow-unmeasured",
-        action="store_true",
-        help="admit unmeasured SkillCorner matches into the events-only xT fit (recorded)",
-    )
-    args = ap.parse_args()
-
-    import pandas as pd
-
-    from scripts._events_admission import events_only_loader
-    from scripts._loader_pining import list_match_refs, pining_source, resolve_cache_dir
-    from scripts._provenance import git_provenance, require_clean_tree
-    from scripts._xt_corpus import fit_xt_from_count_pass, xt_count_pass
-    from silly_kicks.tracking import GhostGkModel, GhostOutfieldModel
-
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
-
-    # FIRST, before paying for any corpus work: git rev-parse HEAD returns the same SHA whether or not
-    # the tree is modified, so stamping the bare SHA would record a commit that does not describe the
-    # code that ran. Enforcement lives in main(), not the work function.
-    prov = (
-        {"commit": "n/a", "dirty": False, "dirty_files": [], "tree_state": "n/a"}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
-
-    if args.list_matches:
-        from scripts._partition_pining import list_match_ids
-
-        print(json.dumps(list_match_ids(args.providers.split(",")), indent=2))
-        return
-
-    from scripts._partition import providers_for_slice
-
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    providers = providers_for_slice(args.providers.split(","), match_ids)
-    cache_dir = resolve_cache_dir(args.cache_dir)
-
-    def _fit_xt_and_ids():
-        """Fit ONE ExpectedThreat via an EVENTS-ONLY count pass; return (xt, corpus match ids).
-
-        xT is event-only and its per-match zone counts are additive (ADR-102), so the fit is a
-        resumable, byte-identical-to-pooled count pass (scripts/_xt_corpus.py) rather than a
-        whole-corpus materialization. gradientsports needs no admission artifact; a SkillCorner slice
-        routes through events_only_loader's admission gate (--allow-unmeasured admits + records).
-        """
-        fit_refs = list_match_refs(providers=providers, match_ids=match_ids, max_per_provider=args.max_per_provider)
-        ev_load, admission = events_only_loader(fit_refs, cache_dir=cache_dir, allow_unmeasured=args.allow_unmeasured)
-        fit_res = xt_count_pass(
-            fit_refs,
-            key=lambda r: r.key,
-            load_actions=lambda r: ev_load(r).actions,
-            shard_root=Path(args.out) / "xt_fit_shards",
-            token_inputs={"fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in fit_refs)},
-        )
-        xt, prov_xt = fit_xt_from_count_pass(fit_res, allow_failed=args.allow_failed, admission=admission)
-        ids = sorted(k.split("__", 1)[1] for k in prov_xt.fit_keys)
-        return xt, ids
-
-    # --- FIT step (--xt-out): reduce the events-only count pass to ONE xT, write {xt, corpus_ids} npz,
-    # exit. No frames are ever loaded, so the fit step cannot OOM. ---
-    if args.xt_out:
-        xt, fit_ids = _fit_xt_and_ids()
-        _dump_xt_npz(xt, fit_ids, Path(args.xt_out))
-        print(f"fit xT on {len(fit_ids)} matches -> {args.xt_out}")
-        return
-
-    # --- ARMS step: a resume-before-load for_each pass over match refs (each worker loads only its own
-    # --match-ids-json slice's frames -> no whole-corpus OOM). The xT surface is fit ONCE -- inline via
-    # the same count pass, or loaded from the shared --xt-in npz a --xt-out step already fit. ---
-    refs, load = pining_source(
-        providers=providers,
-        match_ids=match_ids,
-        max_per_provider=args.max_per_provider,
-        tracking_limit=args.tracking_limit,
-        cache_dir=cache_dir,
-    )
-    if not refs:
-        raise SystemExit("no matches loaded")
-
-    # The shared surface's corpus_ids -- not this worker's slice -- key the generation, so parallel
-    # workers all write into one shard generation and combine.
-    if args.xt_in:
-        xt, token_corpus_ids = _load_xt_npz(Path(args.xt_in))
-    else:
-        xt, token_corpus_ids = _fit_xt_and_ids()
-
-    outfield_model = GhostOutfieldModel.from_variant("default")
-    gk_model = GhostGkModel.from_variant("sweeper")
-
-    _last_report: dict = {}
-
-    def _work(item):
-        shard = measure_match(
-            item.match_id,
-            item.actions,
-            item.frames,
-            home_team_id=item.home_team_id,
-            xt=xt,
-            ghost_outfield_model=outfield_model,
-            ghost_gk_model=gk_model,
-        )
-        # Corpus counters from the outfield arm's report (both arms share the same domain; the outfield
-        # arm is the scoreable one on velocity-less providers -- the DAS leg NaNs but the frame is still
-        # scored). n_frames_in/scored describe the counterfactual domain, drop_reasons the counted drops.
-        _last_report.clear()
-        _last_report.update({"n_frames_scored": len(shard), "n_frames_in": len(shard), "n_matches": 1})
-        return shard
-
-    from scripts._driver import for_each
-    from scripts._partition import partition_keys, write_table_atomically
-    from scripts._partition import worker_tag as _worker_tag
-
-    worker_tag = _worker_tag(args.match_ids_json)
-    dest = Path(args.out)
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        work=_work,
-        load=load,
-        counters=lambda _item, _frame: dict(_last_report),
-        shard_root=dest / "shards",
-        token_inputs={
-            # The xT surface is fit on exactly this corpus and feeds both arms, so the FULL corpus match
-            # ids belong in the token (a --max-per-provider run reusing a wider surface's shards would
-            # mix two threat models). Under a parallel run this is the SHARED --xt-in corpus, not this
-            # worker's slice -- so every worker digests the identical surface, resolves to ONE shard
-            # generation, and their per-match shards combine (ADR-052: the token names the surface; the
-            # per-worker slice is a selector outside it, making the generation a superset of any one run).
-            "match_ids": sorted(token_corpus_ids),
-            "xt_surface": "corpus-fit",
-            "ghost_outfield_variant": "default",
-            "ghost_gk_variant": "sweeper",
-            "tracking_limit": args.tracking_limit,
-            # Moves with _EMITTED_SHARD_COLUMNS (the 4.77.1 stale-shard rule).
-            "schema": _SHARD_SCHEMA_VERSION,
-        },
-        tag=worker_tag,
-        label="match",
-    )
-
-    shard_dir = res.shard_dir
-    shards = sorted(shard_dir.glob("*.parquet"))
-    combined = pd.concat([read_parquet_file(s) for s in shards], ignore_index=True) if shards else pd.DataFrame()
-    written = {}
+    files: dict[str, bytes] = {}
+    written: dict = {}
     if len(combined):
-        path = dest / "layer3_arm_values.parquet"
-        write_table_atomically(combined, path, tag=worker_tag)
+        buf = io.BytesIO()
+        combined.to_parquet(buf)
+        files["layer3_arm_values.parquet"] = buf.getvalue()
         written = {
-            "path": str(path),
+            "path": "layer3_arm_values.parquet",
             "n_rows": len(combined),
             "n_keepers": int(combined["keeper_key"].dropna().nunique()),
             "n_outfield_nonnull": int(combined["rd_outfield_deter_threat"].notna().sum()),
             "n_gk_nonnull": int(combined["rd_gk_deter_threat"].notna().sum()),
         }
+    corpus.update(arm_values_written=written, input_contract=input_contract(_models(ctx.params)[2]))
+    files["layer3_arm_values_manifest.json"] = json.dumps(corpus, indent=2, default=str).encode("utf-8")
+    return FileSet(files)
 
-    worker_manifest = {
-        **res.counters,
-        **res.manifest(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov["tree_state"],
-        "partition": worker_tag,
-        **partition_keys(res),  # the keys this pass covered (overlap guard, combined-cycle Phase B)
+
+def _declare_arms(params) -> dict:
+    """What determines an arm row: the fitted surface (the upstream fit stage's token), the two ghost variants, the
+    frame cap (a parameter), and the emitted schema -- which moves with `_EMITTED_SHARD_COLUMNS` (the 4.77.1
+    stale-shard rule)."""
+    return {
+        "xt_surface": "corpus-fit",
+        "ghost_outfield_variant": "default",
+        "ghost_gk_variant": "sweeper",
+        "schema": _SHARD_SCHEMA_VERSION,
+        "models": models_token(params, _MODELS),  # a re-run's model files
     }
-    (dest / f"manifest_{worker_tag}.json").write_text(
-        json.dumps(worker_manifest, indent=2, default=str), encoding="utf-8"
-    )
 
-    corpus = _aggregate_manifests(dest)
-    corpus.update(arm_values_written=written, input_contract=input_contract())
-    (dest / "layer3_arm_values_manifest.json").write_text(json.dumps(corpus, indent=2, default=str), encoding="utf-8")
-    print(json.dumps(corpus, indent=2, default=str))
+
+PIPELINE = Pipeline(
+    name="build_tf60_layer3_arm_values",
+    module="scripts.build_tf60_layer3_arm_values",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("probe_dataset", str, required=True, help="the staged events corpus (the xT fit reads events only)"),
+        Param("providers", str, "gradientsports", help="comma-separated providers"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+        *models_params(),
+    ),
+    stages=(
+        # The corpus xT fit (the shared count stage over the staged events corpus, `--probe-dataset`): the surface
+        # depends on WHICH matches are counted, so the selection joins its token.
+        xt_count_stage(),
+        ItemStage(
+            name="matches",
+            refs=_selection,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, _frame: dict(_META),
+            reduce=_reduce,
+            needs=("xt_counts",),
+            params=("providers", "max_per_provider", "tracking_limit", "models", "models_from", "research_rerun"),
+            declare=_declare_arms,
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider", "tracking_limit", "models", "models_from", "research_rerun"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

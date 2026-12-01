@@ -1,0 +1,5 @@
+  census: 240 GK-distribution actions (POST-prepare_cohort); 0 NaN-coord -> xt_gk_v2=NaN
+  census: gk_geometry_source = {'native': 240}
+provider=gradientsports n_actions=240 keepers(v2)=4
+  v2 ICC=0.0066 CV=0.121 | v1 ICC=nan CV=nan
+wrote /home/karsten/refit144/po_rk/docs/research/xtgk_v2_construct_validity/keeper_discrimination.md

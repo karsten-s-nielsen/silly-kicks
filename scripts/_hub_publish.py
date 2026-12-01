@@ -53,16 +53,37 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _hub_readme(api: Any, repo_id: str) -> bytes | None:
-    """The repo's current README.md bytes (fresh download), or None when it has none."""
-    files = {s.rfilename for s in (api.model_info(repo_id).siblings or [])}
+def refuse_main(repo_id: str, revision: str | None) -> str:
+    """The release revision a publish writes (refit 4.144.0): required, and never ``main`` of a
+    registered repository -- ``main`` keeps the bundle older releases load; a release writes its own branch and
+    The release tags it. Returns the revision.
+
+    Examples
+    --------
+    >>> refuse_main("silly-kicks/sandbox-x", "release-4.144.0")
+    'release-4.144.0'
+    """
+    if not revision:
+        raise SystemExit(f"{repo_id}: a publish names its release revision (--tag); none given")
+    if revision == "main" and repo_id in CARD_SOURCE:
+        raise SystemExit(f"{repo_id}: a publish never writes `main` of a registered repository")
+    return revision
+
+
+def _hub_readme(api: Any, repo_id: str, revision: str) -> bytes | None:
+    """The repo's README.md bytes at ``revision`` (fresh download), or None when it has none."""
+    files = {s.rfilename for s in (api.model_info(repo_id, revision=revision).siblings or [])}
     if "README.md" not in files:
         return None
-    path = api.hf_hub_download(repo_id=repo_id, filename="README.md", repo_type="model", force_download=True)
+    path = api.hf_hub_download(
+        repo_id=repo_id, filename="README.md", repo_type="model", force_download=True, revision=revision
+    )
     return Path(path).read_bytes()
 
 
-def publish_card_only(api: Any, repo_id: str, *, root: str | Path = ".", verify_only: bool = False) -> dict:
+def publish_card_only(
+    api: Any, repo_id: str, *, revision: str, root: str | Path = ".", verify_only: bool = False
+) -> dict:
     """The card-only seam (ADR-088 amendment): push the registered card as README.md of an EXISTING
     model repo, then read it back.
 
@@ -73,10 +94,12 @@ def publish_card_only(api: Any, repo_id: str, *, root: str | Path = ".", verify_
     """
     if repo_id not in CARD_SOURCE:
         raise SystemExit(f"{repo_id} is not a registered Hub repo (CARD_SOURCE) -- register it first.")
+    revision = refuse_main(repo_id, revision)
     data = card_bytes(Path(root) / CARD_SOURCE[repo_id])
-    before = _hub_readme(api, repo_id)
+    before = _hub_readme(api, repo_id, revision)
     out = {
         "repo_id": repo_id,
+        "revision": revision,
         "card": CARD_SOURCE[repo_id],
         "card_sha256": _sha256(data),
         "hub_sha256_before": None if before is None else _sha256(before),
@@ -90,29 +113,33 @@ def publish_card_only(api: Any, repo_id: str, *, root: str | Path = ".", verify_
         path_in_repo="README.md",
         repo_id=repo_id,
         repo_type="model",
+        revision=revision,
         commit_message=f"docs: model card from {CARD_SOURCE[repo_id]}",
     )
-    after = _hub_readme(api, repo_id)
+    after = _hub_readme(api, repo_id, revision)
     if after is None or after != data:  # None: the README vanished (narrows for the type checker too)
         raise SystemExit(f"CARD READ-BACK MISMATCH: {repo_id} README.md != {CARD_SOURCE[repo_id]} after upload.")
     out.update(uploaded=True, hub_sha256_after=_sha256(after))
     return out
 
 
-def upload_model_only(api: Any, artifact_dir: str, repo_id: str) -> None:
+def upload_model_only(api: Any, artifact_dir: str, repo_id: str, *, revision: str) -> None:
     """Upload ONLY the allowlisted model files, then fail-closed on any nested repo path.
 
     ``allow_patterns`` bounds what is UPLOADED; the post-upload check bounds what the repo ENDS UP
     with (it also catches a nested path left by an earlier bad publish, which the allowlist cannot
     remove). A nested path raises ``SystemExit`` -- the operator must delete it from the repo.
     """
+    revision = refuse_main(repo_id, revision)
+    api.create_branch(repo_id=repo_id, branch=revision, repo_type="model", exist_ok=True)
     api.upload_folder(
         folder_path=artifact_dir,
         repo_id=repo_id,
         repo_type="model",
+        revision=revision,
         allow_patterns=list(MODEL_ONLY_ALLOWLIST),
     )
-    info = api.model_info(repo_id)
+    info = api.model_info(repo_id, revision=revision)
     nested = sorted(s.rfilename for s in (info.siblings or []) if "/" in s.rfilename)
     if nested:
         raise SystemExit(
@@ -123,7 +150,7 @@ def upload_model_only(api: Any, artifact_dir: str, repo_id: str) -> None:
         )
 
 
-def publish_model_with_card(api: Any, artifact_dir: str, repo_id: str, *, model_card: str) -> None:
+def publish_model_with_card(api: Any, artifact_dir: str, repo_id: str, *, model_card: str, revision: str) -> None:
     """The ONE publish seam every ``publish_*`` script uses: create the repo (idempotent), stage the
     allowlisted model files + the model card (as ``README.md``) into a temp dir, and upload model-only.
 
@@ -137,6 +164,7 @@ def publish_model_with_card(api: Any, artifact_dir: str, repo_id: str, *, model_
     identical bytes for the same card.
     """
     data = card_bytes(model_card)  # before any network: a missing card refuses with no repo created
+    revision = refuse_main(repo_id, revision)  # before any network too
     api.create_repo(repo_id=repo_id, repo_type="model", exist_ok=True)
     with tempfile.TemporaryDirectory() as staging:
         stage = Path(staging)
@@ -144,4 +172,4 @@ def publish_model_with_card(api: Any, artifact_dir: str, repo_id: str, *, model_
             if f.is_file():
                 shutil.copy2(f, stage / f.name)
         (stage / "README.md").write_bytes(data)
-        upload_model_only(api, str(stage), repo_id)
+        upload_model_only(api, str(stage), repo_id, revision=revision)

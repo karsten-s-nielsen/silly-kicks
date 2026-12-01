@@ -1,0 +1,115 @@
+# The xgboost-cpu compare (refit spec 5.7, audit section 11): every xgboost consumer on its production stage input,
+# once in the `xgboost` job image and once in the `xgboost-cpu` one (each row's `image`; the run keys differ by it).
+# The trainer consumers run as their own jobs; the consumers no HF trainer runs are units of
+# scripts/hf_jobs/xgb_image_compare.py. After both runs end:
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs.xgb_image_compare verdict scripts/hf_jobs/campaigns/xgb_image_compare.toml --commit <sha>
+# writes scripts/hf_jobs/image_verdict.json: the release takes the xgboost-cpu image only on "bitwise".
+# A check campaign: nothing is adopted or published from it.
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/xgb_image_compare.toml <command>
+
+[campaign]
+name = "xgb_image_compare"
+mode = "rematerialize"
+# Limits declared by hand (refit spec 8 h): this check campaign launches before the cost record has entries.
+sizing = "declared"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[campaign.mount_cap_by_dataset]
+tc3 = 6
+
+[campaign.peak_rss_by_stage]
+"xsuccess/fit" = 8589934592
+
+[[jobs]]
+job = "xsuccess"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+image = "xgboost"
+
+[[jobs]]
+job = "xsuccess"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+image = "xgboost-cpu"
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "public"
+dataset = "xshot187"
+variants = ["default"]
+arms = ["public", "sc_extended"]
+image = "xgboost"
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "public"
+dataset = "xshot187"
+variants = ["default"]
+arms = ["public", "sc_extended"]
+image = "xgboost-cpu"
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "public"
+dataset = "xshot187"
+probe_dataset = "xcross_probe"
+variants = ["default"]
+arms = ["public", "sc_extended"]
+image = "xgboost"
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "public"
+dataset = "xshot187"
+probe_dataset = "xcross_probe"
+variants = ["default"]
+arms = ["public", "sc_extended"]
+image = "xgboost-cpu"
+
+# The library xG trainer (ADR-136; its shot-context fit compares a logistic and a boosted form). Its hold-out reads
+# tracking_corpus, staged in step 3b, so this pair launches after the restage (`--jobs xg`; owner ruling 131); the jobs
+# above and below launch in step 3a (`--jobs` naming them). The verdict reads both launches.
+[[jobs]]
+job = "xg"
+tier = "owner"
+dataset = "sb_open"
+probe_dataset = "tracking_corpus"
+variants = ["default"]
+image = "xgboost"
+
+[[jobs]]
+job = "xg"
+tier = "owner"
+dataset = "sb_open"
+probe_dataset = "tracking_corpus"
+variants = ["default"]
+image = "xgboost-cpu"
+
+[[jobs]]
+job = "xgb_image_compare"
+tier = "check"
+dataset = "sb_open"
+probe_dataset = "tc3"
+variants = ["default"]
+image = "xgboost"
+
+[[jobs]]
+job = "xgb_image_compare"
+tier = "check"
+dataset = "sb_open"
+probe_dataset = "tc3"
+variants = ["default"]
+image = "xgboost-cpu"

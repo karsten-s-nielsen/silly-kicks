@@ -119,6 +119,15 @@ SCALE_GUARDED: dict[str, str] = {
     "silly_kicks.tracking._shape_graph._team_frame_graphs": "test_compute_shape_graphs_is_subquadratic",
     # W6 (Task 12): detect_line_breaking groups the outfield opponents once by (game, period, frame, team).
     "silly_kicks.tracking._line_breaking.detect_line_breaking": "test_detect_line_breaking_is_subquadratic",
+    # The ghost-GK feature build groups the frames ONCE (the `groupby().indices` positions behind group_rows) and
+    # splits the teams with ONE `ids_match` per keeper team (refit spec 5.3); the guard scales the frame dimension.
+    "silly_kicks.tracking._ghost_gk._extract_all_ghost_gk_features": (
+        "test__extract_all_ghost_gk_features_is_subquadratic"
+    ),
+    # Refit 4.144.0: the library xG model reads each shot's frame through ONE (game, period, frame) index (ADR-136),
+    # and the corner encoders read each corner's snapshot through ONE (period, team) index per match.
+    "silly_kicks.xg._scene._frame_pass": "test__frame_pass_is_subquadratic",
+    "silly_kicks.corners._encode.__init__": "test_frame_snapshots_is_subquadratic",
 }
 
 #: entries degenerate-by-design (zero counted work IS the guarantee) -> their MANDATORY companion.

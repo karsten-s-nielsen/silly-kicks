@@ -1,0 +1,10 @@
+{
+  "A_referencing_speed_source": 4,
+  "B_claiming_native_or_derived": 3,
+  "C_claiming_without_vx": 2,
+  "sensitive_consumers": 0,
+  "refusing_consumers": 13,
+  "convicted": 0,
+  "reaches_a_refusing_consumer": 1,
+  "cleared": 1
+}

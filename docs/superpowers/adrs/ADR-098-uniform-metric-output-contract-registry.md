@@ -59,3 +59,13 @@ Expose ONE uniform, discoverable, enforced output contract:
   (completeness gate).
 - `xsuccess` is intentionally outside the registry; gaining a `*_METRIC_COLUMNS` later would fail the
   completeness gate and force a decision.
+
+## Amendment (2026-11-22, refit 4.144.0, PR-S209): two registries, one scope each
+
+The owner ruled (Task 5.6b, O44) that `METRIC_CONTRACTS` holds the per-(entity, match) mart families only. Every
+per-action or per-frame column -- an `add_*` / `compute_*` enricher's value, provenance or count column, such as
+`xshot_occurrence_n_masked_positions` and `xcross_attempt_n_masked_positions` -- is registered in
+`feature_glossary`, whose emitted-columns gate (`tests/invariants/glossary_emitted_columns.py`) already holds every
+emitted column to a registration. A column is never registered in both: the per-action `win_probability` enricher
+(TF-63/ADR-101) was the first case, and the tracking enrichers follow it. A new per-action enricher therefore exports
+no `*_METRIC_COLUMNS` constant and needs no exemption.

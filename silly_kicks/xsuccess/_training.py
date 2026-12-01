@@ -48,10 +48,20 @@ def _cv_fold_plan(y, groups) -> list[tuple[np.ndarray, np.ndarray]]:
     return _cv_splits(y, groups)
 
 
-def _eval_fold(X, y, tr, te, params):
-    from ._objective import _fold_score
+def _eval_fold(X, y, tr, te, params, *, cache_key: tuple[str, str, str, int, float, int] | None = None):
+    """One CV fold's score (``None`` for a skipped fold). With ``cache_key`` (a pool child's ``(X digest, y digest, plan
+    digest, fold, 0.0, 0)``, `silly_kicks._fold_cache`) the prepared fold is built once and reused by every later trial
+    of the study (refit spec 5.1); the numbers are the same."""
+    if cache_key is None:
+        from ._objective import _fold_score
 
-    return _fold_score(X, y, tr, te, params)
+        return _fold_score(X, y, tr, te, params)
+    from silly_kicks import _fold_cache
+
+    from ._objective import _pinned
+
+    pf = _fold_cache.prepared_fold(cache_key, lambda: _fold_cache.prepare_fold(X, y, 0, tr, te))
+    return None if pf is None else _fold_cache.score_prepared_fold(pf, _pinned(params))
 
 
 def _search_space(trial) -> dict:

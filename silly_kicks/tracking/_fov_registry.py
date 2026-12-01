@@ -499,8 +499,16 @@ OBSERVABILITY_REGISTRY: dict[str, tuple[ObservabilityEntry, ...]] = {
     "add_packing": tuple(ObservabilityEntry(col, packing_zone_region) for col in _PACKING_REGION_COUNT_COLUMNS),
     # Aggregate-position metrics on FIXED action-LTR pitch bands (ADR-077), keyed on the column's
     # ROLE, never a per-action goal_map (see the fixed-zone note above).
-    # ``defensive_line_x`` = the DEFENDING team's back line -> its defended third (HIGH end).
-    "add_defensive_line": (ObservabilityEntry("defensive_line_x", defended_third_region),),
+    # ``defensive_line_x`` = the DEFENDING team's back line -> its defended third (HIGH end). The companion also
+    # covers the back line's other region-sensitive columns (sb360-fixture-4, owner ruling 137): they read the
+    # same back-line players in the same band.
+    "add_defensive_line": (
+        ObservabilityEntry(
+            "defensive_line_x",
+            defended_third_region,
+            covers=("defensive_line_x", "back_line_high_x", "compactness_x", "lateral_width"),
+        ),
+    ),
     # ``add_team_shape`` emits FOUR centroid columns split by team ROLE on OPPOSITE ends -> TWO
     # companions, one per role. There is NO ``team_shape_centroid`` column, so each companion's
     # synthetic ``column`` name (``*_attacking`` / ``*_defending``) is mapped to its real x/y pair
@@ -512,12 +520,42 @@ OBSERVABILITY_REGISTRY: dict[str, tuple[ObservabilityEntry, ...]] = {
             attacking_own_half_region,
             covers=("team_shape_centroid_x_attacking", "team_shape_centroid_y_attacking"),
         ),
+        # The defending role also covers the defending team's other region-sensitive shape columns
+        # (sb360-fixture-4, owner ruling 137): the same players in the same half.
         ObservabilityEntry(
             "team_shape_centroid_defending",
             defending_own_half_region,
-            covers=("team_shape_centroid_x_defending", "team_shape_centroid_y_defending"),
+            covers=(
+                "team_shape_centroid_x_defending",
+                "team_shape_centroid_y_defending",
+                "team_shape_convex_hull_area_defending",
+                "team_shape_defensive_line_height_defending",
+                "team_shape_inter_line_gap_1_defending",
+                "team_shape_inter_line_gap_2_defending",
+                "team_shape_stretch_index_defending",
+                "team_shape_team_length_defending",
+                "team_shape_team_width_defending",
+            ),
         ),
     ),
+    # Owner ruling 137 (refit 4.144.0): the defending team's shape graph -> its own half, the band of the team-shape
+    # defending role. ``shape_graph_defending`` is a synthetic name (no such column) mapped to the three defending
+    # columns via ``covers``; the attacking columns are ``no_support`` and uncompanioned.
+    "add_shape_graph": (
+        ObservabilityEntry(
+            "shape_graph_defending",
+            defending_own_half_region,
+            covers=(
+                "shape_graph_density_defending",
+                "shape_graph_n_edges_defending",
+                "shape_graph_mean_stability_defending",
+            ),
+        ),
+    ),
+    # Owner rulings 137/138: the attackers behind the DEFENDING team's line -> its defended third, the band of the
+    # defensive line. Emitted only by the threshold method of ``add_line_break`` and by ``add_off_ball_context``,
+    # which both read this entry.
+    "add_line_break": (ObservabilityEntry("n_attackers_behind_line", defended_third_region),),
     # ``off_ball_xt_team`` = the ATTACKING/possession team's off-ball threat -> its attacking half
     # (HIGH end). The other player-influence columns are not region-based counts and are uncompanioned.
     "add_player_influence": (ObservabilityEntry("off_ball_xt_team", attacking_half_region),),
@@ -533,6 +571,13 @@ _OBSERVABILITY_EXEMPT: dict[str, str] = {}
 _OBSERVABILITY_EXEMPT["ghost_gk_x"] = _OBSERVABILITY_EXEMPT["ghost_gk_y"] = (
     "learned model; FOV dependence is its whole-frame receptive field, no single clean ROI; "
     "a whole-pitch fraction would over-simplify. Bespoke ghost-observability model is a later cycle."
+)
+# Owner ruling 137 (refit 4.144.0): sb360-fixture-4's pressed shot makes the two learned occurrence models
+# region_support. As the ghost keeper, their FOV dependence is the model's whole-frame receptive field: no single
+# clean region to integrate a visible-area fraction over.
+_OBSERVABILITY_EXEMPT["xshot_occurrence"] = _OBSERVABILITY_EXEMPT["xcross_attempt"] = (
+    "learned model; FOV dependence is its whole-frame receptive field, no single clean ROI; "
+    "a whole-pitch fraction would over-simplify (owner ruling 137, as the ghost keeper)."
 )
 #: Raw metric columns companioned by a NON-engine (custom) path -- declared at MODULE LOAD so the
 #: Task 8 completeness gate reads a populated set WITHOUT running the aggregator. Task 6:

@@ -100,3 +100,24 @@ def test_pure_does_not_mutate():
     compute_corner_chance_quality(corners, actions, xg_column="xg")
     pd.testing.assert_frame_equal(corners, cb)
     pd.testing.assert_frame_equal(actions, ab)
+
+
+def test_a_corner_without_a_kick_time_has_missing_counts():
+    corners = _corners().assign(t_kick=[100.0, np.nan], t_outcome=[106.0, np.nan])
+    out = compute_corner_chance_quality(corners, _actions(), xg_column="xg")
+    gone = out[out["corner_id"] == 1].iloc[0]
+    assert pd.isna(gone["n_shots"]) and pd.isna(gone["n_goals"]) and np.isnan(gone["sum_xg"])
+    kept = out[out["corner_id"] == 0].iloc[0]
+    assert (kept["n_shots"], kept["n_goals"]) == (2, 1)
+    assert out.dtypes.astype(str).to_dict() == {k: str(v) for k, v in CORNER_CHANCE_COLUMNS.items()}
+
+
+def test_aggregate_leaves_a_corner_without_a_window_out_of_the_mean():
+    corners = _corners().assign(t_kick=[100.0, np.nan], t_outcome=[106.0, np.nan])
+    quality = compute_corner_chance_quality(corners, _actions(), xg_column="xg")
+    feats = pd.DataFrame({"game_id": ["g1", "g1"], "corner_id": [0, 1], "routine_feat_0": [1.0, 1.0]})
+    row = aggregate_chance_quality_by_feature(feats, quality).iloc[0]
+    assert row["n_corners_without_window"] == 1
+    assert row["weight_sum"] == 1.0
+    assert row["weighted_mean_n_shots"] == 2.0
+    assert np.isclose(row["weighted_mean_sum_xg"], 0.7)

@@ -1,23 +1,22 @@
-"""Unit + end-to-end tests for scripts/measure_f1b_feature_delta.py (ADR-106 T10).
+"""Unit tests for scripts/measure_f1b_feature_delta.py (ADR-106 T10; an ADR-128 pipeline since refit 4.144.0, owner
+ruling 17).
 
-The driver's SCIENCE (real per-feature float32 deltas) is validated on the owner corpus; here we
-pin the pure plumbing -- the two-arm cast, the type_name restore, the KEY-ALIGNED per-feature delta
-math + the selection-instability count, the status paths, the corpus rollup, and that main() writes
-a provenance-stamped metrics.json. The key-alignment (vs the old positional row-for-row) is the fix
-for the coord-selection-sensitive models; `test_delta_rows_key_alignment_not_positional` pins it.
+The driver's SCIENCE (real per-feature float32 deltas) is validated on the corpus; here we pin the pure plumbing --
+the two-arm cast, the type_name restore, the KEY-ALIGNED per-feature delta math + the selection-instability count, the
+status paths, the corpus rollup, the float64 storage patch, and that the report refuses a model that was never
+measured. The key-alignment (vs the old positional row-for-row) is the fix for the coord-selection-sensitive models;
+`test_delta_rows_key_alignment_not_positional` pins it. The pipeline's output against its current main's is
+`test_measure_f1b_feature_delta_pipeline.py` (the golden); its W1N1-vs-W2N2 parity is
+`test_parity_measure_f1b_feature_delta.py`.
 """
 
 from __future__ import annotations
-
-import json
-import sys
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from scripts.measure_f1b_feature_delta import (
-    _ATOL,
     _aggregate,
     _arm,
     _delta_rows,
@@ -313,303 +312,6 @@ def test_ghost_gk_adapter_returns_row_aligned_identity_keys():
     assert len(keys) == len(feats)
 
 
-def _keeper_pass_actions(game_id: str, t0: float) -> pd.DataFrame:
-    """Two full SPADL keeper passes (one completed, one not) by the ghost-GK scene's team-1 keeper ``p1``.
-
-    Realistic enough that every model is MEASURED (or legitimately empty) on the fixture: an action without
-    `action_id`/`player_id`, or a keeper-pass set with one outcome class, makes receiver
-    error on every match, which the unmeasured-model guard (rightly) refuses.
-    """
-    from silly_kicks.spadl import config as spc
-
-    actions = pd.DataFrame(
-        {
-            "game_id": [game_id] * 2,
-            "original_event_id": ["e0", "e1"],
-            "action_id": [0, 1],
-            "period_id": [1, 1],
-            "time_seconds": [t0, t0 + 1.0],
-            "team_id": [1, 1],
-            "player_id": ["p1", "p1"],
-            "start_x": [5.0, 5.0],
-            "start_y": [34.0, 34.0],
-            "end_x": [40.0, 45.0],
-            "end_y": [30.0, 40.0],
-            "bodypart_id": [spc.bodypart_id["foot"]] * 2,
-            "type_id": [spc.actiontype_id["pass"]] * 2,
-            "result_id": [spc.result_id["success"], spc.result_id["fail"]],
-        }
-    )
-    return actions
-
-
-def test_main_writes_provenance_stamped_metrics(tmp_path, monkeypatch):
-    """End-to-end main() on a tc3-shaped cache: metrics.json carries models + provenance +
-    the selection_instability block.
-
-    Uses the real ghost-gk frame builder so at least one model produces `ok` rows; the point is the
-    plumbing (for_each shard + reconcile + key-aligned aggregate + provenance stamp), not the science.
-    """
-    from scripts.measure_f1b_feature_delta import main
-    from tests.tracking.test_ghost_gk import _make_ghost_gk_frames
-
-    cache = tmp_path / "cache"
-    (cache / "shards" / "tok").mkdir(parents=True)
-    (cache / "_actions").mkdir()
-    (cache / "_home").mkdir()
-    frames = pd.concat(
-        [_make_ghost_gk_frames(frame_id=1, timestamp=1.0), _make_ghost_gk_frames(frame_id=2, timestamp=2.0)],
-        ignore_index=True,
-    )
-    assert frames["x"].dtype == np.float64  # the driver refuses a float32-stored corpus
-    frames.to_parquet(cache / "shards" / "tok" / "gradientsports__100.parquet")
-    _keeper_pass_actions("100", 1.0).to_parquet(cache / "_actions" / "gradientsports__100.parquet")
-    (cache / "_home" / "gradientsports__100.json").write_text(json.dumps({"home_team_id": 1}))
-
-    out = tmp_path / "out"
-    monkeypatch.setattr(
-        sys, "argv", ["measure_f1b_feature_delta.py", "--data-dir", str(cache), "--out", str(out), "--allow-dirty"]
-    )
-    main()
-
-    metrics = json.loads((out / "metrics.json").read_text())
-    assert metrics["atol"] == _ATOL
-    assert set(metrics["models"]) == {"xshot", "xcross", "ghost_gk", "ghost_outfield", "receiver"}
-    assert isinstance(metrics["run_tree_dirty"], bool)
-    assert metrics["run_commit"]
-    # every model carries the selection-instability block (the key-alignment fix's reported quantity)
-    for m in metrics["models"].values():
-        assert set(m["selection_instability"]) == {"n_only_f64", "n_only_f32", "n_common", "frac"}
-    # ghost_gk must actually be MEASURED: an extractor failure is recorded as a status row, so the run
-    # still "succeeds" -- this is the assertion that would have caught the KeyError x 179. (The fixture is
-    # a ghost-GK scene; other models' statuses on it are not the point and are not asserted.)
-    gk_status = metrics["models"]["ghost_gk"]["match_status_counts"]
-    assert not any(s.startswith("error:") for s in gk_status), gk_status
-    assert gk_status.get("ok", 0) > 0, gk_status
-
-
-def test_main_refuses_a_float32_corpus(tmp_path, monkeypatch):
-    """A float32-stored corpus cannot expose the storage rounding -- the driver must fail loud."""
-    from scripts.measure_f1b_feature_delta import main
-    from tests.tracking.test_ghost_gk import _make_ghost_gk_frames
-
-    cache = tmp_path / "cache"
-    (cache / "shards" / "tok").mkdir(parents=True)
-    frames = _make_ghost_gk_frames(frame_id=1, timestamp=1.0)
-    frames[["x", "y"]] = frames[["x", "y"]].astype("float32")
-    frames.to_parquet(cache / "shards" / "tok" / "gradientsports__100.parquet")
-
-    out = tmp_path / "out"
-    monkeypatch.setattr(
-        sys, "argv", ["measure_f1b_feature_delta.py", "--data-dir", str(cache), "--out", str(out), "--allow-dirty"]
-    )
-    with pytest.raises(SystemExit, match="float64"):
-        main()
-
-
-def _write_tc3_match(cache, gid: int, *, frame0: int) -> None:
-    from tests.tracking.test_ghost_gk import _make_ghost_gk_frames
-
-    frames = pd.concat(
-        [
-            _make_ghost_gk_frames(frame_id=frame0, timestamp=float(frame0)),
-            _make_ghost_gk_frames(frame_id=frame0 + 1, timestamp=float(frame0 + 1)),
-        ],
-        ignore_index=True,
-    )
-    frames.to_parquet(cache / "shards" / "tok" / f"gradientsports__{gid}.parquet")
-    _keeper_pass_actions(str(gid), float(frame0)).to_parquet(cache / "_actions" / f"gradientsports__{gid}.parquet")
-    (cache / "_home" / f"gradientsports__{gid}.json").write_text(json.dumps({"home_team_id": 1}))
-
-
-def _tc3_cache(tmp_path):
-    cache = tmp_path / "cache"
-    (cache / "shards" / "tok").mkdir(parents=True)
-    (cache / "_actions").mkdir()
-    (cache / "_home").mkdir()
-    _write_tc3_match(cache, 100, frame0=1)
-    _write_tc3_match(cache, 101, frame0=3)
-    return cache
-
-
-def _t10(monkeypatch, *args):
-    from scripts.measure_f1b_feature_delta import main
-
-    monkeypatch.setattr(sys, "argv", ["measure_f1b_feature_delta.py", *map(str, args)])
-    main()
-
-
-_KEYS = ["shards__tok__gradientsports__100", "shards__tok__gradientsports__101"]
-
-
-def _worker(monkeypatch, tmp_path, cache, out, i, keys):
-    kj = tmp_path / f"k{i}.json"
-    kj.write_text(json.dumps(keys))
-    _t10(
-        monkeypatch,
-        "--data-dir",
-        cache,
-        "--out",
-        out,
-        "--shards-only",
-        "--worker-tag",
-        f"w{i}",
-        "--match-keys-json",
-        kj,
-        "--allow-dirty",
-    )
-
-
-def _assert_same_artifact(serial, sharded):
-    s = json.loads((serial / "metrics.json").read_text())
-    p = json.loads((sharded / "metrics.json").read_text())
-    assert p["models"] == s["models"]
-    assert p["n_matches"] == s["n_matches"] == 2 and p["n_accounted"] == 2
-    assert p["generation"] == s["generation"] and p["run_commit"] == s["run_commit"]
-    a = pd.read_parquet(serial / "f1b_feature_delta.parquet")
-    b = pd.read_parquet(sharded / "f1b_feature_delta.parquet")
-    cols = list(a.columns)
-    pd.testing.assert_frame_equal(
-        a.sort_values(cols).reset_index(drop=True), b[cols].sort_values(cols).reset_index(drop=True)
-    )
-
-
-def test_sharded_run_reduces_to_the_serial_artifact(tmp_path, monkeypatch, capsys):
-    cache = _tc3_cache(tmp_path)
-    serial, sharded = tmp_path / "serial", tmp_path / "sharded"
-    _t10(monkeypatch, "--data-dir", cache, "--out", serial, "--allow-dirty")
-    capsys.readouterr()
-    _t10(monkeypatch, "--data-dir", cache, "--list-match-keys")
-    assert json.loads(capsys.readouterr().out) == _KEYS
-    _worker(monkeypatch, tmp_path, cache, sharded, 0, _KEYS[:1])
-    _worker(monkeypatch, tmp_path, cache, sharded, 1, _KEYS[1:])
-    assert not (sharded / "metrics.json").exists()  # a worker never writes the corpus artifact
-    _t10(monkeypatch, "--data-dir", cache, "--out", sharded, "--reduce-only", "--allow-dirty")
-    _assert_same_artifact(serial, sharded)
-
-
-def test_a_worker_killed_before_its_manifest_still_reduces(tmp_path, monkeypatch):
-    """Killed after its last shard but before writing manifest_<tag>.json: the commit-keyed generation
-    still attributes the shards, so the reduce succeeds and matches serial (CCC-PLAN-11)."""
-    cache = _tc3_cache(tmp_path)
-    serial, sharded = tmp_path / "serial", tmp_path / "sharded"
-    _t10(monkeypatch, "--data-dir", cache, "--out", serial, "--allow-dirty")
-    _worker(monkeypatch, tmp_path, cache, sharded, 0, _KEYS)
-    for mf in (sharded / "_shards").glob("*/manifest_*.json"):
-        mf.unlink()  # simulate the kill
-    _t10(monkeypatch, "--data-dir", cache, "--out", sharded, "--reduce-only", "--allow-dirty")
-    _assert_same_artifact(serial, sharded)
-
-
-def test_a_worker_resumed_with_the_same_tag_reduces_identically(tmp_path, monkeypatch):
-    cache = _tc3_cache(tmp_path)
-    serial, sharded = tmp_path / "serial", tmp_path / "sharded"
-    _t10(monkeypatch, "--data-dir", cache, "--out", serial, "--allow-dirty")
-    _worker(monkeypatch, tmp_path, cache, sharded, 0, _KEYS[:1])  # "killed" after one item
-    _worker(monkeypatch, tmp_path, cache, sharded, 0, _KEYS)  # relaunched: resumes, attempts only the rest
-    _t10(monkeypatch, "--data-dir", cache, "--out", sharded, "--reduce-only", "--allow-dirty")
-    _assert_same_artifact(serial, sharded)
-
-
-def test_reduce_refuses_an_unfinished_corpus(tmp_path, monkeypatch):
-    cache = _tc3_cache(tmp_path)
-    out = tmp_path / "o"
-    _worker(monkeypatch, tmp_path, cache, out, 0, _KEYS[:1])
-    with pytest.raises(SystemExit, match="have no shard"):
-        _t10(monkeypatch, "--data-dir", cache, "--out", out, "--reduce-only", "--allow-dirty")
-
-
-def test_reduce_refuses_a_manifest_from_another_commit(tmp_path, monkeypatch):
-    cache = _tc3_cache(tmp_path)
-    out = tmp_path / "o"
-    _worker(monkeypatch, tmp_path, cache, out, 0, _KEYS)
-    (mf,) = list((out / "_shards").glob("*/manifest_w0.json"))
-    m = json.loads(mf.read_text())
-    m["run_commit"] = "deadbeef"
-    mf.write_text(json.dumps(m))
-    with pytest.raises(SystemExit, match="another commit"):
-        _t10(monkeypatch, "--data-dir", cache, "--out", out, "--reduce-only", "--allow-dirty")
-
-
-def test_the_generation_is_keyed_on_the_commit(tmp_path, monkeypatch):
-    """B r4 CCC-PLAN-31: a worker at commit A that died before its manifest is refused by a reduce at commit
-    B. No manifest is left, so the commit-keyed GENERATION is what refuses (the CCC-SPEC-04 mechanism); the
-    same reduce at commit A succeeds, so the commit is the only difference."""
-    import scripts.measure_f1b_feature_delta as t10
-
-    def _at(commit):
-        monkeypatch.setattr(
-            t10, "git_provenance", lambda: {"commit": commit * 40, "dirty": False, "tree_state": "clean"}
-        )
-
-    cache = _tc3_cache(tmp_path)
-    out = tmp_path / "o"
-    _at("a")
-    _worker(monkeypatch, tmp_path, cache, out, 0, _KEYS)
-    for mf in (out / "_shards").glob("*/manifest_*.json"):
-        mf.unlink()  # killed before its manifest
-    _at("b")
-    with pytest.raises(SystemExit, match="expected exactly the generation"):
-        _t10(monkeypatch, "--data-dir", cache, "--out", out, "--reduce-only", "--allow-dirty")
-    _at("a")
-    _t10(monkeypatch, "--data-dir", cache, "--out", out, "--reduce-only", "--allow-dirty")
-    assert json.loads((out / "metrics.json").read_text())["run_commit"] == "a" * 40
-
-
-def test_shards_only_requires_a_worker_tag(tmp_path, monkeypatch):
-    """Must FAIL before the change for the right reason: assert the message, not just SystemExit."""
-    cache = _tc3_cache(tmp_path)
-    with pytest.raises(SystemExit):
-        _t10(monkeypatch, "--data-dir", cache, "--out", tmp_path / "o", "--shards-only", "--allow-dirty")
-    # argparse prints its error; the plan's message is the discriminator
-    import contextlib
-    import io
-
-    buf = io.StringIO()
-    with contextlib.redirect_stderr(buf), pytest.raises(SystemExit):
-        _t10(monkeypatch, "--data-dir", cache, "--out", tmp_path / "o", "--shards-only", "--allow-dirty")
-    assert "--shards-only needs a unique --worker-tag" in buf.getvalue()
-
-
-def test_unknown_match_key_is_refused(tmp_path, monkeypatch):
-    cache = _tc3_cache(tmp_path)
-    kj = tmp_path / "k.json"
-    kj.write_text(json.dumps(["nope"]))
-    with pytest.raises(SystemExit, match="absent from --data-dir"):
-        _t10(
-            monkeypatch,
-            "--data-dir",
-            cache,
-            "--out",
-            tmp_path / "o",
-            "--shards-only",
-            "--worker-tag",
-            "w0",
-            "--match-keys-json",
-            kj,
-            "--allow-dirty",
-        )
-
-
-def test_a_worker_manifest_records_its_partition_keys(tmp_path, monkeypatch):
-    cache = _tc3_cache(tmp_path)
-    sharded = tmp_path / "sharded"
-    _worker(monkeypatch, tmp_path, cache, sharded, 0, _KEYS[:1])
-    (mf,) = list((sharded / "_shards").glob("*/manifest_w0.json"))
-    assert json.loads(mf.read_text(encoding="utf-8"))["partition_keys"] == _KEYS[:1]
-
-
-def test_overlapping_workers_are_refused_at_the_reduce(tmp_path, monkeypatch):
-    """Two workers covering one key would sum its REPLAYED counters (n_excluded, ...) twice
-    (combined-cycle Phase B, the GKDV/spells n_matches 128): the reduce refuses instead."""
-    cache = _tc3_cache(tmp_path)
-    sharded = tmp_path / "sharded"
-    _worker(monkeypatch, tmp_path, cache, sharded, 0, _KEYS)
-    _worker(monkeypatch, tmp_path, cache, sharded, 1, _KEYS[1:])
-    with pytest.raises(ValueError, match="overlap"):
-        _t10(monkeypatch, "--data-dir", cache, "--out", sharded, "--reduce-only", "--allow-dirty")
-
-
 def test_a_model_that_errored_on_EVERY_match_refuses_the_artifact():
     """MEASURED (combined-cycle Phase B, owner-approved guard 2026-10-04): ghost_gk errored on all 179
     matches, the per-model status rows recorded it, and the run still reported n_failed 0 with a
@@ -630,16 +332,49 @@ def test_a_model_with_SOME_measured_matches_is_kept():
     _refuse_unmeasured_models({"receiver": {"match_status_counts": {"empty": 3}}})  # ran, nothing to measure
 
 
-def test_main_refuses_to_write_metrics_when_a_model_errors_everywhere(tmp_path, monkeypatch):
-    """End to end: the guard runs before metrics.json is written, on the serial path."""
+def test_the_arm_casts_every_float_storage_column_of_the_library():
+    """The float32 arm mirrors the library's storage: every column of ``schema.FRAME_FLOAT_STORAGE_COLUMNS``."""
+    from silly_kicks.tracking.schema import FRAME_FLOAT_STORAGE_COLUMNS
+
+    df = pd.DataFrame({c: [1.0 / 3.0] for c in sorted(FRAME_FLOAT_STORAGE_COLUMNS)} | {"time_seconds": [0.1]})
+    f32 = _arm(df, "float32")
+    assert {str(f32[c].dtype) for c in FRAME_FLOAT_STORAGE_COLUMNS} == {"float32"}
+    assert f32["time_seconds"].dtype == np.float64
+
+
+def test_float64_frame_storage_patches_the_one_value_and_restores_it():
+    from scripts.measure_f1b_feature_delta import float64_frame_storage
+    from silly_kicks.tracking import schema
+
+    assert schema.FRAME_FLOAT_STORAGE_DTYPE == "float32"
+    with pytest.raises(RuntimeError, match="planted"), float64_frame_storage():
+        assert schema.FRAME_FLOAT_STORAGE_DTYPE == "float64"
+        raise RuntimeError("planted")
+    assert schema.FRAME_FLOAT_STORAGE_DTYPE == "float32"  # restored on an error too
+
+
+def test_a_build_that_stored_float32_is_refused():
+    """A float32-stored frame cannot expose the rounding: the unit refuses it (the patch did not reach the build)."""
+    from scripts.measure_f1b_feature_delta import _assert_float64_coords
+
+    _assert_float64_coords(pd.DataFrame({"x": [1.0], "y": [2.0], "vx": [0.5]}), "ok")
+    with pytest.raises(RuntimeError, match="not float64"):
+        _assert_float64_coords(pd.DataFrame({"x": np.array([1.0], dtype=np.float32), "y": [2.0]}), "m")
+    # every storage column, not the coordinates only: a build that rounded the velocities is refused too
+    with pytest.raises(RuntimeError, match="'vx' is float32"):
+        _assert_float64_coords(pd.DataFrame({"x": [1.0], "y": [2.0], "vx": np.array([0.5], dtype=np.float32)}), "m")
+
+
+def test_the_report_refuses_a_model_that_errored_everywhere(tmp_path, monkeypatch):
+    """End to end on the pipeline: the guard runs before metrics.json is written."""
     import scripts.measure_f1b_feature_delta as T
+    from scripts._toy_corpora import TOY_BUILDERS, TOY_PARAMS
+    from tests.scripts._stage_harness import run_in_process
 
     def boom(*_a, **_k):
         raise KeyError("planted")
 
     monkeypatch.setitem(T._MODEL_ADAPTERS, "ghost_gk", boom)
-    cache = _tc3_cache(tmp_path)
-    out = tmp_path / "out"
+    data = TOY_BUILDERS[T.PIPELINE.module](tmp_path / "data")
     with pytest.raises(SystemExit, match="ghost_gk"):
-        _t10(monkeypatch, "--data-dir", cache, "--out", out, "--allow-dirty")
-    assert not (out / "metrics.json").exists()
+        run_in_process(T.PIPELINE, list(TOY_PARAMS[T.PIPELINE.module]), store=tmp_path / "store", data_root=data)

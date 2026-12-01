@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "--label",
+    "postfix",
+    "--out-dir",
+    "{out}",
+    "--shard-dir",
+    "{out}/shards",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.measure_rc4_orientation",
+  "entry_point_sha256": "c302af2d6991e7b3332c636981006b350c3436b51e80be4f4d8df2b914e318ff",
+  "files": {
+    "postfix_measurement.json": "d885b2290e020aa462b6a381558e28583562deccdc4403001e3fa93cf6af6171"
+  },
+  "fixture": "measure_rc4_orientation",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

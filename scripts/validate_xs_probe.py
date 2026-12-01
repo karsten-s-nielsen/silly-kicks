@@ -9,23 +9,27 @@ evaluates each variant, computes the spec 3.5 re-gate verdict + a targets->used-
 reconciliation + the v2 non-gating attacker diagnostic, and writes {metrics.json, report.md}.
 
 GS-only by construction (the GS-only GKDV measurement rule); the public xS model is GS-free
-(skillcorner+idsse), so every GS match is held-out. Requires PINING_FOR_THE_DATA_TOKEN.
+(skillcorner+idsse), so every GS match is held-out.
 
-Run (v2 deliverable, records the blindness lock-commit hash):
-  python scripts/validate_xs_probe.py --out docs/research/tf19_pr3b_xs_v2 --variant both --lock-commit <sha>
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per match (its tidy
+deltas, its ghost-engine report and targets as counters), then the report unit. Run (v2 deliverable, records the
+blindness lock-commit hash):
+  python -m scripts.validate_xs_probe --dataset tracking_corpus --variant both --lock-commit <sha> --run-all \
+      --out docs/research/tf19_pr3b_xs_v2
 """
 
 from __future__ import annotations
 
-import argparse
 import json
+import pathlib
 import warnings
-from pathlib import Path
 from typing import cast
 
 import numpy as np
 import pandas as pd
 
+from scripts._research_models import models_params, models_token
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.gkdv import build_ghost_frames, provenance_to_targets
 from silly_kicks.tracking._ghost_gk import GhostGkModel
 from silly_kicks.tracking._model_eval import (
@@ -116,122 +120,63 @@ def _per_match_records(counters: dict) -> list[dict]:
     ]
 
 
-def run(
-    out,
+def _variants(variant: str) -> list[str]:
+    return ["v1", "v2"] if variant == "both" else [variant]
+
+
+def _match_deltas(item, *, variants: list[str], seed: int, ghost_model, xs_model) -> tuple[pd.DataFrame | None, dict]:
+    """One match: the ghost frames and targets via the gkdv engine, then the xS substitution deltas ONCE PER VARIANT,
+    and the per-match metadata the tidy delta frame CANNOT carry (the ghost report, the targets)."""
+    htid = cast("int | str", item.home_team_id)  # loader yields `object`; the engine wants int | str
+    _cf, prov, report = build_ghost_frames(item.frames, model=ghost_model, home_team_id=htid)
+    targets = provenance_to_targets(prov, frames=item.frames, home_team_id=htid)
+    # One full substitution_deltas per variant per match: recomputing the pool-independent
+    # gk/nearest_def rows is ~13% redundant but keeps each variant's placebo_out population in its OWN
+    # frame, so evaluate_xs_probe never sees v1's random AND v2's defender placebo together. Keep only
+    # the TIDY deltas -> peak memory is one match.
+    parts = [
+        substitution_deltas(
+            xs_model,
+            item.frames,
+            arm="xs",
+            mode="targets",
+            targets=targets,
+            seed=seed,
+            placebo=_VARIANT_PLACEBO[v],
+        ).assign(variant=v)
+        for v in variants
+    ]
+    meta = {
+        "n_matches": 1,
+        # `_merge_counters` sums ints and merges FLAT {str: int} dicts -- it cannot carry a
+        # dict of dicts, so the per-match breakdown is keyed on a composite. Preserved rather
+        # than aggregated corpus-wide because `metrics["per_match"]` is a published field of
+        # a cited artifact, and quietly coarsening it is a schema break wearing a refactor's
+        # clothes.
+        "n_frames_in_by_match": {str(item.match_id): report.n_frames_in},
+        "n_frames_scored_by_match": {str(item.match_id): report.n_frames_scored},
+        "n_targets_by_match": {str(item.match_id): len(targets)},
+        "drop_reasons_by_match": _flatten_by_match(item.match_id, report.drop_reasons),
+    }
+    return (pd.concat(parts, ignore_index=True) if parts else None), meta
+
+
+def _metrics(
+    combined: pd.DataFrame,
+    counters: dict,
     *,
-    variant="both",
-    match_ids=None,
-    tracking_limit=None,
-    entanglement="inside_band",
-    seed=42,
-    token=None,
-    lock_commit=None,
-    provenance=None,
-    cache_dir=None,
-):
-    # ENFORCEMENT lives in main(); this records the truth. `run` is called directly by tests, and a
-    # work function that refuses to execute on a dirty checkout cannot be tested without mocking
-    # git -- so the CLI refuses and this always stamps what actually ran.
-    from scripts._provenance import git_provenance
-
-    prov_run = provenance or git_provenance()
-
-    # scripts/ on sys.path at runtime (mirrors the trainer)
-    from _loader_pining import pining_source, resolve_cache_dir
-
-    cd = resolve_cache_dir(cache_dir)
-    variants = ["v1", "v2"] if variant == "both" else [variant]
-    ghost_model = GhostGkModel.from_variant("default")  # INSTANCE so build_ghost_frames honors carrier_params
-    xs_model = XShotOccurrenceModel.from_variant("default")  # GS-free public weights
-
-    from scripts._driver import for_each, read_shards
-
-    # Per-match metadata that the tidy delta frame CANNOT carry: it comes from `build_ghost_frames`'s
-    # report and from `targets`, neither of which is a column. `for_each` calls `work(item)` and then
-    # `counters(item, frame)` for the SAME item, in that order, so stashing it here is well-defined.
-    # Since 4.72.0 `for_each` persists each item's counters beside its shard and replays them on a
-    # skip, so this metadata survives a resume -- without that, a resumed pass would report a corpus
-    # of zero matches into a cited artifact.
-    _meta: dict = {}
-
-    def _work(item):
-        _provider, match_id, _actions, frames, home_team_id, *_ = item
-        htid = cast("int | str", home_team_id)  # loader yields `object`; the engine wants int | str
-        _cf, prov, report = build_ghost_frames(frames, model=ghost_model, home_team_id=htid)
-        targets = provenance_to_targets(prov, frames=frames, home_team_id=htid)
-        # One full substitution_deltas per variant per match (spec S5): recomputing the pool-independent
-        # gk/nearest_def rows is ~13% redundant but keeps each variant's placebo_out population in its OWN
-        # frame, so evaluate_xs_probe never sees v1's random AND v2's defender placebo together. Keep only
-        # the TIDY deltas -> peak memory is one match.
-        parts = [
-            substitution_deltas(
-                xs_model,
-                frames,
-                arm="xs",
-                mode="targets",
-                targets=targets,
-                seed=seed,
-                placebo=_VARIANT_PLACEBO[v],
-            ).assign(variant=v)
-            for v in variants
-        ]
-        _meta.clear()
-        _meta.update(
-            {
-                "n_matches": 1,
-                # `_merge_counters` sums ints and merges FLAT {str: int} dicts -- it cannot carry a
-                # dict of dicts, so the per-match breakdown is keyed on a composite. Preserved rather
-                # than aggregated corpus-wide because `metrics["per_match"]` is a published field of
-                # a cited artifact, and quietly coarsening it is a schema break wearing a refactor's
-                # clothes.
-                "n_frames_in_by_match": {str(match_id): report.n_frames_in},
-                "n_frames_scored_by_match": {str(match_id): report.n_frames_scored},
-                "n_targets_by_match": {str(match_id): len(targets)},
-                "drop_reasons_by_match": _flatten_by_match(match_id, report.drop_reasons),
-            }
-        )
-        return pd.concat(parts, ignore_index=True) if parts else None
-
-    refs, load = pining_source(
-        _PROVIDERS, match_ids=match_ids, tracking_limit=tracking_limit, token=token, cache_dir=cd
-    )
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        counters=lambda _item, _frame: dict(_meta),
-        shard_root=Path(out) / "shards",
-        # What determines a shard's CONTENT: the two models whose substitution produces the deltas,
-        # the placebo pool each variant draws, the seed pinning those draws, and the frame cap the
-        # engine sees. `--match-ids-json` only chooses WHICH matches are walked (the key separates
-        # them), and `--entanglement` is consumed downstream by the verdict, not by the deltas.
-        token_inputs={
-            "ghost_model": "default",
-            "xs_model": "default",
-            "variants": list(variants),
-            "placebos": [_VARIANT_PLACEBO[v] for v in variants],
-            "seed": seed,
-            "tracking_limit": tracking_limit,
-        },
-        tag="xs_probe",
-        label="match",
-    )
-    if res.failures:
-        # Loud, and AFTER every successful shard is on disk. This is the 14-hour driver: a re-run
-        # retries only the failures, so refusing costs minutes rather than the corpus.
-        raise RuntimeError(f"{len(res.failures)} match(es) failed: {res.failures}. Re-run to retry only them.")
-
-    per_match = _per_match_records(res.counters)
+    variants: list[str],
+    entanglement: str,
+    seed: int,
+    tracking_limit: int | None,
+    lock_commit: str | None,
+    prov: dict,
+) -> dict:
+    """The probe's metrics from the pooled deltas and the per-match counters: each variant evaluated, the spec 3.5
+    re-gate verdict, the targets->used->band reconciliation, the corpus record and the run's provenance."""
+    per_match = _per_match_records(counters)
     if not per_match:
-        raise SystemExit("no GS matches loaded -- check PINING_FOR_THE_DATA_TOKEN / --match-ids-json")
-
-    # Combined from THIS PASS'S keys, not `_driver.reconcile`: that helper's whole-generation read
-    # requires a partition surface, and `--match-ids-json` here is a reproducibility PIN, not a
-    # worker slice (no `providers_for_slice`, no `worker_tag`). A whole-generation read would fold
-    # in matches from a wider earlier run over the same --out.
-    shards = read_shards(res)
-    combined = pd.concat([f for f in shards if len(f)], ignore_index=True)
+        raise ValueError("no GS matches in the staged corpus -- check --dataset / --match-ids-json")
     per_variant_deltas = {
         v: [combined[combined["variant"] == v].drop(columns="variant").reset_index(drop=True)] for v in variants
     }
@@ -277,7 +222,7 @@ def run(
         "targets_to_used_drop_frac": (1.0 - used / total_targets) if total_targets else None,
     }
 
-    metrics = {
+    return {
         "arm": "xs",
         "variants": results,
         # NOT inert: this was written expecting a `fail`, and the v2 probe returned `pass` -- at
@@ -295,15 +240,13 @@ def run(
         "seed": seed,
         "tracking_limit": tracking_limit,
         "rng_discipline": "per-match placebo streams (substitution_deltas per match+variant, seed pinned)",
-        "lock_commit": lock_commit or prov_run["commit"],
-        "run_commit": prov_run["commit"],
+        "lock_commit": lock_commit or prov["commit"],
+        "run_commit": prov["commit"],
         # The lock commit says what the protocol was REGISTERED against; this says whether the tree
         # that actually ran matched it. Without the flag the two are indistinguishable in the record.
-        "run_tree_dirty": prov_run["dirty"],
-        "run_tree_state": prov_run["tree_state"],
+        "run_tree_dirty": prov["dirty"],
+        "run_tree_state": prov.get("tree_state"),
     }
-    _write(out, metrics)
-    return metrics
 
 
 def _dose_ladder_line(p: dict) -> str:
@@ -385,78 +328,180 @@ def _render(m: dict) -> str:
     return "\n".join(body) + "\n"
 
 
-def _write(out, metrics) -> None:
-    out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
-    (out / "report.md").write_text(_render(metrics), encoding="utf-8")
+def _files(metrics: dict) -> dict[str, bytes]:
+    """The probe's two output files: ``metrics.json`` and the ``report.md`` memo."""
+    return {
+        "metrics.json": json.dumps(metrics, indent=2, default=str).encode("utf-8"),
+        "report.md": _render(metrics).encode("utf-8"),
+    }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="TF-19 PR-3b: run the xS-arm GK-substitution probe on GS matches.")
-    ap.add_argument("--out", type=Path, required=True, help="output dir (convention: docs/research/tf19_pr3b)")
-    ap.add_argument(
-        "--match-ids-json",
-        type=Path,
-        default=None,
-        help='JSON {"gradientsports": [ids]} to pin the corpus for reproducibility',
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+#: The per-match metadata `_work` hands to `_counters` for the SAME item (the executor calls `work(item)` then
+#: `counters(item, frame)` in that order, single-threaded per unit, so the stash is well-defined).
+_META: dict = {}
+
+
+def _pin(params) -> dict | None:
+    """The ``--match-ids-json`` pin, ``{provider: [ids]}`` (None: every staged GS match)."""
+    pin = params["match_ids_json"]
+    return json.loads(pathlib.Path(pin).read_text(encoding="utf-8")) if pin else None
+
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    return staged_source(ctx.data_root, ctx.params["dataset"], providers=_PROVIDERS, match_ids=_pin(ctx.params))[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+#: The refit models a re-run reads: the manifest wheel artifacts of the ghost-GK and xShot defaults.
+_MODELS = ("ghost_default", "xshot_default")
+
+
+def _models(params) -> tuple:
+    """``(ghost-GK model, xShot model, their folders)``: a re-run's declared refit models, else the bundled ones."""
+    from scripts._research_models import load_model, model_dirs
+
+    dirs = model_dirs(params, _MODELS)
+    # INSTANCES, so build_ghost_frames honors carrier_params; the bundled xShot default is the GS-free public weights
+    return (
+        load_model(dirs, "ghost_default", GhostGkModel, "default"),
+        load_model(dirs, "xshot_default", XShotOccurrenceModel, "default"),
+        dirs,
     )
-    ap.add_argument("--tracking-limit", type=int, default=None, help="per-match frame cap (dev-smoke only; None=full)")
-    ap.add_argument(
-        "--entanglement",
-        default="inside_band",
-        help=(
-            "shot-arm GK-confounder entanglement, from scripts/validate_xshot_causal.py "
-            "(docs/research/tf19_causal/xshot/). NOT inert: regate_verdict consults this whenever "
-            "the probe verdict is `pass`, which the xS v2 run returned -- so it DECIDES "
-            "joins vs joins_with_caveat. The default is a carry-forward from the cross arm's "
-            "ADR-037 registration, not a measurement of this arm."
+
+
+def _models_contract(dirs) -> dict | None:
+    from scripts._research_models import models_contract
+
+    return models_contract("validate_xs_probe", dirs)
+
+
+def _work(item, ctx) -> pd.DataFrame | None:
+    ghost_model, xs_model, _dirs = _models(ctx.params)
+    frame, meta = _match_deltas(
+        item, variants=_variants(ctx.params["variant"]), seed=ctx.params["seed"], ghost_model=ghost_model,
+        xs_model=xs_model,
+    )  # fmt: skip
+    _META.clear()
+    _META.update(meta)
+    return frame
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["game_id", "variant"])
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._stages import item_counters
+
+    counters, _unrecorded = item_counters(ctx, "matches")
+    metrics = _metrics(
+        ctx.upstream("matches"),
+        counters,
+        variants=_variants(ctx.params["variant"]),
+        entanglement=ctx.params["entanglement"],
+        seed=ctx.params["seed"],
+        tracking_limit=ctx.params["tracking_limit"],
+        lock_commit=ctx.params["lock_commit"],
+        prov=dict(ctx.prov),
+    )
+    contract = _models_contract(_models(ctx.params)[2])
+    if contract is not None:  # a re-run names the models it read; the default output is unchanged
+        metrics["input_contract"] = contract
+    return FileSet(_files(metrics))
+
+
+PIPELINE = Pipeline(
+    name="validate_xs_probe",
+    module="scripts.validate_xs_probe",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("match_ids_json", str, None, help='JSON {"gradientsports": [ids]} to pin the corpus for reproducibility'),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+        Param(
+            "entanglement",
+            str,
+            "inside_band",
+            help=(
+                "shot-arm GK-confounder entanglement, from scripts/validate_xshot_causal.py "
+                "(docs/research/tf19_causal/xshot/). NOT inert: regate_verdict consults this whenever "
+                "the probe verdict is `pass`, which the xS v2 run returned -- so it DECIDES "
+                "joins vs joins_with_caveat. The default is a carry-forward from the cross arm's "
+                "ADR-037 registration, not a measurement of this arm."
+            ),
         ),
-    )
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument(
-        "--variant",
-        choices=["v1", "v2", "both"],
-        default="both",
-        help="which placebo variant(s) to run (default: both, side by side)",
-    )
-    ap.add_argument(
-        "--lock-commit",
-        default=None,
-        help="the commit that froze the v2 pool+constants (auditable blindness; defaults to HEAD). "
-        "Record it so the git DAG shows constants-locked-before-run.",
-    )
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    args = ap.parse_args()
-
-    # Provenance FIRST -- before the corpus pass `run` starts, so a dirty tree is refused in
-    # seconds rather than surfacing as an unfalsifiable SHA in a cited metrics.json.
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    match_ids = json.loads(args.match_ids_json.read_text(encoding="utf-8")) if args.match_ids_json else None
-    m = run(
-        args.out,
-        variant=args.variant,
-        match_ids=match_ids,
-        tracking_limit=args.tracking_limit,
-        entanglement=args.entanglement,
-        seed=args.seed,
-        lock_commit=args.lock_commit,
-        cache_dir=args.cache_dir,
-        provenance=require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty),
-    )
-    v2 = m["variants"].get("v2") or next(iter(m["variants"].values()))
-    v1 = m["variants"].get("v1", {}).get("probe", {})
-    print(
-        f"v1={v1.get('verdict')}  v2={v2['probe']['verdict']}  regate_v2={v2['regate_verdict']}  "
-        f"matches={m['corpus']['n_matches']}  lock={m.get('lock_commit')}"
-    )
+        Param("seed", int, 42),
+        Param(
+            "variant",
+            str,
+            "both",
+            choices=("v1", "v2", "both"),
+            help="which placebo variant(s) to run (default: both, side by side)",
+        ),
+        Param(
+            "lock_commit",
+            str,
+            None,
+            help="the commit that froze the v2 pool+constants (auditable blindness; defaults to the run commit). "
+            "Record it so the git DAG shows constants-locked-before-run.",
+        ),
+        *models_params(),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, _frame: dict(_META),
+            reduce=_reduce,
+            # What determines a shard's CONTENT: the two models whose substitution produces the deltas, the
+            # placebo pool each variant draws, the seed pinning those draws, and the frame cap the engine sees.
+            # `--entanglement` is consumed downstream by the verdict, not by the deltas. `--match-ids-json` chooses
+            # WHICH matches are walked: it joins the token too, since the stage's reduce (the pooled deltas) is
+            # reused whenever the token matches.
+            params=("variant", "seed", "tracking_limit", "match_ids_json", "models", "models_from", "research_rerun"),
+            declare=lambda params: {
+                "ghost_model": "default",
+                "xs_model": "default",
+                "models": models_token(params, _MODELS),  # a re-run's model files
+                "placebos": [_VARIANT_PLACEBO[v] for v in _variants(params["variant"])],
+                # The pin's CONTENT, not only its path: a rewritten pin file under the same path is a new selection.
+                "match_ids": {k: sorted(map(str, v)) for k, v in sorted((_pin(params) or {}).items())},
+            },
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=(
+                "variant",
+                "seed",
+                "tracking_limit",
+                "entanglement",
+                "lock_commit",
+                "models",
+                "models_from",
+                "research_rerun",
+            ),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

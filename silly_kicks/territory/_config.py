@@ -97,7 +97,7 @@ class CounterfactualParams:
         dropped-and-counted -- never a fabricated 0).
 
     ``target_zone_grid`` is deliberately NOT a field here -- it defaults to the injected ``xt.grid`` at
-    compute time (the method has no xT of its own; silly-kicks ships no xG/xT model, ADR-022 port pattern).
+    compute time (the method has no xT of its own: the xT is injected, ADR-022 port pattern).
 
     Examples
     --------

@@ -1,0 +1,129 @@
+{
+  "arm": "xs",
+  "variants": {
+    "v1": {
+      "probe": {
+        "rule": "xs-dose-banded-v1",
+        "dose_ladder": {
+          "2.0": NaN,
+          "3.0": NaN,
+          "4.0": NaN
+        },
+        "unbanded_median": 0.008939659222960472,
+        "trusted_stratum": 39,
+        "ood_stratum": 0,
+        "gated_band_n": 0,
+        "gated_band_zero_fraction": NaN,
+        "off_pitch_control_fraction": 0.0,
+        "dose_state": "not_run",
+        "verdict": "unmeasurable_at_dose",
+        "n_frames_used": 39
+      },
+      "regate_verdict": "unmeasurable_at_dose",
+      "rule_constants": {
+        "ratio": 2.0,
+        "dose_m": 2.0,
+        "min_band_n": 100,
+        "min_stratum_n": 50,
+        "placebo_replicates": 20,
+        "placebo_band_pct": 95.0,
+        "max_placebo_zero_fraction": 0.95,
+        "dose_response_alpha": 0.05,
+        "dose_ladder": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "min_game_n": 10,
+        "min_games": 8,
+        "dose_response_permutations": 999
+      }
+    },
+    "v2": {
+      "probe": {
+        "rule": "xs-dose-banded-v2",
+        "dose_ladder": {
+          "2.0": NaN,
+          "3.0": NaN,
+          "4.0": NaN
+        },
+        "unbanded_median": 0.008939659222960472,
+        "trusted_stratum": 39,
+        "ood_stratum": 0,
+        "gated_band_n": 0,
+        "gated_band_zero_fraction": NaN,
+        "off_pitch_control_fraction": 0.0,
+        "dose_state": "not_run",
+        "verdict": "unmeasurable_at_dose",
+        "n_frames_used": 39,
+        "placebo_pool": "model_relevant_def",
+        "attacker_diag_p95": 0.000484799686819315
+      },
+      "regate_verdict": "unmeasurable_at_dose",
+      "rule_constants": {
+        "ratio": 2.0,
+        "dose_m": 2.0,
+        "min_band_n": 100,
+        "min_stratum_n": 50,
+        "placebo_replicates": 20,
+        "placebo_band_pct": 95.0,
+        "max_placebo_zero_fraction": 0.95,
+        "dose_response_alpha": 0.05,
+        "dose_ladder": [
+          2.0,
+          3.0,
+          4.0
+        ],
+        "min_game_n": 10,
+        "min_games": 8,
+        "dose_response_permutations": 999,
+        "placebo_pool": "model_relevant_def"
+      }
+    }
+  },
+  "entanglement": "inside_band",
+  "reconciliation": {
+    "total_targets": 39,
+    "n_frames_used": 39,
+    "n_distinct_games": 2,
+    "gated_band_n": 0,
+    "targets_to_used_drop_frac": 0.0
+  },
+  "corpus": {
+    "providers": [
+      "gradientsports"
+    ],
+    "n_matches": 2,
+    "match_ids": [
+      "100",
+      "101"
+    ]
+  },
+  "per_match": [
+    {
+      "match_id": "100",
+      "n_frames_in": 144,
+      "n_frames_scored": 29,
+      "drop_reasons": {
+        "stride_skipped": 115
+      },
+      "n_targets": 29
+    },
+    {
+      "match_id": "101",
+      "n_frames_in": 48,
+      "n_frames_scored": 10,
+      "drop_reasons": {
+        "stride_skipped": 38
+      },
+      "n_targets": 10
+    }
+  ],
+  "seed": 42,
+  "tracking_limit": null,
+  "rng_discipline": "per-match placebo streams (substitution_deltas per match+variant, seed pinned)",
+  "lock_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty"
+}

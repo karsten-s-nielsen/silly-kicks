@@ -118,7 +118,9 @@ def test_test_jobs_are_deliberately_NOT_pinned() -> None:
     """
     wf = yaml.safe_load(_CI.read_text(encoding="utf-8"))
     for name, job in wf["jobs"].items():
-        if name == "lint":
+        # `pandas-floor` pins the declared floor ON PURPOSE (tests/test_ci_pandas_floor_wired.py); the
+        # `test` matrix keeps the free resolution, so ADR-057's span is untouched.
+        if name in ("lint", "pandas-floor"):
             continue
         for step in job.get("steps", []):
             run = step.get("run", "")

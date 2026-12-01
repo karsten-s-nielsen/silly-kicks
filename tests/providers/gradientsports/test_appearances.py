@@ -183,8 +183,8 @@ def test_pure_inputs_not_mutated() -> None:
 # --- e2e: real WC2022 Gradient Sports match through the owner pining loader ------------------------
 
 
-@pytest.mark.e2e
-def test_gs_real_match_happy_path() -> None:
+def _gs_raw_via_pining() -> tuple[str, list[dict], list[dict]]:
+    """``(match_id, events, roster)`` of the first listed Gradient Sports match, downloaded through pining."""
     import importlib.util
 
     spec = importlib.util.find_spec("scripts._loader_pining")
@@ -223,6 +223,20 @@ def test_gs_real_match_happy_path() -> None:
             events = json.load(fh)
         with open(roster_path, encoding="utf-8") as fh:
             roster = json.load(fh)
+    return match_id, events, roster
+
+
+@pytest.mark.e2e
+def test_gs_real_match_happy_path() -> None:
+    from tests._staged_source import raw_files
+
+    staged = raw_files("gradientsports", roles=("events", "roster"))  # owner ruling 72: the staged raw files
+    if staged is not None:
+        match_id, paths = staged
+        events = json.loads(paths["events"].read_text(encoding="utf-8"))
+        roster = json.loads(paths["roster"].read_text(encoding="utf-8"))
+    else:
+        match_id, events, roster = _gs_raw_via_pining()
 
     ap = extract_keeper_appearances(events, roster, game_id=match_id)
     validate_keeper_appearances(ap)  # validates on the real feed shape

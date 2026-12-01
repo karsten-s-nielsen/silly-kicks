@@ -19,10 +19,11 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.id_compat import _id_keys, canonical_id, same_id
+from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
 from ._chain import outcome_table
 from ._config import WinProbabilityParams
-from ._state import _FOUL, _OWNGOAL, _PERIOD_OFFSET_MIN, _RED, _SHOT_TYPE_IDS, _SUCCESS
+from ._state import _FOUL, _PERIOD_OFFSET_MIN, _RED
 
 _HAZARD_FEATURES = ("score_diff", "minutes_remaining", "base_strength", "home", "man_advantage")
 
@@ -51,8 +52,8 @@ class WinProbabilityIntegrityError(RuntimeError):
 def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
     """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result)."""
     out: dict = {t: [] for t in teams}
-    is_scored = (g["type_id"].isin(_SHOT_TYPE_IDS) & (g["result_id"] == _SUCCESS)).to_numpy()
-    is_og = (g["result_id"] == _OWNGOAL).to_numpy()
+    is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-135)
+    is_og = owngoal_mask(g).to_numpy(dtype=bool)
     team_col = _id_keys(g["team_id"]).to_numpy()
     periods = g["period_id"].to_numpy()
     times = g["time_seconds"].to_numpy()
@@ -89,8 +90,9 @@ def _build_interval_training(actions, games, strength_column, params):
     rows_x: list[list[float]] = []
     rows_y: list[int] = []
     groups: list = []
-    for game_key, g in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
+    for game_key, g_all in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
         game_id = canonical_id(game_key)  # one match per canonical game id (ADR-019), whichever spelling comes first
+        g = g_all[in_match_mask(g_all)]  # a shoot-out row is no part of the match (its goals, its clock)
         home_id = home_map.get(game_id)
         teams = list(pd.unique(_id_keys(g["team_id"]).dropna()))
         if len(teams) != 2:
@@ -132,6 +134,10 @@ def _build_interval_training(actions, games, strength_column, params):
 
 class WinProbabilityModel:
     """In-game win-probability model: interval-hazard GLM + Markov-chain serve.
+
+    The bundled model's strength term was fit on StatsBomb's own pre-shot xG (``statsbomb_xg``). Another xG
+    passed as ``xg_column`` (for example the library's ``silly_kicks.xg.add_xg``) gives the outputs under another
+    xG distribution.
 
     Examples
     --------

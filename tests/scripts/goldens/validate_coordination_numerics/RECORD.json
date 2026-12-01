@@ -1,0 +1,35 @@
+{
+  "argv": [
+    "--pass",
+    "map",
+    "--out",
+    "{out}",
+    "--providers",
+    "skillcorner,gradientsports,idsse",
+    "--in-package-params",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_coordination_numerics",
+  "entry_point_sha256": "9f371212e71370a9f8a3c92eedd5a0a77fec38b49266d63c7335995ccb840d06",
+  "files": {
+    "numerics_noflip.json": "27cffc96f03789d31cbe46fbce33a9ef6c1bf7bf4d0bb6456e31490caf82b8e6"
+  },
+  "fixture": "validate_coordination_numerics",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "passes": [
+    [
+      "--pass",
+      "reduce",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--in-package-params",
+      "--allow-dirty"
+    ]
+  ],
+  "pipeline_names": {}
+}

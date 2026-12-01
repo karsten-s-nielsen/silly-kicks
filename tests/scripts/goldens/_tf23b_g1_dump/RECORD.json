@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--cache-dir",
+    "{data}/g1_cache",
+    "--out",
+    "{out}"
+  ],
+  "entry_point": "scripts._tf23b_g1_dump",
+  "entry_point_sha256": "682ee913c0d1b9a488f5d568cd300f48cc25803e163ca092a371f2e0a992e56b",
+  "files": {
+    "dump.out": "4e9d1c3c0dad8e297396e38ebf9667fed7ffd50dddcfc25e2d72253a81067f90",
+    "idsse_DFL-MAT-J03WMX.parquet": "34d1b3cce106b080fe79a64992a44b3db6006505b9739264e3ca705ae32f0cce"
+  },
+  "fixture": "_tf23b_g1_dump",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

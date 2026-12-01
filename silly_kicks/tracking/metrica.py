@@ -29,7 +29,13 @@ import pandas as pd
 # bronze 2026-06-18), so the clock is rebased per-(period) min (see convert_to_frames).
 from ._gk_identification import derive_goalkeepers
 from .direction import orient_frames_to_ltr_by_geometry, require_et_direction
-from .schema import METRICA_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
+from .schema import (
+    CATEGORY_DTYPES,
+    METRICA_TRACKING_FRAMES_COLUMNS,
+    TrackingConversionReport,
+    _frame_storage_dtype,
+    z_source_for,
+)
 from .utils import _derive_speed, orient_frames_to_ltr
 
 if TYPE_CHECKING:
@@ -213,16 +219,18 @@ def convert_to_frames(
             stacklevel=2,
         )
 
-    df["z_source"] = Z_PROVENANCE["metrica"]  # ADR-125: measured (optical)
+    df["z_source"] = z_source_for("metrica", df)  # ADR-125: measured (optical)
+    df["detection_confidence"] = pd.NA  # no per-object confidence
 
     final = pd.DataFrame({c: df[c] for c in METRICA_TRACKING_FRAMES_COLUMNS})
-    for c, dt in METRICA_TRACKING_FRAMES_COLUMNS.items():
+    for c, declared in METRICA_TRACKING_FRAMES_COLUMNS.items():
+        dt = _frame_storage_dtype(c, declared)  # the one storage dtype (owner ruling 17)
         if dt == "bool":
             final[c] = final[c].astype("bool")
         elif dt in {"int64", "float64", "float32"}:
             final[c] = pd.to_numeric(final[c], errors="coerce").astype(dt)  # type: ignore[arg-type]
         elif dt == "category":
-            final[c] = final[c].astype("category")
+            final[c] = final[c].astype(CATEGORY_DTYPES.get(c, "category"))
         else:
             final[c] = final[c].astype(object)
 

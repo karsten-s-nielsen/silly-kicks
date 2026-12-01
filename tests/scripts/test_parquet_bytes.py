@@ -213,3 +213,40 @@ def test_parquet_reads_go_only_through_the_helper():
             tables[rel] = hit
     assert not direct, f"`read_parquet` named under scripts/ outside scripts/_parquet_bytes.py: {direct}"
     assert not tables, f"`read_table` calls in a trainer file: {tables}"
+
+
+def test_a_schema_is_the_footer_with_its_names_and_metadata():
+    """Group E's blob footer: the field names and the key-value metadata, no column decoded."""
+    from scripts._parquet_bytes import schema_from_parquet_bytes
+
+    table = pa.Table.from_pandas(_frame(), preserve_index=False).replace_schema_metadata({b"k": b"v"})
+    buf = io.BytesIO()
+    pq.write_table(table, buf)
+    schema = schema_from_parquet_bytes(buf.getvalue())
+    assert schema.names == list(_frame().columns) and schema.metadata[b"k"] == b"v"
+
+
+def _threaded_conversions(path: pathlib.Path) -> list[int]:
+    """The lines of ``path`` whose Arrow <-> pandas conversion may run on Arrow's CPU pool: a ``.to_pandas(...)``
+    without ``use_threads=False``, a ``.from_pandas(...)`` without ``nthreads=1``."""
+    out = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+            kw = {k.arg: k.value for k in node.keywords}
+            if node.func.attr == "to_pandas":
+                pinned = isinstance(v := kw.get("use_threads"), ast.Constant) and v.value is False
+            elif node.func.attr == "from_pandas":
+                pinned = isinstance(v := kw.get("nthreads"), ast.Constant) and v.value == 1
+            else:
+                continue
+            if not pinned:
+                out.append(node.lineno)
+    return out
+
+
+def test_the_coordination_seam_converts_on_the_calling_thread():
+    """The group E seam holds every unit's buffers in one process: a pool thread that drops the last reference to one
+    after the stage returned aborts the interpreter's shutdown (the rc -6 of the module docstring; measured under
+    pandas 3, whose ``str`` columns view Arrow buffers: a level reduce of `calibrate_coordination`, 'terminate called
+    without an active exception')."""
+    assert _threaded_conversions(ROOT / "scripts" / "_coordination_projection.py") == []

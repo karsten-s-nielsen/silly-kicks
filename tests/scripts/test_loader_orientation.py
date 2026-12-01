@@ -52,7 +52,9 @@ from pathlib import Path
 
 import pytest
 
-_LOADER = Path(__file__).resolve().parents[2] / "scripts" / "_loader_pining.py"
+#: The pining loader's builders: its raw-file build path, `scripts/_raw_build.py` (moved out of
+#: `_loader_pining.py` in refit 4.144.0; the loader re-exports them).
+_LOADER = Path(__file__).resolve().parents[2] / "scripts" / "_raw_build.py"
 
 #: builder -> the convention its ``convert_to_frames`` call resolves to.
 #: ``None`` means the kwarg is omitted, so the converter's own default applies.

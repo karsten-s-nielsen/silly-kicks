@@ -172,6 +172,50 @@ def liveness(monkeypatch):
     return mod
 
 
+def test_packed_units_keep_the_oldest_running_unit_current(tmp_path):
+    """Two units run at once on threads of one worker. While both run, the current unit is the older one;
+    when it ends, the other one (never None while a unit runs)."""
+    import threading
+
+    from scripts._stages import LocalStore, Pipeline, Stage, current_unit, make_context, run_unit
+    from tests.scripts._stage_harness import PROV
+
+    first_in, second_in, first_go = threading.Event(), threading.Event(), threading.Event()
+    seen: dict[str, object] = {}
+
+    def _first(key, ctx):
+        first_in.set()
+        second_in.wait(5)
+        seen["both"] = current_unit()
+        first_go.wait(5)
+        return 1
+
+    def _second(key, ctx):
+        second_in.set()
+        first_go.set()
+        time.sleep(0.3)  # the first unit ends meanwhile
+        seen["after"] = current_unit()
+        return 2
+
+    pipeline = Pipeline(
+        name="packed",
+        module=__name__,
+        stages=(Stage(name="s", units=lambda c: ["a", "b"], work=lambda k, c: {"a": _first, "b": _second}[k](k, c)),),
+    )
+    ctx = make_context(pipeline, {}, PROV, store=LocalStore(tmp_path), data_root=None)
+    st = pipeline.stage("s")
+    ta = threading.Thread(target=run_unit, args=(ctx, st, "a"), kwargs={"worker": "t", "packed": True})
+    ta.start()
+    first_in.wait(5)
+    tb = threading.Thread(target=run_unit, args=(ctx, st, "b"), kwargs={"worker": "t", "packed": True})
+    tb.start()
+    ta.join(5)
+    tb.join(5)
+    assert seen["both"] is not None and seen["both"][:2] == ("s", "a")  # type: ignore[index]
+    assert seen["after"] is not None and seen["after"][:2] == ("s", "b")  # type: ignore[index]
+    assert current_unit() is None
+
+
 def test_run_unit_exposes_the_current_unit(tmp_path):
     from scripts._stages import LocalStore, Pipeline, Stage, current_unit, make_context, read_result, run_unit
     from tests.scripts._stage_harness import PROV

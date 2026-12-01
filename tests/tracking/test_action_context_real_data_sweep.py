@@ -74,6 +74,9 @@ def _load_gradientsports_raw(match_path: Path, max_lines: int = 3000) -> pd.Data
                             "z": float("nan"),
                             "speed_native": float("nan"),
                             "ball_state": "alive",
+                            # the raw per-object flags the converter requires (refit 4.144.0)
+                            "visibility_native": p.get("visibility"),
+                            "confidence_native": p.get("confidence"),
                         }
                     )
             for ball in obj.get("balls") or []:
@@ -93,6 +96,8 @@ def _load_gradientsports_raw(match_path: Path, max_lines: int = 3000) -> pd.Data
                         "z": float(ball.get("z", 0.0)),
                         "speed_native": float("nan"),
                         "ball_state": "alive",
+                        "visibility_native": ball.get("visibility"),
+                        "confidence_native": ball.get("confidence"),
                     }
                 )
     raw = pd.DataFrame(rows)

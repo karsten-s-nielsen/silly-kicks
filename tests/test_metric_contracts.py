@@ -47,6 +47,7 @@ _PKG: dict[str, tuple[str, str, str, str | None]] = {
         "POSITIONING_SAMPLE_COLUMNS",
     ),
     # TF-58 coordination: seven families exported from ONE package (one _PKG row per exported constant).
+    "xg": ("silly_kicks.xg", "XG_KEYS", "XG_METRIC_COLUMNS", None),
     "coordination_pair": (
         "silly_kicks.coordination",
         "COORDINATION_PAIR_KEYS",

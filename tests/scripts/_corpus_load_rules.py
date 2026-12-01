@@ -27,8 +27,10 @@ import pathlib
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 
-#: The loader modules whose public functions form the corpus-call set (spec section 5.1).
-_LOADER_MODULES = ("_loader_pining", "_sb_open_data", "_loader_databricks")
+#: The loader modules whose public functions form the corpus-call set (spec section 5.1). ``_raw_build`` is the
+#: pining loader's raw-file build path, moved out of ``_loader_pining`` (refit 4.144.0): its public builders stay
+#: in the population.
+_LOADER_MODULES = ("_loader_pining", "_raw_build", "_sb_open_data", "_loader_databricks")
 
 #: A corpus function is named by one of these prefixes.
 _CORPUS_PREFIXES = ("load_", "list_", "select_", "fetch_")
@@ -42,15 +44,18 @@ _STREAM_LOADERS = frozenset({"load_matches", "load_statsbomb_matches", "load_ope
 _LOADER_NON_CORPUS: dict[str, str] = {
     "build_statsbomb_match": "builds ONE SB360 match (a load_match helper), not a corpus lister/loader",
     "build_skillcorner_frames": "builds SkillCorner tracking frames for one match, not a corpus call",
+    "raw_role": "names the build role of one staged raw file from its cache name; reads nothing",
+    "raw_role_files": "picks one match's raw file per build role from a list of names; reads nothing",
+    "events_only_roles": "the build roles of a provider's events-only build, a constant table; reads nothing",
     "match_visibility": "returns a public/restricted visibility label for one match id",
     "assert_statsbomb_open_data_mode": "a guard: refuses when SB credentials are set (open-data only)",
     "all_open_competitions": "returns the (competition, season) pairs, a constant catalogue, not a load",
     "shape_action_values": "reshapes a databricks cohort frame; consumes no corpus",
-    "resolve_retention_model": "resolves a bundled model variant; consumes no corpus",
     "pin_open_data_revision": "pins every statsbombpy open-data URL to one commit (ADR-128 P6); loads nothing",
     "pining_source": "(refs, load) tracking factory: composes list_match_refs + load_match; not a stream/loop",
     "open_data_source": "(refs, load) open-data factory: composes list_open_data_refs + load_open_data_match",
     "open_lineups": "returns ONE match's lineups (the census team map), cached like the events; not a corpus call",
+    "open_data_actions": "converts ONE match's already-read raw events to SPADL actions; reads nothing",
 }
 
 #: Rule A exemption, function-granular (spec section 5.3). ``(module, function)``.
@@ -138,7 +143,7 @@ def _func_stack(tree: ast.AST) -> dict[int, tuple[str, ...]]:
 
 @functools.cache
 def public_loader_functions() -> dict[str, set[str]]:
-    """``module -> {public top-level function names}`` for the three loader modules (spec 5.1)."""
+    """``module -> {public top-level function names}`` for the loader modules (spec 5.1)."""
     trees = all_script_trees()
     out: dict[str, set[str]] = {}
     for mod in _LOADER_MODULES:

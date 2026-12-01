@@ -28,7 +28,8 @@ import numpy as np
 import pandas as pd
 
 from scripts._cover_shadow_thresholds import MIN_RECEIVER_MARGIN
-from scripts._stages import ItemStage, Param, Pipeline, Stage, main
+from scripts._detection_off import DETECTION_OFF_PARAM, detection_report, parse_detection_off
+from scripts._stages import ItemStage, Param, Pipeline, Stage, item_counters, main
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl.config import actiontypes, results
 from silly_kicks.tracking import link_actions_to_frames
@@ -89,19 +90,28 @@ def _trajectory_winner(teammates: pd.DataFrame, release: np.ndarray, reception: 
         return None
     u = ray / length
     best_perp, best_id = np.inf, None
-    for _, tm in teammates.iterrows():
-        rel = np.array([float(tm["x"]), float(tm["y"])], dtype=np.float64) - release
+    # the teammates' values as iterrows gave them (tolist: Python scalars), no Series per row (refit spec 5.8)
+    for x, y, pid in zip(
+        teammates["x"].tolist(), teammates["y"].tolist(), teammates["player_id"].tolist(), strict=True
+    ):
+        rel = np.array([float(x), float(y)], dtype=np.float64) - release
         proj = float(rel @ u)
         if proj <= 0.0:  # forward of the passer only
             continue
         perp = float(np.linalg.norm(rel - proj * u))
         if perp < best_perp:
-            best_perp, best_id = perp, canonical_id(tm["player_id"])
+            best_perp, best_id = perp, canonical_id(pid)
     return best_id if best_perp <= lane_width else None
 
 
 def extract_candidate_rows(
-    actions: pd.DataFrame, frames: pd.DataFrame, *, feature_set: str = "public", labeling_strategy: str = "id"
+    actions: pd.DataFrame,
+    frames: pd.DataFrame,
+    *,
+    feature_set: str = "public",
+    labeling_strategy: str = "id",
+    provider: str | None = None,
+    detection_off: frozenset[str] = frozenset(),
 ) -> pd.DataFrame:
     """Per completed pass, one row per teammate candidate: features + a single-receiver label.
 
@@ -110,7 +120,15 @@ def extract_candidate_rows(
     ``"trajectory"`` labels the candidate nearest the release->reception ray within ``_LABEL_LANE_WIDTH_M``
     (identity-less SB360; an ambiguous pass is DROPPED). Both anchor the reception on the SAME next-touch
     action the label identity comes from (Q1). A ball-less owner frame is skipped (Q5), never a crash.
+
+    ``provider`` / ``detection_off`` (refit 4.144.0, spec 5.10): the fit uses detected candidates only -- for
+    Gradient Sports, unless the fit reads it as fully observed (the control); every other provider as on ``main``.
+    An undetected candidate's row is dropped; a pass whose receiver was not detected keeps no receiver, so it is
+    dropped like a receiver off the frame. The counts go to :data:`_UNIT_DETECTION` (one unit per match).
     """
+    from scripts._detection_off import detected_rows_mask, detection_counters
+    from scripts._driver import _merge_counters
+    from scripts._receiver_validation import row_series
     from silly_kicks.spadl.utils import _resolve_next_touch_positions, resolve_next_touch_receiver
     from silly_kicks.tracking._receiver import (
         NoReleaseDirectionError,
@@ -127,19 +145,38 @@ def extract_candidate_rows(
 
     # each pass reads its OWN game's frame BY POSITION (spec 2026-11-08 tracking-batch section 4.9 W9.4, R8)
     frames_of = linked_frame_rows(actions, frames, links)
+    # the ids come from the columns by position; an iterrows row upcasts an all-numeric table to float
+    game_ids, action_ids = a["game_id"].to_numpy(), a["action_id"].to_numpy()
+    type_ids, result_ids = a["type_id"].tolist(), a["result_id"].tolist()
+    a_values = a.to_numpy()  # a completed pass's row is built from it exactly as iterrows builds it
     rows = []
-    for p, (_idx, act) in enumerate(a.iterrows()):  # p is the positional index (a is reset_index)
-        if act["type_id"] not in _PASS_TYPES or int(act["result_id"]) != _SUCCESS:
+    seen_all: list[np.ndarray] = []  # the detected mask of every candidate set (one per pass)
+    for p in range(len(a)):  # p is the positional index (a is reset_index)
+        if type_ids[p] not in _PASS_TYPES or int(result_ids[p]) != _SUCCESS:
             continue  # train on COMPLETED passes only
         fr = frames_of[p]
         if fr.empty:
             continue
+        act = row_series(a, a_values, p)
         try:
             feats = receiver_candidate_features(act, fr, feature_set=feature_set)
         except NoReleaseDirectionError:
             continue  # Q5: ball-less owner frame -> skip this pass (never crash the match)
         if feats.empty:
             continue
+        if provider is not None:
+            seen = detected_rows_mask(
+                feats.assign(player_id=feats["candidate_id"]),
+                fr,
+                keys=["player_id"],
+                provider=provider,
+                model="receiver",
+                detection_off=detection_off,
+            )
+            seen_all.append(seen)
+            feats = feats[seen].reset_index(drop=True)
+            if feats.empty:
+                continue
         if labeling_strategy == "id":
             obs = receiver.iloc[p]
             if obs is None or (isinstance(obs, float) and np.isnan(obs)) or obs is pd.NA:
@@ -165,17 +202,27 @@ def extract_candidate_rows(
             winner = _trajectory_winner(teammates, release, reception, _LABEL_LANE_WIDTH_M)
             if winner is None:  # Q2: ambiguous -> DROP (never all-zero, never label-nearest-regardless)
                 continue
-        for _, cf in feats.iterrows():
+        # each candidate's values as iterrows read them (the rows of `feats.to_numpy()`), no Series per row
+        f_values = feats.to_numpy()
+        f_pos = {c: feats.columns.get_loc(c) for c in (*_feature_names(feature_set), "candidate_id")}
+        for cf in f_values:
             rows.append(
                 {
-                    **{c: cf[c] for c in _feature_names(feature_set)},
-                    "candidate_id": cf["candidate_id"],
-                    "label": 1 if same_id(cf["candidate_id"], winner) else 0,
-                    "game_id": act["game_id"],
-                    "action_id": act["action_id"],
+                    **{c: cf[f_pos[c]] for c in _feature_names(feature_set)},
+                    "candidate_id": cf[f_pos["candidate_id"]],
+                    "label": 1 if same_id(cf[f_pos["candidate_id"]], winner) else 0,
+                    "game_id": game_ids[p],
+                    "action_id": action_ids[p],
                     "n_candidates": len(feats),
                 }
             )
+    if provider is not None and len(a):
+        unit = f"{provider}/{game_ids[0]}"
+        keep = np.concatenate(seen_all) if seen_all else np.zeros(0, dtype=bool)
+        counts = detection_counters(provider, keep, unit=unit)
+        _merge_counters(_UNIT_DETECTION, counts, unit)
+        if counts["zero_detected_units"]:
+            print(f"  ZERO-DETECTED {unit}: 0 of {len(keep)} candidate rows detected (reported; nothing to fit)")
     cols = _emitted_columns(feature_set)
     if not rows:
         return pd.DataFrame(columns=cols)
@@ -243,12 +290,16 @@ def pooling_gate(primary: pd.DataFrame, pool: pd.DataFrame, feature_set: str, *,
     return {"primary_only_top1": p0, "pooled_top1": p1, "margin": p1 - p0, "keep_pool": bool(p1 >= p0)}
 
 
+#: The per-unit detection counters (refit 4.144.0): reset per extract unit, read by the stage's `counters`.
+_UNIT_DETECTION: dict[str, dict] = {}
+
+
 def _coverage_counters(item, frame) -> dict:
     """for_each counters closure: per-match label coverage. Survives even a fully-dropped match (empty
     frame) via its own sidecar, so drop-on-ambiguous thinning is visible in the manifest, not silent."""
     completed = int((item[1]["type_id"].isin(list(_PASS_TYPES)) & (item[1]["result_id"] == _SUCCESS)).sum())
     kept = int(frame.groupby(["game_id", "action_id"]).ngroups) if len(frame) else 0
-    return {"n_completed_passes": completed, "n_kept_passes": kept}
+    return {"n_completed_passes": completed, "n_kept_passes": kept, **_UNIT_DETECTION}
 
 
 def velocity_ablation_completed(rows: pd.DataFrame) -> dict:
@@ -402,6 +453,8 @@ _PARAMS = (
     Param("min_passes", int, 200),
     Param("corpus_visibility", str, None, required=True, choices=("public", "restricted")),
     Param("corpus_n_matches", int, None, required=True, help="the requested corpus size (the staging lock)"),
+    # refit 4.144.0: the control fit reads these providers as fully observed (no detected-candidate filter).
+    DETECTION_OFF_PARAM,
 )
 
 
@@ -450,9 +503,17 @@ def _rows_declare(provider_param: str):
 def _rows_work(provider_param: str):
     def work(item, ctx):
         _mid, actions, frames = item
-        strategy = labeling_strategy_for_provider(ctx.params[provider_param])
+        provider = ctx.params[provider_param]
+        strategy = labeling_strategy_for_provider(provider)
+        _UNIT_DETECTION.clear()
+        _UNIT_DETECTION.update({"detection_rows_before": {}, "detection_rows_after": {}, "zero_detected_units": {}})
         return extract_candidate_rows(
-            actions, frames, feature_set=ctx.params["feature_set"], labeling_strategy=strategy
+            actions,
+            frames,
+            feature_set=ctx.params["feature_set"],
+            labeling_strategy=strategy,
+            provider=provider,
+            detection_off=parse_detection_off(ctx.params["detection_off"], model="receiver"),
         )
 
     return work
@@ -469,7 +530,7 @@ def _fit_work(key, ctx):
     import tempfile
 
     from scripts._corpus_identity import reproducibility
-    from scripts._stages import FileSet, item_counters
+    from scripts._stages import FileSet
 
     p = ctx.params
     fs, provider = p["feature_set"], p["provider"]
@@ -503,7 +564,11 @@ def _fit_work(key, ctx):
         pool_gate = {**pool_gate, "pool_provider": p["pool_provider"], "pool_coverage": pool_coverage}
 
     names = _feature_names(fs)
-    model = ReceiverModel(fs).fit(rows[names], rows["label"])
+    model = ReceiverModel(fs).fit(
+        rows[names],
+        rows["label"],
+        detection_off=parse_detection_off(ctx.params["detection_off"], model="receiver"),  # the recipe
+    )
     model.shipped_variant = fs
     top1, fold_top1 = cv_top1(rows, fs)
     corpus_label = p["corpus_visibility"]  # decision P5: a parameter, never read in-job
@@ -590,6 +655,13 @@ def _assemble_work(key, ctx):
     # M-A(ii): the deployment gate on GS-FAILED, stamped into the same provenanced manifest (L4a).
     if ctx.params["feature_set"] == "owner" and ctx.params["public_bundle"]:
         manifest["deployment"] = ctx.upstream("deploy")
+    # refit 4.144.0: the fit's detection record (primary and pool units) for the model card
+    from scripts._driver import _merge_counters
+
+    totals: dict = {}
+    for stage in ("extract", "pool"):
+        _merge_counters(totals, item_counters(ctx, stage)[0], stage)
+    manifest["detection"] = detection_report(totals, parse_detection_off(ctx.params["detection_off"], model="receiver"))
     files = {name.removeprefix("model/"): data for name, data in out.files.items() if name.startswith("model/")}
     files["metrics.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
     print(json.dumps(manifest, indent=2))
@@ -609,7 +681,7 @@ PIPELINE = Pipeline(
             work=_rows_work("provider"),
             counters=_coverage_counters,
             reduce=_concat_non_empty,
-            params=("feature_set", "provider", "match_ids_json"),
+            params=("feature_set", "provider", "match_ids_json", "detection_off"),
             declare=_rows_declare("provider"),
             cross_commit_version="receiver-rows-2",
             uses_dataset=True,
@@ -623,7 +695,7 @@ PIPELINE = Pipeline(
             work=_rows_work("pool_provider"),
             counters=_coverage_counters,
             reduce=_concat_non_empty,
-            params=("feature_set", "pool_dataset", "pool_provider"),
+            params=("feature_set", "pool_dataset", "pool_provider", "detection_off"),
             declare=_rows_declare("pool_provider"),
             cross_commit_version="receiver-rows-2",
             # It reads `--pool-dataset`: that dataset's identity keys the token (it was keyed by the name
@@ -647,6 +719,7 @@ PIPELINE = Pipeline(
                 "min_passes",
                 "corpus_visibility",
                 "corpus_n_matches",
+                "detection_off",
             ),
         ),
         ItemStage(
@@ -669,8 +742,9 @@ PIPELINE = Pipeline(
             name="assemble",
             units=lambda ctx: ["only"],
             work=_assemble_work,
-            needs=("fit", "deploy"),
+            needs=("extract", "pool", "fit", "deploy"),
             reduce=lambda r, ctx: r["only"],
+            params=("detection_off",),  # the detection record reads the extract counters and the switch
         ),
     ),
     output="assemble",

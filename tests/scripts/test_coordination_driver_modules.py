@@ -9,7 +9,6 @@ each tested from both sides of its threshold.
 
 from __future__ import annotations
 
-import argparse
 import dataclasses
 import json
 import subprocess
@@ -284,39 +283,6 @@ def test_a09_reliability_power_constants_match_spec():
 
 
 # --------------------------------------------------------------------------- corpus plumbing (_coordination_corpus)
-def test_add_common_args_defaults_to_the_full_tf58_corpus():
-    ap = argparse.ArgumentParser()
-    corpus.add_common_args(ap)
-    args = ap.parse_args([])
-    assert args.providers == corpus.TF58_PROVIDERS == ("skillcorner", "gradientsports", "idsse")
-    assert args.list_matches is False and args.allow_dirty is False
-    assert (args.out, args.max_matches, args.match_ids_json) == (None, None, None)
-
-
-def test_providers_arg_splits_a_comma_list():
-    ap = argparse.ArgumentParser()
-    corpus.add_common_args(ap)
-    assert ap.parse_args(["--providers", "idsse, gradientsports"]).providers == ("idsse", "gradientsports")
-
-
-def test_corpus_source_slices_providers_and_wraps_pining(monkeypatch):
-    seen = {}
-
-    def fake_pining_source(providers, *, match_ids, max_per_provider, cache_dir, token):
-        seen.update(providers=providers, match_ids=match_ids, max_per_provider=max_per_provider, cache=cache_dir)
-        return ["ref"], (lambda r: r)
-
-    monkeypatch.setattr("scripts._loader_pining.pining_source", fake_pining_source)
-    monkeypatch.setattr("scripts._loader_pining.resolve_cache_dir", lambda d: d or "CACHE")
-    # a slice pinning only IDSSE ids must narrow the provider list to IDSSE (the _wanted_for_provider trap)
-    monkeypatch.setattr("scripts._partition.providers_for_slice", lambda provs, mids: ["idsse"] if mids else provs)
-
-    args = SimpleNamespace(
-        providers=("skillcorner", "idsse"), match_ids_json=None, max_matches=7, cache_dir=None, token="T"
-    )
-    refs, load = corpus.corpus_source(args)
-    assert refs == ["ref"] and callable(load)
-    assert seen["providers"] == ["skillcorner", "idsse"] and seen["max_per_provider"] == 7 and seen["cache"] == "CACHE"
 
 
 def test_stage_timer_accumulates_and_exposes_a_manifest_block():

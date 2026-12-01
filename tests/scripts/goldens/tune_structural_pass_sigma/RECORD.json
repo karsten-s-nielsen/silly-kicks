@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "3",
+    "--shard-dir",
+    "{out}/shards"
+  ],
+  "entry_point": "scripts.tune_structural_pass_sigma",
+  "files": {
+    "tune_structural_pass_sigma.out": "0fe9905c6cb29958424deac8831f75c6116280c6db71706bd0913121fded915f"
+  },
+  "fixture": "tune_structural_pass_sigma",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

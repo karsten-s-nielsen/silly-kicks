@@ -27,7 +27,15 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
-from scripts._stages import ItemStage, Param, Pipeline, Stage, main
+from scripts._detection_off import (
+    DETECTION_OFF_PARAM,
+    detected_rows_mask,
+    detection_counters,
+    detection_report,
+    parse_detection_off,
+)
+from scripts._driver import _merge_counters
+from scripts._stages import ItemStage, Param, Pipeline, Stage, item_counters, main
 
 _FeatureSet = Literal["faithful", "position_only"]
 
@@ -89,6 +97,7 @@ def extract_match(
     n_rearguard: int = 4,
     home_team_id: int | str | None = None,
     subsample_fps: float | None = None,
+    detection_off: frozenset[str] = frozenset(),
 ):
     """Extract per-(frame, rearguard-slot) features for ONE match; ``None`` on zero rows.
 
@@ -134,7 +143,24 @@ def extract_match(
             prov = str(present.iloc[0])
     feats = feats.copy()
     feats["source_provider"] = prov
-    return feats
+    # refit 4.144.0 (spec 5.10): fit on the rows whose target player was detected -- Gradient Sports, unless
+    # the fit reads it as fully observed (the control); every other provider as on main. The staged frames keep
+    # every row with its flag; the counts go to the stage counters, a game with 0 detected rows is reported.
+    keys = [k for k in ("period_id", "frame_id", "player_id") if k in feats.columns and k in frames.columns]
+    keep = detected_rows_mask(
+        feats, frames, keys=keys, provider=prov, model="ghost_outfield", detection_off=detection_off
+    )
+    unit = f"{prov}/{feats['game_id'].iloc[0]}"
+    counts = detection_counters(prov, keep, unit=unit)
+    _merge_counters(_UNIT_DETECTION, counts, unit)
+    if counts["zero_detected_units"]:
+        print(f"  ZERO-DETECTED {unit}: 0 of {len(keep)} target rows detected (reported; nothing to fit)")
+    feats = feats[keep].reset_index(drop=True)
+    return feats if len(feats) else None
+
+
+#: The per-unit detection counters (refit 4.144.0): reset per extract unit, read by the stage's `counters`.
+_UNIT_DETECTION: dict[str, dict] = {}
 
 
 def _actions_for(frames_path: Path, args) -> pd.DataFrame | None:
@@ -307,6 +333,8 @@ _PARAMS = (
         help="Frames/sec to keep per (game, period) (default 1.0, mirroring train_ghost_gk); a large value keeps all",
     ),
     Param("training_platform", str, None),
+    # refit 4.144.0: the control fit reads these providers as fully observed (no detected-target filter).
+    DETECTION_OFF_PARAM,
 )
 
 
@@ -340,6 +368,8 @@ def _extract_work(item, ctx):
 
     p, ns = item
     frames = read_dataset_parquet(p)
+    _UNIT_DETECTION.clear()
+    _UNIT_DETECTION.update({"detection_rows_before": {}, "detection_rows_after": {}, "zero_detected_units": {}})
     return extract_match(
         frames,
         _actions_for(p, ns),
@@ -347,6 +377,7 @@ def _extract_work(item, ctx):
         n_rearguard=ctx.params["n_rearguard"],
         home_team_id=_home_team_for(p, frames, _home_map(ctx)),
         subsample_fps=ctx.params["subsample_fps"],
+        detection_off=parse_detection_off(ctx.params["detection_off"], model="ghost_outfield"),
     )
 
 
@@ -431,7 +462,8 @@ def _fit_work(key, ctx):
     fs = feature_set_for_variant(p["variant"])
     training_commit = None if ctx.prov["commit"] == "unknown" else ctx.prov["commit"]
     final = GhostOutfieldModel(n_estimators=p["n_estimators"], max_depth=p["max_depth"], feature_set=fs)._fit_extracted(
-        data
+        data,
+        detection_off=parse_detection_off(p["detection_off"], model="ghost_outfield"),  # the recipe
     )
     final.training_commit = training_commit
     final.training_platform = p["training_platform"]
@@ -484,6 +516,10 @@ def _assemble_work(key, ctx):
         "run_commit": None if ctx.prov["commit"] == "unknown" else ctx.prov["commit"],
         "run_tree_dirty": bool(ctx.prov["dirty"]),
         "training_platform": p["training_platform"],
+        # refit 4.144.0: the fit's detection record for the model card
+        "detection": detection_report(
+            item_counters(ctx, "extract")[0], parse_detection_off(p["detection_off"], model="ghost_outfield")
+        ),
     }
     files = {name: data_ for name, data_ in fit.files.items() if name != "coherence.json"}
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
@@ -504,7 +540,8 @@ PIPELINE = Pipeline(
             reduce=_extract_reduce,
             # extraction_inputs is the legacy token; n_rearguard is declared too, so a changed rearguard
             # size can never reuse stale shards.
-            params=("n_rearguard",),
+            params=("n_rearguard", "detection_off"),
+            counters=lambda _item, _frame: dict(_UNIT_DETECTION),
             declare=lambda p: extraction_inputs(p["variant"], p["subsample_fps"]),
             cross_commit_version="ghost-outfield-extract-1",
             uses_dataset=True,
@@ -524,7 +561,7 @@ PIPELINE = Pipeline(
             work=_fit_work,
             needs=("extract",),
             reduce=lambda r, ctx: r["only"],
-            params=("variant", "n_estimators", "max_depth", "training_platform"),
+            params=("variant", "n_estimators", "max_depth", "training_platform", "detection_off"),
         ),
         Stage(
             name="assemble",
@@ -532,7 +569,7 @@ PIPELINE = Pipeline(
             work=_assemble_work,
             needs=("extract", "cv", "fit"),
             reduce=lambda r, ctx: r["only"],
-            params=("variant", "subsample_fps", "training_platform"),
+            params=("variant", "subsample_fps", "training_platform", "detection_off"),
         ),
     ),
     output="assemble",

@@ -31,13 +31,13 @@ class _FakeHub:
         self.reads: list[str] = []  # every Hub read, so "refused before any network" is assertable
         self.created: list[dict] = []
 
-    def model_info(self, repo_id: str):
+    def model_info(self, repo_id: str, revision: str | None = None):
         self.reads.append(f"model_info:{repo_id}")
         if not self.exists:
             raise LookupError(f"404 {repo_id}")
         return _Info(["model.json"] + (["README.md"] if self.readme is not None else []))
 
-    def hf_hub_download(self, *, repo_id, filename, repo_type, force_download):
+    def hf_hub_download(self, *, repo_id, filename, repo_type, force_download, revision=None):
         self.reads.append(f"download:{repo_id}/{filename}")
         assert filename == "README.md" and repo_type == "model" and force_download is True
         assert self.readme is not None
@@ -77,14 +77,14 @@ def test_card_bytes_normalizes_crlf_and_refuses_a_missing_card(tmp_path):
 def test_unregistered_repo_is_refused_before_any_network(tmp_path):
     hub = _FakeHub(tmp_path, b"x")
     with pytest.raises(SystemExit, match="not a registered"):
-        publish_card_only(hub, "silly-kicks/not-a-repo", root=tmp_path)
+        publish_card_only(hub, "silly-kicks/not-a-repo", root=tmp_path, revision="release-4.144.0")
     assert hub.reads == [] and hub.uploads == []  # B r4 CCC-PLAN-34: no Hub read at all
 
 
 def test_a_missing_registered_card_is_refused_before_any_network(tmp_path):
     hub = _FakeHub(tmp_path, b"# old\n")
     with pytest.raises(SystemExit, match="does not exist"):
-        publish_card_only(hub, _REPO, root=tmp_path / "empty-root")
+        publish_card_only(hub, _REPO, root=tmp_path / "empty-root", revision="release-4.144.0")
     assert hub.reads == [] and hub.uploads == []
 
 
@@ -92,14 +92,14 @@ def test_hub_sha256_before_is_the_hash_of_the_hub_bytes(tmp_path):
     import hashlib
 
     hub = _FakeHub(tmp_path, b"# old hub readme\n")
-    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), verify_only=True)
+    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="release-4.144.0", verify_only=True)
     assert out["hub_sha256_before"] == hashlib.sha256(b"# old hub readme\n").hexdigest()
     assert out["card_sha256"] == hashlib.sha256(b"# new\n").hexdigest()
 
 
 def test_a_push_never_creates_a_repo(tmp_path):
     hub = _FakeHub(tmp_path, b"# old\n")
-    publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"))
+    publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="release-4.144.0")
     assert hub.created == []
 
 
@@ -112,7 +112,7 @@ def test_cli_verify_only_reads_and_never_uploads(tmp_path, monkeypatch, capsys):
 
     hub = _FakeHub(tmp_path, b"# a different hub readme\n")
     monkeypatch.setattr(huggingface_hub, "HfApi", lambda *a, **k: hub)
-    out = P.main(["--repo-id", _REPO, "--verify-only"])  # the real registered card under the repo root
+    out = P.main(["--repo-id", _REPO, "--verify-only", "--tag", "release-4.144.0"])  # the real registered card
     assert out["changed"] is True and out["uploaded"] is False and hub.uploads == []
     assert json.loads(capsys.readouterr().out)["repo_id"] == _REPO
 
@@ -120,19 +120,19 @@ def test_cli_verify_only_reads_and_never_uploads(tmp_path, monkeypatch, capsys):
 def test_missing_repo_is_refused_before_any_upload(tmp_path):
     hub = _FakeHub(tmp_path, None, exists=False)
     with pytest.raises(LookupError):
-        publish_card_only(hub, _REPO, root=_root(tmp_path, b"# card\n"))
+        publish_card_only(hub, _REPO, root=_root(tmp_path, b"# card\n"), revision="release-4.144.0")
     assert hub.uploads == []
 
 
 def test_unchanged_card_is_not_reuploaded(tmp_path):
     hub = _FakeHub(tmp_path, b"# card\n")
-    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# card\r\n"))
+    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# card\r\n"), revision="release-4.144.0")
     assert out["changed"] is False and out["uploaded"] is False and hub.uploads == []
 
 
 def test_changed_card_is_uploaded_as_lf_readme_and_read_back(tmp_path):
     hub = _FakeHub(tmp_path, b"# old\n")
-    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\r\n"))
+    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\r\n"), revision="release-4.144.0")
     assert out["uploaded"] is True and out["hub_sha256_after"] == out["card_sha256"]
     (up,) = hub.uploads
     assert up["path_in_repo"] == "README.md" and up["repo_id"] == _REPO and up["repo_type"] == "model"
@@ -141,19 +141,19 @@ def test_changed_card_is_uploaded_as_lf_readme_and_read_back(tmp_path):
 
 def test_a_repo_without_a_readme_gets_one(tmp_path):
     hub = _FakeHub(tmp_path, None)
-    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"))
+    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="release-4.144.0")
     assert out["hub_sha256_before"] is None and out["uploaded"] is True
 
 
 def test_read_back_mismatch_fails_loud(tmp_path):
     hub = _FakeHub(tmp_path, b"# old\n", corrupt=True)
     with pytest.raises(SystemExit, match="READ-BACK MISMATCH"):
-        publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"))
+        publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="release-4.144.0")
 
 
 def test_verify_only_never_uploads(tmp_path):
     hub = _FakeHub(tmp_path, b"# old\n")
-    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), verify_only=True)
+    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="release-4.144.0", verify_only=True)
     assert out["changed"] is True and out["uploaded"] is False and hub.uploads == []
 
 
@@ -162,3 +162,16 @@ def test_cli_offers_only_registered_repos():
 
     with pytest.raises(SystemExit):
         P.main(["--repo-id", "silly-kicks/not-a-repo", "--verify-only"])
+
+
+def test_card_only_refuses_main(tmp_path):
+    hub = _FakeHub(tmp_path, b"# old\n")
+    with pytest.raises(SystemExit, match=r"release revision|never writes `main`"):
+        publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="main")
+    assert not hub.uploads
+
+
+def test_card_only_uploads_to_its_release_revision(tmp_path):
+    hub = _FakeHub(tmp_path, b"# old\n")
+    out = publish_card_only(hub, _REPO, root=_root(tmp_path, b"# new\n"), revision="release-4.144.0")
+    assert out["revision"] == "release-4.144.0" and hub.uploads[0]["revision"] == "release-4.144.0"

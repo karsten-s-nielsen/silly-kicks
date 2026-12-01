@@ -18,21 +18,30 @@ Legs (each pre-registered, aggregate-only; reversibility policy -- no reversible
   on IDSSE (a provider carrying continuous tracking at BOTH the -2s and kick-frame snapshots).
 
 A power check takes an InjectionSpec recipe, never an observed-outcome vector, so the observed outcome is
-unrepresentable. Clean-tree guard first (ADR-037); input contract declares the seams (ADR-056). Real
-corpus run is opt-in / e2e (DGX or media-PC); tests/scripts cover the pure kernels. Memo lands at
-docs/research/corner_routines/ (README.md + metrics.json).
+unrepresentable. Input contract declares the seams (ADR-056). Memo lands at docs/research/corner_routines/
+(README.md + metrics.json).
+
+An ADR-128 pipeline (refit 4.144.0): it reads ONE staged dataset, the corner dataset that
+`scripts/stage_corners.py` builds on the DGX (``--dataset``; the GI table and the season ride it), never the raw
+pining cache, so it runs on HF. ``--models`` names the fitted bundles (default: the bundled ones).
+
+    python -m scripts.validate_corners --dataset corners --models <dir> --data-root <root> --store <store> \
+        --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
+import functools
+import hashlib
 import json
+import types
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from scripts._parquet_bytes import read_parquet_file
+from scripts._research_models import models_params
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
 
 _MIN_PER_TEAM = 5
 _RNG_SEED = 20261016
@@ -200,7 +209,7 @@ def derive_season(date: object) -> str | None:
 
 
 #: Chance-quality currencies, most-robust first. n_goals / n_shots are the MODEL-FREE backbone
-#: (fully observed, provider-uniform, no xG model -- silly-kicks ships none by design, ADR-110);
+#: (fully observed, provider-uniform, model-free: they need no xG input, ADR-136);
 #: sum_xg is a provider-native-xG companion present only where the provider supplies xG (statsbomb
 #: statsbomb_xg, sportec shot_x_g) and is read PER PROVIDER, never pooled across providers' xG models.
 _CHANCE_METRICS = ("n_goals", "n_shots", "sum_xg")
@@ -229,7 +238,7 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     metrics = [m for m in _CHANCE_METRICS if m in samples.columns]
 
     def _mean(frame: pd.DataFrame, col: str) -> float:
-        vals = frame[col].to_numpy(dtype=float)
+        vals = frame[col].to_numpy(dtype=float, na_value=np.nan)  # an Int64 count of a windowless corner is <NA>
         # all-NaN is legitimate (e.g. SkillCorner sum_xg: no native shot xG) -> honest NaN, no warning
         return float(np.nanmean(vals)) if len(vals) and not bool(np.isnan(vals).all()) else float("nan")
 
@@ -272,13 +281,6 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     return out
 
 
-def _work(item) -> pd.DataFrame:
-    """Per-match per-corner routine-feature + chance-quality rows (requires fitted models in --models)."""
-    # Corpus orchestration is exercised at Task 14 (DGX); kept thin so the pure kernels above stay the
-    # CI-tested surface. The fitted models are loaded in main() and threaded via a closure there.
-    raise NotImplementedError("validate_corners._work is wired by main(); run the e2e corpus pass on the DGX.")
-
-
 def gi_possession_times(gi: pd.DataFrame) -> pd.DataFrame:
     """Per SkillCorner GI player-possession event: ``(period, t_rel)`` where ``t_rel`` is seconds RELATIVE
     TO THE PERIOD START.
@@ -307,14 +309,15 @@ def gi_first_possession(pt: pd.DataFrame, period: int, t_kick: float) -> float:
     return float(hit["t_rel"].min()) if not hit.empty else float("nan")
 
 
-def _divergence_rows(item, zone_model) -> pd.DataFrame:
+def _divergence_rows(item, zone_model, *, contacts: pd.DataFrame | None = None) -> pd.DataFrame:
     """Section 12.7: per-(corner, attacking player) reflected -2s + kick-frame positions for one IDSSE match.
 
     Mirrors ``build_corner_routines._snapshot_rows`` but the SECOND snapshot is the kick frame (t_kick),
-    not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve) mismatch.
+    not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve) mismatch. ``contacts`` takes the
+    match's `detect_ball_contacts` output when the caller already has it (one contact pass per match).
     """
     from silly_kicks.corners import add_corner_windows, identify_corners
-    from silly_kicks.corners._encode import _nearest_frame_xy, _reflect_y
+    from silly_kicks.corners._encode import FrameSnapshots, _nearest_frame_xy, _reflect_y
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     cols = ["init_x", "init_y", "kick_x", "kick_y"]
@@ -324,12 +327,17 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=cols)
-    windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
+    if contacts is None:
+        contacts = detect_ball_contacts(item.frames)
+    windowed = add_corner_windows(corners, item.frames, contacts)
     rows: list[dict] = []
+    snapshots = FrameSnapshots(item.frames)  # one index per match
     for _, c in windowed.iterrows():
+        if pd.isna(c["corner_side"]):
+            continue  # no measured side (ADR-135, spec 5.2): no snapshot row; a missing kick time has no frame below
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        init = _nearest_frame_xy(item.frames, period, float(c["t_init"]), team)
-        kick = _nearest_frame_xy(item.frames, period, float(c["t_kick"]), team)
+        init = _nearest_frame_xy(item.frames, period, float(c["t_init"]), team, snapshots=snapshots)
+        kick = _nearest_frame_xy(item.frames, period, float(c["t_kick"]), team, snapshots=snapshots)
         if init is None or kick is None:
             continue
         init, kick = _reflect_y(init, side), _reflect_y(kick, side)
@@ -346,27 +354,10 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=cols) if rows else pd.DataFrame(columns=cols)
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--models", default=None, help="dir holding the fitted run_zone/ + routine/ bundles")
-    ap.add_argument("--token", default=None)
-    ap.add_argument("--cache-dir", default=None)
-    # "sportec" is the same data as "idsse" (served under that pining key) and 404s the listing.
-    ap.add_argument("--providers", nargs="*", default=["skillcorner", "idsse", "statsbomb"])
-    ap.add_argument("--match-ids-json", default=None, help='per-provider pins: JSON {"<provider>": ["<id>", ...]}')
-    ap.add_argument("--max-matches", type=int, default=None)
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
-
-    from scripts._driver import for_each, read_shards
-    from scripts._input_contract import declare_inputs
-    from scripts._loader_pining import _base_url, _list_matches, _resolve_token, pining_source
-    from scripts._provenance import git_provenance, require_clean_tree
-    from scripts.validate_gk_decision import _GI_EV_TRIES, _download_first
+def match_rows(item, zone_model, routine_model) -> pd.DataFrame:
+    """Per-match per-corner routine-feature + chance-quality rows. ``item`` carries the staged match: ``provider``,
+    ``frames``, ``actions``, ``gi`` (the derived GI table of a SkillCorner match, or None) and ``season``."""
     from silly_kicks.corners import (
-        CornerRoutineModel,
-        RunZoneModel,
         add_corner_windows,
         compute_corner_chance_quality,
         compute_corner_routine_features,
@@ -376,156 +367,225 @@ def main() -> None:
     from silly_kicks.id_compat import ids_differ
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    models_dir = Path(args.models) if args.models else None
-    zone_model = RunZoneModel.load(models_dir / "run_zone") if models_dir else None
-    routine_model = CornerRoutineModel.load(models_dir / "routine") if models_dir else None
-    dest = Path(args.out)
+    if zone_model is None or routine_model is None or item.frames is None or item.frames.empty:
+        return pd.DataFrame()
+    corners = identify_corners(item.actions, provider=item.provider)
+    windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
+    encoding = compute_corner_run_encoding(windowed, item.frames, model=zone_model)
+    feats = compute_corner_routine_features(encoding, model=routine_model)
+    # Dominant routine (argmax of the NMF coefficients) -> the routine-fixed-effect bucket; a NaN
+    # (short/unclear) corner keeps its own -1 bucket (ADR-042: never dropped).
+    feat_cols = [c for c in feats.columns if c.startswith("routine_feat_")]
+    feats["dom_routine"] = dominant_routine(feats[feat_cols].to_numpy(dtype=float))
+    # n_shots/n_goals are model-free (always computed); sum_xg only where the provider injects xG.
+    xg_col = "xg" if "xg" in item.actions.columns else None
+    quality = compute_corner_chance_quality(windowed, item.actions, xg_column=xg_col)
+    keep = ["game_id", "corner_id", "attacking_team_id", "period_id", "t_kick", "first_contact_time"]
+    rows = feats.merge(windowed[keep], on=["game_id", "corner_id"])
+    rows = rows.rename(columns={"attacking_team_id": "team_id"})
+    rows["provider"] = item.provider  # for the section 12.5 cross-provider stability leg
+    rows["season"] = item.season  # the transfer leg (from the match record of the corner dataset)
+    # Defending team = the match's OTHER team (two team ids in the frames); net-of-opponent leg.
+    match_teams = list(pd.unique(item.frames["team_id"].dropna()))
+    if len(match_teams) == 2:
+        a, b = match_teams
+        # Defending team = the match's OTHER team. ids_differ is NA-safe + dtype-safe (ADR-019) and
+        # Series-valued: attacking == a -> defending b, else a.
+        is_a = ~ids_differ(rows["team_id"], pd.Series([a] * len(rows), index=rows.index)).to_numpy()
+        rows["defending_team_id"] = np.where(is_a, b, a)
+    else:
+        rows["defending_team_id"] = pd.NA
+    # Section 12.6: first GI player-possession time per corner (SkillCorner GI only), joined on timing. The GI table
+    # is the staged derived table: a match without one is honest data-absence, never a failure. A fetch failure
+    # can no longer happen here (the stage fetched it), so `gi_fetch_failed` stays False (the column is kept).
+    rows["first_possession_time"] = np.nan
+    rows["gi_fetch_failed"] = False
+    if item.gi is not None:
+        pt = gi_possession_times(item.gi)
+        rows["first_possession_time"] = [
+            gi_first_possession(pt, int(pid), float(tk))
+            for pid, tk in zip(rows["period_id"], rows["t_kick"], strict=True)
+        ]
+    return rows.merge(quality, on=["game_id", "corner_id"], how="left")
 
-    # Manifest-derived season (date -> European season, for the transfer leg) + SkillCorner GI artifact
-    # keys (for the section 12.6 convergent-timing leg). Listed ONCE here; no LoadedMatch change.
-    tok = _resolve_token(args.token)
-    base = _base_url()
-    season_map: dict[str, str | None] = {}
-    gi_artifacts: dict[str, dict] = {}
-    n_manifest_listing_failed = 0  # TF46-IMPL-06: a swallowed listing failure is COUNTED, not silent
-    for provider in args.providers:
-        try:
-            manifest = list(_list_matches(provider, tok, base))
-        except Exception:
-            n_manifest_listing_failed += 1
-            continue
-        for m in manifest:
-            mid = str(m["id"])
-            season_map[mid] = derive_season(m.get("date"))
-            if provider == "skillcorner":
-                gi_artifacts[mid] = dict(m.get("artifacts", {}))
-    gi_cache = (Path(args.cache_dir) if args.cache_dir else dest) / "gi_events"
 
-    def _match_rows(item) -> pd.DataFrame:
-        if zone_model is None or routine_model is None or item.frames is None or item.frames.empty:
-            return pd.DataFrame()
-        corners = identify_corners(item.actions, provider=item.provider)
-        windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
-        encoding = compute_corner_run_encoding(windowed, item.frames, model=zone_model)
-        feats = compute_corner_routine_features(encoding, model=routine_model)
-        # Dominant routine (argmax of the NMF coefficients) -> the routine-fixed-effect bucket; a NaN
-        # (short/unclear) corner keeps its own -1 bucket (ADR-042: never dropped).
-        feat_cols = [c for c in feats.columns if c.startswith("routine_feat_")]
-        feats["dom_routine"] = dominant_routine(feats[feat_cols].to_numpy(dtype=float))
-        # n_shots/n_goals are model-free (always computed); sum_xg only where the provider injects xG.
-        xg_col = "xg" if "xg" in item.actions.columns else None
-        quality = compute_corner_chance_quality(windowed, item.actions, xg_column=xg_col)
-        keep = ["game_id", "corner_id", "attacking_team_id", "period_id", "t_kick", "first_contact_time"]
-        rows = feats.merge(windowed[keep], on=["game_id", "corner_id"])
-        rows = rows.rename(columns={"attacking_team_id": "team_id"})
-        rows["provider"] = item.provider  # for the section 12.5 cross-provider stability leg
-        # Defending team = the match's OTHER team (two team ids in the frames); net-of-opponent leg.
-        match_teams = list(pd.unique(item.frames["team_id"].dropna()))
-        if len(match_teams) == 2:
-            a, b = match_teams
-            # Defending team = the match's OTHER team. ids_differ is NA-safe + dtype-safe (ADR-019) and
-            # Series-valued: attacking == a -> defending b, else a.
-            is_a = ~ids_differ(rows["team_id"], pd.Series([a] * len(rows), index=rows.index)).to_numpy()
-            rows["defending_team_id"] = np.where(is_a, b, a)
-        else:
-            rows["defending_team_id"] = pd.NA
-        # Section 12.6: first GI player-possession time per corner (SkillCorner GI only), joined on timing.
-        # TF46-IMPL-06: gi_fetch_failed distinguishes a genuine FETCH/PARSE failure (counted) from honest
-        # data-absence (no GI events artifact) so a dark timing leg is attributable, not silently NaN.
-        rows["first_possession_time"] = np.nan
-        rows["gi_fetch_failed"] = False
-        if item.provider == "skillcorner" and str(item.actions["game_id"].iloc[0]) in gi_artifacts:
-            gid = str(item.actions["game_id"].iloc[0])
-            try:
-                gi_dir = gi_cache / gid
-                gi_dir.mkdir(parents=True, exist_ok=True)  # _download_first writes here but does not create it
-                ev = _download_first(gi_dir, gi_artifacts[gid], _GI_EV_TRIES, tok=tok, base=base, mid=gid)
-                gi = None
-                if ev is not None:
-                    gi = read_parquet_file(ev) if str(ev).endswith(".parquet") else pd.read_csv(ev, low_memory=False)
-                if gi is not None:
-                    pt = gi_possession_times(gi)
-                    rows["first_possession_time"] = [
-                        gi_first_possession(pt, int(pid), float(tk))
-                        for pid, tk in zip(rows["period_id"], rows["t_kick"], strict=True)
-                    ]
-                # ev is None == the match carries no GI events artifact: honest absence, NOT a failure.
-            except Exception:
-                rows["gi_fetch_failed"] = True
-        return rows.merge(quality, on=["game_id", "corner_id"], how="left")
+# ---------------------------------------------------------------------------------------------- pipeline
+#: The corner models (manifest wheel artifact ids) -> their subfolders of ``--models``: the corner fit's output
+#: folder (`build_corner_routines` writes ``run_zone/`` and ``routine/``), so ``--models`` takes that folder as is.
+_LAYOUT = {"corners_run_zone": "run_zone", "corners_routine": "routine"}
 
-    refs, load = pining_source(
-        providers=args.providers,
-        match_ids=match_ids,
-        max_per_provider=args.max_matches,
-        cache_dir=args.cache_dir,
-        token=args.token,
-        with_velocity=False,  # corners read x/y only; skip the ~32s/match velocity derivation
-    )
-    res = for_each(
-        refs,
-        key=lambda r: r.key,
-        load=load,
-        work=_match_rows,
-        shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-3"},
-        label="match",
-    )
-    parts = [f for f in read_shards(res) if not f.empty]
-    samples = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
-    if not samples.empty:
-        samples["season"] = samples["game_id"].map(lambda g: season_map.get(str(g)))
-    verdicts: dict = reduce_samples(samples) if not samples.empty else {"n_corners": 0}
-    verdicts["n_manifest_listing_failed"] = n_manifest_listing_failed  # TF46-IMPL-06: provider listings that errored
+_PARAMS = (
+    Param("dataset", str, required=True, help="the staged corner dataset (scripts/hf_jobs/datasets.toml)"),
+    *models_params("dir holding the fitted run_zone/ + routine/ bundles (default: the bundled ones)"),
+)
 
-    # Section 12.7 SB360 init divergence -- a SEPARATE pass over the IDSSE refs only (continuous tracking
-    # carries both the -2s and kick-frame snapshots). Pool the per-player deltas, score against the fitted
-    # init zones. Skipped when IDSSE is not in --providers or no models are given.
-    if zone_model is not None and "idsse" in args.providers:
-        d_refs, d_load = pining_source(
-            providers=["idsse"],
-            match_ids={"idsse": match_ids["idsse"]} if match_ids and "idsse" in match_ids else None,
-            max_per_provider=args.max_matches,
-            cache_dir=args.cache_dir,
-            token=args.token,
-            with_velocity=False,
-        )
-        d_res = for_each(
-            d_refs,
-            key=lambda r: r.key,
-            load=d_load,
-            work=lambda m: _divergence_rows(m, zone_model),
-            shard_root=dest / "divergence_shards",
-            token_inputs={"metric": "corner_init_divergence", "schema": "corner-divergence-1"},
-            label="match",
-        )
-        d_cols = ["init_x", "init_y", "kick_x", "kick_y"]
-        d_parts = [f for f in read_shards(d_res) if not f.empty]
-        div = pd.concat(d_parts, ignore_index=True) if d_parts else pd.DataFrame(columns=d_cols)
-        if not div.empty:
-            verdicts["sb360_init_divergence"] = sb360_init_divergence(
-                div[["init_x", "init_y"]].to_numpy(dtype=float),
-                div[["kick_x", "kick_y"]].to_numpy(dtype=float),
-                zone_model,
-            )
 
-    contract = declare_inputs(
+def _model_dirs(params) -> tuple[Path, Path, dict]:
+    """``(run-zone folder, routine folder, the seam's folders)``: the declared models (``--models`` /
+    ``--models-from``; a ``--research-rerun`` refuses without them), else the bundled ones."""
+    from scripts._research_models import model_dirs
+
+    dirs = model_dirs(params, tuple(_LAYOUT), layout=_LAYOUT)
+    zone, routine = dirs["corners_run_zone"], dirs["corners_routine"]
+    if zone is not None and routine is not None:  # the seam names both or neither
+        return zone, routine, dirs
+    import silly_kicks.corners as corners_pkg
+
+    root = Path(corners_pkg.__file__).parent
+    return root / "_run_zone_weights" / "default", root / "_routine_weights" / "default", dirs
+
+
+@functools.cache
+def _load_models(zone_dir: Path, routine_dir: Path):
+    from silly_kicks.corners import CornerRoutineModel, RunZoneModel
+
+    return RunZoneModel.load(zone_dir), CornerRoutineModel.load(routine_dir)
+
+
+def _models(params):
+    zone_dir, routine_dir, _dirs = _model_dirs(params)
+    return _load_models(zone_dir, routine_dir)
+
+
+def _input_contract(dirs) -> dict:
+    """The report's input contract; a re-run adds each model file with its sha256 and adopted path."""
+    from scripts._input_contract import declare_inputs
+    from scripts._research_models import model_provenance
+
+    rerun = any(d is not None for d in dirs.values())
+    return declare_inputs(
         driver="validate_corners",
         min_per_team=_MIN_PER_TEAM,
         seams=["RunZoneModel", "CornerRoutineModel", "compute_corner_chance_quality"],
+        **({"models": model_provenance(dirs)} if rerun else {}),
     )
+
+
+def _models_declare(params) -> dict[str, object]:
+    """The models' CONTENT keys the run (ADR-052): a different bundle at the same path is a new generation."""
+    digest = hashlib.sha256()
+    for d in _model_dirs(params)[:2]:
+        for f in sorted(p for p in d.rglob("*") if p.is_file()):
+            digest.update(f.relative_to(d).as_posix().encode("utf-8") + b"\0" + f.read_bytes())
+    return {"models_sha256": digest.hexdigest()}
+
+
+def _refs(ctx, *, provider: str | None = None):
+    import dataclasses
+
+    from scripts._driver_sources import dataset_dir, staged_flat_refs
+
+    root = dataset_dir(ctx.data_root, ctx.params["dataset"])
+    refs = []
+    for r in staged_flat_refs(ctx.data_root, ctx.params["dataset"]):
+        if provider is not None and r.provider != provider:
+            continue
+        gi = f"_gi_events/{r.stem}.parquet"
+        extra = (f"_matches/{r.stem}.json", *((gi,) if (root / gi).is_file() else ()))
+        refs.append(dataclasses.replace(r, files=(*r.files, *extra)))
+    return refs
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import dataset_dir, read_dataset_json, read_dataset_parquet
+
+    root = dataset_dir(ctx.data_root, ctx.params["dataset"])
+    frames_file, actions_file, match_file, *gi_file = ref.files
+    return types.SimpleNamespace(
+        provider=ref.provider,
+        frames=read_dataset_parquet(root / frames_file),
+        actions=read_dataset_parquet(root / actions_file),
+        season=read_dataset_json(root / match_file).get("season"),
+        gi=read_dataset_parquet(root / gi_file[0]) if gi_file else None,
+    )
+
+
+def _samples_work(item, ctx) -> pd.DataFrame:
+    zone_model, routine_model = _models(ctx.params)
+    return match_rows(item, zone_model, routine_model)
+
+
+def _divergence_work(item, ctx) -> pd.DataFrame:
+    zone_model, _routine = _models(ctx.params)
+    return _divergence_rows(item, zone_model)
+
+
+def _concat(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce (ADR-128)
+    return combine_frames(parts, ids=("game_id", "team_id", "defending_team_id")) if parts else pd.DataFrame()
+
+
+def _report_work(key, ctx) -> FileSet:
+    samples = ctx.upstream("samples")
+    verdicts: dict = reduce_samples(samples) if len(samples) else {"n_corners": 0}
+    # No manifest listing happens here any more (the season rides the corner dataset's match record); the key stays
+    # for the output schema (Hyrum) and reads 0.
+    verdicts["n_manifest_listing_failed"] = 0
+    div = ctx.upstream("divergence")
+    if len(div):
+        zone_model, _routine = _models(ctx.params)
+        verdicts["sb360_init_divergence"] = sb360_init_divergence(
+            div[["init_x", "init_y"]].to_numpy(dtype=float), div[["kick_x", "kick_y"]].to_numpy(dtype=float), zone_model
+        )
+    stage = ctx.summary("samples")
     report = {
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "input_contract": contract,
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "input_contract": _input_contract(_model_dirs(ctx.params)[2]),
         "verdicts": verdicts,
+        # ADR-128: the corpus-scoped counters of the per-match stage and its generation.
+        "generation": ctx.tokens["samples"],
+        "n_attempted": stage["n_units"],
+        "n_failed": stage["n_failed"],
+        "n_excluded": stage["n_excluded"],
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps(verdicts, indent=2))
+    return FileSet({"metrics.json": json.dumps(report, indent=2, default=float).encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="validate_corners",
+    module="scripts.validate_corners",
+    params=_PARAMS,
+    stages=(
+        ItemStage(
+            name="samples",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_samples_work,
+            reduce=_concat,
+            params=("models", "models_from", "research_rerun"),
+            declare=_models_declare,
+            uses_dataset=True,
+        ),
+        # Section 12.7: a SEPARATE pass over the IDSSE matches (continuous tracking at both the -2s and kick frames).
+        ItemStage(
+            name="divergence",
+            refs=lambda ctx: _refs(ctx, provider="idsse"),
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_divergence_work,
+            reduce=lambda r, ctx: (
+                pd.concat([r[k] for k in sorted(r) if len(r[k])], ignore_index=True)
+                if any(len(v) for v in r.values())
+                else pd.DataFrame(columns=["init_x", "init_y", "kick_x", "kick_y"])
+            ),
+            params=("models", "models_from", "research_rerun"),
+            declare=_models_declare,
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report_work,
+            needs=("samples", "divergence"),
+            params=("models", "models_from", "research_rerun"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(PIPELINE))

@@ -69,6 +69,6 @@ support.
 
 ### Regenerating
 
-```bash
-uv run python scripts/extract_provider_fixtures.py --provider metrica --variant per_period
-```
+Not regenerable from the approved sources (refit 4.144.0: pining or the staged Hub datasets): neither holds
+Sample Game 1, and the warehouse query that pulled it is gone. The committed file stays as it is;
+`scripts/extract_provider_fixtures.py --provider metrica --variant per_period` is refused.

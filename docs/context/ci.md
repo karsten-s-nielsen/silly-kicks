@@ -115,12 +115,56 @@ filler — the gate's `_demonstrates_something` rejects it (the 4.53.0 tightenin
 smokes, same-run internal-consistency/parity, calibration cache-equivalence). These run **once in a
 dedicated `slow` job** (`ubuntu-3.12`, `pytest -m "slow and not e2e" --splits 2`), decoupled from the
 `test` matrix so no leg is structurally heavier by the ~37%-of-runtime slow tail; every `test` leg runs
-the same `-m "not e2e and not slow"` (2026-09-25 slow-decouple, ADR-023 amendment). Do **NOT** mark
+the same `-m "not e2e and not slow and not golden"` (2026-09-25 slow-decouple, ADR-023 amendment). Do **NOT** mark
 version-sensitive tests `slow` (golden-hash / snapshot / absolute-numeric — e.g. `test_golden_*`) — they
 must stay on all legs (OS + interpreter axes), as must cheap behavioral-contract guards
 (dup-`action_id`, id-dtype-invariance, orientation/roster). The split is guarded by
 `tests/test_ci_slow_gating_wired.py`, and the `non-slow ⊎ slow == not-e2e` conservation cross-check
 (the proof decoupling dropped nothing) by `tests/test_ci_slow_reconcile_wired.py`. Decision: ADR-023.
+
+**`@pytest.mark.golden` = a moved entry point's pipeline against a stored output of its old main**
+(refit 4.144.0, owner ruling 2026-11-23). The stored output is valid only in the environment that made
+it. Measured on one machine: with the library versions of the Python 3.10 leg 4 of 27 such tests fail,
+with those of the pandas-floor leg 6 of 27, and two of the failures are not last-bit differences (a
+receiver top-1, the bytes of a fitted model). These tests run **once in the `goldens` job**, on the
+exact `uv.lock` at Python 3.12 (`uv sync --frozen` with the extras and the group of
+`docker/jobs.Dockerfile`: the environment where the pipelines run on HF), on GitHub's arm64 runner
+`ubuntu-24.04-arm` -- the CPU type that made every golden (the DGX, aarch64; owner ruling 50, 2026-11-24:
+x86 gives other last bits that main's arithmetic amplifies past the float bar below, e.g. the derive_coordination_params golden's circular SD
+-0.0 against 8.5e-07, measured on Windows and on Linux x86 with the exact lock). Every other leg deselects
+them. This is not the rule above for library golden-hash tests: those test the LIBRARY across versions
+and stay on all legs; a `golden` test proves that the move of a script kept its output. Guard:
+`tests/test_ci_golden_job_wired.py`. The conservation check is `non-slow ⊎ slow ⊎ golden == not-e2e`.
+
+**The coordination pipelines' golden tests also run the production-scale oracle's checks** (refit 4.144.0, owner
+ruling 55). Each of the five files (`test_derive_coordination_params_pipeline.py`,
+`test_calibrate_coordination[_joint]_pipeline.py`, `test_validate_team_coordination_pipeline.py`,
+`test_validate_coordination_numerics_pipeline.py`) runs its toy
+pipeline once and then calls its check of `tests/oracles/_coordination_production.py` on the stored run: the last
+stages again, with main's combine in place of the read projection, must write the run's own artifacts byte for
+byte. The same checks run over the full-corpus stores in `tests/oracles/test_coordination_production_oracle.py`
+(`e2e`; needs `SILLY_KICKS_GROUP_E_RUNS` and `SILLY_KICKS_STAGED_DATA_ROOT`, and up to 95 GB: the DGX). CI skips
+that module, and the golden tests keep its checks from going stale.
+
+**The e2e tests CI never runs run as the data-test campaign** (`scripts/hf_jobs/test_campaign.py`,
+`campaigns/data_tests.toml`; refit 4.144.0, owner rulings 66 and 72): one unit per module holding an e2e-MARKED test
+(the marker, read from the AST), each unit running that module's e2e tests only. A test gets its real matches from the
+seam `tests/_staged_source.py`: the staged datasets (mounted under `SILLY_KICKS_STAGED_DATA_ROOT` by their canonical
+names) in the job, the pining loader elsewhere. Each module's data sources are recorded in `DATA_SOURCES` and asserted
+against its code; a module whose data a staged dataset holds reads it through the seam (owner ruling 79). A module
+that cannot read a staged dataset is on `P2_LIST` with its reason (`P2_REASONS`: it tests the pining loader's own
+build, or reads data no staged roster holds), checked against the staged rosters, and skips with its reason in the
+job. The DGX round of the release checks runs those modules, and the layer-3 arms e2e's SB360 test (the staged SB360
+corpus holds no roster), with the pining token; no pining token goes to an HF job (owner rulings 90, 91). The
+Databricks modules are no part of the campaign.
+
+**The golden compare's bar** (owner rulings 2026-11-23; the author sets no tolerance): a float compares at a
+relative tolerance of 1e-12 (`_moved_harness.CPU_LAST_BIT_RTOL`), and integers, strings, row counts and keys
+compare exactly. The float bar exists because the platform's math functions are not correctly rounded on
+every CPU: the same libraries give neighbouring float64 values on aarch64 (where the goldens are made) and
+x86 (HF). Measured on the xShot directional fixture: max relative difference 2.2e-16. One entry
+(`validate_receiver_widening`, an iterative fit) compares at 1e-9, with its cause in its `Entry`. Both
+values are pinned by tests; a change needs the owner's ruling.
 
 **The DAS reference leg has a contract job against its pinned oracle** (`das-reference-contract`). The
 parity driver's reference leg (`scripts/_das_reference_leg.py`) depends on facts about accessible-space

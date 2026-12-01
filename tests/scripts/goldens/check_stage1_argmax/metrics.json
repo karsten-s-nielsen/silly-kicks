@@ -1,0 +1,124 @@
+{
+  "invariance": {
+    "shipped_point": {
+      "n_frames": 3,
+      "n_same": 3,
+      "n_no_carrier": 0,
+      "no_carrier_convention": "excluded",
+      "point": {
+        "beta": 0.0,
+        "gamma": 0.25
+      },
+      "invariance_fraction": 1.0,
+      "verdict": "stands"
+    },
+    "recorded_optimum": {
+      "n_frames": 3,
+      "n_same": 3,
+      "n_no_carrier": 0,
+      "no_carrier_convention": "excluded",
+      "point": {
+        "beta": 0.05,
+        "gamma": 0.3
+      },
+      "invariance_fraction": 1.0,
+      "verdict": "stands"
+    }
+  },
+  "invariance_threshold": 0.999,
+  "n_matches_invariance": 3,
+  "objective_matches_per_provider_cap": 3,
+  "n_matches_objective": 3,
+  "cv_scheme": "lomo",
+  "objective": "CarrierAccuracyObjective.carrier_accuracy",
+  "direction": "Direction.MAXIMIZE",
+  "points": {
+    "shipped_point": {
+      "mean": 0.6666666666666666,
+      "se": 0.33333333333333337,
+      "per_fold": [
+        1.0,
+        1.0,
+        0.0
+      ],
+      "params": {
+        "beta": 0.0,
+        "gamma": 0.25
+      }
+    },
+    "recorded_optimum": {
+      "mean": 0.6666666666666666,
+      "se": 0.33333333333333337,
+      "per_fold": [
+        1.0,
+        1.0,
+        0.0
+      ],
+      "params": {
+        "beta": 0.05,
+        "gamma": 0.3
+      }
+    },
+    "nb0": {
+      "mean": 0.6666666666666666,
+      "se": 0.33333333333333337,
+      "per_fold": [
+        1.0,
+        1.0,
+        0.0
+      ],
+      "params": {
+        "beta": 0.0,
+        "gamma": 0.25
+      }
+    },
+    "nb1": {
+      "mean": 0.6666666666666666,
+      "se": 0.33333333333333337,
+      "per_fold": [
+        1.0,
+        1.0,
+        0.0
+      ],
+      "params": {
+        "beta": 0.1,
+        "gamma": 1.0
+      }
+    }
+  },
+  "k_neighbours_requested": 2,
+  "k_neighbours_found": 2,
+  "argmax_moved": false,
+  "argmax_rule": "best neighbour mean - recorded mean > recorded CV standard error",
+  "store": "/home/karsten/refit144/tmp/tmp25cfs18g/data/s1/s1.db",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "selection": {
+    "moved": false,
+    "reason": "no candidate cleared both the effect-size floor and the paired-SE test",
+    "selected": {
+      "beta": 0.0,
+      "gamma": 0.25
+    }
+  },
+  "fold_stability": {
+    "per_point_mean": {
+      "shipped_point": 0.6666666666666666,
+      "recorded_optimum": 0.6666666666666666,
+      "nb0": 0.6666666666666666,
+      "nb1": 0.6666666666666666
+    },
+    "n_folds": 3,
+    "fold_winners": [
+      "shipped_point",
+      "shipped_point",
+      "shipped_point"
+    ],
+    "n_distinct_fold_winners": 1,
+    "between_fold_var": 0.2222222222222222,
+    "between_point_var": 0.0,
+    "fold_to_point_var_ratio": null,
+    "verdict": "no_discriminating_evidence",
+    "selection_reason": "no candidate cleared both the effect-size floor and the paired-SE test"
+  }
+}

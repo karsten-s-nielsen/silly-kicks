@@ -49,19 +49,18 @@ def _pp(rows) -> pd.DataFrame:
 # ---- SkillCorner markers ------------------------------------------------------------------------------------
 
 
-def test_a_marker_pair_gives_a_dead_gap_and_an_unknown_taker():
+def test_a_marker_pair_gives_a_dead_gap_and_a_live_receiver():
+    # ADR-135: the possession after a restart is in play (it was `unknown` before the action-time repair).
     sp = skillcorner_stoppage_spans(_pp([(10, 20, None, "throw_in_against"), (40, 50, "throw_in_for", None)]))
     assert sp.key == "frame_id"
-    assert sp.spans.to_dict("records") == [
-        {"start": 20, "end": 40, "state": "dead"},
-        {"start": 40, "end": 51, "state": "unknown"},
-    ]
+    assert sp.spans.to_dict("records") == [{"start": 20, "end": 40, "state": "dead"}]
 
 
 @pytest.mark.parametrize("after,before", [("goal_for", None), (None, "corner_for")])
-def test_one_marker_alone_gives_unknown_through_the_next_possession(after, before):
+def test_one_marker_alone_gives_unknown_to_the_next_possession(after, before):
+    # unknown to the next possession's start; the next possession is in play.
     sp = skillcorner_stoppage_spans(_pp([(10, 20, None, after), (40, 50, before, None)]))
-    assert sp.spans.to_dict("records") == [{"start": 20, "end": 51, "state": "unknown"}]
+    assert sp.spans.to_dict("records") == [{"start": 20, "end": 40, "state": "unknown"}]
 
 
 def test_no_marker_gives_no_span_and_an_empty_table_gives_none():
@@ -71,7 +70,7 @@ def test_no_marker_gives_no_span_and_an_empty_table_gives_none():
 
 def test_possessions_pair_by_frame_order_not_by_row_order():
     sp = skillcorner_stoppage_spans(_pp([(40, 50, "throw_in_for", None), (10, 20, None, "throw_in_against")]))
-    assert sp.spans["state"].tolist() == ["dead", "unknown"]
+    assert sp.spans["state"].tolist() == ["dead"]  # the receiver is live
 
 
 # ---- Gradient Sports events --------------------------------------------------------------------------------
@@ -117,7 +116,8 @@ def test_the_event_spans_mark_the_frames():
     st = _state(
         fr, _sc_spans([(10, 20, None, "throw_in_against"), (40, 50, "throw_in_for", None), (55, 60, None, None)])
     )
-    assert st[15] == "live" and st[20] == "dead" and st[39] == "dead" and st[40] == "unknown" and st[50] == "unknown"
+    # ADR-135: the receiver's possession [40, 50] is in play.
+    assert st[15] == "live" and st[20] == "dead" and st[39] == "dead" and st[40] == "live" and st[50] == "live"
     assert st[51] == "live"
 
 
@@ -206,9 +206,9 @@ def test_unknown_wins_over_dead_and_dead_over_live():
 
 
 def test_a_ball_out_run_inside_an_unknown_span_leaves_it_unknown():
-    fr = _frames(range(0, 100), ball_xy={45: (110.0, 30.0)})
+    fr = _frames(range(0, 100), ball_xy={30: (110.0, 30.0)})
     st = _state(fr, _sc_spans([(0, 20, None, "throw_in_for"), (40, 50, None, None), (80, 99, None, None)]))
-    assert st[45] == "unknown"  # the one-marker span [20, 51) is unknown; the ball-out rule must not lower it
+    assert st[30] == "unknown"  # the one-marker span [20, 40) is unknown; the ball-out rule must not lower it
 
 
 def test_an_observed_provider_takes_ball_state():
@@ -296,3 +296,120 @@ def test_a_staged_match_passes_without_a_provider_lookup():
 def test_unstaged_frames_of_an_unclassified_provider_still_fail_closed():
     with pytest.raises(ValueError, match="unclassified provider 'synthetic'"):
         require_stoppage_state(pd.DataFrame({"ball_state": ["alive"]}), "synthetic")
+
+
+# ---- the kick mapping (ADR-135; action-time repair spec r15 section 4.9) ----------------------------------
+
+
+def _ppk(rows) -> pd.DataFrame:
+    """SkillCorner possessions with ids: (event_id, frame_start, frame_end, before marker, after marker)."""
+    return pd.DataFrame(
+        [
+            {"event_type": "player_possession", "event_id": i, "frame_start": s, "frame_end": e,
+             "game_interruption_before": b, "game_interruption_after": a}
+            for i, s, e, b, a in rows
+        ]
+    )  # fmt: skip
+
+
+_BOTH = [("a", 10, 20, None, "corner_for"), ("b", 40, 50, "corner_for", None)]
+_ONE_BEFORE = [("a", 10, 20, None, None), ("b", 40, 50, "corner_for", None)]
+_ONE_AFTER = [("a", 10, 20, None, "corner_for"), ("b", 40, 50, None, None)]  # an "after"-only restart, b unmarked
+
+
+def _records(spans) -> list[dict]:
+    return spans.spans.to_dict("records")
+
+
+@pytest.mark.parametrize(
+    ("rows", "kicks", "expected"),
+    [
+        (_BOTH, None, [{"start": 20, "end": 40, "state": "dead"}]),
+        (_BOTH, {("b", "corner"): (30, "before")}, [{"start": 20, "end": 30, "state": "dead"}]),
+        (
+            _BOTH,
+            {("b", "corner"): (30, "after")},
+            [{"start": 20, "end": 30, "state": "dead"}, {"start": 30, "end": 40, "state": "unknown"}],
+        ),
+        (_ONE_BEFORE, None, [{"start": 20, "end": 40, "state": "unknown"}]),
+        (_ONE_BEFORE, {("b", "corner"): (30, "before")}, [{"start": 20, "end": 30, "state": "unknown"}]),
+        (_ONE_AFTER, {("b", "corner"): (30, "after")}, [{"start": 20, "end": 40, "state": "unknown"}]),
+    ],
+    ids=["both-no-kick", "both-before-kick", "both-after-kick", "one-no-kick", "one-before-kick", "one-after-kick"],
+)
+def test_r44_span_of_each_pair_class(rows, kicks, expected):
+    assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == expected
+
+
+def test_r44_both_markers_and_both_kicks():
+    rows = [("a", 10, 20, None, "free_kick_for"), ("b", 40, 50, "goal_kick_for", None)]
+    kicks = {("b", "free_kick"): (25, "after"), ("b", "goal_kick"): (35, "before")}
+    assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == [
+        {"start": 20, "end": 25, "state": "dead"},
+        {"start": 25, "end": 35, "state": "unknown"},
+    ]
+
+
+def test_r44_a_reversed_pair_drops_the_after_kick_and_counts_it():
+    rows = [("a", 10, 20, None, "free_kick_for"), ("b", 40, 50, "goal_kick_for", None)]
+    kicks = {("b", "free_kick"): (35, "after"), ("b", "goal_kick"): (25, "before")}
+    spans = skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)
+    assert _records(spans) == [{"start": 20, "end": 25, "state": "dead"}]
+    assert spans.dropped_kicks == 1
+
+
+def test_r44_a_shared_possession_keeps_both_kicks():
+    # p1 is b of a corner gap ("before" kick) and a of a penalty gap whose kick is "after" (keyed to p2).
+    rows = [
+        ("p0", 10, 20, None, "corner_for"),
+        ("p1", 40, 50, "corner_for", "penalty_for"),
+        ("p2", 80, 90, "goal_against", None),
+    ]
+    kicks = {("p1", "corner"): (30, "before"), ("p2", "penalty"): (70, "after")}
+    assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == [
+        {"start": 20, "end": 30, "state": "dead"},
+        {"start": 50, "end": 70, "state": "dead"},
+        {"start": 70, "end": 80, "state": "unknown"},
+    ]
+
+
+def test_r44_a_period_end_kick_is_unknown_to_the_next_possession():
+    rows = [("a", 10, 20, None, "penalty_for"), ("n", 900, 910, None, None)]
+    kicks = {("a", "penalty"): (30, "period_end")}
+    assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == [
+        {"start": 20, "end": 900, "state": "unknown"}
+    ]
+
+
+def test_r44_a_paired_penalty_whose_b_ends_its_period_keeps_live_from_the_kick():
+    rows = [("a", 10, 20, None, "penalty_for"), ("b", 40, 50, "penalty_for", None), ("n", 900, 910, None, None)]
+    kicks = {("b", "penalty"): (30, "before")}
+    assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == [{"start": 20, "end": 30, "state": "dead"}]
+
+
+def test_r44_kick_keys_are_canonical_ids():
+    rows = [(101, 10, 20, None, "corner_for"), (102, 40, 50, "corner_for", None)]
+    kicks = {("102", "corner"): (30, "before")}
+    assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == [{"start": 20, "end": 30, "state": "dead"}]
+
+
+def test_event_stoppage_spans_use_goal_mask(monkeypatch):
+    # the goal span reads the library goal rule (spadl/_goals.py); a local copy that differs on an own goal on a
+    # bad touch would not follow the shared rule (the mutation probe)
+    import silly_kicks.spadl.config as c
+    from silly_kicks.tracking import _stoppages
+
+    acts = pd.DataFrame(
+        {
+            "period_id": [1, 1],
+            "time_seconds": [10.0, 20.0],
+            "type_id": [c.actiontype_id["bad_touch"], c.actiontype_id["pass"]],
+            "result_id": [c.result_id["owngoal"], c.result_id["success"]],
+        }
+    )
+    assert event_stoppage_spans(acts).spans.to_dict("records") == [
+        {"period_id": 1, "start": 10.0, "end": 20.0, "state": "dead"}
+    ]
+    real = _stoppages.owngoal_mask
+    monkeypatch.setattr(_stoppages, "owngoal_mask", lambda a: real(a) & ~a["type_id"].eq(c.actiontype_id["bad_touch"]))
+    assert event_stoppage_spans(acts).spans.empty

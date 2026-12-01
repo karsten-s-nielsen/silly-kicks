@@ -16,6 +16,7 @@ pytest.importorskip("huggingface_hub", minversion="2.2")
 from scripts.hf_jobs import launch as L
 
 SHA = "4" * 40
+IMG = "ghcr.io/karsten-s-nielsen/silly-kicks-jobs@sha256:" + "a" * 64
 
 
 def _spec(**kw):
@@ -38,6 +39,7 @@ def _spec(**kw):
         attempts=3,
         datasets=(L.DatasetMount("tc3", "silly-kicks/hf-refit-tc3", "rev1", "mount", 4),),
         extras=(),
+        image=IMG,
     )
     base.update(kw)
     return L.JobSpec(**base)
@@ -61,7 +63,7 @@ def test_launch_uses_the_typed_api_with_the_one_flavor_and_image():
     assert L.launch(_spec(), api=api, token="hf_x") == "job123"
     kw = api.calls[0]
     assert kw["flavor"] == "cpu-upgrade" == L.FLAVOR
-    assert kw["image"] == L.IMAGE and "@sha256:" in L.IMAGE
+    assert kw["image"] == IMG
     assert kw["secrets"] == {"HF_TOKEN": "hf_x"}
     assert kw["timeout"] == 3600 and kw["attempts"] == 3
     assert kw["labels"] == {
@@ -148,7 +150,7 @@ def test_no_other_flavor_is_reachable():
 def test_job_env_is_deterministic_and_carries_identity():
     env = L.job_env(_spec())
     assert env["PYTHONHASHSEED"] == "0" and env["NUMBA_NUM_THREADS"] == "1"
-    assert env["SILLY_KICKS_IMAGE"] == L.IMAGE
+    assert env["SILLY_KICKS_IMAGE"] == IMG  # the resolved digest, recorded by every job's provenance
     assert env["SILLY_KICKS_RUN_KEY"] == "cycle1-4444444-ghost_gk-owner"
     assert env["SILLY_KICKS_JOB_LABEL"] == "ghost_gk.default.extract.1of4"
     assert env["SILLY_KICKS_IN_HF_JOB"] == "1"
@@ -161,17 +163,43 @@ def test_the_in_job_label_is_rebuilt_from_the_hf_labels():
     assert L.label_of(L.labels_for(s)) == L.job_env(s)["SILLY_KICKS_JOB_LABEL"]
 
 
-def test_job_command_checks_out_the_exact_commit_and_syncs_frozen():
+def test_launch_uses_the_image_digest():
+    """The job image is named by digest, never by a tag that can move (refit spec 5.7)."""
+    for ref in ("ghcr.io/karsten-s-nielsen/silly-kicks-jobs:lock-0123456789abcdef-xgboost", "", "x@sha256:abc"):
+        api = _FakeApi()
+        with pytest.raises(ValueError, match="sha256"):
+            L.launch(_spec(image=ref), api=api, token="hf_x")
+        assert api.calls == []  # refused before any spend
+
+
+def test_job_command_has_no_install():
+    script = L.job_command(_spec())[2]
+    assert "pip install" not in script and "uv sync" not in script and "uv-req" not in script
+
+
+def test_job_command_runs_from_pythonpath():
+    lines = L.job_command(_spec(datasets=(L.DatasetMount("tc3", "silly-kicks/hf-refit-tc3", "rev1", "download"),)))[2]
+    lines = lines.splitlines()
+    assert lines.index("export PYTHONPATH=/work") > lines.index("cd /work")
+    fetch = next(ln for ln in lines if "scripts.hf_jobs.datasets fetch" in ln)
+    assert shlex.split(fetch)[0] == shlex.split(lines[-1])[0] == L.JOB_PYTHON == "/opt/venv/bin/python"
+
+
+def test_job_command_refuses_extras():
+    """The image holds the job set; an extra would need an install at job start, which the image removes."""
+    with pytest.raises(ValueError, match="extra"):
+        L.job_command(_spec(extras=("xgboost",)))
+
+
+def test_job_command_checks_out_the_exact_commit():
     cmd = L.job_command(_spec())
     assert cmd[:2] == ["bash", "-c"]
     script = cmd[2]
     assert f"git fetch -q --depth 1 origin {SHA}" in script
     assert f'test "$(git rev-parse HEAD)" = "{SHA}"' in script
-    assert "--require-hashes" in script and L.UV_REQUIREMENT in script
-    assert "uv sync --frozen" in script and "--group hfjobs" in script and "--extra train" in script
     run = script.splitlines()[-1]
     argv = shlex.split(run)
-    assert argv[:3] == [".venv/bin/python", "-m", "scripts.train_ghost_gk"]
+    assert argv[:3] == [L.JOB_PYTHON, "-m", "scripts.train_ghost_gk"]
     assert argv[argv.index("--stages") + 1] == "extract" and argv[argv.index("--shard") + 1] == "1/4"
     assert argv[argv.index("--store") + 1] == "/scratch/cycle1-4444444-ghost_gk-owner"
     assert argv[argv.index("--data-root") + 1] == "/data"
@@ -256,7 +284,6 @@ def test_the_job_script_is_valid_bash():
             L.DatasetMount("probe", "silly-kicks/hf-refit-probe", "rev2", "download"),
             L.DatasetMount("sb_open", "statsbomb/open-data", "4b73468", "open"),
         ),
-        extras=("xgboost",),
     )
     r = subprocess.run([bash, "-n", "-c", L.job_command(s)[2]], capture_output=True, text=True)  # noqa: S603
     assert r.returncode == 0, r.stderr

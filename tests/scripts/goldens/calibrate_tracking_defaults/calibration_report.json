@@ -1,0 +1,57 @@
+{
+  "ruthless": {
+    "best": {
+      "candidate": {
+        "id": "t0",
+        "params": {
+          "beta": 0.5,
+          "gamma": 1.0
+        }
+      },
+      "metrics": {
+        "carrier_accuracy": 0.6666666666666666,
+        "carrier_accuracy__skillcorner": 0.6666666666666666,
+        "n_compared__skillcorner": 3.0
+      },
+      "ok": true
+    },
+    "n_history": 2,
+    "diagnostics": {
+      "n_trials": 2,
+      "n_complete": 2,
+      "sampler": "tpe"
+    },
+    "provenance": {
+      "strategy": "optuna",
+      "seed": 42,
+      "direction": "maximize",
+      "storage": "sqlite:////home/karsten/refit144/tmp/tmppp7l3i0n/out/tc.dirty-7f204c5bbfa9.db",
+      "study_name": "/home/karsten/refit144/tmp/tmppp7l3i0n/out/tc.dirty-7f204c5bbfa9.db",
+      "ruthless_version": "0.7.0",
+      "ruthless_git_commit": null,
+      "ruthless_git_state": "unknown"
+    }
+  },
+  "calibration_manifest": {
+    "stage": "1",
+    "source": "pining",
+    "seed": 42,
+    "n_trials": 2,
+    "match_ids": {
+      "skillcorner": [
+        "801",
+        "802",
+        "803"
+      ]
+    },
+    "silly_kicks_version": "4.144.0",
+    "ruthless_version": "0.7.0",
+    "xgboost_version": "3.4.1",
+    "generated_date": "2026-11-23",
+    "diagnostics": {
+      "excluded_providers": []
+    }
+  },
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true
+}

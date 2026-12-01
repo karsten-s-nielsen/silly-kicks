@@ -137,3 +137,42 @@ def test_one_type_ids_compute_no_canonical_key(monkeypatch):
     actions = _two_team([0.3, 0.2], [0.1])
     for frame in (actions, actions.astype({"team_id": str})):
         compute_match_outcome(frame, xg_column="xg")
+
+
+def _probe_ignoring_bad_touch(real):
+    """A local copy of the written-out rule that differs on an own goal on ``bad_touch`` (the mutation probe)."""
+    from silly_kicks.spadl import config as _c
+
+    def probe(actions):
+        return real(actions) & ~actions["type_id"].eq(_c.actiontype_id["bad_touch"])
+
+    return probe
+
+
+def test_match_outcome_census_uses_goal_mask(monkeypatch):
+    # the census counts own goals by the library rule: an own goal on a bad touch is one
+    from silly_kicks.match_outcome import _compute
+    from tests.match_outcome._helpers import BAD_TOUCH, OWNGOAL
+
+    acts = make_actions(
+        [{"team_id": 10, "type_id": SHOT, "xg": 0.3}, {"team_id": 20, "type_id": BAD_TOUCH, "result_id": OWNGOAL}]
+    )
+    assert compute_match_outcome(acts, xg_column="xg")[1].n_own_goals == 1
+    monkeypatch.setattr(_compute, "owngoal_mask", _probe_ignoring_bad_touch(_compute.owngoal_mask))
+    assert compute_match_outcome(acts, xg_column="xg")[1].n_own_goals == 0
+
+
+def test_a_shootout_row_is_no_part_of_the_match():
+    # for shots and goals, a row is in the match when its period is present and is not 5
+    from tests.match_outcome._helpers import SHOT_PENALTY, SUCCESS
+
+    base = _two_team([0.5, 0.2], [0.3])
+    shootout = make_actions(
+        [{"team_id": 10, "type_id": SHOT_PENALTY, "result_id": SUCCESS, "xg": 0.76},
+         {"team_id": 20, "type_id": SHOT_PENALTY, "result_id": SUCCESS, "xg": 0.76}]
+    ).assign(period_id=5)  # fmt: skip
+    with_so = pd.concat([base, shootout], ignore_index=True)
+    s0, r0 = compute_match_outcome(base, xg_column="xg")
+    s1, r1 = compute_match_outcome(with_so, xg_column="xg")
+    pd.testing.assert_frame_equal(s0, s1)
+    assert r1.n_shots == r0.n_shots

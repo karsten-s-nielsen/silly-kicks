@@ -10,7 +10,7 @@ keeper_map).
 Two of the entries need a fixture accommodation, both recorded at their call site:
 
 * ``add_defensive_credit`` requires an injected per-shot xG column and a fitted ``ExpectedThreat``
-  (silly-kicks ships no xG model), so the callable injects a constant ``xg`` and passes
+  (an injected column), so the callable injects a constant ``xg`` and passes
   ``gate_xt()``.
 * ``add_elastic_sync`` needs ``min_confidence=0.0``, because the canonical scene holds ball
   positions CONSTANT across its three frames -- which zeroes ball acceleration, the term carrying
@@ -43,7 +43,7 @@ def register() -> None:
     # add_defensive_credit
     # ------------------------------------------------------------------
     def _call_defensive_credit(actions, frames, _home):
-        # xg is an INJECTED per-shot column (ADR-036: silly-kicks ships no xG model). A constant
+        # xg is an INJECTED per-shot column (ADR-036). A constant
         # keeps the shot rules' sizing identical on both legs, so any base-vs-mirror difference is
         # geometry, never the injected value.
         acts = actions.copy()

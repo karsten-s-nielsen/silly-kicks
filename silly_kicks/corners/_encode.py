@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import ids_match
+from silly_kicks._frame_index import group_rows
 from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import CORNER_KEYS
@@ -27,20 +27,68 @@ def _run_column_names(model: RunZoneModel) -> list[str]:
     return [f"run_{i + 1}{chr(97 + t)}" for i in range(model.n_initial_zones) for t in range(model.n_target_zones)]
 
 
-def _nearest_frame_xy(frames: pd.DataFrame, period: int, t: float, team) -> pd.DataFrame | None:
-    """The attacking team's player (player_id, x, y) at the frame nearest ``t`` in ``period``."""
-    # NA-safe id compare (ADR-019): the ball row carries a <NA> team_id, so a raw ``==`` yields an
-    # NA-bearing mask that crashes under boolean indexing. Both masks are positional numpy arrays --
-    # ids_match returns a fresh-RangeIndex Series, so never ``&`` it with a label-indexed Series.
-    period_mask = (frames["period_id"] == period).to_numpy()
-    team_mask = ids_match(frames["team_id"], team).to_numpy()
-    sub = frames[period_mask & team_mask]
-    sub = sub[~sub.get("is_ball", pd.Series(False, index=sub.index)).astype(bool)] if "is_ball" in sub.columns else sub
-    if sub.empty:
+class FrameSnapshots:
+    """A match's player snapshots by (period, team), indexed ONCE (refit 4.144.0; ADR-068): every corner's two
+    lookups read their group instead of scanning the whole frame table. Pure: never mutates ``frames``.
+
+    The rows are the non-ball rows of ``frames`` (all rows when it has no ``is_ball``), grouped by ``period_id`` and
+    ``team_id`` with the ADR-019 canonical keys -- the same match as ``ids_match`` (a ball row carries a ``<NA>``
+    team id, or the team's own; it is never a player).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> frames = pd.DataFrame({"period_id": [1, 1, 1], "team_id": ["h", "h", "h"], "player_id": [4, 9, 4],
+    ...                        "frame_id": [10, 10, 11], "time_seconds": [0.0, 0.0, 0.1],
+    ...                        "x": [50.0, 60.0, 51.0], "y": [30.0, 40.0, 31.0], "is_ball": [False] * 3})
+    >>> len(FrameSnapshots(frames).nearest(1, 0.08, "h"))  # frame 11 is nearest 0.08 s: one player
+    1
+    """
+
+    def __init__(self, frames: pd.DataFrame) -> None:
+        players = frames[~frames["is_ball"].astype(bool).to_numpy()] if "is_ball" in frames.columns else frames
+        self._players = players
+        self._groups = group_rows(players, ("period_id", "team_id"))
+        self._time = players["time_seconds"].to_numpy()
+        self._frame = players["frame_id"].to_numpy()
+
+    def nearest(self, period: int, t: float, team) -> pd.DataFrame | None:
+        """``team``'s players (player_id, x, y) at its frame nearest ``t`` in ``period`` (the first on a tie); None
+        when the team has no row in the period.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> frames = pd.DataFrame({"period_id": [1, 1], "team_id": ["h", "h"], "player_id": [4, 9],
+        ...                        "frame_id": [10, 10], "time_seconds": [0.0, 0.0], "x": [50.0, 60.0],
+        ...                        "y": [30.0, 40.0], "is_ball": [False, False]})
+        >>> FrameSnapshots(frames).nearest(1, 0.0, "h")["player_id"].tolist()
+        [4, 9]
+        >>> FrameSnapshots(frames).nearest(2, 0.0, "h") is None  # no row in period 2
+        True
+        """
+        if team is None or pd.isna(team):
+            return None
+        pos = self._groups.positions(period, team)
+        if len(pos) == 0:
+            return None
+        at = pos[np.abs(self._time[pos] - t).argmin()]
+        rows = pos[self._frame[pos] == self._frame[at]]
+        return self._players.take(rows)[["player_id", "x", "y"]].reset_index(drop=True)
+
+
+def _nearest_frame_xy(
+    frames: pd.DataFrame, period: int, t: float, team, *, snapshots: FrameSnapshots | None = None
+) -> pd.DataFrame | None:
+    """The attacking team's player (player_id, x, y) at the frame nearest ``t`` in ``period``.
+
+    ``None`` for a missing ``t``: a corner with no measured kick has no window (ADR-135, action-time repair spec
+    section 5.2), and the nearest frame to a missing time would be an arbitrary one. ``snapshots`` is the match's
+    index (:class:`FrameSnapshots`); a caller that looks up many corners builds it once.
+    """
+    if not np.isfinite(t):
         return None
-    fid = sub.iloc[(sub["time_seconds"] - t).abs().to_numpy().argmin()]["frame_id"]
-    snap = sub[sub["frame_id"] == fid][["player_id", "x", "y"]].reset_index(drop=True)
-    return snap if not snap.empty else None
+    return (snapshots if snapshots is not None else FrameSnapshots(frames)).nearest(period, t, team)
 
 
 def _reflect_y(snap: pd.DataFrame, side: str) -> pd.DataFrame:
@@ -52,15 +100,24 @@ def _reflect_y(snap: pd.DataFrame, side: str) -> pd.DataFrame:
     return out
 
 
-def _encode_one(corner: pd.Series, frames: pd.DataFrame, model: RunZoneModel, params: RunEncodingParams):
+def _encode_one(
+    corner: pd.Series,
+    frames: pd.DataFrame,
+    model: RunZoneModel,
+    params: RunEncodingParams,
+    snapshots: FrameSnapshots | None = None,
+):
+    if pd.isna(corner["corner_side"]):
+        return None  # no measured side to reflect by (ADR-135, spec 5.2); never the text "nan"
     period = int(corner["period_id"])
     team = corner["attacking_team_id"]
     # SB360 (freeze-frame only): the initial snapshot is the KICK freeze frame (t_kick), not the -2s
     # continuous snapshot -- consistent with the fit driver (spec §7; divergence measured in §12.7).
     sb360 = "corner_source" in corner and str(corner["corner_source"]) == "sb360_event"
     init_t = float(corner["t_kick"]) if sb360 else float(corner["t_init"])
-    init = _nearest_frame_xy(frames, period, init_t, team)
-    target = _nearest_frame_xy(frames, period, float(corner["t_target"]), team)
+    snapshots = snapshots if snapshots is not None else FrameSnapshots(frames)
+    init = _nearest_frame_xy(frames, period, init_t, team, snapshots=snapshots)
+    target = _nearest_frame_xy(frames, period, float(corner["t_target"]), team, snapshots=snapshots)
     if init is None or target is None:
         return None
     side = str(corner["corner_side"])
@@ -94,9 +151,11 @@ def compute_corner_run_encoding(
     """
     run_cols = _run_column_names(model)
     rows: list[dict] = []
+    snapshots = FrameSnapshots(frames) if len(corners) else None  # one index per call, not a scan per corner
     for _, c in corners.iterrows():
         row: dict = {"game_id": c["game_id"], "corner_id": int(c["corner_id"])}
-        vec = None if str(c["corner_kind"]) in ("short", "unclear") else _encode_one(c, frames, model, params)
+        skip = str(c["corner_kind"]) in ("short", "unclear")
+        vec = None if skip else _encode_one(c, frames, model, params, snapshots)
         if vec is None:
             row.update(dict.fromkeys(run_cols, np.nan))
         else:

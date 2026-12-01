@@ -34,7 +34,7 @@ def test_non_null_detection_aware_ok():
 
 
 def test_fully_observed_all_null_noop():
-    assert assert_detection_aware_visibility(pd.Series([None, None]), provider="gradientsports") is None
+    assert assert_detection_aware_visibility(pd.Series([None, None]), provider="sportec") is None
 
 
 def test_keeper_detection_mask_mask_output_unchanged():
@@ -101,7 +101,7 @@ def test_guard_provider_frames_noop_for_fully_observed():
     # Fully-observed provider: no-op even with no visibility column (returns before the column check).
     m = _materializer_module()
     frames = pd.DataFrame({"x": [1.0, 2.0]})
-    assert m._guard_provider_frames(frames, "gradientsports") is None
+    assert m._guard_provider_frames(frames, "sportec") is None
 
 
 def test_work_calls_guard_provider_frames():
@@ -121,7 +121,8 @@ def test_work_calls_guard_provider_frames():
 # `keeper_detection_mask`'s body is player-agnostic; it is extracted here as the shared seam that
 # TF-58 (outfield) + the deferred GK-gate consume. `keeper_detection_mask` delegates, byte-identical.
 
-_FULLY_OBSERVED = ("gradientsports", "sportec", "idsse", "metrica")
+# Gradient Sports is detection-aware since refit 4.144.0 (every raw GS object carries VISIBLE / ESTIMATED).
+_FULLY_OBSERVED = ("sportec", "idsse", "metrica")
 
 
 def test_detected_mask_general_per_row():
@@ -217,7 +218,7 @@ def _frame(provider, *, gk_vis: object = True, gk_present=True, n_keepers=1, gk_
     )
 
 
-_KEEPER_GATE_OBSERVED = ("gradientsports", "sportec", "idsse", "metrica", "snapshot")
+_KEEPER_GATE_OBSERVED = ("sportec", "idsse", "metrica", "snapshot")  # GS is gated since refit 4.144.0
 
 
 @pytest.mark.parametrize("provider", _KEEPER_GATE_OBSERVED)
@@ -296,3 +297,54 @@ def test_detection_aware_provider_resolution():
     assert detection_aware_provider(syn) is None
     # absent column -> None
     assert detection_aware_provider(pd.DataFrame({"x": [1.0]})) is None
+
+
+# --- Gradient Sports is detection-aware (refit 4.144.0) ----------------------------------------------------------
+
+
+def test_gradientsports_is_detection_aware():
+    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS, _FULLY_OBSERVED_PROVIDERS
+
+    assert "gradientsports" in _DETECTION_AWARE_PROVIDERS and "gradientsports" not in _FULLY_OBSERVED_PROVIDERS
+
+
+def test_detected_mask_on_gs_reads_visibility():
+    out = detected_mask(pd.Series([True, False, None, True]), provider="gradientsports")
+    np.testing.assert_array_equal(out, np.array([True, False, False, True]))
+
+
+def test_all_null_gs_visibility_fails_loud_with_the_remedy():
+    with pytest.raises(ValueError, match=r"visibility_native") as exc:
+        detected_mask(pd.Series([None, None], dtype="object"), provider="gradientsports")
+    assert "tracking.skillcorner" not in str(exc.value)  # the remedy is the provider's own
+
+
+def test_gs_keeper_wrappers_are_gated():
+    fr = _frame("gradientsports", gk_vis=False)
+    x, y = resolve_detected_keeper_xy(fr)
+    assert np.isnan(x) and np.isnan(y)
+    assert keeper_detected(fr, 7) is False
+    assert resolve_detected_keeper_xy(_frame("gradientsports", gk_vis=True)) == (5.0, 34.0)
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [[True, False, None], [True, np.nan, False], [np.True_, None, np.False_]],
+    ids=["none", "nan", "numpy_bool"],
+)
+def test_an_object_detection_flag_reads_without_a_pandas_downcast(flags):
+    """An object detection flag with a missing row (a detection-aware feed) reads as detected only where True, with no
+    pandas deprecation warning: the fill-and-downcast of an object array is deprecated since pandas 2.2 and changes in
+    pandas 3, so the reader takes each value's truth and reads a missing row as not detected."""
+    import warnings
+
+    from silly_kicks.tracking._provider_visibility import drop_undetected
+
+    vis = pd.Series(flags, dtype=object)
+    frame = pd.DataFrame({"player_id": [1, 2, 3], "visibility": vis})
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mask = detected_mask(vis, provider="gradientsports")
+        kept, n_masked = drop_undetected(frame, "gradientsports")
+    assert mask.dtype == bool and mask.tolist() == [True, False, False]
+    assert kept["player_id"].tolist() == [1] and n_masked == 2

@@ -1,273 +1,86 @@
-"""Build production-shape fixtures for sportec + metrica converter tests.
+"""Build production-shape fixtures for the sportec (IDSSE) and metrica converter tests from the approved sources
+(refit spec 5.8b: pining or the staged Hub datasets; the former warehouse query path is gone).
 
-Two extractors per provider, each with two variants (``--variant``):
+1. IDSSE (Sportec/DFL), match J03WMX (it holds throwOut and punt qualifiers; a public DFL competition identifier, no
+   PII): the raw DFL match-information and event files -- the pining cache's copies of the public files -- parsed by
+   the library's own ``parse_dfl_match_info`` / ``parse_dfl_events`` (``scripts/build_idsse_per_period_fixture.build``,
+   one source for both variants).
 
-1. IDSSE (Sportec/DFL): pulls from ``bronze.idsse_events`` on Databricks
-   via ``databricks-sql-connector`` using env-var auth. Source match:
-   ``idsse_J03WMX`` (known to contain throwOut + punt qualifiers -- public
-   DFL competition identifier, no PII).
+   - ``--variant default`` -> every keeper ``Play`` row plus 300 other rows drawn with ``numpy.random.default_rng(42)``,
+     ordered by (period, timestamp_seconds, event_id) (``sample_match.parquet``; the contract-test fixture).
+   - ``--variant per_period`` -> refused: ``scripts/build_idsse_per_period_fixture.py`` builds the full match.
 
-   - ``--variant default`` -> ~200-400 representative rows including all
-     keeper-relevant rows (``sample_match.parquet``; contract-test
-     fixture).
-   - ``--variant per_period`` -> full match (``per_period_match.parquet``)
-     used by ``tests/invariants/test_direction_of_play.py`` for the
-     per-(team, period) orientation invariant added in PR-S23.
+2. Metrica, ``--variant default`` -> subsets the kloppy-vendored fixture ``tests/datasets/kloppy/metrica_events.json``
+   (Metrica Sample Game 2, period 1 only) into the bronze shape. No network. ``--variant per_period`` (Sample Game 1)
+   is refused: no approved source holds that match.
 
-2. Metrica: two source strategies depending on variant.
-
-   - ``--variant default`` -> subsets the kloppy-vendored fixture
-     ``tests/datasets/kloppy/metrica_events.json`` (Metrica Sample Game
-     2, period 1 only), converts to bronze shape. No network required.
-   - ``--variant per_period`` -> pulls Metrica Sample Game 1 from
-     ``bronze.metrica_events`` on Databricks (Sample Game 1 has both
-     periods; kloppy ships only Sample Game 2). Applies the 0-1 -> 0-105
-     coordinate rescale + column projection that matches the
-     silly-kicks-input shape produced by the lakehouse adapter
-     ``adapt_metrica_events_for_silly_kicks``.
+The committed fixtures are compared with these builds in ``tests/scripts/test_extract_provider_fixtures.py``: equal,
+or each difference has a named cause (the committed idsse sample was drawn from the lakehouse bronze).
 
 Output paths:
 
 - ``--variant default``  -> ``tests/datasets/{provider}/sample_match.parquet``
-- ``--variant per_period`` -> ``tests/datasets/{provider}/per_period_match.parquet``
-
-Security: this script reads ``DATABRICKS_HOST`` / ``DATABRICKS_TOKEN`` /
-``DATABRICKS_HTTP_PATH`` from environment variables and never echoes the
-values to stdout / stderr. Errors on missing creds report only the
-variable NAMES that are missing.
 
 Usage::
 
-    # Both extractors, default contract-test fixtures.
-    python scripts/extract_provider_fixtures.py
+    # Metrica (no source files needed).
+    python scripts/extract_provider_fixtures.py --provider metrica
 
-    # Single provider, default variant.
-    python scripts/extract_provider_fixtures.py --provider idsse
-
-    # Per-period invariant fixtures (PR-S23 / silly-kicks 3.0.1).
-    python scripts/extract_provider_fixtures.py --provider idsse --variant per_period
-    python scripts/extract_provider_fixtures.py --provider metrica --variant per_period
+    # IDSSE, from the raw DFL files (e.g. the pining cache's ``idsse/DFL-MAT-J03WMX`` folder).
+    python scripts/extract_provider_fixtures.py --provider idsse \
+        --match-info idsse_DFL-MAT-J03WMX_metadata.xml --events idsse_DFL-MAT-J03WMX_events.xml
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _IDSSE_OUT = _REPO_ROOT / "tests" / "datasets" / "idsse" / "sample_match.parquet"
-_IDSSE_PER_PERIOD_OUT = _REPO_ROOT / "tests" / "datasets" / "idsse" / "per_period_match.parquet"
 _METRICA_OUT = _REPO_ROOT / "tests" / "datasets" / "metrica" / "sample_match.parquet"
-_METRICA_PER_PERIOD_OUT = _REPO_ROOT / "tests" / "datasets" / "metrica" / "per_period_match.parquet"
 _METRICA_KLOPPY_SOURCE = _REPO_ROOT / "tests" / "datasets" / "kloppy" / "metrica_events.json"
 
-# IDSSE source match -- known to contain throwOut + punt qualifiers
-# (verified via direct probe against bronze.idsse_events 2026-04-29).
-# DFL competition identifier -- public, no PII.
-_IDSSE_SOURCE_MATCH_ID = "idsse_J03WMX"
-
-# Metrica source match for the per_period variant: Sample Game 1 has
-# both periods (Sample Game 2 ships in kloppy but is period-1-only).
-_METRICA_PER_PERIOD_SOURCE_MATCH_ID = "Sample_Game_1"
-
-# Metrica standard pitch dimensions -- Sample Game 1 raw bronze ships
-# coords in 0-1 normalized form; rescale to silly-kicks-input
-# (0-105 m by 0-68 m) at extraction time.
+# Metrica standard pitch dimensions: the kloppy fixture ships 0-1 normalized coords; the silly-kicks-input bronze
+# is 0-105 m by 0-68 m.
 _METRICA_PITCH_LENGTH_M = 105.0
 _METRICA_PITCH_WIDTH_M = 68.0
 
-# Maximum rows in the contract-test (default-variant) IDSSE fixture.
-# The per-period variant skips this cap to preserve full-match shot density.
-_IDSSE_MAX_ROWS = 400
+#: The non-keeper rows drawn into the IDSSE contract-test fixture, and the draw's seed.
+_IDSSE_N_OTHER_ROWS = 300
+_IDSSE_SEED = 42
 
 
-def _extract_idsse(out_path: Path, *, variant: str = "default") -> None:
-    """Pull a subset of bronze.idsse_events for the source match.
+def build_idsse_sample(match_info: Path, events: Path) -> pd.DataFrame:
+    """The IDSSE contract-test fixture from the raw DFL files: every keeper ``Play`` row plus ``_IDSSE_N_OTHER_ROWS``
+    other rows drawn with ``numpy.random.default_rng(_IDSSE_SEED)``, ordered by (period, timestamp_seconds,
+    event_id)."""
+    from scripts.build_idsse_per_period_fixture import build
 
-    ``variant='default'`` keeps the existing ~400-row stratified subset
-    (used by contract tests). ``variant='per_period'`` skips the row cap
-    so the full match is preserved with per-period shot density intact --
-    required by the per-(team, period) orientation invariant added in
-    PR-S23 (silly-kicks 3.0.1).
-
-    Reads ``DATABRICKS_HOST`` / ``DATABRICKS_TOKEN`` / ``DATABRICKS_HTTP_PATH``
-    from env. NEVER echoes those values to stdout / stderr -- only their
-    presence/absence on the missing-vars error path.
-    """
-    try:
-        from databricks import sql as dbsql  # type: ignore[import-not-found]
-    except ImportError:
-        print(
-            "ERROR: databricks-sql-connector not installed. Install with: uv pip install databricks-sql-connector",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    host = os.environ.get("DATABRICKS_HOST")
-    token = os.environ.get("DATABRICKS_TOKEN")
-    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
-    missing = [
-        n
-        for n, v in (
-            ("DATABRICKS_HOST", host),
-            ("DATABRICKS_TOKEN", token),
-            ("DATABRICKS_HTTP_PATH", http_path),
-        )
-        if not v
-    ]
-    if missing:
-        print(f"ERROR: missing env vars: {missing}", file=sys.stderr)
-        sys.exit(1)
-
-    # Query: per variant.
-    # ORDER BY (period, timestamp_seconds, event_id) for deterministic output.
-    # Fully qualified table name: catalog.schema.table (Unity Catalog).
-    # The S608 SQL-injection rule is suppressed in pyproject.toml's
-    # per-file-ignores for this file: interpolated values are module-level
-    # constants (no user input), not a real injection vector.
-    if variant == "per_period":
-        # Full match -- preserve per-period shot density for the
-        # tests/invariants/test_direction_of_play.py per-(team, period)
-        # invariant added in PR-S23 (silly-kicks 3.0.1).
-        query = f"""
-        SELECT * FROM soccer_analytics.bronze.idsse_events
-        WHERE match_id = '{_IDSSE_SOURCE_MATCH_ID}'
-        ORDER BY period, timestamp_seconds, event_id
-        """
-    else:
-        # Default contract-test fixture: keep all GK-relevant Play rows +
-        # a stratified sample of other rows (~400 rows total).
-        query = f"""
-        WITH source AS (
-          SELECT * FROM soccer_analytics.bronze.idsse_events WHERE match_id = '{_IDSSE_SOURCE_MATCH_ID}'
-        ),
-        gk_rows AS (
-          SELECT * FROM source
-          WHERE event_type = 'Play' AND play_goal_keeper_action IS NOT NULL
-        ),
-        other_rows AS (
-          SELECT * FROM source
-          WHERE NOT (event_type = 'Play' AND play_goal_keeper_action IS NOT NULL)
-          ORDER BY rand(42)
-          LIMIT {_IDSSE_MAX_ROWS - 100}
-        )
-        SELECT * FROM gk_rows
-        UNION ALL
-        SELECT * FROM other_rows
-        ORDER BY period, timestamp_seconds, event_id
-        """
-
-    print("Connecting to Databricks (host/token/path read from env)...")
-    try:
-        with dbsql.connect(server_hostname=host, http_path=http_path, access_token=token) as conn:
-            with conn.cursor() as cur:
-                cur.execute(query)
-                df = cur.fetchall_arrow().to_pandas()
-    except Exception as exc:
-        # databricks-sql exception messages contain the SQL error text and
-        # query ID -- useful for debugging, never include the auth token.
-        print(f"ERROR: Databricks query failed ({type(exc).__name__}): {exc}", file=sys.stderr)
-        sys.exit(1)
-
-    print(f"Pulled {len(df)} rows from {_IDSSE_SOURCE_MATCH_ID}")
-    print(f"event_type counts: {df['event_type'].value_counts().to_dict()}")
-    if "play_goal_keeper_action" in df.columns:
-        gk_counts = df.loc[df["play_goal_keeper_action"].notna(), "play_goal_keeper_action"].value_counts().to_dict()
-        print(f"play_goal_keeper_action counts: {gk_counts}")
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(out_path, compression="snappy", index=False)
-    size_kb = out_path.stat().st_size / 1024
-    print(f"Wrote {out_path.name} ({size_kb:.1f} KB, {len(df)} rows)")
-
-
-def _extract_metrica_per_period(out_path: Path) -> None:
-    """Pull Metrica Sample Game 1 from bronze.metrica_events for the per-(team, period) invariant.
-
-    Sample Game 1 has both periods (Sample Game 2 ships in kloppy but is
-    period-1-only). Applies the same 0-1 -> 0-105 / 0-68 coordinate rescale
-    + column projection that the lakehouse adapter
-    ``adapt_metrica_events_for_silly_kicks`` performs, so the output
-    matches the silly-kicks-input bronze schema (identical to
-    ``sample_match.parquet``).
-
-    Reads ``DATABRICKS_HOST`` / ``DATABRICKS_TOKEN`` / ``DATABRICKS_HTTP_PATH``
-    from env (same security posture as ``_extract_idsse``).
-    """
-    try:
-        from databricks import sql as dbsql  # type: ignore[import-not-found]
-    except ImportError:
-        print(
-            "ERROR: databricks-sql-connector not installed. Install with: uv pip install databricks-sql-connector",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-    host = os.environ.get("DATABRICKS_HOST")
-    token = os.environ.get("DATABRICKS_TOKEN")
-    http_path = os.environ.get("DATABRICKS_HTTP_PATH")
-    missing = [
-        n
-        for n, v in (
-            ("DATABRICKS_HOST", host),
-            ("DATABRICKS_TOKEN", token),
-            ("DATABRICKS_HTTP_PATH", http_path),
-        )
-        if not v
-    ]
-    if missing:
-        print(f"ERROR: missing env vars: {missing}", file=sys.stderr)
-        sys.exit(1)
-
-    query = f"""
-    SELECT * FROM soccer_analytics.bronze.metrica_events
-    WHERE match_id = '{_METRICA_PER_PERIOD_SOURCE_MATCH_ID}'
-    ORDER BY period, start_time_s, event_id
-    """
-
-    print("Connecting to Databricks (host/token/path read from env)...")
-    try:
-        with dbsql.connect(server_hostname=host, http_path=http_path, access_token=token) as conn:
-            with conn.cursor() as cur:
-                cur.execute(query)
-                src = cur.fetchall_arrow().to_pandas()
-    except Exception as exc:
-        print(f"ERROR: Databricks query failed ({type(exc).__name__}): {exc}", file=sys.stderr)
-        sys.exit(1)
-
-    print(f"Pulled {len(src)} rows from {_METRICA_PER_PERIOD_SOURCE_MATCH_ID}")
-
-    # Project to silly-kicks-input bronze shape + apply Metrica's standard
-    # 0-1 -> 0-105 / 0-68 rescale (equivalent to lakehouse's
-    # adapt_metrica_events_for_silly_kicks).
-    df = pd.DataFrame(
-        {
-            "match_id": src["match_id"].astype(str),
-            "event_id": src["event_id"],
-            "type": src["type"],
-            "subtype": src["subtype"],
-            "period": src["period"].astype("int64"),
-            "start_time_s": src["start_time_s"],
-            "end_time_s": src["end_time_s"],
-            "player": src["player"],
-            "team": src["team"],
-            "start_x": src["start_x"].astype(float) * _METRICA_PITCH_LENGTH_M,
-            "start_y": src["start_y"].astype(float) * _METRICA_PITCH_WIDTH_M,
-            "end_x": src["end_x"].astype(float) * _METRICA_PITCH_LENGTH_M,
-            "end_y": src["end_y"].astype(float) * _METRICA_PITCH_WIDTH_M,
-        }
+    bronze = build(match_info, events)
+    is_gk = ((bronze["event_type"] == "Play") & bronze["play_goal_keeper_action"].notna()).to_numpy(dtype=bool)
+    others = np.flatnonzero(~is_gk)
+    drawn = np.random.default_rng(_IDSSE_SEED).choice(others, size=min(_IDSSE_N_OTHER_ROWS, len(others)), replace=False)
+    rows = np.sort(np.concatenate([np.flatnonzero(is_gk), drawn]))
+    return (
+        bronze.iloc[rows].sort_values(["period", "timestamp_seconds", "event_id"], kind="stable").reset_index(drop=True)
     )
-    print(f"type counts: {df['type'].value_counts().to_dict()}")
 
+
+def _extract_idsse(out_path: Path, *, match_info: Path, events: Path) -> None:
+    """Write :func:`build_idsse_sample` of the raw DFL files to ``out_path``."""
+    df = build_idsse_sample(match_info, events)
+    gk_counts = df.loc[df["play_goal_keeper_action"].notna(), "play_goal_keeper_action"].value_counts().to_dict()
+    print(f"event_type counts: {df['event_type'].value_counts().to_dict()}")
+    print(f"play_goal_keeper_action counts: {gk_counts}")
     out_path.parent.mkdir(parents=True, exist_ok=True)
     df.to_parquet(out_path, compression="snappy", index=False)
-    size_kb = out_path.stat().st_size / 1024
-    print(f"Wrote {out_path.name} ({size_kb:.1f} KB, {len(df)} rows)")
+    print(f"Wrote {out_path.name} ({out_path.stat().st_size / 1024:.1f} KB, {len(df)} rows)")
 
 
 def _extract_metrica(out_path: Path) -> None:
@@ -395,27 +208,32 @@ def main() -> int:
         "--variant",
         choices=["default", "per_period"],
         default="default",
-        help=(
-            "'default' produces the small ~300-row contract-test fixture "
-            "(sample_match.parquet); 'per_period' produces a full-match "
-            "fixture (per_period_match.parquet) used by "
-            "tests/invariants/test_direction_of_play.py for per-(team, "
-            "period) orientation assertions (PR-S23 / silly-kicks 3.0.1)."
-        ),
+        help="'default' produces the small contract-test fixture (sample_match.parquet); 'per_period' is refused "
+        "(the idsse full match is scripts/build_idsse_per_period_fixture.py; Metrica Sample Game 1 has no approved "
+        "source).",
     )
+    parser.add_argument("--match-info", type=Path, default=None, help="idsse: raw DFL match-information XML of J03WMX")
+    parser.add_argument("--events", type=Path, default=None, help="idsse: raw DFL event XML of J03WMX")
     args = parser.parse_args()
-
+    if args.variant == "per_period" and args.provider in ("idsse", "all"):
+        # the idsse full-match fixture is the library parser's output on the public raw files; the lakehouse
+        # bronze that this path pulled had no penalty outcome. Refused before any work.
+        parser.error(
+            "the idsse per_period fixture is built by scripts/build_idsse_per_period_fixture.py from the public "
+            "raw DFL files; this script no longer writes it"
+        )
+    if args.variant == "per_period":
+        parser.error(
+            "the metrica per_period fixture (Sample Game 1) has no approved source (pining or the staged Hub "
+            "datasets); tests/datasets/metrica/per_period_match.parquet stays as committed"
+        )
     if args.provider in ("idsse", "all"):
-        if args.variant == "per_period":
-            _extract_idsse(_IDSSE_PER_PERIOD_OUT, variant="per_period")
-        else:
-            _extract_idsse(_IDSSE_OUT, variant="default")
+        for path in (args.match_info, args.events):
+            if path is None or not path.is_file():
+                parser.error(f"idsse needs the raw DFL files (--match-info, --events); not found: {path}")
+        _extract_idsse(_IDSSE_OUT, match_info=args.match_info, events=args.events)
     if args.provider in ("metrica", "all"):
-        if args.variant == "per_period":
-            _extract_metrica_per_period(_METRICA_PER_PERIOD_OUT)
-        else:
-            _extract_metrica(_METRICA_OUT)
-
+        _extract_metrica(_METRICA_OUT)
     return 0
 
 

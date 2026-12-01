@@ -22,20 +22,17 @@ records that by recomputing the pre-repair quantity from the same data.
 
 from __future__ import annotations
 
-import importlib.util
-import os
-from pathlib import Path
-
 import numpy as np
 import pytest
+
+from tests._staged_source import unavailable
 
 #: PRE-SPECIFIED before any probe run. See the module docstring.
 _BAND = (0.7, 1.4)
 
-_TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.skipif(not _TOKEN, reason="owner-tier Gradient Sports data (PINING_FOR_THE_DATA_TOKEN)"),
+    pytest.mark.skipif(unavailable() is not None, reason=str(unavailable())),  # owner ruling 72
     # This test DELIBERATELY drives ``add_obso`` on the synthetic linspace(0.01, 0.3) EPV
     # placeholder -- a directional surface is exactly what a DEFECT-A orientation check needs
     # (a wrong orientation values away actions toward their OWN goal), and EPV *calibration*
@@ -48,12 +45,11 @@ pytestmark = [
 
 
 def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
+    """The test-side seam (owner ruling 72): `load_matches` from the staged tracking corpus in the data-test job, from
+    the pining loader elsewhere."""
+    from tests import _staged_source
+
+    return _staged_source
 
 
 @pytest.fixture(scope="module")

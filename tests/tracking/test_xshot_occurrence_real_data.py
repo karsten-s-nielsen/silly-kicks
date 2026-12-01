@@ -57,6 +57,11 @@ def _load(provider: str) -> pd.DataFrame:
     frames = frames[[c for c in frames.columns if c in _KEEP]].copy()
     frames["vx"] = 0.0
     frames["vy"] = 0.0
+    # The committed slims predate `visibility` preservation (entirely null). As tests/tracking/_provider_inputs.py:
+    # an undetected player is an ABSENT row, so every row present in a slim is a detected observation; without this
+    # the masked builders (refit 4.144.0) refuse the all-null flag of a detection-aware provider.
+    if "visibility" in frames.columns and frames["visibility"].isna().all():
+        frames["visibility"] = True
     return frames
 
 

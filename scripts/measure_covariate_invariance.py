@@ -38,42 +38,37 @@ function (``_grid_centres``), so replacing that one function is the faithful hyb
 
 Usage
 -----
-    git archive 6e3a132~1 | tar -x -C "$HOME/pr5_scratch/baseline_tree"
-    python scripts/measure_covariate_invariance.py \
-        --baseline-tree "$HOME/pr5_scratch/baseline_tree" \
-        --out "$HOME/pr5_runs/covariate_invariance"
+An ADR-128 pipeline (refit 4.144.0, the HF move): the one ``measure`` unit materializes the baseline tree from
+``--baseline-commit`` (a full SHA; ``git archive``, fetched by SHA when the checkout is shallow, as an HF job's is)
+and runs the three arms on the committed slim fixtures::
 
-Writes ``metrics.json`` (+ ``report.md``) with ``run_commit`` / ``run_tree_dirty`` / ``status``.
-Never a bare ``assert`` on a measurement: the table is written FIRST and a breach sets ``status`` and
-exits non-zero, because an invariance that genuinely breaks must leave an artifact behind.
+    python -m scripts.measure_covariate_invariance --run-all --out <dir> \
+        --baseline-commit ebc5dabec26a6e7c2bdbd39de0cc860524b90d9b      # 6e3a132~1, ADR-051 PR 5's parent
+
+Writes ``metrics.json`` (+ ``report.md``) with ``baseline_commit`` / ``run_commit`` / ``run_tree_dirty`` /
+``status``. Never a bare ``assert`` on a measurement: the table is always written, and a breach sets ``status``
+and is printed (``BREACH: ...``), because an invariance that genuinely breaks must leave an artifact behind.
 """
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
 import os
+import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
-from _input_contract import declare_inputs
-from _parquet_bytes import read_parquet_file
-from _provenance import git_provenance, require_clean_tree
+
+from scripts._covariate_arms import GOAL_ENDS, _extract_arm, _load_frames
+from scripts._input_contract import declare_inputs
+from scripts._stages import FileSet, Param, Pipeline, Stage, main
 
 REPO = Path(__file__).resolve().parents[1]
-SLIM = REPO / "tests" / "datasets" / "tracking" / "action_context_slim"
-GOAL_ENDS = (0.0, 105.0)
-
-#: Frame columns the extractors consume. Mirrors the fixture generators.
-_KEEP = {
-    "game_id", "period_id", "frame_id", "time_seconds", "frame_rate", "player_id", "team_id",
-    "is_ball", "is_goalkeeper", "x", "y", "z", "speed", "speed_source", "ball_state",
-    "team_attacking_direction", "confidence", "visibility", "source_provider",
-}  # fmt: skip
-
+ARMS = REPO / "scripts" / "_covariate_arms.py"
 #: LAYER2 confounders that are per-spell JOINS, not extractor features -- emitted as data rather than
 #: omitted, because two of them (`defensive_line_height`, `_compactness`) are PR 6's own mechanism and
 #: an instrument billed as reusable for PR 6 must not silently drop them.
@@ -108,99 +103,15 @@ def input_contract() -> dict:
     )
 
 
-def _load_frames() -> list[pd.DataFrame]:
-    """One DataFrame per (game, period, frame) group across the committed slim fixtures."""
-    groups: list[pd.DataFrame] = []
-    for prov in ("sportec", "skillcorner", "metrica"):
-        path = SLIM / f"{prov}_slim.parquet"
-        if not path.exists():
-            continue
-        df = read_parquet_file(path)
-        frames = df[df["__kind"] == "frame"].drop(columns=["__kind"]).reset_index(drop=True)
-        frames = frames[[c for c in frames.columns if c in _KEEP]].copy()
-        frames["vx"] = frames["speed"].astype(float) if "speed" in frames.columns else 0.0
-        frames["vy"] = 0.0
-        outfield = frames[~frames["is_ball"].astype(bool)]
-        if outfield.empty:
-            continue
-        def_team = outfield.groupby("team_id")["x"].mean().idxmin()
-        for _, g in frames.groupby(["game_id", "period_id", "frame_id"], dropna=False):
-            g = g.copy()
-            g.attrs["gk_team_id"] = def_team
-            groups.append(g)
-    return groups
-
-
-def _extract_arm(*, old_grid: bool) -> dict[str, dict[str, list[float]]]:
-    """Extract every covariate at both goal ends, in THIS interpreter.
-
-    ``old_grid`` swaps ``_grid_centres`` for the pre-PR-5 ``arange(res/2, L, res)`` anchor.
-    """
-    from silly_kicks.tracking import _geometry as _geo
-    from silly_kicks.tracking import _xcross_attempt as _xc
-    from silly_kicks.tracking import _xshot_occurrence as _xs
-
-    # `_grid_centres` was ADDED by the fix commit, so the BASELINE tree does not have it -- it
-    # anchors its grid inline. Probing with getattr is therefore load-bearing, not defensive: an
-    # AttributeError here is what the baseline arm legitimately looks like, and treating it as fatal
-    # would make the driver unable to measure the very diff it exists for. (It is also the clearest
-    # proof the isolation is real: if the subprocess had resolved `silly_kicks` to the CURRENT tree,
-    # the attribute WOULD be present and the arms would silently share a grid.)
-    original_grid = getattr(_xc, "_grid_centres", None)
-    if old_grid:
-        _xc._grid_centres = lambda length, res: np.arange(res / 2.0, length, res)
-    try:
-        out = _extract_all(_xs, _xc)
-    finally:
-        # RESTORE, always. Without this the patch LEAKS into the next arm: `current` would run on
-        # the OLD grid, axis B would measure exactly 0.0, and the artifact would assert that the
-        # grid re-anchor moved nothing -- the very claim the three-arm design exists to test. The
-        # positive control does NOT catch it, because axis A still moves.
-        if original_grid is not None:
-            _xc._grid_centres = original_grid
-        elif hasattr(_xc, "_grid_centres"):
-            del _xc._grid_centres  # never existed here; do not leave one behind
-    out["_geometry_version"] = getattr(_geo, "GEOMETRY_VERSION", "<absent>")
-    return out
-
-
-def _extract_all(_xs, _xc) -> dict:
-    out: dict[str, dict[str, list[float]]] = {}
-    groups = _load_frames()
-    for goal_x in GOAL_ENDS:
-        key = f"goal_x_{int(goal_x)}"
-        rows_xs, rows_xc = [], []
-        for g in groups:
-            gk = g.attrs["gk_team_id"]
-            rows_xs.append(_xs.extract_xshot_features(g, gk_team_id=gk, goal_x=goal_x).iloc[0])
-            carrier = g[(~g["is_ball"].astype(bool))]["player_id"].iloc[0]
-            rows_xc.append(
-                _xc.extract_xcross_features(
-                    g,
-                    gk_team_id=gk,
-                    goal_x=goal_x,
-                    carrier_player_id=carrier,
-                    score_differential=np.nan,
-                ).iloc[0]
-            )
-        xs_df, xc_df = pd.DataFrame(rows_xs), pd.DataFrame(rows_xc)
-        # gk_depth_x is the Layer-2 TREATMENT and is not in any confounder tuple -- it exists only as
-        # _COVARIATES["gk_depth_x"] (opportunities.py:395). Asserting on it without deriving it here
-        # is what would raise KeyError before the table was ever written.
-        xs_df["gk_depth_x"] = xs_df["GK_r"].astype(float) * np.cos(xs_df["GK_theta"].astype(float))
-        cols = {c: xs_df[c].astype(float).tolist() for c in xs_df.columns}
-        cols.update({c: xc_df[c].astype(float).tolist() for c in xc_df.columns})
-        out[key] = cols
-    return out
-
-
 def _run_baseline_arm(baseline_tree: Path) -> dict:
     """Run the parent-commit extractors in a SEPARATE interpreter against ``baseline_tree``."""
+    # The arm module imports only numpy, pandas and silly_kicks, and is loaded BY FILE PATH: `silly_kicks` then
+    # resolves to the baseline tree (first on sys.path), and nothing of this checkout's `scripts` package is imported.
     prog = (
-        "import json,sys;"
+        "import importlib.util,json,sys;"
         f"sys.path.insert(0, r'{baseline_tree}');"
-        f"sys.path.insert(0, r'{REPO / 'scripts'}');"
-        "import measure_covariate_invariance as m;"
+        f"spec = importlib.util.spec_from_file_location('_covariate_arms', r'{ARMS}');"
+        "m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m);"
         "print('@@JSON@@' + json.dumps(m._extract_arm(old_grid=False)))"
     )
     env = dict(os.environ, PYTHONPATH=str(baseline_tree), PYTHONDONTWRITEBYTECODE="1")
@@ -236,7 +147,7 @@ def _arm_membership() -> dict[str, list[str]]:
     }
 
 
-def run(out: Path, baseline_tree: Path) -> dict:
+def run(baseline_tree: Path, *, prov: dict) -> dict:
     parent = _run_baseline_arm(baseline_tree)
     old_grid = _extract_arm(old_grid=True)
     current = _extract_arm(old_grid=False)
@@ -290,7 +201,6 @@ def run(out: Path, baseline_tree: Path) -> dict:
             }
         )
 
-    prov = git_provenance()
     metrics = {
         "n_frame_groups": len(_load_frames()),
         "goal_ends": list(GOAL_ENDS),
@@ -355,10 +265,6 @@ def run(out: Path, baseline_tree: Path) -> dict:
         else ("isolation_failed" if any("baseline" in b or "all-zero" in b for b in breaches) else "invariance_breach")
     )
     metrics["breaches"] = breaches
-
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    (out / "report.md").write_text(_render(metrics), encoding="utf-8")
     return metrics
 
 
@@ -391,30 +297,56 @@ def _render(m: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument(
-        "--baseline-tree",
-        type=Path,
-        required=True,
-        help="checkout of the pre-change commit (git archive <sha>~1 | tar -x -C <dir>)",
-    )
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="permit a dev run on a dirty tree; the artifact still records run_tree_dirty=true",
-    )
-    a = ap.parse_args()
-    # ADR-037: the CLI refuses, run() records the truth.
-    require_clean_tree(git_provenance(), allow_dirty=a.allow_dirty)
-    m = run(a.out, a.baseline_tree)
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+def baseline_tree(commit: str, dest: Path) -> Path:
+    """The checkout of ``commit`` (a full 40-hex SHA) under ``dest``: ``git archive`` of this repository, after a
+    by-SHA fetch when the commit is absent (an HF job's checkout is shallow, depth 1)."""
+    if not _SHA.fullmatch(commit):
+        raise ValueError(f"--baseline-commit must be a full 40-hex commit SHA, got {commit!r}")
+    git = ["git", "-C", str(REPO)]
+    have = subprocess.run([*git, "cat-file", "-e", f"{commit}^{{commit}}"], capture_output=True, check=False)  # noqa: S603
+    if have.returncode != 0:
+        subprocess.run([*git, "fetch", "-q", "--depth", "1", "origin", commit], check=True)  # noqa: S603
+    archive = subprocess.run([*git, "archive", "--format=tar", commit], capture_output=True, check=True).stdout  # noqa: S603
+    dest.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(dest, filter="data")
+    return dest
+
+
+def _measure(key, ctx) -> FileSet:
+    import tempfile
+
+    commit = ctx.params["baseline_commit"]
+    with tempfile.TemporaryDirectory() as tmp:
+        m = run(baseline_tree(commit, Path(tmp) / "baseline"), prov=ctx.prov)
+    m = {"baseline_commit": commit, **m}
     print(f"status={m['status']}  rows={len([r for r in m['rows'] if 'total' in r])}")
     for b in m["breaches"]:
         print(f"  BREACH: {b}")
-    if m["status"] != "ok":
-        raise SystemExit(1)
+    return FileSet({"metrics.json": json.dumps(m, indent=2).encode("utf-8"), "report.md": _render(m).encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="measure_covariate_invariance",
+    module="scripts.measure_covariate_invariance",
+    params=(Param("baseline_commit", str, None, help="the pre-change commit, a full 40-hex SHA"),),
+    stages=(
+        Stage(
+            name="measure",
+            units=lambda ctx: ["only"],
+            work=_measure,
+            reduce=lambda r, ctx: r["only"],
+            params=("baseline_commit",),
+        ),
+    ),
+    output="measure",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

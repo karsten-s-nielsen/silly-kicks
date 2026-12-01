@@ -181,7 +181,7 @@ _entry(
         "mean_off_ball_run_speed_pre_window": "no_support",
         "n_off_ball_runners_toward_goal_pre_window": "no_support",
         "line_break": "no_support",
-        "n_attackers_behind_line": "no_support",
+        "n_attackers_behind_line": "region_support",
     },
     applicability_deltas={
         "n_off_ball_runners_pre_window": {"extreme": 0.0, "near": 0.0},
@@ -189,7 +189,7 @@ _entry(
         "mean_off_ball_run_speed_pre_window": {"extreme": 0.0, "near": 0.0},
         "n_off_ball_runners_toward_goal_pre_window": {"extreme": 0.0, "near": 0.0},
         "line_break": {"extreme": 0.0, "near": 0.0},
-        "n_attackers_behind_line": {"extreme": 0.0, "near": 0.0},
+        "n_attackers_behind_line": {"extreme": 0.0, "near": 1.0},
     },
 )
 

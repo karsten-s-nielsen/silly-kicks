@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--matches",
+    "all",
+    "--out",
+    "{out}/shot_goalmouth_sb_report.json",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_shot_goalmouth_sb",
+  "entry_point_sha256": "70ccdbb4f01e4c2f7fd41d4ee047ca860ee4ff71413107cce4875ac266002de3",
+  "files": {
+    "shot_goalmouth_sb_report.json": "de832d7fc510146afb63c6b8a4a65588d34bf246690ea39ef0bba803eff8a4f7"
+  },
+  "fixture": "validate_shot_goalmouth_sb",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

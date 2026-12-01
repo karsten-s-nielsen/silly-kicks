@@ -1,0 +1,62 @@
+{
+  "argv": [
+    "--pass",
+    "a",
+    "--out",
+    "{out}",
+    "--providers",
+    "skillcorner,gradientsports,idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.derive_coordination_params",
+  "entry_point_sha256": "d99f7841bbf2129ae4fc94c22295488f75e11be29e167d39d6bf2284ab4a03fd",
+  "files": {
+    "_provider_params_generated.py": "5dc201cd89cbec9e2b6a10817850316952664098c7e5a4e01de7c2503a9ef47c",
+    "derivation.json": "616c3922fa5e3f7afee79e45ee30584b24de476a1a0bc3802875867c13c4be2c"
+  },
+  "fixture": "derive_coordination_params",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "the main of made_from_tree with one constant changed, OCCLUSION_PROVIDERS = ('idsse',): the occlusion legs read only the fully observed providers (owner ruling 54; this refit made Gradient Sports detection-aware, O17, so its occlusion rows no longer measure a fully observed match). And with the team_id and player_id of its pass shares made storable before the write, by the refit's own rule (_stages.storable_id_column): main's write refuses integer ids beside string ids, the mix the coordination toy holds since owner ruling 40 (owner ruling 63)",
+  "passes": [
+    [
+      "--pass",
+      "b",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "occlusion-cal",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "occlusion",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "reduce",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ]
+  ],
+  "pipeline_names": {}
+}

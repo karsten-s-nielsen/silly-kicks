@@ -31,6 +31,7 @@ KERNEL_MODULES = frozenset(
         "tracking/_ball_carrier_numba.py",
         "coordination/_kernels/_numba.py",
         "xtgk/_turnover.py",
+        "tracking/_elastic_sync_numba.py",
     }
 )
 
@@ -162,6 +163,14 @@ def _entry_xtgk(_):
     return EmpiricalTurnoverValue()._opp_first_shot_after_turnover(_churny_corpus(), "xg", window_seconds=None)
 
 
+def _entry_elastic_sync(_):
+    from silly_kicks.tracking._elastic_sync import align_events_to_frames
+    from tests.tracking.test_elastic_sync import _make_alignable
+
+    frames, actions = _make_alignable()
+    return align_events_to_frames(actions, frames)
+
+
 #: family -> (public entry, the numba kernels it must NOT call under the switch, as (module, attribute)).
 ENTRIES = {
     "GHOST": (_entry_ghost, [("silly_kicks.tracking._ghost_gk", "_leaf_values_numba")]),
@@ -181,6 +190,7 @@ ENTRIES = {
     ),
     "BALL_CARRIER": (_entry_ball_carrier, [("silly_kicks.tracking._ball_carrier_numba", "_carrier_loop_numba")]),
     "XTGK": (_entry_xtgk, [("silly_kicks.xtgk._turnover", "_SCAN_NUMBA")]),
+    "ELASTIC_SYNC": (_entry_elastic_sync, [("silly_kicks.tracking._elastic_sync_numba", "_nw_fill_numba")]),
 }
 
 

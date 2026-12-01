@@ -7,7 +7,7 @@ DGX; inside an HF container, which has no systemd, the executor itself watches t
 each worker's process tree and kills one over its cap -- the ``rss`` backend; ``RLIMIT_AS`` capped
 address space, not RSS, and failed every unit on real HF), started with `_thread_pin.deterministic_env`
 (INV-2), sized by
-`_parallel_launch.size_workers` over the cgroup's CPUs and RAM (a container's `os.cpu_count()` and
+`_resources.size_workers` over the cgroup's CPUs and RAM (a container's `os.cpu_count()` and
 `/proc/meminfo` are the host's) and gated by `should_launch` backpressure.
 
 Workers take keys from a JOB-LOCAL claim queue (O_EXCL claim files on local disk, never on the bucket
@@ -32,8 +32,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 GiB = 1024**3
@@ -53,6 +54,8 @@ class StageFailedError(RuntimeError):
 class ExecutorConfig:
     workers: int = 1
     inner_workers: int = 1
+    #: Units of an inner_parallel stage run at once on its one pool (refit spec 5.1).
+    packing: int = 1
     cap_bytes: int | None = None
     peak_rss_bytes: int | None = None
     headroom_bytes: int = 2 * GiB
@@ -91,6 +94,14 @@ def _inner_init(
         resource.setrlimit(resource.RLIMIT_AS, (int(cap_bytes), int(cap_bytes)))  # type: ignore[attr-defined]
 
 
+def _timed_call(fn: Callable[..., Any], args: tuple) -> tuple[Any, float]:
+    """``(fn(*args), seconds)``: a task's run time measured where it runs (refit spec 8 b: the fold times of a
+    packed stage). Module-level, so a spawn child unpickles it by reference."""
+    t0 = time.perf_counter()
+    value = fn(*args)
+    return value, time.perf_counter() - t0
+
+
 class InnerPool:
     """The pool an ``inner_parallel`` unit maps its inner keys over (spec 5.2: no pool inside a pool).
 
@@ -107,6 +118,7 @@ class InnerPool:
         self._cap, self._backend, self._role = cap_bytes, backend, role
         self._ex: concurrent.futures.ProcessPoolExecutor | None = None
         self._log: list[str] = []
+        self._seconds: list[tuple[str, float]] = []
 
     def _executor(self) -> concurrent.futures.ProcessPoolExecutor:
         if self._ex is None:
@@ -132,17 +144,19 @@ class InnerPool:
         out: dict[str, Any] = {}
         if self.workers == 1:
             for k in sorted(items):
-                out[k] = fn(*items[k])
+                out[k], secs = _timed_call(fn, items[k])
                 self._log.append(k)
+                self._seconds.append((k, secs))
                 if on_done is not None:
                     on_done(k, out[k])
             return out
         ex = self._executor()
-        futures = {ex.submit(fn, *args): k for k, args in items.items()}
+        futures = {ex.submit(_timed_call, fn, args): k for k, args in items.items()}
         for fut in concurrent.futures.as_completed(futures):
             k = futures[fut]
-            out[k] = fut.result()
+            out[k], secs = fut.result()
             self._log.append(k)
+            self._seconds.append((k, secs))
             if on_done is not None:
                 on_done(k, out[k])
         return out
@@ -151,10 +165,229 @@ class InnerPool:
         log, self._log = self._log, []
         return log
 
+    def drain_seconds(self) -> list[tuple[str, float]]:
+        """Each task's ``(inner key, run time)`` since the last drain, in completion order."""
+        secs, self._seconds = self._seconds, []
+        return secs
+
     def shutdown(self) -> None:
         if self._ex is not None:
             self._ex.shutdown(wait=True, cancel_futures=True)
             self._ex = None
+
+
+def available_cpus(cpu_max: pathlib.Path = pathlib.Path("/sys/fs/cgroup/cpu.max")) -> int:
+    """The CPUs this job may use: the cgroup v2 ``cpu.max`` quota over its period, else ``os.cpu_count()``."""
+    fallback = os.cpu_count() or 1
+    try:
+        quota, period = cpu_max.read_text(encoding="utf-8").split()[:2]
+    except (OSError, ValueError):
+        return fallback
+    if quota == "max":
+        return fallback
+    return max(1, int(quota) // int(period))
+
+
+def _child_init(cap_bytes: int | None, backend: str, role: str) -> None:  # pragma: no cover - pool children
+    from scripts.hf_jobs.liveness import start_job_watch
+
+    start_job_watch(role)  # in an HF job only (HFU spec §11.1): the child reports its own frame and stacks
+    if backend == "rlimit" and cap_bytes:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_AS, (int(cap_bytes), int(cap_bytes)))  # type: ignore[attr-defined]
+
+
+class UnitAffinePool:
+    """One job-wide pool of spawn children for an ``inner_parallel`` stage (refit spec 5.1).
+
+    ``slots`` children, each a single-process executor (its own queue). A unit LEASES free children for its whole
+    run (:meth:`lease`), so a child serves one unit at a time and its prepared-fold cache holds one unit's folds.
+    Several units of a stage run at once on threads of the worker (:func:`run_packed`); the threads only submit and
+    wait, all compute is in the children. Waiting units are served by ``priority`` (higher first), then in arrival
+    order. ``slots == 1`` runs in-process, as :class:`InnerPool` does for one worker. Children inherit the worker's
+    deterministic environment (single-threaded), so a packed run equals the serial run.
+    """
+
+    def __init__(
+        self,
+        slots: int,
+        *,
+        cap_bytes: int | None = None,
+        backend: str = "none",
+        role: str = "pool",
+        priority: Callable[[str], int] | None = None,
+    ) -> None:
+        self.slots = max(1, int(slots))
+        self._cap, self._backend, self._role = cap_bytes, backend, role
+        self._priority = priority or (lambda _key: 0)
+        self._children: dict[int, concurrent.futures.ProcessPoolExecutor] = {}
+        self._free: list[int] = list(range(self.slots))
+        self._waiting: list[tuple[int, int, str]] = []  # (-priority, arrival, unit): a heap
+        self._arrival = 0
+        self._cv = threading.Condition()
+        #: ``(event, child, unit)`` for each lease and release, in order (the role log).
+        self.log: list[tuple[str, int, str]] = []
+
+    @property
+    def n_waiting(self) -> int:
+        with self._cv:
+            return len(self._waiting)
+
+    def lease(self, unit_key: str, want: int) -> UnitLease:
+        """Block until this unit is the first waiter and a child is free; take at most ``want`` free children."""
+        import heapq
+
+        with self._cv:
+            entry = (-int(self._priority(unit_key)), self._arrival, unit_key)
+            self._arrival += 1
+            heapq.heappush(self._waiting, entry)
+            while not (self._free and self._waiting[0] == entry):
+                self._cv.wait()
+            heapq.heappop(self._waiting)
+            take = self._free[: max(1, min(int(want), len(self._free)))]
+            self._free = self._free[len(take) :]
+            self.log.extend(("lease", c, unit_key) for c in take)
+            self._cv.notify_all()  # the next waiter may take what is left
+            return UnitLease(self, unit_key, tuple(take))
+
+    def _release(self, unit_key: str, children: tuple[int, ...]) -> None:
+        with self._cv:
+            self.log.extend(("release", c, unit_key) for c in children)
+            self._free = sorted([*self._free, *children])
+            self._cv.notify_all()
+
+    def _child(self, index: int) -> concurrent.futures.ProcessPoolExecutor:
+        with self._cv:
+            if index not in self._children:
+                self._children[index] = concurrent.futures.ProcessPoolExecutor(
+                    max_workers=1,
+                    mp_context=multiprocessing.get_context("spawn"),
+                    initializer=_child_init,
+                    initargs=(self._cap, self._backend, f"{self._role}{index}"),
+                )
+            return self._children[index]
+
+    def shutdown(self) -> None:
+        with self._cv:
+            children, self._children = self._children, {}
+        for ex in children.values():
+            ex.shutdown(wait=True, cancel_futures=True)
+
+
+class UnitLease:
+    """The children one unit holds (:meth:`UnitAffinePool.lease`); the ``InnerPool`` contract for the unit."""
+
+    def __init__(self, pool: UnitAffinePool, unit_key: str, children: tuple[int, ...]) -> None:
+        self._pool, self.unit_key, self.children = pool, unit_key, children
+        self._log: list[str] = []
+        self._seconds: list[tuple[str, float]] = []
+        self._released = False
+
+    @property
+    def workers(self) -> int:
+        return len(self.children)
+
+    def map_keyed(
+        self,
+        fn: Callable[..., Any],
+        items: Mapping[str, tuple],
+        *,
+        on_done: Callable[[str, Any], None] | None = None,
+    ) -> dict[str, Any]:
+        """``{key: fn(*items[key])}`` over this lease's children, one task in flight per child; ``on_done(key,
+        result)`` after each completion. Callers MUST combine with ``_stages.ordered_values`` (sorted keys)."""
+        out: dict[str, Any] = {}
+        if self._pool.slots == 1:
+            for k in sorted(items):
+                out[k], secs = _timed_call(fn, items[k])
+                self._log.append(k)
+                self._seconds.append((k, secs))
+                if on_done is not None:
+                    on_done(k, out[k])
+            return out
+        queue = sorted(items)
+        running: dict[concurrent.futures.Future, tuple[str, int]] = {}
+
+        def submit(child: int) -> None:
+            k = queue.pop(0)
+            running[self._pool._child(child).submit(_timed_call, fn, items[k])] = (k, child)
+
+        for child in self.children[: len(queue)]:
+            submit(child)
+        while running:
+            done, _ = concurrent.futures.wait(running, return_when=concurrent.futures.FIRST_COMPLETED)
+            for fut in sorted(done, key=lambda f: running[f][0]):
+                k, child = running.pop(fut)
+                out[k], secs = fut.result()
+                self._log.append(k)
+                self._seconds.append((k, secs))
+                if on_done is not None:
+                    on_done(k, out[k])
+                if queue:
+                    submit(child)
+        return out
+
+    def drain_log(self) -> list[str]:
+        log, self._log = self._log, []
+        return log
+
+    def drain_seconds(self) -> list[tuple[str, float]]:
+        """Each task's ``(inner key, run time)`` since the last drain, in completion order."""
+        secs, self._seconds = self._seconds, []
+        return secs
+
+    def release(self) -> None:
+        if not self._released:
+            self._released = True
+            self._pool._release(self.unit_key, self.children)
+
+
+def run_packed(
+    keys: Sequence[str],
+    run_one: Callable[[str, UnitLease], Any],
+    pool: UnitAffinePool,
+    *,
+    packing: int,
+    want: int,
+    admit: Callable[[str], bool] | None = None,
+) -> dict[str, Any]:
+    """Run the units ``keys`` on ``packing`` threads (refit spec 5.1): each thread takes the next key that ``admit``
+    accepts, leases up to ``want`` children for the unit's whole run, runs ``run_one(key, lease)`` and releases them.
+    ``{key: result}`` for the units that ran; the first unit error is raised after every thread stops."""
+    lock = threading.Lock()
+    todo = list(keys)
+    out: dict[str, Any] = {}
+    errors: list[BaseException] = []
+
+    def thread() -> None:
+        while True:
+            with lock:
+                if errors or not todo:
+                    return
+                key = todo.pop(0)
+            if admit is not None and not admit(key):
+                continue
+            lease = pool.lease(key, want)
+            try:
+                result = run_one(key, lease)
+            except BaseException as exc:  # the worker reports it; the other threads stop taking units
+                with lock:
+                    errors.append(exc)
+                return
+            finally:
+                lease.release()
+            with lock:
+                out[key] = result
+
+    threads = [threading.Thread(target=thread, name=f"unit{i}") for i in range(max(1, int(packing)))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    if errors:
+        raise errors[0]
+    return out
 
 
 def _claim(claims: pathlib.Path, key: str, wid: str) -> bool:
@@ -271,6 +504,31 @@ def _fileset_cache():
         shutil.rmtree(root, ignore_errors=True)
 
 
+def run_measured(
+    body: Callable[[], int], *, calibrate: Callable[[], Any], on_start: Callable[[Any], None] | None = None
+) -> tuple[int, dict]:
+    """A measurement job (refit spec 8 b): the calibration work once before ``body`` (the job's stages) and once after.
+    ``on_start`` gets the start reading before ``body`` runs, so a job cancelled during its stages (the HPO, after its
+    first trial) still leaves it. Returns ``body``'s exit code and the record of both readings: each reading, the job's
+    host ratio (their mean) and the verdict of the pair (`calibrate.calibration_verdict`: a pair further apart than
+    1.25x repeats the job)."""
+    from scripts.hf_jobs.calibrate import calibration_verdict, host_ratio
+
+    start = calibrate()
+    if on_start is not None:
+        on_start(start)
+    rc = body()
+    end = calibrate()
+    verdict = calibration_verdict([(start.host_ratio, end.host_ratio)])
+    record = {
+        "start": dataclasses.asdict(start),
+        "end": dataclasses.asdict(end),
+        "host_ratio": host_ratio(start, end),
+        "verdict": verdict.action,
+    }
+    return rc, record
+
+
 class LocalExecutor:
     def __init__(self, cfg: ExecutorConfig, *, rss_of: Callable[[int], tuple[int, int] | None] | None = None) -> None:
         """``rss_of(pid)`` returns ``(pid, bytes)`` of the biggest single process in a worker's tree for
@@ -283,12 +541,12 @@ class LocalExecutor:
         self._rss_of = rss_of
 
     def _cpus(self) -> int:
-        from scripts._parallel_launch import available_cpus
+        from scripts._resources import available_cpus
 
         return available_cpus()
 
     def _ram(self) -> int:
-        from scripts._parallel_launch import available_ram_bytes
+        from scripts._resources import available_ram_bytes
 
         try:
             return available_ram_bytes()
@@ -384,7 +642,7 @@ class LocalExecutor:
                 raise
 
     def _run(self, ctx, st, keys: list[str], *, workers: int, inner: int) -> StageReport:
-        from scripts._parallel_launch import size_workers
+        from scripts._resources import size_workers
         from scripts._stages import deferred_memory_units, unit_states
 
         states = unit_states(ctx, st, keys, verify=True)  # INV-3: a resume re-hashes before it skips
@@ -420,7 +678,7 @@ class LocalExecutor:
 
     def _dispatch(self, ctx, st, pending: list[str], workers: int, inner: int) -> tuple[int, tuple[str, ...]]:
         from scripts._mem_cap import detect_backend, kill_tree, preflight, wrap
-        from scripts._parallel_launch import should_launch
+        from scripts._resources import should_launch
         from scripts._stages import context_to_json, unit_states
         from scripts._thread_pin import deterministic_env
 
@@ -458,6 +716,8 @@ class LocalExecutor:
                     wid,
                     "--inner-workers",
                     str(inner),
+                    "--packing",
+                    str(self.cfg.packing if st.inner_parallel else 1),
                     "--mem-backend",
                     backend,
                 ]
@@ -575,7 +835,7 @@ class LocalExecutor:
         """Run K evenly spaced units: two at W=1 (inner W=1), the rest at the RAM-bounded maximum W
         (inner W for an inner_parallel stage). Writes ``_profile.json``. The units are real: their
         results persist and the campaign never redoes them."""
-        from scripts._parallel_launch import size_workers
+        from scripts._resources import size_workers
         from scripts._stages import _canon_json, profile_sample
 
         sample = profile_sample(mine, self.cfg.profile_units)
@@ -603,7 +863,14 @@ class LocalExecutor:
             "stage": st.name,
             "sample": sample,
             "w1": {"units": first, "wall_s": wall_1},
-            "wmax": {"workers": wmax, "inner_workers": inner, "units": rest, "wall_s": wall_max},
+            "wmax": {
+                "workers": wmax,
+                "inner_workers": inner,
+                "slots": inner if st.inner_parallel else None,
+                "packing": self.cfg.packing if st.inner_parallel else 1,
+                "units": rest,
+                "wall_s": wall_max,
+            },
             "peak_rss_bytes": peak,
             "efficiency": (rate_max / (par * rate_1)) if (rate_max and rate_1) else None,
             "nproc": self._cpus(),
@@ -621,6 +888,7 @@ def worker_main(argv: list[str]) -> int:
     ap.add_argument("--outcomes", required=True)
     ap.add_argument("--worker-id", required=True)
     ap.add_argument("--inner-workers", type=int, default=1)
+    ap.add_argument("--packing", type=int, default=1)
     ap.add_argument("--mem-backend", default="none")
     ap.add_argument("--cap-bytes", type=int, default=None)
     a = ap.parse_args(argv)
@@ -630,26 +898,42 @@ def worker_main(argv: list[str]) -> int:
     st = ctx.pipeline.stage(a.stage)
     pending = json.loads(pathlib.Path(a.pending).read_text(encoding="utf-8"))
     refs = st.ref_map(ctx) if isinstance(st, ItemStage) else {}
-    pool = (
-        InnerPool(a.inner_workers, cap_bytes=a.cap_bytes, backend=a.mem_backend, role=f"{a.worker_id}.pool")
-        if st.inner_parallel
-        else None
-    )
     outdir = pathlib.Path(a.outcomes)
     log = outdir / f"{a.worker_id}.jsonl"
     claims = pathlib.Path(a.claims)
     decided: dict = {}
-    try:
+    write = threading.Lock()
+
+    def record(key: str, outcome: str) -> None:
+        with write, open(log, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"key": key, "outcome": outcome, "finished_ns": time.time_ns()}) + "\n")
+
+    if not st.inner_parallel:
         for key in pending:
             if _worker_should_stop(st, outdir, decided):
                 break
             if not _claim(claims, key, a.worker_id):
                 continue
-            outcome = run_unit(ctx, st, key, worker=a.worker_id, pool=pool, ref=refs.get(key))
-            with open(log, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps({"key": key, "outcome": outcome, "finished_ns": time.time_ns()}) + "\n")
-    finally:
-        if pool is not None:
+            record(key, run_unit(ctx, st, key, worker=a.worker_id, ref=refs.get(key)))
+    else:  # one job-wide pool, `packing` units at once, each on the children it leases (refit spec 5.1)
+        pool = UnitAffinePool(a.inner_workers, cap_bytes=a.cap_bytes, backend=a.mem_backend, role=f"{a.worker_id}.pool")
+
+        def admit(key: str) -> bool:
+            with write:
+                if _worker_should_stop(st, outdir, decided):
+                    return False
+            return _claim(claims, key, a.worker_id)
+
+        def run_one(key: str, lease: UnitLease) -> str:
+            outcome = run_unit(ctx, st, key, worker=a.worker_id, pool=lease, ref=refs.get(key), packed=a.packing > 1)
+            record(key, outcome)
+            return outcome
+
+        try:
+            # one unit at a time takes the whole pool (as InnerPool did); packed units take their own width
+            want = pool.slots if a.packing <= 1 else max(1, int(getattr(st, "inner_width", 1)))
+            run_packed(pending, run_one, pool, packing=a.packing, want=want, admit=admit)
+        finally:
             pool.shutdown()
     from scripts import _write_confirm
 

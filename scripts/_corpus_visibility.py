@@ -12,8 +12,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 
-def validate_corpus_visibility(provider_by_path: dict[Path, str]) -> None:
+
+def validate_corpus_visibility(
+    provider_by_path: dict[Path, str], *, detection_off: frozenset[str] = frozenset()
+) -> None:
     """Fail BEFORE extraction on a detection-aware shard whose ``visibility`` was discarded.
 
     The build-time guard (``materialize_tc3_frames._guard_provider_frames``) is the primary defense,
@@ -26,12 +30,17 @@ def validate_corpus_visibility(provider_by_path: dict[Path, str]) -> None:
     the shared remedy message (rebuild via ``tracking.skillcorner``); also raises if a detection-aware
     shard dropped the ``visibility`` column entirely (M2, consume side). A shard whose statistics are
     unavailable falls back to reading the one column.
+
+    ``detection_off`` (refit 4.144.0): the providers the fit reads as fully observed (the control fit); their
+    shards are not checked, as on ``main`` (only a provider the shared seams can switch, Gradient Sports).
     """
-    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS
+    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS, detection_aware_provider
 
     for path, provider in provider_by_path.items():
         if provider not in _DETECTION_AWARE_PROVIDERS:
             continue
+        if detection_aware_provider(pd.DataFrame({"source_provider": [provider]}), detection_off=detection_off) is None:
+            continue  # switched off: read as fully observed
         _check_shard_visibility(path, provider)
 
 
@@ -42,15 +51,14 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
 
     from scripts import _dataset_reads
     from scripts._parquet_bytes import table_from_parquet_bytes
-    from silly_kicks.tracking._provider_visibility import _detection_discarded_message
+    from silly_kicks.tracking._provider_visibility import _DETECTION_REMEDY, _detection_discarded_message
 
     with _dataset_reads.read_slot():
         pf = pq.ParquetFile(path)
         if "visibility" not in pf.schema_arrow.names:
             raise ValueError(
                 f"{path.name}: provider {provider!r} carries a detection flag, but the shard has NO "
-                "`visibility` column -- the pipeline dropped it. Build these frames with "
-                "tracking.skillcorner instead (spec 4.3)."
+                f"`visibility` column -- the pipeline dropped it: {_DETECTION_REMEDY[provider]} (spec 4.3)."
             )
         meta = pf.metadata
         num_rows = meta.num_rows
@@ -70,6 +78,8 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
         if not stats_ok:
             # No usable metadata -> read the one column and decide honestly (rare path). From the WHOLE file
             # (one sequential read, this slot reused), never a range read on a mounted path.
+            from scripts._parquet_bytes import table_from_parquet_bytes
+
             vis = (
                 table_from_parquet_bytes(_dataset_reads.read_bytes(path), columns=["visibility"])
                 .column("visibility")

@@ -1,48 +1,30 @@
 """Owner-gated e2e: validate the block-detection columns on the real WC2022 GS catalog.
 
-Runs only where the pining owner token + data are reachable (public CI skips). The synthetic unit
+Reads the staged raw files and tracking corpus in the data-test job, pining elsewhere (owner rulings 72, 79); it
+skips when neither is reachable (public CI). The synthetic unit
 tests in ``test_gradientsports.py`` prove the mechanism on hand-placed values; this is the ONLY
 real-data validation that the GS converter surfaces `shotOutcomeType=="B"` -> `shot_blocked` and
 `crossOutcomeType=="B"` -> `cross_blocked` (open-play only). See ADR-046 + the block-detection plan.
 """
 
-import importlib.util
-import json
-import os
-import tempfile
-from pathlib import Path
-
 import pytest
+
+from tests._staged_source import load_matches, raw_json, unavailable
 
 # match 10502 was pining-probed during design: 6 raw B-shots, 6 raw B-crosses (crossOutcomeType=="B"
 # <=> incompletionReasonType=="BL"). Counts are re-derived from the raw events at run time, not
 # hard-coded, so the test tracks the real feed rather than a snapshot.
 _MATCH = "10502"
 
-_TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.skipif(not _TOKEN, reason="owner-tier Gradient Sports data (PINING_FOR_THE_DATA_TOKEN)"),
+    pytest.mark.skipif(unavailable() is not None, reason=str(unavailable())),  # owner rulings 72, 79
 ]
 
 
-def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
-
-
 def test_block_columns_on_real_gs_match():
-    L = _load_loader()
-    tok, base = L._resolve_token(None), L._base_url()
-
     # Raw B-shot / B-cross counts, straight from the feed.
-    with tempfile.TemporaryDirectory() as tmp:
-        p = L._download_to_temp("gradientsports", _MATCH, "events", tok, base, Path(tmp))
-        raw = json.load(open(p, encoding="utf-8"))
+    raw = raw_json("gradientsports", _MATCH, "events")
 
     def _pe(ev):
         return ev.get("possessionEvents") or {}
@@ -60,7 +42,7 @@ def test_block_columns_on_real_gs_match():
     # Converted SPADL output.
     _prov, _m, actions, _frames, _home = next(
         iter(
-            L.load_matches(
+            load_matches(
                 providers=["gradientsports"],
                 match_ids={"gradientsports": [_MATCH]},
                 tracking_limit=1,

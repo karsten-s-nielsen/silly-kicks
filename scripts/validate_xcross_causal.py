@@ -1,26 +1,26 @@
 """Maintainer driver: xCross causal validation harness (TF-17 PR-C, ADR-015).
 
-analyze() is PURE (opportunity frame -> metrics dict) so the e2e can drive it; run() does only
-loader I/O + analyze + artifact write. The GK-vs-placebo finding is REPORTED, never asserted: a
+analyze() is PURE (opportunity frame -> metrics dict) so the e2e can drive it; the pipeline's units do the
+loader I/O, its report unit the analysis and the artifact. The GK-vs-placebo finding is REPORTED, never asserted: a
 null (or an unsupported claim) is a valid result.
 
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/validate_xcross_causal.py --out <DIR> \
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per match (its
+opportunities), then the analysis and the memo. Usage:
+  python -m scripts.validate_xcross_causal --dataset tracking_corpus \
       [--providers skillcorner,idsse,gradientsports] [--carrier-coverage-min 0.6] [--seed 0] \
-      [--max-per-provider N] [--tracking-limit N]
+      [--max-per-provider N] [--tracking-limit N] --run-all --out <DIR>
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from _input_contract import declare_inputs
-from _provenance import git_provenance, require_clean_tree
 
+from scripts._input_contract import declare_inputs
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.causal import matching as M
 from silly_kicks.causal.opportunities import GK_BLOCK, PAPER_CONFOUNDERS
 
@@ -53,14 +53,22 @@ def _sensitivity_block(Z, X, Y, *, seed: int, **kwargs) -> dict:
     import dataclasses
     import math
 
-    from silly_kicks.causal.sensitivity import sensitivity_analysis
+    from silly_kicks.causal.sensitivity import DegenerateBootstrapError, sensitivity_analysis
 
-    r = sensitivity_analysis(
-        np.asarray(Z, dtype=int), np.asarray(X, dtype=float), np.asarray(Y, dtype=float), seed=seed, **kwargs
-    )
+    try:
+        r = sensitivity_analysis(
+            np.asarray(Z, dtype=int), np.asarray(X, dtype=float), np.asarray(Y, dtype=float), seed=seed, **kwargs
+        )
+    except DegenerateBootstrapError as e:  # owner ruling 78: too few treated (or control) rows for the bootstrap
+        return {"status": "degenerate_bootstrap", "n_treated": e.n_treated, "n_control": e.n_control,
+                "missing": e.missing, "resample": e.resample, "n_boot": e.n_boot, "reason": str(e)}  # fmt: skip
     d = dataclasses.asdict(r)
     if not math.isfinite(d["gamma_star"]):
         d["gamma_star"] = "inf"  # JSON-safe (never emit a bare Infinity token)
+    if d["rr_ci"] is not None and not all(math.isfinite(v) for v in d["rr_ci"]):
+        d["rr_ci"] = [v if math.isfinite(v) else str(v) for v in d["rr_ci"]]  # owner ruling 86: "inf", as above
+    if d["e_value_ci"] is not None and not math.isfinite(d["e_value_ci"]):
+        d["e_value_ci"] = str(d["e_value_ci"])  # owner ruling 87: few resamples can make it +inf
     d["caveat"] = (
         "MSM on the IPW-ATT (faithful ZSB); gamma_star is a property of the IPW-ATT, NOT a certificate "
         "for the matched ATT (point agreement is necessary, not sufficient). E-value on the IPW RR. Does "
@@ -182,67 +190,8 @@ def analyze(opp: pd.DataFrame, *, seed: int = 0) -> dict:
     }
 
 
-def run(
-    out: Path,
-    providers: list[str],
-    carrier_min: float,
-    seed: int,
-    *,
-    max_per_provider=None,
-    tracking_limit=None,
-    token=None,
-    cache_dir=None,
-) -> dict:
-    # scripts/ on sys.path at runtime (mirrors the trainer)
-    from _loader_pining import pining_source, resolve_cache_dir
-
-    from scripts._driver import for_each, read_shards
-    from silly_kicks.causal.opportunities import build_opportunities
-
-    meta = _load_model_metadata()
-    cd = resolve_cache_dir(cache_dir)
-
-    def _work(item):
-        provider, _mid, actions, frames, home, *_ = item
-        o = build_opportunities(frames, actions, home_team_id=home, model_metadata=meta)
-        if o.empty:
-            return None  # still writes an EMPTY shard: "ran, produced no opportunity"
-        # The per-provider grouping below was a dict key in memory; persisted, it has to be a
-        # COLUMN or a resumed pass cannot rebuild it. `build_opportunities` emits no `provider`
-        # column of its own (verified), so this neither shadows nor duplicates one.
-        return o.assign(provider=str(provider))
-
-    refs, load = pining_source(
-        providers, max_per_provider=max_per_provider, tracking_limit=tracking_limit, token=token, cache_dir=cd
-    )
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        shard_root=Path(out) / "shards",
-        # What determines an opportunity row: the builder and the model metadata whose confounders
-        # it joins, plus the frame cap the spell state machine sees. `--providers` /
-        # `--max-per-provider` only choose WHICH matches are walked; `--carrier-min` and `--seed`
-        # are consumed by the ANALYSIS below, which re-runs from these shards on every invocation.
-        token_inputs={
-            "build_opportunities": "v1",
-            "model_metadata": meta,
-            "tracking_limit": tracking_limit,
-        },
-        tag="xcross_causal",
-        label="match",
-    )
-    if res.failures:
-        raise RuntimeError(f"{len(res.failures)} match(es) failed: {res.failures}. Re-run to retry only them.")
-
-    # Combined from THIS PASS'S keys, not `_driver.reconcile`: no partition surface here (no
-    # --match-ids-json, no worker tag), so a whole-generation read would fold in matches from a
-    # wider earlier run over the same --out. See `reconcile`'s docstring.
-    shards = read_shards(res)
-    opportunities = [f for f in shards if len(f)]
-    all_opp = pd.concat(opportunities, ignore_index=True) if opportunities else pd.DataFrame(columns=["provider"])
-
+def coverage_and_analysis(all_opp: pd.DataFrame, providers: list[str], carrier_min: float, seed: int) -> dict:
+    """Per-provider carrier coverage, then `analyze` over the providers whose coverage clears ``carrier_min``."""
     coverage, eligible = {}, []
     for provider in providers:
         df = all_opp[all_opp["provider"] == str(provider)]
@@ -262,7 +211,6 @@ def run(
     else:
         metrics = analyze(pd.concat(eligible, ignore_index=True), seed=seed)
         metrics["coverage"] = coverage
-    _write(out, metrics)
     return metrics
 
 
@@ -271,14 +219,14 @@ def _load_model_metadata(variant: str = "default") -> dict:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
-def _write(out: Path, metrics: dict) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    prov = git_provenance()
-    metrics["input_contract"] = input_contract()
-    metrics["run_commit"] = prov["commit"]
-    metrics["run_tree_dirty"] = prov["dirty"]
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    (out / "report.md").write_text(_render(metrics), encoding="utf-8")
+def _files(metrics: dict, prov: dict) -> dict[str, bytes]:
+    """``metrics.json`` (with the input contract and the run's provenance) and the ``report.md`` memo."""
+    metrics = {**metrics, "input_contract": input_contract(), "run_commit": prov["commit"],
+               "run_tree_dirty": prov["dirty"]}  # fmt: skip
+    return {
+        "metrics.json": json.dumps(metrics, indent=2).encode("utf-8"),
+        "report.md": _render(metrics).encode("utf-8"),
+    }
 
 
 def _render(m: dict) -> str:
@@ -300,38 +248,93 @@ def _render(m: dict) -> str:
     )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--providers", default="skillcorner,idsse,gradientsports")
-    ap.add_argument("--carrier-coverage-min", type=float, default=0.6)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+
+def _providers(ctx) -> list[str]:
+    return [p for p in str(ctx.params["providers"]).split(",") if p]
+
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=_providers(ctx), max_per_provider=ctx.params["max_per_provider"]
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+def _work(item, ctx) -> pd.DataFrame | None:
+    from silly_kicks.causal.opportunities import build_opportunities
+
+    o = build_opportunities(
+        item.frames, item.actions, home_team_id=item.home_team_id, model_metadata=_load_model_metadata()
     )
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="permit a dev run on a dirty tree; the artifact still records run_tree_dirty=true",
+    if o.empty:
+        return None  # "ran, produced no opportunity"
+    # The per-provider grouping below was a dict key in memory; persisted, it has to be a
+    # COLUMN or a resumed pass cannot rebuild it. `build_opportunities` emits no `provider`
+    # column of its own (verified), so this neither shadows nor duplicates one.
+    return o.assign(provider=str(item.provider))
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["provider"])
+
+
+def _report(key, ctx) -> FileSet:
+    metrics = coverage_and_analysis(
+        ctx.upstream("matches"), _providers(ctx), ctx.params["carrier_coverage_min"], ctx.params["seed"]
     )
-    a = ap.parse_args()
-    # ADR-037: enforce from the ENTRY POINT, before any corpus work is paid for. run() records
-    # the truth; the CLI is what refuses.
-    require_clean_tree(git_provenance(), allow_dirty=a.allow_dirty)
-    run(
-        a.out,
-        a.providers.split(","),
-        a.carrier_coverage_min,
-        a.seed,
-        max_per_provider=a.max_per_provider,
-        tracking_limit=a.tracking_limit,
-        cache_dir=a.cache_dir,
-    )
+    return FileSet(_files(metrics, dict(ctx.prov)))
+
+
+PIPELINE = Pipeline(
+    name="validate_xcross_causal",
+    module="scripts.validate_xcross_causal",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "skillcorner,idsse,gradientsports", help="comma-separated providers"),
+        Param("carrier_coverage_min", float, 0.6, help="a provider is analysed when its carrier coverage reaches this"),
+        Param("seed", int, 0),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            reduce=_reduce,
+            # What determines an opportunity row: the builder and the model metadata whose confounders
+            # it joins, plus the frame cap the spell state machine sees. `--carrier-coverage-min` and `--seed`
+            # are consumed by the ANALYSIS (the report stage).
+            # The selection joins the token too: the stage's reduce (every unit's opportunities) is reused
+            # whenever the token matches, so a run over other matches must not share it.
+            params=("providers", "max_per_provider", "tracking_limit"),
+            declare=lambda params: {"build_opportunities": "v1", "model_metadata": _load_model_metadata()},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider", "carrier_coverage_min", "seed", "tracking_limit"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

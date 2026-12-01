@@ -97,3 +97,32 @@ repo under `load_refused`, not raised, so one bad repo cannot hide every other r
 Measured 2026-10-02: `ghost-gk-sweeper-v1` and `ghost-gk-sweeper-position-only-v1` (Hub
 `training_commit` `adafb72`, pre-ADR-089) are refused on chirality; the post-release mirror republish
 replaces them.
+
+## Amendment (4.144.0, PR-S209, refit spec 5.11): the publish to a release tag and the pins (O47, O50)
+
+Status stays **Accepted**. Before this amendment every publish wrote `main` of a Hub repository, and `from_hub`
+loaded the newest revision. A refit therefore changed the model under every installed release that loads from the
+Hub. From 4.144.0 each release loads its own pinned revision, and `main` keeps the bundle that older releases load.
+
+- **A required release revision.** `publish_model_with_card`, `upload_model_only` (with its leak guard) and
+  `publish_card_only` take a required `revision`, create that branch when absent and write it. Each refuses `main`
+  of a registered repository (`refuse_main`). The five publish scripts take a required `--tag`; their read-back
+  reads the tag. The campaign's `publish --tag` passes it through.
+- **The campaign verifies at the tag.** `adopt.post_verify` reads every file at the tag (the file list, `SHA256SUMS`,
+  `README.md`, the `from_hub(repo, revision=tag)` round trip, the job-loader snapshot) and checks that `main`'s
+  commit did not move. Before any write, a public publish compares each bundle's `SHA256SUMS` digest with the release
+  pin of the checked-out commit and refuses a difference (B RF4-SPEC-27). `bootstrap_observed` reads each pinned
+  repository at its pin.
+- **The pins.** Each module with a `from_hub` (`_xshot_occurrence`, `_xcross_attempt`, `_ghost_gk`,
+  `_ghost_outfield`) has `_HUB_PINS`: repository to `HubPin(revision, sums_sha256)`, for the nine repositories with a
+  `hub_class`. `from_hub(repo_id)` takes the pin and checks the digest of the LF-normalized `SHA256SUMS`
+  (`IntegrityError` on a difference). An explicit `revision=` loads that revision with no digest check. A repository
+  outside the table loads as before. `xsuccess-v1` has no `from_hub` and no pin.
+- **Checks.** `validate_hub_variants` reads each pinned repository at its pin (the mirror gate compares the pinned
+  revision with the wheel bundle). `validate_hub_variants --pins` checks, with network access, that each pin
+  resolves and each digest matches (all nine held on 2026-11-22, the pins of commit 1: each repository's `main`
+  commit and its bundle digest). The release commit sets the pins to the release tags (W8 Task 8.9).
+
+Tests: `tests/tracking/test_hub_pins.py`, `tests/scripts/test_hub_publish_guard.py`,
+`tests/scripts/test_publish_model_card.py`, `tests/scripts/hf_jobs/test_publish_verify.py`,
+`tests/scripts/test_hub_variants_driver.py`. The operator steps are in `docs/howto/hf-jobs-training.md` (step 11).

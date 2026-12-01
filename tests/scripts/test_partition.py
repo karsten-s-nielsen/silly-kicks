@@ -373,15 +373,12 @@ def test_every_worker_manifest_aggregator_records_its_partition_keys():
 
     population = _worker_manifest_aggregators()
     # Anti-rot: the derivation must find the producers it exists for (a broken glob would pass vacuously).
-    assert population == {
-        "build_gkdv_arm_values.py",
-        "build_layer2_spells.py",
-        "build_tf19_instrument_responsiveness.py",
-        "build_tf60_layer3_arm_values.py",
-        "measure_f1b_feature_delta.py",
-        "validate_das_native_parity.py",
-        "validate_xshot_causal.py",
-    }
+    # A producer moved to an ADR-128 pipeline (refit 4.144.0: build_layer2_spells, validate_xshot_causal,
+    # build_gkdv_arm_values, build_tf60_layer3_arm_values, build_tf19_instrument_responsiveness,
+    # validate_das_native_parity, and the last one, measure_f1b_feature_delta: owner ruling 17) writes no per-worker
+    # manifest -- the executor shards the units and one report unit reads every unit -- and leaves. None is left: a
+    # new legacy producer enters the population and must record its partition keys.
+    assert population == set()
     root = pathlib.Path(__file__).resolve().parents[2] / "scripts"
     missing = sorted(n for n in population if "**partition_keys(res)" not in (root / n).read_text(encoding="utf-8"))
     assert not missing, f"worker manifests without partition_keys: {missing}"
@@ -408,3 +405,68 @@ def test_a_failed_key_completed_by_ANOTHER_worker_is_not_an_overlap(tmp_path):
     _write(tmp_path, "w1", {"n_matches": 1, **mod.partition_keys(w1)})
     _write(tmp_path, "w0", {"n_matches": 1, **mod.partition_keys(w0)})
     assert mod.aggregate_manifests(tmp_path, defaults=("n_matches",))["n_matches"] == 2
+
+
+def test_pipeline_manifest_fields_are_the_for_each_manifest_of_one_run(tmp_path):
+    """The `CorpusPassResult.manifest()` fields of an ADR-128 ItemStage run (refit 4.144.0): the stage's generation,
+    its unit counts and the unrecorded counter sidecars -- one source for every moved driver's manifest."""
+    import pandas as pd
+
+    from scripts._stages import ItemStage, Param, Pipeline, Stage
+    from tests.scripts._stage_harness import run_in_process
+
+    seen: dict = {}
+
+    def report(_key, ctx):
+        seen.update(mod.pipeline_manifest_fields(ctx, "units"))
+        return {}
+
+    pipeline = Pipeline(
+        name="manifest_probe",
+        module="tests.scripts.test_partition",
+        params=(Param("n", int, 3),),
+        stages=(
+            ItemStage(name="units", refs=lambda ctx: list(range(ctx.params["n"])), key=str, load=lambda r, ctx: r,
+                      work=lambda item, ctx: pd.DataFrame({"x": [item]}), counters=lambda item, frame: {"n": 1},
+                      reduce=lambda r, ctx: None),
+            Stage(name="report", units=lambda ctx: ["only"], work=report, needs=("units",),
+                  reduce=lambda r, ctx: r["only"]),
+        ),
+    )  # fmt: skip
+    ctx = run_in_process(pipeline, [], store=tmp_path / "store", data_root=tmp_path)
+    assert seen == {
+        "generation": ctx.tokens["units"],
+        "n_attempted": 3,
+        "n_failed": 0,
+        "n_counters_unrecorded": 0,
+        "n_excluded": 0,
+    }
+
+
+def test_a_stage_without_counters_records_no_missing_sidecar(tmp_path):
+    """A stage that declares no counters writes no sidecar, so none is MISSING: `n_counters_unrecorded` is 0 (the
+    for_each manifest's value for a pass without counters), not the unit count."""
+    import pandas as pd
+
+    from scripts._stages import ItemStage, Param, Pipeline, Stage
+    from tests.scripts._stage_harness import run_in_process
+
+    seen: dict = {}
+
+    def report(_key, ctx):
+        seen.update(mod.pipeline_manifest_fields(ctx, "units"))
+        return {}
+
+    pipeline = Pipeline(
+        name="manifest_probe_no_counters",
+        module="tests.scripts.test_partition",
+        params=(Param("n", int, 2),),
+        stages=(
+            ItemStage(name="units", refs=lambda ctx: list(range(ctx.params["n"])), key=str, load=lambda r, ctx: r,
+                      work=lambda item, ctx: pd.DataFrame({"x": [item]}), reduce=lambda r, ctx: None),
+            Stage(name="report", units=lambda ctx: ["only"], work=report, needs=("units",),
+                  reduce=lambda r, ctx: r["only"]),
+        ),
+    )  # fmt: skip
+    run_in_process(pipeline, [], store=tmp_path / "store", data_root=tmp_path)
+    assert seen["n_attempted"] == 2 and seen["n_counters_unrecorded"] == 0

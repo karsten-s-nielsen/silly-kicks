@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import _SHOT_TYPE_IDS
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
 
 from ._chaining import recovery_after_pass, resulting_shot_in_possession, with_possessions
@@ -164,6 +165,13 @@ def _is_true(val) -> bool:
     return bool(val)
 
 
+def _is_shot(ctx: RuleContext) -> bool:
+    """The three shot rules apply to the library's shot class only (``shot``, ``shot_penalty``, ``shot_freekick``; the
+    goal rule's ``_SHOT_TYPE_IDS``). Up to 4.145.0 they read only the result, so every successful action fired the
+    on-target rule (owner ruling 2026-11-21)."""
+    return ctx.action["type_id"] in _SHOT_TYPE_IDS
+
+
 def _is_blocked(ctx: RuleContext) -> bool:
     return _is_true(ctx.action.get(ctx.blocked_column, pd.NA))
 
@@ -229,7 +237,7 @@ def _shot_credit(ctx: RuleContext, *, rule: str, sign: float, mode: str) -> list
 
 # --- shot rules (mutually-exclusive partition of shot outcomes) ---
 def rule_pressure_on_missed_shot(ctx: RuleContext) -> list[CreditRow]:
-    if _is_blocked(ctx):
+    if not _is_shot(ctx) or _is_blocked(ctx):
         return []
     if _on_target_state(ctx) is not False:  # fires ONLY when definitively OFF-target
         return []
@@ -237,7 +245,7 @@ def rule_pressure_on_missed_shot(ctx: RuleContext) -> list[CreditRow]:
 
 
 def rule_failed_pressure_shot_on_target(ctx: RuleContext) -> list[CreditRow]:
-    if _is_blocked(ctx):
+    if not _is_shot(ctx) or _is_blocked(ctx):
         return []
     if _on_target_state(ctx) is not True:  # fires ONLY when definitively ON-target
         return []
@@ -245,7 +253,7 @@ def rule_failed_pressure_shot_on_target(ctx: RuleContext) -> list[CreditRow]:
 
 
 def rule_shot_block(ctx: RuleContext) -> list[CreditRow]:
-    if not _is_blocked(ctx):
+    if not _is_shot(ctx) or not _is_blocked(ctx):
         return []
     # Item 2: credit the defender in the shot->goal lane (geometry lives in _resolution).
     return _shot_credit(ctx, rule=RULE_SHOT_BLOCK, sign=+1.0, mode="lane_blocker")

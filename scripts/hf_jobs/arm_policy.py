@@ -21,7 +21,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from scripts._corpus import HELD_OUT_PROBE, PUBLICLY_OBTAINABLE, in_registry, unit_identity
+from scripts._corpus import (
+    HELD_OUT_PROBE,
+    PUBLICLY_OBTAINABLE,
+    artifact_label,
+    assert_public_corpus,
+    in_registry,
+    unit_identity,
+)
 
 #: The arms a visibility-gated trainer can receive, in ship order (ADR-132: `full` is retired for new artifacts).
 ARM_ORDER = ("public", "sc_extended")
@@ -119,6 +126,35 @@ def public_ids(units: Sequence[Mapping[str, str]]) -> list[list[str]] | None:
     public = set(compute_arms(units)["arms"].get("public", []))
     pairs = sorted([list(unit_identity(u)) for u in units if _injob_key(u) in public])
     return pairs or None
+
+
+def corpus_label(
+    units: Sequence[Mapping[str, str]],
+    *,
+    providers: Sequence[str],
+    match_ids: Mapping[str, Sequence[str]] | None = None,
+    max_per_provider: int | None = None,
+) -> str:
+    """The corpus-visibility (provenance) label of a run over a staged corpus (ADR-038, ADR-132), computed here, off
+    HF, and given to the job as ``--corpus-visibility`` (ADR-123 Amendment B, owner ruling 74).
+
+    The run's units are the job's own selection of the lock's staged units (`_driver_sources.select_matches`: its
+    providers, its pinned match ids, the first ``max_per_provider`` per provider in stem order). The label is
+    ``public`` iff every selected unit is publicly obtainable (``PUBLICLY_OBTAINABLE``; fail-closed: an unregistered
+    unit is not), never from the provider name. Each unit's licensing ``visibility`` is the one its staging kept from
+    the pining manifest (``private`` when none); a unit may claim ``public`` there only if it is raw-redistributable
+    (``assert_public_corpus`` refuses otherwise). The job can drop a selected unit (a staged exclusion, its preflight)
+    but never add one, so this label is the label of the units it used or a more restricted one, never an unearned
+    ``public``."""
+    from scripts._driver_sources import select_matches
+
+    ordered = sorted(units, key=lambda u: u["stem"])
+    keys = [(u["stem"].partition("__")[0], u["stem"].partition("__")[2]) for u in ordered]
+    keep = select_matches(keys, providers=providers, match_ids=match_ids, max_per_provider=max_per_provider)
+    chosen = [ordered[i] for i in keep]
+    assert_public_corpus({unit_identity(u): str(u.get("visibility") or "private") for u in chosen})
+    obtainable = bool(chosen) and all(in_registry(PUBLICLY_OBTAINABLE, *unit_identity(u)) for u in chosen)
+    return artifact_label(all_obtainable=obtainable)
 
 
 def restrict_arms(payload: Mapping, arms: Sequence[str], units: Sequence[Mapping[str, str]]) -> dict:

@@ -397,7 +397,8 @@ def audited_surface() -> set[str]:
     The ADR-077 FOV-observability cycle EXTENDS the exact same opt-in companion pattern to seven more
     aggregators (``add_pressure_on_actor`` / ``add_packing`` / ``add_defensive_line`` /
     ``add_team_shape`` / ``add_player_influence`` / ``add_xt_gk`` / ``add_defensive_credit`` -- eight
-    companioned total, joining ``add_action_context``'s ADR-062 companions), routed
+    companioned total, joining ``add_action_context``'s ADR-062 companions; owner rulings 137/138 of the 4.144.0
+    refit add ``add_shape_graph`` / ``add_line_break`` / ``add_off_ball_context``, eleven in total), routed
     through the single ``tracking._fov_registry`` engine, plus the ``validate_fov`` / ``FovDiagnosis``
     frame-set diagnostic. Every one of those companions is gated on the SAME ``visible_area is not
     None`` opt-in the ``generic`` adapter never supplies, so they are outside this surface for the

@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--out",
+    "{out}/velocity_audit.json",
+    "--tests-root",
+    "{data}/audit_tree/tests"
+  ],
+  "entry_point": "scripts.audit_velocity_fixtures",
+  "entry_point_sha256": "158f03d10f20e96cbe4a35e83f4198e8f555af8e8730b12dca55af78505fa142",
+  "files": {
+    "counts.json": "47a8ff887b8a58fc3654005017c737e43b4fb5efe92eda78c2845381f2622e6b",
+    "velocity_audit.json": "0efaaa75e721e330ac81b430f7f34069c46cd43bd289ca38cecb2f0fd8cfeeea"
+  },
+  "fixture": "audit_velocity_fixtures",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

@@ -13,18 +13,22 @@ measures event-feed misalignment, not detector quality. Instead it reports, loss
 
 Dense-optical providers first (idsse = public Sportec/IDSSE, gradientsports); SkillCorner broadcast
 contributes the unresolved rate. No accuracy threshold -- numbers are REPORTED to a memo, never a gate
-(spec sec. 8, amended). Loads via the pining loader; requires PINING_FOR_THE_DATA_TOKEN for the corpus.
+(spec sec. 8, amended).
+
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per match (its
+long rows and its tallies), then ``metrics.json`` and ``report.md``. Usage, on HF or locally:
+  python -m scripts.measure_ball_contact_validation --dataset tracking_corpus \
+      [--providers idsse,gradientsports,skillcorner] --run-all --out <DIR>
 """
 
 from __future__ import annotations
 
-import argparse
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking import BallContactParams, detect_ball_contacts
 
@@ -166,62 +170,56 @@ def _aggregate(long: pd.DataFrame, counters: dict, *, n_matches: int, providers,
     }
 
 
-def run(out, *, providers=None, match_ids=None, provenance=None, cache_dir=None, source=None) -> dict:
-    """Validate ball-contact detection and write the memo. ``source=(refs, load)`` injects a loader
-    for tests (no network). ``run`` is called directly by tests; enforcement lives in ``main``."""
-    from scripts._driver import for_each, read_shards
-    from scripts._provenance import git_provenance
+#: The current unit's tallies: `_work` sets them and the ItemStage's counters read them for the same unit (units
+#: run one at a time in a worker, ADR-128).
+_META: dict = {}
 
-    prov_run = provenance or git_provenance()
-    provs = list(providers) if providers else list(_PROVIDERS)
 
-    if source is None:
-        from _loader_pining import pining_source, resolve_cache_dir
+def _providers(ctx) -> list[str]:
+    return [p for p in str(ctx.params["providers"]).split(",") if p]
 
-        refs, load = pining_source(provs, match_ids=match_ids, token=None, cache_dir=resolve_cache_dir(cache_dir))
-    else:
-        refs, load = source
 
-    _meta: dict = {}
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
 
-    def _work(item):
-        provider, _match_id, actions, frames, *_ = item
-        rows, tally = _evaluate_match(actions, frames)
-        _meta.clear()
-        _meta.update({"n_matches": 1})
-        _meta.update({f"{k}__{provider}": v for k, v in tally.items()})
-        _meta.update(dict(tally))
-        if not rows:
-            return None
-        df = pd.DataFrame(rows, columns=["kind", "value", "dv", "matched"])
-        df.insert(0, "provider", provider)
-        return df
+    return staged_source(ctx.data_root, ctx.params["dataset"], providers=_providers(ctx))[0]
 
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        counters=lambda _item, _frame: dict(_meta),
-        shard_root=Path(out) / "shards",
-        token_inputs={"tolerances_s": list(TOLERANCES_S), "detector": "rdp+velocity_break+dv", "geometry": "frame_ltr"},
-        tag="ball_contact",
-        label="match",
-    )
-    if res.failures:
-        raise RuntimeError(f"ball-contact validation failures: {res.failures}")
 
-    parts = read_shards(res)
-    long = (
-        pd.concat(parts, ignore_index=True)
-        if parts
-        else pd.DataFrame(columns=["provider", "kind", "value", "dv", "matched"])
-    )
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _work(item, ctx) -> pd.DataFrame | None:
+    rows, tally = _evaluate_match(item.actions, item.frames)
+    _META.clear()
+    _META.update({"n_matches": 1})
+    _META.update({f"{k}__{item.provider}": v for k, v in tally.items()})
+    _META.update(dict(tally))
+    if not rows:
+        return None
+    df = pd.DataFrame(rows, columns=["kind", "value", "dv", "matched"])
+    df.insert(0, "provider", item.provider)
+    return df
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    if not parts:
+        return pd.DataFrame(columns=["provider", "kind", "value", "dv", "matched"])
+    return pd.concat(parts, ignore_index=True)
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._stages import item_counters
+
+    counters, _unrecorded = item_counters(ctx, "matches")
     metrics = _aggregate(
-        long, dict(res.counters), n_matches=int(res.counters.get("n_matches", 0)), providers=provs, provenance=prov_run
-    )
-    _write(Path(out), metrics)
-    return metrics
+        ctx.upstream("matches"), counters, n_matches=int(counters.get("n_matches", 0)), providers=_providers(ctx),
+        provenance=ctx.prov,
+    )  # fmt: skip
+    return FileSet(_render(metrics))
 
 
 def _fmt_block(name: str, b: dict) -> list[str]:
@@ -239,9 +237,8 @@ def _fmt_block(name: str, b: dict) -> list[str]:
     ]
 
 
-def _write(out: Path, metrics: dict) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str), encoding="utf-8")
+def _render(metrics: dict) -> dict[str, bytes]:
+    """The memo's two files: ``metrics.json`` and ``report.md``."""
     per = metrics.get("per_provider", {})
     # SkillCorner is the primary production provider -> report it FIRST; others follow alphabetically.
     order = (["skillcorner"] if "skillcorner" in per else []) + sorted(p for p in per if p != "skillcorner")
@@ -271,32 +268,48 @@ def _write(out: Path, metrics: dict) -> None:
         "",
     ]
     lines += _fmt_block("overall (pooled)", metrics["overall"])
-    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {
+        "metrics.json": json.dumps(metrics, indent=2, default=str).encode("utf-8"),
+        "report.md": ("\n".join(lines) + "\n").encode("utf-8"),
+    }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="TF-79 ball-contact detection validation (reported-not-gated).")
-    parser.add_argument("--out", type=Path, required=True, help="output dir, e.g. docs/research/ball_contact_detection")
-    parser.add_argument("--providers", nargs="+", default=None, help=f"providers (default {_PROVIDERS})")
-    parser.add_argument("--match-ids-json", type=Path, default=None, help="optional JSON pin of provider -> [match_id]")
-    parser.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (provenance stamps it)")
-    args = parser.parse_args()
-
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    match_ids = json.loads(args.match_ids_json.read_text(encoding="utf-8")) if args.match_ids_json else None
-    metrics = run(
-        args.out,
-        providers=args.providers,
-        match_ids=match_ids,
-        provenance=require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty),
-    )
-    o = metrics["overall"]
-    print(
-        f"ball-contact: contacts/min={o['contact_rate_per_min']:.1f} "
-        f"unresolved={o['unresolved_rate']} offset_p50={o['signed_offset_s'].get('p50')}"
-    )
+PIPELINE = Pipeline(
+    name="measure_ball_contact_validation",
+    module="scripts.measure_ball_contact_validation",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, ",".join(_PROVIDERS), help="comma-separated providers"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, _frame: dict(_META),
+            reduce=_reduce,
+            params=("providers",),
+            declare=lambda params: {
+                "tolerances_s": list(TOLERANCES_S),
+                "detector": "rdp+velocity_break+dv",
+                "geometry": "frame_ltr",
+            },
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers",),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

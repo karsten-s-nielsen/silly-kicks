@@ -11,7 +11,7 @@ import pytest
 
 import scripts._stages as S
 from scripts._item_outcome import ItemExcluded
-from scripts._parallel_launch import RefusalError
+from scripts._resources import RefusalError
 from scripts._stages import LocalStore, Param, Pipeline, Stage, int_key, make_context, run_unit
 from scripts.hf_jobs import executor as E
 from tests.scripts._stage_harness import PROV

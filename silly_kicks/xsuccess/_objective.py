@@ -58,16 +58,10 @@ def _cv_splits(y, groups) -> list[tuple[np.ndarray, np.ndarray]]:
 
 def _fold_score(X, y, tr, te, params) -> tuple[float, float | None, float] | None:
     """One fold's (log-loss, PR-AUC or None for a one-class test fold, Brier); None for a one-class train fold."""
-    import xgboost as xgb
-    from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
+    from silly_kicks._fold_cache import prepare_fold, score_prepared_fold
 
-    if len(np.unique(y[tr])) < 2:
-        return None
-    clf = xgb.XGBClassifier(**_pinned(params))
-    clf.fit(X[tr], y[tr])
-    p = clf.predict_proba(X[te])[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
-    return float(log_loss(y[te], p, labels=[0, 1])), pr, float(brier_score_loss(y[te], p))
+    pf = prepare_fold(X, y, 0, tr, te)
+    return None if pf is None else score_prepared_fold(pf, _pinned(params))
 
 
 def _combine(scores) -> tuple[float, float, float]:

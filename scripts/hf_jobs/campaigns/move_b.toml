@@ -1,0 +1,152 @@
+# The HF move (refit 4.144.0; spec section 10): the moved entry points of group B of the spec's move appendix,
+# each an ADR-128 pipeline over its staged datasets. A check campaign: nothing is adopted or published from it; its
+# outputs are compared with the stage of record's by the cross-machine rule (refit spec section 9).
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/move_b.toml <command>
+
+[campaign]
+name = "move_b"
+mode = "rematerialize"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "penalty_wait_check"
+tier = "owner"
+variants = ["default"]
+# Its input is the sc_penalty_check table of the move_a3 run; the [[jobs.campaign_inputs]] entry (bucket, run key,
+# path, sha256) is added from that run's retrieved output before this campaign launches.
+
+[[jobs]]
+job = "_tf23b_g1_compare"
+tier = "owner"
+variants = ["default"]
+# No dataset: its inputs are the indexes (dump.json) of two _tf23b_g1_dump runs, the BASE run first, then the TREE
+# run; the two [[jobs.campaign_inputs]] entries (bucket, run key, path, sha256) are added from those runs' outputs
+# before this campaign launches.
+
+[[jobs]]
+job = "validate_cover_shadow_rq1"
+tier = "owner"
+variants = ["default"]
+# No dataset: its input is ONE build_rq_pass_scores run; the two [[jobs.campaign_inputs]] entries (that run's
+# pass_scores.parquet and manifest.json: bucket, run key, path, sha256) are added from that run's output before
+# this campaign launches. The corpus label comes from the registry (`_MOVED_BASE_ARGS`).
+
+[[jobs]]
+job = "validate_pass_risk_calibration"
+tier = "owner"
+variants = ["default"]
+# No dataset: its input is ONE build_rq_pass_scores run; the two [[jobs.campaign_inputs]] entries (that run's
+# pass_scores.parquet and manifest.json: bucket, run key, path, sha256) are added from that run's output before
+# this campaign launches. The corpus label comes from the registry (`_MOVED_BASE_ARGS`).
+
+[[jobs]]
+job = "audit_velocity_fixtures"
+tier = "owner"
+variants = ["default"]
+# No dataset and no campaign input: it audits the tests of the job's own checkout.
+
+[[jobs]]
+job = "tf60_construct_validity_anchor"
+tier = "owner"
+variants = ["default"]
+# No dataset: its input is ONE build_tf60_layer3_arm_values run; the two [[jobs.campaign_inputs]] entries (that
+# run's layer3_arm_values.parquet and layer3_arm_values_manifest.json) are added from that run's output before
+# this campaign launches.
+
+[[jobs]]
+job = "measure_box_constant_delta"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "tf60_predictive_validity"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+probe_dataset = "events_corpus"
+# Its arm values are ONE build_tf60_layer3_arm_values run; the two [[jobs.campaign_inputs]] entries (that run's
+# layer3_arm_values.parquet and layer3_arm_values_manifest.json) are added from that run's output before this
+# campaign launches. Its `--providers` are those of that run.
+
+# A Stage-B ghost-GK prod probe (owner ruling 25): its input is the private dataset ghost_gk_full (the legacy FULL
+# ghost_gk_v1 artifact, staged under the owner's gate before the launch).
+[[jobs]]
+job = "12_prod_probe1"
+tier = "owner"
+dataset = "ghost_gk_full"
+variants = ["default"]
+
+# A Stage-B ghost-GK prod probe (owner ruling 25): its input is the private dataset ghost_gk_full (the legacy FULL
+# ghost_gk_v1 artifact, staged under the owner's gate before the launch).
+[[jobs]]
+job = "12_prod_probe2"
+tier = "owner"
+dataset = "ghost_gk_full"
+variants = ["default"]
+
+# A Stage-B ghost-GK prod probe (owner ruling 25): its input is the private dataset ghost_gk_full (the legacy FULL
+# ghost_gk_v1 artifact, staged under the owner's gate before the launch).
+[[jobs]]
+job = "12_prod_probe4"
+tier = "owner"
+dataset = "ghost_gk_full"
+variants = ["default"]
+
+# A Stage-B ghost-GK prod probe (owner ruling 25): its input is the private dataset ghost_gk_full (the legacy FULL
+# ghost_gk_v1 artifact, staged under the owner's gate before the launch).
+[[jobs]]
+job = "12_prod_probe5"
+tier = "owner"
+dataset = "ghost_gk_full"
+variants = ["default"]
+
+[[jobs]]
+job = "check_stage1_argmax"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "measure_f1b_feature_delta"
+tier = "owner"
+# owner ruling 17: the 7 public idsse matches of the raw files, built with float64 frame storage in the job
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "measure_covariate_invariance"
+tier = "owner"
+variants = ["default"]
+# No dataset: the committed slim fixtures and the tree of the baseline commit (git archive, fetched by SHA).
+args = ["--baseline-commit", "ebc5dabec26a6e7c2bdbd39de0cc860524b90d9b"]
+
+# The xT-GK entry points on the library xG (refit 4.144.0; the library xG spec, section 5.6): no dataset; each reads
+# ONE build_xtgk_cohort run. The [[jobs.campaign_inputs]] entries (bucket, run key, path, sha256: each run's cohort.parquet and
+# manifest.json) are added from those runs' retrieved outputs before this campaign launches.
+
+[[jobs]]
+job = "validate_xtgk_v2"
+tier = "owner"
+variants = ["default"]
+
+[[jobs]]
+job = "xtgk_v2_kappa_sweep"
+tier = "owner"
+variants = ["default"]
+
+[[jobs]]
+job = "xtgk_v2_keeper_discrimination"
+tier = "owner"
+variants = ["default"]

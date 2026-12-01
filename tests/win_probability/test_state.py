@@ -133,3 +133,36 @@ def test_state_golden_snapshot():
     )
     got = st[["action_id", "score_diff", "own_score", "opp_score"]]
     pd.testing.assert_frame_equal(got, exp, check_dtype=False)
+
+
+# ---- a shoot-out row (period 5) is no part of the match; it holds the end state --------------------------
+
+
+def _with_shootout() -> pd.DataFrame:
+    base = _actions()
+    shootout = pd.DataFrame(
+        {
+            "game_id": ["g1"] * 3,
+            "action_id": [5, 6, 7],
+            "period_id": [5, 5, 5],
+            "team_id": ["B", "A", "B"],
+            "time_seconds": [1.0, 2.0, 3.0],
+            "type_id": [C.actiontype_id["shot_penalty"], C.actiontype_id["shot_penalty"], FOUL],
+            "result_id": [SUCC, FAIL, RED],
+        }
+    )
+    return pd.concat([base, shootout], ignore_index=True)
+
+
+def test_a_shootout_row_holds_the_end_state():
+    s = derive_match_states(_with_shootout(), games=_GAMES, params=_P)
+    plain = derive_match_states(_actions(), games=_GAMES, params=_P)
+    p5 = s[s["period_id"] == 5]
+    assert (p5["minutes_remaining"] == 0.0).all()
+    final_min = float(plain["absolute_minute"].iloc[-1] + plain["minutes_remaining"].iloc[-1])
+    assert np.allclose(p5["absolute_minute"].to_numpy(), final_min)
+    # the end score is A 1-0; the shoot-out penalty of B moves no score, and the red card in it is no card
+    a_rows, b_rows = p5[p5["team_id"] == "A"], p5[p5["team_id"] == "B"]
+    assert (a_rows["score_diff"] == 1).all() and (b_rows["score_diff"] == -1).all()
+    assert (p5["man_advantage"] == 0).all()
+    pd.testing.assert_frame_equal(s[s["period_id"] != 5].reset_index(drop=True), plain.reset_index(drop=True))
