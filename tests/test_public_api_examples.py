@@ -167,6 +167,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/vaep/hybrid.py",
     "silly_kicks/vaep/adjusted.py",
     "silly_kicks/xsuccess/_model.py",
+    "silly_kicks/xsuccess/_training.py",
     "silly_kicks/atomic/vaep/base.py",
     "silly_kicks/xthreat/_grid.py",
     "silly_kicks/xthreat/_model.py",
@@ -373,6 +374,7 @@ _PUBLIC_MODULE_FILES = (
     # Brand-new public module -- documented on creation (every public symbol carries a real
     # Examples section), not deferred.
     "silly_kicks/expected_passing/_model.py",
+    "silly_kicks/expected_passing/_training.py",
     # territorial_defense (TF-54b): DEMOTED to experimental (ADR-090 construct-validity: instrument_void),
     # so _config/_report/_compute no longer DEFINE a public surface (the package __all__ is now empty) --
     # they are retained as private modules for the replacement-ghost redesign and carry no public-API-example
@@ -416,6 +418,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/match_outcome/_compute.py",
     "silly_kicks/match_outcome/_pmf.py",
     "silly_kicks/match_outcome/_dependence.py",
+    "silly_kicks/match_outcome/_training.py",
     # win_probability (TF-63): the modules that DEFINE its public surface -- WinProbabilityParams
     # (_config), WinProbabilityReport (_report), compute_win_probability + goal_leverage (_compute),
     # WinProbabilityModel + WinProbabilityIntegrityError (_model) -- re-exported via the package __all__.
@@ -426,6 +429,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/win_probability/_report.py",
     "silly_kicks/win_probability/_compute.py",
     "silly_kicks/win_probability/_model.py",
+    "silly_kicks/win_probability/_training.py",
     # TF-63 xImpact combiner: vaep/ximpact.py is a dotted-path public module (P2) defining
     # ximpact_values, called by VAEP.rate_ximpact. Documented on creation (runnable doctest).
     "silly_kicks/vaep/ximpact.py",
@@ -797,9 +801,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     ),
     "silly_kicks/tracking/_xshot_occurrence.py::prepare_xshot_training_data": (
         "The shared train==serve entry point, with the alive-ball and attacking-third domain filter."
-    ),
-    "silly_kicks/tracking/_xshot_occurrence.py::subsample_negatives": (
-        "Train-only deterministic negative subsampling, kept out of the shared prepare path on purpose."
     ),
     "silly_kicks/tracking/_xshot_occurrence.py::XShotOccurrenceModel": (
         "Deterministic-XGBoost shot-occurrence classifier, served from a pickle-free booster JSON."

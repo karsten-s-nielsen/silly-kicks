@@ -19,21 +19,17 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 from ruthless.result import Candidate, Metrics
-from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
-from sklearn.model_selection import StratifiedGroupKFold
 
-from silly_kicks.tracking._xcross_attempt import _pinned_params
-from silly_kicks.tracking._xshot_occurrence import subsample_negatives
-
-# scale_pos_weight deliberately EXCLUDED (PR-S80 lesson): xCross is consumed as a calibrated
-# P(cross), so we keep log-loss (a proper score) and do NOT reweight.
-_SEARCH_KEYS = (
-    "n_estimators",
-    "max_depth",
-    "learning_rate",
-    "min_child_weight",
-    "reg_lambda",
+# These live in _two_arm_training (the one home of both objectives' folds); the names marked F401 stay bound
+# here for the TwoArmTraining fields and the tests.
+from silly_kicks.tracking._two_arm_training import (
+    _SEARCH_KEYS,
+    _cv_logloss,
+    _pinned_params,  # noqa: F401
 )
+from silly_kicks.tracking._two_arm_training import _combine_folds as combine_folds
+from silly_kicks.tracking._two_arm_training import _cv_fold_plan as cv_fold_plan  # noqa: F401
+from silly_kicks.tracking._two_arm_training import _eval_fold as eval_fold  # noqa: F401
 
 
 @dataclasses.dataclass
@@ -41,92 +37,6 @@ class _Invariant:
     X: pd.DataFrame
     y: np.ndarray
     groups: np.ndarray
-
-
-def cv_fold_plan(y, groups) -> list[tuple[int, np.ndarray, np.ndarray]]:
-    """The seeded StratifiedGroupKFold split `_cv_logloss` uses -- single-sourced so a fold-parallel
-    evaluation (ADR-128 ruling 4) and the serial one walk the SAME folds.
-
-    ``StratifiedGroupKFold.split`` reads ``X`` only for its length, so a zeros column stands in for it.
-    """
-    # game_id dtype is provider-asymmetric (kloppy str vs Gradient Sports int); a mixed cross-provider
-    # groups array breaks np.unique/StratifiedGroupKFold's sort, so groups are normalised to str.
-    groups = np.asarray(groups).astype(str)
-    n_splits = min(5, len(np.unique(groups)))
-    if n_splits < 2:
-        n_splits = 2
-    gkf = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=42)
-    y = np.asarray(y)
-    return [(i, tr, te) for i, (tr, te) in enumerate(gkf.split(np.zeros((len(y), 1)), y, groups))]
-
-
-def eval_fold(
-    X: pd.DataFrame,
-    y: np.ndarray,
-    fold_i: int,
-    tr: np.ndarray,
-    te: np.ndarray,
-    params: dict,
-    *,
-    negative_subsample: float | None = None,
-    subsample_seed: int = 42,
-) -> tuple[float, float | None, float] | None:
-    """One fold of `_cv_logloss`: ``(log_loss, pr_auc | None, brier)``, or None for a skipped fold.
-
-    ``negative_subsample`` thins negatives in the TRAIN fold only (``subsample_seed + fold_i``); the
-    held-out fold ``te`` is never subsampled.
-    """
-    import xgboost as xgb
-
-    y = np.asarray(y)
-    if len(np.unique(y[tr])) < 2:
-        return None
-    Xtr, ytr = X.iloc[tr], y[tr]
-    if negative_subsample:  # TRAIN fold only; eval fold (te) is never subsampled
-        Xtr, ytr, _ = subsample_negatives(Xtr, ytr, ytr, fraction=negative_subsample, seed=subsample_seed + fold_i)
-        if len(np.unique(ytr)) < 2:
-            return None
-    clf = xgb.XGBClassifier(**_pinned_params(params))
-    clf.fit(Xtr.to_numpy(dtype=float), ytr)
-    p = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
-    return (float(log_loss(y[te], p, labels=[0, 1])), pr, float(brier_score_loss(y[te], p)))
-
-
-def combine_folds(results) -> tuple[float, float, float]:
-    """Means over the evaluated folds, in FOLD order (the caller passes them in fold order)."""
-    kept = [r for r in results if r is not None]
-    if not kept:
-        return float("inf"), float("nan"), float("nan")
-    prs = [r[1] for r in kept if r[1] is not None]
-    return (
-        float(np.mean([r[0] for r in kept])),
-        float(np.mean(prs)) if prs else float("nan"),
-        float(np.mean([r[2] for r in kept])),
-    )
-
-
-def _cv_logloss(
-    X: pd.DataFrame,
-    y: np.ndarray,
-    groups: np.ndarray,
-    params: dict,
-    *,
-    negative_subsample: float | None = None,
-    subsample_seed: int = 42,
-) -> tuple[float, float, float]:
-    """Label-stratified, match-grouped CV -> (mean log-loss, mean PR-AUC, mean Brier).
-
-    StratifiedGroupKFold keeps per-fold positive counts stable under a low base rate.
-    ``negative_subsample`` thins negatives in the TRAIN fold only (held-out fold never touched),
-    deterministic per fold so the cache-equivalence gate still holds.
-    """
-    return combine_folds(
-        [
-            eval_fold(X, y, i, tr, te, params, negative_subsample=negative_subsample, subsample_seed=subsample_seed)
-            for i, tr, te in cv_fold_plan(y, groups)
-        ]
-    )
 
 
 class XCrossAttemptObjective:

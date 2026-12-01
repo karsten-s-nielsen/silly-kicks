@@ -954,6 +954,8 @@ def _compute_possession_boundaries(
         possession (game change, period change, gap timeout, or team change
         without carve-out).
     """
+    from silly_kicks.id_compat import _is_one_type, ids_equal
+
     n = len(sorted_actions)
     if n == 0:
         return np.zeros(0, dtype=bool)
@@ -983,7 +985,11 @@ def _compute_possession_boundaries(
 
     period_change_within_game = (~game_change) & (period_id != prev_period)
     gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
-    team_change = (~game_change) & (team_id != prev_team)
+    # A team spelled two ways (366 and "366") is one team (ADR-019). Where an id is missing, the raw compare decides.
+    # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
+    one_type = _is_one_type(sorted_actions["team_id"])
+    same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()
+    team_change = (~game_change) & (team_id != prev_team) & ~same_team
 
     set_piece_ids = {spadlconfig.actiontype_id[name] for name in _SET_PIECE_RESTART_TYPE_NAMES}
     foul_id = spadlconfig.actiontype_id["foul"]
@@ -1029,6 +1035,8 @@ def _compute_possession_boundaries(
             same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
             within_time = (time_at_k - time_seconds) <= brief_window_seconds
             team_back = team_at_k == prev_team
+            if not one_type:
+                team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()
             match = boundary & same_game_period & within_time & team_back
 
             suppress_at_i |= match
@@ -1161,8 +1169,8 @@ def add_possessions(
     -------
     pd.DataFrame
         A copy of ``actions`` with an additional ``possession_id: int64``
-        column. The returned DataFrame is sorted by
-        ``(game_id, period_id, action_id)``.
+        column, in the sort order above; a game spelled two ways sorts by its
+        canonical key (ADR-019), so such a frame's games come in that key's order.
 
     Raises
     ------
@@ -1214,8 +1222,9 @@ def add_possessions(
             f"{sorted(invalid_defensive)}. Valid types: {sorted(spadlconfig.actiontype_id.keys())}"
         )
 
-    # Sort by canonical SPADL order. Stable sort preserves original-row order on ties.
-    sorted_actions = _sort_actions_chronological_or_action_id(actions)
+    # Sort by canonical SPADL order. Stable sort preserves original-row order on ties. A game spelled two ways is one
+    # game (ADR-019): the boundaries and the per-game count below run on its canonical key; each row keeps its spelling.
+    sorted_actions, own_spelling = _canonical_game_sort(actions)
 
     n = len(sorted_actions)
     if n == 0:
@@ -1239,7 +1248,7 @@ def add_possessions(
     ).astype(np.int64)
     sorted_actions = sorted_actions.drop(columns=["_new_possession"])
 
-    return sorted_actions
+    return own_spelling(sorted_actions)
 
 
 class BoundaryMetrics(TypedDict):
@@ -1702,6 +1711,23 @@ def _sort_actions_chronological_or_action_id(actions: pd.DataFrame) -> pd.DataFr
     stable, so co-timestamped rows keep their native adjacency.
     """
     return actions.iloc[_chronological_order(actions)].reset_index(drop=True)
+
+
+def _canonical_game_sort(actions: pd.DataFrame) -> tuple[pd.DataFrame, Callable[[pd.DataFrame], pd.DataFrame]]:
+    """`_sort_actions_chronological_or_action_id` for a consumer that groups by game, and the function that gives each
+    row of its result its own ``game_id`` spelling back. A game spelled two ways (7 and ``"7"``) is one game (ADR-019):
+    the sorted frame then carries the canonical key, so the caller's game boundaries and counts run on it, and the games
+    come in canonical-key order. Otherwise this is today's sort. A one-type column skips the canonical keys (speed)."""
+    from silly_kicks.id_compat import _is_one_type, canonical_id_series
+
+    raw = actions["game_id"]
+    cg = None if _is_one_type(raw) else canonical_id_series(raw)
+    if cg is None or cg.nunique() == raw.nunique():
+        return _sort_actions_chronological_or_action_id(actions), lambda frame: frame
+    keyed = actions.assign(game_id=cg.to_numpy(dtype=object, na_value=np.nan))  # NaN: a missing game as today
+    order = _chronological_order(keyed)
+    spelling = raw.iloc[order].reset_index(drop=True)
+    return keyed.iloc[order].reset_index(drop=True), lambda frame: frame.assign(game_id=spelling)
 
 
 def _chronological_order(actions: pd.DataFrame) -> np.ndarray:

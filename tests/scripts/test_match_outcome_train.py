@@ -81,6 +81,22 @@ def test_match_tuples_extracts_goals_and_xgs():
     assert ag == 0
 
 
+def test_match_tuples_two_spellings_of_one_team():
+    # The id fix (ADR-019): 366 and "366" are ONE team, so the match is kept, and both goals and the own goal count.
+    fx = make_actions(
+        [
+            {"team_id": "366", "type_id": SHOT, "xg": 0.4, "result_id": SUCCESS},
+            {"team_id": 366, "type_id": SHOT, "xg": 0.3, "result_id": SUCCESS},
+            {"team_id": 512, "type_id": SHOT, "xg": 0.2, "result_id": FAIL},
+            {"team_id": 512, "type_id": BAD_TOUCH, "result_id": OWNGOAL},
+        ]
+    )
+    tuples = _match_tuples(fx, "xg")
+    assert len(tuples) == 1  # base: three raw teams, the match is dropped
+    (hxg, axg, hg, ag) = tuples[0]
+    assert (sorted(hxg), list(axg), hg, ag) == ([0.3, 0.4], [0.2], 3, 0)
+
+
 def _patch_pipeline_corpus(monkeypatch, matches):
     """Redirect the open-data listing and loader the PIPELINE calls to a synthetic corpus (no network)."""
     import scripts._sb_open_data as sod
@@ -212,3 +228,12 @@ def test_reduce_over_shards_equals_in_memory_fit():
     assert abs(fit_rho(matches_from_shards(shards)) - fit_rho(in_memory)) < 1e-9
     # order-independent: a reversed shard order fits the same rho
     assert abs(fit_rho(matches_from_shards(list(reversed(shards)))) - fit_rho(in_memory)) < 1e-9
+
+
+def test_fit_rho_is_the_likelihood_maximum():
+    # The fitted rho is where the NLL is lowest on a 0.004 grid (a calculation that does not call fit_rho).
+    from silly_kicks.match_outcome._training import _nll
+
+    matches = _simulate(0.1, n=20)
+    grid = np.linspace(-0.5, 0.5, 251)
+    assert abs(fit_rho(matches) - grid[np.argmin([_nll(r, matches) for r in grid])]) < 0.003

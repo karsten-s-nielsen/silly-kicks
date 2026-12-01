@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import same_id
+from silly_kicks.id_compat import _id_keys, canonical_id, same_id
 
 from ._chain import outcome_table
 from ._config import WinProbabilityParams
@@ -49,11 +49,11 @@ class WinProbabilityIntegrityError(RuntimeError):
 
 
 def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
-    """Absolute-minute goal timeline per team (id-based, ADR-018 own-goal-by-result)."""
+    """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result)."""
     out: dict = {t: [] for t in teams}
     is_scored = (g["type_id"].isin(_SHOT_TYPE_IDS) & (g["result_id"] == _SUCCESS)).to_numpy()
     is_og = (g["result_id"] == _OWNGOAL).to_numpy()
-    team_col = g["team_id"].to_numpy()
+    team_col = _id_keys(g["team_id"]).to_numpy()
     periods = g["period_id"].to_numpy()
     times = g["time_seconds"].to_numpy()
     for i in range(len(g)):
@@ -71,7 +71,7 @@ def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
 def _team_red_minutes(g: pd.DataFrame, teams: list) -> dict:
     out: dict = {t: [] for t in teams}
     reds = ((g["type_id"] == _FOUL) & (g["result_id"] == _RED)).to_numpy()
-    team_col = g["team_id"].to_numpy()
+    team_col = _id_keys(g["team_id"]).to_numpy()
     periods = g["period_id"].to_numpy()
     times = g["time_seconds"].to_numpy()
     for i in range(len(g)):
@@ -82,16 +82,17 @@ def _team_red_minutes(g: pd.DataFrame, teams: list) -> dict:
 
 
 def _build_interval_training(actions, games, strength_column, params):
-    """Per-(match, minute-interval, team) rows: X (n,5), y (n,), groups (game ids for OOF)."""
+    """Per-(match, minute-interval, team) rows: X (n,5), y (n,), groups (canonical game ids for OOF, ADR-019)."""
     from ._state import _home_team_map
 
     home_map = _home_team_map(actions, games)
     rows_x: list[list[float]] = []
     rows_y: list[int] = []
     groups: list = []
-    for game_id, g in actions.groupby("game_id", sort=False):
+    for game_key, g in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
+        game_id = canonical_id(game_key)  # one match per canonical game id (ADR-019), whichever spelling comes first
         home_id = home_map.get(game_id)
-        teams = list(pd.unique(g["team_id"].dropna()))
+        teams = list(pd.unique(_id_keys(g["team_id"]).dropna()))
         if len(teams) != 2:
             continue
         goal_min = _team_goal_minutes(g, teams)
@@ -102,7 +103,7 @@ def _build_interval_training(actions, games, strength_column, params):
         strength = {t: 0.0 for t in teams}
         if strength_column is not None and strength_column in g.columns:
             for t in teams:
-                vals = g.loc[g["team_id"] == t, strength_column].dropna()
+                vals = g.loc[(_id_keys(g["team_id"]) == t).to_numpy(), strength_column].dropna()
                 strength[t] = float(vals.iloc[0]) if len(vals) else 0.0
         step = params.interval_minutes
         n_int = int(np.ceil(final_min / step))

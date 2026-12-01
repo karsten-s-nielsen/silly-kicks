@@ -15,14 +15,17 @@ from ._compute import compute_win_probability, goal_leverage
 from ._config import WinProbabilityParams
 from ._model import WinProbabilityIntegrityError, WinProbabilityModel
 from ._report import WinProbabilityReport
+from ._training import WIN_PROBABILITY_TRAINING, WinProbabilityTraining
 
 __all__ = [
     "WIN_PROBABILITY_COLUMNS",
     "WIN_PROBABILITY_KEYS",
+    "WIN_PROBABILITY_TRAINING",
     "WinProbabilityIntegrityError",
     "WinProbabilityModel",
     "WinProbabilityParams",
     "WinProbabilityReport",
+    "WinProbabilityTraining",
     "compute_win_probability",
     "goal_leverage",
 ]

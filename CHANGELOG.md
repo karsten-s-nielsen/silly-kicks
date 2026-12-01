@@ -5,6 +5,40 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.149.0] — 2026-11-30 — six trainers read a public training record; a team or a game spelled two ways is one (PR-S215)
+
+> **Why a minor release:** new public names (four training records, four `TwoArmTraining` members), a new call shape for
+> `XCROSS_TRAINING.gate_combine`, and an id spelled two ways counts once (see "Fixed").
+
+### Added
+
+- **The open-data training records** `XSuccessTraining`/`XSUCCESS_TRAINING`, `PassCompletionTraining`/
+  `PASS_COMPLETION_TRAINING`, `WinProbabilityTraining`/`WIN_PROBABILITY_TRAINING` and `MatchOutcomeDependenceTraining`/
+  `MATCH_OUTCOME_DEPENDENCE_TRAINING`: what each open-data trainer reads. These four, the two two-arm trainers and their
+  shared modules import no private library path. Artifacts, metrics, stage tokens, objective ids: byte-equal (toy runs).
+- **`TwoArmTraining.stoppage_side_columns`, `stoppage_block`, `cv_skill` and `stoppage_side_prefix`**: the two-arm
+  trainers' stoppage record and pooled skill.
+
+### Changed
+
+- **`XCROSS_TRAINING.gate_combine` takes `(folds, positive_rate)`** and returns the two base-rate keys, as xShot's does.
+
+### Fixed
+
+- **A team spelled two ways (366 and `"366"`) is one team** (ADR-019) in `derive_match_states`,
+  `compute_win_probability`, `goal_leverage`, `WinProbabilityModel.fit`, `compute_match_outcome` (both
+  `same_possession` modes), `add_possessions` (standard and atomic) and the win-probability and match-outcome
+  trainers. A player spelled two ways is one player for the second yellow. Before, two spellings counted as two.
+- **A game spelled two ways is one game** in `add_possessions` (standard and atomic), `derive_match_states` (so
+  `compute_win_probability` and `goal_leverage`) and `WinProbabilityModel.fit` (either spelling first; a game column
+  that mixes types across games fits too), and a `games` frame may spell a game id another way than the actions. Each
+  row keeps its spelling; the games of such a frame come in canonical-key order. `compute_match_outcome` still raises
+  `ValueError` (from `group_rows`) on a game spelled two ways, by design.
+- Speed (pandas 2.3.3), one-type ids, per 60,000 rows: `WinProbabilityModel.fit` up to +3.0 ms, `compute_match_outcome`
+  -2.1 to -7.2 ms, `add_possessions` up to +1.4 ms (atomic up to +2.9 ms); `derive_match_states` (+2.9 to +5.5 %) and
+  `compute_win_probability` (+2 to +4 %) stay slower. Mixed-type ids take the slow path in `add_possessions`: team ids
+  +1.1 to +1.3 ms per 1,500 rows and +88 to +96 ms per 199,500, game ids +0.6 to +0.8 ms and +38 to +47 ms.
+
 ## [4.148.0] — 2026-11-29 — xShot and xCross train through a public interface; the campaign tool runs a chosen set of jobs (PR-S214)
 
 > **Why a minor release:** four new public names in `silly_kicks.tracking` and a new campaign option (`--jobs`).

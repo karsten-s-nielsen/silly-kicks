@@ -3,6 +3,7 @@ ADR-132). Both trainers where it applies."""
 
 from __future__ import annotations
 
+import dataclasses
 import importlib
 import inspect
 import json
@@ -267,10 +268,21 @@ def test_assembled_acceptance_carries_the_size_gate(monkeypatch):
     fit = FileSet({"booster.json": b"x" * 10})
     up = {"select": sel, "fit": fit}
     monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
-    out = mod._assemble_work("only", SimpleNamespace(upstream=lambda name: up[name]))
+    ctx = SimpleNamespace(upstream=lambda name: up[name])
+    out = mod._assemble_work("only", ctx)
     metrics = json.loads(out.files["metrics.json"])
     assert metrics["acceptance"] == {
         **skill_gates(sel["candidates"]["public"]["metrics"]),
         "artifact_size_lt_5mb": True,
     }
     assert metrics["artifact_size_bytes"] == 10
+    # The model's extra metrics (xCross: the TF-19 block) enter metrics.json.
+    extra = dataclasses.replace(mod.SPEC, extra_metrics=lambda *_: {"extra_metrics": "in"})
+    assert json.loads(tat.assemble_work(extra, "only", ctx).files["metrics.json"]).get("extra_metrics") == "in"
+
+
+@pytest.mark.parametrize("module", TRAINERS)
+def test_extract_declares_the_region_filter_on(module):
+    # The extract token says the region filter is on; False would key a filtered shard as an unfiltered one.
+    spec = importlib.import_module(module).SPEC
+    assert tat.extract_declare(spec, {"feature_set": "faithful", "horizon_seconds": 5.0})[spec.region_flag] is True

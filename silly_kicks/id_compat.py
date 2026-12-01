@@ -169,6 +169,16 @@ def canonical_id_series(s: pd.Series) -> pd.Series:
     return out
 
 
+def _is_one_type(ids) -> bool:
+    """True when an id column holds one type: it cannot spell an id two ways (ADR-019), so its raw ids are its keys."""
+    return pd.api.types.infer_dtype(ids, skipna=True) in ("integer", "floating", "string", "empty")
+
+
+def _id_keys(ids: pd.Series) -> pd.Series:
+    """The keys to group and compare an id column by: its raw ids when it holds one type, else its canonical keys."""
+    return ids if _is_one_type(ids) else canonical_id_series(ids)
+
+
 def _directly_comparable(a_dtype, b_dtype) -> bool:
     """DTYPE-ONLY comparability: same numpy kind (Int64 nullable and int64 both report
     'i'), OR both object.

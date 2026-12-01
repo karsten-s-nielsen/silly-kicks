@@ -564,3 +564,16 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   `XCROSS_TRAINING`, type `TwoArmTraining`). The scripts keep the stages, the stores and the files; the model work
   (fit, score, compare) lives in the library. The interface reads the model class and the training-data function at
   call time and imports the objective modules (which need `ruthless`) only then.
+
+## Amendment (2026-11-30, refactor cycle 5): six trainers read a training record; the hook rule; one home for twins
+
+- The four open-data trainers read `XSUCCESS_TRAINING`, `PASS_COMPLETION_TRAINING`, `WIN_PROBABILITY_TRAINING` and
+  `MATCH_OUTCOME_DEPENDENCE_TRAINING`: one frozen record each, with module-level functions (so it pickles) and the
+  model class read at call time. These four, the two two-arm trainers and their shared modules import no private
+  library path, and no library module imports `scripts` (`tests/test_training_interfaces.py`).
+- **The hook rule:** a library engine that reports progress takes an `on_fold(k, n)` callback, and the trainer passes
+  its printer. The engine never prints and never imports `scripts`.
+- **One home for the twins:** the code that xShot and xCross kept as copies (the pinned parameters, the train-only
+  negative thinning, the objective folds) lives once in `silly_kicks/tracking/_two_arm_training.py`. The trainers share
+  their `cv`, `assemble` and extract `declare` code in `scripts/_two_arm_trainer.py`, and `XCROSS_TRAINING.gate_combine`
+  takes `(folds, positive_rate)`, as xShot's does. Stage tokens, objective ids and artifacts stay byte-equal (toy runs).

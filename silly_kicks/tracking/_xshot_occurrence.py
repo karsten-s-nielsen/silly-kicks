@@ -38,7 +38,13 @@ from silly_kicks.tracking._link_identity import (
 )
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
 from silly_kicks.tracking._stoppages import require_stoppage_state, training_frame_mask
-from silly_kicks.tracking._two_arm_training import TwoArmTraining, _gate_fold, _gate_fold_plan
+from silly_kicks.tracking._two_arm_training import (
+    TwoArmTraining,
+    _gate_fold,
+    _gate_fold_plan,
+    _pinned_params,
+    subsample_negatives,  # noqa: F401  (re-exported: silly_kicks.tracking and the tests import it here)
+)
 from silly_kicks.tracking._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -369,7 +375,6 @@ _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xshot-occurrence-position-only-v1"
 #: velocity-keyed auto-select (``variant_key_for_velocity``) still never routes to either.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
 _HUB_VARIANTS = frozenset(_HUB_REPOS)
-_INT_PARAMS = ("n_estimators", "max_depth", "min_child_weight")
 
 
 class IntegrityError(Exception):
@@ -418,32 +423,6 @@ def _feature_contract_block(feature_set: XShotFeatureSet = "faithful") -> dict:
         )
 
     return feature_contract(_vec, constants={"goal_width": GOAL_WIDTH})
-
-
-def _pinned_params(overrides: dict | None) -> dict:
-    """Deterministic XGBoost params (matches the calibration house standard).
-
-    Optuna FloatRange feeds floats; XGBoost wants ints for n_estimators/max_depth/
-    min_child_weight --- round those so the search space can be all-float.
-    """
-    base = {
-        "n_estimators": 100,
-        "max_depth": 4,
-        "learning_rate": 0.3,
-        "tree_method": "hist",
-        "n_jobs": 1,
-        "subsample": 1.0,
-        "colsample_bytree": 1.0,
-        "random_state": 42,
-        "eval_metric": "logloss",
-        "verbosity": 0,
-    }
-    if overrides:
-        base.update(overrides)
-    for k in _INT_PARAMS:
-        if base.get(k) is not None:
-            base[k] = round(float(base[k]))
-    return base
 
 
 class XShotOccurrenceModel:
@@ -954,42 +933,6 @@ def prepare_xshot_training_data(
     if return_keys:
         return features, labels, groups, pd.DataFrame(key_rows, columns=["game_id", "period_id", "frame_id"])
     return features, labels, groups
-
-
-def subsample_negatives(
-    features: pd.DataFrame,
-    labels: np.ndarray,
-    groups: np.ndarray,
-    *,
-    fraction: float,
-    seed: int = 42,
-) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
-    """Drop ``fraction`` of the negative-label rows (deterministic given ``seed``).
-
-    **TRAIN-ONLY.** Apply this to a *training* split for wall-clock/memory control on large
-    corpora. NEVER apply it to a held-out / evaluation fold: subsampling the eval set fakes its
-    class balance and distorts log-loss / PR-AUC / Brier *and* the ``positive_rate`` /
-    ``base_rate_brier`` baselines those gates compare against. ``positive`` rows are always kept.
-
-    Returns a new ``(features, labels, groups)`` with the negatives thinned; a no-op (returns the
-    inputs unchanged) when ``fraction`` is falsy/<=0 or there is nothing to drop.
-
-    Examples
-    --------
-    >>> # Xtr, ytr, gtr = subsample_negatives(Xtr, ytr, gtr, fraction=0.5, seed=0)  # TRAIN fold only
-    """
-    if not fraction or fraction <= 0.0:
-        return features, labels, groups
-    labels = np.asarray(labels)
-    neg_idx = np.flatnonzero(labels == 0)
-    n_drop = round(len(neg_idx) * float(fraction))
-    if n_drop <= 0:
-        return features, labels, groups
-    rng = np.random.default_rng(seed)
-    drop = rng.choice(neg_idx, size=n_drop, replace=False)
-    keep = np.ones(len(labels), dtype=bool)
-    keep[drop] = False
-    return features.iloc[keep].reset_index(drop=True), labels[keep], np.asarray(groups)[keep]
 
 
 def compute_xshot_occurrence(

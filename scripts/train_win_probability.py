@@ -36,13 +36,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
-
-_SHOT_IDS = [spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")]
-_SUCCESS = spadlconfig.result_id["success"]
-_OWNGOAL = spadlconfig.result_id["owngoal"]
+from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
 
 #: Columns one match's shard carries -- exactly what WinProbabilityModel.fit reads (via games +
 #: strength_column) plus match_date (chronology) + home_team_id + per-shot xg (strength).
@@ -90,128 +86,21 @@ def match_shard(actions: pd.DataFrame, home_team_id: int | str, match_date: str)
     return out.reset_index(drop=True)[_SHARD_COLUMNS]
 
 
-def _team_final_goals(g: pd.DataFrame) -> dict:
-    """Final id-based goal count per team for one match (scored shots + own goals credited to opp)."""
-    teams = list(pd.unique(g["team_id"].dropna()))
-    goals = {t: 0 for t in teams}
-    is_scored = g["type_id"].isin(_SHOT_IDS) & (g["result_id"] == _SUCCESS)
-    is_og = g["result_id"] == _OWNGOAL
-    tcol = g["team_id"].to_numpy()
-    sc = is_scored.to_numpy()
-    og = is_og.to_numpy()
-    for i in range(len(g)):
-        t = tcol[i]
-        if sc[i]:
-            goals[t] = goals.get(t, 0) + 1
-        elif og[i]:
-            opp = [x for x in teams if x != t]
-            if len(opp) == 1:
-                goals[opp[0]] = goals.get(opp[0], 0) + 1
-    return goals
-
-
-def chronological_strength(pooled: pd.DataFrame) -> dict:
-    """{(game_id, team_id): base_strength} = mean xG-supremacy over the team's STRICTLY-EARLIER matches.
-
-    Leakage-free by match_date (spec sec. 5.2): a match's strength uses only prior matches. Ties on date
-    keep insertion (manifest) order, still strictly-earlier-only within the running accumulator.
-    """
-    # per (game, team): xg_for, and the match_date; opponent's xg_for is xg_against.
-    per = []
-    for gid, g in pooled.groupby("game_id", sort=False):
-        teams = list(pd.unique(g["team_id"].dropna()))
-        date = str(g["match_date"].iloc[0])
-        shots = g[g["type_id"].isin(_SHOT_IDS)]
-        xg_for = {t: float(shots[shots["team_id"] == t]["xg"].fillna(0.0).sum()) for t in teams}
-        for t in teams:
-            opp = [x for x in teams if x != t]
-            xa = xg_for.get(opp[0], 0.0) if len(opp) == 1 else 0.0
-            per.append({"game_id": gid, "team_id": t, "date": date, "supremacy": xg_for.get(t, 0.0) - xa})
-    df = pd.DataFrame(per).sort_values(["date", "game_id"], kind="stable").reset_index(drop=True)
-    out: dict = {}
-    running: dict = {}  # team -> [sum, n] over strictly-earlier matches
-    # process in date order; within a date, all same-date matches see only strictly-earlier (prior dates)
-    for _date, block in df.groupby("date", sort=True):
-        for _, r in block.iterrows():
-            s, n = running.get(r["team_id"], (0.0, 0))
-            out[(r["game_id"], r["team_id"])] = s / n if n else 0.0
-        for _, r in block.iterrows():
-            s, n = running.get(r["team_id"], (0.0, 0))
-            running[r["team_id"]] = (s + float(r["supremacy"]), n + 1)
-    return out
-
-
-def _actual_win(pooled: pd.DataFrame) -> dict:
-    """{(game_id, team_id): 1.0 if team won the match else 0.0} (binary win-indicator for calibration)."""
-    out: dict = {}
-    for gid, g in pooled.groupby("game_id", sort=False):
-        goals = _team_final_goals(g)
-        teams = list(goals)
-        for t in teams:
-            opp = [x for x in teams if x != t]
-            og = goals.get(opp[0], 0) if len(opp) == 1 else 0
-            out[(gid, t)] = 1.0 if goals[t] > og else 0.0
-    return out
-
-
-def _attach_strength(pooled: pd.DataFrame, strength: dict) -> pd.DataFrame:
-    out = pooled.copy()
-    out["base_strength"] = [strength.get((gid, t), 0.0) for gid, t in zip(out["game_id"], out["team_id"], strict=False)]
-    return out
-
-
-def _games_frame(pooled: pd.DataFrame) -> pd.DataFrame:
-    rows = [
-        {"game_id": gid, "home_team_id": g["home_team_id"].iloc[0]} for gid, g in pooled.groupby("game_id", sort=False)
-    ]
-    return pd.DataFrame(rows)
+#: The names that tests and ``scripts/hf_jobs/headtohead.py`` read on this trainer are the library fields.
+_team_final_goals = WIN_PROBABILITY_TRAINING.final_goals
+chronological_strength = WIN_PROBABILITY_TRAINING.chronological_strength
+_attach_strength = WIN_PROBABILITY_TRAINING.attach_strength
+_games_frame = WIN_PROBABILITY_TRAINING.games_frame
 
 
 def calibration_metrics(pooled: pd.DataFrame, games: pd.DataFrame, params) -> dict:
-    """GroupKFold-by-match OOF calibration of the served per-action p_win vs the match win-indicator.
-
-    Returns ece, reliability_slope (OLS of win-indicator on p_win), brier, n_oof. base_strength is a
-    pre-match feature (leakage-free by DATE), so it is the SAME column in every fold -- only the GLM is
-    refit per fold.
-    """
-    from sklearn.model_selection import GroupKFold
-
-    from silly_kicks._calibration_metrics import ece
-    from silly_kicks.win_probability import WinProbabilityModel, compute_win_probability
-
-    win = _actual_win(pooled)
-    game_ids = pd.unique(pooled["game_id"])
-    groups = pooled["game_id"].to_numpy()
-    n_splits = min(5, len(game_ids))
-    if n_splits < 2:
-        return {"ece": float("nan"), "reliability_slope": float("nan"), "brier": float("nan"), "n_oof": 0}
-
+    """The library's out-of-fold calibration, with one progress line per fold."""
     from scripts._study_shared import print_fold
 
-    preds: list[float] = []
-    targets: list[float] = []
-    gkf = GroupKFold(n_splits=n_splits)
-    idx = np.arange(len(pooled))
     t0 = time.monotonic()
-    for k, (tr, te) in enumerate(gkf.split(idx, groups=groups), start=1):
-        train_games = set(pd.unique(pooled.iloc[tr]["game_id"]))
-        tr_pool = pooled[pooled["game_id"].isin(train_games)]
-        m = WinProbabilityModel(params=params).fit(tr_pool, games=games, strength_column="base_strength")
-        te_games = set(pd.unique(pooled.iloc[te]["game_id"]))
-        te_pool = pooled[pooled["game_id"].isin(te_games)]
-        samples, _ = compute_win_probability(te_pool, model=m, games=games, strength_column="base_strength")
-        s = samples.dropna(subset=["p_win"])
-        for gid, t, pw in zip(s["game_id"], s["team_id"], s["p_win"], strict=False):
-            preds.append(float(pw))
-            targets.append(win.get((gid, t), 0.0))
-        print_fold("win_probability", k, n_splits, t0)
-
-    p = np.asarray(preds)
-    y = np.asarray(targets)
-    if not len(p):
-        return {"ece": float("nan"), "reliability_slope": float("nan"), "brier": float("nan"), "n_oof": 0}
-    slope = float(np.polyfit(p, y, 1)[0]) if np.std(p) > 1e-9 else float("nan")
-    return {"ece": float(ece(y, p)), "reliability_slope": slope, "brier": float(np.mean((p - y) ** 2)), "n_oof": len(p)}
+    return WIN_PROBABILITY_TRAINING.calibration_metrics(
+        pooled, games, params, on_fold=lambda k, n: print_fold("win_probability", k, n, t0)
+    )
 
 
 def render_model_card(metrics: dict) -> str:
@@ -294,19 +183,8 @@ def _fit_work(key, ctx) -> FileSet:
 
     # corpus expected-goals gate inputs
     n_matches = int(pooled["game_id"].nunique())
-    total_goals = sum(sum(_team_final_goals(g).values()) for _, g in pooled.groupby("game_id", sort=False))
-    corpus_goals_per_match = total_goals / n_matches if n_matches else float("nan")
-    from silly_kicks.win_probability._chain import expected_total_goals
-
-    n_int = params.regulation_minutes // params.interval_minutes
-
-    def hz_home(d, mm):
-        return model._hazard(score_diff=d, minutes_remaining=mm, base_strength=0.0, home=True, man_advantage=0)
-
-    def hz_away(d, mm):
-        return model._hazard(score_diff=-d, minutes_remaining=mm, base_strength=0.0, home=False, man_advantage=0)
-
-    model_expected_goals = expected_total_goals(hz_home, hz_away, n_intervals=n_int, K=params.lattice_pad)
+    corpus_goals_per_match = WIN_PROBABILITY_TRAINING.corpus_goals_per_match(pooled)
+    model_expected_goals = WIN_PROBABILITY_TRAINING.model_expected_goals(model, params)
 
     prov = ctx.prov
     out = {

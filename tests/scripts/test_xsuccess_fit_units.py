@@ -223,3 +223,12 @@ def test_the_shape_test_detects_folds_from_the_finite_row_space(tmp_path, monkey
 
     monkeypatch.setattr(T, "_cv_splits", finite_row_space)
     assert T._fit_reduce(_unit_results(ctx), ctx).files != old.files
+
+
+def test_oof_brier_is_the_mean_squared_error():
+    # The out-of-fold Brier is the mean squared error over the finite predictions (sklearn's is the oracle).
+    from sklearn.metrics import brier_score_loss
+
+    y, oof = np.array([0, 1, 1, 0]), np.array([0.2, 0.9, 0.5, np.nan])
+    got = T._oof_metrics(pd.DataFrame({"type_id": [0, 0, 0, 0]}), y, oof)["brier"]
+    assert got == pytest.approx(brier_score_loss(y[:3], oof[:3]))

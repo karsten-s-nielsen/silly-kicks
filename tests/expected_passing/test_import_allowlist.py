@@ -1,7 +1,12 @@
 import ast
 import pathlib
 
-_ALLOWED_PREFIXES = ("silly_kicks.spadl", "silly_kicks.id_compat", "silly_kicks.expected_passing")
+_ALLOWED_PREFIXES = (
+    "silly_kicks.spadl",
+    "silly_kicks.id_compat",
+    "silly_kicks.expected_passing",
+    "silly_kicks._calibration_metrics",  # the one calibration home (A4), read by the training interface
+)
 _PKG = pathlib.Path(__file__).resolve().parents[2] / "silly_kicks" / "expected_passing"
 
 

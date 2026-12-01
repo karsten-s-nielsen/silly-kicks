@@ -10,6 +10,7 @@ import silly_kicks.spadl.config as C
 from scripts.train_win_probability import (
     _attach_strength,
     _games_frame,
+    _team_final_goals,
     calibration_metrics,
     chronological_strength,
     main,
@@ -26,6 +27,7 @@ SHOT = C.actiontype_id["shot"]
 PASS = C.actiontype_id["pass"]
 SUCC = C.result_id["success"]
 FAIL = C.result_id["fail"]
+OG = C.result_id["owngoal"]
 
 
 def test_module_imports_without_statsbombpy_and_main_is_argparse_guarded():
@@ -75,6 +77,33 @@ def test_strength_is_leakage_free_by_date():
     # would differ; m3's strength is the mean of m1,m2 and is identical, proving m3 uses only priors)
     assert s_lo[("m3", 1)] == s_hi[("m3", 1)]  # strength(m3) = mean(prior m1,m2) -> independent of m3's xg
     assert abs(s_lo[("m3", 1)] - 0.5) < 1e-12  # mean(+1, 0)
+
+
+def _two_spelling_pooled() -> pd.DataFrame:
+    """Team A is 366 in m1 and "366" in m2; in m2 it scores once under each spelling and team 512 scores an own goal."""
+    spec = [
+        ("m1", "2020-01-01", 366, SHOT, FAIL, 0.6),  # A supremacy in m1: 0.6 - 0.2
+        ("m1", "2020-01-01", 512, SHOT, FAIL, 0.2),
+        ("m2", "2020-01-02", "366", SHOT, SUCC, 0.4),
+        ("m2", "2020-01-02", 366, SHOT, SUCC, 0.3),
+        ("m2", "2020-01-02", 512, PASS, OG, float("nan")),
+    ]
+    cols = ("game_id", "match_date", "team_id", "type_id", "result_id", "xg")
+    return pd.DataFrame([dict(zip(cols, r, strict=True)) for r in spec]).assign(
+        period_id=1, player_id=None, time_seconds=10.0, home_team_id=366
+    )
+
+
+def test_two_spellings_of_one_team_are_one_team():
+    # The id fix (ADR-019): 366 and "366" are ONE team in the goal count, the corpus goal rate and the running strength.
+    pooled = _two_spelling_pooled()
+    assert _team_final_goals(pooled[pooled["game_id"] == "m2"]) == {"366": 3, 512: 0}  # first spelling; the own goal
+    by_match = [sum(_team_final_goals(g).values()) for _, g in pooled.groupby("game_id", sort=False)]
+    assert sum(by_match) / pooled["game_id"].nunique() == 1.5  # the corpus rate, by train_win_probability.py:296-298
+    s = chronological_strength(pooled)
+    assert s[("m2", 366)] == pytest.approx(0.4) and s[("m2", "366")] == pytest.approx(0.4)  # one running mean
+    m2 = _attach_strength(pooled, s).query("game_id == 'm2'")
+    assert m2["base_strength"].tolist()[:2] == pytest.approx([0.4, 0.4])  # both spellings get it
 
 
 def _synthetic_corpus(n_matches: int = 6) -> pd.DataFrame:
@@ -214,3 +243,34 @@ def test_calibration_metrics_prints_one_line_per_fold(capsys):
     lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("[progress] win_probability fold ")]
     assert [ln.split()[3] for ln in lines] == [f"{k}/5" for k in range(1, 6)]
     assert all(re.fullmatch(r"\[progress\] win_probability fold \d/5 in \d+\.\d s", ln) for ln in lines), lines
+
+
+def test_model_expected_goals_runs_the_away_hazard_as_away():
+    # Hand-written logistic hazards: the home flag (+0.8 log-odds) belongs to the home team only.
+    from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+
+    params = WinProbabilityParams.default()
+    model = WinProbabilityModel(params=params)
+    model._beta, model._intercept, model._fitted = np.array([0.1, -0.005, 0.0, 0.8, 0.0]), -4.0, True
+
+    def hz(sign, home):
+        return lambda d, mm: 1.0 / (1.0 + np.exp(-(0.1 * sign * d - 0.005 * mm + 0.8 * home - 4.0)))
+
+    n = params.regulation_minutes // params.interval_minutes
+    want = expected_total_goals(hz(1, 1.0), hz(-1, 0.0), n_intervals=n, K=params.lattice_pad)
+    assert WIN_PROBABILITY_TRAINING.model_expected_goals(model, params) == pytest.approx(want)
+
+
+def test_calibration_brier_scores_each_p_win_against_the_result(monkeypatch):
+    # A stub serves known p_win and the targets are the teams' match results, so the out-of-fold Brier is known.
+    import silly_kicks.win_probability as wp
+
+    pooled = _synthetic_corpus(6)  # every match 1-1
+    won = pooled["game_id"].isin(["m0", "m2"])  # here the away goal becomes a miss: the home team (1) wins 1-0
+    pooled.loc[won & pooled["action_id"].eq(3), "result_id"] = FAIL
+    pooled["p_win"] = np.linspace(0.1, 0.6, len(pooled))
+    monkeypatch.setattr(wp, "compute_win_probability", lambda te, **kw: (te, None))
+    y = (won & pooled["team_id"].eq(1)).to_numpy(dtype=float)  # the targets by construction; a draw is 0
+    want = float(np.mean((pooled["p_win"].to_numpy() - y) ** 2))
+    got = calibration_metrics(pooled, _games_frame(pooled), WinProbabilityParams.default())["brier"]
+    assert got == pytest.approx(want)

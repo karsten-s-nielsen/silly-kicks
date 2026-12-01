@@ -2,18 +2,19 @@
 ``scripts/train_xcross_attempt.py``).
 
 What differs between the two comes in as a ``TwoArmSpec``: the temp-dir prefix, the artifact folder, the model's
-public training interface (``silly_kicks.tracking.XSHOT_TRAINING`` / ``XCROSS_TRAINING``) and the study-resume
-decision. Each trainer keeps its stage names as thin functions that pass its spec, so its stage names, CLI and outputs
-do not change. The interface reads the model class when it is called (a test patch of the model module reaches it)
-and imports the objective modules, which need ``ruthless``, only then. The model work (fit, score, compare) lives
-behind the interface; this module keeps the stages, the stores and the files.
+public training interface (``silly_kicks.tracking.XSHOT_TRAINING`` / ``XCROSS_TRAINING``), the study-resume
+decision, the extract token's extractor and region flag, and xCross's TF-19 metrics. Each trainer keeps its stage
+names as thin functions that pass its spec, so its stage names, CLI and outputs do not change. The interface reads
+the model class when it is called (a test patch of the model module reaches it) and imports the objective modules,
+which need ``ruthless``, only then. The model work (fit, score, compare) lives behind the interface; this module
+keeps the stages, the stores and the files.
 """
 
 from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,6 +35,9 @@ class TwoArmSpec:
     artifact: str  # the artifact folder name
     training: TwoArmTraining  # the model's public training interface
     study_resume: bool  # whether a study store outlives its unit (see tests/scripts/test_study_resume_r1.py)
+    extractor: str  # the extract token's extractor name, for example "prepare_xshot_training_data"
+    region_flag: str  # the extract token's region key: "attacking_third_only" (xShot) or "wide_area_only" (xCross)
+    extra_metrics: Callable[..., dict] | None  # xCross: the TF-19 block of metrics.json; xShot: None
 
 
 # ---- the defs with no trainer-specific part ----------------------------------------------------
@@ -87,11 +91,34 @@ def _prep_reduce(results, ctx) -> dict:
     return json.loads(results["only"].files["study_config.json"])
 
 
+def _cv_units(ctx) -> list[str]:
+    """The cv stage's units: one per (arm, gate fold) of the prep stage's ``cv_arms``."""
+    from scripts._stages import int_key, join_key
+
+    arms = ctx.upstream("prep")["cv_arms"]
+    return [join_key((arm, int_key(k))) for arm in sorted(arms) for k in range(int(arms[arm]))]
+
+
 def _arm_rows(inp, arm: str) -> np.ndarray:
     return np.arange(len(inp.y)) if arm == "single" else np.flatnonzero(inp.arms[arm])
 
 
 # ---- the defs that each trainer binds to its spec ------------------------------------------------------
+
+
+def extract_declare(spec: TwoArmSpec, p) -> dict:
+    """What determines an extract shard's CONTENT (the legacy `_extract` token inputs, unchanged, in their key order):
+    the extractor, the label horizon, the region filter and the carrier params the features are built against.
+    `feature_set` changes the X columns (xShot 27 vs 26, xCross 16 vs 15), so it MUST key the generation (the 4.77.1
+    trap). xCross's probe provider filters are NOT declared: they select which matches are copied into a cohort, not
+    what a feature row contains."""
+    return {
+        "extractor": spec.extractor,
+        "feature_set": p["feature_set"],
+        "horizon_seconds": p["horizon_seconds"],
+        spec.region_flag: True,
+        "carrier_params": dict(spec.training.carrier_params),
+    }
 
 
 def hpo_once(
@@ -391,6 +418,81 @@ def study_work(spec: TwoArmSpec, tag, ctx) -> dict:
     return {"params": params, "n_trials": cfg["n_trials"]}
 
 
+def cv_metrics(
+    training: TwoArmTraining, X, y, groups, params, *, negative_subsample=None, seed=42, providers=None
+) -> dict:
+    """Label-stratified, match-grouped CV -> gate metrics on the TRUE balance (the trainers' `_cv_metrics`).
+
+    ``params`` is one params dict for every fold, or a sequence of per-fold dicts (ADR-131 nested CV: fold k at the
+    params of its study ``{arm}_gf{k}``). ``negative_subsample`` thins negatives in the TRAIN fold only; the held-out
+    fold (and hence every reported metric + the base-rate baselines) always uses the true, unsubsampled balance
+    (PR-S80 M3). ADR-128: the composition of the model's gate-fold plan / fold / combine (exact-equality tested; for
+    xCross they are the pieces `_cv_score` composes for the GK-block ablation, M4), plus the ADR-131 ``skill`` and
+    ``fold_params`` keys -- the same result as the staged `cv` reduce. ``providers`` (row-aligned) adds the ADR-132
+    ``skill["by_provider"]``; without it the per-provider gates fail closed.
+    """
+    from scripts._study_shared import cv_skill, cv_unit
+
+    plan = training.gate_fold_plan(y, groups)
+    nested = not isinstance(params, Mapping)
+    fold_params = [dict(fp) for fp in params] if nested else [dict(params)] * len(plan)
+    if len(fold_params) != len(plan):
+        raise ValueError(f"per-fold params: {len(fold_params)} given for {len(plan)} gate folds")
+    rate = float(np.asarray(y, dtype=int).mean())
+    units = [
+        cv_unit(
+            training.gate_fold(
+                X, y, i, tr, te, fold_params[i], seed=seed, negative_subsample=negative_subsample, return_oof=True
+            ),
+            rate,
+            tr,
+            te,
+            y,
+            groups,
+            providers,
+        )
+        for i, tr, te in plan
+    ]
+    m = training.gate_combine([u["fold"] for u in units], rate)
+    return {**m, "skill": cv_skill(units, nested=nested), "fold_params": fold_params}
+
+
+def cv_work(spec: TwoArmSpec, key, ctx):
+    """One fold of `cv_metrics` for one arm, at the params of that gate fold's nested study ``{arm}_gf{k}``
+    (ADR-131). Returns the fold's FileSet: the metrics tuple, the arm's TRUE base rate and the held-out arrays, so the
+    reduce never re-loads the design matrix."""
+    from scripts._study_shared import cv_unit, cv_unit_fileset, gate_fold_params
+
+    _root, inp = inputs(spec, ctx)
+    arm, _, fold_s = key.rpartition("__")
+    rows = _arm_rows(inp, arm)
+    X, y, groups, providers = inp.X.iloc[rows], inp.y[rows], inp.groups[rows], inp.providers[rows]
+    fold_i = int(fold_s)
+    _i, tr, te = spec.training.gate_fold_plan(y, groups)[fold_i]
+    ns, seed, params = inp.config["negative_subsample"], inp.config["seed"], gate_fold_params(ctx, arm, fold_i)
+    out = spec.training.gate_fold(X, y, fold_i, tr, te, params, seed=seed, negative_subsample=ns, return_oof=True)
+    return cv_unit_fileset(cv_unit(out, float(np.asarray(y, dtype=int).mean()), tr, te, y, groups, providers))
+
+
+def cv_reduce(spec: TwoArmSpec, results, ctx) -> dict:
+    """``{arm: cv_metrics dict}``, each arm's folds combined in FOLD order (sorted fold keys), plus the ADR-131
+    ``skill`` dict from the pooled held-out rows and the per-fold nested ``fold_params``."""
+    from scripts._study_shared import cv_skill, gate_fold_params, read_cv_unit
+
+    by_arm: dict[str, list] = {}
+    for key in sorted(results):
+        arm, _, _fold = key.rpartition("__")
+        by_arm.setdefault(arm, []).append(read_cv_unit(results[key]))
+    return {
+        arm: {
+            **spec.training.gate_combine([u["fold"] for u in units], units[0]["positive_rate"]),
+            "skill": cv_skill(units, nested=True),
+            "fold_params": [gate_fold_params(ctx, arm, k) for k in range(len(units))],
+        }
+        for arm, units in sorted(by_arm.items())
+    }
+
+
 def select_work(spec: TwoArmSpec, key, ctx) -> dict:
     """The ship decision: the paired nested deltas at the cached study params (`params_for`), the operator
     ``--ship-variant`` override, or the BROADEST arm of a non-paired corpus (``ship_order[-1]``)."""
@@ -512,4 +614,44 @@ def fit_work(spec: TwoArmSpec, key, ctx):
         )
         print(f"ARTIFACT SIZE GATE FAILED ({size} bytes) -- refusing to write the bundled artifact.", file=sys.stderr)
         raise AcceptanceGatesFailedError(shipped)
+    return FileSet(files)
+
+
+def assemble_work(spec: TwoArmSpec, key, ctx):
+    """The legacy metrics block + the model's ``extra_metrics`` (xCross: the TF-19 block) and the bundle FileSet."""
+    from scripts._corpus_identity import canonical_providers, corpus_identity, reproducibility
+
+    _root, inp = inputs(spec, ctx)
+    cfg = inp.config
+    sel = ctx.upstream("select")
+    shipped, candidates = sel["shipped"], sel["candidates"]
+    fit = ctx.upstream("fit")
+    run_prov = cfg["run_prov"]
+    metrics = {
+        "run_commit": run_prov["commit"],
+        "run_tree_dirty": run_prov["dirty"],
+        "run_tree_state": run_prov["tree_state"],
+        "shipped_variant": shipped,
+        "n_rows": len(inp.X),
+        "n_positive": int(np.asarray(inp.y).sum()),
+        "providers": canonical_providers(inp.providers),
+        # Corpus IDENTITY (spec section 5): always the digest in-job (HFU spec 17.2, owner 2026-11-09: digest only);
+        # `adopt` rehydrates the canonical public ids off-HF. n_rows alone could not tell 17 public matches from 27.
+        **corpus_identity(inp.providers.tolist(), inp.match_ids.tolist(), all_public=False),
+        # ADR-067 M4 caveat, emitted here -- never hand-added at bundling (spec 0.11).
+        **reproducibility(shipped, candidates[shipped]["providers"], training_commit=run_prov["commit"]),
+        "candidates": candidates,
+        "acceptance": {
+            **spec.training.skill_gates(candidates[shipped]["metrics"]),
+            "artifact_size_lt_5mb": artifact_size_gate(fit.files)[1],  # ADR-132 (spec 5.6)
+        },
+        "stoppage": cfg.get("stoppage"),  # ADR-130
+        "estimates_are_cv_not_shipped_fit": True,
+        "artifact_size_bytes": sum(len(b) for b in fit.files.values()),
+    }
+    if spec.extra_metrics is not None:
+        metrics.update(spec.extra_metrics(ctx, inp, fit, shipped, candidates))
+    files = dict(fit.files)
+    files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
+    print(f"Wrote artifact + metrics ({sorted(files)})")
     return FileSet(files)

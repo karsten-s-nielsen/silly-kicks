@@ -14,8 +14,8 @@ from silly_kicks.spadl.utils import (
     _add_gk_distribution_metrics,
     _add_names,
     _add_pre_shot_gk_context,
+    _canonical_game_sort,
     _coverage_metrics,
-    _sort_actions_chronological_or_action_id,
 )
 
 from . import config as spadlconfig
@@ -294,8 +294,8 @@ def add_possessions(
     -------
     pd.DataFrame
         A copy of ``actions`` with an additional ``possession_id: int64``
-        column. The returned DataFrame is sorted by
-        ``(game_id, period_id, action_id)``.
+        column, in the sort order above; a game spelled two ways sorts by its
+        canonical key (ADR-019), so such a frame's games come in that key's order.
 
     Raises
     ------
@@ -342,7 +342,7 @@ def add_possessions(
             f"{sorted(invalid_defensive)}. Valid types: {sorted(spadlconfig.actiontype_id.keys())}"
         )
 
-    sorted_actions = _sort_actions_chronological_or_action_id(actions)
+    sorted_actions, own_spelling = _canonical_game_sort(actions)  # ADR-019: as the standard add_possessions
 
     n = len(sorted_actions)
     if n == 0:
@@ -355,7 +355,7 @@ def add_possessions(
 
     if not is_card.any():
         # Fast path: no cards → identical algorithm to standard SPADL.
-        return _compute_possessions(
+        sorted_actions = _compute_possessions(
             sorted_actions,
             max_gap_seconds,
             retain_on_set_pieces,
@@ -363,6 +363,7 @@ def add_possessions(
             brief_window_seconds=brief_window_seconds,
             defensive_transition_types=defensive_transition_types,
         )
+        return own_spelling(sorted_actions)
 
     # Slow path: drop cards, compute boundaries on the reduced subset,
     # then forward-fill card rows within game.
@@ -385,7 +386,7 @@ def add_possessions(
     pids_series = pids_series.fillna(0).astype(np.int64)
 
     sorted_actions["possession_id"] = pids_series.to_numpy()
-    return sorted_actions
+    return own_spelling(sorted_actions)
 
 
 def _compute_possessions(
@@ -403,6 +404,8 @@ def _compute_possessions(
     using atomic-collapsed set-piece names + atomic action vocabulary for the
     PR-S12 opt-in rules. Mutates and returns *sorted_actions*.
     """
+    from silly_kicks.id_compat import _is_one_type, ids_equal
+
     n = len(sorted_actions)
     game_id = sorted_actions["game_id"].to_numpy()
     period_id = sorted_actions["period_id"].to_numpy()
@@ -429,7 +432,11 @@ def _compute_possessions(
 
     period_change_within_game = (~game_change) & (period_id != prev_period)
     gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
-    team_change = (~game_change) & (team_id != prev_team)
+    # A team spelled two ways (366 and "366") is one team (ADR-019). Where an id is missing, the raw compare decides.
+    # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
+    one_type = _is_one_type(sorted_actions["team_id"])
+    same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()
+    team_change = (~game_change) & (team_id != prev_team) & ~same_team
 
     set_piece_ids = {spadlconfig.actiontype_id[name] for name in _ATOMIC_SET_PIECE_RESTART_TYPE_NAMES}
     foul_id = spadlconfig.actiontype_id["foul"]
@@ -468,6 +475,8 @@ def _compute_possessions(
             same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
             within_time = (time_at_k - time_seconds) <= brief_window_seconds
             team_back = team_at_k == prev_team
+            if not one_type:
+                team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()
             match = boundary & same_game_period & within_time & team_back
 
             suppress_at_i |= match

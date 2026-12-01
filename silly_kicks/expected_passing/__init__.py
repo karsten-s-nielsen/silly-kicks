@@ -15,8 +15,11 @@ See NOTICE for full bibliographic citations.
 from __future__ import annotations
 
 from ._model import PassCompletionIntegrityError, PassCompletionModel
+from ._training import PASS_COMPLETION_TRAINING, PassCompletionTraining
 
 __all__ = [
+    "PASS_COMPLETION_TRAINING",
     "PassCompletionIntegrityError",
     "PassCompletionModel",
+    "PassCompletionTraining",
 ]
