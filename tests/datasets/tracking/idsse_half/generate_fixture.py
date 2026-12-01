@@ -35,7 +35,18 @@ SIZE_LIMIT_MB = 6.0
 
 
 def _load_raw(token: str | None = None, cache_dir: str | None = None):
-    """Load the full match through the repo's pining loader (events + tracking)."""
+    """Load the full match (events + tracking): in the data-test job from the staged raw files of the match (owner
+    ruling 72; the loader's own build, `_raw_build._build_match`), elsewhere through the repo's pining loader."""
+    from tests._staged_source import raw_files
+
+    staged = raw_files(PROVIDER, match_id=MATCH_ID, roles=("events", "metadata", "tracking"))
+    if staged is not None:
+        from scripts._raw_build import _build_match
+
+        actions, frames, _home, _area, _report = _build_match(PROVIDER, MATCH_ID, staged[1], None)
+        if frames is None or frames.empty:
+            raise RuntimeError("the staged raw build returned no tracking frames")
+        return actions, frames
     sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
     from _loader_pining import list_match_refs, load_match
 

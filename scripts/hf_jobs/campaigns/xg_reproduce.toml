@@ -1,0 +1,30 @@
+# The reproduction of the library xG fit (refit 4.144.0; the library xG spec, section 7): ONE train_xg job, the second,
+# independent fit that validate_xg compares with the xg_research campaign's fit (n_rows and n_positive exact, pr_auc and
+# positive_rate within the ADR-126 relative delta). Its own campaign, so it has its own run key in this private bucket.
+# It launches under the owner's go, from the same commit, on the same sb_open revision and the same staged
+# tracking_corpus as the xg_research fit. Nothing is adopted, published or bundled from it (no weights ship, ADR-136).
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/xg_reproduce.toml <command>
+
+[campaign]
+name = "xg_reproduce"
+mode = "retrain"  # a fresh fit with no committed artifact to compare
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "xg"
+name = "train_xg_reproduce"
+tier = "owner"
+dataset = "sb_open"
+probe_dataset = "tracking_corpus"
+variants = ["default"]

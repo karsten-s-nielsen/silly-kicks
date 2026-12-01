@@ -59,8 +59,10 @@ def test_default_metadata_differs_only_in_recomputed_feature_contract(tmp_path):
     GhostGkModel.load(_DEFAULT_DIR).save(out)
     resaved = json.loads((out / "metadata.json").read_text())
     diffs = {k for k in set(committed) | set(resaved) if committed.get(k) != resaved.get(k)}
-    # Only feature_contract changed (its probe_sha256); grid_spec + all else are byte-identical.
-    assert diffs <= {"feature_contract"}
+    # Only feature_contract changed (its probe_sha256), plus the recipe record (refit 4.144.0): a bundle with no
+    # record loads with main's set and `save` always writes it; grid_spec + all else are byte-identical.
+    assert diffs <= {"feature_contract", "detection_off"}
+    assert resaved["detection_off"] == ["gradientsports"] and "detection_off" not in committed
     assert committed["grid_spec"] == resaved["grid_spec"]
 
 

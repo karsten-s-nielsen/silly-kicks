@@ -141,6 +141,9 @@ def test_gradientsports_real_data_sweep():
                             "z": float("nan"),
                             "speed_native": float("nan"),
                             "ball_state": "alive",
+                            # the raw per-object flags the converter requires (refit 4.144.0)
+                            "visibility_native": p.get("visibility"),
+                            "confidence_native": p.get("confidence"),
                         }
                     )
             for ball in obj.get("balls") or []:
@@ -160,6 +163,8 @@ def test_gradientsports_real_data_sweep():
                         "z": float(ball.get("z", 0.0)),
                         "speed_native": float("nan"),
                         "ball_state": "alive",
+                        "visibility_native": ball.get("visibility"),
+                        "confidence_native": ball.get("confidence"),
                     }
                 )
 

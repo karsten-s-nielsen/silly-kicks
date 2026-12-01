@@ -1,10 +1,11 @@
 """TF-54b territorial-defense construct-validity battery (owner-run, reported-not-gated).
 
 Runs the SB360 probe battery over a corpus and writes a report -- it does NOT change any library
-default (promotion is a separate ADR-009 decision after the owner reads the report). The corpus map
-is ``for_each`` (ADR-052: per-match shards, resumable, conserving); the pooled Layer-0/1 verdicts are
-CORPUS statistics computed in the REDUCE over ALL shards, NEVER per shard. Clean-tree guard runs
-FIRST (ADR-037); the input contract declares which symbols the numbers depend on (ADR-056).
+default (promotion is a separate ADR-009 decision after the owner reads the report). An ADR-128 pipeline (refit
+4.144.0, the HF move) over the staged SB360 corpus: one unit per match (resumable, conserving); the pooled
+Layer-0/1 verdicts are CORPUS statistics computed in the report unit over ALL units, NEVER per unit. The uniform
+CLI's clean-tree guard runs FIRST (ADR-037); the input contract declares which symbols the numbers depend on
+(ADR-056).
 
 **THE PROBE BATTERY (spec S9), mirroring ``build_tf19_instrument_responsiveness``:** per SCORED
 Arm-A frame the driver imposes a positional DOSE on the defender D and measures the RESPONSE as the
@@ -24,21 +25,22 @@ elite-defender prior is a FACE-VALIDITY check (elite-defender / elite-team colli
 defender ranking. A crossed defender+team ICC over a multi-club transfer corpus is the future gate.
 
 Usage (owner):
-    python scripts/validate_territorial_defense.py --out docs/research/territorial_defense_construct_validity
+    python -m scripts.validate_territorial_defense --dataset sb360_corpus --run-all \
+        --out docs/research/territorial_defense_construct_validity
 """
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
-from pathlib import Path
+import pathlib
 from typing import cast
 
 import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks._frame_index import group_rows
 from silly_kicks.keeper_identity import apply_actor_identities_to_frames
 
@@ -499,80 +501,46 @@ def _cross_team_replication(per_defender: pd.DataFrame) -> dict:
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--token", default=None, help="pining token (else resolved from the environment)")
-    ap.add_argument("--max-matches", type=int, default=None)
-    ap.add_argument("--cache-dir", default=None)
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help='JSON ["3857276", ...] pinning WHICH matches this process handles (parallel split).',
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
+def _pin(params) -> list[str] | None:
+    """The ``--match-ids-json`` pin (a JSON list of match ids; None: every staged match)."""
+    pin = params["match_ids_json"]
+    return [str(m) for m in json.loads(pathlib.Path(pin).read_text(encoding="utf-8"))] if pin else None
 
-    # Clean-tree guard FIRST, before any corpus work (ADR-037). --list-matches writes no artifact.
-    prov = (
-        {"commit": "n/a", "dirty": False, "tree_state": "clean", "dirty_files": []}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
 
-    from scripts._driver import for_each
-    from scripts._loader_pining import pining_source, resolve_cache_dir
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
 
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
+    pin = _pin(ctx.params)
+    return staged_source(
+        ctx.data_root,
+        ctx.params["dataset"],
+        providers=["statsbomb"],
+        match_ids={"statsbomb": pin} if pin else None,
+        max_per_provider=ctx.params["max_matches"],
+    )[0]
 
-    if args.list_matches:
-        # LIST the refs -- never build every match just to print its id (spec section 4.5).
-        refs, _ = pining_source(["statsbomb"], token=args.token)
-        print(json.dumps([ref.match_id for ref in refs], indent=2))
-        return
 
-    dest = Path(args.out)
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    refs, base_load = pining_source(
-        ["statsbomb"],
-        match_ids={"statsbomb": match_ids} if match_ids else None,
-        token=args.token,
-        max_per_provider=args.max_matches,
-        cache_dir=cache_dir,
-    )
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
 
-    def _load(ref):
-        lm = base_load(ref)
-        return (lm.provider, lm.match_id, lm.actions, lm.frames, lm.home_team_id, lm.visible_area)
+    lm = staged_load(ctx.data_root, ctx.params["dataset"], ref)
+    return (lm.provider, lm.match_id, lm.actions, lm.frames, lm.home_team_id, lm.visible_area)
 
-    # Guard against a stale-shard reuse (4.77.1): the emitted columns MUST match the declaration.
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=_load,
-        work=_measure_match,
-        shard_root=dest / "shards",
-        token_inputs={
-            "metric": "territorial_defense",
-            "schema": _SHARD_SCHEMA_VERSION,
-            "xt": "per_match_fit",
-            "pitch_control_method": "spearman",
-        },
-        label="match",
-    )
 
-    shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    shards = [read_parquet_file(s) for s in shard_files]
-    combined = pd.concat(shards, ignore_index=True) if shards else pd.DataFrame(columns=_EMITTED_SHARD_COLUMNS)
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_EMITTED_SHARD_COLUMNS)
 
+
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import pipeline_manifest_fields
+
+    combined = ctx.upstream("matches")
     # Per-defender table for the face-validity prior + the "A" deliverable (named_defender_signs) --
-    # the shard's "sample" rows (every domain defender, IMPL-04), not a battery re-derivation.
+    # the units' "sample" rows (every domain defender), not a battery re-derivation.
     per_defender = _per_defender_from_shards(combined)
     a_vals = pd.to_numeric(per_defender.get("a_threat_suppressed", pd.Series(dtype=float)), errors="coerce").dropna()
     b_vals = pd.to_numeric(per_defender.get("b_threat_suppressed", pd.Series(dtype=float)), errors="coerce").dropna()
@@ -580,8 +548,9 @@ def main() -> None:
         per_defender.get("b_attribution_slippage", pd.Series(dtype=float)), errors="coerce"
     ).dropna()
 
-    # Pooled-corpus Layer-0/1 verdicts (the reduce over ALL shards, never per shard).
-    verdicts = reduce_layer_verdicts(pool_shards(shards))
+    # Pooled-corpus Layer-0/1 verdicts over ALL units (`pool_shards` concatenates; the sorted-key reduce already
+    # holds every unit's rows in that order), never per unit.
+    verdicts = reduce_layer_verdicts(pool_shards([combined] if len(combined) else []))
 
     out = {
         "n_defenders": len(per_defender),
@@ -601,18 +570,60 @@ def main() -> None:
             "team-conditioned by construction; on a single-tournament / national-team corpus the "
             "defender-vs-team confound is unidentifiable, so per-defender numbers are NOT a ranking."
         ),
-        **res.manifest(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
+        **pipeline_manifest_fields(ctx, "matches"),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
         "input_contract": input_contract(),
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
+    files = {"metrics.json": json.dumps(out, indent=2, default=str).encode("utf-8")}
     if not per_defender.empty:
-        per_defender.to_parquet(dest / "named_defender_signs.parquet", index=False)
-    print(json.dumps({k: v for k, v in out.items() if k != "input_contract"}, indent=2, default=str))
+        buf = io.BytesIO()
+        per_defender.to_parquet(buf, index=False)
+        files["named_defender_signs.parquet"] = buf.getvalue()
+    return FileSet(files)
+
+
+PIPELINE = Pipeline(
+    name="validate_territorial_defense",
+    module="scripts.validate_territorial_defense",
+    params=(
+        Param("dataset", str, required=True, help="the staged SB360 corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("max_matches", int, None, help="the first N staged matches (stem order)"),
+        Param("match_ids_json", str, None, help='JSON ["3857276", ...] pinning WHICH matches'),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=lambda item, ctx: _measure_match(item),
+            reduce=_reduce,
+            # The selection joins the token (the stage's reduce is reused whenever it matches); the emitted columns
+            # move with the schema token (the 4.77.1 stale-shard rule).
+            params=("max_matches", "match_ids_json"),
+            declare=lambda params: {
+                "metric": "territorial_defense",
+                "schema": _SHARD_SCHEMA_VERSION,
+                "xt": "per_match_fit",
+                "pitch_control_method": "spearman",
+                "match_ids": sorted(_pin(params) or []),
+            },
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("max_matches", "match_ids_json"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

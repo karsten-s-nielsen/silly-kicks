@@ -41,6 +41,8 @@ MODULES = [
     "silly_kicks.coordination._kernels._numba",
     "silly_kicks.tracking._das_numba",
     "silly_kicks.tracking._ghost_gk_numba",
+    # refit 4.144.0: the Needleman-Wunsch fill of the elastic event-to-frame alignment
+    "silly_kicks.tracking._elastic_sync_numba",
     # xT-GK turnover scan: a lazy `_njit(cache=True)` inside `except Exception` did not crash the import -- it
     # silently fell back to the ~100x slower pure-Python scan on a read-only install (fixed 2026-10-02).
     "silly_kicks.xtgk._turnover",
@@ -65,6 +67,7 @@ KERNELS = [
     ("silly_kicks.tracking._ghost_gk_numba", "_kde_numba_loop"),
     ("silly_kicks.tracking._ghost_gk_numba", "_leaf_values_numba"),
     ("silly_kicks.tracking._ghost_gk_numba", "_leaf_indices_numba"),
+    ("silly_kicks.tracking._elastic_sync_numba", "_nw_fill_numba"),
     ("silly_kicks.xtgk._turnover", "_turnover_scan()"),  # compiled lazily on first use (HFU spec 13.2)
 ]
 

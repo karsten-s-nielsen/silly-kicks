@@ -189,6 +189,20 @@ def test_frozen_fixture_is_not_degenerate():
     assert df["speed"].nunique() > 1, "ball speed is CONSTANT across the fixture (the PR-S118 bug)"
 
 
+def test_generator_reproduces_the_committed_rows(tmp_path):
+    """AGENTS.md: a fixture generator reproduces its committed fixture first. Refit 4.144.0: the slim
+    SkillCorner frames of the kloppy gateway carry no detection flag, which the detection-aware extractor refuses;
+    the generator reads every provider as observed (`MAIN_DETECTION_OFF_XSHOT`), so its rows stay the committed ones.
+    The tolerance admits a last-digit difference between CPU architectures, nothing more."""
+    import scripts.make_xshot_directional_fixture as gen
+
+    # the generator is an ADR-128 pipeline since the HF move: its builder gives the rows, and writes nothing
+    gen.frozen_rows().to_parquet(tmp_path / "frozen_rows.parquet")
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(tmp_path / "frozen_rows.parquet"), _frozen_rows(), rtol=1e-12, atol=0.0
+    )
+
+
 def test_bundled_model_is_live_not_degenerate():
     """LIVENESS tripwire (H2/N2/P4): the bundled model is not dead or constant.
 
@@ -421,15 +435,13 @@ def _e2e_load_real(providers, max_per_provider):
     skips cleanly without the token / kloppy so normal CI never runs this. Scale is overridable
     via XSHOT_E2E_MAX_PER_PROVIDER (e.g. a quick confirm run)."""
     import os
-    import sys
 
     pytest.importorskip("kloppy")
-    if not os.environ.get("PINING_FOR_THE_DATA_TOKEN"):
-        pytest.skip("PINING_FOR_THE_DATA_TOKEN not set (gated real-data e2e)")
-    max_per_provider = int(os.environ.get("XSHOT_E2E_MAX_PER_PROVIDER", str(max_per_provider)))
-    sys.path.insert(0, "scripts")
-    from _loader_pining import load_matches
+    from tests._staged_source import load_matches, unavailable
 
+    if unavailable() is not None:  # owner ruling 72: the staged corpus in the data-test job, else pining
+        pytest.skip(str(unavailable()))
+    max_per_provider = int(os.environ.get("XSHOT_E2E_MAX_PER_PROVIDER", str(max_per_provider)))
     from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
     from silly_kicks.tracking._xshot_occurrence import prepare_xshot_training_data
 
@@ -630,7 +642,15 @@ def test_publish_verify_only(tmp_path):
     XShotOccurrenceModel().fit(X, y).save(art)
     repo_root = Path(__file__).resolve().parents[2]
     result = subprocess.run(  # noqa: S603
-        [sys.executable, "scripts/publish_xshot_occurrence.py", "--artifact-dir", str(art), "--verify-only"],
+        [
+            sys.executable,
+            "scripts/publish_xshot_occurrence.py",
+            "--artifact-dir",
+            str(art),
+            "--verify-only",
+            "--tag",
+            "release-test",
+        ],
         capture_output=True,
         text=True,
         timeout=120,

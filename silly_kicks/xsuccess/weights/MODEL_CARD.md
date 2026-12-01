@@ -24,3 +24,5 @@ reliability + calibration-in-the-large in `metrics.json`.
 bundle). Pickle-free booster-JSON + metadata + SHA256 envelope with a feature contract + chirality
 probe; `load()` is fail-closed (ADR-011/016/040/050). Every bundled model carries a card (ADR-088).
 Attribution: Paul/Klemp/Memmert 2025; XGBoost (Chen & Guestrin 2016) -- see NOTICE.
+
+<!-- generated:data_credit -->**Data source: StatsBomb.** Fit on StatsBomb Open Data (https://github.com/statsbomb/open-data), used under the StatsBomb Public Data User Agreement (non-commercial). ![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)<!-- /generated:data_credit -->

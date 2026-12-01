@@ -139,7 +139,9 @@ def _is_shootout_only(actions: pd.DataFrame) -> bool:
     """
     if "period_id" not in actions.columns or len(actions) == 0:
         return False
-    return bool((actions["period_id"] == 5).all())
+    from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
+
+    return bool((actions["period_id"] == SHOOTOUT_PERIOD).all())
 
 
 def _warn_unresolved(reason: str) -> None:

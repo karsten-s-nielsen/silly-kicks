@@ -19,10 +19,12 @@ TWO CORRECTNESS CONSTRAINTS, both load-bearing:
   aggregate toward the null. Only rows with `drop_reason` NaN are scored, and the conservation
   identity (scored + drops == in) is asserted per match.
 
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/build_gkdv_arm_values.py --out <DIR> [--providers gradientsports] \
-      [--arm das|threat|both] [--max-per-provider N] [--tracking-limit N]
-  python scripts/build_gkdv_arm_values.py --out <DIR> --match-ids-json <POPULATION.json> --reduce-only
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per match (its scored
+arm rows; its ghost-engine report as counters), then the report unit (the per-arm tables and the corpus manifest,
+aggregated as the DGX worker manifests were). The executor shards and resumes the units, so the partition flags
+(`--match-ids-json` slices, `--reduce-only`, `--list-matches`) are not carried. Usage:
+  python -m scripts.build_gkdv_arm_values --dataset tracking_corpus [--providers gradientsports] \
+      [--arm das|threat|both] [--max-per-provider N] [--tracking-limit N] --run-all --out <DIR>
 
 The `threat` arm is REFUSED, not defaulted: it needs a fitted ExpectedThreat, and this driver
 deliberately wires NO xT loader -- it exposes no xT input and never fits one in-process.
@@ -34,11 +36,13 @@ unscoreable rather than hand it a model. `FrozenXt` wraps an already-fitted in-m
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
-from pathlib import Path
+
+import pandas as pd
 
 from scripts._input_contract import declare_inputs
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 
 def input_contract() -> dict:
@@ -84,31 +88,28 @@ def _with_conservation(corpus: dict) -> dict:
     return corpus
 
 
-def _write_arm_tables(combined, dest: Path, *, tag: str) -> dict:
-    """One ``arm_values_<arm>.parquet`` per arm present in ``combined``; returns their descriptors."""
-    from scripts._partition import write_table_atomically
-
-    written = {}
+def _arm_tables(combined: pd.DataFrame) -> tuple[dict[str, bytes], dict]:
+    """One ``arm_values_<arm>.parquet`` per arm present in ``combined`` (its bytes) and their descriptors."""
+    files, written = {}, {}
     for arm in ("delta_das", "delta_threat"):
         df = combined[combined["arm"] == arm] if len(combined) else combined
         if not len(df):
             continue
-        path = dest / f"arm_values_{arm}.parquet"
-        # Atomic: N parallel workers all rebuild this from the SHARED shard dir and write the same
-        # path, so a plain to_parquet has N concurrent writers on one file and can be read -- or
-        # left -- half-written. The 64-match corpus pass got away with it; that is luck, not safety.
-        write_table_atomically(df, path, tag=tag)
+        name = f"arm_values_{arm}.parquet"
+        buf = io.BytesIO()
+        df.to_parquet(buf)
+        files[name] = buf.getvalue()
         # Reported so a structurally-degenerate ICC input is visible BEFORE the power run:
         # a keeper appearing in one match makes the block permutation a pure relabelling.
         spanning = df.groupby("keeper_key")["game_id"].nunique()
         written[arm] = {
-            "path": str(path),
+            "path": name,
             "n_rows": len(df),
             "n_keepers": len(spanning),
             "n_single_match_keepers": int((spanning <= 1).sum()),
             "n_nonzero": int((df["arm_value"] != 0).sum()),
         }
-    return written
+    return files, written
 
 
 def _frame_slice(frames, gid, per, fid):
@@ -125,346 +126,231 @@ def _attacking_team_id(frame_slice, defending_team_id):
     return other[0] if other else None
 
 
-def main() -> None:
-    from scripts._parquet_bytes import read_parquet_file
+def _arms(params) -> list[str]:
+    """The arms a run computes. Refuses ``--arm threat|both`` BEFORE any unit runs (the stage token reads it).
 
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--providers", default="gradientsports")
-    ap.add_argument("--arm", choices=["das", "threat", "both"], default="das")
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
-    )
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help=(
-            'JSON {"gradientsports": ["10502", ...]} pinning WHICH matches this process handles. '
-            "This is how the corpus pass is PARALLELISED: split the id list N ways and launch N "
-            "processes, each with its own slice and a SHARED --out. Ids are STRINGS in the "
-            "manifest. Without it a second process would re-walk the corpus from the start and "
-            "redo work, because shards are written on COMPLETION, not claimed up front."
-        ),
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; manifest is marked)")
-    ap.add_argument(
-        "--list-matches",
-        action="store_true",
-        help="print the available match ids as JSON and exit (build the parallel split from this)",
-    )
-    ap.add_argument(
-        "--reduce-only",
-        action="store_true",
-        help=(
-            "AUTHORITATIVE combine after a partitioned run, over exactly the --match-ids-json POPULATION "
-            "(every match needs a shard or an exclusion marker). Counts each match once and writes no "
-            "per-worker manifest: a counting pass over finished partitions counts every match twice."
-        ),
-    )
-    args = ap.parse_args()
-    if args.reduce_only and not args.match_ids_json:
-        ap.error("--reduce-only needs --match-ids-json (the population)")
+    The threat arm is REFUSED here as a DRIVER policy, and the reason is correctness, not taste.
 
-    # The threat arm is REFUSED here as a DRIVER policy, and the reason is correctness, not taste.
-    #
-    # `compute_threat_pc` types `xt` as a required ExpectedThreat; before this cycle's guard it
-    # returned 0.0 for None, so a threat pass would have persisted structural zeros and the ICC
-    # computed on them would be degenerate while looking like a measurement.
-    #
-    # `ExpectedThreat` gained JSON serialization in 4.121.0 (ADR-100), so a fitted model CAN now be
-    # loaded in principle -- but this driver deliberately exposes no xT input and never fits one
-    # in-process: choosing a corpus to fit/load is a leakage decision (which matches? disjoint from
-    # what?) that belongs in its own registered cycle, not an inline default here. `FrozenXt` remains
-    # a provenance wrapper around an already-fitted in-memory model, not a loader for this path.
-    if args.arm in ("threat", "both"):
+    `compute_threat_pc` types `xt` as a required ExpectedThreat; before this cycle's guard it
+    returned 0.0 for None, so a threat pass would have persisted structural zeros and the ICC
+    computed on them would be degenerate while looking like a measurement.
+
+    `ExpectedThreat` gained JSON serialization in 4.121.0 (ADR-100), so a fitted model CAN now be
+    loaded in principle -- but this driver deliberately exposes no xT input and never fits one
+    in-process: choosing a corpus to fit/load is a leakage decision (which matches? disjoint from
+    what?) that belongs in its own registered cycle, not an inline default here. `FrozenXt` remains
+    a provenance wrapper around an already-fitted in-memory model, not a loader for this path.
+    """
+    if params["arm"] in ("threat", "both"):
         raise SystemExit(
             "--arm threat|both is not runnable yet: it needs a fitted ExpectedThreat, and this "
             "driver wires no xT loader (no xT input, no in-process fit). Choosing/loading one is a "
             "registered leakage decision -- give the threat arm its own cycle. Use --arm das."
         )
+    return ["delta_das"]
 
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+#: The ghost-engine report of the unit `_work` just ran, for `counters` of the SAME item: the executor calls
+#: `work(item)` and then `counters(item, frame)` in that order, single-threaded per unit, so the stash is
+#: well-defined. These counts come from `build_ghost_frames`'s REPORT -- frames seen, frames scored, per-reason
+#: drops -- which the frame cannot carry.
+_META: dict = {}
+
+_ARM_COLUMNS = ["keeper_key", "game_id", "period_id", "frame_id", "arm", "arm_value"]
+
+
+def _providers(ctx) -> list[str]:
+    return [p for p in str(ctx.params["providers"]).split(",") if p]
+
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=_providers(ctx), max_per_provider=ctx.params["max_per_provider"]
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+def _work(item, ctx) -> pd.DataFrame:
     import numpy as np
-    import pandas as pd
 
-    from scripts._loader_pining import pining_source, resolve_cache_dir
     from silly_kicks.gkdv import build_ghost_frames, delta_das, delta_threat_suppression
-    from silly_kicks.id_compat import ids_equal
+    from silly_kicks.id_compat import canonical_id_series, ids_equal
     from silly_kicks.tracking import derive_team_in_possession, infer_ball_carrier, resolve_defended_goals
 
-    want_das = args.arm in ("das", "both")
-    want_threat = args.arm in ("threat", "both")
-    totals = {"n_frames_in": 0, "n_frames_scored": 0, "drop_reasons": {}, "n_matches": 0}
-
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
-
-    # --list-matches writes no artifact, so it is exempt from the clean-tree requirement.
-    prov = (
-        {"commit": "n/a", "dirty": False, "dirty_files": []}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
+    arms = _arms(ctx.params)
+    want_das, want_threat = "delta_das" in arms, "delta_threat" in arms
+    xt_model = None  # unreachable-with-a-value today: the threat arm is refused by `_arms`
+    match_id, home_team_id = item.match_id, item.home_team_id
+    # The arms route through DAS, which REQUIRES `team_in_possession`; raw loader frames do
+    # not carry it. Since ADR-043 removed the broad except that used to swallow this into an
+    # all-NaN column, it now raises -- which is how this surfaced at all.
+    #
+    # The carrier is computed ONCE and shared by the possession derivation, the engine's
+    # domain filter and its serving seam (the carrier is pinned once for exactly this
+    # reason: two carrier definitions would make the domain and the substitution disagree).
+    carrier = infer_ball_carrier(item.frames)
+    frames = derive_team_in_possession(item.frames, carrier)
+    cf, provenance, report = build_ghost_frames(
+        frames,
+        home_team_id=home_team_id,  # type: ignore[arg-type]
+        carrier=carrier,
+    )
+    _META.clear()
+    _META.update(
+        {
+            "n_frames_in": report.n_frames_in,
+            "n_frames_scored": report.n_frames_scored,
+            "drop_reasons": dict(report.drop_reasons),
+            "n_matches": 1,
+        }
     )
 
-    if args.list_matches:
-        from scripts._partition_pining import list_match_ids
-
-        print(json.dumps(list_match_ids(args.providers.split(",")), indent=2))
-        return
-
-    from scripts._partition import providers_for_slice
-
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-
-    # PER-MATCH SHARDS, written as each match completes. A single accumulate-then-write-once pass
-    # over a 64-match corpus is both an OOM risk and unresumable: a crash at match 60 discards
-    # everything. Shards also make the run restartable -- an existing shard is skipped, so a
-    # re-invocation resumes rather than recomputing surfaces that already cost hours.
-    dest = Path(args.out)
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    xt_model = None  # unreachable-with-a-value today: the threat arm is refused above
-
-    # Per-item counters that are NOT in the returned frame. `for_each`'s contract hands `counters`
-    # the item and the tidy frame, but these come from `build_ghost_frames`'s REPORT -- frames seen,
-    # frames scored, per-reason drops -- which the frame cannot carry. `for_each` calls `work(item)`
-    # and then `counters(item, frame)` for the SAME item, in that order, so stashing the report here
-    # is well-defined rather than a race.
-    _last_report: dict = {}
-
-    # `load` hands `_work` a LoadedMatch (provider, match_id, ACTIONS, FRAMES, home_team_id, ...).
-    def _work(item):
-        _provider, match_id, _actions, frames, home_team_id, *_ = item
-        # The arms route through DAS, which REQUIRES `team_in_possession`; raw loader frames do
-        # not carry it. Since ADR-043 removed the broad except that used to swallow this into an
-        # all-NaN column, it now raises -- which is how this surfaced at all.
-        #
-        # The carrier is computed ONCE and shared by the possession derivation, the engine's
-        # domain filter and its serving seam (spec S4.1 pins the carrier once for exactly this
-        # reason: two carrier definitions would make the domain and the substitution disagree).
-        carrier = infer_ball_carrier(frames)
-        frames = derive_team_in_possession(frames, carrier)
-        cf, provenance, report = build_ghost_frames(
-            frames,
-            home_team_id=home_team_id,  # type: ignore[arg-type]
-            carrier=carrier,
-        )
-        _last_report.clear()
-        _last_report.update(
-            {
-                "n_frames_in": report.n_frames_in,
-                "n_frames_scored": report.n_frames_scored,
-                "drop_reasons": dict(report.drop_reasons),
-                "n_matches": 1,
-            }
+    # Conservation (the engine guarantees it): a silent shortfall means frames vanished.
+    # A raise, not an assert: asserts vanish under -O, and a frame that is neither scored nor
+    # counted as a drop is exactly the silent-null shape this package exists to refuse.
+    if report.n_frames_scored + sum(report.drop_reasons.values()) != report.n_frames_in:
+        raise RuntimeError(
+            f"{match_id}: scored ({report.n_frames_scored}) + drops "
+            f"({sum(report.drop_reasons.values())}) != in ({report.n_frames_in}) -- frames vanished"
         )
 
-        # Conservation (the engine guarantees it): a silent shortfall means frames vanished.
-        # A raise, not an assert: asserts vanish under -O, and a frame that is neither scored nor
-        # counted as a drop is exactly the silent-null shape this package exists to refuse.
-        if report.n_frames_scored + sum(report.drop_reasons.values()) != report.n_frames_in:
-            raise RuntimeError(
-                f"{match_id}: scored ({report.n_frames_scored}) + drops "
-                f"({sum(report.drop_reasons.values())}) != in ({report.n_frames_in}) -- frames vanished"
+    match_rows: list[dict] = []
+    # SELECT THE DEFENDING KEEPER. The serving seam writes a row for BOTH teams' keepers, and
+    # `build_ghost_frames` substitutes only the DEFENDING one -- so a naive pass-through
+    # attributes each frame's delta to two keepers, one of whom never moved. MEASURED on real
+    # data before this filter: 4448 rows from 2224 scored frames, both rows per frame carrying
+    # an IDENTICAL arm_value under different keeper_keys. That is keeper-INDEPENDENT noise, and
+    # it compresses between-keeper variance toward zero -- the same mechanism that made the
+    # xT-GK v2 metric read "keeper-flat" on fabricated origins (ADR-036/PR-S113).
+    # `provenance_to_targets` applies this same rule but drops `player_id`, so the selection is
+    # reproduced here rather than the adapter reused.
+    # `.reset_index` before masking: `ids_equal` returns a Series indexed 0..n-1, while the
+    # drop_reason filter leaves the ORIGINAL non-contiguous index -- pandas then refuses the
+    # mask as unalignable. The local test missed this because its fixture filtered nothing, so
+    # the index stayed contiguous; the real provenance always has gaps.
+    scored = provenance[provenance["drop_reason"].isna()].reset_index(drop=True)
+    keep = np.asarray(ids_equal(scored["gk_team_id"], scored["defending_team_id"]), dtype=bool)
+    scored = scored[keep]
+    # ONCE per match, from the FULL frames: the seam's quantity is the MEAN GK x per
+    # (game, period, team), so a per-frame map would be a different estimator.
+    goal_map = resolve_defended_goals(frames)
+
+    for rec in scored.to_dict("records"):
+        gid, per, fid = rec["game_id"], rec["period_id"], rec["frame_id"]
+        actual = _frame_slice(frames, gid, per, fid)
+        ghost = _frame_slice(cf, gid, per, fid)
+        atk = _attacking_team_id(actual, rec["defending_team_id"])
+        if atk is None:
+            continue
+        base = {"keeper_key": rec["player_id"], "game_id": gid, "period_id": per, "frame_id": fid}
+        if want_das:
+            match_rows.append(
+                {**base, "arm": "delta_das", "arm_value": float(delta_das(actual, ghost, attacking_team_id=atk))}
+            )
+        if want_threat:
+            match_rows.append(
+                {
+                    **base,
+                    "arm": "delta_threat",
+                    "arm_value": float(
+                        delta_threat_suppression(actual, ghost, attacking_team_id=atk, xt=xt_model, goal_map=goal_map)
+                    ),
+                }
             )
 
-        match_rows: list[dict] = []
-        # SELECT THE DEFENDING KEEPER. The serving seam writes a row for BOTH teams' keepers, and
-        # `build_ghost_frames` substitutes only the DEFENDING one -- so a naive pass-through
-        # attributes each frame's delta to two keepers, one of whom never moved. MEASURED on real
-        # data before this filter: 4448 rows from 2224 scored frames, both rows per frame carrying
-        # an IDENTICAL arm_value under different keeper_keys. That is keeper-INDEPENDENT noise, and
-        # it compresses between-keeper variance toward zero -- the same mechanism that made the
-        # xT-GK v2 metric read "keeper-flat" on fabricated origins (ADR-036/PR-S113).
-        # `provenance_to_targets` applies this same rule but drops `player_id`, so the selection is
-        # reproduced here rather than the adapter reused.
-        # `.reset_index` before masking: `ids_equal` returns a Series indexed 0..n-1, while the
-        # drop_reason filter leaves the ORIGINAL non-contiguous index -- pandas then refuses the
-        # mask as unalignable. The local test missed this because its fixture filtered nothing, so
-        # the index stayed contiguous; the real provenance always has gaps.
-        scored = provenance[provenance["drop_reason"].isna()].reset_index(drop=True)
-        keep = np.asarray(ids_equal(scored["gk_team_id"], scored["defending_team_id"]), dtype=bool)
-        scored = scored[keep]
-        # ONCE per match, from the FULL frames: the seam's quantity is the MEAN GK x per
-        # (game, period, team), so a per-frame map would be a different estimator.
-        goal_map = resolve_defended_goals(frames)
-        from silly_kicks.id_compat import canonical_id_series  # identity columns canonicalized at the DataFrame below
+    # An EMPTY frame is still a DONE unit: "ran, scored nothing", never recomputed on a resume.
+    df = pd.DataFrame(match_rows, columns=_ARM_COLUMNS)
+    # Canonical (string) provider-identity columns (ADR-019): game_id / keeper_key mix int (GS) /
+    # str (SC/IDSSE) across providers, an unwritable mixed-dtype object column on the parquet combine.
+    for _idc in ("game_id", "keeper_key"):
+        df[_idc] = canonical_id_series(df[_idc])
+    return df
 
-        for rec in scored.to_dict("records"):
-            gid, per, fid = rec["game_id"], rec["period_id"], rec["frame_id"]
-            actual = _frame_slice(frames, gid, per, fid)
-            ghost = _frame_slice(cf, gid, per, fid)
-            atk = _attacking_team_id(actual, rec["defending_team_id"])
-            if atk is None:
-                continue
-            base = {"keeper_key": rec["player_id"], "game_id": gid, "period_id": per, "frame_id": fid}
-            if want_das:
-                match_rows.append(
-                    {**base, "arm": "delta_das", "arm_value": float(delta_das(actual, ghost, attacking_team_id=atk))}
-                )
-            if want_threat:
-                match_rows.append(
-                    {
-                        **base,
-                        "arm": "delta_threat",
-                        "arm_value": float(
-                            delta_threat_suppression(
-                                actual,
-                                ghost,
-                                attacking_team_id=atk,
-                                xt=xt_model,
-                                goal_map=goal_map,
-                            )
-                        ),
-                    }
-                )
 
-        # An EMPTY frame still writes a shard (see `_driver.write_shard`): absent means "not yet
-        # run", present-and-empty means "run, scored nothing". Conflating them would make a resume
-        # silently recompute.
-        df = pd.DataFrame(match_rows, columns=["keeper_key", "game_id", "period_id", "frame_id", "arm", "arm_value"])
-        # Canonical (string) provider-identity columns (ADR-019): game_id / keeper_key mix int (GS) /
-        # str (SC/IDSSE) across providers, an unwritable mixed-dtype object column on the parquet combine.
-        for _idc in ("game_id", "keeper_key"):
-            df[_idc] = canonical_id_series(df[_idc])
-        return df
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_ARM_COLUMNS)
 
-    # `reconcile` is deliberately NOT used here: this driver writes TWO per-arm tables
-    # (`arm_values_delta_das` / `_delta_threat`) from one shard set, and `reconcile` writes a
-    # single combined path. Its own per-arm writer (`_write_arm_tables`) stays, on `write_table_atomically`.
-    from scripts._driver import for_each
-    from scripts._partition import partition_keys
-    from scripts._partition import worker_tag as _worker_tag
 
-    worker_tag = _worker_tag(args.match_ids_json)
-    refs, load = pining_source(
-        providers_for_slice(args.providers.split(","), match_ids),
-        match_ids=match_ids,
-        max_per_provider=args.max_per_provider,
-        tracking_limit=args.tracking_limit,
-        cache_dir=cache_dir,
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import aggregate_pipeline_run
+
+    # The arm-values table is what the S6.1 ICC number derives from, so the manifest beside it carries its own
+    # provenance (the run's commit and tree state) -- a clean SHA on the power metrics would otherwise launder a
+    # dirty input. `drop_reasons` cannot be recovered from the table (it holds only SCORED rows), so the corpus
+    # totals come from the units' counters.
+    corpus = aggregate_pipeline_run(
+        ctx,
+        "matches",
+        _aggregate_manifests,
+        defaults={"n_frames_in": 0, "n_frames_scored": 0, "drop_reasons": {}, "n_matches": 0},
+        extra={"arm_requested": ctx.params["arm"]},
     )
-    # What determines an arm VALUE: the ghost model that positions the counterfactual keeper,
-    # the pitch-control method the arms integrate over, and the carrier parameters that pin the
-    # domain. The downstream ICC/power analysis is NOT declared -- it re-reads these shards on
-    # every invocation, so it consumes the content rather than determining it.
-    token = {
-        # `ghost_model` is the BUNDLED default: this driver exposes no --ghost-model flag, so
-        # `build_ghost_frames` resolves it internally. Declared as a literal rather than read
-        # off `args` (an earlier draft wrote `args.ghost_model`, which does not exist and would
-        # have raised AttributeError on the first real run). If a variant flag is ever added,
-        # thread it here -- that is exactly the kind of change the token has to see.
-        "ghost_model": "default",
-        "pitch_control_method": "spearman",
-        "arms": sorted(a for a, want in (("delta_das", want_das), ("delta_threat", want_threat)) if want),
-        # `--tracking-limit` TRUNCATES the frames every downstream computation sees, so a
-        # capped smoke run and a full run are DIFFERENT corpora and must never share a
-        # generation. Omitting it let a smoke pass poison the real one: every match reports
-        # "skip (shard exists)", the combined table is rebuilt from truncated shards, and the
-        # replayed counters make `conservation_holds` corroborate a corpus never walked.
-        "tracking_limit": args.tracking_limit,
-    }
-    if args.reduce_only:
-        from scripts._partition import require_population_shards
+    files, written = _arm_tables(ctx.upstream("matches"))
+    # `input_contract` goes on the CORPUS manifest, after the aggregation: `aggregate_manifests` merges dicts as
+    # COUNTER dicts (`int(vv)` per value), so a dict carrying strings must never reach it.
+    corpus.update(arms_written=written, arm_requested=ctx.params["arm"], input_contract=input_contract())
+    files["arm_values_manifest.json"] = json.dumps(corpus, indent=2, default=str).encode("utf-8")
+    return FileSet(files)
 
-        require_population_shards(dest / "shards", token, refs)
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        counters=lambda _item, _frame: dict(_last_report),
-        shard_root=dest / "shards",
-        token_inputs=token,
-        tag=worker_tag,
-        label="match",
-    )
-    totals.update(res.counters)
 
-    if args.reduce_only:
-        # The authoritative combine: counts from THIS pass's replayed per-match counters (each
-        # population match once), tables from exactly the population's shards, no per-worker manifest.
-        from scripts._partition import population_table, worker_lineage
-
-        lineage = worker_lineage(dest, prov=prov, generation=res.shard_dir.name)  # refuses before any write
-        written = _write_arm_tables(population_table(res), dest, tag=worker_tag)
-        corpus = _with_conservation(dict(totals))
-        corpus.update(
-            **res.manifest(),
-            **lineage,
-            reduce_mode="driver-reduce-only",
-            population_size=len(refs),
-            arms_written=written,
-            arm_requested=args.arm,
-            input_contract=input_contract(),
-        )
-        (dest / "arm_values_manifest.json").write_text(json.dumps(corpus, indent=2, default=str), encoding="utf-8")
-        print(json.dumps(corpus, indent=2, default=str))
-        return
-
-    shard_dir = res.shard_dir
-    shards = sorted(shard_dir.glob("*.parquet"))
-    combined = pd.concat([read_parquet_file(s) for s in shards], ignore_index=True) if shards else pd.DataFrame()
-    written = _write_arm_tables(combined, dest, tag=worker_tag)
-
-    # The arm-values table is what the S6.1 ICC number derives from, so it carries its own
-    # provenance -- a clean SHA on the power metrics would otherwise launder a dirty input.
-    # PER-WORKER manifest under a DISTINCT name, then aggregate.
-    #
-    # MEASURED defect this replaces: with N parallel workers all writing one shared
-    # `arm_values_manifest.json`, the last writer won -- so `totals` described a SINGLE partition
-    # (n_matches: 8) while `arms_written`, computed from the shared shard dir, covered all 64. The
-    # data was never wrong; the artifact misdescribed its own scope, which for a provenance-bearing
-    # file is the same class of defect as a false commit SHA.
-    #
-    # `drop_reasons` cannot be recovered from the shards (they hold only SCORED rows), so the
-    # corpus totals must come from summing per-worker manifests -- not from re-reading the table.
-    worker_manifest = {
-        **totals,
-        # Carries the generation token, so a reader can tell whether the arm tables beside
-        # this manifest came from the generation directory beside them. `res.manifest()`, not a
-        # bare `manifest_fields(...)`: only the method threads `counters_unrecorded`, and a
-        # hand-written call silently defaults it to 0 -- so a resumed worker whose sidecars were
-        # missing would report a complete corpus, which is the very defect the sidecar closed.
-        **res.manifest(),
-        "arm_requested": args.arm,
-        # `input_contract` is DELIBERATELY not here. `aggregate_manifests` sums ints and
-        # merges dicts as COUNTER dicts (`int(vv)` per value), so a dict carrying strings
-        # -- driver name, digest, extractor tuple -- raises there and destroys the corpus
-        # aggregate AFTER the whole pass has run. It belongs in the cited artifact, not in
-        # the cross-worker counter surface.
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov["tree_state"],
-        "partition": worker_tag,
-        # The keys this pass covered (overlap guard, combined-cycle Phase B).
-        **partition_keys(res),
-    }
-    (dest / f"manifest_{worker_tag}.json").write_text(
-        json.dumps(worker_manifest, indent=2, default=str), encoding="utf-8"
-    )
-
-    corpus = _aggregate_manifests(dest)
-    # `run_commit` / `run_tree_dirty` are DELIBERATELY not re-stamped here. `aggregate_manifests`
-    # derives them ACROSS WORKERS -- `run_tree_dirty` is an OR and `run_commit` is contributor-gated
-    # against `commits_seen` -- and overwriting them with THIS process's values destroys exactly
-    # that: a corpus whose last-finishing worker happened to be clean would record
-    # `run_tree_dirty: false` while another worker's slice was built from a dirty tree. This
-    # process's own values are already recorded, correctly, in its own `manifest_<tag>.json` above.
-    # `build_layer2_spells` never did this; the two producers `_partition.py` exists to keep
-    # identical had diverged on precisely the field its OR is for.
-    # `input_contract` goes on the CORPUS aggregate, not the per-worker manifest. The aggregate is
-    # the cited artifact and is written AFTER `aggregate_manifests` has run, so a dict carrying
-    # strings can never reach the counter-merge that a per-worker placement fed it. Putting it in
-    # the manifest is what killed a completed 64-match pass at its final step.
-    corpus.update(arms_written=written, arm_requested=args.arm, input_contract=input_contract())
-    (dest / "arm_values_manifest.json").write_text(json.dumps(corpus, indent=2, default=str), encoding="utf-8")
-    print(json.dumps(corpus, indent=2, default=str))
+PIPELINE = Pipeline(
+    name="build_gkdv_arm_values",
+    module="scripts.build_gkdv_arm_values",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "gradientsports", help="comma-separated providers"),
+        Param("arm", str, "das", choices=("das", "threat", "both"), help="the arm(s); threat|both are refused"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, _frame: dict(_META),
+            reduce=_reduce,
+            # What determines an arm VALUE: the ghost model that positions the counterfactual keeper,
+            # the pitch-control method the arms integrate over, the arms, and the frame cap. The downstream
+            # ICC/power analysis is NOT declared -- it re-reads these units, so it consumes the content rather
+            # than determining it. `ghost_model` is the BUNDLED default: this driver exposes no ghost-variant
+            # flag, so `build_ghost_frames` resolves it internally; if a variant flag is ever added, thread it
+            # here. `--tracking-limit` TRUNCATES the frames every downstream computation sees, so a capped
+            # smoke run and a full run are DIFFERENT corpora and never share a generation.
+            # The selection joins the token too: the stage's reduce (the arm table) is reused whenever the token
+            # matches, so a run over other matches must not share it.
+            params=("providers", "max_per_provider", "arm", "tracking_limit"),
+            declare=lambda params: {
+                "ghost_model": "default",
+                "pitch_control_method": "spearman",
+                "arms": sorted(_arms(params)),
+            },
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider", "arm", "tracking_limit"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

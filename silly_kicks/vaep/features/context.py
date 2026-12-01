@@ -8,6 +8,8 @@ Three transformers: ``team`` (same-team-as-actor mask per gamestate slot),
 import pandas as pd  # type: ignore
 
 import silly_kicks.spadl.config as spadlcfg
+from silly_kicks.id_compat import ids_match
+from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 from .core import Actions, Features, GameStates, simple
 
@@ -107,18 +109,19 @@ def goalscore(gamestates: GameStates) -> Features:
         feats = goalscore(states)
     """
     actions = gamestates[0]
-    goals = actions["type_name"].str.contains("shot") & (actions["result_id"] == spadlcfg.result_id["success"])
-    owngoals = actions["type_name"].str.contains("shot") & (actions["result_id"] == spadlcfg.result_id["owngoal"])
+    # the library goal rule (spadl/_goals.py): an own goal of any type counts for the other team
+    goals = goal_mask(actions)
+    owngoals = owngoal_mask(actions)
     return _goalscore(actions, goals=goals, owngoals=owngoals)
 
 
 def _goalscore(actions: pd.DataFrame, *, goals: pd.Series, owngoals: pd.Series) -> Features:
     """The body of :func:`goalscore`, shared with the atomic twin, which passes its goal and own-goal atoms."""
     teamA = actions["team_id"].values[0]
-    teamisA = actions["team_id"] == teamA
+    teamisA = ids_match(actions["team_id"], teamA).set_axis(actions.index)  # one side for 363 / 363.0 / "363"
     teamisB = ~teamisA
-    goalsteamA = (goals & teamisA) | (owngoals & teamisB)
-    goalsteamB = (goals & teamisB) | (owngoals & teamisA)
+    goalsteamA = ((goals & teamisA) | (owngoals & teamisB)).astype(int)
+    goalsteamB = ((goals & teamisB) | (owngoals & teamisA)).astype(int)
     goalscoreteamA = goalsteamA.cumsum() - goalsteamA
     goalscoreteamB = goalsteamB.cumsum() - goalsteamB
 

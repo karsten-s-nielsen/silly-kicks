@@ -35,6 +35,9 @@ _GATE_SYMBOLS = (
     "detection_aware_provider",
     "detected_mask",
     "has_detected_defending_gk",
+    # the masking rule of the detection-aware providers (ADR-069 amendment): an undetected row reads as absent; its
+    # caller's `masking_provider` runs the all-null rule first (the xShot / xCross extractors, the library xG scene)
+    "drop_undetected",
 )
 
 # Out-of-scope allowlist: a keeper-token module that legitimately does NOT gate, each with its reason.
@@ -97,9 +100,6 @@ _OUT_OF_SCOPE: dict[str, str] = {
     "tracking/_model_eval.py": "ghost-GK substitution-delta validation harness, not a production metric",
     # -- orientation primitive --
     "tracking/direction.py": "orientation primitive: keeper median x fixes whole-frame orientation (ADR-029)",
-    # -- published-faithful feature sets (GK block is part of the paper's established contract) --
-    "tracking/_xshot_occurrence.py": "xShot (Anzer & Bauer) faithful 27-feature set; GK is published contract",
-    "tracking/_xcross_attempt.py": "xCross faithful feature set; GK block is the published contract",
     # -- opt-in, default-exclude (not an E7 pre_shot metric) --
     "tracking/_packing.py": "TF-49 opt-in include_gk, default-excludes; no default xfns",
     "coordination/_compute.py": "TF-58 opt-in include_goalkeeper per family (cluster incl. GK by Duarte's method)",

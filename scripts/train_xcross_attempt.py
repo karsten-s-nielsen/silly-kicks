@@ -34,6 +34,8 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts import _two_arm_trainer as _tat
+from scripts._detection_off import DETECTION_OFF_PARAM, parse_detection_off
+from scripts._input_contract import code_declaration
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, join_key, main
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
@@ -255,6 +257,8 @@ _PARAMS = (
         "verdict (the paired test still runs and its verdict + deltas are recorded). Requires the "
         "multi-candidate (run_paired) corpus. Default None = normal gate-selected ship.",
     ),
+    # refit 4.144.0: the providers the fit reads as fully observed (the control: GS and SkillCorner).
+    DETECTION_OFF_PARAM,
 )
 
 
@@ -330,10 +334,11 @@ def _prepare(item, ctx):
         frames,
         actions,
         home_team_id=home,
-        feature_set=ctx.params["feature_set"],
+        feature_set="faithful",  # the superset; the prep projects the variant's columns (refit spec 5.2)
         horizon_seconds=ctx.params["horizon_seconds"],
         wide_area_only=True,
         carrier_params=XCROSS_TRAINING.carrier_params,  # 4.7.0 values; shared constant (anti-drift)
+        detection_off=parse_detection_off(ctx.params["detection_off"], model="xcross_attempt"),
     )
 
 
@@ -529,6 +534,7 @@ def _prep_work(key, ctx):
         "seed": p["seed"],
         "feature_set": p["feature_set"],
         "horizon_seconds": p["horizon_seconds"],
+        "detection_off": p["detection_off"],  # the fit records the set its rows were built with
         "run_paired": run_paired,
         "run_prov": {k: ctx.prov[k] for k in ("commit", "dirty", "tree_state")},
         "objective_inputs": objective_inputs,
@@ -648,6 +654,11 @@ def _assemble_work(key, ctx):
     return _tat.assemble_work(SPEC, key, ctx)
 
 
+#: Cross-commit reuse (refit spec 5.9): the prep, study, cv, select and fit stages declare the code the trainer
+#: can run and the lock, so they keep their identity across commits that change neither, and move when either
+#: changes.
+_CODE = code_declaration("scripts.train_xcross_attempt")
+
 PIPELINE = Pipeline(
     name="xcross_attempt",
     module="scripts.train_xcross_attempt",
@@ -663,7 +674,9 @@ PIPELINE = Pipeline(
             reduce=_extract_reduce,
             reduce_order=_mid_of,
             declare=_extract_declare,
+            params=("detection_off",),  # a control's extract is its own (the shared store keeps both)
             cross_commit_version="xcross-extract-2",  # ADR-130: the extract carries the stoppage gate
+            shared=True,  # one extract for the campaign's xCross instances, both tiers and variants (refit spec 5.2)
             uses_dataset=True,
             max_failures=0,  # the legacy raised on any failed match
         ),
@@ -675,7 +688,7 @@ PIPELINE = Pipeline(
             work=_probe_work,
             reduce=_probe_reduce,
             reduce_order=_mid_of,
-            params=("probe_providers",),
+            params=("probe_providers", "detection_off"),  # the probe rows are built with the fit's set
             declare=_extract_declare,
             cross_commit_version="xcross-probe-2",  # ADR-130: the probe work filters through the stoppage gate
             uses_dataset=True,
@@ -706,7 +719,10 @@ PIPELINE = Pipeline(
                 "probe_providers",
                 "probe_comparison_providers",
                 "ship_variant",
+                "detection_off",
             ),
+            declare=_CODE,
+            cross_commit_version="xcross-prep-1",  # reused across commits that change no input (refit spec 5.9)
         ),
         Stage(
             name="study",
@@ -716,14 +732,26 @@ PIPELINE = Pipeline(
             reduce=lambda r, ctx: dict(r),
             inner_parallel=True,
             inner_width=5,
+            declare=_CODE,
+            cross_commit_version="xcross-study-1",  # reused across commits that change no input (refit spec 5.9)
         ),
-        Stage(name="cv", units=_cv_units, work=_cv_work, needs=("prep", "study"), reduce=_cv_reduce),
+        Stage(
+            name="cv",
+            units=_cv_units,
+            work=_cv_work,
+            needs=("prep", "study"),
+            reduce=_cv_reduce,
+            declare=_CODE,
+            cross_commit_version="xcross-cv-1",  # reused across commits that change no input (refit spec 5.9)
+        ),
         Stage(
             name="select",
             units=lambda ctx: ["only"],
             work=_select_work,
             needs=("prep", "study", "cv"),
             reduce=lambda r, ctx: r["only"],
+            declare=_CODE,
+            cross_commit_version="xcross-select-1",  # reused across commits that change no input (refit spec 5.9)
         ),
         Stage(
             name="fit",
@@ -731,12 +759,14 @@ PIPELINE = Pipeline(
             work=_fit_work,
             needs=("prep", "select"),
             reduce=lambda r, ctx: r["only"],
+            declare=_CODE,
+            cross_commit_version="xcross-fit-1",  # reused across commits that change no input (refit spec 5.9)
         ),
         Stage(
             name="assemble",
             units=lambda ctx: ["only"],
             work=_assemble_work,
-            needs=("prep", "select", "fit", "probe", "probe_comparison"),
+            needs=("prep", "select", "fit", "probe", "probe_comparison", "cv"),
             reduce=lambda r, ctx: r["only"],
         ),
     ),

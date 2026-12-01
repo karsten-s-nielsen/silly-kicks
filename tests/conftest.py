@@ -7,10 +7,27 @@ import pandas as pd
 import pytest
 from _pytest.config import Config
 
+from tests._statsbombpy_guard import check_no_leak, open_data_paths
+
 
 def pytest_configure(config: Config) -> None:
     """Pytest configuration hook."""
     config.addinivalue_line("markers", "e2e: mark as end-to-end test.")
+
+
+@pytest.fixture(scope="session")
+def _pristine_open_data_paths() -> dict[str, str] | None:
+    """statsbombpy's open-data URLs as the session found them (None without statsbombpy)."""
+    paths = open_data_paths()
+    return None if paths is None else dict(paths)
+
+
+@pytest.fixture(autouse=True)
+def _statsbombpy_open_data_guard(_pristine_open_data_paths: dict[str, str] | None) -> Iterator[None]:
+    """Restore ``statsbombpy.config.OPEN_DATA_PATHS`` after each test and fail the test that changed it."""
+    yield
+    if _pristine_open_data_paths is not None:
+        check_no_leak(_pristine_open_data_paths, open_data_paths())
 
 
 @pytest.fixture(scope="session")
@@ -20,8 +37,8 @@ def sb_worldcup_data() -> Iterator[pd.HDFStore]:
         pytest.fail(
             f"WorldCup-2018 SPADL fixture not found at {hdf_file!r}. "
             f"This fixture is committed to the repo as of silly-kicks 1.9.0. "
-            f"If absent, regenerate via: python scripts/build_worldcup_fixture.py "
-            f"(or check for accidental .gitignore exclusion)."
+            f"Check for accidental .gitignore exclusion. Its builder, scripts/build_worldcup_fixture.py, now writes "
+            f"the parquet successor (tests/_worldcup_fixture.py; owner ruling 2026-11-23)."
         )
     store = pd.HDFStore(hdf_file, mode="r")
     yield store

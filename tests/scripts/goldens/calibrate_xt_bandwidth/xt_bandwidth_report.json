@@ -1,0 +1,78 @@
+{
+  "ruthless": {
+    "best": {
+      "candidate": {
+        "id": "t2",
+        "params": {
+          "bandwidth": 4.258888210290081,
+          "adaptive": false,
+          "grid": "12x8"
+        }
+      },
+      "metrics": {
+        "n_folds": 4.0,
+        "n_holdout_moves": 48.0,
+        "singh_holdout_nll": 0.4006915843595831,
+        "xt_holdout_nll": 1.0652948088671335,
+        "xt_holdout_nll_se": 0.0
+      },
+      "ok": true
+    },
+    "n_history": 3,
+    "diagnostics": {
+      "n_trials": 3,
+      "n_complete": 3,
+      "sampler": "tpe"
+    },
+    "provenance": {
+      "strategy": "optuna",
+      "seed": 42,
+      "direction": "minimize",
+      "storage": "sqlite:////home/karsten/refit144/tmp/tmpf2j4oclg/out/xt.dirty-6b884a25c05f.db",
+      "study_name": "/home/karsten/refit144/tmp/tmpf2j4oclg/out/xt.dirty-6b884a25c05f.db",
+      "ruthless_version": "0.7.0",
+      "ruthless_git_commit": null,
+      "ruthless_git_state": "unknown"
+    }
+  },
+  "calibration_manifest": {
+    "stage": "xt_bandwidth",
+    "source": "pining",
+    "seed": 42,
+    "n_trials": 3,
+    "max_points_per_zone": null,
+    "match_ids": {
+      "idsse": [
+        "101",
+        "103"
+      ],
+      "skillcorner": [
+        "100",
+        "102"
+      ]
+    },
+    "recommendation": {
+      "method": "kde_smoothed",
+      "bandwidth": 4.258888210290081,
+      "adaptive": false,
+      "kernel": "gaussian",
+      "grid": {
+        "n_zones_x": 12,
+        "n_zones_y": 8
+      },
+      "xt_holdout_nll": 1.0652948088671335,
+      "xt_holdout_nll_se": 0.0,
+      "singh_holdout_nll": 0.4006915843595831
+    },
+    "recommendation_scope": "optimal for held-out destination likelihood; xT-quality impact unverified",
+    "applies_to_library_default": false,
+    "bandwidth_dual_meaning": "adaptive=True -> Silverman multiplier; adaptive=False -> raw SPADL metres",
+    "downstream_xt_quality_cross_check": null,
+    "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+    "run_tree_dirty": true,
+    "run_tree_state": "dirty",
+    "silly_kicks_version": "4.144.0",
+    "ruthless_version": "0.7.0",
+    "generated_date": "2026-11-23"
+  }
+}

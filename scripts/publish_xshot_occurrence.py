@@ -21,6 +21,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--artifact-dir", required=True)
     ap.add_argument("--repo-id", default="silly-kicks/xshot-occurrence-v1")
     ap.add_argument(
+        "--tag", required=True, help="the release revision to write (refit 4.144.0): never `main`; the release tags it"
+    )
+    ap.add_argument(
         "--model-card",
         default=None,
         help="Path to the model card (.md). REQUIRED for a real publish; uploaded as README.md. "
@@ -54,8 +57,10 @@ def main(argv: list[str] | None = None) -> None:
     from _hub_publish import publish_model_with_card
     from huggingface_hub import HfApi
 
-    publish_model_with_card(HfApi(), str(art), args.repo_id, model_card=args.model_card)  # create + card + model-only
-    back = XShotOccurrenceModel.from_hub(args.repo_id)
+    publish_model_with_card(
+        HfApi(), str(art), args.repo_id, model_card=args.model_card, revision=args.tag
+    )  # create + card + model-only
+    back = XShotOccurrenceModel.from_hub(args.repo_id, revision=args.tag)  # the read-back reads the tag
     np.testing.assert_allclose(local_pred, back.predict_proba(sample), rtol=0, atol=0)
     print(f"Published to {args.repo_id} (weights + model card as README) + round-trip verified.")
 

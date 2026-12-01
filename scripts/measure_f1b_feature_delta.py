@@ -12,15 +12,19 @@ delta exceeds atol=1e-6. It answers three questions the F1b retrain decision nee
 
 1. The drift is BOUNDED at storage-eps (a sanity check on the float32-storage/float64-compute design).
 2. The drift EXCEEDS atol=1e-6 (which is what makes the retrain necessary, not optional).
-3. gk_completion is FRAME-GEOMETRY, not action-only: its `dest_defender_density` feature reads
-   tracking-frame player positions (via `receiver_zone_density`), so it moves under float32 while its
-   seven action-coordinate features do not. This settles the classify-then-include question (spec
-   4.3) with a measurement rather than an assumption.
+3. gk_completion was FRAME-GEOMETRY, not action-only (its `dest_defender_density` read frame positions): the
+   committed 179-match result settled that. gk_completion left with the xT-GK v1 retirement (ADR-121), so this
+   driver measures the five frame-geometry models of `_MODEL_ADAPTERS` and no longer that one.
 
-The measurement is corpus-agnostic in character (the delta is a property of the storage rounding
-propagated through each extractor), but it must read frames whose coordinates are stored as float64:
-a float32-materialized corpus cannot expose the rounding (its baseline arm is already rounded). The
-driver asserts the loaded coordinates are float64 and fails loud otherwise.
+THE FRAMES (owner ruling 17, refit 4.144.0). The measurement needs frames STORED as float64: a float32-stored corpus
+cannot expose the rounding (its baseline arm is already rounded), and the staged tracking corpus is float32 since
+ADR-106. So each unit builds its match from the staged RAW idsse files (``raw_provider``) with the loader's own
+`_build_match`, inside `float64_frame_storage`: a measurement-only patch of the library's ONE frame storage value
+(``schema.FRAME_FLOAT_STORAGE_DTYPE``), in this process only, for the build only. The float32 arm then casts the
+library's float storage columns (``schema.FRAME_FLOAT_STORAGE_COLUMNS``) to the unpatched value. The corpus is the 7
+public IDSSE matches the dataset holds -- not the 179 matches of three providers behind the committed result
+(``docs/research/f1b_float32/metrics.json``, commit b62c1f24), which stays the record of the retrain decision; the
+output says so (``corpus``).
 
 The two arms are aligned by a stable per-row KEY (each adapter returns ``(features, keys)``), matched
 by inner join -- NOT by row position. The coord-selection-sensitive models (xshot/xcross via the
@@ -30,83 +34,63 @@ spurious delta. The per-feature delta is measured over the COMMON keys; rows pre
 are reported separately as ``selection_instability`` (they are a domain-filter flip, not a
 feature-value change).
 
-Shards are LONG format -- one ``status="selection"`` row per (match, model) carrying the only-in-one-
-arm counts, then one ``status="ok"`` row per (match, model, feature) -- so the fixed-column ADR-052
-schema holds while the feature set varies across models. Only the FAITHFUL (superset) feature set is
-measured per model: a position_only set drops one velocity feature and shares every other feature's
-delta exactly, so measuring the superset covers both.
+An ADR-128 pipeline (refit 4.144.0, the HF move): one unit per idsse match with all its build files; the unit's
+result is its LONG-format rows -- one ``status="selection"`` row per model carrying the only-in-one-arm counts, then
+one ``status="ok"`` row per (model, feature); the report sums them (``f1b_feature_delta.parquet``, ``metrics.json``).
+Only the FAITHFUL (superset) feature set is measured per model: a position_only set drops one velocity feature and
+shares every other feature's delta exactly, so measuring the superset covers both.
+
+    python -m scripts.measure_f1b_feature_delta --dataset raw_provider --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
-import hashlib
+import contextlib
+import io
 import json
-import pathlib
+from collections.abc import Iterator
 
 import numpy as np
 import pandas as pd
 
-from scripts._driver import for_each, reconcile
-from scripts._parquet_bytes import read_parquet_file
-from scripts._provenance import git_provenance, require_clean_tree
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 #: The trained-model feature-contract tolerance (silly_kicks/tracking/_feature_contract.py). A per-row
 #: delta above this is a contract-relevant change; the fraction above it justifies the retrain.
 _ATOL = 1e-6
 
-#: Frame coordinate/kinematic columns whose storage dtype F1b changes to float32.
-_COORD_COLS = ("x", "y", "z", "vx", "vy", "speed", "x_smoothed", "y_smoothed")
-
 #: SPADL shot action type names xShot labels/curates on (build_xshot_labels default).
 _SHOT_TYPES = ("shot", "shot_penalty", "shot_freekick")
 
-
-def frame_parquets(data_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Every TRACKING-FRAME parquet under `data_dir`, sidecar directories excluded.
-
-    Accepts both the `for_each` shard layout (`shard_root/<token>/<key>.parquet`) and the named
-    `{provider}/{id}/frames.parquet` tc3 tree, and excludes underscore-prefixed sidecars
-    (`_actions/`, `_home/`) which are not frames. Mirrors `measure_box_constant_delta.frame_parquets`
-    so the two measurement drivers read one corpus the same way.
-    """
-    named = sorted(data_dir.glob("**/frames.parquet"))
-    if named:
-        return named
-    return sorted(
-        p
-        for p in data_dir.glob("**/*.parquet")
-        if not any(part.startswith("_") for part in p.relative_to(data_dir).parts[:-1])
-    )
+#: The raw idsse files a unit builds its match from (`_raw_build._build_match`).
+_ROLES = ("events", "metadata", "tracking")
 
 
-def _match_key(fp: pathlib.Path, data_dir: pathlib.Path) -> str:
-    """An injective `for_each` key from the full relative path (the `frames` stem collides)."""
-    return "__".join(fp.relative_to(data_dir).with_suffix("").parts)
+@contextlib.contextmanager
+def float64_frame_storage() -> Iterator[None]:
+    """Measurement-only (owner ruling 17): the library's ONE frame storage value set to float64 for the duration, in
+    this process. Every storage cast reads ``schema.FRAME_FLOAT_STORAGE_DTYPE`` at call time, so frames built inside
+    are float64 throughout; the library ships no switch, and the value is restored on exit."""
+    from silly_kicks.tracking import schema
+
+    stored = schema.FRAME_FLOAT_STORAGE_DTYPE
+    schema.FRAME_FLOAT_STORAGE_DTYPE = "float64"
+    try:
+        yield
+    finally:
+        schema.FRAME_FLOAT_STORAGE_DTYPE = stored
 
 
-def _sidecar_key(fp: pathlib.Path) -> str:
-    """The `_actions/`/`_home/` sidecar key: the stem, or the id dir in the named layout."""
-    return fp.parent.name if fp.stem == "frames" else fp.stem
+def _assert_float64_coords(frames: pd.DataFrame, key: str) -> None:
+    """A float32-stored frame cannot expose the rounding -- its baseline arm is already rounded. Every storage column
+    the build holds (``schema.FRAME_FLOAT_STORAGE_COLUMNS``) must be float64."""
+    from silly_kicks.tracking.schema import FRAME_FLOAT_STORAGE_COLUMNS
 
-
-def _load_home_team_id(data_dir: pathlib.Path, key: str):
-    """Per-match home_team_id from the tc3 `_home/<key>.json` sidecar, or None."""
-    p = data_dir / "_home" / f"{key}.json"
-    if not p.is_file():
-        return None
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return data.get("home_team_id", data) if isinstance(data, dict) else data
-
-
-def _assert_float64_coords(frames: pd.DataFrame, fp: pathlib.Path) -> None:
-    """A float32-stored corpus cannot expose the rounding -- its baseline arm is already rounded."""
-    for c in ("x", "y"):
+    for c in sorted(FRAME_FLOAT_STORAGE_COLUMNS):
         if c in frames.columns and frames[c].dtype != np.float64:
-            raise SystemExit(
-                f"{fp}: coordinate '{c}' is {frames[c].dtype}, not float64. This driver measures the "
-                f"float64->float32 storage rounding, so it needs a float64-stored corpus (materialized "
-                f"before the ADR-106 schema change). Re-materialize from a float64 source."
+            raise RuntimeError(
+                f"{key}: coordinate '{c}' is {frames[c].dtype}, not float64: the float64 storage patch did not reach "
+                "the build (a storage cast that does not read schema.FRAME_FLOAT_STORAGE_DTYPE)"
             )
 
 
@@ -134,14 +118,17 @@ def _subsample_frames(frames: pd.DataFrame, fps: float = 1.0) -> pd.DataFrame:
 
 
 def _arm(frames: pd.DataFrame, dtype: str) -> pd.DataFrame:
-    """A copy of `frames` with the coordinate/kinematic columns cast to `dtype`.
+    """A copy of `frames` with the library's float storage columns (``schema.FRAME_FLOAT_STORAGE_COLUMNS``) cast to
+    `dtype`.
 
     The float32 arm mirrors F1b storage; every extractor then upcasts the slice to float64 at its
     kernel boundary (ADR-106), so the measured delta is exactly the storage-rounding effect.
     """
+    from silly_kicks.tracking.schema import FRAME_FLOAT_STORAGE_COLUMNS
+
     target = np.dtype(dtype)  # a DtypeObj; bare `str` is not an astype overload under pandas-stubs
     out = frames.copy()
-    for c in _COORD_COLS:
+    for c in sorted(FRAME_FLOAT_STORAGE_COLUMNS):
         if c in out.columns:
             out[c] = out[c].astype(target)
     return out
@@ -394,31 +381,6 @@ def _with_type_name(actions: pd.DataFrame | None) -> pd.DataFrame | None:
     return out
 
 
-def _measure_one_match(fp: pathlib.Path, data_dir: pathlib.Path) -> pd.DataFrame:
-    frames = read_parquet_file(fp)
-    _assert_float64_coords(frames, fp)
-    skey = _sidecar_key(fp)
-    actions_p = data_dir / "_actions" / f"{skey}.parquet"
-    actions = _with_type_name(read_parquet_file(actions_p)) if actions_p.is_file() else None
-    home = _load_home_team_id(data_dir, skey)
-    match_key = _match_key(fp, data_dir)
-
-    frames_f64 = _arm(frames, "float64")
-    frames_f32 = _arm(frames, "float32")
-
-    rows: list[dict] = []
-    for model, adapter in _MODEL_ADAPTERS.items():
-        rows.extend(_delta_rows(match_key, model, adapter, frames_f64, frames_f32, actions, home))
-
-    df = pd.DataFrame(rows, columns=list(_EMITTED_SHARD_COLUMNS))
-    if set(df.columns) != set(_EMITTED_SHARD_COLUMNS):
-        raise AssertionError(
-            f"shard schema drift: {sorted(set(df.columns) ^ set(_EMITTED_SHARD_COLUMNS))} -- bump "
-            f"_SHARD_SCHEMA_VERSION (ADR-052)."
-        )
-    return df
-
-
 def _aggregate(combined: pd.DataFrame) -> dict:
     """Corpus per-(model, feature) rollup from summed counts (a mean of per-match means is wrong)."""
     ok = combined[combined["status"] == "ok"]
@@ -465,62 +427,6 @@ def _aggregate(combined: pd.DataFrame) -> dict:
     return models
 
 
-def _token_inputs(paths: list[pathlib.Path], data_dir: pathlib.Path, commit: str) -> dict:
-    """The for_each generation key: driver schema + the RUN COMMIT + the corpus identity (a digest of
-    the FULL sorted key list, never a worker's subset). Shards are therefore attributable to a commit
-    even when a worker dies before writing its manifest, and a worker resumed at another commit lands
-    in another generation (combined-cycle spec section 6)."""
-    keys = sorted(_match_key(p, data_dir) for p in paths)
-    return {
-        "schema": _SHARD_SCHEMA_VERSION,
-        "driver": "f1b-feature-delta",
-        "atol": _ATOL,
-        "commit": commit,
-        "corpus": hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest(),
-    }
-
-
-def _select(paths: list[pathlib.Path], data_dir: pathlib.Path, keys_json: str | None) -> list[pathlib.Path]:
-    """The worker's subset: ``paths`` filtered to the keys in ``keys_json`` (a JSON list), corpus order."""
-    if keys_json is None:
-        return paths
-    wanted = set(json.loads(pathlib.Path(keys_json).read_text(encoding="utf-8")))
-    known = {_match_key(p, data_dir) for p in paths}
-    unknown = sorted(wanted - known)
-    if unknown:
-        raise SystemExit(f"--match-keys-json names {len(unknown)} key(s) absent from --data-dir: {unknown[:5]}")
-    return [p for p in paths if _match_key(p, data_dir) in wanted]
-
-
-def _map(paths: list[pathlib.Path], data_dir: pathlib.Path, out: pathlib.Path, *, token: dict):
-    return for_each(
-        paths,
-        key=lambda fp: _match_key(fp, data_dir),
-        work=lambda fp: _measure_one_match(fp, data_dir),
-        shard_root=out / "_shards",
-        token_inputs=token,
-        label="match",
-    )
-
-
-def _write_worker_manifest(res, *, prov: dict, worker_tag: str) -> None:
-    """Persist THIS worker's manifest beside its shards; the reduce reads every worker's."""
-    from scripts._partition import partition_keys
-
-    (res.shard_dir / f"manifest_{worker_tag}.json").write_text(
-        json.dumps(
-            {
-                **res.manifest(),
-                "run_commit": prov["commit"],
-                "run_tree_dirty": prov["dirty"],
-                **partition_keys(res),  # the keys this pass covered (overlap guard, combined-cycle Phase B)
-            },
-            default=str,
-        ),
-        encoding="utf-8",
-    )
-
-
 def _refuse_unmeasured_models(models: dict) -> None:
     """Refuse an artifact in which some model ERRORED on every match it was run on.
 
@@ -542,126 +448,120 @@ def _refuse_unmeasured_models(models: dict) -> None:
         )
 
 
-def _artifact(
-    combined: pd.DataFrame, *, n_matches: int, manifest: dict, prov: dict, dirty: bool, n_accounted: int
-) -> dict:
-    """The metrics.json body -- ONE schema for the serial run and the sharded reduce (+ n_accounted)."""
+def _refs(ctx):
+    """The idsse matches of the raw dataset that have all their build files: a match without its tracking has no
+    frames, so it is no match of a frame corpus (the current main's corpus held frames only)."""
+    from scripts._driver_sources import staged_raw_refs
+    from scripts._raw_build import raw_role_files
+
+    refs = staged_raw_refs(ctx.data_root, ctx.params["dataset"], provider="idsse", roles=_ROLES)
+    return [
+        r
+        for r in refs
+        if len(raw_role_files(r.provider, [f.rsplit("/", 1)[1] for f in r.files], _ROLES)) == len(_ROLES)
+    ]
+
+
+def _load(ref, ctx):
+    """The match built from its raw files with float64 frame storage: ``(match key, actions, frames, home team)``; the
+    match key is the unit's stem (``idsse__<match>``), the key of the current main's rows."""
+    from scripts._driver_sources import raw_build_paths
+    from scripts._raw_build import _build_match
+
+    paths = raw_build_paths(ctx.data_root, ctx.params["dataset"], ref, roles=_ROLES)
+    with float64_frame_storage():
+        actions, frames, home, _area, _report = _build_match("idsse", ref.game, paths, None)
+    _assert_float64_coords(frames, ref.stem)
+    return ref.stem, _with_type_name(actions), frames, home
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    """One match's rows: the float64 frames against the same frames stored at the library's float32 value."""
+    from silly_kicks.tracking.schema import FRAME_FLOAT_STORAGE_DTYPE
+
+    key, actions, frames_f64, home = item
+    frames_f32 = _arm(frames_f64, FRAME_FLOAT_STORAGE_DTYPE)
+    rows: list[dict] = []
+    for model, adapter in _MODEL_ADAPTERS.items():
+        rows.extend(_delta_rows(key, model, adapter, frames_f64, frames_f32, actions, home))
+    df = pd.DataFrame(rows, columns=list(_EMITTED_SHARD_COLUMNS))
+    if set(df.columns) != set(_EMITTED_SHARD_COLUMNS):
+        raise AssertionError(f"row schema drift: {sorted(set(df.columns) ^ set(_EMITTED_SHARD_COLUMNS))}")
+    return df
+
+
+def _concat(results, ctx) -> pd.DataFrame:
+    """The matches' rows in sorted-key order (the legacy reconcile order), empties dropped."""
+    parts = [results[k] for k in sorted(results) if len(results[k])]
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+
+
+def _report(key, ctx) -> FileSet:
+    """The per-row table and the rollup: one schema with the current main's output, plus ``corpus``."""
+    combined = ctx.upstream("matches")
+    if not len(combined):
+        raise SystemExit("every match was empty -- the corpus yielded no measurable frames.")
     models = _aggregate(combined)
     _refuse_unmeasured_models(models)
+    stage = ctx.summary("matches")
+    n_matches = stage["n_units"] - stage["n_excluded"]
     out: dict[str, object] = {"atol": _ATOL, "n_matches": n_matches, "models": models}
-    out.update(manifest)
-    out["n_accounted"] = n_accounted  # keys with a shard or exclusion marker; n_attempted counts only this pass
-    out["run_commit"] = prov["commit"]
-    out["run_tree_dirty"] = dirty
-    return out
-
-
-def reduce_t10(paths: list[pathlib.Path], data_dir: pathlib.Path, out: pathlib.Path, *, prov: dict) -> dict:
-    """Reduce every worker's shards into the corpus artifact (combined-cycle spec section 6).
-
-    Completeness is by ACCOUNTED KEYS (shard or exclusion marker for every listed key) in the ONE
-    generation this commit's token inputs produce; every worker manifest present must name this commit.
-    """
-    from scripts._driver import _token, exclusion_path, shard_path
-    from scripts._partition import aggregate_manifests
-
-    root = out / "_shards"
-    gens = sorted(p for p in root.iterdir() if p.is_dir()) if root.is_dir() else []
-    expected = _token(_token_inputs(paths, data_dir, prov["commit"]), None)
-    if [g.name for g in gens] != [expected]:
-        raise SystemExit(
-            f"expected exactly the generation {expected} (this commit + this corpus) under {root}, found "
-            f"{[g.name for g in gens]}; a worker ran at another commit or on another corpus -- use a fresh --out"
-        )
-    gen = gens[0]
-    keys = [_match_key(p, data_dir) for p in paths]
-    missing = [k for k in keys if not shard_path(gen, k).is_file() and not exclusion_path(gen, k).is_file()]
-    if missing:
-        raise SystemExit(
-            f"{len(missing)} of {len(keys)} listed matches have no shard (first: {missing[:3]}); a worker has "
-            "not finished -- re-run it with the same --worker-tag (it resumes)."
-        )
-    agg = aggregate_manifests(gen, defaults=("n_attempted", "n_failed", "n_counters_unrecorded", "n_excluded"))
-    foreign = sorted(set(agg["commits_seen"]) - {prov["commit"]})
-    if foreign:
-        raise SystemExit(f"worker manifest(s) from another commit {foreign}; this reduce runs at {prov['commit']}")
-    combined = reconcile(gen, out / "f1b_feature_delta.parquet", tag="all")
-    if not len(combined):
-        raise SystemExit("every shard was empty -- the corpus yielded no measurable frames.")
-    manifest = {
-        "generation": gen.name,
-        "n_attempted": agg["n_attempted"],
-        "n_failed": agg["n_failed"],
-        "n_counters_unrecorded": agg["n_counters_unrecorded"],
-        "n_excluded": agg["n_excluded"],
-    }
-    return _artifact(
-        combined,
-        n_matches=len(paths),
-        manifest=manifest,
-        prov=prov,
-        dirty=bool(prov["dirty"] or agg["run_tree_dirty"]),
-        n_accounted=len(keys) - len(missing),
+    out.update(
+        {
+            "generation": ctx.tokens["matches"],
+            "n_attempted": stage["n_units"],
+            "n_failed": stage["n_failed"],
+            "n_counters_unrecorded": 0,  # a pipeline unit's result is stored with its checksum: nothing to replay
+            "n_excluded": stage["n_excluded"],
+            "n_accounted": stage["n_units"] - stage["n_failed"],  # units with a result or an exclusion
+            "corpus": (
+                f"{n_matches} idsse match(es) of the staged raw dataset {ctx.params['dataset']!r}, built with float64 "
+                "frame storage (owner ruling 17) -- not the 179 matches of three providers behind "
+                "docs/research/f1b_float32/metrics.json (commit b62c1f24), which stays the record of the F1b retrain "
+                "decision"
+            ),
+            "run_commit": ctx.prov["commit"],
+            "run_tree_dirty": ctx.prov["dirty"],
+        }
     )
-
-
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Measure the F1b float32-storage per-feature delta by model.")
-    ap.add_argument("--data-dir", type=pathlib.Path, required=True, help="float64-stored tracking-frame corpus")
-    ap.add_argument("--out", type=pathlib.Path, default=None, help="artifact directory (metrics.json written here)")
-    ap.add_argument("--allow-dirty", action="store_true")
-    ap.add_argument("--list-match-keys", action="store_true", help="print the corpus match keys as JSON and exit")
-    ap.add_argument("--match-keys-json", default=None, help="JSON list of match keys this --shards-only worker handles")
-    ap.add_argument(
-        "--shards-only", action="store_true", help="MAP only: shards + manifest_<worker-tag>.json, no metrics.json"
-    )
-    ap.add_argument("--worker-tag", default=None, help="unique per-worker manifest tag (required with --shards-only)")
-    ap.add_argument("--reduce-only", action="store_true", help="REDUCE only: metrics.json from every worker's shards")
-    args = ap.parse_args()
-
-    paths = frame_parquets(args.data_dir)
-    if not paths:
-        raise SystemExit(f"no frame parquets under {args.data_dir}. Point --data-dir at a float64 frame corpus.")
-    if args.list_match_keys:
-        print(json.dumps(sorted(_match_key(p, args.data_dir) for p in paths), indent=2))
-        return
-    if args.out is None:
-        ap.error("--out is required unless --list-match-keys is given")
-    if args.shards_only and args.reduce_only:
-        ap.error("--shards-only and --reduce-only are mutually exclusive")
-    if args.shards_only and not args.worker_tag:
-        ap.error("--shards-only needs a unique --worker-tag")
-    if args.match_keys_json and not args.shards_only:
-        ap.error("--match-keys-json is a --shards-only worker flag; the reduce always covers the whole corpus")
-
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)
-    args.out.mkdir(parents=True, exist_ok=True)
-
-    if args.reduce_only:
-        out = reduce_t10(paths, args.data_dir, args.out, prov=prov)
-    else:
-        token = _token_inputs(paths, args.data_dir, prov["commit"])
-        res = _map(_select(paths, args.data_dir, args.match_keys_json), args.data_dir, args.out, token=token)
-        _write_worker_manifest(res, prov=prov, worker_tag=args.worker_tag or "serial")
-        if args.shards_only:
-            print(json.dumps({"shards_only": True, "worker_tag": args.worker_tag, **res.manifest()}, default=str))
-            return
-        combined = reconcile(res.shard_dir, args.out / "f1b_feature_delta.parquet", tag="all")
-        if not len(combined):
-            raise SystemExit("every shard was empty -- the corpus yielded no measurable frames.")
-        out = _artifact(
-            combined,
-            n_matches=len(paths),
-            manifest=res.manifest(),
-            prov=prov,
-            dirty=bool(prov["dirty"]),
-            n_accounted=len(paths),
-        )
-
-    (args.out / "metrics.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+    buf = io.BytesIO()
+    combined.to_parquet(buf, index=False)
     print(json.dumps(out, indent=2))
+    return FileSet(
+        {
+            "metrics.json": (json.dumps(out, indent=2) + "\n").encode("utf-8"),
+            "f1b_feature_delta.parquet": buf.getvalue(),
+        }
+    )
+
+
+PIPELINE = Pipeline(
+    name="measure_f1b_feature_delta",
+    module="scripts.measure_f1b_feature_delta",
+    params=(Param("dataset", str, "raw_provider", help="the staged raw provider files (the idsse matches)"),),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            reduce=_concat,
+            declare=lambda p: {"metric": "f1b_feature_delta", "schema": _SHARD_SCHEMA_VERSION, "atol": _ATOL},
+            uses_dataset=True,
+            max_failures=None,  # the legacy for_each recorded a failed match and went on
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

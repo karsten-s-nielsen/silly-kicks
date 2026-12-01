@@ -1,8 +1,9 @@
 """CI-safe tests for scripts/validate_xs_probe.py:
-- the pure helpers (re_gate, _render, _write) on a synthetic two-variant metrics dict;
-- the run() ORCHESTRATION via a monkeypatched load_matches -- so the per-match loop, per-variant
-  delta pooling, per_match accumulation, and empty-corpus SystemExit are covered by CI, not first
-  exercised by the expensive owner run. No data, no network.
+- the pure helpers (re_gate, _render, _files) on a synthetic two-variant metrics dict;
+- the pipeline ORCHESTRATION (refit 4.144.0: an ADR-128 pipeline) through the in-process stage harness on a tiny
+  staged corpus with the engine monkeypatched -- so the per-match units, per-variant delta pooling, per_match
+  accumulation, resume and the empty-corpus refusal are covered by CI, not first exercised by the expensive owner
+  run. No network.
 
 tests/scripts/ has NO __init__.py on purpose (it mirrors the sibling script tests): adding one makes
 it a package that shadows the top-level `scripts` namespace and breaks `import scripts.<x>` elsewhere.
@@ -11,34 +12,13 @@ it a package that shadows the top-level `scripts` namespace and breaks `import s
 from __future__ import annotations
 
 import json
-import sys
 from typing import ClassVar
 
 import pandas as pd
 import pytest
 
 import scripts.validate_xs_probe as mod
-
-
-def _install_fake_loader(monkeypatch, pairs):
-    """Swap in a fake `_loader_pining` exposing the refs+load seam (spec section 4.5), OFFLINE.
-
-    `_fake_corpus` is imported FIRST so its `import _loader_pining as lp` binds the REAL module
-    (for `make_ref`/`make_loaded`) before we shadow it with the fake the driver imports from.
-    """
-    import _fake_corpus as fc
-
-    fake = type(sys)("_loader_pining")
-    fake.list_match_refs = lambda **kw: [fc.make_ref(p, m) for p, m in pairs]
-    fake.load_match = lambda ref, **kw: fc.make_loaded(
-        ref.provider, ref.match_id, actions=pd.DataFrame(), frames=pd.DataFrame(), home_team_id=1
-    )
-    fake.resolve_cache_dir = lambda c=None: None
-    # The migrated driver builds its source through the factory (Task 8.5), which composes the two
-    # primitives above; mirror that here so the fake serves both the factory and any direct caller.
-    fake.pining_source = lambda *a, **kw: (fake.list_match_refs(), fake.load_match)
-    monkeypatch.setitem(sys.modules, "_loader_pining", fake)
-    return fake
+from tests.scripts._stage_harness import stage_declares
 
 
 def _fake_probe(verdict="fail"):
@@ -117,10 +97,11 @@ def test_render_shows_na_on_unmeasurable_branch():
     assert "n/a (unmeasurable)" in out
 
 
-def test_write_produces_both_files(tmp_path):
-    mod._write(tmp_path, _fake_metrics())
-    assert json.loads((tmp_path / "metrics.json").read_text())["arm"] == "xs"
-    assert (tmp_path / "report.md").read_text().startswith("# TF-19")
+def test_files_holds_both_outputs():
+    files = mod._files(_fake_metrics())
+    assert set(files) == {"metrics.json", "report.md"}
+    assert json.loads(files["metrics.json"])["arm"] == "xs"
+    assert files["report.md"].decode("utf-8").startswith("# TF-19")
 
 
 class _FakeReport:
@@ -147,69 +128,70 @@ def _fake_deltas(game_id):
     )
 
 
-def test_run_pools_two_matches_and_scores_both_variants(monkeypatch, tmp_path):
-    # 2 matches x 2 variants = 4 substitution_deltas calls, each fed a DISTINCT game_id off an iterator
-    # (not the always-non-None targets arg) so pooling is observable per variant.
-    _gids = iter((100, 101, 200, 201))
+def _patch_engine(monkeypatch, *, calls=None):
+    """The gkdv engine and the probe evaluator replaced by fakes; ``calls`` records every match the engine builds.
+    Each substitution_deltas call gets a DISTINCT game_id off an iterator (not the always-non-None targets arg), so
+    pooling is observable per variant."""
+    gids = iter(range(100, 200))
 
-    _install_fake_loader(monkeypatch, [("gradientsports", "m0"), ("gradientsports", "m1")])
+    def fake_build(frames, **k):
+        if calls is not None:
+            calls.append("build")
+        return (None, pd.DataFrame(), _FakeReport())
+
     monkeypatch.setattr(mod.GhostGkModel, "from_variant", staticmethod(lambda v="default": object()))
     monkeypatch.setattr(mod.XShotOccurrenceModel, "from_variant", staticmethod(lambda v="default": object()))
-    monkeypatch.setattr(mod, "build_ghost_frames", lambda frames, **k: (None, pd.DataFrame(), _FakeReport()))
+    monkeypatch.setattr(mod, "build_ghost_frames", fake_build)
     monkeypatch.setattr(mod, "provenance_to_targets", lambda prov, **k: pd.DataFrame({"x": [0]}))
-    monkeypatch.setattr(mod, "substitution_deltas", lambda *a, **k: _fake_deltas(next(_gids)))
+    monkeypatch.setattr(mod, "substitution_deltas", lambda *a, **k: _fake_deltas(next(gids)))
     monkeypatch.setattr(mod, "evaluate_xs_probe", lambda d: {"verdict": "unmeasurable_at_dose", "gated_band_n": 0})
 
-    m = mod.run(tmp_path, entanglement="inside_band", seed=7, lock_commit="1abc")
+
+def _run(tmp_path, *args, providers=("gradientsports",)):
+    """The pipeline in process on a two-match staged corpus (built once per ``tmp_path``); its metrics and output."""
+    from scripts._toy_corpora import build_flat_corpus, stage_homes
+    from tests.scripts._stage_harness import export, run_in_process
+
+    data = tmp_path / "data"
+    if not data.exists():
+        stage_homes(build_flat_corpus(data / "toytc", n_games=2, providers=providers, n_frames=4))
+    ctx = run_in_process(mod.PIPELINE, ["--dataset", "toytc", *args], store=tmp_path / "store", data_root=data)
+    out = export(ctx, tmp_path / "out")
+    return json.loads((out / "metrics.json").read_text(encoding="utf-8")), out
+
+
+def test_the_pipeline_pools_two_matches_and_scores_both_variants(monkeypatch, tmp_path):
+    # 2 matches x 2 variants = 4 substitution_deltas calls.
+    _patch_engine(monkeypatch)
+    m, out = _run(tmp_path, "--entanglement", "inside_band", "--seed", "7", "--lock-commit", "1abc")
     assert m["corpus"]["n_matches"] == 2
     assert set(m["variants"]) == {"v1", "v2"}
     assert m["variants"]["v1"]["probe"]["verdict"] == "unmeasurable_at_dose"
     assert m["variants"]["v2"]["probe"]["verdict"] == "unmeasurable_at_dose"
     assert m["variants"]["v2"]["probe"]["placebo_pool"] == "model_relevant_def"  # v2-only enrichment
+    assert m["reconciliation"]["n_distinct_games"] == 2  # one game per match: the pooling is observable
     assert m["lock_commit"] == "1abc"
-    assert m["seed"] == 7 and (tmp_path / "metrics.json").exists()
+    assert m["seed"] == 7 and (out / "report.md").is_file()
 
 
-def test_run_single_variant_v1_only(monkeypatch, tmp_path):
+def test_a_single_variant_v1_run(monkeypatch, tmp_path):
     # --variant v1 runs one delta-compute per match and produces no v2 block (honest-framing guard).
-    _gids = iter((100, 200))
-
-    _install_fake_loader(monkeypatch, [("gradientsports", "m0"), ("gradientsports", "m1")])
-    monkeypatch.setattr(mod.GhostGkModel, "from_variant", staticmethod(lambda v="default": object()))
-    monkeypatch.setattr(mod.XShotOccurrenceModel, "from_variant", staticmethod(lambda v="default": object()))
-    monkeypatch.setattr(mod, "build_ghost_frames", lambda frames, **k: (None, pd.DataFrame(), _FakeReport()))
-    monkeypatch.setattr(mod, "provenance_to_targets", lambda prov, **k: pd.DataFrame({"x": [0]}))
-    monkeypatch.setattr(mod, "substitution_deltas", lambda *a, **k: _fake_deltas(next(_gids)))
-    monkeypatch.setattr(mod, "evaluate_xs_probe", lambda d: {"verdict": "unmeasurable_at_dose", "gated_band_n": 0})
-
-    m = mod.run(tmp_path, variant="v1", seed=7)
+    _patch_engine(monkeypatch)
+    m, out = _run(tmp_path, "--variant", "v1", "--seed", "7")
     assert set(m["variants"]) == {"v1"}
-    assert "The honest framing" not in (tmp_path / "report.md").read_text()  # v2-only prose gated
+    assert "The honest framing" not in (out / "report.md").read_text(encoding="utf-8")  # v2-only prose gated
 
 
-def test_run_empty_corpus_raises_systemexit(monkeypatch, tmp_path):
-    _install_fake_loader(monkeypatch, [])
-    monkeypatch.setattr(mod.GhostGkModel, "from_variant", staticmethod(lambda v="default": object()))
-    monkeypatch.setattr(mod.XShotOccurrenceModel, "from_variant", staticmethod(lambda v="default": object()))
-    with pytest.raises(SystemExit):
-        mod.run(tmp_path)
+def test_an_empty_corpus_is_refused(monkeypatch, tmp_path):
+    """No Gradient Sports match in the staged corpus: the report unit refuses (GS-only by construction), so the run
+    is incomplete rather than a cited artifact over zero matches."""
+    from tests.scripts._stage_harness import StageIncompleteError
 
-
-def _patch_probe_env(monkeypatch, *, calls):
-    """The `run()` fixture above, with the loader RECORDING every match it is asked to build."""
-    _gids = iter(range(100, 200))
-
-    def fake_build(frames, **k):
-        calls.append("build")
-        return (None, pd.DataFrame(), _FakeReport())
-
-    _install_fake_loader(monkeypatch, [("gradientsports", "m0"), ("gradientsports", "m1")])
-    monkeypatch.setattr(mod.GhostGkModel, "from_variant", staticmethod(lambda v="default": object()))
-    monkeypatch.setattr(mod.XShotOccurrenceModel, "from_variant", staticmethod(lambda v="default": object()))
-    monkeypatch.setattr(mod, "build_ghost_frames", fake_build)
-    monkeypatch.setattr(mod, "provenance_to_targets", lambda prov, **k: pd.DataFrame({"x": [0]}))
-    monkeypatch.setattr(mod, "substitution_deltas", lambda *a, **k: _fake_deltas(next(_gids)))
-    monkeypatch.setattr(mod, "evaluate_xs_probe", lambda d: {"verdict": "unmeasurable_at_dose", "gated_band_n": 0})
+    _patch_engine(monkeypatch)
+    with pytest.raises(StageIncompleteError):
+        _run(tmp_path, providers=("skillcorner",))
+    (failed,) = (tmp_path / "store").rglob("only.failed.json")  # the report unit, and only it, failed
+    assert "no GS matches in the staged corpus" in json.loads(failed.read_text(encoding="utf-8"))["error"]
 
 
 def test_a_RESUMED_probe_run_recomputes_NOTHING_and_still_reports_the_corpus(monkeypatch, tmp_path):
@@ -221,13 +203,13 @@ def test_a_RESUMED_probe_run_recomputes_NOTHING_and_still_reports_the_corpus(mon
     cited artifact claiming a corpus of zero matches while every shard sits on disk beside it.
     """
     calls: list[str] = []
-    _patch_probe_env(monkeypatch, calls=calls)
-    first = mod.run(tmp_path, seed=7)
+    _patch_engine(monkeypatch, calls=calls)
+    first, _ = _run(tmp_path, "--seed", "7")
     assert calls == ["build", "build"]
     assert first["corpus"]["n_matches"] == 2
 
     calls.clear()
-    second = mod.run(tmp_path, seed=7)
+    second, _ = _run(tmp_path, "--seed", "7")
     assert calls == [], f"a resumed pass re-entered the engine for {calls}"
     assert second["corpus"]["n_matches"] == 2, "resume lost the corpus record"
     assert [m["match_id"] for m in second["per_match"]] == [m["match_id"] for m in first["per_match"]]
@@ -256,3 +238,45 @@ def test_an_AMBIGUOUS_match_id_is_REFUSED_rather_than_mis_attributed():
     one match's drop reasons to another. Same discipline as `_driver.join_key`."""
     with pytest.raises(ValueError, match="split ambiguously"):
         mod._flatten_by_match("a::b", {"no_gk": 1})
+
+
+# ----------------------------------------------------------------- the research drivers: the models as a declared input
+def _marked_models(root, names):
+    for name in names:
+        (root / name).mkdir(parents=True)
+        (root / name / "metadata.json").write_text(f'{{"marked": "{name}"}}', encoding="utf-8")
+    return root
+
+
+def test_validate_xs_probe_reads_the_declared_models_not_the_bundled_ones(tmp_path, monkeypatch):
+    seen = []
+
+    def fake_load(kind):
+        return classmethod(lambda cls, path, **kw: seen.append((kind, path)) or kind)
+
+    monkeypatch.setattr(mod.GhostGkModel, "load", fake_load("ghost"))
+    monkeypatch.setattr(mod.XShotOccurrenceModel, "load", fake_load("xshot"))
+    root = _marked_models(tmp_path / "models", ("ghost_default", "xshot_default"))
+    params = {"models": str(root), "models_from": None, "research_rerun": True}
+    ghost, xs, dirs = mod._models(params)
+    assert (ghost, xs) == ("ghost", "xshot")
+    assert seen == [("ghost", root / "ghost_default"), ("xshot", root / "xshot_default")]
+    contract = mod._models_contract(dirs)  # the output names the files it read
+    assert contract is not None
+    assert {(r["model"], r["file"]) for r in contract["models"]} == {
+        ("ghost_default", "metadata.json"),
+        ("xshot_default", "metadata.json"),
+    }
+    with pytest.raises(SystemExit, match="re-run"):  # a re-run never falls back to the bundled models
+        mod._models({"models": None, "models_from": None, "research_rerun": True})
+
+
+def test_validate_xs_probe_models_change_the_token(tmp_path):
+    root = _marked_models(tmp_path / "models", ("ghost_default", "xshot_default"))
+    stage = mod.PIPELINE.stage("matches")
+    base = {"variant": "both", "match_ids_json": None, "models_from": None}
+    bundled = stage_declares(stage, {**base, "models": None, "research_rerun": False})
+    declared = stage_declares(stage, {**base, "models": str(root), "research_rerun": True})
+    assert bundled["models"] == {"ghost_default": "bundled", "xshot_default": "bundled"}
+    assert declared["models"] != bundled["models"]
+    assert {"models", "models_from", "research_rerun"} <= set(stage.params)

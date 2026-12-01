@@ -284,11 +284,12 @@ def test_window_n_phases_must_be_na_or_an_integer_of_at_least_two(bad):
         validate_windows(_caller(frames, bad))
 
 
-@pytest.mark.parametrize("good", [pd.NA, 2, 3, 7])
-@pytest.mark.parametrize("dtype", ["Int64", "int64", "object"])
+@pytest.mark.parametrize(
+    ("good", "dtype"),
+    # every pair except NA in a numpy int64 column, which cannot hold it
+    [(g, d) for g in (pd.NA, 2, 3, 7) for d in ("Int64", "int64", "object") if not (g is pd.NA and d == "int64")],
+)
 def test_window_n_phases_accepts_na_and_integers_of_at_least_two(good, dtype):
-    if good is pd.NA and dtype == "int64":
-        pytest.skip("a numpy int64 column cannot hold NA")
     frames = make_coordination_match(seconds=20.0, hz=10.0)
     w = _caller(frames, pd.NA)
     w["n_phases"] = pd.Series([good] * len(w), dtype=dtype, index=w.index)
@@ -402,3 +403,30 @@ def test_phase_assignment_rank_rule():
     assert list(phase_assignment(10, 3)) == [1, 1, 1, 2, 2, 2, 3, 3, 3, 3]
     assert list(phase_assignment(2, 3)) == [2, 3]
     assert phase_assignment(5, 3)[0] == 1  # the first sample is always assigned
+
+
+def _probe_ignoring_bad_touch(real):
+    """A local copy of the written-out rule that differs on an own goal on ``bad_touch`` (the mutation probe)."""
+    from silly_kicks.spadl import config as _c
+
+    def probe(actions):
+        return real(actions) & ~actions["type_id"].eq(_c.actiontype_id["bad_touch"])
+
+    return probe
+
+
+def test_coordination_event_windows_use_goal_mask(monkeypatch):
+    # the event windows read the library goal rule (spadl/_goals.py); an own goal on a bad touch opens a goal
+    # interval, and a local copy that differs on it would not (the probe proves the module reads the shared rule)
+    from silly_kicks.coordination import _windows
+
+    acts = pd.DataFrame(
+        {
+            "game_id": 1, "period_id": 1, "action_id": [0, 1], "time_seconds": [10.0, 70.0], "team_id": [1, 2],
+            "type_id": [spadlconfig.actiontype_id["bad_touch"], spadlconfig.actiontype_id["pass"]],
+            "result_id": [spadlconfig.result_id["owngoal"], spadlconfig.result_id["success"]],
+        }
+    )  # fmt: skip
+    assert _windows._event_intervals(acts, 0.0)[(1, 1)].tolist() == [[10.0, 70.0]]
+    monkeypatch.setattr(_windows, "owngoal_mask", _probe_ignoring_bad_touch(_windows.owngoal_mask))
+    assert (1, 1) not in _windows._event_intervals(acts, 0.0)

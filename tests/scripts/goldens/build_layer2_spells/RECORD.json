@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.build_layer2_spells",
+  "entry_point_sha256": "ee66fa14677f27481d537088dae58b565b6e6885db1c2de02cf9ddc6422d6572",
+  "files": {
+    "layer2_spells.parquet": "3aaed3436122dfb0bd7721ed9fedcf6eaf2148c7f1e6b905acef34ba71162b2c",
+    "layer2_spells_manifest.json": "a4b420fbf012a5be888a3b117c164d204e657cb8eac2078d94942338f9d954cc"
+  },
+  "fixture": "build_layer2_spells",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

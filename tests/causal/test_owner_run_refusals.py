@@ -153,7 +153,8 @@ def test_healthy_shot_arm_emits_verdict_and_both_bands(shot_runner):
 def test_healthy_refusal_report_renders(shot_runner, tmp_path):
     """The refusal state must survive the artifact write (report + metrics)."""
     m = shot_runner.analyze(_opp(control_conversions=5), seed=0, n_seeds=5)
-    shot_runner._write(tmp_path, m)
+    for name, data in shot_runner._files(m).items():
+        (tmp_path / name).write_bytes(data)
     report = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "REFUSED" in report
     assert "SHOT_ARM_MIN_CONTROL_CONVERSIONS" in report

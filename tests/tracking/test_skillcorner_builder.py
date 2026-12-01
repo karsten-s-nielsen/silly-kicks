@@ -8,7 +8,7 @@ from silly_kicks.tracking import skillcorner as sk
 from silly_kicks.tracking.schema import KLOPPY_TRACKING_FRAMES_COLUMNS
 
 
-def _bronze_row(frame, period, ts, player, team, x, y, is_gk, ball_x, ball_y, ball_z, is_vis):
+def _bronze_row(frame, period, ts, player, team, x, y, is_gk, ball_x, ball_y, ball_z, is_vis, ball_det=True):
     return {
         "match_id": "m1",
         "period": period,
@@ -22,6 +22,7 @@ def _bronze_row(frame, period, ts, player, team, x, y, is_gk, ball_x, ball_y, ba
         "ball_x": ball_x,
         "ball_y": ball_y,
         "ball_z": ball_z,
+        "ball_is_detected": ball_det,  # the feed's ball `is_detected` (required, as is_visible)
         "is_visible": is_vis,
         "frame_rate": 10,
         "pitch_length": 105.0,
@@ -128,3 +129,25 @@ def test_missing_input_column_raises():
     bad = _bronze().drop(columns=["ball_z"])
     with pytest.raises(ValueError, match="ball_z"):
         sk.convert_to_frames(bad, home_team_id="31")
+
+
+# --- refit 4.144.0: the ball flag is a required input, carried into the ball `visibility` --------------------
+
+
+def test_ball_is_detected_is_required():
+    with pytest.raises(ValueError, match="ball_is_detected"):
+        sk.convert_to_frames(
+            _bronze().drop(columns=["ball_is_detected"]), home_team_id="31", output_convention="absolute_frame"
+        )
+
+
+def test_ball_flag_carried_into_visibility():
+    b = _bronze()
+    flags = {0: True, 1: False, 2: True, 3: None}  # one flag per frame; a null stays null (reads undetected)
+    b["ball_is_detected"] = b["frame"].map(flags).astype(object)
+    frames, _ = sk.convert_to_frames(b, home_team_id="31", output_convention="absolute_frame")
+    ball = frames[frames["is_ball"]].sort_values("frame_id")
+    got = ball["visibility"].tolist()
+    assert got[:3] == [True, False, True] and pd.isna(got[3])
+    players = frames[~frames["is_ball"]]
+    assert players["visibility"].notna().all()  # the player flag is untouched

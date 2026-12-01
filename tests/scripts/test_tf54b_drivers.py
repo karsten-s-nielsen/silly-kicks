@@ -1,15 +1,14 @@
 """Offline gates for the TF-54b owner-run drivers (the full corpus RUNS are owner-gated / e2e).
 
-Mirrors ``tests/scripts/test_provenance_wiring.py`` for the two new drivers -- provenance wiring
-(imports the shared helper, offers ``--allow-dirty``, no bare ``git rev-parse`` CALL, calls the guard
-from ``main()``) -- plus the two pure pieces those drivers rest on: the synthetic-interception
-perturbation (SPEC-02/09: it corrupts BOTH the intended distance AND the intended direction) and the
-LOCKED pre-registered constants + ``decide_promotion`` that reads them (never inline float literals).
+Both drivers are ADR-128 pipelines (refit 4.144.0): their provenance guard is ``_stages.main``, gated by
+``tests/scripts/test_provenance_wiring.py``; this file pins their enrolment, plus the two pure pieces they rest on:
+the synthetic-interception perturbation (it corrupts BOTH the intended distance AND the intended
+direction) and the LOCKED pre-registered constants + ``decide_promotion`` that reads them (never inline float
+literals).
 
-REVIVAL extension: the validator's corpus is repointed at the FULL PUBLIC open-data corpus
-(``all_open_competitions()``) with a ``--competitions-json`` override -- so this also pins that
-``main`` iterates the broad manifest (monkeypatched stub + tiny fixture), NOT a single competition,
-and re-asserts that ``decide_promotion`` reads ONLY the locked constants (the pre-registration gate).
+REVIVAL extension: the validator's corpus is the FULL PUBLIC open-data corpus (``all_open_competitions()``) with a
+``--competitions-json`` override -- so this also pins that its ``refs`` stage walks the broad manifest (monkeypatched
+stub), NOT a single competition, and that a narrowed corpus keys the shard token on the list itself.
 
 The full corpus pass is deliberately NOT run here.
 """
@@ -23,11 +22,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.scripts._stage_harness import stage_declares
+
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 _DRIVERS = ("train_pass_completion", "validate_territory_counterfactual")
-#: The legacy CLI entry each driver guards. train_pass_completion is an ADR-128 pipeline (its guard is
-#: `_stages.main`, gated by test_provenance_wiring); its pining cross-check keeps `pining_main` (HFU spec 15.5a).
-_ENTRY = {"train_pass_completion": "pining_main", "validate_territory_counterfactual": "main"}
 
 
 def _source(name: str) -> str:
@@ -41,62 +39,7 @@ def _function(src: str, name: str) -> ast.FunctionDef | None:
     )
 
 
-def _calls_in(fn: ast.AST, name: str) -> list[int]:
-    return [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == name]
-
-
-def _shells_out_to_rev_parse(src: str) -> bool:
-    """True only for an actual CALL passing "rev-parse", never for prose mentioning it (the
-    established idiom from test_provenance_wiring._shells_out_to_rev_parse)."""
-    for node in ast.walk(ast.parse(src)):
-        if not isinstance(node, ast.Call):
-            continue
-        for arg in ast.walk(node):
-            if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and "rev-parse" in arg.value:
-                return True
-    return False
-
-
 # ----------------------------------------------------------------------------- provenance wiring
-
-
-@pytest.mark.parametrize("name", _DRIVERS)
-def test_driver_imports_the_shared_provenance_helper(name):
-    assert "_provenance" in _source(name), f"{name}.py must import scripts._provenance (rev-parse is not provenance)"
-
-
-@pytest.mark.parametrize("name", _DRIVERS)
-def test_driver_offers_an_allow_dirty_escape_hatch(name):
-    assert "--allow-dirty" in _source(name), f"{name}.py has no --allow-dirty flag"
-
-
-@pytest.mark.parametrize("name", _DRIVERS)
-def test_driver_never_shells_out_to_rev_parse_directly(name):
-    assert not _shells_out_to_rev_parse(_source(name)), (
-        f"{name}.py calls `git rev-parse` directly -- route it through scripts._provenance."
-    )
-
-
-@pytest.mark.parametrize("name", _DRIVERS)
-def test_the_entry_point_enforces_the_clean_tree(name):
-    """require_clean_tree must be called from the CLI entry point."""
-    main_fn = _function(_source(name), _ENTRY[name])
-    assert main_fn is not None, f"{name}.py has no {_ENTRY[name]}()"
-    assert _calls_in(main_fn, "require_clean_tree"), (
-        f"{name}.py never calls require_clean_tree from main() -- a CLI run could write from a dirty tree."
-    )
-
-
-@pytest.mark.parametrize("name", _DRIVERS)
-def test_the_guard_precedes_the_corpus_walk_within_main(name):
-    main_fn = _function(_source(name), _ENTRY[name])
-    assert main_fn is not None
-    guard = _calls_in(main_fn, "require_clean_tree")
-    walk = _calls_in(main_fn, "load_matches") + _calls_in(main_fn, "for_each")
-    assert walk, f"{name}.py main() does not drive a corpus walk"
-    assert min(guard) < min(walk), (
-        f"{name}.py starts the corpus walk at line {min(walk)} before checking the tree at {min(guard)}."
-    )
 
 
 @pytest.mark.parametrize("name", _DRIVERS)
@@ -113,15 +56,6 @@ def test_validate_driver_is_enrolled_in_the_input_contract_registry():
     from tests.scripts.test_input_contracts import _DECLARING
 
     assert "validate_territory_counterfactual" in _DECLARING
-
-
-def test_the_rev_parse_detector_distinguishes_a_CALL_from_PROSE():
-    """Non-vacuity: the detector fires on the real thing and stays silent on a mention."""
-    assert _shells_out_to_rev_parse('subprocess.run(["git", "rev-parse", "HEAD"])')
-    assert not _shells_out_to_rev_parse('"""We must never call git rev-parse HEAD directly."""')
-
-
-# --------------------------------------------------------------- synthetic interception (SPEC-02/09)
 
 
 def _perp_distance(origin, end, death) -> float:
@@ -314,137 +248,64 @@ def test_brier_skill_score_matches_the_definition():
 
 
 # --------------------------------------------------- corpus repoint: the FULL open-data manifest (offline)
-# REVIVAL delta: main() iterates all_open_competitions() (the broad public manifest), NOT a single
-# competition. Monkeypatched to a 2-tuple stub + a tiny per-competition fixture; the network + the
-# battery are stubbed out so this is an OFFLINE smoke of the corpus wiring, not the owner run.
+# REVIVAL delta: the refs stage walks all_open_competitions() (the broad public manifest), NOT a single competition.
+# The listing is stubbed: an OFFLINE check of the corpus wiring, not the owner run.
 
 
-def _fake_match(provider, match_id):
-    """A minimal 5-tuple (provider, match_id, actions, frames, home_team_id)."""
-    actions = pd.DataFrame({"game_id": [match_id], "player_id": [1], "player_name": ["X"]})
-    return (provider, match_id, actions, pd.DataFrame(), 10)
+def _refs(monkeypatch, tmp_path, competitions_json=None):
+    """The ``refs`` unit of the pipeline with a stubbed open-data listing: ONE ref per (competition, season)."""
+    import types
 
-
-def _install_fake_open_data_source(monkeypatch, sbmod):
-    """Fake ``open_data_source`` (Task 8.5): ONE ref per (competition, season), a loader yielding the
-    tagged ``_fake_match`` -- so a test can prove which competitions main() walked."""
-    from _fake_corpus import make_ref
-
-    def _source(comps, *, match_ids=None, max_matches=None, preserve_native=(), cache_dir=None):
-        refs = [make_ref("statsbomb", f"m-{c}-{s}") for c, s in comps]
-        return refs, lambda ref: _fake_match("statsbomb", ref.match_id)
-
-    monkeypatch.setattr(sbmod, "open_data_source", _source)
-
-
-def test_main_iterates_all_open_competitions_not_a_single_competition(monkeypatch, tmp_path, capsys):
-    """The corpus repoint: with NO --competitions-json, main() draws from all_open_competitions()
-    (a 2-tuple stub here) and chains EVERY (comp, season)'s matches into the for_each walk. A regression
-    to a single hard-coded competition would pull only one tuple's matches and this would see the wrong
-    ids / the wrong competition count.
-    """
-    import scripts._driver as driver_mod
     import scripts._sb_open_data as sbmod
     import scripts.validate_territory_counterfactual as v
 
-    # The FULL manifest stub: TWO distinct (competition, season) tuples.
-    competitions = [(43, 106), (11, 90)]
-    monkeypatch.setattr(sbmod, "all_open_competitions", lambda: list(competitions))
     monkeypatch.setattr(sbmod, "assert_statsbomb_open_data_mode", lambda: None)
 
-    # One match per competition, ids tagged with the competition so we can prove BOTH were walked.
-    _install_fake_open_data_source(monkeypatch, sbmod)
+    def _list(comps, *, match_ids=None, max_matches=None):
+        return [sbmod.OpenDataRef(int(c), int(s), f"m-{c}-{s}", 10) for c, s in comps]
 
-    # Clean-tree guard + platform stubbed (no git needed for the offline smoke).
-    import scripts._provenance as prov_mod
-
-    monkeypatch.setattr(prov_mod, "git_provenance", lambda: {"commit": "0" * 40, "dirty": False, "tree_state": "clean"})
-    monkeypatch.setattr(prov_mod, "require_clean_tree", lambda prov, allow_dirty=False: prov)
-
-    # Capture WHAT main iterates into for_each, then short-circuit the corpus write (return an empty
-    # generation) so the battery never runs -- this test pins the CORPUS WIRING, not the numerics.
-    seen_ids: list[str] = []
-    seen_tokens: dict = {}
-
-    class _FakeRes:
-        shard_dir = tmp_path / "shards"
-
-        def manifest(self):
-            return {"generation": "fake", "n_shards": 0}
-
-    def _fake_for_each(items, *, key, work, shard_root, token_inputs, label, load=None):
-        (tmp_path / "shards").mkdir(parents=True, exist_ok=True)
-        seen_tokens.update(token_inputs)
-        for it in items:
-            seen_ids.append(key(it))
-            work(load(it) if load is not None else it)  # exercise the work fn (game_id stamping)
-        return _FakeRes()
-
-    monkeypatch.setattr(driver_mod, "for_each", _fake_for_each)
-
-    # No shards written -> run_battery is never reached; main raises SystemExit("no match shards").
-    with pytest.raises(SystemExit):
-        monkeypatch.setattr("sys.argv", ["prog", "--out", str(tmp_path)])
-        v.main()
-
-    # BOTH competitions were walked (the repoint), not just one.
-    assert seen_ids == [("statsbomb", "m-43-106"), ("statsbomb", "m-11-90")], seen_ids
-    # The broad-corpus marker is in the shard-generation token (the 4.77.1 stale-shard rule).
-    assert seen_tokens.get("source") == "open-data-all"
+    monkeypatch.setattr(sbmod, "list_open_data_refs", _list)
+    params = {"competitions_json": competitions_json, "match_ids_json": None, "max_per_provider": None}
+    return v._refs_work("only", types.SimpleNamespace(params=params))
 
 
-def test_main_narrows_with_competitions_json_and_keys_the_token_disjointly(monkeypatch, tmp_path):
-    """--competitions-json narrows to a chosen list AND keys the token on it, so a narrowed generation
-    disjoins from the full-manifest one (the corpus marker must differ)."""
+def test_the_refs_stage_walks_all_open_competitions_not_a_single_competition(monkeypatch, tmp_path):
+    """With NO --competitions-json the refs stage draws from all_open_competitions() (a 2-tuple stub here) and lists
+    EVERY (comp, season)'s matches; a regression to one hard-coded competition would list one tuple's matches."""
+    import scripts._sb_open_data as sbmod
+    import scripts.validate_territory_counterfactual as v
+
+    monkeypatch.setattr(sbmod, "all_open_competitions", lambda: [(43, 106), (11, 90)])
+    out = _refs(monkeypatch, tmp_path)
+    assert [r["match_id"] for r in out["refs"]] == ["m-43-106", "m-11-90"]
+    assert out["n_competition_seasons"] == 2
+    stage = next(s for s in v.PIPELINE.stages if s.name == "extract")
+    # the 4.77.1 stale-shard rule
+    assert stage_declares(stage, {"competitions_json": None})["source"] == "open-data-all"
+
+
+def test_competitions_json_narrows_and_keys_the_token_on_its_list(monkeypatch, tmp_path):
+    """--competitions-json narrows to a chosen list (all_open_competitions is not consulted) AND keys the shard token
+    on the LIST it holds, not on its path, so a narrowed generation disjoins from the full-manifest one."""
     import json
 
-    import scripts._driver as driver_mod
     import scripts._sb_open_data as sbmod
     import scripts.validate_territory_counterfactual as v
 
-    monkeypatch.setattr(sbmod, "assert_statsbomb_open_data_mode", lambda: None)
-
-    # all_open_competitions must NOT be consulted when --competitions-json is given.
     def _must_not_call():
         raise AssertionError("all_open_competitions must not be called with --competitions-json")
 
     monkeypatch.setattr(sbmod, "all_open_competitions", _must_not_call)
-
-    _install_fake_open_data_source(monkeypatch, sbmod)
-
-    import scripts._provenance as prov_mod
-
-    monkeypatch.setattr(prov_mod, "git_provenance", lambda: {"commit": "0" * 40, "dirty": False, "tree_state": "clean"})
-    monkeypatch.setattr(prov_mod, "require_clean_tree", lambda prov, allow_dirty=False: prov)
-
-    seen_ids: list[str] = []
-    seen_tokens: dict = {}
-
-    class _FakeRes:
-        shard_dir = tmp_path / "shards"
-
-        def manifest(self):
-            return {"generation": "fake", "n_shards": 0}
-
-    def _fake_for_each(items, *, key, work, shard_root, token_inputs, label, load=None):
-        (tmp_path / "shards").mkdir(parents=True, exist_ok=True)
-        seen_tokens.update(token_inputs)
-        for it in items:
-            seen_ids.append(key(it))
-        return _FakeRes()
-
-    monkeypatch.setattr(driver_mod, "for_each", _fake_for_each)
-
     comps_file = tmp_path / "comps.json"
     comps_file.write_text(json.dumps([[7, 27]]), encoding="utf-8")
-    with pytest.raises(SystemExit):  # empty generation -> "no match shards"
-        monkeypatch.setattr("sys.argv", ["prog", "--out", str(tmp_path), "--competitions-json", str(comps_file)])
-        v.main()
-
-    assert seen_ids == [("statsbomb", "m-7-27")]
-    # The narrowed token is NOT the full-manifest marker -> the two generations disjoin.
-    assert seen_tokens.get("source") != "open-data-all"
-    assert seen_tokens.get("source") == {"open-data-narrowed": [(7, 27)]}
+    out = _refs(monkeypatch, tmp_path, competitions_json=str(comps_file))
+    assert [r["match_id"] for r in out["refs"]] == ["m-7-27"]
+    stage = next(s for s in v.PIPELINE.stages if s.name == "extract")
+    assert stage_declares(stage, {"competitions_json": str(comps_file)})["source"] == {"open-data-narrowed": [[7, 27]]}
+    comps_file.write_text(json.dumps([[7, 27], [11, 90]]), encoding="utf-8")  # same path, another list
+    assert stage_declares(stage, {"competitions_json": str(comps_file)})["source"] == {
+        "open-data-narrowed": [[7, 27], [11, 90]]
+    }
 
 
 # ------------------------------------------------- run_battery on a TINY synthetic corpus (offline)

@@ -130,6 +130,23 @@ weights (the version + CHANGELOG are claimed at the weights commit, not the sche
     name: the statsbomb SB360 corpus is licensed and manifest-private, so the receiver is `restricted` (D7).
     The 30 -> 327 widening ships only if it passes the pre-registered gate (point estimate >= 0 AND 95%
     bootstrap lower bound > -0.01, D8). The gate outcome is recorded here at commit 2.
+- **Amendment (2026-11-26, refit 4.144.0, owner ruling 17) — one declared storage dtype.** The storage dtype was
+  declared for `x`/`y`/`z`/`speed` in the schema but hard-coded as `np.float32` in `smooth_frames` and
+  `derive_velocities`. It is now ONE value, `silly_kicks.tracking.schema.FRAME_FLOAT_STORAGE_DTYPE` (`"float32"`),
+  over the columns `FRAME_FLOAT_STORAGE_COLUMNS` (the declared coordinates and native speed, and the kinematics
+  preprocess derives). Every storage cast reads it AT CALL TIME: the five adapter casts, the snapshot port's cast
+  and the preprocess casts (`_frame_storage_dtype`, or the module attribute). No public parameter and no switch:
+  the library stays pure. No behaviour change: `tests/tracking/test_frame_storage_dtype.py` proves, per cast site,
+  that the default output is the float64 output stored as float32, bit for bit, and an AST scan bans a hard-coded
+  float32 dtype in `silly_kicks/` outside the declaration. Why: `scripts/measure_f1b_feature_delta` (an ADR-128
+  pipeline since this refit) builds true float64 frames from the staged raw idsse files by a measurement-only
+  patch of that one value in its own process (`float64_frame_storage`); its output names its corpus (the 7
+  public idsse matches), and the 179-match result above stays the record of the retrain decision.
+  One documented exception to "every compute path upcasts" (owner ruling 73, same day): the ghost-GK feature build
+  reads x/y in their stored dtype, so some features (the defending line width) are float32 arithmetic, bit-identical
+  to main's Series code (no retrain). `tests/tracking/test_frame_coord_upcast_gate.py` exempts the two functions by
+  name, and `tests/oracles/test_ghost_gk_features_oracle.py` compares them with the reference on float32-stored
+  frames. The cast-site tests cover the snapshot port's empty frame as well.
 
 ## References
 

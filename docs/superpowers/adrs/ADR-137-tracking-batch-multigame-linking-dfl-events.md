@@ -237,3 +237,14 @@ Each class below changes values only for the named inputs. Every other input sta
 - **Research:** `docs/research/tracking-compute-perf/`, `docs/research/shape-graph-positions/`
 - **ADRs:** supersedes ADR-045 D5; amends ADR-008 and ADR-105 (pitch-control batch), ADR-068 (frame index), and
   ADR-031 (DFL parse port).
+
+## Amendment (refit 4.144.0, 2026-11-26): the Kalman covariance memo is replaced by the batched stack
+
+The refit merged `main` 4.145.0 before its commit 1 (owner ruling 68). Its H10 runs the Kalman filter of many series in
+one stacked pass (`preprocess/_kalman.py`, `kalman_ca_many`; `kalman_ca` is one series through it). W7.1's per-series
+covariance memo (`_kalman_covariance`, `cov_cache`) does not compose with the stack, so it and its guard test
+(`test_kalman_cov_reuse_guard`) are removed (owner ruling 69, 2026-11-26). W7.3's sorted group slices stay: they are the
+group source of the stacked passes. Measured on the DGX, gradientsports 10517 (5,746,254 rows), three pairs on one box:
+`derive_velocities` 31.2-31.8 s with the stack against 41.2-42.3 s with the memo; the Kalman outputs (`pos_var`,
+`vel_var`, `accel_var`) are bit-identical between the two.
+

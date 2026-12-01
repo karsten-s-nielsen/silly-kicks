@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--artifact-dir", required=True)
     ap.add_argument("--repo-id", default="silly-kicks/ghost-gk-v1")
     ap.add_argument(
+        "--tag", required=True, help="the release revision to write (refit 4.144.0): never `main`; the release tags it"
+    )
+    ap.add_argument(
         "--model-card",
         default=None,
         help="Path to the model card (.md). REQUIRED for a real publish; uploaded as README.md. "
@@ -84,7 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     from _hub_publish import publish_model_with_card
     from huggingface_hub import HfApi
 
-    publish_model_with_card(HfApi(), str(art), args.repo_id, model_card=args.model_card)
+    publish_model_with_card(HfApi(), str(art), args.repo_id, model_card=args.model_card, revision=args.tag)
 
     # Round-trip. `error` on the contract category, not a filter -- the point of this publish is
     # that the served artifact no longer warns, so a warning here is a FAILED publish, not noise.
@@ -92,7 +95,7 @@ def main(argv: list[str] | None = None) -> None:
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", MissingFeatureContractWarning)
-        back = GhostGkModel.from_hub(args.repo_id)
+        back = GhostGkModel.from_hub(args.repo_id, revision=args.tag)  # the read-back reads the tag
     np.testing.assert_allclose(local_pred, back.predict_mean(sample), rtol=0, atol=0)
     print(f"Published to {args.repo_id} + round-trip verified (no MissingFeatureContractWarning).")
 

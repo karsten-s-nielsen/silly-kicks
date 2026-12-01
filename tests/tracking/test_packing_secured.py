@@ -421,3 +421,26 @@ def test_nan_time_row_does_not_crash_group_and_resolves_na():
     out = secured_reception(a_nan, _line_x(n + 1))  # pre-fix: ValueError (np.diff over NaN)
     assert pd.isna(out.iloc[-1])  # NaN-time row -> <NA>
     pd.testing.assert_series_equal(out.iloc[:n].reset_index(drop=True), base.reset_index(drop=True), check_names=False)
+
+
+def test_secured_is_missing_when_the_reception_is_a_shot_with_an_unmeasured_time():
+    # ADR-135 (spec r15 section 5.4): a reception at a shot row whose time is not the kick opens no secured window
+    import numpy as np
+    import pandas as pd
+
+    from silly_kicks.spadl import config as spadlconfig
+    from silly_kicks.tracking._packing import secured_reception
+
+    t = spadlconfig.actiontype_id
+    acts = pd.DataFrame(
+        {
+            "game_id": 1, "period_id": 1, "action_id": [0, 1, 2], "time_seconds": [10.0, 12.0, 30.0],
+            "team_id": 10, "player_id": [1, 2, 3], "type_id": [t["pass"], t["shot_penalty"], t["pass"]],
+            "result_id": 1, "start_x": [40.0, 94.0, 50.0], "start_y": 34.0, "end_x": [94.0, 105.0, 60.0],
+            "end_y": 34.0, "bodypart_id": 0, "time_source": ["event", "event", "event"],
+        }
+    )  # fmt: skip
+    line_x = pd.Series([60.0, np.nan, np.nan])
+    assert secured_reception(acts, line_x).notna().iloc[0]  # non-vacuity: a same-team shot reception decides
+    acts.loc[1, "time_source"] = "placeholder"
+    assert pd.isna(secured_reception(acts, line_x).iloc[0])

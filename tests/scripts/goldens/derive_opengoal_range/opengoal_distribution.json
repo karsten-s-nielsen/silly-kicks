@@ -1,0 +1,15 @@
+{
+  "n": 192,
+  "units": "dimensionless open-goal-mouth fraction, constructively in [0, 1]",
+  "min": 0.5588106045051853,
+  "p01": 0.5588106045051853,
+  "median": 0.7794053022525926,
+  "p99": 1.0,
+  "max": 1.0,
+  "observed_range": 0.44118939549481473,
+  "range_fraction": 0.02,
+  "layer3_headroom_threshold": 0.008823787909896295,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty"
+}

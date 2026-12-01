@@ -22,7 +22,11 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
-from ._warnings import MissingFeatureContractWarning, UnverifiableFeatureContractWarning
+from ._warnings import (
+    MissingFeatureContractWarning,
+    PredatesDeclaredConstantWarning,
+    UnverifiableFeatureContractWarning,
+)
 
 __all__ = [
     "CANONICAL_CONTRACT_KEYS",
@@ -113,6 +117,22 @@ CANONICAL_CONTRACT_KEYS: frozenset[str] = frozenset(
         "penalty_area_depth",
     }
 )
+
+#: Hand-bumped revision tags of a model's INPUTS, mapped to their value; the contract blocks stamp them from here
+#: (ADR-135, action-time repair spec r15 section 4.14). A third registry, beside the two above: a revision tag is
+#: neither a geometry module constant nor a ``spadlconfig`` value, so the geometry gates do not see it. A later change
+#: of the inputs bumps the value, and a stored value that differs then raises (the ADR-050 rule for a changed constant).
+#: ``tests/tracking/test_match_context_revision_gate.py`` pins the inputs of the current revision.
+REVISION_CONTRACT_KEYS: dict[str, float] = {"match_context_revision": 1.0}
+
+#: What a declared constant means, for the warning on an artifact that predates it (PredatesDeclaredConstantWarning).
+_PREDATES_MEANING: dict[str, str] = {
+    "match_context_revision": (
+        "the score and phase inputs are computed per period, with the full goal rule, the SkillCorner running "
+        "score and the penalty rows, in every release after silly-kicks 4.145.0; this artifact was fitted with "
+        "silly-kicks 4.145.0 or earlier"
+    ),
+}
 
 _BASE = {"game_id": "fc", "period_id": 1, "frame_id": 1, "time_seconds": 10.0, "is_ball": False}
 
@@ -231,6 +251,19 @@ def verify_feature_contract(
             f"{model_name}: declared constant(s) {removed} are recorded in the artifact but no "
             "longer declared by the library; cannot compare them.",
             UnverifiableFeatureContractWarning,
+            stacklevel=2,
+        )
+    # A constant the library declares and the artifact lacks: the artifact predates it (ADR-135). It loads.
+    predates = sorted(set(rec_c) - set(sto_c))
+    if predates:
+        meanings = "; ".join(
+            f"{k}: {_PREDATES_MEANING.get(k, 'declared by the library after this artifact was fitted')}"
+            for k in predates
+        )
+        warnings.warn(
+            f"{model_name}: the artifact predates declared constant(s) {predates} ({meanings}). Loading; re-fit "
+            "to gain the guard.",
+            PredatesDeclaredConstantWarning,
             stacklevel=2,
         )
     # EXACT float equality, deliberately -- do NOT add a tolerance here. The change this prong

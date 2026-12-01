@@ -23,7 +23,6 @@ from scipy.interpolate import RectBivariateSpline
 from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks.xthreat._grid import _get_cell_indexes
 
 if TYPE_CHECKING:  # duck-typed at runtime (reads only model.xT)
     from silly_kicks.xthreat._model import ExpectedThreat
@@ -210,6 +209,9 @@ def values_at_points(
     result = np.full(xa.shape, np.nan, dtype=float)
     valid = np.isfinite(xa) & np.isfinite(ya)
     if valid.any():
-        xi, yj = _get_cell_indexes(pd.Series(xa[valid]), pd.Series(ya[valid]), n_cols, n_rows)
-        result[valid] = grid[(n_rows - 1) - yj.to_numpy(), xi.to_numpy()]
+        # `_get_cell_indexes` in array form (refit spec 5.8b): the same divide, multiply, int64 truncation and clip,
+        # without two pandas Series per call (a family calls this once per candidate point).
+        xi = np.clip((xa[valid] / spadlconfig.field_length * n_cols).astype("int64"), 0, n_cols - 1)
+        yj = np.clip((ya[valid] / spadlconfig.field_width * n_rows).astype("int64"), 0, n_rows - 1)
+        result[valid] = grid[(n_rows - 1) - yj, xi]
     return result

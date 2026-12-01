@@ -1,0 +1,273 @@
+# The HF move (refit 4.144.0; spec section 10): the moved entry points of the `move_a1` group of the spec's move appendix,
+# each an ADR-128 pipeline over its staged datasets. A check campaign: nothing is adopted or published from it; its
+# outputs are compared with the stage of record's by the cross-machine rule (refit spec section 9).
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/move_a1.toml <command>
+
+[campaign]
+name = "move_a1"
+mode = "rematerialize"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "acc_zero"
+tier = "owner"
+dataset = "xshot187"
+variants = ["default"]
+probe_dataset = "events_corpus"
+pool_dataset = "raw_provider"
+
+[[jobs]]
+job = "acc_counts"
+tier = "owner"
+dataset = "xshot187"
+variants = ["default"]
+probe_dataset = "xshot187_f5fc2e2b"
+pool_dataset = "raw_provider"
+
+[[jobs]]
+job = "idsse_penalty_rows_check"
+tier = "owner"
+dataset = "events_corpus"
+variants = ["default"]
+probe_dataset = "raw_provider"
+
+[[jobs]]
+job = "derive_opengoal_range"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "tune_structural_pass_sigma"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "build_rq_pass_scores"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "build_corner_routines"
+tier = "owner"
+dataset = "corners"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_corners"
+tier = "owner"
+dataset = "corners"
+variants = ["default"]
+
+[[jobs]]
+job = "run_signoff_power"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "build_layer2_spells"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "measure_ball_contact_validation"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_xs_probe"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_xshot_causal"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_xcross_causal"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "build_gkdv_arm_values"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "build_tf60_layer3_arm_values"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+probe_dataset = "events_corpus"
+
+[[jobs]]
+job = "build_tf19_instrument_responsiveness"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+# the retention trainer's acceptance runs, one per committed variant (nothing is adopted).
+[[jobs]]
+job = "train_gk_retention"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "train_gk_retention_skillcorner"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "measure_cover_shadow_argmax_agreement"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+probe_dataset = "events_corpus"
+
+[[jobs]]
+job = "measure_gs_shot_distribution"
+tier = "owner"
+dataset = "events_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "measure_rc4_orientation"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "_pass_completion_pining"
+tier = "owner"
+dataset = "events_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_sb360_licensed_corpus"
+tier = "owner"
+dataset = "sb360_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_territorial_defense"
+tier = "owner"
+dataset = "sb360_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "regenerate_gs_et_native_gk"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "build_tf56_positioning_validity"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+probe_dataset = "events_corpus"
+
+[[jobs]]
+job = "build_skillcorner_s1_event_validity"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+probe_dataset = "tracking_corpus"
+
+[[jobs]]
+job = "validate_receiver_widening"
+tier = "owner"
+variants = ["default"]
+# No dataset: its input is the candidate rows table of the receiver trainer's run; the [[jobs.campaign_inputs]] entry
+# (bucket, run key, path, sha256) is added from that run's retrieved output before this campaign launches.
+
+[[jobs]]
+job = "_tf23b_g1_dump"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "calibrate_xt_bandwidth"
+tier = "owner"
+dataset = "events_corpus"
+variants = ["default"]
+
+[[jobs]]
+job = "calibrate_tracking_defaults"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]
+probe_dataset = "events_corpus"
+
+[[jobs]]
+job = "validate_team_kpi_reliability"
+tier = "owner"
+dataset = "sb_open"
+variants = ["default"]
+
+# GK-observability research (owner ruling 27): its input is the private snapshot of SkillCorner Open Data (A-League
+# 2024/25, MIT; staged under the owner's gate before the launch).
+[[jobs]]
+job = "gk_observability_multi"
+tier = "owner"
+dataset = "sc_open"
+variants = ["default"]
+
+# GK-observability research (owner ruling 27): its input is the private snapshot of SkillCorner Open Data (A-League
+# 2024/25, MIT; staged under the owner's gate before the launch).
+[[jobs]]
+job = "outfield_detection_probe"
+tier = "owner"
+dataset = "sc_open"
+variants = ["default"]
+
+[[jobs]]
+job = "validate_gk_decision"
+tier = "owner"
+dataset = "raw_provider"
+probe_dataset = "tracking_corpus"
+pool_dataset = "sb360_corpus"
+variants = ["default"]
+# The native leg (the SkillCorner GI files of raw_provider) and the reconstruction legs, as the committed result ran.
+args = ["--reconstruction"]
+
+[[jobs]]
+job = "validate_shot_goalmouth_sb"
+tier = "owner"
+dataset = "tracking_corpus"
+probe_dataset = "sb_open"
+pool_dataset = "raw_provider"
+variants = ["default"]
+# The pilot protocol (sweep + raw-vs-smoothed z). The holdout is one-shot by its protocol (ADR-030): it stays an
+# owner-started run (`--matches holdout`), never a campaign default.
+args = ["--matches", "pilot", "--sweep", "--z-compare"]
+
+[[jobs]]
+job = "validate_das_native_parity"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["default"]

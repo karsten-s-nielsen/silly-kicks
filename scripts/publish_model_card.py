@@ -23,11 +23,14 @@ def main(argv: list[str] | None = None) -> dict:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--repo-id", required=True, choices=sorted(CARD_SOURCE))
     ap.add_argument("--verify-only", action="store_true")
+    ap.add_argument(
+        "--tag", required=True, help="the release revision to write (refit 4.144.0): never `main`; the release tags it"
+    )
     args = ap.parse_args(argv)
 
     from huggingface_hub import HfApi
 
-    out = publish_card_only(HfApi(), args.repo_id, root=_REPO_ROOT, verify_only=args.verify_only)
+    out = publish_card_only(HfApi(), args.repo_id, revision=args.tag, root=_REPO_ROOT, verify_only=args.verify_only)
     print(json.dumps(out, indent=2))
     return out
 

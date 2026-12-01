@@ -1,0 +1,783 @@
+{
+  "selections": {
+    "butterworth_cutoff_hz": {
+      "moved": false,
+      "reason": "no candidate cleared both the effect-size floor and the paired-SE test",
+      "effect_size": null,
+      "paired_se": null,
+      "selected": {
+        "label": "baseline",
+        "params": {
+          "butterworth_cutoff_hz": 1.0,
+          "max_detection_gap_s": 1.0,
+          "min_observed_fraction": 0.0,
+          "welch_segment_s": 1.0,
+          "vc_epsilon": 1.0
+        },
+        "mean": 0.08325936463302178
+      },
+      "incumbent": {
+        "label": "baseline",
+        "mean": 0.08325936463302178
+      }
+    },
+    "max_detection_gap_s": {
+      "moved": false,
+      "reason": "no candidate cleared both the effect-size floor and the paired-SE test",
+      "effect_size": null,
+      "paired_se": null,
+      "selected": {
+        "label": "baseline",
+        "params": {
+          "butterworth_cutoff_hz": 1.0,
+          "max_detection_gap_s": 1.0,
+          "min_observed_fraction": 0.0,
+          "welch_segment_s": 1.0,
+          "vc_epsilon": 1.0
+        },
+        "mean": 0.08325936463302178
+      },
+      "incumbent": {
+        "label": "baseline",
+        "mean": 0.08325936463302178
+      }
+    },
+    "min_observed_fraction": {
+      "moved": false,
+      "reason": "no candidate cleared both the effect-size floor and the paired-SE test",
+      "effect_size": null,
+      "paired_se": null,
+      "selected": {
+        "label": "baseline",
+        "params": {
+          "butterworth_cutoff_hz": 1.0,
+          "max_detection_gap_s": 1.0,
+          "min_observed_fraction": 0.0,
+          "welch_segment_s": 1.0,
+          "vc_epsilon": 1.0
+        },
+        "mean": 0.08325936463302178
+      },
+      "incumbent": {
+        "label": "baseline",
+        "mean": 0.08325936463302178
+      }
+    },
+    "welch_segment_s": {
+      "moved": true,
+      "reason": "candidate 'welch_segment_s=1.5' cleared both bars (gain 0.673095 > \u03b4, paired_se 0.0397951)",
+      "effect_size": 0.6730950783099979,
+      "paired_se": 0.03979507291862519,
+      "selected": {
+        "label": "welch_segment_s=1.5",
+        "params": {
+          "butterworth_cutoff_hz": 1.0,
+          "max_detection_gap_s": 1.0,
+          "min_observed_fraction": 0.0,
+          "welch_segment_s": 1.5,
+          "vc_epsilon": 1.0
+        },
+        "mean": 0.7563544429430197
+      },
+      "incumbent": {
+        "label": "baseline",
+        "mean": 0.08325936463302178
+      }
+    },
+    "vc_epsilon": {
+      "moved": false,
+      "reason": "no candidate cleared both the effect-size floor and the paired-SE test",
+      "effect_size": null,
+      "paired_se": null,
+      "selected": {
+        "label": "baseline",
+        "params": {
+          "butterworth_cutoff_hz": 1.0,
+          "max_detection_gap_s": 1.0,
+          "min_observed_fraction": 0.0,
+          "welch_segment_s": 1.0,
+          "vc_epsilon": 1.0
+        },
+        "mean": 0.08325936463302178
+      },
+      "incumbent": {
+        "label": "baseline",
+        "mean": 0.08325936463302178
+      }
+    }
+  },
+  "joint_point": {
+    "butterworth_cutoff_hz": 1.0,
+    "max_detection_gap_s": 1.0,
+    "min_observed_fraction": 0.0,
+    "welch_segment_s": 1.5,
+    "vc_epsilon": 1.0
+  },
+  "confirmation": {
+    "moved": false,
+    "hypotheses_pass": false,
+    "gate_cleared": false
+  },
+  "hypotheses": {
+    "H1": {
+      "pass": false,
+      "p_value": 0.125,
+      "n_halves": 3,
+      "share_x_gt_y": 1.0,
+      "longitudinal_circ_mean_deg": 67.51114248057382
+    },
+    "H2": {
+      "pass": false,
+      "positive_share": 1.0,
+      "median_abs_lag_s": 12.3,
+      "n": 3
+    },
+    "H3": {
+      "pass": false,
+      "p_anti_phase": NaN,
+      "p_attack_phase": NaN
+    },
+    "H4": {
+      "pass": false,
+      "below_ceiling_share": 0.0,
+      "p_first_gt_second": NaN,
+      "by_signal": {
+        "convex_hull_area": {
+          "pass": false,
+          "below_ceiling_share": 0.0,
+          "p_first_gt_second": NaN
+        },
+        "spread": {
+          "pass": false,
+          "below_ceiling_share": 0.0,
+          "p_first_gt_second": NaN
+        }
+      }
+    },
+    "H5": {
+      "pass": false,
+      "p_x_gt_y": 0.015625,
+      "n_halves": 6,
+      "share_x_gt_y": 1.0,
+      "possession_tost_equivalent": true,
+      "tost_p_lower": 6.762311989399282e-05,
+      "tost_p_upper": 6.723497113751542e-05
+    },
+    "H6": {
+      "pass": null,
+      "quartiles_x": [
+        0.185,
+        0.195,
+        1.0
+      ],
+      "quartiles_y": [
+        0.14833333333333334,
+        0.16333333333333333,
+        0.18333333333333332
+      ]
+    },
+    "H7": {
+      "pass": false,
+      "bc_share": 0.0,
+      "switch_share": 0.6649305555555556,
+      "surrogate_95": 0.6822916666666666
+    }
+  },
+  "objective_ids": {
+    "oat": "calibrate_coordination:413e781dfdf2c38f+dirty-f9064701171b4155b3d361308235d930",
+    "confirm": "calibrate_coordination:6582bcc0a15b9928+dirty-cb1b7906eea64b9fb08761e90cce6a6f"
+  },
+  "moved_multipliers": {
+    "welch_segment_s": {
+      "multiplier": 1.5
+    }
+  },
+  "fallback_reason": "the joint candidate did not beat the baseline; Tier-B values stand",
+  "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f",
+  "population": {
+    "baseline": {
+      "pass": "layer_a__baseline",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "ab850ab01774bbcd",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "butterworth_cutoff_hz=0.5": {
+      "pass": "layer_a__butterworth_cutoff_hz__0p5",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "614d419d68b7d89b",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "butterworth_cutoff_hz=0.67": {
+      "pass": "layer_a__butterworth_cutoff_hz__0p67",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "684824d45d79cb60",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "butterworth_cutoff_hz=0.8": {
+      "pass": "layer_a__butterworth_cutoff_hz__0p8",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "969fac5bfc740fe5",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "butterworth_cutoff_hz=1.25": {
+      "pass": "layer_a__butterworth_cutoff_hz__1p25",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "fb8642d7136e7936",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "butterworth_cutoff_hz=1.5": {
+      "pass": "layer_a__butterworth_cutoff_hz__1p5",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "a3f61caefba8634f",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "butterworth_cutoff_hz=2.0": {
+      "pass": "layer_a__butterworth_cutoff_hz__2p0",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "a5c7551e07cde8f0",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "max_detection_gap_s=0.5": {
+      "pass": "layer_a__max_detection_gap_s__0p5",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "dc4867ee12e5b735",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "max_detection_gap_s=0.75": {
+      "pass": "layer_a__max_detection_gap_s__0p75",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "bab872f751455607",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "max_detection_gap_s=1.5": {
+      "pass": "layer_a__max_detection_gap_s__1p5",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "e026e0a749911d20",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    },
+    "max_detection_gap_s=2.0": {
+      "pass": "layer_a__max_detection_gap_s__2p0",
+      "n_workers": 1,
+      "partitions": [
+        "all"
+      ],
+      "n_listed": 3,
+      "population_digest": "6c84d022928d162c",
+      "n_attempted": 3,
+      "n_produced": 3,
+      "n_excluded": 0,
+      "excluded_keys": [],
+      "n_failed": 0,
+      "population_checked_against": "unpartitioned_listing",
+      "generation": "07559a479f5badb9",
+      "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+      "run_tree_dirty": true,
+      "run_tree_state": [
+        "dirty"
+      ],
+      "consistent": {
+        "derivation_sha256": "facc7e46800d64428188fb42618654a2844dc083fcf2a150ab7e1d395c167e8f"
+      }
+    }
+  },
+  "stage_seconds": {
+    "baseline": {
+      "windows": 0.36155748926103115,
+      "signals": 1.08199227694422,
+      "switch_events": 0.5171911362558603,
+      "family.relative_phase": 27.416249775327742,
+      "family.cross_correlation": 32.52072371635586,
+      "family.vector_coding": 11.945826773531735,
+      "family.coherence": 13.18523405212909,
+      "family.spectral": 2.460324396379292,
+      "family.cluster_phase": 17.47063845489174,
+      "family.relative_stretch": 2.371922762133181,
+      "family.combine": 38.35752900876105,
+      "melt": 4.067435070872307,
+      "corpus": 154.72270042542368
+    },
+    "butterworth_cutoff_hz=0.5": {
+      "windows": 0.024046316742897034,
+      "signals": 0.0729108564555645,
+      "switch_events": 0.004718034062534571,
+      "family.relative_phase": 0.1383512602187693,
+      "family.cross_correlation": 0.16438253968954086,
+      "family.vector_coding": 0.05693527963012457,
+      "family.coherence": 0.07172106299549341,
+      "family.spectral": 0.012456376105546951,
+      "family.cluster_phase": 0.08722902555018663,
+      "family.relative_stretch": 0.012020181398838758,
+      "family.combine": 0.15986575419083238,
+      "melt": 0.0661689811386168,
+      "corpus": 0.9212336670607328
+    },
+    "butterworth_cutoff_hz=0.67": {
+      "windows": 0.02418022183701396,
+      "signals": 0.07258909614756703,
+      "switch_events": 0.004454851150512695,
+      "family.relative_phase": 0.13924732618033886,
+      "family.cross_correlation": 0.16462652385234833,
+      "family.vector_coding": 0.05708979116752744,
+      "family.coherence": 0.07084640907123685,
+      "family.spectral": 0.01242514280602336,
+      "family.cluster_phase": 0.08800249826163054,
+      "family.relative_stretch": 0.011969606392085552,
+      "family.combine": 0.20494902646169066,
+      "melt": 0.022769004106521606,
+      "corpus": 0.9278107578866184
+    },
+    "butterworth_cutoff_hz=0.8": {
+      "windows": 0.024277166463434696,
+      "signals": 0.07235394418239594,
+      "switch_events": 0.004383122082799673,
+      "family.relative_phase": 0.13832481391727924,
+      "family.cross_correlation": 0.16461013862863183,
+      "family.vector_coding": 0.05733078485354781,
+      "family.coherence": 0.07110570278018713,
+      "family.spectral": 0.012471414636820555,
+      "family.cluster_phase": 0.08790606493130326,
+      "family.relative_stretch": 0.011928310617804527,
+      "family.combine": 0.15949288848787546,
+      "melt": 0.022304716520011425,
+      "corpus": 0.8810030519962311
+    },
+    "butterworth_cutoff_hz=1.25": {
+      "windows": 0.02395583549514413,
+      "signals": 0.07280709827318788,
+      "switch_events": 0.00459486385807395,
+      "family.relative_phase": 0.1395570538006723,
+      "family.cross_correlation": 0.16465439647436142,
+      "family.vector_coding": 0.057330240961164236,
+      "family.coherence": 0.07082095136865973,
+      "family.spectral": 0.012424294836819172,
+      "family.cluster_phase": 0.08851980976760387,
+      "family.relative_stretch": 0.012098949868232012,
+      "family.combine": 0.20500664319843054,
+      "melt": 0.022755678743124008,
+      "corpus": 0.9269815417937934
+    },
+    "butterworth_cutoff_hz=1.5": {
+      "windows": 0.02421699045225978,
+      "signals": 0.07302308036014438,
+      "switch_events": 0.004963330924510956,
+      "family.relative_phase": 0.1401906367391348,
+      "family.cross_correlation": 0.16542321303859353,
+      "family.vector_coding": 0.05754214385524392,
+      "family.coherence": 0.0709304241463542,
+      "family.spectral": 0.01242591068148613,
+      "family.cluster_phase": 0.08883376140147448,
+      "family.relative_stretch": 0.01198136666789651,
+      "family.combine": 0.15902647329494357,
+      "melt": 0.06652283854782581,
+      "corpus": 0.9296350311487913
+    },
+    "butterworth_cutoff_hz=2.0": {
+      "windows": 0.025528174825012684,
+      "signals": 0.07646386604756117,
+      "switch_events": 0.005281203892081976,
+      "family.relative_phase": 0.14266577502712607,
+      "family.cross_correlation": 0.16823610942810774,
+      "family.vector_coding": 0.05887840082868934,
+      "family.coherence": 0.07202093629166484,
+      "family.spectral": 0.012688055168837309,
+      "family.cluster_phase": 0.09142477111890912,
+      "family.relative_stretch": 0.01232149638235569,
+      "family.combine": 0.21701771998777986,
+      "melt": 0.02386934170499444,
+      "corpus": 0.9649655297398567
+    },
+    "max_detection_gap_s=0.5": {
+      "windows": 0.024271612521260977,
+      "signals": 0.07108053658157587,
+      "switch_events": 0.00447163637727499,
+      "family.relative_phase": 0.1389649249613285,
+      "family.cross_correlation": 0.16389132291078568,
+      "family.vector_coding": 0.05729856062680483,
+      "family.coherence": 0.07121919142082334,
+      "family.spectral": 0.012448888272047043,
+      "family.cluster_phase": 0.08948382502421737,
+      "family.relative_stretch": 0.012150055263191462,
+      "family.combine": 0.2049379381351173,
+      "melt": 0.022776044439524412,
+      "corpus": 0.9271661811508238
+    },
+    "max_detection_gap_s=0.75": {
+      "windows": 0.024075821042060852,
+      "signals": 0.071312983520329,
+      "switch_events": 0.004493284039199352,
+      "family.relative_phase": 0.1393341743387282,
+      "family.cross_correlation": 0.164097738917917,
+      "family.vector_coding": 0.05725521733984351,
+      "family.coherence": 0.07069912692531943,
+      "family.spectral": 0.012380886822938919,
+      "family.cluster_phase": 0.08813081681728363,
+      "family.relative_stretch": 0.011945303063839674,
+      "family.combine": 0.15980895143002272,
+      "melt": 0.022965083830058575,
+      "corpus": 0.8772454499267042
+    },
+    "max_detection_gap_s=1.5": {
+      "windows": 0.024318781681358814,
+      "signals": 0.0717607750557363,
+      "switch_events": 0.004495989065617323,
+      "family.relative_phase": 0.13970828521996737,
+      "family.cross_correlation": 0.16487062023952603,
+      "family.vector_coding": 0.0572347198612988,
+      "family.coherence": 0.07099303137511015,
+      "family.spectral": 0.012499015778303146,
+      "family.cluster_phase": 0.08869227301329374,
+      "family.relative_stretch": 0.012039254885166883,
+      "family.combine": 0.20883739599958062,
+      "melt": 0.022569787688553333,
+      "corpus": 0.9325677840970457
+    },
+    "max_detection_gap_s=2.0": {
+      "windows": 0.02394123049452901,
+      "signals": 0.07067480683326721,
+      "switch_events": 0.0048894756473600864,
+      "family.relative_phase": 0.13725893991068006,
+      "family.cross_correlation": 0.16207578731700778,
+      "family.vector_coding": 0.056557070929557085,
+      "family.coherence": 0.07035397505387664,
+      "family.spectral": 0.01237803976982832,
+      "family.cluster_phase": 0.08772148797288537,
+      "family.relative_stretch": 0.011931142304092646,
+      "family.combine": 0.1577739450149238,
+      "melt": 0.06553910812363029,
+      "corpus": 0.9214222738519311
+    }
+  },
+  "corpus_visibility": "sc_extended",
+  "input_contract": {
+    "version": 1,
+    "driver": "calibrate_coordination",
+    "sweep": {
+      "butterworth_cutoff_hz": [
+        0.5,
+        0.67,
+        0.8,
+        1.0,
+        1.25,
+        1.5,
+        2.0
+      ],
+      "max_detection_gap_s": [
+        0.5,
+        0.75,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "min_observed_fraction": [
+        -0.2,
+        -0.1,
+        0.0,
+        0.1,
+        0.2,
+        0.3
+      ],
+      "vc_epsilon": [
+        0.5,
+        0.75,
+        1.0,
+        1.5,
+        2.0
+      ],
+      "welch_segment_s": [
+        0.5,
+        0.75,
+        1.0,
+        1.5,
+        2.0
+      ]
+    },
+    "baseline": {
+      "butterworth_cutoff_hz": 1.0,
+      "max_detection_gap_s": 1.0,
+      "min_observed_fraction": 0.0,
+      "vc_epsilon": 1.0,
+      "welch_segment_s": 1.0
+    },
+    "affected_families": {
+      "butterworth_cutoff_hz": [
+        "relative_phase",
+        "cross_correlation",
+        "vector_coding",
+        "coherence",
+        "spectral",
+        "cluster",
+        "team_sync",
+        "rsi"
+      ],
+      "max_detection_gap_s": [
+        "relative_phase",
+        "cross_correlation",
+        "vector_coding",
+        "coherence",
+        "spectral",
+        "cluster",
+        "team_sync",
+        "rsi"
+      ],
+      "min_observed_fraction": [
+        "relative_phase",
+        "cross_correlation",
+        "vector_coding",
+        "coherence",
+        "spectral",
+        "cluster",
+        "team_sync",
+        "rsi"
+      ],
+      "vc_epsilon": [
+        "vector_coding"
+      ],
+      "welch_segment_s": [
+        "coherence"
+      ]
+    },
+    "family_columns": {
+      "cluster": [
+        "cluster_team",
+        "team_id",
+        [
+          "coord_rho_group_mean"
+        ]
+      ],
+      "coherence": [
+        "pair",
+        "team_a_id",
+        [
+          "coord_coh_band_mean"
+        ]
+      ],
+      "cross_correlation": [
+        "pair",
+        "team_a_id",
+        [
+          "coord_xc_max_abs_r"
+        ]
+      ],
+      "relative_phase": [
+        "pair",
+        "team_a_id",
+        [
+          "coord_rp_resultant_length",
+          "coord_rp_pct_near_in_phase"
+        ]
+      ],
+      "rsi": [
+        "rsi",
+        "",
+        []
+      ],
+      "spectral": [
+        "spectral",
+        "team_id",
+        [
+          "coord_median_freq_cpm"
+        ]
+      ],
+      "team_sync": [
+        "team_sync",
+        "",
+        []
+      ],
+      "vector_coding": [
+        "pair",
+        "team_a_id",
+        [
+          "coord_vc_pct_in_phase",
+          "coord_vc_pct_anti_phase"
+        ]
+      ]
+    },
+    "objective_version": "3",
+    "min_effect_size": 0.005,
+    "geometry_version": "goal-relative-2",
+    "digest": "0af8eaba9d5f22b9e311019a8de40cc48effd254fa33385d8c51f2d7b0dcc7bf"
+  },
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty"
+}

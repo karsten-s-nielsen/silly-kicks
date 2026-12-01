@@ -9,33 +9,24 @@ An ADR-128 pipeline (HFU spec 15.5a): ``refs`` -> ``extract`` (one store-cached 
 finite-coordinate pass rows) -> ``fit`` (the GroupKFold-by-match out-of-fold metrics, the pooled fit, the
 bundle). ``python -m scripts.train_pass_completion --run-all --store <STORE> --all-competitions --out <DIR>``.
 
-The owner-tier pining cross-check (DGX only) runs from ``scripts/_pass_completion_pining.py``, which injects its
-source into ``pining_main``; it shares ``fit_bundle``. This module runs on HF, so it never imports the pining client:
-the I1 gate walks its static import closure (ADR-123 Amendment B).
+The owner-tier cross-check runs from ``scripts/_pass_completion_pining.py`` (an ADR-128 pipeline over the staged
+events corpus, refit 4.144.0); it shares ``fit_bundle`` and ``pass_rows_for_match``. Neither module imports the pining
+client: the I1 gate walks every HF job's static import closure (ADR-123 Amendment B).
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
-from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
 from silly_kicks.expected_passing import PASS_COMPLETION_TRAINING
-
-#: The owner-tier pining corpus as ``(refs, load, corpus_label, source_token)``, built from the parsed
-#: arguments and the ``--match-ids-json`` selection. ``scripts/_pass_completion_pining.py`` injects it, so
-#: the HF job's import closure never reaches the pining client (I1, ADR-123 Amendment B).
-PiningSource = Callable[[argparse.Namespace, dict | None], tuple[list[Any], Callable[[Any], Any], str, dict]]
 
 #: The columns one match's pass-row shard carries (the fit corpus for that match). ``type_id`` and
 #: ``result_id`` are kept so ``PassCompletionModel.fit`` (which filters ``type_id == pass``) and the
@@ -84,8 +75,8 @@ def render_model_card(metrics: dict) -> str:
     if np.isfinite(brier) and np.isfinite(noskill) and noskill > 0.0:
         bss_line = f" (Brier skill score {1.0 - brier / noskill:.3f} vs the base-rate baseline)"
     # A source-faithful reproduce command on the pipeline CLI: the full public open-data corpus uses
-    # --all-competitions, a single tournament --competition-id/--season-id; the pining cross-check runs
-    # from its own entry with --source pining --providers.
+    # --all-competitions, a single tournament --competition-id/--season-id; the owner-tier cross-check runs
+    # from its own pipeline over the staged events corpus with --providers.
     m_open = re.match(r"statsbomb-open \(competition (\d+), season (\d+)\)", str(providers))
     corpus_note = ""
     entry = "-m scripts.train_pass_completion --run-all --store <STORE>"
@@ -99,8 +90,10 @@ def render_model_card(metrics: dict) -> str:
         reproduce_args = f"--competition-id {m_open.group(1)} --season-id {m_open.group(2)}"
     else:
         # The corpus label is "pining:<providers>"; --providers takes the bare list.
-        entry = "scripts/_pass_completion_pining.py"
-        reproduce_args = f"--source pining --providers {str(providers).removeprefix('pining:')}"
+        entry = "-m scripts._pass_completion_pining --run-all --store <STORE> --dataset events_corpus"
+        reproduce_args = f"--providers {str(providers).removeprefix('pining:')}"
+    from scripts.hf_jobs.credits import credit_region  # owner ruling 22: the StatsBomb data credit
+
     return f"""# Pass-completion model -- `default` variant (TF-54b)
 
 **What it is.** An event-only pass-completion probability `P(complete | origin -> target geometry)`,
@@ -132,6 +125,8 @@ bundle was produced from a clean tree). Pickle-free JSON + SHA256 envelope (`mod
 `SHA256SUMS`) with a feature contract + chirality probe; `load()` is fail-closed
 (ADR-011/016/040/044/050). Every bundled model carries a card (ADR-088). Attribution:
 expected-passing / pass-completion modelling -- see NOTICE.
+
+{credit_region()}
 """
 
 
@@ -227,53 +222,6 @@ PIPELINE = Pipeline(
     ),
     output="fit",
 )
-
-
-def pining_main(argv: list[str] | None = None, *, pining_source: PiningSource) -> None:
-    """The owner-tier pining cross-check CLI (DGX only), run from ``scripts/_pass_completion_pining.py``, which
-    injects ``pining_source``. HF runs the pipeline (``python -m scripts.train_pass_completion``)."""
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", required=True, help="run dir OUTSIDE the repo (shards + weights/ + metrics.json)")
-    ap.add_argument("--source", choices=("pining",), default="pining", help="the pining providers only")
-    ap.add_argument("--providers", default="statsbomb", help="comma-separated pining providers")
-    ap.add_argument("--max-per-provider", type=int, default=None, help="cap the number of matches")
-    ap.add_argument("--tracking-limit", type=int, default=None, help="cap frames parsed per match")
-    ap.add_argument("--match-ids-json", default=None, help='JSON {"statsbomb": ["3869685", ...]}')
-    ap.add_argument("--cache-dir", default=None, help="raw-artifact cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)")
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact marked dirty)")
-    args = ap.parse_args(argv)
-
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)  # before any corpus work (ADR-052)
-
-    from scripts._driver import for_each
-
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    dest = Path(args.out)
-    refs, load, label, source_token = pining_source(args, match_ids)
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=lambda item: pass_rows_for_match(item[2], item[1]),
-        shard_root=dest / "shards",
-        token_inputs={
-            "model": "PassCompletionModel",
-            "feature_names": list(PASS_COMPLETION_TRAINING.feature_names),
-            **source_token,
-        },
-        label="match",
-    )
-    frames = [read_parquet_file(f) for f in sorted(res.shard_dir.glob("*.parquet"))]
-    pooled = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=_SHARD_COLUMNS)
-    files = fit_bundle(pooled, prov=prov, corpus_label=label, extra=res.manifest())
-    wdir = dest / "weights"
-    wdir.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_bytes(files.pop("metrics.json"))
-    for name, data in files.items():
-        (wdir / name).write_bytes(data)
-    print(f"weights + MODEL_CARD.md -> {wdir} (pining: never bundle or publish)")
 
 
 if __name__ == "__main__":

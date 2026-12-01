@@ -878,7 +878,7 @@ class TestBoundaryAgainstStatsBomb64Match:
         first = sb_worldcup_data.get(keys[0])
         assert "possession" in first.columns, (
             "HDF5 fixture missing `possession` column. Regenerate with "
-            "`uv run python scripts/build_worldcup_fixture.py --verbose`."
+            "`python -m scripts.build_worldcup_fixture --run-all --out <dir>` (its parquet successor)."
         )
 
     @pytest.mark.parametrize(

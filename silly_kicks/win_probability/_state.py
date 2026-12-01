@@ -12,17 +12,16 @@ import pandas as pd
 
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spadl
+from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
 from ._config import WinProbabilityParams
 
-_SHOT_TYPE_IDS = [_spadl.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")]
-_SUCCESS = _spadl.result_id["success"]
-_OWNGOAL = _spadl.result_id["owngoal"]
 _RED = _spadl.result_id["red_card"]
 _YELLOW = _spadl.result_id["yellow_card"]
 _FOUL = _spadl.actiontype_id["foul"]
 
-# Absolute-minute offset per period start (regulation + extra time). Period 5 (PSO) excluded upstream.
+# Absolute-minute offset per period start (regulation + extra time). Period 5 (the shoot-out) is no part of the
+# match (`spadl._goals.in_match_mask`): its rows hold the end state.
 _PERIOD_OFFSET_MIN = {1: 0, 2: 45, 3: 90, 4: 105, 5: 120}
 
 
@@ -44,7 +43,12 @@ def derive_match_states(
     games: pd.DataFrame | None = None,
     params: WinProbabilityParams,
 ) -> pd.DataFrame:
-    """Per-action PRE-action game state. Pure -- never mutates ``actions``."""
+    """Per-action PRE-action game state. Pure -- never mutates ``actions``.
+
+    A shoot-out row (period 5) is no part of the match: it moves no score, adds no card and sets no
+    final minute, and its state is the end state of the match: the final score, 0 minutes remaining, and its clock at
+    the final minute.
+    """
     home_map = _home_team_map(actions, games)
     # One game per canonical id (ADR-019). A game spelled two ways sorts by its canonical key, so it stays one block;
     # otherwise the raw sort keeps today's order. Each state row keeps its own spelling.
@@ -61,20 +65,29 @@ def derive_match_states(
         goals = {t: 0 for t in teams}
         reds = {t: 0 for t in teams}
         yellows: dict = {t: {} for t in teams}
-        scored_np = (g["type_id"].isin(_SHOT_TYPE_IDS) & (g["result_id"] == _SUCCESS)).to_numpy()
-        og_np = (g["result_id"] == _OWNGOAL).to_numpy()
+        scored_np = goal_mask(g).to_numpy(dtype=bool)
+        og_np = owngoal_mask(g).to_numpy(dtype=bool)
         period_np = g["period_id"].to_numpy()
         time_np = g["time_seconds"].to_numpy()
-        last_period = int(period_np.max())
-        last_time = float(time_np[period_np == last_period].max())
-        final_min = _PERIOD_OFFSET_MIN.get(last_period, 90) + last_time / 60.0
+        in_match = in_match_mask(g)
+        if in_match.any():
+            last_period = int(period_np[in_match].max())
+            last_time = float(time_np[in_match & (period_np == last_period)].max())
+            final_min = _PERIOD_OFFSET_MIN.get(last_period, 90) + last_time / 60.0
+        else:
+            final_min = 0.0
         final_min = max(final_min, params.regulation_minutes)
         for j, (_, r) in enumerate(g.iterrows()):
             t = r["team_id"]
             key = canonical_id(t)  # the tallies key the team canonically (ADR-019); the row keeps its spelling
             opp_candidates = [x for x in teams if not same_id(x, t)]
             opp = opp_candidates[0] if len(opp_candidates) == 1 else None
-            abs_min = _PERIOD_OFFSET_MIN.get(int(r["period_id"]), 0) + float(r["time_seconds"]) / 60.0
+            shootout = not bool(in_match[j])
+            abs_min = (
+                final_min
+                if shootout
+                else _PERIOD_OFFSET_MIN.get(int(r["period_id"]), 0) + float(r["time_seconds"]) / 60.0
+            )
             own_s = goals.get(key, 0)
             opp_s = goals.get(opp, 0) if opp is not None else 0
             man = (reds.get(opp, 0) - reds.get(key, 0)) if opp is not None else 0
@@ -94,7 +107,9 @@ def derive_match_states(
                     "state_source": "resolved" if (home_id is not None and opp is not None) else "unresolved",
                 }
             )
-            # advance running tallies AFTER recording the pre-action state
+            # advance running tallies AFTER recording the pre-action state; a shoot-out row advances none
+            if shootout:
+                continue
             if bool(scored_np[j]):
                 goals[key] = goals.get(key, 0) + 1
             elif bool(og_np[j]) and opp is not None:

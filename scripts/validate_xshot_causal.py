@@ -5,8 +5,8 @@ shot_arm_config(...))``: the same PS-matching + GK-ablation-vs-placebo structure
 confounder/GK-block columns, with the CLUSTER placebo (match-level exchangeability) as the
 gate band. The measured quantity is GK-CONFOUNDER ENTANGLEMENT (the supportive-context input
 to ``regate_verdict``), NOT a causal deterrence estimate. analyze() is PURE (opportunity
-frame -> metrics dict) so tests can drive it; run() does only loader I/O + analyze + artifact
-write. A null (or a refused verdict) is a valid result.
+frame -> metrics dict) so tests can drive it; the pipeline's units do the loader I/O, its report unit the analysis
+and the artifact. A null (or a refused verdict) is a valid result.
 
 R10: the control-conversion door is narrow in real data (a control converts only via a
 success-shot inside the anchor-inclusive window with no in-spell shot) -- below
@@ -14,25 +14,17 @@ success-shot inside the anchor-inclusive window with no in-spell shot) -- below
 near-zero control conversions re-create P1's control-Y degeneracy as a DATA condition, making
 the ATT shift confounder-insensitive by construction. The rate and count are always reported.
 
-The corpus pass writes PER-MATCH SHARDS on completion, so a crash resumes instead of restarting
-~81 matches, and N processes can split the corpus with disjoint --match-ids-json slices against a
-shared --out. Analysing a single slice would emit a metrics.json indistinguishable from a
-full-corpus one, so partitioned workers pass --build-only and the analysis runs once at the end.
-
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/validate_xshot_causal.py --list-matches > all.json
-  # N workers, disjoint slices, shared --out:
-  python scripts/validate_xshot_causal.py --out <DIR> --match-ids-json <SLICE.json> --build-only
-  # once, after the workers finish -- builds nothing new, analyses every shard:
-  python scripts/validate_xshot_causal.py --out <DIR> \
-      [--providers skillcorner,idsse,gradientsports] [--carrier-coverage-min 0.6] [--seed 0]
-
---help is dep-light: args are parsed before any loader / silly_kicks import (house pattern).
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per match (its
+opportunities, built once and resumed on a crash), then the report unit (coverage, the analysis over every unit,
+the memo). The executor shards the units across workers, so the old partition flags (`--match-ids-json` slices,
+`--build-only`, `--list-matches`) are not carried. Usage:
+  python -m scripts.validate_xshot_causal --dataset tracking_corpus \
+      [--providers skillcorner,idsse,gradientsports] [--carrier-coverage-min 0.6] [--seed 0] \
+      [--max-per-provider N] [--tracking-limit N] --run-all --out <DIR>
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 from pathlib import Path
 
@@ -40,7 +32,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 # --- Claim-gate constants (registered; mirror validate_xcross_causal.py) -------------------
 _OVERLAP_MIN = 0.5  # min fraction of treated inside the control PS range to claim common support
@@ -83,14 +75,22 @@ def _sensitivity_block(Z, X, Y, *, seed: int, **kwargs) -> dict:
     import dataclasses
     import math
 
-    from silly_kicks.causal.sensitivity import sensitivity_analysis
+    from silly_kicks.causal.sensitivity import DegenerateBootstrapError, sensitivity_analysis
 
-    r = sensitivity_analysis(
-        np.asarray(Z, dtype=int), np.asarray(X, dtype=float), np.asarray(Y, dtype=float), seed=seed, **kwargs
-    )
+    try:
+        r = sensitivity_analysis(
+            np.asarray(Z, dtype=int), np.asarray(X, dtype=float), np.asarray(Y, dtype=float), seed=seed, **kwargs
+        )
+    except DegenerateBootstrapError as e:  # owner ruling 78: too few treated (or control) rows for the bootstrap
+        return {"status": "degenerate_bootstrap", "n_treated": e.n_treated, "n_control": e.n_control,
+                "missing": e.missing, "resample": e.resample, "n_boot": e.n_boot, "reason": str(e)}  # fmt: skip
     d = dataclasses.asdict(r)
     if not math.isfinite(d["gamma_star"]):
         d["gamma_star"] = "inf"  # JSON-safe (never emit a bare Infinity token)
+    if d["rr_ci"] is not None and not all(math.isfinite(v) for v in d["rr_ci"]):
+        d["rr_ci"] = [v if math.isfinite(v) else str(v) for v in d["rr_ci"]]  # owner ruling 86: "inf", as above
+    if d["e_value_ci"] is not None and not math.isfinite(d["e_value_ci"]):
+        d["e_value_ci"] = str(d["e_value_ci"])  # owner ruling 87: few resamples can make it +inf
     d["caveat"] = (
         "MSM on the IPW-ATT (faithful ZSB); gamma_star is a property of the IPW-ATT, NOT a certificate "
         "for the matched ATT (point agreement is necessary, not sufficient). E-value on the IPW RR. Does "
@@ -266,169 +266,8 @@ def analyze(opp: pd.DataFrame, *, seed: int = 0, n_seeds: int = 200) -> dict:
     }
 
 
-def build_shards(
-    out: Path,
-    providers: list[str],
-    *,
-    match_ids=None,
-    max_per_provider=None,
-    tracking_limit=None,
-    token=None,
-    provenance=None,
-    partition_tag: str = "all",
-    cache_dir=None,
-) -> dict:
-    """Per-match opportunity shards, written ON COMPLETION so a crash resumes.
-
-    The corpus walk is the whole cost of this driver (~81 matches at minutes each). Building it
-    inline and holding everything in memory until the end is the shape that destroyed an 8.7h
-    power run: one raise after the last match and every opportunity is gone. Shards also make the
-    pass PARTITIONABLE -- N processes with disjoint `--match-ids-json` slices share one `--out`.
-
-    An existing shard is skipped, and a shard is written even when a match yields NO opportunities:
-    absent means "not yet run", present-and-empty means "run, produced nothing". Conflating the two
-    would make every resume silently recompute the barren matches forever.
-    """
-    # scripts/ on sys.path at runtime (mirrors the trainer)
-    from _loader_pining import pining_source, resolve_cache_dir
-
-    from scripts._driver import for_each
-    from scripts._partition import partition_keys, providers_for_slice
-    from scripts._provenance import git_provenance
-    from silly_kicks.causal.opportunities import build_opportunities, shot_arm_config
-
-    prov = provenance or git_provenance()
-    cd = resolve_cache_dir(cache_dir)
-    # A provider with no ids in THIS slice belongs to another worker. Without this the loader reads
-    # an empty/absent slice as "the whole manifest" -- so a run sliced on one provider would have
-    # every worker load the others in full, writing the same shard paths concurrently.
-    providers = providers_for_slice(providers, match_ids)
-    meta = _load_model_metadata()
-    cfg = shot_arm_config(meta)
-    dest = Path(out)
-
-    def _work(item):
-        provider, match_id, actions, frames, home, *_ = item
-        o = build_opportunities(frames, actions, home_team_id=home, model_metadata=meta, config=cfg)
-        o = o.copy()
-        # The provider is what `coverage` is keyed on, so it must survive the round trip rather than
-        # being re-derived from the filename -- a provider containing "__" would silently mis-split.
-        o["provider"] = str(provider)
-        o["match_id"] = str(match_id)
-        return o
-
-    refs, load = pining_source(
-        providers,
-        match_ids=match_ids,
-        max_per_provider=max_per_provider,
-        tracking_limit=tracking_limit,
-        token=token,
-        cache_dir=cd,
-    )
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        counters=lambda _item, frame: {"n_matches": 1, "n_opportunities": len(frame)},
-        shard_root=dest / "shards",
-        # What determines a shard's CONTENT: the opportunity builder, the shot-arm config, and the
-        # model metadata the config is derived from. `causal/matching.py` is deliberately NOT
-        # declared -- it runs in `_entanglement_analysis`, which re-reads these shards on every
-        # invocation, so it consumes the content rather than determining it.
-        token_inputs={
-            "build_opportunities": "v1",
-            "shot_arm_config": "v1",
-            "model_metadata": meta,
-            # The sibling this file's docstring calls its "thin clone" source
-            # (`validate_xcross_causal`) declares this with the rationale "plus the frame cap the
-            # spell state machine sees". The clone dropped it. A capped dev smoke would otherwise
-            # be skipped-into by the real pass, and the S3.3 entanglement verdict -- cited by the
-            # 4.60.0 `joins_with_caveat` decision -- would publish under a clean run_commit.
-            "tracking_limit": tracking_limit,
-        },
-        tag=partition_tag,
-        label="match",
-    )
-    totals = dict(res.counters)
-
-    tag = partition_tag
-    (dest / f"manifest_{tag}.json").write_text(
-        json.dumps(
-            {
-                **totals,
-                # Records the generation token, which `load_shards` reads back to find THIS
-                # generation's directory instead of blindly globbing every generation on disk.
-                # `res.manifest()`, not a bare `manifest_fields(...)`: only the method threads
-                # `counters_unrecorded`, and a hand-written call silently defaults it to 0 -- so a
-                # resumed worker whose sidecars were missing would report a complete corpus.
-                **res.manifest(),
-                "run_commit": prov["commit"],
-                "run_tree_dirty": prov["dirty"],
-                "run_tree_state": prov["tree_state"],
-                "partition": tag,
-                **partition_keys(res),  # the keys this pass covered (overlap guard, combined-cycle Phase B)
-            },
-            indent=2,
-            default=str,
-        ),
-        encoding="utf-8",
-    )
-    return totals
-
-
-def _generation_dir(out: Path) -> Path:
-    """The shard directory of the CURRENT generation, read back from the manifests.
-
-    Since the `_driver` migration shards live in ``shards/<token>/``, where the token is a digest of
-    the declared inputs. A bare ``rglob`` would therefore concatenate EVERY generation on disk --
-    two values for the same match, with the row count inflated by exactly the number of stale
-    generations. That is the defect the directory form exists to make unrepresentable, and it would
-    have been reintroduced here at the READ side. `manifest_fields` records the token for exactly
-    this lookup.
-
-    Mixed generations across workers are REFUSED rather than merged: a corpus assembled from two
-    token generations is not a corpus, and `aggregate_manifests` reports the same condition as
-    `generation_consistent`.
-
-    Falls back to the flat layout when no manifest carries a generation, so a PRE-migration shard
-    set still loads instead of silently reading as empty.
-    """
-    root = Path(out) / "shards"
-    generations = set()
-    for m in sorted(Path(out).glob("manifest_*.json")):
-        gen = json.loads(m.read_text(encoding="utf-8")).get("generation")
-        if gen:
-            generations.add(str(gen))
-    if len(generations) > 1:
-        raise SystemExit(
-            f"shards under {root} span multiple generations {sorted(generations)}: the declared "
-            f"inputs changed between workers, so these shards do not describe one corpus. Re-run "
-            f"the build, or prune the stale generation."
-        )
-    return root / generations.pop() if generations else root
-
-
-def load_shards(out: Path) -> pd.DataFrame:
-    """Every shard of the CURRENT generation under ``out``, concatenated. Empty when none exist."""
-    shards = sorted(_generation_dir(Path(out)).glob("*.parquet"))
-    parts = [read_parquet_file(s) for s in shards]
-    parts = [p for p in parts if len(p)]
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
-
-
-def analyze_shards(out: Path, providers: list[str], carrier_min: float, seed: int, *, provenance=None) -> dict:
-    """Coverage + the entanglement analysis over the persisted shards.
-
-    Separated from the corpus walk so a failure here costs seconds instead of another ~11h pass,
-    and so N partitioned workers can build shards without each producing a partial metrics.json.
-    """
-    from scripts._partition import aggregate_manifests
-    from scripts._provenance import git_provenance
-
-    prov = provenance or git_provenance()
-    allopp = load_shards(out)
-
+def coverage_and_analysis(allopp: pd.DataFrame, providers: list[str], carrier_min: float, seed: int) -> dict:
+    """Per-provider carrier coverage, then `analyze` over the providers whose coverage clears ``carrier_min``."""
     coverage, eligible = {}, []
     for provider in providers:
         df = allopp[allopp["provider"] == provider] if len(allopp) else allopp
@@ -445,69 +284,7 @@ def analyze_shards(out: Path, providers: list[str], carrier_min: float, seed: in
     else:
         metrics = analyze(pd.concat(eligible, ignore_index=True), seed=seed)
         metrics["coverage"] = coverage
-
-    # SCOPE, recorded explicitly. With partitioned workers the analysis can legitimately run over a
-    # subset, and a metrics.json that does not say how much of the corpus it saw is the same
-    # "artifact misdescribes its own scope" defect as a manifest reporting one partition's totals.
-    corpus = aggregate_manifests(out, defaults=("n_matches", "n_opportunities"))
-    metrics["corpus"] = {
-        "n_matches": corpus["n_matches"],
-        "n_opportunities": corpus["n_opportunities"],
-        "n_partitions": corpus["n_partitions"],
-        "n_shards": len(list(_generation_dir(Path(out)).glob("*.parquet"))),
-        "commit_consistent": corpus["commit_consistent"],
-    }
-    metrics["input_contract"] = input_contract()
-    metrics["run_commit"] = prov["commit"]
-    metrics["run_tree_dirty"] = prov["dirty"] or corpus["run_tree_dirty"]
-    _write(Path(out), metrics)
     return metrics
-
-
-def run(
-    out: Path,
-    providers: list[str],
-    carrier_min: float,
-    seed: int,
-    *,
-    match_ids=None,
-    max_per_provider=None,
-    tracking_limit=None,
-    token=None,
-    provenance=None,
-    build_only: bool = False,
-    partition_tag: str = "all",
-    cache_dir=None,
-) -> dict:
-    """Build any missing shards, then analyse them.
-
-    This artifact IS the S3.3 entanglement measurement that corrects F6 -- the finding that a
-    registered DEFAULT, rather than a measured value, decided the 4.60.0 verdict. Publishing its
-    replacement with no run_commit would be the same failure wearing different clothes.
-
-    ENFORCEMENT of the clean tree lives in main(), not here: `run` is called directly by tests, and
-    a work function that refuses to execute on a dirty checkout is untestable without mocking git.
-    So this records the truth unconditionally while the CLI is what REFUSES.
-    """
-    from scripts._provenance import git_provenance
-
-    prov = provenance or git_provenance()
-    build_shards(
-        out,
-        providers,
-        match_ids=match_ids,
-        max_per_provider=max_per_provider,
-        tracking_limit=tracking_limit,
-        token=token,
-        provenance=prov,
-        partition_tag=partition_tag,
-        cache_dir=cache_dir,
-    )
-    if build_only:
-        # A partitioned worker stops here: analysing its own slice would write a metrics.json that
-        # looks corpus-wide and is not.
-        return {"status": "shards_built", "run_commit": prov["commit"]}
-    return analyze_shards(out, providers, carrier_min, seed, provenance=prov)
 
 
 def _load_model_metadata(variant: str = "default") -> dict:
@@ -516,10 +293,12 @@ def _load_model_metadata(variant: str = "default") -> dict:
     return json.loads(p.read_text(encoding="utf-8"))
 
 
-def _write(out: Path, metrics: dict) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    (out / "report.md").write_text(_render(metrics), encoding="utf-8")
+def _files(metrics: dict) -> dict[str, bytes]:
+    """The harness's two output files: ``metrics.json`` and the ``report.md`` memo."""
+    return {
+        "metrics.json": json.dumps(metrics, indent=2).encode("utf-8"),
+        "report.md": _render(metrics).encode("utf-8"),
+    }
 
 
 def _render(m: dict) -> str:
@@ -544,72 +323,115 @@ def _render(m: dict) -> str:
     )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", type=Path, default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--providers", default="skillcorner,idsse,gradientsports")
-    ap.add_argument("--carrier-coverage-min", type=float, default=0.6)
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help=(
-            'JSON {"gradientsports": ["10502", ...]} pinning WHICH matches this process handles. '
-            "This is how the corpus pass is PARALLELISED: split the id list N ways and launch N "
-            "processes, each with its own slice, a SHARED --out and --build-only."
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+
+def _providers(ctx) -> list[str]:
+    return [p for p in str(ctx.params["providers"]).split(",") if p]
+
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=_providers(ctx), max_per_provider=ctx.params["max_per_provider"]
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    from silly_kicks.causal.opportunities import build_opportunities, shot_arm_config
+
+    meta = _load_model_metadata()
+    o = build_opportunities(
+        item.frames, item.actions, home_team_id=item.home_team_id, model_metadata=meta, config=shot_arm_config(meta)
+    )
+    o = o.copy()
+    # The provider is what `coverage` is keyed on, so it must survive the round trip rather than
+    # being re-derived from the unit key -- a provider containing "__" would silently mis-split.
+    o["provider"] = str(item.provider)
+    o["match_id"] = str(item.match_id)
+    return o  # a unit with NO opportunities is still done: "ran, produced nothing", never re-run
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._stages import item_counters
+
+    metrics = coverage_and_analysis(
+        ctx.upstream("matches"), _providers(ctx), ctx.params["carrier_coverage_min"], ctx.params["seed"]
+    )
+    counters, _unrecorded = item_counters(ctx, "matches")
+    # SCOPE, recorded explicitly: how much of the corpus the analysis saw. One run is one partition, and the stage
+    # token pins the code identity, so every unit of the generation ran under one commit.
+    metrics["corpus"] = {
+        "n_matches": counters.get("n_matches", 0),
+        "n_opportunities": counters.get("n_opportunities", 0),
+        "n_partitions": 1,
+        "n_shards": ctx.summary("matches")["n_done"],
+        "commit_consistent": True,
+    }
+    metrics["input_contract"] = input_contract()
+    metrics["run_commit"] = ctx.prov["commit"]
+    metrics["run_tree_dirty"] = ctx.prov["dirty"]
+    return FileSet(_files(metrics))
+
+
+PIPELINE = Pipeline(
+    name="validate_xshot_causal",
+    module="scripts.validate_xshot_causal",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "skillcorner,idsse,gradientsports", help="comma-separated providers"),
+        Param("carrier_coverage_min", float, 0.6, help="a provider is analysed when its carrier coverage reaches this"),
+        Param("seed", int, 0),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, frame: {"n_matches": 1, "n_opportunities": len(frame)},
+            reduce=_reduce,
+            # What determines a unit's CONTENT: the opportunity builder, the shot-arm config, the model metadata
+            # the config is derived from, and the frame cap. `causal/matching.py` is deliberately NOT declared -- it
+            # runs in the report unit's analysis, which re-reads the units on every run, so it consumes the content
+            # rather than determining it.
+            # The selection joins the token too: the stage's reduce (every unit's opportunities) is reused
+            # whenever the token matches, so a run over other matches must not share it.
+            params=("providers", "max_per_provider", "tracking_limit"),
+            declare=lambda params: {
+                "build_opportunities": "v1",
+                "shot_arm_config": "v1",
+                "model_metadata": _load_model_metadata(),
+            },
+            uses_dataset=True,
         ),
-    )
-    ap.add_argument(
-        "--build-only",
-        action="store_true",
-        help="build shards and stop (partitioned workers use this; analysing one slice would "
-        "write a metrics.json that looks corpus-wide and is not)",
-    )
-    ap.add_argument(
-        "--list-matches",
-        action="store_true",
-        help="print the available match ids as JSON and exit (build the parallel split from this)",
-    )
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    a = ap.parse_args()
-
-    if a.list_matches:
-        from scripts._partition_pining import list_match_ids
-
-        print(json.dumps(list_match_ids(a.providers.split(",")), indent=2))
-        return
-    if not a.out:
-        raise SystemExit("--out is required unless --list-matches is given")
-    # Provenance FIRST -- before the corpus walk `run` starts, so a dirty tree costs seconds
-    # instead of hours and never reaches an artifact.
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    prov = require_clean_tree(git_provenance(), allow_dirty=a.allow_dirty)
-    from scripts._partition import worker_tag
-
-    match_ids = json.loads(Path(a.match_ids_json).read_text(encoding="utf-8")) if a.match_ids_json else None
-    m = run(
-        a.out,
-        a.providers.split(","),
-        a.carrier_coverage_min,
-        a.seed,
-        match_ids=match_ids,
-        max_per_provider=a.max_per_provider,
-        tracking_limit=a.tracking_limit,
-        provenance=prov,
-        build_only=a.build_only,
-        partition_tag=worker_tag(a.match_ids_json),
-        cache_dir=a.cache_dir,
-    )
-    print(json.dumps({k: m.get(k) for k in ("status", "corpus", "entanglement_verdict")}, indent=2, default=str))
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider", "carrier_coverage_min", "seed", "tracking_limit"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

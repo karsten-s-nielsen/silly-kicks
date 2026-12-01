@@ -1,0 +1,146 @@
+{
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "input_contract": {
+    "version": 1,
+    "driver": "validate_gk_decision",
+    "metric_columns": [
+      "decision_value",
+      "sel_efficiency",
+      "decision_pct"
+    ],
+    "option_value": "completion_progression",
+    "min_per_keeper": 5,
+    "reconstruction_seams": [
+      "PassCompletionModel",
+      "compute_packing_metrics",
+      "action_ltr_goal_map",
+      "reachability_min_xpass"
+    ],
+    "digest": "c345986c6dbfba87905ecfda698ef7633b2c4a1d95469a118ddd327f2638ba69"
+  },
+  "verdicts": {
+    "n_decisions": 72,
+    "n_keepers": 3,
+    "n_teams": 3,
+    "n_crossing_keepers": 1,
+    "responsiveness": {
+      "decision_pct_mean": 0.7824074074074073,
+      "decision_pct_t_vs_0.5": 7.459395843642314,
+      "decision_value_mean": 1.1655058118673194,
+      "decision_value_t_vs_0": 6.521168175028208
+    },
+    "discrimination_one_way": {
+      "decision_value": {
+        "icc": 0.21961665409006456,
+        "null_p95": 0.09158059629524008,
+        "p": 0.0,
+        "n_keepers": 3,
+        "n": 72
+      },
+      "sel_efficiency": {
+        "icc": 0.24193113905668828,
+        "null_p95": 0.0831062684087474,
+        "p": 0.001,
+        "n_keepers": 3,
+        "n": 72
+      },
+      "decision_pct": {
+        "icc": 0.18870213223765353,
+        "null_p95": 0.07394588850619235,
+        "p": 0.001,
+        "n_keepers": 3,
+        "n": 72
+      }
+    },
+    "net_of_team": {
+      "decision_value": {
+        "club_adjusted": {
+          "icc": 0.49743811194734533,
+          "null_p95": 0.16803473437943112,
+          "p": 0.0,
+          "n_keepers": 2,
+          "n": 36
+        },
+        "team_fixed_effect": {
+          "icc": 0.06927663004968374,
+          "null_p95": 0.08223516060219259,
+          "p": 0.067,
+          "n_keepers": 3,
+          "n": 72
+        },
+        "team_one_way": {
+          "icc": 0.13174291074831657,
+          "null_p95": 0.09702006971809199,
+          "p": 0.021,
+          "n_keepers": 3,
+          "n": 72
+        }
+      },
+      "sel_efficiency": {
+        "club_adjusted": {
+          "icc": 0.3039538217626427,
+          "null_p95": 0.16248292090197822,
+          "p": 0.005,
+          "n_keepers": 2,
+          "n": 36
+        },
+        "team_fixed_effect": {
+          "icc": 0.02799842540030933,
+          "null_p95": 0.08964733975667656,
+          "p": 0.195,
+          "n_keepers": 3,
+          "n": 72
+        },
+        "team_one_way": {
+          "icc": 0.18975900122469075,
+          "null_p95": 0.08470031384071981,
+          "p": 0.003,
+          "n_keepers": 3,
+          "n": 72
+        }
+      },
+      "decision_pct": {
+        "club_adjusted": {
+          "icc": 0.48925417407546207,
+          "null_p95": 0.1770544584171676,
+          "p": 0.0,
+          "n_keepers": 2,
+          "n": 36
+        },
+        "team_fixed_effect": {
+          "icc": 0.07160167135020323,
+          "null_p95": 0.08235058989325687,
+          "p": 0.066,
+          "n_keepers": 3,
+          "n": 72
+        },
+        "team_one_way": {
+          "icc": 0.090660284601127,
+          "null_p95": 0.08947793818552556,
+          "p": 0.049,
+          "n_keepers": 3,
+          "n": 72
+        }
+      }
+    },
+    "transfer": {
+      "decision_value": {
+        "n_transfer_keepers": 0,
+        "sign_agreement": NaN,
+        "resid_corr": NaN
+      },
+      "sel_efficiency": {
+        "n_transfer_keepers": 0,
+        "sign_agreement": NaN,
+        "resid_corr": NaN
+      },
+      "decision_pct": {
+        "n_transfer_keepers": 0,
+        "sign_agreement": NaN,
+        "resid_corr": NaN
+      }
+    },
+    "n_gi_unavailable": 1
+  }
+}

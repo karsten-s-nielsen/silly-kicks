@@ -1013,6 +1013,10 @@ def add_actor_pre_window(
 ) -> pd.DataFrame:
     """Enrich actions with 2 TF-3 movement columns + 4 linkage-provenance columns.
 
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
+
     Returns
     -------
     pd.DataFrame
@@ -1871,6 +1875,10 @@ def add_off_ball_runs(
 ) -> pd.DataFrame:
     """Enrich actions with 4 off-ball-run columns.
 
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
+
     Adds (all ``float64``; NaN when the pre-window has no linked frames):
 
     - ``n_off_ball_runners_pre_window`` — count of attacking teammates making
@@ -2222,6 +2230,10 @@ def add_off_ball_run_values(
     params=None,
 ) -> pd.DataFrame:
     """Append the five TF-35 off-ball-run-value columns (ADR-042).
+
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
 
     Adds, per action (all five ``<NA>``/NaN off-domain -- domain is a completed
     ``pass``/``cross`` whose next same-team touch resolves to a receiver):
@@ -6020,9 +6032,12 @@ def _precompute_obso_lookup(
             continue
         t_min = action_time - pre_seconds
         t_max = action_time + post_seconds
-        window_fids = unique_frame_times[
+        window_rows = unique_frame_times[
             (unique_frame_times["time_seconds"] >= t_min) & (unique_frame_times["time_seconds"] <= t_max)
-        ]["frame_id"].values
+        ]
+        window_fids = window_rows["frame_id"].values
+        # Each frame's first-row time: the per-period table keeps the first row of every frame_id, in frame row order.
+        window_times = window_rows["time_seconds"].values
 
         if len(window_fids) == 0:
             continue
@@ -6039,7 +6054,7 @@ def _precompute_obso_lookup(
             window_frames.append(wf)
 
             # Find closest frame to action time
-            wf_time = wf["time_seconds"].iloc[0] if len(wf) > 0 else float("inf")
+            wf_time = window_times[w_idx]
             dist = abs(wf_time - action_time)
             if dist < closest_dist:
                 closest_dist = dist

@@ -11,6 +11,12 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    SkillCorner GI `start_type` / `game_interruption_before` tokens, the sportec/IDSSE DFL corner, the
    SB360 freeze-frame corner). `corner_id` is a within-table per-match chronological `int64` grain key —
    join cross-table on the stable natural key `(game_id, period_id, t_kick)`, never on `corner_id`.
+   The SkillCorner GI row joins a corner on `(game_id, original_event_id)`: the possession after the
+   corner's gap, never the time (ADR-135, action-time repair spec section 4.18). A SkillCorner corner whose
+   time is not measured (`time_source` `"placeholder"` / `"order_only"`) has no `t_kick`, `kick_x`,
+   `kick_y` or `corner_side`, gets no window, no snapshot and no reflection, and has missing chance counts
+   (`aggregate_chance_quality_by_feature` counts it in `n_corners_without_window`); the natural key holds
+   for the measured corners only.
 2. `add_corner_windows(corners, frames, contacts)` — per-corner timing: `t_init` (`t_kick - 2 s`),
    `t_target` (`min(first_contact + lead, t_kick + cap)`), the first-contact winner from the shipped
    TF-79 `first_contact_in_window` (NaN when unresolved — NO GI fallback); SB360 freeze corners take the
@@ -24,8 +30,18 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
 5. `compute_corner_routine_features(encoding, model=CornerRoutineModel)` — NMF routine-feature
    coefficients; `cluster_corner_routines` groups corners (agglomerative, raw assignments only).
 6. `compute_corner_chance_quality(windowed, actions, xg_column=)` — descriptive per-corner `n_shots` /
-   `n_goals` (model-free, always) + provider-native `sum_xg` (honest-NaN where absent — silly-kicks
-   ships no xG model, ADR-110).
+   `n_goals` (model-free, always) + provider-native `sum_xg` (honest-NaN where absent; the library
+   ships the xG logic and no fitted weights, ADR-136).
+
+## The corner jobs and their dataset (refit 4.144.0)
+
+`scripts/build_corner_routines.py` (the fit) and `scripts/validate_corners.py` (the construct-validity battery) are
+ADR-128 pipelines over ONE staged dataset, the corner dataset (`datasets.toml` `corners`), so they run on HF and
+never rebuild frames from the raw pining cache. `scripts/stage_corners.py` builds it on the DGX (pining stays off HF)
+with the jobs' own transform (position smoothing, no velocity step): the `flat_tc3` frames and actions, plus
+`_gi_events/<stem>.parquet` (SkillCorner: the four GI fields the jobs read, `GI_FIELDS`) and `_matches/<stem>.json`
+(the season). Its generation is keyed on the full roster, so K disjoint workers write one generation. Each match's
+two snapshot lookups read one `FrameSnapshots` index, not a frame-table scan per corner.
 
 ## Fitted models (ADR-011 params-only, bundled in the wheel)
 

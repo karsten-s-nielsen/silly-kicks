@@ -1,0 +1,252 @@
+{
+  "cleared": [
+    {
+      "calls": [],
+      "claims": true,
+      "convicted": false,
+      "deltas": {},
+      "file": "tests/unit/test_claims_calls_nothing.py",
+      "reaches_consumer": false,
+      "refusing_calls": [],
+      "sensitive_calls": [],
+      "surfaced_refusing": false,
+      "value_changed": false
+    }
+  ],
+  "consumers": {
+    "blind": {
+      "add_action_context": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "8 column(s)",
+        "verdict": "blind"
+      },
+      "add_actor_pre_window": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "6 column(s)",
+        "verdict": "blind"
+      },
+      "add_ball_contacts": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "9 column(s)",
+        "verdict": "blind"
+      },
+      "add_defensive_credit": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "9 column(s)",
+        "verdict": "blind"
+      },
+      "add_defensive_line": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "10 column(s)",
+        "verdict": "blind"
+      },
+      "add_elastic_sync": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "6 column(s)",
+        "verdict": "blind"
+      },
+      "add_gradientsports_player_ids": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "1 column(s)",
+        "verdict": "blind"
+      },
+      "add_line_break": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "2 column(s)",
+        "verdict": "blind"
+      },
+      "add_off_ball_context": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "6 column(s)",
+        "verdict": "blind"
+      },
+      "add_off_ball_run_values": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "9 column(s)",
+        "verdict": "blind"
+      },
+      "add_off_ball_runs": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "4 column(s)",
+        "verdict": "blind"
+      },
+      "add_packing": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "9 column(s)",
+        "verdict": "blind"
+      },
+      "add_pre_shot_gk_angle": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "3 column(s)",
+        "verdict": "blind"
+      },
+      "add_pre_shot_gk_position": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "9 column(s)",
+        "verdict": "blind"
+      },
+      "add_shape_graph": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "10 column(s)",
+        "verdict": "blind"
+      },
+      "add_shot_goalmouth": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "15 column(s)",
+        "verdict": "blind"
+      },
+      "add_structural_pass": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "7 column(s)",
+        "verdict": "blind"
+      },
+      "add_sync_score": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "3 column(s)",
+        "verdict": "blind"
+      },
+      "add_team_shape": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "24 column(s)",
+        "verdict": "blind"
+      },
+      "add_visible_area_coverage": {
+        "delta": 0.0,
+        "nan_flipped": [],
+        "note": "2 column(s)",
+        "verdict": "blind"
+      }
+    },
+    "refuses": {
+      "add_cover_shadows": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_das": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: DAS requires velocity columns ('vx', 'vy'). Call derive_velocities() or smooth_frames() first.",
+        "verdict": "refuses"
+      },
+      "add_ghost_gk": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: add_ghost_gk requires vx/vy on frames (call derive_velocities() first), or declare speed_source unavailable.",
+        "verdict": "refuses"
+      },
+      "add_gk_influence": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_obso": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_pausa": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_pitch_control": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_player_influence": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_press_commitment": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: compute_press_commitment requires vx/vy on frames (call derive_velocities() first), or declare speed_source ",
+        "verdict": "refuses"
+      },
+      "add_pressure_on_actor": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: pressure_on_actor(method='bekkers_pi'): frames missing velocity columns 'vx'/'vy'. Run silly_kicks.tracking.",
+        "verdict": "refuses"
+      },
+      "add_space_creation": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: method='spearman' requires velocity columns ('vx', 'vy') in the tracking frame. Call derive_velocities() (or",
+        "verdict": "refuses"
+      },
+      "add_xcross_attempt": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: compute_xcross_attempt requires vx/vy on frames (call derive_velocities() first), or declare speed_source 'u",
+        "verdict": "refuses"
+      },
+      "add_xshot_occurrence": {
+        "delta": null,
+        "nan_flipped": [],
+        "note": "ValueError: compute_xshot_occurrence requires vx/vy on frames (call derive_velocities() first), or declare speed_source ",
+        "verdict": "refuses"
+      }
+    },
+    "sensitive": {}
+  },
+  "convicted": [],
+  "counts": {
+    "A_referencing_speed_source": 4,
+    "B_claiming_native_or_derived": 3,
+    "C_claiming_without_vx": 2,
+    "cleared": 1,
+    "convicted": 0,
+    "reaches_a_refusing_consumer": 1,
+    "refusing_consumers": 13,
+    "sensitive_consumers": 0
+  },
+  "reaches_a_refusing_consumer": [
+    {
+      "calls": [
+        "add_pitch_control"
+      ],
+      "claims": true,
+      "convicted": false,
+      "deltas": {
+        "add_pitch_control": null
+      },
+      "file": "tests/test_claims_reaches_refusing.py",
+      "reaches_consumer": true,
+      "refusing_calls": [
+        "add_pitch_control"
+      ],
+      "sensitive_calls": [],
+      "surfaced_refusing": true,
+      "value_changed": false
+    }
+  ]
+}

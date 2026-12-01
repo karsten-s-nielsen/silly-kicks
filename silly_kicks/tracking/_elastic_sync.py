@@ -35,6 +35,7 @@ from scipy.signal import argrelextrema, find_peaks
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 #: A physically-plausible ball-touch candidate frame: ``players`` is the tuple of canonical
 #: player ids within ``touch_distance_m`` of the ball at that frame (the paper's set P_c).
@@ -238,6 +239,9 @@ def _detect_candidate_frames(
     zc = merged["ball_z"].to_numpy(dtype=float)
     z_ok = np.isnan(zc) | (zc <= params.ball_height_max_m)
     feas = merged.loc[(dist <= params.touch_distance_m) & z_ok].copy()
+    # The feasible players' canonical ids in ONE pass per call (refit spec 9): `canonical_id_series` is
+    # element-wise, so a frame's slice of this column holds the ids its rows would canonicalize to on their own.
+    feas["_pcanon"] = canonical_id_series(feas["player_id"])
     feas_groups = group_rows(feas, ("game_id", "period_id", "frame_id"))
     mpd = merged.groupby(["game_id", "period_id", "frame_id"])["dist"].min().reset_index()
     mpd_lookup = {
@@ -262,7 +266,7 @@ def _detect_candidate_frames(
         for i in sorted(cand_pos):
             fid = int(fids[i])
             sub = feas_groups.get(gid, pid, fid)
-            players = tuple(canonical_id_series(sub["player_id"]).tolist()) if len(sub) else ()
+            players = tuple(sub["_pcanon"].tolist()) if len(sub) else ()
             # Player-touch candidates need a feasible player; boundary-local-min candidates are
             # kept regardless (they anchor the ball-out / goal virtual termination events, which
             # have no acting player). See _score's "out"/"goal" branch.
@@ -415,7 +419,7 @@ def _virtual_between(cur, nxt) -> Event | None:
     et = (float(cur.time_seconds) + float(nxt.time_seconds)) / 2.0
     if getattr(nxt, "type_name", None) in _OUT_TRIGGER_TYPES:
         return Event(pd.NA, cur.player_id, "out", "out", et)
-    if getattr(cur, "type_name", None) in _SHOT_TYPES and getattr(cur, "result_name", None) == "success":
+    if bool(getattr(cur, "scored_goal", False)):  # the library goal rule, own goals included
         return Event(pd.NA, cur.player_id, "goal", "goal", et)
     same_possession = getattr(cur, "possession_id", None) == getattr(nxt, "possession_id", None)
     if (
@@ -434,10 +438,12 @@ def _enrich_events(actions_period: pd.DataFrame, *, params: ElasticSyncParams | 
     events (reception / out / goal), returning the alternating event sequence (spec 2.1 / 7).
 
     ``actions_period`` must carry ``action_id``, ``player_id``, ``type_name``, ``possession_id``,
-    ``time_seconds`` (and ``result_name`` for the goal rule). Excluded types (``_map_category``
-    None) are dropped. ``params`` is accepted for call-site uniformity (unused here).
+    ``time_seconds`` (and ``type_id`` / ``result_id`` or their names for the library goal rule).
+    Excluded types (``_map_category`` None) are dropped. ``params`` is accepted for call-site uniformity (unused here).
     """
     del params  # accepted for a uniform engine call signature; enrichment has no thresholds
+    scored = (goal_mask(actions_period) | owngoal_mask(actions_period)).to_numpy(dtype=bool)
+    actions_period = actions_period.assign(scored_goal=scored)  # read per row by _virtual_between
     reals = [r for r in actions_period.itertuples() if _map_category(getattr(r, "type_name", None)) is not None]
     events: list[Event] = []
     for k, r in enumerate(reals):
@@ -457,22 +463,11 @@ def _enrich_events(actions_period: pd.DataFrame, *, params: ElasticSyncParams | 
     return events
 
 
-def _needleman_wunsch(score_matrix: np.ndarray, *, params: ElasticSyncParams) -> list[int | None]:
-    """Extended Needleman-Wunsch alignment (spec 3.1 Eq. 14) of ``m`` events to ``n`` candidates.
-
-    ``score_matrix[i, j]`` is ``s(e_i, c_j) in [0, 1]``. Returns a length-``m`` list mapping each
-    event to a candidate column index, or ``None`` where the event is gapped (unmatched). Moves:
-    diag-match, candidate-gap (g_c), event-gap (g_e), and the down-match (a candidate serving two
-    consecutive events at cost ``repeat_penalty``). Order-preserving by construction. Ties prefer
-    gaps over matches, so a zero-information (s<=0) match is left unmatched rather than fabricated.
-    """
-    sm = np.asarray(score_matrix, dtype=float)
+def _nw_fill_numpy(sm: np.ndarray, ge: float, gc: float, r: float) -> tuple[np.ndarray, np.ndarray]:
+    """The DP table ``F`` (Eq. 14) and the back-pointers of the extended Needleman-Wunsch fill: the numpy reference of
+    the numba kernel ``_elastic_sync_numba._nw_fill_numba`` (the same additions and comparisons, so the two tables
+    are bit-identical)."""
     m, n = sm.shape
-    if m == 0:
-        return []
-    ge = params.event_gap_penalty
-    gc = params.candidate_gap_penalty
-    r = params.repeat_penalty
     neg = float("-inf")
     dp = np.full((m + 1, n + 1), neg, dtype=float)  # DP table F in Eq. 14
     # move codes: 0 none, 1 diag-match, 2 candidate-gap, 3 event-gap, 4 down-match
@@ -502,6 +497,34 @@ def _needleman_wunsch(score_matrix: np.ndarray, *, params: ElasticSyncParams) ->
                     best, move = v, 4
             dp[i, j] = best
             bp[i, j] = move
+    return dp, bp
+
+
+def _nw_fill(sm: np.ndarray, ge: float, gc: float, r: float) -> tuple[np.ndarray, np.ndarray]:
+    """The Needleman-Wunsch fill: the numba kernel, unless ``SILLY_KICKS_ELASTIC_SYNC_FORCE_NUMPY=1`` selects the
+    numpy reference (numba is core; a missing numba raises, never a silent fallback; refit spec 5.8b)."""
+    from silly_kicks import _numba_dispatch
+
+    if not _numba_dispatch.use_numba("ELASTIC_SYNC"):
+        return _nw_fill_numpy(sm, ge, gc, r)
+    kernel = _numba_dispatch.import_kernels("silly_kicks.tracking._elastic_sync_numba")._nw_fill_numba
+    return kernel(sm, float(ge), float(gc), float(r))
+
+
+def _needleman_wunsch(score_matrix: np.ndarray, *, params: ElasticSyncParams) -> list[int | None]:
+    """Extended Needleman-Wunsch alignment (spec 3.1 Eq. 14) of ``m`` events to ``n`` candidates.
+
+    ``score_matrix[i, j]`` is ``s(e_i, c_j) in [0, 1]``. Returns a length-``m`` list mapping each
+    event to a candidate column index, or ``None`` where the event is gapped (unmatched). Moves:
+    diag-match, candidate-gap (g_c), event-gap (g_e), and the down-match (a candidate serving two
+    consecutive events at cost ``repeat_penalty``). Order-preserving by construction. Ties prefer
+    gaps over matches, so a zero-information (s<=0) match is left unmatched rather than fabricated.
+    """
+    sm = np.ascontiguousarray(score_matrix, dtype=float)
+    m, n = sm.shape
+    if m == 0:
+        return []
+    _dp, bp = _nw_fill(sm, params.event_gap_penalty, params.candidate_gap_penalty, params.repeat_penalty)
     assign: list[int | None] = [None] * m
     i, j = m, n
     while i > 0 or j > 0:
@@ -627,17 +650,17 @@ def _build_frame_lookups(frames: pd.DataFrame, *, params: ElasticSyncParams) -> 
         player_team: dict = {}
         mg = merged_groups.get(gid, pid) if merged_groups is not None else None
         if mg is not None and len(mg):
-            for f, pc, dd, tcn in zip(
-                mg["frame_id"].to_numpy(),
-                mg["pcanon"].to_numpy(),
-                mg["dist"].to_numpy(),
-                mg["tcanon"].to_numpy(),
-                strict=True,
-            ):
-                fi = int(f)
-                dist[(fi, pc)] = float(dd)
+            # The rows' values as Python scalars in one pass each: the frame as an int, the distance as a
+            # float, the canonical ids as they are; then the maps from them (a repeated key keeps its last value,
+            # each frame's players keep their row order).
+            frames_i = mg["frame_id"].to_numpy().astype(np.int64).tolist()
+            players_c = mg["pcanon"].tolist()
+            dist = dict(
+                zip(zip(frames_i, players_c, strict=True), mg["dist"].to_numpy(dtype=float).tolist(), strict=True)
+            )
+            player_team = dict(zip(players_c, mg["tcanon"].tolist(), strict=True))
+            for fi, pc in zip(frames_i, players_c, strict=True):
                 frame_players.setdefault(fi, []).append(pc)
-                player_team[pc] = tcn
         out[(gcanon, pnum)] = _FrameLookups(accel, dist, frame_players, player_team, boundary)
     return out
 

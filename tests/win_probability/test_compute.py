@@ -233,3 +233,56 @@ def test_one_type_ids_fit_by_their_raw_ids(monkeypatch, sample_two_match_actions
         monkeypatch.setattr(mod, "canonical_id_series", lambda s: pytest.fail("keyed"), raising=False)
     for frame in (sample_two_match_actions, _two_spellings(sample_two_match_actions, mixed=False)):
         WinProbabilityModel(params=_P).fit(frame, games=sample_games)
+
+
+def test_a_shootout_row_is_no_part_of_the_fit(sample_two_match_actions, sample_games):
+    """A shoot-out row (period 5) adds no goal and no clock to the hazard fit (`spadl._goals.in_match_mask`, ADR-135):
+    the interval rows and the coefficients equal those of the match without the shoot-out."""
+    shootout = pd.DataFrame(
+        {"game_id": ["g1"] * 3, "action_id": [100, 101, 102], "period_id": [5, 5, 5], "team_id": ["A", "B", "A"],
+         "time_seconds": [1.0, 2.0, 3.0], "type_id": [C.actiontype_id["shot_penalty"]] * 3,
+         "result_id": [C.result_id["success"], C.result_id["fail"], C.result_id["success"]]}
+    )  # fmt: skip
+    with_shootout = pd.concat([sample_two_match_actions, shootout], ignore_index=True)
+    built = [_build_interval_training(x, sample_games, None, _P) for x in (with_shootout, sample_two_match_actions)]
+    for got, want in zip(*built, strict=True):
+        np.testing.assert_array_equal(got, want)
+    m1, m2 = (_fitted(x, sample_games) for x in (sample_two_match_actions, with_shootout))
+    assert m1._beta is not None and m2._beta is not None
+    assert (m2._beta.tolist(), m2._intercept) == (m1._beta.tolist(), m1._intercept)
+
+
+def test_a_shootout_row_has_the_end_state_probabilities_and_no_leverage(sample_two_match_actions, sample_games):
+    # a shoot-out row gets the end state of the match and a leverage of 0
+    import numpy as np
+    import pandas as pd
+
+    from silly_kicks.spadl import config as C
+    from silly_kicks.win_probability import WinProbabilityModel, compute_win_probability
+
+    g1 = sample_two_match_actions[sample_two_match_actions["game_id"] == "g1"]
+    shootout = pd.DataFrame(
+        {"game_id": ["g1", "g1"], "action_id": [100, 101], "period_id": [5, 5], "team_id": ["A", "B"],
+         "time_seconds": [1.0, 2.0], "type_id": [C.actiontype_id["shot_penalty"]] * 2,
+         "result_id": [C.result_id["success"], C.result_id["fail"]]}
+    )  # fmt: skip
+    acts = pd.concat([g1, shootout], ignore_index=True)
+    out, _ = compute_win_probability(acts, model=WinProbabilityModel.bundled(), games=sample_games)
+    p5 = out[out["period_id"] == 5]
+    assert len(p5) == 2
+    assert (p5["win_prob_leverage"] == 0.0).all()
+    # g1 ends 1-1: both teams get the probabilities of the same end state (score level, 0 minutes left)
+    assert np.isfinite(p5[["p_win", "p_draw", "p_loss"]].to_numpy()).all()
+    assert np.allclose(p5["p_win"].to_numpy(), p5["p_win"].iloc[0]) and np.allclose(
+        p5["p_draw"].to_numpy(), p5["p_draw"].iloc[0]
+    )
+
+
+def test_win_prob_leverage_states_the_change_of_the_win_probability():
+    # high for a late go-ahead goal; low for a late equalizer by a trailing team
+    from silly_kicks.feature_glossary import FEATURE_GLOSSARY
+
+    text = FEATURE_GLOSSARY["win_prob_leverage"].definition
+    assert "late go-ahead goal" in text
+    assert "late equalizer by a trailing team" in text
+    assert "High for a late equalizer" not in text

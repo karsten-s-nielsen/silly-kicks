@@ -106,6 +106,22 @@ def test_two_spellings_of_one_team_are_one_team():
     assert m2["base_strength"].tolist()[:2] == pytest.approx([0.4, 0.4])  # both spellings get it
 
 
+def test_a_goal_on_a_teamless_row_counts_for_no_team():
+    """Owner ruling 134: a goal on a row with no team counts for no team in the goal count, so a 1-1 match with one
+    such goal is a draw in the calibration labels (never two winners) and the corpus rate counts 2 goals. 4.149.0 kept
+    it under a missing-team key: both teams "won" and the rate counted 3."""
+    from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+    from silly_kicks.win_probability._training import _actual_win
+
+    g = pd.DataFrame(
+        {"game_id": ["g1"] * 3, "period_id": [1, 1, 2], "team_id": pd.Series([366, 512, None], dtype=object),
+         "type_id": [SHOT] * 3, "result_id": [SUCC] * 3}
+    )  # fmt: skip
+    assert WIN_PROBABILITY_TRAINING.final_goals(g) == {366: 1, 512: 1}
+    assert _actual_win(g) == {("g1", 366): 0.0, ("g1", 512): 0.0}
+    assert WIN_PROBABILITY_TRAINING.corpus_goals_per_match(g) == 2.0
+
+
 def _synthetic_corpus(n_matches: int = 6) -> pd.DataFrame:
     """A tiny shard-shaped pooled corpus (the columns match_shard emits) for the reduce path."""
     rows = []
@@ -274,3 +290,49 @@ def test_calibration_brier_scores_each_p_win_against_the_result(monkeypatch):
     want = float(np.mean((pooled["p_win"].to_numpy() - y) ** 2))
     got = calibration_metrics(pooled, _games_frame(pooled), WinProbabilityParams.default())["brier"]
     assert got == pytest.approx(want)
+
+
+def _match_rows(rows, *, game_id=1):
+    """SPADL rows ``(period, t, team, type_name, result_name, xg)`` of one match (the goal-rule fixtures)."""
+    import pandas as pd
+
+    from silly_kicks.spadl import config as spc
+
+    return pd.DataFrame(
+        [
+            {"game_id": game_id, "action_id": i, "period_id": p, "time_seconds": t, "team_id": team,
+             "player_id": 7, "type_id": spc.actiontype_id[ty], "result_id": spc.result_id[res], "bodypart_id": 0,
+             "start_x": 80.0, "start_y": 34.0, "end_x": 90.0, "end_y": 34.0, "xg": xg}
+            for i, (p, t, team, ty, res, xg) in enumerate(rows)
+        ]
+    )  # fmt: skip
+
+
+#: A 1-1 match (a shot goal for team 1, an own goal on a bad touch by team 1 for team 2) decided on penalties.
+_SHOOTOUT_MATCH = [
+    (1, 100.0, 1, "shot", "success", 0.4),
+    (1, 200.0, 2, "shot", "fail", 0.1),
+    (2, 300.0, 1, "bad_touch", "owngoal", float("nan")),
+    (5, 1.0, 1, "shot_penalty", "success", 0.76),
+    (5, 2.0, 2, "shot_penalty", "fail", 0.76),
+    (5, 3.0, 1, "shot_penalty", "success", 0.76),
+]
+
+
+def test_final_goals_read_the_library_rule_and_the_match_rows():
+    # a shoot-out goal is no goal of the match; an own goal on a bad touch is one for the other team
+    from scripts.train_win_probability import _team_final_goals
+
+    assert _team_final_goals(_match_rows(_SHOOTOUT_MATCH)) == {1: 1, 2: 1}
+
+
+def test_chronological_strength_reads_no_shootout_shot():
+    # the trainer's strength reads the match rows only
+    from scripts.train_win_probability import chronological_strength
+
+    pooled = _match_rows(_SHOOTOUT_MATCH).assign(match_date="2022-12-18")
+    later = _match_rows([(1, 10.0, 1, "pass", "success", float("nan"))], game_id=2).assign(match_date="2022-12-20")
+    import pandas as pd
+
+    s = chronological_strength(pd.concat([pooled, later], ignore_index=True))
+    assert abs(s[(2, 1)] - (0.4 - 0.1)) < 1e-12  # team 1's supremacy over the match rows of game 1

@@ -1,0 +1,8 @@
+provider=gradientsports rho=variant:gs n_test_gk=90
+  xt_gk_v2: AUC=0.4385
+  raw_completion: AUC=0.5000
+  destination_xt: AUC=0.3975
+  v1_stored: AUC=nan (n=0)
+  v2_on_v1_rows: AUC=nan
+  LIFT (v2 - max baseline) = -0.0615
+wrote /home/karsten/refit144/po_rk/docs/research/xtgk_v2_construct_validity/gradientsports.md

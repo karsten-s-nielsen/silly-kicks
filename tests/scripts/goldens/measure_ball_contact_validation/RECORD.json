@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.measure_ball_contact_validation",
+  "entry_point_sha256": "e169a11ac163af03b1b0fa771eeb88a3e304a17f283cfda72266746333c2da16",
+  "files": {
+    "metrics.json": "a38bb6db0bf3304b81654c41ce31b99176d4c899fbd1843c81dcb609facdfc8b",
+    "report.md": "272b3f6594dfca9baac2b710370ea50af6a81576198c7195f3fdedfcb7394990"
+  },
+  "fixture": "measure_ball_contact_validation",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

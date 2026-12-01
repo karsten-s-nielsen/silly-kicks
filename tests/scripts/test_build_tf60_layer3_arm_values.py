@@ -1,4 +1,8 @@
-"""TF-60 Task 11: the Layer-3 arm-values corpus driver (mirrors test_build_gkdv_arm_values / _sb360)."""
+"""TF-60 Task 11: the Layer-3 arm-values corpus driver (mirrors test_build_gkdv_arm_values / _sb360).
+
+Since refit 4.144.0 it is an ADR-128 pipeline: an xT count stage (its reduce is the corpus fit), the arms stage
+(each unit reads the fitted surface), and the report. The DGX `--xt-out`/`--xt-in` npz decoupling is gone: the
+fitted surface is a stage output (`ExpectedThreat.to_dict`, pickle-free)."""
 
 from __future__ import annotations
 
@@ -7,6 +11,7 @@ import inspect
 
 import scripts.build_tf60_layer3_arm_values as mod  # bare import: tests/scripts/ has NO __init__.py
 from tests.restdefense._fixtures import make_fitted_xt, make_rest_defense_fixture
+from tests.scripts._stage_harness import stage_declares
 from tests.tracking.test_ghost_gk import _fitted_model
 from tests.tracking.test_ghost_outfield_model import _fit_toy
 
@@ -99,8 +104,9 @@ def test_shard_schema_and_generation_token_move_together():
 
 
 def test_the_token_is_what_actually_reaches_for_each():
-    """Pinning a constant proves nothing if token_inputs hard-codes a different literal."""
-    tree = ast.parse(inspect.getsource(mod.main).lstrip())
+    """Pinning a constant proves nothing if the arms stage's declaration hard-codes a different literal."""
+    assert mod.PIPELINE.stage("matches").declare is mod._declare_arms
+    tree = ast.parse(inspect.getsource(mod._declare_arms).lstrip())
     schema_values = [
         v
         for node in ast.walk(tree)
@@ -108,22 +114,25 @@ def test_the_token_is_what_actually_reaches_for_each():
         for k, v in zip(node.keys, node.values, strict=True)
         if isinstance(k, ast.Constant) and k.value == "schema"
     ]
-    assert schema_values, "no `schema` key in main()'s token_inputs -- the generation is unpinned"
+    assert schema_values, "no `schema` key in the arms declaration -- the generation is unpinned"
     for value in schema_values:
         assert isinstance(value, ast.Name) and value.id == "_SHARD_SCHEMA_VERSION", (
-            f"token_inputs['schema'] must reference _SHARD_SCHEMA_VERSION, not a literal (got {ast.dump(value)})"
+            f"declared['schema'] must reference _SHARD_SCHEMA_VERSION, not a literal (got {ast.dump(value)})"
         )
 
 
 # --- provenance / ASCII wiring (mirrors build_gkdv / build_sb360 gates) ---------------------------
 
 
-def test_driver_offers_allow_dirty_and_calls_require_clean_tree_from_main():
-    tree = ast.parse(inspect.getsource(mod))
-    main_fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "main")
-    called = {n.func.id for n in ast.walk(main_fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
-    assert "require_clean_tree" in called
-    assert any("--allow-dirty" in s for s in _string_consts(main_fn))
+def test_driver_offers_allow_dirty_and_refuses_a_dirty_tree_from_its_entry():
+    """The entry is the uniform pipeline CLI (`_stages.main`), which calls `require_clean_tree` before any work
+    unless `--allow-dirty` is given."""
+    import scripts._stages as stages
+
+    parser = stages.build_parser(mod.PIPELINE)
+    assert any("--allow-dirty" in a.option_strings for a in parser._actions)
+    assert "raise SystemExit(main(PIPELINE))" in inspect.getsource(mod)
+    assert "require_clean_tree(git, allow_dirty=args.allow_dirty)" in inspect.getsource(stages.main)
 
 
 def test_driver_never_shells_out_to_rev_parse():
@@ -139,18 +148,23 @@ def test_driver_source_is_ascii():
     assert not non_ascii, f"non-ASCII in driver source (breaks --help on Windows): {non_ascii}"
 
 
-def test_driver_fits_xt_via_the_events_only_count_pass():
+def test_driver_fits_xt_via_the_events_only_count_stage():
     # The established convention for a reported-not-gated corpus measurement driver that needs xt is a
     # corpus fit; the load-seam form (ADR-102) is a resumable EVENTS-ONLY count pass reduced by
-    # fit_from_counts, never a whole-corpus materialization + inline ExpectedThreat().fit(). Assert the
-    # count-pass fit is wired (not a refusal like the gkdv DAS-scoped physics driver, not a stream load).
-    src = inspect.getsource(mod.main)
-    assert "xt_count_pass(" in src
-    assert "fit_xt_from_count_pass(" in src
-    assert "events_only_loader(" in src
-    # The arms pass consumes match refs (resume-before-load), never the banned stream loader.
-    assert "pining_source(" in src
-    assert "load_matches(" not in src
+    # fit_from_counts, never a whole-corpus materialization + inline ExpectedThreat().fit(). On the pipeline:
+    # a count ItemStage over the units' actions alone, whose reduce is the fit, read by the arms stage.
+    # It is the SHARED count stage (`scripts/_xt_corpus.xt_count_stage`, whose own tests pin the pooled fit and the
+    # exact JSON round trip), and the arms read the surface through `xt_from_stage`.
+    import scripts._xt_corpus as xc
+    from scripts._stages import ItemStage
+
+    counts, arms = mod.PIPELINE.stage("xt_counts"), mod.PIPELINE.stage("matches")
+    assert isinstance(counts, ItemStage) and counts.refs is xc._default_refs
+    assert counts.dataset_param == "probe_dataset"  # the staged events corpus, beside the tracking corpus
+    assert stage_declares(counts, {}) == stage_declares(xc.xt_count_stage(), {})
+    assert set(counts.params) == {"providers", "max_per_provider"}
+    assert "xt_counts" in arms.needs
+    assert "xt_from_stage(ctx)" in inspect.getsource(mod._work)
 
 
 def test_driver_uses_no_pickle():
@@ -167,68 +181,33 @@ def test_driver_uses_no_pickle():
             assert node.value.id != "pickle", "no `pickle.*` usage -- the repo is pickle-free (ADR-011)"
 
 
-def test_xt_npz_roundtrip_is_exact():
-    """The parallel --xt-out/--xt-in decoupling rests on this: a fitted xT written to npz and reloaded
-    scores IDENTICALLY (singh_counts is deterministic, so its grids ARE the model). Fit a REAL model (the
-    driver always fits, so heatmaps/matrices are populated) -> round-trip -> exact rate() parity + exact
-    fitted-state equality. corpus_ids are sorted on write (workers must agree on the token order)."""
-    import tempfile
-    from pathlib import Path
-
-    import numpy as np
-    import pandas as pd
-
-    import silly_kicks.spadl.config as cfg
-    from silly_kicks.xthreat import ExpectedThreat
-
-    # `list.index` returns a plain int (pyright-clean, unlike int(itertuples().field) which is Scalar).
-    ty = cfg.actiontypes.index
-    re = cfg.results.index
-    rng = np.random.default_rng(0)
-    n = 600
-    actions = pd.DataFrame(
-        {
-            "type_id": rng.choice([ty("pass"), ty("shot"), ty("dribble")], n),
-            "result_id": rng.choice([re("success"), re("fail")], n),
-            "start_x": rng.uniform(0, 105, n),
-            "start_y": rng.uniform(0, 68, n),
-            "end_x": rng.uniform(0, 105, n),
-            "end_y": rng.uniform(0, 68, n),
-        }
-    )
-    xt = ExpectedThreat()
-    xt.fit(actions)
-
-    with tempfile.TemporaryDirectory() as d:
-        path = Path(d) / "xt.npz"
-        mod._dump_xt_npz(xt, ["11", "10"], path)  # unsorted in -> sorted out
-        xt2, ids = mod._load_xt_npz(path)
-        assert ids == ["10", "11"]
-
-        np.testing.assert_array_equal(np.asarray(xt.rate(actions)), np.asarray(xt2.rate(actions)))
-        for k, v in vars(xt).items():
-            v2 = getattr(xt2, k)
-            if isinstance(v, np.ndarray):
-                assert np.array_equal(v, v2, equal_nan=True), f"array {k} drifted across the round-trip"
-            elif isinstance(v, list):
-                assert len(v) == len(v2) and all(
-                    np.array_equal(a, b, equal_nan=True) for a, b in zip(v, v2, strict=True)
-                ), f"list {k} drifted across the round-trip"
-            else:
-                assert repr(v) == repr(v2), f"scalar {k} drifted across the round-trip"
-
-
-def test_xt_dump_refuses_a_non_default_surface():
-    """_dump_xt_npz rebuilds params via the default ctor, so a non-default (e.g. kde_smoothed) surface would
-    silently lose its params -> it must fail closed, not serialize a lossy surface."""
+# ----------------------------------------------------------------- the research drivers: the models as a declared input
+def test_build_tf60_reads_the_declared_models_not_the_bundled_ones(tmp_path, monkeypatch):
     import pytest
 
-    from silly_kicks.xthreat import ExpectedThreat
+    from silly_kicks.tracking import GhostGkModel, GhostOutfieldModel
 
-    xt = ExpectedThreat(method="kde_smoothed")
-    with pytest.raises(RuntimeError, match="singh_counts"):
-        mod._dump_xt_npz(xt, ["1"], "unused.npz")
-
-
-def _string_consts(node):
-    return [n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    seen = []
+    monkeypatch.setattr(GhostOutfieldModel, "load", classmethod(lambda cls, path, **kw: seen.append(path) or "O"))
+    monkeypatch.setattr(GhostGkModel, "load", classmethod(lambda cls, path, **kw: seen.append(path) or "G"))
+    root = tmp_path / "models"
+    for name in ("outfield_default", "ghost_sweeper"):
+        (root / name).mkdir(parents=True)
+        (root / name / "metadata.json").write_text(name, encoding="utf-8")
+    params = {"models": str(root), "models_from": None, "research_rerun": True}
+    outfield, gk, dirs = mod._models(params)
+    assert (outfield, gk) == ("O", "G") and seen == [root / "outfield_default", root / "ghost_sweeper"]
+    models = mod.input_contract(dirs)["models"]  # the manifest names the files read
+    assert {(r["model"], r["file"]) for r in models} == {
+        ("outfield_default", "metadata.json"),
+        ("ghost_sweeper", "metadata.json"),
+    }
+    # without a re-run the contract keeps its name-only declaration (the default output is unchanged)
+    assert mod.input_contract()["models"] == [
+        "silly_kicks.tracking._ghost_outfield.GhostOutfieldModel",
+        "silly_kicks.tracking._ghost_gk.GhostGkModel",
+    ]
+    with pytest.raises(SystemExit, match="re-run"):
+        mod._models({"models": None, "models_from": None, "research_rerun": True})
+    declared = stage_declares(mod.PIPELINE.stage("matches"), {**params, "providers": "gradientsports"})
+    assert set(declared["models"]) == {"outfield_default", "ghost_sweeper"}

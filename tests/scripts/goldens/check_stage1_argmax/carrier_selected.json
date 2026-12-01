@@ -1,0 +1,8 @@
+{
+  "beta": 0.0,
+  "gamma": 0.25,
+  "moved": false,
+  "reason": "no candidate cleared both the effect-size floor and the paired-SE test",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true
+}

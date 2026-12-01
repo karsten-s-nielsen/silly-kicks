@@ -254,6 +254,9 @@ _AF = "silly_kicks.atomic.tracking.features"
 #: tests/invariants/_link_population.derive_population; owner
 #: ruling 2026-11-09 accepted its size over the spec's 150 stop line). test_population_matches_registry asserts it
 #: exactly.
+#: Refit 4.144.0 (the merge of main 4.145.0, owner ruling 68): the HF move renamed script entry points to pipeline
+#: work functions, and the retention work added two linkers (the retention cohort, the GK-distribution geometry
+#: resolver).
 LINK_POPULATION: frozenset[str] = frozenset(
     {
         "scripts._das_path_timing:_main",
@@ -262,6 +265,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts._das_path_timing:time_add_das_and_xfns.<locals>._xfn",
         "scripts._receiver_validation:receiver_failed_pass_accuracy",
         "scripts._receiver_validation:trajectory_weak_labels",
+        "scripts._retention_cohort:build_retention_cohort",
         "scripts._rq_corpus:extract_played_passes",
         "scripts._sb_battery:call_aggregator",
         "scripts._sb_battery:defensive_credit",
@@ -285,16 +289,20 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts._sb_battery:with_xt.<locals>.call",
         "scripts._sb_battery:with_xt_keyword",
         "scripts._sb_battery:with_xt_keyword.<locals>.call",
-        "scripts.build_rq_pass_scores:main",
+        "scripts._toy_corpora:_write_xtgk_cohort_run",
+        "scripts._toy_corpora:_xtgk_entry_toy",
+        "scripts._toy_corpora:_xtgk_entry_toy.<locals>.build",
+        "scripts._toy_corpora:xtgk_entry_cohort",
         "scripts.build_rq_pass_scores:score_match",
-        "scripts.derive_coordination_params:_pass_b",
-        "scripts.derive_coordination_params:_pass_b.<locals>.work",
-        "scripts.derive_coordination_params:main",
+        "scripts.build_xtgk_cohort:_cohort_work",
+        "scripts.build_xtgk_cohort:cohort_unit",
+        "scripts.derive_coordination_params:_b_kernel",
         "scripts.derive_coordination_params:pass_b_match",
         "scripts.hf_jobs.headtohead:_owner_eval_receiver",
-        "scripts.measure_cover_shadow_argmax_agreement:main",
+        "scripts.measure_cover_shadow_argmax_agreement:_work",
         "scripts.measure_cover_shadow_argmax_agreement:measure_match",
         "scripts.measure_f1b_feature_delta:_feat_receiver",
+        "scripts.oracles.receiver_extract:new",
         "scripts.probe_action_context_baselines:_convert_and_write",
         "scripts.probe_action_context_baselines:_process_lakehouse_provider",
         "scripts.probe_action_context_baselines:_process_skillcorner",
@@ -302,6 +310,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts.probe_action_context_baselines:main",
         "scripts.probe_preprocess_baseline:_enrich_from_slim_parquet",
         "scripts.probe_preprocess_baseline:main",
+        "scripts.train_gk_retention:_cohort_work",
         "scripts.train_receiver_model:_deploy_work",
         "scripts.train_receiver_model:_deployment_counts_for_match",
         "scripts.train_receiver_model:_rows_work",
@@ -309,15 +318,12 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts.train_receiver_model:deployment_gate",
         "scripts.train_receiver_model:extract_candidate_rows",
         "scripts.tune_structural_pass_sigma:_match_records",
-        "scripts.tune_structural_pass_sigma:main",
         "scripts.validate_das_native_parity:_bench_match",
+        "scripts.validate_das_native_parity:_benchmark_work",
         "scripts.validate_das_native_parity:_measure_match",
+        "scripts.validate_das_native_parity:_parity_work",
         "scripts.validate_das_native_parity:_scored_frames",
-        "scripts.validate_das_native_parity:main",
         "scripts.validate_das_native_parity:run_benchmark",
-        "scripts.validate_das_native_parity:run_corpus",
-        "scripts.validate_das_native_parity:run_corpus.<locals>._work",
-        "scripts.validate_sb360_licensed_corpus:main",
         "scripts.validate_sb360_licensed_corpus:measure_match",
         "silly_kicks.atomic.spadl.utils:add_pre_shot_gk_context",
         "silly_kicks.atomic.tracking.features:actor_arc_length_pre_window",
@@ -404,6 +410,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.tracking._receiver:intended_receiver_positions",
         "silly_kicks.tracking._receiver:resolve_intended_receiver",
         "silly_kicks.tracking._run_features:_call_family",
+        "silly_kicks.tracking._run_features:_drop_pointers",
         "silly_kicks.tracking._run_features:run_tracking_features",
         "silly_kicks.tracking._run_values:value_off_ball_runs",
         "silly_kicks.tracking._shot_goalmouth:compute_shot_goalmouth",
@@ -537,6 +544,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.tracking.utils:validate_fov",
         "silly_kicks.vaep.features.expected_threat:xt_xfns",
         "silly_kicks.vaep.features.expected_threat:xt_xfns.<locals>._xt",
+        "silly_kicks.xtgk._resolved_geometry:resolve_gk_distribution_geometry",
     }
 )
 

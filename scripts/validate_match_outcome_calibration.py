@@ -13,14 +13,20 @@ The corpus map is ``for_each`` (ADR-052: per-match shards, resumable, conserving
 runs FIRST (ADR-037); the input contract declares which symbols the numbers depend on (ADR-056);
 ``load_open_data_matches`` is fail-closed public-only (``assert_statsbomb_open_data_mode``).
 
+An ADR-128 pipeline (refit 4.144.0, the HF move): `refs` lists every open-data release (the pinned snapshot);
+`stats` is the per-match prepass (one unit per match); `report` rebuilds the CV corpus in sorted match order, fits the
+per-fold rho, scores each match and writes ``metrics.json`` and ``per_config_calibration.parquet``.
+
 Usage (owner):
-    python scripts/validate_match_outcome_calibration.py --out docs/research/tf53_match_outcome_calibration
+    python -m scripts.validate_match_outcome_calibration --run-all --out docs/research/tf53_match_outcome_calibration
 """
 
 from __future__ import annotations
 
-import argparse
+import dataclasses
+import io
 import json
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -28,16 +34,15 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from scripts.train_match_outcome_dependence import fit_rho
 from silly_kicks.id_compat import ids_match
 from silly_kicks.match_outcome import MatchOutcomeParams, apply_dependence, goal_count_pmf
 from silly_kicks.match_outcome._collapse import collapse_team_xgs
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
 
 _SHOT_TYPE_IDS = [spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")]
-_SUCCESS = spadlconfig.result_id["success"]
-_OWNGOAL = spadlconfig.result_id["owngoal"]
 
 #: The four method configs the study scores side by side (the two orthogonal correction axes).
 CONFIGS: tuple[str, ...] = ("independent", "collapse", "dixon_coles", "both")
@@ -209,21 +214,21 @@ def _team_stats(actions: pd.DataFrame, xg_column: str, *, gap: float) -> dict | 
     if len(teams) != 2:
         return None
     ctx = spadl.add_possessions(actions, max_gap_seconds=gap)
-    succ, og, stats = {}, {}, {}
+    ctx = ctx.loc[in_match_mask(ctx)]  # the match rows only (no shoot-out row)
+    goals = match_goal_counts(actions)  # the library rule over the match rows
+    stats = {}
     for t in teams:
         tm = ids_match(ctx["team_id"], t).to_numpy()
         ta = ctx.iloc[tm]
         shots = ta[ta["type_id"].isin(_SHOT_TYPE_IDS)]
-        succ[t] = int((shots["result_id"] == _SUCCESS).sum())
-        og[t] = int((ta["result_id"] == _OWNGOAL).sum())
         stats[t] = {
             "indep": shots[xg_column].dropna().to_numpy(dtype="float64")
             if xg_column in shots.columns
             else np.array([]),
             "collapse": collapse_team_xgs(shots, xg_column=xg_column),
         }
-    for idx, t in enumerate(teams):
-        stats[t]["goals"] = succ[t] + og[teams[1 - idx]]  # own scored + opponent own goal
+    for t in teams:
+        stats[t]["goals"] = goals[t]
     return stats
 
 
@@ -340,87 +345,62 @@ def input_contract() -> dict:
     )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--max-matches", type=int, default=None)
-    ap.add_argument("--folds", type=int, default=DEFAULT_FOLDS)
-    ap.add_argument(
-        "--match-ids-json", default=None, help='JSON ["3857276", ...] pinning WHICH matches (parallel split).'
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+_REPO = Path(__file__).resolve().parent.parent
+
+
+def _refs_work(key, ctx) -> dict:
+    """Every open-data release, its match refs (pinned by ``--match-ids-json``, capped by ``--max-matches``)."""
+    import scripts._sb_open_data as sbod
+
+    sbod.assert_statsbomb_open_data_mode()  # fail-closed: never pull the private API for a public artifact
+    path = ctx.params["match_ids_json"]
+    match_ids = (
+        json.loads((_REPO / path if not Path(path).is_absolute() else Path(path)).read_text("utf-8")) if path else None
     )
-    ap.add_argument(
-        "--cache-dir", default=None, help="raw open-data events cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"
+    refs = sbod.list_open_data_refs(
+        sbod.all_open_competitions(), match_ids=match_ids, max_matches=ctx.params["max_matches"]
     )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    args = ap.parse_args()
+    return {"refs": [dataclasses.asdict(r) for r in refs]}
 
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
+def _match_refs(ctx):
+    from scripts._sb_open_data import OpenDataRef
 
-    prov = (
-        {"commit": "n/a", "dirty": False, "tree_state": "clean", "dirty_files": []}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
+    return [OpenDataRef(**d) for d in ctx.upstream("refs")["refs"]]
 
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
 
-    from scripts._driver import for_each
-    from scripts._sb_open_data import all_open_competitions, open_data_source
+def _load(ref, ctx):
+    from scripts._open_data_stages import load_open_match
 
-    gap = MatchOutcomeParams().possession_max_gap_seconds
-    refs, load = open_data_source(
-        all_open_competitions(), match_ids=match_ids, max_matches=args.max_matches, cache_dir=args.cache_dir
-    )
+    return load_open_match(ref, ctx)  # pins the snapshot revision in this worker (decision P6)
 
-    if args.list_matches:
-        # LIST the refs -- never build every match just to print its id (spec section 4.5).
-        print(json.dumps([ref.match_id for ref in refs], indent=2))
-        return
 
-    dest = Path(args.out)
-    # Phase 1 (ADR-052 prepass): shard each match's per-team xG stats behind for_each's resume check --
-    # before this, a crash re-downloaded the whole open-data corpus. The reduce rebuilds the CV corpus.
-    stats_res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=lambda item: extract_stats_slice(item[1], item[2], gap=gap),
-        shard_root=dest / "stats_shards",
-        token_inputs={"metric": "match_outcome_calibration_stats", "schema": _STATS_SHARD_SCHEMA_VERSION},
-        label="match",
-    )
-    stats_shards = [read_parquet_file(s) for s in sorted(stats_res.shard_dir.glob("*.parquet"))]
-    by_game, cv_matches = stats_from_shards(stats_shards)
+def _stats_work(item, ctx) -> pd.DataFrame:
+    return extract_stats_slice(item.match_id, item.actions, gap=MatchOutcomeParams().possession_max_gap_seconds)
 
-    # Phase 2: per-fold rho (grouped by game_id, evaluated held-out; NEVER the bundled weights).
-    folds_out = cv_rho_by_fold(cv_matches, args.folds)
+
+def _stats_reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce, the sorted shard glob
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_STATS_SHARD_COLUMNS)
+
+
+def _report(key, ctx) -> FileSet:
+    stats = ctx.upstream("stats")
+    by_game, cv_matches = stats_from_shards([stats] if len(stats) else [])
+    folds_out = cv_rho_by_fold(cv_matches, ctx.params["folds"])
     heldout_rho = {g: fo["rho"] for fo in folds_out for g in fo["test_game_ids"]}
-
-    # Phase 3: for_each over the loaded match ids (work is trivial next to Phase-1's load).
-    def _work(mid: str) -> pd.DataFrame:
-        return _build_rows(mid, stats=by_game[mid], rho=heldout_rho.get(mid))
-
-    res = for_each(
-        list(by_game.keys()),
-        key=lambda mid: str(mid),
-        work=_work,
-        shard_root=dest / "shards",
-        token_inputs={
-            "metric": "match_outcome_calibration",
-            "schema": _SHARD_SCHEMA_VERSION,
-            "folds": args.folds,
-            "configs": list(CONFIGS),
-        },
-        label="match",
-    )
-
-    shards = [read_parquet_file(s) for s in sorted(res.shard_dir.glob("*.parquet"))]
-    summary = reduce_calibration(shards)
-
+    # the scoring pass of the legacy main, one match at a time in its sorted shard order: a match that fails is
+    # recorded (n_failed) and the rest are scored, as its for_each did
+    rows, failed = [], []
+    for mid in sorted(by_game, key=str):
+        try:
+            rows.append(_build_rows(mid, stats=by_game[mid], rho=heldout_rho.get(mid)))
+        except Exception as exc:
+            failed.append(mid)
+            print(f"[unit] scoring {mid} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+    summary = reduce_calibration(rows)
     out = {
         "n_matches": len(by_game),
         "per_config": summary.to_dict(orient="records"),
@@ -431,18 +411,74 @@ def main() -> None:
             "Reported-not-gated (ADR-009): the study changes NO library default. The dixon_coles/both "
             "arms use a per-fold rho (grouped by game_id, held-out), never the bundled weights."
         ),
-        **res.manifest(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
+        # the counts of the legacy scoring pass: one unit per two-team match
+        "generation": ctx.tokens["stats"],
+        "n_attempted": len(by_game),
+        "n_failed": len(failed),
+        "n_counters_unrecorded": 0,
+        "n_excluded": 0,
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
         "input_contract": input_contract(),
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
+    files = {"metrics.json": json.dumps(out, indent=2, default=str).encode("utf-8")}
     if not summary.empty:
-        summary.to_parquet(dest / "per_config_calibration.parquet", index=False)
+        buf = io.BytesIO()
+        summary.to_parquet(buf, index=False)
+        files["per_config_calibration.parquet"] = buf.getvalue()
     print(json.dumps({k: v for k, v in out.items() if k != "input_contract"}, indent=2, default=str))
+    return FileSet(files)
+
+
+_SELECTION = ("max_matches", "match_ids_json")
+
+PIPELINE = Pipeline(
+    name="validate_match_outcome_calibration",
+    module="scripts.validate_match_outcome_calibration",
+    params=(
+        Param("dataset", str, "sb_open", help="declared dataset name (scripts/hf_jobs/datasets.toml)"),
+        Param("max_matches", int, None, help="cap the number of matches"),
+        Param("folds", int, DEFAULT_FOLDS, help="CV folds of the per-fold rho (grouped by game_id)"),
+        Param("match_ids_json", str, None, help='a checkout file ["3857276", ...] pinning WHICH matches'),
+        Param("cache_dir", str, None, help="raw open-data events cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"),
+    ),
+    stages=(
+        Stage(
+            name="refs",
+            units=lambda ctx: ["only"],
+            work=_refs_work,
+            reduce=lambda r, ctx: r["only"],
+            params=_SELECTION,
+            uses_dataset=True,
+            dataset_files=lambda ctx: (),  # open data from the snapshot: no dataset file
+        ),
+        ItemStage(
+            name="stats",
+            refs=_match_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_stats_work,
+            needs=("refs",),
+            reduce=_stats_reduce,
+            params=_SELECTION,
+            declare=lambda p: {"schema": _STATS_SHARD_SCHEMA_VERSION},
+            uses_dataset=True,
+            max_failures=None,  # the legacy prepass for_each recorded a failed match and left it out
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("stats",),
+            params=("folds",),
+            declare=lambda p: {"schema": _SHARD_SCHEMA_VERSION, "configs": list(CONFIGS)},
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

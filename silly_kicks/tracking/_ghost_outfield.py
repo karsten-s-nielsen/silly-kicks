@@ -52,7 +52,7 @@ from silly_kicks.spadl import config as spadlconfig
 from . import _geometry as _geo
 from ._chirality import verify_chirality
 from ._defensive_line import select_back_line_players
-from ._feature_contract import verify_feature_contract
+from ._feature_contract import REVISION_CONTRACT_KEYS, verify_feature_contract
 from ._ghost_gk import (
     _build_phase_lookup,
     _build_score_lookup,
@@ -60,6 +60,7 @@ from ._ghost_gk import (
     _vectorized_leaf_values,
 )
 from ._gk_resolve import GoalMap, resolve_defended_goals
+from ._hub_pins import HubPin, snapshot_pinned
 from ._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -180,8 +181,8 @@ def _rows_for_team(
     *,
     home_team_id: int | str,
     gmap: GoalMap,
-    phase_at: Callable[[Any, float], int] | None,
-    score_at: Callable[[Any, float], float] | None,
+    phase_at: Callable[[Any, int, float], int] | None,
+    score_at: Callable[[Any, int, float], float] | None,
     has_vel: bool,
     n_rearguard: int,
     names: list[str],
@@ -249,9 +250,10 @@ def _rows_for_team(
 
     # --- context ---
     time_s = float(frame["time_seconds"].iloc[0]) if "time_seconds" in frame.columns else 0.0
-    phase_v = float(phase_at(gid, time_s)) if phase_at is not None else 0.0
+    period = int(frame["period_id"].iloc[0])  # the lookups never cross a period end
+    phase_v = float(phase_at(gid, period, time_s)) if phase_at is not None else 0.0
     if score_at is not None:
-        sd = score_at(gid, time_s)
+        sd = score_at(gid, period, time_s)
         if not same_id(t_team, home_team_id):
             sd = -sd
     else:
@@ -340,10 +342,10 @@ def _extract_all_ghost_outfield_features(
         return pd.DataFrame(columns=out_cols)
 
     gmap: GoalMap = goal_map if goal_map is not None else resolve_defended_goals(frames)
-    score_at: Callable[[Any, float], float] | None = (
+    score_at: Callable[[Any, int, float], float] | None = (
         _build_score_lookup(actions, home_team_id) if actions is not None and len(actions) else None
     )
-    phase_at: Callable[[Any, float], int] | None = (
+    phase_at: Callable[[Any, int, float], int] | None = (
         _build_phase_lookup(actions) if actions is not None and len(actions) else None
     )
     has_vel = "vx" in frames.columns and "vy" in frames.columns
@@ -409,6 +411,20 @@ GhostOutfieldVariant = Literal["default", "position_only"]
 _ENV_VAR = "SILLY_KICKS_GHOST_OUTFIELD_PATH"
 _WEIGHTS_ROOT = Path(__file__).parent / "_ghost_outfield_weights"
 _HF_REPO_ID = "silly-kicks/ghost-outfield-v1"
+
+
+#: The Hub pins of this release (refit 4.144.0): repository -> its revision and the sha256 of its
+#: LF-normalized SHA256SUMS. A default `from_hub` load takes the pin; the release sets its tags with the model commit.
+_HUB_PINS: dict[str, HubPin] = {
+    "silly-kicks/ghost-outfield-position-only-v1": HubPin(
+        revision="2c9b6a6dae08c6b54c4510f26cf67664178056d0",
+        sums_sha256="9185f17cc08d05066a0bfb8fabd6567a3dcf95a5a54c0c6cdbafd8d117b1a553",
+    ),
+    "silly-kicks/ghost-outfield-v1": HubPin(
+        revision="3518afab5a290119bd98fab97b753814ee947df8",
+        sums_sha256="f2516358bf4ea6ff2c8b99afed10b5e73637edb3c531bccf18a614c3336e9c17",
+    ),
+}
 
 
 class IntegrityError(Exception):
@@ -567,7 +583,8 @@ def _outfield_feature_contract_block(feature_set: GhostOutfieldFeatureSet = "fai
         "version": "outfield-feature-contract-1",
         "probe_sha256": probe_sha,
         "fingerprint": [round(float(v), 10) for v in vec],
-        "constants": {},
+        # the form of the score and phase inputs (ADR-135, spec r15 section 4.14)
+        "constants": {"match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"]},
     }
 
 
@@ -599,6 +616,9 @@ class GhostOutfieldModel:
         feature_set: GhostOutfieldFeatureSet = "faithful",
     ):
         self.feature_set: GhostOutfieldFeatureSet = feature_set
+        # The recipe (refit 4.144.0): the providers this fit read as fully observed. Fresh = the mask on;
+        # `fit` keeps the set it is given, `save` always writes it, `load` reads it (no record: main's set + warning).
+        self.detection_off: frozenset[str] = frozenset()
         self._n_estimators = n_estimators
         self._max_depth = max_depth
         self._verbose = verbose
@@ -628,6 +648,7 @@ class GhostOutfieldModel:
         home_team_id: int | str,
         carrier: pd.DataFrame | None = None,
         n_rearguard: int = 4,
+        detection_off: frozenset[str] = frozenset(),
     ) -> GhostOutfieldModel:
         """Train the two boosted-mean ensembles on per-(frame, slot) features + goal-relative targets.
 
@@ -649,9 +670,9 @@ class GhostOutfieldModel:
         )
         if len(data) == 0:
             raise ValueError("ghost-outfield fit: the extractor produced no training rows.")
-        return self._fit_extracted(data)
+        return self._fit_extracted(data, detection_off=detection_off)
 
-    def _fit_extracted(self, data: pd.DataFrame) -> GhostOutfieldModel:
+    def _fit_extracted(self, data: pd.DataFrame, *, detection_off: frozenset[str] = frozenset()) -> GhostOutfieldModel:
         """Fit the two ensembles on a pre-extracted feature+target table (features + target_x/y).
 
         The trainer's cross-validation re-fits per fold on already-extracted rows, so extraction and
@@ -659,6 +680,9 @@ class GhostOutfieldModel:
         """
         from sklearn.ensemble import HistGradientBoostingRegressor
 
+        from ._provider_visibility import validate_detection_off
+
+        self.detection_off = validate_detection_off(detection_off, model="ghost_outfield")  # the recipe
         X = data[self._feature_names()].to_numpy(dtype=np.float64)
         y_x = data["target_x"].to_numpy(dtype=np.float64)
         y_y = data["target_y"].to_numpy(dtype=np.float64)
@@ -777,6 +801,7 @@ class GhostOutfieldModel:
             "feature_set": self.feature_set,
             "chirality": _outfield_chirality_block(self),
             "feature_contract": _outfield_feature_contract_block(self.feature_set),
+            "detection_off": sorted(self.detection_off),  # always written; never by a stamp
         }
         with open(path / "metadata.json", "w", newline="\n") as f:
             json.dump(metadata, f, indent=2)
@@ -847,6 +872,9 @@ class GhostOutfieldModel:
             max_depth=metadata.get("max_depth", 8),
             feature_set=metadata.get("feature_set", "faithful"),
         )
+        from ._provider_visibility import recorded_detection_off
+
+        model.detection_off = recorded_detection_off(metadata, model="ghost_outfield", source=str(path))
         model._tree_nodes = tree_nodes
         model._tree_nodes_y = tree_nodes_y
         model._flat_trees = _flatten_trees(tree_nodes)
@@ -917,7 +945,9 @@ class GhostOutfieldModel:
         """
         from huggingface_hub import snapshot_download
 
-        local = snapshot_download(repo_id=repo_id, revision=revision)
+        local = snapshot_pinned(
+            repo_id, revision=revision, pins=_HUB_PINS, error_cls=IntegrityError, download=snapshot_download
+        )  # the release pin, its digest checked; an explicit revision as asked
         return cls.load(Path(local), legacy_override=legacy_override)
 
 

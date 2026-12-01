@@ -1,0 +1,78 @@
+{
+  "wc2022": {
+    "authorising": true,
+    "n_actions_fit": 593,
+    "n_actions_dropped_gap": 0,
+    "reward_provenance": {
+      "xg_source": "fct_shot_xg.xg",
+      "ood_rate": 0.0,
+      "xg_ci_mean_width": 0.040000000000000036,
+      "n_shots": 113
+    },
+    "ood_rate_by_source": {
+      "gradientsports": 0.0
+    },
+    "unpressured_restart_count": {},
+    "fit_rung": "stop",
+    "fit_gate": {
+      "passed": false,
+      "effect_size": 0.0,
+      "observed_direction": "n/a",
+      "monotone_ok": false,
+      "crosscheck_agrees": false,
+      "n_occupied_cells": 0,
+      "stop_reason": "insufficient support: 0 occupied deep cells (>= n_min in all terciles) < 2",
+      "relative_effect": 0.0
+    },
+    "mirror_y_gate": {
+      "passed": false,
+      "effect_size": 0.0,
+      "observed_direction": "n/a",
+      "monotone_ok": false,
+      "crosscheck_agrees": false,
+      "n_occupied_cells": 0,
+      "stop_reason": "insufficient support: 0 occupied deep cells (>= n_min in all terciles) < 2",
+      "relative_effect": 0.0
+    },
+    "mirror_x_rejected": true
+  },
+  "rm": {
+    "authorising": false,
+    "n_actions_fit": 585,
+    "n_actions_dropped_gap": 0,
+    "reward_provenance": {
+      "xg_source": "fct_shot_xg.xg",
+      "ood_rate": 1.0,
+      "xg_ci_mean_width": 0.040000000000000036,
+      "n_shots": 105
+    },
+    "ood_rate_by_source": {
+      "skillcorner": 1.0
+    },
+    "unpressured_restart_count": {},
+    "fit_rung": "stop",
+    "fit_gate": {
+      "passed": false,
+      "effect_size": 0.0,
+      "observed_direction": "n/a",
+      "monotone_ok": false,
+      "crosscheck_agrees": false,
+      "n_occupied_cells": 0,
+      "stop_reason": "insufficient support: 0 occupied deep cells (>= n_min in all terciles) < 2",
+      "relative_effect": 0.0
+    },
+    "mirror_y_gate": {
+      "passed": false,
+      "effect_size": 0.0,
+      "observed_direction": "n/a",
+      "monotone_ok": false,
+      "crosscheck_agrees": false,
+      "n_occupied_cells": 0,
+      "stop_reason": "insufficient support: 0 occupied deep cells (>= n_min in all terciles) < 2",
+      "relative_effect": 0.0
+    },
+    "mirror_x_rejected": true
+  },
+  "run_commit": "2ab4d474e32dc9babc071678a3ab01d8a1d47bd2",
+  "run_tree_dirty": true
+}

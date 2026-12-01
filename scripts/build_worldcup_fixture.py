@@ -1,30 +1,27 @@
 """Build the WorldCup-2018 SPADL fixture for silly-kicks e2e prediction tests.
 
-Downloads StatsBomb open-data raw events for the 64 FIFA World Cup 2018 matches,
-converts each via :func:`silly_kicks.spadl.statsbomb.convert_to_actions`, and
-writes a multi-key HDFStore at ``tests/datasets/statsbomb/spadl-WorldCup-2018.h5``
-with the structure expected by ``tests/conftest.py::sb_worldcup_data``:
+Converts the StatsBomb open-data raw events of the 64 FIFA World Cup 2018 matches (competition 43, season 3)
+with :func:`silly_kicks.spadl.statsbomb.convert_to_actions` and writes two parquet files:
 
-- ``games`` table -- per-match metadata (game_id, home_team_id, away_team_id, scores,
-  competition_id, season_id, kick_off, match_date)
-- ``actions/game_<game_id>`` keys -- per-match SPADL action DataFrames
+- ``games.parquet`` -- per-match metadata (game_id, home_team_id, away_team_id, scores,
+  competition_id, season_id, kick_off, match_date, competition_name), in game-id order
+- ``actions.parquet`` -- every match's SPADL actions (the native ``possession`` column kept), in game-id order,
+  each match in its own action order
 
-Raw event JSONs are cached at ``tests/datasets/statsbomb/raw/.cache/`` (gitignored)
-so re-runs are fast. The cache is keyed by match_id only -- if StatsBomb updates
-a match upstream, the cached file stays stale until ``--no-cache`` or manual
-deletion. Acceptable for a vendored fixture.
+`tests/_worldcup_fixture.WorldCupFixture` reads them like the HDF5 store they replace (owner ruling 2026-11-23:
+the converter emits nullable ``boolean`` columns, ``shot_blocked``/``cross_blocked``/``cross_native``, that HDF5
+cannot hold, so the main of 6eee84ce crashed writing its store).
+
+An ADR-128 pipeline (refit 4.144.0, the HF move): ``manifest`` lists the release's matches from the pinned
+open-data snapshot; ``matches`` converts one match per unit; ``report`` writes the two files. One match that fails
+to convert fails the build, as before the move: the fixture is never partial.
+
+The run does not write into the repository. Adopting a new fixture is a copy of the run's two files into
+``tests/datasets/statsbomb/spadl-WorldCup-2018/`` (`FIXTURE_DIR`), after the owner has seen the test diffs.
 
 Usage:
 
-    # Default: write to tests/datasets/statsbomb/spadl-WorldCup-2018.h5,
-    # cache raw events at tests/datasets/statsbomb/raw/.cache/
-    python scripts/build_worldcup_fixture.py --verbose
-
-    # Custom output path
-    python scripts/build_worldcup_fixture.py --output /tmp/wc.h5
-
-    # Force re-download (ignore cache)
-    python scripts/build_worldcup_fixture.py --no-cache
+    python -m scripts.build_worldcup_fixture --run-all --out D:/Temp/wc2018
 
 License: StatsBomb open-data is non-commercial. The vendored HDF5 is a derivative
 work covered by the same license. Attribution lives in
@@ -33,114 +30,28 @@ work covered by the same license. Attribution lives in
 
 from __future__ import annotations
 
-import argparse
-import json
+import io
 import sys
-import time
-import urllib.error
-import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts._sb_raw import flatten_events
-
-# Late import to avoid silly-kicks import cost when running --help.
-# Imported lazily inside main().
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 # StatsBomb open-data WorldCup-2018: competition_id=43, season_id=3.
 _COMPETITION_ID = 43
 _SEASON_ID = 3
-_OPEN_DATA_BASE = "https://raw.githubusercontent.com/statsbomb/open-data/master/data"
-_MANIFEST_URL = f"{_OPEN_DATA_BASE}/matches/{_COMPETITION_ID}/{_SEASON_ID}.json"
+_EXPECTED_MATCHES = 64
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-_DEFAULT_OUTPUT = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "spadl-WorldCup-2018.h5"
-_DEFAULT_CACHE_DIR = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "raw" / ".cache"
+#: The committed fixture folder a run's two files are copied into to adopt them (never written by a run).
+FIXTURE_DIR = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "spadl-WorldCup-2018"
 
-_MANIFEST_CACHE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60  # 7 days
-_DOWNLOAD_RETRIES = 3
-_DOWNLOAD_BACKOFF_SECONDS = (1, 2, 4)
-_HDF_COMPLIB = "zlib"
-_HDF_COMPLEVEL = 9
-_HDF_SIZE_WARN_BYTES = 50 * 1024 * 1024  # 50 MB
+_SIZE_WARN_BYTES = 50 * 1024 * 1024  # 50 MB
 _MIN_ACTIONS_PER_MATCH = 100  # sanity floor
-
-
-def _log(message: str, *, level: str = "info", verbose: bool = False, quiet: bool = False) -> None:
-    """Logger. ``verbose`` adds info/debug messages; ``quiet`` suppresses info."""
-    if level == "error":
-        print(f"ERROR: {message}", file=sys.stderr)
-    elif level == "warn":
-        print(f"WARN: {message}", file=sys.stderr)
-    elif level == "info" and not quiet:
-        print(message)
-    elif level == "debug" and verbose:
-        print(f"  {message}")
-
-
-def _fetch_url(url: str, *, retries: int = _DOWNLOAD_RETRIES) -> bytes:
-    """Fetch a URL with retry-with-backoff on transient failures.
-
-    Raises RuntimeError after ``retries`` attempts.
-    """
-    last_error: Exception | None = None
-    for attempt in range(retries):
-        try:
-            with urllib.request.urlopen(url, timeout=30) as response:  # noqa: S310
-                return response.read()
-        except (urllib.error.URLError, TimeoutError) as e:
-            last_error = e
-            if attempt < retries - 1:
-                time.sleep(_DOWNLOAD_BACKOFF_SECONDS[attempt])
-    raise RuntimeError(f"failed to fetch {url} after {retries} attempts: {last_error}")
-
-
-def _fetch_manifest(cache_dir: Path, *, no_cache: bool, verbose: bool, quiet: bool) -> list[dict[str, Any]]:
-    """Fetch the WorldCup-2018 matches manifest. Cached for 7 days unless --no-cache."""
-    cache_path = cache_dir / "manifest-43-3.json"
-    if not no_cache and cache_path.exists():
-        age = time.time() - cache_path.stat().st_mtime
-        if age < _MANIFEST_CACHE_MAX_AGE_SECONDS:
-            _log(
-                f"manifest: cache hit ({cache_path.relative_to(_REPO_ROOT)}, age={age / 3600:.1f}h)",
-                level="debug",
-                verbose=verbose,
-                quiet=quiet,
-            )
-            return json.loads(cache_path.read_text(encoding="utf-8"))
-
-    _log(f"manifest: downloading from {_MANIFEST_URL}", level="info", verbose=verbose, quiet=quiet)
-    raw = _fetch_url(_MANIFEST_URL)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    cache_path.write_bytes(raw)
-    return json.loads(raw.decode("utf-8"))
-
-
-def _fetch_raw_events(
-    match_id: int,
-    cache_dir: Path,
-    *,
-    no_cache: bool,
-    verbose: bool,
-    quiet: bool,
-) -> list[dict[str, Any]]:
-    """Fetch raw events JSON for a match. Cached indefinitely unless --no-cache."""
-    events_dir = cache_dir / "events"
-    cache_path = events_dir / f"{match_id}.json"
-    if not no_cache and cache_path.exists():
-        _log(f"  match {match_id}: cache hit", level="debug", verbose=verbose, quiet=quiet)
-        return json.loads(cache_path.read_text(encoding="utf-8"))
-
-    url = f"{_OPEN_DATA_BASE}/events/{match_id}.json"
-    raw = _fetch_url(url)
-    events_dir.mkdir(parents=True, exist_ok=True)
-    cache_path.write_bytes(raw)
-    size_kb = len(raw) / 1024
-    _log(f"  match {match_id}: downloaded {size_kb:.0f} KB", level="debug", verbose=verbose, quiet=quiet)
-    return json.loads(raw.decode("utf-8"))
 
 
 def _build_games_metadata_df(matches: list[dict[str, Any]]) -> pd.DataFrame:
@@ -165,35 +76,27 @@ def _build_games_metadata_df(matches: list[dict[str, Any]]) -> pd.DataFrame:
     return df
 
 
-def _convert_match(
-    match: dict[str, Any],
-    cache_dir: Path,
-    *,
-    no_cache: bool,
-    verbose: bool,
-    quiet: bool,
-) -> tuple[int, pd.DataFrame]:
-    """Download + convert a single match. Returns (match_id, spadl_actions_df)."""
+def convert_events(match_id: int, events: list[dict[str, Any]], home_team_id: int) -> pd.DataFrame:
+    """One match's raw StatsBomb events as SPADL actions, the native ``possession`` column kept."""
     from silly_kicks.spadl import statsbomb
 
-    match_id = int(match["match_id"])
-    home_team_id = int(match["home_team"]["home_team_id"])
-
-    events = _fetch_raw_events(match_id, cache_dir, no_cache=no_cache, verbose=verbose, quiet=quiet)
     adapted = flatten_events(events, match_id, surface_native=("possession",))
     actions, _report = statsbomb.convert_to_actions(adapted, home_team_id=home_team_id, preserve_native=["possession"])
-    return match_id, actions
+    return actions
 
 
-def _validate_output(
-    games: pd.DataFrame,
-    actions_by_id: dict[int, pd.DataFrame],
-    output_path: Path,
-    *,
-    verbose: bool,
-    quiet: bool,
-) -> None:
-    """Validate the produced HDF5: structure + sanity floors."""
+def fixture_files(games: pd.DataFrame, actions: pd.DataFrame) -> dict[str, bytes]:
+    """The fixture's two parquet files: ``games`` and every match's ``actions`` (both without an index)."""
+    files = {}
+    for name, frame in (("games.parquet", games), ("actions.parquet", actions)):
+        buf = io.BytesIO()
+        frame.to_parquet(buf, index=False)
+        files[name] = buf.getvalue()
+    return files
+
+
+def _validate_output(games: pd.DataFrame, actions_by_id: Mapping[int, pd.DataFrame], size_bytes: int) -> None:
+    """Validate the produced fixture: structure + sanity floors."""
     games_ids = set(games["game_id"].to_list())
     actions_ids = set(actions_by_id.keys())
     missing_in_actions = games_ids - actions_ids
@@ -216,110 +119,110 @@ def _validate_output(
             f"(suspicious): {short_matches[:5]}{'...' if len(short_matches) > 5 else ''}"
         )
 
-    file_size_bytes = output_path.stat().st_size
-    if file_size_bytes > _HDF_SIZE_WARN_BYTES:
-        _log(
-            f"output file size {file_size_bytes / 1024 / 1024:.1f} MB exceeds "
-            f"{_HDF_SIZE_WARN_BYTES / 1024 / 1024:.0f} MB warn threshold",
-            level="warn",
-            verbose=verbose,
-            quiet=quiet,
+    if size_bytes > _SIZE_WARN_BYTES:
+        print(
+            f"WARN: output size {size_bytes / 1024 / 1024:.1f} MB exceeds "
+            f"{_SIZE_WARN_BYTES / 1024 / 1024:.0f} MB warn threshold",
+            file=sys.stderr,
         )
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0] if __doc__ else "")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=_DEFAULT_OUTPUT,
-        help=f"HDF5 output path (default: {_DEFAULT_OUTPUT.relative_to(_REPO_ROOT)})",
-    )
-    parser.add_argument(
-        "--cache-dir",
-        type=Path,
-        default=_DEFAULT_CACHE_DIR,
-        help=f"Raw event cache dir (default: {_DEFAULT_CACHE_DIR.relative_to(_REPO_ROOT)})",
-    )
-    parser.add_argument("--no-cache", action="store_true", help="Re-download all files even if cached")
-    parser.add_argument("--verbose", action="store_true", help="Per-match progress logging")
-    parser.add_argument("--quiet", action="store_true", help="Errors only")
-    args = parser.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    if args.verbose and args.quiet:
-        parser.error("--verbose and --quiet are mutually exclusive")
 
-    output_path: Path = args.output.resolve()
-    cache_dir: Path = args.cache_dir.resolve()
-    verbose: bool = args.verbose
-    quiet: bool = args.quiet
+def _manifest_work(key, ctx) -> dict:
+    """The release's matches from the pinned open-data snapshot, in match-id order (fail-closed public-only)."""
+    from scripts._driver_sources import resolve_cache_dir
+    from scripts._sb_open_data import _open_matches, assert_statsbomb_open_data_mode
 
-    _log(f"output:    {output_path}", level="info", verbose=verbose, quiet=quiet)
-    _log(f"cache:     {cache_dir}", level="info", verbose=verbose, quiet=quiet)
-    _log(f"no_cache:  {args.no_cache}", level="info", verbose=verbose, quiet=quiet)
+    assert_statsbomb_open_data_mode()
+    matches = list(_open_matches(_COMPETITION_ID, _SEASON_ID, resolve_cache_dir(ctx.params["cache_dir"])).values())
+    if len(matches) != _EXPECTED_MATCHES:
+        print(f"WARN: manifest contains {len(matches)} matches (expected {_EXPECTED_MATCHES}) -- proceeding anyway")
+    return {"matches": sorted(matches, key=lambda m: int(m["match_id"]))}
 
-    output_path.parent.mkdir(parents=True, exist_ok=True)
 
-    start_ts = time.time()
+def _match_refs(ctx) -> list:
+    """One cheap reference per match of the manifest (its home team rides along), in match-id order."""
+    from scripts._sb_open_data import OpenDataRef
 
-    matches = _fetch_manifest(cache_dir, no_cache=args.no_cache, verbose=verbose, quiet=quiet)
-    if len(matches) != 64:
-        _log(
-            f"manifest contains {len(matches)} matches (expected 64) -- proceeding anyway",
-            level="warn",
-            verbose=verbose,
-            quiet=quiet,
-        )
+    return [
+        OpenDataRef(_COMPETITION_ID, _SEASON_ID, str(m["match_id"]), int(m["home_team"]["home_team_id"]))
+        for m in ctx.upstream("manifest")["matches"]
+    ]
 
-    matches.sort(key=lambda m: int(m["match_id"]))
 
-    actions_by_id: dict[int, pd.DataFrame] = {}
-    skipped: list[tuple[int, str]] = []
+def _load(ref, ctx) -> tuple[Any, list[dict]]:
+    """Resume-before-download: the executor calls this only for a pending unit (ADR-052 D14)."""
+    from scripts._driver_sources import resolve_cache_dir
+    from scripts._sb_open_data import _open_events, assert_statsbomb_open_data_mode
 
-    for i, match in enumerate(matches, 1):
-        match_id = int(match["match_id"])
-        _log(f"[{i}/{len(matches)}] match {match_id}", level="info", verbose=verbose, quiet=quiet)
-        try:
-            mid, actions = _convert_match(match, cache_dir, no_cache=args.no_cache, verbose=verbose, quiet=quiet)
-            actions_by_id[mid] = actions
-        except Exception as e:
-            _log(f"match {match_id}: conversion failed: {e}", level="error", verbose=verbose, quiet=quiet)
-            skipped.append((match_id, str(e)))
+    assert_statsbomb_open_data_mode()  # pins the snapshot revision in THIS worker process (decision P6)
+    return ref, _open_events(ref.match_id, resolve_cache_dir(ctx.params["cache_dir"]))
 
-    if skipped:
-        _log(f"{len(skipped)} matches were skipped due to errors", level="error", verbose=verbose, quiet=quiet)
-        for mid, err in skipped:
-            _log(f"  match {mid}: {err}", level="error", verbose=verbose, quiet=quiet)
-        return 1
 
-    games_df = _build_games_metadata_df(matches)
-    games_df = games_df[games_df["game_id"].isin(actions_by_id.keys())].reset_index(drop=True)
+def _match_work(item: tuple[Any, list[dict]], ctx) -> pd.DataFrame:
+    ref, events = item
+    return convert_events(int(ref.match_id), events, ref.home_team_id)
 
-    _log(
-        f"writing HDFStore: {len(actions_by_id)} matches, "
-        f"{sum(len(df) for df in actions_by_id.values())} total actions",
-        level="info",
-        verbose=verbose,
-        quiet=quiet,
-    )
 
-    with pd.HDFStore(str(output_path), mode="w", complib=_HDF_COMPLIB, complevel=_HDF_COMPLEVEL) as store:
-        store.put("games", games_df, format="table")
-        for game_id, actions_df in actions_by_id.items():
-            store.put(f"actions/game_{game_id}", actions_df, format="table")
+def _matches_reduce(results, ctx) -> pd.DataFrame:
+    """Every match's actions, in game-id order, each match in its own action order (a stable sort)."""
+    frame = pd.concat([results[k] for k in sorted(results)], ignore_index=True)
+    return frame.sort_values("game_id", kind="stable", ignore_index=True)
 
-    _validate_output(games_df, actions_by_id, output_path, verbose=verbose, quiet=quiet)
 
-    elapsed = time.time() - start_ts
-    file_size_mb = output_path.stat().st_size / 1024 / 1024
-    _log(
-        f"done: {len(actions_by_id)} matches, {file_size_mb:.1f} MB HDF5, {elapsed:.0f}s",
-        level="info",
-        verbose=verbose,
-        quiet=quiet,
-    )
-    return 0
+def _report(key, ctx) -> FileSet:
+    matches = ctx.upstream("manifest")["matches"]
+    actions = ctx.upstream("matches")  # every match's actions, in match-id order (the sorted-key reduce)
+    actions_by_id = {int(g): part for g, part in actions.groupby("game_id", sort=True)}
+    games = _build_games_metadata_df(matches)
+    games = games[games["game_id"].isin(actions_by_id.keys())].reset_index(drop=True)
+    files = fixture_files(games, actions)
+    size = sum(len(b) for b in files.values())
+    _validate_output(games, actions_by_id, size)
+    print(f"done: {len(actions_by_id)} matches, {len(actions)} total actions, {size / 1024 / 1024:.1f} MB parquet")
+    return FileSet(files)
+
+
+PIPELINE = Pipeline(
+    name="build_worldcup_fixture",
+    module="scripts.build_worldcup_fixture",
+    params=(
+        Param("dataset", str, "sb_open", help="declared dataset name (scripts/hf_jobs/datasets.toml)"),
+        Param("cache_dir", str, None, help="raw open-data events cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"),
+    ),
+    stages=(
+        Stage(
+            name="manifest",
+            units=lambda ctx: ["only"],
+            work=_manifest_work,
+            reduce=lambda r, ctx: r["only"],
+            uses_dataset=True,
+            dataset_files=lambda ctx: (),  # open data from the snapshot: no dataset file
+        ),
+        ItemStage(
+            name="matches",
+            refs=_match_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_match_work,
+            needs=("manifest",),
+            reduce=_matches_reduce,  # sorted-key reduce, then game-id order: one frame, read per match by game id
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("manifest", "matches"),
+            declare=lambda p: {"files": ["actions.parquet", "games.parquet"]},
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main(PIPELINE))

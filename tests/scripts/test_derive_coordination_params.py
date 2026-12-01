@@ -1,7 +1,8 @@
 """TF-58 Task 20 (D1, §8.2): the pure Tier-B reducers of ``derive_coordination_params``.
 
-Every rule tested from BOTH sides (the both-bands convention). The corpus passes / CLI / provenance wiring are
-exercised by the driver integration tests (added with the driver itself); this file pins the reducers.
+Every rule tested from BOTH sides (the both-bands convention). The pipeline (refit 4.144.0: an ADR-128 pipeline over
+the staged tracking corpus) runs on the coordination toy with the per-match kernels planted; this file also pins the
+reducers.
 """
 
 from __future__ import annotations
@@ -88,6 +89,55 @@ def test_weighted_quantile_weights_shift_the_result():
     v = np.array([0.0, 1.0])
     assert d.weighted_quantile(v, 0.5, np.array([9.0, 1.0])) == 0.0  # mass on 0.0
     assert d.weighted_quantile(v, 0.5, np.array([1.0, 9.0])) == 1.0  # mass on 1.0
+
+
+@pytest.mark.skipif(np.lib.NumpyVersion(np.__version__) < "2.0.0", reason="numpy 2 is the oracle (weights=)")
+def test_weighted_quantile_equals_numpy_2_weighted_inverted_cdf():
+    """The written-out quantile (the floor, numpy 1.26, has no ``weights=``) equals numpy 2's call on inputs whose
+    cumulative weight share does not tie the quantile (random weights; tied values included). The tie case is the
+    next test."""
+    rng = np.random.default_rng(7)
+    cases = [(np.array([3.0]), np.array([2.0])), (np.array([1.0, 1.0, 2.0]), np.array([0.0, 1.0, 1.0]))]
+    for size in (2, 5, 17, 64):
+        v = rng.integers(0, 6, size).astype(np.float64)  # ties
+        w = rng.uniform(0.0, 3.0, size)
+        w[: size // 3] = 0.0  # leading zero weights
+        cases.append((v, w))
+        cases.append((rng.normal(size=size), rng.uniform(0.1, 1.0, size)))
+    for v, w in cases:
+        for q in (0.0, 0.05, 0.25, 0.5, 0.95, 1.0):
+            want = float(np.quantile(v, q, weights=w, method="inverted_cdf"))  # type: ignore[call-overload]
+            assert d.weighted_quantile(v, q, w) == want, (v, w, q)
+
+
+def test_weighted_quantile_follows_the_inputs_tie_order_on_a_weight_boundary():
+    """Owner ruling 59. Two tied values whose block ends EXACTLY on half of the weight (1/7 + 1/7 + 3/14 = 1/2): the
+    last bit of the cumulative sum decides whether the share reaches 0.5, so the order in which the tied rows are
+    summed decides the value. This rule sorts stably: the INPUT's row order decides, and the pipelines fix that
+    order (ADR-128). numpy's weighted call sorts with its default sort, which is not stable; on the full corpus it
+    gave the neighbouring value in 3 of the 400 bootstrap draws of one occlusion bin."""
+    values = np.array([0.0, 1.0, 1.0, 2.0])
+    assert d.weighted_quantile(values, 0.5, np.array([1 / 7, 1 / 7, 3 / 14, 0.5])) == 1.0  # the share is 0.5
+    assert d.weighted_quantile(values, 0.5, np.array([1 / 7, 3 / 14, 1 / 7, 0.5])) == 2.0  # 0.49999999999999994
+
+
+def test_weighted_quantile_sorts_stably_and_never_calls_numpys_weighted_quantile(monkeypatch):
+    """Owner ruling 59, the rule itself. On a few rows numpy's default sort keeps tied rows in order too, so no small
+    input tells the two sorts apart: the difference shows on larger tie blocks and follows the CPU's sort. The pin
+    is therefore on the call: one sort, ``kind="stable"``, and no ``np.quantile``."""
+    kinds, real = [], np.argsort
+    monkeypatch.setattr(np, "argsort", lambda a, *args, **kw: kinds.append(kw.get("kind")) or real(a, *args, **kw))
+    monkeypatch.setattr(np, "quantile", lambda *a, **kw: pytest.fail("numpy's weighted quantile is not the rule"))
+    assert d.weighted_quantile(np.array([2.0, 1.0, 1.0]), 0.5, np.ones(3)) == 1.0
+    assert kinds == ["stable"]
+
+
+@pytest.mark.parametrize(
+    ("weights", "q"), [(np.array([1.0, -1.0]), 0.5), (np.array([0.0, 0.0]), 0.5), (np.array([1.0, 1.0]), 1.5)]
+)
+def test_weighted_quantile_refuses_what_numpy_refuses(weights, q):
+    with pytest.raises(ValueError):
+        d.weighted_quantile(np.array([0.0, 1.0]), q, weights)
 
 
 def test_unit_weights_sum_to_one_and_each_match_sums_to_its_share():
@@ -277,70 +327,12 @@ def test_input_contract_declares_driver_and_digest():
 import json  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
-from _fake_corpus import SpyLoader, make_loaded, make_ref  # noqa: E402
+from _fake_corpus import make_loaded  # noqa: E402
 
 import scripts._coordination_params_codegen as cg  # noqa: E402 -- package form so write_generated_params sees the patch
 from tests.coordination._fixtures import make_coordination_match  # noqa: E402
 
 _CLEAN = {"commit": "0" * 40, "dirty": False, "tree_state": "clean"}
-
-
-def _args(tmp_path, **over):
-    base = dict(
-        out=str(tmp_path),
-        providers=("sportec",),
-        match_ids_json=None,
-        max_matches=None,
-        cache_dir=None,
-        token=None,
-        allow_dirty=True,
-        list_matches=False,
-        corpus_json=None,
-    )
-    base.update(over)
-    return SimpleNamespace(**base)
-
-
-def _write_share(dest, name, df, *, tag="all", **extra):
-    """One worker's share of a D1 pass, in the layout ``write_worker_partial`` writes (table + manifest)."""
-    keys = sorted({f"{p}__{m}" for p, m in zip(df["provider"], df["match_id"], strict=True)}) if len(df) else []
-    df.to_parquet(dest / f"{name}.{tag}.parquet", index=False)
-    manifest = {
-        "generation": "g1",
-        "n_attempted": len(keys),
-        "stage_seconds": {"corpus": 1.0},
-        "listed": keys,
-        "produced": keys,
-        "excluded_keys": [],
-        "failed_keys": [],
-        "run_commit": _CLEAN["commit"],
-        "run_tree_dirty": False,
-        "run_tree_state": "clean",
-        **extra,
-    }
-    (dest / f"manifest_{name}.{tag}.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-
-def test_pass_a_resumes_before_load_and_excludes(tmp_path, monkeypatch):
-    frames = make_coordination_match(seconds=60.0, provider="sportec")
-    matches = {
-        ("sportec", "m1"): make_loaded("sportec", "m1", frames=frames, actions=None),
-        ("sportec", "m2"): make_loaded("sportec", "m2", frames=frames, actions=None),
-    }
-    refs = [make_ref("sportec", "m1"), make_ref("sportec", "m2"), make_ref("sportec", "bad")]
-    loader = SpyLoader(matches, exclude={("sportec", "bad"): "planted S1 geometry gate"})
-    monkeypatch.setattr(d, "corpus_source", lambda args: (refs, loader))
-
-    res1 = d._pass_a(_args(tmp_path), _CLEAN)
-    assert res1.excluded == 1 and res1.skipped == 0  # first run: the bad match is excluded, nothing skipped
-    assert (res1.shard_dir / "sportec__bad.excluded.json").is_file()
-
-    n_loads = len(loader.calls)  # m1, m2, bad were all loaded on the first pass
-    res2 = d._pass_a(_args(tmp_path), _CLEAN)
-    # resume-before-load: the two good shards replay as skips, the bad match replays from its marker, none re-loaded.
-    assert res2.attempted == 0 and res2.skipped == 2 and res2.excluded == 1
-    assert len(loader.calls) == n_loads
-    assert (tmp_path / "a.all.parquet").is_file()
 
 
 def test_pass_a_refuses_discarded_visibility():
@@ -457,141 +449,38 @@ def _complete_planted(providers=("gradientsports", "idsse"), n_matches=3):
     return pd.DataFrame(a_rows), pd.DataFrame(b_rows), pd.DataFrame(occ_rows)
 
 
-def test_reduce_writes_derivation_and_codegen_reproduces(tmp_path, monkeypatch):
-    a_df, b_df, occ_df = _complete_planted()
-    dest = tmp_path / "out"
-    dest.mkdir()
-    _write_share(dest, "a", a_df)
-    _write_share(dest, "b", b_df, cutoffs={})
-    _write_share(dest, "occlusion_cal", occ_df)  # the FOV-width histogram sub-pass (review m8: its timing is surfaced)
-    _write_share(dest, "occlusion", occ_df, width_m=40.0, n_calibrated=71)
-    committed = (Path(__file__).resolve().parents[2] / cg.GENERATED_PATH).read_bytes()
-    monkeypatch.setattr(d, "THIN_PROVIDER_N_BOOT", 20)  # keep the report-only bootstrap fast in the test
-
-    d._reduce(_args(dest), _CLEAN)
-
-    derivation = json.loads((dest / "derivation.json").read_text(encoding="utf-8"))
-    assert set(derivation["pooled"]) == set(cg.INTERIM_BASE)  # every base key derived
-    # TF58-PLAN-03: the thin-provider block covers every scalar AND every per-signal / per-family map entry.
-    thin = derivation["thin_providers"]
-    assert {
-        "butterworth_cutoff_hz",
-        "possession_gap_s",
-        "max_detection_gap_s",
-        "vc_epsilon",
-        "min_shift_s",
-        "min_observed_fraction",
-    } <= set(thin)
-    assert set(thin["vc_epsilon"]) == set(d.TEAM_SIGNALS)  # one flag block per team signal
-    assert set(thin["min_observed_fraction"]) == set(d.COORD_METHOD_FAMILIES)  # one per family
-    assert all("flags" in thin["vc_epsilon"][s] for s in thin["vc_epsilon"])
-    assert "input_contract" in derivation and derivation["run_commit"] == "0" * 40
-    generated = (dest / d.GENERATED_ARTIFACT).read_text(encoding="utf-8")
-    assert 'BASE_SOURCE: str = "derivation"' in generated
-    # the committed generator reproduces the written file byte-for-byte from derivation.json.
-    assert d.render_generated_params(derivation, None) == generated
-    # M-5 artifact handoff: the package module is NOT touched (the DGX chain stays on the clean commit-1 tree).
-    assert (Path(__file__).resolve().parents[2] / cg.GENERATED_PATH).read_bytes() == committed
-    assert derivation["occlusion"]["width_m"] == 40.0
-    assert set(derivation["stage_seconds"]) == {"a", "b", "occlusion-cal", "occlusion"}  # m8: occlusion-cal included
-    assert derivation["occlusion"]["width_source"] == "calibrated"  # B m6: a non-empty histogram calibrated the width
-    assert derivation["population"]["a"]["n_workers"] == 1
-    assert derivation["corpus_visibility"] == "sc_extended"  # ADR-132: the planted ids are unregistered
-
-
 def test_d1_reduce_hands_its_artifact_to_d2(tmp_path, monkeypatch):
-    # M-5 artifact handoff, end to end on a clean tree: D2's layer a computes with exactly the params D1's reduce
-    # wrote into its --out (what commit 2's module will hold) -- never the in-package module -- and records the
-    # digest of that very file.
+    # The artifact handoff, end to end: D2's levels compute with exactly the params D1's derivation.json holds (what
+    # commit 2's module will hold) -- never the in-package module -- read as a DECLARED campaign input whose
+    # sha256 is checked on the read and keys every D2 stage.
     import hashlib
-    from types import SimpleNamespace
 
-    import calibrate_coordination as d2
-    from _fake_corpus import SpyLoader, make_loaded, make_ref
-
-    from scripts._provenance import git_provenance
+    import scripts.calibrate_coordination as d2
+    from scripts._driver_sources import CAMPAIGN_INPUTS_ENV
     from silly_kicks.coordination import CoordinationParams
 
-    # review m8: exercise a REAL clean-tree provenance (the full git_provenance shape -- commit/platform/machine/
-    # dirty_files -- forced clean), not a hand-built dict that could miss a key a consumer reads.
-    prov = {**git_provenance(), "dirty": False, "tree_state": "clean"}
-    a_df, b_df, occ_df = _complete_planted()
-    d1_out = tmp_path / "d1"
-    d1_out.mkdir()
-    _write_share(d1_out, "a", a_df)
-    _write_share(d1_out, "b", b_df, cutoffs={})
-    _write_share(d1_out, "occlusion_cal", occ_df)  # m8: the FOV-width sub-pass share, so its timing is combined
-    _write_share(d1_out, "occlusion", occ_df, width_m=40.0, n_calibrated=71)
-    monkeypatch.setattr(d, "THIN_PROVIDER_N_BOOT", 20)
-    d._reduce(_args(d1_out), prov)
+    # D1 runs as its pipeline on the coordination toy, the per-match kernels planted (refit 4.144.0)
+    _derivation, d1_out = _run_d1(tmp_path, monkeypatch)
     derivation_path = d1_out / "derivation.json"
     derivation = json.loads(derivation_path.read_text(encoding="utf-8"))
+    sha = hashlib.sha256(derivation_path.read_bytes()).hexdigest()
+    declared = [{"root": str(d1_out.parent), "run_key": d1_out.name, "path": "derivation.json", "sha256": sha}]
+    monkeypatch.setenv(CAMPAIGN_INPUTS_ENV, json.dumps(declared))
+    handed = d2._derivation("only", None)
+    assert handed == {"derivation": derivation, "sha256": sha}
 
     provider = sorted(derivation["providers"])[0]
-    loader = SpyLoader({(provider, "m1"): make_loaded(provider, "m1", frames=pd.DataFrame({"x": [1.0]}))})
-    monkeypatch.setattr(d2, "corpus_source", lambda args: ([make_ref(provider, "m1")], loader))
     seen = []
 
     def spy(loaded, params, **kw):
-        # Mirror match_tables(variants=...): the baseline layer-a pass emits ONE row per post-preparation variant,
-        # each tagged with the `variant` column the per-variant share writer filters on (option C's per-variant
-        # split of the stacked melt, D2-SPEC-05). A variant-less frame is the old stacked-pass shape.
         seen.append(params)
-        keys = list(kw["variants"])
-        return pd.DataFrame(
-            {
-                "provider": [provider] * len(keys),
-                "match_id": ["m1"] * len(keys),
-                "variant": keys,
-                "table": ["pairs"] * len(keys),
-            }
-        )
+        return pd.DataFrame({"provider": [provider], "match_id": ["m1"], "variant": ["base"], "table": ["windows"]})
 
     monkeypatch.setattr(d2, "match_tables", spy)
-    d2_out = tmp_path / "d2"
-    args = SimpleNamespace(
-        out=str(d2_out),
-        level=d2.BASELINE_LEVEL,
-        derivation=str(derivation_path),
-        providers=(provider,),
-        match_ids_json=None,
-        corpus_json=None,
-    )
-    d2._layer_a(args, prov)
+    ctx = SimpleNamespace(upstream=lambda name: handed)
+    d2._level_work(d2.BASELINE_LEVEL)(make_loaded(provider, "m1", frames=pd.DataFrame()), ctx)
     assert seen == [cg.params_from_artifacts(provider, derivation, None)]
     assert seen[0] != CoordinationParams.for_provider(provider)  # non-vacuity: the derived values differ
-    name = d2.level_share_name(d2.BASELINE_LEVEL, "base")  # per-variant baseline layout (option C): the base share
-    manifest = json.loads((d2_out / f"manifest_{name}.all.json").read_text(encoding="utf-8"))
-    assert manifest["derivation_sha256"] == hashlib.sha256(derivation_path.read_bytes()).hexdigest()
-
-
-def test_pass_b_takes_its_cutoffs_from_every_pass_a_worker(tmp_path, monkeypatch):
-    # B-1: pass b's per-provider cutoff is corpus-wide -- it combines EVERY worker's pass-a share (and refuses when a
-    # worker is missing), never just the slice the current worker happened to run.
-    a_rows = [
-        {
-            "provider": "sportec",
-            "match_id": m,
-            "period_id": 1,
-            "team_id": "A",
-            "player_id": 1,
-            "axis": "x",
-            "run_index": 0,
-            "cutoff_hz": c,
-        }
-        for m, c in (("m1", 0.5), ("m2", 0.7))
-    ]
-    corpus = tmp_path / "corpus.json"
-    corpus.write_text(json.dumps({"sportec": ["m1", "m2"]}), encoding="utf-8")
-    _write_share(tmp_path, "a", pd.DataFrame(a_rows[:1]), tag="w0")
-    with pytest.raises(SystemExit, match="miss 1 corpus key"):  # worker w1's pass a has not run yet
-        d._pass_b(_args(tmp_path, corpus_json=str(corpus)), _CLEAN)
-    _write_share(tmp_path, "a", pd.DataFrame(a_rows[1:]), tag="w1")
-    seen = {}
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([], None))
-    monkeypatch.setattr(d, "_provider_cutoffs_from_pass_a", lambda a_df: seen.setdefault("a", a_df) is not None and {})
-    d._pass_b(_args(tmp_path, corpus_json=str(corpus)), _CLEAN)
-    assert sorted(seen["a"]["match_id"]) == ["m1", "m2"]  # both workers' pass-a rows reached the cutoff rule
 
 
 def test_derivation_records_whether_the_fov_width_was_calibrated_or_a_fallback():
@@ -602,41 +491,6 @@ def test_derivation_records_whether_the_fov_width_was_calibrated_or_a_fallback()
     assert fb["occlusion"]["width_source"] == "fallback_default" and fb["occlusion"]["n_calibrated"] == 0
     cal = d.build_derivation(a_df, b_df, occ_df, _CLEAN, n_boot=10, occlusion_width_m=38.5, occlusion_n_calibrated=71)
     assert cal["occlusion"]["width_source"] == "calibrated"
-
-
-def test_pass_b_worker_with_a_provider_subset_combines_the_whole_corpus(tmp_path, monkeypatch):
-    # B m5: pass a ran the whole corpus; a pass-b worker launched with a --providers SUBSET (run_params_token's premise,
-    # how the MEDIA-PC no-flip was launched) must still combine EVERY provider's pass-a share -- not fail closed because
-    # its own slice lists fewer providers than pass a produced.
-    a_rows = [
-        {
-            "provider": p,
-            "match_id": m,
-            "period_id": 1,
-            "team_id": "A",
-            "player_id": 1,
-            "axis": "x",
-            "run_index": 0,
-            "cutoff_hz": 0.6,
-        }
-        for p, m in (("sportec", "m1"), ("idsse", "d1"))
-    ]
-    corpus = tmp_path / "corpus.json"
-    corpus.write_text(json.dumps({"sportec": ["m1"], "idsse": ["d1"]}), encoding="utf-8")
-    _write_share(tmp_path, "a", pd.DataFrame(a_rows))
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([], None))  # no pass-b compute; exercise only the combine
-    # the sportec-slice worker must NOT raise on the full-corpus pass-a combine (it did, "add 1", before the fix)
-    d._pass_b(_args(tmp_path, corpus_json=str(corpus), providers=("sportec",)), _CLEAN)
-
-
-def test_reduce_refuses_a_dirty_tree(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "scripts._provenance.git_provenance",
-        lambda: {"commit": "abc", "dirty": True, "tree_state": "dirty", "dirty_files": ["x.py"]},
-    )
-    monkeypatch.setattr("sys.argv", ["derive_coordination_params.py", "--pass", "reduce", "--out", str(tmp_path)])
-    with pytest.raises(SystemExit, match="DIRTY"):
-        d.main()
 
 
 # --------------------------------------------------------------------------- provider-neutral vs match-weighted (A3)
@@ -786,3 +640,138 @@ def test_min_observed_moves_clip_identically_in_d2_and_the_codegen():
     params = params_from_artifacts("idsse", deriv, calibration)
     assert set(params.min_observed_fraction.values()) == {1.0}
     assert "1.1" not in render_generated_params(deriv, moves)
+
+
+# --------------------------------------------------------------------------- the pipeline (refit 4.144.0)
+def _planted(loaded):
+    """One toy unit's planted a / b / occlusion rows (one match of `_complete_planted`), keyed to the toy match."""
+    a_df, b_df, occ_df = _complete_planted(providers=(loaded.provider,), n_matches=1)
+    mid = str(loaded.match_id)
+    return a_df.assign(match_id=mid), b_df.assign(match_id=mid), occ_df.assign(match_id=mid)
+
+
+def _run_d1(tmp_path, monkeypatch, *extra, pass_b=None, occlusion=None, hist=None):
+    """D1's pipeline on the coordination toy with the per-match kernels planted (the width histogram is the real
+    one unless ``hist`` replaces it); returns ``(derivation, output folder)``."""
+    from scripts._toy_corpora import _coordination_toy
+    from tests.scripts._stage_harness import export, run_in_process
+
+    monkeypatch.setattr(d, "THIN_PROVIDER_N_BOOT", 20)  # keep the report-only bootstrap fast in the test
+    monkeypatch.setattr(d, "pass_a_match", lambda loaded: _planted(loaded)[0])
+    monkeypatch.setattr(d, "pass_b_match", pass_b or (lambda loaded, cutoff_hz: _planted(loaded)[1]))
+    monkeypatch.setattr(d, "occlusion_metrics", occlusion or (lambda loaded, width_m, params=None: _planted(loaded)[2]))
+    if hist is not None:
+        monkeypatch.setattr(d, "occlusion_width_hist", hist)
+    data = _coordination_toy(tmp_path / "data")
+    # the corpus label the launcher computes (owner ruling 74): the job stamps whatever it is given
+    args = ["--dataset", "toycoord", "--corpus-visibility", "public", *extra]
+    ctx = run_in_process(d.PIPELINE, args, store=tmp_path / "s", data_root=data)
+    out = export(ctx, tmp_path / "out")
+    return json.loads((out / "derivation.json").read_text(encoding="utf-8")), out
+
+
+def test_the_pipeline_writes_the_derivation_and_the_codegen_reproduces(tmp_path, monkeypatch):
+    committed = (Path(__file__).resolve().parents[2] / cg.GENERATED_PATH).read_bytes()
+    derivation, out = _run_d1(tmp_path, monkeypatch)
+    assert set(derivation["pooled"]) == set(cg.INTERIM_BASE)  # every base key derived
+    # The thin-provider block covers every scalar AND every per-signal / per-family map entry.
+    thin = derivation["thin_providers"]
+    assert {
+        "butterworth_cutoff_hz",
+        "possession_gap_s",
+        "max_detection_gap_s",
+        "vc_epsilon",
+        "min_shift_s",
+        "min_observed_fraction",
+    } <= set(thin)
+    assert set(thin["vc_epsilon"]) == set(d.TEAM_SIGNALS)  # one flag block per team signal
+    assert set(thin["min_observed_fraction"]) == set(d.COORD_METHOD_FAMILIES)  # one per family
+    assert "input_contract" in derivation
+    generated = (out / d.GENERATED_ARTIFACT).read_text(encoding="utf-8")
+    assert 'BASE_SOURCE: str = "derivation"' in generated
+    # the committed generator reproduces the written file byte-for-byte from derivation.json.
+    assert d.render_generated_params(derivation, None) == generated
+    # The artifact handoff: the package module is NOT touched.
+    assert (Path(__file__).resolve().parents[2] / cg.GENERATED_PATH).read_bytes() == committed
+    assert set(derivation["stage_seconds"]) == {"a", "b", "occlusion-cal", "occlusion"}  # m8: occlusion-cal included
+    assert derivation["population"]["a"]["n_attempted"] == 3  # every TF-58 provider's toy match
+    assert derivation["population"]["occlusion"]["n_attempted"] == 1  # the fully observed provider only (idsse)
+    assert derivation["corpus_visibility"] == "public"  # ADR-038: the launcher's label, stamped (owner ruling 74)
+
+
+def test_pass_b_takes_each_providers_cutoff_from_every_pass_a_unit(tmp_path, monkeypatch):
+    """Pass b's per-provider cutoff is corpus-wide -- the rule sees EVERY pass-a unit's rows."""
+    seen_a, seen_b = [], {}
+    rule = d._provider_cutoffs_from_pass_a
+
+    def spy_rule(a_df):
+        seen_a.append(sorted(set(zip(a_df["provider"].astype(str), a_df["match_id"].astype(str), strict=True))))
+        return rule(a_df)
+
+    def spy_b(loaded, cutoff_hz):
+        seen_b[loaded.provider] = cutoff_hz
+        return _planted(loaded)[1]
+
+    monkeypatch.setattr(d, "_provider_cutoffs_from_pass_a", spy_rule)
+    _run_d1(tmp_path, monkeypatch, pass_b=spy_b)
+    assert seen_a == [[("gradientsports", "701"), ("idsse", "702"), ("skillcorner", "700")]]
+    a_all = pd.concat([_planted(SimpleNamespace(provider=p, match_id=m))[0] for p, m in
+                       (("gradientsports", 701), ("idsse", 702), ("skillcorner", 700))])  # fmt: skip
+    assert seen_b == rule(a_all)
+
+
+def test_the_occlusion_legs_read_only_the_fully_observed_providers_of_the_registry():
+    """Owner ruling 54 (the full-corpus run of step 6): the occlusion error leg and its width calibration simulate a
+    broadcast camera on GROUND TRUTH, so they read only the corpus providers the visibility registry lists as fully
+    observed. A detection-aware provider's masked positions are the provider's estimates, never truth: Gradient
+    Sports left the fully observed set in this refit (its feed marks estimated positions), and its occlusion units held
+    0.1 % of the rows."""
+    from scripts._coordination_corpus import TF58_PROVIDERS
+    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS, _FULLY_OBSERVED_PROVIDERS
+
+    assert d.OCCLUSION_PROVIDERS == tuple(p for p in sorted(TF58_PROVIDERS) if p in _FULLY_OBSERVED_PROVIDERS)
+    assert d.OCCLUSION_PROVIDERS and not set(d.OCCLUSION_PROVIDERS) & _DETECTION_AWARE_PROVIDERS
+
+
+def test_the_occlusion_units_compute_at_one_width_calibrated_from_every_histogram(tmp_path, monkeypatch):
+    """ONE width W, interpolated from every occlusion-cal unit's histogram, for every occlusion unit."""
+    seen = {}
+
+    def occ(loaded, width_m, params=None):
+        seen[loaded.provider] = width_m
+        return _planted(loaded)[2]
+
+    derivation, _out = _run_d1(tmp_path, monkeypatch, occlusion=occ)
+    from scripts._driver_sources import staged_load, staged_source
+    from scripts._toy_corpora import _coordination_toy
+
+    data = _coordination_toy(tmp_path / "again")
+    refs = [r for r in staged_source(data, "toycoord")[0] if r.provider in d.OCCLUSION_PROVIDERS]
+    hist = pd.concat([d.occlusion_width_hist(staged_load(data, "toycoord", r)) for r in refs], ignore_index=True)
+    width = d.calibrate_width_from_hist(hist)
+    assert seen == {"idsse": width}  # owner ruling 54: Gradient Sports is detection-aware
+    assert derivation["occlusion"]["width_m"] == width and derivation["occlusion"]["width_source"] == "calibrated"
+
+
+def test_an_empty_histogram_falls_back_to_the_default_width_and_says_so(tmp_path, monkeypatch):
+    def no_hist(loaded):
+        return pd.DataFrame(columns=["provider", "match_id", "width_m", "n_detected", "n_total"])
+
+    derivation, _out = _run_d1(tmp_path, monkeypatch, hist=no_hist)
+    assert derivation["occlusion"]["width_m"] == 40.0
+    assert derivation["occlusion"]["width_source"] == "fallback_default"
+
+
+def test_a_pass_reduce_stores_the_ids_of_every_provider():
+    """Step 6 (the DGX full-corpus run, 2026-11-25): Gradient Sports' int team and player ids met idsse /
+    SkillCorner's str ids in pass a's reduce, which parquet cannot store ("mix value types"). The pass reduces combine
+    through `_stages.combine_frames`, whose canonical strings are what the legacy combines grouped on."""
+    from scripts._stages import assert_storable
+
+    gs = pd.DataFrame({"provider": ["gradientsports"], "match_id": ["10502"], "team_id": [3], "player_id": [77],
+                       "cutoff_hz": [1.2]})  # fmt: skip
+    sc = pd.DataFrame({"provider": ["skillcorner"], "match_id": ["1886347"], "team_id": ["100"], "player_id": ["9"],
+                       "cutoff_hz": [1.1]})  # fmt: skip
+    out = d._concat({"gradientsports__10502": gs, "skillcorner__1886347": sc}, None)
+    assert_storable(out)
+    assert out["team_id"].tolist() == ["3", "100"] and out["player_id"].tolist() == ["77", "9"]

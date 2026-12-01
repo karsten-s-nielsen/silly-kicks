@@ -1,0 +1,283 @@
+{
+  "matches": {
+    "skillcorner__101": {
+      "status": "s1_passed",
+      "event_verdict": "sound",
+      "reason": "sound",
+      "player_off_pitch_rate": 0.001,
+      "ball_off_pitch_rate": 0.002,
+      "boundary_fraction": 0.0,
+      "cells": [
+        {
+          "team_id": "team_away",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_away",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        }
+      ]
+    },
+    "skillcorner__102": {
+      "status": "s1_passed",
+      "event_verdict": "sound",
+      "reason": "sound",
+      "player_off_pitch_rate": 0.0,
+      "ball_off_pitch_rate": 0.0,
+      "boundary_fraction": 0.0,
+      "cells": [
+        {
+          "team_id": "team_away",
+          "period_id": 1,
+          "n": 12,
+          "k": 11,
+          "scored": true
+        },
+        {
+          "team_id": "team_away",
+          "period_id": 2,
+          "n": 12,
+          "k": 11,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 1,
+          "n": 12,
+          "k": 11,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 2,
+          "n": 12,
+          "k": 11,
+          "scored": true
+        }
+      ]
+    },
+    "skillcorner__103": {
+      "status": "s1_excluded",
+      "event_verdict": "reversed",
+      "reason": "anchored actions reversed across the halfway line (mirror signature)",
+      "player_off_pitch_rate": 0.31,
+      "ball_off_pitch_rate": 0.42,
+      "boundary_fraction": 0.0,
+      "cells": [
+        {
+          "team_id": "team_away",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_away",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 1,
+          "n": 12,
+          "k": 0,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        }
+      ]
+    },
+    "skillcorner__104": {
+      "status": "s1_excluded",
+      "event_verdict": "sound",
+      "reason": "sound",
+      "player_off_pitch_rate": 0.2,
+      "ball_off_pitch_rate": 0.1,
+      "boundary_fraction": 0.0,
+      "cells": [
+        {
+          "team_id": "team_away",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_away",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        }
+      ]
+    },
+    "skillcorner__105": {
+      "status": "s1_passed",
+      "event_verdict": "insufficient",
+      "reason": "insufficient anchored evidence in a regulation cell",
+      "player_off_pitch_rate": 0.0,
+      "ball_off_pitch_rate": 0.0005,
+      "boundary_fraction": 0.0,
+      "cells": [
+        {
+          "team_id": "team_away",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_away",
+          "period_id": 2,
+          "n": 2,
+          "k": 2,
+          "scored": false
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        }
+      ]
+    },
+    "skillcorner__106": {
+      "status": "s1_excluded",
+      "event_verdict": "boundary_pileup",
+      "reason": "open-play starts pile up on the pitch boundary (b=0.1765)",
+      "player_off_pitch_rate": 0.4,
+      "ball_off_pitch_rate": 0.05,
+      "boundary_fraction": 0.17647058823529413,
+      "cells": [
+        {
+          "team_id": "team_away",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_away",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 1,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        },
+        {
+          "team_id": "team_home",
+          "period_id": 2,
+          "n": 12,
+          "k": 12,
+          "scored": true
+        }
+      ]
+    }
+  },
+  "digest": "9737439862736fb118a21d7707616c6daf0bcb8cbf12001400fe8ba309d68080",
+  "p_t": {
+    "goalkick": 0.9696969696969697,
+    "clearance": 1.0,
+    "shot": 0.9393939393939394,
+    "corner_short": 0.9696969696969697,
+    "corner_crossed": 0.9696969696969697
+  },
+  "tau": 0.05,
+  "m": 12,
+  "s1_passing_calibration": {
+    "n": 3,
+    "reversed": 0,
+    "boundary_pileup": 0,
+    "insufficient": 1
+  },
+  "allowed_failed": false,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "input_contract": {
+    "version": 1,
+    "driver": "build_skillcorner_s1_event_validity",
+    "own_half_anchored": [
+      "goalkick",
+      "clearance"
+    ],
+    "attack_half_anchored": [
+      "shot",
+      "corner_short",
+      "corner_crossed"
+    ],
+    "set_piece_types": [
+      "corner_crossed",
+      "corner_short",
+      "freekick_crossed",
+      "freekick_short",
+      "goalkick",
+      "shot_freekick",
+      "throw_in"
+    ],
+    "halfway_x": 52.5,
+    "min_cell_n": 5,
+    "reversal_alpha": 0.05,
+    "boundary_eps_m": 0.01,
+    "boundary_tau_floor": 0.05,
+    "null": [
+      "silly_kicks.match_outcome.goal_count_pmf"
+    ],
+    "digest": "f0f82c92beadd9c14d64d0417b64f40c6d0595b3e3776b042b0f53e5822b5eaf"
+  }
+}

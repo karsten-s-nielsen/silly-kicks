@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.build_tf19_instrument_responsiveness",
+  "files": {
+    "metrics.json": "fc85ea76e4e81c7283ebce71fadbe949b252f60ebae107ad9aee54aed2682086"
+  },
+  "fixture": "build_tf19_instrument_responsiveness",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

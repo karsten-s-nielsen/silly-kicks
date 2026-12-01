@@ -33,3 +33,24 @@ def test_study_from_shared_corpus_matches_in_memory_booster_bytes(tmp_path):
     assert s_params == p_params
     assert s_booster.save_raw("json") == p_booster.save_raw("json")  # byte-identical model
     assert s_booster.feature_names == p_booster.feature_names == ["a", "b", "c"]
+
+
+def test_the_pool_child_keys_its_prepared_fold_by_the_unit(monkeypatch):
+    """`study_fold_task` (the shared pool child since 4.148.0) passes the model's `eval_fold` the fold cache key
+    ``(prep token, rows digest, plan digest, fold, negative_subsample, seed)``, so every later trial of the study
+    reuses the prepared fold (refit spec 5.1); no subsample keys 0.0."""
+    from types import SimpleNamespace
+
+    from scripts import _two_arm_trainer as tat
+
+    X = pd.DataFrame({"a": [0.0, 1.0, 2.0, 3.0]})
+    y = np.array([0, 1, 0, 1])
+    monkeypatch.setattr(tat, "_FOLD_DATA", {("corpus", "rows.npy"): (X, y)})
+    monkeypatch.setattr(tat, "_FOLD_PLAN", {"plan.npz": {1: (np.array([0, 1]), np.array([2, 3]))}})
+    seen: list[dict] = []
+    training = SimpleNamespace(eval_fold=lambda *a, **k: seen.append(k) or (0.1, 0.2, 0.3))
+    unit = ("prep", "rows", "plan")
+    assert tat.study_fold_task(training, "corpus", "rows.npy", "plan.npz", 1, {}, 0.5, 7, unit) == (0.1, 0.2, 0.3)
+    tat.study_fold_task(training, "corpus", "rows.npy", "plan.npz", 1, {}, None, 7, unit)
+    assert [k["cache_key"] for k in seen] == [(*unit, 1, 0.5, 7), (*unit, 1, 0.0, 7)]
+    assert (seen[0]["negative_subsample"], seen[0]["subsample_seed"]) == (0.5, 7)

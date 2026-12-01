@@ -7,29 +7,22 @@ in p2) -> velocity NaN. These run owner-side with PINING_FOR_THE_DATA_TOKEN; CI 
 
 from __future__ import annotations
 
-import os
-
 import pytest
+
+from tests._staged_source import unavailable
 
 pytestmark = pytest.mark.e2e
 
-_SKIP = pytest.mark.skipif(not os.environ.get("PINING_FOR_THE_DATA_TOKEN"), reason="pining token unset (owner-tier GS)")
+# owner ruling 72: the staged tracking corpus in the data-test job, the pining loader elsewhere
+_SKIP = pytest.mark.skipif(unavailable() is not None, reason=str(unavailable()))
 
 
 def _load_gs_frames_via_pining(match_id: str):
-    # Raw tracking frames for one GS match via the pining loader (urllib two-step, owner token from
-    # PINING_FOR_THE_DATA_TOKEN). No committed GS raw, no local path.
-    import sys
-    from pathlib import Path
+    # The tracking frames of one GS match through the test-side seam (owner ruling 72): the staged tracking corpus in
+    # the data-test job, the pining loader (owner token) elsewhere. No committed GS raw, no local path.
+    from tests._staged_source import load_match
 
-    scripts_dir = Path(__file__).resolve().parents[3] / "scripts"
-    if str(scripts_dir) not in sys.path:
-        sys.path.insert(0, str(scripts_dir))
-    from _loader_pining import list_match_refs, load_match
-
-    refs = list_match_refs(providers=["gradientsports"], match_ids={"gradientsports": [str(match_id)]})
-    ref = next(r for r in refs if str(r.match_id) == str(match_id))
-    frames = load_match(ref, events_only=False).frames
+    frames = load_match("gradientsports", str(match_id)).frames
     assert frames is not None, "full GS load must build frames"  # narrows DataFrame | None
     return frames
 

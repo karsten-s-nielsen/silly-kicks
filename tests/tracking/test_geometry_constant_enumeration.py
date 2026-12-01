@@ -17,6 +17,8 @@ _MODULES = [
     SK / "tracking" / "_ghost_gk.py",
     SK / "tracking" / "_ghost_outfield.py",
     SK / "tracking" / "_xshot_occurrence.py",
+    # the goal geometry the xShot extractor imports (and its feature contract declares) is assigned here
+    SK / "_shot_geometry.py",
     SK / "tracking" / "_xcross_attempt.py",
     SK / "tracking" / "defensive_credit" / "_params.py",
 ]
@@ -179,10 +181,16 @@ def test_every_declared_constant_is_load_bearing_on_the_probe(tmp_path):
     A declaration the probe cannot move is a guard that fires when nothing changed -- which is how
     ``legacy_override`` becomes reflex.
     """
+    from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
+
     built = _built_contract_constants(tmp_path)
-    assert built["xshot"] == {"goal_width"}
-    assert built["xcross"] == {"penalty_area_half_width", "penalty_area_depth", "goal_width"}
-    assert built["ghost"] == {"penalty_area_half_width", "penalty_area_depth"}
+    revision = set(REVISION_CONTRACT_KEYS)  # hand-bumped input tags (ADR-135), not geometry: pinned per model below
+    assert built["xshot"] - revision == {"goal_width"}
+    assert built["xcross"] - revision == {"penalty_area_half_width", "penalty_area_depth", "goal_width"}
+    assert built["ghost"] - revision == {"penalty_area_half_width", "penalty_area_depth"}
+    assert built["xshot"] & revision == set()
+    assert built["xcross"] & revision == {"match_context_revision"}
+    assert built["ghost"] & revision == {"match_context_revision"}
 
 
 # --------------------------------------------------------------------------------------------
@@ -198,9 +206,9 @@ def _unaccounted_keys(all_keys: set[str], registry: dict[str, str]) -> set[str]:
     gate unsatisfiable the moment an extractor migrates: the constant is deleted BY DESIGN, and the
     old failure message tells the reader to re-add a constant that cannot exist.
     """
-    from silly_kicks.tracking._feature_contract import CANONICAL_CONTRACT_KEYS
+    from silly_kicks.tracking._feature_contract import CANONICAL_CONTRACT_KEYS, REVISION_CONTRACT_KEYS
 
-    return all_keys - (set(registry.values()) | set(CANONICAL_CONTRACT_KEYS))
+    return all_keys - (set(registry.values()) | set(CANONICAL_CONTRACT_KEYS) | set(REVISION_CONTRACT_KEYS))
 
 
 def test_the_gate_survives_an_extractor_migrating_onto_the_canonical_source(tmp_path):

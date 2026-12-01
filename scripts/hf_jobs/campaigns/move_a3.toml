@@ -1,0 +1,50 @@
+# The HF move (refit 4.144.0; spec section 10): the moved entry points of the `move_a3` group of the spec's move appendix,
+# each an ADR-128 pipeline over its staged datasets. A check campaign: nothing is adopted or published from it; its
+# outputs are compared with the stage of record's by the cross-machine rule (refit spec section 9).
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/move_a3.toml <command>
+
+[campaign]
+name = "move_a3"
+mode = "rematerialize"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "sc_score_lag"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "order_only_overlap"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "restart_release_reach"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "order_only_corner_check"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]
+
+[[jobs]]
+job = "sc_penalty_check"
+tier = "owner"
+dataset = "raw_provider"
+variants = ["default"]

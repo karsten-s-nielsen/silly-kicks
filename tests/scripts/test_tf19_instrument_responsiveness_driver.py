@@ -187,10 +187,10 @@ def test_named_keeper_check_unresolved_name_does_not_falsely_confirm():
     assert check["Alisson"]["meets_prior"] is False  # unresolved -> not a fabricated pass
 
 
-def test_driver_exposes_main_and_reduce_seams():
+def test_driver_exposes_its_pipeline_and_reduce_seams():
     import scripts.build_tf19_instrument_responsiveness as d
 
-    assert hasattr(d, "main")
+    assert d.PIPELINE.output == "report"  # the ADR-128 pipeline (refit 4.144.0)
     assert callable(d.pool_shards) and callable(d.reduce_layer_verdicts)
     assert callable(d._named_keeper_signs) and callable(d._provider_support_matrix)
 
@@ -209,78 +209,68 @@ def _full_shard(nrows, *, game, keeper=7):
     return df[_SHARD_COLUMNS]
 
 
-def test_reduce_only_over_an_allowlist_equals_an_unpartitioned_serial_run(tmp_path, monkeypatch):
-    """Workers on slices + --reduce-only over the whole allowlist == one unpartitioned run (CCC-SPEC-03)."""
+def _run_pipeline(tmp_path, monkeypatch, measure):
+    """The pipeline in process over two staged Gradient Sports matches, `_measure_match` replaced by ``measure``."""
     import json
-    import sys
 
-    import scripts._loader_pining as lp
     import scripts.build_tf19_instrument_responsiveness as D
+    from scripts._toy_corpora import build_flat_corpus, stage_homes
+    from tests.scripts._stage_harness import export, run_in_process
 
-    pop = {"gradientsports": ["1", "2"]}
-    refs_all = [lp.MatchRef("gradientsports", m, {}) for m in pop["gradientsports"]]
+    monkeypatch.setattr(D, "_measure_match", measure)
+    data = tmp_path / "data"
+    stage_homes(build_flat_corpus(data / "tc", n_games=2, providers=("gradientsports",), n_frames=4))
+    ctx = run_in_process(D.PIPELINE, ["--dataset", "tc"], store=tmp_path / "store", data_root=data)
+    return json.loads((export(ctx, tmp_path / "out") / "metrics.json").read_text(encoding="utf-8"))
 
-    def fake_pining_source(providers, match_ids=None, **kw):
-        wanted = (match_ids or {}).get("gradientsports") or pop["gradientsports"]
-        return [r for r in refs_all if r.match_id in wanted], (lambda ref: ("gradientsports", ref.match_id, None, None))
 
-    monkeypatch.setattr(lp, "pining_source", fake_pining_source)
+def test_the_report_pools_every_unit_once_and_sums_the_keeper_counts(tmp_path, monkeypatch):
+    """One report over the whole population (the DGX reduce-only pass over an allowlist had to equal an
+    unpartitioned serial run; the pipeline's one report unit reads every unit). The keeper-resolution counts are
+    summed from the units' counters (S4.3)."""
     counts = {"n_keeper_teams": 2, "n_keeper_teams_resolved": 2, "n_keeper_teams_unresolved": 0}
-    monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=int(item[1])), counts))
-
-    def run(out, *extra):
-        monkeypatch.setattr(
-            sys, "argv", ["d", "--out", str(out), "--providers", "gradientsports", "--allow-dirty", *map(str, extra)]
-        )
-        D.main()
-
-    serial, sharded = tmp_path / "serial", tmp_path / "sharded"
-    run(serial)
-    for i, m in enumerate(pop["gradientsports"]):
-        sl = tmp_path / f"s{i}.json"
-        sl.write_text(json.dumps({"gradientsports": [m]}))
-        run(sharded, "--match-ids-json", sl)
-    assert not (sharded / "metrics.json").exists()
-    popf = tmp_path / "pop.json"
-    popf.write_text(json.dumps(pop))
-    run(sharded, "--match-ids-json", popf, "--reduce-only")
-    s = json.loads((serial / "metrics.json").read_text())
-    p = json.loads((sharded / "metrics.json").read_text())
-    assert p["verdicts"] == s["verdicts"] and p["n_frames_scored"] == s["n_frames_scored"]
-    assert p["keeper_identity"]["n_keeper_teams"] == s["keeper_identity"]["n_keeper_teams"] == 4
-    assert p["reduce_mode"] == "driver-reduce-only" and p["population_size"] == 2
-
-
-def test_reduce_only_refuses_a_missing_population_shard(tmp_path, monkeypatch):
-    import json
-    import sys
-
-    import scripts._loader_pining as lp
-    import scripts.build_tf19_instrument_responsiveness as D
-
-    refs_all = [lp.MatchRef("gradientsports", m, {}) for m in ("1", "2")]
-    monkeypatch.setattr(
-        lp,
-        "pining_source",
-        lambda providers, match_ids=None, **kw: (refs_all, (lambda ref: ("gradientsports", ref.match_id, None, None))),
+    m = _run_pipeline(
+        tmp_path, monkeypatch, lambda item, rng_seed, ghost_model=None: (_full_shard(300, game=int(item[1])), counts)
     )
-    monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=int(item[1])), {}))
-    popf = tmp_path / "pop.json"
-    popf.write_text(json.dumps({"gradientsports": ["1", "2"]}))
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "d",
-            "--out",
-            str(tmp_path / "o"),
-            "--providers",
-            "gradientsports",
-            "--allow-dirty",
-            "--match-ids-json",
-            str(popf),
-            "--reduce-only",
-        ],
-    )
-    with pytest.raises(SystemExit, match="have no shard"):
-        D.main()
+    assert m["n_frames_scored"] == 600 and m["population_size"] == 2
+    assert m["keeper_identity"]["n_keeper_teams"] == 4
+    assert m["reduce_mode"] == "driver-unpartitioned" and m["n_counters_unrecorded"] == 0
+    assert m["verdicts"]["delta_threat_suppression"]["layer0"] == "arm_unscoreable"
+
+
+def test_a_missing_unit_stops_the_report(tmp_path, monkeypatch):
+    """A population match without a result must not yield a corpus verdict over the rest: the report waits for every
+    unit, and a failed unit stops the run before it."""
+    from tests.scripts._stage_harness import StageIncompleteError
+
+    def measure(item, rng_seed, ghost_model=None):
+        if item[1] == "101":
+            raise RuntimeError("a match that fails")
+        return _full_shard(300, game=int(item[1])), {}
+
+    with pytest.raises(StageIncompleteError, match="matches"):
+        _run_pipeline(tmp_path, monkeypatch, measure)
+    assert not (tmp_path / "out").exists()
+
+
+# ----------------------------------------------------------------- the research drivers: the models as a declared input
+def test_build_tf19_reads_the_declared_model_not_the_bundled_one(tmp_path, monkeypatch):
+    import pytest
+
+    import scripts.build_tf19_instrument_responsiveness as drv
+    from silly_kicks.tracking import GhostGkModel
+
+    seen = []
+    monkeypatch.setattr(GhostGkModel, "load", classmethod(lambda cls, path, **kw: seen.append(path) or "G"))
+    root = tmp_path / "models"
+    (root / "ghost_default").mkdir(parents=True)
+    (root / "ghost_default" / "metadata.json").write_text("m", encoding="utf-8")
+    params = {"models": str(root), "models_from": None, "research_rerun": True}
+    model, dirs = drv._ghost_model(params)
+    assert model == "G" and seen == [root / "ghost_default"]
+    assert [(r["model"], r["file"]) for r in drv.input_contract(dirs)["models"]] == [("ghost_default", "metadata.json")]
+    # without a re-run: the bundled default ghost, as `build_ghost_frames(model=None)` resolves it (unchanged)
+    assert drv._ghost_model({"models": None, "models_from": None, "research_rerun": False})[0] is None
+    assert drv.input_contract()["models"] == ["silly_kicks.tracking._ghost_gk.GhostGkModel"]
+    with pytest.raises(SystemExit, match="re-run"):
+        drv._ghost_model({"models": None, "models_from": None, "research_rerun": True})

@@ -1,0 +1,18 @@
+{
+  "auc": 0.513888888888889,
+  "ece": 8.017549371475141e-05,
+  "brier": 0.22193522514651007,
+  "base_rate": 0.6666666666666666,
+  "n_oof": 36,
+  "n_pass_rows": 36,
+  "n_matches": 2,
+  "providers": "pining:gradientsports",
+  "training_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "generation": "b7e92d4171a3a8ac",
+  "n_attempted": 2,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0
+}

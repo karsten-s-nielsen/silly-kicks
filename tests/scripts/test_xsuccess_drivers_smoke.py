@@ -11,16 +11,12 @@ def _src(name: str) -> str:
     return (_SCRIPTS / f"{name}.py").read_text(encoding="utf-8")
 
 
-def test_train_is_a_pipeline_and_evolve_has_a_parser_and_provenance():
-    # train_xsuccess is an ADR-128 pipeline (HFU spec 15.5a): its CLI and clean-tree guard are `_stages.main`'s.
-    t = _src("train_xsuccess")
-    assert "PIPELINE = Pipeline(" in t and "raise SystemExit(main(PIPELINE))" in t
-    # a real argparse parser -> `--help` is safe (parserless scripts run main() on --help, memory).
-    for name in ("evolve_xsuccess_features",):
+def test_train_and_evolve_are_pipelines():
+    # Both are ADR-128 pipelines (train: HFU spec 15.5a; evolve: refit 4.144.0, the HF move): their CLI, clean-tree
+    # guard and per-match units are `_stages.main`'s.
+    for name in ("train_xsuccess", "evolve_xsuccess_features"):
         s = _src(name)
-        assert "add_argument" in s, f"{name}: no argparse parser"
-        assert "require_clean_tree" in s, f"{name}: no clean-tree guard"
-        assert "for_each" in s, f"{name}: not adopting the _driver corpus seam (ADR-052)"
+        assert "PIPELINE = Pipeline(" in s and "raise SystemExit(main(PIPELINE))" in s, name
         assert "rev-parse" not in s, f"{name}: shells out to git rev-parse"
 
 
@@ -31,7 +27,7 @@ def test_train_and_evolve_are_public_corpus_gated_by_the_open_data_loader():
     # convention; `assert_public_corpus` is a pining-corpus visibility check, circular for open data).
     # The invariant restored here: the trainer loads ONLY open data and NEVER the pining loader,
     # so a bundled artifact cannot train on non-redistributable data.
-    sources = {"train_xsuccess": "_open_data_stages", "evolve_xsuccess_features": "open_data_source"}
+    sources = {"train_xsuccess": "_open_data_stages", "evolve_xsuccess_features": "_open_data_stages"}
     for name, source in sources.items():
         s = _src(name)
         assert source in s, f"{name}: not sourced from the public open-data loader"
@@ -113,8 +109,8 @@ def test_xsuccess_metrics_records_the_open_data_identity(tmp_path, monkeypatch):
 
 
 def test_hpo_stage_plans_the_long_job_limit_and_the_fold_pool(tmp_path):
-    """HFU spec 15.7: the real xsuccess plan gives ``hpo`` 14,400 s and a 5-wide InnerPool (``_job_spec`` reads
-    ``timeout_s`` from this record, ``test_job_spec_takes_a_stage_timeout_from_the_real_plan``)."""
+    """The real xsuccess plan gives ``hpo`` its 59,293 s limit (refit spec 8 f) and a 5-wide InnerPool
+    (``_job_spec`` reads ``timeout_s`` from this record, ``test_job_spec_takes_a_stage_timeout_from_the_real_plan``)."""
     import scripts.train_xsuccess as T
     from scripts._stages import LocalStore, make_context, plan
     from tests.scripts._stage_harness import PROV, params_from_args
@@ -122,7 +118,7 @@ def test_hpo_stage_plans_the_long_job_limit_and_the_fold_pool(tmp_path):
     ctx = make_context(T.PIPELINE, params_from_args(T.PIPELINE, []), PROV, store=LocalStore(tmp_path), data_root=None)
     rec = {r["name"]: r for r in plan(ctx)["stages"]}
     assert {k: rec["hpo"][k] for k in ("timeout_s", "inner_parallel", "inner_width")} == {
-        "timeout_s": 14400,
+        "timeout_s": 59293,
         "inner_parallel": True,
         "inner_width": 5,
     }

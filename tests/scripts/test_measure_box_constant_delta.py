@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from scripts.measure_box_constant_delta import classify_flips, frame_parquets
+from scripts.measure_box_constant_delta import classify_flips
 
 _ZERO = {
     "n_flipped": 0,
@@ -78,87 +78,84 @@ def test_the_buckets_partition_flipped_over_a_large_random_sample():
     assert out["n_flipped"] > 0, "sample produced no flips; the attribution is untested here"
 
 
-def _write(path, cols):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(cols).to_parquet(path)
+# ---- the ADR-128 pipeline (refit 4.144.0: the HF move) -------------------------------------------------
+#
+# The folder-layout tests of `frame_parquets` left with it: the pipeline reads the staged corpus through
+# `_driver_sources.staged_source`, whose refs name each unit's frames, actions and home-team files.
+
+MODULE = "scripts.measure_box_constant_delta"
 
 
-def test_sidecar_directories_are_excluded_from_the_frame_glob(tmp_path):
-    """REGRESSION, measured on the real 179-match pass. The bare `**/*.parquet` fallback was safe
-    only while frames were the only parquet under `--out`. Once `materialize_tc3_frames` began
-    emitting `_actions/<key>.parquet` for the trainer, this driver swept them up and died on
-    `ArrowInvalid: No match for FieldRef.Name(x)` -- SPADL actions carry `start_x`, never `x`."""
-    _write(tmp_path / "shards" / "abc123" / "skillcorner__1.parquet", {"x": [1.0], "y": [2.0]})
-    _write(tmp_path / "_actions" / "skillcorner__1.parquet", {"start_x": [1.0], "action_id": [7]})
-    found = frame_parquets(tmp_path)
-    assert [p.name for p in found] == ["skillcorner__1.parquet"]
-    assert all("_actions" not in p.parts for p in found)
+def _run_toy(tmp_path):
+    from scripts import measure_box_constant_delta as M
+    from scripts._toy_corpora import TOY_PARAMS, build_toy_for
+    from tests.scripts._stage_harness import export, run_in_process
+
+    data = build_toy_for(MODULE, tmp_path / "data")
+    ctx = run_in_process(M.PIPELINE, list(TOY_PARAMS[MODULE]), store=tmp_path / "store", data_root=data)
+    return export(ctx, tmp_path / "out")
 
 
-def test_the_exclusion_does_not_swallow_real_shards(tmp_path):
-    """Non-vacuity partner: the same layout WITHOUT a sidecar must still find every shard, so the
-    test above is passing because `_actions` was excluded and not because the glob found nothing."""
-    _write(tmp_path / "shards" / "abc123" / "skillcorner__1.parquet", {"x": [1.0], "y": [2.0]})
-    _write(tmp_path / "shards" / "abc123" / "gradientsports__2.parquet", {"x": [3.0], "y": [4.0]})
-    assert len(frame_parquets(tmp_path)) == 2
-
-
-def test_the_tc3_tree_layout_still_wins_when_present(tmp_path):
-    """`{provider}/{id}/frames.parquet` is the established layout and takes precedence, so a corpus
-    written by `_loader_pining_to_cache.py` is read by its NAME rather than by the fallback."""
-    _write(tmp_path / "skillcorner" / "1" / "frames.parquet", {"x": [1.0], "y": [2.0]})
-    _write(tmp_path / "_actions" / "1.parquet", {"start_x": [1.0]})
-    assert [p.name for p in frame_parquets(tmp_path)] == ["frames.parquet"]
-
-
-def test_main_emits_the_training_flip_decision_inputs(tmp_path, monkeypatch):
-    """End-to-end `main()`: builds a tc3-shaped cache and asserts the Phase-B fields land in
-    metrics.json. Nothing else exercises `main()`, which is exactly how the last defect there
-    (`prov.commit` on a dict) reached a corpus pass before it was caught."""
+def test_the_pipeline_emits_the_training_flip_decision_inputs(tmp_path):
+    """End to end over the staged toy: the Phase-B fields land in metrics.json, and the per-match table beside it
+    holds one row per match."""
     import json
-    import sys
 
-    from scripts.measure_box_constant_delta import main
-    from silly_kicks.spadl import config as spc
-    from tests.tracking.test_ghost_gk import _make_ghost_gk_frames
-
-    cache = tmp_path / "cache"
-    (cache / "shards" / "tok").mkdir(parents=True)
-    (cache / "_actions").mkdir()
-    (cache / "_home").mkdir()
-    frames = pd.concat(
-        [_make_ghost_gk_frames(frame_id=1, timestamp=1.0), _make_ghost_gk_frames(frame_id=2, timestamp=2.0)],
-        ignore_index=True,
-    )
-    frames.loc[frames["player_id"] == "a10", ["x", "y"]] = [-1.0, 34.0]  # a behind-line attacker
-    frames.to_parquet(cache / "shards" / "tok" / "skillcorner__100.parquet")
-    pd.DataFrame(
-        {
-            "game_id": ["100"],
-            "period_id": [1],
-            "team_id": [2],
-            "time_seconds": [1.0],
-            "type_id": [spc.actiontype_id["cross"]],
-            "result_id": [spc.result_id["success"]],
-        }
-    ).to_parquet(cache / "_actions" / "skillcorner__100.parquet")
-    (cache / "_home" / "skillcorner__100.json").write_text(json.dumps({"home_team_id": 1}))
-
-    out = tmp_path / "out"
-    monkeypatch.setattr(
-        sys, "argv", ["measure_box_constant_delta.py", "--data-dir", str(cache), "--out", str(out), "--allow-dirty"]
-    )
-    main()
-
-    metrics = json.loads((out / "metrics.json").read_text())
-    assert "training_flip" in metrics
+    out = _run_toy(tmp_path)
+    assert sorted(f.name for f in out.iterdir()) == ["box_constant_delta.parquet", "metrics.json"]
+    metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
     ghost = metrics["training_flip"]["ghost"]
-    assert ghost["n_examples"] > 0
-    assert ghost["n_behind_line"] == 2  # a10 behind-line in the 2 home-GK examples
-    assert ghost["changed_fraction"] > 0.0
+    assert ghost["n_matches"] == 3 and ghost["n_examples"] > 0
+    assert ghost["n_behind_line"] > 0 and ghost["changed_fraction"] > 0.0  # the toy's behind-line attacker
+    xcross = metrics["training_flip"]["xcross"]
+    assert xcross["n_matches"] == 3 and xcross["n_examples"] > 0  # the cross scenes of the third match
+    assert xcross["n_behind_line"] > 0  # its attacker behind the goal line
+    assert metrics["n_behind_line"] > 0 and metrics["n_rows"] > 0  # the geometry counts
     assert metrics["off_pitch_margin_m"] == 2.0
-    # main() stamps the REAL git state, not a fixed value: `--allow-dirty` PERMITS a dirty tree, it
-    # does not fabricate dirtiness. The value tracks the live checkout (clean on CI -> False, dirty in
-    # dev -> True), so assert the field is stamped as a bool rather than a tree-state-dependent value.
-    assert isinstance(metrics["run_tree_dirty"], bool)
-    assert metrics["run_commit"]  # provenance stamped (real SHA on a clean tree, "unknown" only if git absent)
+    assert (metrics["n_attempted"], metrics["n_failed"], metrics["n_excluded"]) == (3, 0, 0)
+    assert isinstance(metrics["run_tree_dirty"], bool) and metrics["run_commit"]
+
+    table = pd.read_parquet(out / "box_constant_delta.parquet")
+    assert table["match_key"].tolist() == [f"gradientsports__{g}" for g in (201, 202, 203)]  # the unit stems
+    assert int(table["ghost__n_behind_line"].sum()) == ghost["n_behind_line"]
+
+
+def test_only_the_match_with_a_behind_line_attacker_changes(tmp_path):
+    """Non-vacuity both ways: the second toy match has no point behind the line and changes nothing."""
+    table = pd.read_parquet(_run_toy(tmp_path) / "box_constant_delta.parquet").set_index("match_key")
+    changed = table["ghost__n_changed"].to_dict()
+    assert changed["gradientsports__201"] > 0
+    assert changed["gradientsports__202"] == 0
+    assert table.loc["gradientsports__202", "geom_n_behind_line"] == 0
+
+
+def test_a_failed_match_is_counted_and_the_rest_are_measured(tmp_path, monkeypatch):
+    """As the legacy `for_each` pass did: a match that fails is recorded (``n_failed``), the others still measure."""
+    import json
+
+    from scripts import measure_box_constant_delta as M
+
+    real = M.measure_match
+
+    def flaky(match_key, *args, **kwargs):
+        if match_key == "gradientsports__202":
+            raise ValueError("planted failure")
+        return real(match_key, *args, **kwargs)
+
+    monkeypatch.setattr(M, "measure_match", flaky)
+    out = _run_toy(tmp_path)
+    metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+    assert (metrics["n_attempted"], metrics["n_failed"]) == (3, 1)
+    table = pd.read_parquet(out / "box_constant_delta.parquet")
+    assert table["match_key"].tolist() == ["gradientsports__201", "gradientsports__203"]
+
+
+def test_measure_match_needs_no_actions_for_the_ghost_leg():
+    """A unit without actions still measures the ghost leg; the cross leg records that it was absent."""
+    from scripts._toy_corpora import ghost_gk_frames
+    from scripts.measure_box_constant_delta import measure_match
+
+    frames = pd.concat([ghost_gk_frames(frame_id=k, timestamp=float(k)) for k in (1, 2)], ignore_index=True)
+    row = measure_match("m", frames, None, 1).iloc[0]
+    assert row["match_key"] == "m" and row["ghost__present"] == 1 and row["xcross__present"] == 0
+    assert row["xcross__n_examples"] == 0

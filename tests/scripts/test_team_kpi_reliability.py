@@ -8,7 +8,6 @@ import pytest
 
 from scripts._sb_open_data import assert_statsbomb_open_data_mode
 from scripts.validate_team_kpi_reliability import (
-    _load_wyscout_pappalardo_matches,
     _shape_pappalardo_event,
     aggregate_possession_ground_truth,
     compare_providers,
@@ -155,14 +154,100 @@ def test_assert_statsbomb_open_data_mode_fails_closed_on_credentials(monkeypatch
         assert_statsbomb_open_data_mode()
 
 
-def test_wyscout_reader_rejects_non_public_competition(tmp_path):
-    # a --wyscout-dir file naming a competition outside the public Pappalardo set fails closed.
-    (tmp_path / "events_PrivateLeague.json").write_text("[]", encoding="utf-8")
+def test_wyscout_refs_reject_a_non_public_competition(tmp_path):
+    # a snapshot file naming a competition outside the public Pappalardo set fails closed.
+    from scripts.validate_team_kpi_reliability import wyscout_refs
+
+    (tmp_path / "matches_PrivateLeague.json").write_text("[]", encoding="utf-8")
     with pytest.raises(SystemExit, match="public-only"):
-        list(_load_wyscout_pappalardo_matches(str(tmp_path)))
+        wyscout_refs(tmp_path)
 
 
-def test_wyscout_reader_accepts_public_competition(tmp_path):
-    # a public Pappalardo competition passes the guard (no matching matches file -> skipped, no raise).
-    (tmp_path / "events_England.json").write_text("[]", encoding="utf-8")
-    assert list(_load_wyscout_pappalardo_matches(str(tmp_path))) == []
+def test_wyscout_refs_are_one_unit_per_public_competition(tmp_path):
+    from scripts._toy_corpora import PAPPALARDO_TOY_TEAMS, build_pappalardo
+    from scripts.validate_team_kpi_reliability import wyscout_refs
+
+    build_pappalardo(tmp_path)
+    refs = wyscout_refs(tmp_path)
+    assert [r.key for r in refs] == [("wyscout", "England"), ("wyscout", "Italy")]
+    assert refs[0].files == ("events_England.json", "matches_England.json")
+    n = {c: len(t) * (len(t) - 1) // 2 for c, t in PAPPALARDO_TOY_TEAMS.items()}
+    assert [len(r.match_ids) for r in refs] == [n["England"], n["Italy"]]
+    # the global cap and the pin select matches in competition order, then match order
+    capped = wyscout_refs(tmp_path, max_matches=n["England"] + 2)
+    assert [len(r.match_ids) for r in capped] == [n["England"], 2]
+    pinned = wyscout_refs(tmp_path, match_ids=[refs[1].match_ids[0]])
+    assert [r.key for r in pinned] == [("wyscout", "Italy")] and len(pinned[0].match_ids) == 1
+
+
+def test_wyscout_competition_actions_convert_each_kept_match(tmp_path):
+    import json
+
+    from scripts._toy_corpora import build_pappalardo
+    from scripts.validate_team_kpi_reliability import wyscout_competition_actions
+
+    build_pappalardo(tmp_path)
+    events = json.loads((tmp_path / "events_Italy.json").read_text(encoding="utf-8"))
+    matches = json.loads((tmp_path / "matches_Italy.json").read_text(encoding="utf-8"))
+    keep = [str(m["wyId"]) for m in matches][:2]
+    out = list(wyscout_competition_actions(events, matches, keep=keep))
+    assert [mid for mid, _ in out] == keep
+    assert all(len(a) and set(a["game_id"].astype(str)) == {mid} for mid, a in out)
+
+
+def _kpi_run(tmp_path, params, *, open_data=False):
+    """The pipeline on the module's toy (the Pappalardo snapshot ``toywys`` and the open-data tree); the StatsBomb
+    leg serves the open-data tree itself (the module is not an open-data-only toy)."""
+    import contextlib
+    import json
+
+    from scripts import validate_team_kpi_reliability as K
+    from scripts._toy_corpora import _OPEN_DATA_DIR, build_toy_for, serve_open_data
+    from tests.scripts._stage_harness import export, run_in_process
+
+    data = build_toy_for(K.PIPELINE.module, tmp_path / "data")
+    with contextlib.ExitStack() as stack:
+        mp = stack.enter_context(pytest.MonkeyPatch.context())
+        if open_data:
+            mp.setenv("SILLY_KICKS_OPEN_DATA_BASE", stack.enter_context(serve_open_data(data / _OPEN_DATA_DIR)))
+        ctx = run_in_process(K.PIPELINE, params, store=tmp_path / "s", data_root=data)
+        out = export(ctx, tmp_path / "out")
+    return json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+
+
+def test_the_wyscout_leg_pipeline(tmp_path):
+    m = _kpi_run(tmp_path, ["--provider", "wyscout", "--dataset", "toywys"])
+    assert m["input_contract"]["provider"] == "wyscout"
+    assert m["verdicts"]["reliability"]["n_matches"] == 21 and m["verdicts"]["reliability"]["n_teams"] == 10
+    assert m["run_commit"]
+
+
+def test_the_statsbomb_leg_pipeline(tmp_path):
+    pytest.importorskip("statsbombpy")
+    from tests._statsbombpy_guard import preserved_open_data_paths
+
+    with preserved_open_data_paths():
+        m = _kpi_run(tmp_path, ["--provider", "statsbomb"], open_data=True)
+    assert m["input_contract"]["provider"] == "statsbomb" and m["verdicts"]["reliability"]["n_matches"] > 0
+
+
+def test_compare_joins_two_provider_reports_locally(tmp_path):
+    import json
+
+    from scripts.validate_team_kpi_reliability import compare_main
+
+    for prov, icc in (("statsbomb", 0.5), ("wyscout", 0.55)):
+        (tmp_path / prov).mkdir()
+        (tmp_path / prov / "metrics.json").write_text(
+            json.dumps(
+                {
+                    "input_contract": {"provider": prov},
+                    "verdicts": {"reliability": {"per_kpi": {"ppda": {"icc": icc, "split_half_r": 0.6}}}},
+                }
+            ),
+            encoding="utf-8",
+        )
+    a, b = (str(tmp_path / p / "metrics.json") for p in ("statsbomb", "wyscout"))
+    assert compare_main(["--compare", a, b, "--out", str(tmp_path / "cmp"), "--allow-dirty"]) == 0
+    doc = json.loads((tmp_path / "cmp" / "comparison.json").read_text(encoding="utf-8"))
+    assert "ppda" in json.dumps(doc["comparison"])

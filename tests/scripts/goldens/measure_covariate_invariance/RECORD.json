@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--baseline-tree",
+    "{data}/baseline",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.measure_covariate_invariance",
+  "entry_point_sha256": "1661ae3f0dc8f683c1efa94c55681d09153eea6d24bc43c2f43c820c5c8e8062",
+  "files": {
+    "metrics.json": "69afeb842c5b9466703fe2dbfc03519ea00d613ba6b76a94c9167b5c93d417f5"
+  },
+  "fixture": "measure_covariate_invariance",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "the entry point as this refit left it before its conversion: the main of made_from_tree plus the O40-O46 change (`_observed_recipe`: every provider read as observed, main's rule, wherever an extractor takes the recipe)",
+  "pipeline_names": {}
+}

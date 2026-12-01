@@ -1,0 +1,3 @@
+eq block bytes at stock query_block=64: 0.0 GB
+peak GB before 0.35
+STOCK _leaf_match_weights 64 queries: 0.0s  peak GB 0.35  W 0.00GB

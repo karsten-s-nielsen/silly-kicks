@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--cohort-cache",
+    "{data}/cache",
+    "--out",
+    "{out}/gate.json",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_xtgk_possession_value",
+  "entry_point_sha256": "f148678521bd7af2a5625026b831fbcadd395e5ecd4e330d22931d7d6abd40be",
+  "files": {
+    "gate.json": "7d1bb2dd172ce4ad3f18b8dc0471c869ea1dbff5c50adbcdb9ffaa52a929edf6"
+  },
+  "fixture": "validate_xtgk_possession_value",
+  "golden_names": {},
+  "made_from_tree": "2ab4d474e32dc9babc071678a3ab01d8a1d47bd2",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

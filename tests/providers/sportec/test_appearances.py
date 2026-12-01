@@ -208,15 +208,23 @@ def test_emergency_keeper_id_carried_in_flag_column() -> None:
 # --- e2e: real public IDSSE match through the pining loader --------------------------------------
 
 
-@pytest.mark.e2e
-def test_idsse_real_match_happy_path() -> None:
+def _idsse_appearances(match_id: str, meta_path, events_path):
+    from silly_kicks.providers.sportec.parse import parse_dfl_events, parse_dfl_match_info
+
+    bare_id = match_id.removeprefix("DFL-MAT-")
+    mi = parse_dfl_match_info(str(meta_path))
+    events_bronze = parse_dfl_events(str(events_path), match_info=mi, match_id=bare_id)
+    return extract_keeper_appearances(mi, events_bronze, game_id=match_id)
+
+
+def _idsse_appearances_via_pining():
+    """The appearances of the first listed public IDSSE match, downloaded through pining."""
     import importlib.util
 
     spec = importlib.util.find_spec("scripts._loader_pining")
     if spec is None:  # scripts/ not importable in this layout
         pytest.skip("scripts._loader_pining not importable")
     from scripts import _loader_pining as lp
-    from silly_kicks.providers.sportec.parse import parse_dfl_events, parse_dfl_match_info
 
     token = lp._resolve_token(None)
     base = lp._base_url()
@@ -242,11 +250,19 @@ def test_idsse_real_match_happy_path() -> None:
         except Exception as exc:  # transient S3/redirect blip -> skip, not fail
             pytest.skip(f"pining IDSSE download unreachable: {type(exc).__name__}")
 
-        bare_id = match_id.removeprefix("DFL-MAT-")
-        mi = parse_dfl_match_info(str(meta_path))
-        events_bronze = parse_dfl_events(str(events_path), match_info=mi, match_id=bare_id)
+        return _idsse_appearances(match_id, meta_path, events_path)
 
-    ap = extract_keeper_appearances(mi, events_bronze, game_id=match_id)
+
+@pytest.mark.e2e
+def test_idsse_real_match_happy_path() -> None:
+    from tests._staged_source import raw_files
+
+    staged = raw_files("idsse", roles=("metadata", "events"))  # owner ruling 72: the staged raw files
+    if staged is not None:
+        match_id, paths = staged
+        ap = _idsse_appearances(match_id, paths["metadata"], paths["events"])
+    else:
+        ap = _idsse_appearances_via_pining()
     validate_keeper_appearances(ap)  # validates on the real bronze shape
 
     # The 7 public IDSSE matches have no GK sub -> exactly one starting-keeper interval per team-period,

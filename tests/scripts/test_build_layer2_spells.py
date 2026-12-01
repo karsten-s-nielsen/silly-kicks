@@ -1,4 +1,10 @@
-"""TF-19 sign-off package: the Layer 2 spells pass feeding the ATT power leg."""
+"""TF-19 sign-off package: the Layer 2 spells pass feeding the ATT power leg.
+
+Since refit 4.144.0 it is an ADR-128 pipeline over the staged tracking corpus: one unit per match, then the
+report unit (the spells table and the corpus manifest, aggregated by `_aggregate_manifests`). The executor shards
+and resumes the units, so the DGX partition flags (`--match-ids-json` slices, `--reduce-only`, `--list-matches`) and
+their per-worker manifests are gone; what they protected -- each match counted once, a resume that recomputes
+nothing -- is pinned below on the pipeline."""
 
 from __future__ import annotations
 
@@ -41,146 +47,67 @@ def test_a_ZERO_prevalence_corpus_reports_0_not_None(tmp_path):
     assert got["n_spells"] == 500
 
 
-def test_out_is_required_unless_listing_matches(monkeypatch, capsys):
-    """`--list-matches` writes no artifact, so it is the one mode exempt from --out AND from the
-    clean-tree requirement. Every other invocation must name where the shards go."""
-    monkeypatch.setattr("sys.argv", ["build_layer2_spells.py"])
-    with pytest.raises(SystemExit) as e:
-        mod.main()
-    assert "--out is required" in str(e.value)
-
-
-def _install_spells_corpus(monkeypatch, keys=(("gradientsports", "m1"),), *, fail=(), exclude=None):
-    """Point the driver's loader seam at a fake corpus (spec section 4.5: refs + load_match)."""
+def _stub_spells(monkeypatch, calls: list[str]):
+    """The spell builder and its confounder join replaced by a two-spell stub (one treated); every load is
+    recorded in ``calls``."""
     import pandas as pd
-    from _fake_corpus import SpyLoader, install_fake_corpus, make_loaded, make_ref
 
-    import scripts._loader_pining as loader
-
-    spells = pd.DataFrame({"Z": [0, 1], "r": [1.0, 2.0], "theta": [0.1, 0.2]})
-    refs = [make_ref(p, m) for p, m in keys]
-    served = {(p, m): make_loaded(p, m, home_team_id="5") for p, m in keys}
-    spy = SpyLoader(served, fail=fail, exclude=exclude)
-    install_fake_corpus(monkeypatch, loader, refs=refs, loader=spy)
-
+    import scripts._driver_sources as sources
     import silly_kicks.causal as causal
     import silly_kicks.causal._confounders as conf
 
+    spells = pd.DataFrame({"Z": [0, 1], "r": [1.0, 2.0], "theta": [0.1, 0.2]})
+    real_load = sources.staged_load
+
+    def load(*a, **k):
+        calls.append("load")
+        return real_load(*a, **k)
+
+    monkeypatch.setattr(sources, "staged_load", load)
     monkeypatch.setattr(causal, "build_opportunities", lambda *a, **k: spells.copy())
     monkeypatch.setattr(causal, "layer2_config", lambda *a, **k: object())
     monkeypatch.setattr(conf, "join_layer2_confounders", lambda sp, **k: sp)
-    return spy
 
 
-def test_main_walks_a_match_end_to_end_and_writes_its_shard(tmp_path, monkeypatch):
-    """Executes the real control flow with the refs+load_match seam (spec section 4.5).
+def _run(tmp_path, n_games: int = 1):
+    """The pipeline in process on ``n_games`` staged Gradient Sports matches (the corpus built once)."""
+    from scripts._toy_corpora import build_flat_corpus, stage_homes
+    from tests.scripts._stage_harness import export, run_in_process
 
-    This exists because a refactor moved the per-match shard write onto a `tag` bound AFTER the
-    loop -- a NameError on the first match, invisible to compile checks, to lint, and to every
-    unit test of the helpers. Only running `main()` catches that shape.
-    """
-    import sys
-
-    _install_spells_corpus(monkeypatch)
-    monkeypatch.setattr(mod, "_aggregate_manifests", lambda dest: {"n_matches": 1, "n_spells": 2, "n_treated": 1})
-    monkeypatch.setattr(sys, "argv", ["build_layer2_spells.py", "--out", str(tmp_path), "--allow-dirty"])
-
-    mod.main()
-
-    # `rglob`, not a hard-coded path: since the `_driver` migration the shard lives inside a
-    # GENERATION directory (`shards/<token>/…`) whose name is a digest of the declared inputs.
-    shards = list((tmp_path / "shards").rglob("gradientsports__m1.parquet"))
-    assert shards, "the per-match shard was never written"
-    assert (tmp_path / "layer2_spells.parquet").is_file()
-    assert not list(tmp_path.glob("**/*.tmp*")), "atomic temp file left behind"
+    data = tmp_path / "data"
+    if not data.exists():
+        stage_homes(build_flat_corpus(data / "tc", n_games=n_games, providers=("gradientsports",), n_frames=4))
+    ctx = run_in_process(mod.PIPELINE, ["--dataset", "tc"], store=tmp_path / "store", data_root=data)
+    return export(ctx, tmp_path / "out")
 
 
-def test_resume_does_not_reload_a_finished_match(tmp_path, monkeypatch):
-    """resume-before-load (spec section 4.3): a match whose shard exists is never handed to `load`."""
-    import sys
+def test_the_pipeline_walks_a_match_end_to_end_and_writes_its_table(tmp_path, monkeypatch):
+    """Executes the real control flow: unit work, counters, the report's corpus aggregate and both files.
 
-    spy = _install_spells_corpus(monkeypatch)
-    monkeypatch.setattr(mod, "_aggregate_manifests", lambda dest: {"n_matches": 1, "n_spells": 2, "n_treated": 1})
-    monkeypatch.setattr(sys, "argv", ["build_layer2_spells.py", "--out", str(tmp_path), "--allow-dirty"])
+    This exists because a refactor once moved the per-match shard write onto a `tag` bound AFTER the
+    loop -- a NameError on the first match, invisible to compile checks, to lint, and to every unit
+    test of the helpers. Only running the whole pipeline catches that shape."""
+    import pandas as pd
 
-    mod.main()
-    n_after_first = len(spy.calls)
-    assert n_after_first == 1
-    mod.main()
-    assert len(spy.calls) == n_after_first, "resume re-loaded a match whose shard already existed"
-
-
-# The ASCII contract for this driver is enforced at SOURCE level (stricter than docstrings alone)
-# by the derived gate in test_build_gkdv_arm_values.py, which also asserts this module is NOT on the
-# pre-existing-debt list. Duplicating a weaker check here would just be a second thing to maintain.
-
-
-def _spells_run(monkeypatch, tmp_path, out, keys, *extra):
-    """One driver invocation over ``keys`` with its own --match-ids-json slice (named by the first key)."""
-    import sys
-
-    _install_spells_corpus(monkeypatch, keys=keys)
-    slice_json = tmp_path / f"{extra[0] if extra else 'w'}_{'_'.join(m for _p, m in keys)}.json"
-    ids: dict = {}
-    for p, m in keys:
-        ids.setdefault(p, []).append(m)
-    slice_json.write_text(json.dumps(ids), encoding="utf-8")
-    argv = ["build_layer2_spells.py", "--out", str(out), "--match-ids-json", str(slice_json), "--allow-dirty"]
-    monkeypatch.setattr(sys, "argv", argv + [a for a in extra if a.startswith("--")])
-    mod.main()
-    return slice_json.stem
-
-
-_GS = (("gradientsports", "m1"), ("gradientsports", "m2"))
-
-
-def test_a_worker_manifest_records_the_keys_it_covered(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    tag = _spells_run(monkeypatch, tmp_path, out, _GS[:1])
-    manifest = json.loads((out / f"manifest_{tag}.json").read_text(encoding="utf-8"))
-    assert manifest["partition_keys"] == ["gradientsports__m1"]
-
-
-def test_reduce_only_after_two_workers_counts_each_match_ONCE(tmp_path, monkeypatch):
-    """MEASURED (combined-cycle Phase B): a counting full-population pass over two finished workers
-    reported ``n_matches: 128`` for a 64-match corpus. --reduce-only writes no manifest and takes its
-    counts from the population pass alone, so every match is counted exactly once."""
-    out = tmp_path / "out"
-    _spells_run(monkeypatch, tmp_path, out, _GS[:1])
-    _spells_run(monkeypatch, tmp_path, out, _GS[1:])
-    n_manifests = len(list(out.glob("manifest_*.json")))
-    tag = _spells_run(monkeypatch, tmp_path, out, _GS, "pop", "--reduce-only")
-    assert not (out / f"manifest_{tag}.json").exists(), "a reduce writes no per-worker manifest"
-    assert len(list(out.glob("manifest_*.json"))) == n_manifests == 2
+    _stub_spells(monkeypatch, [])
+    out = _run(tmp_path)
+    table = pd.read_parquet(out / "layer2_spells.parquet")
+    assert len(table) == 2 and set(table["provider"]) == {"gradientsports"}
     corpus = json.loads((out / "layer2_spells_manifest.json").read_text(encoding="utf-8"))
-    assert corpus["n_matches"] == 2 and corpus["n_spells"] == 4 and corpus["n_treated"] == 2
-    assert corpus["reduce_mode"] == "driver-reduce-only"
-    assert corpus["population_size"] == 2
-    assert corpus["commit_consistent"] is True
-    assert "partition_keys" not in corpus
+    assert (corpus["n_matches"], corpus["n_spells"], corpus["n_treated"]) == (1, 2, 1)
+    assert corpus["spells_path"] == "layer2_spells.parquet" and corpus["n_rows_written"] == 2
 
 
-def test_reduce_only_refuses_an_incomplete_population(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    _spells_run(monkeypatch, tmp_path, out, _GS[:1])
-    with pytest.raises(SystemExit, match="1 of 2 population matches have no shard"):
-        _spells_run(monkeypatch, tmp_path, out, _GS, "pop", "--reduce-only")
-
-
-def test_reduce_only_needs_the_population(tmp_path, monkeypatch, capsys):
-    import sys
-
-    monkeypatch.setattr(sys, "argv", ["build_layer2_spells.py", "--out", str(tmp_path), "--reduce-only"])
-    with pytest.raises(SystemExit):
-        mod.main()
-    assert "--reduce-only needs --match-ids-json" in capsys.readouterr().err
-
-
-def test_a_COUNTING_pass_over_finished_partitions_is_refused(tmp_path, monkeypatch):
-    """The measured double count, reproduced: a full-population pass WITHOUT --reduce-only writes a third
-    manifest covering both workers' keys, and the aggregate refuses rather than report 2x the corpus."""
-    out = tmp_path / "out"
-    _spells_run(monkeypatch, tmp_path, out, _GS[:1])
-    _spells_run(monkeypatch, tmp_path, out, _GS[1:])
-    with pytest.raises(ValueError, match="overlap"):
-        _spells_run(monkeypatch, tmp_path, out, _GS, "pop")
+def test_a_resume_reloads_no_finished_match_and_counts_each_match_ONCE(tmp_path, monkeypatch):
+    """resume-before-load (spec section 4.3): a done unit is never handed to `load` again. And the counts of a
+    resumed run are the corpus once -- MEASURED on the DGX (combined-cycle Phase B): a counting pass over two
+    finished workers reported ``n_matches: 128`` for a 64-match corpus."""
+    calls: list[str] = []
+    _stub_spells(monkeypatch, calls)
+    first = json.loads((_run(tmp_path, n_games=2) / "layer2_spells_manifest.json").read_text(encoding="utf-8"))
+    assert calls == ["load", "load"]
+    second = json.loads((_run(tmp_path, n_games=2) / "layer2_spells_manifest.json").read_text(encoding="utf-8"))
+    assert calls == ["load", "load"], "resume re-loaded a match whose unit was already done"
+    for corpus in (first, second):
+        assert (corpus["n_matches"], corpus["n_spells"], corpus["n_treated"]) == (2, 4, 2)
+        assert corpus["commit_consistent"] is True and corpus["n_counters_unrecorded"] == 0

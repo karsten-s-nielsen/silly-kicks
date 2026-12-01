@@ -164,10 +164,13 @@ def compute_player_influence(
     if len(players) == 0:
         return {}
 
+    # The player ids `players.iterrows()` yielded, without one Series per row (refit spec 5.8b): `iterrows` reads
+    # each row from the frame's `values` array, so the same column of one `to_numpy()` holds the same objects.
+    pid_values = players.to_numpy()[:, players.columns.get_loc("player_id")]
+
     # --- Off-ball xT (from decomposed PC surface) ---
     off_ball_xt_map: dict[int | str, float] = {}
-    for _, row in players.iterrows():
-        pid = row["player_id"]
+    for pid in pid_values:
         try:
             ps = pc.player_surface(pid)  # (ny, nx)
         except ValueError:
@@ -224,8 +227,7 @@ def compute_player_influence(
 
     # --- Assemble result ---
     result: dict[int | str, PlayerInfluence] = {}
-    for _, row in players.iterrows():
-        pid = row["player_id"]
+    for pid in pid_values:
         result[pid] = PlayerInfluence(
             off_ball_xt=off_ball_xt_map.get(pid, 0.0),
             # Tier-2 suppression (ADR-063 PREFERRED D1): the zero-velocity reachable area is a

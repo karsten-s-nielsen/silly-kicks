@@ -10,7 +10,11 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
+from silly_kicks._pandas_compat import masked_to_numpy
+from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.spadl.schema import is_order_only
 
 from . import config as spadlconfig
 from .schema import SPADL_COLUMNS
@@ -726,8 +730,8 @@ def _add_pre_shot_gk_context(
         return sorted_actions
 
     type_id = sorted_actions["type_id"].to_numpy()
-    team_id = sorted_actions["team_id"].to_numpy()
-    player_id = sorted_actions["player_id"].to_numpy()
+    team_id = masked_to_numpy(sorted_actions["team_id"])  # the pandas 2.2 read at the 2.1.1 floor
+    player_id = masked_to_numpy(sorted_actions["player_id"])  # the pandas 2.2 read at the 2.1.1 floor
     time_seconds_arr = sorted_actions["time_seconds"].to_numpy(dtype=np.float64)
     game_id = sorted_actions["game_id"].to_numpy()
     period_id = sorted_actions["period_id"].to_numpy()
@@ -962,7 +966,7 @@ def _compute_possession_boundaries(
 
     game_id = sorted_actions["game_id"].to_numpy()
     period_id = sorted_actions["period_id"].to_numpy()
-    team_id = sorted_actions["team_id"].to_numpy()
+    team_id = masked_to_numpy(sorted_actions["team_id"])  # the pandas 2.2 read at the 2.1.1 floor
     time_seconds = sorted_actions["time_seconds"].to_numpy()
     type_id = sorted_actions["type_id"].to_numpy()
 
@@ -1012,6 +1016,7 @@ def _compute_possession_boundaries(
     # the time window AND same game_id/period_id, suppress both the boundary
     # at i AND the boundary at i+k (the team-flip-back).
     if merge_brief_opposing_actions > 0 and brief_window_seconds > 0:
+        order_only = is_order_only(sorted_actions)
         suppress_at_i = np.zeros(n, dtype=bool)
         suppress_at_k = np.zeros(n, dtype=bool)
         for k in range(1, merge_brief_opposing_actions + 1):
@@ -1033,7 +1038,12 @@ def _compute_possession_boundaries(
             period_at_k[n - k :] = -1
 
             same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
-            within_time = (time_at_k - time_seconds) <= brief_window_seconds
+            # no time test reads an "order_only" row at either end (ADR-135, spec r15 section 4.13): such a pair is
+            # never a brief opposing action, so its boundary stays
+            oo_at_k = np.ones(n, dtype=bool)  # the sentinel rows never match
+            if n > k:
+                oo_at_k[: n - k] = order_only[k:]
+            within_time = ((time_at_k - time_seconds) <= brief_window_seconds) & ~order_only & ~oo_at_k
             team_back = team_at_k == prev_team
             if not one_type:
                 team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()
@@ -1837,6 +1847,17 @@ def _finalize_output(
                 f"These names are already part of the canonical schema; remove them from extra_columns."
             )
 
+    if "time_source" in schema and "time_source" in df.columns:
+        from .schema import TIME_SOURCE_VALUES
+
+        source = df["time_source"]
+        bad = source.isna() | ~source.isin(TIME_SOURCE_VALUES)
+        if bool(bad.any()):
+            raise ValueError(
+                f"_finalize_output: time_source must be one of {TIME_SOURCE_VALUES} on every row; got "
+                f"{sorted(map(str, pd.unique(source[bad])))}"
+            )
+
     cols = [*schema.keys(), *extras]
     result = df[cols].copy()
     for col, dtype in schema.items():
@@ -2034,9 +2055,10 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     Notes
     -----
     - Operates on a single match (all rows must share the same ``game_id``).
-    - Own goals (``result_name == "owngoal"``) are attributed to the acting
-      team in SPADL, so they increment the wrong team's score. This affects
-      ~3-5% of all goals.
+    - Goals follow the library rule (``goal_mask`` / ``owngoal_mask``): a
+      successful shot, penalty or direct free kick, and an own goal of any
+      type, which counts for the other team. A shoot-out row (period 5)
+      changes no state. Team ids match by canonical id (ADR-019).
     - Actions occurring at the exact same ``(period_id, time_seconds)`` as a
       goal see the score AFTER that goal (inclusive boundary).
 
@@ -2050,20 +2072,12 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     """
     df = actions.copy()
 
-    # Resolve goal mask — support both name and ID columns
-    if "type_name" in df.columns and "result_name" in df.columns:
-        goal_mask = (df["type_name"] == "shot") & (df["result_name"] == "success")
-    else:
-        shot_id = spadlconfig.actiontype_id["shot"]
-        success_id = spadlconfig.result_id["success"]
-        goal_mask = (df["type_id"] == shot_id) & (df["result_id"] == success_id)
-
-    # Identify the two teams in the match
-    teams = df["team_id"].dropna().unique()
+    # The two teams, by canonical id (ADR-019): 363, 363.0 and "363" are one team.
+    team_key = canonical_id_series(df["team_id"])
+    teams = team_key.dropna().unique()
     if len(teams) < 2:
         df["game_state"] = "drawing"
         return df
-
     team_a, team_b = teams[0], teams[1]
 
     # Stable sort on (period_id, time_seconds, action_id)
@@ -2072,26 +2086,20 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
         sort_cols.append("action_id")
     df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
 
-    # Recalculate goal_mask after sort (index changed)
-    if "type_name" in df.columns and "result_name" in df.columns:
-        goal_mask = (df["type_name"] == "shot") & (df["result_name"] == "success")
-    else:
-        goal_mask = (df["type_id"] == shot_id) & (df["result_id"] == success_id)
+    # The library goal rule (spadl/_goals.py): a successful shot, penalty or direct free kick, and an own goal of
+    # any type, counted for the other team. A shoot-out row (period 5) changes no state.
+    key = canonical_id_series(df["team_id"])
+    is_a = key.eq(team_a).fillna(False).to_numpy(dtype=bool)  # NA-safe: a NaN team is neither side
+    is_b = key.eq(team_b).fillna(False).to_numpy(dtype=bool)
+    own = owngoal_mask(df).to_numpy(dtype=bool)
+    scored = (goal_mask(df).to_numpy(dtype=bool) | own) & in_match_mask(df)
+    goals_a = np.cumsum(scored & ((is_a & ~own) | (is_b & own)))  # inclusive: the goal action sees its own goal
+    goals_b = np.cumsum(scored & ((is_b & ~own) | (is_a & own)))
 
-    # Cumulative goals scored by each team (inclusive — goal action sees its own goal)
-    goals_a = (goal_mask & (df["team_id"] == team_a)).cumsum()
-    goals_b = (goal_mask & (df["team_id"] == team_b)).cumsum()
-
-    # For each action, compute score differential from acting team's perspective.
-    # NaN team_id rows are neither team → default to "drawing" (ADR-003).
-    acting_is_a = df["team_id"] == team_a
-    acting_is_b = df["team_id"] == team_b
-    known_team = acting_is_a | acting_is_b
-
-    acting_goals = goals_a.where(acting_is_a, goals_b)
-    opponent_goals = goals_b.where(acting_is_a, goals_a)
-
-    diff = acting_goals - opponent_goals
+    # For each action, the score differential from the acting team's perspective.
+    # NaN team_id rows are neither team -> "drawing" (ADR-003).
+    diff = np.where(is_a, goals_a - goals_b, goals_b - goals_a)
+    known_team = is_a | is_b
     df["game_state"] = "drawing"
     df.loc[(diff > 0) & known_team, "game_state"] = "winning"
     df.loc[(diff < 0) & known_team, "game_state"] = "losing"

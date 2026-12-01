@@ -36,6 +36,8 @@ def _raw_row(period, frame, pid, tid, isball, isgk, xc, yc):
         "z": float("nan"),
         "speed_native": float("nan"),
         "ball_state": "alive",
+        "visibility_native": "VISIBLE",  # the raw GS flags (4.144.0); a GS ball carries no confidence
+        "confidence_native": None if isball else "HIGH",
     }
 
 

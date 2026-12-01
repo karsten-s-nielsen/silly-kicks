@@ -56,3 +56,25 @@ The ball-`z` investigation found z is **present (non-NaN) on all tracking provid
 ### Guards (z-provenance)
 
 `test_tracking_schema` 20-col count + `z_source` in key set / category list / `TRACKING_CATEGORICAL_DOMAINS` + the `Z_PROVENANCE` map; per-provider z_source build tests (incl. SkillCorner-estimated); `_cast_to_declared_schema` cast; the category-dtype static-column gate; `feature_glossary` + contact-columns contract + SB360 verdict for `aerial_source`; `validate_z_provenance` unit tests both directions (estimated-signature-declared-measured flagged; measured clean; GS-negatives clean); the is_aerial honest-NaN two-sided test.
+
+## Amendment (4.144.0, PR-S209, refit spec 5.10): the per-row GS z provenance and F3
+
+Status stays **Accepted**.
+
+- **Gradient Sports z provenance is per row** (O18). The GS feed flags each object as detected or not (ADR-069
+  amendment), and an undetected ball's z is the provider's estimate. `Z_PROVENANCE["gradientsports"]` is now the
+  rule `"by_visibility"` (`Z_SOURCE_BY_VISIBILITY`), not a value. `schema.z_source_for(provider, frames)` is the one
+  place the rule lives: a static provider gets its value on every row; a `by_visibility` provider gets `measured`
+  where the row's `visibility` is True and `estimated` where it is False. Every converter calls it. `z_source` stays
+  `category` with the same closed vocabulary; on GS it varies by row, so the "static per match" note (ADR-106) no
+  longer holds for GS.
+- **F3: an overhead call needs a measured z** (O20, O22, O28). `_ball_contact._attribute` calls a ball above
+  `contact_max_z_m` (2.6 m) overhead (not a contact, `<NA>`) only where that row's `z_source` is `measured`. An
+  estimated or absent z cannot veto a contact. The rule applies to every provider by its `z_source`, so SkillCorner
+  (`estimated`) contacts change too; the bundled corner models are refit on the new contacts (O28).
+- **`aerial_source` is kept** (owner ruling, O23): no new `contact_z_source` column and no rename.
+  `first_contact_aerial_source`'s glossary entry names its F3 role.
+- **`is_aerial` honest-NaN is unchanged**: a boolean only where the contact frame's z is measured and finite.
+
+Tests: `tests/tracking/test_ball_contact_f3.py`, `tests/tracking/test_gradientsports_visibility.py`. The readers are
+in `docs/research/finding-g/reader-sweep.md`.

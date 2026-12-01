@@ -15,8 +15,8 @@ draft hand-rolled a corpus loop (which `pd.concat`-ed 727M rows and would have O
 hand-rolled disjoint folds, and invented a "sentinel delta vs margin" ratio to decide whether a
 difference mattered. All three already exist here and are used now:
 
-* `scripts/_driver.py::for_each` (ADR-052) streams the corpus BY CONSTRUCTION, shards per match,
-  resumes after a crash and asserts conservation. The OOM was unreachable through this seam.
+* the ADR-128 stage runner (refit 4.144.0; before it `scripts/_driver.py::for_each`, ADR-052) streams the corpus
+  BY CONSTRUCTION, one unit per match, and resumes after a crash. The OOM is unreachable through it.
 * `calibration._cv.match_cv_splits` gives match-stratified folds -- GroupKFold(5) above 7 matches,
   leave-one-match-out below -- so no match appears in both sides.
 * `calibration._cv.cv_standard_error` is the noise floor: `std(ddof=1)/sqrt(n_folds)`.
@@ -30,21 +30,24 @@ scored and labelled separately.
 carrier-actor objective has no loose-ball negatives, so it presses the radius to the search upper
 bound -- an artifact, not a value to apply (see `_ball_carrier.py` docstring + ADR-060). It is
 removed from the Stage-1 search space; this confirmation scores `beta`/`gamma` only.
+
+An ADR-128 pipeline (refit 4.144.0, the HF move): its inputs are the staged ``tracking_corpus`` and, as declared
+campaign inputs, ONE `calibrate_tracking_defaults` Stage-1 run's ``carrier_best.json`` (the recorded optimum) and
+``stage1_trials.json`` (its completed trials, the neighbours' source). ``invariance`` scores one match per unit
+(prong 1); ``report`` runs prong 2 and writes ``metrics.json`` and ``carrier_selected.json``.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
-import pathlib
 import statistics
+from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
 
-from scripts._driver import for_each
-from scripts._parquet_bytes import read_parquet_file
-from scripts._provenance import git_provenance, objective_id, require_clean_tree
+from scripts._provenance import objective_id
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.calibration import MIN_EFFECT_SIZE
 
 #: Pre-registered in spec D5 BEFORE any corrected-geometry data was scored. A gate whose threshold
@@ -191,13 +194,14 @@ def compare_assignments(factual: pd.Series, reflected: pd.Series, *, count_no_ca
     }
 
 
-def invariance_rows(shard: pathlib.Path, *, points: dict, count_no_carrier_as_agreement: bool) -> pd.DataFrame:
-    """One match's invariance counts, as the tidy frame `for_each` requires.
+def invariance_rows(
+    frames: pd.DataFrame, *, match: str, points: dict, count_no_carrier_as_agreement: bool
+) -> pd.DataFrame:
+    """One match's invariance counts, as a tidy frame.
 
-    This is the `work` callable: it sees ONE match, so the corpus is streamed by construction and
-    the 727M-row concatenation that OOM'd the first draft is unreachable here.
+    This is the unit's work: it sees ONE match, so the corpus is streamed by construction and the 727M-row
+    concatenation that OOM'd the first draft is unreachable here.
     """
-    frames = read_parquet_file(shard)
     require_velocity(frames)
     mirrored = reflect_frames(frames)
     rows = []
@@ -207,18 +211,13 @@ def invariance_rows(shard: pathlib.Path, *, points: dict, count_no_carrier_as_ag
             _carrier_series(mirrored, **point),
             count_no_carrier_as_agreement=count_no_carrier_as_agreement,
         )
-        rows.append({"match": shard.stem, "point": label, **cmp})
+        rows.append({"match": match, "point": label, **cmp})
     return pd.DataFrame.from_records(rows)
 
 
-def build_fold(
-    shards: list[pathlib.Path],
-    *,
-    actions_dir: pathlib.Path,
-    home_teams: pathlib.Path,
-    max_per_provider: int | None = None,
-) -> dict:
-    """`{provider: [(actions, frames, home_team_id)]}` -- the shape `CarrierAccuracyObjective` takes.
+def build_fold(loaded: Iterable[tuple], *, max_per_provider: int | None = None) -> dict:
+    """`{provider: [(actions, frames, home_team_id)]}` -- the shape `CarrierAccuracyObjective` takes -- from
+    ``loaded`` ``(provider, actions, frames, home_team_id)`` units.
 
     A match missing either actions or a home id is SKIPPED and counted, never defaulted: a
     fabricated `home_team_id` would silently mis-orient one match's geometry inside an objective
@@ -228,24 +227,18 @@ def build_fold(
     fold. That is the harness's normal setting rather than a compromise -- Stage 1 scores
     match-stratified CV folds, never the whole corpus at once.
     """
-    home_map = json.loads(home_teams.read_text(encoding="utf-8"))
     fold: dict[str, list] = {}
     skipped = {"no_actions": 0, "no_home": 0}
-    for shard in shards:
-        provider = shard.stem.split("__")[0]
+    for provider, actions, frames, home in loaded:
         if max_per_provider is not None and len(fold.get(provider, [])) >= max_per_provider:
             continue
-        apath = actions_dir / f"{shard.stem}.parquet"
-        if not apath.is_file():
+        if actions is None or not len(actions):
             skipped["no_actions"] += 1
             continue
-        frames = read_parquet_file(shard)
-        gids = {str(g) for g in frames["game_id"].dropna().unique()}
-        home = next((home_map[g] for g in gids if g in home_map), None)
         if home is None:
             skipped["no_home"] += 1
             continue
-        fold.setdefault(provider, []).append((read_parquet_file(apath), frames, home))
+        fold.setdefault(provider, []).append((actions, frames, home))
     if any(skipped.values()):
         print(f"  fold skips (counted, not defaulted): {skipped}", flush=True)
     return fold
@@ -282,57 +275,30 @@ def score_points_by_cv_fold(fold: dict, points: dict) -> dict[str, list[float]]:
     return out
 
 
-def load_neighbours(store: pathlib.Path, *, optimum: dict, k: int) -> list[dict]:
-    """The K nearest completed trials to `optimum` in NORMALISED parameter space.
+def load_neighbours(trials: list[dict], *, optimum: dict, k: int) -> list[dict]:
+    """The K nearest completed trials to `optimum` in NORMALISED parameter space, from a Stage-1 run's
+    ``stage1_trials.json`` (``[{number, beta, gamma, value}]``, its COMPLETE trials).
 
     Normalised because `beta` and `gamma` have different ranges; a raw euclidean distance would let
     the wider parameter dominate and the probe would see one axis only. `beta` sits ON a boundary at
     ~0, so neighbours exist on one side -- the count FOUND is recorded rather than assumed symmetric.
     """
-    import optuna
-
-    study = optuna.load_study(study_name=None, storage=f"sqlite:///{store}")
-    trials = [t for t in study.trials if t.state.name == "COMPLETE" and {"beta", "gamma"} <= set(t.params)]
     if not trials:
-        raise SystemExit(f"{store}: no COMPLETE trials carrying beta+gamma; wrong store?")
-    betas = np.array([t.params["beta"] for t in trials], dtype=float)
-    gammas = np.array([t.params["gamma"] for t in trials], dtype=float)
+        raise ValueError("no COMPLETE trials carrying beta+gamma in the Stage-1 run; wrong run?")
+    betas = np.array([t["beta"] for t in trials], dtype=float)
+    gammas = np.array([t["gamma"] for t in trials], dtype=float)
     span_b = float(betas.max() - betas.min()) or 1.0
     span_g = float(gammas.max() - gammas.min()) or 1.0
     d = np.hypot((betas - optimum["beta"]) / span_b, (gammas - optimum["gamma"]) / span_g)
     out = []
-    for i in np.argsort(d):
+    for i in np.argsort(d, kind="stable"):
         t = trials[i]
-        if abs(t.params["beta"] - optimum["beta"]) < 1e-12 and abs(t.params["gamma"] - optimum["gamma"]) < 1e-12:
+        if abs(t["beta"] - optimum["beta"]) < 1e-12 and abs(t["gamma"] - optimum["gamma"]) < 1e-12:
             continue  # the optimum is not its own neighbour: a guaranteed tie hides real movement
-        out.append({"beta": float(t.params["beta"]), "gamma": float(t.params["gamma"]), "recorded_value": t.value})
+        out.append({"beta": float(t["beta"]), "gamma": float(t["gamma"]), "recorded_value": t["value"]})
         if len(out) == k:
             break
     return out
-
-
-def shard_key(shard: pathlib.Path) -> tuple[str, str]:
-    """`(provider, match_id)` for a `{provider}__{match_id}.parquet` shard.
-
-    The match id must NOT keep the `provider__` prefix: `join_key` rejects a key component that
-    contains its own `__` separator, because `("a__b", "c")` and `("a", "b__c")` would both join to
-    `"a__b__c"` and two distinct items would silently share one shard. Splitting on the FIRST
-    separator only, so a match id containing `__` still round-trips.
-    """
-    provider, _, match = shard.stem.partition("__")
-    return (provider, match or shard.stem)
-
-
-def frame_parquets(data_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Frame shards only -- underscore-prefixed sidecars (`_actions/`, `_home/`) are not frames."""
-    named = sorted(data_dir.glob("**/frames.parquet"))
-    if named:
-        return named
-    return sorted(
-        p
-        for p in data_dir.glob("**/*.parquet")
-        if not any(part.startswith("_") for part in p.relative_to(data_dir).parts[:-1])
-    )
 
 
 def _fold_stability(summary: dict, selection) -> dict:
@@ -389,52 +355,80 @@ def augment_metrics(out: dict, *, provenance: dict, min_effect_size: float) -> t
     return augmented, selected
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="TF-24 Stage-1 confirmation on corrected geometry.")
-    ap.add_argument("--data-dir", type=pathlib.Path, required=True)
-    ap.add_argument("--actions-dir", type=pathlib.Path, required=True)
-    ap.add_argument("--home-teams", type=pathlib.Path, required=True)
-    ap.add_argument("--store", type=pathlib.Path, required=True, help="The PRIOR Stage-1 Optuna store (s1.db).")
-    ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("--k-neighbours", type=int, default=4)
-    ap.add_argument("--objective-matches-per-provider", type=int, default=5)
-    ap.add_argument("--max-matches", type=int, default=None, help="Dev smoke only; a capped run is not a result.")
-    ap.add_argument("--count-no-carrier-as-agreement", action="store_true")
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)
+_STAGE1_FILES = ("carrier_best.json", "stage1_trials.json")
 
-    best = json.loads((args.store.parent / "carrier_best.json").read_text(encoding="utf-8"))
-    recorded = {"beta": float(best["beta"]), "gamma": float(best["gamma"])}
-    points = {"shipped_point": _SHIPPED_POINT, "recorded_optimum": recorded}
+
+def _stage1(key, ctx) -> dict:
+    """The ``stage1`` unit: the recorded optimum, the completed trials and where they came from -- the ONE declared
+    Stage-1 run, read once (its files are campaign inputs, not dataset files; the dataset stages take this value)."""
+    from scripts._driver_sources import declared_campaign_inputs, declared_run_files
+
+    files = declared_run_files(_STAGE1_FILES, producer="calibrate_tracking_defaults Stage-1")
+    best = json.loads(files["carrier_best.json"].read_text(encoding="utf-8"))
+    trials = json.loads(files["stage1_trials.json"].read_text(encoding="utf-8"))
+    src = next(d for d in declared_campaign_inputs() if d["path"].endswith("stage1_trials.json"))
+    return {
+        "recorded": {"beta": float(best["beta"]), "gamma": float(best["gamma"])},
+        "trials": trials,
+        "store": f"{src['run_key']}/{src['path']}",
+    }
+
+
+def _points(ctx) -> dict:
+    return {"shipped_point": _SHIPPED_POINT, "recorded_optimum": ctx.upstream("stage1")["recorded"]}
+
+
+def _refs(ctx) -> list:
+    from scripts._driver_sources import staged_source
+
+    refs = staged_source(ctx.data_root, ctx.params["dataset"])[0]
+    return refs[: ctx.params["max_matches"]] if ctx.params["max_matches"] else refs
+
+
+def _fold_refs(ctx) -> list:
+    """The prong-2 units: per provider, the first ``--objective-matches-per-provider`` refs (listing order)."""
+    cap, counts, out = ctx.params["objective_matches_per_provider"], {}, []
+    for ref in _refs(ctx):
+        if counts.get(ref.provider, 0) < cap:
+            counts[ref.provider] = counts.get(ref.provider, 0) + 1
+            out.append(ref)
+    return out
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _invariance_work(item, ctx) -> pd.DataFrame:
+    return invariance_rows(
+        item.frames,
+        match=f"{item.provider}__{item.match_id}",
+        points=_points(ctx),
+        count_no_carrier_as_agreement=ctx.params["count_no_carrier_as_agreement"],
+    )
+
+
+def _invariance_reduce(results, ctx) -> pd.DataFrame:
+    return pd.concat([results[k] for k in sorted(results)], ignore_index=True) if results else pd.DataFrame()
+
+
+def _report(key, ctx) -> FileSet:
+    from ruthless import Direction
+
+    from scripts._driver_sources import staged_load
+    from silly_kicks.calibration._cv import cv_scheme_for, cv_standard_error
+
+    p, prov = ctx.params, ctx.prov
+    s1 = ctx.upstream("stage1")
+    recorded, trials, store = s1["recorded"], s1["trials"], s1["store"]
+    points = _points(ctx)
     print(f"recorded optimum: {recorded} (tolerance_m held at {_TOLERANCE_M})")
     print(f"shipped point:    {_SHIPPED_POINT}")
-
-    paths = frame_parquets(args.data_dir)
-    if args.max_matches:
-        paths = paths[: args.max_matches]
-    if not paths:
-        raise SystemExit(f"no frame parquets under {args.data_dir}")
-
-    # PRONG 1, through the ADR-052 seam: streams by construction, shards per match, resumes.
-    res = for_each(
-        paths,
-        key=shard_key,
-        work=lambda p: invariance_rows(
-            p, points=points, count_no_carrier_as_agreement=args.count_no_carrier_as_agreement
-        ),
-        shard_root=args.out / "shards",
-        token_inputs={
-            "points": {k: dict(sorted(v.items())) for k, v in sorted(points.items())},
-            "tolerance_m": _TOLERANCE_M,
-            "no_carrier": bool(args.count_no_carrier_as_agreement),
-            "schema": _SHARD_SCHEMA_VERSION,
-        },
-        label="match",
-    )
-    counts = pd.concat([read_parquet_file(p) for p in sorted(res.shard_dir.glob("*.parquet"))], ignore_index=True)
+    counts = ctx.upstream("invariance")
     invariance = {}
     for label in points:
         sub = counts[counts["point"] == label]
@@ -443,7 +437,7 @@ def main() -> None:
             "n_frames": n_frames,
             "n_same": n_same,
             "n_no_carrier": int(sub["n_no_carrier"].sum()),
-            "no_carrier_convention": ("counted_as_agreement" if args.count_no_carrier_as_agreement else "excluded"),
+            "no_carrier_convention": ("counted_as_agreement" if p["count_no_carrier_as_agreement"] else "excluded"),
             "point": points[label],
             "invariance_fraction": n_same / n_frames if n_frames else 0.0,
             "verdict": invariance_verdict(same=n_same, total=n_frames),
@@ -451,38 +445,25 @@ def main() -> None:
         print(f"  {label}: {invariance[label]['invariance_fraction']:.6f} -> {invariance[label]['verdict']}")
 
     # PRONG 2: the harness's CV, and its standard error as the noise floor.
-    neighbours = load_neighbours(args.store, optimum=recorded, k=args.k_neighbours)
-    fold = build_fold(
-        paths,
-        actions_dir=args.actions_dir,
-        home_teams=args.home_teams,
-        max_per_provider=args.objective_matches_per_provider,
+    neighbours = load_neighbours(trials, optimum=recorded, k=p["k_neighbours"])
+    loaded = (
+        (lm.provider, lm.actions, lm.frames, lm.home_team_id)
+        for lm in (staged_load(ctx.data_root, p["dataset"], r) for r in _fold_refs(ctx))
     )
+    fold = build_fold(loaded, max_per_provider=p["objective_matches_per_provider"])
     n_scored = sum(len(v) for v in fold.values())
     if not n_scored:
-        raise SystemExit("the objective fold is empty; the argmax prong cannot run")
+        raise RuntimeError("the objective fold is empty; the argmax prong cannot run")
     candidates = {**points, **{f"nb{i}": {"beta": n["beta"], "gamma": n["gamma"]} for i, n in enumerate(neighbours)}}
     per_fold = score_points_by_cv_fold(fold, candidates)
-
-    from ruthless import Direction
-
-    from silly_kicks.calibration._cv import cv_scheme_for, cv_standard_error
-
     metric_name, direction = stage1_metric_and_direction(prov)
     maximize = direction == Direction.MAXIMIZE
-
     summary = {
-        name: {
-            "mean": float(np.mean(v)),
-            "se": cv_standard_error(v),
-            "per_fold": v,
-            "params": candidates[name],
-        }
+        name: {"mean": float(np.mean(v)), "se": cv_standard_error(v), "per_fold": v, "params": candidates[name]}
         for name, v in per_fold.items()
     }
     for name, s in sorted(summary.items(), key=lambda kv: -kv[1]["mean"]):
         print(f"  {s['mean']:.6f} +/- {s['se']:.6f}  {name}")
-
     rec = summary["recorded_optimum"]
     alts = {k: v for k, v in summary.items() if k.startswith("nb")}
     best_alt = max(alts.values(), key=lambda s: s["mean"]) if alts else None
@@ -491,31 +472,71 @@ def main() -> None:
         if best_alt
         else False
     )
-
     out = {
         "invariance": invariance,
         "invariance_threshold": _INVARIANCE_THRESHOLD,
-        "n_matches_invariance": len(paths),
-        "objective_matches_per_provider_cap": args.objective_matches_per_provider,
+        "n_matches_invariance": len(_refs(ctx)),
+        "objective_matches_per_provider_cap": p["objective_matches_per_provider"],
         "n_matches_objective": n_scored,
         "cv_scheme": cv_scheme_for(n_scored),
         "objective": f"CarrierAccuracyObjective.{metric_name}",
         "direction": str(direction),
         "points": summary,
-        "k_neighbours_requested": args.k_neighbours,
+        "k_neighbours_requested": p["k_neighbours"],
         "k_neighbours_found": len(neighbours),
         "argmax_moved": argmax_moved,
         "argmax_rule": "best neighbour mean - recorded mean > recorded CV standard error",
-        "store": str(args.store),
+        "store": store,  # the Stage-1 run's completed trials (its declared campaign input)
         "run_commit": prov["commit"],
         "run_tree_dirty": prov["dirty"],
     }
     out, selected = augment_metrics(out, provenance=prov, min_effect_size=MIN_EFFECT_SIZE)
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "metrics.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-    (args.out / "carrier_selected.json").write_text(json.dumps(selected, indent=2) + "\n", encoding="utf-8")
-    print(f"selection moved={selected['moved']}; argmax_moved={out['argmax_moved']}")
+    return FileSet(
+        {
+            "metrics.json": (json.dumps(out, indent=2) + "\n").encode("utf-8"),
+            "carrier_selected.json": (json.dumps(selected, indent=2) + "\n").encode("utf-8"),
+        }
+    )
+
+
+PIPELINE = Pipeline(
+    name="check_stage1_argmax",
+    module="scripts.check_stage1_argmax",
+    params=(
+        Param("dataset", str, "tracking_corpus", help="the staged tracking corpus"),
+        Param("k_neighbours", int, 4),
+        Param("objective_matches_per_provider", int, 5),
+        Param("max_matches", int, None, help="Dev smoke only; a capped run is not a result."),
+        Param("count_no_carrier_as_agreement", flag=True),
+    ),
+    stages=(
+        Stage(name="stage1", units=lambda ctx: ["only"], work=_stage1, reduce=lambda r, ctx: r["only"]),
+        ItemStage(
+            name="invariance",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_invariance_work,
+            needs=("stage1",),
+            reduce=_invariance_reduce,
+            params=("max_matches", "count_no_carrier_as_agreement"),
+            declare=lambda p: {"tolerance_m": _TOLERANCE_M, "schema": _SHARD_SCHEMA_VERSION},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("stage1", "invariance"),
+            reduce=lambda r, ctx: r["only"],
+            params=("max_matches", "k_neighbours", "objective_matches_per_provider", "count_no_carrier_as_agreement"),
+            uses_dataset=True,
+            dataset_files=lambda ctx: [f for r in _fold_refs(ctx) for f in r.files],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "--arm-values",
+    "{data}/_campaign/tf60arm",
+    "--keeper-names-json",
+    "docs/research/tf60_layer3_construct_validity/harness/named_keepers.json"
+  ],
+  "entry_point": "docs.research.tf60_layer3_construct_validity.harness.construct_validity_anchor",
+  "entry_point_sha256": "ff23701e890265a7ca5250199125ff30b1778abad328792a19b88a7067a194fa",
+  "files": {
+    "construct_findings.json": "b1273dc5799169664bce6eebc0a74f1d78f1eeabb6c87f2ca73f682254e184d7"
+  },
+  "fixture": "tf60_construct_validity_anchor",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

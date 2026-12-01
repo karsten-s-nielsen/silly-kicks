@@ -33,15 +33,18 @@ import dataclasses
 import inspect
 from typing import Literal
 
+import numpy as np
 import pandas as pd
 
 import silly_kicks.tracking as tracking
+from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.keeper_identity import (
     KeeperIdentityReport,
     add_defending_gk_player_id,
     apply_keeper_identities_to_frames,
     resolve_keeper_identities,
 )
+from silly_kicks.spadl.schema import is_time_unmeasured
 
 from ._link_identity import require_links_bound
 from .pitch_control import PitchControlCache
@@ -54,7 +57,7 @@ from .utils import link_actions_to_frames
 #: - ``"xt_positional"`` -- a fitted ``ExpectedThreat`` as the 3rd POSITIONAL argument.
 #: - ``"xt_keyword"`` -- a fitted ``ExpectedThreat`` as a KEYWORD ``xt=`` (a ``None`` default takes the
 #:   synthetic-EPV path and emits ``SyntheticEPVWarning``, so it is passed explicitly).
-#: - ``"xg"`` -- an injected ``xg_column`` (silly-kicks ships no xG model) plus a fitted ``ExpectedThreat``.
+#: - ``"xg"`` -- an injected ``xg_column`` (``silly_kicks.xg.add_xg`` gives one) plus a fitted ``ExpectedThreat``.
 #: - ``"gk_prereq"`` -- needs the ``defending_gk_player_id`` action stamp (supplied by the keeper bridge).
 #: - ``"link"`` -- the link-consumer family (TF-6): ``add_sync_score(actions, links)``, no frames.
 #: - ``"visible_area"`` -- needs an injected ``visible_area`` polygon table; takes no frames.
@@ -112,6 +115,31 @@ class TrackingFeaturesReport:
     keeper_report: KeeperIdentityReport | None
 
 
+#: A family that reads another family's output columns (refit spec 5.8b): when the producer added those columns
+#: earlier in the same pass, the consumer receives them and does not compute them a second time. ``add_pausa`` calls
+#: ``add_obso`` with the same ``links``, ``xt`` and ``pitch_control_cache`` the producer passes ``add_obso``, so the
+#: values are the same. Columns the caller supplied are not reused here (``add_pausa`` keeps its own path and warning).
+_REUSED_COLUMNS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "add_pausa": ("add_obso", ("obso_actual", "obso_peak", "obso_optimal")),
+}
+
+
+def _reuse_inputs(
+    name: str, work_actions: pd.DataFrame, enriched: pd.DataFrame, family_status: dict[str, str], xt: object
+) -> tuple[pd.DataFrame, object]:
+    """The actions and ``xt`` to hand family ``name``: with a producer's reused columns, and then without ``xt``
+    (the columns already carry it; ``add_pausa`` warns when a supplied ``xt`` goes unused)."""
+    reuse = _REUSED_COLUMNS.get(name)
+    if reuse is None:
+        return work_actions, xt
+    producer, cols = reuse
+    if family_status.get(producer) != "ran" or any(c in work_actions.columns for c in cols):
+        return work_actions, xt
+    if not all(c in enriched.columns for c in cols):
+        return work_actions, xt
+    return work_actions.assign(**{c: enriched[c] for c in cols}), None
+
+
 def _default_families() -> tuple[str, ...]:
     """The frame-consuming ``add_*`` family the producer runs by default (sorted).
 
@@ -139,6 +167,44 @@ def _missing_model_reason(
     if req == "visible_area" and visible_area is None:
         return "visible_area not supplied"
     return None
+
+
+#: The four link-provenance columns (the link contract, ``tracking/utils.py``): the dropped pointer sets them.
+_LINK_COLUMNS = ("frame_id", "time_offset_seconds", "link_quality_score", "n_candidate_frames")
+
+
+def _drop_pointers(links: pd.DataFrame, action_ids: pd.Series) -> pd.DataFrame:
+    """A copy of ``links`` whose rows of ``action_ids`` take no frame: ``frame_id`` <NA>, ``time_offset_seconds`` and
+    ``link_quality_score`` NaN, ``n_candidate_frames`` 0 (the values of an unlinked row)."""
+    drop = canonical_id_series(links["action_id"]).isin(set(canonical_id_series(action_ids).dropna())).to_numpy()
+    out = links.copy()
+    out["frame_id"] = out["frame_id"].astype("Int64").mask(drop)
+    out.loc[drop, ["time_offset_seconds", "link_quality_score"]] = np.nan
+    out.loc[drop, "n_candidate_frames"] = 0
+    return out
+
+
+def _blank_unmeasured_rows(enriched: pd.DataFrame, *, added: list[str]) -> pd.DataFrame:
+    """The missing value of its dtype in each family column on each ``"placeholder"`` / ``"order_only"`` row.
+
+    A family column whose dtype has no missing value (numpy integer or bool) raises ``TypeError`` when such a row
+    exists: writing a value that is not missing would read as a measurement (spec r15 section 5.3).
+    """
+    mask = is_time_unmeasured(enriched)
+    if not mask.any():
+        return enriched
+    out = enriched.copy()
+    for col in added:
+        if col in _LINK_COLUMNS:
+            continue
+        dtype = out[col].dtype
+        if isinstance(dtype, np.dtype) and dtype.kind in "biu":
+            raise TypeError(
+                f"run_tracking_features: family column {col!r} ({dtype}) has no missing value for the "
+                f"{int(mask.sum())} placeholder / order-only row(s) (ADR-135); give it a nullable dtype."
+            )
+        out[col] = out[col].mask(mask)
+    return out
 
 
 def _call_family(
@@ -221,7 +287,7 @@ def run_tracking_features(
     xt
         A fitted ``ExpectedThreat`` (duck-typed). Families that need it are SKIPPED when it is ``None``.
     xg_column
-        Name of a per-shot xG column on ``actions`` (silly-kicks ships no xG model). ``add_defensive_credit``
+        Name of a per-shot xG column on ``actions`` (``silly_kicks.xg.add_xg`` gives one). ``add_defensive_credit``
         is skipped when it is ``None``.
     roster
         The injected ``{team_id: gk_id}`` map for ``identity="roster"`` (SB360). Ignored on the native path.
@@ -286,6 +352,11 @@ def run_tracking_features(
         links, _link_report = link_actions_to_frames(work_actions, work_frames)
     if pitch_control_cache is None:
         pitch_control_cache = PitchControlCache()
+    # ADR-135 (spec r15 section 5.3): a "placeholder" or "order_only" row takes no frame (its time is not the
+    # action's moment): drop its pointer, so a pointer family reads no frame for it.
+    unmeasured = is_time_unmeasured(work_actions)
+    if unmeasured.any():
+        links = _drop_pointers(links, work_actions.loc[unmeasured, "action_id"])
 
     # 3/5. Resolve the family selection. De-dup a caller-supplied list (order-preserving) so a
     # duplicated family name cannot break the report's conservation invariant -- `family_status` is
@@ -308,13 +379,14 @@ def run_tracking_features(
             family_status[name] = f"skipped: {missing}"
             continue
         try:
+            call_actions, call_xt = _reuse_inputs(name, work_actions, enriched, family_status, xt)
             result = _call_family(
                 name,
                 fn,
-                work_actions,
+                call_actions,
                 work_frames,
                 links=links,
-                xt=xt,
+                xt=call_xt,
                 xg_column=xg_column,
                 visible_area=visible_area,
                 home_team_id=home_team_id,
@@ -328,6 +400,11 @@ def run_tracking_features(
             family_status[name] = "ran"
         except Exception as exc:  # a refusal on the given frames is a RECORDED result, not a crash
             family_status[name] = f"skipped: {type(exc).__name__}: {exc}"
+
+    # ADR-135 (spec r15 section 5.3): the window families slice frames by the action time and do not read the
+    # pointer, so blank every column a family added on such a row. The link provenance keeps the dropped pointer's
+    # values; the keeper identity, stamped before the families, keeps its value.
+    enriched = _blank_unmeasured_rows(enriched, added=[c for c in enriched.columns if c not in work_actions.columns])
 
     n_run = sum(1 for status in family_status.values() if status == "ran")
     report = TrackingFeaturesReport(

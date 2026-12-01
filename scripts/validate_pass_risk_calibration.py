@@ -6,21 +6,22 @@ Consumer of ``build_rq_pass_scores``'s ``pass_scores.parquet``. Reported, NEVER 
 Driver A); the low-control COMPLETION band is contaminated and kept distinct from the headline.
 
 Spec: docs/superpowers/specs/2026-08-19-cover-shadow-rq1-and-pass-risk-calibration-design.md
+
+An ADR-128 pipeline (refit 4.144.0, the HF move). Like the cover-shadow consumer it reads no dataset: its input is
+ONE ``build_rq_pass_scores`` run (two declared campaign inputs), and the corpus label is a parameter.
+
+    python -m scripts.validate_pass_risk_calibration --corpus-visibility public --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
-import json
-import pathlib
-
 import pandas as pd
 
 from scripts import _rq_metrics as rqm
-from scripts._corpus import artifact_label
-from scripts._parquet_bytes import read_parquet_file
-from scripts._provenance import git_provenance, require_clean_tree
-from scripts.validate_cover_shadow_rq1 import refuse_dirty_upstream  # single-source the ADR-037 refusal
+from scripts._stages import FileSet, Pipeline, Stage, main
+
+# single-source the upstream read with its ADR-037 refusal, the shared parameters and the artifact form
+from scripts.validate_cover_shadow_rq1 import UPSTREAM_PARAMS, artifact_files, upstream_pass_scores
 
 _SCOPE_NOTE = (
     "This measures OVER-PREDICTION (specificity on completed passes), NOT DETECTION (recall) -- recall "
@@ -79,30 +80,22 @@ def _readme(metrics: dict, corpus_label: str) -> str:
     )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Pass-risk calibration artifact from the persisted pass scores.")
-    ap.add_argument("--pass-scores", type=pathlib.Path, required=True)
-    ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("--expect-commit", default=None)
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)  # THIS tree
-    refuse_dirty_upstream(args.pass_scores, args.expect_commit)  # the upstream it derives from
 
-    df = read_parquet_file(args.pass_scores)
-    metrics = compute_pass_risk_metrics(df)
-    corpus_label = artifact_label(all_obtainable=True)  # ship-mask (F5): the GS WC2022 corpus (ADR-132)
-    metrics["corpus_visibility"] = corpus_label
-    metrics["run_commit"] = prov["commit"]
-    metrics["run_tree_dirty"] = prov["dirty"]
+def _report(key, ctx) -> FileSet:
+    df = upstream_pass_scores(ctx.params["expect_commit"])
+    return artifact_files(compute_pass_risk_metrics(df), _readme, ctx)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-    (args.out / "README.md").write_text(_readme(metrics, corpus_label), encoding="utf-8")
-    print(json.dumps(metrics, indent=2))
+
+PIPELINE = Pipeline(
+    name="validate_pass_risk_calibration",
+    module="scripts.validate_pass_risk_calibration",
+    params=UPSTREAM_PARAMS,
+    stages=(Stage(name="report", units=lambda ctx: ["only"], work=_report, reduce=lambda r, ctx: r["only"]),),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

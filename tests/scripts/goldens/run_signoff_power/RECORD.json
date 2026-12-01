@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.run_signoff_power",
+  "entry_point_sha256": "8e89a3ce6d6ad32ef656299bd4656827c841b1babba77e9466231deace5f4c17",
+  "files": {
+    "metrics.json": "d84b4705b5b414447f266af3c44a1c970414f2384c9e0a5eba14b6087173f2d9"
+  },
+  "fixture": "run_signoff_power",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

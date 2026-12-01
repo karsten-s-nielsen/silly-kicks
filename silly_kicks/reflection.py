@@ -148,6 +148,7 @@ _TRACKING_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "source_provider": "invariant",
     "is_goalkeeper_source": "invariant",
     "z_source": "invariant",  # ADR-125: ball-z provenance token; non-geometric, unchanged by reflection
+    "detection_confidence": "invariant",  # the provider's detection confidence; non-geometric
     # --- TF-79 ball-contact table (detect_ball_contacts output; a separate schema, declared here so a
     #     consumer reflecting the contacts table through the tracking kinds handles its geometry) ---
     "contact_x": "point_x",
@@ -199,6 +200,8 @@ _SPADL_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "cross_blocked": "invariant",
     # --- the provider's native "crossed" label (ADR-133): a boolean flag, not geometric -> invariant ---
     "cross_native": "invariant",
+    # --- the source of each row's time (ADR-135): a label, not geometric -> invariant ---
+    "time_source": "invariant",
     # --- add_names() output. add_names attaches these routinely, and a DECLARED column is
     #     the only one whose kind is guaranteed right, so they belong here. ---
     "type_name": "invariant",

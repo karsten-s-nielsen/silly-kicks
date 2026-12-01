@@ -2,6 +2,8 @@
 
 import pandas as pd
 
+from silly_kicks.spadl._goals import goal_mask, owngoal_mask
+
 
 def _prev(x: pd.Series) -> pd.Series:
     prev_x = x.shift(1)
@@ -62,10 +64,8 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     toolong_idx = abs(actions.time_seconds - _prev(actions.time_seconds)) > _SAMEPHASE_NB
     prev_scores[toolong_idx] = 0.0
 
-    # if the previous action was a goal, the odds of scoring are now 0
-    prevgoal_idx = (_prev(actions.type_name).isin(["shot", "shot_freekick", "shot_penalty"])) & (
-        _prev(actions.result_name) == "success"
-    )
+    # if the previous action was a goal (the library rule, own goals included), the odds of scoring are now 0
+    prevgoal_idx = _prev(goal_mask(actions) | owngoal_mask(actions)).astype(bool)
     prev_scores[prevgoal_idx] = 0.0
 
     # fixed odds of scoring when penalty
@@ -126,10 +126,8 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     toolong_idx = abs(actions.time_seconds - _prev(actions.time_seconds)) > _SAMEPHASE_NB
     prev_concedes[toolong_idx] = 0.0
 
-    # if the previous action was a goal, the odds of conceding are now 0
-    prevgoal_idx = (_prev(actions.type_name).isin(["shot", "shot_freekick", "shot_penalty"])) & (
-        _prev(actions.result_name) == "success"
-    )
+    # if the previous action was a goal (the library rule, own goals included), the odds of conceding are now 0
+    prevgoal_idx = _prev(goal_mask(actions) | owngoal_mask(actions)).astype(bool)
     prev_concedes[prevgoal_idx] = 0.0
 
     return -(concedes - prev_concedes)

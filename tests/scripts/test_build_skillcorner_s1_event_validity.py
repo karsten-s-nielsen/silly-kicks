@@ -1,21 +1,19 @@
 """Task 0 driver tests (spec 2026-09-22 section 8): the SkillCorner S1 event-validity measurement.
 
-tests/scripts/ has NO __init__.py; conftest puts scripts/ on sys.path, so the driver and the
-`_fake_corpus` / `_loader_pining` helpers import bare.
+The driver is an ADR-128 pipeline (refit 4.144.0): the statistic kernels and the reduce are tested on plain data,
+and the pipeline on its staged toy (six synthetic SkillCorner matches, `scripts._toy_corpora._s1_toy`).
 """
 
 from __future__ import annotations
 
+import ast
 import json
-import sys
-from types import SimpleNamespace
+import pathlib
 
-import _fake_corpus as fc
-import build_skillcorner_s1_event_validity as drv
 import pandas as pd
 import pytest
-from _driver import join_key, read_exclusion
 
+import scripts.build_skillcorner_s1_event_validity as drv
 from silly_kicks.spadl import config as spadlconfig
 
 
@@ -202,7 +200,7 @@ def test_unscored_extra_time_cell_is_reported_not_insufficient():
     assert drv.match_event_verdict(m, boundary_fraction=0.0, p_t=_PT, tau=0.05, m=1) == "sound"
 
 
-# --- Step 4: two for_each passes over the same ref list -------------------------------------
+# --- a match's actions for the reduce tests ----------------------------------------------------
 
 
 def _sc_actions(match_id):
@@ -221,178 +219,187 @@ def _sc_actions(match_id):
     return pd.DataFrame(rows)
 
 
-class _EventsOkTrackingFails:
-    """load_match stand-in: events_only serves actions; a full (tracking) load fails for named keys."""
-
-    def __init__(self, loaded, *, tracking_fail=(), s1_exclude=None):
-        self.loaded = dict(loaded)
-        self.tracking_fail = set(tracking_fail)
-        self.s1_exclude = dict(s1_exclude or {})
-        self.calls = []
-
-    def __call__(self, ref, *, events_only, cache_dir=None, **kw):
-        self.calls.append((ref.key, events_only))
-        if not events_only:
-            if ref.key in self.tracking_fail:
-                raise RuntimeError(f"tracking load failed for {ref.key}")
-            if ref.key in self.s1_exclude:
-                pr, br = self.s1_exclude[ref.key]
-                import _loader_pining as lp
-
-                raise lp.MatchExcluded(
-                    "S1 geometry gate", details={"player_off_pitch_rate": pr, "ball_off_pitch_rate": br}
-                )
-        return self.loaded[ref.key]
+def _stats(match_id) -> pd.DataFrame:
+    """One match's event statistics (`events_statistics`): a full regulation set of anchored goalkicks per team."""
+    return drv.events_statistics(_sc_actions(match_id), game_id=match_id)
 
 
-def _install(monkeypatch, refs, loader):
-    monkeypatch.setattr(drv, "list_match_refs", lambda **_kw: list(refs))
-    monkeypatch.setattr(drv, "load_match", loader)
+_PASSED = {"status": "s1_passed", "player_off_pitch_rate": 0.0001, "ball_off_pitch_rate": 0.0}
 
 
-def test_events_pass_writes_one_shard_per_match_and_resumes(tmp_path, monkeypatch):
-    refs = [fc.make_ref("skillcorner", "1"), fc.make_ref("skillcorner", "2")]
-    loaded = {r.key: fc.make_loaded("skillcorner", r.match_id, actions=_sc_actions(r.match_id)) for r in refs}
-    loader = _EventsOkTrackingFails(loaded)
-    _install(monkeypatch, refs, loader)
-    token = {"schema": "s1-events-1"}
-    res = drv._events_pass(refs, shard_root=tmp_path / "events", cache_dir=None, token_inputs=token)
-    assert set(res.shard_keys) == {join_key(("skillcorner", "1")), join_key(("skillcorner", "2"))}
-    shard = pd.read_parquet(next((res.shard_dir).glob("*.parquet")))
-    assert set(shard.columns) == {"game_id", "team_id", "period_id", "kind", "type_name", "n", "k"}
-    assert (shard["kind"] == "open_play").sum() == 1  # one boundary row per match
-    n_calls_first = len(loader.calls)
-    drv._events_pass(refs, shard_root=tmp_path / "events", cache_dir=None, token_inputs=token)
-    assert len(loader.calls) == n_calls_first  # resume-before-load: nothing re-loaded
+# --- Step 4: the two sides ---------------------------------------------------------------------
 
 
-def test_tracking_pass_shards_pass_marks_exclusion_and_records_failure(tmp_path, monkeypatch):
-    refs = [fc.make_ref("skillcorner", str(i)) for i in (1, 2, 3)]
-    loaded = {
-        r.key: fc.make_loaded(
-            "skillcorner",
-            r.match_id,
-            report=SimpleNamespace(player_off_pitch_rate=0.0001, ball_off_pitch_rate=0.0),
-        )
-        for r in refs
-    }
-    loader = _EventsOkTrackingFails(
-        loaded,
-        tracking_fail={("skillcorner", "3")},
-        s1_exclude={("skillcorner", "2"): (0.34, 0.002)},
-    )
-    _install(monkeypatch, refs, loader)
-    token = {"schema": "s1-tracking-1"}
-    res = drv._tracking_pass(refs, shard_root=tmp_path / "tracking", cache_dir=None, token_inputs=token)
+def test_tracking_records_give_each_match_its_s1_side():
+    """A match whose tracking loaded is s1_passed with the rates of its conversion report (NaN without a report:
+    a provider with no S1 gate); a match the gate excluded is s1_excluded with the rates of its marker."""
+    import dataclasses
+    import math
 
-    k1, k2, k3 = (join_key(("skillcorner", i)) for i in ("1", "2", "3"))
-    # match 1: S1-passing -> a shard with its rates
-    assert k1 in res.shard_keys
-    shard = pd.read_parquet(res.shard_dir / f"{k1}.parquet")
-    assert float(shard["player_off_pitch_rate"].iloc[0]) == pytest.approx(0.0001)
+    from scripts._tracking_reports import report_row
+    from tests.scripts.test_stage_new_datasets import _report
 
-    # match 2: S1-excluded -> a marker carrying the rates, NO shard
-    assert k2 in res.exclusions
-    assert not (res.shard_dir / f"{k2}.parquet").exists()
-    marker = read_exclusion(res.shard_dir, ("skillcorner", "2"))
-    assert marker is not None
-    assert marker["details"]["player_off_pitch_rate"] == pytest.approx(0.34)
-
-    # match 3: tracking load failed -> recorded failure, NO shard, resume retries
-    assert k3 in res.failures
-    assert not (res.shard_dir / f"{k3}.parquet").exists()
-    calls_before = len(loader.calls)
-    drv._tracking_pass(refs, shard_root=tmp_path / "tracking", cache_dir=None, token_inputs=token)
-    assert (("skillcorner", "3"), False) in loader.calls[calls_before:]  # retried
+    rep = dataclasses.replace(_report(), player_off_pitch_rate=0.02, ball_off_pitch_rate=0.03)
+    reports = {"skillcorner__1": {"stem": "skillcorner__1", **report_row(rep)}}
+    rates = {"player_off_pitch_rate": 0.34, "ball_off_pitch_rate": 0.002}
+    exclusions = {"skillcorner__3": {"reason": "S1 geometry gate", "details": rates}}
+    got = drv.tracking_records(["idsse__2", "skillcorner__1"], reports, exclusions)
+    assert sorted(got) == ["idsse__2", "skillcorner__1", "skillcorner__3"]
+    assert got["skillcorner__1"] == {"status": "s1_passed", "player_off_pitch_rate": 0.02, "ball_off_pitch_rate": 0.03}
+    assert got["idsse__2"]["status"] == "s1_passed" and math.isnan(got["idsse__2"]["player_off_pitch_rate"])
+    assert got["skillcorner__3"] == {"status": "s1_excluded", **rates}
 
 
-# --- Step 5: reduce -- refuses on failures, recomputes verdicts, never reads its own artifact -
+# --- Step 5: the reduce -------------------------------------------------------------------------
 
 
-def _run_passes(tmp_path, refs, loader, monkeypatch):
-    _install(monkeypatch, refs, loader)
-    ev = drv._events_pass(refs, shard_root=tmp_path / "e", cache_dir=None, token_inputs={"schema": "e"})
-    tr = drv._tracking_pass(refs, shard_root=tmp_path / "t", cache_dir=None, token_inputs={"schema": "t"})
-    return ev, tr
+def test_reduce_refuses_on_failures_and_allow_failed_records():
+    keys = [f"skillcorner__{i}" for i in (1, 2, 3, 4)]
+    events = {k: _stats(k.split("__")[1]) for k in keys[:3]}  # the events of match 4 did not load
+    tracking = {k: dict(_PASSED) for k in (keys[0], keys[1], keys[3])}  # match 3 has no tracking record
+    failures = {keys[3]: "FileNotFoundError: skillcorner__4: no staged raw file for role(s) ['metadata']"}
 
+    with pytest.raises(
+        RuntimeError, match=r"events stage: \['skillcorner__4'\]; tracking corpus: \['skillcorner__3'\]"
+    ):
+        drv.reduce_verdicts(keys, events, tracking, events_failures=failures)
 
-def _passing_loaded(refs):
-    return {
-        r.key: fc.make_loaded(
-            "skillcorner",
-            r.match_id,
-            actions=_sc_actions(r.match_id),
-            report=SimpleNamespace(player_off_pitch_rate=0.0001, ball_off_pitch_rate=0.0),
-        )
-        for r in refs
-    }
-
-
-def test_reduce_refuses_on_failures_and_allow_failed_records(tmp_path, monkeypatch):
-    refs = [fc.make_ref("skillcorner", str(i)) for i in (1, 2, 3)]
-    loader = _EventsOkTrackingFails(_passing_loaded(refs), tracking_fail={("skillcorner", "3")})
-    ev, tr = _run_passes(tmp_path, refs, loader, monkeypatch)
-
-    with pytest.raises(RuntimeError, match="tracking pass"):
-        drv.reduce_verdicts(ev, tr, allow_failed=False)
-
-    art = drv.reduce_verdicts(ev, tr, allow_failed=True)
-    k3 = join_key(("skillcorner", "3"))
-    assert art["allowed_failed"] is True
-    assert art["matches"][k3]["status"] == "tracking_unloadable"
-    assert "error" in art["matches"][k3]
-    assert art["matches"][k3]["event_verdict"] == "sound"  # events loaded, so a verdict is still computed
-
-
-def test_reduce_assigns_status_verdict_and_matching_digest(tmp_path, monkeypatch):
-    from _events_admission import listing_digest
-
-    refs = [fc.make_ref("skillcorner", "1"), fc.make_ref("skillcorner", "2")]
-    loader = _EventsOkTrackingFails(_passing_loaded(refs), s1_exclude={("skillcorner", "2"): (0.34, 0.002)})
-    ev, tr = _run_passes(tmp_path, refs, loader, monkeypatch)
-
-    art = drv.reduce_verdicts(ev, tr)
+    art = drv.reduce_verdicts(keys, events, tracking, events_failures=failures, allow_failed=True)
     m = art["matches"]
-    k1, k2 = join_key(("skillcorner", "1")), join_key(("skillcorner", "2"))
+    assert art["allowed_failed"] is True
+    assert m[keys[2]]["status"] == "tracking_unloadable" and m[keys[2]]["error"] == drv.NO_TRACKING_RECORD
+    assert m[keys[2]]["event_verdict"] == "sound"  # events loaded, so a verdict is still computed
+    assert m[keys[3]]["status"] == "events_unloadable" and "no staged raw file" in m[keys[3]]["error"]
+    assert m[keys[3]]["event_verdict"] is None and m[keys[3]]["boundary_fraction"] is None
+
+
+def test_an_events_failure_takes_precedence_over_a_missing_tracking_record():
+    keys = ["skillcorner__1", "skillcorner__2"]
+    art = drv.reduce_verdicts(
+        keys, {keys[0]: _stats("1")}, {keys[0]: dict(_PASSED)}, events_failures={keys[1]: "boom"}, allow_failed=True
+    )
+    assert art["matches"][keys[1]]["status"] == "events_unloadable"
+
+
+def test_reduce_assigns_status_verdict_and_matching_digest():
+    import scripts._events_admission as ea
+    from scripts._events_verdicts import listing_digest
+
+    k1, k2 = "skillcorner__1", "skillcorner__2"
+    excluded = {"status": "s1_excluded", "player_off_pitch_rate": 0.34, "ball_off_pitch_rate": 0.002}
+    art = drv.reduce_verdicts([k2, k1], {k1: _stats("1"), k2: _stats("2")}, {k1: dict(_PASSED), k2: excluded})
+    m = art["matches"]
+    assert list(m) == [k1, k2]  # sorted, whatever the order of the listing
     assert m[k1]["status"] == "s1_passed"
     assert m[k2]["status"] == "s1_excluded"
     assert m[k1]["event_verdict"] == "sound"
     assert m[k2]["event_verdict"] == "sound"
     assert m[k2]["player_off_pitch_rate"] == pytest.approx(0.34)
     assert art["digest"] == listing_digest(m)  # the digest admission recomputes on load
+    assert ea.listing_digest is listing_digest  # ONE function for the producer and the reader
 
 
-def test_producer_recomputes_and_never_consults_verdicts_json(tmp_path, monkeypatch):
-    """main() must not read its own verdicts.json, so a stale artifact cannot freeze a verdict, and it
-    must never consult the admission layer (spec CDLS-SPEC-27)."""
-    from _events_admission import EventsOnlyAdmission
+# --- the pipeline on its toy --------------------------------------------------------------------
 
-    out_dir = tmp_path / "out"
-    out_dir.mkdir()
-    k1 = join_key(("skillcorner", "1"))
-    # A stale artifact whose verdict is WRONG (reversed). If the producer read it, the fresh run would
-    # keep it; the recompute overwrites it with the true 'sound'.
-    stale = {"matches": {k1: {"status": "s1_passed", "event_verdict": "reversed"}}, "run_commit": "stale"}
-    (out_dir / "verdicts.json").write_text(json.dumps(stale), encoding="utf-8")
+
+def _run_toy(tmp_path, *args, mutate=None):
+    from scripts._toy_corpora import _s1_toy
+    from tests.scripts._stage_harness import export, run_in_process
+
+    _s1_toy(tmp_path / "data")
+    if mutate is not None:
+        mutate(tmp_path / "data")
+    ctx = run_in_process(
+        drv.PIPELINE,
+        ["--dataset", "toys1raw", "--probe-dataset", "toys1", *args],
+        store=tmp_path / "store",
+        data_root=tmp_path / "data",
+    )
+    return export(ctx, tmp_path / "out")
+
+
+def test_the_pipeline_measures_every_listed_match_from_its_raw_events(tmp_path):
+    """Every listed match gets an event verdict -- the three that the S1 gate excluded too: their events are in the
+    raw files, and the producer never reads the events corpus (which admission filters) -- and its tracking side
+    from the tracking corpus (a report row, or an exclusion marker)."""
+    from scripts._events_verdicts import listing_digest
+
+    out = _run_toy(tmp_path)
+    assert sorted(f.name for f in out.iterdir()) == ["findings.md", "verdicts.json"]
+    art = json.loads((out / "verdicts.json").read_text(encoding="utf-8"))
+    m = art["matches"]
+    assert {k.split("__")[1]: (v["status"], v["event_verdict"]) for k, v in m.items()} == {
+        "101": ("s1_passed", "sound"),
+        "102": ("s1_passed", "sound"),
+        "103": ("s1_excluded", "reversed"),
+        "104": ("s1_excluded", "sound"),
+        "105": ("s1_passed", "insufficient"),
+        "106": ("s1_excluded", "boundary_pileup"),
+    }
+    assert (m["skillcorner__101"]["player_off_pitch_rate"], m["skillcorner__101"]["ball_off_pitch_rate"]) == (
+        0.001,
+        0.002,
+    )
+    assert (m["skillcorner__103"]["player_off_pitch_rate"], m["skillcorner__103"]["ball_off_pitch_rate"]) == (
+        0.31,
+        0.42,
+    )
+    assert art["m"] == 12  # the scored cells of the three excluded matches: each has its events
+    assert art["tau"] == 0.05 and art["allowed_failed"] is False
+    assert art["digest"] == listing_digest(m)
+    assert "- skillcorner__104: s1_excluded / sound" in (out / "findings.md").read_text(encoding="utf-8")
+
+
+def test_max_per_provider_keeps_the_first_listed_matches(tmp_path):
+    out = _run_toy(tmp_path, "--max-per-provider", "2")
+    art = json.loads((out / "verdicts.json").read_text(encoding="utf-8"))
+    assert sorted(art["matches"]) == ["skillcorner__101", "skillcorner__102"]
+
+
+def _drop_metadata_of_102(data: pathlib.Path) -> None:
+    (data / "toys1raw" / "skillcorner" / "102" / "skillcorner_102_match.json").unlink()
+
+
+def test_a_match_whose_events_do_not_load_refuses_the_report(tmp_path):
+    from tests.scripts._stage_harness import StageIncompleteError
+
+    with pytest.raises(StageIncompleteError, match="report"):
+        _run_toy(tmp_path, mutate=_drop_metadata_of_102)
+    (failed,) = (tmp_path / "store").rglob("only.failed.json")
+    error = json.loads(failed.read_text(encoding="utf-8"))["error"]
+    assert "refusing to write verdicts with outstanding load failures" in error
+    assert "events stage: ['skillcorner__102']" in error
+    assert not list((tmp_path / "store").rglob("*.fileset.json"))  # no artifact from a refused report
+
+
+def test_allow_failed_records_the_match_as_events_unloadable(tmp_path):
+    out = _run_toy(tmp_path, "--allow-failed", mutate=_drop_metadata_of_102)
+    art = json.loads((out / "verdicts.json").read_text(encoding="utf-8"))
+    rec = art["matches"]["skillcorner__102"]
+    assert art["allowed_failed"] is True
+    assert rec["status"] == "events_unloadable" and rec["event_verdict"] is None
+    assert "skillcorner_102_match.json" in rec["error"]
+    assert art["matches"]["skillcorner__101"]["event_verdict"] == "sound"  # the others are measured as before
+
+
+def test_producer_recomputes_and_never_consults_the_admission_layer(tmp_path, monkeypatch):
+    """The producer must not read its own verdicts.json, so a stale artifact cannot freeze a verdict and a missing
+    one cannot block a first run, and it must never consult the admission layer (the S1 spec)."""
+    import scripts._events_admission as ea
 
     def _boom(*_a, **_k):
         raise AssertionError("producer consulted the admission layer / its own artifact")
 
-    monkeypatch.setattr(EventsOnlyAdmission, "load", classmethod(lambda *a, **k: _boom()))
+    monkeypatch.setattr(ea.EventsOnlyAdmission, "load", classmethod(lambda *a, **k: _boom()))
+    monkeypatch.setattr(ea, "ADMISSION_ARTIFACT", tmp_path / "absent" / "verdicts.json")
+    out = _run_toy(tmp_path)
+    art = json.loads((out / "verdicts.json").read_text(encoding="utf-8"))
+    assert art["matches"]["skillcorner__103"]["event_verdict"] == "reversed"  # recomputed from the statistics
 
-    refs = [fc.make_ref("skillcorner", "1")]
-    loader = _EventsOkTrackingFails(_passing_loaded(refs))
-    _install(monkeypatch, refs, loader)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["prog", "--out-dir", str(out_dir), "--shard-root", str(tmp_path / "sh"), "--allow-dirty"],
-    )
-    drv.main()
-
-    written = json.loads((out_dir / "verdicts.json").read_text(encoding="utf-8"))
-    assert written["matches"][k1]["event_verdict"] == "sound"  # recomputed, not the stale 'reversed'
-    assert written["run_commit"] != "stale"  # a fresh provenance stamp, not the stale file's
+    tree = ast.parse(pathlib.Path(drv.__file__).read_text(encoding="utf-8"))
+    imported = {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+    imported |= {n.module or "" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    assert not [m for m in imported if "_events_admission" in m or "_loader_pining" in m], imported
 
 
 # --- Step 6: provenance / driver hygiene ---------------------------------------------------

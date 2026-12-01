@@ -205,3 +205,49 @@ def test_sizing_regression_dangerous_turnover_scores_higher(fitted_xt):
     near_plus = near[near["signed_value"] > 0]["signed_value"].iloc[0]
     deep_plus = deep[deep["signed_value"] > 0]["signed_value"].iloc[0]
     assert near_plus > deep_plus
+
+
+# --- the shot rules fire on the library's shot class only (owner ruling 2026-11-21; pre-4.144 they fired on every
+# successful action, because a goal-on-target state read the result alone) ---
+_SHOT_RULES = {"pressure_on_missed_shot", "failed_pressure_shot_on_target", "shot_block"}
+
+
+def _scene(type_name, result_name, *, blocked=pd.NA, xg=np.nan):
+    actions = one_action(type_name=type_name, result_name=result_name, start_x=95.0, start_y=34.0)
+    actions["shot_blocked"] = pd.array([blocked], dtype="boolean")
+    actions["cross_blocked"] = pd.array([pd.NA], dtype="boolean")
+    actions["shot_on_target_derived"] = pd.array([pd.NA], dtype="boolean")
+    actions["xg"] = [xg]
+    return actions, frame_with_defender(defender_x=96.0, defender_y=34.0)
+
+
+@pytest.mark.parametrize(
+    ("type_name", "result_name", "blocked"),
+    [
+        ("pass", "success", pd.NA),
+        ("dribble", "success", pd.NA),
+        ("cross", "success", pd.NA),
+        ("take_on", "success", pd.NA),
+        ("pass", "success", True),  # a blocked flag on a non-shot does not make it a shot
+    ],
+)
+def test_the_shot_rules_do_not_fire_on_a_non_shot(fitted_xt, type_name, result_name, blocked):
+    actions, frames = _scene(type_name, result_name, blocked=blocked)
+    out = compute_defensive_credits(actions, frames, xg_column="xg", xt=fitted_xt)
+    assert not set(out["rule"]) & _SHOT_RULES
+
+
+def test_a_successful_pass_counts_no_defensive_credit(fitted_xt):
+    from silly_kicks.tracking import add_defensive_credit
+
+    actions, frames = _scene("pass", "success")
+    out = add_defensive_credit(actions, frames, xg_column="xg", xt=fitted_xt)
+    assert out["n_defensive_credits"].iloc[0] == 0
+
+
+@pytest.mark.parametrize("type_name", ["shot", "shot_penalty", "shot_freekick"])
+def test_a_scored_shot_of_the_shot_class_still_fires_the_on_target_rule(fitted_xt, type_name):
+    actions, frames = _scene(type_name, "success", xg=0.3)
+    out = compute_defensive_credits(actions, frames, xg_column="xg", xt=fitted_xt)
+    assert out["rule"].tolist() == ["failed_pressure_shot_on_target"]
+    assert out["signed_value"].iloc[0] == pytest.approx(-0.3)

@@ -1,11 +1,13 @@
 """Head-to-head scoring: committed vs fresh model on the SAME held-out eval, emitted as a pair.
 
-In the job, ``main`` builds the REAL eval from the corpus (``build_eval``: owner-tier from ``--corpus-dir``,
-public via statsbombpy) and scores BOTH the committed model (shipped in the cloned Commit-1 ref under
-``silly_kicks/<weights_path>/``) and the freshly-fit model (``/tmp/out/weights``) on it, emitting
-``{f"committed_{m}": ..., f"fresh_{m}": ...}`` + the platform ``stamp()`` into the run's ``metrics.json``.
-The floor (floor.py) then compares the pair. No committed ``metrics.json`` is read (3 public trainers ship
-none).
+An ADR-128 pipeline (refit 4.144.0, owner ruling 24): an HF job after the trainer. Its campaign inputs are the
+trainer run's files -- the fresh bundle (each file under ``_output.files/``) and, for a staged-corpus trainer, its
+extract rows (``_output.parquet``) with the extract's ``_inputs.json``; the committed bundle is the job's checkout
+(the manifest's wheel entry, `committed_bundle`). The ``score`` unit builds the REAL public eval (``build_eval``: the
+run's own rows, or the open-data snapshot the job mounts for the four ``sb_open`` trainers), scores BOTH bundles on
+it and writes ``headtohead.json``: ``{f"committed_{m}": ..., f"fresh_{m}": ...}``, the platform ``stamp()``, and
+the sha256 of each fresh file it scored (``fresh``), by which `adopt` binds it to the fit it certifies. The floor
+(floor.py) then compares the pair. No committed ``metrics.json`` is read (3 public trainers ship none).
 
 **Eval data is injected, scoring is pure.** Each ``_score_*`` takes an eval BUNDLE and is unit-tested with
 a ``synthetic_bundle`` (``tests/scripts/hf_jobs/test_headtohead.py``) so the load + predict + metric + fold
@@ -18,10 +20,11 @@ local .venv); the feasibility + fail-loud tests guard everything that can run lo
 
 from __future__ import annotations
 
-import argparse
 import json
 import platform
+import shutil
 import sys
+import tempfile
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -31,6 +34,9 @@ import numpy as np
 import pandas as pd
 
 from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, Param, Pipeline, Stage, main
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class EvalDataUnavailableError(RuntimeError):
@@ -126,22 +132,13 @@ def _fold_frame(bundle: dict) -> np.ndarray:
 
 # --- per-trainer scorers (pure; score committed + fresh on the SAME injected eval bundle) ----------
 def _final_winner(actions: pd.DataFrame) -> dict:
-    """Per game: the team that won (more goals), or None on a draw. Goals = scored shots + own goals to opp."""
-    import silly_kicks.spadl.config as spadlconfig
+    """Per game: the team that won (more goals), or None on a draw: the library rule over the match rows, so
+    a match decided on penalties is a draw."""
+    from silly_kicks.spadl._goals import match_goal_counts
 
-    shot_ids = {spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")}
-    succ, owngoal = spadlconfig.result_id["success"], spadlconfig.result_id["owngoal"]
     winner: dict = {}
     for gid, grp in actions.groupby(actions["game_id"].astype(str), sort=False):
-        teams = list(pd.unique(grp["team_id"].dropna()))
-        goals = dict.fromkeys(teams, 0)
-        scored = grp["type_id"].isin(shot_ids) & (grp["result_id"] == succ)
-        for t in grp.loc[scored, "team_id"]:
-            goals[t] = goals.get(t, 0) + 1
-        for t in grp.loc[grp["result_id"] == owngoal, "team_id"]:
-            opp = [x for x in teams if x != t]
-            if opp:
-                goals[opp[0]] = goals.get(opp[0], 0) + 1
+        goals = match_goal_counts(grp)
         if goals:
             mx = max(goals.values())
             top = [t for t, v in goals.items() if v == mx]
@@ -520,32 +517,42 @@ def _public_eval_xsuccess() -> dict:  # pragma: no cover - needs statsbombpy + s
     return {"actions": acts, "y": (acts["result_id"] == spadlconfig.result_id["success"]).to_numpy(dtype=float)}
 
 
+def _match_outcome_eval_row(actions: pd.DataFrame, home) -> tuple | None:
+    """One open match's ``(home goal pmf, away goal pmf, home_win)`` from its match rows: the summed xG of
+    each team over the match rows (no shoot-out shot) and the realized result by the library rule (a match decided
+    on penalties is no home win). ``None`` when the match has no xG or no second team."""
+    from scipy.stats import poisson
+
+    from silly_kicks.id_compat import ids_match, same_id
+    from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
+
+    teams = [t for t in pd.unique(actions["team_id"].dropna())]
+    away = next((t for t in teams if not same_id(t, home)), None)
+    if away is None or "xg" not in actions.columns:
+        return None
+    rows = actions.loc[in_match_mask(actions)]
+    home_xg = float(rows.loc[ids_match(rows["team_id"], home).to_numpy(), "xg"].sum())
+    away_xg = float(rows.loc[ids_match(rows["team_id"], away).to_numpy(), "xg"].sum())
+    goals = match_goal_counts(actions)
+    home_key = next((t for t in goals if same_id(t, home)), home)
+    home_win = 1.0 if goals.get(home_key, 0) > goals.get(away, 0) else 0.0
+    k = np.arange(16)
+    return poisson.pmf(k, max(home_xg, 0.05)), poisson.pmf(k, max(away_xg, 0.05)), home_win
+
+
 def _public_eval_match_outcome() -> dict:  # pragma: no cover - needs statsbombpy + scripts/ (DGX/P1)
     """Per open match: home/away expected goals (summed per-shot xg) -> Poisson goal pmfs + the realized
     home-win outcome. The scorer applies the fitted Dixon-Coles rho to the pmf pair."""
-    from scipy.stats import poisson
 
     import scripts._sb_open_data as sbod
-    import silly_kicks.spadl.config as spadlconfig
-    from silly_kicks.id_compat import same_id
 
     refs, load = sbod.open_data_source([(43, 106)], max_matches=8, cache_dir=None)
-    shot_ids = {spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")}
-    succ = spadlconfig.result_id["success"]
-    k = np.arange(16)
     matches = []
     for ref in refs:
         _provider, _mid, actions, _frames, home, *_ = load(ref)
-        teams = [t for t in pd.unique(actions["team_id"].dropna())]
-        away = next((t for t in teams if not same_id(t, home)), None)
-        if away is None or "xg" not in actions.columns:
-            continue
-        xg = actions.groupby("team_id")["xg"].sum()
-        home_xg, away_xg = float(xg.get(home, 0.0) or 0.0), float(xg.get(away, 0.0) or 0.0)
-        scored = actions[actions["type_id"].isin(shot_ids) & (actions["result_id"] == succ)]
-        goals = scored.groupby("team_id").size()
-        home_win = 1.0 if int(goals.get(home, 0)) > int(goals.get(away, 0)) else 0.0
-        matches.append((poisson.pmf(k, max(home_xg, 0.05)), poisson.pmf(k, max(away_xg, 0.05)), home_win))
+        row = _match_outcome_eval_row(actions, home)
+        if row is not None:
+            matches.append(row)
     if not matches:
         raise EvalDataUnavailableError("match_outcome: no scoreable matches (need xg + two teams)")
     return {"matches": matches}
@@ -724,7 +731,7 @@ def _owner_eval_receiver(shards, home, actions_dir) -> dict:
 # One real owner-eval builder per model; each reads the staged shards + the trainer's LIBRARY extractor.
 # ghost_gk / xshot / xcross reuse the public prepare_*_training_data extractors. ghost_outfield + receiver
 # have no library prepare_* yet (their extraction is located + wired, then verified on the DGX corpus).
-# Every builder is verified against ~/tc3-kinematics on the DGX before its re-fit is trusted; fail-loud
+# Every builder is verified against the DGX's tc3-kinematics corpus before its re-fit is trusted; fail-loud
 # (EvalDataUnavailableError) until a builder is wired.
 _OWNER_EVAL_BUILDERS: dict[str, Callable[[list[Path], dict, Path], dict]] = {
     "ghost_gk": _owner_eval_ghost_gk,
@@ -754,28 +761,177 @@ def _build_owner_eval(name: str, corpus_dir: Path, *, feature_set: str = "faithf
     return builder(shards, home, actions_dir)
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("trainer")
-    ap.add_argument("--committed-dir", type=Path, required=True)
-    ap.add_argument("--fresh-dir", type=Path, required=True)
-    ap.add_argument("--corpus-dir", type=Path, default=None)
-    ap.add_argument("--feature-set", default="faithful", help="Eval feature vintage (faithful|position_only).")
-    ap.add_argument("--metrics-json", type=Path, required=True)
-    ap.add_argument("--certification", required=True, choices=("public", "owner"), help="the tier policy")
-    ap.add_argument("--eval-rows", type=Path, default=None, help="a public staged-corpus run's own extract rows")
-    a = ap.parse_args()
-    # fail-loud: real data or EvalDataUnavailableError, never synthetic; feature_set matches the variant vintage.
-    bundle = build_eval(
-        a.trainer, a.corpus_dir, certification=a.certification, eval_rows=a.eval_rows, feature_set=a.feature_set
-    )
-    paired = SCORERS[a.trainer](a.committed_dir, a.fresh_dir, bundle)
-    existing = json.loads(a.metrics_json.read_text()) if a.metrics_json.exists() else {}
-    existing.update(paired)
-    existing.update(stamp())
-    a.metrics_json.write_text(json.dumps(existing, indent=2))
+# --- the set of the eval rows (refit 4.144.0) --------------------------------------------------------------------
+
+#: The parquet key-value metadata key that records the `detection_off` set the eval rows were built with.
+EVAL_ROWS_SET_KEY = b"detection_off"
+
+#: The head-to-head trainers with the switch and the model their set belongs to (MAIN_DETECTION_OFF keys).
+_SET_MODELS = {"xshot_occurrence": "xshot_occurrence", "xcross_attempt": "xcross_attempt"}
+
+
+class DetectionSetMismatchError(ValueError):
+    """The head-to-head would score a bundle on rows built with another `detection_off` set, or on rows that
+    carry no set: refused, never scored."""
+
+
+def write_eval_rows(rows: pd.DataFrame, path: Path, token_inputs: dict) -> None:
+    """Write a run's extract rows for the head-to-head with the extract's `detection_off` (from its ``_inputs.json``
+    params) in the parquet key-value metadata -- the one place the set of the rows is written."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    raw = ((token_inputs.get("extract") or {}).get("params") or {}).get("detection_off")
+    table = pa.Table.from_pandas(rows, preserve_index=False)
+    meta = dict(table.schema.metadata or {})
+    if raw is not None:
+        names = sorted(v for v in str(raw).split(",") if v)
+        meta[EVAL_ROWS_SET_KEY] = json.dumps(names).encode("utf-8")
+    pq.write_table(table.replace_schema_metadata(meta), path)
+
+
+def rows_detection_off(path: Path) -> frozenset[str] | None:
+    """The `detection_off` set the eval rows were built with, or None when the file records none."""
+    import pyarrow.parquet as pq
+
+    meta = pq.read_schema(path).metadata or {}
+    raw = meta.get(EVAL_ROWS_SET_KEY)
+    return None if raw is None else frozenset(json.loads(raw.decode("utf-8")))
+
+
+def bundle_detection_off(bundle_dir: Path, model: str) -> frozenset[str]:
+    """A bundle's recorded set (its metadata.json), or main's set for its model when it records none."""
+    from silly_kicks.tracking._provider_visibility import MAIN_DETECTION_OFF
+
+    meta = json.loads((Path(bundle_dir) / "metadata.json").read_text(encoding="utf-8"))
+    return frozenset(meta["detection_off"]) if "detection_off" in meta else MAIN_DETECTION_OFF[model]
+
+
+def check_detection_sets(name: str, rows_path: Path, committed_dir: Path, fresh_dir: Path) -> frozenset[str]:
+    """Refuse a head-to-head whose rows carry no set, or whose bundles' sets differ from it; return the set."""
+    rows_set = rows_detection_off(Path(rows_path))
+    if rows_set is None:
+        raise DetectionSetMismatchError(
+            f"{name}: the eval rows {rows_path} record no detection_off set (retrieve them again with this release)"
+        )
+    model = _SET_MODELS[name]
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        got = bundle_detection_off(Path(d), model)
+        if got != rows_set:
+            raise DetectionSetMismatchError(
+                f"{name}: the {tag} bundle reads with detection_off {sorted(got)} but the rows were built with "
+                f"{sorted(rows_set)}: a bundle is scored only on rows built with its own set"
+            )
+    return rows_set
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, owner ruling 24): an HF job after the trainer ---------------------------
+
+#: A declared input under this directory is a file of the fresh bundle (the trainer's output FileSet).
+_BUNDLE_DIR = "_output.files"
+
+
+def committed_bundle(trainer: str, variant: str) -> Path:
+    """The committed bundle of a public ``trainer``/``variant`` in this checkout: its manifest wheel entry."""
+    from scripts.hf_jobs import manifest as mf
+
+    wheels = [
+        a
+        for a in mf.load().artifacts.values()
+        if (a.job, a.variant, a.tier, a.kind) == (trainer, variant, "public", "wheel")
+    ]
+    if not wheels:
+        raise ValueError(
+            f"{trainer}/{variant}: no committed wheel bundle in the manifest (a public head-to-head needs one)"
+        )
+    return REPO_ROOT / wheels[0].path
+
+
+def _roles(decl: list[dict]) -> tuple[list[dict], dict | None, dict | None]:
+    """The declared campaign inputs by role: the fresh-bundle files, the extract rows, the extract's ``_inputs.json``.
+    Every declared file has exactly one role, and all come from ONE trainer run."""
+    bundle, rows, inputs, other = [], [], [], []
+    for d in decl:
+        parts = d["path"].split("/")
+        if len(parts) > 1 and parts[-2] == _BUNDLE_DIR:
+            bundle.append(d)
+        elif parts[-1] == "_output.parquet":
+            rows.append(d)
+        elif parts[-1] == "_inputs.json":
+            inputs.append(d)
+        else:
+            other.append(d)
+    if other:
+        raise ValueError(f"declared campaign inputs of no known role: {sorted(d['path'] for d in other)}")
+    if not bundle:
+        raise ValueError("no fresh bundle declared (no campaign input under _output.files/)")
+    if len(rows) > 1 or len(inputs) > 1 or len(rows) != len(inputs):
+        raise ValueError("the extract rows need exactly one _output.parquet and its _inputs.json")
+    if len({d["run_key"] for d in decl}) != 1:
+        raise ValueError(f"the campaign inputs come from more than one run: {sorted({d['run_key'] for d in decl})}")
+    return bundle, (rows[0] if rows else None), (inputs[0] if inputs else None)
+
+
+def _score(key, ctx) -> FileSet:
+    """Score the committed bundle against the declared fresh one on the real public eval."""
+    from scripts import _driver_sources as dsrc
+
+    trainer, variant = ctx.params["trainer"], ctx.params["variant"]
+    if trainer not in SCORERS:
+        raise ValueError(f"{trainer!r}: no head-to-head scorer (one of {sorted(SCORERS)})")
+    bundle, rows_decl, inputs_decl = _roles(dsrc.declared_campaign_inputs())
+    committed = committed_bundle(trainer, variant)
+    feature_set = "position_only" if "position_only" in variant else "faithful"  # the vintage, as adopt chose it
+    with tempfile.TemporaryDirectory() as tmp:
+        fresh, fresh_sha = Path(tmp) / "fresh", {}
+        fresh.mkdir()
+        for d in sorted(bundle, key=lambda d: d["path"]):
+            name = d["path"].rsplit("/", 1)[-1]
+            shutil.copyfile(dsrc.read_campaign_artifact(d["run_key"], d["path"], sha256=d["sha256"]), fresh / name)
+            fresh_sha[name] = d["sha256"]
+        eval_rows = None
+        if rows_decl is not None and inputs_decl is not None:
+            rows = read_parquet_file(
+                dsrc.read_campaign_artifact(rows_decl["run_key"], rows_decl["path"], sha256=rows_decl["sha256"])
+            )
+            extract = json.loads(
+                dsrc.read_campaign_artifact(
+                    inputs_decl["run_key"], inputs_decl["path"], sha256=inputs_decl["sha256"]
+                ).read_text(encoding="utf-8")
+            )
+            eval_rows = Path(tmp) / "eval_rows.parquet"
+            write_eval_rows(rows, eval_rows, {"extract": extract})  # the one place the set of the rows is written
+            if trainer in _SET_MODELS:  # both bundles read with the rows' own set
+                check_detection_sets(trainer, eval_rows, committed, fresh)
+        evals = build_eval(trainer, None, certification="public", eval_rows=eval_rows, feature_set=feature_set)
+        paired = SCORERS[trainer](committed, fresh, evals)
+    out = {**paired, **stamp(), "trainer": trainer, "variant": variant, "fresh": fresh_sha}
     print("HF_JOBS_HEADTOHEAD_OK " + json.dumps(paired))
+    return FileSet({"headtohead.json": (json.dumps(out, indent=2, sort_keys=True) + "\n").encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="headtohead",
+    module="scripts.hf_jobs.headtohead",
+    params=(
+        Param("trainer", str, None, help="the public trainer whose fit this job scores (a key of SCORERS)"),
+        Param("variant", str, "default", help="its variant (position_only selects the velocity-free vintage)"),
+        Param("dataset", str, None, help="sb_open for the four open-data evals; none for a staged-corpus trainer"),
+    ),
+    stages=(
+        Stage(
+            name="score",
+            units=lambda ctx: ["only"],
+            work=_score,
+            reduce=lambda r, ctx: r["only"],
+            params=("trainer", "variant"),
+            uses_dataset=True,  # the open-data snapshot's identity keys the token (no dataset file is declared)
+            dataset_files=lambda ctx: (),
+        ),
+    ),
+    output="score",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

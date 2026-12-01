@@ -323,3 +323,63 @@ def test_every_consumer_carries_an_auditable_reason(consumers) -> None:
             assert detail["note"], f"{name} refuses with no recorded exception"
         else:
             assert detail["delta"] is not None, f"{name} has no recorded delta"
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0: the HF move) -------------------------------------------------
+
+
+def test_classify_reads_the_file_under_its_root(tmp_path, consumers) -> None:
+    """The report names a file by its path under the tree's parent. Before the move the file was then opened
+    under the CURRENT directory, so a tree elsewhere read the wrong file (or none): ``root`` is where the name
+    resolves."""
+    refusing = sorted(n for n, d in consumers.items() if d["verdict"] == mod.REFUSES)[0]
+    tree = tmp_path / "elsewhere" / "tests"
+    tree.mkdir(parents=True)
+    (tree / "test_planted.py").write_text(
+        f'frames = dict(speed=0.0, speed_source="native")\n{refusing}(None, frames)\n', encoding="utf-8"
+    )
+    verdict = mod.classify(pathlib.Path("tests/test_planted.py"), consumers, root=tmp_path / "elsewhere")
+    assert verdict["file"] == "tests/test_planted.py"  # the name stays relative
+    assert verdict["claims"] is True and verdict["surfaced_refusing"] is True
+    assert verdict["refusing_calls"] == [refusing]
+
+
+def _tree(tmp_path) -> pathlib.Path:
+    from scripts._toy_corpora import velocity_audit_tree
+
+    return velocity_audit_tree(tmp_path / "data") / "tests"
+
+
+def test_the_report_over_a_tree_counts_each_class(tmp_path, consumers, monkeypatch) -> None:
+    """The toy tree holds one file of each class; the report is the same from any current directory."""
+    monkeypatch.setattr(mod, "velocity_consumers", lambda: consumers)  # one measured sweep for the module
+    monkeypatch.chdir(tmp_path)
+    report = mod.audit_report(_tree(tmp_path))
+    assert report["counts"]["A_referencing_speed_source"] == 4
+    assert report["counts"]["B_claiming_native_or_derived"] == 3
+    assert report["counts"]["C_claiming_without_vx"] == 2
+    assert [v["file"] for v in report["reaches_a_refusing_consumer"]] == ["tests/test_claims_reaches_refusing.py"]
+    assert [v["file"] for v in report["cleared"]] == ["tests/unit/test_claims_calls_nothing.py"]
+    assert report["convicted"] == []
+
+
+def test_the_pipeline_audits_the_given_tree(tmp_path, consumers, monkeypatch) -> None:
+    import json
+
+    from tests.scripts._stage_harness import export, run_in_process
+
+    monkeypatch.setattr(mod, "velocity_consumers", lambda: consumers)
+    tree = _tree(tmp_path)
+    ctx = run_in_process(mod.PIPELINE, ["--tests-root", str(tree)], store=tmp_path / "store", data_root=tmp_path)
+    out = export(ctx, tmp_path / "out")
+    assert sorted(f.name for f in out.iterdir()) == ["counts.json", "velocity_audit.json"]
+    report = json.loads((out / "velocity_audit.json").read_text(encoding="utf-8"))
+    assert report == mod.audit_report(tree)
+    assert json.loads((out / "counts.json").read_text(encoding="utf-8")) == report["counts"]
+
+
+def test_the_default_tree_is_the_repository_tests() -> None:
+    """On HF the job audits the tests of its own checkout: no parameter names a tree."""
+    (param,) = [q for q in mod.PIPELINE.params if q.name == "tests_root"]
+    assert param.default == "tests"
+    assert mod.resolve_tests_root("tests") == pathlib.Path(mod.__file__).resolve().parent.parent / "tests"

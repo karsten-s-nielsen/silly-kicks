@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_xshot_causal",
+  "entry_point_sha256": "e2d7a8b7a9f644d638c17d6df01ecb56d76d8122e922d511b0fccd0d718e7949",
+  "files": {
+    "metrics.json": "2e6a3585457006c3ea6a5b90ec6cbe162f8ecd2d0e419f2ef039bd98af9ad3d4",
+    "report.md": "bd0f50d5b250d097da1eb3a57e5f9e4887f3bcb4b5f0dbe02bf229b770ade557"
+  },
+  "fixture": "validate_xshot_causal",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "the main of made_from_tree with owner ruling 78's one change: _sensitivity_block reports the library's DegenerateBootstrapError as the block's status. On the regenerated idsse half (owner rulings 76, 77) the causal toy holds a few treated rows, and a seeded bootstrap resample holds none",
+  "pipeline_names": {}
+}

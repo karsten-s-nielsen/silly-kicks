@@ -1067,7 +1067,7 @@ def test_compute_territorial_defense_is_subquadratic(monkeypatch):
 
 
 # ============================ ELASTIC-NW align (TF-57) ============================
-def test_elastic_align_is_subquadratic():
+def test_elastic_align_is_subquadratic(monkeypatch):
     """align_events_to_frames calls group_rows in BOTH _detect_candidate_frames (feasible
     (frame,player) groups) and _build_frame_lookups (merged player-ball distances). This scales the
     episode + frame dimensions TOGETHER so a rescan-in-loop (O(episodes*frames)) would go quadratic;
@@ -1134,6 +1134,16 @@ def test_elastic_align_is_subquadratic():
         return c["n"]
 
     assert_subquadratic_growth(measure, sizes=(32, 64, 128), label="elastic_align")
+    # Refit spec 9: the candidate players are canonicalized in ONE pass per call, not once per candidate frame
+    # (and the frame lookups' two id columns once each), whatever the candidate count.
+    from silly_kicks.tracking import _elastic_sync
+
+    counts = []
+    for n in (32, 128):
+        canon = call_counter(monkeypatch, _elastic_sync, "canonical_id_series")
+        align_events_to_frames(*_fixture(n))
+        counts.append(canon["n"])
+    assert counts[0] == counts[1] == 3
 
 
 # ============================ TF-58 coordination (ADR-073) ============================
@@ -1507,3 +1517,22 @@ def test_line_breaking_guard_discriminates(monkeypatch):
 
     with pytest.raises(AssertionError, match="super-linear"):
         assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="planted rescan")
+
+
+# ============================ ghost-GK feature build (refit spec 5.3) ============================
+def test__extract_all_ghost_gk_features_is_subquadratic(monkeypatch):
+    """One array build: the rows scanned by masks, groupbys and takes grow with the frames, and the team split is
+    ONE `ids_match` per keeper team, not one per frame and keeper."""
+    from silly_kicks.tracking import _ghost_gk
+    from tests.tracking.test_ghost_gk import _make_multi_frame_fixture
+
+    def measure(n):
+        frames = _make_multi_frame_fixture(n_frames=n)
+        with rows_scanned_counter() as c:
+            _ghost_gk._extract_all_ghost_gk_features(frames, home_team_id=1)
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_extract_all_ghost_gk_features")
+    compares = call_counter(monkeypatch, _ghost_gk, "ids_match")
+    _ghost_gk._extract_all_ghost_gk_features(_make_multi_frame_fixture(n_frames=64), home_team_id=1)
+    assert compares["n"] == 2  # two keeper teams, whatever the frame count

@@ -11,6 +11,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
+
 from scripts import validate_trained_artifact_integrity as V
 
 
@@ -148,41 +150,65 @@ def test_verdict_passes_corrected_fails_defect():
     assert V.is_go(v_bad) is False
 
 
-def test_main_stamps_canonical_run_provenance(tmp_path):
-    """main() must write the ADR-037 canonical top-level provenance, not raw git_provenance keys.
+def _run(tmp_path, monkeypatch, shipped: dict, fresh: dict):
+    """The pipeline on a fresh metrics.json declared as the one campaign input, against ``shipped`` on disk."""
+    import hashlib
+
+    from scripts import _driver_sources as dsrc
+    from tests.scripts._stage_harness import export, run_in_process
+
+    run = tmp_path / "campaign" / "rk1" / "assemble" / "g1" / "_output.files"
+    run.mkdir(parents=True)
+    data = json.dumps(fresh).encode("utf-8")
+    (run / "metrics.json").write_bytes(data)
+    decl = [
+        {
+            "root": str(tmp_path / "campaign"),
+            "run_key": "rk1",
+            "path": "assemble/g1/_output.files/metrics.json",
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+    ]
+    monkeypatch.setenv(dsrc.CAMPAIGN_INPUTS_ENV, json.dumps(decl))
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
+    sp = tmp_path / "shipped.json"
+    sp.write_text(json.dumps(shipped), encoding="utf-8")
+    argv = ["--family", "xshot_occurrence", "--shipped", str(sp), "--n-events", "21", "--fps", "10.0"]
+    ctx = run_in_process(V.PIPELINE, argv, store=tmp_path / "store", data_root=tmp_path)
+    return json.loads((export(ctx, tmp_path / "out") / "metrics.json").read_text(encoding="utf-8"))
+
+
+def test_the_pipeline_stamps_canonical_run_provenance(tmp_path, monkeypatch):
+    """The verdict carries the ADR-037 canonical top-level provenance, not raw git_provenance keys.
 
     The research-artifact gate (``test_artifact_provenance_output.test_research_artifacts_carry_run_provenance``)
     reads ``run_commit`` / ``run_tree_dirty`` top-level. A verdict stamped with the raw ``commit`` /
-    ``dirty`` keys that :func:`scripts._provenance.git_provenance` returns loads fine but trips the gate --
-    the defect this test pins so ``**prov`` can never come back.
+    ``dirty`` keys loads fine but trips the gate -- the defect this test pins so ``**prov`` can never come back.
     """
-    shipped = _shipped()
-    fresh = dict(_shipped())
-    sp = tmp_path / "shipped.json"
-    fp = tmp_path / "fresh.json"
-    out = tmp_path / "verdict.json"
-    sp.write_text(json.dumps(shipped), encoding="utf-8")
-    fp.write_text(json.dumps(fresh), encoding="utf-8")
-    V.main(
-        [
-            "--family",
-            "xshot_occurrence",
-            "--shipped",
-            str(sp),
-            "--fresh",
-            str(fp),
-            "--n-events",
-            "21",
-            "--fps",
-            "10.0",
-            "--out",
-            str(out),
-            "--allow-dirty",  # the test tree may be dirty; provenance is still stamped
-        ]
-    )
-    data = json.loads(out.read_text(encoding="utf-8"))
+    data = _run(tmp_path, monkeypatch, _shipped(), dict(_shipped()))
     assert data.get("run_commit"), "verdict carries no top-level run_commit (ADR-037 canonical)"
     assert "run_tree_dirty" in data, "verdict carries no top-level run_tree_dirty"
     assert "commit" not in data and "dirty" not in data, (
         "raw git_provenance keys leaked into the verdict -- map them to run_commit/run_tree_dirty"
     )
+    assert data["verdict"]["reproduced"] is True and data["input_contract"]["driver"] == (
+        "validate_trained_artifact_integrity"
+    )
+
+
+def test_a_fresh_fit_with_another_population_does_not_reproduce(tmp_path, monkeypatch):
+    fresh = dict(_shipped(), n_rows=_shipped()["n_rows"] + 1)
+    data = _run(tmp_path, monkeypatch, _shipped(), fresh)
+    assert data["verdict"]["reproduced"] is False and data["go"] is False
+
+
+def test_the_job_refuses_without_exactly_one_fresh_metrics(tmp_path, monkeypatch):
+    from scripts import _driver_sources as dsrc
+    from tests.scripts._stage_harness import StageIncompleteError, run_in_process
+
+    monkeypatch.setenv(dsrc.CAMPAIGN_INPUTS_ENV, "[]")
+    sp = tmp_path / "shipped.json"
+    sp.write_text(json.dumps(_shipped()), encoding="utf-8")
+    argv = ["--family", "xshot_occurrence", "--shipped", str(sp), "--n-events", "21", "--fps", "10.0"]
+    with pytest.raises(StageIncompleteError):
+        run_in_process(V.PIPELINE, argv, store=tmp_path / "store", data_root=tmp_path)

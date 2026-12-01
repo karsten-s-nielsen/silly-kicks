@@ -855,3 +855,23 @@ class TestElasticSyncXfns:
         for xfn in xfns:
             result = xfn(gamestates, None)
             assert result.isna().all().all() or result.isna().all()
+
+
+@pytest.mark.parametrize(
+    ("type_name", "result_name"), [("shot_penalty", "success"), ("shot_freekick", "success"), ("bad_touch", "owngoal")]
+)
+def test_a_goal_of_the_library_rule_terminates_with_a_goal_event(type_name, result_name):
+    # the goal termination reads the library goal rule (a penalty, a direct free kick, an own goal on a bad touch)
+    from silly_kicks.spadl import config as spc
+    from silly_kicks.tracking._elastic_sync import _enrich_events
+
+    acts = pd.DataFrame(
+        {
+            "action_id": [0, 1], "player_id": [7, 8], "possession_id": [0, 1], "time_seconds": [10.0, 20.0],
+            "type_name": [type_name, "pass"], "result_name": [result_name, "success"],
+            "type_id": [spc.actiontype_id[type_name], spc.actiontype_id["pass"]],
+            "result_id": [spc.result_id[result_name], spc.result_id["success"]],
+        }
+    )  # fmt: skip
+    events = _enrich_events(acts)
+    assert any(getattr(e, "category", None) == "goal" for e in events)

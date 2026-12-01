@@ -18,6 +18,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
+from scripts._input_contract import code_declaration
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.xsuccess import XSUCCESS_TRAINING as XS
 
@@ -73,12 +74,24 @@ def _hpo_params(pooled: pd.DataFrame, n_trials: int, *, pool=None) -> dict | Non
 
 
 #: Per InnerPool child: the memory-mapped invariant and the fold plan, loaded once (keyed by path).
+def _digest(*arrays: np.ndarray) -> str:
+    """The sha256 of the arrays' bytes, in order (a content key of the prepared-fold cache; refit spec 5.1)."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for a in arrays:
+        h.update(np.ascontiguousarray(a).tobytes())
+    return h.hexdigest()
+
+
 _FOLD_DATA: dict = {}
 
 
-def _fold_task(x_path: str, y_path: str, plan_path: str, fold_i: int, params: dict):
-    """One CV fold of one HPO trial in an InnerPool child (module-level: pickled by reference); nothing large is
-    pickled: the child maps ``X``/``y`` and the fold plan from the job-local files once."""
+def _fold_task(x_path: str, y_path: str, plan_path: str, fold_i: int, params: dict, unit: tuple[str, str, str]):
+    """One CV fold of one HPO trial in a pool child (module-level: pickled by reference); nothing large is
+    pickled: the child maps ``X``/``y`` and the fold plan from the job-local files once, and the record's
+    ``eval_fold`` keeps each prepared fold for the unit's later trials (``unit`` = the content digests of X, y and the
+    plan; refit spec 5.1)."""
     key = (x_path, y_path, plan_path)
     if key not in _FOLD_DATA:
         z = np.load(plan_path)  # positional: arr_{2i} = fold i's train rows, arr_{2i+1} = its test rows
@@ -87,7 +100,7 @@ def _fold_task(x_path: str, y_path: str, plan_path: str, fold_i: int, params: di
         _FOLD_DATA[key] = (np.load(x_path, mmap_mode="r"), np.load(y_path), folds)
     X, y, folds = _FOLD_DATA[key]
     tr, te = folds[fold_i]
-    return XS.eval_fold(X, y, tr, te, params)
+    return XS.eval_fold(X, y, tr, te, params, cache_key=(*unit, int(fold_i), 0.0, 0))
 
 
 def _fold_map(pool, inv, work: Path):
@@ -100,9 +113,10 @@ def _fold_map(pool, inv, work: Path):
     np.save(y_path, inv.y)
     np.savez(plan_path, *[a for tr, te in splits for a in (tr, te)])
     paths = (str(x_path), str(y_path), str(plan_path))
+    unit = (_digest(inv.X), _digest(inv.y), _digest(*[a for tr, te in splits for a in (tr, te)]))  # the cache key
 
     def fold_map(params: dict) -> list:
-        items = {int_key(i): (*paths, i, params) for i in range(len(splits))}
+        items = {int_key(i): (*paths, i, params, unit) for i in range(len(splits))}
         return ordered_values(pool.map_keyed(_fold_task, items))
 
     return fold_map
@@ -118,6 +132,8 @@ def render_model_card(metrics: dict) -> str:
     n_matches = metrics.get("n_matches", "?")
     digest = metrics.get("corpus_match_ids_sha256")  # the corpus identity verify checks (HFU spec 14.13)
     identity = f"\nCorpus identity: {metrics.get('corpus_n_matches')} matches, sha256 {digest}." if digest else ""
+    from scripts.hf_jobs.credits import credit_region  # owner ruling 22: the StatsBomb data credit
+
     return f"""# xSuccess model -- `default` variant (TF-61)
 
 **What it is.** An event-only, END-BLIND action-completion probability `P(success | pre-action
@@ -144,6 +160,8 @@ reliability + calibration-in-the-large in `metrics.json`.{identity}
 bundle). Pickle-free booster-JSON + metadata + SHA256 envelope with a feature contract + chirality
 probe; `load()` is fail-closed (ADR-011/016/040/050). Every bundled model carries a card (ADR-088).
 Attribution: Paul/Klemp/Memmert 2025; XGBoost (Chen & Guestrin 2016) -- see NOTICE.
+
+{credit_region()}
 """
 
 
@@ -230,6 +248,10 @@ def _fit_reduce(results, ctx):
     return FileSet(files)
 
 
+#: Cross-commit reuse (refit spec 5.9): the refs, hpo and fit stages declare the code the trainer can run and the
+#: lock, so they keep their identity across commits that change neither, and move when either changes.
+_CODE = code_declaration("scripts.train_xsuccess")
+
 PIPELINE = Pipeline(
     name="xsuccess",
     module="scripts.train_xsuccess",
@@ -247,6 +269,9 @@ PIPELINE = Pipeline(
             params=od.REFS_PARAMS,
             uses_dataset=True,
             dataset_files=lambda ctx: (),  # open data from the snapshot: no dataset file
+            declare=_CODE,
+            # extract, hpo and fit need it: reused across commits that change no input (refit spec 5.9)
+            cross_commit_version="xsuccess-refs-1",
         ),
         ItemStage(
             name="extract",
@@ -274,7 +299,11 @@ PIPELINE = Pipeline(
             params=("hpo_trials", "family"),
             inner_parallel=True,  # each trial's 5 CV folds on the InnerPool (HFU spec 15.7)
             inner_width=5,
-            timeout_s=14400,  # ~2x the projected 30-trial average (spec 15.7)
+            # The one margin rule (refit spec 8 f): the 30-trial HPO's 7,305 s at the reference speed, times the
+            # ratio of the limits 4.87, takes at most 0.6 x the limit: ceil(7,305 x 4.87 / 0.6) = 59,293 s (16.5 h).
+            timeout_s=59293,
+            declare=_CODE,
+            cross_commit_version="xsuccess-hpo-1",  # reused across commits that change no input (refit spec 5.9)
         ),
         Stage(  # 36 units: one xgboost fit each (HFU fit-units spec 3.2); the reduce assembles the bundle
             name="fit",
@@ -283,6 +312,8 @@ PIPELINE = Pipeline(
             needs=("refs", "extract", "hpo"),
             reduce=_fit_reduce,
             params=("family",),
+            declare=_CODE,
+            cross_commit_version="xsuccess-fit-1",  # reused across commits that change no input (refit spec 5.9)
         ),
     ),
     output="fit",

@@ -248,14 +248,14 @@ def test_stage_open_data_layout(toy_server, tmp_path):
     assert meta["bytes"] == sum(p.stat().st_size for p in out.rglob("*") if p.is_file() and p.name != "_snapshot.json")
 
 
-def test_public_builders_read_the_snapshot(tmp_path, monkeypatch):
-    """Verify's public head-to-head reads the evaluation matches from the snapshot at the locked revision,
-    into the staging folder, with the GitHub pin set (HFU spec 14.7)."""
+def test_the_public_head_to_head_job_reads_the_snapshot(tmp_path, monkeypatch):
+    """The public head-to-head of an open-data trainer is an HF job (owner ruling 24; verify reads its retrieved
+    artifact and runs no local head-to-head). The job the campaign builds for it reads the evaluation matches from the
+    staged snapshot at the locked revision, with the GitHub pin set (HFU spec 14.7): its mount carries the lock's
+    revision and snapshot, from which `job_env` and `volumes_for` pin both (`test_job_env_mounts_snapshot`)."""
     from scripts.hf_jobs import adopt as A
     from scripts.hf_jobs import campaign as Camp
-    from scripts.hf_jobs import manifest as M
-    from scripts.hf_jobs.registry import get
-    from tests.scripts.hf_jobs.test_adopt import _Run
+    from tests.scripts.hf_jobs.test_adopt_headtohead import _instance, _retrieve
 
     real, orig = D.locked("sb_open"), D.locked
     monkeypatch.setattr(
@@ -263,18 +263,15 @@ def test_public_builders_read_the_snapshot(tmp_path, monkeypatch):
         "locked",
         lambda name, **kw: {**real, "snapshot": {"revision": SNAP}} if name == "sb_open" else orig(name, **kw),
     )
-    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
-    inst = next(i for i in Camp.instances(c, "c" * 40) if i.job == "win_probability")
-    staging = tmp_path / "s"
-    fresh = staging / inst.id
-    fresh.mkdir(parents=True)
-    ref = M.load().artifacts["win_probability"]
-    run = _Run({"committed_ece": 0.5, "fresh_ece": 0.5})
-    A._certify(get("win_probability"), inst, ref, fresh, A._committed_metrics(ref, {}), {}, run=run)
-    _argv, env = run.calls[0]
-    assert env[O.OPEN_DATA_REVISION_ENV] == real["revision"]
-    assert env[O.OPEN_DATA_SNAPSHOT_ENV] == f"silly-kicks/hf-refit-sb-open@{SNAP}"
-    assert env["SILLY_KICKS_CORPUS_CACHE_DIR"] == str(staging / "_open_data" / inst.id)  # one per instance (HFU 17.5)
+    c, _store, _rec = _retrieve(tmp_path, _instance("win_probability"))
+    header = Path("scripts/hf_jobs/campaigns/move_b.toml").read_text(encoding="utf-8").split("[[jobs]]", 1)[0]
+    (tmp_path / "h2h.toml").write_text(header + A.headtohead_jobs(c, "c" * 40, staging=tmp_path / "staging"), "utf-8")
+    (inst,) = Camp.instances(Camp.load_campaign(tmp_path / "h2h.toml"), "c" * 40)
+    (mount,) = inst.datasets
+    assert (inst.job, mount.name, mount.access) == ("headtohead", "sb_open", "open")
+    assert mount.revision == real["revision"]  # the GitHub pin
+    assert (mount.snapshot_repo, mount.snapshot_revision) == ("silly-kicks/hf-refit-sb-open", SNAP)
+    assert mount.mounted and mount.read_concurrency == 4
 
 
 def _fake_open_data(monkeypatch, fail_events: int):

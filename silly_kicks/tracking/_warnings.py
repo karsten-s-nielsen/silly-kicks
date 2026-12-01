@@ -17,6 +17,7 @@ __all__ = [
     "IgnoredSurfaceInputsWarning",
     "MissingFeatureContractWarning",
     "OrientationUnresolvedWarning",
+    "PredatesDeclaredConstantWarning",
     "RunValueCoverageWarning",
     "SyntheticEPVWarning",
     "UnverifiableFeatureContractWarning",
@@ -125,6 +126,28 @@ class MissingFeatureContractWarning(UserWarning):
         from silly_kicks.tracking import MissingFeatureContractWarning
 
         warnings.filterwarnings("error", category=MissingFeatureContractWarning)
+    """
+
+
+class PredatesDeclaredConstantWarning(UserWarning):
+    """An artifact was fitted before the library declared one of its constants (ADR-135).
+
+    Emitted at ``load()`` when the library declares a constant that the stored feature contract lacks:
+    the artifact predates it, so its inputs were computed the old way. It loads, and the message names
+    the constant and what it means. A stored value that differs still raises (ADR-050).
+
+    SEPARATE from :class:`MissingFeatureContractWarning` and
+    :class:`UnverifiableFeatureContractWarning`, not a subclass of either: a consumer can make a
+    pre-repair artifact fail closed without changing what the other two categories do.
+
+    Examples
+    --------
+    Refuse an artifact fitted before a declared constant::
+
+        import warnings
+        from silly_kicks.tracking import PredatesDeclaredConstantWarning
+
+        warnings.filterwarnings("error", category=PredatesDeclaredConstantWarning)
     """
 
 

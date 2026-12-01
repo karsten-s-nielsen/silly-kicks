@@ -69,23 +69,24 @@ class TestPeriodRelativeTime:
 
 
 class TestGoalkickResult:
+    # ADR-135: the goal kick is its own derived row; its result reads the first possession after it. A goal
+    # kick of the home team that the away team receives first carries the away possession's `goal_kick_against`.
     def test_goalkick_lost_to_opponent_is_fail(self):
         events = _events(
             [
+                dict(period=1, time_start="09:55.0", team_id="team_home", player_id="p1"),
                 dict(
                     period=1,
-                    time_start="10:00.0",
-                    team_id="team_home",
-                    player_id="gk1",
-                    game_interruption_before="goal_kick_for",
-                    x_start=-45.0,
-                    x_end=-20.0,
+                    time_start="10:05.0",
+                    team_id="team_away",
+                    player_id="p12",
+                    game_interruption_before="goal_kick_against",
                 ),
-                dict(period=1, time_start="10:05.0", team_id="team_away", player_id="p12"),
             ]
         )
         actions, _ = convert_to_actions(events, _META)
         gk = actions[actions["type_id"] == spadlconfig.actiontype_id["goalkick"]].iloc[0]
+        assert gk["team_id"] == "team_home"
         assert gk["result_id"] == spadlconfig.result_id["fail"]  # opponent next -> lost
 
     def test_goalkick_retained_is_success(self):

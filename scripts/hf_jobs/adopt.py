@@ -45,6 +45,7 @@ LOADERS: dict[str, str] = {
     "xshot_occurrence": "silly_kicks.tracking._xshot_occurrence:XShotOccurrenceModel",
     "xcross_attempt": "silly_kicks.tracking._xcross_attempt:XCrossAttemptModel",
     "receiver_model": "silly_kicks.tracking._receiver:ReceiverModel",
+    "xg": "silly_kicks.xg._model:XGModel",
 }
 #: The families whose ADR-126 integrity verdict is part of certification, with the extract counters
 #: that carry the label-domain event count (shots / crosses).
@@ -101,10 +102,16 @@ def _final_dir(staging: pathlib.Path, inst_id: str) -> pathlib.Path:
     return staging / "_final" / inst_id
 
 
-def _open_data_dir(staging: pathlib.Path, inst_id: str) -> pathlib.Path:
-    """The open-data cache of one statsbomb_open head-to-head (HFU spec 17.5): one folder per instance, so no two
-    concurrent verify workers download into one folder."""
-    return staging / "_open_data" / inst_id
+def _instance_store(c: Campaign, inst: Instance, plan: Mapping[str, Any], open_store: Callable[[str], Any]) -> Any:
+    """The instance's store as its jobs saw it: its run key's store, with the plan's SHARED stages read from the
+    campaign-wide store (``inst.shared_key``; refit spec 5.2)."""
+    from scripts._stages import RoutingStore
+
+    own = open_store(store_uri(c.bucket, inst.run_key))
+    dirs = [s["generation"].rsplit("/", 1)[0] for s in plan["stages"] if s.get("shared") and s.get("generation")]
+    if not (dirs and inst.shared_key):
+        return own
+    return RoutingStore(own, open_store(store_uri(c.bucket, inst.shared_key)), prefixes=dirs)
 
 
 def _eval_rows_path(staging: pathlib.Path, inst_id: str) -> pathlib.Path:
@@ -131,6 +138,98 @@ def _public_staged(inst: Instance, arm: str | None = None) -> bool:
         and spec.certification_for(arm or inst.tier) == "public"
         and (_dataset_kind_of(inst) == "flat_tc3")
     )
+
+
+def _public_certified(inst: Instance) -> bool:
+    """A trainer instance whose tier certifies by the public head-to-head (owner ruling 24: an HF job after it)."""
+    from scripts.hf_jobs.registry import TrainerSpec, spec_for
+
+    spec = spec_for(inst.job)
+    return isinstance(spec, TrainerSpec) and spec.certification_for(inst.tier) == "public"
+
+
+def _headtohead_inputs(
+    c: Campaign,
+    inst: Instance,
+    stages: Mapping[str, Any],
+    output: str,
+    files: Mapping[str, bytes],
+    store: Any,
+    raw_inputs: Mapping[str, bytes | None],
+) -> list[dict]:
+    """The bucket files a public instance's head-to-head job reads (owner ruling 24): its output files (the fresh
+    bundle) and, for a staged-corpus trainer, its extract rows and the extract's ``_inputs.json`` (``raw_inputs``: the
+    bytes `retrieve` already read); each with its bucket, run key (the campaign's shared key for a shared stage), path
+    and sha256. A reduced stage always has its ``_inputs.json``: one without it refuses (an incomplete store)."""
+
+    def entry(stage: str, path: str, data: bytes) -> dict:
+        rk = inst.shared_key if stages[stage].get("shared") and inst.shared_key else inst.run_key
+        return {"bucket": c.bucket, "run_key": rk, "path": path, "sha256": hashlib.sha256(data).hexdigest()}
+
+    gen = stages[output]["generation"]
+    out = [entry(output, f"{gen}/_output.files/{name}", data) for name, data in sorted(files.items())]
+    if _public_staged(inst):
+        ext = stages["extract"]["generation"]
+        for name, data in (("_inputs.json", raw_inputs.get("extract")), ("_output.parquet", None)):
+            data = store.read_bytes(f"{ext}/{name}") if data is None and name == "_output.parquet" else data
+            if data is None:
+                raise AdoptionRefusedError(f"{inst.id}: the extract stage has no {name}")
+            out.append(entry("extract", f"{ext}/{name}", data))
+    return out
+
+
+def headtohead_jobs(c: Campaign, commit: str, *, staging: pathlib.Path, replica: int | None = None) -> str:
+    """The head-to-head campaign's ``[[jobs]]`` blocks (owner ruling 24): one job per retrieved public instance of
+    ``c``, named by the instance (``--trainer``/``--variant``), with the files it reads as its campaign inputs; an
+    open-data trainer's job mounts the trainer's dataset (its eval reads the snapshot)."""
+    blocks = []
+    for inst in instances(c, commit, replica=replica):
+        rp = _record_path(staging, inst.id)
+        inputs = _read_json(rp).get("headtohead_inputs") if rp.is_file() else None
+        if not inputs:
+            continue
+        lines = [
+            "[[jobs]]",
+            'job = "headtohead"',
+            'tier = "public"',
+            f"variants = [{json.dumps(f'{inst.job}.{inst.variant}')}]",
+        ]
+        if not _public_staged(inst) and inst.datasets:
+            lines.append(f"dataset = {json.dumps(inst.datasets[0].name)}")
+        lines.append(f"args = {json.dumps(['--trainer', inst.job, '--variant', inst.variant])}")
+        for d in inputs:
+            lines += [
+                "",
+                "[[jobs.campaign_inputs]]",
+                *(f"{k} = {json.dumps(d[k])}" for k in ("bucket", "run_key", "path", "sha256")),
+            ]
+        blocks.append("\n".join(lines))
+    return "\n\n".join(blocks) + ("\n" if blocks else "")
+
+
+def _headtohead_for(staging: pathlib.Path, fresh: pathlib.Path) -> tuple[dict | None, str]:
+    """The retrieved head-to-head artifact that scored THIS fresh bundle (owner ruling 24): its ``fresh`` sha256 map
+    equals the files of ``fresh``. ``(None, reason)`` when none did, or when two that did disagree."""
+    want = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(fresh.iterdir()) if f.is_file()}
+    hits = []
+    for p in sorted(staging.rglob("headtohead.json")):
+        if "_final" in p.relative_to(staging).parts:
+            continue
+        doc = _read_json(p)
+        if doc.get("fresh") == want:
+            hits.append((p, doc))
+    if not hits:
+        return None, (
+            f"no head-to-head run scored this fresh bundle ({fresh}): write its job with `campaign <file> "
+            f"headtohead-jobs --staging {staging}`, launch it, and retrieve it into this staging folder"
+        )
+    scores = {
+        json.dumps({k: v for k, v in d.items() if k.startswith(("committed_", "fresh_"))}, sort_keys=True)
+        for _p, d in hits
+    }
+    if len(scores) > 1:
+        return None, f"head-to-head runs of this fresh bundle disagree: {[str(p) for p, _d in hits]}"
+    return hits[0][1], ""
 
 
 # ---- retrieve --------------------------------------------------------------------------------------
@@ -319,7 +418,7 @@ def _retrieve_one(
     rec = stages[plan["output"]]
     if not rec["reduced"]:
         return None
-    store = open_store(store_uri(c.bucket, inst.run_key))
+    store = _instance_store(c, inst, plan, open_store)
     result = read_result(store, f"{rec['generation']}/_output")
     if not isinstance(result, FileSet):
         raise AdoptionRefusedError(f"{inst.id}: output stage {plan['output']!r} is not a FileSet")
@@ -329,9 +428,9 @@ def _retrieve_one(
         if "/" in name or "\\" in name:
             raise AdoptionRefusedError(f"{inst.id}: nested output path {name!r} (an artifact is flat)")
         (dest / name).write_bytes(data)
-    inputs = {}
+    inputs, raw_inputs = {}, {}
     for name, s in stages.items():
-        raw = store.read_bytes(f"{s['generation']}/_inputs.json")
+        raw = raw_inputs[name] = store.read_bytes(f"{s['generation']}/_inputs.json")
         inputs[name] = json.loads(raw) if raw is not None else None
     record = {
         "instance": inst.id,
@@ -345,11 +444,18 @@ def _retrieve_one(
         "token_inputs": inputs,
         "counters": _counters(store, stages["extract"], label=inst.id) if "extract" in stages else None,
     }
+    if _public_certified(inst):  # what its head-to-head job reads (owner ruling 24)
+        record["headtohead_inputs"] = _headtohead_inputs(
+            c, inst, stages, plan["output"], result.files, store, raw_inputs
+        )
     if _public_staged(inst):  # the head-to-head's eval rows: the run's own extract output (HFU spec 14.4)
         rows = read_result(store, f"{stages['extract']['generation']}/_output")
         if not isinstance(rows, pd.DataFrame):
             raise AdoptionRefusedError(f"{inst.id}: the extract output is not a frame")
-        rows.to_parquet(_eval_rows_path(staging, inst.id), index=False)
+        from scripts.hf_jobs.headtohead import write_eval_rows
+
+        # the rows carry the extract's detection_off (its _inputs.json params); the head-to-head reads it there
+        write_eval_rows(rows, _eval_rows_path(staging, inst.id), inputs)
     p = _record_path(staging, inst.id)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -523,11 +629,12 @@ def _integrity(
 
 
 def _rebaseline(spec: Any, fresh: pathlib.Path, commit: str, *, run: Callable[..., Any]) -> dict:
-    """A rebaseline driver (decisions P3, P15): its output vs the committed one, provenance removed. A
-    difference is classified by the code of the driver's declared input modules at ``dd7ed4f`` and at the
-    campaign commit (:func:`_code_delta`, docstrings removed): none changed -> an environment delta
-    (reported); else a code delta, which STOPS for an owner ruling -- unless the driver declares a ``tolerance``
-    and every difference is within it (:func:`_within_tolerance`, HFU spec 17.4)."""
+    """A rebaseline driver (decisions P3, P15): its output vs the committed one, provenance removed. A difference
+    passes ONLY when the driver declares a ``tolerance`` and every difference is within it (:func:`_within_tolerance`,
+    HFU spec 17.4); every other difference STOPS for an owner ruling. The classification is information for that
+    ruling: the code of the driver's declared input modules at its ``REBASELINE_FROM`` commit and at the campaign
+    commit (:func:`_code_delta`, docstrings removed): ``code`` or ``environment``. A driver without a
+    ``REBASELINE_FROM`` entry gets no classification (``delta`` None)."""
     from importlib import import_module
 
     from scripts.hf_jobs.identity import artifact_identity, compare
@@ -541,22 +648,16 @@ def _rebaseline(spec: Any, fresh: pathlib.Path, commit: str, *, run: Callable[..
     )
     if not diffs:
         return {"ok": True, "basis": "rebaseline", "identical": True, "diffs": []}
-    contract = import_module(spec.module).input_contract()
-    modules = sorted({*contract.get("extractors", []), *contract.get("models", [])})
-    paths = [m.replace(".", "/") + ".py" for m in modules]
-    changed = _code_delta(paths, REBASELINE_FROM[spec.name], commit, run=run)
-    out = {
-        "ok": not changed,  # a code delta STOPS adoption of this artifact for an owner ruling (P15)
-        "basis": "rebaseline",
-        "identical": False,
-        "diffs": diffs,
-        "delta": "code" if changed else "environment",
-        "input_modules": modules,
-        "changed_modules": changed,
-    }
-    if spec.tolerance is not None:  # HFU spec 17.4: within the owner-ratified tolerance passes
+    out: dict[str, Any] = {"ok": False, "basis": "rebaseline", "identical": False, "diffs": diffs, "delta": None}
+    if spec.name in REBASELINE_FROM:  # the classification is information for the owner's ruling (P15)
+        contract = import_module(spec.module).input_contract()
+        modules = sorted({*contract.get("extractors", []), *contract.get("models", [])})
+        paths = [m.replace(".", "/") + ".py" for m in modules]
+        changed = _code_delta(paths, REBASELINE_FROM[spec.name], commit, run=run)
+        out |= {"delta": "code" if changed else "environment", "input_modules": modules, "changed_modules": changed}
+    if spec.tolerance is not None:  # HFU spec 17.4: within the owner-ratified tolerance passes, nothing else
         within, notes = _within_tolerance(committed, fresh, spec.tolerance)
-        out |= {"ok": out["ok"] or within, "within_tolerance": within, "tolerance_notes": notes}
+        out |= {"ok": within, "within_tolerance": within, "tolerance_notes": notes}
     return out
 
 
@@ -698,44 +799,31 @@ def _certify(
     fresh_metrics: Mapping[str, Any],
     observed: Mapping[str, Any],
     *,
-    run: Callable[..., Any],
+    one_sided: bool = False,
 ) -> dict:
-    """Step 3 (`floor.certify`, the registry policy): ``public`` -> the head-to-head CLI against the
-    committed wheel bundle; ``owner`` -> CV parity on the registry ``cv_metric``. Missing inputs FAIL."""
+    """Step 3 (`floor.certify`, the registry policy): ``public`` -> the head-to-head against the committed wheel
+    bundle, read from the HF head-to-head job's retrieved artifact for THIS fresh bundle (owner ruling 24);
+    ``owner`` -> CV parity on the registry ``cv_metric``. Missing inputs FAIL. ``one_sided`` (a ``retrain``
+    instance, ADR-130): the public CV parity fails only a worsening."""
     from scripts.hf_jobs import floor
 
     arm = mf.effective_shipped_arm(ref)  # ADR-132 (spec 7.1): certify what the entry expects to have shipped
     if spec.certification_for(arm) == "public":
         if ref.kind != "wheel":
             return {"ok": False, "reason": f"{ref.id}: a public head-to-head needs a committed wheel bundle"}
-        h2h = fresh.parent / f"{inst.variant}.headtohead.json"
-        argv = [
-            str(HFJOBS_PYTHON), "-m", "scripts.hf_jobs.headtohead", inst.job,
-            "--committed-dir", str(REPO_ROOT / ref.path), "--fresh-dir", str(fresh),
-            "--feature-set", "position_only" if "position_only" in inst.variant else "faithful",
-            "--certification", "public", "--metrics-json", str(h2h),
-        ]  # fmt: skip
-        env = None
-        rows = fresh.with_name(f"{fresh.name}.eval_rows.parquet")
-        if _public_staged(inst, arm):  # the run's own extract rows (HFU spec 14.4)
-            argv += ["--eval-rows", str(rows)]
-        elif ref.dataset is not None and _dataset_kind(ref) == "statsbomb_open":
-            from scripts._sb_open_data import OPEN_DATA_REVISION_ENV
-            from scripts.hf_jobs.datasets import locked
+        if _public_staged(inst, arm):  # the run's own extract rows (HFU spec 14.4), retrieved beside the artifact
+            from scripts.hf_jobs.headtohead import _SET_MODELS, DetectionSetMismatchError, check_detection_sets
 
-            # F14: the public builders read the open data at the LOCKED revision, never live master; with a
-            # staged snapshot, from that snapshot into the staging folder (HFU spec 14.7).
-            rec = locked(ref.dataset)
-            env = {**os.environ, OPEN_DATA_REVISION_ENV: rec["revision"]}
-            if rec.get("snapshot"):
-                from scripts._sb_open_data import OPEN_DATA_SNAPSHOT_ENV
-
-                repo = _declared()[ref.dataset].snapshot_repo
-                env[OPEN_DATA_SNAPSHOT_ENV] = f"{repo}@{rec['snapshot']['revision']}"
-                env["SILLY_KICKS_CORPUS_CACHE_DIR"] = str(_open_data_dir(fresh.parents[1], inst.id))
-        p = run(argv, capture_output=True, text=True, check=False, cwd=REPO_ROOT, env=env)
-        if p.returncode != 0 or not h2h.is_file():
-            return {"ok": False, "reason": f"head-to-head failed: {(p.stderr or '')[-2000:]}"}
+            if inst.job in _SET_MODELS:  # both bundles read with the rows' own set; refused before any score
+                rows = fresh.with_name(f"{fresh.name}.eval_rows.parquet")
+                try:
+                    check_detection_sets(inst.job, rows, REPO_ROOT / ref.path, fresh)
+                except (DetectionSetMismatchError, FileNotFoundError) as exc:
+                    return {"ok": False, "reason": str(exc)}
+        # owner ruling 24: the head-to-head ran on HF after the trainer; its artifact is bound to THIS fresh bundle
+        h2h, why = _headtohead_for(fresh.parents[1], fresh)
+        if h2h is None:
+            return {"ok": False, "reason": why}
         try:
             committed = _committed_metrics(ref, observed)
             gate = next((b.in_sample_gate for b in getattr(spec, "builds", ()) if b.variant == inst.variant), True)
@@ -744,8 +832,9 @@ def _certify(
                 arm,
                 fresh_metrics=fresh_metrics,
                 committed_metrics=committed,
-                headtohead=_read_json(h2h),
+                headtohead=h2h,
                 in_sample_gate=gate,
+                cv_one_sided=one_sided,
             )
         except AdoptionRefusedError as exc:
             return {"ok": False, "reason": str(exc)}
@@ -759,6 +848,118 @@ def _certify(
     except KeyError as exc:
         return {"ok": False, "reason": f"missing cv metric {exc}"}
     return {"ok": ok, **detail}
+
+
+# ---- the retrain gates under the detected-row filter (refit 4.144.0, spec 5.10) ------------------------------
+
+
+def gate_roles(insts: Sequence[Instance]) -> dict[str, str]:
+    """Each instance's gate role by run key: ``"g"`` (it names its control: gate B), ``"control"`` (a G fit names it:
+    gate A and the rebaseline rule), ``"attribution"`` (a set of its own but no G fit names it: the attribution run, no
+    gate) or ``""`` (no switch: the standing certification)."""
+    named = {i.control for i in insts if i.control}
+    return {
+        i.run_key: "g" if i.control else "control" if i.run_key in named else "attribution" if i.detection_off else ""
+        for i in insts
+    }
+
+
+def adoptable(row: Mapping[str, Any]) -> bool:
+    """Only a G fit (or an instance with no switch) is ever adopted; a control and an attribution fit never are."""
+    return row.get("role", "") in ("", "g")
+
+
+def _oof(staging: pathlib.Path, inst_id: str, arm: str | None) -> Any:
+    """One fit's out-of-fold table as a :class:`floor.CvOutput` (the shipped arm's rows when ``arm`` is given)."""
+    import hashlib
+
+    from scripts._parquet_bytes import frame_from_parquet_bytes
+    from scripts._study_shared import OOF_FILE
+    from scripts.hf_jobs import floor
+
+    path = _artifact_dir(staging, inst_id) / OOF_FILE
+    data = path.read_bytes()
+    rows = frame_from_parquet_bytes(data)  # the bytes the digest below reads, decoded once
+    if arm is not None and "arm" in rows.columns and (rows["arm"] == arm).any():
+        rows = rows[rows["arm"] == arm]
+    return floor.CvOutput(run_key=inst_id.split("/")[0], sha256=hashlib.sha256(data).hexdigest(), rows=rows)
+
+
+def gate_b_certification(spec: Any, inst: Any, staging: pathlib.Path, fresh_metrics: Mapping[str, Any]) -> dict:
+    """Gate B for a G fit: against its control, as declared. An arm the public head-to-head certifies scores both
+    fits by their own out-of-fold tables on the common rows (:func:`floor.gate_b`; the bootstrap bound reported for
+    both); an arm the owner's CV parity certifies compares their CV metrics, each on its own rows
+    (:func:`floor.gate_b_cv`). The G fit never goes to a head-to-head against the prior bundle. A control that was not
+    retrieved fails the gate."""
+    from scripts.hf_jobs import floor
+
+    control_id = f"{inst.control}/{inst.variant}"
+    ctl_dir = _artifact_dir(staging, control_id)
+    if not (ctl_dir / "metrics.json").is_file():
+        return {"ok": False, "basis": "gate_b", "reason": f"the control {inst.control} was not retrieved"}
+    arm = fresh_metrics.get("shipped_variant")
+    try:
+        if spec.certification_for(arm or "public") == "public":
+            g, ctl = _oof(staging, f"{inst.run_key}/{inst.variant}", arm), _oof(staging, control_id, arm)
+            ok, detail = floor.gate_b(spec, g, ctl)
+            detail["r10"] = {"g": floor.r10(g, spec=spec), "control": floor.r10(ctl, spec=spec)}
+        else:
+            ok, detail = floor.gate_b_cv(
+                spec, g_metrics=fresh_metrics, control_metrics=_read_json(ctl_dir / "metrics.json")
+            )
+    except (KeyError, ValueError, FileNotFoundError) as exc:
+        return {"ok": False, "basis": "gate_b", "reason": f"gate B could not be scored: {exc}"}
+    return {"ok": ok, **detail}
+
+
+def _spec_for(job: str) -> Any:
+    from scripts.hf_jobs.registry import spec_for
+
+    return spec_for(job)
+
+
+def attribution(release: Sequence[Any], att: Sequence[Any], *, staging: pathlib.Path) -> dict[str, pathlib.Path]:
+    """The attribution run's report (refit 4.144.0): for each xShot / xCross G fit of the
+    release campaign, its control and the attribution campaign's two single-provider fits of the same instance
+    (``gs_only`` = ``detection_off`` [skillcorner], ``sc_only`` = [gradientsports]), each read from its retrieved
+    out-of-fold table in ``staging`` (one folder holds both campaigns' retrieved runs). Recomputes nothing; writes
+    ``<staging>/attribution/<job>-<tier>-<variant>.json`` (:func:`floor.attribution_table` rows, the metric) and
+    returns ``{instance: path}``. Refuses an instance that lacks one of its four fits."""
+    from scripts.hf_jobs import floor
+
+    by_rk = {i.run_key: i for i in release}
+    out: dict[str, pathlib.Path] = {}
+    for g in sorted(release, key=lambda i: (i.job, i.tier, i.variant)):
+        if not g.control or g.job not in ("xshot_occurrence", "xcross_attempt"):
+            continue
+        same = [i for i in att if (i.job, i.tier, i.variant) == (g.job, g.tier, g.variant)]
+        members = {
+            "g": g,
+            "control": by_rk.get(g.control),
+            "gs_only": next((i for i in same if tuple(i.detection_off) == ("skillcorner",)), None),
+            "sc_only": next((i for i in same if tuple(i.detection_off) == ("gradientsports",)), None),
+        }
+        key = f"{g.job}/{g.tier}/{g.variant}"
+        missing = sorted(k for k, v in members.items() if v is None)
+        if missing:
+            need = list(floor.ATTRIBUTION_FITS)
+            raise AdoptionRefusedError(f"{key}: the attribution needs the fits {need}; missing {missing}")
+        try:
+            arm = _read_json(_artifact_dir(staging, f"{g.run_key}/{g.variant}") / "metrics.json").get("shipped_variant")
+            fits = {k: _oof(staging, f"{v.run_key}/{v.variant}", arm) for k, v in members.items()}
+        except FileNotFoundError as exc:
+            raise AdoptionRefusedError(f"{key}: a fit was not retrieved: {exc}") from exc
+        table = floor.attribution_table(fits, spec=_spec_for(g.job))
+        dest = staging / "attribution" / f"{g.job}-{g.tier}-{g.variant}.json"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        doc = {
+            "instance": key,
+            "metric": str(table["metric"].iloc[0]),
+            "rows": table.drop(columns=["metric"]).to_dict("records"),
+        }
+        dest.write_text(json.dumps(doc, indent=2, sort_keys=True, default=str) + "\n", encoding="utf-8")
+        out[key] = dest
+    return out
 
 
 def verify(
@@ -779,11 +980,21 @@ def verify(
     man = mf.load()
     observed = _read_json(mf.OBSERVED) if mf.OBSERVED.is_file() else {}
     insts = instances(c, commit, replica=replica)
+    roles = gate_roles(insts)  # refit 4.144.0: a G fit -> gate B, its control -> gate A + the rebaseline rule
 
     def one(item: tuple[int, Instance]) -> dict | None:
         i, inst = item
         return _verify_one(
-            inst, i, len(insts), commit=commit, staging=staging, man=man, observed=observed, run=run, mode=c.mode
+            inst,
+            i,
+            len(insts),
+            commit=commit,
+            staging=staging,
+            man=man,
+            observed=observed,
+            run=run,
+            mode=inst.mode,
+            role=roles[inst.run_key],
         )
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -791,6 +1002,7 @@ def verify(
     report: dict[str, Any] = {
         "commit": commit,
         "campaign": c.name,
+        "manifest_sha256": manifest_sha256(mf.MANIFEST),  # the expectations this verify checked (ADR-132 item 10)
         "instances": {inst.id: row for inst, row in zip(insts, rows, strict=True) if row is not None},
     }
     (staging / "verify.json").write_text(
@@ -810,9 +1022,14 @@ def _verify_one(
     observed: Mapping[str, Any],
     run: Callable[..., Any],
     mode: str = "rematerialize",
+    role: str = "",
 ) -> dict | None:
     """:func:`verify` for instance ``i`` of ``n``: its report row, or ``None`` when it was not retrieved. Every
-    file it writes is this instance's own (the head-to-head, the open-data cache, the integrity verdict)."""
+    file it writes is this instance's own (the head-to-head, the open-data cache, the integrity verdict).
+
+    ``role`` (:func:`gate_roles`; refit 4.144.0): a G fit is certified by gate B against its control; a control
+    by gate A (the standing certification against the prior bundle) and the rebaseline rule; an attribution fit by no
+    gate."""
     from scripts.hf_jobs.registry import DriverSpec, spec_for
 
     rp = _record_path(staging, inst.id)
@@ -823,6 +1040,12 @@ def _verify_one(
     fresh = _artifact_dir(staging, inst.id)
     spec = spec_for(inst.job)
     row: dict[str, Any] = {"artifacts": {}}
+    if isinstance(spec, DriverSpec) and spec.certification == "check":  # e.g. the xgboost-cpu compare (refit 5.7)
+        reason = f"{inst.job} is a check: it is never verified or adopted; its own verdict command reads its runs"
+        row["certification"] = {"ok": False, "reason": reason}
+        row["ok"] = False
+        _say_verify(i, n, inst.id, row, ["certification"], t0)
+        return row
     if isinstance(spec, DriverSpec):
         row["certification"] = _rebaseline(spec, fresh, commit, run=run)
         row["ok"] = bool(row["certification"]["ok"])
@@ -838,7 +1061,23 @@ def _verify_one(
     # instance has one (a Hub mirror / sibling shares it), else the Hub artifact's observed metrics.
     ref = next((a for a in targets if a.kind == "wheel"), targets[0])
     fresh_metrics = _read_json(fresh / "metrics.json") if (fresh / "metrics.json").is_file() else {}
-    comparison = _certify(spec, inst, ref, fresh, fresh_metrics, observed, run=run)
+    row["role"] = role
+    if role == "g":
+        comparison = gate_b_certification(spec, inst, staging, fresh_metrics)
+    elif role == "attribution":  # fits for the record; the attribution command reads their tables
+        comparison = {"ok": True, "basis": "attribution", "gated": False}
+    else:
+        comparison = _certify(spec, inst, ref, fresh, fresh_metrics, observed, one_sided=mode == "retrain")
+    if role == "control":
+        from scripts.hf_jobs import floor
+
+        try:
+            r25_ok, r25 = floor.r25(
+                spec, control_metrics=fresh_metrics, record_metrics=_committed_metrics(ref, observed)
+            )
+        except (KeyError, ValueError, AdoptionRefusedError) as exc:
+            r25_ok, r25 = False, {"reason": f"the rebaseline rule could not be read: {exc}"}
+        row["r25"] = {"ok": r25_ok, **r25}
     if mode == "refit":  # ADR-130: the arm passes on its own acceptance gates; the comparison is reported
         gates = fresh_metrics.get("acceptance") or {}
         ok = bool(gates) and all(bool(v) for v in gates.values())
@@ -851,6 +1090,11 @@ def _verify_one(
     else:
         row["certification"] = comparison
     checks = {"load": row["load_error"] is None, "certification": bool(row["certification"]["ok"])}
+    if role == "g":  # gate B gates the G fit in every mode (a refit's comparison is otherwise only reported)
+        checks["gate_b"] = bool(comparison["ok"])
+    if role == "control":
+        checks["gate_a"] = bool(comparison["ok"])
+        checks["r25"] = bool(row["r25"]["ok"])
     if _dataset_kind_of(inst) == "statsbomb_open":  # the committed side has no ids (HFU spec 14.3)
         row["coverage_note"] = coverage_note(cv_ok=bool(row["certification"].get("cv_parity", {}).get("ok")))
     if inst.job in INTEGRITY_FAMILIES and mode != "refit":  # a refit does not reproduce the committed model
@@ -865,6 +1109,96 @@ def _verify_one(
 
 
 # ---- adopt -----------------------------------------------------------------------------------------
+
+
+#: The one path an adoption may find changed: the expectation edit (ADR-132 item 10).
+MANIFEST_REL = "docs/artifacts/manifest.toml"
+#: The fields the expectation edit may change, and the value domains of corpus widening spec 7.1.
+_EDITABLE = frozenset({"dataset", "shipped_arm", "certification", "corpus", "expect"})
+_EDIT_DOMAINS: Mapping[str, tuple[str, ...]] = {
+    "shipped_arm": ("public", "sc_extended"),
+    "certification": ("public", "owner"),
+    "corpus": ("public_ids", "digest"),
+}
+_EXPECT_DOMAINS: Mapping[str, tuple[str, ...]] = {
+    "shipped_variant": ("public", "sc_extended"),
+    "reproducibility": ("public", "sc_extended"),
+}
+
+
+def manifest_sha256(path: str | pathlib.Path) -> str:
+    """The sha256 of the parsed manifest without any ``training_commit`` (``adopt`` writes those): ``verify.json``
+    records it, and ``adopt`` commits only the expectations that ``verify`` checked (ADR-132 item 10)."""
+    from scripts._toml import load_toml
+
+    doc = load_toml(pathlib.Path(path))
+    arts = [{k: v for k, v in a.items() if k != "training_commit"} for a in doc.get("artifacts", [])]
+    canon = json.dumps({**doc, "artifacts": arts}, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def expectation_edit_violations(
+    head: Mapping[str, Any], edited: Mapping[str, Any], produced: Iterable[str]
+) -> list[str]:
+    """Why an uncommitted manifest edit is not an expectation edit (ADR-132 item 10); empty when it is one.
+
+    Only the fields ``dataset``, ``shipped_arm``, ``certification``, ``corpus`` and ``expect`` of the entries this
+    campaign's instances produce may change (``produced``: their artifact ids, matched on HEAD's manifest), each to a
+    value of spec 7.1's domains; ``dataset`` names a declared, locked dataset. No other field, entry or top-level
+    table changes, the artifact list keeps its ids in order, and no field or ``expect`` key is removed."""
+    from scripts.hf_jobs.datasets import declared, locked
+
+    produced = set(produced)
+    bad: list[str] = []
+    if {k: v for k, v in head.items() if k != "artifacts"} != {k: v for k, v in edited.items() if k != "artifacts"}:
+        bad.append("the edit changes a top-level table (only artifact fields may change)")
+    h_arts, e_arts = list(head.get("artifacts", [])), list(edited.get("artifacts", []))
+    if [a.get("id") for a in h_arts] != [a.get("id") for a in e_arts]:
+        return [*bad, "the edit changes the artifact list"]
+    for h, e in zip(h_arts, e_arts, strict=True):
+        if h == e:
+            continue
+        aid = h["id"]
+        if aid not in produced:
+            bad.append(f"{aid}: an entry not produced by this campaign's instances changed")
+            continue
+        for key in sorted(set(h) | set(e)):
+            if h.get(key) == e.get(key):
+                continue
+            if key not in _EDITABLE:
+                bad.append(f"{aid}: field {key!r} is not an expectation field")
+            elif key not in e:
+                bad.append(f"{aid}: field {key!r} removed")
+            elif key in _EDIT_DOMAINS and e[key] not in _EDIT_DOMAINS[key]:
+                bad.append(f"{aid}: {key} = {e[key]!r} is outside the domain {_EDIT_DOMAINS[key]}")
+        h_exp, e_exp = dict(h.get("expect") or {}), dict(e.get("expect") or {})
+        gone = sorted(set(h_exp) - set(e_exp))
+        if gone:
+            bad.append(f"{aid}: expect key(s) {gone} removed")
+        for key, dom in _EXPECT_DOMAINS.items():
+            if key in e_exp and e_exp[key] != h_exp.get(key) and e_exp[key] not in dom:
+                bad.append(f"{aid}: expect.{key} = {e_exp[key]!r} is outside the domain {dom}")
+        ds = e.get("dataset")
+        if ds is not None and ds != h.get("dataset"):
+            if ds not in declared():
+                bad.append(f"{aid}: dataset {ds!r} is not declared")
+            else:
+                try:
+                    locked(ds)
+                except KeyError:
+                    bad.append(f"{aid}: dataset {ds!r} is not locked")
+    return bad
+
+
+def _expectation_edit_check(run: Callable[..., Any], root: pathlib.Path, rep: Mapping[str, Any]) -> None:
+    """Refuse an uncommitted manifest edit that is not an expectation edit (ADR-132 item 10)."""
+    from scripts._toml import load_toml, loads_toml
+
+    p = run(["git", "show", f"HEAD:{MANIFEST_REL}"], capture_output=True, text=True, check=True, cwd=root)
+    produced = {aid for row in rep["instances"].values() for aid in (row.get("artifacts") or {})}
+    problems = expectation_edit_violations(loads_toml(p.stdout), load_toml(root / MANIFEST_REL), produced)
+    if problems:
+        raise AdoptionRefusedError(f"the manifest change is not an expectation edit (ADR-132 item 10): {problems}")
 
 
 def _git_status(run: Callable[..., Any], root: pathlib.Path) -> set[str]:
@@ -1044,16 +1378,38 @@ def _changelog_draft(man: mf.Manifest, adopted: Sequence[str], c_name: str, comm
     return "\n".join(lines) + "\n"
 
 
-def _local_gate(run: Callable[..., Any], root: pathlib.Path) -> dict:
-    """Step 10: the full tests/ tree + ruff (scoped) + pyright; the report, never a commit."""
-    cmds = {
-        "pytest": ["python", "-m", "pytest", "tests/", "-m", "not e2e and not slow", "-p", "no:randomly",
-                   "--benchmark-skip", "--continue-on-collection-errors", "-q"],
+def gate_tests(rep: Mapping[str, Any]) -> tuple[str, ...]:
+    """The test files of the local gate (refit spec 12 step 9): each adoptable instance's job (named in its run key,
+    ``<campaign>-<commit7>-<job>-<tier>``) contributes its registered ``artifact_tests``; sorted, each once."""
+    from scripts.hf_jobs.registry import DRIVERS, REGISTRY
+
+    specs = {**REGISTRY, **DRIVERS}
+    files: set[str] = set()
+    for inst_id, row in rep["instances"].items():
+        if not adoptable(row):
+            continue
+        rk = inst_id.split("/")[0]
+        names = [n for n in specs if f"-{n}-" in rk]
+        if len(names) != 1:
+            raise AdoptionRefusedError(f"{inst_id}: names {len(names)} registered jobs")
+        files |= set(specs[names[0]].artifact_tests)
+    return tuple(sorted(files))
+
+
+def _local_gate(run: Callable[..., Any], root: pathlib.Path, tests: Sequence[str]) -> dict:
+    """Step 10: the adopted artifacts' test files by path (``tests``, from `gate_tests`; never the tests/ tree, whose
+    full run is CI's), ruff (scoped) and pyright; the report, never a commit."""
+    bad = [t for t in tests if not (str(t).startswith("tests/") and str(t).endswith(".py"))]
+    if bad:
+        raise ValueError(f"the local gate runs test files by path, never {bad}")
+    cmds: dict[str, list[str]] = {
         "ruff_check": ["uvx", "ruff@0.15.7", "check", "silly_kicks/", "tests/", "scripts/"],
         "ruff_format": ["uvx", "ruff@0.15.7", "format", "--check", "silly_kicks/", "tests/", "scripts/"],
         "pyright": ["python", "-m", "pyright"],
-    }  # fmt: skip
-    out = {}
+    }
+    if tests:
+        cmds = {"pytest": ["python", "-m", "pytest", *tests, "-m", "not e2e", "-p", "no:randomly", "-q"], **cmds}
+    out: dict[str, Any] = {} if tests else {"pytest": {"returncode": 0, "failed": [], "tail": "no artifact test"}}
     for name, argv in cmds.items():
         p = run(argv, capture_output=True, text=True, check=False, cwd=root)
         failed = [line for line in (p.stdout or "").splitlines() if line.startswith(("FAILED", "ERROR"))]
@@ -1074,41 +1430,56 @@ def adopt(
 ) -> dict:
     """Spec 5.7 steps 5-10 over a verified staging dir; never commits. Refuses (writing nothing) on a dirty
     tree (the provenance check, then the root's own ``git status``), a HEAD other than the campaign commit, a
-    ``verify.json`` of another commit, or any instance that did not verify. A failure in the write phase restores
-    the tree (HFU spec 18.3); the local gate runs after it, outside the rollback. Idempotent: a second run over the
-    same staging dir writes nothing -- over an uncommitted adoption it refuses at the root status, over a committed
-    one at the campaign commit (the adoption commit moved HEAD), and the write phase itself is a fixed point."""
+    ``verify.json`` of another commit or of another manifest (``manifest_sha256``), or any instance that did not
+    verify. The one change it accepts is the expectation edit of ``docs/artifacts/manifest.toml`` (ADR-132 item 10,
+    :func:`expectation_edit_violations`). A failure in the write phase restores the tree and keeps the edit (HFU spec
+    18.3); the local gate runs after it, outside the rollback. Idempotent: a second run over the same staging dir
+    writes nothing -- over an uncommitted adoption it refuses at the root status, over a committed one at the
+    campaign commit (the adoption commit moved HEAD), and the write phase itself is a fixed point."""
     from scripts._provenance import git_provenance, require_clean_tree
 
+    if not c.adopt:  # refit 4.144.0: the attribution run fits for the record only
+        raise AdoptionRefusedError(f"campaign {c.name!r} sets adopt = false: it adopts nothing")
     root = pathlib.Path(root).resolve()
     staging = _outside_repo(staging, root)
+    changed = _git_status(run, root)  # the provenance reads the cwd; the root is where adopt writes (HFU spec 18.3)
+    edit = changed == {MANIFEST_REL}
     prov = dict((git or git_provenance)())
-    try:
-        require_clean_tree(prov, allow_dirty=False)
-    except SystemExit as exc:
-        raise AdoptionRefusedError(f"adopt needs a clean tree (ADR-037): {exc}") from exc
+    if not edit or set(prov.get("dirty_files") or ()) - {MANIFEST_REL}:
+        try:
+            require_clean_tree(prov, allow_dirty=False)
+        except SystemExit as exc:
+            raise AdoptionRefusedError(f"adopt needs a clean tree (ADR-037): {exc}") from exc
     if prov.get("commit") != commit:
         raise AdoptionRefusedError(f"HEAD {prov.get('commit')} is not the campaign commit {commit} (ADR-037)")
-    changed = _git_status(run, root)  # the provenance reads the cwd; the root is where adopt writes (HFU spec 18.3)
-    if changed:
+    if changed and not edit:
         raise AdoptionRefusedError(f"the root tree is not clean (ADR-037): {sorted(changed)[:10]}")
     rep = _read_json(staging / "verify.json")
     if rep.get("commit") != commit:
         raise AdoptionRefusedError(f"verify.json is for commit {rep.get('commit')}, not {commit}")
+    if rep.get("manifest_sha256") != manifest_sha256(root / MANIFEST_REL):
+        raise AdoptionRefusedError(
+            f"verify.json checked another manifest (manifest_sha256 {rep.get('manifest_sha256')!r}): verify again"
+        )
+    if edit:
+        _expectation_edit_check(run, root, rep)
     bad = sorted(k for k, v in rep["instances"].items() if not v.get("ok"))
     if bad:
         raise AdoptionRefusedError(f"instances that did not verify: {bad}")
     now = now or datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    edited = (root / MANIFEST_REL).read_bytes() if edit else None
     try:
         adopted, written, draft = _write_phase(c, commit, rep, staging=staging, now=now, run=run, root=root)
     except BaseException as exc:  # HFU spec 18.3: a KeyboardInterrupt too
         unrestored = _rollback(run, root)
+        if edited is not None:  # the tree as adopt found it: the expectation edit stays
+            (root / MANIFEST_REL).write_bytes(edited)
         if unrestored:
             raise AdoptionRollbackError(f"adopt failed and could not restore {unrestored}") from exc
         raise
     out: dict[str, Any] = {"adopted": adopted, "written": sorted(set(written)), "changelog_draft": str(draft)}
     if gate:
-        out["gate"] = _local_gate(run, root)
+        out["gate"] = _local_gate(run, root, gate_tests(rep))
     out["next"] = "commit gate: owner approval required"
     return out
 
@@ -1133,10 +1504,12 @@ def _write_phase(
     adopted: list[str] = []
     drivers = _driver_outputs()
     for inst_id, row in sorted(rep["instances"].items()):
+        if not adoptable(row):  # a control or an attribution fit is never adopted
+            continue
         fresh = _artifact_dir(staging, inst_id)
         cert = row.get("certification") or {}
         if cert.get("basis") == "rebaseline":
-            if not cert.get("identical"):  # an environment delta (P15): the fresh output is adopted
+            if not cert.get("identical"):  # a difference inside the declared tolerance: the fresh output is adopted
                 rk = inst_id.split("/")[0]
                 names = [n for n in drivers if f"-{n}-" in rk]
                 if len(names) != 1:
@@ -1210,9 +1583,11 @@ def bootstrap_observed(*, api: Any, now: str | None = None, write: bool = True) 
             sha = artifact_identity(d)["files"]
         else:
             files: dict[str, bytes] = {}
+            pin = _release_pin(a)  # a pinned repository is recorded at its release pin, never at `main`
+            at = {"revision": pin.revision} if pin is not None else {}
             for fname in ("metadata.json", "metrics.json", "SHA256SUMS"):
                 try:
-                    p = api.hf_hub_download(repo_id=a.repo_id, filename=fname, repo_type="model")
+                    p = api.hf_hub_download(repo_id=a.repo_id, filename=fname, repo_type="model", **at)
                 except EntryNotFoundError:  # e.g. xsuccess-v1 ships no metrics.json: recorded absent, not fatal
                     continue
                 files[fname] = pathlib.Path(p).read_bytes()
@@ -1243,6 +1618,7 @@ def publish(
     sandbox: bool,
     api: Any,
     staging: pathlib.Path,
+    tag: str,
     approved: Sequence[str] = (),
     run: Callable[..., Any] = subprocess.run,
     publisher: Callable[..., Any] | None = None,
@@ -1252,8 +1628,12 @@ def publish(
     ``create_repo(exist_ok=True)`` then finds them). A public target needs ``--i-have-owner-approval <repo>``
     for EVERY target repo. Each publish is post-verified: a model-only file set, the remote SHA256SUMS equal
     to the local one, README equal to `card_bytes(card)`, and a load round-trip in ``.venv-hfjobs`` (``from_hub``,
-    or the job loader for an artifact without a Hub class; see `post_verify`)."""
-    from scripts._hub_publish import MODEL_ONLY_ALLOWLIST, card_bytes, publish_model_with_card
+    or the job loader for an artifact without a Hub class; see `post_verify`).
+
+    ``tag`` (refit 4.144.0): the release revision every write targets -- never ``main``, which keeps the
+    bundle older releases load (checked byte-equal before and after). Before any write, a public target's bundle
+    must match the release pin of the checked-out commit (its ``SHA256SUMS`` digest)."""
+    from scripts._hub_publish import MODEL_ONLY_ALLOWLIST, card_bytes, publish_model_with_card, refuse_main
 
     staging = _outside_repo(staging)
     man = mf.load()
@@ -1273,20 +1653,31 @@ def publish(
         missing = sorted(repo for _a, repo in plan if repo not in approved)
         if missing:
             raise AdoptionRefusedError(f"publishing to public repos needs --i-have-owner-approval for each: {missing}")
+        for a, repo in plan:  # the bundle is the one the release pins
+            refuse_main(repo, tag)
+            _check_release_pin(a, _finalize(staging, src[a.id]))
+    elif not tag:
+        raise AdoptionRefusedError("publish names its release revision (--tag), even to a sandbox")
     results: dict[str, Any] = {}
     for a, repo in plan:
         d = _finalize(staging, src[a.id])  # the finalized copy adopt also read (HFU spec 18.6)
         if sandbox:
             api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
-        (publisher or publish_model_with_card)(api, str(d), repo, model_card=str(REPO_ROOT / (a.card or "")))
+        main_before = _main_commit(api, repo)  # `main` keeps the bundle older releases load
+        (publisher or publish_model_with_card)(
+            api, str(d), repo, model_card=str(REPO_ROOT / (a.card or "")), revision=tag
+        )
         results[a.id] = {
             "repo": repo,
+            "tag": tag,
             **post_verify(
                 api,
                 repo,
                 a,
                 d,
                 run=run,
+                revision=tag,
+                main_before=main_before,
                 allowlist=MODEL_ONLY_ALLOWLIST,
                 card=card_bytes(REPO_ROOT / (a.card or "")),
                 staging=staging,
@@ -1306,44 +1697,93 @@ def post_verify(
     allowlist: Sequence[str],
     card: bytes,
     staging: pathlib.Path,
+    revision: str,
+    main_before: str | None = None,
 ) -> dict:
-    """What the Hub holds after a publish: model-only, the local SHA256SUMS, the rendered card, loadable.
+    """What the Hub holds after a publish: model-only, the local SHA256SUMS, the rendered card, loadable -- every
+    read at ``revision`` (the release tag; refit 4.144.0), and ``main`` unchanged since ``main_before``.
 
     The load round trip: an artifact that declares a ``hub_class`` loads with that class's ``from_hub``; an
     artifact without one (``hub_class = ""``, e.g. xsuccess: its class has no ``from_hub``) loads the PUBLISHED
     files, downloaded to ``<staging>/_post_verify/<repo name>/`` (emptied first, so a file that an earlier run
     left there cannot pass for a file of the Hub), with the job loader (`load_check`)."""
-    files = sorted(s.rfilename for s in (api.model_info(repo).siblings or []))
+    files = sorted(s.rfilename for s in (api.model_info(repo, revision=revision).siblings or []))
     problems = []
     nested = [f for f in files if "/" in f]
     extra = [f for f in files if f not in allowlist and f != ".gitattributes"]
     if nested or extra:
         problems.append(f"not model-only: nested={nested} extra={extra}")
     remote_sums = pathlib.Path(
-        api.hf_hub_download(repo_id=repo, filename="SHA256SUMS", repo_type="model", force_download=True)
+        api.hf_hub_download(
+            repo_id=repo, filename="SHA256SUMS", repo_type="model", force_download=True, revision=revision
+        )
     ).read_bytes()
     if remote_sums.replace(b"\r\n", b"\n") != (local / "SHA256SUMS").read_bytes().replace(b"\r\n", b"\n"):
         problems.append("remote SHA256SUMS differs from the local one")
     readme = pathlib.Path(
-        api.hf_hub_download(repo_id=repo, filename="README.md", repo_type="model", force_download=True)
+        api.hf_hub_download(
+            repo_id=repo, filename="README.md", repo_type="model", force_download=True, revision=revision
+        )
     ).read_bytes()
     if readme.replace(b"\r\n", b"\n") != card:
         problems.append("README.md differs from card_bytes(card)")
     if a.hub_class:
         mod, _, cls = LOADERS[a.job].partition(":")
-        code = f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r}).from_hub(sys.argv[1])"
-        p = run([str(HFJOBS_PYTHON), "-c", code, repo], capture_output=True, text=True, check=False, cwd=REPO_ROOT)
+        code = (
+            f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r})"
+            ".from_hub(sys.argv[1], revision=sys.argv[2])"
+        )
+        argv = [str(HFJOBS_PYTHON), "-c", code, repo, revision]
+        p = run(argv, capture_output=True, text=True, check=False, cwd=REPO_ROOT)
         if p.returncode != 0:
             problems.append(f"from_hub failed: {(p.stderr or '')[-500:]}")
     else:
         dest = pathlib.Path(staging) / "_post_verify" / repo.partition("/")[2]
         if dest.exists():  # load ONLY what this call downloads: a file of an earlier run is not the Hub's
             shutil.rmtree(dest)
-        api.snapshot_download(repo_id=repo, repo_type="model", local_dir=dest)
+        api.snapshot_download(repo_id=repo, repo_type="model", local_dir=dest, revision=revision)
         err = load_check(a.job, dest, run=run)
         if err is not None:
             problems.append(f"load failed: {err[-500:]}")
+    if main_before is not None and _main_commit(api, repo) != main_before:
+        problems.append("`main` moved during the publish (a release writes its tag, never main)")
     return {"ok": not problems, "problems": problems, "files": files}
+
+
+def _main_commit(api: Any, repo: str) -> str | None:
+    """``main``'s commit of ``repo`` (None for a repository with no ``main`` yet)."""
+    try:
+        return api.model_info(repo, revision="main").sha
+    except Exception:
+        return None
+
+
+def _release_pin(a: mf.Artifact) -> Any:
+    """The release pin (``HubPin``) of a Hub artifact with a ``from_hub`` class, or None (no pin table: xsuccess,
+    or a repository outside the table)."""
+    import importlib
+
+    if not a.hub_class:
+        return None
+    mod = LOADERS[a.job].partition(":")[0]
+    return getattr(importlib.import_module(mod), "_HUB_PINS", {}).get(a.repo_id)
+
+
+def _check_release_pin(a: mf.Artifact, bundle: pathlib.Path) -> None:
+    """Refuse a public publish whose bundle is not the one the checked-out commit pins."""
+    if not a.hub_class:  # no `from_hub`, so no pin table (xsuccess)
+        return
+    from silly_kicks.tracking._hub_pins import sums_digest
+
+    pin = _release_pin(a)
+    if pin is None:
+        raise AdoptionRefusedError(f"{a.id}: {a.repo_id} has no release pin in {LOADERS[a.job].partition(':')[0]}")
+    got = sums_digest(bundle / "SHA256SUMS")
+    if got != pin.sums_sha256:
+        raise AdoptionRefusedError(
+            f"{a.id}: the bundle's SHA256SUMS digest {got} is not the release pin {pin.sums_sha256}: set the pin "
+            "to the bundle in the commit that publishes it"
+        )
 
 
 # ---- compare (HFU fit-units spec 6 step 3) -----------------------------------------------------------

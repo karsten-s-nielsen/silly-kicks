@@ -14,9 +14,10 @@ from silly_kicks.tracking.schema import (
 )
 
 
-def test_tracking_frames_columns_is_20_columns():
-    # ADR-103: `confidence` dropped (all-null on every provider). ADR-125: `z_source` added.
-    assert len(TRACKING_FRAMES_COLUMNS) == 20
+def test_tracking_frames_columns_is_21_columns():
+    # ADR-103: `confidence` dropped (all-null on every provider). ADR-125: `z_source` added. Refit 4.144.0:
+    # the shared `detection_confidence` added (Gradient Sports' raw per-object confidence; <NA> elsewhere).
+    assert len(TRACKING_FRAMES_COLUMNS) == 21
 
 
 def test_tracking_frames_columns_required_keys():
@@ -41,8 +42,11 @@ def test_tracking_frames_columns_required_keys():
         "source_provider",
         "is_goalkeeper_source",
         "z_source",
+        "detection_confidence",
     }
     assert set(TRACKING_FRAMES_COLUMNS) == expected
+    # the old all-null `confidence` does not return under its old name (`detection_confidence` is the
+    # shared column with a fixed dtype)
     assert "confidence" not in TRACKING_FRAMES_COLUMNS
 
 
@@ -195,12 +199,16 @@ def test_tracking_categorical_domains_values():
 def test_z_provenance_classification():
     # ADR-125: provider-declared ball-z provenance (spike finding). SkillCorner (broadcast,
     # extrapolated) = estimated; the optical providers = measured. All tokens are valid z_source vocab.
-    from silly_kicks.tracking.schema import Z_PROVENANCE
+    from silly_kicks.tracking.schema import Z_PROVENANCE, Z_SOURCE_BY_VISIBILITY
 
     assert Z_PROVENANCE["skillcorner"] == "estimated"
     assert Z_PROVENANCE["sportec"] == "measured" and Z_PROVENANCE["idsse"] == "measured"
-    assert Z_PROVENANCE["gradientsports"] == "measured" and Z_PROVENANCE["metrica"] == "measured"
-    assert set(Z_PROVENANCE.values()) <= TRACKING_CATEGORICAL_DOMAINS["z_source"]
+    assert Z_PROVENANCE["metrica"] == "measured"
+    # Refit 4.144.0 (ADR-125 amended): Gradient Sports' z provenance is a per-row rule (each object's own
+    # VISIBLE / ESTIMATED flag), named in the table and applied by `z_source_for`.
+    assert Z_PROVENANCE["gradientsports"] == Z_SOURCE_BY_VISIBILITY
+    static = {v for v in Z_PROVENANCE.values() if v != Z_SOURCE_BY_VISIBILITY}
+    assert static <= TRACKING_CATEGORICAL_DOMAINS["z_source"]
 
 
 def test_tracking_conversion_report_is_frozen_dataclass():

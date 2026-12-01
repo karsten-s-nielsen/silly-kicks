@@ -441,3 +441,36 @@ def test_a_report_without_a_selection_keeps_its_path_and_bytes():
         '      "detail": "ok"\n    },\n    {\n      "name": "plans",\n      "ok": false,\n      "detail": "x"\n'
         '    }\n  ],\n  "ok": false\n}'
     )
+
+
+# ---- the job image (refit spec 5.7) ---------------------------------------------------------------------------
+
+
+class _ImageRegistry:
+    def __init__(self, label: str):
+        from scripts.hf_jobs import image as I
+
+        self.digest, self.label, self.lock_label = "sha256:" + "c" * 64, label, I.LOCK_LABEL
+
+    def manifest_digest(self, ref: str) -> str:
+        return self.digest
+
+    def labels(self, ref: str) -> dict[str, str]:
+        return {self.lock_label: self.label}
+
+
+def _uv_ok(argv, **kw):
+    import subprocess
+
+    return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+def test_preflight_refuses_a_stale_digest():
+    """The image's lock label must equal the sha256 of the launched commit's uv.lock (the image-digest gate)."""
+    from scripts.hf_jobs import image as I
+
+    lock = I.lock_sha256("HEAD")
+    good = P.check_lock("HEAD", run=_uv_ok, registry_api=_ImageRegistry(lock))
+    assert good.ok and "@sha256:" in good.detail
+    stale = P.check_lock("HEAD", run=_uv_ok, registry_api=_ImageRegistry("9" * 64))
+    assert not stale.ok and "lock" in stale.detail

@@ -21,6 +21,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._pandas_compat import PANDAS_COMPARES_READ_ONLY_OBJECT
+
 
 def _canonical(x):
     """Single-element canonical id key. NA/None/NaN -> pd.NA (never matches).
@@ -40,6 +42,19 @@ def _canonical(x):
     if isinstance(x, (int, np.integer)):
         return str(int(x))
     return str(x)
+
+
+def _id_series(x) -> pd.Series:
+    """The entry normalizer of every public compare: a Series, decategorized (:func:`_decat`).
+
+    At the declared pandas floor (before 2.2.1, :data:`~silly_kicks._pandas_compat.PANDAS_COMPARES_READ_ONLY_OBJECT`)
+    pandas cannot compare a READ-ONLY object array (``PitchControlSurface`` keeps its id arrays read-only): the
+    input is copied on those versions only. The caller's array is never written.
+    """
+    s = pd.Series(x)
+    if not PANDAS_COMPARES_READ_ONLY_OBJECT and s.dtype == object and not s.to_numpy().flags.writeable:
+        s = s.copy()
+    return _decat(s)
 
 
 def _decat(s: pd.Series) -> pd.Series:
@@ -123,7 +138,7 @@ def canonical_id_series(s: pd.Series) -> pd.Series:
     >>> canonical_id_series(pd.Series([2.0, "3"], dtype=object)).tolist()
     ['2', '3']
     """
-    s = _decat(pd.Series(s))
+    s = _id_series(s)
     out = pd.Series(pd.NA, index=s.index, dtype="object")
     notna = s.notna()
     if not notna.any():
@@ -375,7 +390,7 @@ def ids_equal(a: pd.Series, b: pd.Series) -> pd.Series:
     >>> ids_equal(pd.Series([1, None], dtype="Int64"), pd.Series([1, None], dtype="Int64")).tolist()
     [True, False]
     """
-    a, b = _decat(pd.Series(a)), _decat(pd.Series(b))
+    a, b = _id_series(a), _id_series(b)
     pa, pb = _positional(a, b)
     if _raw_comparable(a, b):
         eq = (pa == pb) & pa.notna() & pb.notna()
@@ -409,7 +424,7 @@ def ids_differ(a: pd.Series, b: pd.Series) -> pd.Series:
     (ADR-027 -- Gradient Sports emits genuinely team-less duel/foul events) must not be
     counted as an opponent just because its id fails to equal ours.
     """
-    a, b = _decat(pd.Series(a)), _decat(pd.Series(b))
+    a, b = _id_series(a), _id_series(b)
     pa, pb = _positional(a, b)
     if _raw_comparable(a, b):
         differ = pa.notna() & pb.notna() & (pa != pb)
@@ -444,7 +459,7 @@ def ids_match(series, scalar) -> pd.Series:
     >>> ids_match(team_id, None).tolist()
     [False, False, False]
     """
-    s = _decat(pd.Series(series))
+    s = _id_series(series)
     key = canonical_id(scalar)
     if key is pd.NA:
         return pd.Series(np.zeros(len(s), dtype=bool), index=s.index)
@@ -488,7 +503,7 @@ def ids_isin(series, scalars) -> pd.Series:
     >>> ids_isin(pd.Series([999, None]), {None}).tolist()
     [False, False]
     """
-    s = _decat(pd.Series(series))
+    s = _id_series(series)
     if scalars is None:
         return pd.Series(np.zeros(len(s), dtype=bool), index=s.index)
     keys = {k for k in (canonical_id(v) for v in scalars) if isinstance(k, str)}

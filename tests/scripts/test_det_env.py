@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-from scripts._thread_pin import _PIN_VARS, DETERMINISTIC_VARS, deterministic_env, thread_pin_env
+from scripts._thread_pin import _PIN_VARS, DETERMINISTIC_VARS, deterministic_env
 
 
 def test_deterministic_env_pins_threads_numba_and_fixed_vars():
@@ -31,9 +31,8 @@ def test_deterministic_env_does_not_mutate_os_environ():
     assert dict(os.environ) == before
 
 
-def test_thread_pin_env_variable_set_is_unchanged():
-    """Chesterton: `_parallel_launch` (DGX DAS runs) keeps numba threads free. The stage contract uses
-    `deterministic_env`; `thread_pin_env` must not grow NUMBA_NUM_THREADS."""
+def test_the_thread_pin_variable_set_is_unchanged():
+    """The four BLAS/OpenMP thread variables every worker pins (`deterministic_env` adds numba and the fixed
+    interpreter/locale variables). The DGX launcher that pinned only these four is retired (owner ruling 28)."""
     assert set(_PIN_VARS) == {"OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS"}
-    assert "NUMBA_NUM_THREADS" not in thread_pin_env({})
     assert set(DETERMINISTIC_VARS) >= set(_PIN_VARS)

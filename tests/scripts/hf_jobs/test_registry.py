@@ -17,7 +17,13 @@ def test_registry_covers_population_exactly():
 
 def test_blocked_is_exactly_gk_retention_and_nonempty():
     assert set(reg.BLOCKED) == {"gk_retention"}
-    assert reg.BLOCKED["gk_retention"].databricks_blocked is True
+    # Refit 4.144.0: no longer Databricks-blocked; the release keeps it out of adoption, and its HF run is a check
+    assert reg.BLOCKED["gk_retention"].blocked_reason.startswith("no retention model is adopted")
+    assert (
+        reg.DRIVERS["train_gk_retention"].module
+        == reg.DRIVERS["train_gk_retention_skillcorner"].module
+        == ("scripts.train_gk_retention")
+    )
 
 
 def test_every_weights_path_has_a_loadable_committed_model():
@@ -37,4 +43,9 @@ def test_floor_config_is_sane_and_has_a_scorer():
     for spec in reg.REGISTRY.values():
         assert spec.metric_direction in {"lower_better", "higher_better"}
         assert spec.delta > 0
-        assert spec.name in SCORERS, f"{spec.name}: no head-to-head scorer registered"
+        if spec.headtohead:
+            assert spec.name in SCORERS, f"{spec.name}: no head-to-head scorer registered"
+        else:  # a declared exemption (owner ruling 112) carries its reason and never a scorer it would not use
+            assert spec.no_headtohead_reason, f"{spec.name}: an exemption from the head-to-head needs its reason"
+    # anti-rot: the exemptions are exactly the ones the owner ruled (ruling 112: the Hub-only, CV-certified xG)
+    assert {s.name for s in reg.REGISTRY.values() if not s.headtohead} == {"xg"}

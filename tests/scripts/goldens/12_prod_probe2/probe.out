@@ -1,0 +1,8 @@
+peak GB after load+cache 0.35
+COLLISION: 8/8 query leaf-vectors exactly match a training row
+peak GB after collision 0.35
+KDE k=1039502 train_block=1024: 0.01s  peak GB 0.36
+KDE k=1039502 train_block=65536: 0.01s  peak GB 0.36
+predict_density batch=4 rep0: 0.02s total = 0.01s/query  peak GB 0.36
+predict_density batch=4 rep1: 0.02s total = 0.01s/query  peak GB 0.36
+spread[0] 3.506275784394662 mean 4.162706607158044 18.252150137471787

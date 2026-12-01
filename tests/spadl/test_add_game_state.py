@@ -201,6 +201,22 @@ class TestAddGameState:
         # Row 3: A, winning
         assert result.iloc[3]["game_state"] == "winning"
 
+    def test_a_goal_on_a_row_with_no_period_is_no_goal_of_the_match(self):
+        """Owner ruling 135: a row with a missing period is out of the match (`spadl._goals.in_match_mask`, the one
+        rule of every shoot-out reader), so its goal moves no score. 4.149.0 counted it."""
+        for missing in (pd.NA, np.nan):
+            actions = _make_actions(
+                [
+                    ("A", "pass", "success", 1, 10.0),
+                    ("A", "shot", "success", 1, 20.0),
+                    ("B", "pass", "success", 1, 25.0),
+                ]
+            )
+            actions["period_id"] = actions["period_id"].astype("Int64" if missing is pd.NA else "float64")
+            actions.loc[1, "period_id"] = missing
+            result = add_game_state(actions)
+            assert (result["game_state"] == "drawing").all(), missing
+
     def test_importable_from_spadl(self):
         """add_game_state is importable from silly_kicks.spadl."""
         from silly_kicks.spadl import add_game_state as gs
@@ -239,3 +255,50 @@ class TestAddGameState:
         result = add_game_state(actions)
         assert "game_state" in result.columns
         assert len(result) == 0
+
+
+# ---- the library goal rule and dtype-safe sides (spadl/_goals.py, id_compat) --------------------
+
+
+def _states(events):
+    return add_game_state(_make_actions(events))["game_state"].tolist()
+
+
+def test_add_game_state_penalty_goal_counts():
+    events = [
+        ("B", "pass", "success", 1, 5.0),
+        ("A", "shot_penalty", "success", 1, 10.0),
+        ("A", "pass", "success", 1, 20.0),
+    ]
+    assert _states(events)[2] == "winning"
+
+
+def test_add_game_state_direct_freekick_goal_counts():
+    assert _states([("A", "shot_freekick", "success", 1, 10.0), ("B", "pass", "success", 1, 20.0)])[1] == "losing"
+
+
+def test_add_game_state_owngoal_on_bad_touch_counts_for_the_other_team():
+    states = _states(
+        [("A", "bad_touch", "owngoal", 1, 10.0), ("A", "pass", "success", 1, 20.0), ("B", "pass", "success", 1, 30.0)]
+    )
+    assert states[1:] == ["losing", "winning"]
+
+
+def test_add_game_state_shootout_kick_does_not_change_the_state():
+    events = [
+        ("A", "pass", "success", 4, 10.0),
+        ("B", "pass", "success", 4, 20.0),
+        ("A", "shot_penalty", "success", 5, 1.0),
+        ("B", "pass", "success", 5, 2.0),
+    ]
+    assert _states(events) == ["drawing"] * 4
+
+
+def test_add_game_state_team_ids_of_mixed_dtype_give_one_side():
+    acts = _make_actions(
+        [("x", "shot", "success", 1, 10.0), ("x", "pass", "success", 1, 20.0), ("x", "pass", "success", 1, 30.0),
+         ("y", "pass", "success", 1, 40.0)]
+    )  # fmt: skip
+    acts["team_id"] = pd.Series([363, 363.0, "363", 1], dtype=object)
+    states = add_game_state(acts)["game_state"].tolist()
+    assert states == ["winning", "winning", "winning", "losing"]

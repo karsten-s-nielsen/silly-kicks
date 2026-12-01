@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 
 import numpy as np
 import pandas as pd
@@ -17,7 +16,7 @@ from scripts.validate_match_outcome_calibration import (
     three_way_brier,
 )
 from silly_kicks.match_outcome import apply_dependence, goal_count_pmf
-from tests.scripts.test_match_outcome_train import _fake_corpus, _patch_open_corpus
+from tests.scripts.test_match_outcome_train import _fake_corpus
 
 
 def test_three_way_brier_perfect_is_zero():
@@ -109,24 +108,86 @@ def test_reduce_calibration_per_config():
     assert set(summary.columns) >= {"brier", "calibration_slope", "mean_xpoints", "mean_points", "xpoints_bias"}
 
 
-@pytest.mark.slow
-def test_calibration_main_writes_metrics(tmp_path, monkeypatch):
-    """Does-it-run smoke for main() end-to-end on a synthetic corpus (no network; --allow-dirty)."""
+def test_the_pipeline_writes_the_metrics_and_the_table(tmp_path, monkeypatch):
+    """The ADR-128 pipeline (refit 4.144.0, the HF move) end to end on the toy open data, served by the toy server."""
+    pytest.importorskip("statsbombpy")  # the open-data pin needs it (the test extras on CI; absent from some venvs)
     from scripts import validate_match_outcome_calibration as cal
+    from scripts._toy_corpora import toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
+    from tests.scripts._stage_harness import export, run_in_process
 
-    _patch_open_corpus(monkeypatch, _fake_corpus())
-    out = tmp_path / "cal"
-    monkeypatch.setattr(
-        sys, "argv", ["validate_match_outcome_calibration.py", "--out", str(out), "--folds", "2", "--allow-dirty"]
-    )
-    cal.main()
-
+    with preserved_open_data_paths(), toy_session(cal.PIPELINE.module, tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        ctx = run_in_process(cal.PIPELINE, ["--folds", "2"], store=tmp_path / "store", data_root=data)
+        out = export(ctx, tmp_path / "out")
+    assert sorted(f.name for f in out.iterdir()) == ["metrics.json", "per_config_calibration.parquet"]
     metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
-    assert metrics["n_matches"] == 6
-    configs = {r["config"] for r in metrics["per_config"]}
-    assert configs == {"independent", "collapse", "dixon_coles", "both"}
+    assert metrics["n_matches"] >= 3
+    assert {r["config"] for r in metrics["per_config"]} == {"independent", "collapse", "dixon_coles", "both"}
+    assert all(r["n"] == 2 * metrics["n_matches"] for r in metrics["per_config"])  # two teams per match
     assert metrics["input_contract"]["driver"] == "validate_match_outcome_calibration"
     assert "run_commit" in metrics and len(metrics["cv_rho_by_fold"]) == 2
+    assert metrics["n_attempted"] == metrics["n_matches"] and metrics["n_failed"] == 0
+
+
+def _run_calibration(tmp_path, monkeypatch) -> dict:
+    pytest.importorskip("statsbombpy")
+    from scripts import validate_match_outcome_calibration as cal
+    from scripts._toy_corpora import toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
+    from tests.scripts._stage_harness import export, run_in_process
+
+    with preserved_open_data_paths(), toy_session(cal.PIPELINE.module, tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        ctx = run_in_process(cal.PIPELINE, ["--folds", "2"], store=tmp_path / "store", data_root=data)
+        out = export(ctx, tmp_path / "out")
+    return json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+
+
+def test_a_match_whose_prepass_fails_leaves_the_corpus_and_the_rest_are_scored(tmp_path, monkeypatch):
+    """As the legacy prepass `for_each` did: the failed match is recorded and left out; the study runs on the rest."""
+    from scripts import validate_match_outcome_calibration as cal
+
+    full = _run_calibration(tmp_path / "a", monkeypatch)["n_matches"]
+    real = cal.extract_stats_slice
+
+    def flaky(match_id, actions, **kwargs):
+        if str(match_id) == "7298":
+            raise ValueError("planted failure")
+        return real(match_id, actions, **kwargs)
+
+    monkeypatch.setattr(cal, "extract_stats_slice", flaky)
+    metrics = _run_calibration(tmp_path / "b", monkeypatch)
+    assert metrics["n_matches"] == full - 1 and metrics["n_failed"] == 0
+
+
+def test_a_match_that_fails_to_score_is_counted_and_the_rest_are_scored(tmp_path, monkeypatch):
+    """As the legacy scoring `for_each` did: ``n_failed`` counts it, ``n_attempted`` is every two-team match."""
+    from scripts import validate_match_outcome_calibration as cal
+
+    real = cal._build_rows
+
+    def flaky(mid, **kwargs):
+        if str(mid) == "7298":
+            raise ValueError("planted failure")
+        return real(mid, **kwargs)
+
+    monkeypatch.setattr(cal, "_build_rows", flaky)
+    metrics = _run_calibration(tmp_path, monkeypatch)
+    assert (metrics["n_attempted"], metrics["n_failed"]) == (metrics["n_matches"], 1)
+    assert all(r["n"] == 2 * (metrics["n_matches"] - 1) for r in metrics["per_config"])
+
+
+def test_a_match_without_two_teams_leaves_the_cv_corpus(tmp_path):
+    """A one-team match gives an empty stats row: it is dropped from the corpus, as before the move."""
+    from scripts import validate_match_outcome_calibration as cal
+
+    one_team = pd.DataFrame(
+        {"team_id": [1, 1], "type_id": [0, 0], "result_id": [1, 1], "period_id": [1, 1], "time_seconds": [1.0, 2.0]}
+    )
+    assert cal.extract_stats_slice("x", one_team, gap=5.0).empty
 
 
 def test_stats_prepass_reduce_equals_in_memory():
@@ -164,3 +225,42 @@ def test_stats_prepass_reduce_equals_in_memory():
     assert len(by_game) == len(in_memory)
     assert [f["rho"] for f in cv_rho_by_fold(cv, 2)] == [f["rho"] for f in cv_rho_by_fold(in_memory, 2)]
     assert [f["rho"] for f in cv_rho_by_fold(list(reversed(cv)), 2)] == [f["rho"] for f in cv_rho_by_fold(in_memory, 2)]
+
+
+def _match_rows(rows, *, game_id=1):
+    """SPADL rows ``(period, t, team, type_name, result_name, xg)`` of one match (the goal-rule fixtures)."""
+    import pandas as pd
+
+    from silly_kicks.spadl import config as spc
+
+    return pd.DataFrame(
+        [
+            {"game_id": game_id, "action_id": i, "period_id": p, "time_seconds": t, "team_id": team,
+             "player_id": 7, "type_id": spc.actiontype_id[ty], "result_id": spc.result_id[res], "bodypart_id": 0,
+             "start_x": 80.0, "start_y": 34.0, "end_x": 90.0, "end_y": 34.0, "xg": xg}
+            for i, (p, t, team, ty, res, xg) in enumerate(rows)
+        ]
+    )  # fmt: skip
+
+
+#: A 1-1 match (a shot goal for team 1, an own goal on a bad touch by team 1 for team 2) decided on penalties.
+_SHOOTOUT_MATCH = [
+    (1, 100.0, 1, "shot", "success", 0.4),
+    (1, 200.0, 2, "shot", "fail", 0.1),
+    (2, 300.0, 1, "bad_touch", "owngoal", float("nan")),
+    (5, 1.0, 1, "shot_penalty", "success", 0.76),
+    (5, 2.0, 2, "shot_penalty", "fail", 0.76),
+    (5, 3.0, 1, "shot_penalty", "success", 0.76),
+]
+
+
+def test_team_stats_read_the_match_rows_and_the_library_rule():
+    # the validator's goals and shots are the match rows by the library rule
+    import numpy as np
+
+    from scripts.validate_match_outcome_calibration import _team_stats
+
+    stats = _team_stats(_match_rows(_SHOOTOUT_MATCH), "xg", gap=7.0)
+    assert stats is not None
+    assert (stats[1]["goals"], stats[2]["goals"]) == (1, 1)
+    assert np.allclose(sorted(stats[1]["indep"]), [0.4]) and np.allclose(sorted(stats[2]["indep"]), [0.1])

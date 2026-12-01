@@ -5,7 +5,8 @@
 
 [campaign]
 name = "cycle1"
-bucket = "silly-kicks/hf-refit-scratch"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
 concurrency_cap = 25
 attempts = 3
 # Resource-sharing overhaul (ADR-128 amendment 2026-11-03). Job-sizing (fix 1): few big jobs, not cap-many.
@@ -22,7 +23,7 @@ mount_cap = 25
 # Preflight check 7 (HFU fit-units spec C3): the org's private storage (buckets + private datasets and models)
 # must leave the headroom under the limit. The limit is 100 GB, owner-verified 2026-11-10 (the HF billing page).
 # One campaign is about 7.5 GB: the headroom is two campaigns and 5 GB.
-storage_limit_bytes = 100000000000
+storage_limit_bytes = 1000000000000
 storage_headroom_bytes = 20000000000
 
 [campaign.mount_cap_by_dataset]
@@ -37,10 +38,6 @@ tc3 = 6
 # (6 such fits in one process) peaked at 7.26 GiB (HFU spec 16.7): the bound of one unit, with a margin.
 "xsuccess/fit" = 8589934592
 
-# A stage's own job size (HFU fit-units spec 3.4): the 36 xsuccess fit units run 3 wide (the hint above), so
-# 12 jobs of 3 run all of them at once; the campaign value (20 per job) would give 2 jobs and 6 at once.
-[campaign.units_per_job_by_stage]
-"xsuccess/fit" = 3
 
 # xsuccess first (HFU spec 16.6): the long pole (hpo ~2.4 h; fit is 36 units in 12 jobs, HFU fit-units spec 3.4)
 # launches at once; a step launches in instance order.
@@ -65,35 +62,37 @@ variants = ["default", "position_only"]
 [[jobs]]
 job = "xshot_occurrence"
 tier = "public"
-dataset = "xshot17"
+dataset = "xshot187"
 variants = ["default", "position_only"]
-# ADR-132 / spec 5.5: the arms this job trains (the only arm xshot17 produces)
-arms = ["public"]
+# ADR-132 / spec 5.5: the wheel job trains both arms of xshot187 (a public-only job would fit a strict subset of the
+# dataset's units); the rule ships one (the 4.144.0 refit ships the public arm)
+arms = ["public", "sc_extended"]
 
 [[jobs]]
 job = "xshot_occurrence"
 tier = "sc_extended"
-dataset = "xshot115"
+dataset = "xshot187"
 variants = ["default", "position_only"]
-# ADR-132 / spec 5.5: the arms this job trains (today's ship_order[-1])
+# ADR-132 / spec 5.5: the Hub job trains the sc_extended arm (ship_order[-1])
 arms = ["sc_extended"]
 
 [[jobs]]
 job = "xcross_attempt"
 tier = "public"
-dataset = "xshot17"
+dataset = "xshot187"
 probe_dataset = "xcross_probe"
 variants = ["default", "position_only"]
-# ADR-132 / spec 5.5: the arms this job trains (the only arm xshot17 produces)
-arms = ["public"]
+# ADR-132 / spec 5.5: the wheel job trains both arms of xshot187 (a public-only job would fit a strict subset of the
+# dataset's units); the rule ships one (the 4.144.0 refit ships the public arm)
+arms = ["public", "sc_extended"]
 
 [[jobs]]
 job = "xcross_attempt"
 tier = "sc_extended"
-dataset = "xshot115"
+dataset = "xshot187"
 probe_dataset = "xcross_probe"
 variants = ["default", "position_only"]
-# ADR-132 / spec 5.5: the arms this job trains (today's ship_order[-1])
+# ADR-132 / spec 5.5: the Hub job trains the sc_extended arm (ship_order[-1])
 arms = ["sc_extended"]
 
 [[jobs]]

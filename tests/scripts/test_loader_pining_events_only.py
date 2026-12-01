@@ -153,6 +153,9 @@ def _write_gs_match(tmp: Path, *, et_flag, frame_step: float = 0.5) -> dict[str,
                 {"jerseyNum": 11, "x": -gk_x * 0.4, "y": -10.0},
             ]
             away = [{"jerseyNum": 12, "x": -gk_x, "y": 0.0}, {"jerseyNum": 20, "x": gk_x * 0.2, "y": 3.0}]
+            # every raw GS object carries its own detection flags (refit 4.144.0)
+            for obj in (*home, *away):
+                obj.update(visibility="VISIBLE", confidence="HIGH")
             lines.append(
                 json.dumps(
                     {
@@ -162,7 +165,7 @@ def _write_gs_match(tmp: Path, *, et_flag, frame_step: float = 0.5) -> dict[str,
                         "periodGameClockTime": {1: 0.0, 2: 2700.0, 3: 5400.0, 4: 6300.0}[period] + f * frame_step,
                         "homePlayers": home,
                         "awayPlayers": away,
-                        "balls": [{"x": f * 0.2, "y": 0.0, "z": 0.1}],
+                        "balls": [{"x": f * 0.2, "y": 0.0, "z": 0.1, "visibility": "VISIBLE", "confidence": "HIGH"}],
                     }
                 )
             )

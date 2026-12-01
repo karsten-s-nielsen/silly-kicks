@@ -1,0 +1,6 @@
+# The build context of docker/jobs.Dockerfile (refit spec 5.7; BuildKit reads this file for that Dockerfile): the
+# dependency files and docker/ only. No code, no data, no token reaches the image.
+*
+!pyproject.toml
+!uv.lock
+!docker/

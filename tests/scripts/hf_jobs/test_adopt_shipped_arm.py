@@ -29,17 +29,11 @@ _PUBLIC_IDS = sorted([["gradientsports", "3812"], ["idsse", "DFL-MAT-J03WMX"], [
 
 @pytest.fixture
 def xshot187(tmp_path, monkeypatch):
-    """A fixture `xshot187` (declared + locked) beside the committed datasets."""
-    toml = D.DECLARED.read_text(encoding="utf-8") + (
-        '\n[datasets.xshot187]\nrepo = "silly-kicks/hf-refit-xshot187"\nkind = "flat_tc3"\nraw = "restricted"\n'
-        'provenance = "extended"\naccess = "mount"\nread_concurrency = 4\ndescription = "fixture"\n'
-    )
-    p = tmp_path / "datasets.toml"
-    p.write_text(toml, encoding="utf-8")
-    monkeypatch.setattr(D, "DECLARED", p)
+    """The committed `xshot187` declaration (the stage of record) with a fixture lock entry (its units)."""
+    declared = D.declared()["xshot187"]  # committed since the stage-of-record move; the fixture adds none
     lock = json.loads(D.LOCK.read_text(encoding="utf-8"))
     lock["xshot187"] = {
-        "repo": "silly-kicks/hf-refit-xshot187",
+        "repo": declared.repo,
         "revision": "f" * 40,
         "kind": "flat_tc3",
         "generation": "g",
@@ -126,10 +120,6 @@ def _ship_violations(a: mf.Artifact, fresh: pathlib.Path) -> list[str]:
     return [v for v in A.expectation_violations(a, fresh, {}, SHA) if "ships" in v]
 
 
-def _never_run(*a, **k):
-    raise AssertionError("the owner branch runs no subprocess")
-
-
 def test_adopt_each_outcome(xshot187, tmp_path):
     spec = spec_for("xshot_occurrence")
     assert isinstance(spec, TrainerSpec)
@@ -159,7 +149,7 @@ def test_adopt_each_outcome(xshot187, tmp_path):
     assert A._public_staged(wheel, mf.effective_shipped_arm(w_sc)) is False
     fresh = _fresh(tmp_path, "sc_extended")
     assert not _ship_violations(w_sc, fresh)
-    res = A._certify(spec, wheel, w_sc, fresh, json.loads((fresh / "metrics.json").read_text()), {}, run=_never_run)
+    res = A._certify(spec, wheel, w_sc, fresh, json.loads((fresh / "metrics.json").read_text()), {})
     assert res["basis"] == "cv_parity"
 
 

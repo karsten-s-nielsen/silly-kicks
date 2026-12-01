@@ -302,18 +302,24 @@ def test_cv_metrics_delegates_to_eval_cv_score(seed, ns):
 
 
 def test_from_hub_shape_mocked(monkeypatch, tmp_path):
-    """Task 5: from_hub downloads then loads; mock snapshot_download to a local saved artifact."""
+    """Task 5: from_hub downloads then loads; mock snapshot_download to a local saved artifact. Refit 4.144.0:
+    the default load downloads the release pin and loads it when the bundle's digest matches the pin."""
     import huggingface_hub
 
     from silly_kicks.tracking import _xcross_attempt as xc
+    from silly_kicks.tracking._hub_pins import HubPin, sums_digest
 
     rng = np.random.default_rng(0)
     X = pd.DataFrame(rng.normal(size=(120, 16)), columns=XCROSS_FEATURE_NAMES_FAITHFUL)
     m = xc.XCrossAttemptModel().fit(X, pd.Series((rng.random(120) > 0.6).astype(int)))
     d = tmp_path / "art"
     m.save(d)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda repo_id: str(d))
-    back = xc.XCrossAttemptModel.from_hub("silly-kicks/xcross-attempt-v1")
+    repo = "silly-kicks/xcross-attempt-v1"
+    monkeypatch.setattr(xc, "_HUB_PINS", {repo: HubPin("p" * 40, sums_digest(d / "SHA256SUMS"))})
+    asked = []
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda **kw: (asked.append(kw), str(d))[1])
+    back = xc.XCrossAttemptModel.from_hub(repo)
+    assert asked == [{"repo_id": repo, "revision": "p" * 40}]
     np.testing.assert_allclose(m.predict_proba(X), back.predict_proba(X), rtol=1e-9)
 
 

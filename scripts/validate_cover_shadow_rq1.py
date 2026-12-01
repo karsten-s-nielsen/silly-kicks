@@ -10,20 +10,25 @@ measures OVER-PREDICTION, not DETECTION (recall needs the failed-pass class, def
 Power-2017 receiver model).
 
 Spec: docs/superpowers/specs/2026-08-19-cover-shadow-rq1-and-pass-risk-calibration-design.md
+
+An ADR-128 pipeline (refit 4.144.0, the HF move). It reads no dataset: its input is ONE ``build_rq_pass_scores``
+run, declared as two campaign inputs, that run's ``pass_scores.parquet`` and ``manifest.json``. The corpus
+label is a parameter (``--corpus-visibility``): the job cannot see which matches are public, so the launcher gives
+the label of the upstream corpus (`scripts/hf_jobs/registry.py`).
+
+    python -m scripts.validate_cover_shadow_rq1 --corpus-visibility public --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
 import json
-import pathlib
+from collections.abc import Mapping
 
 import pandas as pd
 
 from scripts import _rq_metrics as rqm
-from scripts._corpus import artifact_label
 from scripts._parquet_bytes import read_parquet_file
-from scripts._provenance import git_provenance, require_clean_tree
+from scripts._stages import FileSet, Param, Pipeline, Stage, main
 
 _CASCIOLI_MAJORITY_RECALL = 0.369
 _CASCIOLI_MAJORITY_PRECISION = 0.220
@@ -120,17 +125,56 @@ def _deleaked_recall_block(df: pd.DataFrame, recall: float) -> dict:
     }
 
 
-def refuse_dirty_upstream(pass_scores: pathlib.Path, expect_commit: str | None) -> dict:
-    """ADR-037: this artifact derives from build_rq_pass_scores -- refuse a dirty/missing/mismatched upstream."""
-    man_path = pass_scores.parent / "manifest.json"
-    if not man_path.exists():
-        raise SystemExit(f"missing upstream manifest {man_path} -- unprovenanced counts as dirty (ADR-037)")
-    man = json.loads(man_path.read_text(encoding="utf-8"))
-    if man.get("run_tree_dirty", True):
-        raise SystemExit(f"upstream {man_path} was produced on a DIRTY tree (ADR-037)")
-    if expect_commit is not None and man.get("run_commit") != expect_commit:
-        raise SystemExit(f"upstream run_commit {man.get('run_commit')!r} != expected {expect_commit!r}")
-    return man
+class DirtyUpstreamError(RuntimeError):
+    """The upstream pass-scores run is not a clean run of the expected commit (ADR-037)."""
+
+
+def refuse_dirty_upstream(manifest: Mapping, expect_commit: str | None) -> dict:
+    """ADR-037: this artifact derives from build_rq_pass_scores -- refuse a dirty/mismatched upstream (a manifest
+    that does not record its tree state counts as dirty)."""
+    if manifest.get("run_tree_dirty", True):
+        raise DirtyUpstreamError("the upstream pass-scores run was produced on a DIRTY tree (ADR-037)")
+    if expect_commit is not None and manifest.get("run_commit") != expect_commit:
+        raise DirtyUpstreamError(f"upstream run_commit {manifest.get('run_commit')!r} != expected {expect_commit!r}")
+    return dict(manifest)
+
+
+#: The two files of the upstream run that a consumer declares (a table without its manifest is unprovenanced).
+_UPSTREAM_FILES = ("pass_scores.parquet", "manifest.json")
+
+#: The parameters both pass-scores consumers take.
+UPSTREAM_PARAMS = (
+    Param("expect_commit", str, None),
+    # The label of the upstream corpus (ADR-132 vocabulary). No default: the job is visibility-blind, so the launcher
+    # gives it (the driver's `base_args` in scripts/hf_jobs/registry.py, guarded against the corpus registry).
+    Param("corpus_visibility", str, None, required=True, choices=("public", "sc_extended")),
+)
+
+
+def upstream_pass_scores(expect_commit: str | None) -> pd.DataFrame:
+    """The pass scores of the job's upstream ``build_rq_pass_scores`` run: the run's ``pass_scores.parquet`` and
+    ``manifest.json`` are the job's TWO declared campaign inputs, each read whole with its sha256 checked;
+    the table is returned only after the ADR-037 refusal passes on the manifest."""
+    from scripts._driver_sources import declared_run_files
+
+    files = declared_run_files(_UPSTREAM_FILES, producer="build_rq_pass_scores")
+    refuse_dirty_upstream(json.loads(files["manifest.json"].read_text(encoding="utf-8")), expect_commit)
+    return read_parquet_file(files["pass_scores.parquet"])
+
+
+def artifact_files(metrics: dict, readme, ctx) -> FileSet:
+    """A consumer's artifact: ``metrics`` stamped with the corpus label and the run's provenance, and the README
+    that ``readme(metrics, corpus_label)`` gives."""
+    corpus_label = ctx.params["corpus_visibility"]
+    metrics["corpus_visibility"] = corpus_label
+    metrics["run_commit"] = ctx.prov["commit"]
+    metrics["run_tree_dirty"] = ctx.prov["dirty"]
+    return FileSet(
+        {
+            "metrics.json": (json.dumps(metrics, indent=2) + "\n").encode("utf-8"),
+            "README.md": readme(metrics, corpus_label).encode("utf-8"),
+        }
+    )
 
 
 def _readme(metrics: dict, corpus_label: str) -> str:
@@ -162,30 +206,22 @@ def _readme(metrics: dict, corpus_label: str) -> str:
     )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Cover-shadow RQ1 validation artifact from the persisted pass scores.")
-    ap.add_argument("--pass-scores", type=pathlib.Path, required=True)
-    ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("--expect-commit", default=None)
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)  # THIS tree
-    refuse_dirty_upstream(args.pass_scores, args.expect_commit)  # the upstream it derives from
 
-    df = read_parquet_file(args.pass_scores)
-    metrics = compute_cover_shadow_metrics(df)
-    corpus_label = artifact_label(all_obtainable=True)  # ship-mask (F5): the GS WC2022 corpus (ADR-132)
-    metrics["corpus_visibility"] = corpus_label
-    metrics["run_commit"] = prov["commit"]
-    metrics["run_tree_dirty"] = prov["dirty"]
+def _report(key, ctx) -> FileSet:
+    df = upstream_pass_scores(ctx.params["expect_commit"])
+    return artifact_files(compute_cover_shadow_metrics(df), _readme, ctx)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
-    (args.out / "README.md").write_text(_readme(metrics, corpus_label), encoding="utf-8")
-    print(json.dumps(metrics, indent=2))
+
+PIPELINE = Pipeline(
+    name="validate_cover_shadow_rq1",
+    module="scripts.validate_cover_shadow_rq1",
+    params=UPSTREAM_PARAMS,
+    stages=(Stage(name="report", units=lambda ctx: ["only"], work=_report, reduce=lambda r, ctx: r["only"]),),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

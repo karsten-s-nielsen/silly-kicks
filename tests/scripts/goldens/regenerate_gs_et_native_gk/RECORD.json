@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--cache-dir",
+    "{data}/gs_cache",
+    "--out-dir",
+    "{out}"
+  ],
+  "entry_point": "scripts.regenerate_gs_et_native_gk",
+  "entry_point_sha256": "da1ab3f15a11eb66c819ef295428cdd637f0220d634909246e57d3033ae66605",
+  "files": {
+    "frames.parquet": "e1db8db8d710ee001bef4fb31580d710c24c45be58b51e4861b337c8c790ab30",
+    "meta.parquet": "d721cf8b50f18a6370e7f608cb92605c1accd0907aa8d1204d54d0901fbece12"
+  },
+  "fixture": "regenerate_gs_et_native_gk",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "the entry point as this refit left it before its conversion: the main of made_from_tree plus the O17 change (each object's raw visibility and confidence flags ride along, through the loader's flattener)",
+  "pipeline_names": {}
+}

@@ -339,3 +339,25 @@ the line *and* inside the y band, 0.05806%; `gr_x < 0` alone is 340,261). Two ca
 of weights would make the delta above unattributable, and the clamp is a two-model change: signed
 `gr_x` reaches `_xcross_attempt` as well, which is not otherwise re-fit here. Tracked as its own
 On-Deck cycle with the revisit triggers stated in the artifact README.
+
+## Amendment (4.144.0, PR-S209, refit spec 5.10) — the detection recipe record (O45)
+
+Status stays **Accepted**. The refit makes five trained models read the detection flag of a detection-aware
+provider (ADR-069 amendment): xShot occurrence, xCross attempt, ghost-GK, ghost-outfield and receiver. Which
+providers a bundle reads as observed is part of how it was trained. That fact must travel with the bundle.
+
+- **A recipe record beside the contract, not a declared constant.** Each of the five bundles records
+  `detection_off`, the providers it reads as observed (`[]` for the refit default). The feature contract
+  fingerprints the extractor on a fixed probe frame with no detection-aware provider, so the recipe cannot change
+  the fingerprint; a declared constant would compare equal and say nothing. The record sits in the bundle metadata
+  next to `feature_contract` (`save()` writes it; `to_dict()` for the receiver).
+- **Load reads it.** `recorded_detection_off(metadata, model=, source=)` validates the record (only providers the
+  model can switch). A bundle with no record (every earlier release, an older Hub revision) takes `main`'s set for
+  its model (`MAIN_DETECTION_OFF`) with a `PredatesDetectionMaskWarning`, so it scores as it did on `main`. Nothing
+  refuses for this reason.
+- **Scoring.** xShot and xCross mask with the bundle's recipe at score time. Ghost-GK, ghost-outfield and receiver
+  read the recipe at fit, save and load only; their serve paths read the library's own masks.
+- **`scripts/stamp_feature_contracts.py`** rewrites the contract only (`meta.update`), so the record survives a
+  re-stamp.
+
+Tests: `tests/tracking/test_model_recipe.py`, `tests/tracking/test_xshot_xcross_masking.py`.

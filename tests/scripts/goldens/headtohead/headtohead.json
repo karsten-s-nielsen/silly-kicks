@@ -1,0 +1,10 @@
+{
+  "committed_pr_auc": 0.20071920976905272,
+  "fresh_pr_auc": 0.20071920976905272,
+  "training_platform": "Linux-aarch64",
+  "python_version": "3.12.14",
+  "sklearn_version": "1.9.0",
+  "xgboost_version": "3.4.1",
+  "numpy_version": "2.4.4",
+  "numba_version": "0.65.1"
+}

@@ -14,21 +14,30 @@ value B reaches, the total positive xT-gain, and a shot-in-counter binary. Valid
 Reads the tc3 _actions (action_id-consistent with arm179), the arm179 xt.npz (the SAME fitted surface),
 and the arm179 combined table. Provider-split + a clean full-tracking (sportec/idsse) subset for the
 keeper arm (GS 27.5m clamp caveat, ADR-083).
+
+An ADR-128 pipeline (refit 4.144.0, the HF move). Its inputs: each match's ACTIONS of the staged tracking
+corpus (``--dataset``; no frame is read), the corpus xT of the shared count stage over the staged events
+corpus (``--probe-dataset``; the same fit as the arm-values run, for the same ``--providers``), and ONE
+build_tf60_layer3_arm_values run declared as two campaign inputs (its ``layer3_arm_values.parquet``
+and its manifest).
+
+    python -m docs.research.tf60_layer3_construct_validity.harness.predictive_validity \
+        --dataset tracking_corpus --probe-dataset events_corpus --providers ... --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
-import glob
-import importlib.util
+import dataclasses
+import functools
 import json
 import math
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
+from scripts._xt_corpus import xt_count_stage
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl.utils import add_possessions
 from silly_kicks.xthreat._physical import values_at_points
@@ -36,14 +45,6 @@ from silly_kicks.xthreat._physical import values_at_points
 LIVE_BALL_GAP = 5.0  # s: p+1 within this of p's end == a live-ball counter (not a stoppage restart)
 ARM_COLS = ["rd_outfield_deter_threat", "rd_gk_deter_threat", "rd_outfield_deter_space", "rd_gk_deter_space"]
 _SHOT_TYPE = None  # resolved from spadlconfig at runtime
-
-
-def load_xt(npz_path: str, driver_path: str):
-    spec = importlib.util.spec_from_file_location("armdrv", driver_path)
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    xt, _ids = m._load_xt_npz(Path(npz_path))
-    return xt
 
 
 def match_rows(game_id, provider, actions, arm_game, xt):
@@ -221,42 +222,9 @@ def report(df, label):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--arm-values", required=True)
-    ap.add_argument("--xt-npz", required=True)
-    ap.add_argument("--actions-dir", required=True)
-    ap.add_argument("--driver", required=True)
-    ap.add_argument("--out")
-    args = ap.parse_args()
-
-    arm = pd.read_parquet(args.arm_values)
-    arm["game_id"] = canonical_id_series(arm["game_id"])
-    xt = load_xt(args.xt_npz, args.driver)
-
-    # tc3 file index: the game_id COLUMN matches arm179, but the FILENAME game-part differs for IDSSE
-    # (arm179 "J03WPY" vs file "idsse__DFL-MAT-J03WPY.parquet"). Index by the file game-part AND its
-    # DFL suffix so GS/SC (numeric) and IDSSE (DFL) ids both resolve; O(1) lookup, no suffix collisions.
-    tc3_index = {}
-    for f in glob.glob(f"{args.actions_dir}/*__*.parquet"):
-        gp = Path(f).name.split("__", 1)[1][: -len(".parquet")]
-        tc3_index[canonical_id(gp)] = f
-        if gp.startswith("DFL-MAT-"):
-            tc3_index[canonical_id(gp[len("DFL-MAT-") :])] = f
-    allrows = []
-    for g, arm_game in arm.groupby("game_id"):
-        f = tc3_index.get(g)
-        if f is None:
-            continue
-        provider = Path(f).name.split("__")[0]
-        actions = pd.read_parquet(f)
-        allrows += match_rows(g, provider, actions, arm_game, xt)
-    df = pd.DataFrame(allrows)
-    if not len(df):
-        print(json.dumps({"error": "no turnover rows"}))
-        return
-
-    result = {
+def findings(df: pd.DataFrame) -> dict:
+    """The result over the turnover rows ``df`` (the rows of every match, in game order)."""
+    return {
         "n_turnovers": int(len(df)),
         "n_games": int(df["game_id"].nunique()),
         "by_provider_counts": df["provider"].value_counts().to_dict(),
@@ -269,10 +237,130 @@ def main():
         "gradientsports_only": report(df[df["provider"] == "gradientsports"], "GS"),
         "skillcorner_only": report(df[df["provider"] == "skillcorner"], "SC"),
     }
-    print(json.dumps(result, indent=2, default=str))
-    if args.out:
-        Path(args.out).write_text(json.dumps(result, indent=2, default=str))
+
+
+def in_game_order(rows: pd.DataFrame) -> pd.DataFrame:
+    """The turnover rows game by game in game-id order, each game's rows as `match_rows` gave them: the order in
+    which the folder-reading main collected them (the matched estimates read the rows in order)."""
+    return rows.sort_values("game_id", kind="stable").reset_index(drop=True)
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) --------------------------------------------------------
+
+#: The two files of the arm-values run that the job declares.
+_UPSTREAM = ("layer3_arm_values.parquet", "layer3_arm_values_manifest.json")
+
+#: The columns of a turnover row (`match_rows`).
+_ROW_COLUMNS = (
+    "game_id", "provider", "possession_id", *ARM_COLS, "counter_max_xt", "counter_sum_gain", "counter_shot",
+    "turnover_x_B", "poss_max_x", "minute", "poss_len", "gap",
+)  # fmt: skip
+
+
+def _arm_table() -> pd.DataFrame:
+    """The declared arm-values table, its game ids as canonical strings; read once per declaration."""
+    from scripts._driver_sources import declared_campaign_inputs
+
+    declared = tuple(sorted((d["run_key"], d["path"], d["sha256"]) for d in declared_campaign_inputs()))
+    return _arm_table_of(declared)
+
+
+@functools.lru_cache(maxsize=1)
+def _arm_table_of(declared: tuple) -> pd.DataFrame:
+    """``declared`` keys the cache: another declaration is another table (and a wrong one is refused again)."""
+    from scripts._driver_sources import declared_run_files
+
+    files = declared_run_files(_UPSTREAM, producer="build_tf60_layer3_arm_values")
+    arm = pd.read_parquet(files[_UPSTREAM[0]])
+    arm["game_id"] = canonical_id_series(arm["game_id"])
+    return arm
+
+
+def _providers(ctx) -> list[str]:
+    return [p for p in str(ctx.params["providers"]).split(",") if p]
+
+
+def _refs(ctx):
+    """Each selected unit of the staged tracking corpus with ONLY its actions file declared: the job fetches no
+    frame."""
+    from scripts._driver_sources import staged_source
+
+    refs, _load = staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=_providers(ctx), max_per_provider=ctx.params["max_per_provider"]
+    )
+    return [dataclasses.replace(r, files=(r.files[1],)) for r in refs]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import dataset_dir, read_dataset_parquet
+
+    return ref, read_dataset_parquet(dataset_dir(ctx.data_root, ctx.params["dataset"]) / ref.files[0])
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    from scripts._xt_corpus import xt_from_stage
+
+    ref, actions = item
+    # The arm table's game id is the match id; an IDSSE unit is `DFL-MAT-<id>` and its arm rows carry `<id>`.
+    ids = {canonical_id(ref.game)}
+    if ref.game.startswith("DFL-MAT-"):
+        ids.add(canonical_id(ref.game[len("DFL-MAT-") :]))
+    arm = _arm_table()
+    arm_game = arm[arm["game_id"].isin(ids)]
+    if arm_game.empty:  # a match with no arm sample has no turnover row
+        return pd.DataFrame(columns=list(_ROW_COLUMNS))
+    rows = match_rows(arm_game["game_id"].iloc[0], ref.provider, actions, arm_game, xt_from_stage(ctx))
+    return pd.DataFrame(rows, columns=list(_ROW_COLUMNS))
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_ROW_COLUMNS))
+
+
+def _report(key, ctx) -> FileSet:
+    df = in_game_order(ctx.upstream("matches"))
+    stamp = {"run_commit": ctx.prov["commit"], "run_tree_dirty": ctx.prov["dirty"]}
+    result = {**stamp, **(findings(df) if len(df) else {"error": "no turnover rows"})}
+    return FileSet({"predval_findings.json": json.dumps(result, indent=2, default=str).encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="tf60_predictive_validity",
+    module="docs.research.tf60_layer3_construct_validity.harness.predictive_validity",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (only each unit's actions are read)"),
+        Param("probe_dataset", str, required=True, help="the staged events corpus (the xT fit reads events only)"),
+        Param("providers", str, "gradientsports", help="comma-separated providers (those of the arm-values run)"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+    ),
+    stages=(
+        # The SAME surface as the arm-values run: the shared count stage over the same selection.
+        xt_count_stage(),
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            reduce=_reduce,
+            needs=("xt_counts",),
+            params=("providers", "max_per_provider"),
+            declare=lambda _params: {"live_ball_gap_s": LIVE_BALL_GAP, "row_columns": list(_ROW_COLUMNS)},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

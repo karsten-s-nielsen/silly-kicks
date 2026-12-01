@@ -17,10 +17,17 @@
 - **Regenerated 2026-11-16** by the same script, now period-relative (`periodElapsedTime`, ADR-133): the
   `time_seconds` values change, by exactly 5,400 s (period 3 starts at 0 s, not at the match clock's 90 min),
   and the column order changes; no other value changes.
+- **Regenerated 2026-11-22** by the same script (refit 4.144.0), which now flattens the records with
+  the production loader's `scripts/_loader_pining._gs_frame_rows`: the file gains the two raw per-object flags the
+  converter requires, `visibility_native` (VISIBLE 9,671 / ESTIMATED 1,829 of 11,500 rows) and `confidence_native`
+  (the raw ball objects of this match carry no `confidence`, so the 500 ball rows are null). The column order now
+  follows the flattener (it was the hash order of a frozenset, a different order per run). Every other column is
+  value-equal to the 2026-11-16 file; `meta.parquet` is unchanged. Before the change the script reproduced the
+  committed file's values on `main` (`6eee84ce`).
 
 | File | Rows | Notes |
 |---|---|---|
-| `frames.parquet` | 11,500 | 500 frames × 22 players + 500 ball rows; the GS tracking-adapter `EXPECTED_INPUT_COLUMNS` (`game_id`, `period_id`, `frame_id`, `time_seconds`, `frame_rate`, `player_id`, `team_id`, `is_ball`, `is_goalkeeper` [native], `x_centered`, `y_centered`, `z`, `speed_native`, `ball_state`) |
+| `frames.parquet` | 11,500 | 500 frames × 22 players + 500 ball rows; the GS tracking-adapter `EXPECTED_INPUT_COLUMNS` (`game_id`, `period_id`, `frame_id`, `time_seconds`, `frame_rate`, `player_id`, `team_id`, `is_ball`, `is_goalkeeper` [native], `x_centered`, `y_centered`, `z`, `speed_native`, `ball_state`, `visibility_native`, `confidence_native`) |
 | `meta.parquet` | 1 | `home_team_id=364`, `away_team_id=363`, `home_start_left=True`, `home_team_start_left_extratime=True` |
 
 **Do NOT treat `home_team_start_left_extratime` as orientation ground truth.** It is the constant

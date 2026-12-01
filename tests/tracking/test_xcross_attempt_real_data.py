@@ -52,6 +52,10 @@ def _load(provider: str) -> pd.DataFrame:
     frames = frames[[c for c in frames.columns if c in _KEEP]].copy()
     frames["vx"] = 0.0
     frames["vy"] = 0.0
+    # The committed slims predate `visibility` preservation (entirely null): every row present in a slim is a
+    # detected observation (tests/tracking/_provider_inputs.py); the masked builders refuse an all-null flag.
+    if "visibility" not in frames.columns or frames["visibility"].isna().all():
+        frames["visibility"] = True  # this file's keep list drops the (all-null) slim column
     return frames
 
 
