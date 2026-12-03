@@ -1,5 +1,17 @@
 {
-  "rho": 0.02161420866397881,
+  "rho": -0.003610882781050147,
+  "acceptance": {
+    "rho_inside_bounds": true,
+    "fit_reaches_the_likelihood_optimum": true
+  },
+  "acceptance_detail": {
+    "nll_fresh": 10544.194768068866,
+    "nll_drop_at_neighbours": -2.4262044462375343e-07,
+    "nll_committed": 10544.581405101775,
+    "nll_rho_zero": 10544.202701847053,
+    "oof_nll_fresh": 10544.360929602404,
+    "committed_rho": 0.02161420866397881
+  },
   "corpus_match_ids_sha256": "f0446a673cf837060ea5f282414547411a6869536eb3191974d9aba6e5be8a56",
   "corpus_n_matches": 3961
 }

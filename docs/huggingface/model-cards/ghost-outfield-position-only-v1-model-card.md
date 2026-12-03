@@ -60,7 +60,7 @@ on velocity-less input.
 
 | Metric | Value |
 |---|---|
-| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**6.07 m** (per-provider: Gradient Sports 6.20 / SkillCorner 5.99 / Sportec 6.39)<!-- /generated:row:cv-mae --> |
+| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**6.07 m** (per-provider: Gradient Sports 6.20 / SkillCorner 5.99 / Sportec 6.40)<!-- /generated:row:cv-mae --> |
 | Per-possession CV MAE | <!-- generated:row:possession-mae -->in-possession 7.03 m / out-of-possession 5.10 m<!-- /generated:row:possession-mae --> |
 | Per-slot CV MAE (slots 1&ndash;4) | <!-- generated:row:slot-mae -->6.03 / 6.11 / 6.09 / 6.04 m<!-- /generated:row:slot-mae --> |
 | Training corpus | <!-- generated:row:corpus -->179 games / 4170920 rows<!-- /generated:row:corpus --> |
@@ -107,6 +107,6 @@ ghosting concept (no density estimation). See the silly-kicks `NOTICE` for the f
   [silly-kicks](https://pypi.org/project/silly-kicks/) (v4.109.0+) &middot;
   [GitHub](https://github.com/karsten-s-nielsen/silly-kicks) &middot; ADR-087.
 
-## Latest re-fit (4.140.0)
+## Latest re-fit (4.150.0)
 
-<!-- generated:refit_head -->**HF Jobs launch-7 re-fit (silly-kicks 4.140.0 / ADR-128; `training_commit=a1a3b52`).**<!-- /generated:refit_head --> Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.
+<!-- generated:refit_head -->**Cycle 6 re-fit (the match-context lookups by the goal rule) (silly-kicks 4.150.0 / ADR-138; `training_commit=6771c1d`).**<!-- /generated:refit_head --> Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.

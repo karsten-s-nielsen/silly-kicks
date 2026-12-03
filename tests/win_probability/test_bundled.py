@@ -3,8 +3,8 @@
 These run against the SHIPPED artifact ``silly_kicks/win_probability/weights/``. Until the corpus fit
 produces it (commit-2), they skip -- exactly like the sibling bundled-model tests. Once the bundle
 exists they enforce: fail-closed load, ``certify_coherence`` on the shipped weights, calibration
-(``ece <= 0.10`` AND ``|reliability_slope - 1| <= 0.25``), and the expected-goals gate (the fitted
-model's expected total goals match the corpus rate within the recorded tolerance -- TF63-PLAN-02).
+(``ece <= 0.10`` AND ``|reliability_slope - 1| <= 0.25``), the refit's own acceptance gates (ADR-130), and one
+recompute of the recorded expected goals from the shipped weights.
 """
 
 from __future__ import annotations
@@ -50,9 +50,18 @@ def test_bundled_calibration_within_gates():
     )
 
 
-def test_bundled_expected_goals_matches_corpus_rate():
-    # TF63-PLAN-02 (corpus half): the FITTED bundled model's expected total goals (0-0, full match) must
-    # match the empirical corpus goals/match within the recorded tolerance -- the mis-scaled-hazard guard.
+def test_bundled_refit_passes_its_acceptance_gates():
+    # ADR-130 (cycle 6): the refit passes on its own gates (adopt reads the same block). The expected-goals gate
+    # compares like with like: the model over each training match's own length and its teams' strengths, against the
+    # corpus.
+    meta = _metrics()
+    assert meta["acceptance"] and all(meta["acceptance"].values()), meta["acceptance"]
+    assert abs(meta["model_goals_per_match"] - meta["corpus_goals_per_match"]) < meta["expected_goals_tol"]
+
+
+def test_bundled_expected_goals_is_this_models():
+    # One recompute from the shipped weights, with no corpus: the recorded expected goals of a 90-minute match of two
+    # strength-0 teams is this model's, so a model.json of one run beside a metrics.json of another fails.
     meta = _metrics()
     m = WinProbabilityModel.bundled()
     p = WinProbabilityParams.default()
@@ -65,7 +74,4 @@ def test_bundled_expected_goals_matches_corpus_rate():
         return m._hazard(score_diff=-d, minutes_remaining=mm, base_strength=0.0, home=False, man_advantage=0)
 
     eg = expected_total_goals(hz_home, hz_away, n_intervals=n, K=p.lattice_pad)
-    assert abs(eg - meta["corpus_goals_per_match"]) < meta["expected_goals_tol"], (
-        f"model expected goals {eg:.3f} vs corpus {meta['corpus_goals_per_match']:.3f} "
-        f"(tol {meta['expected_goals_tol']})"
-    )
+    assert eg == pytest.approx(meta["model_expected_goals"], rel=1e-12)

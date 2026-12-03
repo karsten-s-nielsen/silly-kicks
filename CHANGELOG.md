@@ -38,7 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The match-context lookups** (ADR-138 item 9): ghost-GK, ghost-outfield and the causal census read the score and
   the phase per period, by the goal rule. xCross keeps its trained lookup until its own refit.
 - **The win-probability, match-outcome, ghost-GK and ghost-outfield models are refit** in this release (a second
-  commit): the first two on the goal rule, the ghost models on the lookups and the data they were fitted on.
+  commit): the first two on the goal rule, the ghost models on the lookups and the data they were fitted on. The
+  `cycle6_refit` campaign (`training_commit=6771c1d`) is adopted: 8 wheel bundles, and 5 Hub entries of
+  `observed.json` with their cards; the Hub copies change only when they are published (an owner go). Each build
+  passes its own acceptance gates (ADR-130). Win probability: ECE 0.0146, reliability slope 0.988, 2.875 goals per
+  match against 2.896 in the corpus. Match outcome: `rho` -0.0036 (it was 0.0216). Ghost-GK and ghost-outfield:
+  the CV error is within 0.2 % of the shipped models. One new manifest re-fit event, `cycle6` (4.150.0, ADR-138),
+  names this re-fit on the ghost cards.
 - **The SB360 behaviour matrix** is rendered again from its registry: sb360-fixture-3, 788 verdicts, four axes.
 
 ### Fixed
