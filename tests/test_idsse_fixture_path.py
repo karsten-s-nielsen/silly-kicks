@@ -12,10 +12,14 @@ import subprocess
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 _ROOT = Path(__file__).resolve().parents[1]
 #: A path to a committed idsse fixture, in any spelling the tests use.
-_IDSSE_PATH = re.compile(r"""idsse['"]?\s*/\s*['"]?(?:sample|per_period)_match|idsse/(?:sample|per_period)_match""")
+_IDSSE_PATH = re.compile(
+    r"""idsse['"]?\s*/\s*['"]?(?:sample|per_period)_match|idsse/(?:sample|per_period)_match"""
+    r"""|_IDSSE\w*\s*/\s*['"](?:sample|per_period)_match"""  # a module's dir constant (_IDSSE_DIR / "...")
+)
 #: The files that may name the fixture paths: the helper itself, and the generator's byte test (it compares the file
 #: it wrote with the committed file; it feeds no converter).
 _ALLOWED = {"tests/_idsse_fixtures.py", "tests/scripts/test_build_idsse_per_period_fixture.py", Path(__file__).name}
@@ -41,6 +45,9 @@ def test_only_the_helper_reads_the_idsse_fixtures():
 def test_the_pin_has_teeth():
     assert _IDSSE_PATH.search('pd.read_parquet(_REPO_ROOT / "tests" / "datasets" / "idsse" / "sample_match.parquet")')
     assert _IDSSE_PATH.search('Path("tests/datasets/idsse/per_period_match.parquet")')
+    assert _IDSSE_PATH.search('pd.read_parquet(_IDSSE_DIR / "per_period_match.parquet")')  # a module's dir constant
+    assert not _IDSSE_PATH.search('pd.read_parquet(_METRICA_DIR / "per_period_match.parquet")')  # another provider
+    assert not _IDSSE_PATH.search('_IDSSE_DIR / "paired_tracking.parquet"')  # not a pinned fixture
 
 
 def test_the_helper_gives_the_native_frame():
@@ -52,11 +59,26 @@ def test_the_helper_gives_the_native_frame():
         pd.testing.assert_frame_equal(idsse_fixture_native(name), want)
 
 
-def test_through_native_shaping_no_set_piece_row_has_an_unknown_team():
+@pytest.mark.parametrize("fixture", ["sample_match", "per_period_match"])
+def test_through_native_shaping_no_set_piece_row_has_an_unknown_team(fixture):
     from silly_kicks.spadl import sportec
     from tests._idsse_fixtures import idsse_fixture_native
 
     actions, _ = sportec.convert_to_actions(
-        idsse_fixture_native("sample_match"), home_team_id="home", home_team_start_left=False
+        idsse_fixture_native(fixture), home_team_id="home", home_team_start_left=False
     )
     assert not actions["team_id"].astype(str).eq("unknown").any()
+
+
+@pytest.mark.parametrize("fixture", ["sample_match", "per_period_match"])
+def test_through_native_shaping_every_action_has_a_team_and_a_player(fixture):
+    # on the short bronze path 17 / 116 actions had team "unknown" and 17 / 115 no player; the one helper fixes both
+    from silly_kicks.spadl import sportec
+    from tests._idsse_fixtures import idsse_fixture_native
+
+    actions, _ = sportec.convert_to_actions(
+        idsse_fixture_native(fixture), home_team_id="home", home_team_start_left=False
+    )
+    assert len(actions) > 0  # non-vacuity
+    assert int((actions["team_id"].astype(str) == "unknown").sum()) == 0
+    assert int(actions["player_id"].isna().sum()) == 0

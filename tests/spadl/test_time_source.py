@@ -90,7 +90,8 @@ def test_is_order_only_absent_column_all_false() -> None:
 
 
 def test_is_order_only_marks_only_order_only() -> None:
-    assert schema.is_order_only(_actions(["order_only", "placeholder", "kick"])).tolist() == [True, False, False]
+    got = schema.is_order_only(_actions(["order_only", "placeholder", "kick"]))
+    assert isinstance(got, np.ndarray) and got.tolist() == [True, False, False]
 
 
 def test_is_time_unmeasured_both_values() -> None:

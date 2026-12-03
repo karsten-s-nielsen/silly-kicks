@@ -276,6 +276,9 @@ def test_a_shootout_row_has_the_end_state_probabilities_and_no_leverage(sample_t
     assert np.allclose(p5["p_win"].to_numpy(), p5["p_win"].iloc[0]) and np.allclose(
         p5["p_draw"].to_numpy(), p5["p_draw"].iloc[0]
     )
+    # the match rows keep the values they have without the shoot-out
+    base, _ = compute_win_probability(g1, model=WinProbabilityModel.bundled(), games=sample_games)
+    pd.testing.assert_frame_equal(out[out["period_id"] != 5].reset_index(drop=True), base.reset_index(drop=True))
 
 
 def test_win_prob_leverage_states_the_change_of_the_win_probability():
@@ -286,3 +289,12 @@ def test_win_prob_leverage_states_the_change_of_the_win_probability():
     assert "late go-ahead goal" in text
     assert "late equalizer by a trailing team" in text
     assert "High for a late equalizer" not in text
+
+
+def test_the_leverage_glossary_entry_reads_a_late_equalizer_by_a_trailing_team_as_low():
+    # the leverage is the change of the win probability: a late go-ahead goal is high, a late equalizer by a trailing
+    # team is low (the entry once said "high for a late equalizer")
+    from silly_kicks.feature_glossary import glossary_entry
+
+    text = " ".join(glossary_entry("win_prob_leverage").definition.split())
+    assert "High for a late go-ahead goal; low for a late equalizer by a trailing team" in text

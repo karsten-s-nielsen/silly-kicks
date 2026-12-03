@@ -53,3 +53,25 @@ def test_build_match_adds_the_stoppage_columns(monkeypatch, provider):
     else:
         assert state[2] == "dead" and state[5] == "live" and state[9] == "dead"  # [1 s, 4 s) dead by the restart
     assert set(frames["ball_state"]) == ({"dead"} if provider == "idsse" else {"alive"})
+
+
+def test_skillcorner_build_passes_each_period_last_frame_to_the_spans(monkeypatch):
+    # the loader hands the spans each period's last frame (from the frames), so a period-end penalty's span stops
+    # at its period's end; without it the span runs on to the next period's first possession
+    import silly_kicks.tracking._stoppages as st
+
+    frames = pd.concat([_frames(), _frames().assign(period_id=2, frame_id=lambda f: f["frame_id"] + 100)])
+    monkeypatch.setattr(rb, "_build_skillcorner", lambda *a, **k: (_actions(), frames, 1, None))
+    events = pd.DataFrame({"event_type": ["player_possession"], "frame_start": [1], "frame_end": [2], "period": [1],
+                           "game_interruption_after": [None], "game_interruption_before": [None]})  # fmt: skip
+    monkeypatch.setattr(rb, "_read_skillcorner_events", lambda paths: events)
+    seen = {}
+    real = st.skillcorner_stoppage_spans
+
+    def spy(events, **kw):
+        seen.update(kw)
+        return real(events, **kw)
+
+    monkeypatch.setattr(st, "skillcorner_stoppage_spans", spy)
+    lp._build_match("skillcorner", "m", {}, None)
+    assert seen.get("period_last_frame") == {1: 9, 2: 109}

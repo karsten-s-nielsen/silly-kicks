@@ -380,7 +380,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="game_state",
-        definition="Scoreline context for the acting team at the action: 'winning', 'losing', or 'drawing'.",
+        definition="Scoreline context for the acting team at the action: 'winning', 'losing', or 'drawing'; "
+        "missing on a row with no team (it has no side).",
         unit="dimensionless",
         emitting_module=_M_SPADL_UTILS,
     ),

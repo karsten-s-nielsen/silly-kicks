@@ -48,9 +48,14 @@ def _penalty_rows(actions: pd.DataFrame) -> pd.DataFrame:
 
 
 def test_scored_penalty_is_shot_penalty_success() -> None:
-    pen = _penalty_rows(_convert(_events(_NESTED | {"shot_outcome_type": "successful"})))
+    actions, report = sportec_mod.convert_to_actions(
+        _events(_NESTED | {"shot_outcome_type": "successful"}), home_team_id=_HOME, home_team_start_left=True
+    )
+    pen = _penalty_rows(actions)
     assert pen["result_id"].tolist() == [_R["success"]]
     assert pen["original_event_id"].tolist() == ["e2"]
+    assert pen["time_source"].tolist() == ["event"]  # the event clock
+    assert report.mapped_counts.get("Penalty") == 1 and "Penalty" not in report.unrecognized_counts
 
 
 def test_missed_penalty_is_shot_penalty_fail() -> None:
@@ -59,8 +64,12 @@ def test_missed_penalty_is_shot_penalty_fail() -> None:
 
 
 def test_penalty_without_nested_shot_is_excluded_by_name() -> None:
-    actions = _convert(_events({"penalty_team": _HOME}))
+    actions, report = sportec_mod.convert_to_actions(
+        _events({"penalty_team": _HOME}), home_team_id=_HOME, home_team_start_left=True
+    )
     assert "e2" not in actions["original_event_id"].tolist()
+    assert report.excluded_counts.get("Penalty") == 1
+    assert "Penalty" not in report.unrecognized_counts
 
 
 def test_penalty_player_is_nested_shooter() -> None:
@@ -75,17 +84,23 @@ def test_penalty_player_id_is_never_overridden() -> None:
 
 def test_penalty_with_a_nested_shot_but_no_outcome_warns_and_names_the_row() -> None:
     with pytest.warns(UserWarning, match=r"e2") as record:
-        actions = _convert(_events(_NESTED))
+        actions, report = sportec_mod.convert_to_actions(
+            _events(_NESTED), home_team_id=_HOME, home_team_start_left=True
+        )
     message = " ".join(str(w.message) for w in record)
     assert "parse_dfl_events" in message
     assert "e2" not in actions["original_event_id"].tolist()
+    assert report.excluded_counts.get("Penalty") == 1  # the report counts the row it could not type
 
 
 def test_penalty_without_nested_shot_does_not_warn() -> None:
     with warnings.catch_warnings(record=True) as record:
         warnings.simplefilter("always")
-        _convert(_events({"penalty_team": _HOME}))
+        _actions, report = sportec_mod.convert_to_actions(
+            _events({"penalty_team": _HOME}), home_team_id=_HOME, home_team_start_left=True
+        )
     assert not [w for w in record if "Penalty" in str(w.message)]
+    assert report.excluded_counts.get("Penalty") == 1 and "Penalty" not in report.mapped_counts  # excluded by name
 
 
 def test_penalty_is_not_an_unrecognized_event_type() -> None:
@@ -109,3 +124,33 @@ def test_the_present_mask_is_plain_bool() -> None:
     assert got.tolist() == [True, False, False]
     absent = sportec_mod._present(ev, "shot_team")
     assert absent.dtype == bool and not absent.any()
+
+
+def test_committed_fixture_penalty_through_native_shaping_is_the_home_teams_goal():
+    # the fixture is the parser's bronze of J03WMX (scripts/build_idsse_per_period_fixture.py); through native shaping
+    # the scored penalty (event 18226500001426) is a shot_penalty of the home team by the nested shooter, at the
+    # attacked end
+    from tests._idsse_fixtures import idsse_fixture_native
+
+    native = idsse_fixture_native("per_period_match")
+    actions, _ = sportec_mod.convert_to_actions(native, home_team_id="home", home_team_start_left=False)
+    pen = actions[actions["original_event_id"].astype(str) == "18226500001426"]
+    assert pen["type_id"].tolist() == [_T["shot_penalty"]]
+    assert pen["result_id"].tolist() == [_R["success"]]
+    assert pen["team_id"].tolist() == ["home"]
+    assert pen["player_id"].tolist() == ["DFL-OBJ-J01BGM"]
+    assert pen["start_x"].iloc[0] > 52.5 + 30.0
+
+
+def test_a_match_with_a_kept_and_a_dropped_penalty_counts_each_once():
+    # one Penalty with its nested shot and outcome (kept) and one with none (dropped): each is counted once, in its
+    # own column, and total_events counts every input event
+    events = _events(_NESTED | {"shot_outcome_type": "successful"})
+    dropped = events.iloc[[1]].assign(event_id="e4", timestamp_seconds=90.0, shot_player=None, shot_team=None)
+    dropped["shot_outcome_type"] = None
+    events = pd.concat([events, dropped], ignore_index=True).sort_values("timestamp_seconds", kind="stable")
+    actions, report = sportec_mod.convert_to_actions(events, home_team_id=_HOME, home_team_start_left=True)
+    assert _penalty_rows(actions)["original_event_id"].tolist() == ["e2"]
+    assert report.mapped_counts.get("Penalty") == 1
+    assert report.excluded_counts.get("Penalty") == 1
+    assert report.total_events == len(events) == 4

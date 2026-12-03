@@ -385,6 +385,8 @@ def test_r44_a_paired_penalty_whose_b_ends_its_period_keeps_live_from_the_kick()
     rows = [("a", 10, 20, None, "penalty_for"), ("b", 40, 50, "penalty_for", None), ("n", 900, 910, None, None)]
     kicks = {("b", "penalty"): (30, "before")}
     assert _records(skillcorner_stoppage_spans(_ppk(rows), kicks=kicks)) == [{"start": 20, "end": 30, "state": "dead"}]
+    last = skillcorner_stoppage_spans(_ppk(rows[:2]), kicks=kicks)  # b is the match's last possession
+    assert _records(last) == [{"start": 20, "end": 30, "state": "dead"}]
 
 
 def test_r44_kick_keys_are_canonical_ids():
@@ -413,3 +415,32 @@ def test_event_stoppage_spans_use_goal_mask(monkeypatch):
     real = _stoppages.owngoal_mask
     monkeypatch.setattr(_stoppages, "owngoal_mask", lambda a: real(a) & ~a["type_id"].eq(c.actiontype_id["bad_touch"]))
     assert event_stoppage_spans(acts).spans.empty
+
+
+def test_period_end_penalty_kick_is_unknown_to_its_period_last_frame():
+    # action-time repair spec 4.9: the span ends at the penalty period's last frame, not at the next period's
+    # first possession, so the next period's opening frames keep their own state
+    ev = _ppk([("a", 10, 20, None, "penalty_for"), ("n", 500, 510, None, None)])
+    ev["period"] = [1, 2]
+    kicks = {("a", "penalty"): (30, "period_end")}
+    sp = _records(skillcorner_stoppage_spans(ev, kicks=kicks, period_last_frame={1: 300, 2: 900}))
+    assert sp == [{"start": 20, "end": 301, "state": "unknown"}]  # the period's last frame (300) is in the span
+
+
+@pytest.mark.parametrize("kick", [("zz", 30), ("a", 5)], ids=["no-possession-holds-it", "on-the-first-possession"])
+def test_a_kick_with_no_pair_is_dropped_and_counted(kick):
+    rows = [("a", 10, 20, None, None), ("b", 40, 50, None, None)]
+    spans = skillcorner_stoppage_spans(_ppk(rows), kicks={(kick[0], "corner"): (kick[1], "before")})
+    assert _records(spans) == []
+    assert spans.dropped_kicks == 1
+
+
+def test_a_period_end_penalty_on_the_last_possession_is_unknown_to_its_period_last_frame():
+    # action-time repair spec 4.9: the span needs no possession after it
+    ev = _ppk([("z", 10, 20, None, None), ("a", 40, 50, None, "penalty_for")])
+    ev["period"] = [2, 2]
+    sp = skillcorner_stoppage_spans(ev, kicks={("a", "penalty"): (60, "period_end")}, period_last_frame={2: 300})
+    assert _records(sp) == [{"start": 50, "end": 301, "state": "unknown"}]
+    assert sp.dropped_kicks == 0
+    fallback = skillcorner_stoppage_spans(ev, kicks={("a", "penalty"): (60, "period_end")})  # no period_last_frame
+    assert _records(fallback) == [{"start": 50, "end": 61, "state": "unknown"}]  # to the frame after the kick

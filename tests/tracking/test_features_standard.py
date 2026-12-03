@@ -335,3 +335,14 @@ def test_pre_shot_gk_features_are_nan_on_a_shot_with_an_unmeasured_time(shot_act
     new = [c for c in angle_m.columns if c not in actions.columns and c.startswith("pre_shot_gk")]
     assert new and angle_m[new].notna().any(axis=None)
     assert angle_u[new].isna().all(axis=None)
+
+
+def test_pre_shot_gk_position_at_a_kick_shot_is_computed(shot_actions_and_frames_with_gk):
+    # ADR-135: a shot whose time is its measured kick reads the keeper at that moment, as an event-time shot does
+    from silly_kicks.tracking.features import add_pre_shot_gk_position
+
+    actions, frames = shot_actions_and_frames_with_gk
+    cols = ["pre_shot_gk_x", "pre_shot_gk_y", "pre_shot_gk_distance_to_goal", "pre_shot_gk_distance_to_shot"]
+    kicked = add_pre_shot_gk_position(actions.assign(time_source="kick"), frames)[cols]
+    assert kicked.notna().all(axis=None)
+    pd.testing.assert_frame_equal(kicked, add_pre_shot_gk_position(actions.assign(time_source="event"), frames)[cols])

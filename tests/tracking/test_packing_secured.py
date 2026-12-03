@@ -423,7 +423,8 @@ def test_nan_time_row_does_not_crash_group_and_resolves_na():
     pd.testing.assert_series_equal(out.iloc[:n].reset_index(drop=True), base.reset_index(drop=True), check_names=False)
 
 
-def test_secured_is_missing_when_the_reception_is_a_shot_with_an_unmeasured_time():
+@pytest.mark.parametrize("source", ["placeholder", "order_only"])
+def test_secured_is_missing_when_the_reception_is_a_shot_with_an_unmeasured_time(source):
     # ADR-135 (spec r15 section 5.4): a reception at a shot row whose time is not the kick opens no secured window
     import numpy as np
     import pandas as pd
@@ -442,5 +443,7 @@ def test_secured_is_missing_when_the_reception_is_a_shot_with_an_unmeasured_time
     )  # fmt: skip
     line_x = pd.Series([60.0, np.nan, np.nan])
     assert secured_reception(acts, line_x).notna().iloc[0]  # non-vacuity: a same-team shot reception decides
-    acts.loc[1, "time_source"] = "placeholder"
+    acts.loc[1, "time_source"] = "kick"
+    assert secured_reception(acts, line_x).notna().iloc[0]  # a measured kick time decides too
+    acts.loc[1, "time_source"] = source
     assert pd.isna(secured_reception(acts, line_x).iloc[0])

@@ -35,7 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **SkillCorner restarts and penalties are rows of their own.** Each corner, free kick, goal kick, throw-in and
   penalty is a derived row (`action_provenance == "derived"`) for the side the marker names, with no player; its place
-  is the type's rule point, its end the first possession's start, its result whether that possession is the taker's
+  is the type's rule point (a corner or throw-in whose previous possession has no end has no side: `start_y` NaN),
+  its end the first possession's start, its result whether that possession is the taker's
   side, its time a measured kick (`"kick"`), the reception minus 0.02 s (`"placeholder"`) or an order only
   (`"order_only"`). The first possession keeps the type of its own action (ADR-133 decision 6 gave it the restart's
   type and moved it to the possession's end). Row counts, types and `action_id` change: an ADR-065 cross-table
@@ -44,7 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   event time (`"event"`). Matches without tracking keep `"event"`.
 - **The idsse `Penalty` is a `shot_penalty` row**, typed from its nested shot, with the shooter as player; an idsse
   `FreeKick` whose nested `ShotAtGoal` holds an outcome is a `shot_freekick` row with the shot's result (owner rulings
-  103 and 104).
+  103 and 104). A `Penalty` with no nested shot, or with a nested shot but no outcome, is no row: the
+  `ConversionReport` counts it in `excluded_counts["Penalty"]`, not in `mapped_counts`.
 - **The DFL parser reads the nested shot's outcome under `Penalty` and `FreeKick`** (R63, widened by owner ruling 104):
   the outcome under `Penalty > ShotAtGoal` or `FreeKick > ShotAtGoal` fills `shot_outcome_type` and
   `shot_outcome_*`. This changes the bronze of every caller of `parse_dfl_events`, the luxury-lakehouse
@@ -76,9 +78,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every row, so only defective input changes.
 - **`add_game_state` reads the library's goal rule**: a penalty or direct free-kick goal now counts, an own goal counts
   for the other team, and a shoot-out row (period 5) changes no state. A row with a missing result or period is no
-  goal. Team ids compare dtype-safely: a team id that differs only in dtype (`1` and `"1"`) is one team.
+  goal. Team ids compare dtype-safely: a team id that differs only in dtype (`1` and `"1"`) is one team. **A row with
+  no team now gets a missing `game_state`, not `"drawing"`** (owner ruling 143): it has no side.
 - **The VAEP `goalscore` feature (standard and atomic) counts an own goal for the other team and no shoot-out goal**;
-  refit a VAEP model that uses it. The VAEP formula takes a previous own goal as a goal.
+  refit a VAEP model that uses it. The VAEP formula takes a previous own goal as a goal. A row with no team has no
+  side (owner ruling 143): its three values are missing (`Int64`; a table where every row has a team stays `int64`),
+  its goal or own goal counts for no team, and the first row with a team names the first side.
 - **ELASTIC inserts no virtual goal event** (the idsse event-to-tracking sync; owner ruling 139): its end frame came
   seconds late with full confidence, so the goal termination stays off for every goal until a measured repair makes
   it right. The 4.149.0 check read `result_name`, which converter output does not carry, so it fired only for a
@@ -132,6 +137,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`n_candidate_frames` 0).
 - **`skillcorner.convert_to_actions(preserve_native=True)` no longer raises**: `original_event_id` is a schema column,
   so `True` adds no column (it raised the extra-columns overlap `ValueError`).
+- **`skillcorner_stoppage_spans` ends a period-end penalty's span at its period's last frame** (R71; new keyword
+  `period_last_frame`, the last frame id of each period, which the loader passes): the span ran on to the next
+  period's first possession, so that period's opening frames read `unknown`; on the match's last possession it had no
+  span at all. Without the keyword, or without an events
+  `period` column, the span runs to the next possession as before (on the match's last possession, to the
+  frame after the kick). A kick whose id no possession holds, or a
+  `"before"` / `"after"` kick on the first possession, is now dropped and counted in `dropped_kicks` (it was skipped
+  without a count).
+- **`compute_match_outcome` counts each game's teams over its match rows**: a game whose rows have no period is
+  excluded and counted (it was scored), and a team with rows only in period 5 leaves a one-team match, excluded and
+  counted (it raised `IndexError`).
+- **A foul with a missing result is no card in `win_probability`**: `derive_match_states` and the model's interval
+  training raised `TypeError: boolean value of NA is ambiguous` on a nullable `result_id` with `<NA>` on a foul.
 - **The declared pandas floor holds**: `pandas>=2.1.1` was untested, and on pandas 2.1 an `Int64` column with `<NA>`
   raises on `.to_numpy(dtype=float)`. `tracking._kernels.resolve_frame_ids_by_position` read the linked `frame_id`
   that way, so `add_das`, `add_obso`, `add_packing`, `add_pausa`, `add_pitch_control`, `add_space_creation`,
@@ -508,6 +526,21 @@ fields of them. Each field gives the numbers the trainer gave before.
 
 Scripts and CI only; the wheel does not change by these items. The operator steps are in
 `docs/howto/hf-jobs-training.md`.
+
+- **CI installs statsbombpy in the `test`, `slow` and `pandas-floor` jobs** (owner ruling 142), at `uv.lock`'s
+  version. The open-data parity runs and the open-data isolation test skip at import without it, so CI did not run
+  them. A golden test now skips inside its body, so every job collects the same set for the reconcile check.
+- **The wheel xShot and xCross ship the public arm** (R38, R49; action-time repair spec 4.8, owner ruling 148): a
+  campaign job may set `ship_variant` (only on a trainer whose registry entry takes `--ship-variant`, and one of the
+  job's `arms`); `instances` passes it after `--arms-json`. The xShot trainer takes `--ship-variant` as the xCross one
+  does, and both refuse it without the two-arm corpus before the extract is read. Both record the paired verdict as
+  `candidates.paired.rule_verdict` / `rule_why`; `adopt` reports a verdict that the campaign's `ship_variant` set
+  aside in its adoption draft. The two wheel jobs of `tf46_refit.toml` set `ship_variant = "public"`.
+- **`adopt`'s expectation edit reads every value of an edited entry, changed or not** (rule 10; XS187-C1-02): an
+  out-of-domain value at HEAD is refused even when the edit leaves it as it is. An `expect` value keyed by its file
+  (`metrics.json:shipped_variant`, the form the manifest uses) is checked against its domain too; the check read bare
+  keys only. A root whose only change is a deleted manifest is a refusal, not a `FileNotFoundError` (C1-IMPL-03).
+- **`derive_coordination_params.weighted_quantile` gives NaN for a NaN value**, as main's `np.quantile` did.
 
 - **The heavy entry points run on HF.** 87 corpus entry points are ADR-128 pipelines, launched by the campaigns
   `move_a1` ... `move_g` (`scripts/hf_jobs/campaigns/`), and read their data only from staged datasets through

@@ -156,3 +156,18 @@ def test_build_match_gradientsports_rows_are_unchanged(monkeypatch: pytest.Monke
     monkeypatch.setattr(rb, "_build_gradientsports", lambda *a, **k: (actions, frames, "home"))
     out, *_ = lp._build_match("gradientsports", "m", {}, None)
     pd.testing.assert_frame_equal(out.reset_index(drop=True), actions.reset_index(drop=True), check_dtype=False)
+
+
+@pytest.mark.parametrize(
+    ("source", "t", "b_marker"), [("placeholder", 39.98, "corner_for"), ("order_only", 39.97, None)]
+)
+def test_no_kick_rows_map_nothing(source: str, t: float, b_marker: str | None) -> None:
+    pre = _pre(
+        [
+            {"time_seconds": 10.0, "original_event_id": "a"},
+            _corner(source, t),
+            {"time_seconds": 45.0, "original_event_id": "b"},
+        ]
+    )
+    events = _events([("a", None, "corner_for"), ("b", b_marker, None)])
+    assert _action_time.skillcorner_kick_map(pre, pre.copy(), _frames(0.0, 60.0), events) == ({}, 0)

@@ -1143,9 +1143,10 @@ def expectation_edit_violations(
     """Why an uncommitted manifest edit is not an expectation edit (ADR-132 item 10); empty when it is one.
 
     Only the fields ``dataset``, ``shipped_arm``, ``certification``, ``corpus`` and ``expect`` of the entries this
-    campaign's instances produce may change (``produced``: their artifact ids, matched on HEAD's manifest), each to a
-    value of spec 7.1's domains; ``dataset`` names a declared, locked dataset. No other field, entry or top-level
-    table changes, the artifact list keeps its ids in order, and no field or ``expect`` key is removed."""
+    campaign's instances produce may change (``produced``: their artifact ids, matched on HEAD's manifest). Each value
+    of an edited entry, changed or not, lies in spec 7.1's domains, and its ``dataset`` names a declared, locked
+    dataset (rule 10). No other field, entry or top-level table changes, the artifact list keeps its ids in order,
+    and no field or ``expect`` key is removed."""
     from scripts.hf_jobs.datasets import declared, locked
 
     produced = set(produced)
@@ -1163,23 +1164,22 @@ def expectation_edit_violations(
             bad.append(f"{aid}: an entry not produced by this campaign's instances changed")
             continue
         for key in sorted(set(h) | set(e)):
-            if h.get(key) == e.get(key):
-                continue
-            if key not in _EDITABLE:
+            if h.get(key) != e.get(key) and key not in _EDITABLE:
                 bad.append(f"{aid}: field {key!r} is not an expectation field")
             elif key not in e:
                 bad.append(f"{aid}: field {key!r} removed")
-            elif key in _EDIT_DOMAINS and e[key] not in _EDIT_DOMAINS[key]:
+            elif key in _EDIT_DOMAINS and e[key] not in _EDIT_DOMAINS[key]:  # changed or not (rule 10)
                 bad.append(f"{aid}: {key} = {e[key]!r} is outside the domain {_EDIT_DOMAINS[key]}")
         h_exp, e_exp = dict(h.get("expect") or {}), dict(e.get("expect") or {})
         gone = sorted(set(h_exp) - set(e_exp))
         if gone:
             bad.append(f"{aid}: expect key(s) {gone} removed")
-        for key, dom in _EXPECT_DOMAINS.items():
-            if key in e_exp and e_exp[key] != h_exp.get(key) and e_exp[key] not in dom:
-                bad.append(f"{aid}: expect.{key} = {e_exp[key]!r} is outside the domain {dom}")
+        for key, value in e_exp.items():  # a key may name its file (`metrics.json:shipped_variant`)
+            dom = _EXPECT_DOMAINS.get(str(key).rsplit(":", 1)[-1])
+            if dom is not None and value not in dom:
+                bad.append(f"{aid}: expect.{key} = {value!r} is outside the domain {dom}")
         ds = e.get("dataset")
-        if ds is not None and ds != h.get("dataset"):
+        if ds is not None:
             if ds not in declared():
                 bad.append(f"{aid}: dataset {ds!r} is not declared")
             else:
@@ -1367,14 +1367,49 @@ def _sibling_cards(man: mf.Manifest, adopted: Iterable[str]) -> set[str]:
     return {a.card for a in man.artifacts.values() if a.card and ({a.mirror_of, a.wheel_sibling} & ids)}
 
 
-def _changelog_draft(man: mf.Manifest, adopted: Sequence[str], c_name: str, commit: str) -> str:
+def _rule_notes(staging: pathlib.Path, rep: Mapping[str, Any]) -> dict[str, dict[str, str]]:
+    """Per adopted artifact, the paired verdict its training run recorded (action-time repair spec 4.8).
+
+    Read from ``<staging>/<instance>/metrics.json``, the fresh training report in which each two-arm trainer writes
+    ``candidates``, at ``candidates.paired``: ``rule_verdict`` (the paired rule's arm), ``rule_why`` and ``shipped``.
+    An instance whose report has no paired record (a one-arm run, a trainer that is not visibility-gated) gives none.
+    """
+    notes: dict[str, dict[str, str]] = {}
+    for inst_id, row in sorted(rep["instances"].items()):
+        metrics = _artifact_dir(staging, inst_id) / "metrics.json"
+        if not metrics.is_file():
+            continue
+        paired = (_read_json(metrics).get("candidates") or {}).get("paired") or {}
+        if "rule_verdict" not in paired:
+            continue
+        note = {k: str(paired.get(k, "")) for k in ("rule_verdict", "shipped", "rule_why")}
+        for aid in sorted(row.get("artifacts") or {}):
+            notes[aid] = note
+    return notes
+
+
+def _changelog_draft(
+    man: mf.Manifest,
+    adopted: Sequence[str],
+    c_name: str,
+    commit: str,
+    *,
+    rule_notes: Mapping[str, Mapping[str, str]] | None = None,
+) -> str:
     lines = [f"### Re-fit weights (campaign {c_name}, commit {commit[:7]}) -- DRAFT for a human edit", ""]
     for aid in adopted:
         a = man.artifacts[aid]
-        lines.append(
+        line = (
             f"- `{aid}` ({a.destination}): job `{a.job}`, variant `{a.variant}`, tier `{a.tier}`, "
             f"shipped arm `{mf.effective_shipped_arm(a)}`."
         )
+        note = (rule_notes or {}).get(aid)
+        if note and note["rule_verdict"] != note["shipped"]:  # the verdict the campaign's ship_variant set aside
+            line += (
+                f" The paired rule chose `{note['rule_verdict']}` ({note['rule_why']}); the run shipped "
+                f"`{note['shipped']}` by the campaign's `ship_variant`."
+            )
+        lines.append(line)
     return "\n".join(lines) + "\n"
 
 
@@ -1457,6 +1492,8 @@ def adopt(
     rep = _read_json(staging / "verify.json")
     if rep.get("commit") != commit:
         raise AdoptionRefusedError(f"verify.json is for commit {rep.get('commit')}, not {commit}")
+    if edit and not (root / MANIFEST_REL).is_file():  # a refusal, never a FileNotFoundError
+        raise AdoptionRefusedError("manifest edit: the manifest is deleted (ADR-132 item 10)")
     if rep.get("manifest_sha256") != manifest_sha256(root / MANIFEST_REL):
         raise AdoptionRefusedError(
             f"verify.json checked another manifest (manifest_sha256 {rep.get('manifest_sha256')!r}): verify again"
@@ -1553,7 +1590,8 @@ def _write_phase(
                 dst.write_bytes(v.read_bytes())
                 written.append((VERDICTS / v.name).as_posix())
     draft = staging / "CHANGELOG-draft.md"
-    draft.write_text(_changelog_draft(man, adopted, c.name, commit), encoding="utf-8")
+    notes = _rule_notes(staging, rep)
+    draft.write_text(_changelog_draft(man, adopted, c.name, commit, rule_notes=notes), encoding="utf-8")
     stray = sorted(p for p in _git_status(run, root) if not _allowed(p, man))
     if stray:
         raise AdoptionRefusedError(f"adopt changed paths outside the allowlist (ADR-037): {stray}")

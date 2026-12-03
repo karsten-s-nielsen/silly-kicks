@@ -195,3 +195,17 @@ def test_a_shared_possession_gives_two_keys() -> None:
     penalties = infer_penalties(pp, _META)
     assert restarts["original_event_id"].tolist() == ["p1"]
     assert penalties["original_event_id"].tolist() == ["p2"]
+
+
+@pytest.mark.parametrize(("marker", "team"), [("penalty_for", "A"), ("penalty_against", "B")])
+def test_after_only_penalty_team_is_relative_to_the_marked_possession(marker: str, team: str) -> None:
+    pp = _pp([{"team_id": "A", "game_interruption_after": marker}, {"team_id": "B"}])
+    assert infer_penalties(pp, _META)["team_id"].tolist() == [team]
+
+
+def test_before_only_penalty_time_is_a_placeholder_and_without_a_goal_it_fails() -> None:
+    pp = _pp([{}, {"game_interruption_before": "penalty_for", "start_seconds": 40.0}])
+    out = infer_penalties(pp, _META)
+    assert out["time_seconds"].tolist() == [pytest.approx(39.98)]
+    assert out["time_source"].tolist() == ["placeholder"]
+    assert out["result_id"].tolist() == [_R["fail"]]

@@ -329,3 +329,22 @@ def test_causal_opportunities_pass_the_spell_period(monkeypatch):
     a = simple_actions([("cross", 10.1)]).assign(period_id=2)
     build_opportunities(f, a, home_team_id=5, model_metadata=META)
     _assert_period_arrived(calls, 2, {"score"})
+
+
+def test_placeholder_row_opens_a_window_as_today():
+    # a "placeholder" set piece is not order-only: it opens its phase window as a table without time_source does
+    fn = _build_phase_lookup(_acts([_row(1, 100.0, 1, "goalkick", time_source="placeholder")]))
+    assert fn("g", 1, 103.0) == 2
+    assert fn("g", 1, 111.0) == 0
+
+
+def test_running_score_reads_a_shoot_out_kick_as_no_goal_as_the_goal_rows_do():
+    # a period-5 native row whose provider score rises is a shoot-out kick, not a goal: both paths give the score at
+    # the end of period 4
+    rows = [(4, 10.0, 1, 1, 1), (4, 50.0, 2, 1, 1), (5, 10.0, 1, 2, 1), (5, 30.0, 2, 1, 2), (5, 40.0, 1, 2, 1)]
+    acts = _sc(rows)
+    fn = _build_score_lookup(acts, home_team_id=1)
+    goal_rows = _build_score_lookup(acts.drop(columns=["team_score", "opponent_team_score"]), home_team_id=1)
+    assert fn("g", 4, 200.0) == 0.0
+    assert fn("g", 5, 35.0) == 0.0  # the end of period 4 (1-1), not the shoot-out tally
+    assert fn("g", 5, 35.0) == goal_rows("g", 5, 35.0)

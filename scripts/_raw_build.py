@@ -117,7 +117,9 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
             raise RuntimeError(
                 f"skillcorner match {match_id}: {outside} kick(s) outside their gap (ADR-135, spec 4.9: a defect)"
             )
-        spans = skillcorner_stoppage_spans(events, kicks=kicks)
+        last = frames.groupby("period_id")["frame_id"].max()  # a period-end penalty's span ends at its period's end
+        period_last = {int(p): int(f) for p, f in zip(last.index.to_numpy(), last.to_numpy(), strict=True)}
+        spans = skillcorner_stoppage_spans(events, kicks=kicks, period_last_frame=period_last)
         return stepped, with_stoppage_state(frames, spans=spans), home, None, report
     if provider == "gradientsports":
         actions, frames, home = _build_gradientsports(paths, tracking_limit, with_velocity=with_velocity)

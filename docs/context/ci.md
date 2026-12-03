@@ -134,7 +134,14 @@ x86 gives other last bits that main's arithmetic amplifies past the float bar be
 -0.0 against 8.5e-07, measured on Windows and on Linux x86 with the exact lock). Every other leg deselects
 them. This is not the rule above for library golden-hash tests: those test the LIBRARY across versions
 and stay on all legs; a `golden` test proves that the move of a script kept its output. Guard:
-`tests/test_ci_golden_job_wired.py`. The conservation check is `non-slow ⊎ slow ⊎ golden == not-e2e`.
+`tests/test_ci_golden_job_wired.py`. The conservation check is `non-slow ⊎ slow ⊎ golden == not-e2e`. A golden test
+skips inside its body, never at import (`test_no_golden_module_skips_at_import`): the goldens job collects in the
+lock's environment and the slow job collects `not e2e` in its own, so an import-time skip splits the two collections.
+
+**statsbombpy in every collecting job** (refit 4.144.0, owner ruling 142). The open-data parity runs and the
+open-data isolation test skip at import without statsbombpy (the `hfjobs` group). The `test`, `slow` and
+`pandas-floor` jobs install it at `uv.lock`'s version, so CI runs them and every job collects the same set; the
+`goldens` job has it from the lock. Guard: `tests/test_ci_statsbombpy_wired.py`.
 
 **The coordination pipelines' golden tests also run the production-scale oracle's checks** (refit 4.144.0, owner
 ruling 55). Each of the five files (`test_derive_coordination_params_pipeline.py`,

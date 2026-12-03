@@ -107,6 +107,9 @@ class CampaignJob:
     #: The stages of ``stage_units`` counted on another tier or variant of the job (``[jobs.units_other_tier]``,
     #: owner ruling 125).
     stage_units_other: frozenset[str] = frozenset()
+    #: The arm the trainer ships over the paired verdict (``--ship-variant``; action-time repair spec 4.8).
+    #: Only on a trainer that takes the option, and one of the job's ``arms``. None = the paired rule decides.
+    ship_variant: str | None = None
 
     @property
     def datasets(self) -> tuple[str, ...]:
@@ -228,6 +231,22 @@ def _job_arms(path: pathlib.Path, j: Mapping[str, Any]) -> tuple[str, ...] | Non
     if isinstance(spec, DriverSpec) or not spec.visibility_gated:
         raise ValueError(f"{path}: job {j['job']!r} declares `arms` but is not visibility-gated")
     return arms
+
+
+def _job_ship_variant(path: pathlib.Path, j: Mapping[str, Any]) -> str | None:
+    """A job's ``ship_variant`` (spec 4.8): only on a trainer that takes ``--ship-variant``, and one of its ``arms``."""
+    from scripts.hf_jobs.registry import DriverSpec, spec_for
+
+    if "ship_variant" not in j:
+        return None
+    value = str(j["ship_variant"])
+    spec = spec_for(j["job"])
+    if isinstance(spec, DriverSpec) or not spec.ship_variant_option:
+        raise ValueError(f"{path}: job {j['job']!r} declares ship_variant but its trainer takes no --ship-variant")
+    arms = _job_arms(path, j)
+    if arms is None or value not in arms:
+        raise ValueError(f"{path}: job {j['job']!r} ship_variant {value!r} is not one of its arms {list(arms or ())}")
+    return value
 
 
 def _job_image(path: pathlib.Path, j: Mapping[str, Any]) -> str | None:
@@ -486,6 +505,7 @@ def load_campaign(path: str | pathlib.Path) -> Campaign:
                 **_job_sizes(path, j, "units_other_tier", declared_sizing),
             },
             stage_units_other=frozenset(_job_sizes(path, j, "units_other_tier", declared_sizing)),
+            ship_variant=_job_ship_variant(path, j),
         )
         for j in raw.get("jobs", [])
     )
@@ -675,6 +695,8 @@ def instances(c: Campaign, commit: str, *, replica: int | None = None) -> list[I
                 units = staged_units(j.dataset)
                 payload = arm_policy.restrict_arms(arm_policy.compute_arms(units), j.arms, units)
                 args += ("--arms-json", json.dumps(payload, sort_keys=True))
+                if j.ship_variant is not None:  # the campaign forces the shipped arm (spec 4.8)
+                    args += ("--ship-variant", j.ship_variant)
             if j.job == "receiver_model":  # decision P5: visibility is a parameter, never read in-job
                 args += (
                     "--corpus-visibility",

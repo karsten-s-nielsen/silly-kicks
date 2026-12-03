@@ -681,7 +681,14 @@ def convert_to_actions(
         events["event_type"] = events["event_type"].replace(_EVENT_TYPE_ALIASES)
 
     event_type_counts = Counter(events["event_type"])
+    n_events = sum(event_type_counts.values())
+    n_penalties = int(events["event_type"].eq("Penalty").sum())
     events = _keep_penalties_with_a_shot(events)
+    # a Penalty the filter drops is no action: the report counts it as excluded, not as mapped
+    n_penalties_excluded = n_penalties - int(events["event_type"].eq("Penalty").sum())
+    if n_penalties_excluded:
+        event_type_counts["Penalty"] -= n_penalties_excluded
+        event_type_counts += Counter()  # drops a zero count
     events = _fill_free_kick_shooter(events)
 
     # PR-S23 / silly-kicks 3.0.1: native Sportec/DFL bronze events ship
@@ -773,6 +780,8 @@ def convert_to_actions(
             excluded_counts[label] = count
         else:
             unrecognized_counts[label] = count
+    if n_penalties_excluded:
+        excluded_counts["Penalty"] = excluded_counts.get("Penalty", 0) + n_penalties_excluded
     if unrecognized_counts:
         warnings.warn(
             f"Sportec: {sum(unrecognized_counts.values())} unrecognized event types "
@@ -781,7 +790,7 @@ def convert_to_actions(
         )
     report = ConversionReport(
         provider="Sportec",
-        total_events=sum(event_type_counts.values()),
+        total_events=n_events,
         total_actions=len(actions),
         mapped_counts=mapped_counts,
         excluded_counts=excluded_counts,

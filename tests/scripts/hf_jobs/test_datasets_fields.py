@@ -230,3 +230,12 @@ def test_the_record_cli_injects_the_launcher_policy(monkeypatch, capsys):
     assert '"repo": "r"' in capsys.readouterr().out
     with pytest.raises(TypeError):
         D.record("xshot187")  # pyright: ignore[reportCallIssue]  -- no default policy: a caller must inject it
+
+
+def test_the_lock_names_the_declared_repository_of_each_dataset():
+    # a repository change in datasets.toml must be followed by `datasets record`, which writes the lock: each declared
+    # dataset has a staging record, and the record names the declared repository
+    lock = D._read_lock()
+    declared = D.declared()
+    assert sorted(lock) == sorted(declared)
+    assert {n: lock[n]["repo"] for n in declared} == {n: d.repo for n, d in declared.items()}

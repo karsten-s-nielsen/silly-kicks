@@ -11,7 +11,7 @@ import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks._pandas_compat import masked_to_numpy
-from silly_kicks.id_compat import canonical_id_series
+from silly_kicks.id_compat import _id_keys
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 from silly_kicks.spadl.schema import is_order_only
@@ -2050,7 +2050,8 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     -------
     pd.DataFrame
         Input actions with an additional ``game_state`` column containing
-        one of ``"winning"``, ``"losing"``, or ``"drawing"``.
+        one of ``"winning"``, ``"losing"``, or ``"drawing"``. A row with no
+        team has no side: its ``game_state`` is missing (ruling 143; ADR-003).
 
     Notes
     -----
@@ -2072,11 +2073,12 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     """
     df = actions.copy()
 
-    # The two teams, by canonical id (ADR-019): 363, 363.0 and "363" are one team.
-    team_key = canonical_id_series(df["team_id"])
+    # The two teams, by id key (ADR-019): 363, 363.0 and "363" are one team.
+    team_key = _id_keys(df["team_id"])
     teams = team_key.dropna().unique()
     if len(teams) < 2:
         df["game_state"] = "drawing"
+        df.loc[team_key.isna().to_numpy(), "game_state"] = None  # no team, no side (owner ruling 143)
         return df
     team_a, team_b = teams[0], teams[1]
 
@@ -2088,7 +2090,7 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
 
     # The library goal rule (spadl/_goals.py): a successful shot, penalty or direct free kick, and an own goal of
     # any type, counted for the other team. A shoot-out row (period 5) changes no state.
-    key = canonical_id_series(df["team_id"])
+    key = _id_keys(df["team_id"])
     is_a = key.eq(team_a).fillna(False).to_numpy(dtype=bool)  # NA-safe: a NaN team is neither side
     is_b = key.eq(team_b).fillna(False).to_numpy(dtype=bool)
     own = owngoal_mask(df).to_numpy(dtype=bool)
@@ -2097,11 +2099,13 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     goals_b = np.cumsum(scored & ((is_b & ~own) | (is_a & own)))
 
     # For each action, the score differential from the acting team's perspective.
-    # NaN team_id rows are neither team -> "drawing" (ADR-003).
+    # A row with no team has no side: its state is missing (owner ruling 143; ADR-003).
     diff = np.where(is_a, goals_a - goals_b, goals_b - goals_a)
     known_team = is_a | is_b
     df["game_state"] = "drawing"
     df.loc[(diff > 0) & known_team, "game_state"] = "winning"
     df.loc[(diff < 0) & known_team, "game_state"] = "losing"
+    if (missing := key.isna().to_numpy()).any():
+        df.loc[missing, "game_state"] = None
 
     return df

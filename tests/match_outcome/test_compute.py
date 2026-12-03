@@ -176,3 +176,52 @@ def test_a_shootout_row_is_no_part_of_the_match():
     s1, r1 = compute_match_outcome(with_so, xg_column="xg")
     pd.testing.assert_frame_equal(s0, s1)
     assert r1.n_shots == r0.n_shots
+
+
+def test_a_game_with_no_period_is_excluded_and_counted():
+    # A row with no period is out of the match (owner ruling 135), so a game of such rows has no two teams.
+    fx = make_actions(
+        [
+            {"team_id": 10, "type_id": SHOT, "xg": 0.3, "result_id": 0},
+            {"team_id": 20, "type_id": SHOT, "xg": 0.2, "result_id": 0},
+        ]
+    )
+    fx["period_id"] = pd.array([pd.NA, pd.NA], dtype="Int64")
+    samples, rep = compute_match_outcome(fx, xg_column="xg")
+    assert len(samples) == 0
+    assert (rep.n_matches_in, rep.n_matches_scored, rep.n_matches_excluded_not_two_teams) == (1, 0, 1)
+
+
+def test_a_table_with_no_period_column_keeps_every_row():
+    # No period_id column (possible on the independent path, which needs no possessions): no period rule applies.
+    fx = make_actions(
+        [
+            {"team_id": 10, "type_id": SHOT, "xg": 0.3, "result_id": 0},
+            {"team_id": 20, "type_id": SHOT, "xg": 0.2, "result_id": 0},
+        ]
+    )
+    params = MatchOutcomeParams(same_possession="independent")
+    without, _ = compute_match_outcome(fx.drop(columns=["period_id"]), xg_column="xg", params=params)
+    with_col, _ = compute_match_outcome(fx, xg_column="xg", params=params)
+    pd.testing.assert_frame_equal(without, with_col)
+
+
+def test_a_team_only_in_the_shootout_leaves_a_one_team_match():
+    # The two-team count reads the match rows: a team with rows only in period 5 is no team of the match.
+    fx = make_actions(
+        [
+            {"team_id": 10, "type_id": SHOT, "xg": 0.3, "result_id": 0},
+            {"team_id": 20, "type_id": SHOT, "xg": 0.78, "period_id": 5},
+        ]
+    )
+    samples, rep = compute_match_outcome(fx, xg_column="xg")
+    assert len(samples) == 0
+    assert (rep.n_matches_in, rep.n_matches_scored, rep.n_matches_excluded_not_two_teams) == (1, 0, 1)
+
+
+def test_rows_with_a_missing_game_id_are_no_match():
+    # as before this release: a row with no game id belongs to no game, so the census counts no match for it
+    fx = pd.concat([_two_team([0.5], [0.4], game_id=1), _two_team([0.2], [0.1], game_id=2)], ignore_index=True)
+    fx["game_id"] = pd.array([1, 1, pd.NA, pd.NA], dtype="Int64")
+    _, rep = compute_match_outcome(fx, xg_column="xg")
+    assert (rep.n_matches_in, rep.n_matches_scored, rep.n_matches_excluded_not_two_teams) == (1, 1, 0)

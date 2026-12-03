@@ -3,6 +3,7 @@ the outcome axis must be result-conditionable, and the placebo must be cluster-a
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.causal.matching import placebo_shift
@@ -175,21 +176,27 @@ def test_builder_level_positive_control_planted_gk_confounding_clears_band():
     assert real > out["band_p95"], (real, out["band_p95"])
 
 
-def test_a_shot_with_an_unmeasured_time_is_no_outcome():
+@pytest.mark.parametrize("source", ["placeholder", "order_only"])
+def test_a_shot_with_an_unmeasured_time_is_no_outcome(source):
     # ADR-135 (spec r15 section 5.4): a shot row whose time is not the kick opens no outcome window
     f = frames({10.0: 5, 10.2: 5}, {10.0: WIDE, 10.2: WIDE})
     cfg = shot_arm_config(META)
     scored = simple_actions([("shot", 10.1, SUCCESS)])
     assert int(build_opportunities(f, scored, home_team_id=5, model_metadata=META, config=cfg)["Y"].iloc[0]) == 1
-    unmeasured = scored.assign(time_source="placeholder")
+    kicked = scored.assign(time_source="kick")  # a measured kick time is an outcome too
+    assert int(build_opportunities(f, kicked, home_team_id=5, model_metadata=META, config=cfg)["Y"].iloc[0]) == 1
+    unmeasured = scored.assign(time_source=source)
     y = build_opportunities(f, unmeasured, home_team_id=5, model_metadata=META, config=cfg)["Y"]
     assert int(y.iloc[0]) == 0
 
 
-def test_a_cross_with_an_unmeasured_time_is_no_treatment():
+@pytest.mark.parametrize("source", ["placeholder", "order_only"])
+def test_a_cross_with_an_unmeasured_time_is_no_treatment(source):
     f = frames({10.0: 5, 10.2: 5}, {10.0: WIDE, 10.2: WIDE})
     crossed = simple_actions([("cross", 10.1)])
     z = build_opportunities(f, crossed, home_team_id=5, model_metadata=META)["Z"]
     assert int(z.iloc[0]) == 1  # non-vacuity
-    z_u = build_opportunities(f, crossed.assign(time_source="order_only"), home_team_id=5, model_metadata=META)["Z"]
+    z_k = build_opportunities(f, crossed.assign(time_source="kick"), home_team_id=5, model_metadata=META)["Z"]
+    assert int(z_k.iloc[0]) == 1  # a measured kick time is a treatment too
+    z_u = build_opportunities(f, crossed.assign(time_source=source), home_team_id=5, model_metadata=META)["Z"]
     assert int(z_u.iloc[0]) == 0

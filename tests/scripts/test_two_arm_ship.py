@@ -50,7 +50,7 @@ def test_run_paired_needs_public_and_sc_extended(module):
     assert "is_paired(" in src and '"full" in arms' not in src  # the trainers single-source the predicate
 
 
-def _selection_world(module, monkeypatch, deltas, *, by_provider=None):
+def _selection_world(module, monkeypatch, deltas, *, by_provider=None, ship_variant=None):
     mod = importlib.import_module(module)
     full_rows = {a: {"n_estimators": 100 + i, "max_depth": 3} for i, a in enumerate(ARMS)}
     gf = {"n_estimators": 7, "max_depth": 2}
@@ -74,7 +74,7 @@ def _selection_world(module, monkeypatch, deltas, *, by_provider=None):
             "run_prov": {},
             "negative_subsample": None,
             "seed": 42,
-            "ship_variant": None,
+            "ship_variant": ship_variant,
             "expect_variant": None,
             "ship_order": ARMS,
         },
@@ -316,3 +316,71 @@ def test_fit_work_passes_the_detection_off_switch(module, monkeypatch, value, wa
     monkeypatch.setattr(cls, "fit", lambda self, *a, **k: seen.append(k) or self)
     mod._fit_work("only", ctx)
     assert [k["detection_off"] for k in seen] == [want]
+
+
+@pytest.mark.parametrize("module", TRAINERS)
+def test_ship_variant_overrides_and_keeps_the_rule_verdict(module, monkeypatch):
+    # the rule clears (sc_extended); the operator forces public (the wheel jobs of tf46_refit.toml)
+    _mod, sel, full_rows, _s = _selection_world(module, monkeypatch, CLEARS, ship_variant="public")
+    assert sel["shipped"] == "public"
+    assert sel["candidates"]["public"]["params"] == full_rows["public"]
+    paired = sel["candidates"]["paired"]
+    assert paired["shipped"] == "public"
+    assert paired["rule_verdict"] == "sc_extended"
+    assert "override" in paired["why"] and paired["rule_why"] and "override" not in paired["rule_why"]
+
+
+@pytest.mark.parametrize("module", TRAINERS)
+@pytest.mark.parametrize(("deltas", "want"), [(CLEARS, "sc_extended"), (FAILS, "public")])
+def test_the_rule_verdict_is_recorded_as_a_field(module, monkeypatch, deltas, want):
+    # action-time repair spec 4.8: the paired rule's arm and reason are fields, not only text
+    _mod, sel, _f, _s = _selection_world(module, monkeypatch, deltas)
+    paired = sel["candidates"]["paired"]
+    assert paired["rule_verdict"] == want == paired["shipped"]
+    assert paired["rule_why"] == paired["why"] and paired["rule_why"]
+
+
+def test_xshot_ship_variant_param():
+    mod = importlib.import_module("scripts.train_xshot_occurrence")
+    (param,) = [p for p in mod.PIPELINE.params if p.name == "ship_variant"]
+    assert param.choices == ("public", "sc_extended") and param.default is None
+    (prep,) = [st for st in mod.PIPELINE.stages if st.name == "prep"]
+    assert "ship_variant" in prep.params
+
+
+@pytest.mark.parametrize("module", TRAINERS)
+def test_ship_variant_is_refused_without_the_two_arm_corpus(module):
+    payload = {"arms": {"public": ["a", "b"]}, "ship_order": ["public"]}
+    ctx = _prep_ctx(json.dumps(payload))
+    ctx.params["ship_variant"] = "public"
+    with pytest.raises(ValueError, match="two-arm"):
+        importlib.import_module(module)._prep_work("only", ctx)
+
+
+@pytest.mark.parametrize("module", TRAINERS)
+def test_the_prep_config_carries_the_ship_variant(module, monkeypatch):
+    # the select stage reads the override from the prep config: without it the wheel would ship the rule's arm
+    import scripts._study_shared as ss
+    from scripts.hf_jobs.arms import match_key
+
+    mod = importlib.import_module(module)
+    seen: dict = {}
+    monkeypatch.setattr(ss, "persist_study_inputs", lambda root, **kw: seen.update(kw["config"]))
+    monkeypatch.setattr(ss, "stoppage_block", lambda combined: {})
+    monkeypatch.setattr(ss, "study_tags", lambda *a, **k: [])
+    monkeypatch.setattr(mod, "_public_folds", lambda *a: (None, None, []))
+    monkeypatch.setattr(mod, "_cv_n_splits", lambda groups: 5)
+    if hasattr(mod, "_sd_range_probe"):
+        monkeypatch.setattr(mod, "_sd_range_probe", lambda frame: {})
+    ids = [str(i) for i in range(8)]
+    combined = pd.DataFrame({c: 0.0 for c in mod._feature_names("faithful")}, index=range(8)).assign(
+        _y=[0, 1] * 4, _group=ids, _provider="gradientsports", _match_id=ids
+    )
+    keys = [match_key("gradientsports", i) for i in ids]
+    payload = {"arms": {"public": keys[:4], "sc_extended": keys}, "ship_order": ["public", "sc_extended"]}
+    params = {"arms_json": json.dumps(payload), "probe_providers": "", "probe_comparison_providers": "",
+              "feature_set": "faithful", "n_trials": 1, "negative_subsample": None, "seed": 42,
+              "horizon_seconds": 1.0, "detection_off": (), "ship_variant": "public"}  # fmt: skip
+    prov = {"commit": "c" * 40, "dirty": False, "tree_state": "clean"}
+    mod._prep_work("only", SimpleNamespace(params=params, upstream=lambda name: combined, prov=prov))
+    assert seen["ship_variant"] == "public" and seen["run_paired"] is True

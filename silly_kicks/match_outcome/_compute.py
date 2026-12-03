@@ -61,20 +61,23 @@ def compute_match_outcome(
     if len(actions) == 0:
         return _finalize([]), MatchOutcomeReport(params, 0, 0, 0, 0, 0, 0, 0)
 
-    # Distinct-team count per game in ONE vectorized groupby (never a per-game rescan; ADR-068).
+    # Distinct-team count per game over the match rows (no shoot-out row, no row without a period: a team with no
+    # match row is no team of the match), in ONE vectorized groupby (never a per-game rescan; ADR-068).
     canon = _id_keys(actions["game_id"])
+    in_match = in_match_mask(actions)
     nteams = (
-        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": _id_keys(actions["team_id"]).to_numpy()})
+        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": _id_keys(actions["team_id"]).to_numpy()})[in_match]
         .groupby("_cg", sort=False)["team_id"]
         .nunique(dropna=True)
+        .reindex(canon.dropna().unique(), fill_value=0)  # a row with no game id belongs to no game
     )
     n_matches_in = int(nteams.shape[0])
     scored_canon = set(nteams.index[nteams == 2])
     n_excluded = int((nteams != 2).sum())
 
-    # Shots and goals of the match rows only (no shoot-out row). A new array, never `&=`: under pandas Copy-on-Write
-    # `.to_numpy()` returns a read-only view (ADR-057).
-    scored_mask = canon.isin(scored_canon).to_numpy() & in_match_mask(actions)
+    # Shots and goals of the match rows only. A new array, never `&=`: under pandas Copy-on-Write `.to_numpy()`
+    # returns a read-only view (ADR-057).
+    scored_mask = canon.isin(scored_canon).to_numpy() & in_match
     a_scored = actions.iloc[scored_mask]
 
     # add_possessions only when collapsing (Rung 3b); the independent path never touches it.

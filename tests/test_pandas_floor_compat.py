@@ -80,6 +80,9 @@ def test_surface_lookup_with_read_only_ids():
     assert surface.player_share("22") == pytest.approx(2.0 / 3.0)
     assert surface.player_surface("33").shape == (3, 4)
     assert not surface.player_ids.flags.writeable  # still read-only after the lookups
+    assert surface.player_team_ids is not None and not surface.player_team_ids.flags.writeable
+    with pytest.raises(ValueError, match="read-only"):
+        surface.player_ids[0] = "99"  # the fence: the copy is taken inside id_compat, never on the surface
 
 
 # --------------------------------------------------------------------------- masked_to_numpy
@@ -258,3 +261,19 @@ def test_add_pre_shot_gk_context_with_a_nullable_id_holding_na(module, rows, col
     got, want = fn(nullable)[_GK_OUT], fn(oracle)[_GK_OUT]
     pd.testing.assert_frame_equal(got.reset_index(drop=True), want.reset_index(drop=True))
     assert bool(want["gk_was_engaged"].any())  # non-vacuity: the window held the keeper
+
+
+@pytest.mark.parametrize("compares_read_only", [True, False], ids=["no-copy branch", "copy branch"])
+def test_id_compat_entries_give_the_same_answers_on_both_branches(monkeypatch, compares_read_only):
+    # both branches of the floor gate give the same answers: the copy branch (pandas 2.1.1) changes no value, and the
+    # no-copy branch passes the array through untouched
+    from silly_kicks import _pandas_compat
+
+    if compares_read_only and not _pandas_compat.PANDAS_COMPARES_READ_ONLY_OBJECT:
+        pytest.skip("before pandas 2.2.1 the no-copy branch raises by design; the floor takes the copy branch")
+    monkeypatch.setattr(_pandas_compat, "PANDAS_COMPARES_READ_ONLY_OBJECT", compares_read_only)
+    ids, other = _read_only(["7", "8", "7"]), _read_only(["7", "9", "7"])
+    assert ids_match(ids, "7").tolist() == [True, False, True]
+    assert ids_equal(pd.Series(ids), pd.Series(other)).tolist() == [True, False, True]
+    assert ids_isin(ids, ["8"]).tolist() == [False, True, False]
+    assert not ids.flags.writeable

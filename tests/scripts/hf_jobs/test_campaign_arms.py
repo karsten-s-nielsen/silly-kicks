@@ -133,3 +133,45 @@ def test_committed_campaigns_keep_todays_arms(name):
                 "arms": {"sc_extended": today["arms"]["sc_extended"]},
                 "ship_order": ["sc_extended"],
             }
+
+
+_PAIRED = (
+    'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n'
+    'arms = ["public", "sc_extended"]\n'
+)
+
+
+def test_ship_variant_is_parsed(tmp_path):
+    # action-time repair spec 4.8: a campaign job may force the shipped arm of a paired run
+    assert _write(tmp_path, _PAIRED + 'ship_variant = "public"\n').jobs[0].ship_variant == "public"
+    assert _write(tmp_path, _PAIRED).jobs[0].ship_variant is None
+
+
+def test_ship_variant_on_a_trainer_without_the_option_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="takes no --ship-variant"):  # the option check, before the arms check
+        _write(tmp_path, 'job = "receiver_model"\ntier = "public"\ndataset = "sb_open"\nvariants = ["default"]\n'
+               'ship_variant = "public"\n')  # fmt: skip
+
+
+def test_ship_variant_outside_the_jobs_arms_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="ship_variant"):
+        _write(tmp_path, 'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n'
+               'arms = ["sc_extended"]\nship_variant = "public"\n')  # fmt: skip
+
+
+def test_ship_variant_reaches_the_instance_after_the_arms(tmp_path):
+    (inst,) = C.instances(_write(tmp_path, _PAIRED + 'ship_variant = "public"\n'), SHA)
+    i = inst.args.index("--ship-variant")
+    assert inst.args[i + 1] == "public"
+    assert i > inst.args.index("--arms-json")
+    (plain,) = C.instances(_write(tmp_path, _PAIRED), SHA)
+    assert "--ship-variant" not in plain.args
+
+
+def test_the_wheel_jobs_of_the_refit_force_the_public_arm():
+    # the wheel xShot and xCross ship the public arm; the Hub jobs keep the paired rule
+    c = C.load_campaign(_CAMPAIGNS / "tf46_refit.toml")
+    gated = [j for j in c.jobs if j.job in ("xshot_occurrence", "xcross_attempt")]
+    wheel = {j.name: j.ship_variant for j in gated if j.tier == "public" and j.control is not None}
+    assert wheel == {"xshot_occurrence_public": "public", "xcross_attempt_public": "public"}
+    assert all(j.ship_variant is None for j in gated if j.tier == "sc_extended")

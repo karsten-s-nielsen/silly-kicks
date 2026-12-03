@@ -91,6 +91,25 @@ def test_weighted_quantile_weights_shift_the_result():
     assert d.weighted_quantile(v, 0.5, np.array([1.0, 9.0])) == 1.0  # mass on 1.0
 
 
+# numpy 2.2.6's ``np.quantile(v, q, weights=w, method="inverted_cdf")``, written down so that the floor (numpy 1.26,
+# which has no ``weights=`` keyword) checks the written-out quantile against the same values
+_NUMPY2_WEIGHTED_REFERENCE = [
+    ([3.0, 1.0, 2.0, 4.0], [1, 1, 1, 1], 0.5, 2.0),
+    ([3.0, 1.0, 2.0, 4.0], [1, 2, 3, 4], 0.25, 2.0),
+    ([3.0, 1.0, 2.0, 4.0], [1, 2, 3, 4], 0.3, 2.0),
+    ([0.0, 0.0, 1.0, 5.0], [0.5, 0.5, 2.0, 1.0], 0.75, 1.0),
+    ([2.0, 7.0, 5.0], [0.0, 0.0, 1.0], 0.0, 5.0),  # leading zero weights: q=0 takes the first positive weight
+    ([2.0, 7.0, 5.0], [0.0, 1.0, 1.0], 0.0, 5.0),
+    ([2.0, 7.0, 5.0], [1.0, 1.0, 1.0], 1.0, 7.0),
+    ([0.1, 0.2, 0.3, 0.4, 0.5], [0.2] * 5, 0.4, 0.2),  # a cumulative weight that lands on q in float64
+]
+
+
+@pytest.mark.parametrize(("values", "weights", "q", "expected"), _NUMPY2_WEIGHTED_REFERENCE)
+def test_weighted_quantile_matches_the_numpy2_reference_on_numpy_floor_1_26(values, weights, q, expected):
+    assert d.weighted_quantile(np.array(values), q, np.array(weights, dtype=float)) == expected
+
+
 @pytest.mark.skipif(np.lib.NumpyVersion(np.__version__) < "2.0.0", reason="numpy 2 is the oracle (weights=)")
 def test_weighted_quantile_equals_numpy_2_weighted_inverted_cdf():
     """The written-out quantile (the floor, numpy 1.26, has no ``weights=``) equals numpy 2's call on inputs whose
@@ -133,10 +152,15 @@ def test_weighted_quantile_sorts_stably_and_never_calls_numpys_weighted_quantile
 
 
 @pytest.mark.parametrize(
-    ("weights", "q"), [(np.array([1.0, -1.0]), 0.5), (np.array([0.0, 0.0]), 0.5), (np.array([1.0, 1.0]), 1.5)]
+    ("weights", "q", "match"),
+    [
+        (np.array([1.0, -1.0]), 0.5, "non-negative"),
+        (np.array([0.0, 0.0]), 0.5, "total weight must be positive"),
+        (np.array([1.0, 1.0]), 1.5, r"q must be in \[0, 1\]"),
+    ],
 )
-def test_weighted_quantile_refuses_what_numpy_refuses(weights, q):
-    with pytest.raises(ValueError):
+def test_weighted_quantile_refuses_what_numpy_refuses(weights, q, match):
+    with pytest.raises(ValueError, match=match):
         d.weighted_quantile(np.array([0.0, 1.0]), q, weights)
 
 
@@ -775,3 +799,7 @@ def test_a_pass_reduce_stores_the_ids_of_every_provider():
     out = d._concat({"gradientsports__10502": gs, "skillcorner__1886347": sc}, None)
     assert_storable(out)
     assert out["team_id"].tolist() == ["3", "100"] and out["player_id"].tolist() == ["77", "9"]
+
+
+def test_weighted_quantile_is_nan_when_a_value_is_nan_on_numpy_floor_1_26():
+    assert np.isnan(d.weighted_quantile(np.array([1.0, np.nan, 2.0]), 0.5, np.ones(3)))

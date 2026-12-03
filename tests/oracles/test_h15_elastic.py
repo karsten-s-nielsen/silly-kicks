@@ -28,15 +28,11 @@ H15_REFERENCE_SHA256 = "d64b2954070cb1f002be681369406b3f73994b07f7872997ee18f17c
 
 def _idsse_paired() -> tuple[pd.DataFrame, pd.DataFrame]:
     from silly_kicks.spadl.sportec import convert_to_actions
-    from tests.spadl.test_gk_fallback_integration import (
-        _HOME_TEAM_ID,
-        _HOME_TEAM_START_LEFT,
-        _IDSSE_DIR,
-        _load_tracking_frames,
-    )
+    from tests._idsse_fixtures import idsse_fixture_native, idsse_goalkeeper_ids
+    from tests.spadl.test_gk_fallback_integration import _HOME_TEAM_ID, _HOME_TEAM_START_LEFT, _load_tracking_frames
 
-    events = pd.read_parquet(_IDSSE_DIR / "per_period_match.parquet")
-    gk = set(events.loc[events["play_goal_keeper_action"].notna(), "player_id"].dropna().astype(str))
+    events = idsse_fixture_native("per_period_match")  # through shape_events_to_native
+    gk = idsse_goalkeeper_ids(events)
     actions, _ = convert_to_actions(
         events, home_team_id=_HOME_TEAM_ID, home_team_start_left=_HOME_TEAM_START_LEFT, goalkeeper_ids=gk
     )

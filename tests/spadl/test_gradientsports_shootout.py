@@ -70,6 +70,7 @@ def test_in_match_penalty_before_end_stays():
     a = _convert([_kick(4), _pen(1, 4, 7150.0), _end(4, 7200.0), _pen(2, 4, 7300.0)])
     assert _period_of(a, 1) == 4
     assert np.isfinite(_loc_of(a, 1)[:2]).all()
+    assert _time_of(a, 1) == pytest.approx(50.0)  # the in-match penalty keeps its time
     assert _period_of(a, 2) == 5
 
 
@@ -77,8 +78,10 @@ def test_no_end_marker_changes_nothing():
     a = _convert([_kick(4), _row(1, 4, 7110.0), _pen(2, 4, 7300.0)])
     assert _period_of(a, 2) == 4
     assert np.isfinite(_loc_of(a, 2)[:2]).all()
+    assert _time_of(a, 2) == pytest.approx(200.0)  # its period-4 time
 
 
 def test_rows_after_end_without_penalty_stay():
     a = _convert([_kick(4), _row(1, 4, 7110.0), _end(4, 7200.0), _row(2, 4, 7300.0)])
     assert _period_of(a, 2) == 4
+    assert np.isfinite(_loc_of(a, 2)[:2]).all()  # and keeps its location

@@ -14,7 +14,6 @@ from tests.scripts import _moved_goldens as G
 from tests.scripts import _moved_harness as H
 from tests.scripts._parity import run_serial
 
-pytest.importorskip("statsbombpy")  # the open-data pin needs it (the hfjobs group: CI goldens job, HF)
 # A stored output is valid in the environment that made it: the `goldens` CI job runs this test on the exact
 # uv.lock (owner ruling 2026-11-23); every other leg deselects it.
 pytestmark = pytest.mark.golden
@@ -23,6 +22,9 @@ NAME = "validate_territory_counterfactual"
 
 
 def test_the_pipeline_gives_the_golden(tmp_path):
+    # the open-data pin needs statsbombpy (the hfjobs group: CI goldens job, HF). The skip is in the body, so every
+    # environment collects this node (tests/test_ci_golden_job_wired.py::test_no_golden_module_skips_at_import).
+    pytest.importorskip("statsbombpy")
     e = G.ENTRIES[NAME]
     out = tmp_path / "out"
     with toy_session(e.module, tmp_path / "data") as (data, extra_env):

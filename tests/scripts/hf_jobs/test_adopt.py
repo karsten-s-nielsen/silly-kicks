@@ -300,6 +300,8 @@ def _dirty_manifest() -> dict:
 _WHEEL_HEAD = 'id = "toy_wheel"\ndestination = "wheel:silly_kicks/_toy_weights/default"\njob = "ghost_gk"\n'
 _EXPECTATION = 'shipped_arm = "sc_extended"\ncorpus = "digest"\nexpect = { shipped_variant = "sc_extended" }\n'
 _WHEEL_FIELDS = 'variant = "default"\ntier = "owner"\ncertification = "owner"\n'
+_TOY_TEXT = _TOY_MANIFEST.format(commit="a" * 40)
+_HUB_ENTRY = _TOY_TEXT[_TOY_TEXT.index('\n[[artifacts]]\nid = "toy_hub"') :]  # the last entry, to its end
 _NEW_ENTRY = (
     '\n[[artifacts]]\nid = "toy_new"\ndestination = "wheel:x"\njob = "ghost_gk"\nvariant = "full"\n'
     'tier = "owner"\ncertification = "owner"\n'
@@ -316,12 +318,25 @@ def test_the_expectation_edit_is_adopted_and_kept(tmp_path):
     assert a.training_commit == C
 
 
+def test_a_certification_and_dataset_edit_is_adopted(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    edited = _WHEEL_FIELDS.replace('certification = "owner"', 'certification = "public"\ndataset = "tc3"')
+    _edit(root, staging, _WHEEL_HEAD + _WHEEL_FIELDS, _WHEEL_HEAD + edited)
+    out = A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert sorted(out["adopted"]) == ["toy_hub", "toy_wheel"]
+    arts = M.load(_manifest(root)).artifacts
+    assert (arts["toy_wheel"].certification, arts["toy_wheel"].dataset) == ("public", "tc3")
+    assert arts["toy_wheel"].training_commit == C and arts["toy_hub"].training_commit == C
+
+
 @pytest.mark.parametrize(
     ("old", "new", "match"),
     [
         (_WHEEL_HEAD + _WHEEL_FIELDS, _WHEEL_HEAD + _WHEEL_FIELDS.replace('"default"', '"full"'), "field"),
         ('title = "Toy re-fit"', 'title = "Another re-fit"', "top-level"),
         ('hub_role = "hf_only"\n', 'hub_role = "hf_only"\n' + _NEW_ENTRY, "artifact list"),
+        (_HUB_ENTRY, "", "artifact list"),
+        ("# toy manifest\n", "# toy manifest\n" + _HUB_ENTRY.replace("\n", "", 1), "artifact list"),
         (_WHEEL_HEAD + _WHEEL_FIELDS, _WHEEL_HEAD + 'variant = "default"\ntier = "owner"\n', "removed"),
         (_WHEEL_HEAD, _WHEEL_HEAD + 'dataset = "no_such_dataset"\n', "dataset"),
         (_WHEEL_HEAD, _WHEEL_HEAD + 'shipped_arm = "everyone"\n', "domain"),
@@ -332,6 +347,8 @@ def test_the_expectation_edit_is_adopted_and_kept(tmp_path):
         "another field",
         "a top-level table",
         "the artifact list",
+        "an artifact removed",
+        "the artifacts reordered",
         "a removed field",
         "an undeclared dataset",
         "shipped_arm domain",
@@ -341,9 +358,14 @@ def test_the_expectation_edit_is_adopted_and_kept(tmp_path):
 )
 def test_the_expectation_edit_refuses(tmp_path, old, new, match):
     root, staging = _toy_repo(tmp_path)
+    if old == "# toy manifest\n":  # the reorder: the hub entry moves in front of the wheel entry
+        text = _manifest(root).read_text(encoding="utf-8")
+        _manifest(root).write_text(text.replace(_HUB_ENTRY, ""), encoding="utf-8")
     _edit(root, staging, old, new)
+    edited = _manifest(root).read_bytes()
     with pytest.raises(A.AdoptionRefusedError, match=match):
         A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert _manifest(root).read_bytes() == edited  # the refusal leaves the operator's edit as it is
 
 
 def test_the_expectation_edit_refuses_a_removed_expect_key(tmp_path):
@@ -367,10 +389,11 @@ def test_the_expectation_edit_refuses_an_entry_the_campaign_does_not_produce(tmp
         A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
 
 
-def test_the_expectation_edit_refuses_another_changed_path(tmp_path):
+@pytest.mark.parametrize("other", ["docs/artifacts/observed.json", "stray.txt"], ids=["tracked", "untracked"])
+def test_the_expectation_edit_refuses_another_changed_path(tmp_path, other):
     root, staging = _toy_repo(tmp_path)
     _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION)
-    (root / "stray.txt").write_text("x", encoding="utf-8")
+    (root / other).write_text('{"mine": 1}\n', encoding="utf-8")
     with pytest.raises(A.AdoptionRefusedError, match="clean"):
         A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
 
@@ -385,6 +408,7 @@ def test_adopt_refuses_a_verify_json_without_the_manifest_it_checked(tmp_path, s
     (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
     with pytest.raises(A.AdoptionRefusedError, match="manifest_sha256"):
         A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+    assert _porcelain(root) == ""  # the refusal writes nothing
 
 
 def test_a_write_phase_failure_restores_the_tree_and_keeps_the_edit(tmp_path, monkeypatch):
@@ -394,6 +418,7 @@ def test_a_write_phase_failure_restores_the_tree_and_keeps_the_edit(tmp_path, mo
 
     def _fail(*_a, **_k):
         (root / "silly_kicks" / "_toy_weights" / "default" / "model.npz").write_bytes(b"half-written")
+        (root / "silly_kicks" / "_toy_weights" / "default" / "new.bin").write_bytes(b"new")  # a file the phase adds
         _manifest(root).write_text("broken", encoding="utf-8")
         raise RuntimeError("write phase failed")
 
@@ -402,6 +427,7 @@ def test_a_write_phase_failure_restores_the_tree_and_keeps_the_edit(tmp_path, mo
         A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
     assert _manifest(root).read_bytes() == edited
     assert (root / "silly_kicks" / "_toy_weights" / "default" / "model.npz").read_bytes() == b"old"
+    assert _porcelain(root).splitlines() == [" M docs/artifacts/manifest.toml"]  # the added file is gone too
 
 
 def test_verify_records_the_manifest_sha256(tmp_path):
@@ -1734,12 +1760,12 @@ def test_retrain_mode_certifies_with_the_one_sided_public_parity(tmp_path, monke
     assert row is not None and row["certification"] == {"ok": True, "basis": "public"}  # no refit acceptance basis
 
 
-def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize("mode", ["retrain", "rematerialize"])
+def test_a_non_refit_mode_still_runs_the_integrity_check(tmp_path, monkeypatch, mode):
+    # only a refit skips the integrity gate (it does not reproduce the committed model); every other mode runs it
     _c, inst, staging = _refit_world(tmp_path, monkeypatch, {"enough_usable_folds": True})
     with pytest.raises(AssertionError, match="must not run the _integrity"):
-        A._verify_one(
-            inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode="rematerialize"
-        )
+        A._verify_one(inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode=mode)
 
 
 # ---- the local gate by path (refit spec 12 step 9) -------------------------------------------------
@@ -1822,3 +1848,161 @@ def test_local_gate_refuses_a_directory_or_a_non_test_path():
     for bad in ("tests/", "tests/scripts", "scripts/hf_jobs/adopt.py"):
         with pytest.raises(ValueError, match="by path"):
             A._local_gate(_Ran(), REPO, (bad,))
+
+
+@pytest.mark.parametrize(
+    ("at_head", "match"),
+    [
+        ('certification = "legacy"', r"certification = 'legacy' is outside the domain"),
+        ('certification = "owner"\ndataset = "unrecorded"', "dataset 'unrecorded' is not locked"),
+        ('certification = "owner"\nexpect = { shipped_variant = "everyone" }', "expect.shipped_variant = 'everyone'"),
+    ],
+    ids=["a value outside its domain", "a dataset with no lock record", "an expect value outside its domain"],
+)
+def test_expectation_edit_checks_every_present_value_not_only_the_changed_ones(tmp_path, monkeypatch, at_head, match):
+    # rule 10: an edited entry's values are read changed or not: a bad value at HEAD is refused even when the edit
+    # leaves it as it is
+    from scripts.hf_jobs import datasets as D
+
+    real = D.declared
+    monkeypatch.setattr(D, "declared", lambda: {**real(), "unrecorded": object()})
+    root, staging = _toy_repo(tmp_path)
+    text = _manifest(root).read_text(encoding="utf-8")
+    bad = _WHEEL_HEAD + _WHEEL_FIELDS.replace('certification = "owner"', at_head)
+    _manifest(root).write_text(text.replace(_WHEEL_HEAD + _WHEEL_FIELDS, bad), encoding="utf-8")
+    _git(root, "commit", "-q", "-am", "a bad value at HEAD")
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + 'shipped_arm = "public"\n')
+    with pytest.raises(A.AdoptionRefusedError, match=match):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_the_manifest_sha256_ignores_comments_and_line_endings(tmp_path):
+    root, _staging = _toy_repo(tmp_path)
+    before = A.manifest_sha256(_manifest(root))
+    text = "# another comment\n" + _manifest(root).read_text(encoding="utf-8")
+    _manifest(root).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    assert A.manifest_sha256(_manifest(root)) == before
+
+
+def test_expectation_edit_refuses_a_declared_dataset_without_a_record(tmp_path, monkeypatch):
+    # rule 10's "locked" half: declared is not enough; `unrecorded` has no lock entry
+    from scripts.hf_jobs import datasets as D
+
+    real = D.declared
+    monkeypatch.setattr(D, "declared", lambda: {**real(), "unrecorded": object()})
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + 'dataset = "unrecorded"\n')
+    with pytest.raises(A.AdoptionRefusedError, match="dataset 'unrecorded' is not locked"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_expectation_edit_refuses_a_manifest_changed_after_verify(tmp_path):
+    # the edit (dirty-manifest) path: verify ran on HEAD's manifest, then the manifest changed
+    root, staging = _toy_repo(tmp_path)
+    text = _manifest(root).read_text(encoding="utf-8")
+    _manifest(root).write_text(text.replace(_WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION), encoding="utf-8")
+    with pytest.raises(A.AdoptionRefusedError, match="manifest_sha256"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_expectation_edit_second_adopt_refuses_at_the_status(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION)
+    A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    status = _porcelain(root)
+    with pytest.raises(A.AdoptionRefusedError, match="root tree is not clean"):
+        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+    assert _porcelain(root) == status
+
+
+def test_verify_reads_the_instance_mode(tmp_path, monkeypatch):
+    from scripts.hf_jobs import campaign as Camp
+
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/tf46_refit.toml"))
+    want = [(i.id, i.mode) for i in Camp.instances(c, C)]
+    assert len({m for _, m in want}) > 1  # non-vacuity: the campaign holds more than one mode
+    seen: list[tuple[str, str]] = []
+
+    def _one(inst, *_a, mode, **_k):
+        seen.append((inst.id, mode))
+        return {"ok": True}
+
+    monkeypatch.setattr(A, "_verify_one", _one)
+    (tmp_path / "staging").mkdir()
+    A.verify(c, C, staging=tmp_path / "staging", run=_Run())
+    assert sorted(seen) == sorted(want)
+
+
+def test_expectation_edit_refuses_a_deleted_manifest(tmp_path):
+    # a root whose only change is a deleted manifest is a refusal, not a FileNotFoundError
+    root, staging = _toy_repo(tmp_path)
+    _manifest(root).unlink()
+    with pytest.raises(A.AdoptionRefusedError, match="the manifest is deleted"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert _porcelain(root).splitlines() == [" D docs/artifacts/manifest.toml"]
+
+
+def test_the_public_arm_edit_of_the_wheel_xshot_and_xcross_entries_is_an_expectation_edit():
+    # action-time repair spec 4.8: at the expectation edit the 4 wheel entries take the public arm's 7.1 values;
+    # the rule of the expectation edit must accept that edit on the committed manifest
+    import copy
+
+    from scripts._toml import load_toml
+
+    head = load_toml(Path("docs/artifacts/manifest.toml"))
+    edited, ids = copy.deepcopy(head), []
+    for a in edited["artifacts"]:
+        if a.get("job") in ("xshot_occurrence", "xcross_attempt") and str(a["destination"]).startswith("wheel:"):
+            a.update(shipped_arm="public", certification="public", corpus="public_ids", dataset="xshot187")
+            a["expect"] = {**a.get("expect", {}), "metrics.json:shipped_variant": "public"}
+            ids.append(a["id"])
+    assert len(ids) == 4  # non-vacuity: default + position_only of each
+    assert A.expectation_edit_violations(head, edited, ids) == []
+
+
+def _paired_metrics(staging: Path, inst_id: str, **paired) -> None:
+    d = staging / inst_id
+    d.mkdir(parents=True)
+    paired.setdefault("rule_why", "the paired gate cleared on 5/5 folds")
+    (d / "metrics.json").write_text(json.dumps({"candidates": {"paired": paired}}), encoding="utf-8")
+
+
+def test_rule_notes_read_the_fresh_metrics_of_each_instance(tmp_path):
+    _paired_metrics(tmp_path, "xs-run/xshot_occurrence/default", rule_verdict="sc_extended", shipped="public")
+    rep = {"instances": {"xs-run/xshot_occurrence/default": {"artifacts": {"xshot_wheel": {}, "xshot_hub": {}}}}}
+    want = {"rule_verdict": "sc_extended", "shipped": "public", "rule_why": "the paired gate cleared on 5/5 folds"}
+    assert A._rule_notes(tmp_path, rep) == {aid: want for aid in ("xshot_wheel", "xshot_hub")}
+
+
+def test_rule_notes_skip_an_instance_without_a_paired_record(tmp_path):
+    (tmp_path / "ghost-run/ghost_gk/default").mkdir(parents=True)
+    (tmp_path / "ghost-run/ghost_gk/default/metrics.json").write_text("{}", encoding="utf-8")
+    rep = {"instances": {"ghost-run/ghost_gk/default": {"artifacts": {"ghost_wheel": {}}}}}
+    assert A._rule_notes(tmp_path, rep) == {}
+
+
+def test_draft_names_the_set_aside_verdict_only_where_it_differs():
+    # the adoption record reports the paired verdict that the campaign's ship_variant set aside
+    from types import SimpleNamespace
+
+    def art(aid):
+        return SimpleNamespace(destination="wheel", job="xshot_occurrence", variant="default", tier="public", id=aid,
+                               shipped_arm="public", certification="public")  # fmt: skip
+
+    man = SimpleNamespace(artifacts={"a": art("a"), "b": art("b")})
+    notes = {
+        "a": {"rule_verdict": "sc_extended", "shipped": "public", "rule_why": "cleared"},
+        "b": {"rule_verdict": "public", "shipped": "public", "rule_why": "did not clear"},
+    }
+    draft = A._changelog_draft(man, ["a", "b"], "tf46", "c" * 40, rule_notes=notes)  # type: ignore[arg-type]
+    line_a, line_b = [ln for ln in draft.splitlines() if ln.startswith("- `")]
+    assert "paired rule chose `sc_extended`" in line_a and "cleared" in line_a
+    assert "paired rule" not in line_b
+
+
+def test_the_expectation_edit_reads_a_file_keyed_expect_value(tmp_path):
+    # the committed manifest keys each expect value by its file (`metrics.json:shipped_variant`); the domain applies
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + 'expect = { "metrics.json:shipped_variant" = "everyone" }\n')
+    with pytest.raises(A.AdoptionRefusedError, match="outside the domain"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]

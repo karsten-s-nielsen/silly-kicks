@@ -126,6 +126,18 @@ def test_corner_crossed_when_the_first_reception_is_far() -> None:
     assert _kinds(infer_restarts(pp)) == ["corner_crossed"]
 
 
+@pytest.mark.parametrize(("reception", "kind"), [((55.0, 30.0), "freekick_short"), ((70.0, 45.0), "freekick_crossed")])
+def test_free_kick_short_or_crossed_by_its_first_reception(reception: tuple, kind: str) -> None:
+    # the free kick takes the corner's subtype rule: short when its team receives within 15 m of the spot
+    pp = _pp(
+        [
+            {"x_end": 50.0, "y_end": 30.0},
+            {"game_interruption_before": "free_kick_for", "x_start": reception[0], "y_start": reception[1]},
+        ]
+    )
+    assert _kinds(infer_restarts(pp)) == [kind]
+
+
 def test_corner_crossed_when_the_other_team_receives() -> None:
     pp = _pp(
         [
@@ -192,6 +204,30 @@ def test_throw_in_starts_at_the_previous_end_x_on_its_touchline() -> None:
     pp = _pp([{"x_end": 40.0, "y_end": 66.0}, {"game_interruption_before": "throw_in_for"}])
     out = infer_restarts(pp)
     assert (out["start_x"].iloc[0], out["start_y"].iloc[0]) == (40.0, spadlconfig.field_width)
+
+
+@pytest.mark.parametrize("kind", ["corner", "throw_in"])
+def test_a_previous_end_that_is_missing_gives_an_unknown_side(kind: str) -> None:
+    # the unknown side is a NaN start_y; `NaN < 34` is False, so a missing end once put the restart on the y = 68 side
+    pp = _pp(
+        [
+            {"team_id": "B", "x_end": np.nan, "y_end": np.nan},
+            {"game_interruption_before": f"{kind}_for", "x_start": 49.0, "y_start": 30.0},
+        ]
+    )
+    out = infer_restarts(pp)
+    assert len(out) == 1  # non-vacuity: the restart row exists
+    assert math.isnan(out["start_y"].iloc[0])
+
+
+def test_throw_in_takes_the_previous_end_in_the_restart_teams_frame() -> None:
+    pp = _pp([{"team_id": "B", "x_end": 30.0, "y_end": 10.0}, {"game_interruption_before": "throw_in_for"}])
+    out = infer_restarts(pp)
+    assert out["team_id"].tolist() == ["A"]
+    assert (out["start_x"].iloc[0], out["start_y"].iloc[0]) == (
+        spadlconfig.field_length - 30.0,
+        spadlconfig.field_width,
+    )
 
 
 def test_free_kick_starts_at_the_previous_end_in_the_restart_teams_frame() -> None:
@@ -355,11 +391,42 @@ def test_first_possession_takes_its_own_type() -> None:
     assert derived["time_source"].tolist() == ["placeholder"]
 
 
+def test_a_paired_penalty_fails_and_its_rebound_shot_is_the_goal() -> None:
+    """The paired penalty row fails; the possession after it holds the rebound shot, which keeps its goal."""
+    from silly_kicks.spadl.skillcorner import convert_to_actions
+
+    events = _events(
+        [
+            {"team_id": "A", "game_interruption_after": "penalty_for"},
+            {
+                "team_id": "A",
+                "end_type": "shot",
+                "game_interruption_before": "penalty_for",
+                "game_interruption_after": "goal_for",
+                "team_score": 1,
+                "opponent_team_score": 0,
+            },
+        ]
+    )
+    actions, _ = convert_to_actions(events, _META)
+    penalty = actions[actions["type_id"] == _T["shot_penalty"]]
+    assert penalty["result_id"].tolist() == [_R["fail"]]
+    assert penalty["time_source"].tolist() == ["placeholder"]
+    rebound = actions[(actions["original_event_id"] == "e1") & (actions["action_provenance"] == "native")]
+    assert rebound["type_id"].tolist() == [_T["shot"]]
+    assert rebound["result_id"].tolist() == [_R["success"]]
+
+
 def test_preserve_native_list_carries_the_running_score() -> None:
     from silly_kicks.spadl.skillcorner import convert_to_actions
 
-    actions, _ = convert_to_actions(_goal_kick_events(), _META, preserve_native=["team_score", "opponent_team_score"])
+    events = _goal_kick_events()
+    events.loc[0, "team_score"], events.loc[1, "opponent_team_score"] = 1, 2
+    actions, _ = convert_to_actions(events, _META, preserve_native=["team_score", "opponent_team_score"])
     assert {"team_score", "opponent_team_score"} <= set(actions.columns)
+    native = actions[actions["action_provenance"] == "native"].drop_duplicates("original_event_id")
+    native = native.set_index("original_event_id")
+    assert native.loc["e0", "team_score"] == 1 and native.loc["e1", "opponent_team_score"] == 2
     derived = actions[actions["action_provenance"] == "derived"]
     assert derived["team_score"].isna().all()
 
@@ -371,3 +438,79 @@ def test_preserve_native_true_keeps_todays_columns() -> None:
     kept, _ = convert_to_actions(_goal_kick_events(), _META, preserve_native=True)
     assert list(kept.columns) == list(plain.columns)
     pd.testing.assert_frame_equal(kept, plain)
+
+
+def test_default_output_has_no_running_score_columns() -> None:
+    from silly_kicks.spadl.skillcorner import convert_to_actions
+
+    actions, _ = convert_to_actions(_goal_kick_events(), _META)  # the events carry the running score
+    assert not {"team_score", "opponent_team_score"} & set(actions.columns)
+
+
+def test_metadata_without_away_team_takes_the_other_team_from_the_events() -> None:
+    # a restart for the away team, from metadata with no away_team: the other team id of the events, never ""
+    from silly_kicks.spadl.skillcorner import convert_to_actions
+
+    events = _events(
+        [
+            {"team_id": "A", "end_type": "shot", "game_interruption_after": "goal_kick_against"},
+            {"team_id": "B", "game_interruption_before": "goal_kick_for", "end_type": "pass"},
+            {"team_id": "B"},
+        ]
+    )
+    meta = {k: v for k, v in _META.items() if k != "away_team"}
+    actions, _ = convert_to_actions(events, meta)
+    assert actions.loc[actions["type_id"] == _T["goalkick"], "team_id"].tolist() == ["B"]
+
+
+def test_preserve_native_list_with_inferred_defensive_and_keeper_rows() -> None:
+    # with the score list, the native rows carry the running score and the inferred rows carry NaN there
+    from silly_kicks.spadl.skillcorner import convert_to_actions
+
+    events = _events(
+        [
+            {"team_id": "A", "x_end": 50.0, "y_end": 20.0},
+            {"team_id": "B", "start_type": "interception", "x_start": 40.0, "y_start": 30.0, "end_type": "shot",
+             "x_end": 80.0, "y_end": 34.0},
+            {"team_id": "A", "start_type": "recovery", "x_start": -50.0, "y_start": 0.0},
+        ]
+    )  # fmt: skip
+    actions, _ = convert_to_actions(events, _META, preserve_native=["team_score", "opponent_team_score"])
+    derived = actions[actions["action_provenance"] == "derived"]
+    assert len(derived) > 0  # non-vacuity: the scene makes inferred rows
+    assert derived["team_score"].isna().all()
+    assert actions.loc[actions["action_provenance"] == "native", "team_score"].notna().all()
+
+
+def test_skillcorner_stable_key_survives_the_step() -> None:
+    # spec 4.18: the events-only and the full build key a row by (game_id, original_event_id, action_provenance,
+    # restart_kind); the time step keeps that multiset. The scene: a shared possession (e1 is b of a corner and a of an
+    # "after"-only penalty) and two keeper saves in a row (keyless derived rows)
+    from collections import Counter
+
+    from silly_kicks.spadl.schema import restart_kind
+    from silly_kicks.spadl.skillcorner import convert_to_actions
+    from silly_kicks.tracking import sync_action_times
+
+    events = _events(
+        [
+            {"team_id": "B", "x_end": 50.0, "y_end": -30.0, "game_interruption_after": "corner_against"},
+            {"team_id": "A", "game_interruption_before": "corner_for", "end_type": "foul_suffered",
+             "game_interruption_after": "penalty_for"},
+            {"team_id": "B", "end_type": "shot", "x_end": 40.0},
+            {"team_id": "A", "start_type": "recovery", "x_start": -50.0, "x_end": -40.0},
+            {"team_id": "B", "end_type": "shot", "x_end": 40.0},
+            {"team_id": "A", "start_type": "recovery", "x_start": -50.0, "x_end": -40.0},
+        ]
+    )  # fmt: skip
+    pre, _ = convert_to_actions(events, _META)
+    frames = pd.DataFrame({"game_id": pre["game_id"].iloc[0], "period_id": 1, "frame_id": [0, 1],
+                           "time_seconds": [0.0, 0.1], "is_ball": True, "x": [50.0, 52.0], "y": [34.0, 34.0],
+                           "visibility": True, "source_provider": "skillcorner"})  # fmt: skip
+
+    def keys(df: pd.DataFrame) -> Counter:
+        kinds = df["type_id"].map(restart_kind)
+        return Counter(zip(df["game_id"], df["original_event_id"], df["action_provenance"], kinds, strict=True))
+
+    assert pre["original_event_id"].isna().sum() >= 2  # non-vacuity: keyless rows are in the scene
+    assert keys(sync_action_times(pre, frames)) == keys(pre)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from silly_kicks.spadl import config as spc
 from silly_kicks.vaep.features import goalscore
@@ -49,3 +50,32 @@ def test_goalscore_counts_no_own_goal_of_the_shootout():
     out = goalscore([acts])
     assert out["goalscore_team"].tolist() == [0, 0, 0]
     assert out["goalscore_opponent"].tolist() == [0, 0, 0]
+
+
+_KINDS = ("Int64", "float64", "object", "string")
+
+
+def _ids(ids, kind):
+    return pd.Series([i if i is None else str(i) for i in ids] if kind in ("object", "string") else ids, dtype=kind)
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_a_teamless_row_is_missing_and_moves_no_side(kind):
+    # owner ruling 143: a row with no team has no side; its goal and own goal count for no team; a team-less first row
+    # picks no side
+    acts = _actions([(1, "tackle", "success"), (1, "shot", "success"), (1, "bad_touch", "owngoal"),
+                     (1, "pass", "success"), (2, "shot", "success"), (1, "pass", "success")])  # fmt: skip
+    acts["team_id"] = _ids([None, None, None, 1, 2, 1], kind)
+    out = goalscore([acts])
+    assert out.isna().all(axis=1).tolist() == [True, True, True, False, False, False]
+    assert out.iloc[3:].astype("int64").to_numpy().tolist() == [[0, 0, 0], [0, 0, 0], [0, 1, -1]]
+
+
+@pytest.mark.parametrize("kind", ("int64", *_KINDS))
+def test_an_all_team_table_keeps_its_values_and_int64(kind):
+    acts = _actions([(1, "pass", "success"), (2, "shot", "success"), (1, "bad_touch", "owngoal"),
+                     (2, "pass", "success")])  # fmt: skip
+    acts["team_id"] = _ids([1, 2, 1, 2], kind)
+    out = goalscore([acts])
+    assert out.to_numpy().tolist() == [[0, 0, 0], [0, 0, 0], [0, 1, -1], [2, 0, 2]]
+    assert (out.dtypes == "int64").all(), dict(out.dtypes)

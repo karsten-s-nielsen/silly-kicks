@@ -215,3 +215,20 @@ def test_the_label_reads_only_the_units_the_run_selects():
     assert corpus_label(units, providers=_TF58, match_ids={"idsse": [u["game"] for u in _IDSSE_PUBLIC]}) == "public"
     assert corpus_label(units, providers=_TF58, max_per_provider=1) == "public"  # skillcorner__1886347 sorts first
     assert corpus_label([*_IDSSE_PUBLIC, _SC_OWNER], providers=_TF58, max_per_provider=1) == "sc_extended"
+
+
+def test_xshot187_arms_are_the_registry_arms_of_its_staged_units():
+    # ADR-132 item 3: on the staged xshot187 units, public is the locked public_ids (the publicly obtainable units, no
+    # probe) and sc_extended is every staged unit; the locked ids and the registry are two sources that must agree
+    from scripts._corpus import PUBLICLY_OBTAINABLE, in_registry
+    from scripts.hf_jobs.arm_policy import _is_probe
+    from scripts.hf_jobs.datasets import locked
+
+    units = staged_units("xshot187")
+    pairs = {tuple(map(str, p)) for p in locked("xshot187")["public_ids"]}
+    arms = compute_arms(units)["arms"]
+    assert not any(_is_probe(u) for u in units)
+    assert pairs == {unit_identity(u) for u in units if in_registry(PUBLICLY_OBTAINABLE, *unit_identity(u))}
+    assert set(arms["public"]) == {_injob_key(u) for u in units if unit_identity(u) in pairs}
+    assert len(arms["public"]) == len(pairs)
+    assert set(arms["sc_extended"]) == {_injob_key(u) for u in units}

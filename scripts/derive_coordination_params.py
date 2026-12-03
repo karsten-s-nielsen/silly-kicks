@@ -122,7 +122,7 @@ def weighted_quantile(values: np.ndarray, q: float, weights: np.ndarray) -> floa
     within rounding: there the order of the tied rows' weights in the sum decides the last bit (measured on the full
     corpus: 3 of the 400 bootstrap draws of one occlusion bin, one value of ``derivation.json``). It refuses a
     negative weight, a zero total weight (numpy 2 warns and returns the first value there) and a ``q`` outside
-    [0, 1].
+    [0, 1]. A NaN value gives NaN, as numpy's quantile does.
 
     Examples
     --------
@@ -141,6 +141,8 @@ def weighted_quantile(values: np.ndarray, q: float, weights: np.ndarray) -> floa
     cdf = np.cumsum(weights[order], dtype=np.float64)
     if not cdf[-1] > 0:
         raise ValueError("the total weight must be positive")
+    if np.isnan(values).any():
+        return float("nan")
     cdf /= cdf[-1]
     cdf[cdf == 0] = -1.0  # a leading zero weight is never the answer: q = 0 picks the first positive weight
     i = min(int(np.searchsorted(cdf, q, side="left")), values.size - 1)

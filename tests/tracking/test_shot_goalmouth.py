@@ -830,3 +830,4 @@ def test_a_shot_with_an_unmeasured_time_gets_no_goalmouth(source):
     assert np.isfinite(measured["shot_crossing_y"])  # non-vacuity
     out = compute_shot_goalmouth(actions.assign(time_source=source), frames).iloc[0]
     assert np.isnan(out["shot_crossing_y"])
+    assert pd.isna(out["shot_crossing_source"])

@@ -52,8 +52,9 @@ control = "xshot_occurrence_public_ctl"  # gate B (spec 5.10)
 dataset = "xshot187"
 variants = ["default", "position_only"]
 # ADR-132 / spec 5.5: the wheel job trains both arms of xshot187 (a public-only job would fit a strict subset of the
-# dataset's units); the rule ships one (the 4.144.0 refit ships the public arm)
+# dataset's units); the wheel ships the public arm: ship_variant forces it over the paired verdict (spec 4.8)
 arms = ["public", "sc_extended"]
+ship_variant = "public"
 
 [[jobs]]
 job = "xshot_occurrence"
@@ -96,8 +97,9 @@ dataset = "xshot187"
 probe_dataset = "xcross_probe"
 variants = ["default", "position_only"]
 # ADR-132 / spec 5.5: the wheel job trains both arms of xshot187 (a public-only job would fit a strict subset of the
-# dataset's units); the rule ships one (the 4.144.0 refit ships the public arm)
+# dataset's units); the wheel ships the public arm: ship_variant forces it over the paired verdict (spec 4.8)
 arms = ["public", "sc_extended"]
+ship_variant = "public"
 
 [[jobs]]
 job = "xcross_attempt"

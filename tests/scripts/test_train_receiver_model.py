@@ -434,10 +434,14 @@ def test_main_labels_the_bundle_from_the_declared_visibility(tmp_path, vis, want
 def test_candidate_rows_keep_the_actions_id_dtype_on_an_all_numeric_table(strategy):
     # game_id and action_id come from the actions columns by position, never from an iterrows row (which
     # upcasts an all-numeric row to float)
-    from scripts.train_receiver_model import extract_candidate_rows
+    from scripts.train_receiver_model import _namespace_game_ids, extract_candidate_rows
 
     a, fr = _one_pass_match(receiver_in_frame=True) if strategy == "id" else _traj_match(receiver_on_ray=True)
+    assert all(pd.api.types.is_numeric_dtype(d) for d in a.dtypes)  # precondition: the all-numeric scene
+    assert pd.api.types.is_integer_dtype(a["game_id"]) and pd.api.types.is_integer_dtype(a["action_id"])
     rows = extract_candidate_rows(a, fr, feature_set="public", labeling_strategy=strategy)
     assert len(rows) > 0
     assert rows["game_id"].dtype == a["game_id"].dtype
     assert rows["action_id"].dtype == a["action_id"].dtype
+    assert set(rows["game_id"]) <= set(a["game_id"]) and set(rows["action_id"]) <= set(a["action_id"])
+    assert not any(g.endswith(".0") for g in _namespace_game_ids(rows, "gs")["game_id"])  # no "gs:7.0"

@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._detection_off import parse_detection_off
-from scripts._stages import FileSet
+from scripts._stages import FileSet, Param
 from scripts._study_shared import artifact_size_gate
 from silly_kicks.tracking import TwoArmTraining, subsample_negatives
 
@@ -58,6 +58,19 @@ _public_folds = TwoArmTraining.public_folds
 
 class AcceptanceGatesFailedError(RuntimeError):
     """The shipped candidate failed a fail-closed acceptance gate. main() maps this to exit 1."""
+
+
+#: The operator's override of the paired verdict (action-time repair spec 4.8): force-ship this arm. The
+#: paired test still runs and its verdict is recorded (``rule_verdict`` / ``rule_why``). Needs the two-arm corpus.
+SHIP_VARIANT_PARAM = Param(
+    "ship_variant",
+    str,
+    None,
+    choices=("public", "sc_extended"),  # ADR-132: no `full` arm exists
+    help="Operator override: force-ship THIS variant regardless of the two-arm bundle-selection "
+    "verdict (the paired test still runs and its verdict + deltas are recorded). Requires the "
+    "multi-candidate (run_paired) corpus. Default None = normal gate-selected ship.",
+)
 
 
 def _build_candidate_masks(match_keys, armspec) -> dict:
@@ -545,6 +558,7 @@ def select_work(spec: TwoArmSpec, key, ctx) -> dict:
         )
         shipped, why = two_arm_ship(paired["sc_extended"]["nested"])
         print(f"Two-arm verdict: ship {shipped} -- {why}")
+        rule_verdict, rule_why = shipped, why  # the paired rule's arm and reason, kept when an override sets them aside
         ship_variant = cfg.get("ship_variant")
         if ship_variant is not None:
             why = f"operator --ship-variant override (two-arm rule verdict was: {shipped} -- {why})"
@@ -563,6 +577,8 @@ def select_work(spec: TwoArmSpec, key, ctx) -> dict:
             "by_provider": paired["sc_extended"].get("by_provider", {}),  # ADR-132: reported, not deciding
             "shipped": shipped,
             "why": why,
+            "rule_verdict": rule_verdict,
+            "rule_why": rule_why,
         }
     else:
         # ADR-123 Amendment B: ship the BROADEST arm NAME present (ship_order is narrow->broad); an owner-tier

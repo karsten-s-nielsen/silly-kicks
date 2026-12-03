@@ -34,7 +34,9 @@ def test_generator_writes_the_parsers_bronze_as_it_is(tmp_path: Path) -> None:
     built = pd.read_parquet(out)
     info = parse_dfl_match_info(str(_SLICE / "info.xml"))
     want = parse_dfl_events(str(_SLICE / "events.xml"), match_info=info, match_id="J03WMX")
-    pd.testing.assert_frame_equal(built.reset_index(drop=True), want.reset_index(drop=True), check_dtype=False)
+    assert len(built) > 0  # non-vacuity
+    pd.testing.assert_frame_equal(built, want.reset_index(drop=True))  # the parser's bronze, dtypes included
+    assert set(built["match_id"]) == {"J03WMX"}  # the parser's form; no step after the parse
 
 
 def test_generator_refuses_without_the_raw_files(tmp_path: Path) -> None:
@@ -42,15 +44,22 @@ def test_generator_refuses_without_the_raw_files(tmp_path: Path) -> None:
         gen.main(["--match-info", str(tmp_path / "missing.xml"), "--events", str(_SLICE / "events.xml")])
 
 
-def test_old_script_refuses_the_idsse_per_period_path_before_any_work(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("provider", ["idsse", "all"])
+def test_old_script_refuses_the_idsse_per_period_path_before_any_work(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], provider: str
+) -> None:
     def _no_work(*_args, **_kwargs):
         raise AssertionError("the retired path did work")
 
     monkeypatch.setattr(old, "_extract_idsse", _no_work)
-    monkeypatch.setattr(sys, "argv", ["extract_provider_fixtures.py", "--provider", "idsse", "--variant", "per_period"])
+    monkeypatch.setattr(old, "_extract_metrica", _no_work)
+    monkeypatch.setattr(
+        sys, "argv", ["extract_provider_fixtures.py", "--provider", provider, "--variant", "per_period"]
+    )
     with pytest.raises(SystemExit) as exc:
         old.main()
     assert exc.value.code != 0
+    assert "build_idsse_per_period_fixture.py" in capsys.readouterr().err  # the refusal names the new generator
 
 
 def test_committed_fixture_penalty_through_native_shaping_is_the_home_teams_goal() -> None:

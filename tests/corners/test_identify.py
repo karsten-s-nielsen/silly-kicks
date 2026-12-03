@@ -213,6 +213,20 @@ def test_gi_join_matches_an_integer_event_id_to_a_string_one():
     assert identify_corners(acts, provider="skillcorner", gi=gi).iloc[0]["corner_kind"] == "unclear"
 
 
+def test_a_gi_row_of_another_restart_leaves_the_corner_kind():
+    # only a corner_for GI row refines the kind: the row of another restart on the same key changes nothing
+    acts = _derived([{"type_id": _CORNER_CROSSED, "original_event_id": "17"}])
+    gi = pd.DataFrame(
+        {
+            "game_id": ["g1"],
+            "event_id": ["17"],
+            "game_interruption_before": ["throw_in_for"],
+            "start_type": ["throw_in_reception"],
+        }
+    )
+    assert identify_corners(acts, provider="skillcorner", gi=gi).iloc[0]["corner_kind"] == "direct"
+
+
 def test_gi_without_the_possession_id_fails_loudly():
     acts = _derived([{"type_id": _CORNER_CROSSED}])
     gi = pd.DataFrame(

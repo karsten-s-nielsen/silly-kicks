@@ -42,3 +42,33 @@ def test_kickoff_anchor_home_advantage_sign():
     wh, _, _ = m.predict_outcome(score_diff=0, minutes_remaining=90.0, base_strength=0.0, home=True, man_advantage=0)
     wa, _, _ = m.predict_outcome(score_diff=0, minutes_remaining=90.0, base_strength=0.0, home=False, man_advantage=0)
     assert wh > wa
+
+
+def _interval_training_with_a_missing_result(extra_foul: bool):
+    import pandas as pd
+
+    from silly_kicks.spadl import config as C
+    from silly_kicks.win_probability._model import _build_interval_training
+    from tests.win_probability.conftest import _match
+
+    m = _match("g1", 600, 1800)
+    if extra_foul:
+        foul = m.iloc[[0]].assign(action_id=99, type_id=C.actiontype_id["foul"], result_id=C.result_id["fail"])
+        m = pd.concat([m, foul], ignore_index=True)
+    na = m.copy()
+    na["result_id"] = na["result_id"].astype("Int64")
+    na.loc[(na["action_id"] == 99) if extra_foul else na.index[2], "result_id"] = pd.NA  # the foul / B's failed shot
+    games = pd.DataFrame({"game_id": ["g1"], "home_team_id": ["A"]})
+    params = WinProbabilityParams.default()
+    return _build_interval_training(m, games, None, params), _build_interval_training(na, games, None, params)
+
+
+def test_interval_training_reads_a_foul_with_a_missing_result_as_no_card():
+    for a, b in zip(*_interval_training_with_a_missing_result(extra_foul=True), strict=True):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_interval_training_reads_a_missing_result_as_no_goal():
+    # a shot with a missing result (a nullable result_id) is no goal and no red card, as in derive_match_states
+    for a, b in zip(*_interval_training_with_a_missing_result(extra_foul=False), strict=True):
+        np.testing.assert_array_equal(a, b)

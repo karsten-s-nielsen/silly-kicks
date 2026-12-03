@@ -5,10 +5,11 @@ Three transformers: ``team`` (same-team-as-actor mask per gamestate slot),
 ``goalscore`` (cumulative score / opponent / diff at each action).
 """
 
+import numpy as np
 import pandas as pd  # type: ignore
 
 import silly_kicks.spadl.config as spadlcfg
-from silly_kicks.id_compat import ids_match
+from silly_kicks.id_compat import _id_keys
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
 from .core import Actions, Features, GameStates, simple
@@ -98,7 +99,8 @@ def goalscore(gamestates: GameStates) -> Features:
     Features
         The number of goals scored by the team performing the last action of the
         game state ('goalscore_team'), by the opponent ('goalscore_opponent'),
-        and the goal difference between both teams ('goalscore_diff').
+        and the goal difference between both teams ('goalscore_diff'). A row with
+        no team has no side: its three values are missing (``Int64``; ruling 143).
 
     Examples
     --------
@@ -118,17 +120,20 @@ def goalscore(gamestates: GameStates) -> Features:
 
 
 def _goalscore(actions: pd.DataFrame, *, goals: pd.Series, owngoals: pd.Series) -> Features:
-    """The body of :func:`goalscore`, shared with the atomic twin, which passes its goal and own-goal atoms."""
-    teamA = actions["team_id"].values[0]
-    teamisA = ids_match(actions["team_id"], teamA).set_axis(actions.index)  # one side for 363 / 363.0 / "363"
-    teamisB = ~teamisA
-    goalsteamA = ((goals & teamisA) | (owngoals & teamisB)).astype(int)
-    goalsteamB = ((goals & teamisB) | (owngoals & teamisA)).astype(int)
-    goalscoreteamA = goalsteamA.cumsum() - goalsteamA
-    goalscoreteamB = goalsteamB.cumsum() - goalsteamB
+    """The body of :func:`goalscore`, shared with the atomic twin, which passes its goal and own-goal atoms.
 
-    scoredf = pd.DataFrame(index=actions.index)
-    scoredf["goalscore_team"] = (goalscoreteamA * teamisA) + (goalscoreteamB * teamisB)
-    scoredf["goalscore_opponent"] = (goalscoreteamB * teamisA) + (goalscoreteamA * teamisB)
-    scoredf["goalscore_diff"] = scoredf["goalscore_team"] - scoredf["goalscore_opponent"]
-    return scoredf
+    The first row with a team names side A; ``_id_keys`` makes 363 / 363.0 / "363" one side (ADR-019). A team-less
+    row's goal or own goal counts for no team (owner ruling 143)."""
+    codes = pd.factorize(_id_keys(actions["team_id"]))[0]  # one pass for both masks; a missing id is -1
+    known = codes >= 0
+    is_a = codes == codes[known.argmax()] if known.any() else known
+    is_b = known & ~is_a
+    g, og = goals.to_numpy(dtype=bool, na_value=False), owngoals.to_numpy(dtype=bool, na_value=False)
+    goals_a, goals_b = (g & is_a) | (og & is_b), (g & is_b) | (og & is_a)
+    score_a = np.cumsum(goals_a, dtype=np.int64) - goals_a
+    score_b = np.cumsum(goals_b, dtype=np.int64) - goals_b
+    team, opp = np.where(is_a, score_a, score_b), np.where(is_a, score_b, score_a)
+    cols = {"goalscore_team": team, "goalscore_opponent": opp, "goalscore_diff": team - opp}
+    if not known.all():
+        cols = {k: pd.arrays.IntegerArray(v, ~known) for k, v in cols.items()}
+    return pd.DataFrame(cols, index=actions.index)

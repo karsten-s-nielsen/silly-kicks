@@ -71,7 +71,7 @@ def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
 
 def _team_red_minutes(g: pd.DataFrame, teams: list) -> dict:
     out: dict = {t: [] for t in teams}
-    reds = ((g["type_id"] == _FOUL) & (g["result_id"] == _RED)).to_numpy()
+    reds = (g["type_id"] == _FOUL).to_numpy(dtype=bool) & g["result_id"].eq(_RED).fillna(False).to_numpy(dtype=bool)
     team_col = _id_keys(g["team_id"]).to_numpy()
     periods = g["period_id"].to_numpy()
     times = g["time_seconds"].to_numpy()

@@ -89,6 +89,7 @@ def test_reduce_samples_leaves_out_a_corner_without_a_window():
     samples["n_shots"] = samples["n_shots"].astype("Int64")
 
     out = reduce_samples(samples)
+    assert out["n_corners"] == 3  # the corner without a window is counted, only its counts are left out
     assert out["responsiveness"]["n_shots_mean"] == pytest.approx(2.5)
     assert out["cross_provider"]["idsse"]["n_goals_mean"] == pytest.approx(0.5)
 

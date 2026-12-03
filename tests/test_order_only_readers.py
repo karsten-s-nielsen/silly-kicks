@@ -60,6 +60,11 @@ def test_vaep_time_labels_are_nullable_boolean_with_todays_values():
     assert str(s.dtype) == "boolean" and str(c.dtype) == "boolean"
     assert s.tolist() == [True, True, True, False]
     assert c.tolist() == [False, False, False, False]
+    held = _vaep_table(order_only=False)
+    held.loc[1, "time_source"] = "placeholder"  # a placeholder row is no order-only row
+    for table in (held, held.drop(columns=["time_source"])):
+        pd.testing.assert_series_equal(scores(table, window="time", window_seconds=5.0)["scores"], s)
+        pd.testing.assert_series_equal(concedes(table, window="time", window_seconds=5.0)["concedes"], c)
 
 
 def test_vaep_time_label_of_an_order_only_row_is_missing():
@@ -135,6 +140,7 @@ def test_an_order_only_turnover_anchors_no_time_window(window, anchors):
     fit = EmpiricalTurnoverValue(window_seconds=window, min_support=1).fit
     assert _support(fit(_turnover_table("event"), xg_column="xg", pressure_column="pressure")) == 1
     assert _support(fit(_turnover_table("order_only"), xg_column="xg", pressure_column="pressure")) == anchors
+    assert _support(fit(_turnover_table("placeholder"), xg_column="xg", pressure_column="pressure")) == 1
 
 
 # ---- TF-49 packing, the secured window -----------------------------------------------------------------------------
@@ -155,6 +161,8 @@ def test_packing_secured_is_missing_when_the_reception_is_order_only():
     marked = secured_reception(_acts(rows), line_x)
     assert plain.notna().iloc[0]
     assert pd.isna(marked.iloc[0])
+    rows[1]["time_source"] = "placeholder"  # a placeholder reception is no order-only row
+    pd.testing.assert_series_equal(secured_reception(_acts(rows), line_x), plain)
 
 
 # ---- team metrics: spells ------------------------------------------------------------------------------------------
@@ -207,7 +215,7 @@ def _brief_rows(source: str) -> list[dict]:
     ]
 
 
-@pytest.mark.parametrize(("source", "n_possessions"), [("event", 1), ("order_only", 3)])
+@pytest.mark.parametrize(("source", "n_possessions"), [("event", 1), ("placeholder", 1), ("order_only", 3)])
 def test_an_order_only_row_is_never_a_brief_opposing_action(source, n_possessions):
     from silly_kicks.spadl.utils import add_possessions
 
@@ -215,7 +223,7 @@ def test_an_order_only_row_is_never_a_brief_opposing_action(source, n_possession
     assert out["possession_id"].nunique() == n_possessions
 
 
-@pytest.mark.parametrize(("source", "n_possessions"), [("event", 1), ("order_only", 3)])
+@pytest.mark.parametrize(("source", "n_possessions"), [("event", 1), ("placeholder", 1), ("order_only", 3)])
 def test_atomic_twin_an_order_only_row_is_never_a_brief_opposing_action(source, n_possessions):
     from silly_kicks.atomic.spadl.utils import add_possessions as atomic_add_possessions
 
@@ -278,3 +286,69 @@ def test_a_goal_with_an_unmeasured_time_opens_no_coordination_interval():
     )
     assert _event_intervals(acts.assign(time_source="event"), 0.0)[(1, 1)].tolist() == [[10.0, 70.0]]
     assert (1, 1) not in _event_intervals(acts, 0.0)
+
+
+def test_retains_without_order_only_gives_todays_values():
+    # a table with no order-only row keeps the values of a table with no time_source column
+    from silly_kicks.xtgk._retention_labels import retains
+
+    rows: list[dict[str, object]] = [{"time_seconds": float(t)} for t in range(0, 30, 2)]
+    rows[1].update(type_id=_T["corner_crossed"], time_source="placeholder")
+    acts = _acts(rows)
+    got = retains(acts, window_seconds=10.0)
+    pd.testing.assert_series_equal(got, retains(acts.drop(columns=["time_source"]), window_seconds=10.0))
+    assert got.iloc[1] == 1.0
+
+
+def test_event_intervals_without_order_only_give_todays_values():
+    # a placeholder restart is no order-only row: it splits the interval as a table with no time_source column does
+    from silly_kicks.coordination._windows import _event_intervals
+
+    acts = _acts(
+        [
+            {"time_seconds": 10.0},
+            {"time_seconds": 50.0, "type_id": _T["throw_in"], "time_source": "placeholder"},
+            {"time_seconds": 70.0},
+        ]
+    )
+    got = _event_intervals(acts, 0.0)
+    want = _event_intervals(acts.drop(columns=["time_source"]), 0.0)
+    assert {k: v.tolist() for k, v in got.items()} == {k: v.tolist() for k, v in want.items()}
+    assert got[(1, 1)].tolist() == [[10.0, 50.0]]
+
+
+def test_spells_without_order_only_give_todays_values():
+    # a placeholder row is no order-only row: the spells keep the values of a table with no time_source column
+    from silly_kicks.team_metrics._possession import build_spells
+
+    ctx = _spell_ctx(["placeholder", "event", "placeholder", "event", "event"])
+    got = build_spells(ctx)
+    pd.testing.assert_frame_equal(got, build_spells(ctx.drop(columns=["time_source"])))
+    assert got["start_time"].tolist() == [10.0, 20.0, 30.0]
+
+
+def test_event_intervals_skip_an_order_only_row_before_a_restart():
+    # a restart after an order-only row: its interval runs from the previous other row, never from the order-only one
+    from silly_kicks.coordination._windows import _event_intervals
+
+    acts = _acts(
+        [
+            {"time_seconds": 10.0},
+            {"time_seconds": 11.0, "team_id": 20, "type_id": _T["corner_crossed"], "time_source": "order_only"},
+            {"time_seconds": 15.0, "type_id": _T["throw_in"], "time_source": "placeholder"},
+            {"time_seconds": 20.0},
+        ]
+    )
+    assert set(map(tuple, _event_intervals(acts, 0.0)[(1, 1)].tolist())) == {(10.0, 15.0)}
+
+
+def test_possession_windows_without_order_only_give_todays_values():
+    # a placeholder row is no order-only row: the windows keep the values of a table with no time_source column
+    from silly_kicks.coordination._windows import possession_windows_from_actions
+
+    f, acts = _coordination(())
+    acts.loc[2, "time_source"] = "placeholder"
+    pd.testing.assert_frame_equal(
+        possession_windows_from_actions(acts, f, n_phases=3),
+        possession_windows_from_actions(acts.drop(columns=["time_source"]), f, n_phases=3),
+    )

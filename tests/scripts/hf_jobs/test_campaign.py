@@ -173,11 +173,11 @@ def _with_job_mode(tmp_path, mode: str) -> pathlib.Path:
     return p
 
 
-def test_a_job_mode_overrides_the_campaign_mode(tmp_path):
-    c = C.load_campaign(_with_job_mode(tmp_path, "retrain"))
+@pytest.mark.parametrize("mode", C.MODES)
+def test_a_job_mode_overrides_the_campaign_mode(tmp_path, mode):
+    c = C.load_campaign(_with_job_mode(tmp_path, mode))
     modes = {i.job: i.mode for i in C.instances(c, "0" * 40)}
-    job, mode = "pass_completion", "retrain"
-    assert modes[job] == mode
+    assert modes["pass_completion"] == mode
     assert modes["xsuccess"] == c.mode == "rematerialize"  # a job without its own mode takes the campaign's
 
 
@@ -211,6 +211,8 @@ def test_tf46_refit_holds_the_release_refit_instances_and_their_modes():
         ("build_territory_ranking_census", "public", "default"): "rematerialize",
     }
     assert got == want and len(got) == 21
+    assert c.mode == "refit" and c.bucket == "karstenskyt/hf-refit-scratch"
+    assert c.storage_limit_bytes == 10**12 and c.jobs[0].job == "xsuccess"
 
 
 CAMPAIGNS = sorted(pathlib.Path("scripts/hf_jobs/campaigns").glob("*.toml"))

@@ -258,16 +258,18 @@ def test_constant_change_alone_raises_even_when_the_fingerprint_matches():
 
 
 def test_new_constant_keys_are_additive_and_removed_keys_warn():
-    from silly_kicks.tracking import UnverifiableFeatureContractWarning
+    from silly_kicks.tracking import PredatesDeclaredConstantWarning, UnverifiableFeatureContractWarning
     from silly_kicks.tracking._feature_contract import verify_feature_contract
 
-    verify_feature_contract(  # new key on the library side -> ignored
-        _fc(constants={"penalty_area_half_width": 20.16, "new_thing": 1.0}),
-        _fc(),
-        legacy_override=False,
-        model_name="m",
-        error_cls=_FakeIntegrityError,
-    )
+    # a new key on the library side warns: the artifact was fitted before the library declared it; it loads
+    with pytest.warns(PredatesDeclaredConstantWarning, match="new_thing"):
+        verify_feature_contract(
+            _fc(constants={"penalty_area_half_width": 20.16, "new_thing": 1.0}),
+            _fc(),
+            legacy_override=False,
+            model_name="m",
+            error_cls=_FakeIntegrityError,
+        )
     with pytest.warns(UnverifiableFeatureContractWarning):
         verify_feature_contract(
             _fc(constants={}), _fc(), legacy_override=False, model_name="m", error_cls=_FakeIntegrityError
@@ -544,6 +546,7 @@ def test_an_artifact_that_predates_a_declared_constant_warns_and_loads():
     text = str(rec[0].message)
     assert "match_context_revision" in text
     assert "per period" in text and "silly-kicks 4.145.0 or earlier" in text
+    assert "goal rule" in text  # the meaning: the score and phase inputs read the full goal rule
 
 
 def test_an_artifact_that_carries_the_declared_constant_loads_silently():

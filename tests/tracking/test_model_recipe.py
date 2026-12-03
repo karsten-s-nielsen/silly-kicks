@@ -73,12 +73,14 @@ def _reseal(path: Path) -> None:
     sums.write_text("\n".join(out) + "\n", newline="\n", encoding="utf-8")
 
 
-def _load(model: str, path: Path):
+def _load(model: str, path: Path, **kw):
     from silly_kicks.tracking._ghost_gk import GhostGkModel
     from silly_kicks.tracking._ghost_outfield import GhostOutfieldModel
     from silly_kicks.tracking._receiver import ReceiverModel
 
-    return {"ghost_gk": GhostGkModel, "ghost_outfield": GhostOutfieldModel, "receiver": ReceiverModel}[model].load(path)
+    return {"ghost_gk": GhostGkModel, "ghost_outfield": GhostOutfieldModel, "receiver": ReceiverModel}[model].load(
+        path, **kw
+    )
 
 
 @pytest.mark.parametrize("model", sorted(_MODELS))
@@ -191,3 +193,10 @@ def test_provenance_only_model_scores_gs_as_on_main(model):
 
         data = _extract_all_ghost_outfield_features(_toy_training_frames(20), None, home_team_id=1, both_teams=True)
         assert np.array_equal(on.predict_mean(data), off.predict_mean(data))
+
+
+@pytest.mark.parametrize("model", sorted(_MODELS))
+def test_legacy_override_does_not_touch_the_record(model, tmp_path):
+    # the legacy override escapes a feature-contract mismatch; the model's recipe record stays as it was saved
+    _MODELS[model](MAIN_DETECTION_OFF[model]).save(tmp_path / "c")
+    assert _load(model, tmp_path / "c", legacy_override=True).detection_off == MAIN_DETECTION_OFF[model]

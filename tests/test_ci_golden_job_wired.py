@@ -195,3 +195,62 @@ def test_the_reconcile_job_counts_the_golden_tests_once() -> None:
     body = "\n".join(_runs(reconcile))
     assert "no golden-full-nodeids" in body, "an empty golden set must fail, not pass having observed nothing"
     assert "nonslow_primary | slow_full | golden_full" in body, "the conservation union must include the golden set"
+
+
+def _top_level_skips(tree: ast.Module) -> list[str]:
+    """The import-time skips of a module: an ``importorskip`` or a ``skip(..., allow_module_level=True)`` call in a
+    top-level statement (outside every def and class body)."""
+    found = []
+    for stmt in tree.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for node in ast.walk(stmt):
+            if not isinstance(node, ast.Call):
+                continue
+            name = ast.unparse(node.func)
+            module_level = any(
+                k.arg == "allow_module_level" and isinstance(k.value, ast.Constant) and k.value.value is True
+                for k in node.keywords
+            )
+            if name.endswith("importorskip") or (name.endswith("skip") and module_level):
+                found.append(ast.unparse(node))
+    return found
+
+
+def _golden_marked_modules() -> list[pathlib.Path]:
+    """Every test module that carries the golden marker (the stored-golden modules and ``_LOCK_BYTE_CHECKS``)."""
+    here = pathlib.Path(__file__).resolve()
+    return [
+        p
+        for p in sorted((_REPO / "tests").rglob("test_*.py"))
+        if p.resolve() != here and "mark.golden" in p.read_text(encoding="utf-8")
+    ]
+
+
+def test_the_import_skip_scan_sees_both_forms() -> None:
+    planted = "\n".join(
+        [
+            "import pytest",
+            "pytest.importorskip('statsbombpy')",
+            "pytest.skip('no lock', allow_module_level=True)",
+            "def test_x():",
+            "    pytest.importorskip('statsbombpy')",
+            "    pytest.skip('in the body')",
+        ]
+    )
+    assert _top_level_skips(ast.parse(planted)) == [
+        "pytest.importorskip('statsbombpy')",
+        "pytest.skip('no lock', allow_module_level=True)",
+    ]
+
+
+def test_no_golden_module_skips_at_import() -> None:
+    """A golden test skips inside its body, never at import. The reconcile job checks that non-slow, slow and golden
+    partition the ``not e2e`` set; it collects ``not e2e`` in the slow job's environment, and the goldens job collects
+    in the lock's (with the hfjobs group). An import-time skip on a package that only the lock has hides the node from
+    the first collection and not the second: cross-runner collection divergence. Every golden-marked module is
+    scanned, and both forms count (``importorskip`` and ``skip(..., allow_module_level=True)``)."""
+    modules = _golden_marked_modules()
+    assert len(modules) >= len(_golden_modules()) + len(_LOCK_BYTE_CHECKS)  # non-vacuous: both classes are scanned
+    bad = {p.name: s for p in modules if (s := _top_level_skips(ast.parse(p.read_text(encoding="utf-8"))))}
+    assert not bad, f"golden modules that skip at import (skip inside the test instead): {bad}"

@@ -170,6 +170,20 @@ def test_all_null_visibility_gives_no_kick() -> None:
     assert corner["time_source"] == "placeholder"
 
 
+def test_a_corner_kick_keeps_its_reception_end_and_takes_the_15_m_subtype() -> None:
+    actions, frames = _corner_match()
+    corner = sync_action_times(actions, frames).query("action_provenance == 'derived'").iloc[0]
+    assert (corner["end_x"], corner["end_y"]) == (95.0, 30.0)  # the reception, kept
+    assert corner["type_id"] == _T["corner_crossed"]  # 31 m from the rest point
+    near = actions.copy()
+    near.loc[1, ["end_x", "end_y"]] = [100.0, 4.0]
+    near.loc[2, ["start_x", "start_y"]] = [100.0, 4.0]
+    pts = _path(10.0, 20.0, 60.0, 30.0) + _rest_and_kick(30.0, 33.0, 104.5, 0.5, then_to=(100.0, 4.0))
+    corner = sync_action_times(near, _ball(pts)).query("action_provenance == 'derived'").iloc[0]
+    assert (corner["end_x"], corner["end_y"]) == (100.0, 4.0)
+    assert corner["type_id"] == _T["corner_short"]  # within 15 m of the rest point, by the restart team
+
+
 def test_a_rest_inside_b_is_never_a_kick() -> None:
     actions, frames = _corner_match(rest_inside_b=True)
     corner = sync_action_times(actions, frames).query("action_provenance == 'derived'").iloc[0]
@@ -216,8 +230,9 @@ def test_an_order_only_corner_followed_by_a_throw_in_needs_a_later_run() -> None
 # --- the penalty kick and the gaps ------------------------------------------------------------------------------
 
 
-def test_penalty_kick_at_the_mark_takes_the_last_run() -> None:
-    actions = _actions(
+def _penalty_actions() -> pd.DataFrame:
+    """a (native, 10 s), the derived penalty (b receives at 85 s), b (native)."""
+    return _actions(
         [
             _act(time_seconds=10.0, original_event_id="a"),
             _act(
@@ -234,11 +249,15 @@ def test_penalty_kick_at_the_mark_takes_the_last_run() -> None:
             _act(time_seconds=85.0, original_event_id="b"),
         ]
     )
+
+
+def test_penalty_kick_at_the_mark_takes_the_last_run() -> None:
     pts = _rest_and_kick(40.0, 42.0, 93.8, 34.1, then_to=(105.0, 34.0))  # a kick that is retaken
     pts += _rest_and_kick(60.0, 62.0, 94.2, 33.9, then_to=(105.0, 36.0))
-    pen = _of_type(sync_action_times(actions, _ball(pts)), "shot_penalty").iloc[0]
+    pen = _of_type(sync_action_times(_penalty_actions(), _ball(pts)), "shot_penalty").iloc[0]
     assert pen["time_source"] == "kick"
     assert pen["time_seconds"] == pytest.approx(62.0)
+    assert (pen["start_x"], pen["start_y"]) == pytest.approx((94.2, 33.9))  # the last rest, not the first
     assert (pen["end_x"], pen["end_y"]) == (pen["start_x"], pen["start_y"])
 
 
@@ -313,8 +332,103 @@ def test_the_step_keeps_the_key_of_every_row() -> None:
     assert keys(out) == keys(actions)
 
 
+def test_a_restart_after_a_period_change_starts_its_gap_at_the_period_first_frame() -> None:
+    # a, the row before the corner, ends in the previous period: the gap starts at this period's first frame
+    actions = _actions(
+        [
+            _act(time_seconds=2000.0, original_event_id="a", period_id=1, team_id="B"),
+            _act(
+                time_seconds=9.98,
+                original_event_id="b",
+                period_id=2,
+                type_id=_T["corner_crossed"],
+                action_provenance="derived",
+                time_source="placeholder",
+                start_x=105.0,
+                start_y=68.0,
+                end_x=100.0,
+                end_y=4.0,
+            ),
+            _act(time_seconds=12.0, original_event_id="b", period_id=2),
+        ]
+    )
+    frames = pd.concat(
+        [_ball(_path(1990.0, 2000.0, 50.0, 34.0), period=1), _ball(_path(0.0, 15.0, 50.0, 34.0), period=2)]
+    )
+    gaps = restart_gaps(actions, frames)
+    assert gaps["gap_start"].tolist() == [pytest.approx(0.0)]
+    assert gaps["gap_end"].tolist() == [pytest.approx(10.0)]
+
+
 def test_the_step_is_pure() -> None:
     actions, frames = _corner_match()
     before = actions.copy(deep=True)
     sync_action_times(actions, frames)
     pd.testing.assert_frame_equal(actions, before)
+
+
+_DTYPE_MIXES = pytest.mark.parametrize(
+    ("actions_id", "frames_id"),
+    [(7.0, np.int64(7)), (np.int64(7), 7.0)],
+    ids=["float-actions-int-frames", "int-actions-float-frames"],
+)
+
+
+@_DTYPE_MIXES
+def test_elastic_runs_with_a_game_id_of_another_dtype_on_the_frames(monkeypatch, actions_id, frames_id) -> None:
+    # ADR-019: 7.0 on one table and 7 on the other are one match, so the match's frames reach ELASTIC
+    actions = _actions([_act(time_seconds=10.0, time_source="event"), _act(time_seconds=20.0, time_source="event")])
+    frames = _ball(_path(0.0, 30.0, 50.0, 34.0))
+    actions["game_id"], frames["game_id"] = actions_id, frames_id
+    seen: list[int] = []
+
+    def _align(acts, frs, **_k):
+        seen.append(len(frs))
+        return pd.DataFrame({"action_id": acts["action_id"], "elastic_frame_id": [120, np.nan]})
+
+    monkeypatch.setattr(_action_time, "align_events_to_frames", _align)
+    out = sync_action_times(actions, frames)
+    assert seen and seen[0] > 0
+    assert out["time_source"].tolist() == ["elastic", "event"]
+
+
+@_DTYPE_MIXES
+def test_a_kick_is_found_with_a_game_id_of_another_dtype_on_the_frames(actions_id, frames_id) -> None:
+    # a str() join renders "7.0" against "7" and silently loses the kick
+    actions, frames = _corner_match()
+    actions["game_id"], frames["game_id"] = actions_id, frames_id
+    corner = sync_action_times(actions, frames).query("action_provenance == 'derived'").iloc[0]
+    assert corner["time_source"] == "kick"
+    assert corner["time_seconds"] == pytest.approx(33.0)
+
+
+def test_object_visibility_with_missing_values_raises_no_future_warning() -> None:
+    # fillna(False) on an object column with missing values warns ("Downcasting object dtype arrays on .fillna")
+    import warnings
+
+    actions, frames = _corner_match()
+    frames["visibility"] = pd.Series([True if i % 7 else None for i in range(len(frames))], dtype=object)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        out = sync_action_times(actions, frames)
+    assert len(out) == len(actions)
+
+
+def test_order_only_corner_goal_kick_follower_ignores_an_inferred_defensive_row_of_b() -> None:
+    # an inferred defensive row of b carries b's event id too; it is no restart, so the goal-kick follower decides
+    actions, frames = _corner_match(source="order_only")
+    actions = _with_follower(actions, "goalkick")
+    inferred = _act(
+        time_seconds=40.0, original_event_id="b", type_id=_T["interception"], team_id="B", action_provenance="derived"
+    )
+    actions = pd.concat([actions, pd.DataFrame([inferred])], ignore_index=True)
+    actions["action_id"] = np.arange(len(actions))
+    corner = _of_type(sync_action_times(actions, frames), "corner_crossed").iloc[0]
+    assert corner["time_source"] == "kick"
+
+
+def test_paired_penalty_rest_inside_b_is_not_a_kick() -> None:
+    # the bracket ends at b's reception: a rest at the mark inside b is no kick
+    pts = _path(10.0, 20.0, 60.0, 30.0) + _rest_and_kick(86.0, 88.0, 94.2, 34.0, then_to=(105.0, 34.0))
+    pen = _of_type(sync_action_times(_penalty_actions(), _ball(pts)), "shot_penalty").iloc[0]
+    assert pen["time_source"] == "placeholder"

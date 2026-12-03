@@ -336,7 +336,8 @@ def goalscore(gamestates: GameStates) -> Features:
     Features
         The number of goals scored by the team performing the last action of the
         game state ('goalscore_team'), by the opponent ('goalscore_opponent'),
-        and the goal difference between both teams ('goalscore_diff').
+        and the goal difference between both teams ('goalscore_diff'). A row with
+        no team has no side: its three values are missing (``Int64``; ruling 143).
 
     Examples
     --------

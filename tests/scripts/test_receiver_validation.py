@@ -133,6 +133,9 @@ def test_failed_pass_accuracy_survives_ball_less_frame():
 def test_trajectory_weak_labels_keep_the_actions_id_dtype_on_an_all_numeric_table():
     # action_id comes from the actions column by position, never from an iterrows row
     acts = _actions()
+    assert all(pd.api.types.is_numeric_dtype(d) for d in acts.dtypes)  # precondition: the all-numeric scene
+    assert pd.api.types.is_integer_dtype(acts["action_id"])
     labels = trajectory_weak_labels(acts, _frame_100(), links=_links())
     assert len(labels) > 0
     assert labels["action_id"].dtype == acts["action_id"].dtype
+    assert set(labels["action_id"]) <= set(acts["action_id"])

@@ -69,3 +69,10 @@ def test_a_free_kicks_nested_shot_outcome_is_read(tag: str, value: str) -> None:
     )
     row = _build_event_row(_event_snapshot(elem, elem[0]), "J03WMX", 1, 0.0, {})
     assert (row["shot_outcome_type"], row["shot_player"], row["shot_after_free_kick"]) == (value, "DFL-OBJ-1", "true")
+
+
+def test_penalty_without_a_nested_shot_has_no_outcome() -> None:
+    elem = ET.fromstring(  # noqa: S314  # a literal test document, not untrusted input
+        f'<Event EventId="8" EventTime="2022-08-06T15:40:00.000+02:00"><Penalty Team="{_HOME}"/></Event>'
+    )
+    assert "shot_outcome_type" not in _build_event_row(_event_snapshot(elem, elem[0]), "J03WMX", 1, 0.0, {})

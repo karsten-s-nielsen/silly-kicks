@@ -37,8 +37,8 @@ from scripts import _two_arm_trainer as _tat
 from scripts._detection_off import DETECTION_OFF_PARAM, parse_detection_off
 from scripts._input_contract import code_declaration
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, join_key, main
-from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
+    SHIP_VARIANT_PARAM,
     _build_candidate_masks,
     _cv_units,
     _extract_reduce,
@@ -47,6 +47,7 @@ from scripts._two_arm_trainer import (
     _public_folds,
     _source_key,
 )
+from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from silly_kicks.tracking import XCROSS_TRAINING
 
 sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
@@ -248,15 +249,7 @@ _PARAMS = (
         help="'faithful' (velocity-bearing, 16 feats) or 'position_only' (velocity dropped, 15 feats) "
         "for a model that scores on velocity-less SB360 freeze frames.",
     ),
-    Param(
-        "ship_variant",
-        str,
-        None,
-        choices=("public", "sc_extended"),  # ADR-132: no `full` arm exists
-        help="Operator override: force-ship THIS variant regardless of the two-arm bundle-selection "
-        "verdict (the paired test still runs and its verdict + deltas are recorded). Requires the "
-        "multi-candidate (run_paired) corpus. Default None = normal gate-selected ship.",
-    ),
+    SHIP_VARIANT_PARAM,  # action-time repair spec 4.8: the wheel job forces the public arm
     # refit 4.144.0: the providers the fit reads as fully observed (the control: GS and SkillCorner).
     DETECTION_OFF_PARAM,
 )
@@ -490,13 +483,14 @@ def _prep_work(key, ctx):
     ``run_paired``, the D21 objective inputs and the B6 range probe -- persisted ONCE as a FileSet."""
     import tempfile
 
-    from scripts._paired import is_paired, refuse_retired_arms
+    from scripts._paired import is_paired, refuse_retired_arms, refuse_ship_variant_without_two_arms
     from scripts._study_shared import persist_study_inputs, stoppage_block, study_tags
     from scripts.hf_jobs.arms import match_key, parse_arms
 
     p = ctx.params
     armspec = parse_arms(p["arms_json"])
     refuse_retired_arms(armspec.arms)  # ADR-132: `full` is retired
+    refuse_ship_variant_without_two_arms(p["ship_variant"], armspec.arms)
     if set(_csv(p["probe_providers"])) & set(_csv(p["probe_comparison_providers"])):
         raise ValueError("--probe-providers and --probe-comparison-providers must be disjoint.")
     combined = ctx.upstream("extract")
@@ -510,11 +504,6 @@ def _prep_work(key, ctx):
     arms = _build_candidate_masks(match_keys, armspec)
     is_public = arms.get("public", np.zeros(len(match_keys), dtype=bool))
     run_paired = is_paired(arms)  # ADR-132: public + sc_extended
-    if p["ship_variant"] is not None and not run_paired:
-        raise ValueError(
-            "--ship-variant requires the two-arm (run_paired) corpus (public + sc_extended; ADR-132) "
-            "so the variant masks and the TF-19 probe cohort exist."
-        )
     objective_inputs = {
         "driver": "train_xcross_attempt",
         "args": {k: v for k, v in p.items() if k not in {"dataset", "probe_dataset", "n_trials"}},

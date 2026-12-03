@@ -245,3 +245,41 @@ def test_fit_rho_is_the_likelihood_maximum():
     matches = _simulate(0.1, n=20)
     grid = np.linspace(-0.5, 0.5, 251)
     assert abs(fit_rho(matches) - grid[np.argmin([_nll(r, matches) for r in grid])]) < 0.003
+
+
+def test_acceptance_gates_fail_a_fit_that_misses_the_optimum(monkeypatch):
+    # the trainer's real path: a broken optimizer (a fit 100 resolutions off the optimum) writes a failed gate
+    import json
+    import types
+
+    import scripts.train_match_outcome_dependence as T
+    from silly_kicks.match_outcome._dependence import DependenceModel
+
+    corpus = _fake_corpus(4)
+    shards = {f"statsbomb__{mid}": T.extract_match_slice(a, "xg") for _p, mid, a, _f, _h in corpus}
+    pooled = T._extract_reduce(dict(sorted(shards.items())), None)
+    optimum = T.fit_rho(T.matches_from_shards([pooled]))
+    monkeypatch.setattr(DependenceModel, "load", classmethod(lambda cls, path: types.SimpleNamespace(rho=optimum)))
+    ids = [mid for _p, mid, *_ in corpus]
+    prov = {"commit": "c" * 40, "dirty": False}
+    good = json.loads(T.fit_artifact(pooled, prov, match_ids=ids).files["metrics.json"])
+    assert good["acceptance"]["fit_reaches_the_likelihood_optimum"] is True
+    real = T.fit_rho
+    monkeypatch.setattr(T, "fit_rho", lambda m, **k: real(m, **k) - 100 * T.FIT_XATOL)  # inward: 0.5 is a bound
+    bad = json.loads(T.fit_artifact(pooled, prov, match_ids=ids).files["metrics.json"])
+    assert bad["acceptance"]["fit_reaches_the_likelihood_optimum"] is False
+
+
+def test_acceptance_gates_fail_a_small_miss_whatever_the_committed_rho():
+    # the fit check tests the optimum directly: a fit 5 tolerances off the optimum fails even when the committed rho
+    # is far from it; a miss inside the fit's own tolerance passes
+    from scripts.train_match_outcome_dependence import FIT_XATOL, acceptance_gates
+
+    matches = _simulate(0.05, n=400, seed=3)
+    optimum = fit_rho(matches)
+    gates, _ = acceptance_gates(matches, fresh_rho=optimum + 5 * FIT_XATOL, committed_rho=0.3)
+    assert gates["fit_reaches_the_likelihood_optimum"] is False
+    gates, _ = acceptance_gates(matches, fresh_rho=optimum - 5 * FIT_XATOL, committed_rho=0.3)
+    assert gates["fit_reaches_the_likelihood_optimum"] is False
+    gates, _ = acceptance_gates(matches, fresh_rho=optimum + 0.5 * FIT_XATOL, committed_rho=0.3)
+    assert gates["fit_reaches_the_likelihood_optimum"] is True

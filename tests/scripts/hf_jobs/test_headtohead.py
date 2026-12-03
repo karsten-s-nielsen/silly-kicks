@@ -170,7 +170,8 @@ def test_match_outcome_eval_row_reads_the_library_rule_and_the_match_rows():
 
     row = _match_outcome_eval_row(_match_rows(_SHOOTOUT_MATCH), home=1)
     assert row is not None
-    home_pmf, _away_pmf, home_win = row
+    home_pmf, away_pmf, home_win = row
     assert home_win == 0.0  # 1-1: no home win, whatever the shoot-out
     k = np.arange(16)
     assert np.isclose(float((k * home_pmf).sum()), 0.4, atol=1e-3)  # the Poisson mean is the match xG (0.4)
+    assert np.isclose(float((k * away_pmf).sum()), 0.1, atol=1e-3)  # no shoot-out xG on the away side either

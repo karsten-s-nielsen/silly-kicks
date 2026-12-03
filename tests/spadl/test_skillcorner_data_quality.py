@@ -89,6 +89,31 @@ class TestGoalkickResult:
         assert gk["team_id"] == "team_home"
         assert gk["result_id"] == spadlconfig.result_id["fail"]  # opponent next -> lost
 
+    def test_a_goal_kick_for_the_receivers_possession_reaches_it_and_the_receivers_action_is_lost(self):
+        # an "after" marker (goal_kick_for) on gk1's possession: the goal kick is its own derived row and reaches
+        # gk1's possession (its first possession after it); gk1's own action is lost to the opponent
+        events = _events(
+            [
+                dict(
+                    period=1,
+                    time_start="10:00.0",
+                    team_id="team_home",
+                    player_id="gk1",
+                    game_interruption_before="goal_kick_for",
+                    x_start=-45.0,
+                    x_end=-20.0,
+                ),
+                dict(period=1, time_start="10:05.0", team_id="team_away", player_id="p12"),
+            ]
+        )
+        actions, _ = convert_to_actions(events, _META)
+        gk = actions[actions["type_id"] == spadlconfig.actiontype_id["goalkick"]].iloc[0]
+        assert gk["action_provenance"] == "derived"
+        assert gk["result_id"] == spadlconfig.result_id["success"]
+        receiver = actions[(actions["player_id"] == "gk1") & (actions["action_provenance"] == "native")].iloc[0]
+        assert receiver["type_id"] != spadlconfig.actiontype_id["goalkick"]
+        assert receiver["result_id"] == spadlconfig.result_id["fail"]  # opponent next -> lost
+
     def test_goalkick_retained_is_success(self):
         events = _events(
             [

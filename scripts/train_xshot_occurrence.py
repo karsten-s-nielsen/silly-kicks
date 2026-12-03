@@ -35,8 +35,8 @@ from scripts import _two_arm_trainer as _tat
 from scripts._detection_off import DETECTION_OFF_PARAM, parse_detection_off
 from scripts._input_contract import code_declaration
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
-from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
+    SHIP_VARIANT_PARAM,
     _build_candidate_masks,
     _cv_units,
     _extract_reduce,
@@ -45,6 +45,7 @@ from scripts._two_arm_trainer import (
     _public_folds,
     _source_key,
 )
+from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from silly_kicks.tracking import XSHOT_TRAINING
 
 sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
@@ -164,6 +165,7 @@ _PARAMS = (
     ),
     # refit 4.144.0: the providers the fit reads as fully observed (the control: GS and SkillCorner).
     DETECTION_OFF_PARAM,
+    SHIP_VARIANT_PARAM,  # action-time repair spec 4.8: the wheel job forces the public arm
 )
 
 
@@ -264,7 +266,7 @@ def _prep_work(key, ctx):
     ``--arms-json`` parameter, ``run_paired``, the D21 objective inputs -- persisted ONCE as a FileSet."""
     import tempfile
 
-    from scripts._paired import is_paired, refuse_retired_arms
+    from scripts._paired import is_paired, refuse_retired_arms, refuse_ship_variant_without_two_arms
     from scripts._stages import FileSet
     from scripts._study_shared import persist_study_inputs, stoppage_block, study_tags
     from scripts.hf_jobs.arms import match_key, parse_arms
@@ -272,6 +274,7 @@ def _prep_work(key, ctx):
     p = ctx.params
     armspec = parse_arms(p["arms_json"])
     refuse_retired_arms(armspec.arms)  # ADR-132: `full` is retired
+    refuse_ship_variant_without_two_arms(p["ship_variant"], armspec.arms)
     combined = ctx.upstream("extract")
     X = combined[_feature_names(p["feature_set"])]
     y = combined["_y"].to_numpy(int)
@@ -306,6 +309,7 @@ def _prep_work(key, ctx):
         "detection_off": p["detection_off"],  # the fit records the set its rows were built with
         "run_paired": run_paired,
         "run_prov": {k: ctx.prov[k] for k in ("commit", "dirty", "tree_state")},
+        "ship_variant": p["ship_variant"],
         "expect_variant": None,  # ADR-123 Amendment B: --expect-variant removed (pining-path preflight)
         "ship_order": list(armspec.ship_order),
         "objective_inputs": objective_inputs,
@@ -382,6 +386,7 @@ PIPELINE = Pipeline(
                 "seed",
                 "feature_set",
                 "horizon_seconds",
+                "ship_variant",
                 "detection_off",
             ),
             declare=_CODE,

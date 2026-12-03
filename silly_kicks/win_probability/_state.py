@@ -67,6 +67,10 @@ def derive_match_states(
         yellows: dict = {t: {} for t in teams}
         scored_np = goal_mask(g).to_numpy(dtype=bool)
         og_np = owngoal_mask(g).to_numpy(dtype=bool)
+        # a card is a foul row with a card result; a missing result is no card (NA-safe, as the goal masks)
+        foul = (g["type_id"] == _FOUL).to_numpy(dtype=bool)
+        red_np = foul & g["result_id"].eq(_RED).fillna(False).to_numpy(dtype=bool)
+        yellow_np = foul & g["result_id"].eq(_YELLOW).fillna(False).to_numpy(dtype=bool)
         period_np = g["period_id"].to_numpy()
         time_np = g["time_seconds"].to_numpy()
         in_match = in_match_mask(g)
@@ -114,9 +118,9 @@ def derive_match_states(
                 goals[key] = goals.get(key, 0) + 1
             elif bool(og_np[j]) and opp is not None:
                 goals[opp] = goals.get(opp, 0) + 1
-            if r["type_id"] == _FOUL and r["result_id"] == _RED:
+            if red_np[j]:
                 reds[key] = reds.get(key, 0) + 1
-            elif r["type_id"] == _FOUL and r["result_id"] == _YELLOW:
+            elif yellow_np[j]:
                 pid = canonical_id(r.get("player_id"))  # one player however the rows spell the id (ADR-019)
                 if isinstance(pid, str):
                     yellows[key][pid] = yellows[key].get(pid, 0) + 1

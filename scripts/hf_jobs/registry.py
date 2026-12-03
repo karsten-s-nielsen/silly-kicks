@@ -62,6 +62,9 @@ class TrainerSpec:
     #: passed as the neutral ``--arms-json`` job parameter; the in-job trainer has NO public/private concept
     #: (ADR-123 Amendment B). Only xshot_occurrence + xcross_attempt.
     visibility_gated: bool = False
+    #: The trainer takes ``--ship-variant`` (action-time repair spec 4.8): a campaign job may force the shipped arm
+    #: of a paired run, over the paired verdict (which the trainer records as ``rule_verdict``).
+    ship_variant_option: bool = False
     #: ADR-128: how an artifact of this trainer is certified at adoption (spec 5.5, single-sourced):
     #: ``public`` = head-to-head floor + ADR-126 integrity gate; ``owner`` = CV-parity against the
     #: committed ``metrics.json`` + integrity gate (head-to-head diagnostic only); ``rebaseline`` = the
@@ -264,6 +267,7 @@ REGISTRY: dict[str, TrainerSpec] = {
         extras=(),
         base_args=("--n-trials", "50"),
         visibility_gated=True,  # ships public/sc_extended/full; --arms policy computed off-HF (ADR-123 Amd B)
+        ship_variant_option=True,  # --ship-variant forces the shipped arm (spec 4.8)
         # ADR-128: `--run-all --out` writes the bundle files directly (no xshot_occurrence_v1/ subdir); the
         # controller adds `--dataset` and `--arms-json` (the off-HF arm policy).
         builds=(
@@ -290,6 +294,7 @@ REGISTRY: dict[str, TrainerSpec] = {
         base_args=("--n-trials", "50"),
         probe=True,  # held-out TF-19 probe from a staged per-game probe dataset (ADR-123: --probe-data-dir, no pining)
         visibility_gated=True,  # ships public/sc_extended/full; --arms policy computed off-HF (ADR-123 Amd B)
+        ship_variant_option=True,  # --ship-variant forces the shipped arm (spec 4.8)
         # ADR-128: `--run-all --out` writes the bundle files directly (no xcross_attempt_v1/ subdir); the
         # controller adds `--dataset`, `--probe-dataset` and `--arms-json` (the off-HF arm policy).
         builds=(

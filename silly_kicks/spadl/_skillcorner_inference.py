@@ -352,7 +352,8 @@ def infer_restarts(pp: pd.DataFrame, *, match_metadata: dict | None = None) -> p
     - The team: ``_for`` is the marked possession's team, ``_against`` the other team; the "before" marker wins.
     - The start is a rule point (not measured): a corner at the flag on the side of ``a``'s end, a goal kick at the
       six-yard rule point, a throw-in at ``a``'s end x on its touchline, a free kick at ``a``'s end. When ``a``
-      carries the "after" marker of another restart kind, its end gives no place (NaN; the corner keeps its x).
+      carries the "after" marker of another restart kind, its end gives no place (NaN; the corner keeps its x); a
+      missing end of ``a`` gives no side (``start_y`` NaN).
     - The end is ``b``'s reception; an "after"-only restart ends at its start. The result is ``success`` when ``b`` is
       the restart team's; an "after"-only restart succeeds only on a goal of its team that follows it.
     - The time is ``b``'s reception less 0.02 s (``"placeholder"``), or less 0.03 s for an "after"-only restart
@@ -382,7 +383,8 @@ def infer_restarts(pp: pd.DataFrame, *, match_metadata: dict | None = None) -> p
         prior = _marker(g.after[a], _RESTART_KINDS) if a is not None else None
         place_known = a is not None and (prior is None or prior[0] == kind)
         end_xy = g.in_frame(a, g.x_end[a], g.y_end[a], team) if place_known and a is not None else (np.nan, np.nan)
-        side = (0.0 if end_xy[1] < width / 2 else width) if place_known else np.nan
+        # a missing end of a gives no side (NaN): `NaN < width / 2` is False and would pick the far side
+        side = (0.0 if end_xy[1] < width / 2 else width) if place_known and not np.isnan(end_xy[1]) else np.nan
         start = {
             "corner": (float(_CORNER_X), side),
             "goal_kick": (float(_RULE_POINT[0]), float(_RULE_POINT[1])),

@@ -107,7 +107,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true
-      - run: uv pip install -e ".[kloppy,xgboost,test]"
+      # statsbombpy at uv.lock's version (owner ruling 142): the open-data parity runs and isolation test skip at
+      # import without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
+      - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
       # Bulk suite, DURATION-SHARDED across parallel jobs. xdist `-n auto` was reverted: on the
       # 4-core/7GB CI runners it regressed py3.12 to a memory/JIT-pressure kill (4x heavy ML imports +
       # 4x numba compiles + the ghost-GK suite), the opposite of the 16-core local speedup. Sharding
@@ -197,7 +199,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true
-      - run: uv pip install -e ".[kloppy,xgboost,test]"
+      # statsbombpy at uv.lock's version (owner ruling 142): the open-data parity runs and isolation test skip at
+      # import without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
+      - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
       - run: pytest tests/ -m "slow and not e2e" --splits 6 --group ${{ matrix.slow-shard }} -p no:randomly --benchmark-skip --tb=short --durations=25
       # reconcile artifacts (proofs #2/#3): each slow-shard uploads its node-ID set; slow-shard 1 also
       # uploads the slow FULL set and the combined `not e2e` (incl slow) set for the conservation check.
@@ -321,7 +325,9 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true
-      - run: uv pip install -e ".[kloppy,xgboost,test]" "pandas==2.1.1" "numpy<2" "pyarrow<26"
+      # statsbombpy at uv.lock's version (owner ruling 142): the open-data parity runs and isolation test skip at
+      # import without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
+      - run: uv pip install -e ".[kloppy,xgboost,test]" "pandas==2.1.1" "numpy<2" "pyarrow<26" "statsbombpy==1.22.0"
       - name: The floor job tests the declared floor
         run: python -c "import pandas; assert pandas.__version__ == '2.1.1', pandas.__version__"
       - run: pytest tests/ -m "not e2e and not slow and not golden" --splits 6 --group ${{ matrix.floor-shard }} -p no:randomly --benchmark-skip --tb=short
