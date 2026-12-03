@@ -6,7 +6,9 @@ import pandas as pd
 import silly_kicks.atomic.spadl.config as atomicspadl
 import silly_kicks.spadl.config as stdspadl
 from silly_kicks.atomic.spadl.utils import _STANDARD_ENDPOINTS, _as_standard
+from silly_kicks.id_compat import canonical_id
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS
+from silly_kicks.spadl._goals import in_match_mask
 from silly_kicks.vaep.feature_framework import (
     Actions,
     Features,
@@ -335,7 +337,8 @@ def goalscore(gamestates: GameStates) -> Features:
     Features
         The number of goals scored by the team performing the last action of the
         game state ('goalscore_team'), by the opponent ('goalscore_opponent'),
-        and the goal difference between both teams ('goalscore_diff').
+        and the goal difference between both teams ('goalscore_diff'). A row with
+        no team has no side: its three values are missing (``Int64``; ruling 143).
 
     Examples
     --------
@@ -348,8 +351,9 @@ def goalscore(gamestates: GameStates) -> Features:
         # feats has 'goalscore_team', 'goalscore_opponent', 'goalscore_diff'.
     """
     actions = gamestates[0]
-    goals = actions.type_name == "goal"
-    owngoals = actions["type_name"].str.contains("owngoal")
+    in_match = in_match_mask(actions)  # a shoot-out atom (period 5) counts no goal (the owner, 2026-11-19)
+    goals = (actions.type_name == "goal") & in_match
+    owngoals = actions["type_name"].str.contains("owngoal") & in_match
     return _goalscore(actions, goals=goals, owngoals=owngoals)
 
 
@@ -413,10 +417,11 @@ def _atomic_xt_delta_map(a0: pd.DataFrame, model) -> dict[tuple, float]:
     # silly_kicks.spadl.config field dims. Correct because atomic SPADL shares the standard
     # 105x68 pitch frame (atomicspadl.field_length/width == spadl.config.field_length/width).
     deltas = model.rate(synth)  # ndarray len(move_idx); NaN for failed/NaN-coord rows
-    # int-cast the key parts: gamestates' shift() can upcast id columns int->float on slots
-    # a1/a2, so building/looking-up keys as ints keeps them comparable regardless of dtype.
+    # key parts: the canonical game id (7525, 7525.0 and "7525" key alike), the int period and action;
+    # gamestates' shift() can upcast id columns int->float on slots a1/a2, so the keys stay comparable.
     keys = [
-        (int(g), int(p), int(a)) for g, p, a in zip(sub["game_id"], sub["period_id"], sub["action_id"], strict=False)
+        (canonical_id(g), int(p), int(a))
+        for g, p, a in zip(sub["game_id"], sub["period_id"], sub["action_id"], strict=False)
     ]
     # dict() collapses duplicate keys (e.g. the all-zero dummy used by feature_column_names),
     # so this never raises on non-unique keys the way a reindex/merge would.
@@ -469,10 +474,10 @@ def xt_xfns(*, model=None) -> list[FeatureTransfomer]:
         delta_map = _atomic_xt_delta_map(a0, model)
         out = pd.DataFrame(index=a0.index)
         for i, slot in enumerate(states):
-            # int-cast to match the int keys built in _atomic_xt_delta_map (shift() may have
-            # upcast these id columns to float on slots a1/a2; boundary rows are filled, never NaN).
+            # the key parts of _atomic_xt_delta_map (shift() may have upcast these id columns to
+            # float on slots a1/a2; boundary rows are filled, never NaN).
             keys = [
-                (int(g), int(p), int(a))
+                (canonical_id(g), int(p), int(a))
                 for g, p, a in zip(slot["game_id"], slot["period_id"], slot["action_id"], strict=False)
             ]
             out[f"{col}_a{i}"] = pd.Series([delta_map.get(k, np.nan) for k in keys], index=slot.index)

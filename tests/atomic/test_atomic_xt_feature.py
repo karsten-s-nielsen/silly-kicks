@@ -278,3 +278,18 @@ def test_atomic_vaep_integration(sb_worldcup_data) -> None:
     # (e.g. a column-name drift or unexpected LTR mirror through compute_features that the
     # raw-transformer oracle wouldn't catch).
     assert np.isfinite(X["xt__singh_counts_a0"]).any()
+
+
+@pytest.mark.parametrize("game_id", ["J03WMX", "1"])
+def test_a_text_game_id_keys_like_its_int_spelling(fitted_xt, game_id: str) -> None:
+    """A6: the keys take the canonical game id, so a text game id gives the values of its int spelling."""
+    atomic = pd.DataFrame(
+        [
+            _atomic_row(0, acfg.actiontype_id["dribble"], 30.0, 34.0, 15.0, 0.0),
+            _atomic_row(1, acfg.actiontype_id["pass"], 45.0, 34.0, 20.0, 0.0),
+        ]
+    )
+    xfn = xt_xfns(model=fitted_xt)[0]
+    want = xfn(afs.gamestates(atomic, 2))
+    assert np.isfinite(want.to_numpy(dtype=float)).any()  # non-vacuous: a missed key reads NaN
+    pd.testing.assert_frame_equal(xfn(afs.gamestates(atomic.assign(game_id=game_id), 2)), want)

@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
+from silly_kicks.id_compat import _raw_ids
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl import utils as _spadl_utils  # a module, so its decorated helpers stay out of this namespace
 from silly_kicks.spadl.utils import (
@@ -407,9 +408,9 @@ def _compute_possessions(
     from silly_kicks.id_compat import _is_one_type, ids_equal
 
     n = len(sorted_actions)
-    game_id = sorted_actions["game_id"].to_numpy()
+    game_id = _raw_ids(sorted_actions["game_id"])
     period_id = sorted_actions["period_id"].to_numpy()
-    team_id = sorted_actions["team_id"].to_numpy()
+    team_id = _raw_ids(sorted_actions["team_id"])
     time_seconds = sorted_actions["time_seconds"].to_numpy()
     type_id = sorted_actions["type_id"].to_numpy()
 
@@ -432,7 +433,7 @@ def _compute_possessions(
 
     period_change_within_game = (~game_change) & (period_id != prev_period)
     gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
-    # A team spelled two ways (366 and "366") is one team (ADR-019). Where an id is missing, the raw compare decides.
+    # A team spelled two ways (366 and "366") is one team (ADR-019). A missing id reads as NaN and matches no team.
     # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
     one_type = _is_one_type(sorted_actions["team_id"])
     same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()
@@ -640,7 +641,7 @@ def _atomic_pass_succeeded(out: pd.DataFrame) -> np.ndarray:
     next_type = np.full(n, -1, dtype=type_id.dtype)
     next_type[:-1] = type_id[1:]
 
-    game_id = out["game_id"].to_numpy()
+    game_id = _raw_ids(out["game_id"])
     period_id = out["period_id"].to_numpy()
     next_game = np.full(n, -1, dtype=game_id.dtype)
     next_game[:-1] = game_id[1:]

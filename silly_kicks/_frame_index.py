@@ -43,16 +43,12 @@ class RowGroups:
         # phantom empty groups. Pinning True is deterministic across majors and byte-identical for the
         # current (non-categorical) keys. Defensive: ADR-103 introduced category frame columns.
         gb = df.groupby(list(self._by), sort=False, observed=True)
-        self._indices = {self._canon(k): v for k, v in gb.indices.items()}
-        # Collision guard: canonicalisation collapses 366/366.0/"366" -> "366", so a mixed-dtype
-        # key column would silently overwrite a group and lose its rows (the raw `df[df[k]==v]`
-        # rescan kept them separate). Refuse loud rather than lose rows.
-        if len(self._indices) != len(gb.indices):
-            raise ValueError(
-                f"group_rows: {len(gb.indices) - len(self._indices)} group key(s) collapsed under "
-                f"ADR-019 canonicalisation on columns {self._by} -- the key column mixes dtypes "
-                f"(e.g. int 366 and str '366'). Clean the key dtype before grouping."
-            )
+        self._indices: dict = {}
+        for k, v in gb.indices.items():
+            # One id spelled two ways is one id (ADR-019): its raw groups join, in row order.
+            ck = self._canon(k)
+            prev = self._indices.get(ck)
+            self._indices[ck] = v if prev is None else np.sort(np.concatenate([prev, v]))
 
     def _canon(self, key):
         if len(self._by) == 1:

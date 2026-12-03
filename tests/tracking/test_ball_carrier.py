@@ -523,6 +523,25 @@ class TestEdgeCases:
         assert g1["ball_carrier_player_id"] == 10
         assert g2["ball_carrier_player_id"] == 20
 
+    @pytest.mark.parametrize("missing", [None, np.nan])  # the frame stores a None as NaN; `ids` puts it back
+    @pytest.mark.parametrize("dtype", [None, object, "category", "nullable"])  # None: inferred, as in staged frames
+    @pytest.mark.parametrize("ten", ["10", 10], ids=["text", "number"])
+    def test_a_missing_player_id_takes_no_slot(self, ten, dtype, missing):
+        """A missing player id takes no slot in any spelling or type: a frame its row wins has no carrier (ADR-019)."""
+        from silly_kicks.tracking._ball_carrier import _pre_index_frames, infer_ball_carrier
+
+        dtype = {"10": "string", 10: "Int64"}[ten] if dtype == "nullable" else dtype
+        near, far = dict(tid=1, x=50.5, y=34.0), dict(tid=1, x=52.0, y=34.0)
+        f1 = _make_carrier_frame(frame_id=1, players=[{**near, "pid": missing}, {**far, "pid": ten}])
+        f2 = _make_carrier_frame(frame_id=2, players=[{**far, "pid": missing}, {**near, "pid": ten}])
+        frames = _concat_frames(f1, f2)
+        ids = [None if missing is None and pd.isna(v) else v for v in frames["player_id"].tolist()]
+        frames["player_id"] = pd.Series(ids, index=frames.index, dtype=dtype)
+        assert _pre_index_frames(frames)["slot_to_pid"] == [ten]  # the missing id takes no slot
+        out = infer_ball_carrier(frames)
+        assert out["ball_carrier_player_id"].isna().tolist() == [True, False]
+        assert out["ball_carrier_team_id"].isna().tolist() == [True, False]  # no slot, no team
+
 
 class TestReturnSchema:
     def test_output_columns(self):

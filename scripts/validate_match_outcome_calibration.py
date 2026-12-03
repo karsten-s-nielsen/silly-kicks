@@ -34,10 +34,9 @@ from silly_kicks.id_compat import ids_match
 from silly_kicks.match_outcome import MatchOutcomeParams, apply_dependence, goal_count_pmf
 from silly_kicks.match_outcome._collapse import collapse_team_xgs
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
 
 _SHOT_TYPE_IDS = [spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")]
-_SUCCESS = spadlconfig.result_id["success"]
-_OWNGOAL = spadlconfig.result_id["owngoal"]
 
 #: The four method configs the study scores side by side (the two orthogonal correction axes).
 CONFIGS: tuple[str, ...] = ("independent", "collapse", "dixon_coles", "both")
@@ -209,21 +208,21 @@ def _team_stats(actions: pd.DataFrame, xg_column: str, *, gap: float) -> dict | 
     if len(teams) != 2:
         return None
     ctx = spadl.add_possessions(actions, max_gap_seconds=gap)
-    succ, og, stats = {}, {}, {}
+    ctx = ctx.loc[in_match_mask(ctx)]  # the match rows only (no shoot-out row)
+    goals = match_goal_counts(actions)  # the library rule over the match rows
+    stats = {}
     for t in teams:
         tm = ids_match(ctx["team_id"], t).to_numpy()
         ta = ctx.iloc[tm]
         shots = ta[ta["type_id"].isin(_SHOT_TYPE_IDS)]
-        succ[t] = int((shots["result_id"] == _SUCCESS).sum())
-        og[t] = int((ta["result_id"] == _OWNGOAL).sum())
         stats[t] = {
             "indep": shots[xg_column].dropna().to_numpy(dtype="float64")
             if xg_column in shots.columns
             else np.array([]),
             "collapse": collapse_team_xgs(shots, xg_column=xg_column),
         }
-    for idx, t in enumerate(teams):
-        stats[t]["goals"] = succ[t] + og[teams[1 - idx]]  # own scored + opponent own goal
+    for t in teams:
+        stats[t]["goals"] = goals[t]
     return stats
 
 

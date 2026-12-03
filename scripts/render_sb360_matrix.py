@@ -124,8 +124,9 @@ def render() -> str:
         "",
         "## Summary",
         "",
-        f"{total} verdicts across {len(SB360_ENTRIES)} entry points, on three axes "
-        "(velocity; visibility with the keeper removed; visibility with an outfielder removed).",
+        f"{total} verdicts across {len(SB360_ENTRIES)} entry points, on four axes "
+        "(velocity; visibility with both keepers removed; visibility with an outfielder removed; "
+        "visibility with one keeper removed).",
         "",
         "| Adjudication | Count | Meaning |",
         "|---|---|---|",

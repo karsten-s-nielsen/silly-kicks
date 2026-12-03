@@ -5,6 +5,63 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — one goal rule; one id spelled two ways is one id; the id gate (PR-S216)
+
+> **The `goalscore` notice:** the `goalscore` feature changes in a match with an own goal, a shoot-out or a row with no
+> team (World Cup 2018 fixture: 12,043 standard rows in 15 of 64 matches; 54 atomic rows in 4 matches, all in period 5).
+> Fit a VAEP model again if it uses `goalscore`. The VAEP formula's values do not change on the measured corpora.
+>
+> **The ghost notice:** a ghost-GK or ghost-outfield artifact fitted with silly-kicks 4.149.0 or earlier refuses to
+> load. Fit it again, or pass `legacy_override=True` (it loads with a warning). The bundled models are refit.
+
+### Added
+
+- **One goal rule** (ADR-138): `silly_kicks.spadl._goals` (`goal_mask`, `owngoal_mask`, `in_match_mask`,
+  `SHOOTOUT_PERIOD`, `match_goal_counts`, `scoring_team_keys`). Every reader and script uses it; a gate fails a
+  private copy.
+- **The id gate** (`tests/id_gate/`, ADR-019): every public callable that takes a table runs under 19 id variants.
+- **The refit acceptance blocks** (ADR-101, ADR-097): `WIN_PROBABILITY_TRAINING.model_goals_per_match`,
+  `acceptance_gates` and `expected_goals_tol`; the match-outcome trainer writes its gates and their detail; the
+  ghost-outfield trainer gates its error within 5 % of the shipped model's, overall and per provider.
+- **`REVISION_CONTRACT_KEYS` and `PredatesDeclaredConstantWarning`** (ADR-050 amendment, ADR-138): the ghost-GK and
+  ghost-outfield contracts declare `match_context_revision`; `tests/tracking/test_match_context_revision_gate.py`
+  pins the lookups' outputs per revision.
+
+### Changed
+
+- **The ELASTIC end frames** (ADR-093): the solve holds no goal event (owner ruling 139). After the solve, a ball-out or
+  goal termination ends at the ball's first leaving frame in its window (confidence 1.0, error NaN), else it has no end
+  frame. `align_events_to_frames` drops 8 rows on the 7 IDSSE matches (an action with no start frame whose only value
+  was such an end frame); `add_elastic_sync` keeps those rows, with NaN.
+- **`convert_to_atomic` keeps each id's dtype; a missing team or game id matches no other id**: a missing or non-number
+  game id raised (int64 cast), a `category` team or player id raised, and pandas 3 wrote a missing `str` id as `'nan'`.
+- **The match-context lookups** (ADR-138 item 9): ghost-GK, ghost-outfield and the causal census read the score and
+  the phase per period, by the goal rule. xCross keeps its trained lookup until its own refit.
+- **The win-probability, match-outcome, ghost-GK and ghost-outfield models are refit** in this release (a second
+  commit): the first two on the goal rule, the ghost models on the lookups and the data they were fitted on.
+- **The SB360 behaviour matrix** is rendered again from its registry: sb360-fixture-3, 788 verdicts, four axes.
+
+### Fixed
+
+- **One id spelled two ways is one id** (ADR-019): `group_rows` joins the raw groups (it raised), the VAEP `gamestates`
+  finds a game boundary by the canonical key, and the VAEP formula (standard and atomic) keys the team by `_id_keys`.
+- **`string` and missing ids** (ADR-019): `add_gk_role` and `add_gk_distribution_metrics` raised on `string` player or
+  game ids; these, `add_pre_shot_gk_context` and `add_possessions` on `pd.NA`; `infer_ball_carrier` and its callers on a
+  missing player id (a NaN beside numbers ran). A missing id now matches no other id (`gk_role`, `gk_pass_length_m`,
+  `gk_pass_length_class`, `gk_was_engaged`, `defending_gk_player_id`, `gk_actions_in_possession` and `possession_id`
+  change where two None ids met) and takes no carrier slot (no team on a frame that its row wins; no incumbent bonus).
+- **`link_actions_to_frames`** keeps a missing action id missing; **`link_actions_to_frames_elastic`** returns on an
+  action with no player (owner ruling 140; both raised).
+- **An own goal on any type counts** in every reader (ADR-018), and **a shoot-out row is no match row** for the score,
+  the game state, `goalscore`, the match outcome and the win-probability fit and state.
+- **Gradient Sports shoot-outs** are period 5 when converted, with no position where the feed repeats the END row's
+  (ADR-138); the staged `tc3` keeps period 4. `to_spadl_ltr` turns period-5 rows by role on both mirror paths.
+- **Missing ids** (owner rulings 134, 135, 143, 144): a goal on a row with no team counts for no team; a row with no
+  team has no side (its game state and `goalscore` values are missing); a row with no period is out of the match.
+- **The shot rules of defensive credit** apply to shots only (a successful pass fired the on-target rule).
+- **`ids_match` on pandas below 2.2.3** no longer raises on the text ids of a frozen pitch-control surface.
+- **The win-probability expected goals** (ADR-101): the chain steps forward; each match runs at its own length.
+
 ## [4.149.0] — 2026-11-30 — six trainers read a public training record; a team or a game spelled two ways is one (PR-S215)
 
 > **Why a minor release:** new public names (four training records, four `TwoArmTraining` members), a new call shape for

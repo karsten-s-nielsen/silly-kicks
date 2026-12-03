@@ -59,8 +59,8 @@ def _pre_index_frames(
     ball_rows = frames[ball_mask]
     player_rows = frames[~ball_mask & frames["x"].notna()]
 
-    # Player/team ID ↔ slot mappings (sorted for deterministic tiebreak)
-    unique_pids = sorted(player_rows["player_id"].unique())
+    # Player/team ID ↔ slot mappings (sorted for deterministic tiebreak; a missing id of any spelling takes no slot)
+    unique_pids = sorted(p for p in player_rows["player_id"].unique() if not pd.isna(p))
     pid_to_slot = {pid: i for i, pid in enumerate(unique_pids)}
     slot_to_pid = list(unique_pids)
 
@@ -139,9 +139,9 @@ def _pre_index_frames(
     else:
         pvx[f_idx, slot] = 0.0
         pvy[f_idx, slot] = 0.0
-    # The slot id of each ROW's own id object, by `dict.get` (never a lookup per unique value): a float NaN id is
-    # never found, and an object NaN is found only when it IS the key object -- so the id of every row keeps the
-    # result the per-player loop gave it. `-1` marks an empty slot AND an id that is not found.
+    # The slot id of each ROW's id, by `dict.get` (never a lookup per unique value). A missing id of any spelling
+    # is not a key: the sort above leaves it out, so a missing id is never found, whatever object holds it.
+    # `-1` marks an empty slot AND an id that is not found.
     pids = placed["player_id"].to_numpy()[order]
     player_slot_arr[f_idx, slot] = np.fromiter((pid_to_slot.get(p, -1) for p in pids), dtype=np.int64, count=len(pids))
 

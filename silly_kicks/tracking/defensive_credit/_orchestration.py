@@ -8,6 +8,7 @@ import pandas as pd
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import ids_differ
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask
 from silly_kicks.spadl.utils import _chronological_order
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
 from silly_kicks.tracking._link_identity import (
@@ -46,7 +47,6 @@ _LONG_COLUMNS: dict[str, str] = {
 }
 
 _SHOT_TYPE = spadlconfig.actiontype_id["shot"]
-_GOAL_RESULT = spadlconfig.result_id["success"]
 
 
 def _ensure_on_target(
@@ -71,9 +71,9 @@ def _ensure_on_target(
             else pd.Series(pd.NA, index=act.index)
         )
         base = pd.array(col, dtype="boolean")  # type: ignore[reportCallIssue, reportArgumentType]
-    is_shot = (act["type_id"] == _SHOT_TYPE).to_numpy()
-    is_goal = ((act["type_id"] == _SHOT_TYPE) & (act["result_id"] == _GOAL_RESULT)).to_numpy()
-    base[~is_shot] = pd.NA  # only meaningful for shots
+    is_open_play_shot = act["type_id"].eq(_SHOT_TYPE).to_numpy()  # the reference narrowing: open-play shots only
+    is_goal = goal_mask(act).to_numpy(dtype=bool) & is_open_play_shot
+    base[~is_open_play_shot] = pd.NA  # only meaningful for shots
     base[is_goal] = True  # a scored shot is on-target
     act["_on_target"] = base
     return act

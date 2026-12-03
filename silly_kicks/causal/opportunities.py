@@ -32,6 +32,7 @@ import pandas as pd
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
+from silly_kicks.spadl._goals import _SHOT_TYPE_NAMES
 from silly_kicks.tracking._ball_carrier import derive_team_in_possession, infer_ball_carrier
 from silly_kicks.tracking._gk_resolve import resolve_defended_goals
 from silly_kicks.tracking._xcross_attempt import (
@@ -96,12 +97,12 @@ def xcross_config(model_metadata: dict) -> OpportunityConfig:
     >>> cfg = xcross_config({"cross_types": ["cross"]})
     >>> cfg.treatment_type_names
     ('cross',)
-    >>> cfg.extractor, cfg.domain, cfg.outcome_window_anchor_inclusive
-    ('xcross', 'wide_area', False)
+    >>> cfg.extractor, cfg.domain, cfg.outcome_window_anchor_inclusive, cfg.outcome_type_names
+    ('xcross', 'wide_area', False, ('shot', 'shot_freekick', 'shot_penalty'))
     """
     return OpportunityConfig(
         treatment_type_names=tuple(model_metadata.get("cross_types", ("cross",))),
-        outcome_type_names=("shot", "shot_freekick", "shot_penalty"),
+        outcome_type_names=tuple(sorted(_SHOT_TYPE_NAMES)),
     )
 
 
@@ -118,8 +119,8 @@ def shot_arm_config(model_metadata: dict) -> OpportunityConfig:
     >>> cfg = shot_arm_config({})
     >>> cfg.treatment_type_names
     ('shot', 'shot_freekick', 'shot_penalty')
-    >>> cfg.extractor, cfg.domain, cfg.outcome_window_anchor_inclusive
-    ('xs', 'attacking_third', True)
+    >>> cfg.extractor, cfg.domain, cfg.outcome_window_anchor_inclusive, cfg.outcome_type_names
+    ('xs', 'attacking_third', True, ('shot', 'shot_freekick', 'shot_penalty'))
     """
     # Outcome (P1 re-registration): ANCHOR-INCLUSIVE success window -- ts >= anchor,
     # result_id == success, 6 s. Y = the anchor shot's own goal OR a rebound goal for
@@ -130,7 +131,7 @@ def shot_arm_config(model_metadata: dict) -> OpportunityConfig:
     # np.isclose time-scan concern (the window catches the anchor action).
     return OpportunityConfig(
         treatment_type_names=("shot", "shot_freekick", "shot_penalty"),
-        outcome_type_names=("shot", "shot_freekick", "shot_penalty"),
+        outcome_type_names=tuple(sorted(_SHOT_TYPE_NAMES)),
         outcome_result_ids=(_spc.result_id["success"],),
         outcome_window_seconds=OUTCOME_WINDOW_SECONDS,
         outcome_window_anchor_inclusive=True,  # NEW config field: (ts >= anchor) vs legacy (ts > anchor)
@@ -188,7 +189,7 @@ def layer2_config(model_metadata: dict) -> OpportunityConfig:
         treatment_type_names=(),  # unused: the covariate axis supersedes it
         treatment_covariate="gk_depth_x",
         treatment_threshold_m=16.5,
-        outcome_type_names=("shot", "shot_freekick", "shot_penalty"),
+        outcome_type_names=tuple(sorted(_SHOT_TYPE_NAMES)),
         outcome_result_ids=None,
         outcome_window_anchor_inclusive=True,
         outcome_max_distance_m=16.5,
@@ -334,8 +335,8 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
     defending = [d for d in non_ball["team_id"].dropna().unique() if not same_id(d, team)]
     sd = np.nan
     if score_fn is not None:
-        # R2-L1: _build_score_lookup returns a _zero callback when no goals -> raw is never None/NaN.
-        raw = score_fn(gid, sp["entry_time"])  # home - away
+        # R2-L1: _build_score_lookup scores 0.0 for a game with no goal rows -> raw is never None/NaN.
+        raw = score_fn(gid, int(per), sp["entry_time"])  # home - away; the spell's period
         sd = float(raw) if same_id(team, home_team_id) else -float(raw)
     feats = _extract_row(cfg, grp, gk_team_id=defending[0], goal_x=goal_x, carrier_pid=carrier_pid, sd=sd)
     row = {c: float(feats[c]) for c in list(cfg.confounders) + list(cfg.gk_block)}

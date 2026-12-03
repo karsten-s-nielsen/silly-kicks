@@ -126,22 +126,13 @@ def _fold_frame(bundle: dict) -> np.ndarray:
 
 # --- per-trainer scorers (pure; score committed + fresh on the SAME injected eval bundle) ----------
 def _final_winner(actions: pd.DataFrame) -> dict:
-    """Per game: the team that won (more goals), or None on a draw. Goals = scored shots + own goals to opp."""
-    import silly_kicks.spadl.config as spadlconfig
+    """Per game: the team that won (more goals), or None on a draw: the library rule over the match rows, so
+    a match decided on penalties is a draw."""
+    from silly_kicks.spadl._goals import match_goal_counts
 
-    shot_ids = {spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")}
-    succ, owngoal = spadlconfig.result_id["success"], spadlconfig.result_id["owngoal"]
     winner: dict = {}
     for gid, grp in actions.groupby(actions["game_id"].astype(str), sort=False):
-        teams = list(pd.unique(grp["team_id"].dropna()))
-        goals = dict.fromkeys(teams, 0)
-        scored = grp["type_id"].isin(shot_ids) & (grp["result_id"] == succ)
-        for t in grp.loc[scored, "team_id"]:
-            goals[t] = goals.get(t, 0) + 1
-        for t in grp.loc[grp["result_id"] == owngoal, "team_id"]:
-            opp = [x for x in teams if x != t]
-            if opp:
-                goals[opp[0]] = goals.get(opp[0], 0) + 1
+        goals = match_goal_counts(grp)
         if goals:
             mx = max(goals.values())
             top = [t for t, v in goals.items() if v == mx]
@@ -520,32 +511,42 @@ def _public_eval_xsuccess() -> dict:  # pragma: no cover - needs statsbombpy + s
     return {"actions": acts, "y": (acts["result_id"] == spadlconfig.result_id["success"]).to_numpy(dtype=float)}
 
 
+def _match_outcome_eval_row(actions: pd.DataFrame, home) -> tuple | None:
+    """One open match's ``(home goal pmf, away goal pmf, home_win)`` from its match rows: the summed xG of
+    each team over the match rows (no shoot-out shot) and the realized result by the library rule (a match decided
+    on penalties is no home win). ``None`` when the match has no xG or no second team."""
+    from scipy.stats import poisson
+
+    from silly_kicks.id_compat import ids_match, same_id
+    from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
+
+    teams = [t for t in pd.unique(actions["team_id"].dropna())]
+    away = next((t for t in teams if not same_id(t, home)), None)
+    if away is None or "xg" not in actions.columns:
+        return None
+    rows = actions.loc[in_match_mask(actions)]
+    home_xg = float(rows.loc[ids_match(rows["team_id"], home).to_numpy(), "xg"].sum())
+    away_xg = float(rows.loc[ids_match(rows["team_id"], away).to_numpy(), "xg"].sum())
+    goals = match_goal_counts(actions)
+    home_key = next((t for t in goals if same_id(t, home)), home)
+    home_win = 1.0 if goals.get(home_key, 0) > goals.get(away, 0) else 0.0
+    k = np.arange(16)
+    return poisson.pmf(k, max(home_xg, 0.05)), poisson.pmf(k, max(away_xg, 0.05)), home_win
+
+
 def _public_eval_match_outcome() -> dict:  # pragma: no cover - needs statsbombpy + scripts/ (DGX/P1)
     """Per open match: home/away expected goals (summed per-shot xg) -> Poisson goal pmfs + the realized
     home-win outcome. The scorer applies the fitted Dixon-Coles rho to the pmf pair."""
-    from scipy.stats import poisson
 
     import scripts._sb_open_data as sbod
-    import silly_kicks.spadl.config as spadlconfig
-    from silly_kicks.id_compat import same_id
 
     refs, load = sbod.open_data_source([(43, 106)], max_matches=8, cache_dir=None)
-    shot_ids = {spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")}
-    succ = spadlconfig.result_id["success"]
-    k = np.arange(16)
     matches = []
     for ref in refs:
         _provider, _mid, actions, _frames, home, *_ = load(ref)
-        teams = [t for t in pd.unique(actions["team_id"].dropna())]
-        away = next((t for t in teams if not same_id(t, home)), None)
-        if away is None or "xg" not in actions.columns:
-            continue
-        xg = actions.groupby("team_id")["xg"].sum()
-        home_xg, away_xg = float(xg.get(home, 0.0) or 0.0), float(xg.get(away, 0.0) or 0.0)
-        scored = actions[actions["type_id"].isin(shot_ids) & (actions["result_id"] == succ)]
-        goals = scored.groupby("team_id").size()
-        home_win = 1.0 if int(goals.get(home, 0)) > int(goals.get(away, 0)) else 0.0
-        matches.append((poisson.pmf(k, max(home_xg, 0.05)), poisson.pmf(k, max(away_xg, 0.05)), home_win))
+        row = _match_outcome_eval_row(actions, home)
+        if row is not None:
+            matches.append(row)
     if not matches:
         raise EvalDataUnavailableError("match_outcome: no scoreable matches (need xg + two teams)")
     return {"matches": matches}

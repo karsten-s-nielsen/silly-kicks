@@ -179,6 +179,12 @@ def _id_keys(ids: pd.Series) -> pd.Series:
     return ids if _is_one_type(ids) else canonical_id_series(ids)
 
 
+def _raw_ids(s: pd.Series) -> np.ndarray:
+    """An id column as an array a raw compare can hold: a missing id of any spelling (None, NaN or pd.NA, which
+    ``to_numpy()`` keeps in an object or a string column) becomes NaN; a column with no missing id is read as it is."""
+    return s.to_numpy(na_value=np.nan) if s.hasnans else s.to_numpy()
+
+
 def _directly_comparable(a_dtype, b_dtype) -> bool:
     """DTYPE-ONLY comparability: same numpy kind (Int64 nullable and int64 both report
     'i'), OR both object.
@@ -453,7 +459,10 @@ def ids_match(series, scalar) -> pd.Series:
     # numeric on either side falls through to the canonical path below.
     scal_s = pd.Series([scalar])
     if _raw_comparable(s, scal_s):
-        return _as_bool(s == scalar)
+        try:
+            return _as_bool(s == scalar)
+        except ValueError:  # pandas < 2.2.3 raises on a read-only object buffer (a frozen surface's ids)
+            return _as_bool(s.copy() == scalar)
     return _as_bool(canonical_id_series(s) == key)
 
 

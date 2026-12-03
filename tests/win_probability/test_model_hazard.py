@@ -42,3 +42,23 @@ def test_kickoff_anchor_home_advantage_sign():
     wh, _, _ = m.predict_outcome(score_diff=0, minutes_remaining=90.0, base_strength=0.0, home=True, man_advantage=0)
     wa, _, _ = m.predict_outcome(score_diff=0, minutes_remaining=90.0, base_strength=0.0, home=False, man_advantage=0)
     assert wh > wa
+
+
+def test_the_hazard_grid_is_the_scalar_hazard_case_by_case():
+    """A3 (cycle 6): ``_hazard_grid`` evaluates the serve path's scalar ``_hazard`` on a grid of states (row ``i`` for
+    ``minutes_remaining[i]``, column ``j`` for ``score_diffs[j]``), so the one feature order is pinned."""
+    m = _inject(WinProbabilityModel(params=WinProbabilityParams.default()), [0.3, -0.005, 0.2, 0.5, 0.1], -3.0)
+    diffs, minutes = np.arange(-3, 4), np.array([90.0, 45.5, 1.0])
+    for home in (True, False):
+        for adv in (-1, 0, 1):
+            grid = m._hazard_grid(diffs, minutes, base_strength=0.4, home=home, man_advantage=adv)
+            want = [
+                [
+                    m._hazard(
+                        score_diff=int(d), minutes_remaining=float(t), base_strength=0.4, home=home, man_advantage=adv
+                    )
+                    for d in diffs
+                ]
+                for t in minutes
+            ]
+            np.testing.assert_allclose(grid, want, rtol=1e-15, atol=0.0)

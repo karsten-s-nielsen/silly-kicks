@@ -179,3 +179,20 @@ def test_empty_actions_returns_typed_empty():
     assert len(ptr) == 0
     assert report.n_actions_in == 0
     assert np.isnan(report.tolerance_seconds)
+
+
+def test_an_action_with_no_player_gets_no_candidate_frame():
+    """Owner ruling 140 (refit 4.144.0): an action with no player (a ``<NA>`` ``player_id``: Gradient Sports rows,
+    the SkillCorner restart rows) counts no candidate frame, and the call returns a pointer for every action."""
+    frames, actions = _alignable()
+    no_player = actions.iloc[[2]].assign(action_id=3, time_seconds=2.4)
+    no_player["player_id"] = pd.Series([pd.NA], index=no_player.index, dtype="object")
+    actions = pd.concat([actions, no_player], ignore_index=True)
+    assert actions["player_id"].isna().sum() == 1  # the planted row
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the low-coverage warning is not the subject here
+        ptr, _ = link_actions_to_frames_elastic(actions, frames)
+    assert list(ptr["action_id"]) == [0, 1, 2, 3]
+    counts = ptr["n_candidate_frames"].tolist()
+    assert counts[3] == 0
+    assert any(n > 0 for n in counts[:3])  # non-vacuous: the actions with a player count candidates

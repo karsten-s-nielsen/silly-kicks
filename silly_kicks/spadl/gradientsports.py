@@ -75,6 +75,7 @@ import pandas as pd
 from silly_kicks.tracking import direction
 
 from . import config as spadlconfig
+from ._goals import SHOOTOUT_PERIOD
 from .base import _derive_end_coordinates, _native_cross_flag, classify_deliveries, sort_actions_chronologically
 from .orientation import PER_PERIOD_ABSOLUTE, to_spadl_ltr, validate_input_convention
 from .schema import GRADIENTSPORTS_SPADL_COLUMNS, ConversionReport
@@ -365,14 +366,27 @@ def _resolve_team_ids(events: pd.DataFrame) -> pd.arrays.IntegerArray:
 
 #: The kickoff game event of each period, whose ``start_time`` anchors that period's clock (ADR-133).
 _KICKOFF_GAME_EVENT = {1: "FIRSTKICKOFF", 2: "SECONDKICKOFF", 3: "THIRDKICKOFF", 4: "FOURTHKICKOFF"}
-#: The penalty-shootout period. It has no kickoff, so a caller that splits it out anchors it at its first event.
-_SHOOTOUT_PERIOD = 5
+
+
+def _split_shootout(events: pd.DataFrame) -> pd.DataFrame:
+    """A shoot-out as ``SHOOTOUT_PERIOD`` (ADR-138): the feed keeps its rows in the last period, after the period's
+    END game event. It tracks no further and repeats the END row's ball position on them: that is no position."""
+    period = events["period_id"]
+    end = events[period.eq(period.max()) & events["game_event_type"].eq("END")]
+    after = period.eq(period.max()) & events["start_time"].gt(end["start_time"].max())
+    if not after.any():
+        return events
+    pos = ["ball_x", "ball_y"]
+    frozen = after & events[pos].eq(end[pos].iloc[end["start_time"].to_numpy().argmax()]).all(axis=1)
+    out = events.assign(period_id=period.mask(after, SHOOTOUT_PERIOD))
+    out.loc[frozen, pos] = np.nan
+    return out
 
 
 def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
     """Per period, the video time its clock counts from (ADR-133).
 
-    Periods 1-4: the ``start_time`` of the period's kickoff game event. Period 5 (a caller's split-out shootout):
+    Periods 1-4: the ``start_time`` of the period's kickoff game event. Period 5 (the shoot-out, ``_split_shootout``):
     the first ``start_time`` of its rows. Read on the full input, before the exclusion filter drops the kickoffs.
     """
     ge = events["game_event_type"].fillna("").to_numpy()
@@ -383,9 +397,9 @@ def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
         hit = (period == p) & (ge == kickoff) & np.isfinite(start)
         if hit.any():
             anchors[p] = float(start[hit].min())
-    shootout = (period == _SHOOTOUT_PERIOD) & np.isfinite(start)
+    shootout = (period == SHOOTOUT_PERIOD) & np.isfinite(start)
     if shootout.any():
-        anchors[_SHOOTOUT_PERIOD] = float(start[shootout].min())
+        anchors[SHOOTOUT_PERIOD] = float(start[shootout].min())
     return anchors
 
 
@@ -506,6 +520,8 @@ def convert_to_actions(
             is_shot_col="_sk_is_shot",
             x_max=spadlconfig.field_length,
         )
+
+    events = _split_shootout(events)
 
     # ------------------------------------------------------------------
     # Per-period direction lookup (ET fallback validation)

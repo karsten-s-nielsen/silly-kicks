@@ -21,6 +21,7 @@ from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS, COORD_WINDOW
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
 from silly_kicks.id_compat import canonical_id, same_id
+from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.tracking._provider_visibility import dead_ball_observed
 from silly_kicks.tracking.utils import remap_links, resolve_link_positions
 
@@ -487,7 +488,6 @@ def _ball_state_intervals(frames: pd.DataFrame, max_stoppage_s: float) -> dict[t
 
 def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> dict[tuple[object, object], np.ndarray]:
     types = spadlconfig.actiontypes
-    results = spadlconfig.results
     out: dict[tuple[object, object], np.ndarray] = {}
     from silly_kicks.spadl.base import sort_actions_chronologically
 
@@ -497,13 +497,12 @@ def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> dict[tuple
         grp = sort_actions_chronologically(grp, tiebreak=("action_id",)).reset_index(drop=True)
         t = grp["time_seconds"].to_numpy(dtype=np.float64)
         name = [types[_i(x)] for x in grp["type_id"]]
-        res = [results[_i(x)] for x in grp["result_id"]]
+        scored = (goal_mask(grp) | owngoal_mask(grp)).to_numpy(dtype=bool)
         raw: list[tuple[float, float]] = []
         for i in range(len(grp)):
             if name[i] in RESTART_TYPES and i > 0:
                 raw.append((float(t[i - 1]), float(t[i])))
-            is_goal = (name[i] in SHOT_TYPES and res[i] == "success") or res[i] == "owngoal"
-            if is_goal and i + 1 < len(grp):
+            if scored[i] and i + 1 < len(grp):
                 raw.append((float(t[i]), float(t[i + 1])))
         kept = _runs_longer_than(raw, max_stoppage_s)
         if len(kept):

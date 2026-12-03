@@ -21,6 +21,7 @@ from silly_kicks.coordination._windows import (
     validate_windows,
 )
 from tests.coordination._fixtures import make_coordination_actions, make_coordination_match
+from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 
 def _action(game, period, aid, t, team, name, result="success"):
@@ -402,3 +403,20 @@ def test_phase_assignment_rank_rule():
     assert list(phase_assignment(10, 3)) == [1, 1, 1, 2, 2, 2, 3, 3, 3, 3]
     assert list(phase_assignment(2, 3)) == [2, 3]
     assert phase_assignment(5, 3)[0] == 1  # the first sample is always assigned
+
+
+def test_coordination_event_windows_use_goal_mask(monkeypatch):
+    # the event windows read the library goal rule (spadl/_goals.py); an own goal on a bad touch opens a goal
+    # interval, and a local copy that differs on it would not (the probe proves the module reads the shared rule)
+    from silly_kicks.coordination import _windows
+
+    acts = pd.DataFrame(
+        {
+            "game_id": 1, "period_id": 1, "action_id": [0, 1], "time_seconds": [10.0, 70.0], "team_id": [1, 2],
+            "type_id": [spadlconfig.actiontype_id["bad_touch"], spadlconfig.actiontype_id["pass"]],
+            "result_id": [spadlconfig.result_id["owngoal"], spadlconfig.result_id["success"]],
+        }
+    )  # fmt: skip
+    assert _windows._event_intervals(acts, 0.0)[(1, 1)].tolist() == [[10.0, 70.0]]
+    monkeypatch.setattr(_windows, "owngoal_mask", _probe_ignoring_bad_touch(_windows.owngoal_mask))
+    assert (1, 1) not in _windows._event_intervals(acts, 0.0)

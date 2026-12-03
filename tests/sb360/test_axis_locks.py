@@ -33,7 +33,7 @@ _AXES = [
 @pytest.mark.parametrize(("axis", "roster"), _AXES)
 @pytest.mark.parametrize("name", sorted(SB360_ENTRIES))
 def test_observations_match_the_registry(name, axis, roster):
-    entry = SB360_ENTRIES[name]
+    entry, variant = SB360_ENTRIES[name], F.ENTRY_VARIANTS.get(name)
     observed = run_axis(entry, axis=axis, roster=roster)
     recorded = entry.velocity if axis == "velocity" else entry.visibility[roster]
     for col, got in observed.items():
@@ -41,7 +41,7 @@ def test_observations_match_the_registry(name, axis, roster):
         expected = recorded[col].observation
         assert got.observation == expected, (
             f"{name}.{col} ({axis}/{roster}): observed {got.observation!r}, registry says "
-            f"{expected!r}. Fixture {F.FIXTURE_VERSION}. If the FIXTURE changed, bump "
+            f"{expected!r}. Fixture {F.FIXTURE_VERSION}, variant {variant}. If the FIXTURE changed, bump "
             f"FIXTURE_VERSION and re-record; if the LIBRARY changed, re-adjudicate. "
             f"Row classes: {got.counts}."
         )
@@ -50,12 +50,12 @@ def test_observations_match_the_registry(name, axis, roster):
 @pytest.mark.slow
 @pytest.mark.parametrize("name", sorted(SB360_ENTRIES))
 def test_applicability_class_matches_the_registry(name):
-    entry = SB360_ENTRIES[name]
+    entry, variant = SB360_ENTRIES[name], F.ENTRY_VARIANTS.get(name)
     for col, expected in entry.applicability.items():
         got, deltas = derive_applicability(entry, col)
         assert got == expected, (
             f"{name}.{col}: probes derived {got!r}, registry says {expected!r}. "
-            f"Measured deltas: {deltas}. Fixture {F.FIXTURE_VERSION}."
+            f"Measured deltas: {deltas}. Fixture {F.FIXTURE_VERSION}, variant {variant}."
         )
         # A zero-delta `no_support` is indistinguishable from a probe that never ran. Any OTHER
         # class is a positive claim and must be backed by measurable movement.
@@ -63,7 +63,7 @@ def test_applicability_class_matches_the_registry(name):
             probe = "extreme" if expected == "support_data_defined" else "near"
             assert deltas[probe] > 0.0, (
                 f"{name}.{col}: class {expected!r} recorded but the {probe} probe moved "
-                f"nothing ({deltas}). The classification would be vacuous."
+                f"nothing ({deltas}; variant {variant}). The classification would be vacuous."
             )
 
 

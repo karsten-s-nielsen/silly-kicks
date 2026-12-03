@@ -181,6 +181,14 @@ class TestDefendingGkIdentification:
         assert bool(shot["gk_was_engaged"]) is False
         assert pd.isna(shot["defending_gk_player_id"])
 
+    @pytest.mark.parametrize(("col", "row", "engaged"), [("game_id", 2, False), ("player_id", 1, True)])
+    def test_pd_na_in_an_object_id_column_matches_nothing(self, col, row, engaged):
+        """A missing id as ``pd.NA`` in an object column matches nothing, as NaN does (ADR-019)."""
+        rows = [_make_gk_action(action_id=0, keeper_action="keeper_save"), _make_pass_action(action_id=1)]
+        actions = _df([*rows, _make_shot_action(action_id=2)]).astype({col: object})
+        actions.loc[row, col] = pd.NA
+        assert add_pre_shot_gk_context(actions)["gk_was_engaged"].tolist() == [False, False, engaged]
+
 
 # ---------------------------------------------------------------------------
 # Lookback bounds (Q3.2) — smaller of lookback_actions / lookback_seconds wins
