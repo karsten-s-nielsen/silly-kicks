@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 #: The rule set of this module; recorded in a trained model's metadata and ``metrics.json``.
 STOPPAGE_RULE_VERSION = 1
@@ -48,7 +49,6 @@ _RESTART_TYPES = (
     "shot_penalty",
     "shot_freekick",
 )
-_SHOT_TYPES = ("shot", "shot_penalty", "shot_freekick")
 
 
 @dataclass(frozen=True)
@@ -128,18 +128,12 @@ def event_stoppage_spans(actions: pd.DataFrame) -> StoppageSpans:
     a = actions.sort_values(["period_id", "time_seconds"], kind="mergesort")
     per = a["period_id"].to_numpy()
     t = a["time_seconds"].to_numpy(dtype="float64")
-    type_id, result_id = a["type_id"].to_numpy(), a["result_id"].to_numpy()
+    type_id = a["type_id"].to_numpy()
     same_prev = np.r_[False, per[1:] == per[:-1]]
     same_next = np.r_[per[:-1] == per[1:], False]
     t_prev, t_next = np.r_[np.nan, t[:-1]], np.r_[t[1:], np.nan]
     restart = np.isin(type_id, [spadlconfig.actiontype_id[n] for n in _RESTART_TYPES]) & same_prev
-    goal = (
-        (
-            np.isin(type_id, [spadlconfig.actiontype_id[n] for n in _SHOT_TYPES])
-            & (result_id == spadlconfig.result_id["success"])
-        )
-        | (result_id == spadlconfig.result_id["owngoal"])
-    ) & same_next
+    goal = (goal_mask(a).to_numpy(dtype=bool) | owngoal_mask(a).to_numpy(dtype=bool)) & same_next  # the library rule
     spans = (
         pd.concat(
             [

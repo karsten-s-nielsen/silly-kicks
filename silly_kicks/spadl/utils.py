@@ -10,7 +10,9 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
+from silly_kicks.id_compat import _id_keys, _raw_ids
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
 from . import config as spadlconfig
 from .schema import SPADL_COLUMNS
@@ -235,10 +237,10 @@ def add_gk_role(
     # ADR-068: everything derived from the CURRENT (un-shifted) columns is invariant across k, so
     # hoist it out of the lookback loop -- most importantly the ADR-019 `ids_isin` content-probe,
     # which is the loop's dominant cost and was recomputed on every one of the K iterations.
-    cur_player_arr = player_id.to_numpy()
-    cur_game_arr = game_id.to_numpy()
+    cur_player_arr = _raw_ids(player_id)
+    cur_game_arr = _raw_ids(game_id)
     if goalkeeper_ids is not None:
-        cur_team_arr = team_id.to_numpy()
+        cur_team_arr = _raw_ids(team_id)
         # Rule (a) — known-GK match: caller declared a GK player_id set. Routed through the ADR-019
         # seam: a raw `.isin` compares by value, so a caller's {"1"} set against an int64 player_id
         # column (or the reverse) matches NOTHING and the declaration is silently discarded.
@@ -247,15 +249,15 @@ def add_gk_role(
 
     for k in range(1, distribution_lookback_actions + 1):
         shifted_keeper = is_keeper_series.shift(k, fill_value=False).to_numpy(dtype=bool)
-        shifted_player = player_id.shift(k).to_numpy()
-        shifted_game = game_id.shift(k).to_numpy()
+        shifted_player = _raw_ids(player_id.shift(k))
+        shifted_game = _raw_ids(game_id.shift(k))
         same_player = cur_player_arr == shifted_player
         same_game = cur_game_arr == shifted_game
 
         match = same_player
 
         if goalkeeper_ids is not None:
-            shifted_team = team_id.shift(k).to_numpy()
+            shifted_team = _raw_ids(team_id.shift(k))
             same_team = cur_team_arr == shifted_team
 
             match = match | (cur_is_known_gk & same_team)
@@ -726,10 +728,10 @@ def _add_pre_shot_gk_context(
         return sorted_actions
 
     type_id = sorted_actions["type_id"].to_numpy()
-    team_id = sorted_actions["team_id"].to_numpy()
-    player_id = sorted_actions["player_id"].to_numpy()
+    team_id = _raw_ids(sorted_actions["team_id"])
+    player_id = _raw_ids(sorted_actions["player_id"])
     time_seconds_arr = sorted_actions["time_seconds"].to_numpy(dtype=np.float64)
-    game_id = sorted_actions["game_id"].to_numpy()
+    game_id = _raw_ids(sorted_actions["game_id"])
     period_id = sorted_actions["period_id"].to_numpy()
 
     is_shot = np.isin(type_id, list(shot_type_ids))
@@ -960,9 +962,9 @@ def _compute_possession_boundaries(
     if n == 0:
         return np.zeros(0, dtype=bool)
 
-    game_id = sorted_actions["game_id"].to_numpy()
+    game_id = _raw_ids(sorted_actions["game_id"])
     period_id = sorted_actions["period_id"].to_numpy()
-    team_id = sorted_actions["team_id"].to_numpy()
+    team_id = _raw_ids(sorted_actions["team_id"])
     time_seconds = sorted_actions["time_seconds"].to_numpy()
     type_id = sorted_actions["type_id"].to_numpy()
 
@@ -985,7 +987,7 @@ def _compute_possession_boundaries(
 
     period_change_within_game = (~game_change) & (period_id != prev_period)
     gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
-    # A team spelled two ways (366 and "366") is one team (ADR-019). Where an id is missing, the raw compare decides.
+    # A team spelled two ways (366 and "366") is one team (ADR-019). A missing id reads as NaN and matches no team.
     # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
     one_type = _is_one_type(sorted_actions["team_id"])
     same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()
@@ -2029,14 +2031,16 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     -------
     pd.DataFrame
         Input actions with an additional ``game_state`` column containing
-        one of ``"winning"``, ``"losing"``, or ``"drawing"``.
+        one of ``"winning"``, ``"losing"``, or ``"drawing"``. A row with no
+        team has no side: its ``game_state`` is missing (ruling 143; ADR-003).
 
     Notes
     -----
     - Operates on a single match (all rows must share the same ``game_id``).
-    - Own goals (``result_name == "owngoal"``) are attributed to the acting
-      team in SPADL, so they increment the wrong team's score. This affects
-      ~3-5% of all goals.
+    - Goals follow the library rule (``goal_mask`` / ``owngoal_mask``): a
+      successful shot, penalty or direct free kick, and an own goal of any
+      type, which counts for the other team. A shoot-out row (period 5)
+      changes no state. Team ids match by canonical id (ADR-019).
     - Actions occurring at the exact same ``(period_id, time_seconds)`` as a
       goal see the score AFTER that goal (inclusive boundary).
 
@@ -2050,20 +2054,13 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     """
     df = actions.copy()
 
-    # Resolve goal mask — support both name and ID columns
-    if "type_name" in df.columns and "result_name" in df.columns:
-        goal_mask = (df["type_name"] == "shot") & (df["result_name"] == "success")
-    else:
-        shot_id = spadlconfig.actiontype_id["shot"]
-        success_id = spadlconfig.result_id["success"]
-        goal_mask = (df["type_id"] == shot_id) & (df["result_id"] == success_id)
-
-    # Identify the two teams in the match
-    teams = df["team_id"].dropna().unique()
+    # The two teams, by id key (ADR-019): 363, 363.0 and "363" are one team.
+    team_key = _id_keys(df["team_id"])
+    teams = team_key.dropna().unique()
     if len(teams) < 2:
         df["game_state"] = "drawing"
+        df.loc[team_key.isna().to_numpy(), "game_state"] = None  # no team, no side (owner ruling 143)
         return df
-
     team_a, team_b = teams[0], teams[1]
 
     # Stable sort on (period_id, time_seconds, action_id)
@@ -2072,28 +2069,24 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
         sort_cols.append("action_id")
     df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
 
-    # Recalculate goal_mask after sort (index changed)
-    if "type_name" in df.columns and "result_name" in df.columns:
-        goal_mask = (df["type_name"] == "shot") & (df["result_name"] == "success")
-    else:
-        goal_mask = (df["type_id"] == shot_id) & (df["result_id"] == success_id)
+    # The library goal rule (spadl/_goals.py): a successful shot, penalty or direct free kick, and an own goal of
+    # any type, counted for the other team. A shoot-out row (period 5) changes no state.
+    key = _id_keys(df["team_id"])
+    is_a = key.eq(team_a).fillna(False).to_numpy(dtype=bool)  # NA-safe: a NaN team is neither side
+    is_b = key.eq(team_b).fillna(False).to_numpy(dtype=bool)
+    own = owngoal_mask(df).to_numpy(dtype=bool)
+    scored = (goal_mask(df).to_numpy(dtype=bool) | own) & in_match_mask(df)
+    goals_a = np.cumsum(scored & ((is_a & ~own) | (is_b & own)))  # inclusive: the goal action sees its own goal
+    goals_b = np.cumsum(scored & ((is_b & ~own) | (is_a & own)))
 
-    # Cumulative goals scored by each team (inclusive — goal action sees its own goal)
-    goals_a = (goal_mask & (df["team_id"] == team_a)).cumsum()
-    goals_b = (goal_mask & (df["team_id"] == team_b)).cumsum()
-
-    # For each action, compute score differential from acting team's perspective.
-    # NaN team_id rows are neither team → default to "drawing" (ADR-003).
-    acting_is_a = df["team_id"] == team_a
-    acting_is_b = df["team_id"] == team_b
-    known_team = acting_is_a | acting_is_b
-
-    acting_goals = goals_a.where(acting_is_a, goals_b)
-    opponent_goals = goals_b.where(acting_is_a, goals_a)
-
-    diff = acting_goals - opponent_goals
+    # For each action, the score differential from the acting team's perspective.
+    # A row with no team has no side: its state is missing (owner ruling 143; ADR-003).
+    diff = np.where(is_a, goals_a - goals_b, goals_b - goals_a)
+    known_team = is_a | is_b
     df["game_state"] = "drawing"
     df.loc[(diff > 0) & known_team, "game_state"] = "winning"
     df.loc[(diff < 0) & known_team, "game_state"] = "losing"
+    if (missing := key.isna().to_numpy()).any():
+        df.loc[missing, "game_state"] = None
 
     return df

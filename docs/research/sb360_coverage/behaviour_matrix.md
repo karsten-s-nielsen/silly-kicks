@@ -1,19 +1,19 @@
 # SB360 behaviour matrix
 
-Fixture `sb360-fixture-2`. **Observations are re-derived and locked on every CI run; adjudications are human judgements carrying a written rationale.** The lock covers the machine half only -- what it guarantees is that a stale adjudication cannot hide, not that the adjudication is right.
+Fixture `sb360-fixture-3`. **Observations are re-derived and locked on every CI run; adjudications are human judgements carrying a written rationale.** The lock covers the machine half only -- what it guarantees is that a stale adjudication cannot hide, not that the adjudication is right.
 
 Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frames`, `time_offset_seconds`) carry no verdict: Leg A's `frame_id` *is* its `action_id` by construction while Leg B numbers a 10 Hz stream, so they differ between two legs that agree about everything that matters.
 
 ## Summary
 
-712 verdicts across 39 entry points, on three axes (velocity; visibility with the keeper removed; visibility with an outfielder removed).
+788 verdicts across 40 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
 
 | Adjudication | Count | Meaning |
 |---|---|---|
 | `differs_by_design` | 143 | Differs, but coherently -- a weaker model, not an invented value. |
-| `not_exercised` | 42 | The fixture does not reach this column on this axis. |
-| `honest_nan` | 112 | Declines cleanly. Absence stays visible downstream. |
-| `works` | 415 | Identical with or without velocity. |
+| `not_exercised` | 75 | The fixture does not reach this column on this axis. |
+| `honest_nan` | 166 | Declines cleanly. Absence stays visible downstream. |
+| `works` | 404 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
 
@@ -25,8 +25,6 @@ The collaboration's question, in two columns: what each GK entry point does on a
 
 | Entry point | Velocity axis | Keeper absent |
 |---|---|---|
-| `add_xt_gk` | works x16 | works x16 |
-| `add_gk_completion` | works x1 | works x1 |
 | `add_gk_influence` | honest_nan x3, differs_by_design x1 | not_exercised x4 |
 | `add_pre_shot_gk_position` | works x5 | not_exercised x5 |
 | `add_pre_shot_gk_angle` | works x3 | not_exercised x3 |
@@ -62,6 +60,42 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_actor_pre_window` | `actor_displacement_pre_window` | defender_absent | `partial_nan` | `differs_by_design` | support_data_defined |
 | `add_actor_pre_window` | `actor_arc_length_pre_window` | gk_one_end | `all_nan` | `honest_nan` | support_data_defined |
 | `add_actor_pre_window` | `actor_displacement_pre_window` | gk_one_end | `all_nan` | `honest_nan` | support_data_defined |
+| `add_ball_contacts` | `first_contact_time` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_player_id` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_x` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_y` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_velocity_change_ms` | velocity | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_confidence` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_is_aerial` | velocity | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_aerial_source` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_source` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_time` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_player_id` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_x` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_y` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_velocity_change_ms` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_confidence` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_is_aerial` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_aerial_source` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_source` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_time` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_player_id` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_x` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_y` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_velocity_change_ms` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_confidence` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_is_aerial` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_aerial_source` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_source` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_time` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_player_id` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_x` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_y` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_velocity_change_ms` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_confidence` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_is_aerial` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `add_ball_contacts` | `first_contact_aerial_source` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_source` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_cover_shadows` | `n_blocked_receivers` | velocity | `differs` | `differs_by_design` | no_support |
 | `add_cover_shadows` | `n_potential_receivers` | velocity | `identical` | `works` | no_support |
 | `add_cover_shadows` | `blocking_score` | velocity | `differs` | `differs_by_design` | no_support |
@@ -90,10 +124,10 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_das` | `das_opponent` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_das` | `das_diff` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_das` | `das_source` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_das` | `das_team` | gk_absent | `all_nan` | `honest_nan` | no_support |
-| `add_das` | `das_opponent` | gk_absent | `all_nan` | `honest_nan` | no_support |
-| `add_das` | `das_diff` | gk_absent | `all_nan` | `honest_nan` | no_support |
-| `add_das` | `das_source` | gk_absent | `differs` | `differs_by_design` | no_support |
+| `add_das` | `das_team` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_das` | `das_opponent` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_das` | `das_diff` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `add_das` | `das_source` | gk_absent | `identical` | `works` | no_support |
 | `add_das` | `das_team` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_das` | `das_opponent` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_das` | `das_diff` | defender_absent | `all_nan` | `honest_nan` | no_support |
@@ -146,18 +180,30 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_defensive_line` | `lateral_width` | gk_one_end | `identical` | `works` | no_support |
 | `add_defensive_line` | `max_lateral_gap` | gk_one_end | `identical` | `works` | no_support |
 | `add_defensive_line` | `back_n_count` | gk_one_end | `identical` | `works` | no_support |
-| `add_elastic_sync` | `elastic_frame_id` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_confidence` | velocity | `differs` | `differs_by_design` | support_data_defined |
-| `add_elastic_sync` | `elastic_error_seconds` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_frame_id` | gk_absent | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_confidence` | gk_absent | `differs` | `differs_by_design` | support_data_defined |
-| `add_elastic_sync` | `elastic_error_seconds` | gk_absent | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_frame_id` | defender_absent | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_confidence` | defender_absent | `differs` | `differs_by_design` | support_data_defined |
-| `add_elastic_sync` | `elastic_error_seconds` | defender_absent | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_frame_id` | gk_one_end | `differs` | `differs_by_design` | no_support |
-| `add_elastic_sync` | `elastic_confidence` | gk_one_end | `differs` | `differs_by_design` | support_data_defined |
-| `add_elastic_sync` | `elastic_error_seconds` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `add_elastic_sync` | `elastic_frame_id` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_confidence` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_error_seconds` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_frame_id` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_confidence` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_error_seconds` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_frame_id` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_confidence` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_error_seconds` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_frame_id` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_confidence` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_error_seconds` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_frame_id` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_confidence` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_error_seconds` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_frame_id` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_confidence` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_error_seconds` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_frame_id` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_confidence` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_error_seconds` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_frame_id` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_confidence` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_elastic_sync` | `elastic_receive_error_seconds` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_ghost_gk` | `ghost_gk_x` | velocity | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_y` | velocity | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_source` | velocity | `identical` | `works` | no_support |
@@ -170,10 +216,6 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_ghost_gk` | `ghost_gk_x` | gk_one_end | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_y` | gk_one_end | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_source` | gk_one_end | `differs` | `differs_by_design` | no_support |
-| `add_gk_completion` | `gk_completion` | velocity | `identical` | `works` | no_support |
-| `add_gk_completion` | `gk_completion` | gk_absent | `identical` | `works` | no_support |
-| `add_gk_completion` | `gk_completion` | defender_absent | `identical` | `works` | no_support |
-| `add_gk_completion` | `gk_completion` | gk_one_end | `identical` | `works` | no_support |
 | `add_gk_influence` | `gk_pitch_control_share_weighted` | velocity | `differs` | `differs_by_design` | support_data_defined |
 | `add_gk_influence` | `gk_reachable_area_m2` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_min_s__six_yard_box` | velocity | `all_nan` | `honest_nan` | no_support |
@@ -390,8 +432,8 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_pre_shot_gk_position` | `pre_shot_gk_y` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_goal` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_pre_shot_gk_position` | `pre_shot_gk_distance_to_shot` | gk_one_end | `no_signal` | `not_exercised` | no_support |
-| `add_press_commitment` | `press_commitment` | velocity | `no_signal` | `not_exercised` | no_support |
-| `add_press_commitment` | `press_commitment_closing_speed` | velocity | `no_signal` | `not_exercised` | no_support |
+| `add_press_commitment` | `press_commitment` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_press_commitment` | `press_commitment_closing_speed` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_press_commitment` | `press_commitment_source` | velocity | `differs` | `differs_by_design` | no_support |
 | `add_press_commitment` | `press_commitment` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_press_commitment` | `press_commitment_closing_speed` | gk_absent | `no_signal` | `not_exercised` | no_support |
@@ -614,70 +656,38 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_xshot_occurrence` | `xshot_occurrence` | gk_absent | `differs` | `differs_by_design` | no_support |
 | `add_xshot_occurrence` | `xshot_occurrence` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_xshot_occurrence` | `xshot_occurrence` | gk_one_end | `all_nan` | `honest_nan` | no_support |
-| `add_xt_gk` | `xt_gk_base` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pev` | velocity | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_rav` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dzv` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pressure` | velocity | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk` | velocity | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_origin_x` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_y` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_x` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_y` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_source` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_source` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_confidence` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_variant` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_source` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_native_goalkick_out_of_region` | velocity | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_base` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pev` | gk_absent | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_rav` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dzv` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pressure` | gk_absent | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk` | gk_absent | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_origin_x` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_y` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_x` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_y` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_source` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_source` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_confidence` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_variant` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_source` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_native_goalkick_out_of_region` | gk_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_base` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pev` | defender_absent | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_rav` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dzv` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pressure` | defender_absent | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk` | defender_absent | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_origin_x` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_y` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_x` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_y` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_source` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_source` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_confidence` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_variant` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_source` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_native_goalkick_out_of_region` | defender_absent | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_base` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pev` | gk_one_end | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_rav` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dzv` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_pressure` | gk_one_end | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk` | gk_one_end | `identical` | `works` | region_support |
-| `add_xt_gk` | `xt_gk_origin_x` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_y` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_x` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_y` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_source` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_dest_source` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_origin_confidence` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_variant` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_completion_source` | gk_one_end | `identical` | `works` | no_support |
-| `add_xt_gk` | `xt_gk_native_goalkick_out_of_region` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_init` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_target` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_outcome` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | velocity | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | velocity | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | velocity | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | velocity | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `t_init` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_target` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_outcome` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `t_init` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_target` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_outcome` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `t_init` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_target` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `t_outcome` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `gkdv.build_ghost_frames` | `ghost_x` | velocity | `differs` | `differs_by_design` | region_support |
 | `gkdv.build_ghost_frames` | `ghost_y` | velocity | `differs` | `differs_by_design` | region_support |
 | `gkdv.build_ghost_frames` | `displacement_m` | velocity | `differs` | `differs_by_design` | region_support |
@@ -698,6 +708,70 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `gkdv.delta_threat_suppression` | `delta_threat_suppression` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `gkdv.delta_threat_suppression` | `delta_threat_suppression` | defender_absent | `differs` | `differs_by_design` | no_support |
 | `gkdv.delta_threat_suppression` | `delta_threat_suppression` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority_gk` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_zone_occupancy` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height_relative` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_compactness_x` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_width` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_depth` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_shape_2_3_vs_3_2` | velocity | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_line_height` | velocity | `identical` | `works` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_gk_to_line_distance` | velocity | `identical` | `works` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_attacker_space_control` | velocity | `differs` | `differs_by_design` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line` | velocity | `differs` | `differs_by_design` | region_support |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line_gk` | velocity | `differs` | `differs_by_design` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_coverage_behind_line` | velocity | `differs` | `differs_by_design` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_reachable_coverage_m2` | velocity | `all_nan` | `honest_nan` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority_gk` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `restdefense.compute_rest_defense` | `rd_zone_occupancy` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height_relative` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_compactness_x` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_width` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_depth` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_shape_2_3_vs_3_2` | gk_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_line_height` | gk_absent | `no_signal` | `not_exercised` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_gk_to_line_distance` | gk_absent | `no_signal` | `not_exercised` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_attacker_space_control` | gk_absent | `differs` | `differs_by_design` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line` | gk_absent | `no_signal` | `not_exercised` | region_support |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line_gk` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_coverage_behind_line` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_reachable_coverage_m2` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority_gk` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_zone_occupancy` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height_relative` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_compactness_x` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_width` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_depth` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_shape_2_3_vs_3_2` | defender_absent | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_line_height` | defender_absent | `identical` | `works` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_gk_to_line_distance` | defender_absent | `identical` | `works` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_attacker_space_control` | defender_absent | `differs` | `differs_by_design` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line` | defender_absent | `differs` | `differs_by_design` | region_support |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line_gk` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_coverage_behind_line` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_reachable_coverage_m2` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_num_superiority_gk` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_zone_occupancy` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_line_height_relative` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_compactness_x` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_width` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_depth` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_shape_2_3_vs_3_2` | gk_one_end | `identical` | `works` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_line_height` | gk_one_end | `identical` | `works` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_gk_to_line_distance` | gk_one_end | `identical` | `works` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_attacker_space_control` | gk_one_end | `differs` | `differs_by_design` | support_data_defined |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line` | gk_one_end | `differs` | `differs_by_design` | region_support |
+| `restdefense.compute_rest_defense` | `rd_danger_behind_line_gk` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_coverage_behind_line` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `restdefense.compute_rest_defense` | `rd_gk_reachable_coverage_m2` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `spadl.add_restart_coordinates` | `enriched_start_x` | velocity | `identical` | `works` | no_support |
 | `spadl.add_restart_coordinates` | `enriched_start_y` | velocity | `identical` | `works` | no_support |
 | `spadl.add_restart_coordinates` | `start_coord_source` | velocity | `identical` | `works` | no_support |

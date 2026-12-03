@@ -19,10 +19,11 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.id_compat import _id_keys, canonical_id, same_id
+from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
 from ._chain import outcome_table
 from ._config import WinProbabilityParams
-from ._state import _FOUL, _OWNGOAL, _PERIOD_OFFSET_MIN, _RED, _SHOT_TYPE_IDS, _SUCCESS
+from ._state import _FOUL, _PERIOD_OFFSET_MIN, _RED
 
 _HAZARD_FEATURES = ("score_diff", "minutes_remaining", "base_strength", "home", "man_advantage")
 
@@ -51,8 +52,8 @@ class WinProbabilityIntegrityError(RuntimeError):
 def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
     """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result)."""
     out: dict = {t: [] for t in teams}
-    is_scored = (g["type_id"].isin(_SHOT_TYPE_IDS) & (g["result_id"] == _SUCCESS)).to_numpy()
-    is_og = (g["result_id"] == _OWNGOAL).to_numpy()
+    is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-138)
+    is_og = owngoal_mask(g).to_numpy(dtype=bool)
     team_col = _id_keys(g["team_id"]).to_numpy()
     periods = g["period_id"].to_numpy()
     times = g["time_seconds"].to_numpy()
@@ -89,8 +90,9 @@ def _build_interval_training(actions, games, strength_column, params):
     rows_x: list[list[float]] = []
     rows_y: list[int] = []
     groups: list = []
-    for game_key, g in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
+    for game_key, g_all in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
         game_id = canonical_id(game_key)  # one match per canonical game id (ADR-019), whichever spelling comes first
+        g = g_all[in_match_mask(g_all)]  # a shoot-out row is no part of the match (its goals, its clock)
         home_id = home_map.get(game_id)
         teams = list(pd.unique(_id_keys(g["team_id"]).dropna()))
         if len(teams) != 2:
@@ -176,6 +178,17 @@ class WinProbabilityModel:
         )
         z = float(x @ self._beta + self._intercept)
         return 1.0 / (1.0 + np.exp(-z))
+
+    def _hazard_grid(self, score_diffs, minutes_remaining, *, base_strength, home, man_advantage) -> np.ndarray:
+        """``_hazard`` on a grid: row ``i`` for ``minutes_remaining[i]``, column ``j`` for ``score_diffs[j]``. The
+        columns follow ``_HAZARD_FEATURES``; the scalar ``_hazard`` stays the serve path."""
+        if not self._fitted or self._beta is None:
+            raise WinProbabilityIntegrityError("model not fitted")
+        d, m = np.meshgrid(np.asarray(score_diffs, dtype="float64"), np.asarray(minutes_remaining, dtype="float64"))
+        value = {"score_diff": d, "minutes_remaining": m, "base_strength": base_strength}
+        value |= {"home": 1.0 if home else 0.0, "man_advantage": man_advantage}
+        x = np.stack(np.broadcast_arrays(*(np.asarray(value[f], dtype="float64") for f in _HAZARD_FEATURES)), axis=-1)
+        return 1.0 / (1.0 + np.exp(-(x @ self._beta + self._intercept)))
 
     def _hazard_pair(self, base_strength, home, man_advantage):
         """(hazard_home, hazard_away) for the chain -- acting team is the '+1' direction."""

@@ -1,6 +1,6 @@
 {
-  "rho": 0.02161420866397881,
-  "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+  "rho": -0.003610882781050147,
+  "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
   "run_tree_dirty": false,
   "corpus": "statsbomb-open",
   "n_matches": 3961

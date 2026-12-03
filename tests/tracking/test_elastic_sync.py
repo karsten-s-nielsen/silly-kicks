@@ -453,11 +453,12 @@ class TestEventEnrichment:
         evs = _enrich_events(_events_df([("pass", "p1_0", 1), ("throw_in", "p2_0", 2)]), params=ElasticSyncParams())
         assert [e.kind for e in evs] == ["real", "out", "real"]
 
-    def test_goal_inserted_after_successful_shot_then_kickoff(self):
+    def test_no_goal_event_after_a_successful_shot_then_kickoff(self):
+        # owner ruling 139: no virtual goal event until its end frame is right (main's result_name check included)
         evs = _enrich_events(
             _events_df([("shot", "p1_0", 1, "success"), ("pass", "p2_0", 2)]), params=ElasticSyncParams()
         )
-        assert [e.kind for e in evs] == ["real", "goal", "real"]
+        assert [e.kind for e in evs] == ["real", "real"]
 
     def test_no_insertion_same_player_continuation(self):
         evs = _enrich_events(_events_df([("pass", "p1_0", 1), ("take_on", "p1_0", 1)]), params=ElasticSyncParams())
@@ -855,3 +856,26 @@ class TestElasticSyncXfns:
         for xfn in xfns:
             result = xfn(gamestates, None)
             assert result.isna().all().all() or result.isna().all()
+
+
+@pytest.mark.parametrize(
+    ("type_name", "result_name"),
+    [("shot", "success"), ("shot_penalty", "success"), ("shot_freekick", "success"), ("bad_touch", "owngoal")],
+)
+def test_no_goal_gets_a_virtual_goal_event(type_name, result_name):
+    # owner ruling 139: the goal termination is off for every goal (open play, a penalty, a direct free kick, an own
+    # goal on a bad touch) until its end frame is right; the ball-out termination stays
+    from silly_kicks.spadl import config as spc
+    from silly_kicks.tracking._elastic_sync import _enrich_events
+
+    acts = pd.DataFrame(
+        {
+            "action_id": [0, 1], "player_id": [7, 8], "possession_id": [0, 1], "time_seconds": [10.0, 20.0],
+            "type_name": [type_name, "pass"], "result_name": [result_name, "success"],
+            "type_id": [spc.actiontype_id[type_name], spc.actiontype_id["pass"]],
+            "result_id": [spc.result_id[result_name], spc.result_id["success"]],
+        }
+    )  # fmt: skip
+    events = _enrich_events(acts)
+    assert [e.kind for e in events] == ["real", "real"]
+    assert not any(getattr(e, "category", None) == "goal" for e in events)

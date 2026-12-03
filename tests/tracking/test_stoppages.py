@@ -296,3 +296,25 @@ def test_a_staged_match_passes_without_a_provider_lookup():
 def test_unstaged_frames_of_an_unclassified_provider_still_fail_closed():
     with pytest.raises(ValueError, match="unclassified provider 'synthetic'"):
         require_stoppage_state(pd.DataFrame({"ball_state": ["alive"]}), "synthetic")
+
+
+def test_event_stoppage_spans_use_goal_mask(monkeypatch):
+    # the goal span reads the library goal rule (spadl/_goals.py); a local copy that differs on an own goal on a
+    # bad touch would not follow the shared rule (the mutation probe)
+    import silly_kicks.spadl.config as c
+    from silly_kicks.tracking import _stoppages
+
+    acts = pd.DataFrame(
+        {
+            "period_id": [1, 1],
+            "time_seconds": [10.0, 20.0],
+            "type_id": [c.actiontype_id["bad_touch"], c.actiontype_id["pass"]],
+            "result_id": [c.result_id["owngoal"], c.result_id["success"]],
+        }
+    )
+    assert event_stoppage_spans(acts).spans.to_dict("records") == [
+        {"period_id": 1, "start": 10.0, "end": 20.0, "state": "dead"}
+    ]
+    real = _stoppages.owngoal_mask
+    monkeypatch.setattr(_stoppages, "owngoal_mask", lambda a: real(a) & ~a["type_id"].eq(c.actiontype_id["bad_touch"]))
+    assert event_stoppage_spans(acts).spans.empty

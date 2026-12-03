@@ -64,6 +64,13 @@ ghost velocity features, so served positions move. Measured effect on this fixtu
 prior F1b float32-frame weights (3ca609f) versus the SHIPPED velocity-corrected weights, 6 rows, all finite:
 **max |dx| 1.7440 m, max |dy| 2.5304 m, mean 1.2866 m, median 1.2543 m**.
 
+**RE-CAPTURED AGAIN at the cycle-6 re-fit (ADR-138, 4.150.0) -- revisited, not absorbed.** The bundled ghost-GK
+`default` was re-fit on the match-context lookups by the goal rule, which read the score and the phase per period
+(``training_commit=6771c1d``), the DECLARED re-fit this baseline is expected to move on. Measured effect on this
+fixture's original 6-action scene (``sb360-fixture-3``), the prior launch-7 weights (a1a3b52; their served positions
+equal TF-65's, so this baseline did not move at launch 7) versus the SHIPPED cycle-6 weights, 6 rows, all finite:
+**max |dx| 0.2969 m, max |dy| 1.6735 m, mean 0.6470 m, median 0.3214 m**.
+
 Corollary worth keeping: this is the ONLY committed golden that pins bundled-model OUTPUT.
 ``ghost_gk_kde_golden.npz`` stores input FEATURES (outputs are computed fresh) and
 ``ghost_gk_refactor_golden.npz`` uses locally-fit models, so neither moves on a re-fit -- verified

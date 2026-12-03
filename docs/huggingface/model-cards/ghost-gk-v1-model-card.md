@@ -146,7 +146,7 @@ while production served the KDE **mode** (≈4.65 m):
 |-----------|------------------------|---------|
 | old card number (`predict_mean`, sklearn, phase-categorical) | ≈1.1 m | never served (unavailable after `load()`) |
 | KDE mode (≤ v4.12) | ≈4.65 m | served through 4.12 |
-| **boosted mean (reconstructed pickle-free)** | **1.127 m** (velocity-corrected re-fit, 5-fold aggregate euclidean) | **served now** |
+| **boosted mean (reconstructed pickle-free)** | **1.126 m** (the cycle-6 re-fit, 4.150.0; 5-fold aggregate euclidean) | **served now** |
 
 The 4.14.0 number is re-measured at re-fit on the same held-out split as the mode (not copied from the
 old ≈1.1 m card, which was a *different*, phase-categorical model). An intermediate design that served
@@ -259,6 +259,6 @@ Features are extracted in **goal-relative coordinates**:
 - **Documentation**: [silly-kicks GitHub](https://github.com/karsten-s-nielsen/silly-kicks)
 - **Research program**: GKDV (GK Deterrent Value) &mdash; TF-15 through TF-19
 
-## Wheel sibling (4.140.0)
+## Wheel sibling (4.150.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.140.0 the wheel's bundled `default` was re-fit on the ADR-128 cycle1 campaign (launch 7) (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.140.0 (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_refit --> This Hub `full` model is re-fit with the wheel in silly-kicks 4.140.0 (ADR-128 launch 7, `--variant full`, 179-match corpus), on the corrected floor velocities (TF-65 / ADR-120, 4.134.0), first applied to this artifact at 4.138.0. At the 4.138.0 re-fit its aggregate held-out euclidean MAE was 1.127 m (essentially unchanged — `predict_mean` is velocity-robust) and the KDE density resolution was unchanged. The re-fit artifact is pushed by the ADR-088 model-publish step; pre-4.138.0 artifacts still load (feature-contract / chirality unchanged by the velocity re-fit).
+<!-- generated:hub_note -->In silly-kicks 4.150.0 the wheel's bundled `default` was re-fit on the cycle6_refit campaign (the match-context lookups by the goal rule) (ADR-138, `training_commit=6771c1d`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.150.0 (ADR-138, `training_commit=6771c1d`).<!-- /generated:hub_refit --> This Hub `full` model is re-fit with the wheel in silly-kicks 4.150.0 (ADR-138, the cycle6_refit campaign, `--variant full`, 179-match corpus), on the corrected floor velocities (TF-65 / ADR-120, 4.134.0), first applied to this artifact at 4.138.0. At the 4.138.0 re-fit its aggregate held-out euclidean MAE was 1.127 m (essentially unchanged — `predict_mean` is velocity-robust) and the KDE density resolution was unchanged. The re-fit artifact is pushed by the ADR-088 model-publish step; pre-4.138.0 artifacts still load (feature-contract / chirality unchanged by the velocity re-fit).

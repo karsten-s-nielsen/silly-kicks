@@ -100,7 +100,7 @@ def derive_applicability(entry: Sb360Entry, column: str) -> tuple[str, dict[str,
     dangerous property: it is the one where a coverage fraction reads as reassurance while
     being circular, because a hull over visible players is 100% observed by construction.
     """
-    actions, frames, links = F.build_leg_a()
+    actions, frames, links = F.build_leg_a(variant=F.ENTRY_VARIANTS.get(entry.name))
     base = _value(entry, column, frames, actions, links)
 
     extreme_delta = abs(_value(entry, column, _shift(frames, extreme=True), actions, links) - base)

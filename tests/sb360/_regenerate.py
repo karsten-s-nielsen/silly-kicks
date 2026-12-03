@@ -128,7 +128,7 @@ def main() -> None:
     for name in sorted(n for n in T.__all__ if n.startswith("add_")):
         fn = getattr(T, name)
         adapter = ADAPTERS.get(name, C.generic)
-        a, fr, links = F.build_leg_a()
+        a, fr, links = F.build_leg_a(variant=F.ENTRY_VARIANTS.get(name))
         try:
             probe = adapter(fn)(a, fr, links, F.HOME_TEAM_ID)
             cols = feature_columns([c for c in probe.columns if c not in a.columns])

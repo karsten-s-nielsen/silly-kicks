@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import silly_kicks.atomic.spadl.config as atomic_spadlcfg
 import silly_kicks.atomic.spadl.utils as atomic_utils
@@ -122,7 +123,8 @@ def test_std_rule_a_known_gk_match_does_not_regress() -> None:
     assert out.iloc[2]["gk_role"] == "distribution"
 
 
-def test_std_rule_a_extends_to_gk_pass_with_no_strict_same_player_match() -> None:
+@pytest.mark.parametrize("team_ids", [pd.Categorical([10, 10, 20]), pd.array(["10", "10", None], dtype="string")])
+def test_std_rule_a_extends_to_gk_pass_with_no_strict_same_player_match(team_ids) -> None:
     """Rule (a) is the load-bearing extension: keeper save by GK 100, then a
     pass by some-other-GK (101) on the same team — strict same_player would
     not match (different player_id), but goalkeeper_ids includes both 100 and
@@ -133,7 +135,7 @@ def test_std_rule_a_extends_to_gk_pass_with_no_strict_same_player_match() -> Non
     actions = _make_std_actions(
         player_ids=[100.0, 101.0, 200.0],
         type_ids=[save_id, pass_id, pass_id],
-        team_ids=[10, 10, 20],
+        team_ids=team_ids,
         n_rows=3,
     )
     # Without goalkeeper_ids: row 1 NOT tagged as distribution.

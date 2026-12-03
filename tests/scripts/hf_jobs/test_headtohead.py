@@ -11,6 +11,7 @@ from scripts.hf_jobs.headtohead import (
     stamp,
     synthetic_bundle,
 )
+from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
 
@@ -116,3 +117,24 @@ def test_flat_tc3_public_eval_reads_eval_rows(tmp_path, monkeypatch):
     assert b["y"].tolist() == [0, 1, 0] and b["groups"].tolist() == ["g1", "g1", "g2"]
     with pytest.raises(H.EvalDataUnavailableError):
         H.build_eval("xshot_occurrence", None, certification="public", eval_rows=None)
+
+
+def test_final_winner_reads_the_library_rule_and_the_match_rows():
+    # a match decided on penalties is a draw; an own goal on a bad touch is a goal for the other team
+    from scripts.hf_jobs.headtohead import _final_winner
+
+    assert _final_winner(_match_rows(_SHOOTOUT_MATCH)) == {"1": None}
+
+
+def test_match_outcome_eval_row_reads_the_library_rule_and_the_match_rows():
+    # the public eval of match_outcome_dependence: xG and the realized result of the match rows only
+    import numpy as np
+
+    from scripts.hf_jobs.headtohead import _match_outcome_eval_row
+
+    row = _match_outcome_eval_row(_match_rows(_SHOOTOUT_MATCH), home=1)
+    assert row is not None
+    home_pmf, _away_pmf, home_win = row
+    assert home_win == 0.0  # 1-1: no home win, whatever the shoot-out
+    k = np.arange(16)
+    assert np.isclose(float((k * home_pmf).sum()), 0.4, atol=1e-3)  # the Poisson mean is the match xG (0.4)

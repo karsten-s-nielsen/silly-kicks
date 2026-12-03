@@ -145,6 +145,8 @@ def test_ids_match_series_and_array():
     assert idc.ids_match(s, "366").tolist() == [True, False]  # string scalar
     arr = np.array(["366", "7"], dtype=object)
     assert idc.ids_match(arr, 366).tolist() == [True, False]  # numpy array side
+    arr.setflags(write=False)  # a frozen surface's ids: pandas < 2.2.3 raised on both forms
+    assert idc.ids_match(arr, "366").tolist() == idc.ids_match(pd.Series(arr), "366").tolist() == [True, False]
 
 
 def test_ids_match_same_kind_fast_path():
