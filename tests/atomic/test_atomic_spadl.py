@@ -74,3 +74,16 @@ def test_a_pass_like_own_goal_is_followed_by_its_owngoal_atom(own_goal_type, nex
         | {"type_id": [t[own_goal_type], t["pass"]], "result_id": [r["owngoal"], r["success"]]}
     )
     assert atomicconfig.actiontypes[convert_to_atomic(actions)["type_id"].iloc[1]] == "owngoal"
+
+
+@pytest.mark.parametrize("col", ["game_id", "team_id", "player_id"])
+@pytest.mark.parametrize(
+    ("kind", "dtype"), [(str, None), (str, "string"), (str, "category"), (int, "Int64"), (int, "category")]
+)
+def test_an_atomic_id_keeps_its_input_dtype(spadl_actions: pd.DataFrame, col, kind, dtype) -> None:
+    """An id keeps its dtype, a category that no row holds too; a missing id stays missing (A6; None infers `str`)."""
+    ids = [kind(v) if i % 7 else None for i, v in enumerate(spadl_actions[col])]
+    actions = spadl_actions.assign(**{col: pd.Series(ids, index=spadl_actions.index, dtype=dtype)})
+    actions[col] = actions[col].cat.add_categories([kind(0)]) if dtype == "category" else actions[col]
+    out = convert_to_atomic(actions)[col]
+    assert out.dtype == actions[col].dtype and out.isna().any() and not out.astype(object).eq("nan").any()

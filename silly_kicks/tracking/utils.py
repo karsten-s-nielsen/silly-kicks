@@ -507,7 +507,8 @@ def link_actions_to_frames(
     rows = merged_all["_row"].to_numpy(dtype=np.int64)
     pointers = pd.DataFrame(
         {
-            "action_id": merged_all["action_id"].astype("int64"),
+            # a missing action id (ADR-003) links nothing and stays missing; else int64 as before
+            "action_id": merged_all["action_id"].astype("int64" if merged_all["action_id"].notna().all() else "Int64"),
             "frame_id": merged_all["frame_id"].astype("Int64"),
             "time_offset_seconds": time_offset.astype("float64"),
             "n_candidate_frames": n_cand.astype("int64"),
@@ -717,7 +718,7 @@ def link_actions_to_frames_elastic(
 
         n_cand = 0
         gp_data = cand_by_gp.get(gp)
-        if gp_data is not None:
+        if gp_data is not None and pd.notna(actor):  # no player, no candidate frame (owner ruling 140)
             cf, cplayers = gp_data
             nominal = slope * t + intercept
             lo = int(np.searchsorted(cf, nominal - margin, side="left"))

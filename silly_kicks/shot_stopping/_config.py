@@ -11,6 +11,8 @@ from __future__ import annotations
 import dataclasses
 from dataclasses import dataclass, field
 
+from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
+
 
 @dataclass(frozen=True)
 class ShotStoppingParams:
@@ -27,7 +29,7 @@ class ShotStoppingParams:
     5
     """
 
-    shootout_period_id: int = 5
+    shootout_period_id: int = SHOOTOUT_PERIOD  # spadl._goals, the library's shoot-out period
     _is_universal_default: bool = field(default=False, compare=False, repr=False)
 
     @classmethod

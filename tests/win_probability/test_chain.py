@@ -78,3 +78,21 @@ def test_expected_total_goals_matches_hazard_sum():
     # mis-scaled-hazard guard (TF63-PLAN-02): expected TOTAL goals ~ Σ (p_home+p_away).
     eg = expected_total_goals(_const_haz(0.015), _const_haz(0.015), n_intervals=90, K=10)
     assert abs(eg - 90 * (0.015 + 0.015)) < 0.2  # ≈2.7; edge/coupling correction small
+
+
+def test_expected_total_goals_carries_the_state_forward():
+    """R1 (cycle 6, A3): the chain carries the score-difference distribution forward (``M.T @ dist`` for the
+    row-stochastic ``M``). The expected value comes from an independent recursion; the hazards depend on the score
+    difference and differ between the sides, so a backward product gives another number."""
+    from tests.win_probability._forward_oracle import expected_goals
+
+    def home(d, m):
+        return 0.02 + 0.015 * max(d, 0) + 0.0005 * m
+
+    def away(d, m):
+        return 0.03 + 0.01 * max(-d, 0)
+
+    for start in (0, 2, -1):
+        want = expected_goals(home, away, n_intervals=40, pad=5, start_diff=start)
+        got = expected_total_goals(home, away, n_intervals=40, K=5, start_diff=start)
+        assert np.isclose(got, want, rtol=1e-12, atol=0.0), (start, got, want)

@@ -28,6 +28,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
+from scripts.hf_jobs.floor import PUBLIC_CV_REL_TOL
 
 _FeatureSet = Literal["faithful", "position_only"]
 
@@ -276,6 +277,25 @@ def _aggregate_folds(fold_dicts: list[dict]):
     return float(np.mean([fd["fold_euclid"] for fd in fold_dicts])), per_slot, per_provider, per_possession
 
 
+def _acceptance(cv_mae: float, cv_mae_by_provider: dict[str, float], ref: dict) -> dict[str, bool]:
+    """The bounds ADR-130 refit mode certifies the bundle by (``scripts/hf_jobs/adopt.py``): under 1.05 times
+    ``ref``, the shipped model's ``metrics.json``, overall and per provider (``PUBLIC_CV_REL_TOL``, the public
+    parity band). No provider row, or a provider with no shipped value, is no evidence, so it fails."""
+    top, by = 1.0 + PUBLIC_CV_REL_TOL, ref["cv_mae_by_provider"]
+    return {
+        "overall_mae_within_5pct": cv_mae < top * ref["cv_mae"],
+        "per_provider_mae_within_5pct": bool(cv_mae_by_provider)
+        and all(p in by and v < top * by[p] for p, v in cv_mae_by_provider.items()),
+    }
+
+
+def _shipped_metrics(variant: str) -> dict:
+    """The ``metrics.json`` of the bundled model a refit of ``variant`` replaces (the acceptance reference)."""
+    from silly_kicks.tracking._ghost_outfield import _WEIGHTS_ROOT
+
+    return json.loads((_WEIGHTS_ROOT / variant / "metrics.json").read_text())
+
+
 # ---- ADR-128 stage contract --------------------------------------------------------------------------
 #
 # extract[match] -> cv[fold] -> fit (one unit) -> assemble (one unit, the bundle). No whole-corpus cache
@@ -480,6 +500,7 @@ def _assemble_work(key, ctx):
         "cv_mae_by_slot": cv_mae_by_slot,
         "cv_mae_by_provider": cv_mae_by_provider,
         "cv_mae_by_possession": cv_mae_by_possession,
+        "acceptance": _acceptance(cv_mae, cv_mae_by_provider, _shipped_metrics(p["variant"])),
         "coherence": coherence,
         "run_commit": None if ctx.prov["commit"] == "unknown" else ctx.prov["commit"],
         "run_tree_dirty": bool(ctx.prov["dirty"]),

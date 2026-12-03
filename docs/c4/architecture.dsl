@@ -102,6 +102,8 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         restdefense -> tracking "Consumes PUBLIC tracking seams (GoalMap, defensive line, team shape, linkage, FOV) only; never the reverse (allowlist-gated)" "Python import"
         analyst -> coordination "Scores team-coordination dynamics (relative phase, cross-correlation, vector coding, spectral, cluster phase, stretch) via" "compute_team_coordination()"
         coordination -> tracking "Consumes PUBLIC tracking seams (collective kernel, preprocess, GoalMap, carrier) + four allowlisted private modules; never the reverse (allowlist-gated)" "Python import"
+        tracking -> spadl "Reads SPADL config, possessions, pre-shot GK context and the goal rule from" "Python import"
+        coordination -> spadl "Reads SPADL config, possessions, chronological order and the goal rule from" "Python import"
         gkdv -> xthreat "Weights the pitch-control field by per-cell threat with an injected fitted model" "ExpectedThreat"
 
         // --- Relationships: Causal-validation toolkit (ADR-015; TF-19 sign-off package) ---

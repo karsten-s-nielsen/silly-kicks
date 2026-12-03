@@ -220,3 +220,17 @@ def test_visible_area_side_table_is_keyed_by_action_and_never_reaches_the_produc
     assert sorted(side["action_id"]) == sorted(a[0] for a in F._ACTIONS)
     _, frames, _ = F.build_leg_a()
     assert "polygon" not in frames.columns and "visible_area" not in frames.columns
+
+
+def test_an_entry_variant_moves_only_its_own_players_in_its_own_frames():
+    """Every variant serves a registered entry and moves exactly its declared players in its declared actions."""
+    from tests.sb360._registry import SB360_ENTRIES
+
+    _, shared, _ = F.build_leg_a()
+    for entry, variant in F.ENTRY_VARIANTS.items():
+        assert entry in SB360_ENTRIES
+        _, moved, _ = F.build_leg_a(variant=variant)
+        diff = moved[(moved[["x", "y"]].to_numpy() != shared[["x", "y"]].to_numpy()).any(axis=1)]
+        over = F._VARIANT_BASE[variant]
+        assert set(diff["frame_id"]) == set(over)  # Leg A: one frame per action, frame_id == action_id
+        assert set(diff["player_id"]) == {pid for players in over.values() for pid in players}

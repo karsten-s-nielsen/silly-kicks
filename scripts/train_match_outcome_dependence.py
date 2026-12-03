@@ -32,6 +32,19 @@ from silly_kicks.match_outcome import MATCH_OUTCOME_DEPENDENCE_TRAINING
 #: library fields.
 fit_rho = MATCH_OUTCOME_DEPENDENCE_TRAINING.fit_rho
 _match_tuples = MATCH_OUTCOME_DEPENDENCE_TRAINING.match_scorelines
+acceptance_gates = MATCH_OUTCOME_DEPENDENCE_TRAINING.acceptance_gates
+#: The rho resolution of the bounded fit (the fit check reads the same number).
+FIT_XATOL = MATCH_OUTCOME_DEPENDENCE_TRAINING.fit_xatol
+
+
+def _committed_rho() -> float:
+    """The rho of the bundled artifact (the detail's comparison only; NaN when no bundle loads)."""
+    from silly_kicks.match_outcome import DependenceModel
+
+    try:
+        return float(DependenceModel.bundled().rho)
+    except Exception:  # a missing or failing bundle only blanks an information field of the detail
+        return float("nan")
 
 
 def extract_match_slice(actions: pd.DataFrame, xg_column: str = "xg") -> pd.DataFrame:
@@ -125,7 +138,8 @@ def _extract_reduce(results: Mapping[str, pd.DataFrame], ctx) -> pd.DataFrame:
 def fit_artifact(pooled: pd.DataFrame, prov: Mapping[str, Any], *, match_ids: Sequence[str]) -> FileSet:
     """The ``{model.json, SHA256SUMS, metrics.json}`` artifact from the pooled scoreline slices: the legacy fit
     and its exact serialization (``json.dumps(indent=2)``, no trailing newline; ``SHA256SUMS`` names
-    ``model.json``), plus ``metrics.json``: ``rho`` and the corpus identity of ``match_ids`` (the listed refs),
+    ``model.json``), plus ``metrics.json``: ``rho``, the refit's ``acceptance`` gates and their detail (
+    ``adopt`` certifies a ``refit`` job by the gates), and the corpus identity of ``match_ids`` (the listed refs),
     which verify compares with the lock (HFU spec 14.3)."""
     from scripts._corpus_identity import open_data_identity
 
@@ -140,7 +154,11 @@ def fit_artifact(pooled: pd.DataFrame, prov: Mapping[str, Any], *, match_ids: Se
     model = json.dumps(payload, indent=2).encode("utf-8")
     sha = hashlib.sha256(model).hexdigest()
     print(json.dumps({**payload, "sha256": sha}, indent=2))
-    metrics = json.dumps({"rho": payload["rho"], **open_data_identity(match_ids)}, indent=2).encode("utf-8")
+    gates, detail = acceptance_gates(matches, fresh_rho=payload["rho"], committed_rho=_committed_rho())
+    metrics = json.dumps(
+        {"rho": payload["rho"], "acceptance": gates, "acceptance_detail": detail, **open_data_identity(match_ids)},
+        indent=2,
+    ).encode("utf-8")
     return FileSet({"model.json": model, "SHA256SUMS": f"{sha}  model.json\n".encode("ascii"), "metrics.json": metrics})
 
 

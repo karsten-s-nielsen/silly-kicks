@@ -99,8 +99,8 @@ def home_attacks_right_per_period(
     left, so it shoots toward the right goal). Period 2 inverts period 1.
     Period 3/4 (extra time) follow ``home_team_start_left_extratime``,
     falling back to True for period 4 when ET is absent. Period 5 (PSO)
-    is a single-end shootout where direction is moot --- conventionally
-    True.
+    is a single-end shootout: one flag cannot fit both teams --- conventionally
+    True; ``to_spadl_ltr`` turns period-5 rows by role when the kicks face one end.
 
     Parameters
     ----------

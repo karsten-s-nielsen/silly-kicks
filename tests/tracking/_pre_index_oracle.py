@@ -1,8 +1,8 @@
 """The oracle of the ball-carrier pre-index (HFU fit-units spec 4.3).
 
 `pre_index_frames_oracle` is `silly_kicks.tracking._ball_carrier._pre_index_frames` as it was at `bb0c601c`
-(4.140.0), copied VERBATIM: only the name differs. The rewritten function must equal it on every key
-(`assert_pre_index_equal`), and must raise the same exception type where it raises. Do not edit the body.
+(4.140.0), VERBATIM except the name and the player-id sort, which skips a missing id (ADR-019). The rewritten function
+must equal it on every key (`assert_pre_index_equal`) and raise the same type where it raises. Do not edit the body.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def pre_index_frames_oracle(
     player_rows = frames[~ball_mask & frames["x"].notna()]
 
     # Player/team ID ↔ slot mappings (sorted for deterministic tiebreak)
-    unique_pids = sorted(player_rows["player_id"].unique())
+    unique_pids = sorted(p for p in player_rows["player_id"].unique() if not pd.isna(p))
     pid_to_slot = {pid: i for i, pid in enumerate(unique_pids)}
     slot_to_pid = list(unique_pids)
 

@@ -14,7 +14,9 @@ import pytest
 import silly_kicks.spadl.config as spadlconfig
 
 
-@pytest.mark.parametrize("name", ["MissingFeatureContractWarning", "UnverifiableFeatureContractWarning"])
+@pytest.mark.parametrize(
+    "name", ["MissingFeatureContractWarning", "UnverifiableFeatureContractWarning", "PredatesDeclaredConstantWarning"]
+)
 def test_warning_category_is_registered_on_every_public_surface(name):
     """The value of a named category is a STABLE import path. Registering it in one list and
     forgetting the others is the classic failure."""
@@ -256,16 +258,18 @@ def test_constant_change_alone_raises_even_when_the_fingerprint_matches():
 
 
 def test_new_constant_keys_are_additive_and_removed_keys_warn():
-    from silly_kicks.tracking import UnverifiableFeatureContractWarning
+    from silly_kicks.tracking import PredatesDeclaredConstantWarning, UnverifiableFeatureContractWarning
     from silly_kicks.tracking._feature_contract import verify_feature_contract
 
-    verify_feature_contract(  # new key on the library side -> ignored
-        _fc(constants={"penalty_area_half_width": 20.16, "new_thing": 1.0}),
-        _fc(),
-        legacy_override=False,
-        model_name="m",
-        error_cls=_FakeIntegrityError,
-    )
+    # a new key on the library side warns: the artifact was fitted before the library declared it; it loads
+    with pytest.warns(PredatesDeclaredConstantWarning, match="new_thing"):
+        verify_feature_contract(
+            _fc(constants={"penalty_area_half_width": 20.16, "new_thing": 1.0}),
+            _fc(),
+            legacy_override=False,
+            model_name="m",
+            error_cls=_FakeIntegrityError,
+        )
     with pytest.warns(UnverifiableFeatureContractWarning):
         verify_feature_contract(
             _fc(constants={}), _fc(), legacy_override=False, model_name="m", error_cls=_FakeIntegrityError
@@ -343,10 +347,10 @@ def test_xshot_records_and_verifies_a_contract(tmp_path, monkeypatch):
 
     XShotOccurrenceModel.load(out)  # round-trip on the unmodified artifact is clean
 
-    # Patching GOAL_WIDTH moves BOTH the declared constant and the fingerprint -- MEASURED:
-    # `_open_goal_fraction` reads GOAL_WIDTH directly as the denominator, and on this probe
-    # `openGoal` is 0.996352 (not a saturated 1.0), so it shifts to 0.996439. `match="constant"`
-    # still pins the CONSTANTS branch because constants are compared FIRST and raise there.
+    # Patching the module's GOAL_WIDTH moves the declared constant (the contract reads it from this module). The
+    # open-goal computation reads the same value from the shared leaf `silly_kicks._shot_geometry`, which this
+    # module re-exports, so a change at the leaf moves both the constant and the fingerprint. `match="constant"`
+    # pins the CONSTANTS branch: constants are compared FIRST and raise there.
     monkeypatch.setattr(xs_mod, "GOAL_WIDTH", 7.5)
     with pytest.raises(Exception, match="constant"):
         XShotOccurrenceModel.load(out)
@@ -521,3 +525,59 @@ def test_the_unverifiable_category_is_NOT_escalated():
     from silly_kicks.tracking import UnverifiableFeatureContractWarning
 
     warnings.warn("probe", UnverifiableFeatureContractWarning, stacklevel=2)
+
+
+# ---- ADR-138: an artifact fitted before a declared constant existed (action-time repair spec r15 section 4.14)
+
+
+def _with_revision(value=1.0):
+    return _fc(constants={"penalty_area_half_width": 20.16, "match_context_revision": value})
+
+
+def test_an_artifact_that_predates_a_declared_constant_warns_and_loads():
+    from silly_kicks.tracking import PredatesDeclaredConstantWarning
+    from silly_kicks.tracking._feature_contract import verify_feature_contract
+
+    with pytest.warns(PredatesDeclaredConstantWarning) as rec:
+        verify_feature_contract(
+            _with_revision(), _fc(), legacy_override=False, model_name="m", error_cls=_FakeIntegrityError
+        )
+    text = str(rec[0].message)
+    assert "match_context_revision" in text
+    assert "per period" in text and "silly-kicks 4.149.0 or earlier" in text
+    assert "goal rule" in text  # the meaning: the score and phase inputs read the full goal rule
+
+
+def test_an_artifact_that_carries_the_declared_constant_loads_silently():
+    from silly_kicks.tracking._feature_contract import verify_feature_contract
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        verify_feature_contract(
+            _with_revision(), _with_revision(), legacy_override=False, model_name="m", error_cls=_FakeIntegrityError
+        )
+
+
+def test_another_value_of_the_declared_constant_raises():
+    from silly_kicks.tracking._feature_contract import verify_feature_contract
+
+    with pytest.raises(_FakeIntegrityError, match="match_context_revision"):
+        verify_feature_contract(
+            _with_revision(1.0),
+            _with_revision(0.0),
+            legacy_override=False,
+            model_name="m",
+            error_cls=_FakeIntegrityError,
+        )
+
+
+def test_the_predates_category_is_its_own():
+    from silly_kicks.tracking import (
+        MissingFeatureContractWarning,
+        PredatesDeclaredConstantWarning,
+        UnverifiableFeatureContractWarning,
+    )
+
+    others = (MissingFeatureContractWarning, UnverifiableFeatureContractWarning)
+    assert not issubclass(PredatesDeclaredConstantWarning, others)
+    assert not any(issubclass(o, PredatesDeclaredConstantWarning) for o in others)

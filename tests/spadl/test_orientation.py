@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.spadl.config import field_length, field_width
+from silly_kicks.spadl.config import actiontype_id, field_length, field_width
 from silly_kicks.spadl.orientation import (
     ABSOLUTE_FRAME_HOME_RIGHT,
     PER_PERIOD_ABSOLUTE,
@@ -164,25 +164,25 @@ class TestToSpadlLtrPossessionPerspective:
 class TestToSpadlLtrAbsoluteFrame:
     def test_mirrors_away_team_x(self):
         # Absolute frame: home at x=90 (attacking right), away at x=10 (attacking left)
-        actions = _two_team_actions(home_x=90, away_x=10)
+        actions = _two_team_actions(home_x=90, away_x=10, period_id=5)  # period 5, no type_id: the mirror stands
         out = to_spadl_ltr(actions, input_convention=ABSOLUTE_FRAME_HOME_RIGHT, home_team_id=HOME)
         assert out.loc[out["team_id"] == HOME, "start_x"].iloc[0] == pytest.approx(90.0)
         assert out.loc[out["team_id"] == AWAY, "start_x"].iloc[0] == pytest.approx(field_length - 10)
 
     def test_mirrors_away_team_y(self):
-        actions = _two_team_actions(home_x=90, away_x=10, home_y=50, away_y=50)
+        actions = _two_team_actions(home_x=90, away_x=10).drop(columns="period_id").assign(type_id=0)
         out = to_spadl_ltr(actions, input_convention=ABSOLUTE_FRAME_HOME_RIGHT, home_team_id=HOME)
         assert out.loc[out["team_id"] == AWAY, "start_y"].iloc[0] == pytest.approx(field_width - 50)
 
     def test_mirrors_end_x_and_end_y(self):
-        actions = _two_team_actions(home_x=90, away_x=10)
+        actions = _two_team_actions(home_x=90, away_x=10).assign(period_id=pd.array([1, None], "Int64"), type_id=0)
         out = to_spadl_ltr(actions, input_convention=ABSOLUTE_FRAME_HOME_RIGHT, home_team_id=HOME)
         # end_x was start_x + 5 = 15 for away; mirrored = 105 - 15 = 90
         assert out.loc[out["team_id"] == AWAY, "end_x"].iloc[0] == pytest.approx(field_length - 15)
         assert out.loc[out["team_id"] == AWAY, "end_y"].iloc[0] == pytest.approx(field_width - 50)
 
     def test_does_not_mutate_input(self):
-        actions = _two_team_actions(home_x=90, away_x=10)
+        actions = _two_team_actions(period_id=5).drop(columns="start_x").assign(type_id=actiontype_id["shot"])
         actions_before = actions.copy()
         to_spadl_ltr(actions, input_convention=ABSOLUTE_FRAME_HOME_RIGHT, home_team_id=HOME)
         pd.testing.assert_frame_equal(actions, actions_before)
@@ -609,3 +609,22 @@ def test_rule1_still_fires_when_two_teams_share_a_period():
     result = detect_input_convention(events, match_col="game_id", x_max=105.0, is_shot_col="is_shot")
 
     assert result.convention is InputConvention.POSSESSION_PERSPECTIVE, result.diagnostics
+
+
+@pytest.mark.parametrize("convention", [ABSOLUTE_FRAME_HOME_RIGHT, PER_PERIOD_ABSOLUTE])
+@pytest.mark.parametrize("ids", [(HOME, AWAY, str), (2**53 + 1, 2**53, int)])  # the big ids share one float
+@pytest.mark.parametrize(("turned", "first"), [(False, 11.0), (True, 94.0)])
+def test_a_shoot_out_faces_its_roles_on_both_mirror_paths(convention, ids, turned, first):
+    """A shoot-out faces its roles by type on both mirror paths (ADR-138); a period turned by team keeps its mirror."""
+    home, away, spell = ids
+    kick, keeper = (11.0, 1.0) if turned else (94.0, 104.0)  # the away kick and the home keeper, raw
+    rows = [(4, home, "pass", 30.0), (4, away, "pass", 30.0), (5, home, "pass", 94.0), (5, home, "shot", 94.0)]
+    rows += [(5, away, "keeper_save", 104.0), (5, home, "keeper_claim", keeper), (5, away, "shot_penalty", kick)]
+    rows += [(5, spell(away), "pass", kick), (5, home, "pass", kick), (5, home, "shot", np.nan)]
+    actions = pd.DataFrame(rows, columns=["period_id", "team_id", "type_id", "start_x"]).assign(
+        start_y=30.0, end_y=30.0
+    )
+    actions = actions.assign(type_id=actions["type_id"].map(actiontype_id), end_x=actions["start_x"])
+    flags = {4: True, 5: True}
+    out = to_spadl_ltr(actions, input_convention=convention, home_team_id=home, home_attacks_right_per_period=flags)
+    np.testing.assert_array_equal(out["start_x"], [30.0, 75.0, first, 94.0, 1.0, 1.0, 94.0, 94.0, 11.0, np.nan])
