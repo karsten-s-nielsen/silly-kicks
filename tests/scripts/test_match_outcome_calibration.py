@@ -18,6 +18,7 @@ from scripts.validate_match_outcome_calibration import (
 )
 from silly_kicks.match_outcome import apply_dependence, goal_count_pmf
 from tests.scripts.test_match_outcome_train import _fake_corpus, _patch_open_corpus
+from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 
 
 def test_three_way_brier_perfect_is_zero():
@@ -164,3 +165,15 @@ def test_stats_prepass_reduce_equals_in_memory():
     assert len(by_game) == len(in_memory)
     assert [f["rho"] for f in cv_rho_by_fold(cv, 2)] == [f["rho"] for f in cv_rho_by_fold(in_memory, 2)]
     assert [f["rho"] for f in cv_rho_by_fold(list(reversed(cv)), 2)] == [f["rho"] for f in cv_rho_by_fold(in_memory, 2)]
+
+
+def test_team_stats_read_the_match_rows_and_the_library_rule():
+    # the validator's goals and shots are the match rows by the library rule
+    import numpy as np
+
+    from scripts.validate_match_outcome_calibration import _team_stats
+
+    stats = _team_stats(_match_rows(_SHOOTOUT_MATCH), "xg", gap=7.0)
+    assert stats is not None
+    assert (stats[1]["goals"], stats[2]["goals"]) == (1, 1)
+    assert np.allclose(sorted(stats[1]["indep"]), [0.4]) and np.allclose(sorted(stats[2]["indep"]), [0.1])

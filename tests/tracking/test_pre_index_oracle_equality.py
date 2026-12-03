@@ -1,9 +1,9 @@
 """The rewritten ``_pre_index_frames`` equals its oracle (HFU fit-units spec 4.3).
 
-The oracle (`tests/tracking/_pre_index_oracle.py`) is the function as it was at 4.140.0, copied verbatim. Every
-case below is a named frame table; the new function must return an equal dict (`assert_pre_index_equal`), or
-raise the same exception type where the oracle raises. `test_the_equality_test_detects_a_fault` and
-`test_assert_pre_index_equal_detects` prove that an inequality fails.
+The oracle (`tests/tracking/_pre_index_oracle.py`) is the function as it was at 4.140.0, copied verbatim except the
+player-id sort, which skips a missing id (ADR-019). Every case below is a named frame table; the new function must
+return an equal dict (`assert_pre_index_equal`), or raise the same exception type where the oracle raises.
+`test_the_equality_test_detects_a_fault` and `test_assert_pre_index_equal_detects` prove that an inequality fails.
 """
 
 from __future__ import annotations
@@ -92,25 +92,10 @@ def _pid_only_on_a_null_key_row() -> pd.DataFrame:
     return f
 
 
-def _float_nan_pid() -> pd.DataFrame:
-    f = _match()
-    f.loc[f.index[1], "player_id"] = np.nan  # a player row
-    return f
-
-
 def _object_pid_with_np_nan() -> pd.DataFrame:
     f = _match()
     f["player_id"] = f["player_id"].astype(object)
-    f.loc[f.index[1], "player_id"] = np.nan  # THE np.nan object: `dict.get` finds it by identity
-    return f
-
-
-def _object_pid_with_two_nan_objects() -> pd.DataFrame:
-    f = _match()
-    ids = f["player_id"].astype(object).tolist()
-    ids[1], ids[5] = float("nan"), float("nan")  # two DISTINCT NaN objects on two player rows
-    f["player_id"] = pd.Series(ids, dtype=object, index=f.index)
-    assert ids[1] is not ids[5]
+    f.loc[f.index[1], "player_id"] = np.nan  # THE np.nan object (4.140.0's `dict.get` found it by identity)
     return f
 
 
@@ -189,17 +174,10 @@ def _empty_table() -> pd.DataFrame:
     return _match().iloc[0:0]
 
 
-def _int64_na_pid() -> pd.DataFrame:
+def _pid_of_two_types() -> pd.DataFrame:
     f = _match()
-    f["player_id"] = f["player_id"].astype("Int64")
-    f.loc[f.index[1], "player_id"] = pd.NA  # a player row
-    return f
-
-
-def _object_none_pid_beside_strings() -> pd.DataFrame:
-    f = _match()
-    f["player_id"] = f["player_id"].map(lambda v: None if pd.isna(v) else f"p{int(v)}").astype(object)
-    f.loc[f.index[1], "player_id"] = None  # a player row
+    f["player_id"] = f["player_id"].astype(object)
+    f.loc[f.index[1], "player_id"] = "10"  # a player row: a text id beside number ids cannot sort
     return f
 
 
@@ -209,9 +187,7 @@ CASES_OK = [
     pytest.param(_big_match, id="synthetic_20000_frames"),
     pytest.param(_null_frame_key, id="null_frame_key"),
     pytest.param(_pid_only_on_a_null_key_row, id="pid_only_on_a_null_key_row"),
-    pytest.param(_float_nan_pid, id="float_nan_pid"),
     pytest.param(_object_pid_with_np_nan, id="object_pid_with_np_nan"),
-    pytest.param(_object_pid_with_two_nan_objects, id="object_pid_with_two_nan_objects"),
     pytest.param(_duplicate_pid_in_a_frame, id="duplicate_pid_in_a_frame"),
     pytest.param(_two_ball_rows, id="two_ball_rows"),
     pytest.param(_frame_with_no_player, id="frame_with_no_player"),
@@ -227,8 +203,7 @@ CASES_OK = [
     pytest.param(_empty_table, id="empty_table"),
 ]
 CASES_RAISE = [
-    pytest.param(_int64_na_pid, id="int64_na_pid"),
-    pytest.param(_object_none_pid_beside_strings, id="object_none_pid_beside_strings"),
+    pytest.param(_pid_of_two_types, id="pid_of_two_types"),
 ]
 
 
@@ -236,7 +211,9 @@ CASES_RAISE = [
 
 
 def _result() -> dict:
-    return pre_index_frames_oracle(_object_pid_with_np_nan())
+    f = _object_pid_with_np_nan()
+    f.loc[f.index[2], "team_id"] = np.nan  # a player's first row without a team: a NaN in the slot maps
+    return pre_index_frames_oracle(f)
 
 
 @pytest.mark.parametrize("fault", ["array_element", "negative_zero", "array_dtype", "list_entry", "key_set"])
@@ -260,7 +237,7 @@ def test_assert_pre_index_equal_detects(fault):
 
 def test_assert_pre_index_equal_accepts_nan_and_object_arrays():
     old, new = _result(), _result()  # two calls: each holds its own NaN in the slot maps
-    assert any(isinstance(v, float) and v != v for v in old["slot_to_pid"])
+    assert any(isinstance(v, float) and v != v for v in old["slot_to_team_id"])
     old["frame_meta_gid"] = old["frame_meta_gid"].astype(object)
     new["frame_meta_gid"] = new["frame_meta_gid"].astype(object)
     assert_pre_index_equal(old, new)
@@ -330,7 +307,7 @@ def test_the_equality_test_detects_a_fault():
 
 
 def test_the_cases_cover_the_semantics():
-    """Non-vacuity: the named cases exercise B-S3, B-S5, B-S6 and the no-velocity path, and two cases raise."""
+    """Non-vacuity: the named cases exercise B-S3, B-S5, B-S6 and the no-velocity path, and one case raises."""
     builders = {p.id: cast("Callable[[], pd.DataFrame]", p.values[0]) for p in CASES_OK}
     out = {name: pre_index_frames_oracle(build()) for name, build in builders.items()}
 
@@ -343,7 +320,7 @@ def test_the_cases_cover_the_semantics():
     assert (out["frame_with_no_player"]["n_valid"] == 0).any()
     assert (out["null_frame_key"]["n_valid"] == 0).any()  # B-S3
     assert out["no_velocity"]["has_velocity"] is False
-    assert len(CASES_RAISE) == 2
+    assert len(CASES_RAISE) == 1
 
 
 @pytest.mark.usefixtures("shadow_pre_index_oracle")

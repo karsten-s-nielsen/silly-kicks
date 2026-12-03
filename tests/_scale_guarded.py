@@ -58,6 +58,7 @@ SCALE_GUARDED: dict[str, str] = {
     # rescan-in-loop (O(episodes*frames)) would go quadratic; the real code uses searchsorted.
     "silly_kicks.tracking._elastic_sync._detect_candidate_frames": "test_elastic_align_is_subquadratic",
     "silly_kicks.tracking._elastic_sync._build_frame_lookups": "test_elastic_align_is_subquadratic",
+    "silly_kicks.tracking._elastic_sync._end_terminations": "test__end_terminations_is_subquadratic",  # cycle 6, A5
     # TF-52 team KPIs: every family compute_* builds group_rows ONCE over (game_id[, team_id]) and
     # .get per (game, team) in the loop. The growth fixtures scale the GAME dimension (2 teams each),
     # so a per-(game, team) rescan of the full actions/spells would be O(games^2).

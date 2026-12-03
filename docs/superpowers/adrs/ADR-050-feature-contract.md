@@ -339,3 +339,13 @@ the line *and* inside the y band, 0.05806%; `gr_x < 0` alone is 340,261). Two ca
 of weights would make the delta above unattributable, and the clamp is a two-model change: signed
 `gr_x` reaches `_xcross_attempt` as well, which is not otherwise re-fit here. Tracked as its own
 On-Deck cycle with the revisit triggers stated in the artifact README.
+
+## Amendment (cycle 6, PR-S216) — revision keys, and an artifact that predates one refuses
+
+A third registry, `REVISION_CONTRACT_KEYS` (`tracking/_feature_contract.py`), holds hand-bumped revision tags of a
+model's inputs; the contract blocks stamp them from it. The first is `match_context_revision` (ADR-138 item 9): the
+ghost-GK and ghost-outfield score and phase inputs. A stored value that differs raises, as for any constant. An
+artifact that lacks a revision key that the model declares was fitted on the older inputs, so it refuses
+(`IntegrityError`); `legacy_override=True` loads it with `PredatesDeclaredConstantWarning`, which names the key and
+what it means. Any other key that the library declares and an artifact lacks stays additive: the artifact loads with
+that warning. The refusal lands in the commit that holds the refit bundles, so no commit holds a bundle that refuses.

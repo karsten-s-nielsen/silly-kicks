@@ -379,7 +379,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="game_state",
-        definition="Scoreline context for the acting team at the action: 'winning', 'losing', or 'drawing'.",
+        definition="Scoreline context for the acting team at the action: 'winning', 'losing', or 'drawing'; "
+        "missing on a row with no team (it has no side).",
         unit="dimensionless",
         emitting_module=_M_SPADL_UTILS,
     ),
@@ -1475,8 +1476,9 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     FeatureColumn(
         name="elastic_receive_frame_id",
         definition=(
-            "Tracking frame of the action's jointly-detected END (reception / out / goal), from the "
-            "ELASTIC-NW virtual termination event; NaN where none was inserted or matched."
+            "Tracking frame of the action's END: a reception, from the ELASTIC-NW virtual event; a ball out or a goal, "
+            "the first frame after the start frame where the ball leaves the pitch (set after the solve). NaN where "
+            "none was matched, or where the ball does not leave the pitch before the next aligned action."
         ),
         unit="dimensionless",
         emitting_module=_M_ELASTIC,
@@ -1484,7 +1486,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="elastic_receive_confidence",
-        definition="Confidence (0-1) of the ELASTIC-NW reception/termination-frame alignment.",
+        definition="Confidence (0-1) of the ELASTIC-NW reception-frame alignment; 1.0 at a ball's leaving frame.",
         unit="ratio",
         emitting_module=_M_ELASTIC,
         attribution=_A_ELASTIC,
@@ -1493,7 +1495,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     FeatureColumn(
         name="elastic_receive_error_seconds",
         definition=(
-            "Estimated time misalignment (s) between the expected reception time and its ELASTIC-NW-aligned frame."
+            "Estimated time misalignment (s) between the expected reception time and its ELASTIC-NW-aligned frame; "
+            "NaN for an end frame at the ball's leaving frame."
         ),
         unit="seconds",
         emitting_module=_M_ELASTIC,

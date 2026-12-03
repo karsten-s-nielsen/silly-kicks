@@ -10,8 +10,12 @@ that COVERS a goal (t~468 s) -- with the central-difference accel + in-play epis
 evolve-tuned scoring of ADR-093; deterministic):
 
     START      exact 0.493  within-2 0.791  within-5 0.910  within-25 0.955  (n=67)
-    RECEPTION  exact 0.471  within-2 0.784  within-5 0.922  within-25 0.941  (populated 63)
+    RECEPTION  exact 0.480  within-2 0.800  within-5 0.940  within-25 0.960  (populated 62)
     do-nothing (nominal time*25) exact 0.000
+
+The RECEPTION row is re-measured on 2026-12-01 after owner ruling 139 (no virtual goal event): the slice's goal shot
+carries ``result_name``, so its goal event fired before; without it that shot has no receive frame (populated 63 ->
+62; it was exact 0.471, within-5 0.922). START and the greedy baseline do not change.
 
 The paper (arXiv:2608.30227) adopts **W2** (within-2-frames, 0.08 s) as its PRIMARY metric and reports
 NO exact-frame headline (Table 2: ELASTIC-NW W2 96.5%, ELASTIC-Greedy W2 84.1%, on the paper's own
@@ -49,7 +53,7 @@ _SLICE = "tests/datasets/elastic_sync/j03wmx_slice"
 
 # achieved-minus-margin floors (see module docstring). Margins (~0.07-0.10) tolerate cross-platform
 # float variation while still catching a real regression (e.g. reverting the central-diff accel drops
-# start exact to ~0.335, below 0.42). Reception w5 achieved 0.922 -> floor 0.82.
+# start exact to ~0.335, below 0.42). Reception w5 achieved 0.940 (0.922 before ruling 139) -> floor 0.82.
 _START_EXACT_FLOOR = 0.42
 _START_W2_FLOOR = 0.70
 _RECEIVE_W5_FLOOR = 0.82

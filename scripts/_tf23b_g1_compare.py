@@ -16,6 +16,8 @@ from pathlib import Path
 import pandas as pd
 from _parquet_bytes import read_parquet_file
 
+from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
@@ -35,7 +37,7 @@ def main() -> None:
     for name in common:
         b = read_parquet_file(base_dir / name)
         t = read_parquet_file(tree_dir / name)
-        if 5 in set(b["period_id"].dropna().astype(int).unique()):
+        if SHOOTOUT_PERIOD in set(b["period_id"].dropna().astype(int).unique()):
             period5.append(name)
 
         identical = False

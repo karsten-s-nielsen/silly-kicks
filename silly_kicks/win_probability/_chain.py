@@ -112,12 +112,19 @@ def expected_total_goals(
     Backs the expected-goals gate (mis-scaled-hazard guard).
     """
     diffs = _diffs_axis(K)
+    steps = range(n_intervals, 0, -1)  # m = intervals remaining at this step
+    ph = np.array([[hazard_home(int(d), float(m)) for d in diffs] for m in steps]).reshape(n_intervals, 2 * K + 1)
+    pa = np.array([[hazard_away(int(d), float(m)) for d in diffs] for m in steps]).reshape(n_intervals, 2 * K + 1)
+    return expected_total_goals_grid(ph, pa, K=K, start_diff=start_diff)
+
+
+def expected_total_goals_grid(p_home: np.ndarray, p_away: np.ndarray, *, K: int, start_diff: int = 0) -> float:
+    """:func:`expected_total_goals` from each step's hazards: row ``i`` is step ``i`` (the first step first), column
+    ``j`` the score difference ``j - K``. A caller with a vectorised hazard builds the two grids in one call."""
     dist = np.zeros(2 * K + 1)
     dist[start_diff + K] = 1.0
     total = 0.0
-    for m in range(n_intervals, 0, -1):  # m = intervals remaining at this step
-        ph = np.array([hazard_home(int(d), float(m)) for d in diffs])
-        pa = np.array([hazard_away(int(d), float(m)) for d in diffs])
+    for ph, pa in zip(p_home, p_away, strict=True):
         total += float(dist @ (ph + pa))
-        dist = step_matrix(ph, pa, K) @ dist
+        dist = step_matrix(ph, pa, K).T @ dist  # forward: a row of step_matrix is the current state
     return total

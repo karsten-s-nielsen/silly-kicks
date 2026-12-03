@@ -2,7 +2,7 @@
 
 import pandas as pd
 
-from silly_kicks.vaep.formula import _prev
+from silly_kicks.vaep.formula import _prev, _same_team
 
 
 def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:
@@ -44,7 +44,10 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         # p_scores, p_concedes: pd.Series, one row per atomic action.
         ov = offensive_value(atomic, p_scores, p_concedes)
     """
-    sameteam = _prev(actions.team_id) == actions.team_id
+    return _offensive_value(actions, scores, concedes, _same_team(actions))
+
+
+def _offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
     prev_scores = _prev(scores) * sameteam + _prev(concedes) * (~sameteam)
 
     # if the previous action was too long ago, the odds of scoring are now 0
@@ -98,7 +101,10 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         atomic = add_names(convert_to_atomic(actions))
         dv = defensive_value(atomic, p_scores, p_concedes)
     """
-    sameteam = _prev(actions.team_id) == actions.team_id
+    return _defensive_value(actions, scores, concedes, _same_team(actions))
+
+
+def _defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
     prev_concedes = _prev(concedes) * sameteam + _prev(scores) * (~sameteam)
 
     # if the previous action was too long ago, the odds of scoring are now 0
@@ -154,8 +160,9 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
         v = value(atomic, p_scores, p_concedes)
         # v has columns 'offensive_value', 'defensive_value', 'vaep_value'.
     """
+    sameteam = _same_team(actions)  # one key scan for both halves
     v = pd.DataFrame()
-    v["offensive_value"] = offensive_value(actions, Pscores, Pconcedes)
-    v["defensive_value"] = defensive_value(actions, Pscores, Pconcedes)
+    v["offensive_value"] = _offensive_value(actions, Pscores, Pconcedes, sameteam)
+    v["defensive_value"] = _defensive_value(actions, Pscores, Pconcedes, sameteam)
     v["vaep_value"] = v["offensive_value"] + v["defensive_value"]
     return v

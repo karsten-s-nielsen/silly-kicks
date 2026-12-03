@@ -91,3 +91,64 @@ def test_the_check_is_not_vacuous():
     """At least one model must actually declare a key this gate covers, or it asserts nothing."""
     covered = [m for m in _WEIGHTS if set(_stamped(m)) & set(_CANONICAL)]
     assert covered, f"no model declares any of {sorted(_CANONICAL)}; this gate is inert"
+
+
+# ---- ADR-138: the revision registry (action-time repair spec r15 section 4.14) --------------------------------
+
+_REVISION_MODELS = {"ghost": True, "xcross": False, "outfield": True, "xshot": False}
+
+
+def _built_any(model: str) -> dict:
+    from silly_kicks.tracking import _ghost_outfield
+
+    if model == "outfield":
+        return _ghost_outfield._outfield_feature_contract_block()["constants"]
+    return _built(model)
+
+
+def test_the_revision_registry_holds_the_match_context_revision():
+    from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
+
+    assert REVISION_CONTRACT_KEYS == {"match_context_revision": 1.0}
+
+
+@pytest.mark.parametrize("model", sorted(_REVISION_MODELS))
+def test_each_live_block_stamps_the_registry_value(model):
+    from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
+
+    built = _built_any(model)
+    if _REVISION_MODELS[model]:
+        assert built["match_context_revision"] == REVISION_CONTRACT_KEYS["match_context_revision"]
+    else:
+        assert "match_context_revision" not in built  # xShot reads no score or phase input
+
+
+@pytest.mark.parametrize("model", sorted(_WEIGHTS))
+def test_a_stamped_artifact_that_declares_a_revision_key_has_the_registry_value(model):
+    from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
+
+    for key, value in _stamped(model).items():
+        if key in REVISION_CONTRACT_KEYS:
+            assert value == REVISION_CONTRACT_KEYS[key], (model, key)
+
+
+def test_each_revision_key_is_stamped_by_a_model():
+    from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
+
+    stamped = set().union(*(set(_built_any(m)) for m in _REVISION_MODELS))
+    assert set(REVISION_CONTRACT_KEYS) <= stamped
+
+
+def test_no_key_is_in_two_registries():
+    from silly_kicks.tracking._feature_contract import (
+        CANONICAL_CONTRACT_KEYS,
+        DECLARED_CONSTANT_SOURCES,
+        REVISION_CONTRACT_KEYS,
+    )
+
+    # The revision registry shares no key with either geometry registry. The two geometry registries overlap by
+    # design (xCross's `_BOX_*` aliases map to the canonical `penalty_area_*` keys; `_feature_contract.py` documents
+    # that a migration deletes them), so the rule is about the revision keys.
+    revision = set(REVISION_CONTRACT_KEYS)
+    assert not revision & set(CANONICAL_CONTRACT_KEYS)
+    assert not revision & set(DECLARED_CONSTANT_SOURCES.values())

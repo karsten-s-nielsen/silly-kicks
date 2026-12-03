@@ -219,3 +219,21 @@ completeness-by-enumeration gate bounds **the surface it enumerates**, never the
 mixed-type column takes `canonical_id_series`. The reason is speed (pandas 2.3.3, 60,000 rows): on one-type ids the
 canonical keys cost `WinProbabilityModel.fit` 57 to 98 %, `compute_match_outcome` 21 to 42 % and both
 `add_possessions` homes up to five times (boxed integer team ids). The game-key cycle designs the shared mechanism.
+
+## Amendment (PR-S216, refactor cycle 6) — two spellings join; a missing id is one value; the id gate over the public surface
+
+- **One id spelled two ways is one id in the shared seams.** `group_rows` (`_frame_index.RowGroups`) joins the raw
+  groups of one canonical key, in row order (366, 366.0 and `"366"`); before, the collision raised.
+  `link_actions_to_frames` keeps a missing action id missing (`Int64`) and links nothing for it (ADR-003). The VAEP
+  `gamestates` (standard and atomic) finds a game boundary by the game's canonical key (`_id_keys`).
+- **A missing id is one value in every spelling** (owner rulings 164 and 167): it matches no other id and takes no
+  carrier slot. `convert_to_atomic` casts an id by its dtype object, not its name (a name lost categories, wrote 'nan').
+- **The id gate** (`tests/id_gate/`): every public callable that takes a table (443 at the build, derived each run) runs
+  under the 19 id variants that `tests/id_gate/_variants.py` names and must equal its one-type run (a missing-id case
+  must not raise). Provider-module callables and records are derived classes; a callable that the harness cannot run yet
+  is on `not_yet_exercised.txt`; a case that is red today is on `still_red.txt` (a fourth field names the one pandas
+  major where it is red). Three rules: enrolment, no new red case, and the lists only shrink (each list has a ceiling
+  constant in the test; a raised ceiling shows in its diff).
+- **Its limits:** an entry is checked on its fixture only; a case on `still_red.txt` is not compared, so a second defect
+  in that case is not seen until the case leaves the list; the population reads annotations as text, and an
+  unannotated parameter takes a table unless its name is on `NON_TABLE_NAMES`.

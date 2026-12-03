@@ -15,6 +15,7 @@ See NOTICE for full bibliographic citations.
 from __future__ import annotations
 
 import ast
+import bisect
 import dataclasses
 import hashlib
 import json
@@ -29,8 +30,10 @@ import pandas as pd
 from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
-from silly_kicks.id_compat import ids_match, same_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import scoring_team_keys
+from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
 
 from . import _geometry as _geo
 from . import _provider_visibility as _pv
@@ -528,33 +531,70 @@ GHOST_GK_FEATURE_NAMES_POSITION_ONLY = [f for f in GHOST_GK_FEATURE_NAMES if f n
 # ---------------------------------------------------------------------------
 
 
+#: One score change of a match: ``(period_id, time_seconds)`` from which ``home - away`` holds.
+_ScoreChanges = tuple[list[tuple[int, float]], list[float]]
+
+
+def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreChanges:
+    """The score changes of one match from its goal rows (the library rule, ``spadl/_goals.py``).
+
+    Each goal counts for the team that ``scoring_team_keys`` names (as in ``match_goal_counts``); a goal for the
+    home team adds one, any other team's goal subtracts one. Team ids match through ``ids_match`` (ADR-019): a naive
+    ``str(t) == str(home_team_id)`` renders a float-backed id as "366.0" against "366", so every goal would fall to the
+    away side (a four-goal swing on a 3-goal fixture, measured).
+    """
+    scorer = scoring_team_keys(match)
+    hit = scorer.notna().to_numpy()
+    if not hit.any():
+        return [], []
+    goals = match.loc[hit, ["period_id", "time_seconds"]].assign(_by=scorer[hit].to_numpy())
+    goals = goals.sort_values(["period_id", "time_seconds"], kind="mergesort")
+    is_home = ids_match(goals["_by"], home_team_id).to_numpy(dtype=bool)
+    diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
+    keys = list(zip(goals["period_id"].astype(int).tolist(), goals["time_seconds"].astype(float).tolist(), strict=True))
+    return keys, diffs.tolist()
+
+
 def _build_score_lookup(
     actions: pd.DataFrame,
     home_team_id: int | str,
-) -> Callable[[Any, float], float]:
-    """Build (game_id, time_seconds) -> score_diff callback (home perspective).
+) -> Callable[[Any, int, float], float]:
+    """Build the ``(game_id, period_id, time_seconds) -> score_diff`` callback (home perspective).
 
-    Returns home_score - away_score at the queried time. The **caller**
-    must negate for away-team GKs.
-
-    Own goals (result_name == "owngoal") are attributed to the opponent
-    of the acting team.
-
-    Note: Uses str() comparison internally for team ID matching.
-    Assumes actions and frames share team ID type from the same provider
-    (always true in practice --- both come from the same kloppy/converter
-    pipeline). If actions have int team_id=1 and caller passes
-    home_team_id="001", str(1) != "001" would mismatch.
+    Returns home score minus away score at that moment of the match: a goal of an earlier period counts, one of the
+    same period counts from its time, one of a later period does not (ADR-138). The **caller** must negate for
+    away-team GKs. An unknown game scores 0. Each goal counts for the team the library rule names
+    (``scoring_team_keys``); a shoot-out row (period 5) is no goal, so a period-5 frame takes the score at the end of
+    period 4.
 
     Examples
     --------
     Build the score-differential lookup for a match and query it::
 
         fn = _build_score_lookup(actions, home_team_id=1)
-        fn("100", 30.0)  # e.g. 1.0
+        fn("100", 2, 30.0)  # e.g. 1.0
     """
+    lookup: dict[str, _ScoreChanges] = {}
+    for gid, match in actions.groupby(canonical_id_series(actions["game_id"]).to_numpy(), sort=False):
+        lookup[str(gid)] = _goal_row_changes(match, home_team_id)
 
-    # Resolve type/result columns (supports both ID and name DataFrames)
+    def _score(game_id: Any, period_id: int, time_s: float) -> float:
+        key = canonical_id(game_id)
+        changes = lookup.get(key) if isinstance(key, str) else None  # a missing game id scores 0
+        if changes is None:
+            return 0.0
+        keys, diffs = changes
+        i = bisect.bisect_right(keys, (int(period_id), float(time_s)))
+        return diffs[i - 1] if i > 0 else 0.0
+
+    return _score
+
+
+def _build_score_lookup_v1(
+    actions: pd.DataFrame,
+    home_team_id: int | str,
+) -> Callable[[Any, float], float]:
+    """xCross's trained score input (home minus away), frozen until xCross's own refit (ADR-138)."""
     if "type_name" in actions.columns:
         shots = actions[actions["type_name"] == "shot"].copy()
     else:
@@ -575,13 +615,11 @@ def _build_score_lookup(
 
         return _zero
 
-    # Flip own-goal team attribution
     if "result_name" in goals.columns:
         is_own = goals["result_name"] == "owngoal"
     else:
         is_own = goals["result_id"] == spadlconfig.result_id["owngoal"]
 
-    # For own goals, the scoring team is the OPPONENT of the actor
     goals = goals.copy()
     goals["_scoring_team"] = goals["team_id"].copy()
     if is_own.any():
@@ -593,15 +631,6 @@ def _build_score_lookup(
 
     goals = goals.sort_values(["game_id", "time_seconds"]).reset_index(drop=True)
 
-    # Build per-game cumulative score arrays.
-    #
-    # `is_home` MUST route through the ADR-019 seam, not a naive `str(t) == str(home_team_id)`:
-    # the latter renders a float-backed id as "366.0" against a scalar "366", so EVERY goal
-    # falls to the away side. Measured on a 3-goal fixture (2 home, 1 away) with a float64
-    # `team_id`: score_diff came back -3 instead of +1. That feeds `score_diff`, one of the 26
-    # ghost-GK features, so the error is a four-goal swing on a trained-model input rather than
-    # a rounding nuisance. `ids_match` is vectorized, so this is also cheaper than the
-    # per-element Python loop it replaces.
     _lookup: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for gid, grp in goals.groupby("game_id"):
         times = np.asarray(grp["time_seconds"].values, dtype=np.float64)
@@ -624,73 +653,55 @@ def _build_score_lookup(
     return _score
 
 
+#: Set-piece types of the phase (throw_in excluded: it does not alter GK positioning expectations).
+_PHASE_SET_PIECES = ("freekick_crossed", "freekick_short", "corner_crossed", "corner_short")
+
+
 def _build_phase_lookup(
     actions: pd.DataFrame,
-) -> Callable[[Any, float], int]:
-    """Build (game_id, time_seconds) -> phase callback.
+) -> Callable[[Any, int, float], int]:
+    """Build the ``(game_id, period_id, time_seconds) -> phase`` callback.
 
-    Returns 0 (open_play), 1 (set_piece), or 2 (goal_kick).
-    A set-piece phase decays to open play after _SET_PIECE_DECAY_SECONDS.
-    throw_in is excluded --- does not alter GK positioning expectations.
+    Returns 0 (open_play), 1 (set_piece), or 2 (goal_kick). A set-piece row opens a window that decays to open play
+    after _SET_PIECE_DECAY_SECONDS, inside its own period only (ADR-138); the next set-piece row of the period ends
+    it. throw_in is excluded --- it does not alter GK positioning expectations.
 
     Examples
     --------
     Build the phase lookup for a match and query it::
 
         fn = _build_phase_lookup(actions)
-        fn("100", 33.0)  # e.g. 1 (set_piece)
+        fn("100", 1, 33.0)  # e.g. 1 (set_piece)
     """
-
-    # Set-piece types (excluding throw_in per spec)
-    _SP_TYPES = {"freekick_crossed", "freekick_short", "corner_crossed", "corner_short"}
-    _GK_TYPE = "goalkick"
-
-    # Resolve type column
-    if "type_name" in actions.columns:
-        sp_mask = actions["type_name"].isin(_SP_TYPES | {_GK_TYPE})
-        sp = actions[sp_mask].copy()
-        if len(sp) > 0:
-            sp["_phase_code"] = sp["type_name"].apply(lambda t: 2 if t == _GK_TYPE else 1)
-        else:
-            sp["_phase_code"] = pd.Series(dtype=int)
+    goal_kick = "goalkick"
+    kept = actions
+    if "type_name" in kept.columns:
+        types = kept["type_name"].to_numpy(dtype=object)
+        is_gk = types == goal_kick
+        is_sp = np.isin(types, _PHASE_SET_PIECES)
     else:
-        sp_ids = {spadlconfig.actiontype_id[t] for t in _SP_TYPES if t in spadlconfig.actiontype_id}
-        gk_id = spadlconfig.actiontype_id.get(_GK_TYPE)
-        if gk_id is not None:
-            sp_ids.add(gk_id)
-        sp = actions[actions["type_id"].isin(sp_ids)].copy()
-        if len(sp) > 0:
-            sp["_phase_code"] = sp["type_id"].apply(lambda tid: 2 if tid == gk_id else 1)
-        else:
-            sp["_phase_code"] = pd.Series(dtype=int)
+        type_ids = kept["type_id"].to_numpy()
+        is_gk = type_ids == spadlconfig.actiontype_id[goal_kick]
+        is_sp = np.isin(type_ids, [spadlconfig.actiontype_id[t] for t in _PHASE_SET_PIECES])
+    codes = np.where(is_gk, 2, np.where(is_sp, 1, 0))
+    sp = kept.loc[codes > 0, ["game_id", "period_id", "time_seconds"]].assign(_code=codes[codes > 0])
+    sp = sp.assign(_game=canonical_id_series(sp["game_id"]).to_numpy())
+    sp = sp.sort_values(["_game", "period_id", "time_seconds"], kind="mergesort")
+    lookup: dict[tuple[str, int], tuple[np.ndarray, np.ndarray]] = {}
+    for (gid, pid), grp in sp.groupby(["_game", "period_id"], sort=False):
+        times = grp["time_seconds"].to_numpy(dtype=np.float64)
+        lookup[(str(gid), int(np.asarray(pid).item()))] = (times, grp["_code"].to_numpy(dtype=np.int64))
 
-    if len(sp) == 0:
-
-        def _open(_game_id: Any, _time_s: float) -> int:
+    def _phase(game_id: Any, period_id: int, time_s: float) -> int:
+        key = canonical_id(game_id)
+        entry = lookup.get((key, int(period_id))) if isinstance(key, str) else None
+        if entry is None:
             return 0
-
-        return _open
-
-    sp = sp.sort_values(["game_id", "time_seconds"]).reset_index(drop=True)
-
-    _lookup: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    for gid, grp in sp.groupby("game_id"):
-        times = np.asarray(grp["time_seconds"].values, dtype=np.float64)
-        codes = np.asarray(grp["_phase_code"].values, dtype=np.int64)
-        _lookup[str(gid)] = (times, codes)
-
-    def _phase(game_id: Any, time_s: float) -> int:
-        key = str(game_id)
-        if key not in _lookup:
-            return 0
-        times, codes = _lookup[key]
+        times, phase_codes = entry
         idx = int(np.searchsorted(times, time_s, side="right")) - 1
-        if idx < 0:
+        if idx < 0 or time_s - times[idx] > _SET_PIECE_DECAY_SECONDS:
             return 0
-        elapsed = time_s - times[idx]
-        if elapsed > _SET_PIECE_DECAY_SECONDS:
-            return 0
-        return int(codes[idx])
+        return int(phase_codes[idx])
 
     return _phase
 
@@ -933,8 +944,8 @@ def _extract_all_ghost_gk_features(
     *,
     home_team_id: str | int,
     carrier: pd.DataFrame | None = None,
-    score_at_time: Callable[[Any, float], float] | None = None,
-    phase_at_time: Callable[[Any, float], int] | None = None,
+    score_at_time: Callable[[Any, int, float], float] | None = None,
+    phase_at_time: Callable[[Any, int, float], int] | None = None,
     subsample_fps: float | None = None,
     link_frame_ids: set[int] | None = None,
     feature_set: GhostFeatureSet = "faithful",
@@ -955,9 +966,9 @@ def _extract_all_ghost_gk_features(
     carrier : pd.DataFrame | None
         Per-frame ball_carrier_team_id (from derive_team_in_possession).
     score_at_time : callable | None
-        (game_id, time_seconds) -> score_diff (home perspective).
+        (game_id, period_id, time_seconds) -> score_diff (home perspective).
     phase_at_time : callable | None
-        (game_id, time_seconds) -> int (0=open, 1=set_piece, 2=goal_kick).
+        (game_id, period_id, time_seconds) -> int (0=open, 1=set_piece, 2=goal_kick).
     subsample_fps : float | None
         Thin frames to target fps before extraction.
     link_frame_ids : set[int] | None, default None
@@ -1091,14 +1102,14 @@ def _extract_all_ghost_gk_features(
             if fid_linked:
                 # Score: callback returns home perspective, negate for away
                 if score_at_time is not None:
-                    sd = score_at_time(gid, time_s)
+                    sd = score_at_time(gid, int(np.asarray(pid).item()), time_s)  # never across a period end
                     if not same_id(gk_team, home_team_id):
                         sd = -sd
                 else:
                     sd = 0.0
 
                 # Phase
-                ph = phase_at_time(gid, time_s) if phase_at_time is not None else 0
+                ph = phase_at_time(gid, int(np.asarray(pid).item()), time_s) if phase_at_time is not None else 0
 
                 # Carrier
                 carrier_team = None
@@ -1846,6 +1857,7 @@ def _feature_contract_block(feature_set: GhostFeatureSet = "faithful") -> dict:
             # against a 20.16 extractor and every key-name gate stayed green.
             "penalty_area_half_width": float(spadlconfig.penalty_area_half_width),
             "penalty_area_depth": float(spadlconfig.penalty_area_depth),
+            "match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"],
         },
     )
 

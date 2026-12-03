@@ -53,3 +53,22 @@ Replace the greedy MLSA-2025 aligner with a **clean-room NW reimplementation fro
 
 - Spec: `docs/superpowers/specs/2026-09-11-tf57-elastic-nw-sync-design.md`; plan: `docs/superpowers/plans/2026-09-11-tf57-elastic-nw-sync.md`.
 - ADR-004/017 (linkage + LinkReport), ADR-019 (id_compat), ADR-063 (declared-unavailable → honest degrade), ADR-053 (SB360 audit), ADR-005 (attribution/NOTICE), ADR-073 (sub-quadratic guard).
+
+## Amendment (PR-S216, refactor cycle 6) — no goal event in the solve; the end frames after the solve
+
+- **No goal event** (owner ruling 139): `_virtual_between` inserts no goal termination for any input. The published
+  method has one; its end frame came seconds late with full confidence (the score saturates near the line).
+- **The end frames after the solve** (`_end_terminations`): a termination is a ball out when the next real event is a
+  restart of `_OUT_TRIGGER_TYPES`, else a goal when the event is a goal or an own goal by the library rule (ADR-138).
+  Its end frame is the first frame after its start frame where the ball leaves the pitch: the frame before inside
+  (`boundary_dist` > 0), the frame itself not, both with a ball row, so a gap breaks the pair. The window ends at the
+  smallest of the next event's start frame, its expected frame plus the window margin (5 s) and the next later aligned
+  start frame; for the last real event of a period (a goal), at its own start frame plus the margin. Found: confidence
+  1.0, error NaN. Not found, or no start frame: no end frame. The windows of a period do not overlap, so the reads grow
+  linearly with the ball frames (a growth guard holds it).
+- **The measure** (the 7 IDSSE matches; against the first dead-ball frame after the start frame): ball out 420 end
+  frames, 391 within 0.5 s, 1 more than 1 s late, 12 more than 1 s early (the solve gave 411, 167, 179 and 22); goals
+  14 of 16, all within 0.5 s (the solve gave none). No start frame moves. On the oracle slice the goal and a ball out
+  land within 2 frames of the truth.
+- **Limits:** a provider that freezes the ball at the line when play goes dead gives no leaving frame (2 of 16 goals on
+  IDSSE); a termination whose ball does not leave the pitch in its window has no end frame.
