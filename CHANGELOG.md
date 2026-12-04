@@ -5,6 +5,31 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.151.0] — 2026-12-04 — the declared floor at the lakehouse's versions; a pandas-2 leg at the training set (PR-S217)
+
+> **The pandas notice:** silly-kicks 4.151.0 needs pandas 2.3.3 or later (it accepted 2.1.1 before). pip upgrades
+> pandas on install; an environment that pins pandas 2.1.1 to 2.3.2 refuses it. numpy 1.26 stays supported.
+
+### Changed
+
+- **The declared floor** (ADR-057 amendment): `pandas>=2.3.3,!=3.0.4`; `numpy>=1.26.0` stays. CI's Python 3.10 leg runs
+  exactly pandas 2.3.3 and numpy 1.26.4 (the lakehouse's versions). The Python 3.11 leg becomes a Python 3.12.14 leg
+  that installs `uv.lock` with `uv sync --locked`: the training jobs' set, and a stale lock fails the leg.
+- **`weighted_quantile`** (`scripts/derive_coordination_params.py`, TF-58 D1; ADR-111 amendment) now sorts stably, so
+  its result depends on the input and its row order alone, and D1's input contract declares it. It runs numpy 2's
+  weighted `inverted_cdf` steps on numpy 1.26 too. The committed `docs/research/tf58_team_coordination/derivation.json`
+  and the files that stamp its sha256 (`calibration.json`, `metrics.json`, `numerics_noflip.json`) stay the record of
+  `run_commit` `fe449af8` (numpy's default sort); they are not derived again in this release. The next D1 run (the
+  tracking re-stage and refit cycle) derives them under the stable sort.
+- **D1's pass A sorts each player's frames stably** (`kind="mergesort"`, as the noise floor's sort): two frames at one
+  time stamp keep their row order on every machine.
+- **D1 computes from the interim base, as its method states** (ADR-111 amendment): every D1 pass reads its params
+  from the R4 interim values (`INTERIM_BASE`, `scripts/_coordination_params_codegen.py`), and pass B hands them to
+  its helper `boundary_f1_by_gap`. Before, D1 and that helper read `CoordinationParams()`, which holds D1's own
+  adopted output (Tier B) since 4.129.0. D1's input contract declares that base, so an adoption of D1's output no
+  longer marks `derivation.json` stale. The stale-artifact warning on it now has one cause: the quantile definition.
+  The committed artifact was made with that base; no committed number moves.
+
 ## [4.150.0] — 2026-12-03 — one goal rule; one id spelled two ways is one id; the id gate (PR-S216)
 
 > **The `goalscore` notice:** the `goalscore` feature changes in a match with an own goal, a shoot-out or a row with no

@@ -67,7 +67,7 @@ from scripts._coordination_occlusion import (
     player_period_row_groups,
     simulate_broadcast_occlusion,
 )
-from scripts._coordination_params_codegen import render_generated_params
+from scripts._coordination_params_codegen import INTERIM_BASE, render_generated_params
 from scripts._coordination_reliability import CONSTRUCT_KEY_COLS, reliability_scored_columns
 from silly_kicks.coordination import build_coordination_signals
 from silly_kicks.coordination._columns import COORD_METHOD_FAMILIES, TEAM_SIGNALS, reliability_kind
@@ -113,8 +113,11 @@ def residual_cutoff_for_run(values: np.ndarray, fs: float) -> float:
 
 
 # --------------------------------------------------------------------------- weighting + quantiles (single-sourced)
-def weighted_quantile(values: np.ndarray, q: float, weights: np.ndarray) -> float:
-    """The ONE quantile definition every reducer uses: ``np.quantile(..., method="inverted_cdf")`` (numpy>=2).
+def weighted_quantile(values: np.ndarray, q: float | np.floating, weights: np.ndarray) -> float:
+    """The ONE quantile definition every reducer uses: numpy 2's ``np.quantile(..., weights=, method="inverted_cdf")``
+    steps (its checks, NaN for a NaN value) with a STABLE sort, so the result depends on the input and its row order
+    alone: one result on every machine and numpy version (numpy 1.26 has no ``weights=``). It is numpy 2's result
+    (numpy>=2.4) where no tie meets the quantile; at a tie numpy's own sort decides numpy's result, by machine.
 
     Examples
     --------
@@ -123,9 +126,20 @@ def weighted_quantile(values: np.ndarray, q: float, weights: np.ndarray) -> floa
     >>> weighted_quantile(v, 0.5, np.ones(4))
     2.0
     """
-    values = np.asarray(values, dtype=np.float64)
-    weights = np.asarray(weights, dtype=np.float64)
-    return float(np.quantile(values, q, weights=weights, method="inverted_cdf"))
+    values, weights, qa = np.asarray(values, dtype=np.float64), np.asarray(weights, dtype=np.float64), np.asarray(q)
+    if not 0 <= qa <= 1:
+        raise ValueError("Quantiles must be in the range [0, 1]")
+    if np.any(weights < 0):
+        raise ValueError("Weights must be non-negative.")
+    order = np.argsort(values, kind="stable")  # tied values keep their row order, so the sums round the same everywhere
+    values, cdf = values[order], np.cumsum(weights[order], dtype=np.float64)
+    cdf /= cdf[-1]
+    if np.isnan(cdf[-1]):
+        raise ValueError("Weights included NaN, inf or were all zero.")
+    cdf = cdf.astype(qa.dtype) if qa.dtype.kind == "f" else cdf
+    if cdf[0] == 0:
+        cdf[cdf == 0] = -1  # a leading zero weight never holds the quantile
+    return float("nan") if np.isnan(values[-1]) else float(values[min(int(np.searchsorted(cdf, qa)), values.size - 1)])
 
 
 def unit_weights(provider: np.ndarray, match: np.ndarray, *, provider_neutral: bool) -> np.ndarray:
@@ -400,9 +414,10 @@ def thin_provider_flags(per_provider: Mapping[str, float], se: Mapping[str, floa
 
 # --------------------------------------------------------------------------- input contract (declare_inputs)
 def _coordination_params_defaults() -> dict:
-    """CoordinationParams() as a JSON-able dict. ``dataclasses.asdict`` cannot be used: the map fields freeze to
-    ``MappingProxyType`` in ``__post_init__`` (C16), which asdict's deepcopy refuses to pickle."""
-    p = CoordinationParams()
+    """The interim base D1 computes with (:func:`_interim_params`) as a JSON-able dict. ``dataclasses.asdict`` cannot
+    be used: the map fields freeze to ``MappingProxyType`` in ``__post_init__`` (C16), which asdict's deepcopy refuses
+    to pickle."""
+    p = _interim_params()
     return {k: (dict(v) if isinstance(v, MappingProxyType) else v) for k, v in vars(p).items() if not k.startswith("_")}
 
 
@@ -418,6 +433,7 @@ def input_contract() -> dict:
         geometry_version=GEOMETRY_VERSION,
         params_defaults=_coordination_params_defaults(),
         occlusion_min_matches_per_bin=thr.OCCLUSION_MIN_MATCHES_PER_BIN,  # A-09 / C.8.6 per-construct estimability
+        quantile="weighted inverted_cdf, stable sort",  # weighted_quantile's definition (owner ruling 2026-12-03)
     )
 
 
@@ -548,7 +564,7 @@ def pass_a_match(loaded) -> pd.DataFrame:
     det = non_ball[keep]
     rows: list[dict[str, object]] = []
     for (period, team, pid), pg in det.groupby(["period_id", "team_id", "player_id"], sort=True, observed=True):
-        pg = pg.sort_values("time_seconds")
+        pg = pg.sort_values("time_seconds", kind="mergesort")
         tp = pg["time_seconds"].to_numpy(dtype=np.float64)
         for axis in ("x", "y"):
             vals = pg[axis].to_numpy(dtype=np.float64)
@@ -678,7 +694,7 @@ def pass_b_match(loaded, cutoff_hz: float) -> pd.DataFrame:
     """
     frames, actions = loaded.frames, loaded.actions
     provider, match_id = loaded.provider, str(loaded.match_id)
-    params = dataclasses.replace(CoordinationParams(), butterworth_cutoff_hz=float(cutoff_hz), n_surrogates=0)
+    params = dataclasses.replace(_interim_params(), butterworth_cutoff_hz=float(cutoff_hz), n_surrogates=0)
     windows = build_windows(frames, actions, params)
     filt = build_coordination_signals(frames, windows=windows, params=params)
     raw = _build_coordination_signals(frames, windows=windows, params=params, apply_filter=False)
@@ -723,7 +739,7 @@ def pass_b_match(loaded, cutoff_hz: float) -> pd.DataFrame:
             emit(period, team, pid, "acf_zero_s", "player_x", _acf_zero_over_segments(ps.x, ps.runs, fs))
             emit(period, team, pid, "acf_zero_s", "player_y", _acf_zero_over_segments(ps.y, ps.runs, fs))
     if actions is not None and len(actions):
-        for gap, f1 in boundary_f1_by_gap(frames, actions, POSSESSION_GAP_GRID).items():
+        for gap, f1 in boundary_f1_by_gap(frames, actions, POSSESSION_GAP_GRID, params=params).items():
             emit(None, None, None, "boundary_f1", None, f1, gap_s=float(gap))
     return pd.DataFrame(rows, columns=_PASS_B_COLUMNS)
 
@@ -748,7 +764,7 @@ def _pass_b(args, prov) -> CorpusPassResult:
     # of it; keying the expectation off `args.providers` fails such a worker closed ("add N"), review B m5.
     a_df, _a = combine_workers(dest, "a", expected=expected_corpus(args, _corpus_providers(args)))
     cutoffs = _provider_cutoffs_from_pass_a(a_df)
-    default_cutoff = CoordinationParams().butterworth_cutoff_hz
+    default_cutoff = _interim_params().butterworth_cutoff_hz
     timer = StageTimer()
     refs, load = corpus_source(args)
     visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
@@ -878,7 +894,7 @@ def _position_noise_rms(frames: pd.DataFrame) -> float:
     from silly_kicks.tracking.preprocess._butterworth import butterworth_min_length, residual_analysis_noise_rms
 
     native_hz = float(frames["frame_rate"].iloc[0])
-    params = CoordinationParams()
+    params = _interim_params()
     min_len = butterworth_min_length(native_hz, params.butterworth_cutoff_hz, params.butterworth_order)
     floors: list[float] = []
     players = frames[~frames["is_ball"].to_numpy(bool)]
@@ -902,8 +918,8 @@ def occlusion_metrics(loaded, width_m: float, *, params: CoordinationParams | No
     observed fraction comes from ``fov_mask`` (owner ruling: spec-based, external observed-fraction)."""
     frames, actions = loaded.frames, loaded.actions
     provider, match_id = loaded.provider, str(loaded.match_id)
-    # D1 derives with the interim base (Tier B does not exist yet); D3 hands its FINAL params (review A-10)
-    params = dataclasses.replace(params if params is not None else CoordinationParams(), n_surrogates=0)
+    # D1 derives with the interim base (_interim_params: Tier B is its output); D3 hands its FINAL params (review A-10)
+    params = dataclasses.replace(params if params is not None else _interim_params(), n_surrogates=0)
     windows = build_windows(frames, actions, params)
     mask = fov_mask(frames, width_m=width_m)
     occ_frames = simulate_broadcast_occlusion(frames, width_m=width_m)
@@ -1084,9 +1100,12 @@ def _pass_occlusion(args, prov) -> CorpusPassResult:
     return res
 
 
-def _interim_params(_provider: str) -> CoordinationParams:
-    """The params every D1 pass computes with: the interim base (Tier B is what D1 derives, so it cannot use it)."""
-    return CoordinationParams()
+def _interim_params(_provider: str = "") -> CoordinationParams:
+    """The params every D1 pass computes with: the interim base (Tier B is what D1 derives, so it cannot use it).
+
+    Pinned to the R4 ``INTERIM_BASE``: ``CoordinationParams()`` holds Tier B once D1's output is adopted, so D1
+    never computes from its own adopted output, and its contract does not move with an adoption."""
+    return dataclasses.replace(CoordinationParams(), **INTERIM_BASE)
 
 
 # --------------------------------------------------------------------------- reduce (per-provider + pooled, A3)
@@ -1105,7 +1124,7 @@ def _weighted_by_signal(
     Every signal of the interim base gets a value: one without a finite unit falls back to its interim value with a
     reason under ``why`` (``key.signal``), never a silent NaN (review A-32). ``fallback=False`` (the thin-provider
     report's per-provider estimates) leaves NaN instead."""
-    base = dict(getattr(CoordinationParams(), key))
+    base = dict(getattr(_interim_params(), key))
     out: dict[str, float] = {}
     groups = {str(sig): g for sig, g in df.groupby("signal", sort=True, observed=True)} if len(df) else {}
     for sig in sorted(set(base) | set(groups)):
@@ -1129,7 +1148,7 @@ def _reduce_band(
 ) -> tuple[float, float]:
     vals = med_df["value"].to_numpy(dtype=np.float64) if len(med_df) else np.empty(0)
     m = np.isfinite(vals)
-    base = CoordinationParams()
+    base = _interim_params()
     if not m.any():
         if not fallback:
             return float("nan"), float("nan")
@@ -1166,7 +1185,7 @@ def _reduce_possession_gap(
         if not fallback:
             return float("nan")
         why["possession_gap_s"] = "no event+tracking boundary-F1 unit: the interim gap stands"
-        return CoordinationParams().possession_gap_s
+        return _interim_params().possession_gap_s
     return possession_gap_argmax(curve)
 
 
@@ -1364,7 +1383,7 @@ def occlusion_per_construct_detail(occ_df: pd.DataFrame, *, provider_neutral: bo
 def _reduce_max_gap(
     occ_df: pd.DataFrame, *, provider_neutral: bool, why: dict[str, str], fallback: bool = True
 ) -> float:
-    interim = CoordinationParams().max_detection_gap_s
+    interim = _interim_params().max_detection_gap_s
     rmse = occ_df[occ_df["quantity"] == "bridge_rmse"] if len(occ_df) else occ_df
     noise = occ_df[occ_df["quantity"] == "noise_rms"] if len(occ_df) else occ_df
     reason = None
@@ -1435,7 +1454,7 @@ def _reduce_params(
             unit_weights(a_df["provider"].to_numpy(), a_df["match_id"].to_numpy(), provider_neutral=provider_neutral),
         )
     elif fallback:
-        cutoff = CoordinationParams().butterworth_cutoff_hz
+        cutoff = _interim_params().butterworth_cutoff_hz
         why["butterworth_cutoff_hz"] = "no pass-a run: the interim cutoff stands"
     else:
         cutoff = float("nan")

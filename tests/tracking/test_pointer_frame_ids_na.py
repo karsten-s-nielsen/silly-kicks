@@ -1,4 +1,4 @@
-"""An action that links to no frame reads a NaN frame id on every supported pandas (``pandas>=2.1.1``).
+"""An action that links to no frame reads a NaN frame id on every supported pandas (``pandas>=2.3.3``).
 
 ``pointers_by_action_row`` gives an unlinked action an ``Int64`` ``<NA>`` frame id. pandas 2.1 raises on
 ``to_numpy(dtype="float64")`` of a masked array that holds a missing value unless ``na_value`` is given; later

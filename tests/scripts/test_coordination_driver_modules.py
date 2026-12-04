@@ -843,7 +843,7 @@ def test_gated_pass_ignores_h6():
 def test_boundary_f1_by_gap_prefers_true_gap():
     frames = _two_possession_match(gap_lo=7.0, gap_hi=9.0)  # a 2 s within-possession NA gap
     actions = _two_possession_actions()
-    curve = hyp.boundary_f1_by_gap(frames, actions, [1.0, 3.0, 5.0])
+    curve = hyp.boundary_f1_by_gap(frames, actions, [1.0, 3.0, 5.0], params=CoordinationParams())
     # a too-small gap splits team A's possession at the NA gap -> a false boundary -> lower F1;
     # gaps that bridge it (>= 2 s) recover the single true A->B boundary.
     assert curve[3.0] > curve[1.0]
@@ -869,7 +869,7 @@ def test_boundary_f1_by_gap_infers_the_carrier_once(monkeypatch):
     monkeypatch.setattr(tracking, "infer_ball_carrier", _counting)
     frames = _two_possession_match(gap_lo=7.0, gap_hi=9.0)
     actions = _two_possession_actions()
-    curve = hyp.boundary_f1_by_gap(frames, actions, [1.0, 3.0, 5.0])
+    curve = hyp.boundary_f1_by_gap(frames, actions, [1.0, 3.0, 5.0], params=CoordinationParams())
     assert calls["n"] == 1, f"infer_ball_carrier called {calls['n']}x over 3 gaps (gap-invariant -> expect 1)"
     # byte-identity backstop: the curve is unchanged vs the per-gap version
     assert curve[3.0] > curve[1.0] and curve[3.0] == curve[5.0]
@@ -879,15 +879,16 @@ def test_provider_bootstrap_se_byte_identical_after_index_resample():
     # F2 (speed): the match-resample bootstrap drops the 1000x pd.concat for per-match row-index arrays
     # + a single .iloc per draw. Row order within a draw is identical (drawn-match order, rows in situ)
     # -> byte-identical SE (the F2 refactor is unchanged). The seed entropy is input_contract()["digest"], which
-    # moved with the commit-2 derivation module + OBJECTIVE_VERSION, so the goldens are re-baselined to the
-    # current digest (originally captured from the pre-refactor concat version @ 9b99003).
+    # moved with the commit-2 derivation module + OBJECTIVE_VERSION and again in 4.151.0 (the declared quantile
+    # definition; the pinned interim base), so the goldens are re-baselined to the current digest (originally captured
+    # from the pre-refactor concat version @ 9b99003).
     from derive_coordination_params import provider_bootstrap_se
 
     u = pd.DataFrame({"match": ["a", "a", "b", "c", "c", "c", "d"], "value": [1.0, 3.0, 2.0, 5.0, 4.0, 6.0, 0.5]})
     se = provider_bootstrap_se(
         u, lambda df: float(df["value"].mean()), seed_key=("relative_phase", "band_low_cpm"), n_boot=1000
     )
-    assert se == pytest.approx(1.0089459531423133, rel=0.0, abs=0.0)
+    assert se == pytest.approx(1.016714179920049, rel=0.0, abs=0.0)
     # order-sensitive reducer -> proves per-draw row order is preserved (ADR-105)
     se2 = provider_bootstrap_se(
         u,
@@ -895,7 +896,7 @@ def test_provider_bootstrap_se_byte_identical_after_index_resample():
         seed_key=("spectral", "x"),
         n_boot=500,
     )
-    assert se2 == pytest.approx(6.696609165950613, rel=0.0, abs=0.0)
+    assert se2 == pytest.approx(6.394811702066303, rel=0.0, abs=0.0)
 
 
 @pytest.mark.parametrize(
