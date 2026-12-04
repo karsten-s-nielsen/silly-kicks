@@ -29,7 +29,7 @@ import pandas as pd
 
 from silly_kicks.tracking import link_actions_to_frames, snapshot_to_tracking_frames
 
-FIXTURE_VERSION = "sb360-fixture-4"
+FIXTURE_VERSION = "sb360-fixture-3"
 
 HOME_TEAM_ID = 1
 AWAY_TEAM_ID = 2
@@ -58,7 +58,6 @@ _ACTIONS: tuple[tuple, ...] = (
     (7, "interception", HOME_TEAM_ID, 13, 35.0, 44.0, 39.0, 40.0, 440.0),
     (8, "interception", HOME_TEAM_ID, 13, 40.0, 30.0, 44.0, 34.0, 460.0),
     (9, "pass", AWAY_TEAM_ID, 21, 50.0, 34.0, 70.0, 34.0, 480.0),
-    (10, "shot", HOME_TEAM_ID, 12, 93.0, 40.0, 105.0, 34.0, 500.0),
 )
 
 #: Actions whose frames use the suppression layout (TF-54b territorial_defense domain).
@@ -74,33 +73,29 @@ _SUPPRESSION_BASE: dict[int, tuple[float, float]] = {
     25: (10.0, 34.0),  # away receiver -> broken in behind, in D's zone
 }
 
-#: The PRESSED SHOT (action 10), sb360-fixture-4 (refit 4.144.0; owner ruling 2026-11-22). The defensive-credit shot
-#: rules apply to real shots only (the 2026-11-21 correction); on fixture-3 the one shot (action 2) had no outfield
-#: defender inside the 3.0 m in-box pressure radius, so no credit existed and every add_defensive_credit verdict
-#: compared zeros. Action 10 is a second home shot in its own frame, pressed by away #27. Bases are set so that, at the
-#: snapshot instant t = 500 s, base + `_offset(10, index, 500)` lands the shooter #12 at (92.0, 39.9), 1.00 m from the
-#: ball at the action start (93, 40), and #27 at (92.5, 40.5), 0.71 m from it: inside the pressure radius, behind the
-#: ball (outside the shot lane toward x = 105, so `shot_block` does not fire), and the player nearest a ball in Leg A,
-#: so the applicability `near` probe relocates the pressing defender. Possession at that frame therefore reads as
-#: the away team's, so the possession-gated scores (xShot, xCross) are NaN on action 10 by design (S1); action 2
-#: keeps the fixture-3 scene, so their verdicts still rest on it. Actions 0-9 are UNCHANGED.
-_PRESSURE_ACTION_ID = 10
-_PRESSURE_BASE: dict[int, tuple[float, float]] = {
-    12: (90.25824007703099, 38.46158020607092),
-    27: (91.3364883823101, 42.49699336678939),
-}
+#: Entry-scoped scene variants: ONE entry runs on its variant, on both legs and in the applicability probe -- the
+#: declared players stand at the declared bases in the declared actions. The shared scene and ``FIXTURE_VERSION`` stay
+#: as they are, so no other entry's verdict moves; every lock message names the variant that ran. ``shot_pressed``
+#: (add_defensive_credit): the shot rules credit a defender within 3 m of an in-box shot's start, and the ``near``
+#: probe moves the ONE player row nearest its own frame's ball over the whole fixture. In the shared scene that row is
+#: the home keeper at the goal kick, so the credit does not move; the same move of #27 there moved 14 observations and
+#: 23 classes of other entries (measured). Here away #27 stands 0.5 m goal-side of the ball in the shot's frames
+#: (action 2): the nearest row, inside the radius. Base = target minus ``_offset`` at the shot's time (layout index 18).
+_VARIANT_BASE: dict[str, dict[int, dict[int, tuple[float, float]]]] = {"shot_pressed": {2: {27: (96.2614, 35.7776)}}}
+#: entry name -> its scene variant (read by the harness, the applicability probe and the regenerator).
+ENTRY_VARIANTS: dict[str, str] = {"add_defensive_credit": "shot_pressed"}
 
 #: Acting player per action_id (for the `is_actor` freeze-frame flag, TF-54b actor bridge).
 _ACTOR_BY_ACTION: dict[int, int] = {aid: pid for aid, _, _, pid, _, _, _, _, _ in _ACTIONS}
 
 
-def _base_pos(action_id: int, player: dict) -> tuple[float, float]:
-    """Base position for ``player`` in ``action_id``'s frame -- the suppression override on 6-9, the pressure override
-    on the pressed shot (10)."""
+def _base_pos(action_id: int, player: dict, variant: str | None = None) -> tuple[float, float]:
+    """Base position for ``player`` in ``action_id``'s frame -- the suppression override on 6-9, then a variant's."""
+    over = _VARIANT_BASE[variant].get(action_id, {}) if variant else {}
+    if player["player_id"] in over:
+        return over[player["player_id"]]
     if action_id in _SUPPRESSION_ACTION_IDS and player["player_id"] in _SUPPRESSION_BASE:
         return _SUPPRESSION_BASE[player["player_id"]]
-    if action_id == _PRESSURE_ACTION_ID and player["player_id"] in _PRESSURE_BASE:
-        return _PRESSURE_BASE[player["player_id"]]
     return float(player["base_x"]), float(player["base_y"])
 
 
@@ -395,7 +390,7 @@ def _cast_frame_ids(df: pd.DataFrame, id_dtype: str) -> pd.DataFrame:
     return _cast_ids(df, frame_id_dtype(id_dtype))
 
 
-def build_leg_a(*, roster: str = "full", id_dtype: str = "int64"):
+def build_leg_a(*, roster: str = "full", id_dtype: str = "int64", variant: str | None = None):
     """Freeze-frame leg: one synthetic frame per action, via the real producer."""
     # Cast BEFORE the producer sees it, not after. Casting only on the way out means the
     # producer always runs on one dtype combination and the parameterization never exercises
@@ -407,7 +402,7 @@ def build_leg_a(*, roster: str = "full", id_dtype: str = "int64"):
     for aid, _, _, _, _, _, _, _, t in _ACTIONS:
         for idx, p in enumerate(layout):
             dx, dy = _offset(aid, idx, t)
-            bx, by = _base_pos(aid, p)
+            bx, by = _base_pos(aid, p, variant)
             snap_rows.append(
                 {
                     "action_id": aid,
@@ -434,7 +429,7 @@ def build_leg_a(*, roster: str = "full", id_dtype: str = "int64"):
     return actions, frames, links
 
 
-def build_leg_b(*, roster: str = "full", id_dtype: str = "int64"):
+def build_leg_b(*, roster: str = "full", id_dtype: str = "int64", variant: str | None = None):
     """Velocity-bearing leg: same positions at the linked frame, plus a real neighbourhood."""
     actions = _cast_ids(_actions_frame(), id_dtype)
     layout = _player_layout(roster)
@@ -455,7 +450,7 @@ def build_leg_b(*, roster: str = "full", id_dtype: str = "int64"):
                 # Position matches Leg A exactly at t == t0 by construction.
                 dx, dy = _offset(aid, idx, float(t))
                 vx, vy = _velocity(aid, idx, float(t))
-                bx, by = _base_pos(aid, p)
+                bx, by = _base_pos(aid, p, variant)
                 rows.append(
                     {
                         "game_id": _GAME_ID,
@@ -543,7 +538,7 @@ def build_leg_b(*, roster: str = "full", id_dtype: str = "int64"):
     return actions, frames, links
 
 
-def build_leg_b_anchor_only(*, roster: str = "full", id_dtype: str = "int64"):
+def build_leg_b_anchor_only(*, roster: str = "full", id_dtype: str = "int64", variant: str | None = None):
     """Leg B truncated to ONE frame per action -- the anchor -- keeping velocity.
 
     The DIAGNOSTIC leg, not a third axis. It exists because ``differs`` and ``all_nan`` each
@@ -557,7 +552,7 @@ def build_leg_b_anchor_only(*, roster: str = "full", id_dtype: str = "int64"):
     finding. Writing ``silent_degrade`` off the un-isolated reading would be exactly the
     plausible-number-from-a-computation-that-did-not-happen defect this audit exists to find.
     """
-    actions, frames, links = build_leg_b(roster=roster, id_dtype=id_dtype)
+    actions, frames, links = build_leg_b(roster=roster, id_dtype=id_dtype, variant=variant)
     anchor_ids = set(links["frame_id"].dropna().astype(int).tolist())
     kept = frames[frames["frame_id"].isin(anchor_ids)].reset_index(drop=True)
     return actions, kept, links

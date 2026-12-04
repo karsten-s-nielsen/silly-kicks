@@ -121,7 +121,8 @@ def test_no_provider_distrusts_the_native_origin():
 @pytest.mark.parametrize(
     "break_order",
     [
-        lambda a: a.iloc[[0, 2, 1, *range(3, len(a))]].reset_index(drop=True),  # positional order != action_id order
+        # positional order != action_id order, with tied times, so only the id check can see it
+        lambda a: a.iloc[[0, 2, 1, *range(3, len(a))]].reset_index(drop=True).pipe(_tie_first, 3),
         lambda a: a.assign(time_seconds=a["time_seconds"].where(a["action_id"] != 3, 19.0)),  # time decreases
     ],
     ids=["positional-order", "decreasing-time"],
@@ -132,12 +133,33 @@ def test_unordered_actions_raise(break_order):
         resolve_gk_distribution_geometry(break_order(a), f)
 
 
+def _tie_first(a: pd.DataFrame, n: int) -> pd.DataFrame:
+    """The first ``n`` rows at one time: the time check passes, so only the action-id check can raise."""
+    out = a.copy()
+    out.loc[: n - 1, "time_seconds"] = float(out["time_seconds"].iloc[:n].min())
+    return out
+
+
 def test_a_time_tie_and_a_nan_time_do_not_raise():
     a, f = trusted_match()
     a.loc[a["action_id"] == 4, "time_seconds"] = 30.0  # a tie with action 3
     a.loc[a["action_id"] == 6, "time_seconds"] = np.nan  # excluded from the time check; keeps its place
     out = resolve_gk_distribution_geometry(a, f)
     assert len(out) == len(a)
+
+
+def test_a_nan_action_id_does_not_raise_and_keeps_its_place():
+    """A missing action id is left out of the order check, as a NaN time is (ADR-003: an id NaN is tolerated; the id
+    gate's ``nan-action`` case). The rows with an id still must be in order."""
+    a, f = trusted_match()
+    a["action_id"] = a["action_id"].astype("float64")
+    a.loc[a["action_id"] == 2, "action_id"] = np.nan
+    out = resolve_gk_distribution_geometry(a, f)
+    assert len(out) == len(a) and out.index.equals(a.index)
+    # finite ids out of order at one time (the NaN-id row 2 sits between them): only the id check can raise
+    misordered = _tie_first(a.iloc[[0, 3, 2, 1, *range(4, len(a))]].reset_index(drop=True), 4)
+    with pytest.raises(ValueError, match="action_id order"):
+        resolve_gk_distribution_geometry(misordered, f)
 
 
 def test_a_nan_time_row_is_out_of_the_domain_and_keeps_its_place():

@@ -15,29 +15,29 @@
     "beta": 0.0,
     "gamma": 0.25
   },
-  "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
-  "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+  "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+  "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "reproducibility": "restricted",
-  "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+  "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "hyperparameters": {
     "n_estimators": 500,
     "max_depth": 8
   },
-  "cv_mae_x_mean": 0.17118348782374415,
-  "cv_mae_x_std": 0.003580777614816289,
-  "cv_mae_y_mean": 1.1021738583149925,
-  "cv_mae_y_std": 0.03185899914207568,
-  "cv_mae_euclidean_mean": 1.1559103664362769,
-  "cv_mae_euclidean_std": 0.032588759672382506,
+  "cv_mae_x_mean": 0.17130504023514456,
+  "cv_mae_x_std": 0.0034959613260277106,
+  "cv_mae_y_mean": 1.1029268014330431,
+  "cv_mae_y_std": 0.0304904167620058,
+  "cv_mae_euclidean_mean": 1.1565770578717136,
+  "cv_mae_euclidean_std": 0.03137723154164931,
   "per_provider_mae_euclidean": {
-    "gradientsports": 1.0861450465588884,
-    "skillcorner": 1.2160127849748696,
-    "sportec": 1.7209585652636228
+    "gradientsports": 1.0862713085273685,
+    "skillcorner": 1.2145459523981499,
+    "sportec": 1.7335993375780352
   },
   "grid_x_max": 52.5,
-  "high_sweeper_stratum_mae_mean": 1.9563532847889138,
+  "high_sweeper_stratum_mae_mean": 1.9926893192814785,
   "per_provider_high_sweeper_coverage": {
     "gradientsports": 0.0,
     "skillcorner": 0.002382022228598342,
@@ -49,7 +49,7 @@
     "cross_fold_std_lt_05m": true,
     "artifact_size_lt_15mb": true
   },
-  "artifact_size_bytes": 2342040,
+  "artifact_size_bytes": 2343607,
   "detection_selection_bias": {
     "keeper_depth_detected_mean": 5.120190465896483,
     "keeper_depth_undetected_mean": 16.316629185469324,

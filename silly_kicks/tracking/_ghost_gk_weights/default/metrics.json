@@ -15,26 +15,26 @@
     "beta": 0.0,
     "gamma": 0.25
   },
-  "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
-  "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+  "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+  "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "reproducibility": "restricted",
-  "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+  "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "hyperparameters": {
     "n_estimators": 500,
     "max_depth": 8
   },
-  "cv_mae_x_mean": 0.16589887638765838,
-  "cv_mae_x_std": 0.0030001343461871243,
-  "cv_mae_y_mean": 1.0754757258303134,
-  "cv_mae_y_std": 0.03293184892547,
-  "cv_mae_euclidean_mean": 1.127059374623758,
-  "cv_mae_euclidean_std": 0.03375836915026666,
+  "cv_mae_x_mean": 0.1663698452695985,
+  "cv_mae_x_std": 0.0033657374084851504,
+  "cv_mae_y_mean": 1.074586797918461,
+  "cv_mae_y_std": 0.032186896861045866,
+  "cv_mae_euclidean_mean": 1.1263737323629286,
+  "cv_mae_euclidean_std": 0.032920906087901027,
   "per_provider_mae_euclidean": {
-    "gradientsports": 1.0713382813448384,
-    "skillcorner": 1.1625960742606405,
-    "sportec": 1.6751893062581131
+    "gradientsports": 1.0711104399117999,
+    "skillcorner": 1.1609910570942994,
+    "sportec": 1.6684374605681722
   },
   "grid_x_max": 30.0,
   "high_sweeper_stratum_mae_mean": NaN,
@@ -49,7 +49,7 @@
     "cross_fold_std_lt_05m": true,
     "artifact_size_lt_15mb": true
   },
-  "artifact_size_bytes": 2351094,
+  "artifact_size_bytes": 2349689,
   "detection_selection_bias": {
     "keeper_depth_detected_mean": 5.05032336584333,
     "keeper_depth_undetected_mean": 15.526409788919468,

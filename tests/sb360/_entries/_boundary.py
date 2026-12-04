@@ -273,9 +273,9 @@ _entry(
     },
     applicability={c: "region_support" for c in _GKDV_BGF_COLS},
     applicability_deltas={
-        "ghost_x": {"extreme": 0.0, "near": 0.0920258672420573},
-        "ghost_y": {"extreme": 0.0, "near": 0.671207584340209},
-        "displacement_m": {"extreme": 0.0, "near": 0.6774118223695815},
+        "ghost_x": {"extreme": 0.0, "near": 5.945952494478718},
+        "ghost_y": {"extreme": 0.0, "near": 0.8630997327604462},
+        "displacement_m": {"extreme": 0.0, "near": 107.98991562762673},
     },
     verdict_provenance="substantive",
     provenance_rationale=_GKDV_GHOST_UNLOCK_RATIONALE,
@@ -479,25 +479,24 @@ _entry(
         **{c: ("support_data_defined" if c in _RD_GK_COLS else "no_support") for c in _RD_L1},
         "rd_attacker_space_control": "support_data_defined",
         "rd_danger_behind_line": "region_support",
-        # sb360-fixture-4: the `near` probe relocates the away defender pressing the action-10 shot (the
-        # player nearest a ball), not the home keeper of fixture-3's goal kick. The GK-included danger leg
-        # reads that defender's position, so it responds (region_support). TF-64 still holds: the leg is
-        # detection-gated and is NaN where a probe hides the keeper. The GK-blind rd_danger_behind_line
-        # stays region_support -- it removes the keeper by a detection-agnostic id, never reading its position.
-        "rd_danger_behind_line_gk": "region_support",
-        # sb360-fixture-4: the keeper coverage-share responds to the relocated defender, because the back
-        # line moves with it (region_support); it stays detection-gated (TF-64).
-        "rd_gk_coverage_behind_line": "region_support",
+        # TF-64: the GK-included danger leg is detection-gated -> NaN when the region-crop probe hides
+        # the keeper, so the probe measures no region response (no_support). The GK-blind
+        # rd_danger_behind_line is unchanged (region_support) -- it removes the keeper by a
+        # detection-agnostic id, never reading its position.
+        "rd_danger_behind_line_gk": "no_support",
+        # TF-64: the keeper coverage-share is detection-gated too -> NaN under the keeper-cropping
+        # probe -> no measurable region response (no_support).
+        "rd_gk_coverage_behind_line": "no_support",
         _RD_REACHABLE: "no_support",
     },
     applicability_deltas={
         **{c: {"extreme": 0.0, "near": 0.0} for c in _RD_L1 if c not in _RD_GK_COLS},
-        "rd_gk_line_height": {"extreme": 4.18719482421875, "near": 0.0},
-        "rd_gk_to_line_distance": {"extreme": 4.18719482421875, "near": 0.0},
-        "rd_attacker_space_control": {"extreme": 0.09693338429007448, "near": 0.10994561564016991},
-        "rd_danger_behind_line": {"extreme": 0.0, "near": 80.57322705611796},
-        "rd_danger_behind_line_gk": {"extreme": 0.0, "near": 37.14949340821266},
-        "rd_gk_coverage_behind_line": {"extreme": 0.0, "near": 0.13301046692355456},
+        "rd_gk_line_height": {"extreme": 4.1871955840515085, "near": 0.0},
+        "rd_gk_to_line_distance": {"extreme": 4.187195584051494, "near": 0.0},
+        "rd_attacker_space_control": {"extreme": 0.09693340625715541, "near": 0.1514530228682487},
+        "rd_danger_behind_line": {"extreme": 0.0, "near": 53.55889976083222},
+        "rd_danger_behind_line_gk": {"extreme": 0.0, "near": 0.0},
+        "rd_gk_coverage_behind_line": {"extreme": 0.0, "near": 0.0},
         _RD_REACHABLE: {"extreme": 0.0, "near": 0.0},
     },
     verdict_provenance="substantive",

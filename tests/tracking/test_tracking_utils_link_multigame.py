@@ -84,6 +84,19 @@ def test_row_order_is_period_time_then_game_rank():
     assert ptr["action_row"].tolist() == [0, 2, 1, 3]
 
 
+def test_a_missing_action_id_keeps_its_pointer_as_a_nullable_id():
+    # S1 (cycle 6): the pointer's action_id is int64 when every id is present, else the nullable Int64 that keeps the
+    # missing one (the int64 cast raised on it before)
+    actions, frames = make_single_game_inputs()
+    full, _ = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
+    holed = actions.assign(action_id=actions["action_id"].astype("float64"))
+    holed.loc[holed.index[1], "action_id"] = np.nan
+    ptr, _ = link_actions_to_frames(holed, frames, on_low_coverage="ignore")
+    assert full["action_id"].dtype == np.int64
+    assert ptr["action_id"].dtype == "Int64" and int(ptr["action_id"].isna().sum()) == 1
+    assert len(ptr) == len(full)
+
+
 def test_actions_without_game_id_link_as_one_game():
     # the linker contract: "When either side has no game_id column, the call is treated as one game"
     actions, frames = make_single_game_inputs()

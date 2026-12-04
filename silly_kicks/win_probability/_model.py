@@ -52,7 +52,7 @@ class WinProbabilityIntegrityError(RuntimeError):
 def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
     """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result)."""
     out: dict = {t: [] for t in teams}
-    is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-135)
+    is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-138)
     is_og = owngoal_mask(g).to_numpy(dtype=bool)
     team_col = _id_keys(g["team_id"]).to_numpy()
     periods = g["period_id"].to_numpy()
@@ -182,6 +182,17 @@ class WinProbabilityModel:
         )
         z = float(x @ self._beta + self._intercept)
         return 1.0 / (1.0 + np.exp(-z))
+
+    def _hazard_grid(self, score_diffs, minutes_remaining, *, base_strength, home, man_advantage) -> np.ndarray:
+        """``_hazard`` on a grid: row ``i`` for ``minutes_remaining[i]``, column ``j`` for ``score_diffs[j]``. The
+        columns follow ``_HAZARD_FEATURES``; the scalar ``_hazard`` stays the serve path."""
+        if not self._fitted or self._beta is None:
+            raise WinProbabilityIntegrityError("model not fitted")
+        d, m = np.meshgrid(np.asarray(score_diffs, dtype="float64"), np.asarray(minutes_remaining, dtype="float64"))
+        value = {"score_diff": d, "minutes_remaining": m, "base_strength": base_strength}
+        value |= {"home": 1.0 if home else 0.0, "man_advantage": man_advantage}
+        x = np.stack(np.broadcast_arrays(*(np.asarray(value[f], dtype="float64") for f in _HAZARD_FEATURES)), axis=-1)
+        return 1.0 / (1.0 + np.exp(-(x @ self._beta + self._intercept)))
 
     def _hazard_pair(self, base_strength, home, man_advantage):
         """(hazard_home, hazard_away) for the chain -- acting team is the '+1' direction."""

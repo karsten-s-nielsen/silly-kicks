@@ -291,7 +291,7 @@ def tracking_rows(item, models: Mapping, meta: Mapping[str, str]) -> pd.DataFram
     from the shot time back to the frame its scene reads (``frame_gap_s``, NaN where none), and the unit's match
     record."""
     from silly_kicks.spadl import config as spadlconfig
-    from silly_kicks.spadl._goals import in_match_mask
+    from silly_kicks.spadl._goals import goal_mask, in_match_mask
     from silly_kicks.xg import compute_xg
     from silly_kicks.xg._scene import shot_frames
 
@@ -320,7 +320,7 @@ def tracking_rows(item, models: Mapping, meta: Mapping[str, str]) -> pd.DataFram
             "is_header": (shots["bodypart_id"] == spadlconfig.bodypart_id["head"]).to_numpy().astype(np.float64),
             "period_id": shots["period_id"].to_numpy(),
             "time_seconds": shots["time_seconds"].to_numpy(dtype=np.float64),
-            "goal": (shots["result_id"] == spadlconfig.result_id["success"]).to_numpy().astype(np.int8),
+            "goal": goal_mask(shots).to_numpy().astype(np.int8),  # the library goal rule (ADR-138)
             "p_geometric": g["xg"].to_numpy(dtype=np.float64),
             "p_shot_context": c["xg"].to_numpy(dtype=np.float64),
             "xg_n_masked_positions": pd.array(c["xg_n_masked_positions"].to_numpy(), dtype="Int64"),

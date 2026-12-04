@@ -21,7 +21,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from silly_kicks.id_compat import canonical_id
+from silly_kicks.id_compat import _id_keys, canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._skillcorner_inference import restart_subtype
 from silly_kicks.spadl.base import sort_actions_chronologically
@@ -82,9 +82,11 @@ def _is_derived(actions: pd.DataFrame) -> np.ndarray:
 def _period_bounds(frames: pd.DataFrame) -> dict[tuple[object, int], tuple[float, float]]:
     if len(frames) == 0:
         return {}
-    g = frames.groupby(["game_id", "period_id"], sort=False, observed=True)["time_seconds"]
+    # keyed by the canonical game id: one game id spelled two ways is one game (ADR-019)
+    keyed = frames.assign(_game_key=canonical_id_series(frames["game_id"].reset_index(drop=True)).to_numpy())
+    g = keyed.groupby(["_game_key", "period_id"], sort=False, observed=True)["time_seconds"]
     lo, hi = g.min(), g.max()
-    return {(canonical_id(k[0]), int(k[1])): (float(lo[k]), float(hi[k])) for k in lo.index}
+    return {(k[0], int(k[1])): (float(lo[k]), float(hi[k])) for k in lo.index}
 
 
 def restart_gaps(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
@@ -106,16 +108,19 @@ def restart_gaps(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
     """
     if len(actions) == 0 or "time_source" not in actions.columns:
         return pd.DataFrame(columns=_GAP_COLUMNS)
-    a = actions.sort_values(["game_id", "period_id", "time_seconds", "action_id"], kind="mergesort")
+    # one game id spelled two ways is one game, and a missing game id is a group of its own (ADR-019, ADR-003)
+    a = actions.assign(_game_key=_id_keys(actions["game_id"]).to_numpy())
+    a = a.sort_values(["_game_key", "period_id", "time_seconds", "action_id"], kind="mergesort")
     a = a.reset_index(drop=True)
     derived = _is_derived(a)
-    target = np.flatnonzero(is_time_unmeasured(a) & derived)
+    # a row with no period is out of the match (owner ruling 135): it has no gap and keeps its time
+    target = np.flatnonzero(is_time_unmeasured(a) & derived & a["period_id"].notna().to_numpy())
     if len(target) == 0:
         return pd.DataFrame(columns=_GAP_COLUMNS)
     times = a["time_seconds"].to_numpy(dtype="float64")
     periods = a["period_id"].to_numpy()
     type_ids = a["type_id"].to_numpy()
-    group = a.groupby(["game_id", "period_id"], sort=False).ngroup().to_numpy()
+    group = a.groupby(["_game_key", "period_id"], sort=False, dropna=False).ngroup().to_numpy()
     pos = np.arange(len(a))
     anchor = ~derived
     # The previous anchor's position within the same group, by one forward fill (no rescan per row).
@@ -234,13 +239,15 @@ def _ball_by_period(
     if len(frames) == 0 or "is_ball" not in frames.columns:
         return {}
     ball = frames[frames["is_ball"].fillna(False).to_numpy(dtype=bool)]
+    # keyed by the canonical game id: one game id spelled two ways is one game (ADR-019)
+    ball = ball.assign(_game_key=canonical_id_series(ball["game_id"].reset_index(drop=True)).to_numpy())
     out = {}
-    for (gid, pid), g in ball.groupby(["game_id", "period_id"], sort=False, observed=True):
+    for (gid, pid), g in ball.groupby(["_game_key", "period_id"], sort=False, observed=True):
         g = g[_detected(g)].sort_values("time_seconds", kind="mergesort")
         t = g["time_seconds"].to_numpy(dtype="float64")
         steps = np.diff(t)
         fps = 1.0 / float(np.median(steps[steps > 0])) if np.any(steps > 0) else 10.0
-        out[(canonical_id(gid), int(_item(pid)))] = (
+        out[(gid, int(_item(pid)))] = (
             t,
             g["x"].to_numpy(dtype="float64"),
             g["y"].to_numpy(dtype="float64"),
@@ -301,8 +308,11 @@ def _apply_kicks(out: pd.DataFrame, gaps: pd.DataFrame, frames: pd.DataFrame) ->
         if not d or kind not in _KICK_KINDS or src not in _GAP_OFFSET_S:
             continue
         gap = by_key.get((g, o, str(kind)))
-        ball = balls.get((g, int(_cell(out, label, "period_id"))))
-        if gap is None or ball is None:
+        period = _cell(out, label, "period_id")
+        if gap is None or pd.isna(period):  # a row with no period has no gap (owner ruling 135)
+            continue
+        ball = balls.get((g, int(period)))
+        if ball is None:
             continue
         first_run_rule = kind == "corner" and src == "order_only"
         followers = gap_kinds.get((g, o), set()) - {kind}
@@ -341,7 +351,8 @@ def _apply_dribbles(out: pd.DataFrame) -> None:
     )
     if not dribble.any():
         return
-    by_id = out.sort_values(["game_id", "period_id", "action_id"], kind="mergesort")
+    by_id = out.assign(_game_key=_id_keys(out["game_id"]).to_numpy())
+    by_id = by_id.sort_values(["_game_key", "period_id", "action_id"], kind="mergesort")
     t = by_id["time_seconds"].to_numpy(dtype="float64")
     period = by_id["period_id"].to_numpy()
     game = by_id["game_id"].map(canonical_id).to_numpy()
@@ -389,10 +400,12 @@ def sync_action_times(actions: pd.DataFrame, frames: pd.DataFrame, *, params: An
     _apply_elastic(out, frames, params)
     _apply_kicks(out, gaps, frames)
     _apply_dribbles(out)
-    out = sort_actions_chronologically(out, by=("game_id", "period_id", "time_seconds"), tiebreak=("action_id",))
+    # one game id spelled two ways is one game; a missing game id is a game of its own (ADR-019, ADR-003)
+    out = out.assign(_game_key=_id_keys(out["game_id"]).to_numpy())
+    out = sort_actions_chronologically(out, by=("_game_key", "period_id", "time_seconds"), tiebreak=("action_id",))
     out = out.reset_index(drop=True)
-    out["action_id"] = out.groupby("game_id", sort=False).cumcount().astype("int64")
-    return out
+    out["action_id"] = out.groupby("_game_key", sort=False, dropna=False).cumcount().astype("int64")
+    return out.drop(columns="_game_key")
 
 
 def skillcorner_kick_map(

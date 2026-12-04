@@ -177,14 +177,17 @@ def apply_resolved_gk_geometry(
 
 def _require_chronological(actions: pd.DataFrame) -> None:
     """Raise unless ``actions`` is in chronological order within each ``(game_id, period_id)``: the rows' positional
-    order is their ``action_id`` order, and ``time_seconds`` does not decrease over the finite rows (a tie is allowed;
-    a NaN time is left out of the time check and keeps its place). The engine's next-event shift is positional."""
+    order is their ``action_id`` order over the rows with an id, and ``time_seconds`` does not decrease over the
+    finite rows (a tie is allowed). A missing id or a NaN time is left out of its check and keeps its place. The
+    engine's next-event shift is positional."""
     group = actions.groupby(["game_id", "period_id"], sort=False, dropna=False).ngroup().to_numpy()
     order = np.argsort(group, kind="stable")  # each group's rows, in their positional order
     g = group[order]
-    same = g[1:] == g[:-1]
-    action_id = pd.to_numeric(actions["action_id"]).to_numpy(dtype=np.float64)[order]
-    if not (np.diff(action_id)[same] > 0).all():
+    action_id = pd.to_numeric(actions["action_id"]).to_numpy(dtype=np.float64, na_value=np.nan)[order]
+    # a missing action id is left out of the id check and keeps its place, as a NaN time is (ADR-003)
+    has_id = np.isfinite(action_id)
+    ids, gi = action_id[has_id], g[has_id]
+    if not (np.diff(ids)[gi[1:] == gi[:-1]] > 0).all():
         raise ValueError(
             "resolve_gk_distribution_geometry: actions are not in chronological order -- within a (game_id, "
             "period_id) the rows' positional order must be their action_id order (sort_actions_chronologically)"

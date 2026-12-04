@@ -35,7 +35,7 @@ def _model_class() -> type:
 
 
 def _final_goals(g: pd.DataFrame) -> dict:
-    """Final goal count per team of one match: the library goal rule over the match rows (ADR-018, ADR-135).
+    """Final goal count per team of one match: the library goal rule over the match rows (ADR-018, ADR-138).
 
     One entry per team, under its first spelling (ADR-019); a shoot-out goal is no goal of the match, and a goal
     on a row with no team counts for no team (owner ruling 134: 4.149.0 kept it under a missing-team key, so a drawn
@@ -199,6 +199,42 @@ def _model_expected_goals(model, params) -> float:
     return float(expected_total_goals(hz_home, hz_away, n_intervals=n_int, K=params.lattice_pad))
 
 
+def _model_goals_per_match(model, actions, games, params, *, strength_column: str = "base_strength") -> float:
+    """The model's expected goals per match, like with like (ADR-101): the mean over the training matches of the chain
+    from 0-0 over each match's own intervals (the minutes left as the fit's rows hold them), each team's own strength,
+    man advantage 0. The acceptance gate compares it with the corpus goals per match."""
+    from ._chain import _diffs_axis, expected_total_goals_grid
+    from ._model import _HAZARD_FEATURES, _build_interval_training
+
+    x, _, groups = _build_interval_training(actions, games, strength_column, params)
+    left, strength, home = (_HAZARD_FEATURES.index(f) for f in ("minutes_remaining", "base_strength", "home"))
+    diffs = _diffs_axis(params.lattice_pad)
+    totals = []
+    for pos in pd.DataFrame({"g": groups}).groupby("g", sort=False).indices.values():
+        a, b = x[pos][0::2], x[pos][1::2]  # the builder's two rows per interval: the first team's, then the other's
+        home_a, home_b = a[0, home] == 1.0, b[0, home] == 1.0
+        pa = model._hazard_grid(diffs, a[:, left], base_strength=a[0, strength], home=home_a, man_advantage=0.0)
+        pb = model._hazard_grid(-diffs, b[:, left], base_strength=b[0, strength], home=home_b, man_advantage=0.0)
+        totals.append(expected_total_goals_grid(pa, pb, K=params.lattice_pad))
+    return float(np.mean(totals)) if totals else float("nan")
+
+
+#: The tolerance of the expected-goals gate: the model's expected goals per match against the corpus goals per match.
+_EXPECTED_GOALS_TOL = 0.1
+
+
+def _acceptance_gates(metrics: dict, params) -> dict[str, bool]:
+    """The acceptance gates of a refit (ADR-130), the model card's three criteria: ``ece <= ece_max``,
+    ``|reliability_slope - 1| <= slope_tol``, and the model's expected goals per match within ``expected_goals_tol`` of
+    the corpus goals per match. A missing value fails its gate."""
+    gap = abs(float(metrics["model_goals_per_match"]) - float(metrics["corpus_goals_per_match"]))
+    return {
+        "ece_within_max": bool(float(metrics["ece"]) <= params.ece_max),
+        "slope_within_tol": bool(abs(float(metrics["reliability_slope"]) - 1.0) <= params.slope_tol),
+        "goals_per_match_within_tol": bool(gap <= _EXPECTED_GOALS_TOL),
+    }
+
+
 def _corpus_goals_per_match(pooled: pd.DataFrame) -> float:
     """The corpus goal rate: the sum of each match's goal count over the matches, per match (each team once)."""
     n_matches = int(pooled["game_id"].nunique())
@@ -214,6 +250,9 @@ class WinProbabilityTraining:
     ``calibration_metrics`` takes ``on_fold(k, n)``, called once per fold (the trainer prints a progress line). The
     same calibration split for a pipeline: ``fold_predictions`` scores one of the ``n_fold_units`` folds (it takes the
     same ``on_fold``), and ``metrics_from_folds`` reads the folds' predictions in fold order.
+    ``calibration_metrics`` takes ``on_fold(k, n)``, called once per fold (the trainer prints a progress line).
+    ``acceptance_gates(metrics, params)`` returns the gates of a refit; ``expected_goals_tol`` is its expected-goals
+    tolerance, which the trainer writes to ``metrics.json``.
 
     Examples
     --------
@@ -238,6 +277,9 @@ class WinProbabilityTraining:
     metrics_from_folds: Callable[[pd.DataFrame, pd.DataFrame], dict]
     model_expected_goals: Callable[..., float]
     corpus_goals_per_match: Callable[[pd.DataFrame], float]
+    model_goals_per_match: Callable[..., float]
+    acceptance_gates: Callable[[dict, object], dict[str, bool]]
+    expected_goals_tol: float
 
 
 WIN_PROBABILITY_TRAINING = WinProbabilityTraining(
@@ -253,4 +295,7 @@ WIN_PROBABILITY_TRAINING = WinProbabilityTraining(
     metrics_from_folds=_metrics_from_folds,
     model_expected_goals=_model_expected_goals,
     corpus_goals_per_match=_corpus_goals_per_match,
+    model_goals_per_match=_model_goals_per_match,
+    acceptance_gates=_acceptance_gates,
+    expected_goals_tol=_EXPECTED_GOALS_TOL,
 )

@@ -78,22 +78,22 @@ def convert_to_atomic(
     atomic_actions = _convert_columns(atomic_actions, extra_columns=preserve_native)
     atomic_actions = _simplify(atomic_actions)
     # Preserve the source id dtypes: atomic conversion is a structural transform
-    # and must not reinterpret team_id / player_id. Providers carry non-nullable
+    # and must not reinterpret game_id / team_id / player_id. Providers carry non-nullable
     # int64 (statsbomb / opta), nullable Int64 (gradientsports — NaN on the
     # null-actor duel/foul rows, never a sentinel 0), or object strings
     # (sportec / skillcorner). Force-casting to the schema's int64 would crash on
-    # NaN (GS) or on string ids (kloppy-family); inherit the input dtype instead.
-    schema = dict(ATOMIC_SPADL_COLUMNS)
-    for _id in ("team_id", "player_id"):
-        if _id in actions.columns:
-            schema[_id] = str(actions[_id].dtype)
-    return _finalize_output(atomic_actions, schema, extra_columns=preserve_native)
+    # NaN (GS) or on string ids (kloppy-family); inherit the input dtype instead, as the dtype itself: its name loses
+    # a category's categories, and numpy reads "str" as text, which writes a missing id as "nan".
+    ids = [c for c in ("game_id", "team_id", "player_id") if c in actions.columns]
+    schema = dict(ATOMIC_SPADL_COLUMNS) | dict.fromkeys(ids, "object")
+    atomic_actions = _finalize_output(atomic_actions, schema, extra_columns=preserve_native)
+    return atomic_actions.astype({c: actions[c].dtype for c in ids})
 
 
 def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     """Compute receival/interception/out/offside extras for pass-like actions."""
     next_actions = actions.shift(-1)
-    same_team = actions.team_id == next_actions.team_id
+    same_team = (actions.team_id == next_actions.team_id).fillna(False).astype(bool)
 
     passlike = [
         "pass",
@@ -118,7 +118,7 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     ]
     interception_ids = [_spadl.actiontype_id[ty] for ty in interceptionlike]
 
-    samegame = actions.game_id == next_actions.game_id
+    samegame = (actions.game_id == next_actions.game_id).fillna(False).astype(bool)
     sameperiod = actions.period_id == next_actions.period_id
     # samephase = next_actions.time_seconds - actions.time_seconds < max_pass_duration
     extra_idx = (
@@ -127,7 +127,7 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
         & sameperiod  # & samephase
         & ~next_actions.type_id.isin(interception_ids)
         # An own goal ends in the net, as a goal ends a shot: no receiver touches the ball before the restart.
-        & (actions.result_id != _spadl.result_id["owngoal"])
+        & ~owngoal_mask(actions)
     )
 
     prev = actions[extra_idx]
@@ -172,7 +172,7 @@ def _compute_shot_extras(actions: pd.DataFrame) -> pd.DataFrame:
     shotlike = ["shot", "shot_freekick", "shot_penalty"]
     shot_ids = [_spadl.actiontype_id[ty] for ty in shotlike]
 
-    samegame = actions.game_id == next_actions.game_id
+    samegame = (actions.game_id == next_actions.game_id).fillna(False).astype(bool)
     sameperiod = actions.period_id == next_actions.period_id
 
     shot = actions.type_id.isin(shot_ids)

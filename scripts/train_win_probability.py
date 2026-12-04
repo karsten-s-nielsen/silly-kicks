@@ -3,7 +3,8 @@
 Fits ``silly_kicks.win_probability.WinProbabilityModel`` on the PUBLIC StatsBomb open-data corpus and
 writes the pickle-free JSON + SHA256SUMS artifact via ``model.save(...)``, plus ``metrics.json``
 (``training_commit``, calibration ``ece`` / ``reliability_slope``, ``corpus_goals_per_match`` +
-``expected_goals_tol`` for the sec. 9.1 expected-goals gate) and a ``MODEL_CARD.md`` (ADR-088). Inference
+``model_goals_per_match`` + ``expected_goals_tol`` for the expected-goals gate, and the refit's ``acceptance``
+gates) and a ``MODEL_CARD.md`` (ADR-088). Inference
 imports no sklearn; sklearn is used only during the fit. v1 ships the base GLM+chain (the isotonic
 layer is reserved in the model infra, spec sec. 5.1, and fit only if the base OOF ece exceeds the gate).
 
@@ -126,6 +127,8 @@ def render_model_card(metrics: dict) -> str:
     slope = float(metrics.get("reliability_slope", float("nan")))
     gpm = float(metrics.get("corpus_goals_per_match", float("nan")))
     eg = float(metrics.get("model_expected_goals", float("nan")))
+    mgpm = float(metrics.get("model_goals_per_match", float("nan")))
+    tol = metrics.get("expected_goals_tol", "?")
     n_matches = metrics.get("n_matches", "?")
     n_comp = metrics.get("n_competitions", "?")
     commit = metrics.get("training_commit", "?")
@@ -147,11 +150,13 @@ default even. The xG of the fit is StatsBomb's own pre-shot xG (`statsbomb_xg`);
 
 **Corpus + metrics.** {n_matches} public StatsBomb open-data matches ({n_comp} (competition, season)
 releases). GroupKFold-by-match out-of-fold: ECE {ece:.3f}, reliability slope {slope:.3f}. Corpus
-goals/match {gpm:.3f}; model expected goals (0-0, full match) {eg:.3f}. See `metrics.json`.
+goals/match {gpm:.3f} (the library goal rule); model expected goals per match {mgpm:.3f}; model expected
+goals of a 90-minute match of two strength-0 teams {eg:.3f}. See `metrics.json`.
 
 **Gates.** `certify_coherence` (leverage>=0, monotone in score_diff) passes on these weights; the
-expected-goals gate checks the model's expected goals match the corpus rate; calibration `ece<=0.10`
-and `|slope-1|<=0.25`.
+expected-goals gate compares the model's expected goals per match, over each training match's own length
+and its two teams' strengths, against the corpus goals per match by the goal rule (tolerance {tol});
+calibration `ece<=0.10` and `|slope-1|<=0.25`. A refit passes on its own `acceptance` gates.
 
 **Provenance.** `metrics.json` records `training_commit` ({commit}) + tree state (clean). Pickle-free
 JSON + SHA256 + feature-contract probe; `load()` is fail-closed (chirality N/A -- no geometric
@@ -225,13 +230,18 @@ def _fit_work(key, ctx) -> FileSet:
     n_matches = int(pooled["game_id"].nunique())
     corpus_goals_per_match = WIN_PROBABILITY_TRAINING.corpus_goals_per_match(pooled)
     model_expected_goals = WIN_PROBABILITY_TRAINING.model_expected_goals(model, params)
+    model_goals_per_match = WIN_PROBABILITY_TRAINING.model_goals_per_match(model, pooled, games, params)
+    gated = {**metrics, "corpus_goals_per_match": corpus_goals_per_match}
+    gated["model_goals_per_match"] = model_goals_per_match
 
     prov = ctx.prov
     out = {
         **metrics,
         "corpus_goals_per_match": corpus_goals_per_match,
         "model_expected_goals": float(model_expected_goals),
-        "expected_goals_tol": 0.5,
+        "model_goals_per_match": float(model_goals_per_match),
+        "expected_goals_tol": WIN_PROBABILITY_TRAINING.expected_goals_tol,
+        "acceptance": WIN_PROBABILITY_TRAINING.acceptance_gates(gated, params),  # adopt certifies a refit by these
         "n_matches": n_matches,
         "n_action_rows": len(pooled),
         "n_competitions": len(comps),

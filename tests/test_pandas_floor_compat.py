@@ -8,7 +8,7 @@ the repair, and green on pandas 2.1.1 and on a later pandas:
   read-only". ``silly_kicks.id_compat`` copies such an input on those versions only.
 - pandas before 2.2 gives ``.to_numpy()`` of a nullable column holding ``<NA>`` as an object array of ``pd.NA``. A
   compare on it gives ``pd.NA``, and a ``&`` or ``.any()`` on that raises "boolean value of NA is ambiguous".
-  ``masked_to_numpy`` gives the pandas 2.2 result (float64 with NaN) on every version.
+  The id reads go through ``id_compat._raw_ids`` (ADR-019).
 
 The oracle of each library test is the same call with the id column as float64 holding NaN: the pandas 2.2 meaning
 of the nullable read, on every pandas.
@@ -20,10 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks._pandas_compat import PANDAS_COMPARES_READ_ONLY_OBJECT, masked_to_numpy
+from silly_kicks._pandas_compat import PANDAS_COMPARES_READ_ONLY_OBJECT
 from silly_kicks.id_compat import canonical_id_series, ids_differ, ids_equal, ids_isin, ids_match
-
-_PANDAS_AT_LEAST_2_2 = np.lib.NumpyVersion(pd.__version__) >= "2.2.0"
 
 
 def _read_only(values: list[object]) -> np.ndarray:
@@ -83,58 +81,6 @@ def test_surface_lookup_with_read_only_ids():
     assert surface.player_team_ids is not None and not surface.player_team_ids.flags.writeable
     with pytest.raises(ValueError, match="read-only"):
         surface.player_ids[0] = "99"  # the fence: the copy is taken inside id_compat, never on the surface
-
-
-# --------------------------------------------------------------------------- masked_to_numpy
-
-_MASKED_CASES = [
-    (pd.array([1, None, 3], dtype="Int64"), np.float64, [1.0, np.nan, 3.0]),
-    (pd.array([1, 2], dtype="Int64"), np.int64, [1, 2]),
-    (pd.array([7, None], dtype="UInt8"), np.float64, [7.0, np.nan]),
-    (pd.array([1.5, None], dtype="Float32"), np.float32, [1.5, np.nan]),
-    (pd.array([1.5, 2.5], dtype="Float64"), np.float64, [1.5, 2.5]),
-]
-
-
-@pytest.mark.parametrize(("values", "dtype", "want"), _MASKED_CASES)
-def test_masked_to_numpy_gives_the_pandas_2_2_result_on_every_pandas(values, dtype, want):
-    got = masked_to_numpy(pd.Series(values))
-    assert got.dtype == dtype
-    np.testing.assert_array_equal(got, np.array(want, dtype=dtype))
-
-
-@pytest.mark.skipif(not _PANDAS_AT_LEAST_2_2, reason="the identity holds from pandas 2.2")
-@pytest.mark.parametrize(
-    "s",
-    [
-        *(pd.Series(v) for v, _d, _w in _MASKED_CASES),
-        pd.Series([True, None], dtype="boolean"),
-        pd.Series(["a", None], dtype="string"),
-        pd.Series(["a", None], dtype=object),
-        pd.Series([1.0, np.nan]),
-        pd.Series([1, 2]),
-        pd.Series(["x", "y"], dtype="category"),
-    ],
-)
-def test_masked_to_numpy_equals_to_numpy_from_pandas_2_2(s):
-    got, want = masked_to_numpy(s), s.to_numpy()
-    assert got.dtype == want.dtype
-    assert [str(v) for v in got] == [str(v) for v in want]
-
-
-@pytest.mark.parametrize(
-    "s",
-    [
-        pd.Series([True, None], dtype="boolean"),
-        pd.Series(["a", None], dtype=object),
-        pd.Series([1.0, np.nan]),
-        pd.Series([1, 2]),
-    ],
-)
-def test_masked_to_numpy_leaves_every_other_dtype_as_to_numpy_gives_it(s):
-    got, want = masked_to_numpy(s), s.to_numpy()
-    assert got.dtype == want.dtype
-    assert [str(v) for v in got] == [str(v) for v in want]
 
 
 # --------------------------------------------------------------------------- add_possessions (team_id)

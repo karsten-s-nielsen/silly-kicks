@@ -20,6 +20,7 @@ from typing import Any, no_type_check
 import numpy as np
 import pandas as pd  # type: ignore
 
+from silly_kicks.id_compat import _id_keys
 from silly_kicks.reflection import ReflectionKind, reflect
 
 __all__ = [
@@ -125,14 +126,22 @@ def gamestates(actions: Actions, nb_prev_actions: int = 3) -> GameStates:
         raise ValueError("The game state should include at least one preceding action.")
     states = [actions]
     group_keys = ["game_id", "period_id"]
+    # One game per canonical id (ADR-019): a one-type game column keeps its raw ids.
+    game = actions["game_id"]
+    game_key = _id_keys(game)
     # Precompute group-first values once for boundary filling (excludes groupby keys)
-    first_in_group = actions.groupby(group_keys, sort=False).transform("first")
+    if game_key is game:  # one type: the raw groups, whose frame layout keeps the fills below fast
+        first_in_group = actions.groupby(group_keys, sort=False).transform("first")
+    else:
+        first_in_group = (
+            actions.drop(columns=group_keys)
+            .groupby([game_key.to_numpy(), actions["period_id"].to_numpy()], sort=False)
+            .transform("first")
+        )
     for i in range(1, nb_prev_actions):
         prev = actions.shift(i)
         # Detect period/game boundaries: where shifted row crosses a group
-        boundary = (actions["game_id"] != actions["game_id"].shift(i)) | (
-            actions["period_id"] != actions["period_id"].shift(i)
-        )
+        boundary = (game_key != game_key.shift(i)) | (actions["period_id"] != actions["period_id"].shift(i))
         # At boundaries, fill groupby-key columns with current row values
         for col in group_keys:
             prev.loc[boundary, col] = actions.loc[boundary, col]

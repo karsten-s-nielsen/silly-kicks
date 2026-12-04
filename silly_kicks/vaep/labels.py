@@ -14,7 +14,7 @@ from silly_kicks.spadl._goals import goal_mask as _is_goal
 from silly_kicks.spadl._goals import owngoal_mask as _is_owngoal
 from silly_kicks.spadl.schema import is_order_only
 
-# The goal and own-goal predicates are the library's one goal rule (ADR-135, ADR-018), in
+# The goal and own-goal predicates are the library's one goal rule (ADR-138, ADR-018), in
 # silly_kicks.spadl._goals, imported above as _is_goal / _is_owngoal. They read type_id, else type_name,
 # so the label input contract (type_name + result_id) holds.
 

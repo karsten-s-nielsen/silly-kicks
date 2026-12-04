@@ -4,32 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-
-def _match_rows(rows, *, game_id=1):
-    """SPADL rows ``(period, t, team, type_name, result_name, xg)`` of one match (the goal-rule fixtures)."""
-    import pandas as pd
-
-    from silly_kicks.spadl import config as spc
-
-    return pd.DataFrame(
-        [
-            {"game_id": game_id, "action_id": i, "period_id": p, "time_seconds": t, "team_id": team,
-             "player_id": 7, "type_id": spc.actiontype_id[ty], "result_id": spc.result_id[res], "bodypart_id": 0,
-             "start_x": 80.0, "start_y": 34.0, "end_x": 90.0, "end_y": 34.0, "xg": xg}
-            for i, (p, t, team, ty, res, xg) in enumerate(rows)
-        ]
-    )  # fmt: skip
-
-
-#: A 1-1 match (a shot goal for team 1, an own goal on a bad touch by team 1 for team 2) decided on penalties.
-_SHOOTOUT_MATCH = [
-    (1, 100.0, 1, "shot", "success", 0.4),
-    (1, 200.0, 2, "shot", "fail", 0.1),
-    (2, 300.0, 1, "bad_touch", "owngoal", float("nan")),
-    (5, 1.0, 1, "shot_penalty", "success", 0.76),
-    (5, 2.0, 2, "shot_penalty", "fail", 0.76),
-    (5, 3.0, 1, "shot_penalty", "success", 0.76),
-]
+from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 
 
 def test_match_tuples_read_the_match_rows_and_the_library_rule():

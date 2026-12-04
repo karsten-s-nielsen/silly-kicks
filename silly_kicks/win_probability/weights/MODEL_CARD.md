@@ -13,14 +13,16 @@ default even. The xG of the fit is StatsBomb's own pre-shot xG (`statsbomb_xg`);
 `xg_column` gives the outputs under another xG distribution.
 
 **Corpus + metrics.** 3961 public StatsBomb open-data matches (80 (competition, season)
-releases). GroupKFold-by-match out-of-fold: ECE 0.017, reliability slope 0.991. Corpus
-goals/match 2.958; model expected goals (0-0, full match) 2.465. See `metrics.json`.
+releases). GroupKFold-by-match out-of-fold: ECE 0.015, reliability slope 0.988. Corpus
+goals/match 2.896 (the library goal rule); model expected goals per match 2.875; model expected
+goals of a 90-minute match of two strength-0 teams 2.618. See `metrics.json`.
 
 **Gates.** `certify_coherence` (leverage>=0, monotone in score_diff) passes on these weights; the
-expected-goals gate checks the model's expected goals match the corpus rate; calibration `ece<=0.10`
-and `|slope-1|<=0.25`.
+expected-goals gate compares the model's expected goals per match, over each training match's own length
+and its two teams' strengths, against the corpus goals per match by the goal rule (tolerance 0.1);
+calibration `ece<=0.10` and `|slope-1|<=0.25`. A refit passes on its own `acceptance` gates.
 
-**Provenance.** `metrics.json` records `training_commit` (ae10f8a75c84ef7f8b55297c8ac1d96bbfae8a32) + tree state (clean). Pickle-free
+**Provenance.** `metrics.json` records `training_commit` (6771c1d1ab01b0d8155d0d274a9f09959ae57e58) + tree state (clean). Pickle-free
 JSON + SHA256 + feature-contract probe; `load()` is fail-closed (chirality N/A -- no geometric
 features). Every bundled model carries a card (ADR-088). Attribution: Paul, Klemp & Memmert (2025);
 Dixon & Robinson (1998); Robberechts, Van Haaren & Davis (2019) -- see NOTICE.

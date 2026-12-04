@@ -93,9 +93,9 @@ def test_the_check_is_not_vacuous():
     assert covered, f"no model declares any of {sorted(_CANONICAL)}; this gate is inert"
 
 
-# ---- ADR-135: the revision registry (action-time repair spec r15 section 4.14) --------------------------------
+# ---- ADR-138: the revision registry (action-time repair spec r15 section 4.14) --------------------------------
 
-_REVISION_MODELS = {"ghost": True, "xcross": True, "outfield": True, "xshot": False}
+_REVISION_MODELS = {"ghost": True, "xcross": False, "outfield": True, "xshot": False}
 
 
 def _built_any(model: str) -> dict:

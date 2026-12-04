@@ -44,8 +44,8 @@
     "gamma": 0.25
   },
   "sklearn_version": "1.9.0",
-  "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
-  "training_platform": "Linux-6.12.113-138.209.amzn2023.x86_64-x86_64-with-glibc2.36",
+  "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+  "training_platform": "Linux-6.12.115-140.210.amzn2023.x86_64-x86_64-with-glibc2.36",
   "corpus_provenance": {
     "providers": [
       "gradientsports",
@@ -65,8 +65,8 @@
     "version": "chirality-probe-1",
     "frame_sha256": "60ac605a31b32c94cd56ab8f4d730b65d37f26b3221ad26e9d75d161d817ee89",
     "outputs": [
-      2.0262151067,
-      35.4506900732
+      2.0384041593,
+      35.3907127352
     ]
   },
   "feature_contract": {
@@ -102,7 +102,8 @@
     ],
     "constants": {
       "penalty_area_half_width": 20.16,
-      "penalty_area_depth": 16.5
+      "penalty_area_depth": 16.5,
+      "match_context_revision": 1.0
     }
   }
 }

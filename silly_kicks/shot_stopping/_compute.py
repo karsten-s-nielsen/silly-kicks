@@ -16,6 +16,7 @@ import pandas as pd
 
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask
 
 from ._columns import (
     SHOT_STOPPING_COLUMNS,
@@ -36,7 +37,6 @@ _DEFAULT_PARAMS = ShotStoppingParams()  # module-level singleton (avoids a B008 
 
 _SHOT_TYPE_IDS = frozenset(spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick"))
 _PENALTY_TYPE_ID = spadlconfig.actiontype_id["shot_penalty"]
-_SUCCESS = spadlconfig.result_id["success"]
 
 
 def compute_shot_stopping(
@@ -86,7 +86,7 @@ def compute_shot_stopping(
             "keeper": actions[defending_gk_column],  # RAW keeper id (as the resolver stamped it)
             "team": actions[defending_team_column],  # RAW authoritative defending team (ADR-085)
             "psxg": psxg,
-            "is_goal": (actions["result_id"] == _SUCCESS),
+            "is_goal": goal_mask(actions),
             "is_penalty": (actions["type_id"] == _PENALTY_TYPE_ID),
         }
     )[faced_mask.to_numpy()].reset_index(drop=True)

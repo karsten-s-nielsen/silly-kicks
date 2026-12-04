@@ -583,7 +583,7 @@ def _outfield_feature_contract_block(feature_set: GhostOutfieldFeatureSet = "fai
         "version": "outfield-feature-contract-1",
         "probe_sha256": probe_sha,
         "fingerprint": [round(float(v), 10) for v in vec],
-        # the form of the score and phase inputs (ADR-135, spec r15 section 4.14)
+        # the form of the score and phase inputs (ADR-138)
         "constants": {"match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"]},
     }
 

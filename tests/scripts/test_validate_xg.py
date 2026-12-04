@@ -317,7 +317,7 @@ def test_tracking_rows_carry_each_shots_time_source_and_frame_gap():
 
 def test_tracking_rows_leave_out_a_shootout_shot():
     """`tracking_rows` scores the match's shots only: a shoot-out shot (period 5) is no part of the match
-    (`spadl._goals.in_match_mask`, ADR-135), so the report never counts it."""
+    (`spadl._goals.in_match_mask`, ADR-138), so the report never counts it."""
     import types
 
     from silly_kicks.spadl import config as spadlconfig

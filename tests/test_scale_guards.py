@@ -1614,3 +1614,30 @@ def test_frame_snapshots_is_subquadratic():
         return c["n"]
 
     assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="FrameSnapshots")
+
+
+# ============================ ELASTIC end frames (cycle 6, A5) ============================
+def test__end_terminations_is_subquadratic():
+    """``_end_terminations`` reads the ball frames linearly (ADR-093); a rescan per termination would go quadratic."""
+    from silly_kicks.spadl import config as spc
+    from silly_kicks.tracking import _elastic_sync as es
+
+    class _Counted(dict):
+        def get(self, key, default=None):
+            self.reads = getattr(self, "reads", 0) + 1
+            return super().get(key, default)
+
+    def measure(n):
+        types = ["pass", "throw_in"] * n  # n ball outs; the ball leaves the pitch 10 frames after each pass
+        actions = pd.DataFrame(
+            {"action_id": range(2 * n), "time_seconds": [float(i) for i in range(2 * n)], "type_name": types,
+             "type_id": [spc.actiontype_id[t] for t in types], "result_id": spc.result_id["success"]}
+        )  # fmt: skip
+        boundary = _Counted({f: 1.0 if f % 50 < 10 else -1.0 for f in range(50 * n)})
+        ends: dict = {}
+        start = {i: (25 * i,) for i in range(2 * n)}
+        es._end_terminations(actions, start, ends, boundary, 25.0, 0.0, 125.0)
+        assert len(ends) == n  # every termination got its end frame: the guard measures real work
+        return boundary.reads
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_end_terminations")

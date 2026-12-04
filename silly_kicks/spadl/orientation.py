@@ -39,6 +39,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks.id_compat import ids_equal, ids_match
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 
 __all__ = [
@@ -198,10 +199,34 @@ def to_spadl_ltr(
     raise ValueError(f"to_spadl_ltr: unknown input_convention {input_convention!r}")
 
 
+def _shootout_by_role(actions: pd.DataFrame, mirror_idx: np.ndarray) -> np.ndarray:
+    """The shoot-out (``SHOOTOUT_PERIOD``, ADR-138) by role: both teams kick at one goal, so a convention's mirror fits
+    one team only. When every kick (a shot of any type) with a position sits at one end of the raw frame, the role goes
+    by type: a keeper's action defends that end, and any other row attacks it when it is of the latest kick's team, else
+    defends it (as a row before the first kick does). With no kick position, or with kicks at both ends (a period
+    already turned by team), the convention's mirror stands."""
+    from silly_kicks.spadl import config as spadlconfig
+    from silly_kicks.spadl._goals import _SHOT_TYPE_IDS, SHOOTOUT_PERIOD
+    from silly_kicks.spadl.utils import _GK_KEEPER_TYPE_NAMES
+
+    if not {"period_id", "type_id", "start_x"}.issubset(actions.columns):
+        return mirror_idx
+    so = actions["period_id"].eq(SHOOTOUT_PERIOD).to_numpy(dtype=bool, na_value=False)
+    if not so.any():
+        return mirror_idx
+    kick = so & actions["type_id"].isin(_SHOT_TYPE_IDS).to_numpy()
+    x = actions.loc[kick, "start_x"].dropna().to_numpy(dtype="float64") - spadlconfig.field_length / 2
+    if x.size == 0 or not ((x > 0).all() or (x < 0).all()):
+        return mirror_idx
+    last = np.maximum.accumulate(np.where(kick, np.arange(len(actions)), -1))  # each row's latest kick
+    kicker = actions["team_id"].iloc[np.maximum(last, 0)].set_axis(actions.index)  # by position: the id keeps its dtype
+    keeper = actions["type_id"].isin([spadlconfig.actiontype_id[n] for n in _GK_KEEPER_TYPE_NAMES]).to_numpy()
+    attack = (last >= 0) & ~keeper & ids_equal(actions["team_id"], kicker).to_numpy(dtype=bool)
+    return np.where(so, attack != bool(x[0] > 0), mirror_idx)
+
+
 def _mirror_absolute_frame(actions: pd.DataFrame, *, home_team_id: int | str) -> pd.DataFrame:
     """Mirror away-team rows by (field_length - x, field_width - y)."""
-    from silly_kicks.id_compat import ids_match
-
     out = actions.copy()
     # Dtype-safe (ADR-019): `team_id` is object-string for every absolute-frame
     # provider (Sportec / Metrica / Opta / kloppy), so a raw `!= home_team_id`
@@ -216,12 +241,12 @@ def _mirror_absolute_frame(actions: pd.DataFrame, *, home_team_id: int | str) ->
     # the pre-NaN sentinel-0 behaviour). Do NOT "harden" this by also requiring
     # `.notna()`: that flips NA rows to unmirrored, silently changing output AND
     # splitting the two mirror functions' NA semantics apart.
-    away_idx = (~ids_match(out["team_id"], home_team_id)).to_numpy()
+    away_idx = _shootout_by_role(out, (~ids_match(out["team_id"], home_team_id)).to_numpy())
     if not away_idx.any():
         return out
     # ADR-045 D8: reflect by declared kind so ADR-025 enrichment coordinates mirror
     # alongside the canonical four. The NA-as-away semantics documented above are
-    # UNCHANGED -- away_idx is computed exactly as before and merely handed to reflect().
+    # UNCHANGED -- away_idx is computed as before (period-5 rows then by role) and handed to reflect().
     return reflect(out, away_idx, kinds=SPADL_REFLECTION_KINDS)
 
 
@@ -239,8 +264,6 @@ def _mirror_per_period(
 
     Rows where attacking direction is RTL (False) get mirrored to LTR.
     """
-    from silly_kicks.id_compat import ids_match
-
     out = actions.copy()
     # Dtype-safe (ADR-019): `home_team_id` is a caller-supplied scalar whose dtype
     # need not match the provider-dependent `team_id` column; `ids_match` collapses
@@ -264,12 +287,12 @@ def _mirror_per_period(
     # Build per-row mirror mask vectorized via period -> bool lookup
     period_attacks_right = out["period_id"].map(home_attacks_right_per_period).to_numpy()
     # mirror = (home AND home-attacks-left) OR (away AND home-attacks-right)
-    mirror_idx = (is_home & ~period_attacks_right) | (~is_home & period_attacks_right)
+    mirror_idx = _shootout_by_role(out, (is_home & ~period_attacks_right) | (~is_home & period_attacks_right))
 
     if not mirror_idx.any():
         return out
     # ADR-045 D8: reflect by declared kind (enrichment coordinates included). Same seam as
-    # _mirror_absolute_frame; mirror_idx is computed exactly as before.
+    # _mirror_absolute_frame; mirror_idx is computed as before, period-5 rows then by role.
     return reflect(out, mirror_idx, kinds=SPADL_REFLECTION_KINDS)
 
 

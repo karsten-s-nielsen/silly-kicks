@@ -1,4 +1,4 @@
-"""The library's one goal rule (ADR-135; ADR-018 own goal by result).
+"""The library's one goal rule (ADR-138; ADR-018 own goal by result).
 
 A goal is a successful shot-class row: ``shot``, ``shot_penalty`` or ``shot_freekick`` with result ``success``. An own
 goal is any row whose result is ``owngoal``, whatever its type: every converter emits own goals as ``bad_touch``, so
@@ -78,13 +78,20 @@ def in_match_mask(actions: pd.DataFrame) -> np.ndarray:
     return (period.notna() & period.ne(SHOOTOUT_PERIOD)).to_numpy(dtype=bool)
 
 
-def match_goal_counts(match: pd.DataFrame) -> dict:
-    """Goals per team of ONE match by the library rule, over its match rows.
+def scoring_team_keys(match: pd.DataFrame) -> pd.Series:
+    """The team key (``_id_keys``) that each row's goal counts for in ONE match by the library rule, else missing.
 
-    A goal of a shoot-out row (period 5) is no goal of the match. An own goal counts for the other team when the match
-    has exactly two teams. Every team of the match is a key, with 0 when it scored none. A team spelled two ways (366
-    and ``"366"``, ADR-019) is one team, keyed by its first spelling in row order; a one-type team column keys by its
-    raw ids. A goal on a row with no team counts for no team.
+    A goal of a match row counts for its own team; an own goal for the other team when the match has exactly two
+    teams. A shoot-out row, a row with no team or no period, and every other row count for no team.
+    :func:`match_goal_counts` and the ghost models' score lookup read it."""
+    return pd.Series(_scorers(match)[0], index=match.index, dtype=object)
+
+
+def match_goal_counts(match: pd.DataFrame) -> dict:
+    """Goals per team of ONE match: each goal counts for the team that :func:`scoring_team_keys` names.
+
+    Every team of the match is a key, with 0 when it scored none. A team spelled two ways (366 and ``"366"``, ADR-019)
+    is one team, keyed by its first spelling in row order; a one-type team column keys by its raw ids.
 
     Examples
     --------
@@ -95,6 +102,15 @@ def match_goal_counts(match: pd.DataFrame) -> dict:
     >>> match_goal_counts(m)
     {1: 1, 2: 0}
     """
+    out, first = _scorers(match)
+    counts = dict.fromkeys(first, 0)
+    for key in out[pd.notna(out)]:
+        counts[key] += 1
+    return {first[k]: n for k, n in counts.items()}
+
+
+def _scorers(match: pd.DataFrame) -> tuple[np.ndarray, dict]:
+    """Each row's scoring team key (or None), and the match's teams as ``{key: first raw spelling}`` in row order."""
     from silly_kicks.id_compat import _id_keys
 
     keys = _id_keys(match["team_id"]).to_numpy()
@@ -102,13 +118,12 @@ def match_goal_counts(match: pd.DataFrame) -> dict:
     for key, raw in zip(keys, match["team_id"].tolist(), strict=True):
         if not pd.isna(key):
             first.setdefault(key, raw)
-    counts = dict.fromkeys(first, 0)
-    in_match = in_match_mask(match)
-    for key in keys[goal_mask(match).to_numpy(dtype=bool) & in_match]:
-        if not pd.isna(key):
-            counts[key] += 1
-    for key in keys[owngoal_mask(match).to_numpy(dtype=bool) & in_match]:
-        other = [k for k in counts if k != key]
-        if not pd.isna(key) and len(other) == 1:
-            counts[other[0]] += 1
-    return {first[k]: n for k, n in counts.items()}
+    live = in_match_mask(match) & ~pd.isna(keys)
+    out = np.full(len(match), None, dtype=object)
+    goal = goal_mask(match).to_numpy(dtype=bool) & live
+    out[goal] = keys[goal]
+    own = owngoal_mask(match).to_numpy(dtype=bool) & live
+    if len(first) == 2:
+        a, b = first
+        out[own] = [b if k == a else a for k in keys[own]]
+    return out, first

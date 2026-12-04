@@ -7,6 +7,7 @@ import pytest
 
 from silly_kicks.match_outcome import MatchOutcomeParams, compute_match_outcome
 from tests.match_outcome._helpers import PASS, SHOT, make_actions, rows_by
+from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 #: The naive baseline (both corrections OFF) -- used where a test asserts exact Poisson-binomial math.
 #: The package DEFAULT is now both corrections ON (ADR-097), so PB-core assertions pin this explicitly.
@@ -137,16 +138,6 @@ def test_one_type_ids_compute_no_canonical_key(monkeypatch):
     actions = _two_team([0.3, 0.2], [0.1])
     for frame in (actions, actions.astype({"team_id": str})):
         compute_match_outcome(frame, xg_column="xg")
-
-
-def _probe_ignoring_bad_touch(real):
-    """A local copy of the written-out rule that differs on an own goal on ``bad_touch`` (the mutation probe)."""
-    from silly_kicks.spadl import config as _c
-
-    def probe(actions):
-        return real(actions) & ~actions["type_id"].eq(_c.actiontype_id["bad_touch"])
-
-    return probe
 
 
 def test_match_outcome_census_uses_goal_mask(monkeypatch):

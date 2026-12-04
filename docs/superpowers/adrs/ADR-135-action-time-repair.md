@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-11-18 (recorded at `d6bb375b`); rebuilt on `main` in the 4.144.0 release refit, 2026-11-30 |
-| **Status** | Accepted |
+| **Status** | Accepted; decisions 5 and 9 superseded by ADR-138, decision 4 partly; decision 6 and decision 4's order-only lookup filter dropped at the merge of `main` 4.150.0 (see the amendment at the end) |
 | **Deciders** | Karsten Nielsen (owner): rulings R29-R64 of the action-time repair directive (`2026-11-18-action-time-repair-supervisor-directive-C.md` in the owner's shared reviews folder) and the later rulings R83-R107 of that cycle; scope and design delegated to the supervisor. The rebuild on `main` adds the owner rulings of the refit's execution that touch this record (refit spec `docs/superpowers/specs/2026-11-20-release-refit-4144-design.md`, section 14: rulings 99, 103 and 104) |
 | **Review record** | independent reviews A and B of the spec (six rounds), the plan, and the implementation (`2026-11-18-action-time-repair-*` in the owner's shared reviews folder); the refit's A, B and C reviews of the rebuild (`2026-11-2*-refit-4144-*` in the same folder) |
 | **Amends** | ADR-133 (decision 6, the SkillCorner restart rows), ADR-132 (item 6, the wheel ship rule), ADR-031 (the DFL parser port), ADR-050 (the declared-constant registries), ADR-130 (the SkillCorner stoppage spans) |
@@ -115,3 +115,28 @@ place of an unmeasured restart is a rule point; restart rows have no taker; a re
 possession between has no shot row; on SkillCorner a direct free-kick shot has no row (on idsse it is a
 `shot_freekick` row, rulings 103 and 104); the gradientsports throw-in time is not measured; the running score lags
 the kick-off reception (median 1.5 s); the revision tag is bumped by hand.
+
+## Amendment (2026-12-03): the merge of `main` 4.150.0 (ADR-138)
+
+Status stays **Accepted** for decisions 1-3, 7, 8 and 10. The merge of `main` at `eed73ced` (silly-kicks 4.150.0,
+PR-S216) brings ADR-138, which holds decisions 5 and 9 and most of decision 4 in its own form. The owner's direction
+for the merge: one form of each thing, and `main`'s form stands where `main` holds the part. Two parts `main` does not
+hold: the owner left them out until a stage carries their columns (relayed by the supervisor, 2026-12-01). They are
+dropped at the merge, recoverable at `93e3d38b`, and their destination is the re-stage and refit cycle.
+
+- **Decision 4 (the lookups take the period)**: ADR-138 item 9. The lookups take `(game_id, period_id,
+  time_seconds)` as decided here. The `"order_only"` filter inside the phase lookup is dropped: ADR-138 left it out,
+  because the stages of `a65f102f` have no column for it (recoverable at `93e3d38b`; destination: the re-stage and
+  refit cycle). The order-only rule of the other readers (decision 8) stands.
+- **Decision 5 (one goal rule)**: ADR-138, `spadl._goals` with `scoring_team_keys`. A goal on a row with no team
+  counts for no team in every reader, and the own-goal flip reads the teams through `_id_keys`. The Gradient Sports
+  shoot-out rule is ADR-138's: every row after the last period's `END` is period 5, and only a position equal to the
+  `END` row's is no position. This branch's rule (a penalty kick after the period-4 `END` moves the rows) is
+  recoverable at `93e3d38b` as a converter-cycle candidate.
+- **Decision 6 (the SkillCorner running score)**: dropped. ADR-138 left the running-score path out of the lookups
+  (recoverable at `93e3d38b`, `_running_score_changes`; destination: the re-stage and refit cycle). The converter
+  still carries `team_score` / `opponent_team_score` on the native rows (`preserve_native`), and the pining build
+  keeps them in the stage, so that cycle can read them.
+- **Decision 9 (a pre-repair artifact warns)**: ADR-138 and the ADR-050 amendment of 4.150.0. An artifact without a
+  declared revision key refuses; `legacy_override=True` loads it with `PredatesDeclaredConstantWarning`. xCross
+  declares no revision key: it keeps its trained lookup (`_build_score_lookup_v1`) until its own refit.

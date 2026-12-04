@@ -57,8 +57,6 @@ from silly_kicks.tracking._xshot_occurrence import IntegrityError, load_xgb_boos
 from silly_kicks.tracking.schema import SPEED_SOURCE_UNAVAILABLE
 from silly_kicks.tracking.utils import link_actions_to_frames
 
-from ._feature_contract import REVISION_CONTRACT_KEYS
-
 XCrossFeatureSet = Literal["faithful", "extended", "position_only"]
 
 # Paper confounders (realized with silly-kicks primitives) + ball geometry.
@@ -550,10 +548,10 @@ def prepare_xcross_training_data(
     ``n_off``/``n_def``/``n_off_behind``/``n_def_behind``, ``box_off_def_ratio_clamped`` (the ratio
     with behind-line box players removed), and ``behind_line_box_gr_x``. Default False leaves the
     training path byte-identical."""
-    # PA-H1: confounder #1 score_differential -- reuse ghost-GK's _build_score_lookup (local import
+    # PA-H1: confounder #1 score_differential -- ghost-GK's _build_score_lookup_v1, the rule xCross was fitted on (local
     # keeps `import _xcross_attempt` light + avoids pulling the ghost-GK model at module load).
     # The callback is _score(game_id, time) -> home_score - away_score (negate for away possessor).
-    from silly_kicks.tracking._ghost_gk import _build_score_lookup
+    from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
 
     cp: dict = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
     # the training rows are built with the fit's `detection_off` (decided once over the input table)
@@ -561,7 +559,7 @@ def prepare_xcross_training_data(
     carrier = infer_ball_carrier(frames, **cp)
     poss = derive_team_in_possession(frames, carrier)
     goal_map = resolve_defended_goals(frames)  # H1: precompute once, from FULL frames
-    score_fn = _build_score_lookup(actions, home_team_id) if _has_results(actions) else None
+    score_fn = _build_score_lookup_v1(actions, home_team_id) if _has_results(actions) else None
     has_ball_state = "ball_state" in poss.columns  # M3: column-presence guard (mirror xS:655)
     # ADR-130: with a stoppage column, dead frames and unknown label horizons are not training rows. The frames are
     # skipped here, not dropped up front, so the carrier inference and the goal map still see the full frames.
@@ -611,8 +609,7 @@ def prepare_xcross_training_data(
             coverage["carrier_resolved"] += 1
         sd = np.nan  # PA-H1: score differential from the POSSESSING team's perspective
         if score_fn is not None:
-            # the group's period: the lookup never crosses a period end
-            raw = score_fn(gid, int(grp["period_id"].iloc[0]), float(grp["time_seconds"].iloc[0]))  # home - away
+            raw = score_fn(gid, float(grp["time_seconds"].iloc[0]))  # home_score - away_score
             # ADR-019: a naive str()==str() renders a float-backed id as "5.0" against a
             # scalar "5", so the compare is ALWAYS False and every row's sign flips.
             sd = raw if same_id(poss_team, home_team_id) else -raw
@@ -746,8 +743,6 @@ def _feature_contract_block(feature_set: XCrossFeatureSet = "faithful") -> dict:
             "penalty_area_half_width": _BOX_HALF_WIDTH_M,
             "penalty_area_depth": _BOX_DEPTH_M,
             "goal_width": _GOAL_HALF_WIDTH_M * 2.0,
-            # the form of the score input (ADR-135, spec r15 section 4.14)
-            "match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"],
         },
     )
 
@@ -1069,9 +1064,9 @@ def compute_xcross_attempt(
     goal_map = resolve_defended_goals(frames)  # H1: once, from FULL frames
     score_fn = None
     if actions is not None and _has_results(actions) and home_team_id is not None:
-        from silly_kicks.tracking._ghost_gk import _build_score_lookup
+        from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
 
-        score_fn = _build_score_lookup(actions, home_team_id)
+        score_fn = _build_score_lookup_v1(actions, home_team_id)
 
     feat_rows: list[pd.DataFrame] = []
     keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
@@ -1093,7 +1088,7 @@ def compute_xcross_attempt(
         carrier_pid = carrier_pid_s.iloc[0] if not carrier_pid_s.empty else None
         sd = np.nan
         if score_fn is not None:
-            raw = score_fn(gid, int(grp["period_id"].iloc[0]), float(grp["time_seconds"].iloc[0]))
+            raw = score_fn(gid, float(grp["time_seconds"].iloc[0]))
             # ADR-019: see the sibling site above -- a naive str compare flips every sign.
             sd = raw if same_id(tip, home_team_id) else -raw
         masked, n_masked = drop_undetected(grp, provider)

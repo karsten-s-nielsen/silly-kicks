@@ -11,6 +11,7 @@ import numpy.typing as npt
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask
 
 M: int = 12
 N: int = 16
@@ -84,8 +85,8 @@ def _shot_zone_counts(actions: pd.DataFrame, l: int = N, w: int = M) -> npt.NDAr
 
 def _goal_zone_counts(actions: pd.DataFrame, l: int = N, w: int = M) -> npt.NDArray[np.int_]:
     """Per-zone goal counts (shots with a successful result), valid START, ``(w, l)``. Shared extractor."""
-    shot_actions = actions[(actions.type_id == spadlconfig.actiontype_id["shot"])]
-    goals = shot_actions[(shot_actions.result_id == spadlconfig.result_id["success"])]
+    is_open_play_shot = actions["type_id"].eq(spadlconfig.actiontype_id["shot"])  # the reference xT's narrowing
+    goals = actions[goal_mask(actions) & is_open_play_shot]
     return _count(goals.start_x, goals.start_y, l, w)  # type: ignore[reportAttributeAccessIssue]
 
 

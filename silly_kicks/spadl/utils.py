@@ -10,8 +10,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks._pandas_compat import masked_to_numpy
-from silly_kicks.id_compat import _id_keys
+from silly_kicks.id_compat import _id_keys, _raw_ids
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 from silly_kicks.spadl.schema import is_order_only
@@ -239,10 +238,10 @@ def add_gk_role(
     # ADR-068: everything derived from the CURRENT (un-shifted) columns is invariant across k, so
     # hoist it out of the lookback loop -- most importantly the ADR-019 `ids_isin` content-probe,
     # which is the loop's dominant cost and was recomputed on every one of the K iterations.
-    cur_player_arr = player_id.to_numpy()
-    cur_game_arr = game_id.to_numpy()
+    cur_player_arr = _raw_ids(player_id)
+    cur_game_arr = _raw_ids(game_id)
     if goalkeeper_ids is not None:
-        cur_team_arr = team_id.to_numpy()
+        cur_team_arr = _raw_ids(team_id)
         # Rule (a) — known-GK match: caller declared a GK player_id set. Routed through the ADR-019
         # seam: a raw `.isin` compares by value, so a caller's {"1"} set against an int64 player_id
         # column (or the reverse) matches NOTHING and the declaration is silently discarded.
@@ -251,15 +250,15 @@ def add_gk_role(
 
     for k in range(1, distribution_lookback_actions + 1):
         shifted_keeper = is_keeper_series.shift(k, fill_value=False).to_numpy(dtype=bool)
-        shifted_player = player_id.shift(k).to_numpy()
-        shifted_game = game_id.shift(k).to_numpy()
+        shifted_player = _raw_ids(player_id.shift(k))
+        shifted_game = _raw_ids(game_id.shift(k))
         same_player = cur_player_arr == shifted_player
         same_game = cur_game_arr == shifted_game
 
         match = same_player
 
         if goalkeeper_ids is not None:
-            shifted_team = team_id.shift(k).to_numpy()
+            shifted_team = _raw_ids(team_id.shift(k))
             same_team = cur_team_arr == shifted_team
 
             match = match | (cur_is_known_gk & same_team)
@@ -730,10 +729,10 @@ def _add_pre_shot_gk_context(
         return sorted_actions
 
     type_id = sorted_actions["type_id"].to_numpy()
-    team_id = masked_to_numpy(sorted_actions["team_id"])  # the pandas 2.2 read at the 2.1.1 floor
-    player_id = masked_to_numpy(sorted_actions["player_id"])  # the pandas 2.2 read at the 2.1.1 floor
+    team_id = _raw_ids(sorted_actions["team_id"])
+    player_id = _raw_ids(sorted_actions["player_id"])
     time_seconds_arr = sorted_actions["time_seconds"].to_numpy(dtype=np.float64)
-    game_id = sorted_actions["game_id"].to_numpy()
+    game_id = _raw_ids(sorted_actions["game_id"])
     period_id = sorted_actions["period_id"].to_numpy()
 
     is_shot = np.isin(type_id, list(shot_type_ids))
@@ -964,9 +963,9 @@ def _compute_possession_boundaries(
     if n == 0:
         return np.zeros(0, dtype=bool)
 
-    game_id = sorted_actions["game_id"].to_numpy()
+    game_id = _raw_ids(sorted_actions["game_id"])
     period_id = sorted_actions["period_id"].to_numpy()
-    team_id = masked_to_numpy(sorted_actions["team_id"])  # the pandas 2.2 read at the 2.1.1 floor
+    team_id = _raw_ids(sorted_actions["team_id"])
     time_seconds = sorted_actions["time_seconds"].to_numpy()
     type_id = sorted_actions["type_id"].to_numpy()
 
@@ -989,7 +988,7 @@ def _compute_possession_boundaries(
 
     period_change_within_game = (~game_change) & (period_id != prev_period)
     gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
-    # A team spelled two ways (366 and "366") is one team (ADR-019). Where an id is missing, the raw compare decides.
+    # A team spelled two ways (366 and "366") is one team (ADR-019). A missing id reads as NaN and matches no team.
     # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
     one_type = _is_one_type(sorted_actions["team_id"])
     same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()

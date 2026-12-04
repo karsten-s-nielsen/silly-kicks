@@ -58,9 +58,9 @@ variant; consumers opt in via `from_variant("sweeper")`.
 
 | Metric | Value |
 |---|---|
-| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**1.135 m** (per-provider: Gradient Sports 1.071 / SkillCorner 1.166 / Sportec 1.717)<!-- /generated:row:cv-mae --> |
+| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**1.135 m** (per-provider: Gradient Sports 1.071 / SkillCorner 1.166 / Sportec 1.716)<!-- /generated:row:cv-mae --> |
 | Boosted-reconstruction parity vs sklearn | 1.14e-13 (exact &mdash; safe to publish) |
-| **> 30 m high-sweeper stratum MAE** | <!-- generated:row:high-sweeper-mae -->**1.96 m** (the sweeper *places* high keepers where the default is blind)<!-- /generated:row:high-sweeper-mae --> |
+| **> 30 m high-sweeper stratum MAE** | <!-- generated:row:high-sweeper-mae -->**1.99 m** (the sweeper *places* high keepers where the default is blind)<!-- /generated:row:high-sweeper-mae --> |
 | Training corpus | <!-- generated:row:corpus -->179 games / 1048834 frames<!-- /generated:row:corpus --> |
 
 The `> 30 m` (high-sweeper) coverage of the training corpus is **IDSSE/Sportec-dominated (11.5 %)**;
@@ -119,6 +119,6 @@ Pospisil &amp; Lee 2018 (RFCDE, arXiv:1804.05753). See the silly-kicks `NOTICE` 
   [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.111.0+** for these both-axes weights) &middot;
   [GitHub](https://github.com/karsten-s-nielsen/silly-kicks) &middot; ADR-083 / ADR-089.
 
-## Latest re-fit (4.140.0)
+## Latest re-fit (4.150.0)
 
-<!-- generated:refit_head -->**HF Jobs launch-7 re-fit (silly-kicks 4.140.0 / ADR-128; `training_commit=a1a3b52`).**<!-- /generated:refit_head --> Re-fit on the dense-grid-corrected floor velocities (TF-65 removed fabricated through-gap velocity on broadcast providers — the prior F1b float32 re-fit at 4.128.0 / ADR-106 is superseded); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.
+<!-- generated:refit_head -->**Cycle 6 re-fit (the match-context lookups by the goal rule) (silly-kicks 4.150.0 / ADR-138; `training_commit=6771c1d`).**<!-- /generated:refit_head --> Re-fit on the dense-grid-corrected floor velocities (TF-65 removed fabricated through-gap velocity on broadcast providers — the prior F1b float32 re-fit at 4.128.0 / ADR-106 is superseded); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.

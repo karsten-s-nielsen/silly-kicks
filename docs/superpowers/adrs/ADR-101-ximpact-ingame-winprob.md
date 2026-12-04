@@ -95,3 +95,14 @@ The bundled public-corpus weights + the construct-validity report (late-equalize
 land in the release's second clean-`training_commit` commit (the TF-53/TF-57/TF-61 two-phase pattern),
 with a corpus expected-goals gate (fitted model vs the empirical goals/match rate) certifying the hazard
 scale, alongside the calibration gate (`ece ≤ 0.10`, `|slope − 1| ≤ 0.25`).
+
+## Amendment (PR-S216, refactor cycle 6) — the forward chain and the refit's acceptance block
+
+- **The chain steps forward** (R1): `expected_total_goals_grid` carries the score distribution with
+  `step_matrix(...).T @ dist` (a row of `step_matrix` is the current state); the old product ran the chain backward.
+- **The expected-goals check runs each match on its own terms** (`WIN_PROBABILITY_TRAINING.model_goals_per_match`): the
+  mean over the training matches of the chain from 0-0 over each match's own intervals, each team at its own strength
+  and home flag, with no man advantage (`_hazard_grid` evaluates the hazard on the whole grid at once).
+- **The refit's acceptance block** (`acceptance_gates`, written to `metrics.json`): `ece <= ece_max`,
+  `|reliability_slope - 1| <= slope_tol`, and `model_goals_per_match` within `expected_goals_tol` = 0.1 of the corpus
+  goals per match. A missing value fails its gate. A local cycle-6 run measured 2.8746 against 2.8965; all gates true.

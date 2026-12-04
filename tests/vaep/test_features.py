@@ -133,6 +133,14 @@ def test_time_delta(spadl_actions: pd.DataFrame) -> None:
     assert out.loc[201, "time_delta_2"] == 1.32
 
 
+def test_gamestates_reads_one_game_spelled_two_ways_as_one_game(spadl_actions: pd.DataFrame) -> None:
+    """S2 (cycle 6): the game boundary and its grouping read canonical keys, so 7 and "7" are one game."""
+    one = spadl_actions.head(8).reset_index(drop=True)
+    two = one.assign(game_id=pd.Series([g if i % 2 else str(g) for i, g in enumerate(one["game_id"])], dtype=object))
+    for a, b in zip(fs.gamestates(one, 3), fs.gamestates(two, 3), strict=True):
+        tm.assert_frame_equal(a.drop(columns="game_id"), b.drop(columns="game_id"))
+
+
 def test_gamestates_empty_dataframe() -> None:
     """Bug #507: gamestates should not crash on empty input."""
     empty_actions = pd.DataFrame(

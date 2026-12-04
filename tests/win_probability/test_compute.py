@@ -236,7 +236,7 @@ def test_one_type_ids_fit_by_their_raw_ids(monkeypatch, sample_two_match_actions
 
 
 def test_a_shootout_row_is_no_part_of_the_fit(sample_two_match_actions, sample_games):
-    """A shoot-out row (period 5) adds no goal and no clock to the hazard fit (`spadl._goals.in_match_mask`, ADR-135):
+    """A shoot-out row (period 5) adds no goal and no clock to the hazard fit (`spadl._goals.in_match_mask`, ADR-138):
     the interval rows and the coefficients equal those of the match without the shoot-out."""
     shootout = pd.DataFrame(
         {"game_id": ["g1"] * 3, "action_id": [100, 101, 102], "period_id": [5, 5, 5], "team_id": ["A", "B", "A"],

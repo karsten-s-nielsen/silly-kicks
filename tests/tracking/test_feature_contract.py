@@ -371,7 +371,6 @@ def test_xcross_records_and_verifies_a_contract(tmp_path, monkeypatch):
         "penalty_area_half_width",
         "penalty_area_depth",
         "goal_width",
-        "match_context_revision",  # the revision tag of the score input (ADR-135)
     }
 
     XCrossAttemptModel.load(out)
@@ -424,7 +423,7 @@ def test_ghost_records_pitch_dims_and_a_contract(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("cls_path", "weights_dir", "n_constants"),
     [
-        ("silly_kicks.tracking._ghost_gk:GhostGkModel", "_ghost_gk_weights", 2),
+        ("silly_kicks.tracking._ghost_gk:GhostGkModel", "_ghost_gk_weights", 3),  # + match_context_revision
         ("silly_kicks.tracking._xshot_occurrence:XShotOccurrenceModel", "_xshot_weights", 1),
         ("silly_kicks.tracking._xcross_attempt:XCrossAttemptModel", "_xcross_weights", 3),
     ],
@@ -528,24 +527,33 @@ def test_the_unverifiable_category_is_NOT_escalated():
     warnings.warn("probe", UnverifiableFeatureContractWarning, stacklevel=2)
 
 
-# ---- ADR-135: an artifact fitted before a declared constant existed (action-time repair spec r15 section 4.14)
+# ---- ADR-138: an artifact fitted before a declared constant existed (action-time repair spec r15 section 4.14)
 
 
 def _with_revision(value=1.0):
     return _fc(constants={"penalty_area_half_width": 20.16, "match_context_revision": value})
 
 
-def test_an_artifact_that_predates_a_declared_constant_warns_and_loads():
+def test_an_artifact_that_predates_a_revision_key_refuses():
+    from silly_kicks.tracking._feature_contract import verify_feature_contract
+
+    with pytest.raises(_FakeIntegrityError, match="match_context_revision"):
+        verify_feature_contract(
+            _with_revision(), _fc(), legacy_override=False, model_name="m", error_cls=_FakeIntegrityError
+        )
+
+
+def test_legacy_override_loads_an_artifact_that_predates_a_revision_key_with_the_warning():
     from silly_kicks.tracking import PredatesDeclaredConstantWarning
     from silly_kicks.tracking._feature_contract import verify_feature_contract
 
     with pytest.warns(PredatesDeclaredConstantWarning) as rec:
         verify_feature_contract(
-            _with_revision(), _fc(), legacy_override=False, model_name="m", error_cls=_FakeIntegrityError
+            _with_revision(), _fc(), legacy_override=True, model_name="m", error_cls=_FakeIntegrityError
         )
     text = str(rec[0].message)
     assert "match_context_revision" in text
-    assert "per period" in text and "silly-kicks 4.145.0 or earlier" in text
+    assert "per period" in text and "silly-kicks 4.149.0 or earlier" in text
     assert "goal rule" in text  # the meaning: the score and phase inputs read the full goal rule
 
 

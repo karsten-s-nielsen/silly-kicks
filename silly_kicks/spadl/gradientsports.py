@@ -368,46 +368,20 @@ def _resolve_team_ids(events: pd.DataFrame) -> pd.arrays.IntegerArray:
 
 #: The kickoff game event of each period, whose ``start_time`` anchors that period's clock (ADR-133).
 _KICKOFF_GAME_EVENT = {1: "FIRSTKICKOFF", 2: "SECONDKICKOFF", 3: "THIRDKICKOFF", 4: "FOURTHKICKOFF"}
-#: The penalty-shootout period. It has no kickoff, so its clock counts from its first event.
 
 
 def _split_shootout(events: pd.DataFrame) -> pd.DataFrame:
-    """The penalty shoot-out in period 5, with no location (action-time repair spec r15 section 4.12).
-
-    The feed stores the shoot-out in period 4, after the ``END`` game event of period 4. When a penalty kick (``SH``
-    with set piece ``P``) follows that ``END``, each period-4 row with a later ``start_time`` gets period 5. Rows
-    after the ``END`` with no penalty kick stay in period 4, and an input with no ``END`` of period 4 moves no row: the
-    converter does not guess where a shoot-out starts. An input that already holds period 5 keeps it.
-
-    A shoot-out row has no location: the feed has no tracking there and gives no position, or one stopped ball
-    position, for these rows. More than one distinct position means the feed may carry real kick positions; the
-    converter then warns and still gives none. The penalty mark is in the columns of ``add_restart_coordinates``.
-    """
-    period = events["period_id"].to_numpy()
-    start = events["start_time"].to_numpy(dtype="float64")
-    moved = np.zeros(len(events), dtype=bool)
-    if not (period == SHOOTOUT_PERIOD).any():
-        ge = events["game_event_type"].fillna("").to_numpy()
-        end_of_4 = (period == 4) & (ge == "END") & np.isfinite(start)
-        if end_of_4.any():
-            after = (period == 4) & np.isfinite(start) & (start > start[end_of_4].min())
-            pe = events["possession_event_type"].fillna("").to_numpy()
-            sp = events["set_piece_type"].fillna("").to_numpy()
-            if (after & (pe == "SH") & (sp == "P")).any():
-                moved = after
-    shootout = (period == SHOOTOUT_PERIOD) | moved
-    if not shootout.any():
+    """A shoot-out as ``SHOOTOUT_PERIOD`` (ADR-138): the feed keeps its rows in the last period, after the period's
+    END game event. It tracks no further and repeats the END row's ball position on them: that is no position."""
+    period = events["period_id"]
+    end = events[period.eq(period.max()) & events["game_event_type"].eq("END")]
+    after = period.eq(period.max()) & events["start_time"].gt(end["start_time"].max())
+    if not after.any():
         return events
-    positions = events.loc[shootout, ["ball_x", "ball_y"]].dropna().drop_duplicates()
-    if len(positions) > 1:
-        warnings.warn(
-            f"gradientsports: the shoot-out rows hold {len(positions)} distinct ball positions; the feed may carry "
-            "real kick positions, but the shoot-out rows still get no location.",
-            stacklevel=3,
-        )
-    out = events.copy()
-    out.loc[moved, "period_id"] = SHOOTOUT_PERIOD
-    out.loc[shootout, ["ball_x", "ball_y"]] = np.nan
+    pos = ["ball_x", "ball_y"]
+    frozen = after & events[pos].eq(end[pos].iloc[end["start_time"].to_numpy().argmax()]).all(axis=1)
+    out = events.assign(period_id=period.mask(after, SHOOTOUT_PERIOD))
+    out.loc[frozen, pos] = np.nan
     return out
 
 
@@ -527,7 +501,6 @@ def convert_to_actions(
     _validate_preserve_native(events, preserve_native, provider="gradientsports", schema=GRADIENTSPORTS_SPADL_COLUMNS)
 
     total_events_input = len(events)
-    events = _split_shootout(events)  # the shoot-out is period 5
 
     # PR-S23 / silly-kicks 3.0.1: validator re-enabled after TF-22 detector
     # hardening. Gradient Sports events ship PER_PERIOD_ABSOLUTE; the detector now
@@ -549,6 +522,8 @@ def convert_to_actions(
             is_shot_col="_sk_is_shot",
             x_max=spadlconfig.field_length,
         )
+
+    events = _split_shootout(events)
 
     # ------------------------------------------------------------------
     # Per-period direction lookup (ET fallback validation)

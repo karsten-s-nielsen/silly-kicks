@@ -898,9 +898,9 @@ _entry(
     },
     applicability_deltas={
         "actor_reachable_area_m2": {"extreme": 0.0, "near": 0.0},
-        "off_ball_xt_team": {"extreme": 0.0, "near": 565.7858362256229},
-        "off_ball_xt_opponent": {"extreme": 34.2697407315718, "near": 60.72450049017789},
-        "off_ball_xt_diff": {"extreme": 34.2697407315718, "near": 626.5103367158054},
+        "off_ball_xt_team": {"extreme": 0.0, "near": 1013.9184347479022},
+        "off_ball_xt_opponent": {"extreme": 45.57257186738025, "near": 0.0},
+        "off_ball_xt_diff": {"extreme": 45.57257186738025, "near": 1013.9184347479027},
         "reachable_area_team": {"extreme": 0.0, "near": 0.0},
         "reachable_area_opponent": {"extreme": 0.0, "near": 0.0},
         "reachable_area_diff": {"extreme": 0.0, "near": 0.0},
@@ -1022,8 +1022,8 @@ _entry(
         "space_opponent_source": "no_support",
     },
     applicability_deltas={
-        "space_created_m2": {"extreme": 0.0004991340528022192, "near": 8.593943334744836e-10},
-        "space_denied_m2_opponent": {"extreme": 0.00020084427748656708, "near": 1.4973193174228072e-07},
+        "space_created_m2": {"extreme": 0.0003106691724212851, "near": 0.0007322852434015203},
+        "space_denied_m2_opponent": {"extreme": 0.0002771696771546317, "near": 0.003391238345130887},
         "obso_epv_source": {"extreme": 0.0, "near": 0.0},
         "space_opponent_source": {"extreme": 0.0, "near": 0.0},
     },

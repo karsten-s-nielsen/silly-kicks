@@ -7,16 +7,7 @@ import pandas as pd
 import silly_kicks.atomic.spadl.config as atomicconfig
 import silly_kicks.spadl.config as spadlcfg
 from silly_kicks.atomic.spadl import base
-
-
-def _probe_ignoring_bad_touch(real):
-    """A local copy of the written-out rule that differs on an own goal on ``bad_touch`` (the mutation probe)."""
-    from silly_kicks.spadl import config as _c
-
-    def probe(actions):
-        return real(actions) & ~actions["type_id"].eq(_c.actiontype_id["bad_touch"])
-
-    return probe
+from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 
 def _actions() -> pd.DataFrame:

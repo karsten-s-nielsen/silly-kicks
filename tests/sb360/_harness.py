@@ -35,8 +35,9 @@ def run_axis(entry: Sb360Entry, *, axis: str, roster: str = "full") -> dict[str,
     every verdict unattributable -- the confound the Layer B 2x2 was built to avoid.
     """
     effective_roster = roster if axis == "visibility" else "full"
-    actions_a, frames_a, links_a = F.build_leg_a(roster=effective_roster)
-    actions_b, frames_b, links_b = F.build_leg_b(roster=effective_roster)
+    variant = F.ENTRY_VARIANTS.get(entry.name)
+    actions_a, frames_a, links_a = F.build_leg_a(roster=effective_roster, variant=variant)
+    actions_b, frames_b, links_b = F.build_leg_b(roster=effective_roster, variant=variant)
 
     try:
         out_a = entry.call(actions_a, frames_a, links_a, F.HOME_TEAM_ID)
@@ -58,7 +59,7 @@ def run_axis(entry: Sb360Entry, *, axis: str, roster: str = "full") -> dict[str,
         out_b = entry.call(actions_b, frames_b, links_b, F.HOME_TEAM_ID)
     except Exception as exc:
         raise CallOutcomeError(
-            f"{entry.name}: call outcome `raises_b` on fixture {F.FIXTURE_VERSION} -- Leg B "
+            f"{entry.name}: call outcome `raises_b` on fixture {F.FIXTURE_VERSION}, variant {variant} -- Leg B "
             f"raised where Leg A succeeded ({exc!r}). Leg B is a synthetic full-tracking "
             f"construction, so this is a FIXTURE defect and is never recorded as a library "
             f"property."
@@ -70,7 +71,7 @@ def run_axis(entry: Sb360Entry, *, axis: str, roster: str = "full") -> dict[str,
         obs, counts = compare_column(out_a[col], out_b[col], rtol=rtol, atol=atol)
         if obs == "leg_b_declined":
             raise CallOutcomeError(
-                f"{entry.name}.{col}: observation `leg_b_declined` on fixture "
+                f"{entry.name}.{col}: observation `leg_b_declined` (variant {variant}) on fixture "
                 f"{F.FIXTURE_VERSION} -- {counts['row_nan_b']} of {sum(counts.values())} rows "
                 f"are NaN on Leg B where Leg A is finite. The richer leg yielded less, so the "
                 f"comparison is broken for those rows. Row classes: {counts}."
@@ -99,9 +100,10 @@ def diagnose_cause(entry: Sb360Entry, column: str, *, roster: str = "full") -> s
     a temporal-window requirement to fabricated kinematics.
     """
     effective_roster = roster if roster != "full" else "full"
-    a_actions, a_frames, a_links = F.build_leg_a(roster=effective_roster)
-    n_actions, n_frames, n_links = F.build_leg_b_anchor_only(roster=effective_roster)
-    b_actions, b_frames, b_links = F.build_leg_b(roster=effective_roster)
+    variant = F.ENTRY_VARIANTS.get(entry.name)
+    a_actions, a_frames, a_links = F.build_leg_a(roster=effective_roster, variant=variant)
+    n_actions, n_frames, n_links = F.build_leg_b_anchor_only(roster=effective_roster, variant=variant)
+    b_actions, b_frames, b_links = F.build_leg_b(roster=effective_roster, variant=variant)
 
     rtol, atol = entry.tolerances.get(column, (DEFAULT_RTOL, DEFAULT_ATOL))
 

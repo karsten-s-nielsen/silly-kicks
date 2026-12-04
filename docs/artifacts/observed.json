@@ -378,8 +378,8 @@
     }
   },
   "ghost_default": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -388,19 +388,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2351094,
+      "artifact_size_bytes": 2349689,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.127059374623758,
-      "cv_mae_euclidean_std": 0.03375836915026666,
-      "cv_mae_x_mean": 0.16589887638765838,
-      "cv_mae_x_std": 0.0030001343461871243,
-      "cv_mae_y_mean": 1.0754757258303134,
-      "cv_mae_y_std": 0.03293184892547,
+      "cv_mae_euclidean_mean": 1.1263737323629286,
+      "cv_mae_euclidean_std": 0.032920906087901027,
+      "cv_mae_x_mean": 0.1663698452695985,
+      "cv_mae_x_std": 0.0033657374084851504,
+      "cv_mae_y_mean": 1.074586797918461,
+      "cv_mae_y_std": 0.032186896861045866,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.26831833432679,
         "ball_to_keeper_dist_undetected_mean": 47.98931663400538,
@@ -426,9 +426,9 @@
         "sportec": 0.0
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0713382813448384,
-        "skillcorner": 1.1625960742606405,
-        "sportec": 1.6751893062581131
+        "gradientsports": 1.0711104399117999,
+        "skillcorner": 1.1609910570942994,
+        "sportec": 1.6684374605681722
       },
       "providers": [
         "gradientsports",
@@ -436,24 +436,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "f302a7c0b0904a160385dc2aeb4b86401bc757e6509b18367f1a6a78ca447004",
-      "metadata.json": "ec4fe5a491a035f2428228380f4158c25bd34f317439dfd8c1e1434272fddfc5",
-      "metrics.json": "60084b76057bf53b27e799f5158ad280583bc15ed4b08d0cf2241fbea8876116",
-      "rfcde_weights.npz": "673621fd8fa356e100e4f8a13d553f9a747569eaf2378b6736bae9c66a6f2868"
+      "SHA256SUMS": "0ecea03f7126c5278aadf2e245cf7320ecff8319e6ce37a35e71fff67b1f6865",
+      "metadata.json": "908f9930b48d55d94a01cecb6c7a590c44723ffa7614ce9e49c5056c74c897d0",
+      "metrics.json": "e565bed3dd95144954d64c22f16cb35e119a0699b70cee630809343f1c11e8d1",
+      "rfcde_weights.npz": "fc9629b44e9288b28c186d5093bca78047f0fa467c38e9210ae96f5560c12303"
     }
   },
   "ghost_full": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -462,19 +462,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2351094,
+      "artifact_size_bytes": 2349689,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.127059374623758,
-      "cv_mae_euclidean_std": 0.03375836915026666,
-      "cv_mae_x_mean": 0.16589887638765838,
-      "cv_mae_x_std": 0.0030001343461871243,
-      "cv_mae_y_mean": 1.0754757258303134,
-      "cv_mae_y_std": 0.03293184892547,
+      "cv_mae_euclidean_mean": 1.1263737323629286,
+      "cv_mae_euclidean_std": 0.032920906087901027,
+      "cv_mae_x_mean": 0.1663698452695985,
+      "cv_mae_x_std": 0.0033657374084851504,
+      "cv_mae_y_mean": 1.074586797918461,
+      "cv_mae_y_std": 0.032186896861045866,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.26831833432679,
         "ball_to_keeper_dist_undetected_mean": 47.98931663400538,
@@ -500,9 +500,9 @@
         "sportec": 0.0
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0713382813448384,
-        "skillcorner": 1.1625960742606405,
-        "sportec": 1.6751893062581131
+        "gradientsports": 1.0711104399117999,
+        "skillcorner": 1.1609910570942994,
+        "sportec": 1.6684374605681722
       },
       "providers": [
         "gradientsports",
@@ -510,24 +510,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "full"
     },
     "sha256": {
-      "SHA256SUMS": "f302a7c0b0904a160385dc2aeb4b86401bc757e6509b18367f1a6a78ca447004",
-      "metadata.json": "ec4fe5a491a035f2428228380f4158c25bd34f317439dfd8c1e1434272fddfc5",
-      "metrics.json": "9066120a0e05061b14ddc29fc4eddb063b29ba6121d0177772393842cfc83b2d",
-      "rfcde_weights.npz": "673621fd8fa356e100e4f8a13d553f9a747569eaf2378b6736bae9c66a6f2868"
+      "SHA256SUMS": "0ecea03f7126c5278aadf2e245cf7320ecff8319e6ce37a35e71fff67b1f6865",
+      "metadata.json": "908f9930b48d55d94a01cecb6c7a590c44723ffa7614ce9e49c5056c74c897d0",
+      "metrics.json": "8a90d6570502885699711e8ca85d9d1f0fefd9ea6d3ea7e74030c4c4a087c921",
+      "rfcde_weights.npz": "fc9629b44e9288b28c186d5093bca78047f0fa467c38e9210ae96f5560c12303"
     }
   },
   "ghost_position_only": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -536,19 +536,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2341690,
+      "artifact_size_bytes": 2337704,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.148417041567875,
-      "cv_mae_euclidean_std": 0.03657401809325441,
-      "cv_mae_x_mean": 0.16575005375018742,
-      "cv_mae_x_std": 0.0029015944310148457,
-      "cv_mae_y_mean": 1.0970911630195823,
-      "cv_mae_y_std": 0.03594358547930148,
+      "cv_mae_euclidean_mean": 1.1470081316928642,
+      "cv_mae_euclidean_std": 0.03547452546882269,
+      "cv_mae_x_mean": 0.16585357596091066,
+      "cv_mae_x_std": 0.0032740188492146366,
+      "cv_mae_y_mean": 1.0956884666510835,
+      "cv_mae_y_std": 0.034777051927518524,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.26831833432679,
         "ball_to_keeper_dist_undetected_mean": 47.98931663400538,
@@ -574,9 +574,9 @@
         "sportec": 0.0
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0855152703025628,
-        "skillcorner": 1.2129398071157047,
-        "sportec": 1.7014019939045355
+        "gradientsports": 1.0842883142872697,
+        "skillcorner": 1.2108451091271433,
+        "sportec": 1.6990262830889216
       },
       "providers": [
         "gradientsports",
@@ -584,24 +584,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "855fadaabab69862d13bfc7e65fdb527efe7490e77cb112bc928f905fd95c1b5",
-      "metadata.json": "8cc698e7ca6698015f505eb26403fb0aa596a97385573428acb72325a66fd501",
-      "metrics.json": "9b41e8719cdd81c73b98c1f12a07af1bf9aab71a7a4476282e8bbe838dd0ae5b",
-      "rfcde_weights.npz": "b515603f129856219e6fb75517113116ea5cb39fced01438fed62be7d7b4bca7"
+      "SHA256SUMS": "93234640453bbed755046d7c96e5a8549b8a867552e5f498522677c94c825e61",
+      "metadata.json": "acf899a816a187da181298043cb7e9bb995436ac655ca8b7c331cd657ebd3199",
+      "metrics.json": "3fcc1bf2260127bad74bf04340cd87965cddb71f540833e0d9f1b4d7f5085d38",
+      "rfcde_weights.npz": "2af10e0b39bdc67437c03dfe441a64db49507c0dc59773c113f0dcef132e1992"
     }
   },
   "ghost_sweeper": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -610,19 +610,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2352714,
+      "artifact_size_bytes": 2351934,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1349859466408874,
-      "cv_mae_euclidean_std": 0.030531206420955866,
-      "cv_mae_x_mean": 0.17238229651120518,
-      "cv_mae_x_std": 0.004009526377516727,
-      "cv_mae_y_mean": 1.0806150207193608,
-      "cv_mae_y_std": 0.029715316322513747,
+      "cv_mae_euclidean_mean": 1.1354602986651283,
+      "cv_mae_euclidean_std": 0.030214644128886758,
+      "cv_mae_x_mean": 0.17252607034710776,
+      "cv_mae_x_std": 0.004290972632443789,
+      "cv_mae_y_mean": 1.0810237343579434,
+      "cv_mae_y_std": 0.029136485104452128,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.25203532945763,
         "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
@@ -634,7 +634,7 @@
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.9592717039150234,
+      "high_sweeper_stratum_mae_mean": 1.991004832465022,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
@@ -648,9 +648,9 @@
         "sportec": 0.11479325079717535
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.070567738542221,
-        "skillcorner": 1.1663732849845705,
-        "sportec": 1.716630358193615
+        "gradientsports": 1.0714908079095768,
+        "skillcorner": 1.1656774969767074,
+        "sportec": 1.7161837007085783
       },
       "providers": [
         "gradientsports",
@@ -658,24 +658,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "sweeper"
     },
     "sha256": {
-      "SHA256SUMS": "3616e01dd85c818d144f49b9af8d4014728583004638d6ffc379b0e500d23ad9",
-      "metadata.json": "8976f95e7c7775dfeb8d526edc1475b96b89aa26f03a1c31645f9aaaa23587da",
-      "metrics.json": "e10765d14906d07f94692bc68b919a353f645fc9c62ee237c582edaf2fdb7094",
-      "rfcde_weights.npz": "61563b4c40fce25601a76d189606fb2d72de8f75c0c5835dd50b8c58be321971"
+      "SHA256SUMS": "0576b953a78d1c68f7d78d3e1f5560e641d0d59c3397d77f3ae3ff8f301a6427",
+      "metadata.json": "59cba5f12b262db304a443a66e2cf86f3388fa610a96e73f0202141b24b7a3f0",
+      "metrics.json": "9d6fca0bd3ba3bc395b6f761df58a745424fd946719d6b0fe6f4845bfff03520",
+      "rfcde_weights.npz": "48bb18c7b8065ae36d069658ebd294039cd20f0ce6cdaaf66941521193438c1e"
     }
   },
   "ghost_sweeper_position_only": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -684,19 +684,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2342040,
+      "artifact_size_bytes": 2343607,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1559103664362769,
-      "cv_mae_euclidean_std": 0.032588759672382506,
-      "cv_mae_x_mean": 0.17118348782374415,
-      "cv_mae_x_std": 0.003580777614816289,
-      "cv_mae_y_mean": 1.1021738583149925,
-      "cv_mae_y_std": 0.03185899914207568,
+      "cv_mae_euclidean_mean": 1.1565770578717136,
+      "cv_mae_euclidean_std": 0.03137723154164931,
+      "cv_mae_x_mean": 0.17130504023514456,
+      "cv_mae_x_std": 0.0034959613260277106,
+      "cv_mae_y_mean": 1.1029268014330431,
+      "cv_mae_y_std": 0.0304904167620058,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.25203532945763,
         "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
@@ -708,7 +708,7 @@
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.9563532847889138,
+      "high_sweeper_stratum_mae_mean": 1.9926893192814785,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
@@ -722,9 +722,9 @@
         "sportec": 0.11479325079717535
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0861450465588884,
-        "skillcorner": 1.2160127849748696,
-        "sportec": 1.7209585652636228
+        "gradientsports": 1.0862713085273685,
+        "skillcorner": 1.2145459523981499,
+        "sportec": 1.7335993375780352
       },
       "providers": [
         "gradientsports",
@@ -732,24 +732,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "sweeper_position_only"
     },
     "sha256": {
-      "SHA256SUMS": "f36a73a30d5e7e9f1500f7887cc80655e8a05dff2123762c0de3a4ef83e07cdf",
-      "metadata.json": "3ce8fe0f8be71a29a680e3e5b7cbfd3a8508a146bc6db15ac5a22253037a7ee9",
-      "metrics.json": "71e45d509b6ff57a8b8885b1b0bfb446fd6e708badeda5e5cbb6380db9ae4fa2",
-      "rfcde_weights.npz": "f1d303461bdd101e72f52085ea9550795ce650d28671c32d30a9e00b2fae7e32"
+      "SHA256SUMS": "5cc12d14076adb77370c40289741867482016f936219d71c1270ec7b1dc65b10",
+      "metadata.json": "471d637f3c8eac1e033161543fd5ef81fcb9039aec51885db66641892f60cc23",
+      "metrics.json": "4de061b279b1ee0554b145bafe48dac3e5a62004113e5b941b7e0627c06ecd87",
+      "rfcde_weights.npz": "da436ca3cf2e222a1af958eb484055b01039c11241b2f26894531a8927ed0546"
     }
   },
   "hub_ghost_sweeper": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -758,19 +758,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2352714,
+      "artifact_size_bytes": 2351934,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1349859466408874,
-      "cv_mae_euclidean_std": 0.030531206420955866,
-      "cv_mae_x_mean": 0.17238229651120518,
-      "cv_mae_x_std": 0.004009526377516727,
-      "cv_mae_y_mean": 1.0806150207193608,
-      "cv_mae_y_std": 0.029715316322513747,
+      "cv_mae_euclidean_mean": 1.1354602986651283,
+      "cv_mae_euclidean_std": 0.030214644128886758,
+      "cv_mae_x_mean": 0.17252607034710776,
+      "cv_mae_x_std": 0.004290972632443789,
+      "cv_mae_y_mean": 1.0810237343579434,
+      "cv_mae_y_std": 0.029136485104452128,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.25203532945763,
         "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
@@ -782,7 +782,7 @@
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.9592717039150234,
+      "high_sweeper_stratum_mae_mean": 1.991004832465022,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
@@ -796,9 +796,9 @@
         "sportec": 0.11479325079717535
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.070567738542221,
-        "skillcorner": 1.1663732849845705,
-        "sportec": 1.716630358193615
+        "gradientsports": 1.0714908079095768,
+        "skillcorner": 1.1656774969767074,
+        "sportec": 1.7161837007085783
       },
       "providers": [
         "gradientsports",
@@ -806,24 +806,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "sweeper"
     },
     "sha256": {
-      "SHA256SUMS": "3616e01dd85c818d144f49b9af8d4014728583004638d6ffc379b0e500d23ad9",
-      "metadata.json": "8976f95e7c7775dfeb8d526edc1475b96b89aa26f03a1c31645f9aaaa23587da",
-      "metrics.json": "e10765d14906d07f94692bc68b919a353f645fc9c62ee237c582edaf2fdb7094",
-      "rfcde_weights.npz": "61563b4c40fce25601a76d189606fb2d72de8f75c0c5835dd50b8c58be321971"
+      "SHA256SUMS": "0576b953a78d1c68f7d78d3e1f5560e641d0d59c3397d77f3ae3ff8f301a6427",
+      "metadata.json": "59cba5f12b262db304a443a66e2cf86f3388fa610a96e73f0202141b24b7a3f0",
+      "metrics.json": "9d6fca0bd3ba3bc395b6f761df58a745424fd946719d6b0fe6f4845bfff03520",
+      "rfcde_weights.npz": "48bb18c7b8065ae36d069658ebd294039cd20f0ce6cdaaf66941521193438c1e"
     }
   },
   "hub_ghost_sweeper_position_only": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -832,19 +832,19 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2342040,
+      "artifact_size_bytes": 2343607,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1559103664362769,
-      "cv_mae_euclidean_std": 0.032588759672382506,
-      "cv_mae_x_mean": 0.17118348782374415,
-      "cv_mae_x_std": 0.003580777614816289,
-      "cv_mae_y_mean": 1.1021738583149925,
-      "cv_mae_y_std": 0.03185899914207568,
+      "cv_mae_euclidean_mean": 1.1565770578717136,
+      "cv_mae_euclidean_std": 0.03137723154164931,
+      "cv_mae_x_mean": 0.17130504023514456,
+      "cv_mae_x_std": 0.0034959613260277106,
+      "cv_mae_y_mean": 1.1029268014330431,
+      "cv_mae_y_std": 0.0304904167620058,
       "detection_selection_bias": {
         "ball_to_keeper_dist_detected_mean": 23.25203532945763,
         "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
@@ -856,7 +856,7 @@
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.9563532847889138,
+      "high_sweeper_stratum_mae_mean": 1.9926893192814785,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
@@ -870,9 +870,9 @@
         "sportec": 0.11479325079717535
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0861450465588884,
-        "skillcorner": 1.2160127849748696,
-        "sportec": 1.7209585652636228
+        "gradientsports": 1.0862713085273685,
+        "skillcorner": 1.2145459523981499,
+        "sportec": 1.7335993375780352
       },
       "providers": [
         "gradientsports",
@@ -880,103 +880,111 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "variant": "sweeper_position_only"
     },
     "sha256": {
-      "SHA256SUMS": "f36a73a30d5e7e9f1500f7887cc80655e8a05dff2123762c0de3a4ef83e07cdf",
-      "metadata.json": "3ce8fe0f8be71a29a680e3e5b7cbfd3a8508a146bc6db15ac5a22253037a7ee9",
-      "metrics.json": "71e45d509b6ff57a8b8885b1b0bfb446fd6e708badeda5e5cbb6380db9ae4fa2",
-      "rfcde_weights.npz": "f1d303461bdd101e72f52085ea9550795ce650d28671c32d30a9e00b2fae7e32"
+      "SHA256SUMS": "5cc12d14076adb77370c40289741867482016f936219d71c1270ec7b1dc65b10",
+      "metadata.json": "471d637f3c8eac1e033161543fd5ef81fcb9039aec51885db66641892f60cc23",
+      "metrics.json": "4de061b279b1ee0554b145bafe48dac3e5a62004113e5b941b7e0627c06ecd87",
+      "rfcde_weights.npz": "da436ca3cf2e222a1af958eb484055b01039c11241b2f26894531a8927ed0546"
     }
   },
   "hub_outfield_default": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
+      "acceptance": {
+        "overall_mae_within_5pct": true,
+        "per_provider_mae_within_5pct": true
+      },
       "coherence": {
-        "min_pairwise_distance_m": 0.18236717039555905,
+        "min_pairwise_distance_m": 0.24721486298038187,
         "n_groups": 1042730,
         "ordering_fraction": 0.9999990409789686
       },
-      "cv_mae": 6.000659221234316,
+      "cv_mae": 5.995941486040261,
       "cv_mae_by_possession": {
-        "in_possession": 6.968224548654058,
-        "out_of_possession": 5.0330938938145735
+        "in_possession": 6.962168475372318,
+        "out_of_possession": 5.029714496708206
       },
       "cv_mae_by_provider": {
-        "gradientsports": 6.143317050479726,
-        "skillcorner": 5.9144740093659305,
-        "sportec": 6.333118624361591
+        "gradientsports": 6.138804124053854,
+        "skillcorner": 5.909611622746089,
+        "sportec": 6.328954185449646
       },
       "cv_mae_by_slot": {
-        "1": 5.959177357167741,
-        "2": 6.049370463129207,
-        "3": 6.0213919263576114,
-        "4": 5.9726971382827045
+        "1": 5.952430688258334,
+        "2": 6.047207417530937,
+        "3": 6.017854753299435,
+        "4": 5.966273085072337
       },
       "feature_set": "faithful",
       "n_games": 179,
       "n_rows": 4170920,
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "f2516358bf4ea6ff2c8b99afed10b5e73637edb3c531bccf18a614c3336e9c17",
-      "metadata.json": "8c22781ce5a0a2b33f1c4d035f8092662c8b54697bd07b6ee956662b87784822",
-      "metrics.json": "5ce6205a27681de8ad286151cfdcb8273a49f39ee7917e91d07fa67875bb5ef7",
-      "model.npz": "879aa6db36f58aeca7c89e344d3711f79a4636504245d5d2e7d404edfebb0ee4"
+      "SHA256SUMS": "f34e9678841cee4d4e62c970b2267aa4fa1c043d1daf47645f593edeae855477",
+      "metadata.json": "bd72a052ada4eaf949e52b1d7a26038c2b0e6d146da9aac5c462e2c250c53744",
+      "metrics.json": "7e42e00c7a47155a79ccf2eeeb7b702ded7ff6eb7dbe988bae051761facedda8",
+      "model.npz": "812f305c7e0ad7915634ca3345927a3058a6ca129ab5e9bedb7559fc9314cfd3"
     }
   },
   "hub_outfield_position_only": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
+      "acceptance": {
+        "overall_mae_within_5pct": true,
+        "per_provider_mae_within_5pct": true
+      },
       "coherence": {
-        "min_pairwise_distance_m": 0.37111465158185203,
+        "min_pairwise_distance_m": 0.22805256867986093,
         "n_groups": 1042730,
         "ordering_fraction": 1.0
       },
-      "cv_mae": 6.0672012084891875,
+      "cv_mae": 6.0664970459331835,
       "cv_mae_by_possession": {
-        "in_possession": 7.0345455155058065,
-        "out_of_possession": 5.0998569014725685
+        "in_possession": 7.0322951905248825,
+        "out_of_possession": 5.1006989013414845
       },
       "cv_mae_by_provider": {
-        "gradientsports": 6.199795601603389,
-        "skillcorner": 5.986299692188448,
-        "sportec": 6.392991280301763
+        "gradientsports": 6.199390206300983,
+        "skillcorner": 5.985337366564248,
+        "sportec": 6.395058110981384
       },
       "cv_mae_by_slot": {
-        "1": 6.028530592934045,
-        "2": 6.1119756208617035,
-        "3": 6.086648193143182,
-        "4": 6.041650427017818
+        "1": 6.026537370652588,
+        "2": 6.112075679176966,
+        "3": 6.085132877990632,
+        "4": 6.042242255912545
       },
       "feature_set": "position_only",
       "n_games": 179,
       "n_rows": 4170920,
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "position_only"
     },
     "sha256": {
-      "SHA256SUMS": "9185f17cc08d05066a0bfb8fabd6567a3dcf95a5a54c0c6cdbafd8d117b1a553",
-      "metadata.json": "fe0325509465181ae4a90c7b54e27000563aaaf5d6470cf53091c6fcfd54a723",
-      "metrics.json": "f21c3afb8a69d46c0be4e971710e37331a80071aaa64618d2da0731c44c13600",
-      "model.npz": "f9c9152b88869d8fea8897b4c84f50b86b1196e95970107c53a798fc84c3c695"
+      "SHA256SUMS": "60f26139279a6cbc578d6222c2f6efceebf487c7908357449cb564b9f5dc2ab0",
+      "metadata.json": "258418959c8db169642a5dc854c098cfcee88490fad73db6bd556ade5b6103fc",
+      "metrics.json": "8714e6637b81e307781dc59a6ec874118f94135da1ca45f8b7cec27dcb33876e",
+      "model.npz": "da19598679592613b073f2a81ed8d22e0cbb02685dd427f95e38e1450fecb115"
     }
   },
   "hub_xcross_sc_extended": {
@@ -1521,102 +1529,122 @@
     }
   },
   "match_outcome": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
+      "acceptance": {
+        "fit_reaches_the_likelihood_optimum": true,
+        "rho_inside_bounds": true
+      },
+      "acceptance_detail": {
+        "committed_rho": 0.02161420866397881,
+        "nll_committed": 10544.581405101775,
+        "nll_drop_at_neighbours": -2.4262044462375343e-07,
+        "nll_fresh": 10544.194768068866,
+        "nll_rho_zero": 10544.202701847053,
+        "oof_nll_fresh": 10544.360929602404
+      },
       "corpus_match_ids_sha256": "f0446a673cf837060ea5f282414547411a6869536eb3191974d9aba6e5be8a56",
       "corpus_n_matches": 3961,
-      "rho": 0.02161420866397881
+      "rho": -0.003610882781050147
     },
     "sha256": {
-      "SHA256SUMS": "35762c196ccb24113fb37aeb5e1f72bcc2ea86ab70ac4e69ab5fdfcc2ec448fe",
-      "metrics.json": "15ddc9352ae2a322975997dff38712cc27f29073da8d231d1a372151997b9562",
-      "model.json": "6020feb91b48e6ba53c7c7ce8fdfcd2d8577b324b9cbf570b0866ef375c48b97"
+      "SHA256SUMS": "2f9f5f2df776bc225f98c0f68585a89e23cf1363a9562831405be0ffe5c5df0e",
+      "metrics.json": "41394a926d32d72353977fd61ac56a8fb2177d667d522667f805e137c95031f2",
+      "model.json": "a9f570b0d9414ab9351dd81e9c79dc92af6900cf046fac888c5f151e61e3a825"
     }
   },
   "outfield_default": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
+      "acceptance": {
+        "overall_mae_within_5pct": true,
+        "per_provider_mae_within_5pct": true
+      },
       "coherence": {
-        "min_pairwise_distance_m": 0.18236717039555905,
+        "min_pairwise_distance_m": 0.24721486298038187,
         "n_groups": 1042730,
         "ordering_fraction": 0.9999990409789686
       },
-      "cv_mae": 6.000659221234316,
+      "cv_mae": 5.995941486040261,
       "cv_mae_by_possession": {
-        "in_possession": 6.968224548654058,
-        "out_of_possession": 5.0330938938145735
+        "in_possession": 6.962168475372318,
+        "out_of_possession": 5.029714496708206
       },
       "cv_mae_by_provider": {
-        "gradientsports": 6.143317050479726,
-        "skillcorner": 5.9144740093659305,
-        "sportec": 6.333118624361591
+        "gradientsports": 6.138804124053854,
+        "skillcorner": 5.909611622746089,
+        "sportec": 6.328954185449646
       },
       "cv_mae_by_slot": {
-        "1": 5.959177357167741,
-        "2": 6.049370463129207,
-        "3": 6.0213919263576114,
-        "4": 5.9726971382827045
+        "1": 5.952430688258334,
+        "2": 6.047207417530937,
+        "3": 6.017854753299435,
+        "4": 5.966273085072337
       },
       "feature_set": "faithful",
       "n_games": 179,
       "n_rows": 4170920,
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "f2516358bf4ea6ff2c8b99afed10b5e73637edb3c531bccf18a614c3336e9c17",
-      "metadata.json": "8c22781ce5a0a2b33f1c4d035f8092662c8b54697bd07b6ee956662b87784822",
-      "metrics.json": "5ce6205a27681de8ad286151cfdcb8273a49f39ee7917e91d07fa67875bb5ef7",
-      "model.npz": "879aa6db36f58aeca7c89e344d3711f79a4636504245d5d2e7d404edfebb0ee4"
+      "SHA256SUMS": "f34e9678841cee4d4e62c970b2267aa4fa1c043d1daf47645f593edeae855477",
+      "metadata.json": "bd72a052ada4eaf949e52b1d7a26038c2b0e6d146da9aac5c462e2c250c53744",
+      "metrics.json": "7e42e00c7a47155a79ccf2eeeb7b702ded7ff6eb7dbe988bae051761facedda8",
+      "model.npz": "812f305c7e0ad7915634ca3345927a3058a6ca129ab5e9bedb7559fc9314cfd3"
     }
   },
   "outfield_position_only": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
+      "acceptance": {
+        "overall_mae_within_5pct": true,
+        "per_provider_mae_within_5pct": true
+      },
       "coherence": {
-        "min_pairwise_distance_m": 0.37111465158185203,
+        "min_pairwise_distance_m": 0.22805256867986093,
         "n_groups": 1042730,
         "ordering_fraction": 1.0
       },
-      "cv_mae": 6.0672012084891875,
+      "cv_mae": 6.0664970459331835,
       "cv_mae_by_possession": {
-        "in_possession": 7.0345455155058065,
-        "out_of_possession": 5.0998569014725685
+        "in_possession": 7.0322951905248825,
+        "out_of_possession": 5.1006989013414845
       },
       "cv_mae_by_provider": {
-        "gradientsports": 6.199795601603389,
-        "skillcorner": 5.986299692188448,
-        "sportec": 6.392991280301763
+        "gradientsports": 6.199390206300983,
+        "skillcorner": 5.985337366564248,
+        "sportec": 6.395058110981384
       },
       "cv_mae_by_slot": {
-        "1": 6.028530592934045,
-        "2": 6.1119756208617035,
-        "3": 6.086648193143182,
-        "4": 6.041650427017818
+        "1": 6.026537370652588,
+        "2": 6.112075679176966,
+        "3": 6.085132877990632,
+        "4": 6.042242255912545
       },
       "feature_set": "position_only",
       "n_games": 179,
       "n_rows": 4170920,
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "position_only"
     },
     "sha256": {
-      "SHA256SUMS": "9185f17cc08d05066a0bfb8fabd6567a3dcf95a5a54c0c6cdbafd8d117b1a553",
-      "metadata.json": "fe0325509465181ae4a90c7b54e27000563aaaf5d6470cf53091c6fcfd54a723",
-      "metrics.json": "f21c3afb8a69d46c0be4e971710e37331a80071aaa64618d2da0731c44c13600",
-      "model.npz": "f9c9152b88869d8fea8897b4c84f50b86b1196e95970107c53a798fc84c3c695"
+      "SHA256SUMS": "60f26139279a6cbc578d6222c2f6efceebf487c7908357449cb564b9f5dc2ab0",
+      "metadata.json": "258418959c8db169642a5dc854c098cfcee88490fad73db6bd556ade5b6103fc",
+      "metrics.json": "8714e6637b81e307781dc59a6ec874118f94135da1ca45f8b7cec27dcb33876e",
+      "model.npz": "da19598679592613b073f2a81ed8d22e0cbb02685dd427f95e38e1450fecb115"
     }
   },
   "receiver_default": {
@@ -1721,11 +1749,16 @@
     }
   },
   "win_probability": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-03T20:03:01+00:00",
+    "campaign": "cycle6_refit@6771c1d",
     "env": {},
     "metrics_summary": {
-      "brier": 0.13852695999356615,
+      "acceptance": {
+        "ece_within_max": true,
+        "goals_per_match_within_tol": true,
+        "slope_within_tol": true
+      },
+      "brier": 0.13750847875533473,
       "competitions": [
         [
           2,
@@ -2048,13 +2081,14 @@
           274
         ]
       ],
-      "corpus_goals_per_match": 2.9575864680636204,
+      "corpus_goals_per_match": 2.896490785155264,
       "corpus_match_ids_sha256": "f0446a673cf837060ea5f282414547411a6869536eb3191974d9aba6e5be8a56",
       "corpus_n_matches": 3961,
-      "ece": 0.016801128549492814,
-      "expected_goals_tol": 0.5,
-      "generation": "ec092be5cc69b299",
-      "model_expected_goals": 2.4655246458328794,
+      "ece": 0.014600190731926229,
+      "expected_goals_tol": 0.1,
+      "generation": "1a1a4dec912e1d5f",
+      "model_expected_goals": 2.6181851783317813,
+      "model_goals_per_match": 2.8746296660586577,
       "n_action_rows": 7974436,
       "n_attempted": 3961,
       "n_competitions": 80,
@@ -2063,16 +2097,16 @@
       "n_failed": 0,
       "n_matches": 3961,
       "n_oof": 7974436,
-      "reliability_slope": 0.9912835983760511,
+      "reliability_slope": 0.9880928695389541,
       "run_tree_dirty": false,
       "run_tree_state": "clean",
-      "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3"
+      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58"
     },
     "sha256": {
       "MODEL_CARD.md": "d41eee4452fbd00bf4fc703e54f873f4d8cd45fdaaaf5e5b053b4ce6464018dd",
-      "SHA256SUMS": "1ed31aa5b7939f42724d27a33f308be329b284b77d6a0bae820e23f3d287d841",
-      "metrics.json": "d01ba296535ebb72863c393f2f572ca5ba1025c43bbb510255fe869a992998d6",
-      "model.json": "893f9c714d68106251ce99e4b670f3d60860f89b96c039e0f672826b3174f280"
+      "SHA256SUMS": "79475b2508cd972d8710f5d9beee2a513924d0240bddbb72b6b10bdd1104181b",
+      "metrics.json": "56d229c33225dfa8a4b29c0fc82fe921577a62fea6c8534afe97fdf8c7d5be0c",
+      "model.json": "307a56f81c868ab2b1782ec569012d93ba94c66f5ddff49d2fec9c6546a5f76a"
     }
   },
   "xcross_default": {

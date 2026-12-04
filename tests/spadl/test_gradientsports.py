@@ -2179,3 +2179,47 @@ class TestGradientsportsBlockDetection:
         row = actions[actions["type_id"] == spadlconfig.actiontype_id["corner_crossed"]].iloc[0]
         assert row["cross_native"] == True  # noqa: E712
         assert pd.isna(row["cross_blocked"])
+
+
+_SO_HEAD = [
+    ("FOURTHKICKOFF", None, None, None, 100, 6400.0, 0.0, 0.0),
+    ("OTB", "PA", "O", None, 100, 6410.0, 30.0, 10.0),
+]
+_SO_HEAD += [("OTB", "PA", "O", None, 200, 6420.0, 30.0, 10.0)]
+
+
+def _shoot_out(rows: list[tuple], end: tuple[float, float] = (0.0, 0.0)) -> pd.DataFrame:
+    """Converted period-4 events: a kickoff, a home and an away pass, END (its ball position ``end``), then ``rows``. A
+    row is (game event, possession event, set piece, shot outcome, team, start_time, ball_x, ball_y)."""
+    keys = ("game_event_type", "possession_event_type", "set_piece_type", "shot_outcome_type", "team_id", "start_time")
+    rows = [*_SO_HEAD, ("END", None, None, None, 100, 7259.0, *end), *rows]
+    one = _df_minimal_pass().assign(period_id=4)
+    df = pd.concat(
+        [
+            one.assign(event_id=i + 1, event_time=r[5], **dict(zip((*keys, "ball_x", "ball_y"), r, strict=True)))
+            for i, r in enumerate(rows)
+        ]
+    )
+    return _gs_convert(
+        df.reset_index(drop=True), home_team_id=100, home_team_start_left=True, home_team_start_left_extratime=True
+    )[0]
+
+
+def test_a_shoot_out_kick_after_the_last_end_is_period_5():
+    """The feed keeps a shoot-out in period 4, after its END game event; the converter writes period 5, timed from its
+    first row, and the goal rule skips it (ADR-138)."""
+    from silly_kicks.spadl._goals import match_goal_counts
+
+    actions = _shoot_out([("OTB", "SH", "P", "G", 100, 7402.0, 41.0, 0.0)])
+    assert actions["period_id"].tolist() == [4, 4, 5] and actions["time_seconds"].iloc[2] == 0.0
+    assert match_goal_counts(actions) == {100: 0, 200: 0}
+
+
+def test_a_shoot_out_row_on_the_end_rows_ball_position_has_none():
+    """The feed repeats the END row's ball position on shoot-out rows (it tracks no further): no position. A row with
+    its own position keeps it, and with no kick position no row is turned (the period-5 flag stands)."""
+    rows = [("OTB", "SH", "P", "S", 100, 7402.0, 30.0, 10.0), ("OTB", "RE", None, None, 200, 7403.0, 30.0, 5.0)]
+    rows += [("OTB", "SH", "P", "G", 200, 7432.0, 30.0, 10.0), ("OTB", "RE", None, None, 100, 7433.0, 41.0, 5.0)]
+    out = _shoot_out(rows, end=(30.0, 10.0))  # END on the period-4 passes' point: rows before it keep theirs
+    assert out[["start_x", "start_y"]].isna().all(axis=1).tolist() == [False, False, True, False, True, False]
+    assert out["start_x"].tolist()[3::2] == [22.5, 93.5]  # the flag: home attacks right, the away row turned

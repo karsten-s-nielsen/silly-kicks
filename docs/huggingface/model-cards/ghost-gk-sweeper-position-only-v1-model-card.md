@@ -49,9 +49,9 @@ The frozen `default`/`position_only`/`full` variants are **unchanged** &mdash; a
 
 | Metric | Value |
 |---|---|
-| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**1.156 m** (per-provider: Gradient Sports 1.086 / SkillCorner 1.216 / Sportec 1.721)<!-- /generated:row:cv-mae --> |
+| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**1.157 m** (per-provider: Gradient Sports 1.086 / SkillCorner 1.215 / Sportec 1.734)<!-- /generated:row:cv-mae --> |
 | Boosted-reconstruction parity vs sklearn | 1.78e-13 (exact) |
-| **> 30 m high-sweeper stratum MAE** | <!-- generated:row:high-sweeper-mae -->**~1.96 m**<!-- /generated:row:high-sweeper-mae --> |
+| **> 30 m high-sweeper stratum MAE** | <!-- generated:row:high-sweeper-mae -->**~1.99 m**<!-- /generated:row:high-sweeper-mae --> |
 | Training corpus | <!-- generated:row:corpus -->179 games / 1048834 frames<!-- /generated:row:corpus --> |
 
 `> 30 m` coverage is IDSSE/Sportec-dominated (11.5 %); SkillCorner 0.24 %; **Gradient Sports 0.0 %**
@@ -109,6 +109,6 @@ Le et al. 2017 (MIT Sloan); Dutta et al. 2024 (arXiv:2406.17220); Pospisil &amp;
   [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.111.0+** for these both-axes weights) &middot;
   [GitHub](https://github.com/karsten-s-nielsen/silly-kicks) &middot; ADR-067 / ADR-083 / ADR-089.
 
-## Latest re-fit (4.140.0)
+## Latest re-fit (4.150.0)
 
-<!-- generated:refit_head -->**HF Jobs launch-7 re-fit (silly-kicks 4.140.0 / ADR-128; `training_commit=a1a3b52`).**<!-- /generated:refit_head --> Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.
+<!-- generated:refit_head -->**Cycle 6 re-fit (the match-context lookups by the goal rule) (silly-kicks 4.150.0 / ADR-138; `training_commit=6771c1d`).**<!-- /generated:refit_head --> Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.

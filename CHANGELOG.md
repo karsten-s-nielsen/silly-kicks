@@ -20,11 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`tracking.sync_action_times` and `tracking.restart_gaps`**: the time step. ELASTIC aligns the idsse `"event"` rows
   (`"elastic"`); the SkillCorner corner and penalty kick is measured from the ball's rest and release inside its gap
   (`"kick"`); a dribble takes the midpoint; the rows are re-sorted and renumbered. The pining loader runs it on every
-  match it builds with frames; the events-only build is the full build before the step.
-- **`PredatesDeclaredConstantWarning`** and the contract constant `match_context_revision` (`REVISION_CONTRACT_KEYS`):
-  a ghost-GK, ghost-outfield or xCross artifact fitted with silly-kicks 4.145.0 or earlier loads with this warning.
-  The tag is bumped by hand. The gate `tests/tracking/test_match_context_revision_gate.py` pins the lookups' outputs
-  on a fixed probe per revision, so a change of those rules fails CI until the tag and its pin move.
+  match it builds with frames; the events-only build is the full build before the step. A game id spelled two ways
+  (`1` and `"1"`, ADR-019) is one game, a missing game id is a game of its own, and a row with no period has no gap
+  and keeps its time (owner ruling 135); none of them raises (`tests/id_gate`).
 - **`skillcorner.convert_to_actions(preserve_native=[...])`**: a list carries the named event fields (for example the
   provider's running score `team_score`, `opponent_team_score`) on the native rows.
 - **`scripts/build_idsse_per_period_fixture.py`** builds `tests/datasets/idsse/per_period_match.parquet` from the raw
@@ -58,52 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warns (`UserWarning`, naming the events, both causes and the repair: parse the raw file again); a `FreeKick` with a
   nested shot and no outcome keeps its type and warns with its event ids. A caller that converts stored bronze (the
   lakehouse `src/ingestion/spadl_conversion.py`) gets no penalty row and no direct free-kick shot until it re-parses.
-- **The ghost `score_diff`, `phase` and the xCross `score_differential` change on every provider** (not
-  byte-identical): the score and phase lookups take `(game_id, period_id, time_seconds)`, so a first-half goal or set
-  piece no longer reaches a second-half query at a smaller clock time; an `"order_only"` row opens no phase window.
-- **One goal rule** (`spadl._goals`): the score counts every goal of the library's rule (a successful shot, penalty
-  or direct free kick, and an own goal on any type, for the other team). The former score lookup counted an own goal
-  only on a shot row and missed the `bad_touch` own goals the converters emit (a fix). A period-5 shoot-out row is no
-  goal of the score; the Gradient Sports converter puts the shoot-out in period 5, with no location.
-  The per-match goal count of the training records counts a team spelled two ways (366 and `"366"`, ADR-019) as one
-  team, so an own goal by its opponent still reaches it.
-- **A goal on a row with no team counts for no team** in `WIN_PROBABILITY_TRAINING.final_goals` (and so in
-  `corpus_goals_per_match` and the calibration labels). 4.149.0 kept it under a missing-team key: a 1-1 match with one
-  such goal labelled both teams winners, and the goal rate counted it. Converters set the team of every goal row, so
-  only defective input changes.
-- **A row with no period is out of the match** for every reader of the shoot-out rule (`spadl._goals.in_match_mask`;
-  owner ruling 135): its goal moves no score in `add_game_state`, `WinProbabilityModel.fit` leaves the row out, and the
-  ghost-GK match score skips it. 4.149.0's `add_game_state` counted it. `derive_match_states` and
-  `compute_win_probability` still raise `ValueError` on a missing period, as in 4.149.0. Converters set the period of
-  every row, so only defective input changes.
-- **`add_game_state` reads the library's goal rule**: a penalty or direct free-kick goal now counts, an own goal counts
-  for the other team, and a shoot-out row (period 5) changes no state. A row with a missing result or period is no
-  goal. Team ids compare dtype-safely: a team id that differs only in dtype (`1` and `"1"`) is one team. **A row with
-  no team now gets a missing `game_state`, not `"drawing"`** (owner ruling 143): it has no side.
-- **The VAEP `goalscore` feature (standard and atomic) counts an own goal for the other team and no shoot-out goal**;
-  refit a VAEP model that uses it. The VAEP formula takes a previous own goal as a goal. A row with no team has no
-  side (owner ruling 143): its three values are missing (`Int64`; a table where every row has a team stays `int64`),
-  its goal or own goal counts for no team, and the first row with a team names the first side.
-- **ELASTIC inserts no virtual goal event** (the idsse event-to-tracking sync; owner ruling 139): its end frame came
-  seconds late with full confidence, so the goal termination stays off for every goal until a measured repair makes
-  it right. The 4.149.0 check read `result_name`, which converter output does not carry, so it fired only for a
-  caller that added the name columns; it now never fires. `add_elastic_sync` leaves `elastic_receive_frame_id`,
-  `elastic_receive_confidence` and `elastic_receive_error_seconds` missing for a goal shot. No action time and no
-  start frame changes; the ball-out termination stays.
-- **`compute_match_outcome` gives the outcome of the match**: a penalty shoot-out row (period 5) adds no shot and no
-  goal, and a row with no period is left out too; before, the shoot-out shots counted as shots of the match. The two
-  teams of a match are counted on the rows that remain, and a table with no `period_id` column has no period rule.
-- **`compute_win_probability`, `goal_leverage` and `VAEP.rate_ximpact` read the state of the match**: a penalty
-  shoot-out row (period 5) moves no score, no card count and no final minute. Each shoot-out row holds the end state
-  of the match (the final score, 0 minutes remaining, the model's probabilities of that state) and a
-  `win_prob_leverage` of 0, because no kick changes the match result.
 - **The two match-outcome models are fitted again on the corrected labels**: on the StatsBomb open data the matches
   with a shoot-out change, because the shoot-out leaves the match. The Dixon-Coles rho is fitted again on its own
   acceptance gates, and the win-probability model is retrained (a match decided on penalties is a draw, in its labels
   and its team strengths).
-- **The SkillCorner score comes from the running score** where the native rows carry it: it takes effect at the
-  native row after the first higher one (a lag of a median 1.5 s after the kick-off reception); a decrease or a
-  missing value falls back to the goal rows.
 - **VAEP `scores` / `concedes` with `window="time"` return nullable `boolean`** on every table (`float` with
   `xg_column`; that mode only). An `"order_only"` row's label is `<NA>`; on a table with none the values are as before.
 - **The action-window readers take no window at an `"order_only"` row**: `retains` (NaN), the
@@ -131,10 +87,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   downcast**: a flag with missing rows (a detection-aware feed) emitted "FutureWarning: Downcasting object dtype arrays
   on .fillna ... is deprecated" (pandas 2.2; the behaviour changes in pandas 3). The values do not change: a missing
   row reads as not detected, every other row as its value's truth.
-- **`link_actions_to_frames_elastic` returns on an action with no player** (owner ruling 140): a row with a `<NA>`
-  `player_id` (Gradient Sports rows; the SkillCorner restart and penalty rows of this release) raised
-  `TypeError: boolean value of NA is ambiguous`. It now counts no candidate frame for that row
-  (`n_candidate_frames` 0).
 - **`skillcorner.convert_to_actions(preserve_native=True)` no longer raises**: `original_event_id` is a schema column,
   so `True` adds no column (it raised the extra-columns overlap `ValueError`).
 - **`skillcorner_stoppage_spans` ends a period-end penalty's span at its period's last frame** (R71; new keyword
@@ -160,15 +112,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Each further floor failure is repaired with a test that is red on pandas 2.1.1**
   (`tests/test_pandas_floor_compat.py`); none changes a value or a dtype on pandas 2.2.1 or later.
   - New private module `silly_kicks._pandas_compat`: `PANDAS_COMPARES_READ_ONLY_OBJECT` (pandas 2.2.1 is the first
-    release whose object-dtype `Series == scalar` accepts a read-only buffer) and `masked_to_numpy`, which gives what
-    pandas 2.2+ gives for `.to_numpy()` of a nullable numeric column.
+    release whose object-dtype `Series == scalar` accepts a read-only buffer).
   - **The id helpers accept a read-only id array at the floor.** `PitchControlSurface` keeps its `player_ids` /
     `player_team_ids` read-only, and on pandas before 2.2.1 every id lookup on a surface raised "buffer source array
     is read-only" (so `add_gk_influence` returned all-NaN columns with a per-frame `UserWarning` and
     `add_player_influence` gave `off_ball_xt_team` 0.0). `id_compat`'s one input step now copies a read-only object
     input on pandas before 2.2.1 only; the surface's own arrays stay read-only.
   - **`add_possessions` and `add_pre_shot_gk_context` (SPADL and atomic) accept a nullable `team_id` / `player_id`
-    with NA at the floor** (Gradient Sports null-actor rows): the reads use `masked_to_numpy`.
+    with NA at the floor** (Gradient Sports null-actor rows): the reads use `id_compat._raw_ids` (4.150.0).
   - `scripts/derive_coordination_params.weighted_quantile` runs on the declared `numpy>=1.26`: it writes out numpy 2's
     weighted `inverted_cdf`, bit-identical to `np.quantile(..., weights=)` on numpy 2.
   - A named limit: the floor holds for every path the tests run and for the compare sites that were read. Two searched
@@ -366,10 +317,6 @@ fields of them. Each field gives the numbers the trainer gave before.
 - **`WIN_PROBABILITY_TRAINING.n_fold_units`, `fold_predictions` and `metrics_from_folds`**: the out-of-fold calibration
   split by fold, so that the trainer runs each fold as its own unit; `calibration_metrics` is composed from them.
   `fold_predictions` takes the same `on_fold(k, n)` progress callback.
-- **`MATCH_OUTCOME_DEPENDENCE_TRAINING.acceptance_gates` and `fit_xatol`**: the acceptance gates of a Dixon-Coles rho
-  refit (ADR-130): the fresh rho is not stuck at a bound, and the likelihood does not drop at `2 * fit_xatol` to
-  either side of it. The detail reports the likelihood at the fresh rho, at the committed rho and at rho 0, and the
-  out-of-fold likelihood. `fit_rho` passes `fit_xatol` (1e-5, the optimizer's default) to the bounded fit explicitly.
 - **`eval_fold(..., cache_key=...)`** on `XSHOT_TRAINING`, `XCROSS_TRAINING` and `XSUCCESS_TRAINING`: with a key, a
   pool child prepares each fold once and reuses it in every later trial of the study (`silly_kicks._fold_cache`).
   Without a key, nothing changes.
@@ -462,7 +409,8 @@ fields of them. Each field gives the numbers the trainer gave before.
   origin (ruling 38, v1 parity). Pinned against values produced by running v1 (commit `2e9e646f`); the rows it moves
   are the engine's changes since then (O17's Gradient Sports detection, ADR-135's derived restart rows). A NaN-time
   row is out of the domain; caller `links` are those of the rows with a finite time (the linker refuses a NaN time), and links
-  built from another frame raise. Also exported: `GK_DISTRIBUTION_GEOMETRY_COLUMNS`.
+  built from another frame raise. A row with a missing action id is left out of the order check and keeps its place
+  (ADR-003; `tests/id_gate`). Also exported: `GK_DISTRIBUTION_GEOMETRY_COLUMNS`.
 - **`scripts/train_gk_retention.py` reads the staged `tracking_corpus`, not the Databricks marts** (O58): an ADR-128
   pipeline (`cohort` per match through `scripts/_retention_cohort.build_retention_cohort`, then `fit`), with the
   columns and dtypes of `_loader_databricks._RETENTION_SQL`. No retention model is adopted (R11): its HF runs
@@ -593,6 +541,68 @@ Scripts and CI only; the wheel does not change by these items. The operator step
   they raise only if fed frames without the flags. Re-materialize those columns (`docs/PRIVATE_CONSUMERS.md`).
 
 The readers of each change, and the class of each research artifact, are in `docs/research/finding-g/reader-sweep.md`.
+## [4.150.0] — 2026-12-03 — one goal rule; one id spelled two ways is one id; the id gate (PR-S216)
+
+> **The `goalscore` notice:** the `goalscore` feature changes in a match with an own goal, a shoot-out or a row with no
+> team (World Cup 2018 fixture: 12,043 standard rows in 15 of 64 matches; 54 atomic rows in 4 matches, all in period 5).
+> Fit a VAEP model again if it uses `goalscore`. The VAEP formula's values do not change on the measured corpora.
+>
+> **The ghost notice:** a ghost-GK or ghost-outfield artifact fitted with silly-kicks 4.149.0 or earlier refuses to
+> load. Fit it again, or pass `legacy_override=True` (it loads with a warning). The bundled models are refit.
+
+### Added
+
+- **One goal rule** (ADR-138): `silly_kicks.spadl._goals` (`goal_mask`, `owngoal_mask`, `in_match_mask`,
+  `SHOOTOUT_PERIOD`, `match_goal_counts`, `scoring_team_keys`). Every reader and script uses it; a gate fails a
+  private copy.
+- **The id gate** (`tests/id_gate/`, ADR-019): every public callable that takes a table runs under 19 id variants.
+- **The refit acceptance blocks** (ADR-101, ADR-097): `WIN_PROBABILITY_TRAINING.model_goals_per_match`,
+  `acceptance_gates` and `expected_goals_tol`; the match-outcome trainer writes its gates and their detail; the
+  ghost-outfield trainer gates its error within 5 % of the shipped model's, overall and per provider.
+- **`REVISION_CONTRACT_KEYS` and `PredatesDeclaredConstantWarning`** (ADR-050 amendment, ADR-138): the ghost-GK and
+  ghost-outfield contracts declare `match_context_revision`; `tests/tracking/test_match_context_revision_gate.py`
+  pins the lookups' outputs per revision.
+
+### Changed
+
+- **The ELASTIC end frames** (ADR-093): the solve holds no goal event (owner ruling 139). After the solve, a ball-out or
+  goal termination ends at the ball's first leaving frame in its window (confidence 1.0, error NaN), else it has no end
+  frame. `align_events_to_frames` drops 8 rows on the 7 IDSSE matches (an action with no start frame whose only value
+  was such an end frame); `add_elastic_sync` keeps those rows, with NaN.
+- **`convert_to_atomic` keeps each id's dtype; a missing team or game id matches no other id**: a missing or non-number
+  game id raised (int64 cast), a `category` team or player id raised, and pandas 3 wrote a missing `str` id as `'nan'`.
+- **The match-context lookups** (ADR-138 item 9): ghost-GK, ghost-outfield and the causal census read the score and
+  the phase per period, by the goal rule. xCross keeps its trained lookup until its own refit.
+- **The win-probability, match-outcome, ghost-GK and ghost-outfield models are refit** in this release (a second
+  commit): the first two on the goal rule, the ghost models on the lookups and the data they were fitted on. The
+  `cycle6_refit` campaign (`training_commit=6771c1d`) is adopted: 8 wheel bundles, and 5 Hub entries of
+  `observed.json` with their cards; the Hub copies change only when they are published (an owner go). Each build
+  passes its own acceptance gates (ADR-130). Win probability: ECE 0.0146, reliability slope 0.988, 2.875 goals per
+  match against 2.896 in the corpus. Match outcome: `rho` -0.0036 (it was 0.0216). Ghost-GK and ghost-outfield:
+  the CV error is within 0.2 % of the shipped models. One new manifest re-fit event, `cycle6` (4.150.0, ADR-138),
+  names this re-fit on the ghost cards.
+- **The SB360 behaviour matrix** is rendered again from its registry: sb360-fixture-3, 788 verdicts, four axes.
+
+### Fixed
+
+- **One id spelled two ways is one id** (ADR-019): `group_rows` joins the raw groups (it raised), the VAEP `gamestates`
+  finds a game boundary by the canonical key, and the VAEP formula (standard and atomic) keys the team by `_id_keys`.
+- **`string` and missing ids** (ADR-019): `add_gk_role` and `add_gk_distribution_metrics` raised on `string` player or
+  game ids; these, `add_pre_shot_gk_context` and `add_possessions` on `pd.NA`; `infer_ball_carrier` and its callers on a
+  missing player id (a NaN beside numbers ran). A missing id now matches no other id (`gk_role`, `gk_pass_length_m`,
+  `gk_pass_length_class`, `gk_was_engaged`, `defending_gk_player_id`, `gk_actions_in_possession` and `possession_id`
+  change where two None ids met) and takes no carrier slot (no team on a frame that its row wins; no incumbent bonus).
+- **`link_actions_to_frames`** keeps a missing action id missing; **`link_actions_to_frames_elastic`** returns on an
+  action with no player (owner ruling 140; both raised).
+- **An own goal on any type counts** in every reader (ADR-018), and **a shoot-out row is no match row** for the score,
+  the game state, `goalscore`, the match outcome and the win-probability fit and state.
+- **Gradient Sports shoot-outs** are period 5 when converted, with no position where the feed repeats the END row's
+  (ADR-138); the staged `tc3` keeps period 4. `to_spadl_ltr` turns period-5 rows by role on both mirror paths.
+- **Missing ids** (owner rulings 134, 135, 143, 144): a goal on a row with no team counts for no team; a row with no
+  team has no side (its game state and `goalscore` values are missing); a row with no period is out of the match.
+- **The shot rules of defensive credit** apply to shots only (a successful pass fired the on-target rule).
+- **`ids_match` on pandas below 2.2.3** no longer raises on the text ids of a frozen pitch-control surface.
+- **The win-probability expected goals** (ADR-101): the chain steps forward; each match runs at its own length.
 
 ## [4.149.0] — 2026-11-30 — six trainers read a public training record; a team or a game spelled two ways is one (PR-S215)
 

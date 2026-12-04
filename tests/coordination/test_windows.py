@@ -21,6 +21,7 @@ from silly_kicks.coordination._windows import (
     validate_windows,
 )
 from tests.coordination._fixtures import make_coordination_actions, make_coordination_match
+from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 
 def _action(game, period, aid, t, team, name, result="success"):
@@ -403,16 +404,6 @@ def test_phase_assignment_rank_rule():
     assert list(phase_assignment(10, 3)) == [1, 1, 1, 2, 2, 2, 3, 3, 3, 3]
     assert list(phase_assignment(2, 3)) == [2, 3]
     assert phase_assignment(5, 3)[0] == 1  # the first sample is always assigned
-
-
-def _probe_ignoring_bad_touch(real):
-    """A local copy of the written-out rule that differs on an own goal on ``bad_touch`` (the mutation probe)."""
-    from silly_kicks.spadl import config as _c
-
-    def probe(actions):
-        return real(actions) & ~actions["type_id"].eq(_c.actiontype_id["bad_touch"])
-
-    return probe
 
 
 def test_coordination_event_windows_use_goal_mask(monkeypatch):

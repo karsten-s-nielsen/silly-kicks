@@ -2,6 +2,7 @@
 
 import pandas as pd
 
+from silly_kicks.id_compat import _id_keys
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 
@@ -14,6 +15,11 @@ def _prev(x: pd.Series) -> pd.Series:
 _SAMEPHASE_NB: int = 10  # number of subsequent actions considered same phase
 _PENALTY_SCORING_PROB: float = 0.792453  # empirical penalty conversion rate
 _CORNER_SCORING_PROB: float = 0.046500  # empirical corner scoring rate
+
+
+def _same_team(actions: pd.DataFrame) -> pd.Series:
+    team = _id_keys(actions["team_id"])  # one key per team (ADR-019); a one-type column keeps its raw ids
+    return _prev(team) == team
 
 
 def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:
@@ -57,7 +63,10 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         ov = offensive_value(actions_with_names, p_scores, p_concedes)
         # Returns a pd.Series of per-action offensive values.
     """
-    sameteam = _prev(actions.team_id) == actions.team_id
+    return _offensive_value(actions, scores, concedes, _same_team(actions))
+
+
+def _offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
     prev_scores = (_prev(scores) * sameteam + _prev(concedes) * (~sameteam)).astype(float)
 
     # if the previous action was too long ago, the odds of scoring are now 0
@@ -120,7 +129,10 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         # a successful defensive action that lowers conceding probability is
         # positive).
     """
-    sameteam = _prev(actions.team_id) == actions.team_id
+    return _defensive_value(actions, scores, concedes, _same_team(actions))
+
+
+def _defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
     prev_concedes = (_prev(concedes) * sameteam + _prev(scores) * (~sameteam)).astype(float)
 
     toolong_idx = abs(actions.time_seconds - _prev(actions.time_seconds)) > _SAMEPHASE_NB
@@ -175,8 +187,9 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
         # v has columns 'offensive_value', 'defensive_value', 'vaep_value';
         # vaep_value = offensive_value + defensive_value per row.
     """
+    sameteam = _same_team(actions)  # one key scan for both halves
     v = pd.DataFrame()
-    v["offensive_value"] = offensive_value(actions, Pscores, Pconcedes)
-    v["defensive_value"] = defensive_value(actions, Pscores, Pconcedes)
+    v["offensive_value"] = _offensive_value(actions, Pscores, Pconcedes, sameteam)
+    v["defensive_value"] = _defensive_value(actions, Pscores, Pconcedes, sameteam)
     v["vaep_value"] = v["offensive_value"] + v["defensive_value"]
     return v

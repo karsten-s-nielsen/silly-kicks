@@ -22,6 +22,7 @@ from silly_kicks.win_probability import (
     compute_win_probability,
 )
 from silly_kicks.win_probability._chain import expected_total_goals
+from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 
 SHOT = C.actiontype_id["shot"]
 PASS = C.actiontype_id["pass"]
@@ -262,8 +263,10 @@ def test_calibration_metrics_prints_one_line_per_fold(capsys):
 
 
 def test_model_expected_goals_runs_the_away_hazard_as_away():
-    # Hand-written logistic hazards: the home flag (+0.8 log-odds) belongs to the home team only.
+    # Hand-written logistic hazards: the home flag (+0.8 log-odds) belongs to the home team only. The expected value
+    # comes from the independent forward recursion (cycle 6, A3): the chain itself carried the defect R1.
     from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+    from tests.win_probability._forward_oracle import expected_goals
 
     params = WinProbabilityParams.default()
     model = WinProbabilityModel(params=params)
@@ -273,8 +276,70 @@ def test_model_expected_goals_runs_the_away_hazard_as_away():
         return lambda d, mm: 1.0 / (1.0 + np.exp(-(0.1 * sign * d - 0.005 * mm + 0.8 * home - 4.0)))
 
     n = params.regulation_minutes // params.interval_minutes
-    want = expected_total_goals(hz(1, 1.0), hz(-1, 0.0), n_intervals=n, K=params.lattice_pad)
-    assert WIN_PROBABILITY_TRAINING.model_expected_goals(model, params) == pytest.approx(want)
+    want = expected_goals(hz(1, 1.0), hz(-1, 0.0), n_intervals=n, pad=params.lattice_pad)
+    assert WIN_PROBABILITY_TRAINING.model_expected_goals(model, params) == pytest.approx(want, rel=1e-12)
+
+
+def _two_length_corpus() -> pd.DataFrame:
+    """Two matches of different lengths (m1 ends 7.5 minutes later and has no known home) with their own strengths."""
+    pooled = _synthetic_corpus(2)
+    last = pooled.groupby("game_id")["action_id"].transform("max").eq(pooled["action_id"])
+    pooled.loc[last & pooled["game_id"].eq("m1"), "time_seconds"] = 3300.0
+    pooled.loc[pooled["game_id"].eq("m1"), "home_team_id"] = None  # both sides of m1 at home 0
+    strengths = {("m0", 1): 0.5, ("m0", 2): -0.3, ("m1", 1): -0.2, ("m1", 2): 0.4}
+    pooled["base_strength"] = [strengths[(g, t)] for g, t in zip(pooled["game_id"], pooled["team_id"], strict=True)]
+    return pooled
+
+
+def test_model_goals_per_match_runs_each_match_over_its_length_and_its_strengths():
+    """A3 (cycle 6): the mean over the matches of the chain from 0-0 over each match's own intervals (the minutes
+    left as the fit's rows hold them), each team's own strength, man advantage 0. The expected value comes from the
+    independent recursion, and it differs from the 90-minute, strength-0 value (non-vacuous)."""
+    from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+    from tests.win_probability._forward_oracle import expected_goals
+
+    params = WinProbabilityParams.default()
+    model = WinProbabilityModel(params=params)
+    beta, b0 = np.array([0.1, -0.005, 0.6, 0.8, 0.3]), -4.0
+    model._beta, model._intercept, model._fitted = beta, b0, True
+    pooled = _two_length_corpus()
+    totals = []
+    for final_min, (s_a, s_b), home_a in ((92.5, (0.5, -0.3), 1.0), (100.0, (-0.2, 0.4), 0.0)):
+        n = int(np.ceil(final_min / params.interval_minutes))
+
+        def hz(sign, strength, home, final_min=final_min, n=n):
+            def h(d, m):
+                left = final_min - (n - m) * params.interval_minutes
+                return float(1.0 / (1.0 + np.exp(-(beta @ [sign * d, left, strength, home, 0.0] + b0))))
+
+            return h
+
+        totals.append(expected_goals(hz(1, s_a, home_a), hz(-1, s_b, 0.0), n_intervals=n, pad=params.lattice_pad))
+    got = WIN_PROBABILITY_TRAINING.model_goals_per_match(model, pooled, _games_frame(pooled), params)
+    assert got == pytest.approx(float(np.mean(totals)), rel=1e-12)
+    assert abs(got - WIN_PROBABILITY_TRAINING.model_expected_goals(model, params)) > 1e-3
+
+
+@pytest.mark.parametrize(
+    ("change", "gate", "ok"),
+    [
+        ({"ece": 0.10}, "ece_within_max", True),
+        ({"ece": 0.1001}, "ece_within_max", False),
+        ({"reliability_slope": 1.25}, "slope_within_tol", True),
+        ({"reliability_slope": 0.7499}, "slope_within_tol", False),
+        ({"model_goals_per_match": 2.99}, "goals_per_match_within_tol", True),
+        ({"model_goals_per_match": 3.01}, "goals_per_match_within_tol", False),
+    ],
+)
+def test_the_win_probability_gates_from_both_sides(change, gate, ok):
+    """A2 (cycle 6): the model card's three criteria, each just inside and just outside its limit; the other two
+    gates hold."""
+    from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+
+    metrics = {"ece": 0.05, "reliability_slope": 1.0, "model_goals_per_match": 2.9, "corpus_goals_per_match": 2.9}
+    gates = WIN_PROBABILITY_TRAINING.acceptance_gates(metrics | change, WinProbabilityParams.default())
+    assert gates[gate] is ok
+    assert all(v for k, v in gates.items() if k != gate)
 
 
 def test_calibration_brier_scores_each_p_win_against_the_result(monkeypatch):
@@ -290,33 +355,6 @@ def test_calibration_brier_scores_each_p_win_against_the_result(monkeypatch):
     want = float(np.mean((pooled["p_win"].to_numpy() - y) ** 2))
     got = calibration_metrics(pooled, _games_frame(pooled), WinProbabilityParams.default())["brier"]
     assert got == pytest.approx(want)
-
-
-def _match_rows(rows, *, game_id=1):
-    """SPADL rows ``(period, t, team, type_name, result_name, xg)`` of one match (the goal-rule fixtures)."""
-    import pandas as pd
-
-    from silly_kicks.spadl import config as spc
-
-    return pd.DataFrame(
-        [
-            {"game_id": game_id, "action_id": i, "period_id": p, "time_seconds": t, "team_id": team,
-             "player_id": 7, "type_id": spc.actiontype_id[ty], "result_id": spc.result_id[res], "bodypart_id": 0,
-             "start_x": 80.0, "start_y": 34.0, "end_x": 90.0, "end_y": 34.0, "xg": xg}
-            for i, (p, t, team, ty, res, xg) in enumerate(rows)
-        ]
-    )  # fmt: skip
-
-
-#: A 1-1 match (a shot goal for team 1, an own goal on a bad touch by team 1 for team 2) decided on penalties.
-_SHOOTOUT_MATCH = [
-    (1, 100.0, 1, "shot", "success", 0.4),
-    (1, 200.0, 2, "shot", "fail", 0.1),
-    (2, 300.0, 1, "bad_touch", "owngoal", float("nan")),
-    (5, 1.0, 1, "shot_penalty", "success", 0.76),
-    (5, 2.0, 2, "shot_penalty", "fail", 0.76),
-    (5, 3.0, 1, "shot_penalty", "success", 0.76),
-]
 
 
 def test_final_goals_read_the_library_rule_and_the_match_rows():

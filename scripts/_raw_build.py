@@ -507,8 +507,8 @@ def _skillcorner_actions(paths):
         meta = json.load(fh)
     home_team_id = str(meta["home_team"]["id"])  # authoritative; matches native tracking team ids
     events = _read_skillcorner_events(paths)
-    # The running score of each possession (ADR-135, spec section 4.15): the score lookups read it; a feed
-    # without the fields falls back to the goal rows.
+    # The running score of each possession (ADR-135, spec section 4.15), carried on the native rows. The score
+    # lookups read the goal rows (ADR-138); they do not read these fields.
     scores = [c for c in ("team_score", "opponent_team_score") if c in events.columns]
     actions, _evt_report = sk_spadl.convert_to_actions(events, meta, preserve_native=scores or False)
     return actions, home_team_id

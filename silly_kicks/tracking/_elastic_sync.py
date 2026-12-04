@@ -6,6 +6,7 @@ with virtual termination events so each event's end (reception / out) is found
 jointly with its start -- and a sparse set of physically-plausible ball-touch candidate
 frames. Clean-room reimplementation of the published method; no neural nets (scipy peak
 detection + a numpy DP). See spec ``docs/superpowers/specs/2026-09-11-tf57-elastic-nw-sync-design.md``.
+After the solve, ``_end_terminations`` sets each ball-out and goal termination's end frame at the ball's leaving frame.
 
 Two surfaces over one pure engine:
 - ``align_events_to_frames`` / ``add_elastic_sync`` / ``elastic_sync_xfns`` -- the elastic
@@ -35,6 +36,7 @@ from scipy.signal import argrelextrema, find_peaks
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 #: A physically-plausible ball-touch candidate frame: ``players`` is the tuple of canonical
 #: player ids within ``touch_distance_m`` of the ball at that frame (the paper's set P_c).
@@ -415,9 +417,9 @@ def _map_category(type_name) -> str | None:
 def _virtual_between(cur, nxt) -> Event | None:
     """The virtual termination event to insert between consecutive real events, or None (spec 7).
 
-    No virtual goal event, for any input (owner ruling 139): its end frame comes seconds late with full confidence,
-    so it stays off until a measured repair makes it right. The ball-out termination stays; the scorer's out/goal
-    branch serves the ball-out event only."""
+    No virtual goal event, for any input (owner ruling 139): its end frame came seconds late with full confidence.
+    The measured repair sets the end frames of the ball-out and goal terminations after the solve, at the ball's
+    leaving frame (``_end_terminations``); the scorer's out/goal branch serves the ball-out event only."""
     et = (float(cur.time_seconds) + float(nxt.time_seconds)) / 2.0
     if getattr(nxt, "type_name", None) in _OUT_TRIGGER_TYPES:
         return Event(pd.NA, cur.player_id, "out", "out", et)
@@ -706,6 +708,31 @@ def _aligned_error(frame: int, expected_time: float, fit, params: ElasticSyncPar
     return abs(aligned - expected_time)
 
 
+def _end_terminations(agrp: pd.DataFrame, start: dict, receive: dict, boundary, slope, intercept, margin) -> None:
+    """Set the end frames of one period's ball-out and goal terminations in ``receive`` after its solve (``start`` is
+    only read): the ball's first leaving frame in the termination's window, with confidence 1.0 and error NaN, or no
+    end frame. The rule in full (the terminations, the window, the outcomes, the scale): ADR-093."""
+    reals = agrp[[_map_category(t) is not None for t in agrp["type_name"]]]
+    ids, types = reals["action_id"].astype(int).tolist(), reals["type_name"].tolist()
+    times, scored = reals["time_seconds"].to_numpy(dtype=float), (goal_mask(reals) | owngoal_mask(reals)).to_numpy()
+    next_start: list = [None] * (len(ids) + 1)  # the start frame of the first real event at or after i that has one
+    for i in range(len(ids) - 1, -1, -1):
+        next_start[i] = start[ids[i]][0] if ids[i] in start else next_start[i + 1]
+    for i in range(len(ids)):  # the last real event of its period: its window ends at its start frame + margin
+        if (i + 1 == len(ids) or types[i + 1] not in _OUT_TRIGGER_TYPES) and not scored[i]:
+            continue
+        receive.pop(ids[i], None)  # a termination's end frame is the ball's leaving frame or none
+        nxt = slope * times[i + 1] + intercept if i + 1 < len(ids) else start.get(ids[i], (np.nan,))[0]
+        expected = nxt + margin
+        bounds = [b for b in (next_start[i + 1], expected) if b is not None and np.isfinite(b)]
+        if ids[i] not in start or not bounds:
+            continue
+        lo, hi = start[ids[i]][0], int(min(bounds))
+        f = next((f for f in range(lo + 1, hi + 1) if boundary.get(f, 1.0) <= 0.0 < boundary.get(f - 1, -1.0)), None)
+        if f is not None:  # a missing frame or ball row reads as no pair, so no leaving frame is read across a gap
+            receive[ids[i]] = (f, 1.0, float("nan"))
+
+
 def _inplay_segments(frames: pd.DataFrame) -> dict[tuple, np.ndarray]:
     """Per ``(canonical game_id, period_id)`` maximal ``ball_state=="alive"`` run time intervals.
 
@@ -912,6 +939,7 @@ def align_events_to_frames(
                     start[int(ev.action_id)] = (frame, round(conf, 4), round(err, 4))
                 elif k > 0 and ep[k - 1].kind == "real":
                     receive[int(ep[k - 1].action_id)] = (frame, round(conf, 4), round(err, 4))
+        _end_terminations(agrp, start, receive, lk.boundary or {}, slope, intercept, margin)
 
     if not start and not receive:
         return _empty_alignment()

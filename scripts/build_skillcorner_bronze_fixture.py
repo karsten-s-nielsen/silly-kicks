@@ -43,12 +43,23 @@ def _paths(cache_dir: Path) -> dict[str, Path]:
     }
 
 
+def _completed_passes(actions: pd.DataFrame) -> pd.Series:
+    """True on a pass with result ``success``."""
+    from silly_kicks.spadl import config as spadlconfig
+
+    return (actions["type_id"] == spadlconfig.actiontype_id["pass"]) & (
+        actions["result_id"] == spadlconfig.result_id["success"]
+    )
+
+
 def select_actions(actions: pd.DataFrame) -> pd.DataFrame:
     """The first ``_PER_GROUP`` completed, off-centre passes and shots per (period 1 / 2, team), in time order."""
     from silly_kicks.spadl import config as spadlconfig
+    from silly_kicks.spadl._goals import goal_mask
 
-    kinds = {spadlconfig.actiontype_id[t] for t in ("pass", "shot")}
-    ok = actions["type_id"].isin(kinds) & (actions["result_id"] == spadlconfig.result_id["success"])
+    # a completed pass, or a shot that is a goal by the library rule (ADR-138)
+    goal_shot = goal_mask(actions) & (actions["type_id"] == spadlconfig.actiontype_id["shot"])
+    ok = _completed_passes(actions) | goal_shot
     off = (actions["start_y"] - 34.0).abs() > _CENTRE_BAND_M
     pool = actions[ok & off & actions["period_id"].isin([1, 2])].sort_values(["period_id", "time_seconds", "action_id"])
     picked = pool.groupby(["period_id", "team_id"], sort=True, group_keys=False).head(_PER_GROUP)

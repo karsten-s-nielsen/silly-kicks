@@ -75,9 +75,9 @@ def compute_match_outcome(
     scored_canon = set(nteams.index[nteams == 2])
     n_excluded = int((nteams != 2).sum())
 
-    # Shots and goals of the match rows only. A new array, never `&=`: under pandas Copy-on-Write `.to_numpy()`
-    # returns a read-only view (ADR-057).
-    scored_mask = canon.isin(scored_canon).to_numpy() & in_match
+    # Shots and goals of the match rows only (no shoot-out row). A new array, never `&=`: under pandas Copy-on-Write
+    # `.to_numpy()` returns a read-only view (ADR-057).
+    scored_mask = canon.isin(scored_canon).to_numpy() & in_match_mask(actions)
     a_scored = actions.iloc[scored_mask]
 
     # add_possessions only when collapsing (Rung 3b); the independent path never touches it.

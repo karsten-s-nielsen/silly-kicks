@@ -19,7 +19,6 @@ import bisect
 import dataclasses
 import hashlib
 import json
-import math
 import os
 import warnings
 from collections.abc import Callable
@@ -33,13 +32,12 @@ from scipy.stats import gaussian_kde
 
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.spadl._goals import SHOOTOUT_PERIOD, goal_mask, in_match_mask, owngoal_mask
-from silly_kicks.spadl.schema import is_order_only
+from silly_kicks.spadl._goals import scoring_team_keys
+from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
 
 from . import _geometry as _geo
 from . import _provider_visibility as _pv
 from ._ball_carrier import DEFAULT_CARRIER_PARAMS, infer_ball_carrier
-from ._feature_contract import REVISION_CONTRACT_KEYS
 from ._gk_resolve import GoalMap, resolve_defended_goals
 from ._hub_pins import HubPin, snapshot_pinned
 from ._velocity_availability import (
@@ -556,73 +554,24 @@ GHOST_GK_FEATURE_NAMES_POSITION_ONLY = [f for f in GHOST_GK_FEATURE_NAMES if f n
 _ScoreChanges = tuple[list[tuple[int, float]], list[float]]
 
 
-def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str, teams: np.ndarray) -> _ScoreChanges:
+def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreChanges:
     """The score changes of one match from its goal rows (the library rule, ``spadl/_goals.py``).
 
-    A goal is a successful shot, penalty or direct free kick; an own goal, of any type, counts for the other team of
-    the two-team table. A shoot-out row (period 5) is no goal. Team ids match through ``ids_match`` (ADR-019): a naive
+    Each goal counts for the team that ``scoring_team_keys`` names (as in ``match_goal_counts``); a goal for the
+    home team adds one, any other team's goal subtracts one. Team ids match through ``ids_match`` (ADR-019): a naive
     ``str(t) == str(home_team_id)`` renders a float-backed id as "366.0" against "366", so every goal would fall to the
     away side (a four-goal swing on a 3-goal fixture, measured).
     """
-    own = owngoal_mask(match).to_numpy(dtype=bool)
-    # a shoot-out kick, or a row with no period, does not change the match score (`in_match_mask`, ADR-135)
-    scored = (goal_mask(match).to_numpy(dtype=bool) | own) & in_match_mask(match)
-    if not scored.any():
+    scorer = scoring_team_keys(match)
+    hit = scorer.notna().to_numpy()
+    if not hit.any():
         return [], []
-    goals = match.loc[scored, ["period_id", "time_seconds", "team_id"]].assign(_own=own[scored])
+    goals = match.loc[hit, ["period_id", "time_seconds"]].assign(_by=scorer[hit].to_numpy())
     goals = goals.sort_values(["period_id", "time_seconds"], kind="mergesort")
-    scoring = goals["team_id"].copy()
-    if goals["_own"].any() and len(teams) == 2:
-        flip = {teams[0]: teams[1], teams[1]: teams[0]}
-        scoring.loc[goals["_own"].to_numpy()] = goals.loc[goals["_own"].to_numpy(), "team_id"].map(flip)
-    is_home = ids_match(scoring, home_team_id).to_numpy(dtype=bool)
+    is_home = ids_match(goals["_by"], home_team_id).to_numpy(dtype=bool)
     diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
     keys = list(zip(goals["period_id"].astype(int).tolist(), goals["time_seconds"].astype(float).tolist(), strict=True))
     return keys, diffs.tolist()
-
-
-def _running_score_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreChanges | None:
-    """The score changes of one SkillCorner match from its running score (spec r15 section 4.15).
-
-    Reads ``team_score`` / ``opponent_team_score`` on the native rows outside period 5, where the row team is the
-    event team, and takes each value to the home or the away side by ``ids_match``. ``None`` when a value is missing
-    or a side's score ever decreases (from 0-0): the match then uses the goal rows; the two sources are never added.
-
-    The effect rule: a new score takes effect at the row time of the native row AFTER the first native row that shows
-    it. A SkillCorner row time is the possession's end, and the higher score first shows at the scoring possession
-    (1,325 of 2,358 measured goals), at the kick-off possession (1,029) or two possessions early (4); the effect lies
-    64.0 / 83.9 / 127.2 s (quantiles 0.1 / 0.5 / 0.9) after the scoring possession's end and 0.0 / 1.5 / 6.2 s after
-    the kick-off reception (``sc_score_lag.py``). A period-5 frame takes the score of the last native row before it.
-    """
-    keep = (match["action_provenance"] == "native").to_numpy(dtype=bool) & in_match_mask(match)
-    native = match.loc[keep].sort_values(["period_id", "time_seconds"], kind="mergesort")
-    if native.empty:
-        return None
-    own_score = pd.to_numeric(native["team_score"], errors="coerce").to_numpy(dtype=np.float64, na_value=np.nan)
-    opp_score = pd.to_numeric(native["opponent_team_score"], errors="coerce").to_numpy(
-        dtype=np.float64, na_value=np.nan
-    )
-    if not (np.isfinite(own_score).all() and np.isfinite(opp_score).all()):
-        return None
-    is_home = ids_match(native["team_id"], home_team_id).to_numpy(dtype=bool)
-    home = np.where(is_home, own_score, opp_score)
-    away = np.where(is_home, opp_score, own_score)
-    prev_home = np.r_[0.0, home[:-1]]
-    prev_away = np.r_[0.0, away[:-1]]
-    if (home < prev_home).any() or (away < prev_away).any():
-        return None
-    rows = list(
-        zip(native["period_id"].astype(int).tolist(), native["time_seconds"].astype(float).tolist(), strict=True)
-    )
-    keys: list[tuple[int, float]] = []
-    diffs: list[float] = []
-    for i in np.flatnonzero((home != prev_home) | (away != prev_away)):
-        if i + 1 < len(rows):
-            keys.append(rows[i + 1])
-            diffs.append(float(home[i] - away[i]))
-    keys.append((SHOOTOUT_PERIOD, -math.inf))
-    diffs.append(float(home[-1] - away[-1]))
-    return keys, diffs
 
 
 def _build_score_lookup(
@@ -632,15 +581,10 @@ def _build_score_lookup(
     """Build the ``(game_id, period_id, time_seconds) -> score_diff`` callback (home perspective).
 
     Returns home score minus away score at that moment of the match: a goal of an earlier period counts, one of the
-    same period counts from its time, one of a later period does not (spec r15 section 4.11). The **caller**
-    must negate for away-team GKs. An unknown game scores 0.
-
-    Two sources per match, never added:
-
-    - the SkillCorner running score (``team_score`` / ``opponent_team_score`` with ``action_provenance``), by the
-      effect rule of :func:`_running_score_changes`;
-    - else the goal rows of the library rule (``goal_mask`` / ``owngoal_mask``). A shoot-out row (period 5) is
-      no goal, so a period-5 frame takes the score at the end of period 4.
+    same period counts from its time, one of a later period does not (ADR-138). The **caller** must negate for
+    away-team GKs. An unknown game scores 0. Each goal counts for the team the library rule names
+    (``scoring_team_keys``); a shoot-out row (period 5) is no goal, so a period-5 frame takes the score at the end of
+    period 4.
 
     Examples
     --------
@@ -649,12 +593,9 @@ def _build_score_lookup(
         fn = _build_score_lookup(actions, home_team_id=1)
         fn("100", 2, 30.0)  # e.g. 1.0
     """
-    has_running = {"team_score", "opponent_team_score", "action_provenance"} <= set(actions.columns)
-    teams = actions["team_id"].dropna().unique()  # a null-actor row (team NaN) is no team of the own-goal flip
     lookup: dict[str, _ScoreChanges] = {}
     for gid, match in actions.groupby(canonical_id_series(actions["game_id"]).to_numpy(), sort=False):
-        changes = _running_score_changes(match, home_team_id) if has_running else None
-        lookup[str(gid)] = changes if changes is not None else _goal_row_changes(match, home_team_id, teams)
+        lookup[str(gid)] = _goal_row_changes(match, home_team_id)
 
     def _score(game_id: Any, period_id: int, time_s: float) -> float:
         key = canonical_id(game_id)
@@ -664,6 +605,69 @@ def _build_score_lookup(
         keys, diffs = changes
         i = bisect.bisect_right(keys, (int(period_id), float(time_s)))
         return diffs[i - 1] if i > 0 else 0.0
+
+    return _score
+
+
+def _build_score_lookup_v1(
+    actions: pd.DataFrame,
+    home_team_id: int | str,
+) -> Callable[[Any, float], float]:
+    """xCross's trained score input (home minus away), frozen until xCross's own refit (ADR-138)."""
+    if "type_name" in actions.columns:
+        shots = actions[actions["type_name"] == "shot"].copy()
+    else:
+        shot_id = spadlconfig.actiontype_id["shot"]
+        shots = actions[actions["type_id"] == shot_id].copy()
+
+    if "result_name" in actions.columns:
+        goals = shots[shots["result_name"].isin(["success", "owngoal"])].copy()
+    else:
+        success_id = spadlconfig.result_id["success"]
+        owngoal_id = spadlconfig.result_id["owngoal"]
+        goals = shots[shots["result_id"].isin([success_id, owngoal_id])].copy()
+
+    if len(goals) == 0:
+
+        def _zero(_game_id: Any, _time_s: float) -> float:
+            return 0.0
+
+        return _zero
+
+    if "result_name" in goals.columns:
+        is_own = goals["result_name"] == "owngoal"
+    else:
+        is_own = goals["result_id"] == spadlconfig.result_id["owngoal"]
+
+    goals = goals.copy()
+    goals["_scoring_team"] = goals["team_id"].copy()
+    if is_own.any():
+        all_teams = actions["team_id"].unique()
+        if len(all_teams) == 2:
+            team_a, team_b = all_teams[0], all_teams[1]
+            flip_map = {team_a: team_b, team_b: team_a}
+            goals.loc[is_own, "_scoring_team"] = goals.loc[is_own, "team_id"].map(flip_map)
+
+    goals = goals.sort_values(["game_id", "time_seconds"]).reset_index(drop=True)
+
+    _lookup: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for gid, grp in goals.groupby("game_id"):
+        times = np.asarray(grp["time_seconds"].values, dtype=np.float64)
+        is_home = ids_match(grp["_scoring_team"], home_team_id).to_numpy()
+        home_cum = np.cumsum(is_home.astype(np.float64))
+        away_cum = np.cumsum((~is_home).astype(np.float64))
+        diffs = home_cum - away_cum
+        _lookup[str(gid)] = (times, diffs)
+
+    def _score(game_id: Any, time_s: float) -> float:
+        key = str(game_id)
+        if key not in _lookup:
+            return 0.0
+        times, diffs = _lookup[key]
+        idx = int(np.searchsorted(times, time_s, side="right")) - 1
+        if idx < 0:
+            return 0.0
+        return float(diffs[idx])
 
     return _score
 
@@ -678,10 +682,8 @@ def _build_phase_lookup(
     """Build the ``(game_id, period_id, time_seconds) -> phase`` callback.
 
     Returns 0 (open_play), 1 (set_piece), or 2 (goal_kick). A set-piece row opens a window that decays to open play
-    after _SET_PIECE_DECAY_SECONDS, inside its own period only (spec r15 section 4.11); the next set-piece row of
-    the period ends it. throw_in is excluded --- it does not alter GK positioning expectations. An ``"order_only"`` row
-    (``is_order_only``: its time keeps the row order only) opens no window and ends none (section 5.2); a table
-    without ``time_source`` keeps every row.
+    after _SET_PIECE_DECAY_SECONDS, inside its own period only (ADR-138); the next set-piece row of the period ends
+    it. throw_in is excluded --- it does not alter GK positioning expectations.
 
     Examples
     --------
@@ -691,7 +693,7 @@ def _build_phase_lookup(
         fn("100", 1, 33.0)  # e.g. 1 (set_piece)
     """
     goal_kick = "goalkick"
-    kept = actions.loc[~is_order_only(actions)]
+    kept = actions
     if "type_name" in kept.columns:
         types = kept["type_name"].to_numpy(dtype=object)
         is_gk = types == goal_kick
@@ -1944,7 +1946,6 @@ def _feature_contract_block(feature_set: GhostFeatureSet = "faithful") -> dict:
             # against a 20.16 extractor and every key-name gate stayed green.
             "penalty_area_half_width": float(spadlconfig.penalty_area_half_width),
             "penalty_area_depth": float(spadlconfig.penalty_area_depth),
-            # the form of the score and phase inputs (ADR-135, spec r15 section 4.14)
             "match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"],
         },
     )

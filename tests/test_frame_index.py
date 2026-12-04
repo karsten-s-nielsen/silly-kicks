@@ -2,7 +2,6 @@
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from silly_kicks._frame_index import group_rows
 
@@ -71,11 +70,10 @@ def test_within_group_order_preserved():
     assert g.get(10)["x"].tolist() == [0.0, 1.0, 3.0, 4.0]
 
 
-def test_mixed_dtype_key_raises_not_silent_row_loss():
-    # F1(a): int 366 and str "366" are distinct groups that canonicalize equal -> refuse loud.
-    df = pd.DataFrame({"k": pd.array([366, "366"], dtype="object"), "x": [0.0, 1.0]})
-    with pytest.raises(ValueError, match=r"collapsed under|mixes dtypes"):
-        group_rows(df, "k")
+def test_two_spellings_of_one_key_are_one_group_in_row_order():
+    # S3 (ruling 1): int 366 and str "366" canonicalize equal, so they are one group: all its rows, in row order.
+    df = pd.DataFrame({"k": pd.array([366, "x", "366", 366], dtype="object"), "x": [0.0, 1.0, 2.0, 3.0]})
+    assert group_rows(df, "k").get(366)["x"].tolist() == [0.0, 2.0, 3.0]
 
 
 def test_contains_single_and_multi_key():

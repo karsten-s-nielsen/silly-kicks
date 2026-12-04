@@ -4,15 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-statsbombpy = pytest.importorskip("statsbombpy")
-
-from scripts import _sb_open_data as O  # noqa: E402
+from scripts import _sb_open_data as O
 
 REV = "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb"
 
 
 def test_pin_rewrites_every_open_data_url():
-    from statsbombpy import config  # type: ignore[import-not-found]
+    config = pytest.importorskip("statsbombpy.config")  # in the test: every CI job collects the module
 
     saved = dict(config.OPEN_DATA_PATHS)
     try:
@@ -26,7 +24,7 @@ def test_pin_rewrites_every_open_data_url():
 
 
 def test_pin_reads_the_environment(monkeypatch):
-    from statsbombpy import config  # type: ignore[import-not-found]
+    config = pytest.importorskip("statsbombpy.config")  # in the test: every CI job collects the module
 
     saved = dict(config.OPEN_DATA_PATHS)
     monkeypatch.setenv(O.OPEN_DATA_REVISION_ENV, REV)
@@ -39,7 +37,7 @@ def test_pin_reads_the_environment(monkeypatch):
 
 
 def test_unset_environment_leaves_the_urls_alone(monkeypatch):
-    from statsbombpy import config  # type: ignore[import-not-found]
+    config = pytest.importorskip("statsbombpy.config")  # in the test: every CI job collects the module
 
     saved = dict(config.OPEN_DATA_PATHS)
     monkeypatch.delenv(O.OPEN_DATA_REVISION_ENV, raising=False)
@@ -49,5 +47,6 @@ def test_unset_environment_leaves_the_urls_alone(monkeypatch):
 
 
 def test_a_non_sha_revision_is_refused():
+    pytest.importorskip("statsbombpy")  # the pin reads statsbombpy.config before it checks the revision
     with pytest.raises(ValueError, match="40-hex"):
         O.pin_open_data_revision("master")

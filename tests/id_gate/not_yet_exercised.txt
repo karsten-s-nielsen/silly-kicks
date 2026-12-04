@@ -1,0 +1,144 @@
+silly_kicks.atomic.tracking.features.add_defensive_credit	base-raises: ValueError@atomic/tracking/features.py:322: compute_defensive_credits (atomic): required column(s) ['xg', 'shot_blocked'] absent. Injected analy
+silly_kicks.atomic.tracking.features.compute_bravery	base-raises: ValueError@atomic/tracking/features.py:322: compute_bravery (atomic): required column(s) ['shot_blocked', 'cross_blocked', 'cross_native'] absen
+silly_kicks.atomic.tracking.features.compute_defensive_credits	base-raises: ValueError@atomic/tracking/features.py:322: compute_defensive_credits (atomic): required column(s) ['xg', 'shot_blocked'] absent. Injected analy
+silly_kicks.atomic.tracking.features.shot_crossing_y	not-exercised: series
+silly_kicks.atomic.tracking.features.shot_crossing_z	not-exercised: series
+silly_kicks.atomic.tracking.features.shot_on_target_derived	not-exercised: series
+silly_kicks.atomic.tracking.features.shot_speed	not-exercised: series
+silly_kicks.atomic.tracking.features.shot_time_to_goal_line	not-exercised: series
+silly_kicks.atomic.vaep.features.feature_column_names	needs-input: no builder for 'fs'
+silly_kicks.calibration._features.enrich_full	needs-input: no builder for 'carrier_params'
+silly_kicks.calibration._features.enrich_invariant	needs-input: no builder for 'carrier_params'
+silly_kicks.calibration._features.patch_trial_columns	needs-input: no builder for 'k3'
+silly_kicks.calibration._gates.default_feature_variances	needs-input: no builder for 'default_x'
+silly_kicks.calibration._gates.h1_penalty_fires	needs-input: no builder for 'trial_x'
+silly_kicks.calibration._xt.fit_frozen_xt	needs-input: no builder for 'corpus_actions'
+silly_kicks.causal.matching.estimate_atnt	needs-input: no builder for 'Y'
+silly_kicks.causal.matching.estimate_att	needs-input: no builder for 'Y'
+silly_kicks.causal.matching.placebo_shift	needs-input: no builder for 'X_base'
+silly_kicks.causal.opportunities.build_opportunities	needs-input: no builder for 'model_metadata'
+silly_kicks.causal.power.att_power_curve	needs-input: no builder for 'Z'
+silly_kicks.causal.sensitivity.e_value	needs-input: no builder for 'Z'
+silly_kicks.causal.sensitivity.marginal_sensitivity	needs-input: no builder for 'Z'
+silly_kicks.causal.sensitivity.sensitivity_analysis	needs-input: no builder for 'Z'
+silly_kicks.coordination._signals.build_coordination_signals	needs-input: no builder for 'windows'
+silly_kicks.corners._effectiveness.aggregate_chance_quality_by_feature	needs-input: no builder for 'features'
+silly_kicks.corners._encode.compute_corner_run_encoding	needs-input: no builder for 'corners'
+silly_kicks.corners._reflect.reflect_corners_to_canonical_side	needs-input: no builder for 'df'
+silly_kicks.corners._routines.cluster_corner_routines	needs-input: no builder for 'features'
+silly_kicks.corners._routines.compute_corner_routine_features	needs-input: no builder for 'encoding'
+silly_kicks.corners._windows.add_corner_windows	needs-input: no builder for 'corners'
+silly_kicks.gk_decision._compute.summarize_gk_decision	needs-input: no builder for 'samples'
+silly_kicks.gk_decision._optionset.SkillCornerGIOptionSet.__init__	needs-input: no builder for 'parsed_options'
+silly_kicks.gk_decision._reconstruct.ReconstructedOptionSet.__init__	needs-input: no builder for 'xpass'
+silly_kicks.gk_decision._value.option_value	needs-input: no builder for 'rows'
+silly_kicks.gkdv._arms.delta_das_batch	needs-input: no builder for 'actual_frames'
+silly_kicks.gkdv._arms.delta_threat_suppression_batch	needs-input: no builder for 'actual_frames'
+silly_kicks.gkdv._engine.provenance_to_targets	needs-input: no builder for 'provenance'
+silly_kicks.gkdv._engine.select_gkdv_scored_frames	not-exercised: every new or changed column constant or empty
+silly_kicks.gkdv._metric.aggregate_by_keeper	needs-input: no builder for 'observations'
+silly_kicks.gkdv._probe.impose_defending_keeper_dose	needs-input: no builder for 'dose'
+silly_kicks.gkdv._probe.paired_vector_controls	needs-input: no builder for 'targets'
+silly_kicks.gkdv._validate.behavioural_anchoring_verdict	needs-input: no builder for 'per_keeper'
+silly_kicks.keeper_identity.add_defending_gk_player_id	not-exercised: every new or changed column constant or empty
+silly_kicks.keeper_identity.apply_actor_identities_to_frames	base-raises: KeyError@keeper_identity.py:752: 'is_actor'
+silly_kicks.keeper_identity.resolve_keeper_identities	needs-input: no builder for 'identity'
+silly_kicks.keeper_identity.validate_keeper_appearances	needs-input: no builder for 'df'
+silly_kicks.positioning._compute.summarize_positioning_gap	needs-input: no builder for 'samples'
+silly_kicks.positioning._constraints.Constraint.is_feasible	needs-input: no instance of Constraint (TypeError)
+silly_kicks.positioning._constraints.ReachabilityConstraint.is_feasible	needs-input: no instance of ReachabilityConstraint (TypeError)
+silly_kicks.positioning._objectives.CappedContribution.score	needs-input: no instance of CappedContribution (TypeError)
+silly_kicks.positioning._objectives.Objective.score	needs-input: no instance of Objective (TypeError)
+silly_kicks.positioning._objectives.ThreatObjective.score	needs-input: no instance of ThreatObjective (TypeError)
+silly_kicks.positioning._objectives.WeightedSum.score	needs-input: no instance of WeightedSum (TypeError)
+silly_kicks.positioning._optimizer.Optimizer.optimize	needs-input: no instance of Optimizer (TypeError)
+silly_kicks.positioning._optimizer.SimulatedAnnealing.optimize	needs-input: no builder for 'movable'
+silly_kicks.positioning._solve.optimise_positions	needs-input: no builder for 'movable'
+silly_kicks.reflection.reflect	needs-input: no builder for 'kinds'
+silly_kicks.restdefense._compute.summarize_rest_defense	needs-input: no builder for 'samples'
+silly_kicks.restdefense._counterfactual.build_restdefense_ghost_frames	needs-input: no builder for 'which'
+silly_kicks.shot_stopping._compute.compute_shot_stopping	base-raises: KeyError@shot_stopping/_compute.py:70: "'defending_gk_player_id' is not in actions -- stamp it first with silly_kicks.keeper_identity.add_d
+silly_kicks.spadl.sportec.use_tackle_winner_as_actor	base-raises: ValueError@spadl/sportec.py:1267: use_tackle_winner_as_actor: actions missing required columns: ['tackle_winner_player_id', 'tackle_wi
+silly_kicks.tracking._cover_shadows.compute_threat_pc_batch	needs-input: no builder for 'items'
+silly_kicks.tracking._das.get_xc	needs-input: no builder for 'passes'
+silly_kicks.tracking._defensive_line.select_back_line_players	needs-input: no builder for 'defends_x0'
+silly_kicks.tracking._elastic_sync.align_events_to_frames	needs-input: setup KeyError: "['source_provider'] not in index"
+silly_kicks.tracking._elastic_sync.extract_ball_features	needs-input: setup KeyError: "['source_provider'] not in index"
+silly_kicks.tracking._ghost_gk.GhostGkModel.fit	needs-input: no builder for 'features'
+silly_kicks.tracking._ghost_gk.GhostGkModel.predict	needs-input: no builder for 'features'
+silly_kicks.tracking._ghost_gk.GhostGkModel.predict_density	needs-input: no builder for 'features'
+silly_kicks.tracking._ghost_gk.GhostGkModel.predict_mean	needs-input: no builder for 'features'
+silly_kicks.tracking._ghost_outfield.GhostOutfieldModel.fit	base-raises: ValueError@tracking/_ghost_outfield.py:651: ghost-outfield fit: the extractor produced no training rows.
+silly_kicks.tracking._ghost_outfield.GhostOutfieldModel.predict	needs-input: no builder for 'features'
+silly_kicks.tracking._ghost_outfield.GhostOutfieldModel.predict_mean	needs-input: no builder for 'features'
+silly_kicks.tracking._gk_resolve.acting_gk_from_frames	not-exercised: series
+silly_kicks.tracking._gk_resolve.defending_gk_from_frames	not-exercised: series
+silly_kicks.tracking._obso.compute_pass_obso	needs-input: no builder for 'pass_window_frames'
+silly_kicks.tracking._packing.compute_packing_metrics_batch	needs-input: no builder for 'receivers'
+silly_kicks.tracking._packing.secured_reception	base-raises: ValueError@tracking/_packing.py:371: actions, line_x and receiver_pos must be equal-length
+silly_kicks.tracking._pausa.compute_pausa_batch	base-raises: ValueError@tracking/_pausa.py:93: compute_pausa_batch: missing required columns {'obso_optimal', 'obso_actual', 'obso_peak'}. Run add_
+silly_kicks.tracking._provider_visibility.resolve_detected_keeper_xy	not-exercised: scalar
+silly_kicks.tracking._receiver.ReceiverModel.fit	needs-input: no builder for 'features'
+silly_kicks.tracking._receiver.ReceiverModel.predict_candidates	needs-input: no builder for 'features'
+silly_kicks.tracking._receiver.ReceiverModel.rank	needs-input: no builder for 'action_row'
+silly_kicks.tracking._restart_report.RestartCoordinateReport.from_frame	needs-input: no builder for 'df'
+silly_kicks.tracking._run_values.value_off_ball_runs	needs-input: no builder for 'runs'
+silly_kicks.tracking._shot_goalmouth.ShotGoalmouthReport.from_frame	needs-input: no builder for 'df'
+silly_kicks.tracking._shot_goalmouth.compute_shot_goalmouth	not-exercised: every new or changed column constant or empty
+silly_kicks.tracking._snapshot.snapshot_to_tracking_frames	needs-input: no builder for 'snapshots'
+silly_kicks.tracking._two_arm_training.TwoArmTraining.fit_score	needs-input: no instance of TwoArmTraining (TypeError)
+silly_kicks.tracking._two_arm_training.TwoArmTraining.fit_scores	needs-input: no instance of TwoArmTraining (TypeError)
+silly_kicks.tracking._two_arm_training.TwoArmTraining.paired_data_effect	needs-input: no instance of TwoArmTraining (TypeError)
+silly_kicks.tracking._two_arm_training.TwoArmTraining.public_folds	needs-input: no builder for 'X'
+silly_kicks.tracking._two_arm_training.TwoArmTraining.stoppage_block	needs-input: no builder for 'combined'
+silly_kicks.tracking._two_arm_training.TwoArmTraining.stoppage_side_columns	needs-input: no builder for 'horizon_seconds'
+silly_kicks.tracking._two_arm_training.subsample_negatives	needs-input: no builder for 'features'
+silly_kicks.tracking._visibility.add_visible_area_coverage	not-exercised: every new or changed column constant or empty
+silly_kicks.tracking._xcross_attempt.XCrossAttemptModel.fit	needs-input: no builder for 'features'
+silly_kicks.tracking._xcross_attempt.XCrossAttemptModel.predict_proba	needs-input: no builder for 'features'
+silly_kicks.tracking._xcross_attempt.extract_xcross_features	needs-input: no builder for 'goal_x'
+silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.fit	needs-input: no builder for 'features'
+silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.predict_proba	needs-input: no builder for 'features'
+silly_kicks.tracking._xshot_occurrence.extract_xshot_features	needs-input: no builder for 'goal_x'
+silly_kicks.tracking._xshot_occurrence.prepare_xshot_training_data	needs-input: no builder for 'shots'
+silly_kicks.tracking.direction.finalize_orientation	needs-input: no builder for 'out'
+silly_kicks.tracking.feature_framework.lift_to_states	needs-input: no builder for 'helper'
+silly_kicks.tracking.features.back_n_count	not-exercised: series
+silly_kicks.tracking.features.shot_crossing_y	not-exercised: series
+silly_kicks.tracking.features.shot_crossing_z	not-exercised: series
+silly_kicks.tracking.features.shot_on_target_derived	not-exercised: series
+silly_kicks.tracking.features.shot_speed	not-exercised: series
+silly_kicks.tracking.features.shot_time_to_goal_line	not-exercised: series
+silly_kicks.tracking.gradientsports.add_gradientsports_player_ids	needs-input: no builder for 'jersey_frames'
+silly_kicks.tracking.pitch_control._cache.PitchControlCache.warm	needs-input: no builder for 'requests'
+silly_kicks.tracking.pitch_control._dispatch.compute_pitch_control_at_points	needs-input: no builder for 'targets'
+silly_kicks.tracking.pitch_control._dispatch.compute_pitch_control_batch	needs-input: no builder for 'requests'
+silly_kicks.tracking.preprocess._velocity.derive_velocities	base-raises: ValueError@tracking/preprocess/_velocity.py:147: derive_velocities: frames missing required column(s) ['_preprocessed_with', 'x_smoothed', 'y_smoot
+silly_kicks.tracking.schema.LinkReport.sync_scores	needs-input: no instance of LinkReport (TypeError)
+silly_kicks.tracking.utils.orient_frames_to_ltr	base-raises: ValueError@tracking/utils.py:311: orient_frames_to_ltr: frames already carry a populated team_attacking_direction (labeled). This help
+silly_kicks.vaep.adjusted.adjusted_value	needs-input: no builder for 'p_scores_success'
+silly_kicks.vaep.base.VAEP.compute_features	base-raises: KeyError@atomic/vaep/features.py:215: "None of [Index(['x', 'y'], dtype='str')] are in the [columns]"
+silly_kicks.vaep.base.VAEP.compute_labels	not-exercised: every new or changed column constant or empty
+silly_kicks.vaep.base.VAEP.fit	needs-input: no builder for 'X'
+silly_kicks.vaep.base.VAEP.rate	base-raises: NotFittedError@vaep/base.py:378: 
+silly_kicks.vaep.base.VAEP.rate_adjusted	base-raises: NotFittedError@vaep/base.py:476: 
+silly_kicks.vaep.base.VAEP.rate_ximpact	needs-input: no builder for 'win_prob_model'
+silly_kicks.vaep.base.VAEP.score	needs-input: no builder for 'X'
+silly_kicks.vaep.feature_framework.actiontype_categorical	needs-input: no builder for 'spadl_cfg'
+silly_kicks.vaep.features.core.feature_column_names	needs-input: no builder for 'fs'
+silly_kicks.vaep.ximpact.ximpact_values	needs-input: no builder for 'adjusted'
+silly_kicks.xtgk._diagnostics.frame_present_null_pressure_count	needs-input: no builder for 'frame_present_col'
+silly_kicks.xtgk._diagnostics.ood_rate_by_source	base-raises: AttributeError@xtgk/_diagnostics.py:192: 'str' object has no attribute 'groupby'
+silly_kicks.xtgk._diagnostics.run_gate_both_orientations	needs-input: no builder for 'cfg'
+silly_kicks.xtgk._diagnostics.run_gate_with_ladder	needs-input: no builder for 'cfg'
+silly_kicks.xtgk._empirical.EmpiricalPossessionValue.fit	base-raises: KeyError@xtgk/_empirical.py:39: 'possession_id'
+silly_kicks.xtgk._metric.compute_xt_gk_v2	needs-input: no builder for 'possession_value'
+silly_kicks.xtgk._possession_value.finite_coord_mask	not-exercised: array
+silly_kicks.xtgk._resolved_geometry.apply_resolved_gk_geometry	base-raises: ValueError@xtgk/_resolved_geometry.py:91: apply_resolved_gk_geometry requires the domain column 'is_gk_distribution'. Without it every row wou
+silly_kicks.xtgk._retention.GkRetentionModel.fit	needs-input: no builder for 'features'
+silly_kicks.xtgk._retention.GkRetentionModel.predict_proba	needs-input: no builder for 'features'
+silly_kicks.xtgk._retention.RetentionModel.predict_proba	needs-input: no instance of RetentionModel (TypeError)
+silly_kicks.xthreat._eval.compute_holdout_nll	needs-input: no builder for 'transition_matrix'
+silly_kicks.xthreat._eval.compute_holdout_nll_per_group	needs-input: no builder for 'transition_matrix'
+silly_kicks.xthreat._transitions.kde_smoothed_transition_matrix	needs-input: no builder for 'grid'
+silly_kicks.xthreat._transitions.singh_transition_matrix	needs-input: no builder for 'grid'

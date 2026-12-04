@@ -184,12 +184,12 @@ def test_every_declared_constant_is_load_bearing_on_the_probe(tmp_path):
     from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
 
     built = _built_contract_constants(tmp_path)
-    revision = set(REVISION_CONTRACT_KEYS)  # hand-bumped input tags (ADR-135), not geometry: pinned per model below
+    revision = set(REVISION_CONTRACT_KEYS)  # hand-bumped input tags (ADR-138), not geometry: pinned per model below
     assert built["xshot"] - revision == {"goal_width"}
     assert built["xcross"] - revision == {"penalty_area_half_width", "penalty_area_depth", "goal_width"}
     assert built["ghost"] - revision == {"penalty_area_half_width", "penalty_area_depth"}
     assert built["xshot"] & revision == set()
-    assert built["xcross"] & revision == {"match_context_revision"}
+    assert built["xcross"] & revision == set()  # xCross keeps the old lookup until its refit
     assert built["ghost"] & revision == {"match_context_revision"}
 
 

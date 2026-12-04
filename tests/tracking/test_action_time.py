@@ -118,6 +118,68 @@ def _corner_match(*, source: str = "placeholder", visible: object = True, rest_i
 # --- refusal and ELASTIC ----------------------------------------------------------------------------------------
 
 
+def test_a_game_id_spelled_two_ways_is_one_game() -> None:
+    """One id spelled two ways is one id (ADR-019; the id gate's ``2-game`` case): 1 and "1" are one game."""
+    actions, frames = _corner_match()
+    mixed = actions.copy()
+    mixed["game_id"] = mixed["game_id"].astype(object)
+    mixed.loc[1, "game_id"] = "1"
+    base, got = sync_action_times(actions, frames), sync_action_times(mixed, frames)
+    assert got["action_id"].tolist() == base["action_id"].tolist() == [0, 1, 2]
+    assert got["time_seconds"].tolist() == base["time_seconds"].tolist()
+    assert got["original_event_id"].tolist() == base["original_event_id"].tolist()
+
+
+def test_a_missing_game_id_does_not_raise() -> None:
+    """A missing game id matches no other game (ADR-003; the id gate's ``pdna-game`` case): no raise, no row lost."""
+    actions, frames = _corner_match()
+    a = actions.copy()
+    a["game_id"] = a["game_id"].astype("Int64")
+    a.loc[2, "game_id"] = pd.NA
+    out = sync_action_times(a, frames)
+    assert len(out) == len(a)
+    assert out["action_id"].notna().all()
+
+
+def test_a_restart_with_no_period_has_no_gap_and_does_not_raise() -> None:
+    """A row with no period is out of the match (owner ruling 135; the id gate's ``nan-period`` case): a derived
+    restart without a period has no gap, and the time step keeps it as it is."""
+    actions, frames = _corner_match()
+    a = actions.copy()
+    a["period_id"] = a["period_id"].astype("float64")
+    a.loc[1, "period_id"] = np.nan  # the derived corner
+    assert restart_gaps(a, frames).empty
+    # with a second game whose corner has its period, the step still runs over the period-less one
+    a2, f2 = a.assign(game_id=2, period_id=1.0), frames.assign(game_id=2)
+    both, both_frames = pd.concat([a, a2], ignore_index=True), pd.concat([frames, f2], ignore_index=True)
+    assert len(restart_gaps(both, both_frames)) == 1
+    for table, tracking in ((a, frames), (both, both_frames)):
+        out = sync_action_times(table, tracking)
+        assert len(out) == len(table)
+        no_period = out["original_event_id"].eq("b") & out["period_id"].isna()
+        assert out.loc[no_period, "time_source"].tolist() == ["placeholder"]
+
+
+def test_frames_with_a_game_id_spelled_two_ways_are_one_game() -> None:
+    """One frame game id spelled two ways is one game (ADR-019; Reviewer B, B-PD-MERGE-C1): the period bounds and the
+    ball path read every frame of the game, not the last spelling's frames only."""
+    from silly_kicks.tracking._action_time import _ball_by_period, _period_bounds
+
+    _, frames = _corner_match()
+    mixed = frames.copy()
+    mixed["game_id"] = mixed["game_id"].astype(object)
+    mixed.loc[: len(mixed) // 2, "game_id"] = "1"
+    assert _period_bounds(mixed) == _period_bounds(frames)
+    base, got = _ball_by_period(frames), _ball_by_period(mixed)
+    assert got.keys() == base.keys()
+    for key, (t, x, y, fps) in base.items():
+        gt, gx, gy, gfps = got[key]
+        np.testing.assert_array_equal(gt, t)
+        np.testing.assert_array_equal(gx, x)
+        np.testing.assert_array_equal(gy, y)
+        assert gfps == fps
+
+
 def test_refuses_a_table_without_time_source() -> None:
     actions, frames = _corner_match()
     with pytest.raises(ValueError, match="time_source"):

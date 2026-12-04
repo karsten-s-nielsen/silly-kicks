@@ -16,13 +16,13 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl._goals import goal_mask
 
 from ._columns import CC_N_GOALS, CC_N_SHOTS, CC_SOURCE, CC_SUM_XG, CORNER_CHANCE_COLUMNS, CORNER_KEYS
 from ._config import ChanceQualityParams
 
 _DEFAULT_CHANCE_PARAMS = ChanceQualityParams()
 _SHOT_TYPE_IDS = frozenset(spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick"))
-_SUCCESS = spadlconfig.result_id["success"]
 
 
 def compute_corner_chance_quality(
@@ -55,7 +55,7 @@ def compute_corner_chance_quality(
         )
     xg = pd.to_numeric(actions[xg_column], errors="coerce") if xg_column is not None else None
     is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS)
-    is_goal = is_shot & (actions["result_id"] == _SUCCESS)
+    is_goal = goal_mask(actions)
 
     rows: list[dict] = []
     for _, c in corners.iterrows():

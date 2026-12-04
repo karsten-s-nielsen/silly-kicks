@@ -32,7 +32,7 @@ import numpy.typing as npt
 import pandas as pd
 
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
-from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
+from silly_kicks.spadl._goals import SHOOTOUT_PERIOD, goal_mask
 
 #: The fit population: the men's senior releases of the pinned sb_open snapshot (competition gender male, not
 #: youth; generated from the snapshot's competitions.json). The World Cup 2022 is among them and is held out by
@@ -323,7 +323,7 @@ def shot_rows(actions: pd.DataFrame, events: list[dict], *, match_id: str, group
             "original_event_id": shots["original_event_id"].astype(str).to_numpy(),
             "group": group,
             "kind": np.where(period == SHOOTOUT_PERIOD, "shootout", np.where(penalty, "penalty", "open")),
-            "goal": (shots["result_id"] == spadlconfig.result_id["success"]).to_numpy().astype(np.int8),
+            "goal": goal_mask(shots).to_numpy().astype(np.int8),  # the library goal rule (ADR-138)
         }
     )
     for c in XG_CONTEXT_FEATURES:

@@ -17,8 +17,10 @@ import pytest
 from scripts._train_guard import sklearn_supports_training
 from scripts.publish_ghost_outfield import main as publish_main
 from scripts.train_ghost_outfield import (
+    _acceptance,
     _actions_for,
     _home_team_for,
+    _shipped_metrics,
     _subsample_frames,
     extract_match,
     extraction_inputs,
@@ -49,6 +51,16 @@ def _write_tiny_corpus(data_dir, n_games: int = 4):
 # --------------------------------------------------------------------------- #
 # Component-level (non-slow)
 # --------------------------------------------------------------------------- #
+
+
+def test_acceptance_bounds_hold_from_both_sides():
+    ref = {"cv_mae": 6.0, "cv_mae_by_provider": {"skillcorner": 5.0}}  # a provider has its own reference
+    ok = {"overall_mae_within_5pct": True, "per_provider_mae_within_5pct": True}
+    assert _acceptance(6.29, {"skillcorner": 5.24}, ref) == ok
+    assert _acceptance(6.31, {"skillcorner": 5.26}, ref) == dict.fromkeys(ok, False)
+    assert _acceptance(6.29, {"skillcorner": 5.26}, ref) == dict(ok, per_provider_mae_within_5pct=False)
+    assert not any(_acceptance(6.0, by, ref)["per_provider_mae_within_5pct"] for by in ({}, {"sportec": 1.0}))
+    assert all(_shipped_metrics(v)["cv_mae"] > 0 for v in ("default", "position_only"))  # each variant ships one
 
 
 def test_variant_arg_choices_and_feature_set_mapping():
@@ -187,22 +199,26 @@ def test_actions_and_home_resolve_tc3_cache_layout(tmp_path):
     not sklearn_supports_training(),
     reason="bundled-weights fit needs scikit-learn in [1.9, 2)",
 )
-def test_train_ghost_outfield_main_smoke(tmp_path):
+@pytest.mark.parametrize("variant", ["default", "position_only"])
+def test_train_ghost_outfield_main_smoke(tmp_path, monkeypatch, variant):
     """The whole stage pipeline on a staged flat toy corpus (ADR-128): a loadable bundle whose metrics carry
     the per-provider and per-possession CV, and the dirty-tree fact of the run's provenance."""
+    import scripts.train_ghost_outfield as trainer
     from scripts._toy_corpora import build_outfield_corpus
-    from scripts.train_ghost_outfield import PIPELINE
     from silly_kicks.tracking import GhostOutfieldModel
     from tests.scripts._stage_harness import export, run_in_process
 
+    r = {"default": 0.0, "position_only": float("inf")}  # the overall bound passes on position_only only
+    monkeypatch.setattr(trainer, "_shipped_metrics", lambda v: {"cv_mae": r[v], "cv_mae_by_provider": {}})
     build_outfield_corpus(tmp_path / "data" / "toyof", n_games=4, heavy_frames=25)
-    args = ["--dataset", "toyof", "--variant", "default", "--n-estimators", "20", "--max-depth", "3", "--cv-folds", "2"]
+    args = ["--dataset", "toyof", "--variant", variant, "--n-estimators", "20", "--max-depth", "3", "--cv-folds", "2"]
     dirty = {"commit": "testcommit", "tree_state": "dirty", "dirty": True, "code_identity": "dirty-test"}
-    ctx = run_in_process(PIPELINE, args, store=tmp_path / "store", data_root=tmp_path / "data", prov=dirty)
+    ctx = run_in_process(trainer.PIPELINE, args, store=tmp_path / "store", data_root=tmp_path / "data", prov=dirty)
     out = export(ctx, tmp_path / "out")
     GhostOutfieldModel.load(out)  # guards pass
     m = json.loads((out / "metrics.json").read_text())
     assert "cv_mae" in m and "coherence" in m
+    assert m["acceptance"]["overall_mae_within_5pct"] is (variant == "position_only")  # refit mode certifies by it
     # Per-provider MAE (spec §6): both toy providers appear as keys (the real tc3 int / str id mix).
     assert set(m["cv_mae_by_provider"]) == {"gradientsports", "skillcorner"}
     # Possession-conditioned (Option 2): both regimes reported, so the rest-defense (in-possession)

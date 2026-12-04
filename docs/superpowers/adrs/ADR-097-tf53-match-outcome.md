@@ -72,3 +72,9 @@ simplex + `xpoints = 3·p_win + p_draw` + `expected_goals`.
 
 Dixon & Coles (1997), "Modelling Association Football Scores"; the Poisson-binomial goal model;
 Sumpter, Soccermatics (module 3) / the Twelve match report. Recorded in `NOTICE` (ADR-005).
+
+## Amendment (PR-S216, refactor cycle 6) — the refit's acceptance gates
+
+The dependence refit writes `acceptance` (`rho_inside_bounds`, `fit_reaches_the_likelihood_optimum`) and its detail
+(the fresh, rho-zero and out-of-fold likelihoods) beside rho in `metrics.json`; `adopt` certifies a refit by the gates.
+A local cycle-6 run measured both gates true on the open-data corpus.
