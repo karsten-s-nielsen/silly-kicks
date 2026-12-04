@@ -600,3 +600,19 @@ commit 1 on the feature branch -> the DGX gate against that exact commit -> noth
 D16's "optional `numba` kernels" now reads "numba kernels by default": numba is a core dependency (ADR-076
 amendment), `coordination._kernels._numba.use_numba()` delegates to `silly_kicks._numba_dispatch`, the numpy
 references run only under `SILLY_KICKS_COORDINATION_FORCE_NUMPY=1`, and a missing numba raises.
+
+## Amendment (4.151.0, the floor cycle; owner ruling 2026-12-03)
+
+D1's one quantile definition, `weighted_quantile`, runs numpy 2's weighted `inverted_cdf` steps itself (numpy 1.26,
+the declared floor, has no `weights=`), with a STABLE sort: the result depends on the input and its row order alone,
+on every machine and numpy version. It equals `np.quantile(..., weights=)` (numpy >= 2.4) where no tie meets the
+quantile; at a tie numpy's default sort gave different results by machine. D1's `input_contract()` declares the
+definition (`quantile`), and pass A sorts each player's frames stably (`kind="mergesort"`, as the noise floor does).
+The committed `derivation.json` and the files that stamp its sha256 stay the record of their run (`fe449af8`, numpy's
+default sort) until the tracking re-stage and refit cycle derives them again.
+
+D1 computes with the R4 interim base: every pass reads its params through `_interim_params`, which pins
+`INTERIM_BASE`, and pass B hands them to its helper `boundary_f1_by_gap`. `CoordinationParams()` holds Tier B, D1's
+own adopted output, so no D1 pass or helper reads it ("pass-B runs on default params" above means this base). The
+contract's `params_defaults` declare the base: an adoption of D1's output moves no digest; a change of another
+default, of `INTERIM_BASE` or of the quantile definition does.

@@ -47,19 +47,23 @@ numba (`NUMBA_CACHE_DIR` + `actions/cache`) + pip caching are prioritized there.
 wall-clock `assert ms < budget` perf tests — performance regressions are guarded by **deterministic
 structural guards** (call-count spies; `tests/_perf_structural.py` + the `*_perf_budget.py` files).
 
-**CI's pandas-major span is DECLARED, not inherited (ADR-057).** The matrix is OS × Python with no
-pandas axis, yet it spans both majors: `pyproject.toml` pins `pandas>=2.1.1,!=3.0.4` with **no upper
-bound** and pandas 3 requires Python ≥3.11, so pip resolves the newest compatible pandas per
-interpreter — measured, `ubuntu-3.10` → **2.3.3** and the other three legs → **3.0.5**. That coverage
-was real but ACCIDENTAL, and could have vanished with no diff and no signal (this repo has one
+**CI's pandas-major span is DECLARED, not inherited (ADR-057).** Since 4.151.0 two legs run a declared
+pandas-2 set (the owner's rulings of 2026-12-03): `ubuntu-3.10` pins the floor, exactly pandas 2.3.3 and
+numpy 1.26.4, the lakehouse's versions; `ubuntu-3.12.14` installs `uv.lock` with `uv sync --locked`, the lock
+and extras of the training jobs (`scripts/hf_jobs/launch.py` installs with `--frozen` behind the preflight's
+`uv lock --check`), so it runs their set, and a stale lock fails the leg. The 3.12 legs float:
+`pyproject.toml` pins `pandas>=2.3.3,!=3.0.4` with **no upper bound**, so they resolve pandas 3. Python 3.11
+stays declared in `pyproject.toml` and no leg runs it. Before 4.151.0 the span was
+ACCIDENTAL (pip's per-interpreter resolve), and could have vanished with no diff and no signal (this repo has one
 measured instance of that class: DAS going silently all-NaN on pandas 3). It is now asserted by a
 PAIR, because a test running in one leg cannot observe another: `tests/test_ci_pandas_span_wired.py`
-pins that the **resolved leg set** still straddles the 3.11 boundary — parsing os × python-version
+pins that the **resolved leg set** still spans both majors (the floor and lock legs by declaration, the floating
+legs by the 3.11 boundary) — parsing os × python-version
 **minus `exclude` plus `include`**, never the axis, since `exclude` is the pruning mechanism already
 in use and excluding a leg collapses the span while leaving its version in the axis — and a
 `pandas-span` job (`needs: test`) asserts the union of each leg's recorded major covers both. Assert
-the SPAN, never specific versions: pinning "3.10 → 2.3.3" fails on every routine bump and trains a
-reader to edit the expectation without thinking. **A `.to_numpy()` result you intend to MUTATE needs
+the SPAN on the floating legs, never their versions. The floor pins are the ruled exception: a test holds
+them, and the lock leg's pandas major; `uv.lock` itself is the training set, written once. **A `.to_numpy()` result you intend to MUTATE needs
 `copy=True`** — under pandas 3's copy-on-write it is a READ-ONLY view when no dtype conversion is
 required, so `arr[mask] = x` raises `ValueError: assignment destination is read-only`; pandas 2
 returned a writable array, which means a full local suite on the 3.10 leg passes and sees nothing

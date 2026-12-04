@@ -100,3 +100,15 @@ that hazard is why the pair exists rather than the single guard.
 - Both wiring assertions observed RED (`needs: test` removed; artifact name made non-per-leg, which
   would collide every leg onto one artifact and read as a lost span).
 - `ci.yml` restored byte-identical after every mutation run.
+
+## Amendment (4.151.0, the floor cycle): two declared sets
+
+The owner ruled the declared floor to the lakehouse's versions (pandas 2.3.3, numpy 1.26.4, Python 3.10) and a
+pandas-2 leg at the training jobs' set (ruling A, 2026-12-03). The 3.10 leg pins the floor through a matrix
+`include`; the `3.12.14` leg (the training image's Python) installs `uv.lock` with `uv sync --locked`, the
+lock that `scripts/hf_jobs/launch.py` installs, so no second list of pins exists and a stale lock fails the leg
+(the owner's ruling of 2026-12-03). `tests/test_ci_pandas_span_wired.py` holds the floor pins (`FLOOR_PINS`),
+exact on purpose, and the lock leg's contract: the image's Python, the locked install with the floating legs'
+extras, and pandas major 2 in every pandas entry of the lock. The floating
+3.12 legs keep the span rule above: at least two majors, never their versions. Python 3.11 stays declared and no
+leg runs it.

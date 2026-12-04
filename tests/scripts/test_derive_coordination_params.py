@@ -6,6 +6,8 @@ exercised by the driver integration tests (added with the driver itself); this f
 
 from __future__ import annotations
 
+import hashlib
+import random
 import sys
 from pathlib import Path
 
@@ -88,6 +90,53 @@ def test_weighted_quantile_weights_shift_the_result():
     v = np.array([0.0, 1.0])
     assert d.weighted_quantile(v, 0.5, np.array([9.0, 1.0])) == 0.0  # mass on 0.0
     assert d.weighted_quantile(v, 0.5, np.array([1.0, 9.0])) == 1.0  # mass on 1.0
+
+
+def _outcome(f, *args, **kwargs):
+    try:
+        return repr(float(f(*args, **kwargs)))
+    except ValueError:
+        return "ValueError"
+
+
+def test_weighted_quantile_is_numpy2_inverted_cdf_with_a_stable_sort():
+    # numpy 2's weighted inverted_cdf steps with a stable sort, on every leg: these values (a float32 q included), its
+    # NaN, its errors, and tied values in their row order (the sign of a zero shows it). 3,000 seeded cases (NaN values,
+    # all-zero weights, ties with the fractional 1/u weights of unit_weights) give ONE digest on every leg; where
+    # numpy >= 2.4 is installed, each case without a tie equals np.quantile(weights=) itself. The inputs come from
+    # random.random() alone, the one stream Python keeps across versions, so no library release changes them.
+    v, w = np.array([3.0, 1.0, 2.0, 4.0, 2.0]), np.array([0.0, 1.0, 1.0, 2.0, 0.5])
+    assert [d.weighted_quantile(v, q, w) for q in (0.0, 0.2, 0.5, 0.6, 1.0)] == [1.0, 1.0, 2.0, 4.0, 4.0]
+    assert d.weighted_quantile(np.array([1.0, 2.0]), 0.0, np.array([0.0, 1.0])) == 2.0
+    assert np.isnan(d.weighted_quantile(np.array([1.0, np.nan, 3.0]), 0.5, np.ones(3)))
+    assert d.weighted_quantile(np.array([0.2, 0.3]), np.float32(0.4), np.array([0.4000000001, 0.5999999999])) == 0.2
+    zeros = [d.weighted_quantile(np.array(z), 0.5, np.ones(2)) for z in ([0.0, -0.0], [-0.0, 0.0])]
+    assert [str(z) for z in zeros] == ["0.0", "-0.0"]  # tied values keep their row order
+    for bad, q in (
+        (np.zeros(3), 0.5),
+        (np.array([1.0, np.nan, 1.0]), 0.5),
+        (np.array([1.0, -1.0, 1.0]), 0.5),
+        (np.ones(3), 1.2),
+    ):
+        assert _outcome(d.weighted_quantile, np.array([1.0, 2.0, 3.0]), q, bad) == "ValueError"
+    numpy2 = np.lib.NumpyVersion(np.__version__) >= "2.4.0"  # numpy 2.4 added the check of all-zero weights
+    rnd, digest = random.Random(0).random, hashlib.sha256()  # noqa: S311 -- seeded test inputs, not a secret
+    for i in range(3000):
+        n = 1 + int(rnd() * 39)
+        v = np.array([int(rnd() * 6) * 0.5 if i % 3 == 0 else round(rnd() * 4 - 2, 1) for _ in range(n)])
+        w = (
+            np.zeros(n)
+            if i % 7 == 0
+            else np.array([1 / (1 + int(rnd() * 5)) if i % 2 else int(rnd() * 8) / 7 for _ in range(n)])
+        )
+        if i % 5 == 0:
+            v[int(rnd() * n)] = np.nan
+        q = (0.05, 0.5, 0.95)[int(rnd() * 3)]
+        got = _outcome(d.weighted_quantile, v, q, w)
+        digest.update(got.encode())
+        if numpy2 and np.unique(v).size == n:
+            assert got == _outcome(np.quantile, v, q, weights=w, method="inverted_cdf"), (v, w, q)
+    assert digest.hexdigest() == "4f8a7afcd1fec57647993b25df603f85b70c50e52bc0095c66ab49925051aee3"
 
 
 def test_unit_weights_sum_to_one_and_each_match_sums_to_its_share():
@@ -271,6 +320,37 @@ def test_input_contract_declares_driver_and_digest():
     assert ic["driver"] == "derive_coordination_params"
     assert isinstance(ic["digest"], str) and len(ic["digest"]) == 64
     assert ic["geometry_version"] == d.GEOMETRY_VERSION
+    assert ic["quantile"] == "weighted inverted_cdf, stable sort"  # a change of the definition marks the artifact
+
+
+def test_d1_computes_from_the_interim_base_and_an_adoption_moves_no_digest(monkeypatch):
+    # D1 derives Tier B, so it computes from the pinned R4 interim base, never from CoordinationParams(), which holds
+    # Tier B once D1's own output is adopted. An adoption therefore moves no input-contract digest; a true input does.
+    import ast
+    import dataclasses
+    import inspect
+
+    from scripts import _coordination_params_codegen as cg
+    from silly_kicks.coordination import _provider_params_generated as generated
+
+    def reads(obj) -> int:  # calls whose callee names CoordinationParams, CoordinationParams.for_provider(...) too
+        tree = ast.parse(inspect.getsource(obj))
+        return sum(isinstance(n, ast.Call) and "CoordinationParams" in ast.unparse(n.func) for n in ast.walk(tree))
+
+    assert reads(d) == 1  # only _interim_params builds params: no D1 pass reads Tier B
+    assert reads(d.boundary_f1_by_gap) == 0  # D1's pass-B helper takes pass B's params
+    assert set(generated.BASE_COORDINATION_PARAMS) == set(cg.INTERIM_BASE)  # an adoption writes only the pinned keys
+    base, digest = d._interim_params(), d.input_contract()["digest"]
+    assert {k: getattr(base, k) for k in cg.INTERIM_BASE} == dict(cg.INTERIM_BASE)
+    real = d.CoordinationParams
+    adopted = {k: cg.apply_move(k, getattr(real(), k), multiplier=1.1, offset=0.01) for k in cg.INTERIM_BASE}
+    monkeypatch.setattr(d, "CoordinationParams", lambda: dataclasses.replace(real(), **adopted))
+    assert d.input_contract()["digest"] == digest  # an adoption that moves every Tier-B value
+    monkeypatch.setattr(d, "CoordinationParams", lambda: dataclasses.replace(real(), butterworth_order=4))
+    assert d.input_contract()["digest"] != digest  # a default outside the base: a true input
+    monkeypatch.setattr(d, "CoordinationParams", real)
+    monkeypatch.setattr(d, "INTERIM_BASE", {**cg.INTERIM_BASE, "possession_gap_s": 2.5})
+    assert d.input_contract()["digest"] != digest  # the interim base itself: a true input
 
 
 # ============================================================================ driver passes / reduce (integration)
@@ -349,6 +429,21 @@ def test_pass_a_refuses_discarded_visibility():
     loaded = SimpleNamespace(provider="skillcorner", match_id="x", frames=frames, actions=None)
     with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
         d.pass_a_match(loaded)
+
+
+def test_pass_a_keeps_the_row_order_of_one_time_stamp(monkeypatch):
+    # Owner ruling 2026-12-03: a run's samples follow the input and its row order alone. Two frames of one player at one
+    # time stamp keep their row order (a stable sort, as the noise floor's sort); the default sort reversed about half
+    # of 600 such pairs, a count that depended on the machine.
+    frames = make_coordination_match(seconds=60.0, provider="sportec")
+    one = frames[frames["player_id"] == frames.loc[~frames["is_ball"], "player_id"].iloc[0]]
+    copy = one.assign(x=one["x"] + 0.25)
+    seen: list[np.ndarray] = []
+    real = d.residual_cutoff_for_run
+    monkeypatch.setattr(d, "residual_cutoff_for_run", lambda v, hz: (seen.append(np.array(v)), real(v, hz))[1])
+    d.pass_a_match(make_loaded("sportec", "m1", frames=pd.concat([one, copy], ignore_index=True)))
+    assert len(seen) == 2  # one run per axis
+    assert np.array_equal(seen[0], np.column_stack([one["x"], copy["x"]]).ravel())  # each row, then its copy
 
 
 # --------------------------------------------------------------------------- reduce: pooling + codegen round-trip

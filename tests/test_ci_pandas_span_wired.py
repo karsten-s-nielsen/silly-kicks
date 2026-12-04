@@ -1,11 +1,11 @@
 """Structural guard: CI's leg set must still span both pandas majors.
 
-``pyproject.toml`` pins ``pandas>=2.1.1,!=3.0.4`` with NO upper bound, so pip resolves the newest
-compatible pandas per interpreter -- and pandas 3 requires Python >= 3.11 (verified against the
-PyPI index: 3.0.5 declares ``requires_python >=3.11``, 2.3.3 declares ``>=3.9``). Measured on CI run
-31316804815: ubuntu-3.10 -> pandas 2.3.3, every other leg -> 3.0.5.
+**Since 4.151.0 (ADR-057 amended, the owner's rulings of 2026-12-03) two legs run pandas 2 by declaration:** the
+3.10 leg pins the floor (``FLOOR_PINS``) and the ``lock`` leg installs ``uv.lock`` as the training jobs do. The
+floating legs resolve pandas 3: ``pyproject.toml`` pins ``pandas>=2.3.3,!=3.0.4`` with NO upper bound, and pandas
+3 requires Python >= 3.11.
 
-That differential coverage is REAL but was ACCIDENTAL -- nothing declared it, so it could vanish
+Before 4.151.0 that differential coverage was ACCIDENTAL -- nothing declared it, so it could vanish
 with no diff and no signal. This guard declares it. The repo already has one measured instance of a
 silent pandas-3 behaviour change (DAS going all-NaN), which is the class this coverage exists to
 expose.
@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import itertools
 import pathlib
+import re
 
 import yaml
 
@@ -61,14 +62,67 @@ def _matrix() -> dict:
     return yaml.safe_load(_CI.read_text(encoding="utf-8"))["jobs"]["test"]["strategy"]["matrix"]
 
 
+#: The floor the owner ruled (ADR-057 amended): exact on purpose, so that a change of these pins is a red test.
+FLOOR_PINS = {"pandas": "2.3.3", "numpy": "1.26.4"}
+
+
+def _pins(text: str) -> dict[str, str]:
+    return dict(re.findall(r'"([A-Za-z0-9_.-]+)==([^"]+)"', text))
+
+
+def _steps() -> list[dict]:
+    return yaml.safe_load(_CI.read_text(encoding="utf-8"))["jobs"]["test"]["steps"]
+
+
+def _lock_pandas_major() -> int:
+    """The one pandas major of every pandas entry in uv.lock (the training jobs install it by ``uv sync --frozen``)."""
+    from scripts._toml import load_toml
+
+    majors = {int(p["version"].split(".")[0]) for p in load_toml(_REPO / "uv.lock")["package"] if p["name"] == "pandas"}
+    assert len(majors) == 1, f"uv.lock locks pandas majors {sorted(majors)}"
+    return majors.pop()
+
+
+def test_the_floor_leg_pins_the_declared_floor() -> None:
+    floor = [leg for leg in resolved_legs(_matrix()) if "floor" in leg]
+    assert [(leg["os"], leg["python-version"]) for leg in floor] == [("ubuntu-latest", "3.10")]
+    assert _pins(floor[0]["floor"]) == FLOOR_PINS
+    assert all(set(inc) <= {"python-version", "floor", "lock"} for inc in _matrix().get("include", [])), "a leg key"
+    assert any("${{ matrix.floor }}" in str(s.get("run", "")) for s in _steps()), "the floor pins reach no install"
+
+
+def test_the_lock_leg_installs_the_training_set() -> None:
+    launch = (_REPO / "scripts" / "hf_jobs" / "launch.py").read_text(encoding="utf-8")
+    image = re.search(r"python:(\d+\.\d+\.\d+)-", launch)
+    assert image, "launch.py's IMAGE names no Python version"
+    py = image.group(1)
+    lock = [(leg["os"], leg["python-version"]) for leg in resolved_legs(_matrix()) if leg.get("lock")]
+    assert lock == [("ubuntu-latest", py)], f"the lock leg {lock} is not the training Python {py}"
+    sync = [str(s["run"]) for s in _steps() if "uv sync --locked" in str(s.get("run", ""))]
+    free = next(str(s["run"]) for s in _steps() if "uv pip install -e" in str(s.get("run", "")))
+    found = re.search(r"\[([\w,]+)\]", free)
+    assert found, free
+    extras = set(found.group(1).split(","))
+    assert len(sync) == 1 and set(re.findall(r"--extra (\w+)", sync[0])) == extras, (sync, extras)
+    assert _lock_pandas_major() == 2, "uv.lock no longer locks pandas 2 for the training jobs (ruling A)"
+
+
+def _pandas_major(leg: dict) -> int:
+    if "floor" in leg:
+        return int(_pins(leg["floor"])["pandas"].split(".")[0])
+    if leg.get("lock"):
+        return _lock_pandas_major()
+    return 3 if _pyver(leg) >= _PANDAS3_MIN_PY else 2
+
+
 def test_ci_leg_set_spans_both_pandas_majors() -> None:
     legs = resolved_legs(_matrix())
-    below = [leg for leg in legs if _pyver(leg) < _PANDAS3_MIN_PY]
-    at_or_above = [leg for leg in legs if _pyver(leg) >= _PANDAS3_MIN_PY]
+    below = [leg for leg in legs if _pandas_major(leg) == 2]
+    at_or_above = [leg for leg in legs if _pandas_major(leg) == 3]
 
     assert below and at_or_above, (
-        f"CI's resolved leg set no longer straddles Python "
-        f"{_PANDAS3_MIN_PY[0]}.{_PANDAS3_MIN_PY[1]}, so every leg resolves the SAME pandas major "
+        f"CI's resolved leg set no longer spans both pandas majors (the floor and lock legs by declaration, the "
+        f"floating legs above Python {_PANDAS3_MIN_PY[0]}.{_PANDAS3_MIN_PY[1]}), so every leg resolves ONE major "
         f"and the differential coverage this repo relies on is gone. "
         f"legs={[(leg['os'], leg['python-version']) for leg in legs]}. "
         f"ASSUMPTION: pandas 3 requires Python >= {_PANDAS3_MIN_PY[0]}.{_PANDAS3_MIN_PY[1]}. If "

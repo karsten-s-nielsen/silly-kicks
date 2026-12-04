@@ -56,14 +56,17 @@ def _frame_possession_ids(frames: pd.DataFrame, windows: pd.DataFrame) -> pd.Ser
     return pd.Series(ids)
 
 
-def boundary_f1_by_gap(frames: pd.DataFrame, actions: pd.DataFrame, gaps_s: Sequence[float]) -> dict[float, float]:
+def boundary_f1_by_gap(
+    frames: pd.DataFrame, actions: pd.DataFrame, gaps_s: Sequence[float], *, params: CoordinationParams
+) -> dict[float, float]:
     """Boundary F1 of frames-only possession spells vs event possessions, per candidate gap (spec 8.2, TF-52 idiom).
 
     Event possessions (``possession_windows_from_actions``) are the ground truth. For each ``g`` in ``gaps_s``,
     frames-only spells are rebuilt with ``possession_gap_s = g``; both segmentations are mapped to a per-frame
     possession id over one shared frame order, and ``boundary_metrics`` scores where their boundaries agree. The
     gap maximising this F1 is the derived ``possession_gap_s``
-    (:func:`derive_coordination_params.possession_gap_argmax` breaks ties toward the smaller gap).
+    (:func:`derive_coordination_params.possession_gap_argmax` breaks ties toward the smaller gap). ``params`` is the
+    caller's base (D1 pass B hands its own: the interim base), never ``CoordinationParams()`` (Tier B).
     """
     from silly_kicks.tracking import infer_ball_carrier
 
@@ -72,11 +75,10 @@ def boundary_f1_by_gap(frames: pd.DataFrame, actions: pd.DataFrame, gaps_s: Sequ
     # pass-b) per candidate gap. possession_windows_from_frames(carrier=...) skips the re-inference.
     carrier = infer_ball_carrier(frames)
     event_ids = _frame_possession_ids(frames, possession_windows_from_actions(actions, frames))
-    base = CoordinationParams()
     out: dict[float, float] = {}
     for g in gaps_s:
         windows = possession_windows_from_frames(
-            frames, carrier=carrier, params=dataclasses.replace(base, possession_gap_s=float(g))
+            frames, carrier=carrier, params=dataclasses.replace(params, possession_gap_s=float(g))
         )
         heuristic = _frame_possession_ids(frames, windows)
         out[float(g)] = float(boundary_metrics(heuristic=heuristic, native=event_ids)["f1"])
