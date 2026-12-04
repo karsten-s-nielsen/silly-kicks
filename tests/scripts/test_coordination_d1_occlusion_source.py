@@ -79,26 +79,42 @@ def _dumps(d: dict) -> str:
     return json.dumps(d, indent=2, default=str)
 
 
+#: A fixed witness for the mutation test, not a part of D1's contract. `bootstrap_draws` seeds from the input-contract
+#: digest, so without a pin every change of D1's contract draws new resamples. "A declared read matters" claims that
+#: one input exists for which the output changes, and one fixed seed proves it. On a seed that moves, the 12 draws can
+#: give the same SE by chance: the 4.151.0 merge moved the digest to ccae0773, which hides the drop of match_order's
+#: occ_err rows. Measured 2026-12-04: that drop shows on this digest (14f281e9's) and on 7 of 8 other digests.
+_WITNESS_DIGEST = "d882e0abc49030f1b8e3fe626b426c31d25a941c5aae521d55c87d88553f6acd"
+
+
 @pytest.fixture(scope="module")
 def derivations():
     from tests.oracles._reference import coordination_d1_reducers as ref
+
+    real = live.input_contract()
+
+    def witness() -> dict:
+        return {**real, "digest": _WITNESS_DIGEST}
 
     units = _units()
     occ_df = concat_categorical([_round_trip(units[k]) for k in sorted(units)])
     a, b = _passes_a_b()
     kw = {"n_boot": 12, "occlusion_width_m": 40.0, "occlusion_n_calibrated": 3}
-    with pytest.MonkeyPatch.context() as mp:  # main's numpy quantile, for the old side only (spec section 6)
-        mp.setattr(live, "weighted_quantile", ref.weighted_quantile)
-        main = ref.build_derivation(a, b, occ_df, _CLEAN, **kw)
-    frame = live.build_derivation(a, b, occ_df, _CLEAN, **kw)
-    blobs = cp.unit_blobs({k: _round_trip(cp.blob_unit(f)) for k, f in units.items()})
+    with pytest.MonkeyPatch.context() as pin:  # the witness seed on both sides, for the module's whole run
+        pin.setattr(live, "input_contract", witness)
+        pin.setattr(ref, "input_contract", witness)
+        with pytest.MonkeyPatch.context() as mp:  # main's numpy quantile, for the old side only (spec section 6)
+            mp.setattr(live, "weighted_quantile", ref.weighted_quantile)
+            main = ref.build_derivation(a, b, occ_df, _CLEAN, **kw)
+        frame = live.build_derivation(a, b, occ_df, _CLEAN, **kw)
+        blobs = cp.unit_blobs({k: _round_trip(cp.blob_unit(f)) for k, f in units.items()})
 
-    def streamed():  # the pipeline's path: the reduce's buckets, then the source over the blobs (reads PROJECTIONS)
-        rows, columns = cp.PROJECTIONS["d1_occlusion"]["constructs"]
-        buckets = cp.construct_buckets(blobs, n=4, columns=columns, rows=rows)
-        return live.build_derivation(a, b, live.OcclusionSource.from_blobs(blobs, buckets), _CLEAN, **kw)
+        def streamed():  # the pipeline's path: the reduce's buckets, then the source over the blobs (reads PROJECTIONS)
+            rows, columns = cp.PROJECTIONS["d1_occlusion"]["constructs"]
+            buckets = cp.construct_buckets(blobs, n=4, columns=columns, rows=rows)
+            return live.build_derivation(a, b, live.OcclusionSource.from_blobs(blobs, buckets), _CLEAN, **kw)
 
-    return SimpleNamespace(main=main, frame=frame, streamed=streamed(), run=streamed)
+        yield SimpleNamespace(main=main, frame=frame, streamed=streamed(), run=streamed)
 
 
 def test_the_fixture_runs_every_occlusion_path(derivations):
