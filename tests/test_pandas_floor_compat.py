@@ -1,18 +1,11 @@
-"""The library holds at its declared pandas floor, pandas 2.1.1 (``pandas>=2.1.1``, ``numpy>=1.26.0``).
+"""Two id reads that a pandas below 2.2 broke, held as behaviour on every leg (the floor leg runs pandas 2.3.3).
 
-Two pandas changes after the floor carry these tests. Each library test is red on pandas 2.1.1 at the code before
-the repair, and green on pandas 2.1.1 and on a later pandas:
+- A READ-ONLY object id array (``PitchControlSurface`` keeps its id arrays read-only) goes through every
+  ``silly_kicks.id_compat`` compare, and the caller's array stays read-only.
+- A nullable id column holding ``<NA>`` gives the same result as the same column as float64 holding NaN (the id
+  reads go through ``id_compat._raw_ids``, ADR-019). The oracle of each such test is that float64 call.
 
-- pandas before 2.2.1 compares an object-dtype ``Series`` with a scalar through a routine that needs a WRITEABLE
-  buffer. ``PitchControlSurface`` keeps its id arrays read-only, so an id lookup raised "buffer source array is
-  read-only". ``silly_kicks.id_compat`` copies such an input on those versions only.
-- pandas before 2.2 gives ``.to_numpy()`` of a nullable column holding ``<NA>`` as an object array of ``pd.NA``. A
-  compare on it gives ``pd.NA``, and a ``&`` or ``.any()`` on that raises "boolean value of NA is ambiguous".
-  The id reads go through ``id_compat._raw_ids`` (ADR-019).
-
-The oracle of each library test is the same call with the id column as float64 holding NaN: the pandas 2.2 meaning
-of the nullable read, on every pandas.
-"""
+The 2.1.1 floor and its version gate left with the floor cycle (4.151.0, ADR-057 amended)."""
 
 from __future__ import annotations
 
@@ -20,7 +13,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks._pandas_compat import PANDAS_COMPARES_READ_ONLY_OBJECT
 from silly_kicks.id_compat import canonical_id_series, ids_differ, ids_equal, ids_isin, ids_match
 
 
@@ -31,16 +23,6 @@ def _read_only(values: list[object]) -> np.ndarray:
 
 
 # --------------------------------------------------------------------------- the read-only object compare
-
-
-def test_the_read_only_gate_matches_the_running_pandas():
-    try:
-        _ = pd.Series(_read_only(["11", "22"])) == "11"
-        compares = True
-    except ValueError as err:
-        assert "read-only" in str(err)
-        compares = False
-    assert compares is PANDAS_COMPARES_READ_ONLY_OBJECT
 
 
 @pytest.mark.parametrize(
@@ -207,19 +189,3 @@ def test_add_pre_shot_gk_context_with_a_nullable_id_holding_na(module, rows, col
     got, want = fn(nullable)[_GK_OUT], fn(oracle)[_GK_OUT]
     pd.testing.assert_frame_equal(got.reset_index(drop=True), want.reset_index(drop=True))
     assert bool(want["gk_was_engaged"].any())  # non-vacuity: the window held the keeper
-
-
-@pytest.mark.parametrize("compares_read_only", [True, False], ids=["no-copy branch", "copy branch"])
-def test_id_compat_entries_give_the_same_answers_on_both_branches(monkeypatch, compares_read_only):
-    # both branches of the floor gate give the same answers: the copy branch (pandas 2.1.1) changes no value, and the
-    # no-copy branch passes the array through untouched
-    from silly_kicks import _pandas_compat
-
-    if compares_read_only and not _pandas_compat.PANDAS_COMPARES_READ_ONLY_OBJECT:
-        pytest.skip("before pandas 2.2.1 the no-copy branch raises by design; the floor takes the copy branch")
-    monkeypatch.setattr(_pandas_compat, "PANDAS_COMPARES_READ_ONLY_OBJECT", compares_read_only)
-    ids, other = _read_only(["7", "8", "7"]), _read_only(["7", "9", "7"])
-    assert ids_match(ids, "7").tolist() == [True, False, True]
-    assert ids_equal(pd.Series(ids), pd.Series(other)).tolist() == [True, False, True]
-    assert ids_isin(ids, ["8"]).tolist() == [False, True, False]
-    assert not ids.flags.writeable

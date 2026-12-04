@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > number and the "last release without this change" texts are set at the end of the cycle (ADR-079; owner,
 > 2026-11-30); until then the library texts name 4.145.0, the release before this cycle's first merge of `main`.
 
+### Changed (the merge of `main` 4.151.0, owner rulings 2026-12-04)
+
+- **D1 takes `main`'s form**: `weighted_quantile` and the interim base (`_interim_params` pins `INTERIM_BASE`) in the
+  branch's stage form; the pass-B default cutoff reads the interim base too. The D1 golden is made again.
+- **One pandas floor**: the cycle's `pandas-floor` job (pandas 2.1.1), its guard and `silly_kicks._pandas_compat` (its
+  one gate is always true from pandas 2.2.1) left; `id_compat` takes `main`'s form. The lock leg installs statsbombpy
+  through `--group hfjobs` (owner ruling 142).
+- **The red nodes of the 4.150.0 merge, repaired** (measured causes in the handoff of 2026-12-04):
+  - the h15 and win-probability oracle references take `main` 6771c1d1's change of the same functions;
+  - the 4 pipeline goldens (gkdv arm values, TF-19 responsiveness, TF-60 layer 3, xs probe) are made again: the merged
+    library refuses the old ghost artifact (`match_context_revision`), so their stored outputs came from a model it
+    no longer serves;
+  - `acc_zero`'s phase leg left with the order-only filter (owner); its record of the earlier run stays;
+  - the FOV gate's exemptions of `xshot_occurrence` and `xcross_attempt` left with sb360-fixture-4: `main`'s fixture-3
+    and its `shot_pressed` variant stand; the evidence of ruling 137 goes to the refit cycle (`TODO.md`);
+  - `.test_durations` is the union of both sides; the e2e module `test_loader_pining_skillcorner_e2e.py` joins the
+    data-test campaign; the WorldCup fixture reader gives the store's `object` text dtype on pandas 3; the xG parity
+    test's witness is two units of one job running at once; `AGENTS.md` is under its ceiling again.
+
 ### Added (the action-time repair; ADR-135)
 
 - **`time_source`, a new SPADL column** (`object`, never missing): `"event"`, `"tracking"`, `"elastic"`, `"kick"`,
@@ -106,22 +125,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raises on `.to_numpy(dtype=float)`. `tracking._kernels.resolve_frame_ids_by_position` read the linked `frame_id`
   that way, so `add_das`, `add_obso`, `add_packing`, `add_pausa`, `add_pitch_control`, `add_space_creation`,
   `add_structural_pass` and `add_off_ball_run_values` raised on the floor; it now reads with `na_value=np.nan` (no
-  change on later pandas). CI gains a `pandas-floor` job (the matrix selection, sharded), pinned by
-  `tests/test_ci_pandas_floor_wired.py`, with three pins: `pandas==2.1.1` (the floor), `numpy<2` (pandas 2.1 wheels
-  predate numpy 2) and `pyarrow<26` (pyarrow 26 requires numpy 2).
-- **Each further floor failure is repaired with a test that is red on pandas 2.1.1**
-  (`tests/test_pandas_floor_compat.py`); none changes a value or a dtype on pandas 2.2.1 or later.
-  - New private module `silly_kicks._pandas_compat`: `PANDAS_COMPARES_READ_ONLY_OBJECT` (pandas 2.2.1 is the first
-    release whose object-dtype `Series == scalar` accepts a read-only buffer).
-  - **The id helpers accept a read-only id array at the floor.** `PitchControlSurface` keeps its `player_ids` /
-    `player_team_ids` read-only, and on pandas before 2.2.1 every id lookup on a surface raised "buffer source array
-    is read-only" (so `add_gk_influence` returned all-NaN columns with a per-frame `UserWarning` and
-    `add_player_influence` gave `off_ball_xt_team` 0.0). `id_compat`'s one input step now copies a read-only object
-    input on pandas before 2.2.1 only; the surface's own arrays stay read-only.
+  change on later pandas). The cycle's `pandas-floor` CI job (pandas 2.1.1) left at the merge of `main` 4.151.0, whose
+  floor is pandas 2.3.3 on CI's Python 3.10 leg.
+- **Each further floor failure is repaired with a test** (`tests/test_pandas_floor_compat.py`); none changes a value or
+  a dtype on pandas 2.2.1 or later.
+  - **The id helpers accept a read-only id array.** `PitchControlSurface` keeps its `player_ids` / `player_team_ids`
+    read-only, and on pandas before 2.2.1 every id lookup on a surface raised "buffer source array is read-only". From
+    pandas 2.2.1 the compare accepts such an array; the 4.151.0 floor (2.3.3) needs no copy, so the cycle's version
+    gate (`silly_kicks._pandas_compat`) left at that merge. The tests of the read-only arrays stay.
   - **`add_possessions` and `add_pre_shot_gk_context` (SPADL and atomic) accept a nullable `team_id` / `player_id`
     with NA at the floor** (Gradient Sports null-actor rows): the reads use `id_compat._raw_ids` (4.150.0).
-  - `scripts/derive_coordination_params.weighted_quantile` runs on the declared `numpy>=1.26`: it writes out numpy 2's
-    weighted `inverted_cdf`, bit-identical to `np.quantile(..., weights=)` on numpy 2.
   - A named limit: the floor holds for every path the tests run and for the compare sites that were read. Two searched
     lists were not read by the owner's ruling (R80): 51 compare sites on provider columns inside converters and 122
     float reads of a variable; the searches are in `docs/research/action-time-repair/pandas-floor/`.
@@ -305,8 +318,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   byte-identical. `run_tracking_features` forwards its `visible_area` to them.
 - **Two existing companions annotate more columns**: `defensive_line_x_observed_fraction` also stands for
   `back_line_high_x`, `compactness_x` and `lateral_width`; `team_shape_centroid_defending_observed_fraction` also
-  stands for the seven other `team_shape_*_defending` columns. The SB360 audit's fixture 4 (the pressed shot) shows
-  one defender moving them. `xshot_occurrence` and `xcross_attempt` are learned models with no single region to
+  stands for the seven other `team_shape_*_defending` columns. The refit's SB360 fixture 4 (the pressed shot) showed
+  one defender moving them; the fixture left at the merge of `main` 4.151.0. `xshot_occurrence` and `xcross_attempt` are learned models with no single region to
   observe, so they carry no companion (as the ghost keeper).
 
 ### Added (the training records carry this release's trainer changes)
@@ -475,8 +488,8 @@ fields of them. Each field gives the numbers the trainer gave before.
 Scripts and CI only; the wheel does not change by these items. The operator steps are in
 `docs/howto/hf-jobs-training.md`.
 
-- **CI installs statsbombpy in the `test`, `slow` and `pandas-floor` jobs** (owner ruling 142), at `uv.lock`'s
-  version. The open-data parity runs and the open-data isolation test skip at import without it, so CI did not run
+- **CI installs statsbombpy in the `test` and `slow` jobs** (owner ruling 142), at `uv.lock`'s version; the lock leg
+  of 4.151.0 takes it through `uv sync --group hfjobs`. The open-data parity runs and the open-data isolation test skip at import without it, so CI did not run
   them. A golden test now skips inside its body, so every job collects the same set for the reconcile check.
 - **The wheel xShot and xCross ship the public arm** (R38, R49; action-time repair spec 4.8, owner ruling 148): a
   campaign job may set `ship_variant` (only on a trainer whose registry entry takes `--ship-variant`, and one of the
@@ -541,6 +554,32 @@ Scripts and CI only; the wheel does not change by these items. The operator step
   they raise only if fed frames without the flags. Re-materialize those columns (`docs/PRIVATE_CONSUMERS.md`).
 
 The readers of each change, and the class of each research artifact, are in `docs/research/finding-g/reader-sweep.md`.
+
+## [4.151.0] — 2026-12-04 — the declared floor at the lakehouse's versions; a pandas-2 leg at the training set (PR-S217)
+
+> **The pandas notice:** silly-kicks 4.151.0 needs pandas 2.3.3 or later (it accepted 2.1.1 before). pip upgrades
+> pandas on install; an environment that pins pandas 2.1.1 to 2.3.2 refuses it. numpy 1.26 stays supported.
+
+### Changed
+
+- **The declared floor** (ADR-057 amendment): `pandas>=2.3.3,!=3.0.4`; `numpy>=1.26.0` stays. CI's Python 3.10 leg runs
+  exactly pandas 2.3.3 and numpy 1.26.4 (the lakehouse's versions). The Python 3.11 leg becomes a Python 3.12.14 leg
+  that installs `uv.lock` with `uv sync --locked`: the training jobs' set, and a stale lock fails the leg.
+- **`weighted_quantile`** (`scripts/derive_coordination_params.py`, TF-58 D1; ADR-111 amendment) now sorts stably, so
+  its result depends on the input and its row order alone, and D1's input contract declares it. It runs numpy 2's
+  weighted `inverted_cdf` steps on numpy 1.26 too. The committed `docs/research/tf58_team_coordination/derivation.json`
+  and the files that stamp its sha256 (`calibration.json`, `metrics.json`, `numerics_noflip.json`) stay the record of
+  `run_commit` `fe449af8` (numpy's default sort); they are not derived again in this release. The next D1 run (the
+  tracking re-stage and refit cycle) derives them under the stable sort.
+- **D1's pass A sorts each player's frames stably** (`kind="mergesort"`, as the noise floor's sort): two frames at one
+  time stamp keep their row order on every machine.
+- **D1 computes from the interim base, as its method states** (ADR-111 amendment): every D1 pass reads its params
+  from the R4 interim values (`INTERIM_BASE`, `scripts/_coordination_params_codegen.py`), and pass B hands them to
+  its helper `boundary_f1_by_gap`. Before, D1 and that helper read `CoordinationParams()`, which holds D1's own
+  adopted output (Tier B) since 4.129.0. D1's input contract declares that base, so an adoption of D1's output no
+  longer marks `derivation.json` stale. The stale-artifact warning on it now has one cause: the quantile definition.
+  The committed artifact was made with that base; no committed number moves.
+
 ## [4.150.0] — 2026-12-03 — one goal rule; one id spelled two ways is one id; the id gate (PR-S216)
 
 > **The `goalscore` notice:** the `goalscore` feature changes in a match with an own goal, a shoot-out or a row with no

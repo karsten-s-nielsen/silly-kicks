@@ -25,7 +25,7 @@
 - nearest_def control: n/a (unmeasurable)   placebo_p95: n/a (unmeasurable)   gated_band_median: n/a (unmeasurable)
 - effect vs control ratio (2 m / nearest-def): n/a (unmeasurable)
 - dose_response rho / p: n/a (unmeasurable) / n/a (unmeasurable)   (prongs omitted -- unmeasurable)
-- attacker diagnostic p95 (non-gating): 0.000484799686819315
+- attacker diagnostic p95 (non-gating): 0.0005584971979260447
 
 ## Targets -> used -> band reconciliation
 - total targets: 39   n_frames_used: 39   distinct games: 2   gated_band_n: 0

@@ -30,7 +30,7 @@
   "conservation_holds": true,
   "arms_written": {
     "delta_das": {
-      "path": "/home/karsten/refit144/tmp/tmpahkdvfu_/out/arm_values_delta_das.parquet",
+      "path": "/home/karsten/refit144/tmp/tmp866f5uqg/out/arm_values_delta_das.parquet",
       "n_rows": 39,
       "n_keepers": 1,
       "n_single_match_keepers": 0,

@@ -12,8 +12,8 @@ from __future__ import annotations
 BASE_SOURCE: str = "derivation"
 
 BASE_COORDINATION_PARAMS: dict[str, object] = {
-    "band_high_cpm": 1.0537139269372713,
-    "band_low_cpm": 0.23873242722702884,
+    "band_high_cpm": 0.83,
+    "band_low_cpm": 0.22,
     "butterworth_cutoff_hz": 0.1,
     "max_detection_gap_s": 3.0,
     "min_observed_fraction": {
@@ -58,13 +58,13 @@ BASE_COORDINATION_PARAMS: dict[str, object] = {
         "team_length": 0.605746804471733,
         "team_width": 0.5933858975648045,
     },
-    "welch_segment_s": 300.0,
+    "welch_segment_s": 400.0,
 }
 
 PROVIDER_COORDINATION_PARAMS: dict[str, dict[str, object]] = {
     "gradientsports": {
-        "band_high_cpm": 1.0537139269372713,
-        "band_low_cpm": 0.23873242722702884,
+        "band_high_cpm": 0.83,
+        "band_low_cpm": 0.22,
         "butterworth_cutoff_hz": 0.1,
         "max_detection_gap_s": 3.0,
         "min_observed_fraction": {
@@ -109,11 +109,11 @@ PROVIDER_COORDINATION_PARAMS: dict[str, dict[str, object]] = {
             "team_length": 0.605746804471733,
             "team_width": 0.5878316033271639,
         },
-        "welch_segment_s": 300.0,
+        "welch_segment_s": 400.0,
     },
     "idsse": {
-        "band_high_cpm": 1.0537139269372713,
-        "band_low_cpm": 0.23873242722702884,
+        "band_high_cpm": 0.83,
+        "band_low_cpm": 0.22,
         "butterworth_cutoff_hz": 0.1,
         "max_detection_gap_s": 3.0,
         "min_observed_fraction": {
@@ -158,11 +158,11 @@ PROVIDER_COORDINATION_PARAMS: dict[str, dict[str, object]] = {
             "team_length": 0.605746804471733,
             "team_width": 0.5878316033271639,
         },
-        "welch_segment_s": 300.0,
+        "welch_segment_s": 400.0,
     },
     "skillcorner": {
-        "band_high_cpm": 1.0537139269372713,
-        "band_low_cpm": 0.23873242722702884,
+        "band_high_cpm": 0.83,
+        "band_low_cpm": 0.22,
         "butterworth_cutoff_hz": 0.1,
         "max_detection_gap_s": 3.0,
         "min_observed_fraction": {
@@ -207,6 +207,6 @@ PROVIDER_COORDINATION_PARAMS: dict[str, dict[str, object]] = {
             "team_length": 0.605003665587251,
             "team_width": 0.5933858975648045,
         },
-        "welch_segment_s": 300.0,
+        "welch_segment_s": 400.0,
     },
 }

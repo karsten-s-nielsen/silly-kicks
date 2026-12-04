@@ -7,9 +7,10 @@
     "--allow-dirty"
   ],
   "entry_point": "scripts.build_gkdv_arm_values",
+  "entry_point_sha256": "6a1062beedea8664eb73d8442c2b6a3b6e324f512f76fec002ffa98970ad668a",
   "files": {
-    "arm_values_delta_das.parquet": "a34a9692b1473e121f358029e9fe918da558865e894214c5365c1180181836cb",
-    "arm_values_manifest.json": "b783cdfe0d018ac8f371b7635360bcfaab80263865a5ac639a535db6556aca14"
+    "arm_values_delta_das.parquet": "6dbb385042fa3458f94558a826350d112e4640899ea4954d605f038e5ade9855",
+    "arm_values_manifest.json": "ce0e04dd433f269d9039ca94cac54507eb2f00616ac63fc46cdb07b827666cee"
   },
   "fixture": "build_gkdv_arm_values",
   "golden_names": {},

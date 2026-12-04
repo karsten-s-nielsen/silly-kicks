@@ -642,6 +642,7 @@ the last bit, and so the value. Measured by the full-corpus oracle: with 4.143's
 `derivation.json` differs (a CI bound, 0.186584 against 0.186364; 3 of 400 bootstrap draws); the generated module is
 byte-equal. Owner ruling 59 (2026-11-25): the release keeps the stable form (its result depends on the input and its
 row order alone, on every CPU and numpy version), and the oracle proves D1's read with it on both sides.
+The 4.151.0 amendment below holds the definition now (`main`'s form, measured equal to this one on every D1 input).
 
 ## Amendment (refit 4.144.0, 2026-11-25): every id of the long frame is a canonical string
 
@@ -664,3 +665,19 @@ computes it off HF from the lock's staged units and the job's own selection (`ar
 as the required `--corpus-visibility`; the stage that writes the artifact stamps it and keys its token on it (ADR-123
 Amendment B.2, owner ruling 74). The label covers the selected units, a superset of the used ones, so it is the used
 units' label or a more restricted one.
+
+## Amendment (4.151.0, the floor cycle; owner ruling 2026-12-03)
+
+D1's one quantile definition, `weighted_quantile`, runs numpy 2's weighted `inverted_cdf` steps itself (numpy 1.26,
+the declared floor, has no `weights=`), with a STABLE sort: the result depends on the input and its row order alone,
+on every machine and numpy version. It equals `np.quantile(..., weights=)` (numpy >= 2.4) where no tie meets the
+quantile; at a tie numpy's default sort gave different results by machine. D1's `input_contract()` declares the
+definition (`quantile`), and pass A sorts each player's frames stably (`kind="mergesort"`, as the noise floor does).
+The committed `derivation.json` and the files that stamp its sha256 stay the record of their run (`fe449af8`, numpy's
+default sort) until the tracking re-stage and refit cycle derives them again.
+
+D1 computes with the R4 interim base: every pass reads its params through `_interim_params`, which pins
+`INTERIM_BASE`, and pass B hands them to its helper `boundary_f1_by_gap`. `CoordinationParams()` holds Tier B, D1's
+own adopted output, so no D1 pass or helper reads it ("pass-B runs on default params" above means this base). The
+contract's `params_defaults` declare the base: an adoption of D1's output moves no digest; a change of another
+default, of `INTERIM_BASE` or of the quantile definition does.

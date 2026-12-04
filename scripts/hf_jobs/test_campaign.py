@@ -76,6 +76,7 @@ DATA_SOURCES: Mapping[str, tuple[str, ...]] = {
     "tests/restdefense/test_layer3_arms_e2e.py": (STAGED,),
     "tests/scripts/test_build_sb360_coverage.py": (PUBLIC,),
     "tests/scripts/test_loader_orientation.py": (PINING_RAW,),
+    "tests/scripts/test_loader_pining_skillcorner_e2e.py": (PINING_RAW,),
     "tests/scripts/test_loader_skillcorner_native.py": (PINING_RAW,),
     "tests/scripts/test_sb360_open_e2e.py": (PUBLIC,),
     "tests/scripts/test_sb_open_data.py": (PUBLIC,),
@@ -121,6 +122,10 @@ P2_REASON_TEXT: Mapping[str, str] = {
 #: match). The test checks the pairs against the staged rosters: ``not_staged`` only where no roster holds them.
 P2_REASONS: Mapping[str, tuple[str, tuple[tuple[str, str | None], ...]]] = {
     "tests/scripts/test_loader_orientation.py": (LOADER_UNDER_TEST, (("skillcorner", None),)),
+    "tests/scripts/test_loader_pining_skillcorner_e2e.py": (
+        LOADER_UNDER_TEST,
+        (("skillcorner", None), ("idsse", None), ("gradientsports", None)),
+    ),
     "tests/scripts/test_loader_skillcorner_native.py": (LOADER_UNDER_TEST, (("skillcorner", "1886347"),)),
 }
 

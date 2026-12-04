@@ -500,8 +500,8 @@ OBSERVABILITY_REGISTRY: dict[str, tuple[ObservabilityEntry, ...]] = {
     # Aggregate-position metrics on FIXED action-LTR pitch bands (ADR-077), keyed on the column's
     # ROLE, never a per-action goal_map (see the fixed-zone note above).
     # ``defensive_line_x`` = the DEFENDING team's back line -> its defended third (HIGH end). The companion also
-    # covers the back line's other region-sensitive columns (sb360-fixture-4, owner ruling 137): they read the
-    # same back-line players in the same band.
+    # covers the back line's other region-sensitive columns (owner ruling 137, measured on the refit's
+    # sb360-fixture-4): they read the same back-line players in the same band.
     "add_defensive_line": (
         ObservabilityEntry(
             "defensive_line_x",
@@ -521,7 +521,7 @@ OBSERVABILITY_REGISTRY: dict[str, tuple[ObservabilityEntry, ...]] = {
             covers=("team_shape_centroid_x_attacking", "team_shape_centroid_y_attacking"),
         ),
         # The defending role also covers the defending team's other region-sensitive shape columns
-        # (sb360-fixture-4, owner ruling 137): the same players in the same half.
+        # (owner ruling 137, measured on the refit's sb360-fixture-4): the same players in the same half.
         ObservabilityEntry(
             "team_shape_centroid_defending",
             defending_own_half_region,
@@ -571,13 +571,6 @@ _OBSERVABILITY_EXEMPT: dict[str, str] = {}
 _OBSERVABILITY_EXEMPT["ghost_gk_x"] = _OBSERVABILITY_EXEMPT["ghost_gk_y"] = (
     "learned model; FOV dependence is its whole-frame receptive field, no single clean ROI; "
     "a whole-pitch fraction would over-simplify. Bespoke ghost-observability model is a later cycle."
-)
-# Owner ruling 137 (refit 4.144.0): sb360-fixture-4's pressed shot makes the two learned occurrence models
-# region_support. As the ghost keeper, their FOV dependence is the model's whole-frame receptive field: no single
-# clean region to integrate a visible-area fraction over.
-_OBSERVABILITY_EXEMPT["xshot_occurrence"] = _OBSERVABILITY_EXEMPT["xcross_attempt"] = (
-    "learned model; FOV dependence is its whole-frame receptive field, no single clean ROI; "
-    "a whole-pitch fraction would over-simplify (owner ruling 137, as the ghost keeper)."
 )
 #: Raw metric columns companioned by a NON-engine (custom) path -- declared at MODULE LOAD so the
 #: Task 8 completeness gate reads a populated set WITHOUT running the aggregator. Task 6:

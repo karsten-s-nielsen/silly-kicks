@@ -118,9 +118,9 @@ def test_test_jobs_are_deliberately_NOT_pinned() -> None:
     """
     wf = yaml.safe_load(_CI.read_text(encoding="utf-8"))
     for name, job in wf["jobs"].items():
-        # `pandas-floor` pins the declared floor ON PURPOSE (tests/test_ci_pandas_floor_wired.py); the
-        # `test` matrix keeps the free resolution, so ADR-057's span is untouched.
-        if name in ("lint", "pandas-floor"):
+        # the `test` matrix keeps the free resolution (its floor leg pins the declared floor), so ADR-057's span is
+        # untouched.
+        if name == "lint":
             continue
         for step in job.get("steps", []):
             run = step.get("run", "")
@@ -128,7 +128,8 @@ def test_test_jobs_are_deliberately_NOT_pinned() -> None:
                 continue
             offenders = _pins_in(run) & {"numpy", "pandas"}
             assert not offenders, (
-                f"job {name!r} exact-pins {sorted(offenders)}. The test matrix must resolve these "
+                f"job {name!r} exact-pins {sorted(offenders)}. The floating legs must resolve these "
+                f"(the declared floor and lock sets live in the matrix include and uv.lock, ADR-057) "
                 f"FREELY: ADR-057's pandas-major span is coverage, and pinning it would have hidden "
                 f"the pandas-3 copy-on-write defect fixed in 4.80.0."
             )

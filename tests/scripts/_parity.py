@@ -136,7 +136,14 @@ def ran_concurrently(store, generation: str) -> bool:
     trains on the least data and finishes first in every job; no toy heterogeneity can invert that. The
     worker path's ORDER non-vacuity is carried by the same module's `extract` stage
     (`completion_out_of_order`), and the order-sensitive reduce by the framework gate
-    (tests/scripts/hf_jobs/test_executor.py)."""
+    (tests/scripts/hf_jobs/test_executor.py).
+
+    It is also the non-vacuity for a stage whose units have EQUAL cost (train_xg's `shots`): such units finish in
+    key order by chance, so `completion_out_of_order` is a coin toss there.
+
+    Scheduling dependence: workers take keys from a dynamic claim queue (scripts/hf_jobs/executor.py), so an
+    overlap needs the second worker to start a unit before the first worker's unit ends. A worker that starts late
+    (process start under heavy host load) can make this False on a correct run. The chance is low, not zero."""
     recs = [json.loads(p.read_text()) for p in (pathlib.Path(store) / generation).glob("*.ledger.json")]
     jobs: dict[str, list[dict]] = {}
     for r in recs:

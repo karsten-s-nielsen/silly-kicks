@@ -26,7 +26,7 @@
   "drop_reasons": {},
   "conservation_holds": true,
   "arm_values_written": {
-    "path": "/home/karsten/refit144/tmp/tmpfi4gofho/out/layer3_arm_values.parquet",
+    "path": "/home/karsten/refit144/tmp/tmp__v8llcd/out/layer3_arm_values.parquet",
     "n_rows": 142,
     "n_keepers": 2,
     "n_outfield_nonnull": 142,

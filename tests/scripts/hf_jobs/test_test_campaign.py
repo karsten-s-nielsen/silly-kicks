@@ -54,13 +54,13 @@ def _e2e_modules() -> list[str]:
 
 
 def test_campaign_lists_the_e2e_marked_modules_exactly():
-    """Owner rulings 66 and 72: the modules holding an e2e-MARKED test are 42 (ruling 66's 44 was a text count: three
-    modules only name the marker in a docstring), minus the full-corpus oracle and the 5 Databricks modules = 36."""
+    """Owner rulings 66 and 72: the modules holding an e2e-MARKED test are 43 (ruling 66's 44 was a text count: three
+    modules only name the marker in a docstring), minus the full-corpus oracle and the 5 Databricks modules = 37."""
     derived = _e2e_modules()
-    assert len(derived) == 42
+    assert len(derived) == 43
     assert set(tc.NOT_AN_HF_TEST) <= set(derived)  # each exception is an e2e module of the tree
     assert sorted(tc.DATA_TEST_MODULES) == sorted(set(derived) - set(tc.NOT_AN_HF_TEST))
-    assert len(tc.DATA_TEST_MODULES) == 36 and len(tc.NOT_AN_HF_TEST) == 6
+    assert len(tc.DATA_TEST_MODULES) == 37 and len(tc.NOT_AN_HF_TEST) == 6
     databricks = [m for m, why in tc.NOT_AN_HF_TEST.items() if "Databricks" in why]
     assert len(databricks) == 5
     for m in databricks:  # each left out for a reason its code shows
@@ -162,7 +162,7 @@ def test_the_p2_list_is_the_modules_that_cannot_read_a_staged_dataset():
     90-91: the two loader tests stay (the DGX round of the release checks runs them with the pining token); the
     layer-3 arms e2e reads the seam."""
     assert list(tc.P2_LIST) == [m for m in tc.DATA_TEST_MODULES if set(tc.DATA_SOURCES[m]) <= {tc.PINING_RAW, tc.LOCAL}]
-    assert sorted(tc.P2_LIST) == sorted(tc.P2_REASONS) and len(tc.P2_LIST) == 2
+    assert sorted(tc.P2_LIST) == sorted(tc.P2_REASONS) and len(tc.P2_LIST) == 3
     assert set(tc.P2_REASON_TEXT) == {tc.LOADER_UNDER_TEST, tc.NOT_STAGED}
     assert not set(tc.P2_LIST) & {m for m, s in tc.DATA_SOURCES.items() if tc.STAGED in s}
     held = _staged_rosters()

@@ -1,12 +1,12 @@
-"""Acceptance: the zero counts of the phase, the key and the spans (spec r15 section 8), on a repaired stage.
+"""Acceptance: the zero counts of the key and the spans (spec r15 section 8), on a repaired stage.
 
-1. Phase: `_build_phase_lookup(actions)` as the trainers call it, against the same lookup with the order-only rows
-   KEPT. Per match: the frames inside a window that an order-only set-piece row opens (in the kept table), the frames
-   there whose phase differs, and the frames OUTSIDE those windows whose phase differs (must be 0). The repaired
-   lookup drops the order-only rows before it indexes, so no frame takes a phase from one.
-2. Key (section 4.18): duplicates of ``(game_id, original_event_id, action_provenance, restart_kind(type_id))``
+The phase count (the order-only rows in `_ghost_gk._build_phase_lookup`) left with that filter at the merge of
+main 4.150.0 (the owner dropped the filter; the re-stage and refit cycle inherits it). Its record of the earlier
+run stays in this folder.
+
+1. Key (section 4.18): duplicates of ``(game_id, original_event_id, action_provenance, restart_kind(type_id))``
    among the SkillCorner rows with an id (must be 0).
-3. Spans (section 4.9): the kick mapping of each SkillCorner match (`skillcorner_kick_map`: the stepped stage
+2. Spans (section 4.9): the kick mapping of each SkillCorner match (`skillcorner_kick_map`: the stepped stage
    actions, the pre-step events-only actions, the staged frames and the raw events); ``live`` frames in
    ``[k, end)`` of each "after" kick, ``end`` = the next kick or ``b.frame_start`` (must be 0); ``live`` frames from a
    "period_end" kick to the period's last frame (must be 0); kicks outside their gap (must be 0); gaps with two kicks.
@@ -24,8 +24,6 @@ of the same matches) and the ``raw_provider`` dataset (``--pool-dataset``; the S
 from __future__ import annotations
 
 import dataclasses
-import warnings
-from unittest import mock
 
 import numpy as np
 import pandas as pd
@@ -35,49 +33,8 @@ from scripts._stages import ItemStage, Param, Pipeline, Stage, main
 from ._common import concat_rows, dataset_path, raw_index, report, sc_events_any, stage_refs, unit_index
 from .elastic_check import load_stage_unit
 
-_SET_PIECES = ("freekick_crossed", "freekick_short", "corner_crossed", "corner_short", "goalkick")
 _EVENT_COLUMNS = ("event_id", "event_type", "frame_start", "game_interruption_before")
-_PHASE_COLUMNS = ("match", "frames", "order_only_rows", "windows", "in_window", "in_window_diff", "outside_diff")
 _SPAN_COLUMNS = ("match", "kicks", "after_kicks", "after_live", "period_end_kicks", "pe_live", "outside", "two_kicks")
-
-
-def phase_counts(actions: pd.DataFrame, frames: pd.DataFrame) -> dict[str, int]:
-    """The phase counts of one match."""
-    from silly_kicks.spadl import config as spadlconfig
-    from silly_kicks.spadl import schema
-    from silly_kicks.tracking import _ghost_gk
-
-    fr = frames[["period_id", "frame_id", "time_seconds"]].drop_duplicates(["period_id", "frame_id"])
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        new = _ghost_gk._build_phase_lookup(actions)
-        with mock.patch.object(_ghost_gk, "is_order_only", lambda df: np.zeros(len(df), dtype=bool)):
-            kept = _ghost_gk._build_phase_lookup(actions)
-    oo = pd.Series(np.asarray(schema.is_order_only(actions), dtype=bool), index=actions.index)
-    sp_ids = [spadlconfig.actiontype_id[n] for n in _SET_PIECES]
-    sp = actions[actions["type_id"].isin(sp_ids)].sort_values(["period_id", "time_seconds"], kind="mergesort")
-    windows: dict[int, list[tuple[float, float]]] = {}
-    for per, g in sp.groupby("period_id"):
-        t, o = g["time_seconds"].to_numpy(float), oo.loc[g.index].to_numpy(bool)
-        for i in np.flatnonzero(o):
-            end = min(t[i] + _ghost_gk._SET_PIECE_DECAY_SECONDS, t[i + 1] if i + 1 < len(t) else np.inf)
-            windows.setdefault(int(per), []).append((t[i], end))
-    gid = actions["game_id"].iloc[0]
-    periods, times = fr["period_id"].to_numpy(int), fr["time_seconds"].to_numpy(float)
-    inside = np.zeros(len(fr), dtype=bool)
-    for per, w in windows.items():
-        lo, hi = np.array([a for a, _ in w]), np.array([b for _, b in w])
-        m = periods == per
-        inside[m] = ((times[m, None] >= lo) & (times[m, None] <= hi)).any(axis=1)
-    differ = np.array([new(gid, p, ts) != kept(gid, p, ts) for p, ts in zip(periods, times, strict=True)], dtype=bool)
-    return {
-        "frames": len(fr),
-        "order_only_rows": int(oo.sum()),
-        "windows": sum(len(w) for w in windows.values()),
-        "in_window": int(inside.sum()),
-        "in_window_diff": int((differ & inside).sum()),
-        "outside_diff": int((differ & ~inside).sum()),
-    }
 
 
 def key_counts(actions: pd.DataFrame) -> tuple[int, int]:
@@ -126,11 +83,6 @@ def span_counts(kicks: dict, outside: int, events: pd.DataFrame, staged: pd.Data
     return len(kicks), n_after, after_live, n_pe, pe_live, int(outside), two
 
 
-def _phase_work(item, ctx) -> pd.DataFrame:
-    (frames, actions), stem = item
-    return pd.DataFrame([{"match": f"{stem}.parquet", **phase_counts(actions, frames)}], columns=list(_PHASE_COLUMNS))
-
-
 def _key_work(ref, ctx) -> pd.DataFrame:
     from scripts._driver_sources import read_dataset_parquet
 
@@ -154,17 +106,11 @@ def _span_work(item, ctx) -> pd.DataFrame:
     return pd.DataFrame([(f"{ref.stem}.parquet", *counts)], columns=list(_SPAN_COLUMNS))
 
 
-def summarize(phase: pd.DataFrame, key: pd.DataFrame, spans: pd.DataFrame) -> tuple[list[str], dict]:
+def summarize(key: pd.DataFrame, spans: pd.DataFrame) -> tuple[list[str], dict]:
     def rows(df, cols):
         return [tuple(r) for r in df.sort_values("match")[list(cols)].itertuples(index=False)]
 
-    lines = [
-        "PHASE match | frames | order_only rows | oo set-piece windows | frames in windows | of them differ | frames "
-        "OUTSIDE windows that differ (must 0)"
-    ]
-    lines += ["PHASE " + " ".join(str(v) for v in r) for r in rows(phase, _PHASE_COLUMNS)]
-    out_diff, n_win = int(phase["outside_diff"].sum()), int(phase["windows"].sum())
-    lines.append(f"PHASE outside-window differences total: {out_diff} | windows total: {n_win}")
+    lines = []
     lines += ["KEY " + " ".join(str(v) for v in r) for r in rows(key, ("match", "rows", "duplicates"))]
     dup = int(key["duplicates"].sum()) if len(key) else 0
     lines.append(f"KEY duplicates total (must 0): {dup}")
@@ -179,9 +125,6 @@ def summarize(phase: pd.DataFrame, key: pd.DataFrame, spans: pd.DataFrame) -> tu
         f"SPANS totals: after_live {totals['after_live']} pe_live {totals['pe_live']} outside {totals['outside']}"
     )
     values = {
-        "phase_outside_diff_total": out_diff,
-        "phase_windows_total": n_win,
-        "phase_in_window_diff_total": int(phase["in_window_diff"].sum()),
         "key_duplicates_total": dup,
         "spans_totals": totals,
     }
@@ -189,7 +132,7 @@ def summarize(phase: pd.DataFrame, key: pd.DataFrame, spans: pd.DataFrame) -> tu
 
 
 def _report(key, ctx):
-    lines, values = summarize(ctx.upstream("phase"), ctx.upstream("key"), ctx.upstream("spans"))
+    lines, values = summarize(ctx.upstream("key"), ctx.upstream("spans"))
     return report("acc_zero", lines, values)
 
 
@@ -206,15 +149,6 @@ PIPELINE = Pipeline(
         Param("pool_dataset", str, required=True, help="the raw_provider dataset (the SkillCorner events)"),
     ),
     stages=(
-        ItemStage(
-            name="phase",
-            refs=lambda ctx: stage_refs(ctx),
-            key=lambda ref: ref.key,
-            load=lambda ref, ctx: (load_stage_unit(ref, ctx), ref.stem),
-            work=_phase_work,
-            reduce=concat_rows,
-            uses_dataset=True,
-        ),
         ItemStage(
             name="key",
             refs=_sc_actions_refs,
@@ -238,7 +172,7 @@ PIPELINE = Pipeline(
             name="report",
             units=lambda ctx: ["only"],
             work=_report,
-            needs=("phase", "key", "spans"),
+            needs=("key", "spans"),
             reduce=lambda r, ctx: r["only"],
         ),
     ),

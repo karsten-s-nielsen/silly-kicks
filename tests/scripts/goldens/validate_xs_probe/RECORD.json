@@ -7,9 +7,10 @@
     "--allow-dirty"
   ],
   "entry_point": "scripts.validate_xs_probe",
+  "entry_point_sha256": "fa320ae7a4ba74e6566a170d945264a37a1c0df2e6801bd5b7c17a3bf4da5dee",
   "files": {
-    "metrics.json": "2a6aec95f5e1dcc58279305150f7d7ea23c293c47f04c431122644f81ba4338f",
-    "report.md": "c5e280d4168085fc5f2fcc60d37dd48f347f452b00971ae0e72207b9f775f300"
+    "metrics.json": "5bb87c195d364c7f543eae54f0f7e45035fc2e05bc231fd6bed13d4acdaaa8dd",
+    "report.md": "fc37b0c3ddbf999494c1b5bb2650f2446977f8b92807e8f13d2dafe8d4577a22"
   },
   "fixture": "validate_xs_probe",
   "golden_names": {},

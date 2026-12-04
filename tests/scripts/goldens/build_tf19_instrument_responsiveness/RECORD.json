@@ -7,8 +7,9 @@
     "--allow-dirty"
   ],
   "entry_point": "scripts.build_tf19_instrument_responsiveness",
+  "entry_point_sha256": "5e17a6fd743b89b167e30133ab85e8c45f161d17c1f539edbbe451ca67fea33a",
   "files": {
-    "metrics.json": "fc85ea76e4e81c7283ebce71fadbe949b252f60ebae107ad9aee54aed2682086"
+    "metrics.json": "0c32d548d16ab192a868ca374aed46047d77bbaea17f037541fd1a0a28650954"
   },
   "fixture": "build_tf19_instrument_responsiveness",
   "golden_names": {},

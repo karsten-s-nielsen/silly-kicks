@@ -132,7 +132,8 @@ dropped at the merge, recoverable at `93e3d38b`, and their destination is the re
   counts for no team in every reader, and the own-goal flip reads the teams through `_id_keys`. The Gradient Sports
   shoot-out rule is ADR-138's: every row after the last period's `END` is period 5, and only a position equal to the
   `END` row's is no position. This branch's rule (a penalty kick after the period-4 `END` moves the rows) is
-  recoverable at `93e3d38b` as a converter-cycle candidate.
+  recoverable at `93e3d38b`. It is not taken over: the owner kept ADR-138's rule (2026-12-04, the converter cycle), and
+  the two rules give the same rows on all 64 Gradient Sports matches (measured from code).
 - **Decision 6 (the SkillCorner running score)**: dropped. ADR-138 left the running-score path out of the lookups
   (recoverable at `93e3d38b`, `_running_score_changes`; destination: the re-stage and refit cycle). The converter
   still carries `team_score` / `opponent_team_score` on the native rows (`preserve_native`), and the pining build

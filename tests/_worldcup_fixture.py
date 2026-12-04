@@ -19,13 +19,24 @@ from silly_kicks._frame_index import group_rows
 _ACTIONS_KEY = re.compile(r"/actions/game_(\d+)")
 
 
+def _store_dtypes(frame: pd.DataFrame) -> pd.DataFrame:
+    """The store's text dtype: pandas 3 reads a parquet text column as ``str``; the converter and HDF5 give
+    ``object``. A nullable ``string`` column (``pd.NA``) keeps its dtype."""
+    text = []
+    for c in frame.columns:
+        dt = frame[c].dtype
+        if isinstance(dt, pd.StringDtype) and dt.na_value is not pd.NA:
+            text.append(c)
+    return frame.astype(dict.fromkeys(text, object)) if text else frame
+
+
 class WorldCupFixture:
     """A read-only view of the fixture folder ``root``. Every read returns a copy, so a test cannot change it."""
 
     def __init__(self, root: str | Path) -> None:
         root = Path(root)
-        self._games = pd.read_parquet(root / "games.parquet")
-        self._actions = pd.read_parquet(root / "actions.parquet")
+        self._games = _store_dtypes(pd.read_parquet(root / "games.parquet"))
+        self._actions = _store_dtypes(pd.read_parquet(root / "actions.parquet"))
         self._by_game = group_rows(self._actions, "game_id")  # one O(1) lookup per match (ADR-068)
         self._ids = {int(g) for g in self._games["game_id"]}
 

@@ -9,7 +9,7 @@
           "3.0": NaN,
           "4.0": NaN
         },
-        "unbanded_median": 0.008939659222960472,
+        "unbanded_median": 0.00933019071817398,
         "trusted_stratum": 39,
         "ood_stratum": 0,
         "gated_band_n": 0,
@@ -47,7 +47,7 @@
           "3.0": NaN,
           "4.0": NaN
         },
-        "unbanded_median": 0.008939659222960472,
+        "unbanded_median": 0.00933019071817398,
         "trusted_stratum": 39,
         "ood_stratum": 0,
         "gated_band_n": 0,
@@ -57,7 +57,7 @@
         "verdict": "unmeasurable_at_dose",
         "n_frames_used": 39,
         "placebo_pool": "model_relevant_def",
-        "attacker_diag_p95": 0.000484799686819315
+        "attacker_diag_p95": 0.0005584971979260447
       },
       "regate_verdict": "unmeasurable_at_dose",
       "rule_constants": {

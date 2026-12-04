@@ -692,9 +692,9 @@ def test_defensive_credit_mode_aware_rollup(fitted_xt):
 
 
 # ---------------------------------------------------------------------------
-# Owner ruling 137 (refit 4.144.0): sb360-fixture-4's pressed shot shows one defender moving the defending team's
-# shape-graph columns and the attackers behind its line, so each gets a companion on the fixed zone of its role --
-# the defending own half (as team shape) and the defended third (as the defensive line).
+# Owner ruling 137 (refit 4.144.0): the refit's sb360-fixture-4 pressed shot showed one defender moving the
+# defending team's shape-graph columns and the attackers behind its line, so each gets a companion on the fixed zone of
+# its role -- the defending own half (as team shape) and the defended third (as the defensive line).
 # ---------------------------------------------------------------------------
 _SG_DEF = "shape_graph_defending"  # synthetic companion name: covers the three shape_graph_*_defending columns
 _LB_COL = "n_attackers_behind_line"  # attackers behind the DEFENDING team's line -> defended third [70, 105]

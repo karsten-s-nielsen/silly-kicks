@@ -2,7 +2,8 @@
 (``calibration_metrics`` ran the five GroupKFold folds in the fit unit). Source: scripts/train_win_probability.py on
 this branch before the split (main 6eee84ce plus this cycle's goal-rule and shoot-out changes, which the fit reads through
 the helpers imported below), copied verbatim; only the two names (and the one call between them) differ, and ``_actual_win`` is imported from
-its 4.149.0 home in the library. Test-only:
+its 4.149.0 home in the library. The metrics block carries main 6771c1d1's change of ``_fit_work`` (4.150.0:
+``model_goals_per_match``, the library's ``expected_goals_tol`` and the ``acceptance`` gates). Test-only:
 tests/oracles/test_win_probability_fit_split_oracle.py.
 """
 
@@ -115,13 +116,20 @@ def fit_work_reference(key, ctx) -> FileSet:
         return model._hazard(score_diff=-d, minutes_remaining=mm, base_strength=0.0, home=False, man_advantage=0)
 
     model_expected_goals = expected_total_goals(hz_home, hz_away, n_intervals=n_int, K=params.lattice_pad)
+    from silly_kicks.win_probability._training import WIN_PROBABILITY_TRAINING
+
+    model_goals_per_match = WIN_PROBABILITY_TRAINING.model_goals_per_match(model, pooled, games, params)
+    gated = {**metrics, "corpus_goals_per_match": corpus_goals_per_match}
+    gated["model_goals_per_match"] = model_goals_per_match
 
     prov = ctx.prov
     out = {
         **metrics,
         "corpus_goals_per_match": corpus_goals_per_match,
         "model_expected_goals": float(model_expected_goals),
-        "expected_goals_tol": 0.5,
+        "model_goals_per_match": float(model_goals_per_match),
+        "expected_goals_tol": WIN_PROBABILITY_TRAINING.expected_goals_tol,
+        "acceptance": WIN_PROBABILITY_TRAINING.acceptance_gates(gated, params),  # adopt certifies a refit by these
         "n_matches": n_matches,
         "n_action_rows": len(pooled),
         "n_competitions": len(comps),

@@ -38,9 +38,9 @@ jobs:
       # reach the three files reporting them. numpy supplies inline types to pyright exactly as
       # pandas-stubs supplies stubs, so leaving it floating while pinning the other three typing
       # inputs made the gate's verdict a function of resolution luck (ADR-057's rule: a pinned
-      # consumer and a floating producer are one dependency). The TEST jobs deliberately stay
+      # consumer and a floating producer are one dependency). The floating TEST legs deliberately stay
       # unpinned -- there, floating is COVERAGE, and it is what caught the pandas-3 copy-on-write
-      # defect in this same release.
+      # defect in this same release. The floor leg and the uv.lock leg are declared sets (ADR-057).
       - run: pip install -e ".[test]" "numpy==2.5.2"
       # config-driven include: silly_kicks + tests + scripts (pyproject [tool.pyright])
       - run: pyright
@@ -53,7 +53,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        python-version: ["3.10", "3.11", "3.12"]
+        # ADR-057 (amended in 4.151.0): the 3.10 leg runs the declared floor (the pins below); the 3.12.14 leg runs
+        # the training jobs' set from uv.lock (`uv sync --locked`: a stale lock fails the leg); the 3.12 legs float.
+        # Python 3.11 stays declared in pyproject.toml and no leg runs it.
+        python-version: ["3.10", "3.12.14", "3.12"]
         # Duration-sharded via pytest-split (--splits/--group), one shard per parallel job on its own
         # runner -- so the `xdist -n auto` memory-kill (see the bulk-step comment) cannot recur. N=12,
         # kept consistent with `--splits 12` by tests/test_ci_shard_wiring.py; the runtime
@@ -63,7 +66,12 @@ jobs:
           - os: windows-latest
             python-version: "3.10"
           - os: windows-latest
-            python-version: "3.11"
+            python-version: "3.12.14"
+        include:
+          - python-version: "3.10"
+            floor: '"pandas==2.3.3" "numpy==1.26.4"'
+          - python-version: "3.12.14"
+            lock: true
     env:
       # Strict mode: promote the in-converter direction-of-play invariant
       # assertion in `silly_kicks.spadl.utils._finalize_output` (PR-S22 /
@@ -108,8 +116,13 @@ jobs:
         with:
           enable-cache: true
       # statsbombpy at uv.lock's version (owner ruling 142): the open-data parity runs and isolation test skip at
-      # import without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
-      - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
+      # import without it; the lock leg takes it through the hfjobs group. tests/test_ci_statsbombpy_wired.py pins both.
+      - if: ${{ !matrix.lock }}
+        run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0" ${{ matrix.floor }}
+      - if: ${{ matrix.lock }}
+        run: |
+          uv sync --locked --python ${{ matrix.python-version }} --extra kloppy --extra xgboost --extra test --group hfjobs
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       # Bulk suite, DURATION-SHARDED across parallel jobs. xdist `-n auto` was reverted: on the
       # 4-core/7GB CI runners it regressed py3.12 to a memory/JIT-pressure kill (4x heavy ML imports +
       # 4x numba compiles + the ghost-GK suite), the opposite of the 16-core local speedup. Sharding
@@ -138,11 +151,9 @@ jobs:
       # leg's shard 1 only (once per leg), gated by test_ci_doctest_wired.py.
       - if: ${{ matrix.shard == 1 }}
         run: pytest --doctest-modules silly_kicks/ --ignore-glob="*/_[!_]*.py" --tb=short
-      # Record which pandas MAJOR this leg actually resolved. pandas is pinned
-      # `>=2.1.1,!=3.0.4` with no upper bound, so pip picks the newest compatible version per
-      # interpreter and pandas 3 needs Python >= 3.11 -- which is why ubuntu-3.10 lands on
-      # pandas 2 and every other leg on pandas 3. That differential coverage was never declared,
-      # only inherited; the `pandas-span` job below asserts it still exists. Recorded on shard 1
+      # Record which pandas MAJOR this leg actually resolved: the floor leg and the uv.lock leg declare pandas 2,
+      # the floating 3.12 legs resolve pandas 3 (`>=2.3.3,!=3.0.4`, no upper bound). The `pandas-span` job below
+      # asserts that the union still spans both majors. Recorded on shard 1
       # ONLY -- the artifact name has no shard component, so N shards would collide and
       # upload-artifact@v4 hard-fails on the duplicate. Gated by test_ci_pandas_span_wired.py.
       - if: ${{ matrix.shard == 1 }}
@@ -296,41 +307,6 @@ jobs:
                        f"exists.")
           print(f"pandas majors covered: {sorted(majors)}")
           PY
-
-  # The declared pandas FLOOR (the code holds at 2.1.1, the floor stays). pyproject promises `pandas>=2.1.1`, but every
-  # `test` leg resolves the latest pandas, so a failure that exists only at the floor shipped unseen. This job runs
-  # the matrix's `not e2e and not slow` selection on the floor version, sharded x6 on ubuntu-3.11. numpy<2: the
-  # pandas 2.1 wheels predate numpy 2. pyarrow<26: pyarrow 26 needs numpy 2. Pinned by
-  # tests/test_ci_pandas_floor_wired.py (the version equals the pyproject floor, the selection equals the matrix's,
-  # --splits equals the shard count).
-  pandas-floor:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        floor-shard: [1, 2, 3, 4, 5, 6]
-    env:
-      SILLY_KICKS_ASSERT_INVARIANTS: "1"
-      NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.11"
-          cache: pip
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.numba_cache
-          key: numba-floor-ubuntu-latest-3.11-${{ hashFiles('silly_kicks/tracking/**/*_numba*.py', 'silly_kicks/xtgk/_turnover.py', 'silly_kicks/coordination/**/*_numba*.py') }}
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-      # statsbombpy at uv.lock's version (owner ruling 142): the open-data parity runs and isolation test skip at
-      # import without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
-      - run: uv pip install -e ".[kloppy,xgboost,test]" "pandas==2.1.1" "numpy<2" "pyarrow<26" "statsbombpy==1.22.0"
-      - name: The floor job tests the declared floor
-        run: python -c "import pandas; assert pandas.__version__ == '2.1.1', pandas.__version__"
-      - run: pytest tests/ -m "not e2e and not slow and not golden" --splits 6 --group ${{ matrix.floor-shard }} -p no:randomly --benchmark-skip --tb=short
 
   # Benchmark MEASUREMENTS on the primary environment, STANDALONE + parallel so they never sit on a
   # shard's critical path (spec N1: latency is the constraint; a standalone job hides fully behind the

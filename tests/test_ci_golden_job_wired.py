@@ -145,7 +145,7 @@ def test_each_lock_byte_check_asserts_its_writers_then_compares_bytes() -> None:
 
 
 def test_every_other_leg_deselects_the_golden_tests() -> None:
-    for name in ("test", "pandas-floor"):
+    for name in ("test",):
         selections = _pytest_selections(_CI["jobs"][name])
         assert selections, f"job {name} has no pytest call"
         assert set(selections) == {_SELECTION}, f"job {name} selects {selections}"

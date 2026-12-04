@@ -23,7 +23,7 @@ from tests.oracles._reference import elastic_sync as reference
 
 _REFERENCE_FILE = Path("tests/oracles/_reference/elastic_sync.py")
 #: The body sha256 the progress ledger records for the elastic-sync reference.
-H15_REFERENCE_SHA256 = "d64b2954070cb1f002be681369406b3f73994b07f7872997ee18f17c87feeede"
+H15_REFERENCE_SHA256 = "070a7ff188f84dafa53f13d74e3348a2a7d0a8f77125fb2379576c27a0cb5134"
 
 
 def _idsse_paired() -> tuple[pd.DataFrame, pd.DataFrame]:

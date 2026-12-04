@@ -1,11 +1,11 @@
-"""`acc_zero` (spec r15 section 8): the zero counts of the phase, the key and the spans, on a repaired stage.
+"""`acc_zero` (spec r15 section 8): the zero counts of the key and the spans, on a repaired stage.
 
-1. Phase: `_build_phase_lookup` as the trainers call it, against the same lookup with the order-only rows KEPT; the
-   frames OUTSIDE the windows the order-only set-piece rows open must not differ (0).
-2. Key: duplicates of ``(game_id, original_event_id, action_provenance, restart_kind)`` among the SkillCorner rows
+1. Key: duplicates of ``(game_id, original_event_id, action_provenance, restart_kind)`` among the SkillCorner rows
    with an id (0).
-3. Spans: the kick mapping on the stage; ``live`` frames in an "after" kick's span and after a period-end kick (0),
-   kicks outside their gap (0)."""
+2. Spans: the kick mapping on the stage; ``live`` frames in an "after" kick's span and after a period-end kick (0),
+   kicks outside their gap (0).
+
+The phase count left with the order-only filter at the merge of main 4.150.0 (the owner dropped the filter)."""
 
 from __future__ import annotations
 
@@ -52,15 +52,6 @@ def _frames():
     )  # fmt: skip
 
 
-def test_phase_differences_stay_inside_the_order_only_windows():
-    r = M.phase_counts(_actions(), _frames())
-    assert r["order_only_rows"] == 1 and r["windows"] == 1
-    assert r["in_window_diff"] > 0  # the kept lookup is governed by the order-only corner there (non-vacuity)
-    assert r["outside_diff"] == 0
-    clean = M.phase_counts(_actions(order_only_corner=False), _frames())
-    assert (clean["windows"], clean["in_window_diff"], clean["outside_diff"]) == (0, 0, 0)
-
-
 def test_key_duplicates():
     a = _actions()
     assert M.key_counts(a) == (4, 0)
@@ -93,6 +84,6 @@ def test_the_pipeline_reads_the_stage_the_events_corpus_and_the_raw_events(tmp_p
         env=refusing_env(tmp_path),
     )  # fmt: skip
     values = json.loads((out / "acc_zero.json").read_text(encoding="utf-8"))
-    assert values["phase_outside_diff_total"] == 0 and values["key_duplicates_total"] == 0
+    assert values["key_duplicates_total"] == 0
     assert values["spans_totals"] == {"after_live": 0, "pe_live": 0, "outside": 0}
     assert "KEY duplicates total (must 0): 0" in (out / "acc_zero.out").read_text(encoding="utf-8")
