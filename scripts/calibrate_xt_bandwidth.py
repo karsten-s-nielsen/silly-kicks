@@ -4,22 +4,22 @@ Pure objective lives in silly_kicks.calibration._xt_bandwidth_objective; this sc
 (corpus loaders), the Optuna run, the manifest, and the reported downstream xT-quality cross-check.
 Recommends a KDEParams+GridSpec; does NOT change any library default (ADR-009).
 
-The pining corpus assembly is a resumable per-match pass on the shared `scripts/_driver` seam:
-one parquet shard per match under ``<--shard-dir>/shards/<token>/``, so a crash mid-assembly
-resumes instead of re-downloading the corpus. ``--corpus-cache`` remains the whole-cohort
-short-circuit on top of it (skips the pass entirely when its parquet exists).
+An ADR-128 pipeline (refit 4.144.0, the HF move): ``corpus`` reads one staged EVENTS unit per match of the
+``events_corpus`` dataset (events only: xT bandwidth consumes actions alone; its S1 admission was applied at
+staging), resumable per unit; one failed unit stops the run before the study, since a calibration corpus that
+silently omitted a match would move the recommendation. ``study`` runs the Optuna sweep (its store is a temporary
+file of the unit) and the optional cross-check, and writes ``xt_bandwidth_report.json`` and ``.md``.
 
 Usage:
-    python scripts/calibrate_xt_bandwidth.py --source pining \
-        --providers skillcorner idsse --n-trials 100 --store xt.db \
-        --max-points-per-zone 5000 --report-out xt_report --cross-check
+    python -m scripts.calibrate_xt_bandwidth --run-all --out <dir> --providers skillcorner,idsse \
+        --n-trials 100 --max-points-per-zone 5000 --cross-check
 """
 
 from __future__ import annotations
 
-import argparse
 import datetime as _dt
 import json
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
@@ -29,7 +29,7 @@ from ruthless import InProcessBackend, render_json, render_summary_md
 from ruthless.strategies.optuna_ import OptunaStrategy
 
 import silly_kicks
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.calibration._spaces import grid_from_str, xt_bandwidth_config
 from silly_kicks.calibration._xt_bandwidth_objective import XtBandwidthObjective
 
@@ -202,21 +202,6 @@ def _canonicalize_corpus(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _corpus_dir(args) -> Path:
-    """Where the resumable per-match shards live.
-
-    Derived from ``--report-out`` rather than introducing a second base path: this driver already
-    names both of its outputs off that stem, so the shards land beside them and are discoverable
-    without remembering a third convention. ``--shard-dir`` overrides it (a corpus of tracking-fed
-    matches may not belong on the same disk as a report).
-
-    No combined table is written here -- ``--corpus-cache`` is the whole-cohort artifact, and a
-    second file holding a DIFFERENT subset of the same generation (see `_assemble_corpus`) would be
-    a trap rather than a convenience.
-    """
-    return Path(getattr(args, "shard_dir", None) or f"{args.report_out}_corpus")
-
-
 def _canon_loaded(item) -> pd.DataFrame:
     """Canonicalize one loaded match's actions with a provider-qualified unique string ``game_id``
     (mixed-dtype + cross-provider collision guard). The ``for_each`` ``work``: it takes the
@@ -224,216 +209,156 @@ def _canon_loaded(item) -> pd.DataFrame:
     return _canonicalize_corpus(item.actions.assign(game_id=f"{item.provider}:{item.match_id}"))
 
 
-def _assemble_corpus(args) -> pd.DataFrame:
-    """Load SPADL actions into one canonical provider-qualified corpus.
-
-    The pining pass is EVENTS-ONLY (no tracking is fetched or parsed -- xT bandwidth calibration
-    consumes actions alone) and resumable via `scripts._driver.for_each` on match REFS: the resume
-    check fires on the ref BEFORE the load, so a resumed run re-downloads nothing (ADR-052 D14). It
-    routes through the admitted `events_only_loader`, so a SkillCorner match the S1 geometry gate
-    excluded on the tracking side is admitted iff its EVENTS pass the Task-0 check -- which is why
-    the admission artifact's digest joins the token (spec section 7 generation move). The databricks
-    path is a single query with no per-item loop, so there is nothing to shard and nothing to resume.
-    """
-    if args.source == "pining":
-        import scripts._loader_pining as loader
-        from scripts._driver import for_each, shard_path
-        from scripts._events_admission import events_only_loader
-
-        corpus_dir = _corpus_dir(args)
-        # Cheap (one manifest listing per PROVIDER) and deliberately the REQUESTED corpus: a match
-        # the S1 gate excludes still gets a key, so its exclusion MARKER records the decision.
-        refs = loader.list_match_refs(providers=args.providers, max_per_provider=args.max_matches_per_provider)
-        load, admission = events_only_loader(
-            refs,
-            cache_dir=getattr(args, "cache_dir", None),
-            allow_unmeasured=getattr(args, "allow_unmeasured", False),
-        )
-        token_inputs = {
-            # What determines a SHARD's CONTENT: the events-only loader that parses the match, the
-            # column projection, and the game_id scheme. NOT `--providers` or
-            # `--max-matches-per-provider`, which choose WHICH matches are walked (the key already
-            # separates one match's shard from another's), and NOT the sweep parameters or
-            # `--subsample-games`, which consume the corpus downstream.
-            "loader": "pining-events-only",
-            "corpus_cols": list(_CORPUS_COLS),
-            "game_id_scheme": "provider:match_id",
-        }
-        if admission.digest is not None:
-            # The events-only fit corpus now DEPENDS on the admission artifact -- it admits the sound
-            # S1-excluded SkillCorner matches the pre-migration streamed path dropped -- so its digest
-            # joins the token: a re-verdict starts a new generation (spec section 7). Omitted when None
-            # (no SkillCorner ref requested), so a non-SkillCorner corpus keeps a byte-stable token.
-            token_inputs["admission_digest"] = admission.digest
-
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=_canon_loaded,
-            shard_root=corpus_dir / "shards",
-            token_inputs=token_inputs,
-            tag="corpus",
-            label="match",
-        )
-        if res.failures:
-            # Loud, and AFTER every successful shard is on disk: re-running resumes and retries
-            # only these. A calibration corpus that silently omitted matches would move the
-            # recommendation with nothing in the manifest to show for it. (An EXCLUDED match is a
-            # decided outcome, not a failure -- it carries a marker and never reaches here.)
-            raise RuntimeError(
-                f"{len(res.failures)} of {len(refs)} matches failed to load: {res.failures}. "
-                f"Their shards were not written, so re-invoking retries only them."
-            )
-        # Combined from THIS PASS'S SHARD keys -- `res.shard_keys` (keys minus exclusions minus
-        # failures), reported by the pass itself -- deliberately NOT `reconcile`, which reads the
-        # WHOLE generation. `--providers` and `--max-matches-per-provider` are corpus SELECTORS a
-        # maintainer varies between runs and are deliberately NOT in the token (narrowing the corpus
-        # must reuse the shards it can, not re-download them), so a whole-generation read inherits
-        # matches this run did not ask for. MEASURED before this was written: with `reconcile`, a
-        # `--providers skillcorner` run following a two-provider run over the same --shard-dir
-        # returned ['idsse:M2', 'skillcorner:m1']. `shard_keys`, not `keys`: an excluded key has a
-        # `.excluded.json` marker and no parquet, so it would FileNotFoundError here.
-        shards = [shard_path(res.shard_dir, k) for k in res.shard_keys]
-        frames = [f for f in (read_parquet_file(s) for s in shards) if len(f)]
-        combined = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
-        # Re-applied to the COMBINED frame. Per-match shards may carry different column subsets and
-        # `concat` unions them in first-seen order; projecting again restores `_CORPUS_COLS` order
-        # and the str-cast, which is exactly what the previous concat-then-canonicalize produced.
-        return _canonicalize_corpus(combined)
-    # Databricks is NOT a default source -- pining is source #1; this path is reserved (separate row).
-    import scripts._loader_databricks as loader
-
-    conn = loader._connect()
-    try:
-        cur = conn.cursor()
-        cols = ", ".join(_XT_COLS)
-        df = loader._query_param(cur, f"SELECT {cols} FROM soccer_analytics.bronze.spadl_actions")  # noqa: S608
-    finally:
-        conn.close()
-    return _canonicalize_corpus(df.assign(game_id=df["game_id"].map(lambda g: f"databricks:{g}")))
+def _subsample(df: pd.DataFrame, n: int | None, *, seed: int) -> pd.DataFrame:
+    """A seeded random subset of ``n`` games (the corpus-size contrast), or ``df`` itself when ``n`` keeps them all."""
+    games = df["game_id"].unique()
+    if not n or n >= len(games):
+        return df
+    keep = set(np.random.default_rng(seed).choice(games, size=n, replace=False))
+    return df[df["game_id"].isin(keep)].reset_index(drop=True)
 
 
-def _load_corpus(args) -> tuple[pd.DataFrame, dict[str, list[str]]]:
-    """Assemble the corpus, with an optional parquet cache + optional game-subsample for contrasts.
-
-    ``--corpus-cache``: if the parquet exists, load it (skips ALL downloads + parsing -- the basis
-    of the corpus-size contrast: build the full corpus once, then subsample it cheaply). Otherwise
-    assemble from the source and write the parquet. ``--subsample-games``: keep a seeded random
-    subset of games (applied AFTER load, so it reuses the cache).
-
-    The two caches NEST rather than compete: `cohort_cache` short-circuits the whole assembly when
-    its parquet exists, and the per-match shards inside `_assemble_corpus` make that assembly
-    resumable when it does not. The engine pre-check this function used to carry moved into
-    `cohort_cache`, which is why it is gone from here rather than merely inlined.
-    """
-    from scripts._driver import cohort_cache
-
-    df = cohort_cache(getattr(args, "corpus_cache", None), build=lambda: _assemble_corpus(args))
-
-    n = getattr(args, "subsample_games", None)
-    if n:
-        games = df["game_id"].unique()
-        if n < len(games):
-            rng = np.random.default_rng(args.seed)
-            keep = set(rng.choice(games, size=n, replace=False))
-            df = df[df["game_id"].isin(keep)].reset_index(drop=True)
-    return df, _ids_from_game_id(df)
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="SK-xT-3 xT bandwidth/resolution calibration")
-    ap.add_argument("--source", choices=["pining", "databricks"], default="pining")
-    ap.add_argument("--providers", nargs="+", default=["skillcorner", "idsse"])
-    ap.add_argument("--n-trials", type=int, default=100)
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--store", required=True)
-    ap.add_argument("--max-points-per-zone", type=int, default=None)
-    ap.add_argument("--max-matches-per-provider", type=int, default=None)
-    ap.add_argument("--cache-dir", default=None, help="persistent dir for cached pining artifact downloads")
-    ap.add_argument(
-        "--allow-unmeasured",
-        action="store_true",
-        help="admit unmeasured SkillCorner matches into the events-only corpus (recorded; else refused).",
-    )
-    ap.add_argument("--corpus-cache", default=None, help="parquet cache of the assembled corpus (skip download+parse)")
-    ap.add_argument(
-        "--shard-dir",
-        default=None,
-        help="dir for the resumable per-match corpus shards + combined table (default: <report-out>_corpus)",
-    )
-    ap.add_argument("--subsample-games", type=int, default=None, help="keep a seeded random subset of games (contrast)")
-    ap.add_argument("--report-out", default="xt_bandwidth_report")
-    ap.add_argument("--cross-check", action="store_true", help="run the reported downstream xT-quality cross-check")
-    ap.add_argument(
-        "--allow-dirty", action="store_true", help="permit a dirty tree (dev only; the report is marked dirty)"
-    )
-    args = ap.parse_args()
+def _providers(params) -> list[str]:
+    return [p for p in params["providers"].split(",") if p]
 
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    p = ctx.params
+    return staged_source(
+        ctx.data_root, p["dataset"], providers=_providers(p), max_per_provider=p["max_matches_per_provider"],
+        events_only=True,
+    )[0]  # fmt: skip
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, events_only=True)
+
+
+def _corpus_reduce(results, ctx) -> pd.DataFrame:
+    """Every unit's canonical actions in sorted-key order; projected again so a column subset cannot reorder them."""
+    frames = [results[k] for k in sorted(results) if len(results[k])]
+    return _canonicalize_corpus(pd.concat(frames, ignore_index=True) if frames else pd.DataFrame())
+
+
+def _study(key, ctx) -> FileSet:
     from scripts._input_contract import declare_inputs
-    from scripts._provenance import git_provenance, objective_id, require_clean_tree, store_path_for
+    from scripts._provenance import objective_id
 
-    # BEFORE any corpus work. The report is an audit record by its own docstring, and a bare HEAD
-    # sha reads clean on a modified tree -- so a guard that ran after the sweep would certify code
-    # that never produced the numbers, having already spent the corpus load to do it.
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-
-    actions, match_ids = _load_corpus(args)
-    # D21: store identity per (objective class, code commit, declared inputs). Output / resume-only
-    # knobs (store path, n_trials, allow_dirty, report_out) are excluded so they never fork the store
-    # key; every other CLI arg is an input the sweep depends on.
-    resume_knobs = {"store", "n_trials", "allow_dirty", "report_out"}
+    p = ctx.params
+    actions = _subsample(ctx.upstream("corpus"), p["subsample_games"], seed=p["seed"])
+    match_ids = _ids_from_game_id(actions)
+    # the store identity per (objective class, code commit, declared inputs); n_trials is a resume knob.
     oid = objective_id(
         XtBandwidthObjective,
         declare_inputs(
-            driver="calibrate_xt_bandwidth",
-            args={k: v for k, v in vars(args).items() if k not in resume_knobs},
-            match_ids=match_ids,
+            driver="calibrate_xt_bandwidth", args={k: v for k, v in p.items() if k != "n_trials"}, match_ids=match_ids
         ),
-        prov=prov,
+        prov=ctx.prov,
     )
-    result, _obj = run_xt_bandwidth(
-        actions=actions,
-        n_trials=args.n_trials,
-        seed=args.seed,
-        store_path=store_path_for(args.store, oid),  # a dirty id opens a fresh store, never --store itself
-        objective_id=oid,
-        max_points_per_zone=args.max_points_per_zone,
-    )
+    # ignore_cleanup_errors: the optuna SQLite store is still open when the block ends (the study's engine is not
+    # disposed), and Windows refuses to delete an open file; the leftover temporary folder is the OS's to clean.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp_dir:
+        tmp = str(Path(tmp_dir).resolve())
+        result, _obj = run_xt_bandwidth(
+            actions=actions,
+            n_trials=p["n_trials"],
+            seed=p["seed"],
+            store_path=str(Path(tmp) / "xt.db"),  # a fresh temporary store per unit: no id-keyed name
+            objective_id=oid,
+            max_points_per_zone=p["max_points_per_zone"],
+        )
     cross_check = None
-    if args.cross_check and result.best is not None:
-        p = result.best.candidate.params
-        grid = grid_from_str(str(p["grid"]))
+    if p["cross_check"] and result.best is not None:
+        best = result.best.candidate.params
+        grid = grid_from_str(str(best["grid"]))
         cross_check = xt_quality_cross_check(
             actions,
             {
-                "bandwidth": float(p["bandwidth"]),
-                "adaptive": bool(p["adaptive"]),
+                "bandwidth": float(best["bandwidth"]),
+                "adaptive": bool(best["adaptive"]),
                 "grid": {"n_zones_x": grid.n_zones_x, "n_zones_y": grid.n_zones_y},
             },
-            seed=args.seed,
+            seed=p["seed"],
         )
     manifest = build_manifest(
-        source=args.source,
-        seed=args.seed,
-        n_trials=args.n_trials,
-        max_points_per_zone=args.max_points_per_zone,
+        source="events_corpus",
+        seed=p["seed"],
+        n_trials=p["n_trials"],
+        max_points_per_zone=p["max_points_per_zone"],
         match_ids=match_ids,
         result=result,
         cross_check=cross_check,
-        prov=prov,
+        prov=ctx.prov,
     )
     report = {"ruthless": json.loads(render_json(result)), "calibration_manifest": manifest}
-    with open(f"{args.report_out}.json", "w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=2)
-    with open(f"{args.report_out}.md", "w", encoding="utf-8") as fh:
-        fh.write(render_summary_md(result))
-        fh.write("\n\n## Calibration manifest\n\n```json\n")
-        fh.write(json.dumps(manifest, indent=2))
-        fh.write("\n```\n")
+    md = (
+        render_summary_md(result)
+        + "\n\n## Calibration manifest\n\n```json\n"
+        + json.dumps(manifest, indent=2)
+        + "\n```\n"
+    )
     print(render_summary_md(result))
     print(f"Best: {result.best.metrics if result.best else None}")
 
+    # the Optuna store is a temporary file of the unit: its path is written as <unit-temp>, so a re-run of the same
+    # inputs writes the same bytes (ADR-128)
+    def untemp(text: str) -> str:
+        return text.replace(json.dumps(tmp)[1:-1], "<unit-temp>").replace(tmp, "<unit-temp>")
+
+    return FileSet(
+        {
+            "xt_bandwidth_report.json": untemp(json.dumps(report, indent=2)).encode("utf-8"),
+            "xt_bandwidth_report.md": untemp(md).encode("utf-8"),
+        }
+    )
+
+
+_SELECTION = ("providers", "max_matches_per_provider")
+
+PIPELINE = Pipeline(
+    name="calibrate_xt_bandwidth",
+    module="scripts.calibrate_xt_bandwidth",
+    params=(
+        Param("dataset", str, "events_corpus", help="declared dataset name (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "skillcorner,idsse", help="comma-separated providers"),
+        Param("max_matches_per_provider", int, None),
+        Param("n_trials", int, 100),
+        Param("seed", int, 42),
+        Param("max_points_per_zone", int, None),
+        Param("subsample_games", int, None, help="keep a seeded random subset of games (contrast)"),
+        Param("cross_check", flag=True, help="run the reported downstream xT-quality cross-check"),
+    ),
+    stages=(
+        ItemStage(
+            name="corpus",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=lambda item, ctx: _canon_loaded(item),
+            reduce=_corpus_reduce,
+            params=_SELECTION,
+            declare=lambda p: {"corpus_cols": list(_CORPUS_COLS), "game_id_scheme": "provider:match_id"},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="study",
+            units=lambda ctx: ["only"],
+            work=_study,
+            needs=("corpus",),
+            reduce=lambda r, ctx: r["only"],
+            params=("n_trials", "seed", "max_points_per_zone", "subsample_games", "cross_check"),
+        ),
+    ),
+    output="study",
+)
+
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

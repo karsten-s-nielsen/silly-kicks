@@ -119,7 +119,7 @@ def pre_shot_gk_angle(fn):
 
 
 def defensive_credit(fn):
-    """``add_defensive_credit`` needs an ``xg_column`` -- silly-kicks ships no xG model.
+    """``add_defensive_credit`` needs an ``xg_column``.
 
     The audit supplies a synthetic per-shot xG so the function is EXERCISED rather than
     recorded as unexercised. The column is constant across legs, so it cannot itself cause a

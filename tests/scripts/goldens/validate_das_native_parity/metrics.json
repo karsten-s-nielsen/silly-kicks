@@ -1,0 +1,520 @@
+{
+  "providers": {
+    "gradientsports": {
+      "team": {
+        "das": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        },
+        "as": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        }
+      },
+      "player": {
+        "das": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        },
+        "as": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        }
+      },
+      "finite_mask_mismatches": {
+        "team": 0,
+        "player": 0
+      },
+      "quadrature_shift_das": {
+        "median": 0.0045305304189557916,
+        "p90": 0.004531876300162186,
+        "max": 0.004531903519113811
+      },
+      "numba_vs_numpy_das_max_abs": 2.220446049250313e-15,
+      "numba_vs_numpy_max_abs": {
+        "team": {
+          "das": 2.220446049250313e-15,
+          "as": 4.547473508864641e-12
+        },
+        "player": {
+          "das": 1.7763568394002505e-14,
+          "as": 4.092726157978177e-12
+        }
+      },
+      "n_outside_golden_bound": {
+        "numpy": {
+          "team": {
+            "das": 0,
+            "as": 0
+          },
+          "player": {
+            "das": 0,
+            "as": 0
+          }
+        },
+        "numba": {
+          "team": {
+            "das": 0,
+            "as": 0
+          },
+          "player": {
+            "das": 0,
+            "as": 0
+          }
+        }
+      },
+      "numba_compared": {
+        "team": {
+          "das": 4,
+          "as": 4
+        },
+        "player": {
+          "das": 40,
+          "as": 40
+        }
+      },
+      "finite_counts": {
+        "team": {
+          "ref": 4,
+          "native": 4,
+          "rows": 4
+        },
+        "player": {
+          "ref": 40,
+          "native": 40,
+          "rows": 40
+        }
+      },
+      "d_key_frames": 0,
+      "direction": {
+        "n_compared": 4,
+        "n_disagree": 0
+      },
+      "timings_ms_per_frame": {
+        "ref": 191.8865805491805,
+        "numpy": 4.5678914757445455,
+        "numba": 376.53880496509373,
+        "periodic": 3.9192185504361987
+      },
+      "reason_counts": {
+        "reason_ok": 4,
+        "reason_no_possession": 0,
+        "reason_no_ball": 0,
+        "reason_no_players": 0,
+        "reason_ball_nan": 0,
+        "reason_poss_team_absent": 0,
+        "reason_direction_unresolved": 0
+      },
+      "n_scored_frames": 4,
+      "n_matches_scored": 1
+    },
+    "idsse": {
+      "team": {
+        "das": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        },
+        "as": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        }
+      },
+      "player": {
+        "das": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        },
+        "as": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        }
+      },
+      "finite_mask_mismatches": {
+        "team": 0,
+        "player": 0
+      },
+      "quadrature_shift_das": {
+        "median": 0.004529632460477773,
+        "p90": 0.004530410537620444,
+        "max": 0.004530710231956725
+      },
+      "numba_vs_numpy_das_max_abs": 2.220446049250313e-15,
+      "numba_vs_numpy_max_abs": {
+        "team": {
+          "das": 2.220446049250313e-15,
+          "as": 4.547473508864641e-12
+        },
+        "player": {
+          "das": 2.842170943040401e-14,
+          "as": 4.547473508864641e-12
+        }
+      },
+      "n_outside_golden_bound": {
+        "numpy": {
+          "team": {
+            "das": 0,
+            "as": 0
+          },
+          "player": {
+            "das": 0,
+            "as": 0
+          }
+        },
+        "numba": {
+          "team": {
+            "das": 0,
+            "as": 0
+          },
+          "player": {
+            "das": 0,
+            "as": 0
+          }
+        }
+      },
+      "numba_compared": {
+        "team": {
+          "das": 4,
+          "as": 4
+        },
+        "player": {
+          "das": 40,
+          "as": 40
+        }
+      },
+      "finite_counts": {
+        "team": {
+          "ref": 4,
+          "native": 4,
+          "rows": 4
+        },
+        "player": {
+          "ref": 40,
+          "native": 40,
+          "rows": 40
+        }
+      },
+      "d_key_frames": 0,
+      "direction": {
+        "n_compared": 4,
+        "n_disagree": 0
+      },
+      "timings_ms_per_frame": {
+        "ref": 208.2986596506089,
+        "numpy": 7.839929312467575,
+        "numba": 5.267792730592191,
+        "periodic": 3.7026662612333894
+      },
+      "reason_counts": {
+        "reason_ok": 4,
+        "reason_no_possession": 0,
+        "reason_no_ball": 0,
+        "reason_no_players": 0,
+        "reason_ball_nan": 0,
+        "reason_poss_team_absent": 0,
+        "reason_direction_unresolved": 0
+      },
+      "n_scored_frames": 4,
+      "n_matches_scored": 1
+    },
+    "skillcorner": {
+      "team": {
+        "das": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        },
+        "as": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        }
+      },
+      "player": {
+        "das": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        },
+        "as": {
+          "abs": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          },
+          "rel": {
+            "max": 0.0,
+            "p99": 0.0,
+            "p50": 0.0
+          }
+        }
+      },
+      "finite_mask_mismatches": {
+        "team": 0,
+        "player": 0
+      },
+      "quadrature_shift_das": {
+        "median": 0.004529987214220155,
+        "p90": 0.004530812174272425,
+        "max": 0.0045308711973195415
+      },
+      "numba_vs_numpy_das_max_abs": 1.7763568394002505e-15,
+      "numba_vs_numpy_max_abs": {
+        "team": {
+          "das": 1.7763568394002505e-15,
+          "as": 3.637978807091713e-12
+        },
+        "player": {
+          "das": 3.552713678800501e-14,
+          "as": 4.092726157978177e-12
+        }
+      },
+      "n_outside_golden_bound": {
+        "numpy": {
+          "team": {
+            "das": 0,
+            "as": 0
+          },
+          "player": {
+            "das": 0,
+            "as": 0
+          }
+        },
+        "numba": {
+          "team": {
+            "das": 0,
+            "as": 0
+          },
+          "player": {
+            "das": 0,
+            "as": 0
+          }
+        }
+      },
+      "numba_compared": {
+        "team": {
+          "das": 4,
+          "as": 4
+        },
+        "player": {
+          "das": 40,
+          "as": 40
+        }
+      },
+      "finite_counts": {
+        "team": {
+          "ref": 4,
+          "native": 4,
+          "rows": 4
+        },
+        "player": {
+          "ref": 40,
+          "native": 40,
+          "rows": 40
+        }
+      },
+      "d_key_frames": 0,
+      "direction": {
+        "n_compared": 4,
+        "n_disagree": 0
+      },
+      "timings_ms_per_frame": {
+        "ref": 208.6353802587837,
+        "numpy": 3.337429719977081,
+        "numba": 1.8870750209316611,
+        "periodic": 2.980373101308942
+      },
+      "reason_counts": {
+        "reason_ok": 4,
+        "reason_no_possession": 0,
+        "reason_no_ball": 0,
+        "reason_no_players": 0,
+        "reason_ball_nan": 0,
+        "reason_poss_team_absent": 0,
+        "reason_direction_unresolved": 0
+      },
+      "n_scored_frames": 4,
+      "n_matches_scored": 1
+    }
+  },
+  "population": {
+    "listed_per_provider": {
+      "gradientsports": 1,
+      "idsse": 1,
+      "skillcorner": 1
+    },
+    "accounted": 3,
+    "scored_per_provider": {
+      "gradientsports": 1,
+      "idsse": 1,
+      "skillcorner": 1
+    },
+    "excluded": {
+      "attempted": 3,
+      "failed": 0,
+      "excluded": 0,
+      "note": "SB360 freeze-frames are velocity-less (ADR-063) -> structurally unscoreable; excluded and recorded."
+    }
+  },
+  "generation": "14283af86e7b1a54",
+  "n_attempted": 3,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "commit_consistent": true,
+  "commits_seen": [
+    "6eee84cedaa55b086173c3ca72f8e9bdc129847d"
+  ],
+  "run_tree_state": "dirty",
+  "run_platform": "Linux-6.17.0-1014-nvidia-aarch64-with-glibc2.39",
+  "run_machine": "aarch64",
+  "reference_env": {
+    "pandas": "2.3.3",
+    "numpy": "2.5.3",
+    "accessible_space": "2.0.15",
+    "python": "3.12.3"
+  },
+  "input_contract": {
+    "version": 1,
+    "driver": "validate_das_native_parity",
+    "params": {
+      "das_params": {
+        "a_max": 10.659091365334193,
+        "b0": -4.565680899844368,
+        "b1": -2000.0,
+        "danger_weight": 1.0,
+        "exclude_passer": false,
+        "factor": 5.077423030272923,
+        "factor2": 1.0063028450754512,
+        "inertial_seconds": 0.17,
+        "n_angles": 30,
+        "n_v0": 15,
+        "normalize": true,
+        "pass_start_location_offset": 0.0,
+        "phi_offset": 0.0,
+        "player_velocity": 9.0,
+        "quadrature": "periodic",
+        "radial_gridsize": 3.0,
+        "respect_offside": true,
+        "time_offset_ball": 0.0,
+        "tol_distance": 5.0,
+        "use_max": false,
+        "v0_max": 30.0,
+        "v0_min": 3.0,
+        "v_max": 19.85563874348074
+      },
+      "golden_tolerances": {
+        "numba": 1e-10,
+        "numpy": 1e-12
+      },
+      "reference_env_pins": {
+        "accessible-space": "2.0.15",
+        "pandas": "<3"
+      },
+      "reference_quadrature": "reference",
+      "schema": "das-native-parity-4",
+      "thread_sweep": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        20
+      ]
+    },
+    "extractors": [
+      "silly_kicks.tracking._das_pack",
+      "silly_kicks.tracking._das_engine"
+    ],
+    "models": [
+      "silly_kicks.tracking._das_params"
+    ],
+    "digest": "2616c225eb42d8796d45bc8cbc96446d302cc29377fe5e94ee1c67b77b3a3ea7"
+  }
+}

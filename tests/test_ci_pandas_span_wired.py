@@ -92,9 +92,11 @@ def test_the_floor_leg_pins_the_declared_floor() -> None:
 
 
 def test_the_lock_leg_installs_the_training_set() -> None:
-    launch = (_REPO / "scripts" / "hf_jobs" / "launch.py").read_text(encoding="utf-8")
-    image = re.search(r"python:(\d+\.\d+\.\d+)-", launch)
-    assert image, "launch.py's IMAGE names no Python version"
+    # The release refit builds the job image from docker/jobs.Dockerfile and runs it by digest
+    # (scripts/hf_jobs/image.py, ADR-128), so the image's FROM line names the training Python.
+    dockerfile = (_REPO / "docker" / "jobs.Dockerfile").read_text(encoding="utf-8")
+    image = re.search(r"^FROM python:(\d+\.\d+\.\d+)-", dockerfile, flags=re.M)
+    assert image, "docker/jobs.Dockerfile's FROM line names no Python version"
     py = image.group(1)
     lock = [(leg["os"], leg["python-version"]) for leg in resolved_legs(_matrix()) if leg.get("lock")]
     assert lock == [("ubuntu-latest", py)], f"the lock leg {lock} is not the training Python {py}"

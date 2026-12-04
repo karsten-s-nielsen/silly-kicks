@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "gradientsports",
+    "--sa-iterations",
+    "25",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.build_tf56_positioning_validity",
+  "entry_point_sha256": "d16b8d87f273863ba6a6151f8a4e9a4ddb17030ead96754f82bfc61f7206166d",
+  "files": {
+    "metrics.json": "7c34bea224f36875ee64b41565e9ffddd037e7192a27a62a2f7fedef8e475676"
+  },
+  "fixture": "build_tf56_positioning_validity",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

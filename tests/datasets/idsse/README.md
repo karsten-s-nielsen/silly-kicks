@@ -22,18 +22,30 @@ retained at the bronze schema level (no aggregation, no enrichment).
 
 ## License
 
-DFL DataHub free-sample license permits non-commercial redistribution.
-This fixture is included **only for testing** the silly-kicks open-source
-library. Test fixtures are excluded from the published `silly-kicks` wheel
+The match is part of the published DFL data set: Bassek, M., Rein, R., Weber, H., & Memmert, D. (2025).
+"An integrated dataset of spatiotemporal and event data in elite soccer." Scientific Data 12, 195.
+doi:10.1038/s41597-025-04505-y. Data set: figshare, doi:10.6084/m9.figshare.28196177 (version 1), licensed
+CC BY 4.0 (corrected in 4.144.0: an earlier text named a non-commercial free-sample licence). This fixture is
+included **only for testing** the silly-kicks open-source library. Test fixtures are excluded from the published `silly-kicks` wheel
 via `[tool.hatch.build.targets.wheel] packages = ["silly_kicks"]` in
 `pyproject.toml`.
 
 ## Regenerating
 
+The file was drawn from the lakehouse bronze by a warehouse query that is gone (refit 4.144.0). The extractor
+now builds the sample from the approved source -- the raw DFL files of J03WMX (the pining cache's copies of the public
+files) through this library's parser -- with the same subset rule (every keeper `Play` row plus 300 other rows, drawn
+with `numpy.random.default_rng(42)`):
+
 ```bash
-# Requires DATABRICKS_HOST / DATABRICKS_TOKEN / DATABRICKS_HTTP_PATH env vars
-uv run python scripts/extract_provider_fixtures.py --provider idsse
+uv run python scripts/extract_provider_fixtures.py --provider idsse     --match-info idsse_DFL-MAT-J03WMX_metadata.xml --events idsse_DFL-MAT-J03WMX_events.xml
 ```
+
+The committed file is kept; it differs from that build, and
+`tests/scripts/test_extract_provider_fixtures.py::IDSSE_SAMPLE_DIFFERENCES` names each difference with its cause:
+the 300 drawn rows (a Spark `rand(42)` draw), `_ingested_at` (lakehouse only), the `idsse_` prefix of `match_id`, the
+object columns with None (the parser gives the nullable string dtype), and 6 first-half rows that the lakehouse bronze
+put in period 2 with negative times. The test runs where `SILLY_KICKS_IDSSE_RAW_DIR` names the raw files' folder.
 
 ---
 
@@ -46,12 +58,28 @@ that the 2-shot `sample_match.parquet` fixture cannot physically support.
 
 ### Provenance
 
-- Source: same DFL DataHub free-sample data as `sample_match.parquet`,
-  pulled via the luxury-lakehouse SK3-MIG migration session.
-- Match identifier: `idsse_J03WMX` (Bundesliga; public DFL competition
-  identifier — no PII).
-- Subset rule: full match (no row cap; events filtered for the
-  silly-kicks bronze input shape only).
+- Source: the public match J03WMX of Bassek, M., Rein, R., Weber, H. & Memmert, D. (2025). "An integrated dataset
+  of spatiotemporal and event data in elite soccer". Scientific Data 12, 195. doi:10.1038/s41597-025-04505-y. Data
+  set: figshare, doi:10.6084/m9.figshare.28196177 (version 1, 2025-02-02), CC BY 4.0. See `NOTICE`.
+- Built by this library's parser (ADR-135): `scripts/build_idsse_per_period_fixture.py` runs
+  `parse_dfl_match_info` and `parse_dfl_events` on the two raw files and writes the bronze as it is, with no step
+  after the parse, so `match_id` is the parser's `J03WMX`.
+- Raw files (public name; size; md5 as on the figshare record; sha256):
+  - `DFL_02_01_matchinformation_DFL-COM-000001_DFL-MAT-J03WMX.xml`; 11,930 bytes;
+    md5 `bc5d5b21dbcf36aa30f4cd0428309f6b`; sha256 `a884728647a564cf8b20e5223a1d04a5da6f6725e1e506c8651505327c197ba9`
+  - `DFL_03_02_events_raw_DFL-COM-000001_DFL-MAT-J03WMX.xml`; 776,578 bytes;
+    md5 `2d88e180a1f63c7e4157feb980fc7255`; sha256 `6f9741ea62e9dee35b604942e1dad2ac0a4dc3fce14ef2f3858aa12b74dafe00`
+- Fetch path of record: the pining cache on the DGX holds the same two files as `idsse_DFL-MAT-J03WMX_metadata.xml`
+  and `idsse_DFL-MAT-J03WMX_events.xml`, byte-equal to the public files (sha256 checked 2026-11-21). The match
+  information file is also committed as `tests/datasets/sportec/idsse_slice/info.xml`.
+- Built file (sha256): `b6360284669b30b06ccbee0c89aaba222ee5ace566d5e2fe1cc56700e8e5cb55`; 1,715 events, 246
+  columns, including 20 shots and 1 penalty (scored, `shot_outcome_type` `successful`).
+- The difference to the file it replaced (the lakehouse bronze of 2026-04-29, pulled through Databricks; its
+  parser did not read the outcome of a penalty's nested shot): `match_id` on every row (`idsse_J03WMX` to
+  `J03WMX`); the `_ingested_at` column (gone); the row order and the column order; 25 dtypes; 27 events moved from
+  period 2 to period 1 (with their 27 `timestamp_seconds`); and the 5 outcome cells of the penalty
+  (`shot_outcome_type`, `shot_outcome_current_result`, `shot_outcome_goal_zone`,
+  `shot_outcome_ref_decision_evaluation`, `shot_outcome_solo`). Every other cell is equal.
 - Row count: 1,715 events including 20 shots.
 - Per-period orientation signature (raw, pre-conversion):
   - P1: 5 home shots cluster near x ≈ 14, 4 away shots near x ≈ 92.
@@ -64,8 +92,10 @@ that the 2-shot `sample_match.parquet` fixture cannot physically support.
 ### Regenerating
 
 ```bash
-uv run python scripts/extract_provider_fixtures.py --provider idsse --variant per_period
+uv run python scripts/build_idsse_per_period_fixture.py     --match-info DFL_02_01_matchinformation_DFL-COM-000001_DFL-MAT-J03WMX.xml     --events DFL_03_02_events_raw_DFL-COM-000001_DFL-MAT-J03WMX.xml
 ```
+
+`scripts/extract_provider_fixtures.py --provider idsse --variant per_period` is refused.
 
 ---
 

@@ -23,9 +23,12 @@ from silly_kicks.xtgk._possession_value import (
 )
 from silly_kicks.xtgk._pressure_levels import PressureLevels, coalesce_frame_present_null_pressure
 from silly_kicks.xtgk._resolved_geometry import (
+    GK_DISTRIBUTION_GEOMETRY_COLUMNS,
     GK_GEOMETRY_SOURCE_COLUMN,
     GK_GEOMETRY_SOURCES,
+    NATIVE_ORIGIN_TRUSTED_PROVIDERS,
     apply_resolved_gk_geometry,
+    resolve_gk_distribution_geometry,
 )
 from silly_kicks.xtgk._retention import GkRetentionModel, RetentionModel
 from silly_kicks.xtgk._retention_features import extract_retention_features
@@ -37,8 +40,10 @@ from silly_kicks.xtgk._validate import (
 )
 
 __all__ = [
+    "GK_DISTRIBUTION_GEOMETRY_COLUMNS",
     "GK_GEOMETRY_SOURCES",
     "GK_GEOMETRY_SOURCE_COLUMN",
+    "NATIVE_ORIGIN_TRUSTED_PROVIDERS",
     "DeepZoneGateReport",
     "DeltaV",
     "EmpiricalPossessionValue",
@@ -62,6 +67,7 @@ __all__ = [
     "frame_present_null_pressure_count",
     "mirror_zone",
     "ood_rate_by_source",
+    "resolve_gk_distribution_geometry",
     "retains",
     "run_deep_zone_gate",
     "run_gate_both_orientations",

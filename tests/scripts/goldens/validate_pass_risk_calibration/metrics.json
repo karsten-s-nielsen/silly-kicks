@@ -1,0 +1,74 @@
+{
+  "headline_false_alarm_rate": {
+    "0.1": 0.050387596899224806,
+    "0.2": 0.1434108527131783,
+    "0.3": 0.2713178294573643
+  },
+  "optimistic": {
+    "leakage_inflated": true,
+    "auc": 0.8622511019911839,
+    "ece": 0.36302386363636363,
+    "reliability_slope": 1.142857553069015,
+    "reliability_curve": {
+      "bin_mid": [
+        0.05,
+        0.15000000000000002,
+        0.25,
+        0.35000000000000003,
+        0.45,
+        0.55,
+        0.6500000000000001,
+        0.75,
+        0.8500000000000001
+      ],
+      "mean_pred": [
+        0.029275119617224885,
+        0.15860064935064933,
+        0.25596115702479344,
+        0.3528094098883573,
+        0.4488199300699301,
+        0.5446538461538462,
+        0.6417685950413222,
+        0.7390502392344498,
+        0.8321742424242423
+      ],
+      "emp_rate": [
+        0.22807017543859648,
+        0.5714285714285714,
+        0.6,
+        0.7894736842105263,
+        0.8846153846153846,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "n": [
+        57,
+        42,
+        55,
+        57,
+        52,
+        39,
+        33,
+        19,
+        6
+      ]
+    }
+  },
+  "low_control_completion_band": {
+    "contaminated": true,
+    "by_tau": {
+      "0.1": 0.22807017543859648,
+      "0.2": 0.37373737373737376,
+      "0.3": 0.45454545454545453
+    },
+    "note": "P(success | control<tau) over ALL passes -- the 'technically complete, functionally lost' read. Failed passes cluster at low control via the end_xy selection, so this is CONTAMINATED and kept distinct from the clean false-alarm headline; never conflated."
+  },
+  "scope_note": "This measures OVER-PREDICTION (specificity on completed passes), NOT DETECTION (recall) -- recall needs the failed-pass class, which is both leaked (outcome-selected end_xy target) and confounded, until the deferred Power-2017 expected-receiver model lands. The clean headline is not a full validation.",
+  "n_passes": 360,
+  "n_completed": 258,
+  "corpus_visibility": "public",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true
+}

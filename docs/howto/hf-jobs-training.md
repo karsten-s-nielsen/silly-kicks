@@ -10,15 +10,15 @@ Three owner gates, every time:
 - **Commit** -- `adopt` stops at the commit gate; nothing commits without an explicit owner "yes".
 - **Push** -- a separate "yes".
 - **Hub publish** -- `publish` needs an owner go per run (`--sandbox` first); a public repo also needs
-  `--i-have-owner-approval <repo>` for every target.
+  `--i-have-owner-approval <repo>` for every target. Every publish names its release revision with `--tag`
+  (ADR-088 amendment, refit 4.144.0): it writes that tag, never `main`.
 
 `cpu-upgrade` only (8 vCPU / 32 GB / $0.03 per hour, INV-4): the flavor is one constant
 (`scripts/hf_jobs/launch.py` `FLAVOR`); speed comes from W and N, never a bigger flavor.
 
 ## Prerequisites
 
-- `.venv-hfjobs` (Python 3.12, the pinned in-job environment; the image is the digest-pinned
-  `python:3.12.14-bookworm`, decision P1). Build it from the committed lock:
+- `.venv-hfjobs` (Python 3.12, the pinned in-job environment). Build it from the committed lock:
 
   ```bash
   UV_PROJECT_ENVIRONMENT=.venv-hfjobs uv sync --frozen --python 3.12.14 --extra train --extra xgboost --extra test --group hfjobs
@@ -30,6 +30,16 @@ Three owner gates, every time:
   `huggingface_hub` API). The token rides `secrets`, never the command line.
 - `gh auth login` (preflight checks that the campaign commit is pushed and its CI is green).
 - The campaign commit is a CLEAN, PUSHED commit (ADR-037): jobs clone exactly that commit.
+- The job image of that commit's `uv.lock` (refit spec 5.7): `.github/workflows/job-image.yml` builds it on a push
+  that changes `uv.lock`, `pyproject.toml` or `docker/`, tags it `lock-<16 hex of the lock sha256>-<xgboost|xgboost-cpu>`
+  in `ghcr.io/karsten-s-nielsen/silly-kicks-jobs` and labels it with the full sha256. A job runs that image by digest,
+  checks out its commit and runs from `PYTHONPATH=/work` with `/opt/venv/bin/python`; it installs nothing.
+  `scripts/hf_jobs/image.py` resolves the tag, and preflight check 2 refuses an image whose label is another lock.
+  The release takes the `xgboost-cpu` variant only on a bitwise compare (`scripts/hf_jobs/image_verdict.json`).
+  The compare campaign (`scripts/hf_jobs/campaigns/xgb_image_compare.toml`) runs every xgboost consumer in both images.
+  Its `xg` pair (the library xG trainer) reads `tracking_corpus`, so it launches after that dataset is staged
+  (`campaign <file> launch --jobs xg`); the other jobs launch before it (`--jobs` naming them). The verdict
+  (`python -m scripts.hf_jobs.xgb_image_compare verdict <file> --commit <sha>`) reads both launches.
 
 ## Staged datasets
 
@@ -39,7 +49,10 @@ anyone reproduce an artifact from obtainable data?), access; ADR-132). Every rep
 repo; `datasets record` and preflight check 5 refuse one that is not (fail-closed). Kinds: `flat_tc3` (`shards/<gen>/<provider>__<game>.parquet` frames +
 `_actions/<stem>.parquet` + `home_teams.json`), `pergame` (`<game>/frames.parquet` + `actions.parquet`), and
 StatsBomb open data (fetched per unit at the pinned revision, decision P6). In-job code reads only these
-neutral shapes (INV-5); how a dataset was built stays off HF.
+neutral shapes; how a dataset was built stays off HF. The corner dataset (`corners`) is `flat_tc3` plus two
+per-match sidecars, `_gi_events/<stem>.parquet` and `_matches/<stem>.json`; stage it on the DGX with
+`scripts/stage_corners.py --roster-json <all refs> --subset-json <slice> --worker w<i>`, K disjoint workers into the
+same `--out` (the generation is keyed on the roster, never the slice).
 
 After a dataset is staged, record it: `python -m scripts.hf_jobs datasets record <name>`. It MEASURES the
 staged dataset and writes the pinned revision, the unit list and the expected corpus identity (digest + n;
@@ -62,8 +75,12 @@ open-data cache; a cache miss raises `OpenDataSnapshotMissError` and never fetch
 ceiling), `attempts` (the per-unit bound; each HF job itself gets one attempt), an optional `mode`
 (`rematerialize`, the default: `verify` requires the fresh run to reproduce the committed model; `refit`: new
 data replaces the model on purpose, so `verify` passes each arm on its own acceptance gates and reports the
-comparison with the committed model; ADR-130), the resource-sharing knobs
-(`units_per_job`/`max_shards` size a stage into few big jobs; `units_per_job_by_stage` gives one `"job/stage"` its own job size; `mount_cap` + `mount_cap_by_dataset` bound
+comparison with the committed model; `retrain`: the standing certification with the public CV parity one-sided, so
+only a worsening beyond the 5 % band fails, while a spec with `cv_tolerance` stays two-sided; ADR-130; a job may set
+its own `mode`), the resource-sharing knobs
+(`units_per_job`/`max_shards` size a stage into few big jobs where the cost record `scripts/hf_jobs/costs.toml`
+has no entry; a stage with an entry is sized from its measured unit costs, `packing` and the worst limit ratio;
+`mount_cap` + `mount_cap_by_dataset` bound
 concurrent mounts of a dataset; `mount_fault_budget`; `launch_batch` + `backoff_max_s` pace launches; a
 `peak_rss_by_stage` hint sizes memory-heavy stages — ADR-128 amendment 2026-11-03), and per job the trainer or
 driver, its tier, its dataset (plus
@@ -72,6 +89,13 @@ visibility-gated job (xShot/xCross) declares `arms` (ADR-132): `["public", "sc_e
 wheel jobs), one arm runs the non-paired branch and must cover every staged unit (the Hub jobs: `["sc_extended"]`). The
 registry pins each instance's corpus-scope and search-size args (`base_args`). Run keys are derived: `{campaign}-{commit7}-{job}-{tier}`;
 `--replica N` adds `-rN`, a FRESH store for the same-commit re-run (INV-1 gate, decision P18).
+
+A job that reads a FINISHED campaign's artifact (a research re-run reading the release models) declares each one
+in a `[[jobs.campaign_inputs]]` table: `bucket`, `run_key`, `path` (relative to the run) and `sha256`. The
+launcher mounts each source bucket read-only under `/campaign_inputs/` and hands the declarations to the job and to
+its `--plan`; the job reads an artifact only through `scripts._driver_sources.read_campaign_artifact`, which reads it
+under the dataset read gate, refuses an undeclared one and checks its sha256 (`ArtifactIntegrityError`). The
+declarations key every stage token, so other inputs are a new generation.
 
 ## The command sequence
 
@@ -90,9 +114,63 @@ ADR-128 amendment 2026-11-02).
    ends, and each `--plan` prints its own line. It trains nothing: CI's parity tests already run every trainer on
    toy data. It uploads the report the launch gate requires: every `launch` / `resume` step
    refuses without a passing report for THIS commit and THIS campaign-file hash, so re-run `preflight` after
-   any edit to the campaign file.
-2. `launch --dry-run` -- prints what the driver would do now (FATAL stop, the launches, the stuck stages);
-   launches nothing.
+   any edit to the campaign file. The campaign buckets are in the `karstenskyt` namespace, whose private limit is
+   1 TB (`storage_limit_bytes = 1000000000000`). Before a new dataset or a Hub delete, run the storage plan:
+   `python -m scripts.hf_jobs.storage_budget --bucket karstenskyt/hf-refit-scratch --limit-bytes 1000000000000
+   --headroom-bytes <n> --add <name>=<bytes> ... --delete <repo> ...` (the same count as the storage check; exit 1
+   over the limit). Before any delete, run `python -m scripts.hf_jobs.storage_budget --check-deletes <repo> ...`: it
+   exits 1 when a repository is a pinned input of this cycle (`datasets.lock.json` or `calibration.toml`) or a pin
+   source is absent. Each delete is still an owner gate.
+   Check 8, the launch gate (`preflight.check_launch_gate`; refit spec 8; owner rulings 109, 110), is not in the
+   report: `launch`, `resume` and `launch --dry-run` run it first, with that launch's arguments, and print it as
+   `[launch_gate]` lines. `--max-jobs N` (default 25) sets the cap on jobs in flight, `L = min(N, concurrency_cap)`.
+   The ratio of the limits is the larger of 4.87 and the highest worst ratio of record at a load at or below `L`; the
+   jobs are sized by it. The gate refuses a format-only cost record, a stage or unit with no cost entry, and a stage
+   whose longest unit's limit cost x that ratio passes 0.6 x its limit. It refuses no plan for its length. Its text
+   gives the projected wall time, the job-hours and the cost at 1.6 and at that ratio, the critical path, each
+   stage's 3 ratios, the cost of one interruption, a warning when `L` is above the highest load of record (with the
+   unfolded `<--staging>/*.load.json` runs at `L`), and, for the parity campaign, each job's computed and reused
+   stages. A campaign with `sizing = "declared"` (limits by hand) is admitted only on the check list
+   (`preflight.DECLARED_SIZING_CAMPAIGNS`). Each launch appends `{"max_jobs": N, "load": L, ...}` to the run ledger
+   `_run_ledger.jsonl` of each run key. Exit code 2 when the gate refuses.
+   Candidate records (refit spec 8 h; `scripts/hf_jobs/candidates.py`): before commit 2, a step-3 campaign with
+   `records = "candidate"` reads the stage record, the cost record and the image verdict from
+   `candidates/<commit 1>/` of the cycle's bucket (each record stored by its sha256, so every manifest version stays
+   readable), never from the tree. Write each record with
+   `python -m scripts.hf_jobs.candidates put <commit> <name> <file> --bucket <bucket>`; each `put` prints the sha256
+   of the new manifest version. Launch with `--candidate-manifest <sha256>`. The launcher checks the manifest and
+   every record before the first job, and prints `candidate records: manifest <sha256>: <names>`. The run ledger and
+   each job record the sha256, and each job checks every record again before it reads them; a changed record stops
+   the launch or the job. A `records = "candidate"` campaign without the argument is refused, and so is the argument
+   for any other campaign; `tf46_refit` and `cycle1` refuse the mark. `verify <commit> --manifest <sha256>` compares
+   the tree's records with the manifest's (commit 2 writes the same bytes).
+   The watch (refit spec 8 c; owner ruling 111) runs beside the driver:
+   `python -m scripts.hf_jobs.watch <campaign file> --log <path outside the repo> [--advance-go]`. It reads every
+   job's log each `--poll-s` (default 60 s) and applies the stop rule: the slow-platform rule (the median reading of
+   the running study and HPO units above 1.69 for 300 s), the critical path (the HPO), the slow-job rule and the
+   fail-safe (no `[alive]` line for 900 s). It prints each decision as a `[watch]` line and appends it, with its
+   readings, to the log. A stop writes `_campaign/<campaign>/<commit7>/watch_stop.json` in the bucket: while it is
+   there, each driver step prints `the watch stopped launching` and launches nothing, and the jobs in flight run on.
+   A cancel and relaunch needs the owner's advance go (`--advance-go`, given in the launch gate text); without it,
+   each cancel is a report. After the owner's go, `--clear-stop` removes the marker.
+   For a candidate launch, give the watch the launch's `--candidate-manifest <sha256>`: it then reads the cost record
+   of that manifest. A cost record with no entries prints a `[watch] WARNING` line: the ratio rules are off and only
+   the fail-safe acts (the measurement run itself, before its record exists).
+   The measurement run (`tf46_refit_measure.toml`, generated by `python -m scripts.hf_jobs.measure_plan write <times
+   JSON>` from the committed 2026-11-17 times, `tests/fixtures/ref1117_times.json.gz`) sizes each heavy stage's jobs to
+   about 1 h of 2026-11-17 work, with a hand limit of that work x 4.87 / 0.6 (at least 7,200 s) per stage; its xSuccess HPO runs one
+   trial and ends by itself. To build the cost record, first mirror the run:
+   `python -m scripts.hf_jobs.costs_build fetch <campaign file> --commit <commit> --staging <dir>` for each campaign
+   file of the run (it mirrors the unit ledgers, calibration records, run ledgers and job logs, and each remeasure store
+   `<run key>-m<n>`); then `python -m scripts.hf_jobs.costs_build build <every campaign file> --commit <commit>
+   --staging <dir> --reference tests/fixtures/ref1117_times.json.gz` (a .json.gz or a plain JSON). When `build` refuses on a job whose pair is more than 1.25x apart, or
+   that has no end reading, run the command it prints, `campaign <file> remeasure --instance <id> --attempt <n>`: it
+   runs that instance again in a fresh store `<run key>-m<n>`; then fetch again and build again. Each job is used from
+   its latest attempt within 1.25x. The third attempt of a job with no usable pair is printed as a report to the owner
+   with its readings. The xG follow-on phases are separate campaign files:
+   `python -m scripts.hf_jobs.measure_plan write-xg --phase N --staging <retrieved runs> --commit <commit>`.
+2. `launch --dry-run` -- prints the launch gate and what the driver would do now (FATAL stop, the launches, the
+   stuck stages); launches nothing.
 3. `launch` / `resume` -- the stateless driver loop (`--poll-s`, default 30 s). Each step rebuilds state from
    the store (`--plan` per instance) and the job labels, then launches the pending units of each instance's
    first ready, un-reduced stage: up to `concurrency_cap` jobs, each a full `cpu-upgrade` box (8 unit
@@ -172,26 +250,43 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    instances run at once; a line prints when its instance ends, so `<i>` is not in order. At most 8 reads run at
    once. A read, listing or `--plan` call that hits the HF rate limit (2,500 requests in 5 min for the account) is
    retried after 30, 60, 120 and 240 s, with `[retrieve] rate-limited (<what>); retry <i>/4 in <w> s`, and holds
-   no read slot while it waits; after the fourth wait the error stops `retrieve`.
+   no read slot while it waits; after the fourth wait the error stops `retrieve`. A `public` instance's record
+   also lists `headtohead_inputs`: the bucket files its head-to-head job reads (its output files and, for
+   xShot/xCross, the extract rows and `_inputs.json`), each with run key, path and sha256.
+6b. The head-to-head (refit 4.144.0, owner ruling 24) runs on HF after the trainer, never here:
+   `campaign <file> headtohead-jobs --staging DIR` prints one `[[jobs]]` block per retrieved `public` instance
+   (job `headtohead`, `variants = ["<trainer>.<variant>"]`, `args = ["--trainer", ..., "--variant", ...]`, its
+   `[[jobs.campaign_inputs]]`; an `sb_open` trainer's job mounts `sb_open`, whose snapshot its eval reads). Put
+   them in a committed head-to-head campaign file, launch it, and `retrieve` it into the SAME DIR.
 7. `verify --staging DIR` -- loads every artifact in `.venv-hfjobs`, checks the five expectations (training
    commit = campaign commit; recorded dataset revision = the pin; corpus digest + n = the record; shipped
-   variant = the entry's `shipped_arm`, else its tier; ADR-132), certifies per the registry (`public`: the head-to-head as in-sample parity AND two-sided CV parity on
+   variant = the entry's `shipped_arm`, else its tier; ADR-132), certifies per the registry (`public`: the head-to-head as in-sample parity -- read from the retrieved
+   `headtohead.json` whose `fresh` sha256 map equals THIS fresh bundle; none, or two that disagree, fails --
+   AND two-sided CV parity on
    `cv_metric` within 5 %, from the committed `metrics.json` or its manifest `cv_reference`; `owner`: CV
-   parity on `cv_metric`; `rebaseline`: identity comparison, decision P15, where a code delta is an AST change
-   of an input module) and runs the ADR-126 integrity gate for xShot/xCross. A build with `in_sample_gate=False`
-   (the xCross default: no parameter match) certifies on CV parity and records the head-to-head. A driver with a
-   `DriverSpec.tolerance` (the census) passes a rebaseline whose outputs differ only within it
-   (`"within_tolerance": true`). An `sb_open` artifact's corpus check is the lock digest (`identity.open`); each
-   `sb_open` head-to-head caches its open data in `DIR/_open_data/<instance>`. 4 instances run at once. Prints
+   parity on `cv_metric`; `rebaseline`: identity comparison, decision P15) and runs the ADR-126 integrity gate
+   for xShot/xCross. A build with `in_sample_gate=False` (the xCross default: no parameter match) certifies on CV
+   parity and records the head-to-head. A rebaseline passes only when the driver declares a
+   `DriverSpec.tolerance` (the census) and its outputs differ only within it (`"within_tolerance": true`); every
+   other difference stops for an owner ruling, and its `delta` (`code` when an input module changed as an AST
+   change, else `environment`; none for a driver without a `REBASELINE_FROM` entry) is information for that
+   ruling. `verify.json` records `manifest_sha256` (the parsed manifest without `training_commit`). An `sb_open` artifact's corpus check is the lock digest (`identity.open`). Nothing is downloaded here.
+   4 instances run at once. Prints
    `[verify] <i>/<n> <instance> ok|FAIL (<checks>) in <s> s` when each instance ends (an `sb_open` line ends with its
    coverage note) and writes `DIR/verify.json` (instances in campaign order in the returned report).
 8. `adopt --staging DIR` -- on a clean tree at the campaign commit (the provenance check and the root's own
-   `git status`): bundles the verified files into the
+   `git status`), or with the one change it accepts: the expectation edit of `docs/artifacts/manifest.toml`
+   (ADR-132 item 10: only `dataset`, `shipped_arm`, `certification`, `corpus` and `expect` of the entries the
+   campaign's instances produce, to spec 7.1's values; make it before `verify`, which reads the working manifest).
+   It refuses a `verify.json` of another manifest (`manifest_sha256`), and a failed write restores the tree with
+   the edit kept. It bundles the verified files into the
    wheel dirs (a public bundle is rehydrated with the canonical public ids), writes
    `docs/artifacts/observed.json`, copies the campaign commit into the `training_commit` of each adopted artifact
    with a `commit_field` (the one field a tool writes in `docs/artifacts/manifest.toml`), re-renders the generated card
-   regions, writes the verdict JSONs and a CHANGELOG draft, runs the full local gate, and STOPS at the
-   commit gate. Its diff touches only the allowlisted paths. A failure while it writes restores the tree (a
+   regions, writes the verdict JSONs and a CHANGELOG draft, runs the local gate, and STOPS at the
+   commit gate. The local gate runs, by path, the test files that load or read the adopted artifacts (each job's
+   `artifact_tests` in `scripts/hf_jobs/registry.py`), plus ruff check, ruff format and pyright. It never runs the
+   `tests/` tree: CI is the full-suite gate. Its diff touches only the allowlisted paths. A failure while it writes restores the tree (a
    restore that fails raises `AdoptionRollbackError` naming the paths); the local gate runs after the writes.
    Commit the adoption as a NEW commit on top of the campaign commit, never an amend: every adopted
    `training_commit` names that commit. adopt reads each instance from `DIR/_final/<instance>/`, the staging files
@@ -199,10 +294,20 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    own `metrics.json` is its committed CV record; a manifest `cv_reference` is only for a bundle without one.
 9. Owner gate (commit), then declare the re-fit event in the manifest (version, ADR) and re-render the
    cards (`tests/test_card_regions.py` flags a stale region).
-10. `publish --sandbox --staging DIR` (owner go) -- private `silly-kicks/sandbox-<name>` repos, then the
-    post-verification (model-only file set, remote `SHA256SUMS` = local, README = the rendered card, a load
-    round trip: `from_hub` for an artifact with a Hub class; the job loader on the files downloaded to
-    `DIR/_post_verify/<repo>/` for an artifact without one, such as `xsuccess-v1`). A public publish is a separate owner go after the artifact commit.
+10. `publish --sandbox --staging DIR --tag <release tag>` (owner go) -- private `silly-kicks/sandbox-<name>` repos,
+    then the post-verification (model-only file set, remote `SHA256SUMS` = local, README = the rendered card, a
+    load round trip: `from_hub(repo, revision=<tag>)` for an artifact with a Hub class; the job loader on the files
+    downloaded to `DIR/_post_verify/<repo>/` for an artifact without one, such as `xsuccess-v1`). A public publish
+    is a separate owner go after the artifact commit.
+11. The release tag (ADR-088 amendment, refit 4.144.0). Each publish writes the release branch `--tag`,
+    never `main`: `main` of each Hub repository keeps the bundle that older releases load. The post-verification
+    reads every file at the tag and checks that `main` did not move. Before any write, a public publish compares
+    each bundle's `SHA256SUMS` digest with the release pin of the checked-out commit (`_HUB_PINS` of the model's
+    module: repository to `HubPin(revision, sums_sha256)`) and refuses a difference. So set the pins to the new
+    bundles in the commit that publishes them. A release's `from_hub` loads its own pin by default and checks the
+    digest (`IntegrityError` on a difference); an explicit `revision=` loads that revision with no digest check.
+    `python -m scripts.validate_hub_variants --pins --out DIR` checks, with network access, that each pin resolves
+    and each digest matches; the mirror gate reads each pinned repository at its pin.
 
 ## The DGX as an executor
 

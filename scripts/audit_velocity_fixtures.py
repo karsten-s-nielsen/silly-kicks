@@ -59,11 +59,16 @@ produced the false clear above. It is reported as ``refuses`` with the exception
 Reads committed test sources and runs library code on a synthetic frame; no corpus pass, no
 external data, nothing to misattribute -- so it deliberately takes NO ``require_clean_tree`` guard
 (the ``render_sb360_matrix.py`` exemption reasoning).
+
+An ADR-128 pipeline (refit 4.144.0, the HF move): one unit, no dataset. On HF it audits the tests of its own
+checkout (the default ``--tests-root tests``, a path under the repository root); the stage token's code identity
+covers that tree.
+
+    python -m scripts.audit_velocity_fixtures --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
 import ast
 import json
 import pathlib
@@ -72,6 +77,8 @@ import sys
 import warnings
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+
+from scripts._stages import FileSet, Param, Pipeline, Stage, main
 
 _CLAIM = re.compile(r"""speed_source["']?\s*[:=]\s*["'](native|derived)["']""")
 _HAS_VX = re.compile(r"""["']vx["']|\bvx\s*=""")
@@ -234,15 +241,21 @@ def velocity_consumers() -> dict[str, dict]:
     return out
 
 
-def classify(path: pathlib.Path, consumers: dict[str, dict], *, tests_root: str = "tests") -> dict:
+def classify(
+    path: pathlib.Path, consumers: dict[str, dict], *, tests_root: str = "tests", root: pathlib.Path | None = None
+) -> dict:
     """Verdict for ONE candidate file, against a measured ``consumers`` map.
 
     Split out of ``main`` so the positive control exercises the REAL conviction logic rather than a
     re-implementation of it: a control that re-derives the rule it is checking is a tautology.
+
+    ``root`` is the directory a relative ``path`` resolves against (the audited tree's parent); the verdict names
+    the file by ``path`` as given. Without it the path resolves against the current directory, as before.
     """
-    src = path.read_text(encoding="utf-8", errors="replace")
+    file = path if root is None else root / path
+    src = file.read_text(encoding="utf-8", errors="replace")
     claims = bool(_CLAIM.search(src)) and not _HAS_VX.search(src)
-    called = aggregators_called(path)
+    called = aggregators_called(file)
     sensitive = sorted(n for n in called if consumers.get(n, {}).get("verdict") == SENSITIVE)
     refusing = sorted(n for n in called if consumers.get(n, {}).get("verdict") == REFUSES)
     return {
@@ -262,18 +275,15 @@ def classify(path: pathlib.Path, consumers: dict[str, dict], *, tests_root: str 
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", type=pathlib.Path, default=None)
-    ap.add_argument("--tests-root", type=pathlib.Path, default=pathlib.Path("tests"))
-    args = ap.parse_args()
-
-    counts = classify_sources(args.tests_root)
+def audit_report(tests_root: pathlib.Path) -> dict:
+    """The audit of the test tree ``tests_root``: the A/B/C counts, the measured consumers by verdict, and each
+    candidate file's verdict (named by its path under the tree's parent)."""
+    counts = classify_sources(tests_root)
     consumers = velocity_consumers()
 
     convicted, refusing, cleared = [], [], []
     for rel in counts["claiming_without_vx"]:
-        verdict = classify(pathlib.Path(rel), consumers)
+        verdict = classify(pathlib.Path(rel), consumers, root=tests_root.parent)
         if verdict["convicted"]:
             convicted.append(verdict)
         elif verdict["surfaced_refusing"]:
@@ -284,7 +294,7 @@ def main() -> None:
     by_verdict = {
         v: {k: d for k, d in sorted(consumers.items()) if d["verdict"] == v} for v in (SENSITIVE, REFUSES, BLIND)
     }
-    report = {
+    return {
         "counts": {
             "A_referencing_speed_source": len(counts["referencing"]),
             "B_claiming_native_or_derived": len(counts["claiming"]),
@@ -300,13 +310,40 @@ def main() -> None:
         "reaches_a_refusing_consumer": refusing,
         "cleared": cleared,
     }
-    text = json.dumps(report, indent=2, sort_keys=True)
-    if args.out:
-        args.out.parent.mkdir(parents=True, exist_ok=True)
-        args.out.write_text(text, encoding="utf-8")
-    print(text if not args.out else json.dumps(report["counts"], indent=2))
-    print(f"\nCONVICTED ({len(convicted)}): {[c['file'] for c in convicted]}", file=sys.stderr)
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+_REPO = pathlib.Path(__file__).resolve().parent.parent
+
+
+def resolve_tests_root(value: str) -> pathlib.Path:
+    """The test tree to audit: a path under the repository root (``tests``, the checkout's own tests), or an
+    absolute path."""
+    path = pathlib.Path(value)
+    return path if path.is_absolute() else _REPO / path
+
+
+def _report(key, ctx) -> FileSet:
+    report = audit_report(resolve_tests_root(ctx.params["tests_root"]))
+    print(f"\nCONVICTED ({len(report['convicted'])}): {[c['file'] for c in report['convicted']]}", file=sys.stderr)
+    return FileSet(
+        {
+            # the full report (the `--out` file before the move) and the counts (what the run printed)
+            "velocity_audit.json": json.dumps(report, indent=2, sort_keys=True).encode("utf-8"),
+            "counts.json": (json.dumps(report["counts"], indent=2) + "\n").encode("utf-8"),
+        }
+    )
+
+
+PIPELINE = Pipeline(
+    name="audit_velocity_fixtures",
+    module="scripts.audit_velocity_fixtures",
+    params=(Param("tests_root", str, "tests"),),
+    stages=(Stage(name="report", units=lambda ctx: ["only"], work=_report, reduce=lambda r, ctx: r["only"]),),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

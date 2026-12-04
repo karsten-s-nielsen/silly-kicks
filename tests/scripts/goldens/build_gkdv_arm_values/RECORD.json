@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "gradientsports",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.build_gkdv_arm_values",
+  "entry_point_sha256": "6a1062beedea8664eb73d8442c2b6a3b6e324f512f76fec002ffa98970ad668a",
+  "files": {
+    "arm_values_delta_das.parquet": "6dbb385042fa3458f94558a826350d112e4640899ea4954d605f038e5ade9855",
+    "arm_values_manifest.json": "ce0e04dd433f269d9039ca94cac54507eb2f00616ac63fc46cdb07b827666cee"
+  },
+  "fixture": "build_gkdv_arm_values",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

@@ -2,10 +2,10 @@
 vs StatsBomb open-data hand-coded ``end_location`` (spec section 10; ADR-030).
 
 Protocol (spec 2026-06-10-shot-goalmouth-psxg-design.md section 10):
-  1.  Load GS matches (pining, owner token) -> add_shot_goalmouth per match.
-  2.  Pull SB open data (statsbombpy; competition 43 / season 106 = men's WC2022);
-      map GS<->SB matches by team names + kickoff date (pining manifest ``home`` /
-      ``away`` / ``date`` fields, probed 2026-06-10).
+  1.  Load GS matches (the staged tracking corpus) -> add_shot_goalmouth per match.
+  2.  Read SB open data (the staged snapshot; competition 43 / season 106 = men's WC2022);
+      map GS<->SB matches by team names (each staged unit's ``_home`` record: the pining
+      manifest's ``home`` / ``away`` / ``date`` fields, recorded at staging).
   3.  OUTCOME-LITERAL RUNTIME ASSERT: the on-target literal set must be a subset of
       the actual statsbombpy vocabulary -- fail loud, never zero-match (spec L-4).
   4.  Shot matching GS<->SB per (match, period): tie-breaker ORDERING is
@@ -28,11 +28,11 @@ Protocol (spec 2026-06-10-shot-goalmouth-psxg-design.md section 10):
       10 fps-downsampled copy (every 3rd ball frame) of each match, plus the module
       constants invisible to the params surface (_REFINE_SPEED_JUMP_MS x {2, 3, 5} --
       patched on the module, documented).
-  8.  Raw-z vs smoothed-z (--z-compare, pilot only): rebuilds ball z from the cached
+  8.  Raw-z vs smoothed-z (--z-compare, pilot only): rebuilds ball z from the staged raw
       GS tracking artifact's ``ballsSmoothed`` records, re-runs the enrichment, and
       reports crossing deltas. Conclusion is relayed cross-session (the lakehouse
       adapter z-source switch is conditional on it -- spec section 2). Requires
-      --cache-dir (the artifact must be on disk).
+      --pool-dataset (the staged raw provider files).
   9.  Per-shot diagnostics (--debug-shots; pilot AND the one-shot holdout -- the
       holdout may not be re-run, so its failure analysis must be capturable in the
       single pass; the tracer is verified byte-identical to the untraced run):
@@ -50,29 +50,26 @@ Pilot subset: STRATIFIED 12 group-stage + 4 knockout GS matches (knockout = mani
 schedule -- probed 2026-06-10, ids span 3812..10517). Within each stratum: ascending
 (date, id) order, first N. Deterministic.
 
-Usage (DGX, owner token in PINING_FOR_THE_DATA_TOKEN):
-    python scripts/validate_shot_goalmouth_sb.py --matches pilot --sweep --z-compare \
-        --cache-dir ~/pining_cache --out pilot.json
-    python scripts/validate_shot_goalmouth_sb.py --matches holdout --cache-dir ~/pining_cache \
-        --out holdout.json
+An ADR-128 pipeline (refit 4.144.0, the HF move). The report is ``shot_goalmouth_sb_report.json``; a strict
+handedness abort (holdout) is the flag ``handedness_diag.strict_abort_pending`` in it, printed as
+``HANDEDNESS ABORT``::
+
+    python -m scripts.validate_shot_goalmouth_sb --run-all --out <dir> --matches pilot --sweep \
+        --z-compare --pool-dataset raw_provider
+    python -m scripts.validate_shot_goalmouth_sb --run-all --out <dir> --matches holdout
 """
 
 from __future__ import annotations
 
-import argparse
 import bz2
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent))
-from _loader_pining import _base_url, _list_matches, _resolve_token, pining_source, resolve_cache_dir
-
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.id_compat import ids_match, same_id
 
 _SB_COMPETITION_ID = 43  # FIFA World Cup
@@ -147,9 +144,8 @@ def _retry(fn, attempts: int = 4, base_sleep: float = 5.0) -> Any:
     raise AssertionError("unreachable: the final attempt either returned or raised")
 
 
-def _sb_shots_for(sb, sb_match_id: int, seen_vocab: set) -> pd.DataFrame:
-    evts = _retry(lambda: sb.events(match_id=sb_match_id))
-    shots = evts[evts["type"] == "Shot"].copy()
+def _sb_shots_for(events: list[dict], seen_vocab: set) -> pd.DataFrame:
+    shots = sb_shots_frame(events)
     _check_outcome_vocabulary(shots, seen_vocab)
     # SB minutes are cumulative-regulation per period (45*(p-1) base; ET 15-min blocks
     # continue at 90/105) -- EXACTLY the GS SPADL cumulative time base (loader-probed
@@ -348,16 +344,13 @@ def _downsample_ball_to_10fps(frames: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([frames[~is_ball], kept], ignore_index=True)
 
 
-def _smoothed_ball_z(cache_dir: Path, match_id: str, frames: pd.DataFrame) -> pd.DataFrame | None:
+def _smoothed_ball_z(raw_path: Path | None, frames: pd.DataFrame) -> pd.DataFrame | None:
     """Substitute ball z with the raw artifact's ``ballsSmoothed.z`` (probe 2026-06-10:
-    a dict {visibility, x, y, z} per frame record). Returns None when the cached
-    tracking artifact is absent."""
-    tdir = cache_dir / "gradientsports" / str(match_id)
-    # cached artifacts are extension-less role files: gradientsports_<id>_tracking
-    cands = list(tdir.glob("*tracking*")) if tdir.exists() else []
-    if not cands:
+    a dict {visibility, x, y, z} per frame record). ``raw_path`` is the local copy of the staged raw tracking file
+    (``raw_provider``); None when it is absent."""
+    if raw_path is None:
         return None
-    raw = cands[0].read_bytes()
+    raw = raw_path.read_bytes()
     text = bz2.decompress(raw).decode("utf-8") if raw[:2] == b"BZ" else raw.decode("utf-8")
     zmap: dict[tuple[int, int], float] = {}
     for line in text.splitlines():
@@ -527,292 +520,257 @@ def _json_default(v):
     raise TypeError(f"{type(v).__name__} is not JSON-native and has no declared shard encoding: {v!r}")
 
 
-def _shard_root(out_path: str) -> Path:
-    """``--out`` is a FILE here (unlike the ``--out DIR`` drivers), so the shards get a sibling."""
-    out = Path(out_path)
-    return out.parent / f"{out.stem}_shards"
+def sb_shots_frame(events: list[dict]) -> pd.DataFrame:
+    """The shots of one match's raw open-data events, flattened as ``statsbombpy`` flattened them for this harness
+    (``sb.events`` then ``type == "Shot"``): in event order, ``type`` / ``team`` / ``shot_outcome`` as their names,
+    ``shot_end_location`` and ``shot_freeze_frame`` as given (the freeze frame keeps its nested dicts)."""
+    rows = []
+    for ev in events:
+        if (ev.get("type") or {}).get("name") != "Shot":
+            continue
+        shot = ev.get("shot") or {}
+        rows.append(
+            {
+                "type": "Shot",
+                "period": ev.get("period"),
+                "minute": ev.get("minute"),
+                "second": ev.get("second"),
+                "team": (ev.get("team") or {}).get("name"),
+                "shot_outcome": (shot.get("outcome") or {}).get("name"),
+                "shot_end_location": shot.get("end_location"),
+                "shot_freeze_frame": shot.get("freeze_frame"),
+            }
+        )
+    cols = ["type", "period", "minute", "second", "team", "shot_outcome", "shot_end_location", "shot_freeze_frame"]
+    return pd.DataFrame(rows, columns=cols)
 
 
-def run(
-    matches: str,
-    out_path: str,
-    cache_dir: str | None,
-    tracking_limit: int | None,
-    *,
-    sweep: bool = False,
-    z_compare: bool = False,
-    debug_shots: bool = False,
-    provenance: dict | None = None,
-) -> dict:
-    from statsbombpy import sb  # type: ignore[import-not-found]  # importorskip-guarded optional dep
+def gs_manifest(data_root, dataset) -> list[dict]:
+    """The Gradient Sports manifest of the staged tracking corpus: per unit (stem order) its ``id``, match ``date``
+    and team names (``home`` / ``away``), from its ``_home`` record (`stage_tracking_corpus`). A unit without them is
+    refused: the StatsBomb mapping and the pilot/holdout split read them."""
+    from scripts._driver_sources import staged_match_meta, staged_source
 
+    out = []
+    for ref in staged_source(data_root, dataset, providers=["gradientsports"])[0]:
+        meta = staged_match_meta(data_root, dataset, ref.stem) or {}
+        if len(meta) < 3:
+            raise ValueError(
+                f"{ref.stem}: the staged unit records no match date and team names (its _home record); the StatsBomb "
+                "mapping and the pilot/holdout split read them"
+            )
+        out.append(
+            {"id": ref.game, "date": meta["match_date"], "home": meta["home_team_name"], "away": meta["away_team_name"]}
+        )
+    return out
+
+
+def match_bundle(item, *, man, sb_matches, sb_events, raw_tracking, sweep, z_compare, debug_shots) -> pd.DataFrame:
+    """One match -> its whole contribution, as a ONE-ROW ``(match_id, payload)`` frame (the match stage's unit).
+
+    ``man`` is the match's manifest record (date, team names), ``sb_matches`` the WC2022 matches (``match_id``,
+    ``_key`` = ``home|away``), ``sb_events(sb_match_id)`` a match's raw open-data events, ``raw_tracking(match_id)``
+    the local copy of its raw Gradient Sports tracking file (``--z-compare``; None without it).
+
+
+    WHY A JSON PAYLOAD RATHER THAN A TIDY TABLE. This match loop produces SIX heterogeneous
+    outputs -- matched-shot rows, unmatched rows, a per-match report, sweep rows, a z-compare
+    row, and the deeply-nested ``--debug-shots`` kernel capture -- and `for_each`'s contract is
+    one tidy frame per item plus SUMMABLE counters. None of the five side outputs is summable
+    (they are per-match records, not totals), and the debug capture is not tabular at all.
+    Carrying only the shot rows and rebuilding the rest in memory was the alternative, and it
+    is the shape that fails silently: a resumed pass would write a report whose
+    ``per_match_reports`` / ``unmatched`` / ``sweep`` / ``debug_shots`` covered only the
+    matches this pass happened to redo, while looking exactly like a full run. (It would also
+    hard-fail on a spurious vocabulary-guard violation, since ``seen_vocab`` is filled here.)
+
+    So the shard's tidy unit is the MATCH, and its payload is the bundle. Nothing here is lost
+    on resume; the encoding is the one place that has to be exact, which is `_json_default`.
+    """
     import silly_kicks.tracking._shot_goalmouth as sgm
-    from scripts._driver import for_each, shard_path
     from silly_kicks.spadl import config as spadlconfig
     from silly_kicks.tracking import resolve_defended_goals
     from silly_kicks.tracking._gk_geometry import _truthy_bool
     from silly_kicks.tracking._shot_goalmouth import ShotGoalmouthParams, ShotGoalmouthReport
     from silly_kicks.tracking.features import add_shot_goalmouth
 
-    # Resolve the cache root ONCE and share it with the loader AND `_smoothed_ball_z` (spec section 4.5).
-    cache_root = resolve_cache_dir(cache_dir)
-
-    sb_matches = _retry(lambda: sb.matches(competition_id=_SB_COMPETITION_ID, season_id=_SB_SEASON_ID))
-    if len(sb_matches) == 0:
-        raise AssertionError("statsbombpy returned 0 WC2022 matches -- open data unavailable?")
-    sb_matches["_key"] = (
-        sb_matches["home_team"].str.lower().str.strip() + "|" + sb_matches["away_team"].str.lower().str.strip()
-    )
-
-    tok = _resolve_token(None)
-    manifest = _list_matches("gradientsports", tok, _base_url())
-    by_id = {m["id"]: m for m in manifest}
-    pilot, holdout = _pilot_holdout_split(manifest)
-    wanted = {
-        "pilot": pilot,
-        "holdout": holdout,
-        "all": sorted(by_id, key=lambda s: int(s)),
-    }[matches]
-
     shot_ids = [spadlconfig.actiontype_id[n] for n in ("shot", "shot_freekick", "shot_penalty")]
-
-    def _work(item) -> pd.DataFrame:
-        """One match -> its whole contribution, as a ONE-ROW ``(match_id, payload)`` frame.
-
-        WHY A JSON PAYLOAD RATHER THAN A TIDY TABLE. This match loop produces SIX heterogeneous
-        outputs -- matched-shot rows, unmatched rows, a per-match report, sweep rows, a z-compare
-        row, and the deeply-nested ``--debug-shots`` kernel capture -- and `for_each`'s contract is
-        one tidy frame per item plus SUMMABLE counters. None of the five side outputs is summable
-        (they are per-match records, not totals), and the debug capture is not tabular at all.
-        Carrying only the shot rows and rebuilding the rest in memory was the alternative, and it
-        is the shape that fails silently: a resumed pass would write a report whose
-        ``per_match_reports`` / ``unmatched`` / ``sweep`` / ``debug_shots`` covered only the
-        matches this pass happened to redo, while looking exactly like a full run. (It would also
-        hard-fail on a spurious L-4 violation, since ``seen_vocab`` is filled here.)
-
-        So the shard's tidy unit is the MATCH, and its payload is the bundle. Nothing here is lost
-        on resume; the encoding is the one place that has to be exact, which is `_json_default`.
-        """
-        _provider, match_id, actions, frames, home_id, *_ = item
-        rows: list[dict] = []
-        unmatched_all: list[dict] = []
-        sweep_rows: list[dict] = []
-        zcmp_rows: list[dict] = []
-        debug_store: dict[str, dict] = {}
-        seen_vocab: set = set()
-        if debug_shots:
-            with _KernelTracer(sgm) as tracer:
-                enriched = add_shot_goalmouth(actions, frames)
-        else:
+    _provider, match_id, actions, frames, home_id, *_ = item
+    rows: list[dict] = []
+    unmatched_all: list[dict] = []
+    sweep_rows: list[dict] = []
+    zcmp_rows: list[dict] = []
+    debug_store: dict[str, dict] = {}
+    seen_vocab: set = set()
+    if debug_shots:
+        with _KernelTracer(sgm) as tracer:
             enriched = add_shot_goalmouth(actions, frames)
-        gs_shots = enriched[enriched["type_id"].isin(shot_ids)]
-        report = dict(ShotGoalmouthReport.from_frame(gs_shots).__dict__)
+    else:
+        enriched = add_shot_goalmouth(actions, frames)
+    gs_shots = enriched[enriched["type_id"].isin(shot_ids)]
+    report = dict(ShotGoalmouthReport.from_frame(gs_shots).__dict__)
 
-        def _bundle() -> pd.DataFrame:
-            """This match's whole contribution, ready to shard. Called at every exit."""
-            return pd.DataFrame(
-                [
-                    {
-                        "match_id": match_id,
-                        "payload": json.dumps(
-                            {
-                                "rows": rows,
-                                "report": report,
-                                "unmatched": unmatched_all,
-                                "sweep": sweep_rows,
-                                "zcmp": zcmp_rows,
-                                "debug": debug_store,
-                                # Rides the bundle because `_assert_vocab_corpus` reads it AFTER the
-                                # walk: a fully resumed run would otherwise observe an empty
-                                # vocabulary and abort on a spurious L-4 violation.
-                                "vocab": sorted(seen_vocab),
-                            },
-                            default=_json_default,
-                        ),
-                    }
-                ]
-            )
-
-        if debug_shots:
-            called = gs_shots[~gs_shots["shot_crossing_source"].isin(["unresolved", "no_ball_frames"])]
-            if len(called) != len(tracer.records):
-                raise AssertionError(
-                    f"debug tracer mapping mismatch on match {match_id}: {len(called)} kernel-called "
-                    f"shots vs {len(tracer.records)} traced calls -- the source-based mapping "
-                    "contract in _KernelTracer's docstring no longer holds"
-                )
-            # Keyed by action id ALONE (as a string): the match is already the shard's identity, and
-            # a JSON object cannot take the old `(match_id, action_id)` tuple as a key.
-            for aid, rec in zip(called["action_id"], tracer.records, strict=True):
-                debug_store[str(int(aid))] = rec
-
-        man = by_id[match_id]
-        ht, at = man["home"].lower().strip(), man["away"].lower().strip()
-        cand = sb_matches[sb_matches["_key"] == f"{ht}|{at}"]
-        if cand.empty:
-            unmatched_all.append({"match_id": match_id, "reason": "no_sb_match_mapping", "key": f"{ht}|{at}"})
-            return _bundle()
-        sb_shots = _sb_shots_for(sb, int(cand.iloc[0]["match_id"]), seen_vocab)
-        # team name -> GS team id: home from the loader; away = the other id among the
-        # SHOT rows (shooters are always real teams -- the full actions frame can carry a
-        # fillna-sentinel team_id=0 on a few rows, measured 10/1400 on match 10502, which
-        # broke the old all-actions derivation). Fail loud if still ambiguous.
-        shot_team_ids = {v for v in gs_shots["team_id"].dropna().unique()}
-        away_ids = [t for t in shot_team_ids if str(t) != str(home_id)]
-        if len(away_ids) != 1:
-            unmatched_all.append(
+    def _bundle() -> pd.DataFrame:
+        """This match's whole contribution, ready to shard. Called at every exit."""
+        return pd.DataFrame(
+            [
                 {
                     "match_id": match_id,
-                    "reason": "away_id_unresolved",
-                    "shot_team_ids": [str(t) for t in sorted(shot_team_ids)],
+                    "payload": json.dumps(
+                        {
+                            "rows": rows,
+                            "report": report,
+                            "unmatched": unmatched_all,
+                            "sweep": sweep_rows,
+                            "zcmp": zcmp_rows,
+                            "debug": debug_store,
+                            # Rides the bundle because `_assert_vocab_corpus` reads it AFTER the
+                            # walk: a fully resumed run would otherwise observe an empty
+                            # vocabulary and abort on a spurious vocabulary-guard violation.
+                            "vocab": sorted(seen_vocab),
+                        },
+                        default=_json_default,
+                    ),
                 }
-            )
-            return _bundle()
-        name_to_gs = {ht: type(gs_shots["team_id"].iloc[0])(home_id), at: away_ids[0]}
-        sb_shots["_team_gs_id"] = sb_shots["team"].str.lower().str.strip().map(name_to_gs)
-
-        matched, unmatched = _match_shots(gs_shots, sb_shots)
-        unmatched_all.extend({**u, "match_id": match_id} for u in unmatched)
-        # GK-geometry handedness inputs (round-2 instrument, ADR-030): the defending
-        # GK's tracked y vs the SB freeze-frame GK -- per matched shot, fit-independent
-        goal_map = resolve_defended_goals(frames)
-        gk_frames = frames[_truthy_bool(frames["is_goalkeeper"])]
-        for m in matched:
-            rows.append(
-                {
-                    "match_id": match_id,
-                    "gk_y_m": _gs_gk_y_canonical(m["gs"], gk_frames, goal_map),
-                    "sb_gk_y": _extract_sb_gk_y(m["sb"]),
-                    "gs_action_id": int(m["gs"]["action_id"]),
-                    "sb_outcome": m["sb"]["shot_outcome"],
-                    "on_target_sb": m["sb"]["shot_outcome"] in _SB_ON_TARGET,
-                    "source": m["gs"]["shot_crossing_source"],
-                    "z_profile": m["gs"]["shot_z_profile"],
-                    "crossing_y_m": m["gs"]["shot_crossing_y"],
-                    "crossing_z_m": m["gs"]["shot_crossing_z"],
-                    "on_target_derived": m["gs"]["shot_on_target_derived"],
-                    "sb_end_y": m["sb"]["_end_y_sb"],
-                    "sb_end_z": m["sb"]["_end_z_sb"],
-                    "is_goal": m["sb"]["shot_outcome"] == "Goal",
-                    # shooter context for --debug-shots inspection (harmless df extras)
-                    "gs_time_seconds": float(m["gs"]["time_seconds"]),
-                    "gs_start_x": float(m["gs"]["start_x"]),
-                    "gs_start_y": float(m["gs"]["start_y"]),
-                    "gs_period": int(m["gs"]["period_id"]),
-                    "sb_clock_s": float(m["sb"]["_clock_s"]),
-                }
-            )
-
-        if sweep:  # pilot-only: per-frame-rate sensitivity (spec section 10.4 / plan M2)
-            ds = _downsample_ball_to_10fps(frames)
-            for br in (0.5, 0.75, 1.0, 1.5):
-                p = ShotGoalmouthParams(break_residual_m=br)
-                e_ds = add_shot_goalmouth(actions, ds, params=p)
-                rep = ShotGoalmouthReport.from_frame(e_ds[e_ds["type_id"].isin(shot_ids)])
-                sweep_rows.append(
-                    {"match_id": match_id, "axis": "break_residual_m@10fps", "value": br, **rep.source_counts}
-                )
-            for jump in (2.0, 3.0, 5.0):  # module constant, patched (documented in spec/plan)
-                orig = sgm._REFINE_SPEED_JUMP_MS
-                try:
-                    sgm._REFINE_SPEED_JUMP_MS = jump
-                    e_j = add_shot_goalmouth(actions, frames)
-                    rep = ShotGoalmouthReport.from_frame(e_j[e_j["type_id"].isin(shot_ids)])
-                finally:
-                    sgm._REFINE_SPEED_JUMP_MS = orig
-                sweep_rows.append(
-                    {"match_id": match_id, "axis": "_REFINE_SPEED_JUMP_MS", "value": jump, **rep.source_counts}
-                )
-            # v7 + SK-S93 module-constant sensitivity, swept on the 10 fps copy (frame-rate stress)
-            for name, values in _SWEEP_CONSTANTS.items():
-                orig = getattr(sgm, name)
-                for v in values:
-                    try:
-                        setattr(sgm, name, v)
-                        e_c = add_shot_goalmouth(actions, ds, params=ShotGoalmouthParams())
-                        rep = ShotGoalmouthReport.from_frame(e_c[e_c["type_id"].isin(shot_ids)])
-                    finally:
-                        setattr(sgm, name, orig)
-                    sweep_rows.append({"match_id": match_id, "axis": f"{name}@10fps", "value": v, **rep.source_counts})
-
-        if z_compare and cache_root:  # pilot-only: raw-z vs smoothed-z (spec sections 1/10.4)
-            sm = _smoothed_ball_z(cache_root, match_id, frames)
-            if sm is not None:
-                e2 = add_shot_goalmouth(actions, sm)
-                a = gs_shots.set_index("action_id")["shot_crossing_z"]
-                b = e2[e2["type_id"].isin(shot_ids)].set_index("action_id")["shot_crossing_z"]
-                dz = (a - b).abs().dropna()
-                zcmp_rows.append(
-                    {
-                        "match_id": match_id,
-                        "n": len(dz),
-                        "dz_median_m": float(dz.median()) if len(dz) else None,
-                        "dz_max_m": float(dz.max()) if len(dz) else None,
-                    }
-                )
-        return _bundle()
-
-    refs, load = pining_source(
-        ["gradientsports"],
-        match_ids={"gradientsports": list(wanted)},
-        tracking_limit=tracking_limit,
-        cache_dir=cache_root,
-    )
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        shard_root=_shard_root(out_path),
-        # What determines a bundle's CONTENT. The three optional passes are declared because each
-        # ADDS records to the bundle: without them, a `--sweep` run over a directory built without
-        # it would reuse those shards and report an EMPTY sweep -- a missing measurement that reads
-        # as a completed one. `--tracking-limit` is declared for the same reason (it truncates the
-        # frames the fit sees, so a dev smoke must never be mistaken for a real run), and
-        # `z_compare` is declared as the pass that ACTUALLY ran, since it is silently inert
-        # without --cache-dir.
-        #
-        # `--matches` (pilot/holdout/all) is deliberately NOT declared: it selects WHICH matches
-        # are walked, and the key already separates them, so a holdout run reuses a pilot match's
-        # shard rather than re-fetching it. That is also why the combine below reads this pass's
-        # own keys instead of `_driver.reconcile` -- see its precondition.
-        token_inputs={
-            "enrichment": "add_shot_goalmouth",
-            "sb_competition": _SB_COMPETITION_ID,
-            "sb_season": _SB_SEASON_ID,
-            "clock_tol_s": _CLOCK_TOL_S,
-            "ambiguity_gap_s": _AMBIGUITY_GAP_S,
-            "sweep": bool(sweep),
-            "z_compare": bool(z_compare and cache_root),
-            "debug_shots": bool(debug_shots),
-            "tracking_limit": tracking_limit,
-        },
-        tag="shot_goalmouth_sb",
-        label="match",
-    )
-    if res.failures:
-        raise RuntimeError(
-            f"{len(res.failures)} match(es) failed: {res.failures}. Re-run to retry only those -- "
-            f"the matches that succeeded are already sharded."
+            ]
         )
 
+    if debug_shots:
+        called = gs_shots[~gs_shots["shot_crossing_source"].isin(["unresolved", "no_ball_frames"])]
+        if len(called) != len(tracer.records):
+            raise AssertionError(
+                f"debug tracer mapping mismatch on match {match_id}: {len(called)} kernel-called "
+                f"shots vs {len(tracer.records)} traced calls -- the source-based mapping "
+                "contract in _KernelTracer's docstring no longer holds"
+            )
+        # Keyed by action id ALONE (as a string): the match is already the shard's identity, and
+        # a JSON object cannot take the old `(match_id, action_id)` tuple as a key.
+        for aid, rec in zip(called["action_id"], tracer.records, strict=True):
+            debug_store[str(int(aid))] = rec
+
+    ht, at = man["home"].lower().strip(), man["away"].lower().strip()
+    cand = sb_matches[sb_matches["_key"] == f"{ht}|{at}"]
+    if cand.empty:
+        unmatched_all.append({"match_id": match_id, "reason": "no_sb_match_mapping", "key": f"{ht}|{at}"})
+        return _bundle()
+    sb_shots = _sb_shots_for(sb_events(int(cand.iloc[0]["match_id"])), seen_vocab)
+    # team name -> GS team id: home from the loader; away = the other id among the
+    # SHOT rows (shooters are always real teams -- the full actions frame can carry a
+    # fillna-sentinel team_id=0 on a few rows, measured 10/1400 on match 10502, which
+    # broke the old all-actions derivation). Fail loud if still ambiguous.
+    shot_team_ids = {v for v in gs_shots["team_id"].dropna().unique()}
+    away_ids = [t for t in shot_team_ids if str(t) != str(home_id)]
+    if len(away_ids) != 1:
+        unmatched_all.append(
+            {
+                "match_id": match_id,
+                "reason": "away_id_unresolved",
+                "shot_team_ids": [str(t) for t in sorted(shot_team_ids)],
+            }
+        )
+        return _bundle()
+    name_to_gs = {ht: type(gs_shots["team_id"].iloc[0])(home_id), at: away_ids[0]}
+    sb_shots["_team_gs_id"] = sb_shots["team"].str.lower().str.strip().map(name_to_gs)
+
+    matched, unmatched = _match_shots(gs_shots, sb_shots)
+    unmatched_all.extend({**u, "match_id": match_id} for u in unmatched)
+    # GK-geometry handedness inputs (round-2 instrument, ADR-030): the defending
+    # GK's tracked y vs the SB freeze-frame GK -- per matched shot, fit-independent
+    goal_map = resolve_defended_goals(frames)
+    gk_frames = frames[_truthy_bool(frames["is_goalkeeper"])]
+    for m in matched:
+        rows.append(
+            {
+                "match_id": match_id,
+                "gk_y_m": _gs_gk_y_canonical(m["gs"], gk_frames, goal_map),
+                "sb_gk_y": _extract_sb_gk_y(m["sb"]),
+                "gs_action_id": int(m["gs"]["action_id"]),
+                "sb_outcome": m["sb"]["shot_outcome"],
+                "on_target_sb": m["sb"]["shot_outcome"] in _SB_ON_TARGET,
+                "source": m["gs"]["shot_crossing_source"],
+                "z_profile": m["gs"]["shot_z_profile"],
+                "crossing_y_m": m["gs"]["shot_crossing_y"],
+                "crossing_z_m": m["gs"]["shot_crossing_z"],
+                "on_target_derived": m["gs"]["shot_on_target_derived"],
+                "sb_end_y": m["sb"]["_end_y_sb"],
+                "sb_end_z": m["sb"]["_end_z_sb"],
+                "is_goal": m["sb"]["shot_outcome"] == "Goal",
+                # shooter context for --debug-shots inspection (harmless df extras)
+                "gs_time_seconds": float(m["gs"]["time_seconds"]),
+                "gs_start_x": float(m["gs"]["start_x"]),
+                "gs_start_y": float(m["gs"]["start_y"]),
+                "gs_period": int(m["gs"]["period_id"]),
+                "sb_clock_s": float(m["sb"]["_clock_s"]),
+            }
+        )
+
+    if sweep:  # pilot-only: per-frame-rate sensitivity (spec section 10.4)
+        ds = _downsample_ball_to_10fps(frames)
+        for br in (0.5, 0.75, 1.0, 1.5):
+            p = ShotGoalmouthParams(break_residual_m=br)
+            e_ds = add_shot_goalmouth(actions, ds, params=p)
+            rep = ShotGoalmouthReport.from_frame(e_ds[e_ds["type_id"].isin(shot_ids)])
+            sweep_rows.append(
+                {"match_id": match_id, "axis": "break_residual_m@10fps", "value": br, **rep.source_counts}
+            )
+        for jump in (2.0, 3.0, 5.0):  # module constant, patched (documented in spec/plan)
+            orig = sgm._REFINE_SPEED_JUMP_MS
+            try:
+                sgm._REFINE_SPEED_JUMP_MS = jump
+                e_j = add_shot_goalmouth(actions, frames)
+                rep = ShotGoalmouthReport.from_frame(e_j[e_j["type_id"].isin(shot_ids)])
+            finally:
+                sgm._REFINE_SPEED_JUMP_MS = orig
+            sweep_rows.append(
+                {"match_id": match_id, "axis": "_REFINE_SPEED_JUMP_MS", "value": jump, **rep.source_counts}
+            )
+        # v7 + SK-S93 module-constant sensitivity, swept on the 10 fps copy (frame-rate stress)
+        for name, values in _SWEEP_CONSTANTS.items():
+            orig = getattr(sgm, name)
+            for v in values:
+                try:
+                    setattr(sgm, name, v)
+                    e_c = add_shot_goalmouth(actions, ds, params=ShotGoalmouthParams())
+                    rep = ShotGoalmouthReport.from_frame(e_c[e_c["type_id"].isin(shot_ids)])
+                finally:
+                    setattr(sgm, name, orig)
+                sweep_rows.append({"match_id": match_id, "axis": f"{name}@10fps", "value": v, **rep.source_counts})
+
+    if z_compare and raw_tracking is not None:  # pilot-only: raw-z vs smoothed-z (spec sections 1/10.4)
+        sm = _smoothed_ball_z(raw_tracking(match_id), frames)
+        if sm is not None:
+            e2 = add_shot_goalmouth(actions, sm)
+            a = gs_shots.set_index("action_id")["shot_crossing_z"]
+            b = e2[e2["type_id"].isin(shot_ids)].set_index("action_id")["shot_crossing_z"]
+            dz = (a - b).abs().dropna()
+            zcmp_rows.append(
+                {
+                    "match_id": match_id,
+                    "n": len(dz),
+                    "dz_median_m": float(dz.median()) if len(dz) else None,
+                    "dz_max_m": float(dz.max()) if len(dz) else None,
+                }
+            )
+    return _bundle()
+
+
+def build_report(bundles: pd.DataFrame, *, matches: str, debug_shots: bool, provenance: dict | None) -> dict:
+    """The report of every match bundle (the legacy combine and verdicts, verbatim)."""
     rows, reports, unmatched_all = [], {}, []
     sweep_rows, zcmp_rows = [], []
     debug_store: dict[tuple[str, int], dict] = {}
     seen_vocab: set = set()
-    for k in res.shard_keys:
-        shard = read_parquet_file(shard_path(res.shard_dir, k))
-        for rec in shard.to_dict("records"):
-            bundle = json.loads(rec["payload"])
-            mid = rec["match_id"]
-            rows.extend(bundle["rows"])
-            reports[mid] = bundle["report"]
-            unmatched_all.extend(bundle["unmatched"])
-            sweep_rows.extend(bundle["sweep"])
-            zcmp_rows.extend(bundle["zcmp"])
-            seen_vocab |= set(bundle["vocab"])
-            for aid, dbg in bundle["debug"].items():
-                debug_store[(mid, int(aid))] = dbg
+    for rec in bundles.to_dict("records"):  # the legacy shard walk, in its sorted-key order
+        bundle = json.loads(rec["payload"])
+        mid = rec["match_id"]
+        rows.extend(bundle["rows"])
+        reports[mid] = bundle["report"]
+        unmatched_all.extend(bundle["unmatched"])
+        sweep_rows.extend(bundle["sweep"])
+        zcmp_rows.extend(bundle["zcmp"])
+        seen_vocab |= set(bundle["vocab"])
+        for aid, dbg in bundle["debug"].items():
+            debug_store[(mid, int(aid))] = dbg
 
     _assert_vocab_corpus(seen_vocab)
     df = pd.DataFrame(rows)
@@ -919,12 +877,110 @@ def run(
             )
         dbg.sort(key=lambda e: (e["dy_m"] is None, -(e["dy_m"] or 0.0)))
         result["debug_shots"] = dbg
-    # ADR-037: the CLI REFUSES a dirty tree (see main()); run() RECORDS what it was given. A
-    # run() that refused could not be tested without mocking git, which is why the split exists.
     if provenance is not None:
         result["run_commit"] = provenance["commit"]
         result["run_tree_dirty"] = provenance["dirty"]
-    Path(out_path).write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+    return result
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
+
+
+def _sb_matches_work(key, ctx) -> dict:
+    """The WC2022 matches of the open-data snapshot: ``match_id`` and the ``home|away`` key of the mapping."""
+    import scripts._sb_open_data as sbod
+    from scripts._driver_sources import resolve_cache_dir
+
+    sbod.assert_statsbomb_open_data_mode()  # fail-closed public-only; pins the snapshot revision in this worker
+    cache = resolve_cache_dir(ctx.params["cache_dir"])
+    raw = _retry(lambda: sbod._open_matches(_SB_COMPETITION_ID, _SB_SEASON_ID, cache))
+    if len(raw) == 0:
+        raise AssertionError("the open-data snapshot holds 0 WC2022 matches -- open data unavailable?")
+    return {
+        "matches": [
+            {
+                "match_id": int(m["match_id"]),
+                "_key": m["home_team"]["home_team_name"].lower().strip()
+                + "|"
+                + m["away_team"]["away_team_name"].lower().strip(),
+            }
+            for m in raw.values()
+        ]
+    }
+
+
+def _gs_work(key, ctx) -> dict:
+    manifest = gs_manifest(ctx.data_root, ctx.params["dataset"])
+    pilot, holdout = _pilot_holdout_split(manifest)
+    wanted = {"pilot": pilot, "holdout": holdout, "all": sorted((m["id"] for m in manifest), key=int)}
+    return {"manifest": manifest, "wanted": list(wanted[ctx.params["matches"]])}
+
+
+def _match_refs(ctx) -> list:
+    from scripts._driver_sources import staged_source
+
+    wanted = ctx.upstream("gs")["wanted"]
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=["gradientsports"], match_ids={"gradientsports": wanted}
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+def _raw_tracking(ctx):
+    """``match_id -> local copy of its raw Gradient Sports tracking file`` (None when not staged), over the
+    ``--pool-dataset`` raw files; None without ``--z-compare`` or without that dataset."""
+    p = ctx.params
+    if not (p["z_compare"] and p["pool_dataset"]):
+        return None
+    from scripts._driver_sources import raw_build_paths, staged_raw_refs
+
+    refs = {r.game: r for r in staged_raw_refs(ctx.data_root, p["pool_dataset"], provider="gradientsports")}
+
+    def path(match_id):
+        ref = refs.get(str(match_id))
+        if ref is None:
+            return None
+        return raw_build_paths(ctx.data_root, p["pool_dataset"], ref, roles=("tracking",))["tracking"]
+
+    return path
+
+
+def _match_work(item, ctx) -> pd.DataFrame:
+    import scripts._sb_open_data as sbod
+    from scripts._driver_sources import resolve_cache_dir
+
+    sbod.assert_statsbomb_open_data_mode()
+    p = ctx.params
+    cache = resolve_cache_dir(p["cache_dir"])
+    by_id = {m["id"]: m for m in ctx.upstream("gs")["manifest"]}
+    return match_bundle(
+        item,
+        man=by_id[str(item.match_id)],
+        sb_matches=pd.DataFrame(ctx.upstream("sb_matches")["matches"]),
+        sb_events=lambda mid: _retry(lambda: sbod._open_events(str(mid), cache)),
+        raw_tracking=_raw_tracking(ctx),
+        sweep=p["sweep"],
+        z_compare=p["z_compare"],
+        debug_shots=p["debug_shots"],
+    )
+
+
+def _bundles(results, ctx) -> pd.DataFrame:
+    """Every match bundle in sorted-key order (the legacy shard walk)."""
+    parts = [results[k] for k in sorted(results)]
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=["match_id", "payload"])
+
+
+def _report(key, ctx) -> FileSet:
+    p = ctx.params
+    result = build_report(
+        ctx.upstream("matches"), matches=p["matches"], debug_shots=p["debug_shots"], provenance=ctx.prov
+    )
     print(
         json.dumps(
             {k: v for k, v in result.items() if k not in ("unmatched", "per_match_reports", "sweep", "debug_shots")},
@@ -934,51 +990,81 @@ def run(
     )
     diag = result.get("handedness_diag", {})
     if diag.get("strict_abort_pending"):
-        # spec H5 strict abort -- AFTER the report is on disk (see _settle_handedness)
-        raise AssertionError(
-            f"handedness agreement {diag.get('agreement')} < {_HANDEDNESS_FLOOR} on "
-            f"{diag.get('n_side_votes')} clearly-sided goals -- transform ambiguous; "
-            f"aborting before floors (spec H5); full report written to {out_path}"
+        # The handedness strict abort: the report is stored with the flag, and no floor may be read from it
+        print(
+            f"HANDEDNESS ABORT: agreement {diag.get('agreement')} < {_HANDEDNESS_FLOOR} on "
+            f"{diag.get('n_side_votes')} clearly-sided goals -- transform ambiguous (the handedness strict abort)"
         )
-    return result
+    return FileSet({"shot_goalmouth_sb_report.json": json.dumps(result, indent=2, default=str).encode("utf-8")})
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="TF-48 GS<->SB WC2022 validation harness (see module docstring)")
-    ap.add_argument("--matches", choices=("pilot", "holdout", "all"), default="pilot")
-    ap.add_argument("--out", default="shot_goalmouth_sb_report.json")
-    ap.add_argument("--cache-dir", default=None)
-    ap.add_argument("--sweep", action="store_true", help="pilot-only sensitivity sweep")
-    ap.add_argument("--z-compare", action="store_true", help="pilot-only raw-vs-smoothed z (needs --cache-dir)")
-    ap.add_argument(
-        "--debug-shots",
-        action="store_true",
-        help="per matched shot: full-resolution ball window + kernel fit internals in --out",
-    )
-    ap.add_argument("--tracking-limit", type=int, default=None, help="dev-smoke only; NEVER for the real run")
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="permit a dev run from a modified tree; the artifact still records dirty: true",
-    )
-    args = ap.parse_args()
-
-    # Refuse BEFORE paying for the StatsBomb pull and the tracking corpus walk.
-    from scripts._provenance import git_provenance, require_clean_tree
-
-    provenance = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-
-    run(
-        args.matches,
-        args.out,
-        args.cache_dir,
-        args.tracking_limit,
-        sweep=args.sweep,
-        z_compare=args.z_compare,
-        debug_shots=args.debug_shots,
-        provenance=provenance,
-    )
+PIPELINE = Pipeline(
+    name="validate_shot_goalmouth_sb",
+    module="scripts.validate_shot_goalmouth_sb",
+    params=(
+        Param("dataset", str, "tracking_corpus", help="the staged tracking corpus (the Gradient Sports matches)"),
+        # the campaign passes a driver's second and third datasets as --probe-dataset and --pool-dataset
+        Param("probe_dataset", str, "sb_open", help="the StatsBomb open-data snapshot (the WC2022 shots)"),
+        Param("pool_dataset", str, None, help="the raw provider files (the --z-compare tracking artifacts)"),
+        Param("matches", str, "pilot", choices=("pilot", "holdout", "all")),
+        Param("cache_dir", str, None, help="the open-data cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"),
+        Param("sweep", flag=True, help="pilot-only sensitivity sweep"),
+        Param("z_compare", flag=True, help="pilot-only raw-vs-smoothed z (needs --pool-dataset)"),
+        Param("debug_shots", flag=True, help="per matched shot: full-resolution ball window + kernel fit internals"),
+        Param("tracking_limit", int, None, help="dev-smoke only; NEVER for the real run"),
+    ),
+    stages=(
+        Stage(
+            name="sb_matches",
+            units=lambda ctx: ["only"],
+            work=_sb_matches_work,
+            reduce=lambda r, ctx: r["only"],
+            uses_dataset=True,
+            dataset_param="probe_dataset",
+            dataset_files=lambda ctx: (),  # open data from the snapshot: no dataset file
+        ),
+        Stage(
+            name="gs",
+            units=lambda ctx: ["only"],
+            work=_gs_work,
+            reduce=lambda r, ctx: r["only"],
+            params=("matches",),
+            uses_dataset=True,
+            dataset_files=lambda ctx: ["_home/*.json"],  # each unit's match date and team names
+        ),
+        ItemStage(
+            name="matches",
+            refs=_match_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_match_work,
+            needs=("gs", "sb_matches"),
+            reduce=_bundles,
+            # What determines a bundle's CONTENT: each optional pass ADDS records to it, and --tracking-limit truncates
+            # the frames the fit sees. --matches selects WHICH matches are walked and the key already separates them.
+            params=("tracking_limit", "sweep", "z_compare", "debug_shots", "pool_dataset"),
+            declare=lambda p: {
+                "enrichment": "add_shot_goalmouth",
+                "sb_competition": _SB_COMPETITION_ID,
+                "sb_season": _SB_SEASON_ID,
+                "clock_tol_s": _CLOCK_TOL_S,
+                "ambiguity_gap_s": _AMBIGUITY_GAP_S,
+            },
+            uses_dataset=True,
+            extra_datasets=("pool_dataset",),
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            reduce=lambda r, ctx: r["only"],
+            params=("matches", "debug_shots"),
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

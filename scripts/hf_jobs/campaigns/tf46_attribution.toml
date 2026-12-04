@@ -1,0 +1,107 @@
+# The attribution run of the 4.144.0 refit (spec 5.10): after the release campaign, each xShot and
+# xCross instance fits twice more on the same stage and code, with `detection_off` = Gradient Sports only and
+# with `detection_off` = SkillCorner only, so the model cards and a research memo report each provider's own
+# effect. Non-gating; it adopts nothing (`adopt = false`). 8 jobs, 16 instances.
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/tf46_attribution.toml <command>
+
+[campaign]
+name = "tf46_attribution"
+# ADR-130 `refit`: each fit is judged on its own acceptance gates; none of them gates the release.
+mode = "refit"
+# fits for the record only; `adopt` refuses this campaign
+adopt = false
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+# Resource-sharing overhaul (ADR-128 amendment 2026-11-03). Job-sizing (fix 1): few big jobs, not cap-many.
+units_per_job = 20
+max_shards = 12
+# Launch pacing + backoff (fix 5); 16 launches per step (HFU spec 17.5).
+launch_batch = 16
+backoff_max_s = 300.0
+# Mount-fault outage budget (fix 3): transient sidecar 401s per dataset before it is reported an outage.
+mount_fault_budget = 12
+# Per-dataset concurrent-mount cap (fix 2). This campaign mounts xshot187 and xcross_probe.
+mount_cap = 25
+# Preflight check 7 (HFU fit-units spec C3): the org's private storage (buckets + private datasets and models)
+# must leave the headroom under the limit. The limit is 100 GB, owner-verified 2026-11-10 (the HF billing page).
+# One campaign is about 7.5 GB: the headroom is two campaigns and 5 GB.
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "public"
+name = "xshot_occurrence_public_gs_off"
+detection_off = ["gradientsports"]
+dataset = "xshot187"
+variants = ["default", "position_only"]
+arms = ["public", "sc_extended"]
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "public"
+name = "xshot_occurrence_public_sc_off"
+detection_off = ["skillcorner"]
+dataset = "xshot187"
+variants = ["default", "position_only"]
+arms = ["public", "sc_extended"]
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "sc_extended"
+name = "xshot_occurrence_sc_extended_gs_off"
+detection_off = ["gradientsports"]
+dataset = "xshot187"
+variants = ["default", "position_only"]
+arms = ["sc_extended"]
+
+[[jobs]]
+job = "xshot_occurrence"
+tier = "sc_extended"
+name = "xshot_occurrence_sc_extended_sc_off"
+detection_off = ["skillcorner"]
+dataset = "xshot187"
+variants = ["default", "position_only"]
+arms = ["sc_extended"]
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "public"
+name = "xcross_attempt_public_gs_off"
+detection_off = ["gradientsports"]
+dataset = "xshot187"
+probe_dataset = "xcross_probe"
+variants = ["default", "position_only"]
+arms = ["public", "sc_extended"]
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "public"
+name = "xcross_attempt_public_sc_off"
+detection_off = ["skillcorner"]
+dataset = "xshot187"
+probe_dataset = "xcross_probe"
+variants = ["default", "position_only"]
+arms = ["public", "sc_extended"]
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "sc_extended"
+name = "xcross_attempt_sc_extended_gs_off"
+detection_off = ["gradientsports"]
+dataset = "xshot187"
+probe_dataset = "xcross_probe"
+variants = ["default", "position_only"]
+arms = ["sc_extended"]
+
+[[jobs]]
+job = "xcross_attempt"
+tier = "sc_extended"
+name = "xcross_attempt_sc_extended_sc_off"
+detection_off = ["skillcorner"]
+dataset = "xshot187"
+probe_dataset = "xcross_probe"
+variants = ["default", "position_only"]
+arms = ["sc_extended"]

@@ -1,0 +1,157 @@
+{
+  "completion": {
+    "auc": 0.7900292334033578,
+    "ece": 0.023376332759447276,
+    "brier": 0.1361770651156853,
+    "base_rate": 0.7801977997555284,
+    "n": 8999
+  },
+  "mechanism": {
+    "counterfactual_error": 8.031660809540572,
+    "baseline_death_error": 8.223192923807417,
+    "baseline_centroid_error": 14.815061821117819,
+    "n": 6963,
+    "real_data_leg": {
+      "status": "not_computed_requires_owner_decision",
+      "reason": "a real failed pass's intended target is unobservable event-only; the leakage-free weak label (ADR-066 trajectory-to-next-touch) needs tracking, absent from this event-only corpus. Choosing an event-only weak label is an owner research-design decision, not a silent stub."
+    }
+  },
+  "elite_prior": {
+    "elite_quantile": NaN,
+    "n_elite_matched": 0,
+    "n_defenders": 19,
+    "elite_quantiles": {},
+    "name_match_counts": {
+      "Gvardiol": {
+        "n_players": 0,
+        "player_ids": []
+      },
+      "Marquinhos": {
+        "n_players": 0,
+        "player_ids": []
+      },
+      "Otamendi": {
+        "n_players": 0,
+        "player_ids": []
+      },
+      "Pique": {
+        "n_players": 0,
+        "player_ids": []
+      },
+      "Rudiger": {
+        "n_players": 0,
+        "player_ids": []
+      },
+      "van Dijk": {
+        "n_players": 0,
+        "player_ids": []
+      }
+    },
+    "names_not_uniquely_resolved": [
+      "Gvardiol",
+      "Marquinhos",
+      "Otamendi",
+      "Pique",
+      "Rudiger",
+      "van Dijk"
+    ]
+  },
+  "secondary": {
+    "outcome_lens": {
+      "note": "reported-not-gating; possession-reaches-shot AUC not computed offline",
+      "auc": null
+    },
+    "reliability": {
+      "split_half_spearman": 0.9735586008988358,
+      "n_common": 12
+    },
+    "discriminant": {
+      "vs_v1_spearman": 0.606683649474826,
+      "vs_volume_spearman": 0.8648337532741498,
+      "non_degeneracy_net_vs_neg_conceded_spearman": -0.8880813316407968,
+      "vs_team_strength_spearman": 0.34169567475060486,
+      "placebo_vs_team_strength_spearman": 0.3374061353913307,
+      "beats_shuffled_placebo": true
+    }
+  },
+  "n_folds": 2,
+  "n_matches": 4,
+  "decision": {
+    "promote": false,
+    "completion_ok": true,
+    "mechanism_ok": true,
+    "prior_ok": false,
+    "brier_skill_score": 0.20591459599422934,
+    "real_data_leg_uncomputed": true,
+    "promote_scope": "promote reflects the synthetic mechanism + prior only; Primary-1 real-data leg is infeasible event-only (see mechanism.real_data_leg)"
+  },
+  "pre_registration": {
+    "elite_defender_prior": [
+      "Gvardiol",
+      "Marquinhos",
+      "Otamendi",
+      "Pique",
+      "Rudiger",
+      "van Dijk"
+    ],
+    "completion_auc_floor": 0.65,
+    "completion_ece_ceiling": 0.1,
+    "completion_brier_skill_floor": 0.1,
+    "elite_defender_top_quantile": 0.75,
+    "locked": "2026-09-17 (broad-corpus revival; before the owner run)"
+  },
+  "providers": "statsbomb-open (all_open_competitions)",
+  "n_competition_seasons": 1,
+  "generation": "01b50ebe2c624464",
+  "n_attempted": 4,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "input_contract": {
+    "version": 1,
+    "driver": "validate_territory_counterfactual",
+    "params": {
+      "completion_auc_floor": 0.65,
+      "completion_brier_skill_floor": 0.1,
+      "completion_ece_ceiling": 0.1,
+      "counterfactual": {
+        "_is_universal_default": false,
+        "direction_cone_degrees": 45.0,
+        "min_transition_support": 1e-06
+      },
+      "elite_defender_prior": [
+        "Gvardiol",
+        "Marquinhos",
+        "Otamendi",
+        "Pique",
+        "Rudiger",
+        "van Dijk"
+      ],
+      "elite_defender_top_quantile": 0.75,
+      "territory": {
+        "_is_universal_default": false,
+        "defensive_action_types": [
+          "tackle",
+          "interception",
+          "clearance"
+        ],
+        "forward_threshold_m": 0.0,
+        "own_half_max_x": 52.5,
+        "trim_fraction": 0.7
+      }
+    },
+    "extractors": [
+      "silly_kicks.territory._counterfactual",
+      "silly_kicks.territory._compute",
+      "silly_kicks.expected_passing._model"
+    ],
+    "models": [
+      "silly_kicks.expected_passing.PassCompletionModel",
+      "silly_kicks.xthreat.ExpectedThreat"
+    ],
+    "digest": "4ae3e7acbea7bb2c039486981f9745a43dd642827ce9f3c3bfefd301f268c3a6"
+  }
+}

@@ -31,6 +31,12 @@ def provider_identity(provider: str) -> str:
     return _CONVERTER_TO_IDENTITY.get(prov, prov)
 
 
+def converter_of(provider: str) -> str:
+    """The SPADL converter name of a provider IDENTITY (``idsse`` -> ``sportec``; others unchanged): the inverse of
+    `provider_identity`, for a dataset whose units carry no ``source_provider`` column (the raw files)."""
+    return {v: k for k, v in _CONVERTER_TO_IDENTITY.items()}.get(str(provider), str(provider))
+
+
 def canonical_providers(providers) -> list[str]:
     """Sorted unique provider IDENTITIES for an artifact's ``provider_list`` (converter names normalised,
     e.g. ``sportec`` -> ``idsse``) -- the stable vocabulary the metadata test, model cards and consumers

@@ -12,7 +12,8 @@ from __future__ import annotations
 
 #: Grain: one row per (game_id, corner_id). game_id is SPADL-native; corner_id is a per-game
 #: chronological positional index (NOT a cross-table FK -- join cross-table on the stable natural
-#: key (game_id, period_id, t_kick); spec §13 / plan Task 2).
+#: key (game_id, period_id, t_kick); spec §13 / plan Task 2). ``t_kick`` is missing for a SkillCorner corner with
+#: no measured kick (ADR-135), so that key holds for the measured corners only.
 CORNER_KEYS = ["game_id", "corner_id"]
 
 # --- identification table (identify_corners) -------------------------------------------------
@@ -30,7 +31,7 @@ CORNER_IDENTIFY_COLUMNS: dict[str, str] = {
     "game_id": "object",
     "corner_id": "int64",
     "period_id": "int64",
-    "t_kick": "float64",
+    "t_kick": "float64",  # the kick time; NaN for a SkillCorner corner with no measured kick (ADR-135)
     "attacking_team_id": "object",
     CORNER_SIDE: "category",
     "kick_x": "float64",

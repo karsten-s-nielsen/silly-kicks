@@ -7,21 +7,20 @@ tautological). All validation metrics use open-play successful `pass` rows only.
 
 from __future__ import annotations
 
-import os
-
 import numpy as np
 import pandas as pd
 import pytest
 
+from tests._staged_source import unavailable
+
 pytestmark = pytest.mark.e2e
 
-_TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
 
-
-@pytest.mark.skipif(not _TOKEN, reason="needs PINING_FOR_THE_DATA_TOKEN (owner-tier GS)")
+# owner ruling 72: the staged tracking corpus in the data-test job, the pining loader elsewhere
+@pytest.mark.skipif(unavailable() is not None, reason=str(unavailable()))
 def test_structural_pass_real_wc2022():
-    from scripts._loader_pining import load_matches
     from silly_kicks.tracking.features import add_structural_pass
+    from tests._staged_source import load_matches
 
     parts = []
     for _p, _mid, actions, frames, _home in load_matches(

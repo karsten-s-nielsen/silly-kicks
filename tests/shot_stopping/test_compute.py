@@ -256,5 +256,5 @@ def test_report_conserves():
 
 def test_missing_psxg_column_raises_with_canonical_message():
     rows = [_row(1, 1, 10, _SHOT, _FAIL, 0.3, 99, 20)]
-    with pytest.raises(KeyError, match=r"ships no.*xG/PSxG"):
+    with pytest.raises(KeyError, match=r"ships no PSxG model"):  # the library ships xG since ADR-136
         compute_shot_stopping(_actions(rows), psxg_column="post_shot_xg")

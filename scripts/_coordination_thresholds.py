@@ -63,8 +63,10 @@ RELIABILITY_MAX_CI_HALFWIDTH = 0.25
 #: effectively uniform and the circular-variance ratio is noise-dominated).
 CIRCULAR_RELIABILITY_MIN_RBAR = 0.10
 #: An occlusion-decile bin with fewer than this many matches cannot estimate a stable median absolute error, so a
-#: construct whose curve needs that bin is not estimable per-construct (spec §8.2). Set from the 71-match
-#: fully-observed occlusion corpus (GS 64 + IDSSE 7); recorded in ``derivation.json``.
+#: construct whose curve needs that bin is not estimable per-construct (spec §8.2). Set on the 71-match occlusion
+#: corpus of 4.143 (GS 64 + IDSSE 7). Since 4.144.0 the occlusion legs read IDSSE's 7 matches alone
+#: (``derive_coordination_params.OCCLUSION_PROVIDERS``). The floor stays 5 (owner ruling 60: a property of the
+#: estimator, not of the corpus size); on 7 matches no construct is estimable. Recorded in ``derivation.json``.
 OCCLUSION_MIN_MATCHES_PER_BIN = 5
 #: The closed ``unmeasurable_reason`` vocabulary (spec §8.5 / the metrics.json schema), in threshold order.
 UNMEASURABLE_REASONS = ("n<min", "ci_too_wide", "Rbar->0")

@@ -1,66 +1,139 @@
-"""Owner-run pining cross-check of the pass-completion trainer (TF-54b): ``--source pining``.
+"""Owner-tier cross-check of the pass-completion trainer (TF-54b) on the staged EVENTS corpus.
 
-DGX only: it needs the pining token in the environment. The weights it writes are NOT guaranteed public or
-redistributable, so they MUST NOT be bundled or published (IMPL-05).
+The weights it writes are NOT guaranteed public or redistributable (the corpus is the owner-tier pining
+``statsbomb`` provider, a PRIVATE women's corpus -- not the public men's WC2022 the bundled default uses), so they
+MUST NOT be bundled or published.
 
-``scripts/train_pass_completion.py`` runs on HF (an ADR-128 pipeline), so it never imports the
-pining client: the I1 gate walks every HF job's static import closure and allows no exemption (ADR-123
-Amendment B). This module owns the pining source and injects it into that trainer's ``pining_main``. The CLI, the
-clean-tree guard, the shards, the token, the fit and the card stay the trainer's own.
-
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/_pass_completion_pining.py --out <DIR> --source pining [--providers statsbomb] \
-      [--max-per-provider N] [--tracking-limit N] [--match-ids-json FILE]
+An ADR-128 pipeline (refit 4.144.0, the HF move): it reads the staged ``events_corpus`` (the pining corpus staged
+once, events only), never the pining client: one unit per match (its finite-coordinate pass rows), then the fit
+(``train_pass_completion.fit_bundle``: the out-of-fold metrics, the pooled fit, the model files and the card). The
+module keeps its name: the campaign rows and the staging roster name it. Usage:
+  python -m scripts._pass_completion_pining --dataset events_corpus [--providers statsbomb] \
+      [--max-per-provider N] [--match-ids-json FILE] --run-all --out <DIR>
 """
 
 from __future__ import annotations
 
-import argparse
+import json
+import pathlib
 import warnings
-from collections.abc import Callable
-from pathlib import Path
-from typing import Any
+
+import pandas as pd
+
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 
-def pining_events_source(
-    args: argparse.Namespace, match_ids: dict | None
-) -> tuple[list[Any], Callable[[Any], Any], str, dict]:
-    """The pining corpus as ``(refs, load, corpus_label, source_token)``, EVENTS ONLY.
+def _providers(params) -> list[str]:
+    return [p for p in str(params["providers"]).split(",") if p]
 
-    PassCompletionModel is event-only, so this parses no tracking. The events-only actions are byte-identical
-    to a full load's, so the shards and the token are unchanged. A SkillCorner ref goes through the admission
-    edge (fail-closed); GS needs no verdict.
-    """
-    from scripts._events_admission import events_only_loader
-    from scripts._loader_pining import list_match_refs
-    from scripts._partition import providers_for_slice
 
-    # IMPL-05 footgun guard: pining weights are NOT guaranteed public. The bundled default must be
+def _pin(params) -> dict | None:
+    """The ``--match-ids-json`` pin, ``{provider: [ids]}`` (None: every staged match of the providers)."""
+    pin = params["match_ids_json"]
+    return json.loads(pathlib.Path(pin).read_text(encoding="utf-8")) if pin else None
+
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    # EVENTS ONLY: PassCompletionModel is event-only, and the events corpus's shard IS the actions.
+    return staged_source(
+        ctx.data_root,
+        ctx.params["dataset"],
+        providers=_providers(ctx.params),
+        match_ids=_pin(ctx.params),
+        max_per_provider=ctx.params["max_per_provider"],
+        events_only=True,
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, events_only=True)
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    from scripts.train_pass_completion import pass_rows_for_match
+
+    return pass_rows_for_match(item.actions, item.match_id)
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    """The per-match pass rows in sorted key order."""
+    from scripts._stages import combine_frames
+    from scripts.train_pass_completion import _SHARD_COLUMNS
+
+    frames = [results[k] for k in sorted(results)]
+    return combine_frames(frames, ids=("game_id",)) if frames else pd.DataFrame(columns=_SHARD_COLUMNS)
+
+
+def _fit(key, ctx) -> FileSet:
+    from scripts._partition import pipeline_manifest_fields
+    from scripts.train_pass_completion import fit_bundle
+
+    # Footgun guard: these weights are NOT guaranteed public. The bundled default must be
     # public-corpus-trained (the redistributability contract), so name the trap loudly here.
     warnings.warn(
-        "Training from --source pining: these weights are NOT guaranteed public/redistributable and "
-        "MUST NOT be bundled or published. The pining 'statsbomb' provider is a PRIVATE women's corpus, "
-        "not the public men's WC2022 the bundled default uses -- pass --source open-data instead.",
+        "Training on the owner-tier events corpus: these weights are NOT guaranteed public/redistributable and "
+        "MUST NOT be bundled or published. The pining 'statsbomb' provider is a PRIVATE women's corpus, not the "
+        "public men's WC2022 the bundled default uses -- train the default with scripts.train_pass_completion.",
         stacklevel=2,
     )
-    refs = list_match_refs(
-        providers=providers_for_slice(args.providers.split(","), match_ids),
-        match_ids=match_ids,
-        max_per_provider=args.max_per_provider,
-    )
-    load, _admission = events_only_loader(refs, cache_dir=args.cache_dir)
-    token = {"source": "pining", "providers": args.providers, "tracking_limit": args.tracking_limit}
-    return refs, load, f"pining:{args.providers}", token
+    label = "pining:" + ",".join(_providers(ctx.params))  # the corpus's origin: the staged pining corpus
+    return FileSet(
+        fit_bundle(
+            ctx.upstream("extract"), prov=dict(ctx.prov), corpus_label=label,
+            extra=pipeline_manifest_fields(ctx, "extract"),
+        )
+    )  # fmt: skip
 
 
-def main(argv: list[str] | None = None) -> None:
-    from scripts.train_pass_completion import pining_main
+def _declare(params) -> dict:
+    from silly_kicks.expected_passing import PASS_COMPLETION_TRAINING  # the public record (S215)
 
-    pining_main(argv, pining_source=pining_events_source)
+    return {
+        "model": "PassCompletionModel",
+        "feature_names": list(PASS_COMPLETION_TRAINING.feature_names),
+        # The pin's CONTENT, not only its path: a rewritten pin file under the same path is a new selection.
+        "match_ids": {k: sorted(map(str, v)) for k, v in sorted((_pin(params) or {}).items())},
+    }
+
+
+PIPELINE = Pipeline(
+    name="pass_completion_events",
+    module="scripts._pass_completion_pining",
+    params=(
+        Param("dataset", str, required=True, help="the staged events corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "statsbomb", help="comma-separated providers"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("match_ids_json", str, None, help='JSON {"statsbomb": ["3869685", ...]} pinning the matches'),
+    ),
+    stages=(
+        ItemStage(
+            name="extract",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            reduce=_reduce,
+            # The selection joins the token: the stage's reduce (the pooled pass rows) is reused whenever it matches.
+            params=("providers", "max_per_provider", "match_ids_json"),
+            declare=_declare,
+            uses_dataset=True,
+        ),
+        Stage(
+            name="fit",
+            units=lambda ctx: ["only"],
+            work=_fit,
+            needs=("extract",),
+            params=("providers", "max_per_provider", "match_ids_json"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="fit",
+)
 
 
 if __name__ == "__main__":
-    import sys
-
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    main()
+    raise SystemExit(main(PIPELINE))

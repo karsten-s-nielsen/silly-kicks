@@ -26,9 +26,10 @@ TWO library-forced scope facts, both honest (never a fabricated 0/NaN passed as 
 * **Delta-DAS is velocity-constitutive**, so it is NaN on velocity-less SB360 freeze frames regardless of
   keeper identity (ADR-063). The runnable pass is the velocity-bearing corpus (Gradient Sports).
 
-The corpus map is ``for_each`` (ADR-052: per-match shards, resumable, conserving); the pooled Layer-0/1
-verdicts, the per-arm ``gate_eligible`` census (spec S6.1), the S6.2 named-keeper sign table and the
-Layer-4 ``behavioural_anchoring_verdict`` are computed in a REDUCE over all shards, never per shard.
+The corpus map is an ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit
+per match (resumable, conserving); the pooled Layer-0/1 verdicts, the per-arm ``gate_eligible`` census (spec
+S6.1), the S6.2 named-keeper sign table and the Layer-4 ``behavioural_anchoring_verdict`` are computed in the
+report unit over all units, never per unit.
 
 Frame-level correctness is validated by the OWNER RUN; the unit tests pin the pooled reduce, the
 verdict discrimination and the census (``tests/scripts/test_tf19_instrument_responsiveness_driver.py``).
@@ -37,28 +38,28 @@ The Layer-0 saturating dose is ``saturating_goalline`` (keeper on the defended g
 displacement); ``impose_defending_keeper_dose`` also supports ``saturating_x30`` (goal-relative x=30 m)
 as an alternative saturating landmark, not used by this pass.
 
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/build_tf19_instrument_responsiveness.py --out <DIR> [--providers gradientsports] \
-      [--max-per-provider N] [--tracking-limit N] [--match-ids-json FILE | --list-matches]
+Usage:
+  python -m scripts.build_tf19_instrument_responsiveness --dataset tracking_corpus [--providers gradientsports] \
+      [--max-per-provider N] [--tracking-limit N] [--keeper-names-json FILE] --run-all \
+      --out docs/research/tf19_instrument_responsiveness/
 
-For a PARALLEL run, split ``--match-ids-json`` across N workers sharing one ``--out`` (each writes
-shards + a per-worker manifest, NO verdict), then run ONCE more UNPARTITIONED over the same ``--out``
-to produce the authoritative ``metrics.json`` + ``named_keeper_signs.parquet`` (it resumes existing
-shards and reduces over ALL). ``--out docs/research/tf19_instrument_responsiveness/`` puts the cited
-``metrics.json`` where the ADR-056 staleness detector reads it.
+The executor shards and resumes the units, so the DGX partition flags (`--match-ids-json` slices,
+`--reduce-only`, `--list-matches`) are not carried: the report unit runs once, over every unit. The cited
+``metrics.json`` lands where the ADR-056 staleness detector reads it.
 """
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
-from pathlib import Path
+import pathlib
 
 import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
-from scripts._parquet_bytes import read_parquet_file
+from scripts._research_models import models_params, models_token
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.gkdv._probe import (
     MIN_DOMAIN_FRAMES,
     PHYSICS_ARM_PROBE_RATIO,
@@ -118,15 +119,31 @@ NAMED_KEEPER_CAVEATED: dict[str, str] = {"Ter Stegen": "0_min", "Onana": "descri
 NAMED_KEEPER_PRIOR_LOCKED = "2026-08-29 (before the owner run)"
 
 
-def input_contract() -> dict:
+#: The refit model a re-run reads: the manifest wheel artifact of the default ghost-GK.
+_MODELS = ("ghost_default",)
+
+
+def _ghost_model(params) -> tuple:
+    """``(ghost-GK model or None, its folder)``: a re-run's declared refit model; ``None`` = the bundled default, as
+    `build_ghost_frames(model=None)` resolves it (the default path stays byte-identical)."""
+    from scripts._research_models import model_dirs
+    from silly_kicks.tracking import GhostGkModel
+
+    dirs = model_dirs(params, _MODELS)
+    d = dirs["ghost_default"]
+    return (GhostGkModel.load(d) if d is not None else None), dirs
+
+
+def input_contract(dirs=None) -> dict:
     """Declare WHICH SYMBOLS these numbers depend on (ADR-056).
 
     ``GkdvParams`` carries the arm configuration; the probe constants fix the doses + verdict
     thresholds; the ghost model is declared by name (its own chirality/feature-contract stamps pin it,
-    ADR-050).
+    ADR-050). A re-run (``dirs`` naming the refit model) declares each model FILE with its sha256.
     """
     from dataclasses import asdict
 
+    from scripts._research_models import model_provenance
     from silly_kicks.gkdv import GkdvParams
 
     return declare_inputs(
@@ -144,7 +161,11 @@ def input_contract() -> dict:
             "saturating_x30_gr": SATURATING_X30_GR,
         },
         extractors=("silly_kicks.gkdv._probe", "silly_kicks.gkdv._arms", "silly_kicks.gkdv._engine"),
-        models=("silly_kicks.tracking._ghost_gk.GhostGkModel",),
+        models=(
+            model_provenance(dirs)
+            if dirs is not None and any(d is not None for d in dirs.values())
+            else ("silly_kicks.tracking._ghost_gk.GhostGkModel",)
+        ),
     )
 
 
@@ -358,12 +379,12 @@ def _keeper_for(keeper_map: dict, game, period, team):
     return canonical_id(ident.gk_id) if ident is not None else pd.NA
 
 
-def _measure_match(item, *, rng_seed: int) -> tuple[pd.DataFrame, dict]:
+def _measure_match(item, *, rng_seed: int, ghost_model=None) -> tuple[pd.DataFrame, dict]:
     """One per-frame Delta-DAS dose-measurement shard for a match + the keeper-identity counts.
 
     ``load_matches`` yields ``(provider, match_id, actions, frames, home_team_id)`` -- actions first.
-    The dose imposer passes ``model=None`` to :func:`build_ghost_frames`, which resolves the BUNDLED
-    default ghost (the ``build_gkdv_arm_values`` convention); no explicit model load is needed. Returns
+    The dose imposer passes ``ghost_model`` to :func:`build_ghost_frames`; ``None`` resolves the BUNDLED
+    default ghost (the ``build_gkdv_arm_values`` convention), a re-run passes its declared refit model. Returns
     ``(shard, keeper_counts)`` where ``keeper_counts`` carries the KeeperIdentityReport totals so the
     driver conserves the resolution (dropped-AND-counted, S4.3).
     """
@@ -395,12 +416,16 @@ def _measure_match(item, *, rng_seed: int) -> tuple[pd.DataFrame, dict]:
         "n_matches": 1,
     }
 
-    # Impose each dose (the imposer runs build_ghost_frames internally with the bundled default ghost,
-    # so the scored domain matches build_gkdv_arm_values').
-    realistic_imp, realistic_tgt = impose_defending_keeper_dose(frames, home_team_id=home_team_id, dose="realistic")
-    sat_imp, sat_tgt = impose_defending_keeper_dose(frames, home_team_id=home_team_id, dose="saturating_goalline")
+    # Impose each dose (the imposer runs build_ghost_frames internally with the default ghost -- the bundled one,
+    # or a re-run's declared refit model -- so the scored domain matches build_gkdv_arm_values').
+    realistic_imp, realistic_tgt = impose_defending_keeper_dose(
+        frames, home_team_id=home_team_id, dose="realistic", model=ghost_model
+    )
+    sat_imp, sat_tgt = impose_defending_keeper_dose(
+        frames, home_team_id=home_team_id, dose="saturating_goalline", model=ghost_model
+    )
     ladder_imp, ladder_tgt = impose_defending_keeper_dose(
-        frames, home_team_id=home_team_id, dose="ladder", displacement=REGIME_I_LADDER_M
+        frames, home_team_id=home_team_id, dose="ladder", displacement=REGIME_I_LADDER_M, model=ghost_model
     )
     if not len(ladder_tgt):
         return pd.DataFrame(columns=_SHARD_COLUMNS), keeper_counts
@@ -456,162 +481,57 @@ def _measure_match(item, *, rng_seed: int) -> tuple[pd.DataFrame, dict]:
     return rows[_SHARD_COLUMNS], keeper_counts
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--providers", default="gradientsports")
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
-    )
-    ap.add_argument("--min-nonzero", type=int, default=20, help="S6.1 gate_eligible floor (registered)")
-    ap.add_argument("--min-games", type=int, default=2, help="S6.1 gate_eligible floor (registered)")
-    ap.add_argument(
-        "--keeper-names-json",
-        default=None,
-        help='optional JSON {"<player_id>": "<name>"} to resolve keeper names + run the S4.4 '
-        "named-keeper face-validity check (the locked prior is recorded regardless).",
-    )
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help='JSON {"gradientsports": ["10502", ...]} pinning WHICH matches this process handles (parallel split).',
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    ap.add_argument(
-        "--reduce-only",
-        action="store_true",
-        help="AUTHORITATIVE reduce over exactly the --match-ids-json POPULATION (every shard must exist): "
-        "the allowlist-honouring replacement for the unpartitioned pass, which lists whole manifests.",
-    )
-    args = ap.parse_args()
-    if args.reduce_only and not args.match_ids_json:
-        ap.error("--reduce-only needs --match-ids-json (the population)")
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    from scripts._provenance import git_provenance, require_clean_tree
+#: The keeper-resolution counts of the unit `_work` just measured, for `counters` of the SAME item (the executor
+#: calls `work(item)` then `counters(item, frame)` in that order, single-threaded per unit): they are not in the
+#: shard, and the corpus totals are summed from them (S4.3 dropped-AND-counted).
+_META: dict = {}
 
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
 
-    # Clean-tree guard FIRST, before any corpus work. --list-matches writes no artifact, so it is exempt.
-    prov = (
-        {"commit": "n/a", "dirty": False, "tree_state": "clean", "dirty_files": []}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
+def _providers(ctx) -> list[str]:
+    return [p for p in str(ctx.params["providers"]).split(",") if p]
 
-    if args.list_matches:
-        from scripts._partition_pining import list_match_ids
 
-        print(json.dumps(list_match_ids(args.providers.split(",")), indent=2))
-        return
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
 
-    from scripts._driver import for_each
-    from scripts._loader_pining import pining_source, resolve_cache_dir
-    from scripts._partition import partition_keys, providers_for_slice, worker_tag
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=_providers(ctx), max_per_provider=ctx.params["max_per_provider"]
+    )[0]
 
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    dest = Path(args.out)
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    worker = worker_tag(args.match_ids_json)
 
-    _last_keeper: dict = {}
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
 
-    def _work(item):
-        # A stable per-match seed keeps the paired-vector control REPRODUCIBLE across a resume without
-        # a wall-clock/global RNG (which would break the ADR-052 skip-existing-shard determinism).
-        seed = int.from_bytes(f"{item[0]}:{item[1]}".encode(), "little") % (2**32)
-        shard, keeper_counts = _measure_match(item, rng_seed=seed)
-        # for_each calls work(item) then counters(item, frame) for the SAME item in that order, so
-        # stashing the keeper-resolution counts here (they are not in the shard) is race-free.
-        _last_keeper.clear()
-        _last_keeper.update(keeper_counts)
-        return shard
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
 
-    refs, load = pining_source(
-        providers_for_slice(args.providers.split(","), match_ids),
-        match_ids=match_ids,
-        max_per_provider=args.max_per_provider,
-        tracking_limit=args.tracking_limit,
-        cache_dir=cache_dir,
-    )
-    _token = {
-        "ghost_model": "default",
-        "pitch_control_method": "spearman",
-        "arm": _DAS_ARM,
-        "doses": ["realistic", "saturating_goalline", "ladder"],
-        "regime_i_ladder_m": REGIME_I_LADDER_M,
-        # --tracking-limit truncates the frames every downstream computation sees, so a capped
-        # smoke run and a full run are DIFFERENT corpora and must never share a generation.
-        "tracking_limit": args.tracking_limit,
-        # The run commit keys the generation (combined-cycle spec section 2): shards are attributable to
-        # the commit that built them even when a worker died before writing its manifest.
-        "commit": prov["commit"],
-    }
-    if args.reduce_only:
-        from scripts._driver import exclusion_path, generation_dir, shard_path
 
-        gen = generation_dir(dest / "shards", token_inputs=_token)  # the same dict passed to for_each below
-        missing = [
-            r.key for r in refs if not shard_path(gen, r.key).is_file() and not exclusion_path(gen, r.key).is_file()
-        ]
-        if missing:
-            raise SystemExit(
-                f"{len(missing)} of {len(refs)} population matches have no shard; finish the workers first"
-            )
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        counters=lambda _item, _frame: dict(_last_keeper),  # keeper-identity totals, summed by for_each (S4.3)
-        shard_root=dest / "shards",
-        token_inputs=_token,
-        tag=worker,
-        label="match",
-    )
+def _work(item, ctx) -> pd.DataFrame:
+    # A stable per-match seed keeps the paired-vector control REPRODUCIBLE across a resume without
+    # a wall-clock/global RNG (which would break the resume's determinism).
+    seed = int.from_bytes(f"{item[0]}:{item[1]}".encode(), "little") % (2**32)
+    shard, keeper_counts = _measure_match(item, rng_seed=seed, ghost_model=_ghost_model(ctx.params)[0])
+    _META.clear()
+    _META.update(keeper_counts)
+    return shard
 
-    # A --match-ids-json worker sees a RACE-DEPENDENT PARTIAL shard set (other workers share --out), so
-    # it must NOT emit a corpus verdict -- that would present a partial reduce as the whole. It writes
-    # shards (already done by for_each) + a per-worker manifest ONLY; the authoritative verdict comes
-    # from a final UNPARTITIONED pass (which resumes, skips existing shards, and reduces over ALL of
-    # them). Mirrors build_gkdv_arm_values' per-worker-manifest + final-aggregate split.
-    if args.match_ids_json is not None and not args.reduce_only:
-        worker_manifest = {
-            **res.manifest(),
-            "run_commit": prov["commit"],
-            "run_tree_dirty": prov["dirty"],
-            "run_tree_state": prov.get("tree_state"),
-            "partition": worker,
-            **partition_keys(res),  # the keys this pass covered (overlap guard, combined-cycle Phase B)
-            "note": "partition worker: shards written; run an UNPARTITIONED pass for the authoritative verdicts.",
-        }
-        (dest / f"manifest_{worker}.json").write_text(
-            json.dumps(worker_manifest, indent=2, default=str), encoding="utf-8"
-        )
-        print(json.dumps(worker_manifest, indent=2, default=str))
-        return
 
-    # AUTHORITATIVE reduce over ALL shards -- pooled Layer-0/1 verdicts are corpus statistics, never
-    # per shard, so they are computed only on the unpartitioned pass (which sees the full shard set).
-    from scripts._driver import shard_path as _shard_path
-    from scripts._partition import aggregate_manifests
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_SHARD_COLUMNS)
 
-    # Exactly the POPULATION's shards (the generation may hold others' items when --out is shared).
-    shard_files = [_shard_path(res.shard_dir, r.key) for r in refs if _shard_path(res.shard_dir, r.key).is_file()]
-    # Every worker manifest in --out must name THIS commit (spec section 2); the commit-keyed generation
-    # already isolates the shards, so this catches a foreign manifest dropped into --out.
-    _foreign = sorted(set(aggregate_manifests(dest)["commits_seen"]) - {prov["commit"]})
-    if _foreign:
-        raise SystemExit(f"worker manifest(s) from another commit {_foreign}; this reduce runs at {prov['commit']}")
-    shards = [read_parquet_file(s) for s in shard_files]
-    combined = pd.concat(shards, ignore_index=True) if shards else pd.DataFrame(columns=_SHARD_COLUMNS)
 
-    verdicts = reduce_layer_verdicts(pool_shards(shards))
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import pipeline_manifest_fields
+    from scripts._stages import item_counters
+
+    combined = ctx.upstream("matches")
+    counters, _unrecorded = item_counters(ctx, "matches")
+    manifest = pipeline_manifest_fields(ctx, "matches")
+    # The pooled verdicts are corpus statistics over every unit: `pool_shards` concatenates, and the sorted-key
+    # reduce already holds every unit's rows in that order.
+    verdicts = reduce_layer_verdicts(pool_shards([combined] if len(combined) else []))
     # The threat arm is arm_unscoreable here (no loadable ExpectedThreat) -- a first-class verdict,
     # reported rather than silently omitted.
     verdicts[_THREAT_ARM] = {
@@ -621,7 +541,7 @@ def main() -> None:
         "reason": "needs a fitted ExpectedThreat; the package ships no loader (see build_gkdv_arm_values)",
     }
     named, per_keeper = (
-        _named_keeper_signs(combined, min_nonzero=args.min_nonzero, min_games=args.min_games)
+        _named_keeper_signs(combined, min_nonzero=ctx.params["min_nonzero"], min_games=ctx.params["min_games"])
         if len(combined)
         else ({}, pd.DataFrame())
     )
@@ -629,7 +549,8 @@ def main() -> None:
     # S4.4 pre-registered named-keeper prior: the LOCKED expectation is recorded regardless; when an
     # (owner-injected) {player_id: name} map is supplied, the confirmatory face-validity CHECK runs and
     # the per-keeper table gains a `keeper_name` column. Name resolution is injected, never parsed here.
-    names_map = json.loads(Path(args.keeper_names_json).read_text(encoding="utf-8")) if args.keeper_names_json else None
+    names_json = ctx.params["keeper_names_json"]
+    names_map = json.loads(pathlib.Path(names_json).read_text(encoding="utf-8")) if names_json else None
     named_check = None
     if names_map is not None and len(per_keeper):
         per_keeper, named_check = _named_keeper_check(per_keeper, names_map)
@@ -646,9 +567,9 @@ def main() -> None:
         # S4.3 dropped-AND-counted: corpus keeper-resolution totals, so an unresolved keeper is a known
         # denominator, never a silent drop.
         "keeper_identity": {
-            "n_keeper_teams": res.counters.get("n_keeper_teams"),
-            "n_keeper_teams_resolved": res.counters.get("n_keeper_teams_resolved"),
-            "n_keeper_teams_unresolved": res.counters.get("n_keeper_teams_unresolved"),
+            "n_keeper_teams": counters.get("n_keeper_teams"),
+            "n_keeper_teams_resolved": counters.get("n_keeper_teams_resolved"),
+            "n_keeper_teams_unresolved": counters.get("n_keeper_teams_unresolved"),
             "n_unresolved_keeper_frames": named.get("n_unresolved_keeper_frames") if named else 0,
         },
         # S4.5: the PRE-REGISTERED thresholds/positions these verdicts were judged against, in the artifact
@@ -662,26 +583,93 @@ def main() -> None:
             "REALISTIC_MIN_DISP_M": REALISTIC_MIN_DISP_M,
             "saturating_positions": {"goalline": "defended goal-line centre", "x30_gr_m": SATURATING_X30_GR},
         },
-        "provider_support": _provider_support_matrix(args.providers.split(",")),  # S4.5
+        "provider_support": _provider_support_matrix(_providers(ctx)),  # S4.5
         "n_frames_scored": len(combined),
-        "reduce_mode": "driver-reduce-only" if args.reduce_only else "driver-unpartitioned",
-        "population_size": len(refs),
-        **res.manifest(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
-        "partition": worker,
-        "input_contract": input_contract(),
+        # One reduce over the whole population, as the DGX unpartitioned pass was.
+        "reduce_mode": "driver-unpartitioned",
+        "population_size": manifest["n_attempted"],
+        **manifest,
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
+        "partition": "all",
+        "input_contract": input_contract(_ghost_model(ctx.params)[1]),
     }
     # `metrics.json` (not `verdicts_*.json`): the ADR-056 staleness detector globs `metrics.json` keyed
-    # on `input_contract.driver`, so this is what wires the declared contract to a live gate. Only the
-    # authoritative UNPARTITIONED pass reaches here, so there is exactly one.
-    (dest / "metrics.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
+    # on `input_contract.driver`, so this is what wires the declared contract to a live gate.
+    files = {"metrics.json": json.dumps(out, indent=2, default=str).encode("utf-8")}
     # The "A" deliverable: the per-KEEPER sign table (one row per resolved keeper), not the raw frames.
     if len(per_keeper):
-        per_keeper.to_parquet(dest / "named_keeper_signs.parquet", index=False)
-    print(json.dumps(out, indent=2, default=str))
+        buf = io.BytesIO()
+        per_keeper.to_parquet(buf, index=False)
+        files["named_keeper_signs.parquet"] = buf.getvalue()
+    return FileSet(files)
+
+
+PIPELINE = Pipeline(
+    name="build_tf19_instrument_responsiveness",
+    module="scripts.build_tf19_instrument_responsiveness",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "gradientsports", help="comma-separated providers"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+        Param("min_nonzero", int, 20, help="S6.1 gate_eligible floor (registered)"),
+        Param("min_games", int, 2, help="S6.1 gate_eligible floor (registered)"),
+        Param(
+            "keeper_names_json",
+            str,
+            None,
+            help='optional JSON {"<player_id>": "<name>"} to resolve keeper names + run the S4.4 '
+            "named-keeper face-validity check (the locked prior is recorded regardless).",
+        ),
+        *models_params(),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, _frame: dict(_META),  # keeper-identity totals, summed (S4.3)
+            reduce=_reduce,
+            # The selection joins the token: the stage's reduce (every unit's doses) is reused whenever the token
+            # matches. `--tracking-limit` truncates the frames every downstream computation sees, so a capped smoke
+            # run and a full run are DIFFERENT corpora and never share a generation.
+            params=("providers", "max_per_provider", "tracking_limit", "models", "models_from", "research_rerun"),
+            declare=lambda params: {
+                "ghost_model": "default",
+                "models": models_token(params, _MODELS),  # a re-run's model file
+                "pitch_control_method": "spearman",
+                "arm": _DAS_ARM,
+                "doses": ["realistic", "saturating_goalline", "ladder"],
+                "regime_i_ladder_m": REGIME_I_LADDER_M,
+            },
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=(
+                "providers",
+                "max_per_provider",
+                "tracking_limit",
+                "min_nonzero",
+                "min_games",
+                "keeper_names_json",
+                "models",
+                "models_from",
+                "research_rerun",
+            ),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

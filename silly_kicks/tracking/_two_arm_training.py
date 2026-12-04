@@ -132,28 +132,24 @@ def _eval_fold(
     *,
     negative_subsample: float | None = None,
     subsample_seed: int = 42,
+    cache_key: tuple[str, str, str, int, float, int] | None = None,
 ) -> tuple[float, float | None, float] | None:
     """One fold of `_cv_logloss`: ``(log_loss, pr_auc | None, brier)``, or None for a skipped fold.
 
     ``negative_subsample`` thins negatives in the TRAIN fold only (``subsample_seed + fold_i``); the
-    held-out fold ``te`` is never subsampled.
+    held-out fold ``te`` is never subsampled. With ``cache_key`` (a pool child's ``(corpus digest, rows digest, plan
+    digest, fold, negative_subsample, seed)``, `silly_kicks._fold_cache`) the prepared fold is built once and reused
+    by every later trial of the study (refit spec 5.1); the numbers are the same.
     """
-    import xgboost as xgb
-    from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
+    from silly_kicks import _fold_cache
 
-    y = np.asarray(y)
-    if len(np.unique(y[tr])) < 2:
-        return None
-    Xtr, ytr = X.iloc[tr], y[tr]
-    if negative_subsample:  # TRAIN fold only; eval fold (te) is never subsampled
-        Xtr, ytr, _ = subsample_negatives(Xtr, ytr, ytr, fraction=negative_subsample, seed=subsample_seed + fold_i)
-        if len(np.unique(ytr)) < 2:
-            return None
-    clf = xgb.XGBClassifier(**_pinned_params(params))
-    clf.fit(Xtr.to_numpy(dtype=float), ytr)
-    p = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
-    return (float(log_loss(y[te], p, labels=[0, 1])), pr, float(brier_score_loss(y[te], p)))
+    def build():
+        return _fold_cache.prepare_fold(
+            X, y, fold_i, tr, te, negative_subsample=negative_subsample, subsample_seed=subsample_seed
+        )
+
+    pf = build() if cache_key is None else _fold_cache.prepared_fold(cache_key, build)
+    return None if pf is None else _fold_cache.score_prepared_fold(pf, _pinned_params(params))
 
 
 def _combine_folds(results) -> tuple[float, float, float]:

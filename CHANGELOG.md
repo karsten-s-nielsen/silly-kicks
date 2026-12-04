@@ -5,6 +5,556 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+> The release refit (spec `docs/superpowers/specs/2026-11-20-release-refit-4144-design.md`). The version, the PR
+> number and the "last release without this change" texts are set at the end of the cycle (ADR-079; owner,
+> 2026-11-30); until then the library texts name 4.145.0, the release before this cycle's first merge of `main`.
+
+### Changed (the merge of `main` 4.151.0, owner rulings 2026-12-04)
+
+- **D1 takes `main`'s form**: `weighted_quantile` and the interim base (`_interim_params` pins `INTERIM_BASE`) in the
+  branch's stage form; the pass-B default cutoff reads the interim base too. The D1 golden is made again.
+- **One pandas floor**: the cycle's `pandas-floor` job (pandas 2.1.1), its guard and `silly_kicks._pandas_compat` (its
+  one gate is always true from pandas 2.2.1) left; `id_compat` takes `main`'s form. The lock leg installs statsbombpy
+  through `--group hfjobs` (owner ruling 142).
+- **The red nodes of the 4.150.0 merge, repaired** (measured causes in the handoff of 2026-12-04):
+  - the h15 and win-probability oracle references take `main` 6771c1d1's change of the same functions;
+  - the 4 pipeline goldens (gkdv arm values, TF-19 responsiveness, TF-60 layer 3, xs probe) are made again: the merged
+    library refuses the old ghost artifact (`match_context_revision`), so their stored outputs came from a model it
+    no longer serves;
+  - `acc_zero`'s phase leg left with the order-only filter (owner); its record of the earlier run stays;
+  - the FOV gate's exemptions of `xshot_occurrence` and `xcross_attempt` left with sb360-fixture-4: `main`'s fixture-3
+    and its `shot_pressed` variant stand; the evidence of ruling 137 goes to the refit cycle (`TODO.md`);
+  - `.test_durations` is the union of both sides; the e2e module `test_loader_pining_skillcorner_e2e.py` joins the
+    data-test campaign; the WorldCup fixture reader gives the store's `object` text dtype on pandas 3; the xG parity
+    test's witness is two units of one job running at once; `AGENTS.md` is under its ceiling again.
+
+### Added (the action-time repair; ADR-135)
+
+- **`time_source`, a new SPADL column** (`object`, never missing): `"event"`, `"tracking"`, `"elastic"`, `"kick"`,
+  `"placeholder"`, `"order_only"` or `"derived"` (`spadl.schema.TIME_SOURCE_VALUES`), with the predicates
+  `is_order_only` and `is_time_unmeasured`. Every converter sets it; `_finalize_output` refuses a missing or unknown
+  value. Readers that select columns by name are unaffected.
+- **`tracking.sync_action_times` and `tracking.restart_gaps`**: the time step. ELASTIC aligns the idsse `"event"` rows
+  (`"elastic"`); the SkillCorner corner and penalty kick is measured from the ball's rest and release inside its gap
+  (`"kick"`); a dribble takes the midpoint; the rows are re-sorted and renumbered. The pining loader runs it on every
+  match it builds with frames; the events-only build is the full build before the step. A game id spelled two ways
+  (`1` and `"1"`, ADR-019) is one game, a missing game id is a game of its own, and a row with no period has no gap
+  and keeps its time (owner ruling 135); none of them raises (`tests/id_gate`).
+- **`skillcorner.convert_to_actions(preserve_native=[...])`**: a list carries the named event fields (for example the
+  provider's running score `team_score`, `opponent_team_score`) on the native rows.
+- **`scripts/build_idsse_per_period_fixture.py`** builds `tests/datasets/idsse/per_period_match.parquet` from the raw
+  public DFL files through this library's parser; `scripts/extract_provider_fixtures.py` refuses its idsse
+  `per_period` path.
+
+### Changed (Hyrum notice: the action-time repair; ADR-135)
+
+- **SkillCorner restarts and penalties are rows of their own.** Each corner, free kick, goal kick, throw-in and
+  penalty is a derived row (`action_provenance == "derived"`) for the side the marker names, with no player; its place
+  is the type's rule point (a corner or throw-in whose previous possession has no end has no side: `start_y` NaN),
+  its end the first possession's start, its result whether that possession is the taker's
+  side, its time a measured kick (`"kick"`), the reception minus 0.02 s (`"placeholder"`) or an order only
+  (`"order_only"`). The first possession keeps the type of its own action (ADR-133 decision 6 gave it the restart's
+  type and moved it to the possession's end). Row counts, types and `action_id` change: an ADR-065 cross-table
+  migration.
+- **idsse action times are the tracking moment where ELASTIC aligns them** (`"elastic"`); unaligned rows keep the
+  event time (`"event"`). Matches without tracking keep `"event"`.
+- **The idsse `Penalty` is a `shot_penalty` row**, typed from its nested shot, with the shooter as player; an idsse
+  `FreeKick` whose nested `ShotAtGoal` holds an outcome is a `shot_freekick` row with the shot's result (owner rulings
+  103 and 104). A `Penalty` with no nested shot, or with a nested shot but no outcome, is no row: the
+  `ConversionReport` counts it in `excluded_counts["Penalty"]`, not in `mapped_counts`.
+- **The DFL parser reads the nested shot's outcome under `Penalty` and `FreeKick`** (R63, widened by owner ruling 104):
+  the outcome under `Penalty > ShotAtGoal` or `FreeKick > ShotAtGoal` fills `shot_outcome_type` and
+  `shot_outcome_*`. This changes the bronze of every caller of `parse_dfl_events`, the luxury-lakehouse
+  `bronze.idsse_events` among them, at its next upgrade: on a match with such an event the frame gains those values,
+  its column order changes (it follows the first row with a key) and `shot_outcome_assist_fouled_player` is `object`
+  where it was an all-missing `string`. The parser now differs from the lakehouse parser at `0efac60` on this element
+  (ADR-031 amendment).
+- **Stored bronze from a parser of 4.145.0 or earlier**: a `Penalty` with a nested shot and no outcome is excluded and
+  warns (`UserWarning`, naming the events, both causes and the repair: parse the raw file again); a `FreeKick` with a
+  nested shot and no outcome keeps its type and warns with its event ids. A caller that converts stored bronze (the
+  lakehouse `src/ingestion/spadl_conversion.py`) gets no penalty row and no direct free-kick shot until it re-parses.
+- **The two match-outcome models are fitted again on the corrected labels**: on the StatsBomb open data the matches
+  with a shoot-out change, because the shoot-out leaves the match. The Dixon-Coles rho is fitted again on its own
+  acceptance gates, and the win-probability model is retrained (a match decided on penalties is a draw, in its labels
+  and its team strengths).
+- **VAEP `scores` / `concedes` with `window="time"` return nullable `boolean`** on every table (`float` with
+  `xg_column`; that mode only). An `"order_only"` row's label is `<NA>`; on a table with none the values are as before.
+- **The action-window readers take no window at an `"order_only"` row**: `retains` (NaN), the
+  `EmpiricalTurnoverValue` time window (no anchor), TF-49 `packing_secured` (`<NA>`), the team-metrics spells (times
+  skip such rows), the possession carve-out `brief_window_seconds` (SPADL and atomic), the coordination windows from
+  actions and their event intervals.
+- **The readers of a shot's time skip an unmeasured shot**: the xShot label, the pre-shot keeper position and angle,
+  the shot goal-mouth, the causal treatment and outcome windows, TF-49 packing.
+- **`run_tracking_features` drops the frame pointer of a `"placeholder"` or `"order_only"` row and blanks every family
+  column on it**: `frame_id` `<NA>`, `time_offset_seconds` and `link_quality_score` NaN, `n_candidate_frames` 0; a
+  family column with no missing value raises `TypeError`. A direct `add_*` call is not covered.
+- **The SkillCorner stoppage spans**: the first possession after a restart is `live` for the xShot and xCross gates;
+  the dead span ends at a measured kick.
+- **Corners**: a SkillCorner corner with no measured kick has `t_kick`, `kick_x`, `kick_y` and `corner_side` `<NA>`
+  and gets no window; the SkillCorner GI refinement joins on the row key, not the time.
+- **The restart enrichment** reads `time_source`: an unmeasured derived restart reads as its rule point
+  (`restart_prior`), a measured kick as `tracking_ball`.
+- **SkillCorner ball `visibility`** comes from the feed's `is_detected` (the bronze builder keeps it).
+- **The release refit campaign forces the `public` arm on the xShot and xCross wheel jobs** (`ship_variant`, ADR-132
+  amendment); the paired rule's verdict is recorded as `rule_verdict` / `rule_why` and reported at adoption.
+
+### Fixed (the action-time repair: the pandas floor, corners, keeper identity, receiver ids; ADR-135)
+
+- **`detected_mask` and the xShot / xCross masking read an object detection flag without pandas' deprecated
+  downcast**: a flag with missing rows (a detection-aware feed) emitted "FutureWarning: Downcasting object dtype arrays
+  on .fillna ... is deprecated" (pandas 2.2; the behaviour changes in pandas 3). The values do not change: a missing
+  row reads as not detected, every other row as its value's truth.
+- **`skillcorner.convert_to_actions(preserve_native=True)` no longer raises**: `original_event_id` is a schema column,
+  so `True` adds no column (it raised the extra-columns overlap `ValueError`).
+- **`skillcorner_stoppage_spans` ends a period-end penalty's span at its period's last frame** (R71; new keyword
+  `period_last_frame`, the last frame id of each period, which the loader passes): the span ran on to the next
+  period's first possession, so that period's opening frames read `unknown`; on the match's last possession it had no
+  span at all. Without the keyword, or without an events
+  `period` column, the span runs to the next possession as before (on the match's last possession, to the
+  frame after the kick). A kick whose id no possession holds, or a
+  `"before"` / `"after"` kick on the first possession, is now dropped and counted in `dropped_kicks` (it was skipped
+  without a count).
+- **`compute_match_outcome` counts each game's teams over its match rows**: a game whose rows have no period is
+  excluded and counted (it was scored), and a team with rows only in period 5 leaves a one-team match, excluded and
+  counted (it raised `IndexError`).
+- **A foul with a missing result is no card in `win_probability`**: `derive_match_states` and the model's interval
+  training raised `TypeError: boolean value of NA is ambiguous` on a nullable `result_id` with `<NA>` on a foul.
+- **The declared pandas floor holds**: `pandas>=2.1.1` was untested, and on pandas 2.1 an `Int64` column with `<NA>`
+  raises on `.to_numpy(dtype=float)`. `tracking._kernels.resolve_frame_ids_by_position` read the linked `frame_id`
+  that way, so `add_das`, `add_obso`, `add_packing`, `add_pausa`, `add_pitch_control`, `add_space_creation`,
+  `add_structural_pass` and `add_off_ball_run_values` raised on the floor; it now reads with `na_value=np.nan` (no
+  change on later pandas). The cycle's `pandas-floor` CI job (pandas 2.1.1) left at the merge of `main` 4.151.0, whose
+  floor is pandas 2.3.3 on CI's Python 3.10 leg.
+- **Each further floor failure is repaired with a test** (`tests/test_pandas_floor_compat.py`); none changes a value or
+  a dtype on pandas 2.2.1 or later.
+  - **The id helpers accept a read-only id array.** `PitchControlSurface` keeps its `player_ids` / `player_team_ids`
+    read-only, and on pandas before 2.2.1 every id lookup on a surface raised "buffer source array is read-only". From
+    pandas 2.2.1 the compare accepts such an array; the 4.151.0 floor (2.3.3) needs no copy, so the cycle's version
+    gate (`silly_kicks._pandas_compat`) left at that merge. The tests of the read-only arrays stay.
+  - **`add_possessions` and `add_pre_shot_gk_context` (SPADL and atomic) accept a nullable `team_id` / `player_id`
+    with NA at the floor** (Gradient Sports null-actor rows): the reads use `id_compat._raw_ids` (4.150.0).
+  - A named limit: the floor holds for every path the tests run and for the compare sites that were read. Two searched
+    lists were not read by the owner's ruling (R80): 51 compare sites on provider columns inside converters and 122
+    float reads of a variable; the searches are in `docs/research/action-time-repair/pandas-floor/`.
+- **A corner with no measured kick feeds no corner reader**: `compute_corner_run_encoding` gives no run vector (so no
+  routine feature) and `_nearest_frame_xy` no frame for a missing time; `compute_corner_chance_quality` gives `<NA>`
+  counts and NaN `sum_xg`, never 0; `aggregate_chance_quality_by_feature` leaves such corners out of each mean and
+  reports them in a new column `n_corners_without_window`; `reflect_corners_to_canonical_side` does not reflect a
+  corner with no `corner_side`.
+- **`resolve_keeper_identities(identity="roster")` no longer needs `type_name`**: the goal-kick override reads `type_id`
+  when the actions table has no `type_name` (canonical converter output before `add_names`); it raised
+  `KeyError: 'type_name'`. When `type_name` is present it still wins.
+- **The receiver trainer keeps integer ids**: `scripts/train_receiver_model.extract_candidate_rows` and
+  `scripts/_receiver_validation.trajectory_weak_labels` take `game_id` and `action_id` from the actions columns, not
+  the `iterrows` row, so a namespaced id no longer reads `gs:7.0` on an all-numeric table.
+
+### Added (the library xG; ADR-136)
+
+- **`silly_kicks.xg`: the library xG, as logic and no fitted weights** (the owner's decision after the StatsBomb
+  terms). `shot_scenes_from_freeze_frames` / `shot_scenes_from_frames` (one goal-relative scene per shot),
+  `XG_GEOMETRIC_FEATURES` / `XG_CONTEXT_FEATURES`, `XGModel` (logistic, or boosted with the `xgboost` extra;
+  parameters-only, `SHA256SUMS`, a feature contract and a chirality probe; `load` fails closed), `XGConfig`, and
+  `add_xg` / `compute_xg` (`xg`, `xg_source` over `XG_SOURCE_VALUES`, `xg_n_masked_positions`; registered in
+  `metric_contracts` and `feature_glossary`). A penalty, in open play or in a shoot-out, gets the model's
+  `penalty_rate`. There is no default model: a caller fits one with `scripts/train_xg.py`. Under the shot-context
+  variant, `xg_n_masked_positions` counts the positions the detection rule masked in the frame each shot reads, a
+  shot left without a scene included (its keeper masked); it is 0 for a provider read as fully observed and for a
+  freeze frame, and `<NA>` where no frame was read. A shot whose time is not its moment (a `"placeholder"` or
+  `"order_only"` `time_source`, ADR-135: a SkillCorner derived penalty) reads no frame and has no scene; a penalty
+  keeps the penalty rate. With `scenes=` passed in (the freeze-frame path) a shot without
+  a scene row is `<NA>`. (`xshot_occurrence_n_masked_positions` gives `<NA>` for a fully observed provider; this
+  column gives 0.)
+- **`silly_kicks.providers.statsbomb.parse_shot_freeze_frames`** and `SHOT_FREEZE_FRAME_COLUMNS`: the shot freeze
+  frames of raw StatsBomb events, one row per player.
+- **`silly_kicks/_shot_geometry.py`**: the goal and defender constants and the open-goal fraction, moved from
+  `tracking/_xshot_occurrence.py` (which re-imports them; `docs/PRIVATE_CONSUMERS.md` names the move).
+- **`scripts/train_xg.py`, `scripts/build_xtgk_cohort.py`, `scripts/validate_xg.py`**: the xG trainer (a private
+  artifact), the xT-GK cohort on the library xG, and the validation with the repeatability evidence. The validation
+  also reports the shot-to-frame gap per `time_source`, the per-provider coverage of the header, free-kick and
+  penalty flags beside StatsBomb (owner ruling 98), and names every World Cup match it cannot pair. A tracking unit
+  without a date holds nothing out of the fit, so the cohort refuses it.
+- **The campaign loader refuses two jobs that share an instance key** (one driver, tier, image, detection set and
+  variant): the launcher would plan only one of them. A driver run once per provider takes the provider as its
+  variant.
+
+### Changed (Hyrum notice: the library xG)
+
+- **Four raise texts name `silly_kicks.xg.add_xg` instead of "silly-kicks ships no xG model"**:
+  `corners.compute_corner_chance_quality` (a missing `xg_column`), `tracking.defensive_credit` (a missing
+  `xg_column`), `xtgk.xg_scoring_prob` (a missing `xg_column`), and `shot_stopping.compute_shot_stopping`, which now
+  says it ships no PSxG model.
+- **`xtgk.xg_scoring_prob` leaves a shot with a NaN xG out of both the cell's count and its sum** (the owner's ruling):
+  the reward is `E[xG | shot with an xG]`; a cell whose shots all lack an xG keeps the empty-cell value. Output changes
+  only for NaN input.
+- **The four xT-GK entry points read the declared runs of `scripts/build_xtgk_cohort.py`, not the Databricks marts**
+  (the owner's ruling on the spec's five output changes): the reward provenance names the library xG (variant,
+  artifact checksums, fit data, shares per `xg_source`, shots without an xG); `ood_rate_by_source` leaves the gate's
+  output; `authorising` is reported as "not judged" until the owner sets the library xG's provider bar; the v1
+  baseline leaves `validate_xtgk_v2` (its `lift` is `v2_auc - max(raw_auc, dest_auc)`) and
+  `xtgk_v2_keeper_discrimination`. `resolve_retention_model` moved to `scripts/_retention_cohort.py`.
+- **`OpenDataRef` gains `home_team_name` and `away_team_name`** (not part of the key); `load_open_data_match` is now
+  `load_open_data_events` plus `open_data_actions`.
+- **`scripts._driver.cohort_cache` is removed** (owner ruling 97), with the corpus-driver gate's exemption for
+  loop-free drivers: its last users, the four xT-GK entry points, read declared cohort runs as pipelines now.
+
+### Changed (Hyrum notice: header body parts on Gradient Sports and Sportec/IDSSE; owner ruling 98)
+
+- **`spadl.gradientsports` maps the body-part code `HE` to `head`.** The Gradient Sports events code a header `HE`
+  (the converter knew only `H`, which they never use), so every headed action (shots, passes, clearances) was
+  `foot`. Now `bodypart_id` is `head` on those rows; on the World Cup 2022 events that is 261 of the 1,559 shots and
+  4,361 passes. Other unknown codes stay `foot`.
+- **`spadl.sportec` gives a shot the `head` body part when its DFL `TypeOfShot` is `head`** (it read the body part on
+  passes only). On the 7 IDSSE matches that is 30 of the 164 shots.
+- Each change moves the `bodypart_id` of those rows, and every feature that reads it (the xG header term, VAEP's
+  body-part features). A re-staged corpus carries it.
+
+### Changed (Hyrum notice: direct free-kick shots on Sportec/IDSSE; owner rulings 103 and 104)
+
+- **A DFL direct free kick's shot is a `shot_freekick`, with the shot's result.** DFL nests it in the free kick
+  (`<FreeKick ExecutionMode="direct"><ShotAtGoal AfterFreeKick="true">`). `parse_dfl_events` now reads the nested
+  shot's outcome for a `FreeKick` as it does for a `Penalty` (`shot_outcome_type`, `shot_outcome_*`), and
+  `spadl.sportec` types such a row as a shot, with the nested shooter as its player (DFL's `FreeKick` names none).
+  Before, every direct free-kick shot was a successful `freekick_short`: 4 shots, one in each of 4 of the 7 IDSSE
+  matches (of 168 non-penalty shots). A bronze parsed before this keeps the free kick and warns with its event
+  ids (parse the raw file again).
+
+### Changed (Hyrum notice: Finding G, Gradient Sports detection; refit spec 5.10)
+
+- **BREAKING: the Gradient Sports frames converter requires two new input columns** (O19, O29; ADR-069 amendment).
+  `tracking.gradientsports.convert_to_frames` requires `visibility_native` (the feed's per-object detection flag)
+  and `confidence_native` (`LOW` / `MEDIUM` / `HIGH`). A null `confidence_native` is accepted on a ball row only; a
+  null on a player row raises. Gradient Sports is now a detection-aware provider: every detection seam (keeper
+  resolution, the pre-shot GK features, GK influence, coordination, gkdv, gk_decision, rest defence, the restart
+  keeper, the ghost-GK keeper) masks an undetected GS row, as it does for SkillCorner. The Gradient Sports corner
+  and penalty kick times of `sync_action_times` read detected ball frames only.
+- **BREAKING: the SkillCorner frames converter requires `ball_is_detected`** (O46). The ball's `visibility` comes
+  from it.
+- **Frames schema: every provider gains `detection_confidence`** (O34, O37; ADR-103 amendment). `category`, the GS
+  `LOW` / `MEDIUM` / `HIGH`; NaN for every other provider and on a GS ball row. `TRACKING_FRAMES_COLUMNS` has 21
+  columns.
+- **The Gradient Sports ball z provenance is per row** (O18; ADR-125 amendment): `z_source` is `measured` where the
+  ball is detected and `estimated` where it is not (`schema.z_source_for`).
+- **F3: an overhead ball needs a measured z** (O28; ADR-125 amendment). `detect_ball_contacts`, `add_ball_contacts`
+  and `first_contact_in_window` call a ball above `contact_max_z_m` (2.6 m) overhead only where its `z_source` is
+  `measured`; an estimated z never vetoes a contact. Contacts change on every provider whose `z_source` is not
+  `measured` (SkillCorner; undetected Gradient Sports rows). The bundled corner models are refit on the new contacts.
+- **xShot and xCross on Gradient Sports and SkillCorner frames** (O40-O46; ADR-050 and ADR-069 amendments).
+  - An undetected player or ball of a detection-aware provider reads as absent, so the values change wherever the
+    feed flags an object undetected. Fully observed providers (Sportec, IDSSE, Metrica, StatsBomb 360) do not change.
+    A frame whose every object is undetected (real SkillCorner frames with only extrapolated positions) is a frame
+    of absent objects: its time still gives `ten_minute_warning`, and xCross no longer raises on it. The training
+    extract still refuses the deferred `feature_set="extended"`, as the serve model does.
+  - New `Int64` columns `xshot_occurrence_n_masked_positions` and `xcross_attempt_n_masked_positions` on
+    `compute_*` and `add_*` (glossary only, not `metric_contracts`; ADR-098 amendment).
+  - An entirely null detection flag of the players or of the ball RAISES in the six functions
+    (`extract_xshot_features`, `compute_xshot_occurrence`, `add_xshot_occurrence` and their xCross twins; so also in
+    `prepare_*_training_data`) and in every VAEP feature table that composes `xshot_occurrence_xfns` or
+    `xcross_attempt_xfns`. SkillCorner frames from the kloppy gateway, and frames from an
+    older converter, meet it.
+  - Each bundle records its recipe (`detection_off`) at `save()`. A bundle with no record (every earlier release)
+    scores as it did before, with a `PredatesDetectionMaskWarning`.
+- **Hub models load a pinned release revision** (O47, O50; ADR-088 amendment). `from_hub` of the xShot, xCross,
+  ghost-GK and ghost-outfield models takes the release pin of the installed version and checks the `SHA256SUMS`
+  digest (`IntegrityError` on a difference); an explicit `revision=` loads that revision with no check. `main` of
+  each Hub repository keeps the bundle that older releases load. Every publish seam requires a release revision and
+  refuses `main`.
+
+### Changed (Hyrum notice: kinematics bits; refit spec section 9, the cross-machine rule)
+
+- **Savitzky-Golay smoothing and velocities carry the same bits on every machine** (owner ruling 2026-11-22).
+  `tracking.preprocess.smooth_frames` and `derive_velocities` (the `savgol` method, the default) computed their
+  filter weights with scipy's `savgol_coeffs`, a LAPACK least-squares solve whose bits vary by CPU and by
+  scipy/numpy version (measured: Windows x86 against Linux aarch64 differ on every tested window). The weights are
+  now exact (rational arithmetic, one rounding to float64; `preprocess._savgol`), and the `interp` edge fits use the
+  exact off-centre weights. `x_smoothed`, `y_smoothed`, `vx`, `vy`, `speed` and the accelerations change by about one
+  ulp; any output that reads them through a tree split (the ghost goalkeeper) can move where a value sat on a split.
+  Measured on a toy: before the change the ghost keeper differed by up to 0.63 m between x86 and aarch64 on 62 of
+  384 rows; with identical inputs the ghost keeper and DAS are bitwise identical on both machines.
+
+### Fixed (the causal sensitivity bootstrap on few treated rows, the E-value edge cases; owner rulings 78, 84-88)
+
+- **A bootstrap resample with one class is refused by name.** `sensitivity_analysis`, `marginal_sensitivity` and
+  `e_value` replay their own seeded resamples before any fit. When one resample holds only treated or only control
+  rows (few treated rows; the propensity refit cannot run there), they raise the new public
+  `silly_kicks.causal.DegenerateBootstrapError` (a `ValueError`) with the counts, where sklearn raised a bare
+  `ValueError` mid-bootstrap. Every other input gives bit-identical results. The xShot and xCross causal validators
+  report it as their sensitivity block (`status: degenerate_bootstrap`, the counts, the reason), and the rest of the
+  analysis runs. Found by the regenerated idsse_half fixture: its causal toys now hold 2 of 142 and 4 of 91 treated
+  rows (0 before, so the analysis never ran).
+- **A treated arm without an event has no E-value** (owner ruling 84). `e_value` raised a bare `ZeroDivisionError`
+  when no treated row has Y = 1 (also on 4.145.0): the risk ratio is 0 from a zero count, and its E-value and
+  confidence limit would both read infinite. It now raises the new public
+  `silly_kicks.causal.EValueNotEstimableError` (a `ValueError`, with `n_treated`, `n_control` and `missing`, the
+  arm without an event); `sensitivity_analysis` keeps the MSM band, leaves the E-value fields `None` and puts the
+  reason into the new field `SensitivityResult.e_value_note` (default `None`), which the causal validators carry in
+  their sensitivity block.
+- **A control arm without an event has no E-value** (owner ruling 85, the mirror of ruling 84). When no control row
+  has Y = 1, the risk ratio divides by a zero count: `e_value` returned a NaN E-value and confidence limit without a
+  word (also on 4.145.0), and the causal validators wrote a bare `NaN` token into `metrics.json`, which is not JSON.
+  It now raises `EValueNotEstimableError` with `missing == "control"`, and `sensitivity_analysis` handles it as the
+  treated case: MSM band kept, E-value fields `None`, the reason in `e_value_note`.
+- **A bootstrap resample without a control event counts as an infinite risk ratio** (owner ruling 86). Its risk
+  ratio is +inf when it holds a treated event, but `e_value` set it to NaN and `np.nanquantile` dropped it (also on
+  4.145.0). With 1 control event in 200 rows about 37 % of the resamples were dropped, so `rr_ci` showed a finite
+  upper limit and the E-value confidence limit moved (on the test's sample, 1,000 resamples: `rr_ci` (6.78, 35.39)
+  -> (7.29, inf), the E-value limit 13.03 -> 14.06). Now the resample counts as +inf, and the percentiles keep +inf
+  as a value (numpy's interpolation gives NaN for inf - inf); a resample with no event in either arm still has no
+  ratio and stays out. The causal validators write an infinite `rr_ci` limit, and an infinite E-value limit (with
+  few resamples; owner ruling 87), as `"inf"`, as for `gamma_star`.
+- **A risk-ratio limit of 0 has an infinite E-value** (owner ruling 88). With one treated event and few resamples,
+  every resample can lack it, so `rr_ci` is (0, 0), and the E-value limit raised a bare `ZeroDivisionError` in
+  `e_value`, `sensitivity_analysis` and the causal validators (also on 4.145.0). The E-value treats a risk ratio and
+  its inverse alike, so the E-value of 0 is now +inf, and the validators write it as `"inf"`.
+
+### Added (FOV companions for the defending shape and the line break; owner rulings 137 and 138, ADR-077)
+
+- **`add_shape_graph(..., visible_area=)`** appends `shape_graph_defending_observed_fraction` and
+  `shape_graph_defending_observed_source` (the defending team's own half). **`add_line_break(..., visible_area=)`**
+  (threshold method) and **`add_off_ball_context(..., visible_area=)`** append
+  `n_attackers_behind_line_observed_fraction` and `n_attackers_behind_line_observed_source` (the defended third).
+  Opt-in and additive: without `visible_area` the output is unchanged, and with it the primary columns are
+  byte-identical. `run_tracking_features` forwards its `visible_area` to them.
+- **Two existing companions annotate more columns**: `defensive_line_x_observed_fraction` also stands for
+  `back_line_high_x`, `compactness_x` and `lateral_width`; `team_shape_centroid_defending_observed_fraction` also
+  stands for the seven other `team_shape_*_defending` columns. The refit's SB360 fixture 4 (the pressed shot) showed
+  one defender moving them; the fixture left at the merge of `main` 4.151.0. `xshot_occurrence` and `xcross_attempt` are learned models with no single region to
+  observe, so they carry no companion (as the ghost keeper).
+
+### Added (the training records carry this release's trainer changes)
+
+The public training records of 4.149.0 hold the model work of the trainers, so this release's trainer changes are
+fields of them. Each field gives the numbers the trainer gave before.
+
+- **`WIN_PROBABILITY_TRAINING.n_fold_units`, `fold_predictions` and `metrics_from_folds`**: the out-of-fold calibration
+  split by fold, so that the trainer runs each fold as its own unit; `calibration_metrics` is composed from them.
+  `fold_predictions` takes the same `on_fold(k, n)` progress callback.
+- **`eval_fold(..., cache_key=...)`** on `XSHOT_TRAINING`, `XCROSS_TRAINING` and `XSUCCESS_TRAINING`: with a key, a
+  pool child prepares each fold once and reuses it in every later trial of the study (`silly_kicks._fold_cache`).
+  Without a key, nothing changes.
+
+### Changed (scripts: the release refit's parquet reads through the helper of 4.146.0; owner ruling 83)
+
+- **The refit's own parquet readers decode from Arrow-owned memory**, as 4.146.0 made every other script read
+  (`scripts/_parquet_bytes.py`; the exit abort it prevents was found and measured in this cycle: 7 of 36 `--plan`
+  runs over a `raw_files` tree, 1 of 478 level reduces of `calibrate_coordination` looped alone, 0 of 4800 with the
+  copy). The refit's readers: the visibility check, the group E projection (`scripts/_coordination_projection.py`),
+  the raw build (`scripts/_raw_build.py`), `adopt`'s out-of-fold table and the new campaign tooling.
+- **The helper gains two reads**: `schema_from_parquet_bytes(data)` (a blob's footer: names, types and key-value
+  metadata) and a wider `table_from_parquet_bytes(data, columns=None, *, read_dictionary=None)` (every column when
+  `columns` is not given; the `read_dictionary` columns come back dictionary-encoded). Every 4.146.0 call shape
+  still works.
+
+### Changed (test data: the idsse_half fixture and the goldens that stage it; owner rulings 75-78)
+
+- **`tests/datasets/tracking/idsse_half` is its generator's output under the lock environment** (pandas 2.3.3,
+  pyarrow 24.0.0; ADR-056). The frames gain `detection_confidence` and `z_source`. The actions carry this release's
+  repaired times (`time_source`: elastic 350, derived 26; a mean shift of 1.16 s), the open-play cross definition
+  (4 passes become crosses, the 2 short corners become crossed corners) and a goalkick at 1199.64 s that the
+  repaired times move inside the 20-minute window: 376 actions, was 375.
+- **The goldens of the pipelines that stage it are re-made from their recorded mains** (6eee84ce) on the new
+  fixture. Every changed value, before and after, is in
+  `docs/research/idsse-half-regeneration/golden-changes.md` (owner ruling 81); the values a reader acts on:
+  - `measure_ball_contact_validation`: events 375 -> 376; resolved contacts 1023 -> 992; the unresolved rate gets
+    WORSE, 0.068 -> 0.097. The event times meet the ball contacts (the repaired times): agreement within 0.2 s
+    0.184 -> 0.774, within 0.5 s 0.408 -> 0.862, within 1.0 s 0.608 -> 0.920; the median signed event-to-contact
+    offset -0.526 s -> -0.040 s (p10 -2.44 s -> -0.28 s); the event-match rate by confidence rises (high 0.200 ->
+    0.427, mid 0.154 -> 0.274, low 0.167 -> 0.200);
+  - `build_layer2_spells`: `Y`, `Y_attempt` and `Y_close_attempt` go 0 -> 1 on 4 of 142 spells;
+  - `run_signoff_power`: the base rate of `Y_attempt` 0.063 -> 0.092 and of `Y_close_attempt` 0.035 -> 0.063, and
+    each injected true effect with it;
+  - `build_tf60_layer3_arm_values`: 147 -> 142 scored frames (20 leave, 15 arrive), and the deterrence values
+    change on 125 of the 127 frames in both (the new action times anchor other frames);
+  - `measure_cover_shadow_argmax_agreement`: 375 -> 376 actions scored, 317 -> 340 qualifying; agreement 0.041 ->
+    0.053 (Wilson 95 % 0.024-0.069 -> 0.034-0.082); the decision stays DO_NOT_SHIP_SILENTLY; the disagreement harm
+    n 286 -> 295, median 0.546 -> 0.530, p90 1.99 -> 2.14, max 4.13 -> 3.89;
+  - `measure_rc4_orientation`: 375 -> 376 actions, flip fraction 0.664 -> 0.662;
+  - `validate_xshot_causal` and `validate_xcross_causal`: their analysis runs for the first time (status
+    `no_variation_in_treatment` -> `ok`; 2 of 142 and 4 of 91 treated rows), from their mains with owner ruling
+    78's one change. The sensitivity block reads `status: degenerate_bootstrap` (resample 2 resp. 35 holds no
+    treated row). xShot: matched ATT 0.50 (SE 0.35) with and without the keeper block, the entanglement verdict
+    refused (1 control conversion < 30), no causal claim. xCross: ATT 0.75 (SE 0.22), the keeper block does not
+    clear the placebo band, the claim supported by overlap 1.0 and improved balance (max |SMD| 1.21 -> 0.83);
+  - `build_tf19_instrument_responsiveness`: unchanged.
+
+### Changed (one declared frame storage dtype, the f1b pipeline, the DGX launcher retired; owner rulings 17 and 28)
+
+- **The tracking-frame float storage dtype is one value.** `silly_kicks.tracking.schema` gains
+  `FRAME_FLOAT_STORAGE_DTYPE` (`"float32"`) and `FRAME_FLOAT_STORAGE_COLUMNS` (`x`, `y`, `z`, `speed` and the
+  kinematics preprocess derives). Every storage cast reads it: the five adapters' casts, the snapshot port's cast,
+  `smooth_frames` and `derive_velocities` (which hard-coded `np.float32` before). No output changes: every cast
+  site's default output is byte-identical (tested per site). Additive public names; no new parameter.
+- **`scripts/measure_f1b_feature_delta` is an ADR-128 pipeline** over the staged raw idsse files (`raw_provider`):
+  each unit builds its match with float64 frame storage by a measurement-only patch of that one value, in the
+  job's process. Its output keeps the former schema and adds `corpus`, which names what it measured (the 7 public
+  idsse matches, not the 179 matches behind `docs/research/f1b_float32/metrics.json`, which stays as it is). Its
+  float32 arm casts every column of `FRAME_FLOAT_STORAGE_COLUMNS` (it cast eight before; the others are read by
+  no measured extractor, so no measured value changes). The legacy `--data-dir` / `--shards-only` / `--reduce-only`
+  CLI is gone (the stage CLI: `--dataset`, `--run-all`, `--out`).
+- **The DGX launcher `scripts/_parallel_launch.py` is retired** (owner ruling 28): the ADR-128 stage contract
+  shards the units (W workers x N jobs), and its two modes drove the legacy `for_each` maps of two drivers that
+  are pipelines now. The worker sizing the executor uses (`size_workers`, `should_launch`, `available_cpus`,
+  `available_ram_bytes`, `RefusalError`) moved unchanged to `scripts/_resources.py`; `_thread_pin.thread_pin_env`,
+  the launcher's own worker environment, goes with it (every worker runs under `deterministic_env`).
+
+### Added (licence: StatsBomb data credit; owner ruling 22, 2026-11-23)
+
+- **Every shipped model fit on StatsBomb open data credits StatsBomb**, as the StatsBomb Public Data User Agreement
+  (clause 1.4) and the open-data README ask: the data source stated as StatsBomb and the StatsBomb logo shown. The
+  models: the receiver model (360 freeze-frames), win probability, the match-outcome dependence, expected passing and
+  xSuccess (also the Hub model `silly-kicks/xsuccess-v1`). Each one's model card closes with one generated region,
+  `data_credit` (`scripts.hf_jobs.manifest.STATSBOMB_CREDIT`), required on every card whose manifest dataset is
+  `sb_open` or `sb360`; the trainers' card renderers emit it, so a re-fit keeps it. The match-outcome dependence has
+  no card, so NOTICE carries its credit; NOTICE names all five. The logo is StatsBomb's own file, linked at a pinned
+  revision of its open-data repository, never copied into this repository or the wheel. No value changes. The Hub
+  card of `silly-kicks/xsuccess-v1` takes the credit at its next card publish (an owner-gated Hub action).
+
+### Added (the GK-distribution geometry producer; owner rulings 33 and 38, O58)
+
+- **`silly_kicks.xtgk.resolve_gk_distribution_geometry(actions, frames, *, links=None)`** returns, indexed like
+  `actions`, the domain flag `is_gk_distribution` (`gk_distribution_mask(resolve_gk="robust")`) and the six columns
+  `apply_resolved_gk_geometry` reads (`xt_gk_origin_x/_y`, `xt_gk_dest_x/_y`, `xt_gk_origin_source`,
+  `xt_gk_dest_source`). It is xT-GK v1's composition (`resolve_gk_geometry` as `compute_xt_gk` ran it, deleted by
+  ADR-121) rebuilt on the kept `resolve_restart_geometry`: only goal kicks are imputed; a trusted provider
+  (`NATIVE_ORIGIN_TRUSTED_PROVIDERS`, v1's six) keeps a finite native origin; any other provider, or none, takes the
+  detected keeper in the goal area, else the rule point `goalkick_prior`; a GK pass or throw-in keeps its native
+  origin (ruling 38, v1 parity). Pinned against values produced by running v1 (commit `2e9e646f`); the rows it moves
+  are the engine's changes since then (O17's Gradient Sports detection, ADR-135's derived restart rows). A NaN-time
+  row is out of the domain; caller `links` are those of the rows with a finite time (the linker refuses a NaN time), and links
+  built from another frame raise. A row with a missing action id is left out of the order check and keeps its place
+  (ADR-003; `tests/id_gate`). Also exported: `GK_DISTRIBUTION_GEOMETRY_COLUMNS`.
+- **`scripts/train_gk_retention.py` reads the staged `tracking_corpus`, not the Databricks marts** (O58): an ADR-128
+  pipeline (`cohort` per match through `scripts/_retention_cohort.build_retention_cohort`, then `fit`), with the
+  columns and dtypes of `_loader_databricks._RETENTION_SQL`. No retention model is adopted (R11): its HF runs
+  (`train_gk_retention`, `train_gk_retention_skillcorner` in `move_a1.toml`) are acceptance checks against the
+  committed models.
+
+### Changed (the coordination reduces are built to fit one HF job: group E read-side projection; owner rulings 32, 34-37, 41)
+
+- **D1, D2, D3 and the numerics gate are ADR-128 pipelines over the staged `tracking_corpus`** (W6 Task 6.4; ADR-112
+  amendment). Each pass unit is ONE compressed blob of the match's whole long frame; every consumer reads through
+  `scripts/_coordination_projection.py` (one table at a time, the Tier B `PROJECTIONS`, construct-range buckets for the
+  occlusion reduces). D1's occlusion reducers stream per construct; D2's levels reduce to one member per variant. On
+  the toy every artifact equals main's combine, value and category order (the G2 oracles; D2's golden from main),
+  except what measures the run: calibration.json's `stage_seconds`, its `population` (the stage counts, not the
+  worker combine's 13 fields) and its `objective_ids` (digests of what the stores read). At production scale
+  (one DGX run of each pipeline over the 966 staged matches) every artifact equals main's combine byte for byte;
+  the largest unit holds 10.8 GB and the largest reduce 9.7 GB against the 25.6 GB bar, where main's combine
+  needed up to 94.7 GB.
+- **Retired: the coordination worker-partition machinery** (`combine_workers`, `write_worker_partial[_by_variant]`,
+  `corpus_source`, `expected_corpus`, `corpus_visibility_label`, `table_pairs`, `add_common_args`, `load_match_ids`,
+  `run_params_token`, `add_params_args`): the stage runner replaced it. `calibrate_coordination` loses its `--layer`
+  CLI (`python -m scripts.calibrate_coordination` runs the pipeline). `docs/PRIVATE_CONSUMERS.md` names none of them.
+- **The coordination artifacts' corpus label is the launcher's** (ADR-123 Amendment B.2, owner ruling 74). The four
+  coordination pipelines take a required `--corpus-visibility` (`public` or `sc_extended`) and stamp it. The campaign
+  computes it off HF from the lock's staged units and the job's own selection (`arm_policy.corpus_label`); `datasets
+  record` keeps each unit's staged licensing visibility in the lock. For every committed campaign and every toy the
+  label is the value the job computed before. The label covers the job's selection, not the units it finally uses,
+  so a development run whose staged exclusions leave only obtainable matches gets the stricter `sc_extended`, never
+  an unearned `public`. No module an HF job reaches carries the public/private taxonomy again (the I1 gate): the
+  StatsBomb data credit moved to `scripts/hf_jobs/credits.py`, so the trainers no longer import the card manifest.
+- **The occlusion legs read the fully observed providers only** (owner ruling 54). `OCCLUSION_PROVIDERS` is now the
+  TF-58 providers the visibility registry lists as fully observed (`_FULLY_OBSERVED_PROVIDERS`: IDSSE, 7 matches);
+  4.143 also read Gradient Sports (64 matches). This release makes Gradient Sports detection-aware (Finding G), so
+  its occlusion rows no longer measure a fully observed match: the full-corpus run gave 46,425 Gradient Sports rows
+  against 44,045,391 IDSSE rows. D1's occlusion error curves and its FOV width, and D3's occlusion leg, come from
+  IDSSE alone; the width is calibrated again by the release's run.
+- **Every id of the coordination long frame is a canonical string** (owner ruling 40; ADR-111 amendment).
+  `match_tables` emits `game_id`, `attacking_team_id` and `terminal_team_id` as canonical strings for every
+  provider. 4.143 emitted the staged type: integers for Gradient Sports, which the corpus combine made null
+  beside the other providers' strings (64 of 966 matches). H3 and H5 then saw no Gradient Sports attacker, and
+  a group keyed on `game_id` dropped the Gradient Sports rows. **Hyrum:** a reader of the long frame gets a
+  string where Gradient Sports gave an integer in these three columns (`"701"`, not `701`), and D3's
+  hypotheses and D2's hypothesis gate now count the Gradient Sports matches: their corpus numbers change with
+  the release's run.
+- **D1's weighted quantile sorts stably** (owner ruling 59; ADR-111 amendment): written out for numpy 1.26, it
+  differs from 4.143's numpy call only at tied values on an exact weight boundary (full corpus: one CI bound of
+  `derivation.json`, 0.186364 against 0.186584; the generated module is byte-equal).
+- **D2 records a sweep level it cannot score and never selects it** (owner ruling 57; ADR-111 amendment). A level
+  whose affected families give no finite value in any fold scores the grid library's penalty (`ruthless.guards`),
+  keeps its NaN folds and is listed in `calibration.json` under the new key `unscoreable` (`{}` when none); 4.143
+  stopped the whole sweep with a fatal error. The full-corpus run met the case: with Gradient Sports
+  detection-aware, the coherence family is finite on IDSSE's 7 matches alone, and only at a Welch segment of 0.5 or
+  0.75 x the derived length. A baseline without a finite fold and a missing member stay fatal.
+- **`scripts/probe_preprocess_baseline.py` reads the committed slim fixtures only** (owner ruling 56). Its lakehouse
+  SQL leg and its local-folder Gradient Sports leg are removed: their helpers left
+  `scripts/probe_tracking_baselines.py` when it became a pipeline, and both legs fell back to placeholders. The four
+  fields those legs fed (`sampling_rate_hz`, `gap_rate_player_pct`, `gap_rate_ball_pct`,
+  `velocity_outlier_rate_at_max_12mps`) keep their committed values.
+
+### Changed (scripts and CI: the HF compute path of the release refit; ADR-128 amendment 2026-11-30)
+
+Scripts and CI only; the wheel does not change by these items. The operator steps are in
+`docs/howto/hf-jobs-training.md`.
+
+- **CI installs statsbombpy in the `test` and `slow` jobs** (owner ruling 142), at `uv.lock`'s version; the lock leg
+  of 4.151.0 takes it through `uv sync --group hfjobs`. The open-data parity runs and the open-data isolation test skip at import without it, so CI did not run
+  them. A golden test now skips inside its body, so every job collects the same set for the reconcile check.
+- **The wheel xShot and xCross ship the public arm** (R38, R49; action-time repair spec 4.8, owner ruling 148): a
+  campaign job may set `ship_variant` (only on a trainer whose registry entry takes `--ship-variant`, and one of the
+  job's `arms`); `instances` passes it after `--arms-json`. The xShot trainer takes `--ship-variant` as the xCross one
+  does, and both refuse it without the two-arm corpus before the extract is read. Both record the paired verdict as
+  `candidates.paired.rule_verdict` / `rule_why`; `adopt` reports a verdict that the campaign's `ship_variant` set
+  aside in its adoption draft. The two wheel jobs of `tf46_refit.toml` set `ship_variant = "public"`.
+- **`adopt`'s expectation edit reads every value of an edited entry, changed or not** (rule 10; XS187-C1-02): an
+  out-of-domain value at HEAD is refused even when the edit leaves it as it is. An `expect` value keyed by its file
+  (`metrics.json:shipped_variant`, the form the manifest uses) is checked against its domain too; the check read bare
+  keys only. A root whose only change is a deleted manifest is a refusal, not a `FileNotFoundError` (C1-IMPL-03).
+- **`derive_coordination_params.weighted_quantile` gives NaN for a NaN value**, as main's `np.quantile` did.
+
+- **The heavy entry points run on HF.** 87 corpus entry points are ADR-128 pipelines, launched by the campaigns
+  `move_a1` ... `move_g` (`scripts/hf_jobs/campaigns/`), and read their data only from staged datasets through
+  `_driver_sources.read_dataset_*` (`tracking_corpus`, `events_corpus`, `raw_provider`, `sb360_corpus`, `sc_open`,
+  `corners`, `ghost_gk_full`, beside the existing ones). One manual harness is retired
+  (`docs/research/tf19_instrument_responsiveness/harness/reduce_tf19_manual.py`; the TF-19 pipeline's `report` stage
+  replaces it). The gate is `tests/scripts/test_moved_entry_points.py`. Three check campaigns run without adopting
+  anything: `data_tests` (each e2e test module by path), `old_tests` (the old branch's test files against the new
+  code) and `xgb_image_compare` (the two image variants, unit by unit).
+- **The HF job image.** `docker/jobs.Dockerfile` builds the job environment from `uv.lock`, in two variants
+  (`xgboost`, `xgboost-cpu`), with a separate pandas-2 venv for the DAS reference leg. The `job-image` workflow
+  builds and pushes it to `ghcr.io/karsten-s-nielsen/silly-kicks-jobs` (tag `lock-<16 hex of the uv.lock sha256>-<variant>`),
+  and its `check` job verifies the installed distributions against the lock (`tests/test_job_image.py`). A launch
+  resolves the tag to its digest and runs the image by digest (`scripts/hf_jobs/image.py`).
+- **Job sizes come from a cost record.** `scripts/hf_jobs/costs.toml` holds each stage's limit ratios, each unit's
+  central cost and the trial profile of a study or HPO stage; `derive_sizing` packs a stage's jobs so that its longest
+  unit at the ratio of the limits takes at most 0.6 of its limit. The measurement campaign (`measure_plan`,
+  `tf46_refit_measure.toml`, and the xG follow-on phases) builds the record: each job runs a pinned calibration unit at
+  its start and end (`calibrate.py`), `costs_build fetch` / `build` reads the run, and a job whose two readings differ
+  by more than 1.25x is measured again with `campaign <file> remeasure --instance <id> --attempt <n>`.
+- **The launch gate (preflight check 8).** At `launch`, `resume` and `--dry-run`: `L = min(--max-jobs,
+  concurrency_cap)`, the ratio of the limits never below 4.87; it refuses a format-only record, a stage or unit with no
+  cost entry and a breached margin. Its text gives the projected wall time, the job-hours, the cost in USD, the
+  critical path, the ratio spread, the cost of one interruption and the advance go for cancels. Each launch writes
+  `N` and `L` into the run key's run ledger. A campaign that sizes its jobs by hand (`sizing = "declared"`) is admitted
+  only on a closed list.
+- **The watch.** `python -m scripts.hf_jobs.watch` runs the stop rule beside the driver (a slow platform, the critical
+  path, a slow job, the fail-safe); a stop writes a marker in the bucket that each driver step obeys.
+- **The candidate records.** Before the run-record commit, a campaign with `records = "candidate"` reads the stage
+  record, the cost record and the image verdict from a content-addressed candidate store in the cycle's bucket,
+  through the manifest that the launch names (`--candidate-manifest`; `scripts/hf_jobs/candidates.py`); the launcher
+  and each job check every record against it.
+- **A job can read another campaign's artifact**: `[[jobs.campaign_inputs]]` declares the bucket, the run key, the path
+  and the sha256, and `_driver_sources.read_campaign_artifact` reads it behind the dataset read gate.
+- **`adopt`'s local gate runs the adopted artifacts' test files by path**, plus ruff check, ruff format and pyright;
+  it never runs the `tests/` tree (`registry.ARTIFACT_TESTS`).
+- **Storage**: `python -m scripts.hf_jobs.storage_budget` reports the namespace's storage after planned additions and
+  deletions; preflight check 7 measures the namespace of the campaign's bucket.
+
+### Downstream (the lakehouse)
+
+- Breaking until the caller passes `visibility_native` and `confidence_native`: `v2/src/lakehouse/compute/frames.py:32`
+  and `src/analytics/action_context/pipeline.py:190` (Gradient Sports converter).
+- Breaking until its select list passes `ball_is_detected`: `src/analytics/action_context/pipeline.py:164` into
+  `sk_frame_adapters.py:204` (SkillCorner converter); the remedy is one column in `_SKILLCORNER_TRACKING_SELECT_COLS`,
+  `src/ingestion/action_context.py:263-280`.
+- Breaking until each schema list adds `detection_confidence`: `src/analytics/action_context/sk_frame_adapters.py:39-65`
+  (`_AC_FRAME_COLUMNS`) and `tracking_frame_spill.py:39` (`_BUILT_FRAME_DTYPES_BASE`, with its parity test).
+- Changed values, no API break: `enrich.py:464`, `:488`, `:716` (xShot and xCross on GS and SkillCorner frames);
+  they raise only if fed frames without the flags. Re-materialize those columns (`docs/PRIVATE_CONSUMERS.md`).
+
+The readers of each change, and the class of each research artifact, are in `docs/research/finding-g/reader-sweep.md`.
+
 ## [4.151.0] — 2026-12-04 — the declared floor at the lakehouse's versions; a pandas-2 leg at the training set (PR-S217)
 
 > **The pandas notice:** silly-kicks 4.151.0 needs pandas 2.3.3 or later (it accepted 2.1.1 before). pip upgrades

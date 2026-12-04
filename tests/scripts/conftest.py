@@ -181,6 +181,7 @@ def _rq_frame_rows(frame_id: int, t: float, ball_xy: tuple[float, float]) -> lis
                 vy=0.0,
                 speed=0.0,
                 source_provider="gradientsports",
+                visibility=True,  # GS is detection-aware since 4.144.0: every object detected
             )
         )
     for pid, x, y, gk in away:
@@ -201,6 +202,7 @@ def _rq_frame_rows(frame_id: int, t: float, ball_xy: tuple[float, float]) -> lis
                 vy=0.0,
                 speed=0.0,
                 source_provider="gradientsports",
+                visibility=True,  # GS is detection-aware since 4.144.0: every object detected
             )
         )
     rows.append(
@@ -220,6 +222,7 @@ def _rq_frame_rows(frame_id: int, t: float, ball_xy: tuple[float, float]) -> lis
             vy=0.0,
             speed=0.0,
             source_provider="gradientsports",
+            visibility=True,  # GS is detection-aware since 4.144.0: every object detected
         )
     )
     return rows

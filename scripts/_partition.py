@@ -72,6 +72,51 @@ def write_table_atomically(df, path, *, tag: str) -> None:
     os.replace(tmp, path)
 
 
+def pipeline_manifest_fields(ctx, stage: str) -> dict:
+    """The `CorpusPassResult.manifest()` fields of one ADR-128 ItemStage run (refit 4.144.0, the HF move): the
+    stage's generation, its unit counts and the done units whose counters sidecar is missing (none when the stage
+    declares no counters: it writes no sidecar to miss). ``n_attempted`` is the generation's unit count: each unit is
+    attempted once per generation (a resume attempts none again)."""
+    from scripts._stages import item_counters
+
+    unrecorded = item_counters(ctx, stage)[1] if ctx.pipeline.stage(stage).counters is not None else 0
+    summary = ctx.summary(stage)
+    return {
+        "generation": ctx.tokens[stage],
+        "n_attempted": summary["n_units"],
+        "n_failed": summary["n_failed"],
+        "n_counters_unrecorded": unrecorded,
+        "n_excluded": summary["n_excluded"],
+    }
+
+
+def aggregate_pipeline_run(ctx, stage: str, aggregate, *, defaults: dict, extra: dict | None = None) -> dict:
+    """The corpus manifest of one ADR-128 pipeline run (refit 4.144.0, the HF move): the ItemStage ``stage``'s merged
+    counters, its unit summary and the run's provenance as ONE worker manifest (partition ``all``), aggregated by
+    ``aggregate`` -- the driver's own `aggregate_manifests` wrapper -- so the pipeline's manifest carries the fields
+    and the derivations its DGX worker manifests carried. ``defaults`` are the counters a run with no unit reports;
+    ``extra`` adds worker fields (an unaggregated string lands in ``dropped_fields``, as it did on the DGX)."""
+    import tempfile
+
+    from scripts._stages import item_counters
+
+    counters, _unrecorded = item_counters(ctx, stage)
+    worker = {
+        **defaults,
+        **counters,
+        **pipeline_manifest_fields(ctx, stage),
+        **(extra or {}),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
+        "partition": "all",
+        "partition_keys": sorted(ctx.pipeline.stage(stage).ref_map(ctx)),
+    }
+    with tempfile.TemporaryDirectory() as tmp:  # the one aggregation code path, over the run's one worker manifest
+        (pathlib.Path(tmp) / "manifest_all.json").write_text(json.dumps(worker, default=str), encoding="utf-8")
+        return aggregate(tmp)
+
+
 def aggregate_manifests(dest, *, defaults: tuple[str, ...] = ()) -> dict:
     """Sum every per-worker ``manifest_*.json`` in ``dest`` into corpus-wide totals.
 
@@ -288,8 +333,8 @@ def partition_keys(res) -> dict:
 
     :func:`aggregate_manifests` refuses two manifests sharing a key, because a resumed pass replays its
     skipped keys' counters (so an overlap counts each shared key twice). FAILED keys are left out: they
-    carry no counters, and ``_parallel_launch`` can deal a failed key to another worker tag on a later
-    pass, which completes it without any double count. Never spread this into a cited artifact: it is a
+    carry no counters, and a later pass under another worker tag can complete a failed key without any
+    double count. Never spread this into a cited artifact: it is a
     match-id list. ``tests/scripts/test_partition.py`` derives every worker-manifest writer that
     aggregates and asserts each one records it.
     """

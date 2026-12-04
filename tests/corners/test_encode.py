@@ -136,3 +136,25 @@ def test_pure_does_not_mutate():
     compute_corner_run_encoding(corners, frames, model=model)
     pd.testing.assert_frame_equal(corners, cb)
     pd.testing.assert_frame_equal(frames, fb)
+
+
+def test_nearest_frame_is_none_for_a_missing_time():
+    from silly_kicks.corners._encode import _nearest_frame_xy
+
+    assert _nearest_frame_xy(_frames(), 1, float("nan"), "tA") is None
+    assert _nearest_frame_xy(_frames(), 1, 98.0, "tA") is not None  # a measured time still finds its frame
+
+
+def test_a_corner_without_a_window_is_not_encoded():
+    model = _model()
+    corners = _corners().assign(t_init=[np.nan, 198.0], t_target=[np.nan, 201.5])
+    out = compute_corner_run_encoding(corners, _frames(), model=model)
+    assert out[out["corner_id"] == 0].iloc[0][_run_column_names(model)].isna().all()
+
+
+def test_a_corner_without_a_side_is_not_encoded():
+    model = _model()
+    corners = _corners()
+    corners["corner_side"] = pd.Series([None, "left"], dtype="category")
+    out = compute_corner_run_encoding(corners, _frames(), model=model)
+    assert out[out["corner_id"] == 0].iloc[0][_run_column_names(model)].isna().all()

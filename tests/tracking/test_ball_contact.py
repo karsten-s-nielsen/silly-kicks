@@ -82,21 +82,28 @@ def test_velocity_break_frame_rate_invariant():
 # --------------------------------------------------------------------------- #
 # Task 3: attribution + merge/representative
 # --------------------------------------------------------------------------- #
+_MEASURED = np.array(["measured"], dtype=object)
+_PARAMS = bc.BallContactParams()
+
+
 def test_attribution_rejects_overhead_ball():
     players = pd.DataFrame({"player_id": [7], "x": [10.0], "y": [10.0]})
-    pid, _dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([4.0]), players, bc.BallContactParams())
+    measured = np.array(["measured"], dtype=object)  # only a measured z rules an overhead ball out
+    pid, _dist = bc._attribute(
+        0, np.array([10.0]), np.array([10.0]), np.array([4.0]), measured, players, bc.BallContactParams()
+    )
     assert pd.isna(pid)
 
 
 def test_attribution_nearest_playable():
     players = pd.DataFrame({"player_id": [7, 9], "x": [10.5, 20.0], "y": [10.0, 10.0]})
-    pid, dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([0.1]), players, bc.BallContactParams())
+    pid, dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([0.1]), _MEASURED, players, _PARAMS)
     assert pid == 7 and dist < 1.0
 
 
 def test_attribution_no_player_in_range_is_unresolved():
     players = pd.DataFrame({"player_id": [7], "x": [50.0], "y": [50.0]})
-    pid, _dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([0.1]), players, bc.BallContactParams())
+    pid, _dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([0.1]), _MEASURED, players, _PARAMS)
     assert pd.isna(pid)
 
 

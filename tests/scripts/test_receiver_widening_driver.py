@@ -91,9 +91,8 @@ def test_output_never_records_a_match_id(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "_committed_model", lambda: committed)
     monkeypatch.setattr(G, "_statsbomb_first30", lambda: [raw[f"statsbomb:{g}"] for g in range(3)])
     prov = {"commit": "0" * 40, "dirty": False, "tree_state": "clean"}
-    G.run(tmp_path / "rows.parquet", tmp_path / "out", prov=prov, n_boot=50, n_controls=2)
-    text = (tmp_path / "out" / "receiver_gate.json").read_text(encoding="utf-8")
-    doc = json.loads(text)
+    doc = G.gate_report(tmp_path / "rows.parquet", prov=prov, n_boot=50, n_controls=2)
+    text = json.dumps(doc, indent=2)  # as the pipeline's unit writes receiver_gate.json
     assert doc["run_commit"] == "0" * 40 and doc["run_tree_dirty"] is False
     assert "statsbomb:" not in text
     assert not any(mid in text for mid in raw.values())
@@ -155,3 +154,77 @@ def test_the_wrong_match_set_does_not_reproduce_the_committed_fit():
     top1 = G.cv_top1(sub, "public")[0]
     report, exclude = G.identify(rows, [str(g) for g in range(6, 12)], committed, expected_top1=top1, n_controls=2)
     assert report["candidate_reproduces"] is False and report["identified"] is False and exclude == []
+
+
+# ---- the committed pin and the pipeline (refit 4.144.0, the HF move; owner ruling 2026-11-22) -----------------
+
+
+def test_the_pin_holds_30_distinct_ids_of_the_sb360_roster():
+    """HF has no pining, and the manifest order is not the sorted id order: the first 30 ids are pinned."""
+    from scripts.hf_jobs.rosters import roster
+
+    ids = G._statsbomb_first30()
+    assert len(ids) == 30 and len(set(ids)) == 30
+    assert set(ids) <= set(roster("sb360_corpus")["statsbomb"])
+    assert ids != sorted(ids), "the pin keeps the MANIFEST order (a sorted list would be another 30)"
+
+
+def test_a_pin_without_30_distinct_ids_refuses(tmp_path, monkeypatch):
+    bad = tmp_path / "pin.json"
+    bad.write_text(json.dumps({"statsbomb": ["1", "2", "2"]}), encoding="utf-8")
+    monkeypatch.setattr(G, "_FIRST30", bad)
+    with pytest.raises(ValueError, match="expected 30 distinct ids"):
+        G._statsbomb_first30()
+
+
+def _run_toy(tmp_path, monkeypatch):
+    from scripts._toy_corpora import toy_session
+    from tests.scripts._stage_harness import export, run_in_process
+
+    with toy_session("scripts.validate_receiver_widening", tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        ctx = run_in_process(G.PIPELINE, [], store=tmp_path / "store", data_root=data)
+        return export(ctx, tmp_path / "out"), json.loads(next(iter(env.values())))
+
+
+def test_the_pipeline_reads_its_one_declared_rows_table(tmp_path, monkeypatch):
+    out, declared = _run_toy(tmp_path, monkeypatch)
+    assert [f.name for f in out.iterdir()] == ["receiver_gate.json"]
+    doc = json.loads((out / "receiver_gate.json").read_text(encoding="utf-8"))
+    assert doc["inputs_sha256"]["rows"] == declared[0]["sha256"]  # the declared artifact, its bytes checked
+    assert doc["identification"]["n_present"] == 30  # the 30 pinned matches are in the rows
+    assert doc["n_matches"] == 36 and doc["gate"]["n_test_matches"] == 36
+
+
+def test_the_job_must_declare_exactly_one_campaign_input(tmp_path, monkeypatch):
+    from scripts._driver_sources import CAMPAIGN_INPUTS_ENV
+    from tests.scripts._stage_harness import StageIncompleteError, run_in_process
+
+    monkeypatch.delenv(CAMPAIGN_INPUTS_ENV, raising=False)
+    with pytest.raises(StageIncompleteError):
+        run_in_process(G.PIPELINE, [], store=tmp_path / "store", data_root=tmp_path)
+    (failed,) = (tmp_path / "store").rglob("only.failed.json")
+    assert "exactly ONE campaign input" in json.loads(failed.read_text(encoding="utf-8"))["error"]
+
+
+def test_the_report_token_follows_the_pin_and_the_declared_rows(tmp_path, monkeypatch):
+    """A changed pin or a changed rows table is a new generation: a reduced report is never reused for other inputs."""
+    from scripts._driver_sources import CAMPAIGN_INPUTS_ENV
+    from scripts._stages import LocalStore, make_context
+    from tests.scripts._stage_harness import PROV
+
+    def token() -> str:
+        return make_context(G.PIPELINE, {}, PROV, store=LocalStore(tmp_path / "s"), data_root=tmp_path).tokens["gate"]
+
+    decl = [{"root": str(tmp_path), "run_key": "r", "path": "rows.parquet", "sha256": "a" * 64}]
+    monkeypatch.setenv(CAMPAIGN_INPUTS_ENV, json.dumps(decl))
+    base = token()
+    assert token() == base
+    monkeypatch.setenv(CAMPAIGN_INPUTS_ENV, json.dumps([{**decl[0], "sha256": "b" * 64}]))
+    assert token() != base  # another rows table
+    monkeypatch.setenv(CAMPAIGN_INPUTS_ENV, json.dumps(decl))
+    other = tmp_path / "pin.json"
+    other.write_text(json.dumps({"statsbomb": [str(i) for i in range(30)]}), encoding="utf-8")
+    monkeypatch.setattr(G, "_FIRST30", other)
+    assert token() != base  # another pin

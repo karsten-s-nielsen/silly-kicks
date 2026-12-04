@@ -112,7 +112,7 @@ def _values(payload) -> list:
     """statsbombpy returns a dict-keyed-by-id (``fmt="dict"``) or a list depending on version.
 
     The untyped ``payload`` is deliberate: the return type depends on the runtime ``fmt`` string,
-    which statsbombpy does not model in-type -- mirrors ``scripts/build_sb360_coverage.py::_values``.
+    which statsbombpy does not model in-type.
     """
     return list(payload.values()) if isinstance(payload, dict) else list(payload)
 
@@ -145,9 +145,11 @@ def _event_id_to_xg(events: list[dict]) -> dict[str, float]:
 class OpenDataRef:
     """A cheap reference to one StatsBomb open-data match (ADR-052 D14).
 
-    ``home_team_id`` and ``match_date`` come from the competition manifest the listing already fetched,
-    so loading a ref needs no second manifest call. A ref IS its key (``match_date`` is excluded from
-    equality) and the key is ``("statsbomb", match_id)`` -- the key every open-data driver already uses.
+    ``home_team_id``, ``match_date`` and the two team names come from the competition manifest the listing already
+    fetched, so loading a ref needs no second manifest call. A ref IS its key (``match_date`` and the names are
+    excluded from equality) and the key is ``("statsbomb", match_id)`` -- the key every open-data driver already
+    uses. The names feed the xG trainer's run-time hold-out (the library xG spec, section 5.4); ``""`` when the
+    manifest gives none.
     """
 
     competition_id: int
@@ -155,6 +157,8 @@ class OpenDataRef:
     match_id: str
     home_team_id: int
     match_date: str = dataclasses.field(default="", compare=False)
+    home_team_name: str = dataclasses.field(default="", compare=False)
+    away_team_name: str = dataclasses.field(default="", compare=False)
 
     @property
     def key(self) -> tuple[str, str]:
@@ -190,6 +194,8 @@ def list_open_data_refs(
                     mid,
                     int(m["home_team"]["home_team_id"]),
                     str(m.get("match_date", "")),
+                    str(m["home_team"].get("home_team_name", "")),
+                    str((m.get("away_team") or {}).get("away_team_name", "")),
                 )
             )
     return refs
@@ -290,6 +296,13 @@ def fetch_open_360_raw(match_id, *, cache_dir=None) -> tuple[list[dict], list[di
     return _open_events(str(match_id), root), _open_frames(str(match_id), root)
 
 
+def load_open_data_events(ref: OpenDataRef, *, cache_dir=None) -> list[dict]:
+    """The raw events of ONE open-data match, cached as `load_open_data_match` caches them (the xG trainer reads the
+    shot freeze frames from them). Fail-closed public-only before any fetch."""
+    assert_statsbomb_open_data_mode()
+    return _open_events(ref.match_id, resolve_cache_dir(cache_dir))
+
+
 def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] = (), cache_dir=None) -> LoadedMatch:
     """Load ONE open-data match: SPADL actions + ``player_name`` + StatsBomb's own shot ``xg``.
 
@@ -297,15 +310,23 @@ def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] =
     under ``cache_dir`` (else ``$SILLY_KICKS_CORPUS_CACHE_DIR``, else not at all) so resumes and repeat
     battery runs stop re-fetching from GitHub. Fail-closed public-only before any fetch.
     """
+    events = load_open_data_events(ref, cache_dir=cache_dir)
+    actions = open_data_actions(events, ref.match_id, ref.home_team_id, preserve_native=preserve_native)
+    return LoadedMatch("statsbomb", str(ref.match_id), actions, pd.DataFrame(), ref.home_team_id, None, None)
+
+
+def open_data_actions(
+    events: list[dict], match_id, home_team_id: int, *, preserve_native: tuple[str, ...] = ()
+) -> pd.DataFrame:
+    """One match's SPADL actions from its raw open-data events: the converter output plus ``player_name`` and
+    StatsBomb's own pre-shot ``xg`` (the body `load_open_data_match` runs on the cached events)."""
     from scripts._sb_raw import flatten_events
     from silly_kicks.spadl import statsbomb as sb_convert
 
-    assert_statsbomb_open_data_mode()
-    events = _open_events(ref.match_id, resolve_cache_dir(cache_dir))
     id2name = _player_id_to_name(events)
-    flat = flatten_events(events, int(ref.match_id), surface_native=preserve_native)
+    flat = flatten_events(events, int(match_id), surface_native=preserve_native)
     actions, _report = sb_convert.convert_to_actions(
-        flat, home_team_id=ref.home_team_id, preserve_native=list(preserve_native) or None
+        flat, home_team_id=home_team_id, preserve_native=list(preserve_native) or None
     )
     actions = actions.copy()
     pid = actions["player_id"]
@@ -314,7 +335,7 @@ def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] =
     # consumer can pass xg_column="xg" -- e.g. the reliability study's high_opportunity_shots KPI.
     id2xg = _event_id_to_xg(events)
     actions["xg"] = actions["original_event_id"].astype(str).map(id2xg).astype("float64")
-    return LoadedMatch("statsbomb", str(ref.match_id), actions, pd.DataFrame(), ref.home_team_id, None, None)
+    return actions
 
 
 def open_data_source(

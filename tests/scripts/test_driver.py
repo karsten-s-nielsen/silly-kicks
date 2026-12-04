@@ -168,8 +168,8 @@ def test_a_tuple_key_is_joined_with_the_separator(tmp_path):
 
 
 def test_a_component_containing_the_SEPARATOR_is_rejected_LOUDLY(tmp_path):
-    """`validate_xshot_causal.py:266-268` already warns that a provider containing `__` "would
-    silently mis-split". Silently is the problem: two providers sharing a game_id would overwrite
+    """`validate_xshot_causal.py` (before its 4.144.0 move to an ADR-128 pipeline) warned that a provider
+    containing `__` "would silently mis-split". Silently is the problem: two providers sharing a game_id would overwrite
     each other's shard while the resume check reported a hit."""
     with pytest.raises(ValueError, match="__"):
         mod.shard_path(tmp_path, ("grad__sports", "10502"))
@@ -184,9 +184,9 @@ def test_an_EMPTY_component_is_rejected(tmp_path):
 def test_a_NONE_result_STILL_writes_a_shard(tmp_path):
     """The invariant this cycle must not break.
 
-    `build_layer2_spells.py:131-132`: "Written even when EMPTY: an absent shard means 'not yet
-    run', a present empty one means 'run, produced no spell'. Conflating them would make a resume
-    silently recompute." The same rule is in `validate_xshot_causal.py:230-232` and is pinned by
+    `build_layer2_spells.py` (before its 4.144.0 move to an ADR-128 pipeline): "Written even when EMPTY: an
+    absent shard means 'not yet run', a present empty one means 'run, produced no spell'. Conflating them would
+    make a resume silently recompute." The same rule holds for the pipelines' units and is pinned by
     `test_validate_xshot_causal_shards.py::test_an_EMPTY_shard_is_distinct_from_an_ABSENT_one`.
 
     None from `work` means ZERO ROWS, never NO SHARD.
@@ -741,34 +741,17 @@ def test_for_each_collects_per_item_counters(tmp_path):
     assert res.counters["n_rows"] == 2
 
 
-def test_cohort_cache_is_a_pure_passthrough_when_no_path_is_given(tmp_path):
-    """Absent the flag, behaviour must be byte-identical to today."""
-    calls = []
-    got = mod.cohort_cache(None, build=lambda: (calls.append(1), pd.DataFrame({"a": [1]}))[1])
-    assert len(got) == 1
-    assert calls == [1]
+def test_cohort_cache_is_gone():
+    """Owner ruling 97: the four xT-GK entry points read declared cohort runs now, so the whole-cohort parquet
+    cache lost its last callers and left with its exemption; no script names it."""
+    import ast
 
+    from tests.scripts._script_population import iter_scripts
 
-def test_cohort_cache_builds_once_then_reuses(tmp_path):
-    calls = []
-    path = tmp_path / "cohort.parquet"
-
-    def build():
-        calls.append(1)
-        return pd.DataFrame({"a": [1, 2]})
-
-    a = mod.cohort_cache(path, build=build)
-    b = mod.cohort_cache(path, build=build)
-    assert calls == [1], "the cohort was re-fetched despite a populated cache"
-    assert len(a) == len(b) == 2
-
-
-def test_cohort_cache_fails_FAST_when_no_parquet_engine_is_available(tmp_path, monkeypatch):
-    """Kept from `calibrate_xt_bandwidth.py:225-239`: pandas only surfaces "Unable to find a usable
-    engine" at write time, i.e. AFTER the multi-minute cohort load. Check before paying for it."""
-    monkeypatch.setattr(mod.importlib.util, "find_spec", lambda name: None)
-    with pytest.raises(ValueError, match="parquet engine"):
-        mod.cohort_cache(tmp_path / "c.parquet", build=lambda: pd.DataFrame())
+    assert not hasattr(mod, "cohort_cache")
+    names = {n for n, tree in iter_scripts().items()
+             if any(isinstance(x, ast.Name) and x.id == "cohort_cache" for x in ast.walk(tree))}  # fmt: skip
+    assert not names, names
 
 
 def test_for_each_merges_DICT_counters_not_just_ints(tmp_path):

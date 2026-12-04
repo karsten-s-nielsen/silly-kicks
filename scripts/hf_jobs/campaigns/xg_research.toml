@@ -1,0 +1,108 @@
+# The library xG research runs (refit 4.144.0; the library xG spec, docs/superpowers/specs/2026-11-23-library-xg-model-design.md,
+# sections 5.5, 5.6 and 7). A research campaign: nothing is adopted, published or bundled from it (no weights ship,
+# ADR-136); its artifacts stay in this private bucket and each later job reads them as declared campaign inputs.
+# Each job launches under the owner's go, in this order, on a clean checkout of the release's code commit:
+#   1. train_xg (the fit), 2. build_xtgk_cohort per provider (variant geometric), 3. the four xT-GK entry points,
+#   4. validate_xg (it also reads the xg_reproduce campaign's re-fit).
+# The [[jobs.campaign_inputs]] entries (bucket, run key, path, sha256) of jobs 2-4 are added from the runs before them,
+# once those are retrieved; the order test (tests/scripts/hf_jobs/test_xg_campaigns.py) holds the order and the
+# input roles. A driver run once per provider takes the provider as its variant, so each job has its own instance key.
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/xg_research.toml <command>
+
+[campaign]
+name = "xg_research"
+mode = "retrain"  # a fresh fit with no committed artifact to compare; the checks are never adopted
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+# 1. The fit: the men's senior StatsBomb open data, the tracking corpus as its run-time hold-out. Tier "owner": it
+# reads the private staged tracking corpus (the tier is the run key's label).
+[[jobs]]
+job = "xg"
+name = "train_xg"
+tier = "owner"
+dataset = "sb_open"
+probe_dataset = "tracking_corpus"
+variants = ["default"]
+
+# 2. The xT-GK cohort per provider, on the geometric variant. Inputs: the train_xg run's metrics.json,
+# geometric/model.json and geometric/SHA256SUMS.
+[[jobs]]
+job = "xtgk_cohort"
+name = "xtgk_cohort_gradientsports"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["gradientsports"]
+args = ["--provider", "gradientsports", "--variant", "geometric"]
+
+[[jobs]]
+job = "xtgk_cohort"
+name = "xtgk_cohort_skillcorner"
+tier = "owner"
+dataset = "tracking_corpus"
+variants = ["skillcorner"]
+args = ["--provider", "skillcorner", "--variant", "geometric"]
+
+# 3. The four xT-GK entry points, each reading the cohort run(s) of its provider(s) (cohort.parquet and
+# manifest.json): the providers of the committed research outputs.
+[[jobs]]
+job = "validate_xtgk_v2"
+name = "validate_xtgk_v2_gradientsports"
+tier = "owner"
+variants = ["gradientsports"]
+args = ["--provider", "gradientsports"]
+
+[[jobs]]
+job = "validate_xtgk_v2"
+name = "validate_xtgk_v2_skillcorner"
+tier = "owner"
+variants = ["skillcorner"]
+args = ["--provider", "skillcorner"]
+
+[[jobs]]
+job = "xtgk_v2_keeper_discrimination"
+name = "xtgk_v2_keeper_discrimination_gradientsports"
+tier = "owner"
+variants = ["gradientsports"]
+args = ["--provider", "gradientsports"]
+
+[[jobs]]
+job = "xtgk_v2_keeper_discrimination"
+name = "xtgk_v2_keeper_discrimination_skillcorner"
+tier = "owner"
+variants = ["skillcorner"]
+args = ["--provider", "skillcorner"]
+
+[[jobs]]
+job = "xtgk_v2_kappa_sweep"
+name = "xtgk_v2_kappa_sweep_gradientsports"
+tier = "owner"
+variants = ["gradientsports"]
+args = ["--provider", "gradientsports"]
+
+[[jobs]]
+job = "validate_xtgk_possession_value"
+name = "validate_xtgk_possession_value"
+tier = "owner"
+variants = ["default"]
+
+# 4. The validation. Inputs: the train_xg run's metrics.json and both variants' model files, and the xg_reproduce
+# run's metrics.json (another run key: the re-fit). Its arguments --fit-run and --reproduction-run (the two run keys)
+# are added with the inputs.
+[[jobs]]
+job = "validate_xg"
+name = "validate_xg"
+tier = "owner"
+dataset = "sb_open"
+probe_dataset = "tracking_corpus"
+variants = ["default"]

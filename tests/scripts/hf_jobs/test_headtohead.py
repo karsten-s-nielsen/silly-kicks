@@ -16,7 +16,17 @@ from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 REPO = pathlib.Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize("name", sorted(reg.REGISTRY))
+#: The trainers adopted by a head-to-head; a trainer with no committed model (the library xG ships none) declares
+#: ``headtohead=False`` and has no scorer to prove.
+_HEADTOHEAD = sorted(n for n, s in reg.REGISTRY.items() if s.headtohead)
+
+
+def test_the_head_to_head_population_is_every_adopted_trainer():
+    assert _HEADTOHEAD and set(_HEADTOHEAD) == {n for n, s in reg.REGISTRY.items() if s.adopted and s.headtohead}
+    assert "xg" not in _HEADTOHEAD  # the library xG: no committed model, no head-to-head
+
+
+@pytest.mark.parametrize("name", _HEADTOHEAD)
 def test_every_trainer_has_a_feasible_scorer(name):
     # Scoring PATH proof: load the COMMITTED model as BOTH operands on an injected synthetic bundle ->
     # finite, equal paired scalar. Proves load + predict + metric + fold is feasible per trainer at build
@@ -48,41 +58,41 @@ def test_build_eval_is_fail_loud_without_data(monkeypatch):
         build_eval("ghost_gk", None, certification="owner")
 
 
-def test_cli_e2e_writes_pair_plus_stamp_and_floor_admits(tmp_path, monkeypatch):
-    # End-to-end of the IN-JOB step: main() -> build_eval -> scorer -> merge pair + stamp into metrics.json
-    # -> floor ADMITS (committed == fresh). build_eval is monkeypatched to inject a synthetic bundle so the
-    # merge/stamp/floor chain runs locally (the real build_eval needs statsbombpy/corpus; P1).
+def test_the_job_writes_pair_plus_stamp_and_floor_admits(tmp_path, monkeypatch):
+    # End to end of the HF job (owner ruling 24): the pipeline reads the fresh bundle from its campaign inputs ->
+    # build_eval -> scorer -> pair + stamp in headtohead.json -> floor ADMITS (committed == fresh). build_eval is
+    # monkeypatched to inject a synthetic bundle (the real one reads the open-data snapshot the job mounts).
+    import hashlib
     import json
-    import sys
 
+    from scripts import _driver_sources as dsrc
     from scripts.hf_jobs import floor, headtohead
+    from tests.scripts._stage_harness import export, run_in_process
 
     spec = reg.REGISTRY["win_probability"]
-    committed = str(REPO / "silly_kicks" / spec.weights_paths[0])
-    monkeypatch.setattr(
-        headtohead,
-        "build_eval",
-        lambda name, corpus_dir, **_kw: synthetic_bundle(name, pathlib.Path(committed)),
+    committed = REPO / "silly_kicks" / spec.weights_paths[0]
+    run = tmp_path / "campaign" / "rk1" / "assemble" / "g1" / "_output.files"
+    run.mkdir(parents=True)
+    decl = []
+    for f in sorted(committed.iterdir()):
+        if f.is_file():
+            (run / f.name).write_bytes(f.read_bytes())
+            sha = hashlib.sha256(f.read_bytes()).hexdigest()
+            decl.append(
+                {
+                    "root": str(tmp_path / "campaign"),
+                    "run_key": "rk1",
+                    "path": f"assemble/g1/_output.files/{f.name}",
+                    "sha256": sha,
+                }
+            )
+    monkeypatch.setenv(dsrc.CAMPAIGN_INPUTS_ENV, json.dumps(decl))
+    monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
+    monkeypatch.setattr(headtohead, "build_eval", lambda name, corpus_dir, **_kw: synthetic_bundle(name, committed))
+    ctx = run_in_process(
+        headtohead.PIPELINE, ["--trainer", "win_probability"], store=tmp_path / "store", data_root=tmp_path
     )
-    mj = tmp_path / "metrics.json"
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "headtohead",
-            "win_probability",
-            "--committed-dir",
-            committed,
-            "--fresh-dir",
-            committed,
-            "--metrics-json",
-            str(mj),
-            "--certification",
-            "public",
-        ],
-    )
-    headtohead.main()
-    data = json.loads(mj.read_text())
+    data = json.loads((export(ctx, tmp_path / "out") / "headtohead.json").read_text(encoding="utf-8"))
     assert "training_platform" in data and "sklearn_version" in data
     assert f"committed_{spec.primary_metric}" in data and f"fresh_{spec.primary_metric}" in data
     ok, _ = floor.evaluate_spec(spec, data)
@@ -134,7 +144,8 @@ def test_match_outcome_eval_row_reads_the_library_rule_and_the_match_rows():
 
     row = _match_outcome_eval_row(_match_rows(_SHOOTOUT_MATCH), home=1)
     assert row is not None
-    home_pmf, _away_pmf, home_win = row
+    home_pmf, away_pmf, home_win = row
     assert home_win == 0.0  # 1-1: no home win, whatever the shoot-out
     k = np.arange(16)
     assert np.isclose(float((k * home_pmf).sum()), 0.4, atol=1e-3)  # the Poisson mean is the match xG (0.4)
+    assert np.isclose(float((k * away_pmf).sum()), 0.1, atol=1e-3)  # no shoot-out xG on the away side either

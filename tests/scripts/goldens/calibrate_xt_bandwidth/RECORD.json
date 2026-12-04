@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "--source",
+    "pining",
+    "--providers",
+    "skillcorner",
+    "idsse",
+    "--n-trials",
+    "3",
+    "--store",
+    "{out}/xt.db",
+    "--report-out",
+    "{out}/xt_bandwidth_report",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.calibrate_xt_bandwidth",
+  "entry_point_sha256": "685dd187550ca16ead7bbd8f7234ac39f81e59103b17237937a786c6d93991d0",
+  "files": {
+    "xt_bandwidth_report.json": "ec139cdd5737a5213d9d9ec4a8e6da89e19208412184c535e85cf72b4b5436cf"
+  },
+  "fixture": "calibrate_xt_bandwidth",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

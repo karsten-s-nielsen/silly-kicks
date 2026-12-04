@@ -22,6 +22,7 @@ columns, ``stoppage_state`` and ``stoppage_source``; ``ball_state`` is never wri
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -29,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks.id_compat import canonical_id
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 #: The rule set of this module; recorded in a trained model's metadata and ``metrics.json``.
@@ -64,15 +66,38 @@ class StoppageSpans:
     key: Literal["frame_id", "time_seconds"]
     spans: pd.DataFrame
     anchors: pd.DataFrame
+    #: The ``"after"`` kicks dropped because they did not come before the ``"before"`` kick of their pair.
+    dropped_kicks: int = 0
 
 
-def skillcorner_stoppage_spans(events: pd.DataFrame) -> StoppageSpans:
-    """Spans from the game-interruption markers of a SkillCorner ``dynamic_events`` table.
+def skillcorner_stoppage_spans(
+    events: pd.DataFrame,
+    *,
+    kicks: Mapping[tuple[str, str], tuple[int, str]] | None = None,
+    period_last_frame: Mapping[int, int] | None = None,
+) -> StoppageSpans:
+    """Spans from the game-interruption markers of a SkillCorner ``dynamic_events`` table (ADR-130/135).
 
-    For each possession ``a`` and the next possession ``b`` (frame order): when ``a`` has
-    ``game_interruption_after`` and ``b`` has ``game_interruption_before``, the frames ``[a.frame_end, b.frame_start)``
-    are ``dead`` and the taker's possession ``[b.frame_start, b.frame_end]`` is ``unknown``; when only one of the two
-    markers is set, ``[a.frame_end, b.frame_end]`` is ``unknown``.
+    For each possession ``a`` and the next possession ``b`` (frame order) with a marker (``a``'s
+    ``game_interruption_after`` or ``b``'s ``game_interruption_before``):
+
+    - before the first kick of the pair, from ``a.frame_end``: ``dead`` when both possessions carry a marker,
+      ``unknown`` when one does;
+    - from an ``"after"`` kick: ``unknown`` to the pair's ``"before"`` kick or to ``b.frame_start`` (the span holds the
+      restart's flight, the next stoppage and the next restart, so no frame in it is ``live``);
+    - from a ``"before"`` kick, and with no ``"before"`` kick from ``b.frame_start``: ``live`` (no span); ``b``, the
+      receiver's possession, is in play for every marked pair.
+
+    ``kicks`` maps ``(canonical_id(original_event_id), kind)`` to ``(kick frame, side)``: the time step's ``"kick"``
+    rows, keyed by spec section 4.18 (``b``'s event id; ``a``'s for a period-end penalty). The side comes from the
+    loader (``"before"``, ``"after"`` or ``"period_end"``), never inferred here. A period-end kick is ``unknown`` to its
+    period's last frame (``period_last_frame``, the last frame id of each period from the tracking, which the loader
+    passes), so the next period's opening frames keep their own state; without it, or without an events ``period``
+    column, to the next possession, and on the match's last possession to the frame after the kick. Two kicks in one
+    pair need the ``"after"`` kick first; otherwise it is dropped and counted in ``dropped_kicks``, as is a kick that no
+    possession holds or a ``"before"`` / ``"after"`` kick on the first possession, where no pair ends. An "after"-only
+    restart with no kick reads as both markers with no kick: its ``dead`` span holds the first restart's play too, which
+    drops those frames from training and adds no wrong ``live`` frame.
 
     Examples
     --------
@@ -81,7 +106,7 @@ def skillcorner_stoppage_spans(events: pd.DataFrame) -> StoppageSpans:
     ...     "game_interruption_after": ["throw_in_against", None],
     ...     "game_interruption_before": [None, "throw_in_for"]})
     >>> skillcorner_stoppage_spans(ev).spans.to_dict("records")
-    [{'start': 20, 'end': 40, 'state': 'dead'}, {'start': 40, 'end': 51, 'state': 'unknown'}]
+    [{'start': 20, 'end': 40, 'state': 'dead'}]
     """
     if "event_type" not in events.columns:  # an empty table: no possession, no span
         empty = pd.DataFrame({"start": pd.Series(dtype="int64"), "end": pd.Series(dtype="int64")})
@@ -94,20 +119,50 @@ def skillcorner_stoppage_spans(events: pd.DataFrame) -> StoppageSpans:
     end = pp["frame_end"].to_numpy(dtype="int64") + 1  # half-open
     after = _marked(pp, "game_interruption_after")
     before = _marked(pp, "game_interruption_before")
-    a_end, b_start, b_end = end[:-1] - 1, start[1:], end[1:]
-    both = after[:-1] & before[1:]
-    one = after[:-1] ^ before[1:]
-    spans = pd.concat(
-        [
-            pd.DataFrame({"start": a_end[both], "end": b_start[both], "state": "dead"}),
-            pd.DataFrame({"start": b_start[both], "end": b_end[both], "state": "unknown"}),
-            pd.DataFrame({"start": a_end[one], "end": b_end[one], "state": "unknown"}),
-            lost,
-        ],
-        ignore_index=True,
+    ids = (
+        pp["event_id"].map(canonical_id).to_numpy(dtype=object)
+        if "event_id" in pp.columns
+        else np.full(len(pp), None, dtype=object)
     )
+    periods = pp["period"].to_numpy() if "period" in pp.columns else None
+    by_id: dict[object, dict[str, int]] = {}
+    pos = {oid: k for k, oid in enumerate(ids) if oid is not None}
+    dropped = 0
+    for (oid, _kind), (frame, side) in (kicks or {}).items():
+        k = pos.get(canonical_id(oid))
+        if k is None or (str(side) != "period_end" and k == 0):  # no possession holds it, or no pair ends there
+            dropped += 1
+            continue
+        by_id.setdefault(canonical_id(oid), {})[str(side)] = int(frame)
+    rows: list[tuple[int, int, str]] = []
+    for i in np.flatnonzero(after[:-1] | before[1:]):
+        a_end, b_start = int(end[i] - 1), int(start[i + 1])
+        on_b, on_a = by_id.get(ids[i + 1], {}), by_id.get(ids[i], {})
+        k_after = on_b.get("after", on_a.get("period_end"))
+        k_before = on_b.get("before")
+        if k_after is not None and k_before is not None and not k_after < k_before:
+            k_after, dropped = None, dropped + 1
+        first_state = "dead" if after[i] and before[i + 1] else "unknown"
+        last_end = k_before if k_before is not None else b_start  # live from the "before" kick, or from b
+        if k_before is None and on_a.get("period_end") is not None and periods is not None:
+            last = (period_last_frame or {}).get(int(periods[i]))
+            if last is not None:  # a period-end penalty's span ends at its period's last frame (half-open)
+                last_end = int(last) + 1
+        if k_after is not None and first_state == "dead":
+            rows.append((a_end, k_after, "dead"))
+            rows.append((k_after, last_end, "unknown"))
+        else:  # one span: no "after" kick, or one marker (the stretch is unknown with or without the kick in it)
+            rows.append((a_end, last_end, first_state))
+    k_end = by_id.get(ids[-1], {}).get("period_end") if len(pp) else None
+    if k_end is not None:  # a period-end penalty on the last possession: no possession after it holds the span
+        last = (period_last_frame or {}).get(int(periods[-1])) if periods is not None else None
+        stop = int(last) + 1 if last is not None else k_end + 1
+        rows.append((int(end[-1] - 1) if after[-1] else k_end, stop, "unknown"))
+    spans = pd.DataFrame(rows, columns=["start", "end", "state"]).astype({"start": "int64", "end": "int64"})
+    spans = spans[spans["end"] > spans["start"]]  # an empty span marks no frame
+    spans = pd.concat([spans, lost], ignore_index=True)
     spans = spans.sort_values(["start", "end"], kind="mergesort").reset_index(drop=True)
-    return StoppageSpans("frame_id", spans, pd.DataFrame({"start": start, "end": end}))
+    return StoppageSpans("frame_id", spans, pd.DataFrame({"start": start, "end": end}), dropped_kicks=dropped)
 
 
 def event_stoppage_spans(actions: pd.DataFrame) -> StoppageSpans:

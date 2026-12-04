@@ -35,6 +35,7 @@ import os
 import pathlib
 import re
 import sys
+import threading
 import time
 import warnings
 from collections.abc import Callable, Collection, Mapping, Sequence
@@ -145,6 +146,10 @@ class Stage:
     uses_dataset: bool = False
     #: The parameter naming the dataset this stage reads (``uses_dataset``); its identity keys the token.
     dataset_param: str = "dataset"
+    #: Further dataset parameters a ``uses_dataset`` stage reads for the SAME unit (refit 4.144.0, the action-time
+    #: checks: a match's staged frames and its raw provider tracking); each identity keys the token too. Each must be
+    #: mounted (a download job fetches only the files of ``dataset_param``; `datasets.fetch_patterns` refuses an extra).
+    extra_datasets: tuple[str, ...] = ()
     #: An inner_parallel stage's inner key count (e.g. 5 CV folds): the planner never asks for more
     #: inner workers than there are inner keys. Ignored when ``inner_parallel`` is False.
     inner_width: int = 1
@@ -156,6 +161,10 @@ class Stage:
     #: declaration covers every read. Required when ``uses_dataset`` (`Pipeline.validate`). An
     #: ItemStage declares through its refs' ``files`` instead.
     dataset_files: Callable[[RunContext], Sequence[str]] | None = None
+    #: A SHARED stage (refit spec 5.2): its output lives under one campaign-wide store path keyed by its
+    #: token (``--shared-store``), so the instances whose tokens are equal read one output and the driver launches
+    #: it once. Without ``--shared-store`` it is an ordinary stage of the instance's store.
+    shared: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -185,6 +194,14 @@ class ItemStage:
     uses_dataset: bool = False
     #: The parameter naming the dataset this stage reads (``uses_dataset``); its identity keys the token.
     dataset_param: str = "dataset"
+    #: Further dataset parameters a ``uses_dataset`` stage reads for the SAME unit (refit 4.144.0, the action-time
+    #: checks: a match's staged frames and its raw provider tracking); each identity keys the token too. Each must be
+    #: mounted (a download job fetches only the files of ``dataset_param``; `datasets.fetch_patterns` refuses an extra).
+    extra_datasets: tuple[str, ...] = ()
+    #: A SHARED stage (refit spec 5.2): its output lives under one campaign-wide store path keyed by its
+    #: token (``--shared-store``), so the instances whose tokens are equal read one output and the driver launches
+    #: it once. Without ``--shared-store`` it is an ordinary stage of the instance's store.
+    shared: bool = False
     inner_parallel: bool = dataclasses.field(default=False, init=False)
 
     def units(self, ctx: RunContext) -> list[str]:
@@ -228,6 +245,9 @@ class Pipeline:
             for p in st.params:
                 if p not in declared:
                     raise ValueError(f"{self.name}: stage {st.name} names undeclared param {p!r}")
+            for p in st.extra_datasets:
+                if p not in declared:
+                    raise ValueError(f"{self.name}: stage {st.name} names undeclared extra dataset param {p!r}")
             if isinstance(st, Stage) and st.uses_dataset and st.dataset_files is None:
                 raise ValueError(
                     f"{self.name}: dataset stage {st.name} must declare dataset_files (the files its units read; "
@@ -331,6 +351,38 @@ class LocalStore:
         return self._p(rel)
 
 
+class RoutingStore:
+    """An instance's store that keeps the paths of its SHARED stages in the campaign-wide store (refit spec 5.2): one
+    output per token for every instance of the campaign. Every other path is the instance's own."""
+
+    def __init__(self, own: Store, shared: Store, *, prefixes: Sequence[str]) -> None:
+        self.own, self.shared = own, shared
+        self.prefixes = tuple(p.rstrip("/") + "/" for p in prefixes)
+
+    def _of(self, rel: str) -> Store:
+        return self.shared if (rel.rstrip("/") + "/").startswith(self.prefixes) else self.own
+
+    def read_bytes(self, rel: str) -> bytes | None:
+        return self._of(rel).read_bytes(rel)
+
+    def write_bytes(self, rel: str, data: bytes) -> None:
+        self._of(rel).write_bytes(rel, data)
+
+    def names(self, rel_dir: str) -> set[str]:
+        return self._of(rel_dir).names(rel_dir)
+
+    def delete(self, rel: str) -> None:
+        self._of(rel).delete(rel)
+
+    def local_path(self, rel: str) -> pathlib.Path | None:
+        return self._of(rel).local_path(rel)
+
+
+def shared_stage_dirs(pipeline: Pipeline) -> tuple[str, ...]:
+    """The store directories of the pipeline's shared stages (``<pipeline>/<stage>``)."""
+    return tuple(f"{pipeline.name}/{st.name}" for st in pipeline.stages if getattr(st, "shared", False))
+
+
 def open_store(uri: str | os.PathLike) -> Store:
     """``hf://buckets/<ns>/<bucket>/<prefix>`` -> read-only BucketStore; anything else -> LocalStore."""
     text = str(uri)
@@ -401,6 +453,13 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _declared_campaign_inputs() -> list[dict]:
+    """The job's declared campaign artifacts (`scripts._driver_sources.CAMPAIGN_INPUTS_ENV`)."""
+    from scripts._driver_sources import declared_campaign_inputs
+
+    return declared_campaign_inputs()
+
+
 def compute_tokens(
     pipeline: Pipeline,
     params: Mapping[str, Any],
@@ -408,11 +467,15 @@ def compute_tokens(
     dataset_identity: Mapping[str, object] | None,
     *,
     dataset_identities: Mapping[str, Mapping[str, object] | None] | None = None,
+    campaign_inputs: Sequence[Mapping[str, str]] = (),
 ) -> tuple[dict[str, dict], dict[str, str]]:
     """The declared token inputs and the token (generation name) of every stage, in DAG order.
 
     ``dataset_identity`` is the ``--dataset`` identity; ``dataset_identities`` maps any OTHER dataset
-    parameter a stage reads (`Stage.dataset_param`, e.g. ``probe_dataset``) to its identity."""
+    parameter a stage reads (`Stage.dataset_param`, e.g. ``probe_dataset``) to its identity. ``campaign_inputs``
+    are the job's declared campaign artifacts (refit 4.144.0): each one's run key, path and sha256 key every
+    stage; none leaves every token as it was."""
+    declared = sorted((str(c["run_key"]), str(c["path"]), str(c["sha256"])) for c in campaign_inputs)
     inputs: dict[str, dict] = {}
     tokens: dict[str, str] = {}
     for st in pipeline.stages:
@@ -427,11 +490,16 @@ def compute_tokens(
         }
         if st.declare is not None:
             d["declared"] = dict(st.declare(params))
+        if declared:
+            d["campaign_inputs"] = [list(c) for c in declared]
         if st.uses_dataset:
             ident = (
                 dataset_identity if st.dataset_param == "dataset" else (dataset_identities or {}).get(st.dataset_param)
             )
             d["dataset"] = dict(ident) if ident is not None else None
+            if st.extra_datasets:  # only a stage that declares extras gains the key: every other token is unchanged
+                extra = {p: (dataset_identities or {}).get(p) for p in st.extra_datasets}
+                d["extra_datasets"] = {p: dict(v) if v is not None else None for p, v in sorted(extra.items())}
         # JSON-canonical BEFORE digesting: `ruthless.fingerprint` is type-tagged (a tuple and a list
         # digest differently), and the inputs reach workers through JSON (`context_to_json`). Without
         # this, a declared tuple would give the parent and the worker two different generations.
@@ -481,18 +549,31 @@ def _dataset_identity(
 
 
 def make_context(
-    pipeline: Pipeline, params: Mapping[str, Any], prov: Mapping[str, Any], *, store: Store, data_root
+    pipeline: Pipeline,
+    params: Mapping[str, Any],
+    prov: Mapping[str, Any],
+    *,
+    store: Store,
+    data_root,
+    shared_store: Store | None = None,
 ) -> RunContext:
     pipeline.validate()
     code_id = str(prov.get("code_identity") or prov["commit"])
-    others = sorted({st.dataset_param for st in pipeline.stages if st.uses_dataset and st.dataset_param != "dataset"})
+    others = sorted(
+        {st.dataset_param for st in pipeline.stages if st.uses_dataset and st.dataset_param != "dataset"}
+        | {p for st in pipeline.stages if st.uses_dataset for p in st.extra_datasets if p != "dataset"}
+    )
     inputs, tokens = compute_tokens(
         pipeline,
         params,
         code_id,
         _dataset_identity(params, data_root),
         dataset_identities={name: _dataset_identity(params, data_root, param=name) for name in others},
+        campaign_inputs=_declared_campaign_inputs(),
     )
+    dirs = shared_stage_dirs(pipeline)
+    if shared_store is not None and dirs:  # the shared stages read and write the campaign-wide store (refit spec 5.2)
+        store = RoutingStore(store, shared_store, prefixes=dirs)
     return RunContext(pipeline, dict(params), dict(prov), store, data_root, inputs, tokens)
 
 
@@ -572,7 +653,7 @@ def read_listed(store: Store, rel_dir: str, key: str, names: Collection[str]) ->
     if suffix == ".parquet":
         from scripts._parquet_bytes import frame_from_parquet_bytes
 
-        return frame_from_parquet_bytes(data)
+        return frame_from_parquet_bytes(data)  # from an Arrow-owned copy: a job may exit right after its last read
     if suffix == ".json":
         return json.loads(data)
     return FileSet(members)
@@ -799,36 +880,54 @@ def _run_item(ctx: RunContext, st: ItemStage, key: str, ref: Any) -> tuple[str, 
     return "done", None, None
 
 
-#: The unit this process runs now: (stage, key, `time.monotonic()` at its start), or None. Set and cleared by
-#: `run_unit` only; the job-liveness thread (`scripts.hf_jobs.liveness`) only reads it (HFU spec §11.2).
-_CURRENT_UNIT: tuple[str, str, float] | None = None
+#: The units this process runs now, by thread: (stage, key, `time.monotonic()` at its start). Set and cleared by
+#: `run_unit` only; the job-liveness thread (`scripts.hf_jobs.liveness`) only reads it (HFU spec §11.2). Packed units
+#: (refit spec 5.1) run on several threads at once.
+_RUNNING_UNITS: dict[int, tuple[str, str, float]] = {}
+_RUNNING_LOCK = threading.Lock()
 
 
 def current_unit() -> tuple[str, str, float] | None:
-    """The unit this process runs now (stage, key, monotonic start), or None between units."""
-    return _CURRENT_UNIT
+    """The oldest unit this process runs now (stage, key, monotonic start), or None between units."""
+    with _RUNNING_LOCK:
+        return min(_RUNNING_UNITS.values(), key=lambda u: u[2], default=None)
 
 
-def run_unit(ctx: RunContext, st: AnyStage, key: str, *, worker: str, pool: Any = None, ref: Any = None) -> str:
-    """Run ONE unit, persist its result (or exclusion / failure) and its ledger record. Returns the outcome."""
-    global _CURRENT_UNIT
+def run_unit(
+    ctx: RunContext,
+    st: AnyStage,
+    key: str,
+    *,
+    worker: str,
+    pool: Any = None,
+    ref: Any = None,
+    packed: bool = False,
+) -> str:
+    """Run ONE unit, persist its result (or exclusion / failure) and its ledger record. Returns the outcome.
+
+    ``packed`` (refit spec 5.1): other units run on other threads of this process at the same time, so the ledger's
+    CPU time and peak RSS are the shared process's, and the unit does not reset the peak-RSS mark that the others
+    read."""
     t0 = time.monotonic()
-    _CURRENT_UNIT = (st.name, key, t0)
+    me = threading.get_ident()
+    with _RUNNING_LOCK:
+        _RUNNING_UNITS[me] = (st.name, key, t0)
     # The unit's log trail (HFU spec 13.6): the driver's 2-timeout rule reads the start lines without an end line.
     print(f"[unit] {st.name}/{key} start", file=sys.stderr, flush=True)
     try:
-        outcome = _run_unit(ctx, st, key, worker=worker, pool=pool, ref=ref)
+        outcome = _run_unit(ctx, st, key, worker=worker, pool=pool, ref=ref, packed=packed)
     finally:
-        _CURRENT_UNIT = None
+        with _RUNNING_LOCK:
+            _RUNNING_UNITS.pop(me, None)
     print(f"[unit] {st.name}/{key} {outcome} in {time.monotonic() - t0:.1f} s", file=sys.stderr, flush=True)
     return outcome
 
 
-def _run_unit(ctx: RunContext, st: AnyStage, key: str, *, worker: str, pool: Any, ref: Any) -> str:
+def _run_unit(ctx: RunContext, st: AnyStage, key: str, *, worker: str, pool: Any, ref: Any, packed: bool) -> str:
     gen = ctx.generation(st.name)
     base = f"{gen}/{key}"
     attempt = _previous_attempts(ctx.store, base) + 1
-    reset_ok = _reset_peak_rss()
+    reset_ok = False if packed else _reset_peak_rss()
     cpu0 = os.times()  # this process only: an inner pool's children are not in it (`cpu_scope`)
     started = time.time_ns()
     outcome, error, tb = "done", None, None
@@ -861,6 +960,8 @@ def _run_unit(ctx: RunContext, st: AnyStage, key: str, *, worker: str, pool: Any
     else:
         ctx.store.delete(base + ".failed.json")
     peak, scope = _peak_rss(reset_ok)
+    if packed:
+        scope = "process_shared"
     record = {
         "stage": st.name,
         "key": key,
@@ -875,11 +976,13 @@ def _run_unit(ctx: RunContext, st: AnyStage, key: str, *, worker: str, pool: Any
         # HFU launch top-up spec §5: the CPU time of the unit's process beside its wall time.
         "cpu_user_s": float(cpu1.user - cpu0.user),
         "cpu_sys_s": float(cpu1.system - cpu0.system),
-        "cpu_scope": "process",
+        "cpu_scope": "process_shared" if packed else "process",
         "peak_rss_bytes": peak,
         "rss_scope": scope,
         "inner_workers": getattr(pool, "workers", None),
         "inner_completion": list(getattr(pool, "drain_log", lambda: [])()),
+        # refit spec 8 b: each inner task's run time, in completion order (the fold times of the packing)
+        "inner_seconds": [[k, round(s, 3)] for k, s in getattr(pool, "drain_seconds", lambda: [])()],
     }
     ctx.store.write_bytes(base + ".ledger.json", _canon_json(record))
     return outcome
@@ -1067,6 +1170,15 @@ def _history_key(token_inputs: Mapping) -> str:
     return _sha(json.dumps(keep, sort_keys=True).encode("utf-8"))[:16]
 
 
+def failed_units(ctx: RunContext, stage: str) -> dict[str, str]:
+    """``{key: error}`` of the units of a REDUCED ``stage`` that failed, in sorted key order: what a downstream
+    unit records when the stage's tolerance (``max_failures``) let it reduce with failures."""
+    gen = ctx.generation(stage)
+    return {
+        k: str(_failure_record(ctx.store, gen, k).get("error", "")) for k in sorted(ctx.summary(stage)["failed_keys"])
+    }
+
+
 def _failure_record(store: Store, gen: str, key: str) -> dict:
     raw = store.read_bytes(f"{gen}/{key}.failed.json")
     rec = dict(json.loads(raw)) if raw else {}
@@ -1100,6 +1212,11 @@ def _fileset_members_present(store: Store, gen: str, stem: str) -> bool:
     return True
 
 
+#: Units of one ``inner_parallel`` stage that a job runs at once on its one pool (refit spec 5.1): 2 until
+#: the cost record measures the stage's packing.
+DEFAULT_PACKING = 2
+
+
 def plan(ctx: RunContext) -> dict:
     """The JSON the launcher reads (spec 5.1): per stage token, unit counts, done/pending, readiness.
 
@@ -1123,6 +1240,8 @@ def plan(ctx: RunContext) -> dict:
             "generation": gen,
             "inner_parallel": st.inner_parallel,
             "inner_width": getattr(st, "inner_width", 1),
+            "packing": DEFAULT_PACKING if st.inner_parallel else 1,
+            "shared": bool(getattr(st, "shared", False)),
             "timeout_s": getattr(st, "timeout_s", None),
             "history_key": _history_key(ctx.token_inputs[st.name]),
             "item_stage": isinstance(st, ItemStage),
@@ -1196,6 +1315,7 @@ def export_output(ctx: RunContext, dest: pathlib.Path) -> None:
         raise TypeError(f"{ctx.pipeline.name}: output stage must return a FileSet, got {type(out).__name__}")
     dest.mkdir(parents=True, exist_ok=True)
     for name, data in out.files.items():
+        (dest / name).parent.mkdir(parents=True, exist_ok=True)  # a nested FileSet name ("corpus/X.npy")
         _write_bytes_atomically(dest / name, data)
 
 
@@ -1204,8 +1324,10 @@ def _jsonable(params: Mapping[str, Any]) -> dict:
 
 
 def context_to_json(ctx: RunContext) -> str:
-    root = ctx.store.local_path("")
-    if root is None:
+    own = ctx.store.own if isinstance(ctx.store, RoutingStore) else ctx.store
+    root = own.local_path("")
+    shared_root = ctx.store.shared.local_path("") if isinstance(ctx.store, RoutingStore) else None
+    if root is None or (isinstance(ctx.store, RoutingStore) and shared_root is None):
         raise ValueError("only a local store can be handed to workers")
     return json.dumps(
         {
@@ -1213,6 +1335,7 @@ def context_to_json(ctx: RunContext) -> str:
             "params": _jsonable(ctx.params),
             "prov": ctx.prov,
             "store_root": str(root),
+            "shared_store_root": None if shared_root is None else str(shared_root),
             "data_root": None if ctx.data_root is None else str(ctx.data_root),
             "token_inputs": ctx.token_inputs,
             "tokens": ctx.tokens,
@@ -1229,11 +1352,16 @@ def context_from_json(text: str) -> RunContext:
         if params.get(p.name) is not None and p.type is pathlib.Path:
             params[p.name] = pathlib.Path(params[p.name])
     data_root = None if d["data_root"] is None else pathlib.Path(d["data_root"])
+    store: Store = LocalStore(pathlib.Path(d["store_root"]))
+    if d.get("shared_store_root"):
+        store = RoutingStore(
+            store, LocalStore(pathlib.Path(d["shared_store_root"])), prefixes=shared_stage_dirs(pipeline)
+        )
     return RunContext(
         pipeline,
         params,
         d["prov"],
-        LocalStore(pathlib.Path(d["store_root"])),
+        store,
         data_root,
         d["token_inputs"],
         d["tokens"],
@@ -1260,6 +1388,11 @@ def build_parser(pipeline: Pipeline) -> argparse.ArgumentParser:
         "--store", required=True, help="store root: a directory, or hf://buckets/<ns>/<b>/<prefix> (--plan only)"
     )
     ap.add_argument("--data-root", type=pathlib.Path, default=None, help="where the dataset is mounted or unpacked")
+    ap.add_argument(
+        "--shared-store",
+        default=None,
+        help="the campaign-wide store of the shared stages (refit spec 5.2): a directory or hf://",
+    )
     ap.add_argument("--shard", default="0/1", help="I/N: this job's disjoint slice of the first stage's units")
     ap.add_argument(
         "--shard-keys",
@@ -1274,6 +1407,7 @@ def build_parser(pipeline: Pipeline) -> argparse.ArgumentParser:
         help="also run units deferred by a memory failure (the controller's W=1, whole-box escalation job)",
     )
     ap.add_argument("--inner-workers", type=int, default=1, help="pool size for an inner_parallel stage")
+    ap.add_argument("--packing", type=int, default=1, help="units of an inner_parallel stage run at once on one pool")
     ap.add_argument("--cap-bytes", type=int, default=None, help="per-worker memory cap (planner)")
     ap.add_argument("--peak-rss-bytes", type=int, default=None, help="per-unit peak RSS hint for worker sizing")
     ap.add_argument(
@@ -1283,6 +1417,19 @@ def build_parser(pipeline: Pipeline) -> argparse.ArgumentParser:
     ap.add_argument(
         "--allow-dirty", action="store_true", help="permit a dirty tree (dev only; recorded, never laundered)"
     )
+    ap.add_argument(
+        "--calibration-source",
+        default=None,
+        help="a measurement job (refit spec 8 b): the mounted calibration dataset; the calibration runs before and "
+        "after the stages and its record is written to the store's _calibration/ folder",
+    )
+    ap.add_argument(
+        "--candidate-source",
+        default=None,
+        help="a candidate launch (refit spec 8 h): the mounted candidates/<commit 1>/ folder of the cycle's bucket",
+    )
+    ap.add_argument("--candidate-commit", default=None, help="a candidate launch: commit 1")
+    ap.add_argument("--candidate-manifest", default=None, help="a candidate launch: the launch's manifest sha256")
     return ap
 
 
@@ -1309,9 +1456,20 @@ def main(pipeline: Pipeline, argv: Sequence[str] | None = None) -> int:
     if not args.plan:
         require_clean_tree(git, allow_dirty=args.allow_dirty)
     prov = {**git, "env": env_provenance(), "code_identity": code_identity(git)}
+    if args.candidate_source is not None:  # every record checked against the launch's manifest before any read
+        from scripts.hf_jobs.candidates import LocalStore, job_check
+
+        if not (args.candidate_commit and args.candidate_manifest):
+            raise SystemExit("--candidate-source needs --candidate-commit and --candidate-manifest")
+        # the mounted folder is candidates/<commit>/ itself: the store root is two levels up
+        root = pathlib.Path(args.candidate_source).parent.parent
+        prov.update(job_check(LocalStore(root), args.candidate_commit, manifest_sha256=args.candidate_manifest))
 
     def context() -> RunContext:
-        return make_context(pipeline, params, prov, store=open_store(args.store), data_root=args.data_root)
+        shared = open_store(args.shared_store) if args.shared_store else None
+        return make_context(
+            pipeline, params, prov, store=open_store(args.store), data_root=args.data_root, shared_store=shared
+        )
 
     if args.plan:
         from scripts.hf_jobs.hub_client import plan_requests_line
@@ -1323,63 +1481,106 @@ def main(pipeline: Pipeline, argv: Sequence[str] | None = None) -> int:
             if line is not None:
                 print(line, file=sys.stderr, flush=True)
         return 0
-    ctx = context()
-    from scripts._parallel_launch import RefusalError
-    from scripts.hf_jobs.executor import ExecutorConfig, LocalExecutor, StageFailedError
 
-    ex = LocalExecutor(
-        ExecutorConfig(
-            workers=args.workers,
-            inner_workers=args.inner_workers,
-            cap_bytes=args.cap_bytes,
-            peak_rss_bytes=args.peak_rss_bytes,
-            profile_units=args.profile,
-            escalate=args.escalate,
+    def run_job() -> int:
+        ctx = context()
+        from scripts._resources import RefusalError
+        from scripts.hf_jobs.executor import ExecutorConfig, LocalExecutor, StageFailedError
+
+        ex = LocalExecutor(
+            ExecutorConfig(
+                workers=args.workers,
+                inner_workers=args.inner_workers,
+                packing=args.packing,
+                cap_bytes=args.cap_bytes,
+                peak_rss_bytes=args.peak_rss_bytes,
+                profile_units=args.profile,
+                escalate=args.escalate,
+            )
         )
-    )
-    from scripts import _write_confirm
+        from scripts import _write_confirm
 
-    reports: list[Any] = []
-    t0 = time.monotonic()
-    rc: int | None = None
-    try:
-        if args.run_all:
-            for st in pipeline.stages:
-                reports.append(ex.run_stage(ctx, st.name, shard=(0, 1)))
-                ex.require_reduced(ctx, st.name)
-            if args.out is not None:
-                export_output(ctx, args.out)
+        reports: list[Any] = []
+        t0 = time.monotonic()
+        rc: int | None = None
+        try:
+            if args.run_all:
+                for st in pipeline.stages:
+                    reports.append(ex.run_stage(ctx, st.name, shard=(0, 1)))
+                    ex.require_reduced(ctx, st.name)
+                if args.out is not None:
+                    export_output(ctx, args.out)
+                _write_confirm.confirm_job_writes()  # this process's own writes (HFU spec §12)
+                rc = 0
+                return 0
+            names = [n for n in args.stages.split(",") if n]
+            shard = _parse_shard(args.shard)
+            if len(names) > 1 and shard[1] != 1:
+                raise SystemExit(
+                    "--stages with more than one stage requires --shard 0/1 (only a single stage fans out)"
+                )
+            keys = None
+            if args.shard_keys is not None:
+                if len(names) != 1 or shard != (0, 1):
+                    raise SystemExit("--shard-keys runs exactly ONE stage and excludes --shard (it IS the job's slice)")
+                keys = json.loads(args.shard_keys.read_text(encoding="utf-8"))
+            for i, name in enumerate(names):
+                reports.append(
+                    ex.run_stage(ctx, name, shard=shard if i == 0 else (0, 1), keys=keys if i == 0 else None)
+                )
+                ex.try_reduce(ctx, name)
             _write_confirm.confirm_job_writes()  # this process's own writes (HFU spec §12)
             rc = 0
             return 0
-        names = [n for n in args.stages.split(",") if n]
-        shard = _parse_shard(args.shard)
-        if len(names) > 1 and shard[1] != 1:
-            raise SystemExit("--stages with more than one stage requires --shard 0/1 (only a single stage fans out)")
-        keys = None
-        if args.shard_keys is not None:
-            if len(names) != 1 or shard != (0, 1):
-                raise SystemExit("--shard-keys runs exactly ONE stage and excludes --shard (it IS the job's slice)")
-            keys = json.loads(args.shard_keys.read_text(encoding="utf-8"))
-        for i, name in enumerate(names):
-            reports.append(ex.run_stage(ctx, name, shard=shard if i == 0 else (0, 1), keys=keys if i == 0 else None))
-            ex.try_reduce(ctx, name)
-        _write_confirm.confirm_job_writes()  # this process's own writes (HFU spec §12)
-        rc = 0
-        return 0
-    except RefusalError as exc:
-        print(f"REFUSED: {exc}", file=sys.stderr)
-        rc = 2
-        return 2
-    except (StageFailedError, StageIncompleteError) as exc:
-        print(f"STAGE FAILED: {exc}", file=sys.stderr)
-        partial = getattr(exc, "report", None)
-        if partial is not None:  # the stopped stage's counts
-            reports.append(partial)
-        rc = 3
-        return 3
-    finally:
-        _print_job_summary(reports, rc, time.monotonic() - t0)
+        except RefusalError as exc:
+            print(f"REFUSED: {exc}", file=sys.stderr)
+            rc = 2
+            return 2
+        except (StageFailedError, StageIncompleteError) as exc:
+            print(f"STAGE FAILED: {exc}", file=sys.stderr)
+            partial = getattr(exc, "report", None)
+            if partial is not None:  # the stopped stage's counts
+                reports.append(partial)
+            rc = 3
+            return 3
+        finally:
+            _print_job_summary(reports, rc, time.monotonic() - t0)
+
+    if args.calibration_source is None:
+        return run_job()
+    return _run_calibrated(run_job, args)
+
+
+def _run_calibrated(run_job: Callable[[], int], args: argparse.Namespace) -> int:
+    """A measurement job (refit spec 8 b): the calibration work before and after ``run_job`` (`executor.run_measured`),
+    then the record of both readings at ``_calibration/<job label>.json`` in the store, one file per job."""
+    import os
+    import tempfile
+
+    from scripts import _write_confirm
+    from scripts.hf_jobs import calibrate
+    from scripts.hf_jobs.executor import run_measured
+
+    if not args.stages:
+        raise SystemExit("--calibration-source measures a --stages job")
+    work = pathlib.Path(tempfile.gettempdir()) / "calibration"
+    source = pathlib.Path(args.calibration_source)
+    names = [n for n in args.stages.split(",") if n]
+    label = os.environ.get("SILLY_KICKS_JOB_LABEL") or f"{'-'.join(names)}.{args.shard.replace('/', 'of')}"
+    store = open_store(args.store)
+
+    def write(record: dict) -> None:
+        store.write_bytes(f"_calibration/{label}.json", json.dumps(record, sort_keys=True).encode("utf-8"))
+        _write_confirm.confirm_job_writes()
+
+    def started(reading: Any) -> None:  # a job cancelled during its stages keeps this record (the HPO, spec 8 b)
+        write({"start": dataclasses.asdict(reading), "stages": names, "label": label, "verdict": "started"})
+
+    rc, record = run_measured(
+        run_job, calibrate=lambda: calibrate.run_calibration(work, source_root=source), on_start=started
+    )
+    write({**record, "stages": names, "label": label})
+    return rc
 
 
 def _print_job_summary(reports: Sequence[Any], rc: int | None, secs: float) -> None:

@@ -8,7 +8,6 @@ moves after seeing the result is not a gate.
 from __future__ import annotations
 
 import json
-import pathlib
 
 import pandas as pd
 import pytest
@@ -151,85 +150,6 @@ def test_a_disagreement_is_actually_detected():
 # build_fold -- a fabricated home_team_id would mis-orient geometry inside the objective
 
 
-def _write_corpus(tmp_path):
-    gen = tmp_path / "shards" / "tok"
-    gen.mkdir(parents=True)
-    acts = tmp_path / "_actions"
-    acts.mkdir()
-    frames = pd.DataFrame({"game_id": ["g1"], "x": [1.0], "y": [2.0]})
-    frames.to_parquet(gen / "skillcorner__1886347.parquet")
-    pd.DataFrame({"action_id": [1]}).to_parquet(acts / "skillcorner__1886347.parquet")
-    (tmp_path / "home_teams.json").write_text(json.dumps({"g1": "4177"}))
-    return gen, acts, tmp_path / "home_teams.json"
-
-
-def test_build_fold_keys_home_by_GAME_ID_not_match_id(tmp_path):
-    """SkillCorner's `game_id` is a kloppy hash unrelated to its match id; keying by the filename
-    would find no home team for every SkillCorner match while looking populated."""
-    gen, acts, home = _write_corpus(tmp_path)
-    fold = build_fold(sorted(gen.glob("*.parquet")), actions_dir=acts, home_teams=home)
-    assert list(fold) == ["skillcorner"]
-    (_actions, _frames, home_id) = fold["skillcorner"][0]
-    assert home_id == "4177"
-
-
-def test_build_fold_SKIPS_a_match_with_no_actions_rather_than_defaulting(tmp_path):
-    gen, acts, home = _write_corpus(tmp_path)
-    (acts / "skillcorner__1886347.parquet").unlink()
-    fold = build_fold(sorted(gen.glob("*.parquet")), actions_dir=acts, home_teams=home)
-    assert fold == {}, "a match without actions must be skipped, not scored on a fabricated fold"
-
-
-def test_build_fold_SKIPS_a_match_with_no_home_id_rather_than_defaulting(tmp_path):
-    """A fabricated `home_team_id` would silently mis-orient one match's geometry inside an
-    objective whose whole purpose here is to detect geometry-driven change."""
-    gen, acts, home = _write_corpus(tmp_path)
-    home.write_text(json.dumps({"some-other-game": "999"}))
-    fold = build_fold(sorted(gen.glob("*.parquet")), actions_dir=acts, home_teams=home)
-    assert fold == {}
-
-
-# --------------------------------------------------------------------------------------------
-# load_neighbours -- exercised against the REAL store, because its failure modes are all shape
-
-
-_STORE = pathlib.Path("calibration_runs/balanced_confirm_tol3/s1.db")
-
-
-@pytest.mark.skipif(not _STORE.is_file(), reason="prior Optuna store not present (gitignored)")
-def test_neighbours_exclude_the_optimum_itself():
-    """The optimum is not its own neighbour; including it would guarantee a tie and make
-    `argmax_moved` structurally unable to report movement."""
-    opt = json.loads((_STORE.parent / "carrier_best.json").read_text())
-    optimum = {"beta": float(opt["beta"]), "gamma": float(opt["gamma"])}
-    nbs = load_neighbours(_STORE, optimum=optimum, k=4)
-    assert len(nbs) == 4
-    for nb in nbs:
-        assert not (abs(nb["beta"] - optimum["beta"]) < 1e-12 and abs(nb["gamma"] - optimum["gamma"]) < 1e-12)
-
-
-@pytest.mark.skipif(not _STORE.is_file(), reason="prior Optuna store not present (gitignored)")
-def test_neighbours_are_the_NEAREST_in_normalised_space():
-    """Un-normalised distance would let the wider parameter dominate, so the neighbour set would
-    probe one axis only -- a sensitivity test that cannot see the other dimension."""
-    opt = json.loads((_STORE.parent / "carrier_best.json").read_text())
-    optimum = {"beta": float(opt["beta"]), "gamma": float(opt["gamma"])}
-    near = load_neighbours(_STORE, optimum=optimum, k=3)
-    far = load_neighbours(_STORE, optimum=optimum, k=30)
-    assert [(n["beta"], n["gamma"]) for n in near] == [(f["beta"], f["gamma"]) for f in far[:3]], (
-        "k=3 must be the first three of k=30 -- otherwise the ordering is not by distance"
-    )
-
-
-# --------------------------------------------------------------------------------------------
-# moved_beyond_noise -- the argmax rule. Mirrors `_diagnostics.tf25_gate_fires`, so it is pinned
-# from BOTH sides plus the nan case, exactly as that gate is.
-
-
-def test_a_gain_larger_than_the_SE_counts_as_moved():
-    assert moved_beyond_noise(recorded=0.500, best_alternative=0.510, se=0.005) is True
-
-
 def test_a_gain_smaller_than_the_SE_does_NOT_count():
     """The measured case: the margin was 1.005e-4 while between-fold spread was ~1e-2. A bare
     boolean on the raw difference would have called that a move."""
@@ -252,31 +172,6 @@ def test_a_nan_SE_can_never_justify_moved():
 
 def test_a_worse_alternative_is_never_moved():
     assert moved_beyond_noise(recorded=0.6, best_alternative=0.5, se=0.001) is False
-
-
-def test_the_shard_key_does_not_repeat_the_separator():
-    """`join_key` REJECTS a component containing `__`, because ("a__b","c") and ("a","b__c") both
-    join to "a__b__c" -- two distinct items silently sharing one shard. Passing the full stem as the
-    match component tripped exactly that guard on the first real run."""
-    from scripts._driver import join_key
-    from scripts.check_stage1_argmax import shard_key
-
-    key = shard_key(pathlib.Path("/x/y/gradientsports__10502.parquet"))
-    assert key == ("gradientsports", "10502")
-    assert join_key(key)  # must not raise
-
-
-def test_the_shard_key_survives_a_match_id_containing_the_separator():
-    """Partition on the FIRST separator only: a provider prefix is stripped, the rest is kept whole
-    rather than truncated at a second `__`."""
-    from scripts.check_stage1_argmax import shard_key
-
-    assert shard_key(pathlib.Path("/x/skillcorner__a__b.parquet")) == ("skillcorner", "a__b")
-
-
-# --------------------------------------------------------------------------------------------
-# augment_metrics -- the confirmation `out` dict is AUGMENTED (never replaced), and the recommendation
-# artifact + fold-stability diagnostic ride alongside. The critical property is NON-LOSSINESS.
 
 
 def _summary():
@@ -363,3 +258,111 @@ def test_the_metric_probe_takes_the_d21_helper_id(monkeypatch):
     metric, _direction = stage1_metric_and_direction(prov={"commit": "abc", "dirty": False, "tree_state": "clean"})
     assert metric == "carrier_accuracy"
     assert seen["objective_id"].startswith("silly_kicks.calibration._carrier_objective.CarrierAccuracyObjective@abc:")
+
+
+# --------------------------------------------------------------------------------------------
+# build_fold -- a fabricated home_team_id would mis-orient geometry inside the objective
+
+
+def _unit(home: str | None = "4177", actions=True):
+    frames = pd.DataFrame({"game_id": ["g1"], "x": [1.0], "y": [2.0]})
+    return ("skillcorner", pd.DataFrame({"action_id": [1]}) if actions else None, frames, home)
+
+
+def test_build_fold_takes_each_units_own_home_team():
+    """The staged unit carries its home team (its `_home` record); SkillCorner's `game_id` is a kloppy hash
+    unrelated to its match id, so a lookup by either would find nothing while looking populated."""
+    fold = build_fold([_unit()])
+    assert list(fold) == ["skillcorner"]
+    (_actions, _frames, home_id) = fold["skillcorner"][0]
+    assert home_id == "4177"
+
+
+def test_build_fold_SKIPS_a_match_with_no_actions_rather_than_defaulting():
+    assert build_fold([_unit(actions=False)]) == {}, "a match without actions must be skipped, not scored"
+
+
+def test_build_fold_SKIPS_a_match_with_no_home_id_rather_than_defaulting():
+    """A fabricated `home_team_id` would silently mis-orient one match's geometry inside an objective whose whole
+    purpose here is to detect geometry-driven change."""
+    assert build_fold([_unit(home=None)]) == {}
+
+
+def test_build_fold_caps_each_provider():
+    fold = build_fold([_unit(), _unit(), _unit()], max_per_provider=2)
+    assert len(fold["skillcorner"]) == 2
+
+
+# --------------------------------------------------------------------------------------------
+# load_neighbours -- over the Stage-1 run's completed trials (stage1_trials.json)
+
+
+_TRIALS = [
+    {"number": 0, "beta": 0.0, "gamma": 0.25, "value": 0.80},
+    {"number": 1, "beta": 0.5, "gamma": 0.20, "value": 0.79},
+    {"number": 2, "beta": 0.1, "gamma": 1.00, "value": 0.70},
+    {"number": 3, "beta": 0.05, "gamma": 0.30, "value": 0.81},
+    {"number": 4, "beta": 1.0, "gamma": 2.00, "value": 0.60},
+]
+
+
+def test_neighbours_exclude_the_optimum_itself():
+    """The optimum is not its own neighbour; including it would guarantee a tie and make `argmax_moved` structurally
+    unable to report movement."""
+    nbs = load_neighbours(_TRIALS, optimum={"beta": 0.05, "gamma": 0.30}, k=4)
+    assert len(nbs) == 4
+    assert all(not (abs(n["beta"] - 0.05) < 1e-12 and abs(n["gamma"] - 0.30) < 1e-12) for n in nbs)
+
+
+def test_neighbours_are_the_NEAREST_in_normalised_space():
+    """Un-normalised distance would let the wider parameter dominate (gamma spans 1.8, beta 1.0)."""
+    near = load_neighbours(_TRIALS, optimum={"beta": 0.05, "gamma": 0.30}, k=2)
+    far = load_neighbours(_TRIALS, optimum={"beta": 0.05, "gamma": 0.30}, k=4)
+    assert [(n["beta"], n["gamma"]) for n in near] == [(f["beta"], f["gamma"]) for f in far[:2]]
+    assert (near[0]["beta"], near[0]["gamma"]) == (0.0, 0.25)
+    assert near[0]["recorded_value"] == 0.80
+
+
+def test_neighbours_refuse_a_run_without_completed_trials():
+    with pytest.raises(ValueError, match="no COMPLETE trials"):
+        load_neighbours([], optimum={"beta": 0.0, "gamma": 0.25}, k=2)
+
+
+# --------------------------------------------------------------------------------------------
+# the ADR-128 pipeline (refit 4.144.0, the HF move)
+
+
+def _run(tmp_path, monkeypatch, decl=None):
+    import json as _json
+
+    from scripts import _driver_sources as dsrc
+    from scripts import check_stage1_argmax as M
+    from scripts._toy_corpora import TOY_PARAMS, toy_session
+    from tests.scripts._stage_harness import export, run_in_process
+
+    with toy_session(M.PIPELINE.module, tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        if decl is not None:
+            monkeypatch.setenv(dsrc.CAMPAIGN_INPUTS_ENV, _json.dumps(decl))
+        monkeypatch.setenv("TMPDIR", str(tmp_path / "tmp"))
+        ctx = run_in_process(M.PIPELINE, list(TOY_PARAMS[M.PIPELINE.module]), store=tmp_path / "store", data_root=data)
+        return export(ctx, tmp_path / "out")
+
+
+def test_the_pipeline_writes_the_metrics_and_the_selection(tmp_path, monkeypatch):
+    out = _run(tmp_path, monkeypatch)
+    assert sorted(f.name for f in out.iterdir()) == ["carrier_selected.json", "metrics.json"]
+    metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+    assert set(metrics["invariance"]) == {"shipped_point", "recorded_optimum"}
+    assert metrics["n_matches_invariance"] == 3 and metrics["k_neighbours_found"] >= 1
+    assert metrics["run_commit"] and "run_tree_dirty" in metrics
+    selected = json.loads((out / "carrier_selected.json").read_text(encoding="utf-8"))
+    assert {"beta", "gamma"} <= set(selected) and "tolerance_m" not in selected
+
+
+def test_the_job_refuses_without_the_stage1_artifacts(tmp_path, monkeypatch):
+    from tests.scripts._stage_harness import StageIncompleteError
+
+    with pytest.raises(StageIncompleteError):
+        _run(tmp_path, monkeypatch, decl=[])

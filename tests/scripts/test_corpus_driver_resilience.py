@@ -51,6 +51,9 @@ _SOURCE_FACTORIES = {
     "events_only_loader",
     "staged_flat_refs",
     "staged_pergame_refs",
+    # Refit 4.144.0 (the HF move): the moved drivers read the staged match corpora and the raw files.
+    "staged_source",
+    "staged_raw_refs",
 }
 #: Calling any of these means the driver pulls a corpus. Spec section 5.7: the hand-written set is
 #: REPLACED by the population derived from the loader modules (`_corpus_load_rules.corpus_functions`),
@@ -65,6 +68,9 @@ _DRIVER_API = {
     # ADR-128 (decision P12): a migrated driver DECLARES an ItemStage; the executor runs it through
     # `for_each`, which asserts conservation and injectivity internally -- so declaring one is adoption.
     "ItemStage",
+    # Refit 4.144.0: the DGX stagers run their walk through the staging seam
+    # (`scripts._stage_core.stage_units`), which drives `for_each` -- so calling it is adoption.
+    "stage_units",
     "generation_dir",
     "shard_path",
     "join_key",
@@ -74,40 +80,14 @@ _DRIVER_API = {
     "assert_conservation",
     "reconcile",
     "manifest_fields",
-    "cohort_cache",
     "prune_stale_generations",
 }
 #: The primitive an escape-hatch driver must call. `for_each` calls it internally.
 _CONSERVATION = "assert_conservation"
 #: The OTHER primitive it must call -- conservation alone is satisfiable by a lossy run.
 _INJECTIVE = "_require_injective"
-#: Primitives that mean "this driver runs a PER-ITEM pass and writes shards".
-#:
-#: `cohort_cache` is deliberately NOT among them, and neither is `prune_stale_generations`. A
-#: Shape-B driver -- one uncached whole-cohort query, no per-item loop -- adopts the seam purely by
-#: routing that query through `cohort_cache`, and demanding `assert_conservation` from it is not a
-#: strict reading of the rule but an UNDEFINED one: there are no items to conserve, no keys to be
-#: injective over, and no shard the count could be compared against. The only way to satisfy such a
-#: demand is to call a conservation check on an empty key list, which asserts nothing and would
-#: teach the next contributor that these calls are boilerplate to be appeased rather than invariants
-#: to be meant.
-#:
-#: Found by execution: Task 15 gave the four loop-free xT-GK drivers `--cohort-cache` and the two
-#: escape-hatch cases below went red for all four at once. The plan predicted "all pass".
-_SHARD_PRIMITIVES = {
-    "for_each",
-    "ItemStage",  # ADR-128: executed through for_each (decision P12)
-    "generation_dir",
-    "shard_path",
-    "write_shard",
-    "already_done",
-    "assert_conservation",
-    "reconcile",
-}
-
-
-def _runs_a_per_item_pass(tree: ast.AST) -> bool:
-    return bool(_called_names(tree) & _SHARD_PRIMITIVES)
+#: Owner ruling 97 deleted `cohort_cache` and its exemption for loop-free drivers (with the per-item-pass test that
+#: drew it): its last users, the four xT-GK entry points, read declared cohort runs as pipelines now.
 
 
 def _called_names(tree: ast.AST) -> set[str]:
@@ -167,8 +147,9 @@ def _adopts(tree: ast.AST) -> bool:
 
 
 def _uses_for_each(tree: ast.AST) -> bool:
-    # An ItemStage is executed by `for_each`, which asserts conservation + injectivity (ADR-128, P12).
-    return bool({"for_each", "ItemStage"} & _called_names(tree))
+    # An ItemStage is executed by `for_each`, which asserts conservation + injectivity (ADR-128, P12); a DGX
+    # stager's `stage_units` (scripts._stage_core) is a `for_each` walk too (refit 4.144.0).
+    return bool({"for_each", "ItemStage", "stage_units"} & _called_names(tree))
 
 
 def _population() -> dict[str, ast.AST]:
@@ -220,8 +201,6 @@ def test_an_ESCAPE_HATCH_driver_still_asserts_conservation(name):
     tree = _population()[name]
     if _uses_for_each(tree) or not _adopts(tree):
         pytest.skip("uses for_each (which asserts internally) or is covered by the adoption test")
-    if not _runs_a_per_item_pass(tree):
-        pytest.skip("cohort-cache-only adopter: no per-item pass, so conservation is undefined")
     assert _CONSERVATION in _called_names(tree), (
         f"{name}.py uses the primitives directly but never calls {_CONSERVATION}. Then neither the "
         f"static gate nor the runtime invariant covers it."
@@ -243,8 +222,6 @@ def test_an_ESCAPE_HATCH_driver_still_checks_key_injectivity(name):
     tree = _population()[name]
     if _uses_for_each(tree) or not _adopts(tree):
         pytest.skip("uses for_each (which checks inline) or is covered by the adoption test")
-    if not _runs_a_per_item_pass(tree):
-        pytest.skip("cohort-cache-only adopter: no per-item keys, so injectivity is undefined")
     assert _INJECTIVE in _called_names(tree), (
         f"{name}.py uses the primitives directly but never calls {_INJECTIVE}. A non-injective key "
         f"would then be silent AND self-certifying: the duplicate is skipped as 'already done' and "
@@ -304,7 +281,7 @@ def test_detection_catches_a_planted_ITEMSTAGE_driver():
     assert _is_corpus_driver(tree) and _adopts(tree) and _uses_for_each(tree)
 
 
-@pytest.mark.parametrize("factory", ["staged_flat_refs", "staged_pergame_refs"])
+@pytest.mark.parametrize("factory", ["staged_flat_refs", "staged_pergame_refs", "staged_source", "staged_raw_refs"])
 def test_detection_catches_a_planted_STAGED_DATASET_driver(factory):
     """ADR-128 (decision P17): a migrated trainer reads a STAGED dataset through `_driver_sources`, with no
     corpus CLI flag and no stream loader left. Without the staged factories in `_SOURCE_FACTORIES` such a
@@ -331,45 +308,6 @@ def test_the_accumulation_predicate_sees_more_than_append():
     ):
         assert _accumulates(ast.parse(src)), f"missed accumulation in: {src!r}"
     assert not _accumulates(ast.parse("for m in matches:\n    print(m)\n"))
-
-
-def test_the_cohort_cache_EXEMPTION_does_not_become_a_blanket_escape():
-    """Both sides of the exemption, because a one-sided version is how a gate rots into permission.
-
-    A cohort-cache-only driver has no per-item pass, so conservation over "items" is undefined and
-    it is exempt. A driver that writes SHARDS is running exactly the pass conservation exists to
-    check -- adding `cohort_cache` alongside must not buy it an exemption it has not earned.
-    """
-    cache_only = ast.parse(
-        "from scripts._driver import cohort_cache\n"
-        "def main():\n"
-        "    df = cohort_cache(args.cohort_cache, build=lambda: load_xtgk_cohort('gs'))\n"
-    )
-    assert _adopts(cache_only)
-    assert not _runs_a_per_item_pass(cache_only)
-
-    shard_writer = ast.parse(
-        "from scripts._driver import cohort_cache, generation_dir, write_shard\n"
-        "def main():\n"
-        "    df = cohort_cache(args.cohort_cache, build=lambda: load_xtgk_cohort('gs'))\n"
-        "    gen = generation_dir(d, token_inputs={'v': 1})\n"
-        "    for m in matches:\n"
-        "        write_shard(gen / f'{m}.parquet', f(m), tag='t')\n"
-    )
-    assert _runs_a_per_item_pass(shard_writer), "a shard-writing driver must NOT inherit the exemption"
-
-
-def test_every_exempt_driver_really_has_no_shard_pass():
-    """Meta-assertion over the LIVE population, not a plant: the exemption must be justified for
-    each driver it actually fires on, or it is silently covering a real escape-hatch adopter."""
-    exempt = [
-        n for n, t in _population().items() if _adopts(t) and not _uses_for_each(t) and not _runs_a_per_item_pass(t)
-    ]
-    assert exempt, "no driver exercises the exemption -- the two cases above are then vacuous"
-    for name in exempt:
-        called = _called_names(_population()[name])
-        assert "cohort_cache" in called, f"{name} is exempt but does not even use the cohort cache"
-        assert not (called & _SHARD_PRIMITIVES), f"{name} writes shards yet was exempted"
 
 
 # ==========================================================================================
@@ -527,8 +465,7 @@ def test_rule_d_green_plants():
 #: interpretation: keys stay byte-identical to the pre-migration item key, so finished generations
 #: resume). Extended by Tasks 9-15 as they migrate.
 _KEY_EXCEPTIONS: dict[str, str] = {
-    "build_rq_pass_scores": "ref.match_id",
-    "measure_gs_shot_distribution": "f'{ref.provider}_{ref.match_id}'",
+    "build_rq_pass_scores": "ref.game",  # the staged ref's match id (was the pining MatchRef's .match_id)
     "_xt_corpus": "key",
     # The two trainers key BOTH their sources (pining refs + --data-dir tuples) through a shared
     # module-level `_source_key` (a MatchRef -> its .key, a tuple -> (provider, match_id)).
@@ -539,7 +476,6 @@ _KEY_EXCEPTIONS: dict[str, str] = {
     # ADR-128: one game per staged flat file, so the stem; the legacy third key component (`home`) is served
     # by the dataset identity in the extract token (plan Task 13 M3).
     "train_ghost_gk": "ref.stem",
-    "validate_sb360_licensed_corpus": "_item_key",
     # BOTH sources keyed through a shared module-level `_item_key`: a StatsBomb MatchRef -> its
     # match_id, a Wyscout (match_id, actions) tuple -> its match_id, prefixed by the provider.
     "validate_team_kpi_reliability": "(args.provider, _item_key(item))",

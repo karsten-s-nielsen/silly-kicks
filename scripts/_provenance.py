@@ -284,7 +284,17 @@ IMAGE_ENV = "SILLY_KICKS_IMAGE"
 RUN_KEY_ENV = "SILLY_KICKS_RUN_KEY"
 
 #: The packages whose versions decide trained numbers (INV-6). Missing ones record None.
-_ENV_PACKAGES = ("numpy", "scipy", "pandas", "pyarrow", "scikit-learn", "xgboost", "numba", "ruthless-efficiency")
+_ENV_PACKAGES = (
+    "numpy",
+    "scipy",
+    "pandas",
+    "pyarrow",
+    "scikit-learn",
+    "xgboost",
+    "xgboost-cpu",  # the job image's CPU variant installs xgboost under this distribution name (refit spec 5.7)
+    "numba",
+    "ruthless-efficiency",
+)
 
 
 def env_provenance(*, root: pathlib.Path | None = None) -> dict:

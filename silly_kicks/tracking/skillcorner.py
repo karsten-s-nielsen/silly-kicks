@@ -32,7 +32,13 @@ from ._gk_identification import (
     derive_goalkeepers,
 )
 from .direction import orient_frames_to_ltr_by_geometry, require_et_direction
-from .schema import SKILLCORNER_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
+from .schema import (
+    CATEGORY_DTYPES,
+    SKILLCORNER_TRACKING_FRAMES_COLUMNS,
+    TrackingConversionReport,
+    _frame_storage_dtype,
+    z_source_for,
+)
 from .utils import _derive_speed, orient_frames_to_ltr
 
 if TYPE_CHECKING:
@@ -51,6 +57,9 @@ EXPECTED_INPUT_COLUMNS: tuple[str, ...] = (
     "ball_x",
     "ball_y",
     "ball_z",
+    # refit 4.144.0: the feed's ball `is_detected`, required as the player flag is; it becomes the ball
+    # row's `visibility` (a null on one row stays null and reads as undetected).
+    "ball_is_detected",
     "is_visible",
     "frame_rate",
     "pitch_length",
@@ -246,7 +255,7 @@ def convert_to_frames(
 
     # --- ball rows (one per (frame, period); recover ball_z) ---
     ball = (
-        src[["frame", "period", "timestamp", "ball_x", "ball_y", "ball_z"]]
+        src[["frame", "period", "timestamp", "ball_x", "ball_y", "ball_z", "ball_is_detected"]]
         .drop_duplicates(subset=["frame", "period"])
         .copy()
     )
@@ -265,7 +274,9 @@ def convert_to_frames(
     ball["player_id"] = None
     ball["team_id"] = None
     ball["is_goalkeeper"] = False
-    ball["visibility"] = None
+    # the ball's own detection flag, as the players' `is_visible` (a null stays null: read as undetected)
+    detected = ball.pop("ball_is_detected").astype(object)
+    ball["visibility"] = np.where(detected.notna(), detected, None)
     ball["is_ball"] = True
 
     df = pd.concat([players, ball], ignore_index=True)
@@ -354,16 +365,18 @@ def convert_to_frames(
             stacklevel=2,
         )
 
-    df["z_source"] = Z_PROVENANCE["skillcorner"]  # ADR-125: estimated (broadcast tracking_extrapolated)
+    df["z_source"] = z_source_for("skillcorner", df)  # ADR-125: estimated (broadcast tracking_extrapolated)
+    df["detection_confidence"] = pd.NA  # no per-object confidence
 
     final = pd.DataFrame({c: df[c] for c in SKILLCORNER_TRACKING_FRAMES_COLUMNS})
-    for c, dt in SKILLCORNER_TRACKING_FRAMES_COLUMNS.items():
+    for c, declared in SKILLCORNER_TRACKING_FRAMES_COLUMNS.items():
+        dt = _frame_storage_dtype(c, declared)  # the one storage dtype (owner ruling 17)
         if dt == "bool":
             final[c] = final[c].astype("bool")
         elif dt in {"int64", "float64", "float32"}:
             final[c] = pd.to_numeric(final[c], errors="coerce").astype(dt)  # type: ignore[arg-type]
         elif dt == "category":
-            final[c] = final[c].astype("category")
+            final[c] = final[c].astype(CATEGORY_DTYPES.get(c, "category"))
         else:
             final[c] = final[c].astype(object)
 

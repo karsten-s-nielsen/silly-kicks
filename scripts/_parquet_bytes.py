@@ -2,7 +2,8 @@
 
 Every in-memory parquet read of ``scripts/`` goes through here (`tests/scripts/test_parquet_bytes.py` scans for
 another): a staged-dataset file (`_driver_sources.read_dataset_parquet`), a stage result (`_stages.read_listed`),
-the visibility fallback (`_corpus_visibility`), and every local parquet file a script reads (`read_parquet_file`;
+the visibility fallback (`_corpus_visibility`), the group E projection (`_coordination_projection`), and every
+local parquet file a script reads (`read_parquet_file`;
 `_driver.read_shards`), because pandas opens a local path as a Python file object.
 
 Why an Arrow-owned copy. pyarrow's dataset reader (`pyarrow.parquet.read_table`, and `pandas.read_parquet` through
@@ -27,6 +28,7 @@ in-memory file needs no read coalescing on Arrow's IO pool; the values are the s
 
 from __future__ import annotations
 
+import io
 import pathlib
 from collections.abc import Sequence
 
@@ -53,8 +55,25 @@ def read_parquet_file(path, columns: Sequence[str] | None = None) -> pd.DataFram
     return frame_from_parquet_bytes(pathlib.Path(path).read_bytes(), columns)
 
 
-def table_from_parquet_bytes(data: bytes, columns: Sequence[str]):
-    """The ``columns`` of the parquet file ``data`` as an arrow Table (nested columns kept), from Arrow memory."""
+def schema_from_parquet_bytes(data: bytes):
+    """The arrow schema of the parquet file ``data`` (its footer: field names, types and key-value metadata), read
+    on the calling thread (the group E projection reads a blob's footer before any column)."""
     import pyarrow.parquet as pq
 
-    return pq.read_table(_arrow_owned(data), columns=list(columns), use_threads=False, pre_buffer=False)
+    return pq.read_schema(io.BytesIO(data))
+
+
+def table_from_parquet_bytes(
+    data: bytes, columns: Sequence[str] | None = None, *, read_dictionary: Sequence[str] | None = None
+):
+    """The parquet file ``data`` as an arrow Table (nested columns kept), ``columns`` only when given, decoded from
+    Arrow memory; the ``read_dictionary`` columns come back dictionary-encoded (no per-row string)."""
+    import pyarrow.parquet as pq
+
+    return pq.read_table(
+        _arrow_owned(data),
+        columns=list(columns) if columns is not None else None,
+        use_threads=False,
+        pre_buffer=False,
+        read_dictionary=list(read_dictionary) if read_dictionary else None,
+    )

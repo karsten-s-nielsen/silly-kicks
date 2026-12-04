@@ -1,4 +1,6 @@
-"""PR-S112: construct_validity_scores real-rho path -- GK-domain restriction + injected retention + v1_stored."""
+"""PR-S112: construct_validity_scores real-rho path -- GK-domain restriction + injected retention. The stored v1
+composite left the baselines with v1 (ADR-121; the library xG spec, section 5.6, item 4, owner ruling 16): a cohort
+that still carries ``xt_gk`` is scored without it."""
 
 import numpy as np
 import pytest
@@ -32,7 +34,7 @@ def _cohort(*, with_domain: bool, with_v1: bool):
     return a
 
 
-def test_real_rho_gk_domain_restriction_and_v1_stored():
+def test_real_rho_gk_domain_restriction_ignores_a_stored_v1():
     a = _cohort(with_domain=True, with_v1=True)
     # ADR-036 amendment: this fixture is a RAW cohort (no xt_gk_origin_* columns), so its
     # GK-distribution rows are legitimately unattested. Assert the metric says so out loud rather
@@ -42,15 +44,14 @@ def test_real_rho_gk_domain_restriction_and_v1_stored():
     n_test = int((a["possession_id"] % 2 == 1).sum())
     assert 0 < s["n_test_gk"] < n_test  # restriction applied (non-vacuous)
     assert np.isfinite(s["xt_gk_v2"]["auc"])  # real features built + scored, no crash
-    assert s["v1_stored"]["n"] < s["n_test_gk"]  # STRICT: the null xt_gk row is dropped from v1's denominator
-    assert "v2_on_v1_rows" in s  # apples-to-apples v2-vs-v1 number reported
-    assert "v1_composite" not in s  # old key gone
-    assert "lift" in s  # lift over max(raw, dest, v1_stored)
+    assert not {"v1_stored", "v2_on_v1_rows", "v1_composite"} & set(s)  # the v1 baseline is gone
+    baselines = [b for b in (s["raw_completion"]["auc"], s["destination_xt"]["auc"]) if np.isfinite(b)]
+    assert s["lift"] == pytest.approx(s["xt_gk_v2"]["auc"] - max(baselines))  # lift over max(raw, dest)
 
 
 def test_domain_fallback_when_column_absent():
     a = _cohort(with_domain=False, with_v1=False)
     s = construct_validity_scores(a, xg_column="xg", pressure_column="pressure")  # stub path, no domain col
     assert s["n_test_gk"] == int((a["possession_id"] % 2 == 1).sum())  # falls back to all-test
-    for k in ("xt_gk_v2", "raw_completion", "destination_xt", "v1_stored", "lift"):
+    for k in ("xt_gk_v2", "raw_completion", "destination_xt", "lift"):
         assert k in s

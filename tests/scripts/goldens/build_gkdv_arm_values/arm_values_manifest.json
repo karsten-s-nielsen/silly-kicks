@@ -1,0 +1,62 @@
+{
+  "n_frames_in": 192,
+  "n_frames_scored": 39,
+  "n_matches": 2,
+  "n_attempted": 2,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "drop_reasons": {
+    "stride_skipped": 153
+  },
+  "n_partitions": 1,
+  "partitions": [
+    "all"
+  ],
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "commit_consistent": true,
+  "commits_seen": [
+    "6eee84cedaa55b086173c3ca72f8e9bdc129847d"
+  ],
+  "generations_seen": [
+    "6eda6925f02bbe22"
+  ],
+  "generation_consistent": true,
+  "dropped_fields": [
+    "arm_requested",
+    "run_tree_state"
+  ],
+  "run_tree_dirty": true,
+  "conservation_holds": true,
+  "arms_written": {
+    "delta_das": {
+      "path": "/home/karsten/refit144/tmp/tmp866f5uqg/out/arm_values_delta_das.parquet",
+      "n_rows": 39,
+      "n_keepers": 1,
+      "n_single_match_keepers": 0,
+      "n_nonzero": 39
+    }
+  },
+  "arm_requested": "das",
+  "input_contract": {
+    "version": 1,
+    "driver": "build_gkdv_arm_values",
+    "params": {
+      "gkdv": {
+        "domain_ball_to_goal_m": 35.0,
+        "ghost_keeps_actual_velocity": true,
+        "lambda_gk": 3.0,
+        "pitch_control_method": "spearman",
+        "possession_stride": 5
+      }
+    },
+    "extractors": [
+      "silly_kicks.gkdv._engine",
+      "silly_kicks.gkdv._arms"
+    ],
+    "models": [
+      "silly_kicks.tracking._ghost_gk.GhostGkModel"
+    ],
+    "digest": "329fc6e6eba698c6371142f2209cdc39983fac50ecf4940af712f122ee15305e"
+  }
+}

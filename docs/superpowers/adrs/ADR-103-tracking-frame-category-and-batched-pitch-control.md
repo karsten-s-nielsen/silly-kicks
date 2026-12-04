@@ -60,3 +60,18 @@ mutated via `.loc`/`.fillna`) columns it crashes on a new-category value and mus
 - **F1b** (float32 positions + id→category + off-frame provenance) is the retrain-carrying cycle for the
   bigger memory win.
 - No C4 change (`compute_pitch_control_batch` is a primitive, not an action-coupled aggregator).
+
+## Amendment (4.144.0, PR-S209, refit spec 5.10): `detection_confidence` (O34, O37)
+
+Status stays **Accepted**. This ADR dropped the all-null `confidence` column. The refit restores a confidence column
+with real values and a name that says what it is: `detection_confidence`.
+
+- **Every provider's frames carry it** (O34). `TRACKING_FRAMES_COLUMNS` has 21 columns; every provider alias
+  follows.
+- **Its values** (O29, O37). `category`, the closed vocabulary `LOW` / `MEDIUM` / `HIGH` of the Gradient Sports
+  feed (`confidence_native`). It is NaN for a provider with no confidence and on a GS ball row (the feed has no ball
+  confidence). Low cardinality, so `category` keeps the memory win of this ADR.
+- **Reflection**: `invariant` (`reflection.py`); the ADR-058 cast covers it.
+
+External readers of the frames schema (the lakehouse `_AC_FRAME_COLUMNS` and `_BUILT_FRAME_DTYPES_BASE`) gain the
+column; the 4.144.0 CHANGELOG names them. `docs/research/finding-g/reader-sweep.md` lists the in-repo readers.

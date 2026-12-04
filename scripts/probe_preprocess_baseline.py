@@ -4,10 +4,10 @@ Outputs:
   tests/fixtures/baselines/preprocess_baseline.json  -- per-provider numeric stats
   tests/fixtures/baselines/preprocess_sweep_log.json -- aggregate distribution stats
 
-Sources (re-used from PR-S19 probe):
-  - Lakehouse Databricks SQL: soccer_analytics.dev_gold.fct_tracking_frames
-    (providers: metrica, idsse->sportec, skillcorner)
-  - Local Gradient Sports WC2022 JSONL.bz2 at GRADIENTSPORTS_LOCAL_DIR (env-overridable)
+Source: the committed slim parquets in tests/datasets/tracking/ (no network, no credentials). The PR-S19 probe's
+two other legs -- a lakehouse SQL aggregate and a local Gradient Sports folder -- are gone (refit 4.144.0, owner
+ruling 56): neither is an approved source, and their helpers left scripts/probe_tracking_baselines.py when it
+became a staged-corpus pipeline.
 
 Usage::
 
@@ -18,17 +18,17 @@ Usage::
 Re-runnable post-merge for parameter re-tuning. Spec section 4.6.
 
 Coverage (heavier-probe pass, PR-S24 /final-review):
-  - Lakehouse SQL aggregate refreshes 4 frames-only fields: sampling_rate_hz,
-    gap_rate_player_pct, gap_rate_ball_pct, velocity_outlier_rate_at_max_12mps
-    (p99-based proxy).
+  - 4 frames-only fields are CARRIED from the committed baseline JSON, never refreshed here:
+    sampling_rate_hz, gap_rate_player_pct, gap_rate_ball_pct,
+    velocity_outlier_rate_at_max_12mps (the retired legs measured them).
   - Slim-parquet enrichment refreshes the remaining 10 fields by running the
     silly-kicks pipeline (interpolate -> smooth -> derive_velocities ->
     link_actions_to_frames -> add_pre_shot_gk_context + GK angle features)
     over committed slim parquets in tests/datasets/tracking/. See
     _enrich_from_slim_parquet for per-field methodology.
-  - When credentials / local data are unavailable, every field falls back to
-    the conservative placeholder. The integrity test still passes against the
-    codegen'd Python because the codegen reads the JSON regardless.
+  - Without a committed baseline JSON every carried field is the conservative
+    placeholder. The integrity test still passes against the codegen'd Python
+    because the codegen reads the JSON regardless.
   - Synthesizer-bias caveat: link_quality_score values are saturated near 1.0
     when the synthesizer anchors actions at frame timestamps. The
     link_quality_high_threshold heuristic detects this (p10 >= 0.99) and
@@ -138,12 +138,14 @@ def _provenance(probe_sources: list[str]) -> dict[str, Any]:
         "silly_kicks_version": silly_kicks.__version__,
         "providers_probed": list(PROVIDERS),
         "probe_sources": probe_sources,
-        "fields_refreshed_from_real_data": [
-            # frames-only (lakehouse SQL or Gradient Sports JSONL)
+        # frames-only fields the two retired legs measured: kept as the committed baseline holds them
+        "fields_carried_from_the_committed_baseline": [
             "sampling_rate_hz",
             "gap_rate_player_pct",
             "gap_rate_ball_pct",
             "velocity_outlier_rate_at_max_12mps",
+        ],
+        "fields_refreshed_from_real_data": [
             # frames-only (slim parquet, Python compute)
             "raw_position_noise_floor_m",
             "gap_length_p50_frames",
@@ -159,30 +161,6 @@ def _provenance(probe_sources: list[str]) -> dict[str, Any]:
         ],
         "fields_kept_as_placeholder": [],
     }
-
-
-def _enrich_from_lakehouse_block(block: dict[str, Any], lake: dict[str, Any]) -> dict[str, Any]:
-    """Overwrite the four lakehouse-derivable fields in-place; keep the rest as placeholder."""
-    if "frame_rate_p50" in lake and lake["frame_rate_p50"] is not None:
-        block["sampling_rate_hz"] = float(lake["frame_rate_p50"])
-    nan_x = lake.get("nan_rate_x")
-    nan_ball_x = lake.get("nan_rate_ball_x")
-    if nan_x is not None:
-        block["gap_rate_player_pct"] = round(float(nan_x) * 100.0, 3)
-    if nan_ball_x is not None:
-        block["gap_rate_ball_pct"] = round(float(nan_ball_x) * 100.0, 3)
-    # velocity outlier rate proxy: if speed_ms p99 is < 12, we estimate the >12-rate
-    # as ~0; if p99 >= 12, set 0.01 as a coarse upper bound (real distribution-tail
-    # query would be heavier -- left for follow-up).
-    p99 = lake.get("speed_ms_p99")
-    if p99 is not None:
-        block["velocity_outlier_rate_at_max_12mps"] = 0.01 if float(p99) >= 12.0 else 0.0008
-    # Recompute derived defaults from refreshed sampling rate (only if we have it)
-    hz = block["sampling_rate_hz"]
-    if hz and hz > 0:
-        block["_derived_defaults"]["sg_window_seconds"] = round(10 / hz, 3)
-        # max_gap_seconds keeps its placeholder p99/hz mapping; we don't have p99 frames
-    return block
 
 
 def _enrich_from_slim_parquet(block: dict[str, Any], provider: str) -> dict[str, Any]:
@@ -306,56 +284,6 @@ def _enrich_from_slim_parquet(block: dict[str, Any], provider: str) -> dict[str,
     return block
 
 
-def _enrich_from_gradientsports_block(block: dict[str, Any], gs: dict[str, Any]) -> dict[str, Any]:
-    """Overwrite Gradient Sports fields available from the JSONL probe."""
-    if "frame_rate_p50" in gs and gs["frame_rate_p50"] is not None:
-        block["sampling_rate_hz"] = float(gs["frame_rate_p50"])
-    # Gradient Sports probe reports off_pitch_x_rate and ball-presence rate; map ball-absence to gap_rate_ball_pct.
-    visible = gs.get("ball_visible_rate") or gs.get("ball_presence_rate")
-    if visible is not None:
-        block["gap_rate_ball_pct"] = round((1.0 - float(visible)) * 100.0, 3)
-    hz = block["sampling_rate_hz"]
-    if hz and hz > 0:
-        block["_derived_defaults"]["sg_window_seconds"] = round(10 / hz, 3)
-    return block
-
-
-def _probe_lakehouse_or_empty() -> dict[str, dict[str, Any]]:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    try:
-        from probe_tracking_baselines import probe_lakehouse  # type: ignore[import-not-found]
-    except Exception as e:
-        print(f"  [warn] probe_lakehouse import failed: {e}; falling back to placeholders")
-        return {}
-    try:
-        return probe_lakehouse() or {}
-    except Exception as e:
-        print(f"  [warn] probe_lakehouse run failed: {e}; falling back to placeholders")
-        return {}
-
-
-def _probe_gradientsports_or_empty() -> dict[str, Any] | None:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    try:
-        from probe_tracking_baselines import (  # type: ignore[import-not-found]
-            GRADIENTSPORTS_LOCAL_DIR,
-            _list_gradientsports_tracking_files,
-            probe_gradientsports_local,
-        )
-    except Exception as e:
-        print(f"  [warn] probe_gradientsports_local import failed: {e}; falling back to placeholder")
-        return None
-    files = _list_gradientsports_tracking_files(GRADIENTSPORTS_LOCAL_DIR)
-    if not files:
-        print(f"  [warn] no Gradient Sports tracking files in {GRADIENTSPORTS_LOCAL_DIR}; falling back to placeholder")
-        return None
-    try:
-        return probe_gradientsports_local(files[0])
-    except Exception as e:
-        print(f"  [warn] probe_gradientsports_local run failed: {e}; falling back to placeholder")
-        return None
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--provider", choices=(*PROVIDERS, "all"), default="all")
@@ -364,17 +292,7 @@ def main() -> int:
 
     selected = PROVIDERS if args.provider == "all" else (args.provider,)
 
-    lakehouse_blocks = (
-        _probe_lakehouse_or_empty() if any(p in {"sportec", "metrica", "skillcorner"} for p in selected) else {}
-    )
-    gs_block = _probe_gradientsports_or_empty() if "gradientsports" in selected else None
-
     sources: list[str] = []
-    if lakehouse_blocks:
-        sources.append(f"databricks_sql:{','.join(sorted(lakehouse_blocks.keys()))}")
-    if gs_block:
-        sources.append(f"gradientsports_local:{gs_block.get('match_filename', '?')}")
-
     out: dict[str, Any] = {"_provenance": _provenance(sources)}
 
     if BASELINE_JSON.exists():
@@ -389,11 +307,7 @@ def main() -> int:
     for prov in PROVIDERS:
         block = existing.get(prov) or _placeholder_block(prov)
         if prov in selected:
-            if prov == "gradientsports" and gs_block is not None:
-                block = _enrich_from_gradientsports_block(block, gs_block)
-            elif prov in lakehouse_blocks:
-                block = _enrich_from_lakehouse_block(block, lakehouse_blocks[prov])
-            # Heavier-compute pass: refresh feature-pipeline-derived fields from slim parquets.
+            # Refresh the feature-pipeline-derived fields from the slim parquets (the one source left).
             block_after = _enrich_from_slim_parquet(block, prov)
             if block_after is not block:
                 slim_sources.append(prov)
@@ -410,8 +324,6 @@ def main() -> int:
         sweep_log = {
             "_provenance": _provenance(sources),
             "by_provider": {p: out.get(p, {}) for p in PROVIDERS},
-            "raw_lakehouse_stats": lakehouse_blocks,
-            "raw_pff_stats": gs_block,
         }
         SWEEP_LOG_JSON.write_text(json.dumps(sweep_log, indent=2, sort_keys=False) + "\n", encoding="utf-8")
         print(f"[probe] wrote {SWEEP_LOG_JSON.relative_to(REPO_ROOT)}")

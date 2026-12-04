@@ -1,0 +1,71 @@
+{
+  "n_actions_scored": 376,
+  "n_qualifying": 340,
+  "agreement_rate": 0.052941176470588235,
+  "agreement_wilson95": [
+    0.03374664825709931,
+    0.0821253113894356
+  ],
+  "n_agree": 18,
+  "n_disagree": 322,
+  "disagreement_harm_exact_units": {
+    "n": 295,
+    "median": 0.5297411888991954,
+    "p90": 2.142240200999236,
+    "max": 3.887632925870883
+  },
+  "disagreement_harm_as_fraction_of_max": {
+    "median": 0.999552466723964,
+    "p90": 1.0
+  },
+  "max_def_distribution": {
+    "n_exactly_zero": 36,
+    "n_nonzero": 340,
+    "smallest_20_nonzero": [
+      1.8454592963469338e-07,
+      5.684349155821167e-07,
+      2.222063760992654e-06,
+      3.8653574270242075e-06,
+      1.1119107487875994e-05,
+      5.927127850124947e-05,
+      0.00011641982934929018,
+      0.00012894102802096796,
+      0.00013602997225881097,
+      0.00014869003247941492,
+      0.00022889666957758015,
+      0.0002661945253956688,
+      0.0003107829659683148,
+      0.00032683834869695616,
+      0.0003758766413528569,
+      0.00040940980452219833,
+      0.00043639432021347346,
+      0.0008083935706757472,
+      0.0009520593714951175,
+      0.001144917948022517
+    ],
+    "percentiles": {
+      "50": 0.43822995870852743,
+      "75": 1.0941784216156152,
+      "90": 2.017647787900731,
+      "99": 3.307352180219607
+    }
+  },
+  "tol_attrib_in_effect": 1e-12,
+  "decision": "DO_NOT_SHIP_SILENTLY (agreement 0.0529 < 0.90) -- gate to detailed=True or drop",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "corpus": {
+    "provider": "idsse",
+    "n_requested": 1,
+    "requested_match_ids": [
+      "J03WMX"
+    ],
+    "n_fit_matches": 1,
+    "counts_digest": "d361cb3e99894c5ee00e8eb5c3bf2d7c5c142ff10df4c7d5e49eb6471e715c7a",
+    "admission_digest": null,
+    "unmeasured_admitted": [],
+    "n_scored_matches": 1,
+    "tracking_limit": null
+  }
+}

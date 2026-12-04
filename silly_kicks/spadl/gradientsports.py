@@ -160,12 +160,14 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
 def _dispatch_bodypart(body_type: pd.Series) -> np.ndarray:
     """Map Gradient Sports body_type codes to SPADL bodypart_id (vectorized).
 
-    Mapping: L → foot_left, R → foot_right, H → head, O → other, null → foot.
+    Mapping: L → foot_left, R → foot_right, H or HE → head (the WC2022 events code a header ``HE``), O → other,
+    null or any other code → foot.
     """
     mapping: dict[object, str] = {
         "L": "foot_left",
         "R": "foot_right",
         "H": "head",
+        "HE": "head",
         "O": "other",
     }
     name_series = body_type.map(mapping).fillna("foot")
@@ -897,6 +899,8 @@ def convert_to_actions(
     _flag[~_real] = pd.NA
     actions["cross_native"] = _flag
     actions = classify_deliveries(actions)
+    # The GS event time is on the provider's own tracking clock; its synthetic rows take their source row's (ADR-135).
+    actions["time_source"] = "tracking"
 
     # ------------------------------------------------------------------
     # Component 1 own-goal geometry tripwire (post-LTR). SPADL-LTR puts the acting team attacking

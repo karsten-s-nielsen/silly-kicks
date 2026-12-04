@@ -7,19 +7,26 @@ directly, so events-only consumers can admit an S1-excluded match iff its events
 purpose-built event-side check (spec section 8; the admission layer that reads this artifact is
 scripts/_events_admission.py).
 
-It runs two for_each passes over the SAME ref list:
-  * events pass  -- load_match(ref, events_only=True):  the anchored-consistency + boundary event
-    statistics for every match whose events load (including matches whose tracking will not).
-  * tracking pass -- load_match(ref, events_only=False): S1's player/ball off-pitch rates; an S1
-    exclusion is a persisted marker carrying the rates.
+An ADR-128 pipeline (refit 4.144.0, the HF move) with two sides over the SAME listed matches:
+  * events stage   -- one unit per listed match of the staged raw provider files (--dataset): the
+    match's raw events through the loader's own events-only build (scripts/_raw_build.py), then the
+    anchored-consistency + boundary event statistics. It reads the RAW events, never the staged events
+    corpus: that corpus is staged THROUGH the admission gate that reads this artifact, and this
+    producer must measure every listed match (a refused match and a new match included).
+  * tracking stage -- the S1 side of every match of the staged tracking corpus (--probe-dataset): the
+    off-pitch rates of a passing match (its conversion report), and the rates that an S1 exclusion
+    recorded in its marker.
 
 The producer NEVER reads its own verdicts.json (spec CDLS-SPEC-27): a first run cannot be blocked by
 a missing artifact, a re-run after new uploads measures the new matches, and a previously non-sound
-match is re-measured. Verdicts are RECOMPUTED in every reduce from the per-match statistic shards.
+match is re-measured. Verdicts are RECOMPUTED in every report from the per-match statistics.
 
-The reduce REFUSES while either pass has outstanding failures (spec CDLS-SPEC-28) unless
---allow-failed, which records them. Provenance: require_clean_tree FIRST, ADR-052 shards, an ADR-056
-input contract.
+The report REFUSES while either side has outstanding failures (the S1 spec) unless
+--allow-failed, which records them. Provenance: the uniform CLI's clean-tree guard FIRST, resumable
+units, an ADR-056 input contract.
+
+  python -m scripts.build_skillcorner_s1_event_validity --dataset raw_provider
+      --probe-dataset tracking_corpus --run-all --out docs/research/skillcorner_s1_event_validity
 
 ASCII-only source: --help executes main() on parserless scripts elsewhere, and a non-ASCII byte in a
 driver breaks --help on a non-UTF-8 Windows console (the driver ASCII gate).
@@ -27,25 +34,16 @@ driver breaks --help on a non-UTF-8 Windows console (the driver ASCII gate).
 
 from __future__ import annotations
 
-import argparse
 import functools
 import json
-from collections.abc import Mapping
-from pathlib import Path
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from scripts._driver import for_each, read_exclusion, read_shards, shard_path
-from scripts._events_admission import listing_digest
-from scripts._loader_pining import (
-    LoadedMatch,
-    MatchRef,
-    list_match_refs,
-    load_match,
-    resolve_cache_dir,
-)
-from scripts._parquet_bytes import read_parquet_file
+from scripts._events_verdicts import listing_digest
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 # --- constants -----------------------------------------------------------------------------
 
@@ -236,17 +234,13 @@ def match_event_verdict(
     return "sound"
 
 
-# --- Step 4: the two for_each passes -------------------------------------------------------
+# --- Step 4: the two sides ---------------------------------------------------------------------
 
 #: Per-match EVENT shard. ``kind="anchored"`` rows are per (team, period, type) with n/k consistent
 #: counts; the single ``kind="open_play"`` row carries the boundary-pileup counts (n open-play
 #: starts, k on the boundary), team/period NA. Everything the reduce needs to recompute p_t / m / tau
 #: lives here -- the producer never freezes a verdict.
 EVENTS_SHARD_COLUMNS = ["game_id", "team_id", "period_id", "kind", "type_name", "n", "k"]
-
-#: Per-match TRACKING shard: the S1 off-pitch rates for an S1-PASSING match. An S1 exclusion writes a
-#: marker (with the same rates in ``details``) instead, so it never has a shard.
-TRACKING_SHARD_COLUMNS = ["game_id", "player_off_pitch_rate", "ball_off_pitch_rate"]
 
 
 def events_statistics(actions: pd.DataFrame, *, game_id: str) -> pd.DataFrame:
@@ -286,65 +280,36 @@ def events_statistics(actions: pd.DataFrame, *, game_id: str) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=EVENTS_SHARD_COLUMNS)
 
 
-def _events_work(loaded: LoadedMatch) -> pd.DataFrame:
-    return events_statistics(loaded.actions, game_id=loaded.match_id)
+def tracking_records(
+    units: Sequence[str], reports: Mapping[str, object], exclusions: Mapping[str, Mapping[str, Any] | None]
+) -> dict:
+    """The tracking side of each match of a staged tracking corpus: ``{key: {"status", "player_off_pitch_rate",
+    "ball_off_pitch_rate"}}``.
 
+    ``units`` are the matches whose tracking loaded: ``s1_passed``, with the off-pitch rates of the match's
+    conversion report (``reports``, SkillCorner only; NaN without one). ``exclusions`` are the matches the S1
+    geometry gate excluded at staging: ``s1_excluded``, with the rates the gate recorded in its marker.
+    """
+    from scripts._tracking_reports import report_from_row
 
-def _tracking_work(loaded: LoadedMatch) -> pd.DataFrame:
-    """S1 rates for an S1-PASSING SkillCorner match (an exclusion never reaches here -- it raised)."""
-    rep = loaded.report
-    pr = float(getattr(rep, "player_off_pitch_rate", float("nan"))) if rep is not None else float("nan")
-    br = float(getattr(rep, "ball_off_pitch_rate", float("nan"))) if rep is not None else float("nan")
-    return pd.DataFrame(
-        [{"game_id": str(loaded.match_id), "player_off_pitch_rate": pr, "ball_off_pitch_rate": br}],
-        columns=TRACKING_SHARD_COLUMNS,
-    )
-
-
-def _events_pass(
-    refs: list[MatchRef],
-    *,
-    shard_root,
-    cache_dir,
-    token_inputs: Mapping[str, object],
-    tag: str = "all",
-):
-    """The events pass. This is a Rule-D allowlisted producer: it is the ONE consumer besides
-    ``_events_admission.events_only_loader`` allowed to call ``load_match(events_only=True)`` without
-    going through the admission layer (spec section 8 -- the producer measures every match's events)."""
-    return for_each(
-        refs,
-        key=lambda ref: ref.key,
-        work=_events_work,
-        load=lambda ref: load_match(ref, events_only=True, cache_dir=cache_dir),
-        shard_root=shard_root,
-        token_inputs=token_inputs,
-        tag=tag,
-        label="events",
-    )
-
-
-def _tracking_pass(
-    refs: list[MatchRef],
-    *,
-    shard_root,
-    cache_dir,
-    token_inputs: Mapping[str, object],
-    tag: str = "all",
-):
-    """The tracking pass: S1's off-pitch rates for every match. An S1 exclusion is a persisted marker
-    carrying the rates (``load_match`` raises ``MatchExcluded``); a load failure writes no shard, so a
-    resume retries it (spec section 8 -- separate passes keep a transient error from freezing)."""
-    return for_each(
-        refs,
-        key=lambda ref: ref.key,
-        work=_tracking_work,
-        load=lambda ref: load_match(ref, events_only=False, cache_dir=cache_dir),
-        shard_root=shard_root,
-        token_inputs=token_inputs,
-        tag=tag,
-        label="tracking",
-    )
+    nan = float("nan")
+    out: dict[str, dict] = {}
+    for stem in units:
+        row = reports.get(stem)
+        rep = report_from_row(row) if row is not None else None
+        out[stem] = {
+            "status": "s1_passed",
+            "player_off_pitch_rate": float(getattr(rep, "player_off_pitch_rate", nan)) if rep is not None else nan,
+            "ball_off_pitch_rate": float(getattr(rep, "ball_off_pitch_rate", nan)) if rep is not None else nan,
+        }
+    for stem, marker in exclusions.items():
+        det = (marker or {}).get("details") or {}
+        out[stem] = {
+            "status": "s1_excluded",
+            "player_off_pitch_rate": det.get("player_off_pitch_rate"),
+            "ball_off_pitch_rate": det.get("ball_off_pitch_rate"),
+        }
+    return out
 
 
 # --- Step 5: the reduce (recomputes verdicts every run; never reads its own artifact) --------
@@ -418,20 +383,39 @@ def _match_reason(status: str, verdict: str | None, b: float, error: str | None)
     return status
 
 
-def reduce_verdicts(events_res, tracking_res, *, allow_failed: bool = False) -> dict:
-    """Assign every listed match a status + (where events loaded) an event verdict, RECOMPUTING
-    ``p_t`` / ``tau`` / ``m`` from the shards every run (spec section 8, CDLS-SPEC-27/28).
+#: The error of a listed match that the tracking corpus neither holds nor excludes.
+NO_TRACKING_RECORD = "no staged tracking record (the tracking corpus neither holds nor excludes the match)"
 
-    Refuses (``RuntimeError``) while either pass has outstanding failures unless ``allow_failed``,
+
+def reduce_verdicts(
+    keys: Sequence[str],
+    events_by_key: Mapping[str, pd.DataFrame],
+    tracking: Mapping[str, Mapping[str, object]],
+    *,
+    events_failures: Mapping[str, str] | None = None,
+    allow_failed: bool = False,
+) -> dict:
+    """Assign every listed match a status + (where events loaded) an event verdict, RECOMPUTING
+    ``p_t`` / ``tau`` / ``m`` from the per-match statistics every run (spec section 8).
+
+    ``keys`` are the listed matches; ``events_by_key`` the event statistics of each match whose events
+    loaded (`events_statistics`); ``events_failures`` the error of each match whose events did not;
+    ``tracking`` the tracking side of each match (`tracking_records`). A listed match without a tracking
+    record is a tracking failure.
+
+    Refuses (``RuntimeError``) while either side has outstanding failures unless ``allow_failed``,
     which records each such match's error and sets ``allowed_failed: true``. The producer NEVER reads
     ``verdicts.json`` -- this function references neither the artifact path nor the admission layer.
     """
-    if not allow_failed and (events_res.failures or tracking_res.failures):
+    keys = sorted(keys)
+    events_failures = dict(events_failures or {})
+    tracking_failures = {k: NO_TRACKING_RECORD for k in keys if k not in tracking}
+    if not allow_failed and (events_failures or tracking_failures):
         parts = []
-        if events_res.failures:
-            parts.append(f"events pass: {sorted(events_res.failures)}")
-        if tracking_res.failures:
-            parts.append(f"tracking pass: {sorted(tracking_res.failures)}")
+        if events_failures:
+            parts.append(f"events stage: {sorted(events_failures)}")
+        if tracking_failures:
+            parts.append(f"tracking corpus: {sorted(tracking_failures)}")
         raise RuntimeError(
             "refusing to write verdicts with outstanding load failures ("
             + "; ".join(parts)
@@ -439,28 +423,20 @@ def reduce_verdicts(events_res, tracking_res, *, allow_failed: bool = False) -> 
             "tracking_unloadable / events_unloadable."
         )
 
-    keys = sorted(set(events_res.keys) | set(tracking_res.keys))
-    events_by_key = dict(zip(events_res.shard_keys, read_shards(events_res), strict=True))
-
     status: dict[str, str] = {}
     errors: dict[str, str] = {}
     rates: dict[str, tuple[float | None, float | None]] = {}
     for k in keys:
-        if k in events_res.failures:
+        if k in events_failures:
             status[k] = "events_unloadable"
-            errors[k] = events_res.failures[k]
-        elif k in tracking_res.failures:
+            errors[k] = events_failures[k]
+        elif k in tracking_failures:
             status[k] = "tracking_unloadable"
-            errors[k] = tracking_res.failures[k]
-        elif k in tracking_res.exclusions:
-            status[k] = "s1_excluded"
-            marker = read_exclusion(tracking_res.shard_dir, k) or {}
-            det = marker.get("details") or {}
-            rates[k] = (det.get("player_off_pitch_rate"), det.get("ball_off_pitch_rate"))
+            errors[k] = tracking_failures[k]
         else:
-            status[k] = "s1_passed"
-            trk = read_parquet_file(shard_path(tracking_res.shard_dir, k))
-            rates[k] = (float(trk["player_off_pitch_rate"].iloc[0]), float(trk["ball_off_pitch_rate"].iloc[0]))
+            rec = tracking[k]
+            status[k] = str(rec["status"])
+            rates[k] = (rec.get("player_off_pitch_rate"), rec.get("ball_off_pitch_rate"))  # type: ignore[assignment]
 
     # Corpus reference quantities, recomputed from the shards.
     passing_keys = [k for k in keys if status[k] == "s1_passed" and k in events_by_key]
@@ -574,7 +550,7 @@ def input_contract() -> dict:
     """Declare WHICH SYMBOLS these numbers depend on (ADR-056). The event-side check is fixed by the
     anchored type sets, the halfway line, the cell-scoring floor and the two significance thresholds;
     the Poisson-binomial null is the public ``goal_count_pmf`` DP."""
-    from _input_contract import declare_inputs
+    from scripts._input_contract import declare_inputs
 
     return declare_inputs(
         driver="build_skillcorner_s1_event_validity",
@@ -590,79 +566,124 @@ def input_contract() -> dict:
     )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="SkillCorner S1 event-validity measurement (Task 0).")
-    ap.add_argument(
-        "--out-dir", default=None, help="verdicts.json / findings.md dir (default: the admission artifact dir)"
+# --- the ADR-128 pipeline (refit 4.144.0, the HF move) ------------------------------------------
+
+
+def _providers(params) -> list[str]:
+    return sorted(p for p in str(params["providers"]).split(",") if p)
+
+
+def _event_refs(ctx):
+    """The listed matches: the raw units of each provider (the first ``--max-per-provider`` in stem order), each
+    with only the files of its events-only build."""
+    from scripts._driver_sources import staged_raw_refs
+    from scripts._raw_build import events_only_roles
+
+    cap = ctx.params["max_per_provider"]
+    refs = []
+    for provider in _providers(ctx.params):
+        mine = staged_raw_refs(
+            ctx.data_root, ctx.params["dataset"], provider=provider, roles=events_only_roles(provider)
+        )
+        refs += mine if cap is None else mine[:cap]
+    return refs
+
+
+def _load_events(ref, ctx):
+    """One listed match's SPADL actions: its raw events through the loader's own events-only build (what
+    ``load_match(events_only=True)`` gave), from local copies read whole under the dataset read gate."""
+    from scripts._driver_sources import raw_build_paths
+    from scripts._raw_build import _build_match_actions, events_only_roles
+
+    paths = raw_build_paths(ctx.data_root, ctx.params["dataset"], ref, roles=events_only_roles(ref.provider))
+    actions, _home = _build_match_actions(ref.provider, ref.game, paths)
+    return ref.game, actions
+
+
+def _tracking_unit(key, ctx) -> dict:
+    from scripts._driver_sources import staged_exclusions, staged_flat_refs, staged_reports
+
+    name = ctx.params["probe_dataset"]
+    units = [r.stem for r in staged_flat_refs(ctx.data_root, name)]
+    return tracking_records(units, staged_reports(ctx.data_root, name), staged_exclusions(ctx.data_root, name))
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._stages import done_results, failed_units
+
+    events = done_results(ctx, "events")  # each match's statistics, as its unit wrote them
+    failures = failed_units(ctx, "events")
+    artifact = reduce_verdicts(
+        sorted(set(events) | set(failures)),
+        events,
+        ctx.upstream("tracking"),
+        events_failures=failures,
+        allow_failed=ctx.params["allow_failed"],
     )
-    ap.add_argument(
-        "--shard-root", default=None, help="per-match shard root (default: <out-dir>/shards; keep gitignored)"
-    )
-    ap.add_argument("--providers", default="skillcorner", help="comma-separated providers (default: skillcorner)")
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="raw-artifact cache root (default: $SILLY_KICKS_CORPUS_CACHE_DIR, else no cache)",
-    )
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help='JSON {"skillcorner": ["1", ...]} pinning WHICH matches this process handles (parallel split).',
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument(
-        "--allow-failed",
-        action="store_true",
-        help="write verdicts despite outstanding load failures, recording each as tracking/events_unloadable",
-    )
-    ap.add_argument("--list-matches", action="store_true", help="print the available match ids as JSON and exit")
-    args = ap.parse_args()
-
-    from _provenance import git_provenance, require_clean_tree
-
-    if args.list_matches:
-        from _partition_pining import list_match_ids
-
-        print(json.dumps(list_match_ids(args.providers.split(",")), indent=2))
-        return
-
-    # Provenance FIRST, before any corpus work (ADR-037).
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-
-    from _events_admission import ADMISSION_ARTIFACT
-    from _partition import providers_for_slice, worker_tag
-
-    out_dir = Path(args.out_dir) if args.out_dir else ADMISSION_ARTIFACT.parent
-    out_dir.mkdir(parents=True, exist_ok=True)
-    shard_root = Path(args.shard_root) if args.shard_root else out_dir / "shards"
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    tag = worker_tag(args.match_ids_json)
-
-    refs = list_match_refs(
-        providers=providers_for_slice(args.providers.split(","), match_ids),
-        match_ids=match_ids,
-        max_per_provider=args.max_per_provider,
-    )
-    # Both passes over the SAME ref list, distinct shard roots so their identical keys never collide.
-    token = {"providers": sorted(args.providers.split(",")), "max_per_provider": args.max_per_provider}
-    events_res = _events_pass(refs, shard_root=shard_root / "events", cache_dir=cache_dir, token_inputs=token, tag=tag)
-    tracking_res = _tracking_pass(
-        refs, shard_root=shard_root / "tracking", cache_dir=cache_dir, token_inputs=token, tag=tag
-    )
-
-    artifact = reduce_verdicts(events_res, tracking_res, allow_failed=args.allow_failed)
     artifact.update(
-        run_commit=prov["commit"],
-        run_tree_dirty=prov["dirty"],
-        run_tree_state=prov.get("tree_state"),
+        run_commit=ctx.prov["commit"],
+        run_tree_dirty=ctx.prov["dirty"],
+        run_tree_state=ctx.prov.get("tree_state"),
         input_contract=input_contract(),
     )
-    (out_dir / "verdicts.json").write_text(json.dumps(artifact, indent=2, default=str), encoding="utf-8")
-    (out_dir / "findings.md").write_text(findings_markdown(artifact), encoding="utf-8")
-    print(json.dumps({k: v for k, v in artifact.items() if k != "matches"}, indent=2, default=str))
+    return FileSet(
+        {
+            "verdicts.json": json.dumps(artifact, indent=2, default=str).encode("utf-8"),
+            "findings.md": findings_markdown(artifact).encode("utf-8"),
+        }
+    )
+
+
+PIPELINE = Pipeline(
+    name="build_skillcorner_s1_event_validity",
+    module="scripts.build_skillcorner_s1_event_validity",
+    params=(
+        Param("dataset", str, required=True, help="the staged raw provider files: every listed match's raw events"),
+        Param("probe_dataset", str, required=True, help="the staged tracking corpus: the S1 rates and exclusions"),
+        Param("providers", str, "skillcorner", help="comma-separated providers (default: skillcorner)"),
+        Param("max_per_provider", int, None, help="the first N listed matches per provider (stem order)"),
+        Param(
+            "allow_failed",
+            flag=True,
+            help="write verdicts despite outstanding load failures, recording each as tracking/events_unloadable",
+        ),
+    ),
+    stages=(
+        ItemStage(
+            name="events",
+            refs=_event_refs,
+            key=lambda ref: ref.key,
+            load=_load_events,
+            work=lambda item, ctx: events_statistics(item[1], game_id=item[0]),
+            # No reduce: the report reads each unit's statistics as it was written (`done_results`).
+            params=("providers", "max_per_provider"),
+            declare=lambda params: {"shard": list(EVENTS_SHARD_COLUMNS)},
+            uses_dataset=True,
+            # A match whose events do not load is an OUTCOME this measurement records (events_unloadable under
+            # --allow-failed): the report, not the stage, decides whether a failure is allowed.
+            max_failures=None,
+        ),
+        Stage(
+            name="tracking",
+            units=lambda ctx: ["only"],
+            work=_tracking_unit,
+            reduce=lambda r, ctx: r["only"],
+            uses_dataset=True,
+            dataset_param="probe_dataset",
+            dataset_files=lambda ctx: ("reports.parquet", "exclusions.json"),
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("events", "tracking"),
+            params=("providers", "max_per_provider", "allow_failed"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

@@ -28,9 +28,12 @@ import pytest
 from silly_kicks.tracking._fov_registry import _PACKING_REGION_COUNT_COLUMNS, RegionCtx
 from silly_kicks.tracking.features import (
     add_defensive_line,
+    add_line_break,
+    add_off_ball_context,
     add_packing,
     add_player_influence,
     add_pressure_on_actor,
+    add_shape_graph,
     add_team_shape,
 )
 from tests.tracking._fov_fixtures import tiny_actions, tiny_frames, tiny_visible_area
@@ -686,3 +689,85 @@ def test_defensive_credit_mode_aware_rollup(fitted_xt):
     a1 = int(np.flatnonzero(out["action_id"].to_numpy() == 1)[0])
     assert np.isnan(float(frac.iloc[a1]))
     assert out[_DC_SRC].iloc[a1] == "degenerate_region"
+
+
+# ---------------------------------------------------------------------------
+# Owner ruling 137 (refit 4.144.0): the refit's sb360-fixture-4 pressed shot showed one defender moving the
+# defending team's shape-graph columns and the attackers behind its line, so each gets a companion on the fixed zone of
+# its role -- the defending own half (as team shape) and the defended third (as the defensive line).
+# ---------------------------------------------------------------------------
+_SG_DEF = "shape_graph_defending"  # synthetic companion name: covers the three shape_graph_*_defending columns
+_LB_COL = "n_attackers_behind_line"  # attackers behind the DEFENDING team's line -> defended third [70, 105]
+
+
+def test_shape_graph_companion_absent_without_visible_area():
+    a, f = tiny_actions(), tiny_frames()
+    base = add_shape_graph(a, f)
+    assert f"{_SG_DEF}_observed_fraction" not in base.columns
+    assert f"{_SG_DEF}_observed_source" not in base.columns
+
+
+def test_shape_graph_defending_companion_reads_the_defending_own_half():
+    a, f = tiny_actions(), tiny_frames()
+    va_crop = _left_crop(list(a["action_id"]), right_x=60.0)  # clips the defending own half [52.5, 105]
+
+    base = add_shape_graph(a, f)
+    out = add_shape_graph(a, f, visible_area=va_crop)
+
+    # PRIMARY byte-identical: the companion path never touches the six shape-graph columns.
+    sg_cols = [c for c in base.columns if c.startswith("shape_graph_")]
+    assert len(sg_cols) == 6
+    for col in sg_cols:
+        np.testing.assert_array_equal(out[col].to_numpy(), base[col].to_numpy())
+
+    assert out[f"{_SG_DEF}_observed_source"].iloc[_A0] == "observed"
+    frac = float(out[f"{_SG_DEF}_observed_fraction"].iloc[_A0])
+    assert frac == pytest.approx((60.0 - 52.5) / (105.0 - 52.5), abs=1e-9)
+    assert "shape_graph_attacking_observed_fraction" not in out.columns  # only the defending role is covered
+
+
+def test_line_break_companion_absent_without_visible_area():
+    a, f = tiny_actions(), tiny_frames()
+    base = add_line_break(a, f)
+    assert f"{_LB_COL}_observed_fraction" not in base.columns
+    assert f"{_LB_COL}_observed_source" not in base.columns
+
+
+def test_line_break_companion_reads_the_defended_third():
+    a, f = tiny_actions(), tiny_frames()
+    va_crop = _left_crop(list(a["action_id"]), right_x=85.0)  # cuts the defended-third band [70, 105]
+
+    base = add_line_break(a, f)
+    out = add_line_break(a, f, visible_area=va_crop)
+
+    for col in ("line_break", _LB_COL):  # PRIMARY byte-identical
+        pd.testing.assert_series_equal(out[col], base[col])
+    assert out[f"{_LB_COL}_observed_source"].iloc[_A0] == "observed"
+    frac = float(out[f"{_LB_COL}_observed_fraction"].iloc[_A0])
+    assert frac == pytest.approx((85.0 - 70.0) / (105.0 - 70.0), abs=1e-9)
+
+
+def test_line_break_ward_emits_no_companion():
+    """The ward method emits no ``n_attackers_behind_line``, so it has nothing to annotate (as the pressure methods
+    other than ``andrienko_oval``)."""
+    a, f = tiny_actions(), tiny_frames()
+    out = add_line_break(a, f, method="ward", visible_area=_full_pitch(list(a["action_id"])))
+    assert _LB_COL not in out.columns
+    assert f"{_LB_COL}_observed_fraction" not in out.columns
+
+
+def test_off_ball_context_carries_the_line_break_companion():
+    """The umbrella emits the same threshold line-break columns, so it carries the same companion (owner ruling
+    138), opt-in and additive."""
+    a, f = tiny_actions(), tiny_frames()
+    va_crop = _left_crop(list(a["action_id"]), right_x=85.0)
+
+    base = add_off_ball_context(a, f)
+    out = add_off_ball_context(a, f, visible_area=va_crop)
+
+    assert f"{_LB_COL}_observed_fraction" not in base.columns
+    for col in (c for c in base.columns if c not in a.columns):  # PRIMARY byte-identical
+        pd.testing.assert_series_equal(out[col], base[col])
+    assert out[f"{_LB_COL}_observed_source"].iloc[_A0] == "observed"
+    frac = float(out[f"{_LB_COL}_observed_fraction"].iloc[_A0])
+    assert frac == pytest.approx((85.0 - 70.0) / (105.0 - 70.0), abs=1e-9)

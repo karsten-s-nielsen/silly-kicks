@@ -86,3 +86,22 @@ def test_sweep_log_exists():
     assert "by_provider" in payload
     for p in ("sportec", "gradientsports", "metrica", "skillcorner"):
         assert p in payload["by_provider"], f"sweep_log missing provider block: {p}"
+
+
+def test_the_probe_reads_only_the_committed_slim_fixtures():
+    """Owner ruling 56 (refit 4.144.0): the probe's Databricks leg and its local-folder Gradient Sports leg are gone.
+    Their helpers left ``scripts/probe_tracking_baselines.py`` when it became a staged-corpus pipeline, so both legs
+    fell back to placeholders. The four fields they fed are carried from the committed baseline, and the provenance
+    block of a re-run says so."""
+    import ast
+
+    import scripts.probe_preprocess_baseline as probe
+
+    tree = ast.parse((REPO_ROOT / "scripts" / "probe_preprocess_baseline.py").read_text(encoding="utf-8"))
+    assert "probe_tracking_baselines" not in {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+    defined = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    assert not {name for name in defined if "lakehouse" in name or "gradientsports" in name}
+    carried = {"sampling_rate_hz", "gap_rate_player_pct", "gap_rate_ball_pct", "velocity_outlier_rate_at_max_12mps"}
+    provenance = probe._provenance([])
+    assert set(provenance["fields_carried_from_the_committed_baseline"]) == carried
+    assert not carried & set(provenance["fields_refreshed_from_real_data"])

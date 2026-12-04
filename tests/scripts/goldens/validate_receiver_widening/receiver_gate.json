@@ -1,0 +1,41 @@
+{
+  "identification": {
+    "identified": false,
+    "candidate_reproduces": false,
+    "n_controls": 20,
+    "n_controls_passing": 0,
+    "criteria": {
+      "top1": 0.5097663185813329,
+      "top1_tol": 0.005,
+      "param_rtol": 0.01
+    },
+    "n_present": 30,
+    "refit_top1_cv": 0.9305555555555556,
+    "max_rel_param_diff": 6.384685194054503
+  },
+  "gate": {
+    "n_test_matches": 36,
+    "n_test_passes": 432,
+    "top1_new": 0.9259259259259259,
+    "top1_old": 0.032407407407407406,
+    "diff_new_minus_old": 0.8935185185185185,
+    "boot_ci_95": [
+      0.8611111111111112,
+      0.9212962962962963
+    ],
+    "decision_rule": "point_estimate_ge_0_and_boot_lb95_gt_-0.01",
+    "margin": 0.01,
+    "ship": true,
+    "seed": 0,
+    "n_boot": 2000,
+    "excluded_from_test": 0
+  },
+  "inputs_sha256": {
+    "rows": "a745b777d68a7b20845412f53059ea1b01994f252756030885d16ad08969bbd4",
+    "committed_model": "59db565fcccf051cac29dfa12bc8321ec3ba9b3129e3d6b973f19b4750c3b6bf"
+  },
+  "n_matches": 36,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty"
+}

@@ -9,7 +9,6 @@ into ``load_matches`` instead of the old hardcoded ``match_ids=None``.
 from __future__ import annotations
 
 import json
-import types
 
 import pandas as pd
 import pytest
@@ -50,16 +49,8 @@ def test_game_id_guard_raises_on_mismatch(a_id, f_id):
 
 def test_load_fold_raises_on_game_id_mismatch(monkeypatch):
     # _load_fold must invoke the guard so a mismatched match aborts the sweep up front.
-    import scripts._loader_pining as L
-
-    monkeypatch.setattr(
-        L, "load_matches", lambda **k: iter([("idsse", "M1", _actions(None), _frames("DFL-MAT-1"), "H")])
-    )
-    args = types.SimpleNamespace(
-        source="pining", providers=["idsse"], match_ids=None, tracking_limit=None, max_matches_per_provider=None
-    )
     with pytest.raises(ValueError, match="game_id"):
-        C._load_fold(args)
+        C._load_fold(iter([("idsse", "MATCH1", _actions(None), _frames("DFL-MAT-1"), "H")]), allow_large=True)
 
 
 def test_parse_match_ids_repeatable():
@@ -75,44 +66,6 @@ def test_parse_match_ids_none():
 def test_parse_match_ids_rejects_malformed():
     with pytest.raises(ValueError, match="PROVIDER:id1"):
         C._parse_match_ids(["gradientsports"])  # no ':ids'
-
-
-def test_load_fold_threads_memory_bounds(monkeypatch):
-    captured = {}
-
-    acts, frms = _actions("10517"), _frames("10517")  # consistent game_id passes the fold guard
-
-    def _fake_load_matches(**kwargs):
-        captured.update(kwargs)
-        return iter([("gradientsports", "10517", acts, frms, "H")])
-
-    import scripts._loader_pining as L
-
-    monkeypatch.setattr(L, "load_matches", _fake_load_matches)
-    args = types.SimpleNamespace(
-        source="pining",
-        providers=["gradientsports"],
-        match_ids=["gradientsports:10517"],
-        tracking_limit=200,
-        max_matches_per_provider=3,
-    )
-    fold, used_ids = C._load_fold(args)
-
-    assert captured["match_ids"] == {"gradientsports": ["10517"]}
-    assert captured["tracking_limit"] == 200
-    assert captured["max_per_provider"] == 3
-    assert captured["providers"] == ["gradientsports"]
-    assert used_ids == {"gradientsports": ["10517"]}
-    assert len(fold["gradientsports"]) == 1
-    a, f, h = fold["gradientsports"][0]
-    assert h == "H" and a is acts and f is frms
-
-
-# ---------------------------------------------------------------------------
-# Task 5: Stage 2 consumes {beta, gamma}, sources tolerance_m from the constant,
-# and refuses an upstream selection artifact that lacks provenance or was
-# produced from a dirty tree.
-# ---------------------------------------------------------------------------
 
 
 def test_carrier_selection_sources_tolerance_m_and_validates(tmp_path):
@@ -145,57 +98,3 @@ def test_carrier_selection_refuses_dirty_upstream(tmp_path):
 
 def _xt_actions():
     return pd.DataFrame({c: [1.0] for c in C._XT_COLS})
-
-
-def test_load_xt_corpus_pining_excludes_calib_and_loads_events_only(monkeypatch, tmp_path):
-    import scripts._events_admission as adm
-    import scripts._loader_pining as L
-
-    refs = [L.MatchRef("gradientsports", m, {}) for m in ("cal1", "h1", "h2")]
-    loaded: list = []
-
-    def _fake_eol(rs, *, cache_dir=None, allow_unmeasured=False, artifact_path=None):
-        def _load(ref):
-            loaded.append(ref.key)
-            return L.LoadedMatch(ref.provider, ref.match_id, _xt_actions(), None, "H", None, None)
-
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
-
-    monkeypatch.setattr(L, "list_match_refs", lambda *, providers, **kw: refs)
-    monkeypatch.setattr(adm, "events_only_loader", _fake_eol)
-    args = types.SimpleNamespace(
-        providers=["gradientsports"], report_out=str(tmp_path / "r"), cache_dir=None, allow_unmeasured=False
-    )
-
-    corpus, ids = C._load_xt_corpus_pining(args, calib_ids={"cal1"})
-    assert ("gradientsports", "cal1") not in loaded  # calib match excluded, never loaded
-    assert set(loaded) == {("gradientsports", "h1"), ("gradientsports", "h2")}
-    assert ids == {"h1", "h2"}
-    assert len(corpus) == 2
-
-
-def test_load_xt_corpus_pining_s1_excluded_match_is_a_marker_not_corpus(monkeypatch, tmp_path):
-    import scripts._events_admission as adm
-    import scripts._loader_pining as L
-
-    refs = [L.MatchRef("skillcorner", m, {}) for m in ("h1", "h2")]
-
-    def _fake_eol(rs, *, cache_dir=None, allow_unmeasured=False, artifact_path=None):
-        def _load(ref):
-            if ref.match_id == "h2":  # the S1 admission gate refuses it
-                raise L.MatchExcluded("S1 geometry", details={"player_off_pitch_rate": 0.0, "ball_off_pitch_rate": 0.0})
-            return L.LoadedMatch(ref.provider, ref.match_id, _xt_actions(), None, "H", None, None)
-
-        return _load, types.SimpleNamespace(digest="ADM", unmeasured_admitted=())
-
-    monkeypatch.setattr(L, "list_match_refs", lambda *, providers, **kw: refs)
-    monkeypatch.setattr(adm, "events_only_loader", _fake_eol)
-    args = types.SimpleNamespace(
-        providers=["skillcorner"], report_out=str(tmp_path / "r"), cache_dir=None, allow_unmeasured=False
-    )
-
-    corpus, ids = C._load_xt_corpus_pining(args, calib_ids=set())
-    assert ids == {"h1"}  # the excluded h2 is a marker, absent from the corpus
-    assert len(corpus) == 1
-    generation = next(p for p in (tmp_path / "r_xt_corpus_shards").iterdir() if p.is_dir())
-    assert (generation / "skillcorner__h2.excluded.json").is_file()

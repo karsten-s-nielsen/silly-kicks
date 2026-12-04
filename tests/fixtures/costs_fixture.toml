@@ -1,0 +1,583 @@
+# A complete cost record in the format of scripts/hf_jobs/costs.toml (scripts/hf_jobs/costs.py), with one entry per
+# stage of the committed campaigns. The resource gates read it while the committed record is format-only
+# (tests/scripts/hf_jobs/test_resource_gates.py); the numbers are plausible stand-ins, not measurements.
+[meta]
+state = "measured"
+fuse_below_s = 300
+
+[stage."build_territory_ranking_census/bootstrap"]
+ratios = [1.0, 1.6, 4.87]
+packing = 2
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-build_territory_ranking_census"
+
+[stage."build_territory_ranking_census/bootstrap".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."build_territory_ranking_census/fit_prepass"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-build_territory_ranking_census"
+
+[stage."build_territory_ranking_census/fit_prepass".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."build_territory_ranking_census/prefit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-build_territory_ranking_census"
+
+[stage."build_territory_ranking_census/prefit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."build_territory_ranking_census/refs"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-build_territory_ranking_census"
+
+[stage."build_territory_ranking_census/refs".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."build_territory_ranking_census/report"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-build_territory_ranking_census"
+
+[stage."build_territory_ranking_census/report".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."build_territory_ranking_census/score"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-build_territory_ranking_census"
+
+[stage."build_territory_ranking_census/score".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_gk/assemble"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/assemble".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_gk/cache"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/cache".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_gk/cv"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/cv".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_gk/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/extract".units]
+"skillcorner__1" = { limit_s = 800, central_s = 400 }
+
+[stage."ghost_gk/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_gk/importance"]
+ratios = [1.0, 1.6, 4.87]
+packing = 2
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/importance".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_gk/validate"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_gk"
+
+[stage."ghost_gk/validate".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_outfield/assemble"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_outfield"
+
+[stage."ghost_outfield/assemble".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_outfield/cv"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_outfield"
+
+[stage."ghost_outfield/cv".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_outfield/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_outfield"
+
+[stage."ghost_outfield/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."ghost_outfield/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-ghost_outfield"
+
+[stage."ghost_outfield/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."match_outcome_dependence/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-match_outcome_dependence"
+
+[stage."match_outcome_dependence/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."match_outcome_dependence/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-match_outcome_dependence"
+
+[stage."match_outcome_dependence/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."match_outcome_dependence/refs"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-match_outcome_dependence"
+
+[stage."match_outcome_dependence/refs".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."pass_completion/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-pass_completion"
+
+[stage."pass_completion/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."pass_completion/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-pass_completion"
+
+[stage."pass_completion/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."pass_completion/refs"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-pass_completion"
+
+[stage."pass_completion/refs".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."receiver_model/assemble"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-receiver_model"
+
+[stage."receiver_model/assemble".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."receiver_model/deploy"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-receiver_model"
+
+[stage."receiver_model/deploy".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."receiver_model/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-receiver_model"
+
+[stage."receiver_model/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."receiver_model/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-receiver_model"
+
+[stage."receiver_model/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."receiver_model/pool"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-receiver_model"
+
+[stage."receiver_model/pool".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."win_probability/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-win_probability"
+
+[stage."win_probability/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."win_probability/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-win_probability"
+
+[stage."win_probability/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."win_probability/folds"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-win_probability"
+
+[stage."win_probability/folds".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."win_probability/refs"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-win_probability"
+
+[stage."win_probability/refs".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/assemble"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/assemble".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/cv"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/cv".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/prep"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/prep".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/probe"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/probe".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/probe_comparison"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/probe_comparison".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/select"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/select".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xcross_attempt/study"]
+ratios = [1.0, 1.6, 4.87]
+packing = 2
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xcross_attempt"
+
+[stage."xcross_attempt/study".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/assemble"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence"
+
+[stage."xshot_occurrence/assemble".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/cv"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence"
+
+[stage."xshot_occurrence/cv".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence"
+
+[stage."xshot_occurrence/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence"
+
+[stage."xshot_occurrence/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/prep"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence"
+
+[stage."xshot_occurrence/prep".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/select"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence"
+
+[stage."xshot_occurrence/select".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xshot_occurrence/study"]
+ratios = [1.0, 1.6, 4.87]
+packing = 2
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xshot_occurrence-public"
+profile = [0.4, 0.3, 0.3]
+
+[stage."xshot_occurrence/study".units]
+"single" = { limit_s = 600, central_s = 300 }
+"public_gf0" = { limit_s = 600, central_s = 300 }
+
+[stage."xsuccess/extract"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xsuccess"
+
+[stage."xsuccess/extract".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xsuccess/fit"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xsuccess"
+
+[stage."xsuccess/fit".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[stage."xsuccess/hpo"]
+ratios = [1.0, 1.6, 4.87]
+packing = 2
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xsuccess"
+
+[stage."xsuccess/hpo".units]
+"only" = { limit_s = 7305, central_s = 7305 }
+
+[stage."xsuccess/refs"]
+ratios = [1.0, 1.6, 4.87]
+packing = 1
+peak_rss_bytes = 4294967296
+host_ratio = 1.0
+measured_by = "tf46_refit_measure-0000000-xsuccess"
+
+[stage."xsuccess/refs".units]
+"u0" = { limit_s = 300, central_s = 150 }
+"u1" = { limit_s = 300, central_s = 150 }
+
+[chain."xshot_occurrence"]
+central_s = 5400
+
+[chain."xsuccess"]
+central_s = 8534

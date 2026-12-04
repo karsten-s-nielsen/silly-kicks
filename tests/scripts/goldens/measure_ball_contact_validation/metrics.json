@@ -1,0 +1,108 @@
+{
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "overall": {
+    "n_contacts": 1098,
+    "n_resolved": 992,
+    "n_events": 376,
+    "contact_rate_per_min": 54.9,
+    "unresolved_rate": 0.0965391621129326,
+    "signed_offset_s": {
+      "p10": -0.2799999999999869,
+      "p25": -0.07999999999994145,
+      "p50": -0.03999999999996362,
+      "p75": 0.0,
+      "p90": 0.19999999999998863
+    },
+    "agreement_vs_tolerance": {
+      "agree_within_0.2s": 0.773936170212766,
+      "agree_within_0.5s": 0.8617021276595744,
+      "agree_within_1.0s": 0.9202127659574468
+    },
+    "confidence_pct": {
+      "p10": 0.47732761169332977,
+      "p25": 0.6317366643171954,
+      "p50": 0.8229974190350108,
+      "p75": 0.9186814821529231,
+      "p90": 0.9591462890563469
+    },
+    "confidence_calibration": {
+      "low": {
+        "n": 5,
+        "event_match_rate": 0.2
+      },
+      "mid": {
+        "n": 263,
+        "event_match_rate": 0.2737642585551331
+      },
+      "high": {
+        "n": 724,
+        "event_match_rate": 0.42679558011049723
+      }
+    },
+    "velocity_change_ms_pct": {
+      "p10": 1.3050019581669428,
+      "p25": 3.00520241064478,
+      "p50": 7.0378678281020965,
+      "p75": 11.413215333196021,
+      "p90": 16.367852875623736
+    },
+    "match_tol_s_for_calibration": 0.5
+  },
+  "per_provider": {
+    "idsse": {
+      "n_contacts": 1098,
+      "n_resolved": 992,
+      "n_events": 376,
+      "contact_rate_per_min": 54.9,
+      "unresolved_rate": 0.0965391621129326,
+      "signed_offset_s": {
+        "p10": -0.2799999999999869,
+        "p25": -0.07999999999994145,
+        "p50": -0.03999999999996362,
+        "p75": 0.0,
+        "p90": 0.19999999999998863
+      },
+      "agreement_vs_tolerance": {
+        "agree_within_0.2s": 0.773936170212766,
+        "agree_within_0.5s": 0.8617021276595744,
+        "agree_within_1.0s": 0.9202127659574468
+      },
+      "confidence_pct": {
+        "p10": 0.47732761169332977,
+        "p25": 0.6317366643171954,
+        "p50": 0.8229974190350108,
+        "p75": 0.9186814821529231,
+        "p90": 0.9591462890563469
+      },
+      "confidence_calibration": {
+        "low": {
+          "n": 5,
+          "event_match_rate": 0.2
+        },
+        "mid": {
+          "n": 263,
+          "event_match_rate": 0.2737642585551331
+        },
+        "high": {
+          "n": 724,
+          "event_match_rate": 0.42679558011049723
+        }
+      },
+      "velocity_change_ms_pct": {
+        "p10": 1.3050019581669428,
+        "p25": 3.00520241064478,
+        "p50": 7.0378678281020965,
+        "p75": 11.413215333196021,
+        "p90": 16.367852875623736
+      },
+      "match_tol_s_for_calibration": 0.5
+    }
+  },
+  "corpus_bound": {
+    "n_matches": 1,
+    "providers": [
+      "idsse"
+    ]
+  }
+}

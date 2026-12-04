@@ -1,0 +1,26 @@
+{
+  "argv": [
+    "xshot_occurrence",
+    "--committed-dir",
+    "silly_kicks/tracking/_xshot_weights/default",
+    "--fresh-dir",
+    "{data}/fresh",
+    "--eval-rows",
+    "{data}/rows.parquet",
+    "--certification",
+    "public",
+    "--metrics-json",
+    "{out}/headtohead.json"
+  ],
+  "entry_point": "scripts.hf_jobs.headtohead",
+  "entry_point_sha256": "8985e6fb2776810ccf15fce4b6abfd486bdc32d4f0865a485d4ace70c41afcd6",
+  "files": {
+    "headtohead.json": "a261e9ab3c2d310a53da70c7c7a059cb5a0454f6a2a11fae13ddbc760939caf3"
+  },
+  "fixture": "headtohead",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

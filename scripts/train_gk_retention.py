@@ -2,9 +2,15 @@
 
 Structured like the house per-variant distribution trainers, but the label is retains() (NOT
 completion) and EVERY shipped variant is calibration-gated (ece<=0.10 AND |reliability_slope-1|<=0.25).
-GS(WC2022) 'default' + SkillCorner variant via the same GS-transfer-or-bundle decision. The __main__ owner-run (real
-pining/Databricks load, per-variant fit + gate, save under _retention_weights/) is NOT exercised in
-CI -- only the pure prepare/gate/CV helpers below are unit-tested.
+GS(WC2022) 'default' + SkillCorner variant, one provider per run (``--provider``, ``--variant``).
+
+An ADR-128 pipeline over the staged ``tracking_corpus`` (refit 4.144.0): the ``cohort`` stage
+builds each match's cohort from its SPADL actions and tracking frames (`scripts._retention_cohort`, the library
+calls that once filled the lakehouse marts this trainer read), and the single-unit ``fit`` stage prepares, cross-
+validates, gates and bundles. It reads no Databricks and no pining (the I1 gate).
+
+    python -m scripts.train_gk_retention --dataset tracking_corpus --provider gradientsports --variant default \
+        --run-all --out <dir>
 """
 
 from __future__ import annotations
@@ -12,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
 from silly_kicks._calibration_metrics import ece, reliability_slope
 from silly_kicks.xtgk._retention import GkRetentionModel
 from silly_kicks.xtgk._retention_features import extract_retention_features
@@ -66,103 +73,132 @@ def cross_val_oof(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray) -> np.ndar
     return oof
 
 
-# --- owner-run trainer (gold marts -> features -> calibrate -> fit -> bundle) ---------------------
-# NOT exercised in CI (needs Databricks read access). Marts-native (tracking-frames deprecated):
-# fct_action_values (geometry/type/result/possession) + fct_action_context (pressure + is_gk_distribution).
+# --- the pipeline (tracking_corpus -> per-match cohort -> features -> calibrate -> fit -> bundle) ------------------
 
 
-def main() -> int:
-    import argparse
-    import json
-    from pathlib import Path
+class RetentionGateFailedError(RuntimeError):
+    """The calibration gate failed: the trainer writes no bundle (its numbers are in ``only.metrics_FAILED.json``)."""
 
-    from _loader_databricks import load_retention_cohort  # type: ignore[import-not-found]
 
-    from scripts._driver import cohort_cache
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
 
-    ap = argparse.ArgumentParser(description="Train + bundle the GK retention (rho) model (marts-native).")
-    ap.add_argument("--provider", required=True)
-    ap.add_argument(
-        "--cohort-cache",
-        default=None,
-        help=(
-            "parquet path; fetch the cohort once and reuse it. Absent = fetch every run (today's "
-            "behaviour). Explicitly named because a mart re-materializes and a cached cohort has no "
-            "token this can verify -- so reuse must be the operator's decision, never automatic."
-        ),
+    return staged_source(ctx.data_root, ctx.params["dataset"], providers=[ctx.params["provider"]])[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _cohort_work(item, ctx) -> pd.DataFrame:
+    from scripts._retention_cohort import build_retention_cohort
+
+    return build_retention_cohort(item.actions, item.frames, provider=item.provider)
+
+
+def _cohort_reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    cohort = combine_frames(parts, ids=("game_id", "team_id", "player_id"))
+    if not len(cohort):
+        return cohort
+    # the loader's order over the whole cohort (each match's own order is kept by the stable sort)
+    return cohort.sort_values(["game_id", "period_id", "time_seconds", "action_id"], kind="stable").reset_index(
+        drop=True
     )
-    ap.add_argument("--variant", required=True, help="weights dir under _retention_weights/ (default|skillcorner)")
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="Train from a modified working tree. The run still records run_tree_dirty=true in "
-        "metrics.json -- the hatch permits a dev run, it never launders the fact.",
-    )
-    a = ap.parse_args()
 
-    # FIRST, before any corpus work. This trainer writes BUNDLED weights, and an artifact whose
-    # provenance is unknown is one nobody can reproduce or audit later. ADR-052 enrolled all five
-    # trainers at once, deliberately: a partial roll-out is how the same rule failed twice before.
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    run_prov = require_clean_tree(git_provenance(), allow_dirty=a.allow_dirty)
-
-    actions = cohort_cache(a.cohort_cache, build=lambda: load_retention_cohort(a.provider))
-    print(f"loaded {len(actions)} actions ({actions['game_id'].nunique()} matches) for {a.provider}")
-    X, y, groups = prepare_retention_training_data(actions)
-    print(f"\nCORPUS rows={len(X)} pos={int(y.sum())} ({y.mean():.3f}) n_games={len(np.unique(groups))}")
-    oof = cross_val_oof(X, y, groups)
-    ok, metrics = calibration_gate(y, oof)
-    from sklearn.metrics import roc_auc_score
-
-    auc = float(roc_auc_score(y, oof)) if len(np.unique(y)) > 1 else float("nan")
-    print(
-        f"OOF AUC={auc:.3f} ECE={metrics['ece']:.3f} "
-        f"slope={metrics['reliability_slope']:.2f} GATE={'PASS' if ok else 'FAIL'}"
-    )
-    if not ok:
-        print("CALIBRATION GATE FAILED -- not bundling (escalate: plain logistic under-calibrated).")
-        return 3
-    model = GkRetentionModel().fit(X, pd.Series(y))
-    model.shipped_variant = a.variant
-    model.provider_list = [a.provider]
-    wdir = Path(__file__).resolve().parent.parent / "silly_kicks" / "xtgk" / "_retention_weights" / a.variant
-    model.save(wdir)
-    (wdir / "metrics.json").write_text(
-        json.dumps(
-            {
-                "auc": auc,
-                **metrics,
-                "n_rows": len(X),
-                "n_games": len(np.unique(groups)),
-                "provider": a.provider,
-                # ADR-052: which code produced these weights.
-                "run_commit": run_prov["commit"],
-                "run_tree_dirty": run_prov["dirty"],
-                "run_tree_state": run_prov["tree_state"],
-            },
-            indent=2,
-        ),
-        encoding="utf-8",
-    )
-    (wdir / "MODEL_CARD.md").write_text(
-        f"# GK retention (rho) model -- variant `{a.variant}`\n\n"
+def _model_card(variant: str, provider: str, n_games: int, n_rows: int, auc: float, metrics: dict) -> str:
+    return (
+        f"# GK retention (rho) model -- variant `{variant}`\n\n"
         f"P(retain | GK distribution) for xT-GK v2 (ADR-036 SPart 3). Logistic, pure-numpy serve.\n\n"
-        f"- Provider: **{a.provider}** ({len(np.unique(groups))} matches, {len(X)} GK-distribution actions)\n"
+        f"- Provider: **{provider}** ({n_games} matches, {n_rows} GK-distribution actions)\n"
         f"- Label: `retains(window_seconds=10)` (truncated windows excluded)\n"
-        f"- Marts-native 8 features (geometry + `pressure_on_actor__bekkers_pi`); tracking-frames "
-        f"deprecated so the frames-only receiver-density feature is absent\n"
+        f"- Cohort from the staged tracking corpus (`scripts/_retention_cohort.py`): 8 features (geometry + "
+        f"`pressure_on_actor__bekkers_pi`) on the resolved GK-distribution geometry\n"
         f"- Out-of-fold (GroupKFold by match): **AUC {auc:.3f}**, **ECE {metrics['ece']:.3f}**, "
         f"reliability slope {metrics['reliability_slope']:.2f}\n"
-        f"- Calibration gate (ECE<=0.10 AND |slope-1|<=0.25): **PASS**\n",
-        encoding="utf-8",
+        f"- Calibration gate (ECE<=0.10 AND |slope-1|<=0.25): **PASS**\n"
     )
-    print(f"bundled -> {wdir}")
-    return 0
+
+
+def _fit_work(key, ctx):
+    import json
+    import tempfile
+    from pathlib import Path
+
+    from sklearn.metrics import roc_auc_score
+
+    p, prov = ctx.params, ctx.prov
+    X, y, groups = prepare_retention_training_data(ctx.upstream("cohort"))
+    n_games = len(np.unique(groups))
+    print(f"CORPUS rows={len(X)} pos={int(y.sum())} ({y.mean():.3f}) n_games={n_games}")
+    oof = cross_val_oof(X, y, groups)
+    ok, metrics = calibration_gate(y, oof)
+    auc = float(roc_auc_score(y, oof)) if len(np.unique(y)) > 1 else float("nan")
+    record = {
+        "auc": auc,
+        **metrics,
+        "n_rows": len(X),
+        "n_games": n_games,
+        "provider": p["provider"],
+        # ADR-052: which code produced these weights.
+        "run_commit": prov["commit"],
+        "run_tree_dirty": prov["dirty"],
+        "run_tree_state": prov.get("tree_state"),
+    }
+    print(f"OOF AUC={auc:.3f} ECE={metrics['ece']:.3f} slope={metrics['reliability_slope']:.2f} "
+          f"GATE={'PASS' if ok else 'FAIL'}")  # fmt: skip
+    if not ok:
+        ctx.store.write_bytes(
+            f"{ctx.generation('fit')}/only.metrics_FAILED.json", json.dumps(record, indent=2).encode("utf-8")
+        )
+        raise RetentionGateFailedError("CALIBRATION GATE FAILED -- not bundling (plain logistic under-calibrated)")
+    model = GkRetentionModel().fit(X, pd.Series(y))
+    model.shipped_variant = p["variant"]
+    model.provider_list = [p["provider"]]
+    with tempfile.TemporaryDirectory() as tmp:
+        model.save(Path(tmp))
+        files = {f.name: f.read_bytes() for f in sorted(Path(tmp).iterdir()) if f.is_file()}
+    files["metrics.json"] = json.dumps(record, indent=2).encode("utf-8")
+    files["MODEL_CARD.md"] = _model_card(p["variant"], p["provider"], n_games, len(X), auc, metrics).encode("utf-8")
+    return FileSet(files)
+
+
+_PARAMS = (
+    Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+    Param("provider", str, required=True, help="the one provider whose matches form the cohort"),
+    Param("variant", str, "default", help="the shipped variant (default|skillcorner)"),
+)
+
+PIPELINE = Pipeline(
+    name="gk_retention",
+    module="scripts.train_gk_retention",
+    params=_PARAMS,
+    stages=(
+        ItemStage(
+            name="cohort",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_cohort_work,
+            reduce=_cohort_reduce,
+            params=("provider",),
+            uses_dataset=True,
+        ),
+        Stage(
+            name="fit",
+            units=lambda ctx: ["only"],
+            work=_fit_work,
+            needs=("cohort",),
+            params=("provider", "variant"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="fit",
+)
 
 
 if __name__ == "__main__":
-    import sys
-
-    sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
-    raise SystemExit(main())
+    raise SystemExit(main(PIPELINE))

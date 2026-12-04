@@ -1,0 +1,26 @@
+{
+  "go": false,
+  "input_contract": {
+    "digest": "e6bcfca5b89eb614ba44a57e4be79254cc63d48aa753a92ce5b883ea281076ff",
+    "driver": "validate_trained_artifact_integrity",
+    "family": "xshot_occurrence",
+    "rel_tol": 0.05,
+    "version": 1
+  },
+  "machine": "aarch64",
+  "platform": "Linux-6.17.0-1014-nvidia-aarch64-with-glibc2.39",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "verdict": {
+    "base_rate_ok": false,
+    "calibration_ok": false,
+    "candidate": "public",
+    "enough_folds": true,
+    "family": "xshot_occurrence",
+    "lift_ok": false,
+    "positive_rate": 0.015406198352401573,
+    "pr_auc": 0.08194347661467687,
+    "reproduced": true
+  }
+}

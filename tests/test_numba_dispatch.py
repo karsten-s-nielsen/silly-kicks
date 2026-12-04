@@ -20,7 +20,7 @@ def _fresh_probe(monkeypatch):
 
 
 def test_families_are_the_census():
-    assert nd.FAMILIES == ("GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK")
+    assert nd.FAMILIES == ("GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK", "ELASTIC_SYNC")
 
 
 def test_numba_installed_means_numba():

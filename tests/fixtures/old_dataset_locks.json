@@ -1,0 +1,38 @@
+{
+ "26a2c33b": [
+  "karstenskyt/hf-refit-tc3",
+  "karstenskyt/hf-refit-xcross-probe",
+  "karstenskyt/hf-refit-xshot187",
+  "silly-kicks/hf-refit-sb360",
+  "silly-kicks/hf-refit-xshot115",
+  "silly-kicks/hf-refit-xshot17",
+  "statsbomb/open-data"
+ ],
+ "3ec4b79a": [
+  "karstenskyt/hf-refit-tc3",
+  "karstenskyt/hf-refit-xcross-probe",
+  "karstenskyt/hf-refit-xshot187",
+  "silly-kicks/hf-refit-sb360",
+  "silly-kicks/hf-refit-xshot115",
+  "silly-kicks/hf-refit-xshot17",
+  "statsbomb/open-data"
+ ],
+ "8d96d36c": [
+  "karstenskyt/hf-refit-tc3-26a2c33",
+  "karstenskyt/hf-refit-xcross-probe-26a2c33",
+  "karstenskyt/hf-refit-xshot187-26a2c33",
+  "silly-kicks/hf-refit-sb360",
+  "silly-kicks/hf-refit-xshot115",
+  "silly-kicks/hf-refit-xshot17",
+  "statsbomb/open-data"
+ ],
+ "d6bb375b": [
+  "karstenskyt/hf-refit-tc3-8d96d36",
+  "karstenskyt/hf-refit-xcross-probe-8d96d36",
+  "karstenskyt/hf-refit-xshot187-8d96d36",
+  "silly-kicks/hf-refit-sb360",
+  "silly-kicks/hf-refit-xshot115",
+  "silly-kicks/hf-refit-xshot17",
+  "statsbomb/open-data"
+ ]
+}

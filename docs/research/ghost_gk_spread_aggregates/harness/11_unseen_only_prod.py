@@ -6,7 +6,7 @@ from __future__ import annotations
 import pathlib, sys, warnings
 import numpy as np
 
-REPO = pathlib.Path("/home/karsten/Development/silly-kicks")
+REPO = pathlib.Path("<repo>")
 sys.path.insert(0, str(REPO))
 D = pathlib.Path(__file__).resolve().parent
 OUT = D / "out"

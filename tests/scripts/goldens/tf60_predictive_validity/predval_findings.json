@@ -1,0 +1,727 @@
+{
+  "n_turnovers": 120,
+  "n_games": 2,
+  "by_provider_counts": {
+    "gradientsports": 120
+  },
+  "counter_danger_summary": {
+    "max_xt_mean": 0.34959,
+    "shot_rate": 0.3333
+  },
+  "ALL": {
+    "label": "all-179",
+    "n_turnovers": 120,
+    "n_games": 2,
+    "rd_outfield_deter_threat__spearman": {
+      "n": 120,
+      "spearman_rho": 0.8847,
+      "spearman_p": 6.367363571094767e-41,
+      "ols_arm_coef": 348.427914,
+      "ols_arm_t": 12.925,
+      "valid_direction (rho>0 & p<0.05)": true
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.685588,
+      "se": 0.061813,
+      "att_over_se": -11.091,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.012
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.847528,
+      "se": 0.042493,
+      "att_over_se": -19.945,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.004
+    },
+    "rd_outfield_deter_threat__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        -531.15473,
+        -0.59
+      ],
+      "b_turnoverx_to_counter": [
+        -0.001918,
+        -0.69
+      ],
+      "total_effect": 349.446517,
+      "NDE_direct": [
+        348.427914,
+        12.93
+      ],
+      "NIE_indirect": 1.018604,
+      "NIE_sobel_z": 0.45,
+      "prop_mediated": 0.003
+    },
+    "rd_gk_deter_threat__spearman": {
+      "n": 120,
+      "spearman_rho": -0.0363,
+      "spearman_p": 0.6938551555827893,
+      "ols_arm_coef": -54.518784,
+      "ols_arm_t": -0.428,
+      "valid_direction (rho>0 & p<0.05)": false
+    },
+    "rd_gk_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_threat__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_threat__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_threat__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.074681,
+      "se": 0.105613,
+      "att_over_se": 0.707,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.02
+    },
+    "rd_gk_deter_threat__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        977.45581,
+        0.36
+      ],
+      "b_turnoverx_to_counter": [
+        -0.003845,
+        -0.88
+      ],
+      "total_effect": -58.277459,
+      "NDE_direct": [
+        -54.518784,
+        -0.43
+      ],
+      "NIE_indirect": -3.758674,
+      "NIE_sobel_z": -0.33,
+      "prop_mediated": 0.064
+    },
+    "rd_outfield_deter_space__spearman": {
+      "n": 120,
+      "spearman_rho": 0.8847,
+      "spearman_p": 6.367363571094767e-41,
+      "ols_arm_coef": 696.855827,
+      "ols_arm_t": 12.925,
+      "valid_direction (rho>0 & p<0.05)": true
+    },
+    "rd_outfield_deter_space__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_space__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_space__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.685588,
+      "se": 0.061813,
+      "att_over_se": -11.091,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.012
+    },
+    "rd_outfield_deter_space__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.847528,
+      "se": 0.042493,
+      "att_over_se": -19.945,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.004
+    },
+    "rd_outfield_deter_space__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        -1062.30947,
+        -0.59
+      ],
+      "b_turnoverx_to_counter": [
+        -0.001918,
+        -0.69
+      ],
+      "total_effect": 698.893035,
+      "NDE_direct": [
+        696.855827,
+        12.93
+      ],
+      "NIE_indirect": 2.037208,
+      "NIE_sobel_z": 0.45,
+      "prop_mediated": 0.003
+    },
+    "rd_gk_deter_space__spearman": {
+      "n": 120,
+      "spearman_rho": -0.0363,
+      "spearman_p": 0.6938551555827893,
+      "ols_arm_coef": -109.037568,
+      "ols_arm_t": -0.428,
+      "valid_direction (rho>0 & p<0.05)": false
+    },
+    "rd_gk_deter_space__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_space__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_space__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_space__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.074681,
+      "se": 0.105613,
+      "att_over_se": 0.707,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.02
+    },
+    "rd_gk_deter_space__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        1954.91162,
+        0.36
+      ],
+      "b_turnoverx_to_counter": [
+        -0.003845,
+        -0.88
+      ],
+      "total_effect": -116.554917,
+      "NDE_direct": [
+        -109.037568,
+        -0.43
+      ],
+      "NIE_indirect": -7.517349,
+      "NIE_sobel_z": -0.33,
+      "prop_mediated": 0.064
+    }
+  },
+  "full_tracking_only (sportec/idsse)": {
+    "label": "full-tracking",
+    "n_turnovers": 0,
+    "n_games": 0,
+    "rd_outfield_deter_threat__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__mediation": {
+      "n": 0,
+      "note": "too-few"
+    },
+    "rd_gk_deter_threat__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__mediation": {
+      "n": 0,
+      "note": "too-few"
+    },
+    "rd_outfield_deter_space__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__mediation": {
+      "n": 0,
+      "note": "too-few"
+    },
+    "rd_gk_deter_space__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__mediation": {
+      "n": 0,
+      "note": "too-few"
+    }
+  },
+  "gradientsports_only": {
+    "label": "GS",
+    "n_turnovers": 120,
+    "n_games": 2,
+    "rd_outfield_deter_threat__spearman": {
+      "n": 120,
+      "spearman_rho": 0.8847,
+      "spearman_p": 6.367363571094767e-41,
+      "ols_arm_coef": 348.427914,
+      "ols_arm_t": 12.925,
+      "valid_direction (rho>0 & p<0.05)": true
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.685588,
+      "se": 0.061813,
+      "att_over_se": -11.091,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.012
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.847528,
+      "se": 0.042493,
+      "att_over_se": -19.945,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.004
+    },
+    "rd_outfield_deter_threat__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        -531.15473,
+        -0.59
+      ],
+      "b_turnoverx_to_counter": [
+        -0.001918,
+        -0.69
+      ],
+      "total_effect": 349.446517,
+      "NDE_direct": [
+        348.427914,
+        12.93
+      ],
+      "NIE_indirect": 1.018604,
+      "NIE_sobel_z": 0.45,
+      "prop_mediated": 0.003
+    },
+    "rd_gk_deter_threat__spearman": {
+      "n": 120,
+      "spearman_rho": -0.0363,
+      "spearman_p": 0.6938551555827893,
+      "ols_arm_coef": -54.518784,
+      "ols_arm_t": -0.428,
+      "valid_direction (rho>0 & p<0.05)": false
+    },
+    "rd_gk_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_threat__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_threat__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_threat__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.074681,
+      "se": 0.105613,
+      "att_over_se": 0.707,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.02
+    },
+    "rd_gk_deter_threat__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        977.45581,
+        0.36
+      ],
+      "b_turnoverx_to_counter": [
+        -0.003845,
+        -0.88
+      ],
+      "total_effect": -58.277459,
+      "NDE_direct": [
+        -54.518784,
+        -0.43
+      ],
+      "NIE_indirect": -3.758674,
+      "NIE_sobel_z": -0.33,
+      "prop_mediated": 0.064
+    },
+    "rd_outfield_deter_space__spearman": {
+      "n": 120,
+      "spearman_rho": 0.8847,
+      "spearman_p": 6.367363571094767e-41,
+      "ols_arm_coef": 696.855827,
+      "ols_arm_t": 12.925,
+      "valid_direction (rho>0 & p<0.05)": true
+    },
+    "rd_outfield_deter_space__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_space__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.70178,
+      "se": 0.060933,
+      "att_over_se": -11.517,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.044
+    },
+    "rd_outfield_deter_space__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.685588,
+      "se": 0.061813,
+      "att_over_se": -11.091,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.012
+    },
+    "rd_outfield_deter_space__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 60,
+      "att": -0.847528,
+      "se": 0.042493,
+      "att_over_se": -19.945,
+      "valid_ATT<0_sig": true,
+      "max_abs_smd_post": 0.004
+    },
+    "rd_outfield_deter_space__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        -1062.30947,
+        -0.59
+      ],
+      "b_turnoverx_to_counter": [
+        -0.001918,
+        -0.69
+      ],
+      "total_effect": 698.893035,
+      "NDE_direct": [
+        696.855827,
+        12.93
+      ],
+      "NIE_indirect": 2.037208,
+      "NIE_sobel_z": 0.45,
+      "prop_mediated": 0.003
+    },
+    "rd_gk_deter_space__spearman": {
+      "n": 120,
+      "spearman_rho": -0.0363,
+      "spearman_p": 0.6938551555827893,
+      "ols_arm_coef": -109.037568,
+      "ols_arm_t": -0.428,
+      "valid_direction (rho>0 & p<0.05)": false
+    },
+    "rd_gk_deter_space__ATT_ctrl_turnoverx": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_space__ATT_ctrl_commitment": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_space__ATT_ctrl_both": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.075384,
+      "se": 0.108989,
+      "att_over_se": 0.692,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.057
+    },
+    "rd_gk_deter_space__ATT_ctrl_none": {
+      "n": 120,
+      "n_treated": 52,
+      "att": 0.074681,
+      "se": 0.105613,
+      "att_over_se": 0.707,
+      "valid_ATT<0_sig": false,
+      "max_abs_smd_post": 0.02
+    },
+    "rd_gk_deter_space__mediation": {
+      "n": 120,
+      "a_arm_to_turnoverx": [
+        1954.91162,
+        0.36
+      ],
+      "b_turnoverx_to_counter": [
+        -0.003845,
+        -0.88
+      ],
+      "total_effect": -116.554917,
+      "NDE_direct": [
+        -109.037568,
+        -0.43
+      ],
+      "NIE_indirect": -7.517349,
+      "NIE_sobel_z": -0.33,
+      "prop_mediated": 0.064
+    }
+  },
+  "skillcorner_only": {
+    "label": "SC",
+    "n_turnovers": 0,
+    "n_games": 0,
+    "rd_outfield_deter_threat__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_threat__mediation": {
+      "n": 0,
+      "note": "too-few"
+    },
+    "rd_gk_deter_threat__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_threat__mediation": {
+      "n": 0,
+      "note": "too-few"
+    },
+    "rd_outfield_deter_space__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_outfield_deter_space__mediation": {
+      "n": 0,
+      "note": "too-few"
+    },
+    "rd_gk_deter_space__spearman": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_turnoverx": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_commitment": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_both": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__ATT_ctrl_none": {
+      "n": 0,
+      "note": "too-few/degenerate"
+    },
+    "rd_gk_deter_space__mediation": {
+      "n": 0,
+      "note": "too-few"
+    }
+  }
+}

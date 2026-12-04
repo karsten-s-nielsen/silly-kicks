@@ -22,6 +22,7 @@ from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
+from silly_kicks.spadl.schema import is_order_only, is_time_unmeasured
 from silly_kicks.tracking._provider_visibility import dead_ball_observed
 from silly_kicks.tracking.utils import remap_links, resolve_link_positions
 
@@ -225,6 +226,10 @@ def possession_windows_from_actions(
 ) -> pd.DataFrame:
     """Possession windows from event data: one window per possession, ending at the event that ends it.
 
+    A window does not start or end at an ``"order_only"`` row (a time that keeps the row order only): it takes the
+    time of the possession's next or previous other row, and a possession of such rows only opens no window (ADR-135,
+    action-time repair spec r15 section 4.13).
+
     Examples
     --------
     Possession-scoped windows from SPADL actions + frames (needs a real match)::
@@ -270,7 +275,7 @@ def possession_windows_from_actions(
                 key = _frame_key(ctx.at[pos, "game_id"], ctx.at[pos, "period_id"], fid)
                 if key in time_of:
                     times[pos] = time_of[key]
-    ctx = ctx.assign(_t=times)
+    ctx = ctx.assign(_t=times, _oo=is_order_only(ctx))
 
     bounds = _period_bounds(frames).itertuples(index=False)
     period_end = {_period_key(b.game_id, b.period_id): _f(b.end) for b in bounds}
@@ -281,15 +286,18 @@ def possession_windows_from_actions(
     # alone, which would merge possession k of every game. Rows keep ctx's chronological order within each group; each
     # value is read per COLUMN (an `iloc` row of a mixed-dtype frame upcasts an int game_id to float).
     for _key, grp in ctx.groupby(["game_id", "possession_id"], sort=False, observed=True):
+        timed = grp.loc[~grp["_oo"].to_numpy(dtype=bool)]
+        if timed.empty:
+            continue  # a possession of "order_only" rows only opens no window
         summary.append(
             {
                 "game_id": grp["game_id"].iloc[0],
                 "period_id": _i(grp["period_id"].iloc[0]),
                 "att_team": grp["team_id"].iloc[0],
-                "start": _f(grp["_t"].iloc[0]),
+                "start": _f(timed["_t"].iloc[0]),
                 "first_type": types[_i(grp["type_id"].iloc[0])],
-                "last_type": types[_i(grp["type_id"].iloc[-1])],
-                "last_t": _f(grp["_t"].iloc[-1]),
+                "last_type": types[_i(timed["type_id"].iloc[-1])],
+                "last_t": _f(timed["_t"].iloc[-1]),
             }
         )
     summary.sort(key=lambda s: (*_period_key(s["game_id"], s["period_id"]), s["start"]))
@@ -487,6 +495,12 @@ def _ball_state_intervals(frames: pd.DataFrame, max_stoppage_s: float) -> dict[t
 
 
 def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> dict[tuple[object, object], np.ndarray]:
+    """Dead-ball intervals from the actions: a restart's from the previous row; a goal's to the next row.
+
+    No ``"order_only"`` row is an interval end: a restart interval runs from the previous other row to the restart, or,
+    for an ``"order_only"`` restart, to the next other row; a goal at a row with an unmeasured time opens no interval
+    (ADR-135, spec r15 section 4.13). A goal is the library rule (``goal_mask`` / ``owngoal_mask``).
+    """
     types = spadlconfig.actiontypes
     out: dict[tuple[object, object], np.ndarray] = {}
     from silly_kicks.spadl.base import sort_actions_chronologically
@@ -498,16 +512,35 @@ def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> dict[tuple
         t = grp["time_seconds"].to_numpy(dtype=np.float64)
         name = [types[_i(x)] for x in grp["type_id"]]
         scored = (goal_mask(grp) | owngoal_mask(grp)).to_numpy(dtype=bool)
+        oo = is_order_only(grp)
+        unmeasured = is_time_unmeasured(grp)
+        prev_other, next_other = _neighbour_other_rows(oo)  # -1 where none; i - 1 / i + 1 on a table with no oo row
         raw: list[tuple[float, float]] = []
         for i in range(len(grp)):
-            if name[i] in RESTART_TYPES and i > 0:
-                raw.append((float(t[i - 1]), float(t[i])))
-            if scored[i] and i + 1 < len(grp):
-                raw.append((float(t[i]), float(t[i + 1])))
+            if name[i] in RESTART_TYPES and prev_other[i] >= 0:
+                end_row = i if not oo[i] else next_other[i]
+                if end_row >= 0:
+                    raw.append((float(t[prev_other[i]]), float(t[end_row])))
+            if scored[i] and not unmeasured[i] and next_other[i] >= 0:
+                raw.append((float(t[i]), float(t[next_other[i]])))
         kept = _runs_longer_than(raw, max_stoppage_s)
         if len(kept):
             out[(game, period)] = kept
     return out
+
+
+def _neighbour_other_rows(order_only: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Per row, the position of the previous and of the next row that is not ``"order_only"`` (-1 where none)."""
+    n = len(order_only)
+    other = np.flatnonzero(~order_only)
+    pos = np.arange(n)
+    if len(other) == 0:
+        return np.full(n, -1), np.full(n, -1)
+    before = np.searchsorted(other, pos, side="left")
+    after = np.searchsorted(other, pos, side="right")
+    prev_other = np.where(before > 0, other[np.maximum(before - 1, 0)], -1)
+    next_other = np.where(after < len(other), other[np.minimum(after, len(other) - 1)], -1)
+    return prev_other, next_other
 
 
 def _evidence(source, intervals) -> StoppageEvidence:

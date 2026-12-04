@@ -31,6 +31,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts._corpus_visibility import validate_corpus_visibility
+from scripts._detection_off import DETECTION_OFF_PARAM, detection_report, parse_detection_off
 from scripts._stages import ItemStage, Param, Pipeline, Stage, int_key, main
 
 
@@ -283,6 +284,8 @@ _PARAMS = (
     # Every staged flat dataset carries _actions/; this keys the extraction token exactly as the legacy
     # `bool(actions_by_game)` did.
     Param("with_actions", _to_bool, True),
+    # refit 4.144.0: the control fit reads these providers as fully observed (no detected-keeper filter).
+    DETECTION_OFF_PARAM,
 )
 
 
@@ -358,7 +361,10 @@ def _validate_work(key, ctx) -> dict:
     provider_by_path = {root / r.files[0]: r.source_provider for r in refs if r.source_provider != "unknown"}
     if provider_by_path:
         validate_corpus_providers(sorted(set(provider_by_path.values())))
-        validate_corpus_visibility(provider_by_path)
+        # refit 4.144.0: a provider the fit reads as fully observed (the control) is not checked, as on main
+        validate_corpus_visibility(
+            provider_by_path, detection_off=parse_detection_off(ctx.params["detection_off"], model="ghost_gk")
+        )
     required = {
         "game_id",
         "period_id",
@@ -388,9 +394,8 @@ def _validate_files(ctx) -> list[str]:
     from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS
 
     refs = _refs(ctx)
-    files = {
-        r.files[0] for r in refs if r.source_provider != "unknown" and r.source_provider in _DETECTION_AWARE_PROVIDERS
-    }
+    checked = _DETECTION_AWARE_PROVIDERS - parse_detection_off(ctx.params["detection_off"], model="ghost_gk")
+    files = {r.files[0] for r in refs if r.source_provider != "unknown" and r.source_provider in checked}
     if refs:
         files.add(refs[0].files[0])
     return sorted(files | {"home_teams.json"})
@@ -410,6 +415,37 @@ def _extract_load(ref, ctx):
 #: at the start of every unit, so a unit that contributes nothing reports explicit 0s, never a stale sum.
 _UNIT_BIAS: dict[str, float] = {}
 
+#: The per-unit detection counters (refit 4.144.0; `scripts._detection_off.detection_counters`): the keeper
+#: rows before and after the detected-row filter per provider, and the games with 0 detected rows. Reset per unit.
+_UNIT_DETECTION: dict[str, dict] = {}
+
+
+def _filter_detected_keepers(feats, labs, meta, *, provider: str, detection_off: frozenset[str], unit: str):
+    """The detected-row filter of one game: the training rows whose keeper was detected (spec 5.10).
+
+    A provider in ``detection_off`` is read as fully observed (the control fit: every row kept, as on ``main``);
+    otherwise :func:`keeper_detection_mask` decides (SkillCorner's rule of ``main``; Gradient Sports' since this
+    cycle; a fully-observed provider keeps every row). The counts go to :data:`_UNIT_DETECTION`; a game with 0
+    detected rows is reported with its count, never skipped silently. Returns the filtered ``(feats, labs, meta)``.
+    """
+    from scripts._detection_off import detection_counters
+    from scripts._driver import _merge_counters
+    from silly_kicks.tracking._ghost_gk import keeper_detection_mask
+
+    if provider in detection_off:  # validated: only a provider the model can switch (Gradient Sports)
+        keep = np.ones(len(meta), dtype=bool)
+    else:
+        keep = keeper_detection_mask(meta["gk_visibility"], provider=provider)
+    counts = detection_counters(provider, keep, unit=unit)
+    _merge_counters(_UNIT_DETECTION, counts, unit)
+    if counts["zero_detected_units"]:
+        print(f"  ZERO-DETECTED {unit}: 0 of {len(keep)} keeper rows detected (reported; nothing to fit)")
+    return (
+        feats[keep].reset_index(drop=True),
+        labs[keep].reset_index(drop=True),
+        meta[keep].reset_index(drop=True),
+    )
+
 
 def _extract_work(item, ctx):
     """The legacy per-game ``_work`` for every game in the unit's file (sorted), packs concatenated.
@@ -419,7 +455,7 @@ def _extract_work(item, ctx):
     with NO mapped game is an exclusion, so the skip is reported in the stage summary."""
     from scripts._item_outcome import ItemExcluded
     from silly_kicks.tracking import prepare_ghost_gk_training_data
-    from silly_kicks.tracking._ghost_gk import GHOST_GK_FEATURE_NAMES, keeper_detection_mask
+    from silly_kicks.tracking._ghost_gk import GHOST_GK_FEATURE_NAMES
 
     _assert_no_column_collision(GHOST_GK_FEATURE_NAMES)
     _ref, file_frames, actions = item
@@ -431,6 +467,9 @@ def _extract_work(item, ctx):
     prov = str(file_frames["source_provider"].iloc[0]) if "source_provider" in file_frames.columns else "unknown"
     _UNIT_BIAS.clear()
     _UNIT_BIAS.update(dict.fromkeys(_BIAS_COUNTERS, 0.0))
+    _UNIT_DETECTION.clear()
+    _UNIT_DETECTION.update({"detection_rows_before": {}, "detection_rows_after": {}, "zero_detected_units": {}})
+    detection_off = parse_detection_off(p["detection_off"], model="ghost_gk")
     totals = _UNIT_BIAS
     packs = []
     game_ids = sorted(file_frames["game_id"].unique())
@@ -477,12 +516,10 @@ def _extract_work(item, ctx):
                     "bias_b2k_undetected_n": int((~np.isnan(_b2k[~_vm])).sum()),
                 }.items():
                     totals[k] += v
-        keep = keeper_detection_mask(meta["gk_visibility"], provider=prov)
-        feats = feats[keep].reset_index(drop=True)
-        labs = labs[keep].reset_index(drop=True)
-        meta = meta[keep].reset_index(drop=True)
+        feats, labs, meta = _filter_detected_keepers(
+            feats, labs, meta, provider=prov, detection_off=detection_off, unit=f"{prov}/{game_id}"
+        )
         if not len(feats):
-            print(f"  SKIP {prov}/{game_id}: no detected-keeper frames")
             continue
         packs.append(_pack(feats, labs, game_id=game_id, provider=prov, keepers=meta["gk_player_id"].astype(str)))
     return pd.concat(packs, ignore_index=True) if packs else None
@@ -625,7 +662,12 @@ def _fit_work(key, ctx):
         feature_set=p["feature_set"],
         grid_spec=grid_spec_from_args(p["grid_x_max"]),
     )
-    final_model.fit(features, labels, carrier_params=cp)
+    final_model.fit(
+        features,
+        labels,
+        carrier_params=cp,
+        detection_off=parse_detection_off(p["detection_off"], model="ghost_gk"),  # the recipe
+    )
     _par_n = min(20000, len(features))
     _par_idx = np.random.default_rng(0).choice(len(features), _par_n, replace=False)
     _par_Xv = features.iloc[_par_idx][features.columns].values
@@ -804,6 +846,9 @@ def _assemble_work(key, ctx):
     # spec 4.3 rev 5: the selection-bias limitation from the CORPUS-scoped counters (summed over every
     # extract unit in sorted key order), so a resumed extraction still reports the whole corpus.
     bias, bias_unrecorded = item_counters(ctx, "extract")
+    # refit 4.144.0: the fit's detection record -- its set, the rows before / after the keeper filter and
+    # the detected share per provider, the games with 0 detected rows -- for the metrics and the model card.
+    metrics["detection"] = detection_report(bias, parse_detection_off(p["detection_off"], model="ghost_gk"))
     if bias.get("bias_depth_detected_n") and bias.get("bias_depth_undetected_n"):
         metrics["detection_selection_bias"] = {
             "keeper_depth_detected_mean": _mean_from_counters(
@@ -851,6 +896,7 @@ PIPELINE = Pipeline(
             reduce=lambda r, ctx: r["only"],
             uses_dataset=True,
             dataset_files=_validate_files,
+            params=("detection_off",),  # refit 4.144.0: what the pre-flight checks depends on the switch
             # Upstream of `extract`: without its own cross-commit version its commit-keyed token would
             # fork the extract generation on every commit (decision P9).
             cross_commit_version="ghost-gk-validate-1",
@@ -861,7 +907,8 @@ PIPELINE = Pipeline(
             key=lambda ref: ref.stem,  # one game per staged flat file; the dataset identity keys `home`
             load=_extract_load,
             work=_extract_work,
-            counters=lambda _item, _frame: dict(_UNIT_BIAS),
+            counters=lambda _item, _frame: {**_UNIT_BIAS, **_UNIT_DETECTION},
+            params=("detection_off",),
             needs=("validate",),
             declare=_extraction_declare,
             cross_commit_version="ghost-gk-extract-1",
@@ -890,7 +937,7 @@ PIPELINE = Pipeline(
             needs=("cache",),
             reduce=lambda r, ctx: r["only"],
             declare=_model_declare,
-            params=("training_platform",),
+            params=("training_platform", "detection_off"),
         ),
         Stage(
             name="importance",
@@ -910,7 +957,7 @@ PIPELINE = Pipeline(
             needs=("extract", "cache", "cv", "fit", "importance"),
             reduce=lambda r, ctx: r["only"],
             declare=_model_declare,
-            params=("variant", "subsample_fps", "training_platform"),
+            params=("variant", "subsample_fps", "training_platform", "detection_off"),
         ),
     ),
     output="assemble",

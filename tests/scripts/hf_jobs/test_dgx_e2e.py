@@ -80,7 +80,7 @@ def test_a_failing_stage_blocks(tmp_path):
 
 def test_a_visibility_gated_instance_must_ship_the_committed_candidate(tmp_path):
     """ADR-123 Amendment B: an exit-0 run that ships a different candidate than the committed bundle BLOCKS."""
-    inst = _instance("xshot_occurrence", "default", "scripts.train_xshot_occurrence", ("--dataset", "xshot17"))
+    inst = _instance("xshot_occurrence", "default", "scripts.train_xshot_occurrence", ("--dataset", "xshot187"))
     out = tmp_path / "o"
 
     def fake(cmd):

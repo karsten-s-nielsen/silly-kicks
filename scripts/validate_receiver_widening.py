@@ -1,16 +1,16 @@
 """Receiver 30 -> 327 widening gate -- PRE-REGISTERED (combined-cycle-completion spec section 7).
 
-Run at C1 on a clean tree:
-    python scripts/validate_receiver_widening.py --rows <candidate_rows.parquet> --out <dir>
-Step 1 identifies the committed model's 30 training matches (the first 30 of the statsbomb manifest,
-verified by refit reproduction, with a negative control). Step 2 compares a fresh per-fold refit on the
-327 rows against the committed model on identical held-out passes. The output carries provenance and
-aggregate numbers only -- never a match id (statsbomb is manifest-private, ADR-062).
+An ADR-128 pipeline (refit 4.144.0, the HF move). It reads no dataset: its one input is the candidate rows
+table of the receiver trainer's run, declared as the job's ONE campaign input:
+    python -m scripts.validate_receiver_widening --run-all --out <dir>
+Step 1 identifies the committed model's 30 training matches (the first 30 of the statsbomb manifest, as the
+committed pin ``scripts/hf_jobs/receiver_first30.json`` holds them; verified by refit reproduction, with a
+negative control). Step 2 compares a fresh per-fold refit on the 327 rows against the committed model on
+identical held-out passes. The output carries provenance and aggregate numbers only -- never a match id.
 """
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -20,11 +20,16 @@ import pandas as pd
 from sklearn.model_selection import GroupKFold
 
 from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, Pipeline, Stage, main
 from scripts.train_receiver_model import _feature_names, _namespace_game_ids, cv_top1
 from silly_kicks.tracking._receiver import ReceiverModel
 
 FEATURE_SET = "public"
 _COMMITTED = Path(__file__).resolve().parents[1] / "silly_kicks" / "tracking" / "_receiver_weights" / "default"
+#: The committed model's 30 candidate training matches (owner ruling 2026-11-22): the first 30 ids of the pining
+#: StatsBomb manifest in manifest order, read once on the DGX. HF has no pining, and the manifest order is not the
+#: sorted id order, so the list is pinned; Step 1 verifies it by refit reproduction.
+_FIRST30 = Path(__file__).resolve().parent / "hf_jobs" / "receiver_first30.json"
 ID_TOP1, ID_TOP1_TOL, ID_PARAM_RTOL = 0.5097663185813329, 0.005, 1e-2
 #: D8 (owner-approved 2026-10-02): the trainer's own Q3 data-earns-inclusion rule (pooling_gate: pooled >=
 #: primary) AND a non-inferiority bound that stops a noisy pass. MARGIN = 1 percentage point of top-1: below
@@ -135,18 +140,19 @@ def _committed_model() -> ReceiverModel:
 
 
 def _statsbomb_first30() -> list[str]:
-    """The first 30 ids of the statsbomb manifest (owner token). Read in-process, never written out."""
-    from scripts._loader_pining import _base_url, _list_matches, _resolve_token
+    """The first 30 ids of the statsbomb manifest, from the committed pin (`_FIRST30`). Never written out."""
+    ids = [str(i) for i in json.loads(_FIRST30.read_text(encoding="utf-8"))["statsbomb"]]
+    if len(ids) != 30 or len(set(ids)) != 30:
+        raise ValueError(f"{_FIRST30.name}: expected 30 distinct ids, found {len(ids)} ({len(set(ids))} distinct)")
+    return ids
 
-    return [str(m["id"]) for m in _list_matches("statsbomb", _resolve_token(None), _base_url())[:30]]
 
-
-def run(rows_path: Path, out: Path, *, prov: dict, n_boot: int = 2000, n_controls: int = 20) -> dict:
-    """The gate over an already-checked provenance (``main`` refuses a dirty tree before calling this)."""
+def gate_report(rows_path: Path, *, prov: dict, n_boot: int = 2000, n_controls: int = 20) -> dict:
+    """The gate's report over an already-checked provenance (the uniform CLI refuses a dirty tree first)."""
     rows = _namespace_game_ids(read_parquet_file(rows_path), "statsbomb")
     committed = _committed_model()
     ident, exclude = identify(rows, _statsbomb_first30(), committed, n_controls=n_controls)
-    result = {
+    return {
         "identification": ident,
         "gate": gate(rows, committed, exclude, n_boot=n_boot),
         "inputs_sha256": {
@@ -158,25 +164,55 @@ def run(rows_path: Path, out: Path, *, prov: dict, n_boot: int = 2000, n_control
         "run_tree_dirty": prov["dirty"],
         "run_tree_state": prov.get("tree_state"),
     }
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "receiver_gate.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    return result
 
 
-def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--rows", type=Path, required=True)
-    ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args(argv)
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    # FIRST, in main() itself: the provenance entry-point gate (test_provenance_wiring) requires this call
-    # here, not behind a helper (B r4 CCC-PLAN-29).
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    print(json.dumps(run(args.rows, args.out, prov=prov), indent=2))
+def _rows_table() -> Path:
+    """A local copy of the job's ONE declared campaign input: the candidate rows table of the receiver trainer's
+    run, read whole with its sha256 checked."""
+    from scripts._driver_sources import declared_campaign_inputs, read_campaign_artifact
+
+    declared = declared_campaign_inputs()
+    if len(declared) != 1:
+        raise ValueError(
+            f"the job must declare exactly ONE campaign input, the candidate rows table; it declares {len(declared)}"
+        )
+    (d,) = declared
+    return read_campaign_artifact(d["run_key"], d["path"], sha256=d["sha256"])
+
+
+def _gate_unit(key, ctx) -> FileSet:
+    result = gate_report(_rows_table(), prov=ctx.prov)
+    return FileSet({"receiver_gate.json": (json.dumps(result, indent=2) + "\n").encode("utf-8")})
+
+
+def _declare(params) -> dict:
+    """What the report depends on beyond the declared rows table (which joins every token): the pinned match list
+    and the committed model."""
+    return {
+        "first30_sha256": hashlib.sha256(_FIRST30.read_bytes().replace(b"\r\n", b"\n")).hexdigest(),
+        "committed_model_sha256": hashlib.sha256((_COMMITTED / "model.json").read_bytes()).hexdigest(),
+    }
+
+
+PIPELINE = Pipeline(
+    name="validate_receiver_widening",
+    module="scripts.validate_receiver_widening",
+    params=(),
+    stages=(
+        Stage(
+            name="gate",
+            units=lambda ctx: ["only"],
+            work=_gate_unit,
+            declare=_declare,
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="gate",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

@@ -18,6 +18,10 @@ constants (a test may, being outside ``silly_kicks/``) and CI fails on any diver
 cannot drift. ``match_outcome``'s metric names are the keys of that package's ``dict`` metric constant;
 its ``column_types`` mirrors the package's typed full-columns dict.
 
+Per-action and per-frame columns -- every ``add_*`` / ``compute_*`` enricher's value, provenance or count column, such
+as ``xshot_occurrence_n_masked_positions`` -- are NOT families here: they are registered in ``feature_glossary`` (one
+registry per scope; ADR-098 amendment 2026-11-22).
+
 ``xsuccess`` is deliberately ABSENT: it is a VAEP rating method (TF-61) that adds ``xsuccess`` /
 ``vaep_adjusted_value`` onto ``fct_action_values`` and emits no mart column-set constant. Its exclusion
 is asserted-intentional in ``tests/test_metric_contracts.py`` (a ``*_METRIC_COLUMNS`` appearing on it
@@ -433,6 +437,12 @@ METRIC_CONTRACTS: dict[str, MetricContract] = {
             "sa_converged",
             "positioning_gap_source",
         ),
+        "column_types": None,
+    },
+    "xg": {
+        "keys": ("game_id", "action_id"),
+        "metric_columns": ("xg",),
+        "columns": ("game_id", "action_id", "xg", "xg_source", "xg_n_masked_positions"),
         "column_types": None,
     },
     "coordination_pair": {

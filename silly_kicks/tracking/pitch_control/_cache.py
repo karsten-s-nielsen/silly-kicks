@@ -21,12 +21,30 @@ docs/superpowers/specs/2026-05-05-tf7-pitch-control-design.md.
 from __future__ import annotations
 
 from collections import OrderedDict
+from typing import Any
 
 import pandas as pd
 
 from ._dispatch import compute_pitch_control
 from ._params import _METHOD_TO_PARAMS_TYPE, Method, PitchControlParams
 from ._surface import PitchControlSurface
+
+#: The marker of a column that does not hold exactly one non-null value.
+_NOT_ONE = object()
+
+
+def _single_value(col: pd.Series) -> Any:
+    """The column's one non-null value (as ``Series.dropna().unique()[0]`` gives it), or ``_NOT_ONE`` when it holds
+    none or more than one: the cache key's frame-identity test without a per-call ``dropna().unique()`` (refit spec
+    5.8b). A frame's key columns are constant, so the common case is one array compare."""
+    values = col.to_numpy()
+    if values.dtype.kind in "iub":
+        if len(values) == 0:
+            return _NOT_ONE
+        first = values[0]
+        return first if (values == first).all() else _NOT_ONE
+    uniq = col.dropna().unique()
+    return uniq[0] if len(uniq) == 1 else _NOT_ONE
 
 
 class PitchControlCache:
@@ -175,11 +193,10 @@ class PitchControlCache:
         for col in ("game_id", "period_id", "frame_id"):
             if col not in frame.columns:
                 return None
-        gids = frame["game_id"].dropna().unique()
-        pids = frame["period_id"].dropna().unique()
-        fids = frame["frame_id"].dropna().unique()
-        if len(gids) != 1 or len(pids) != 1 or len(fids) != 1:
+        ident = [_single_value(frame[col]) for col in ("game_id", "period_id", "frame_id")]
+        if any(v is _NOT_ONE for v in ident):
             return None
+        gid, pid, fid = ident
         # Normalize None -> method default so a None caller and an explicit
         # default caller collide (compute_pitch_control treats them identically).
         params_norm = params if params is not None else ptype()
@@ -188,9 +205,9 @@ class PitchControlCache:
         except TypeError:
             return None
         return (
-            gids[0],
-            pids[0],
-            int(fids[0]),
+            gid,
+            pid,
+            int(fid),
             attacking_team_id,
             method,
             params_norm,

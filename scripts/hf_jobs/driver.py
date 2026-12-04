@@ -20,21 +20,33 @@ engine (``launch`` / ``executor`` / ``_stages``) is untouched.
 from __future__ import annotations
 
 import concurrent.futures
+import functools
+import hashlib
 import json
+import math
 import re
 import sys
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from scripts._stages import exceeds_tolerance
+from scripts.hf_jobs.costs import (
+    MARGIN,
+    WORST_RATIO,
+    Costs,
+    MissingCostError,
+    derive_sizing,
+    job_load,
+)
 from scripts.hf_jobs.failures import JobOutcome, classify
 from scripts.hf_jobs.hub_client import request_counts
+from scripts.hf_jobs.image import StaleImageError
 from scripts.hf_jobs.launch import labels_for, shard_text
 from scripts.hf_jobs.launched import UNLISTED_STEPS, LaunchedJobs
-from scripts.hf_jobs.preflight import PLAN_WORKERS
+from scripts.hf_jobs.preflight import MAX_JOBS, PLAN_WORKERS
 
 #: A job's HF limit unless its stage declares ``timeout_s`` (HFU spec 15.7).
 DEFAULT_TIMEOUT_S = 7200
@@ -81,6 +93,20 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class Limits:
+    """A launch's limits from the launch gate (refit spec 8 g, owner rulings 109, 110): ``max_jobs`` is
+    ``--max-jobs`` (N), ``load`` the cap on jobs in flight L = min(N, the campaign's ``concurrency_cap``), ``ratio``
+    the ratio of the limits that `derive_sizing` packs by; ``declared``: the campaign sizes by hand (spec 8 h)."""
+
+    max_jobs: int
+    load: int
+    ratio: float
+    declared: bool = False
+    #: A candidate launch's manifest sha256 (refit spec 8 h; ``--candidate-manifest``); "" reads the tree.
+    candidate_manifest: str = ""
+
+
+@dataclass(frozen=True)
 class StepResult:
     fatal: tuple[str, str] | None
     launched: int
@@ -106,16 +132,27 @@ def step(
     gate: Callable[[], object] | None = None,
     reported: set[str] | None = None,
     fetch_logs: Callable[[str], Iterable[str]] | None = None,
-    plan_cache: dict[str, Mapping] | None = None,
+    plan_cache: dict[str, tuple[str | None, Mapping]] | None = None,
     launched: LaunchedJobs | None = None,
+    bucket_generation: Callable[[Any], str | None] | None = None,
+    image: str | Callable[[str | None], str] | None = None,
+    limits: Limits | None = None,
+    stop: Callable[[], str | None] | None = None,
 ) -> StepResult:
     """One stateless step: the launch gate (a passing preflight report for this commit and campaign-file hash),
     then rebuild state, decide and launch. A new FATAL stops before any launch; an instance whose ``--plan``
-    fails is reported and skipped. The callables are test seams; their defaults do the real HF I/O."""
+    fails is reported and skipped. The callables are test seams; their defaults do the real HF I/O.
+    ``bucket_generation`` keys the plan cache: the default fingerprints each instance's store listing (refit spec
+    5.6). ``image`` is the job image by digest, or a callable of an instance's image variant (None for the release
+    image); the default resolves each variant of ``commit``'s lock once, before a launch needs it (refit spec
+    5.7). ``limits`` (the launch gate's, check 8) cap the jobs in flight at L and size the jobs by its ratio; None keeps
+    the campaign's ``concurrency_cap`` and 4.87. ``stop`` reads the watch's stop marker (owner ruling 111): while it
+    is set the step launches nothing; the default reads the bucket, except under a test gate."""
     do_launch = _resolve_launch(launch_fn)
     launched = launched if launched is not None else LaunchedJobs()  # `run` owns one for the run (spec §3.3)
     if plan_cache is not None:
-        read_plan = _cached_reader(_resolve_read_plan(campaign, read_plan), plan_cache)
+        generation = bucket_generation or _bucket_generation(api, campaign.bucket)
+        read_plan = _cached_reader(_resolve_read_plan(campaign, read_plan), plan_cache, generation)
     t0 = time.monotonic()
     sent0 = request_counts()
     try:
@@ -145,7 +182,7 @@ def step(
     if foreign is not None:  # spec §19.2: the jobs clone `commit`; a plan under another identity reads other tokens
         print(f"FATAL code_identity: {foreign}", file=sys.stderr)
         return StepResult(fatal=("code_identity", foreign), launched=0, done=False, reports=(), in_flight=in_flight)
-    decision = _decide(campaign, state, baseline_error_ids)
+    decision = _decide(campaign, state, baseline_error_ids, limits=limits)
     reports = (*state.plan_reports, *decision.reports)
     if decision.fatal is not None:
         reason, detail = decision.fatal
@@ -154,13 +191,32 @@ def step(
 
     by_id = {inst.id: inst for inst in state.insts}
     readable = {k: v for k, v in state.plans.items() if v is not None}  # `decide` launches only for a readable plan
-    # At most concurrency_cap jobs in flight, and at most launch_batch launches per step.
-    budget = max(0, min(campaign.concurrency_cap - in_flight, campaign.launch_batch))
+    # At most L jobs in flight (the launch gate's cap, else concurrency_cap), at most launch_batch per step.
+    cap = limits.load if limits is not None else campaign.concurrency_cap
+    budget = max(0, min(cap - in_flight, campaign.launch_batch))
+    stopped = (stop or (_default_stop(campaign, commit, api) if gate is None else (lambda: None)))()
+    if stopped is not None:  # the watch's stop rule (spec 8 c): no new launch; the jobs in flight run on
+        _say(f"[driver] step: the watch stopped launching ({stopped}); launching nothing")
+        budget = 0
     n_launched, contention = 0, state.cache_unsaved  # an unsaved coverage cache is a 429: back off after launching
+    images: dict[str | None, str] = {}
+    try:
+        for launch in decision.launches[:budget]:
+            variant = getattr(by_id[launch.instance_id], "image", "") or None
+            if variant not in images:
+                images[variant] = _resolve_job_image(image, commit, variant)
+    except (StaleImageError, ValueError) as exc:  # a configuration error: no job runs on the wrong image
+        print(f"FATAL image: {exc}", file=sys.stderr)
+        return StepResult(fatal=("image", str(exc)), launched=0, done=False, reports=reports, in_flight=in_flight)
     for launch in decision.launches[:budget]:
         inst = by_id[launch.instance_id]
         store = state.stores[inst.id]
-        spec = _job_spec(campaign, commit, inst, launch, readable[inst.id], store=store)
+        job_image = images[getattr(inst, "image", "") or None]
+        spec = _job_spec(campaign, commit, inst, launch, readable[inst.id], store=store, image=job_image)
+        if spec is not None and limits is not None and limits.candidate_manifest:
+            from scripts.hf_jobs.launch import JobSpec
+
+            spec = replace(spec, candidate=(commit, limits.candidate_manifest)) if isinstance(spec, JobSpec) else spec
         if spec is None:  # its shard keys could not be written (429): nothing runs without them
             contention = True
             break
@@ -175,7 +231,7 @@ def step(
         launched.add(str(job_id), labels_for(spec), launch.keys, datetime.now(timezone.utc).isoformat())
         n_launched += 1
         shard = f"{launch.shard[0]}of{launch.shard[1]}" + (f"-{launch.tag}" if launch.tag else "")
-        _say(f"[driver] launch {inst.id}/{launch.stages[0]} {shard} units={len(launch.keys)}")
+        _say(f"[driver] launch {inst.id}/{'-'.join(launch.stages)} {shard} units={len(launch.keys)}")
         # The units THIS job holds, keyed by its id; an empty list marks a reduce trigger.
         rec = next(s for s in readable[inst.id]["stages"] if s["name"] == launch.stages[0])
         rel = by_job_rel(readable[inst.id], launch.stages[0], rec["token"], str(job_id))
@@ -190,7 +246,7 @@ def step(
     _say(
         f"[driver] step: plans {n} in {state_s:.1f}s ({len(state.plan_reports)} failed); "
         f"hub requests {total} (plans {by_plans}); in flight {in_flight}; "
-        f"launched {n_launched}; stuck {len(reports)}; instances done {_instances_done(state.plans)}/{n}"
+        f"launched {n_launched}; stuck {len(reports)}; instances done {_instances_done(state.insts, state.plans)}/{n}"
     )
     return StepResult(
         fatal=None,
@@ -229,15 +285,19 @@ class _State(NamedTuple):
     flight_units: dict[str, tuple[str, ...] | None] | None = None
 
 
-def _decide(campaign, state: _State, baseline_error_ids: frozenset[str]) -> Decision:
-    """``decide`` over a gathered state with the campaign's limits: the one call ``step`` and ``--dry-run`` share."""
+def _decide(campaign, state: _State, baseline_error_ids: frozenset[str], *, limits: Limits | None = None) -> Decision:
+    """``decide`` over a gathered state with the campaign's limits: the one call ``step`` and ``--dry-run`` share.
+    The launch gate's ``limits`` give the ratio of the limits (spec 8 g); a declared-sizing campaign (spec 8 h) sizes by
+    its ``units_per_job``, never by the cost record."""
+    declared = (limits is not None and limits.declared) or getattr(campaign, "sizing", "derived") == "declared"
     return decide(
         instances=state.insts,
         plans=state.plans,
         live_jobs=state.live_jobs,
         attempts=campaign.attempts,
         units_per_job=campaign.units_per_job,
-        units_per_job_by_stage=campaign.units_per_job_by_stage,
+        costs=None if declared else _cost_record(),
+        worst_ratio=limits.ratio if limits is not None else WORST_RATIO,
         max_shards=campaign.max_shards,
         baseline_error_ids=baseline_error_ids,
         coverage=state.coverage,
@@ -255,9 +315,43 @@ def _output_reduced(plan: Mapping | None) -> bool:
     return plan is not None and any(s["name"] == plan["output"] and s["reduced"] for s in plan["stages"])
 
 
-def _instances_done(plans: Mapping[str, Mapping | None]) -> int:
-    """The instances whose output stage is reduced (HFU spec 14.8: the step line)."""
-    return sum(1 for p in plans.values() if _output_reduced(p))
+def _instances_done(instances: Sequence, plans: Mapping[str, Mapping | None]) -> int:
+    """The instances whose output stage is reduced, or, for a measurement instance, whose stop stage is done
+    (`_measured_done`; HFU spec 14.8: the step line)."""
+    return sum(
+        1
+        for inst in instances
+        if (_measured_done(inst, plans.get(inst.id)) if inst.stop_after else _output_reduced(plans.get(inst.id)))
+    )
+
+
+def _measured_done(inst, plan: Mapping | None) -> bool:
+    """A measurement instance (refit spec 8 b, owner ruling 106) is done when its stop stage is reduced, or when no
+    chosen unit of it is pending or failed: the chosen units are never reduced over."""
+    rec = next((r for r in (plan or {}).get("stages", ()) if r["name"] == inst.stop_after), None)
+    if rec is None:
+        return False
+    if rec["reduced"]:
+        return True
+    if not inst.measure_units or rec.get("units") is None:
+        return False
+    open_units = set(rec.get("pending_units") or ()) | set(rec.get("failed_units") or {})
+    return not open_units.intersection(inst.measure_units)
+
+
+def _measurement_error(inst, plan: Mapping) -> str | None:
+    """A measurement instance whose stop stage its pipeline lacks, or whose chosen units its stop stage does not
+    hold (once the stage's units are known): a configuration error, never a retry."""
+    rec = next((r for r in plan["stages"] if r["name"] == inst.stop_after), None)
+    if rec is None:
+        names = [r["name"] for r in plan["stages"]]
+        return f"{inst.id}: stop stage {inst.stop_after!r} is not a stage of its pipeline {names}"
+    if inst.measure_units and not _keyed(inst):
+        return f"{inst.id}: chosen units need named keys; a download dataset runs --shard I/N slices"
+    unknown = [u for u in inst.measure_units if rec.get("units") is not None and u not in set(rec["units"])]
+    if unknown:
+        return f"{inst.id}: stage {inst.stop_after!r} holds no unit {unknown}"
+    return None
 
 
 def _foreign_identity(plans: Mapping[str, Mapping | None], commit: str) -> str | None:
@@ -276,18 +370,58 @@ def _foreign_identity(plans: Mapping[str, Mapping | None], commit: str) -> str |
     return None
 
 
-def _cached_reader(read: Callable, cache: dict[str, Mapping]) -> Callable:
-    """``read`` that reuses the driver run's last plan of a reduced instance (HFU spec 16.4 A)."""
+def _cached_reader(
+    read: Callable,
+    cache: dict[str, tuple[str | None, Mapping]],
+    generation: Callable[[Any], str | None] | None = None,
+) -> Callable:
+    """``read`` that reuses an instance's last plan while its bucket generation is unchanged (refit spec 5.6), and the
+    driver run's last plan of a reduced instance (HFU spec 16.4 A: a reduced output never changes under its run key,
+    so it is not even listed). The generation is taken BEFORE the read: a write that lands during the read moves
+    the next step's generation, so that step reads again. No generation (``None``): the plan is read."""
 
     def cached(inst):
-        if inst.id in cache:
-            return cache[inst.id]
+        hit = cache.get(inst.id)
+        if hit is not None and _output_reduced(hit[1]):
+            return hit[1]
+        gen = generation(inst) if generation is not None else None
+        if gen is not None and hit is not None and hit[0] == gen:
+            return hit[1]
         plan = read(inst)
-        if _output_reduced(plan):
-            cache[inst.id] = plan
+        if gen is not None or _output_reduced(plan):
+            cache[inst.id] = (gen, plan)
         return plan
 
     return cached
+
+
+def _bucket_generation(api, bucket: str) -> Callable[[Any], str | None]:
+    """The bucket generation of an instance (refit spec 5.6): a sha256 over the recursive listing, ``(path, xet
+    hash)`` sorted, of its run key and of its shared key when it has one. At the run's commit the plan is a function
+    of those files, so an equal generation means an equal plan. ``None`` when the API cannot list or a listing
+    fails: the plan is then read, as before (a listing never fails a step)."""
+    lister = getattr(api, "list_bucket_tree", None)
+
+    def generation(inst) -> str | None:
+        if lister is None:
+            return None
+        digest = hashlib.sha256()
+        try:
+            for key in (inst.run_key, getattr(inst, "shared_key", "")):
+                if not key:
+                    continue
+                prefix = f"{key}/"
+                rows = sorted(
+                    (str(e.path), str(getattr(e, "xet_hash", "")))
+                    for e in lister(bucket, prefix=prefix, recursive=True)
+                    if getattr(e, "type", None) == "file"
+                )
+                digest.update(json.dumps([prefix, rows]).encode("utf-8"))
+        except Exception:  # broad BY DESIGN: a listing never fails the step; the plan is read instead
+            return None
+        return digest.hexdigest()
+
+    return generation
 
 
 def _say_ended_jobs(live_jobs: Sequence[Mapping], baseline_error_ids: frozenset[str], reported: set[str]) -> None:
@@ -314,6 +448,18 @@ def _say_ended_jobs(live_jobs: Sequence[Mapping], baseline_error_ids: frozenset[
 def _say(line: str) -> None:
     """One progress line per step, on stderr beside FATAL/STUCK, flushed so a redirected log grows live."""
     print(line, file=sys.stderr, flush=True)
+
+
+def _default_stop(campaign, commit: str, api) -> Callable[[], str | None]:
+    """The watch's stop marker in the campaign root of the bucket (`watch.read_stop`)."""
+
+    def stop() -> str | None:
+        from scripts.hf_jobs.store import BucketStore
+        from scripts.hf_jobs.watch import read_stop
+
+        return read_stop(BucketStore(campaign.bucket, "", api=api), campaign=campaign.name, commit=commit)
+
+    return stop
 
 
 def _default_gate(campaign, commit: str, api) -> Callable[[], object]:
@@ -442,19 +588,34 @@ def run(
     step_fn: Callable[..., StepResult] | None = None,
     sleep_fn: Callable[[float], object] | None = None,
     baseline_fn: Callable[[], frozenset[str]] | None = None,
+    limits: Limits | None = None,
+    ledger_fn: Callable[[Limits], object] | None = None,
+    instances: Sequence | None = None,
 ) -> int:
     """The launch/resume loop: step, then wait while jobs are in flight, until the campaign is done,
     a FATAL stops it, or it stalls (no launch, nothing in flight, not done -> stuck). Returns a process
     exit code: 0 done, 1 stalled/exhausted, 2 FATAL. ``step_fn``/``sleep_fn``/``baseline_fn`` are test seams.
-    The jobs already terminal at the start are the baseline: a fault resolved before a resume never blocks."""
+    The jobs already terminal at the start are the baseline: a fault resolved before a resume never blocks.
+    ``limits`` (the launch gate's, check 8) go to every step; before the first step the launch writes them into the run
+    ledger of each run key (``ledger_fn``, a test seam; spec 8 g)."""
     do_step = step_fn or step
+    if limits is not None:
+        default_ledger = functools.partial(
+            _record_run_launch, campaign, commit, api=api, replica=replica, instances=instances
+        )
+        (ledger_fn or default_ledger)(limits)
+    extra: dict[str, Any] = {} if limits is None else {"limits": limits}
+    if instances is not None:  # a remeasure: one instance in its attempt store (owner ruling 115)
+        extra["instances"] = list(instances)
     sleep = sleep_fn or time.sleep
     baseline = baseline_fn() if baseline_fn is not None else _seed_baseline(campaign, commit, api=api)
     delay = poll_s  # doubles on contention or rising mount faults, resets on a clean step
     backoff_max = getattr(campaign, "backoff_max_s", 300.0)
     prev_mount_faults = 0
     reported: set[str] = set()  # each ended job prints one line per run
-    plan_cache: dict[str, Mapping] = {}  # reduced instances are planned once per run (HFU spec 16.4 A)
+    # (generation, plan) per instance: read again only on a new bucket generation (refit spec 5.6); a reduced
+    # instance is planned once per run (HFU spec 16.4 A)
+    plan_cache: dict[str, tuple[str | None, Mapping]] = {}
     launched = LaunchedJobs()  # the jobs this run launched (HFU launch top-up spec §3.3)
     for _ in range(max_steps):
         result = do_step(
@@ -467,6 +628,7 @@ def run(
             reported=reported,
             plan_cache=plan_cache,
             launched=launched,
+            **extra,
         )
         if result.fatal is not None:
             return 2
@@ -518,11 +680,154 @@ def _plan_rate_limited(exc: BaseException) -> bool:
     return rate_limited(exc)
 
 
-def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=None, runner=None) -> int:
+def record_launch(
+    run_keys: Iterable[str], limits: Limits, *, commit: str, store_for: Callable[[str], Any], now: str | None = None
+) -> None:
+    """One run-ledger line per launch in each run key's store (spec 8 g): ``N``, ``L``, the ratio of the limits,
+    the commit and the time. A relaunch of the same run key appends a line; a run's load is the lowest ``L`` of its
+    lines (`costs_build.load_record_of`). A write that stays rate-limited stops the launch: the load is the record."""
+    from scripts.hf_jobs.costs_build import RUN_LEDGER
+
+    row = {
+        "max_jobs": limits.max_jobs,
+        "load": limits.load,
+        "ratio": limits.ratio,
+        "commit": commit,
+        "at": now or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    if limits.candidate_manifest:
+        row["candidate_manifest"] = limits.candidate_manifest
+    line = (json.dumps(row, sort_keys=True) + "\n").encode("utf-8")
+    for rk in dict.fromkeys(run_keys):
+        store = store_for(rk)
+        old = store.read_bytes(RUN_LEDGER) or b""
+        if old and not old.endswith(b"\n"):
+            old += b"\n"
+        if not _guarded_put(store, RUN_LEDGER, old + line):
+            raise SystemExit(f"{rk}: the run ledger line was not written (rate-limited): launch again")
+
+
+def _record_run_launch(
+    campaign, commit: str, limits: Limits, *, api, replica: int | None, instances: Sequence | None = None
+) -> None:
+    """`record_launch` over the run keys of ``campaign``'s instances (or the given ones), in the campaign's bucket."""
+    from scripts.hf_jobs.store import BucketStore
+
+    run_keys = [inst.run_key for inst in _resolve_instances(campaign, commit, replica, instances)]
+    record_launch(run_keys, limits, commit=commit, store_for=lambda rk: BucketStore(campaign.bucket, rk, api=api))
+
+
+def gate_stages(instances: Sequence, plans: Mapping[str, Mapping | None], *, units_per_job: int = 20) -> list:
+    """The launch gate's view of each readable plan (`preflight.GateStage`): per stage its limit (``timeout_s``, else
+    ``DEFAULT_TIMEOUT_S``), the units still to run (pending and failed; None while its upstream is not reduced) and
+    whether it is reduced."""
+    from scripts.hf_jobs.preflight import GateStage
+
+    out = []
+    for inst in instances:
+        plan = plans.get(inst.id)
+        for st in (plan or {}).get("stages", ()):
+            pending = st.get("pending_units")
+            keys = None if pending is None else tuple([*pending, *sorted(st.get("failed_units") or {})])
+            name = str(st["name"])
+            one_job = getattr(inst, "one_shard", False) or (
+                name == getattr(inst, "stop_after", "") and getattr(inst, "measure_units", ())
+            )
+            upj = (
+                max(1, len(keys or ()))
+                if one_job
+                else int(dict(getattr(inst, "stage_units_per_job", {}) or {}).get(name, units_per_job))
+            )
+            out.append(
+                GateStage(
+                    instance=inst.id,
+                    job=inst.job,
+                    stage=name,
+                    limit_s=_stage_limit(inst, st),
+                    keys=keys,
+                    reduced=bool(st.get("reduced")),
+                    units_per_job=upj,
+                    estimated_units=int(dict(getattr(inst, "stage_units", {}) or {}).get(name, 0)),
+                    other_tier=name in set(getattr(inst, "stage_units_other", ()) or ()),
+                    one_job=bool(one_job),
+                )
+            )
+    return out
+
+
+def launch_gate(
+    campaign,
+    commit: str,
+    *,
+    api,
+    max_jobs: int,
+    staging=None,
+    replica: int | None = None,
+    candidate: Callable[[str], bytes] | None = None,
+    instances: Sequence | None = None,
+    read_plan: Callable | None = None,
+):
+    """Check 8 for this launch (owner rulings 109, 110): each instance's plan, the cost record (the tree's, or the
+    candidate store's through ``candidate``), the unfolded ``<staging>/*.load.json`` records and the catalog price, into
+    `preflight.check_launch_gate`. Returns the check and the launch's `Limits`. A plan that cannot be read cannot be
+    priced: the gate refuses (a declared-sizing campaign needs no price)."""
+    from scripts.hf_jobs import preflight as pf
+    from scripts.hf_jobs.costs_build import unfolded_load_records
+
+    insts = _resolve_instances(campaign, commit, replica, instances)
+    read = _resolve_read_plan(campaign, read_plan)
+
+    def read_one(inst) -> Mapping | None:
+        try:
+            return read(inst)
+        except RuntimeError as exc:
+            if _plan_rate_limited(exc):
+                raise
+            return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(PLAN_WORKERS, len(insts)))) as pool:
+        plans = dict(zip((i.id for i in insts), pool.map(read_one, insts), strict=True))
+    costs = pf.gate_costs(candidate=candidate)
+    load = pf.launch_load(max_jobs, campaign.concurrency_cap)
+    declared = getattr(campaign, "sizing", "derived") == "declared"
+    limits = Limits(max_jobs=max_jobs, load=load, ratio=pf.limits_ratio(costs, load), declared=declared)
+    unread = sorted(k for k, v in plans.items() if v is None)
+    if unread and not declared:
+        detail = f"the --plan of {', '.join(unread)} failed: their stages cannot be priced"
+        return pf.Check("launch_gate", False, detail), limits
+    check = pf.check_launch_gate(
+        campaign,
+        costs,
+        stages=gate_stages(insts, plans, units_per_job=campaign.units_per_job),
+        unfolded=unfolded_load_records(staging, costs) if staging is not None else (),
+        max_jobs=max_jobs,
+        l_max=campaign.concurrency_cap,
+        price=pf.catalog_price(api),
+    )
+    return check, limits
+
+
+def _candidate_store(campaign, api):
+    """The candidate store: the campaign root of the cycle's bucket (``candidates/<commit 1>/``)."""
+    from scripts.hf_jobs.store import BucketStore
+
+    return BucketStore(campaign.bucket, "", api=api)
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    load=None,
+    make_api=None,
+    head=None,
+    runner=None,
+    launch_gate_fn=None,
+    candidate_store_fn=None,
+) -> int:
     """``python -m scripts.hf_jobs campaign <file> <command> [opts]``. ``load``/``make_api``/``head``/
-    ``runner`` are injection seams for tests; their defaults do the real I/O. Dropped vs the old CLI (the
-    planner's commands; the driver does not size with the planner): ``profile``, ``plan`` (use ``--dry-run``),
-    ``summary``."""
+    ``runner``/``launch_gate_fn`` are injection seams for tests; their defaults do the real I/O. Dropped vs the old
+    CLI (the planner's commands; the driver does not size with the planner): ``profile``, ``plan`` (use
+    ``--dry-run``), ``summary``."""
     import argparse
     import pathlib
 
@@ -542,14 +847,38 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
             "publish",
             "compare",
             "prune",
+            "attribution",
+            "headtohead-jobs",
+            "remeasure",
         ],
     )
     parser.add_argument("--jobs", default=None, help="run only these job names (comma-separated; all their tiers)")
     parser.add_argument("--replica", type=int, default=None)
     parser.add_argument("--poll-s", type=float, default=30.0)
     parser.add_argument("--dry-run", action="store_true", help="launch/resume: print the decision, launch nothing")
-    parser.add_argument("--staging", type=pathlib.Path, default=None, help="retrieve/verify/adopt/publish staging dir")
+    parser.add_argument(
+        "--staging",
+        type=pathlib.Path,
+        default=None,
+        help="retrieve/verify/adopt/publish staging dir; launch/resume: its unfolded *.load.json records (spec 8 g)",
+    )
+    parser.add_argument(
+        "--max-jobs",
+        type=int,
+        default=MAX_JOBS,
+        help="launch/resume: N; the cap on jobs in flight is L = min(N, the campaign's concurrency_cap)",
+    )
+    parser.add_argument("--instance", default="", help="remeasure: the measured instance id (<run key>/<variant>)")
+    parser.add_argument(
+        "--attempt", type=int, default=0, help="remeasure: the attempt number N (store <run key>-mN; -rN is a replica)"
+    )
+    parser.add_argument(
+        "--candidate-manifest",
+        default="",
+        help='launch/resume of a records = "candidate" campaign: the manifest sha256 of its candidate records',
+    )
     parser.add_argument("--sandbox", action="store_true", help="publish to private silly-kicks/sandbox-<name> repos")
+    parser.add_argument("--tag", default="", help="publish: the release revision every write targets; never main")
     parser.add_argument(
         "--i-have-owner-approval",
         action="append",
@@ -566,6 +895,12 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
         default=None,
         help="compare: a staging dir of what shipped; repeat it, the last that holds an instance is read",
     )
+    parser.add_argument(
+        "--release",
+        type=pathlib.Path,
+        default=None,
+        help="attribution: the release campaign file whose G fits and controls the attribution run pairs with",
+    )
     args = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
 
     campaign = (load or _load_campaign)(args.file)
@@ -575,7 +910,16 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
         campaign = select_jobs(campaign, args.jobs)
     if args.command == "compare":  # local files only: no HF API, no commit
         return _compare(campaign, args.staging, args.baseline)
+    if args.command == "attribution":  # local files only: the retrieved runs of both campaigns at HEAD
+        return _attribution(campaign, args.staging, args.release, head=head)
     commit = (head or _git_head)()
+    if args.command == "headtohead-jobs":  # local files only: this campaign's retrieved records (owner ruling 24)
+        from scripts.hf_jobs import adopt
+
+        if args.staging is None:
+            raise SystemExit("headtohead-jobs needs --staging DIR (the retrieve staging folder, outside the repo)")
+        print(adopt.headtohead_jobs(campaign, commit, staging=args.staging, replica=args.replica), end="")
+        return 0
     api, token = (make_api or _default_api)()
 
     if args.command == "preflight":
@@ -584,10 +928,52 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
         report = cmd_preflight(campaign, commit, api=api)
         print(json.dumps(report, indent=2))
         return 0 if report.get("ok") else 1
-    if args.command in ("launch", "resume"):
+    run_kw: dict[str, Any] = {}
+    if args.command == "remeasure":  # owner ruling 115: one measured instance again, in a fresh attempt store
+        if not getattr(campaign, "measurement", False):
+            raise SystemExit(f"{campaign.name}: remeasure belongs to a measurement campaign")
+        if args.attempt < 1:
+            raise SystemExit("remeasure needs --attempt N (N >= 1, from the cost builder's refusal)")
+        found = [i for i in _resolve_instances(campaign, commit, args.replica, None) if i.id == args.instance]
+        if not found:
+            raise SystemExit(f"{campaign.name}: no instance {args.instance!r}")
+        run_kw["instances"] = [replace(found[0], run_key=f"{found[0].run_key}-m{args.attempt}")]
+    if args.command in ("launch", "resume", "remeasure"):  # check 8 first, with this launch's arguments (ruling 110)
+        gate_kw: dict[str, Any] = dict(run_kw)
+        summary: list[str] = []
+        records = getattr(campaign, "records", "tree")
+        if records == "candidate" and not args.candidate_manifest:
+            raise SystemExit(f"{campaign.name} reads candidate records: launch it with --candidate-manifest <sha256>")
+        if args.candidate_manifest and records != "candidate":
+            raise SystemExit(f'{campaign.name}: --candidate-manifest needs records = "candidate" (it has {records!r})')
+        if args.candidate_manifest:  # the manifest and every record, checked before the first job (spec 8 h)
+            from scripts.hf_jobs import candidates
+            from scripts.hf_jobs.preflight import candidate_line
+
+            store = (candidate_store_fn or _candidate_store)(campaign, api)
+            try:
+                names = candidates.check_all(store, commit, manifest_sha256=args.candidate_manifest)
+            except candidates.CandidateError as exc:
+                raise SystemExit(f"the candidate records refuse the launch: {exc}") from exc
+            read = candidates.reader(store, commit, manifest_sha256=args.candidate_manifest)
+            candidates.activate(read)
+            gate_kw["candidate"] = read
+            summary.append(candidate_line(args.candidate_manifest, names))
+        check, limits = (launch_gate_fn or launch_gate)(
+            campaign, commit, api=api, max_jobs=args.max_jobs, staging=args.staging, replica=args.replica, **gate_kw
+        )
+        if args.candidate_manifest:
+            limits = replace(limits, candidate_manifest=args.candidate_manifest)
+        _say(f"[launch_gate] {'ok' if check.ok else 'REFUSED'}")
+        for line in [*summary, *check.detail.splitlines()]:
+            _say(f"[launch_gate] {line}")
+        if not check.ok:
+            return 2
         if args.dry_run:
-            return _dry_run(campaign, commit, api=api, replica=args.replica)
-        return (runner or run)(campaign, commit, api=api, token=token, replica=args.replica, poll_s=args.poll_s)
+            return _dry_run(campaign, commit, api=api, replica=args.replica, limits=limits, **run_kw)
+        return (runner or run)(
+            campaign, commit, api=api, token=token, replica=args.replica, poll_s=args.poll_s, limits=limits, **run_kw
+        )
     if args.command == "status":
         from scripts.hf_jobs.campaign import cmd_status
 
@@ -635,7 +1021,12 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
         print(
             json.dumps(
                 adopt.publish(
-                    ids, sandbox=args.sandbox, api=api, staging=args.staging, approved=args.i_have_owner_approval
+                    ids,
+                    sandbox=args.sandbox,
+                    api=api,
+                    staging=args.staging,
+                    tag=args.tag,
+                    approved=args.i_have_owner_approval,
                 ),
                 indent=2,
                 default=str,
@@ -671,6 +1062,24 @@ def _compare(campaign, staging, baselines) -> int:
     return 0 if adopt.compare_ok(result) else 1
 
 
+def _attribution(campaign, staging, release, *, head=None) -> int:
+    """``attribution --staging DIR --release <release toml>``: one ``attribution.json`` per xShot / xCross instance
+    from the retrieved out-of-fold tables of its four fits (`adopt.attribution`); both campaigns ran at HEAD."""
+    from scripts.hf_jobs import adopt
+    from scripts.hf_jobs.campaign import instances
+
+    if staging is None or release is None:
+        raise SystemExit("attribution needs --staging DIR (both campaigns retrieved) and --release <release toml>")
+    if campaign.adopt:
+        raise SystemExit(f"{campaign.name}: attribution reads an attribution campaign (adopt = false)")
+    commit = (head or _git_head)()
+    rel = _load_campaign(release)
+    out = adopt.attribution(instances(rel, commit), instances(campaign, commit), staging=staging)
+    for key, path in out.items():
+        print(f"[attribution] {key} -> {path}")
+    return 0
+
+
 def _load_campaign(file):
     from scripts.hf_jobs.campaign import load_campaign
 
@@ -702,16 +1111,17 @@ def _dry_run(
     read_plan: Callable | None = None,
     live_records: Callable[[], Sequence[Mapping]] | None = None,
     baseline_error_ids: frozenset[str] | None = None,
+    limits: Limits | None = None,
 ) -> int:
     """Print what ``decide`` would do, launching nothing: the same state as ``step`` and the same baseline as
-    ``run``. The keyword arguments are test seams."""
+    ``run``, under the launch gate's ``limits``. The other keyword arguments are test seams."""
     baseline = (
         baseline_error_ids
         if baseline_error_ids is not None
         else _seed_baseline(campaign, commit, api=api, live_records=live_records)
     )
     state = _gather(campaign, commit, api, replica, instances, read_plan, live_records, baseline)
-    decision = _decide(campaign, state, baseline)
+    decision = _decide(campaign, state, baseline, limits=limits)
     foreign = _foreign_identity(state.plans, commit)  # what `step` would do: no launch (spec §19.2)
     if foreign is not None:
         decision = replace(decision, fatal=("code_identity", foreign), launches=())
@@ -798,7 +1208,8 @@ def decide(
     mount_cap_for: Callable[[str], int] | None = None,
     mount_fault_budget: int = 10**9,
     timeouts: Mapping[tuple[str, str, str], tuple[str, ...]] | None = None,
-    units_per_job_by_stage: Mapping[str, int] | None = None,
+    costs: Costs | None = None,
+    worst_ratio: float = WORST_RATIO,
     flight_units: Mapping[str, Sequence[str] | None] | None = None,
 ) -> Decision:
     """The launches, reports and FATAL of one step. A stage with jobs in flight gets jobs for the units that no
@@ -809,7 +1220,6 @@ def decide(
     without a readable plan hold every stage of that name in its run key (spec §22.1)."""
     units_per_job_default = units_per_job
     cover = coverage or {}
-    per_stage = units_per_job_by_stage or {}  # "<job>/<stage>" -> units per job (HFU fit-units spec 3.4)
     timed_out = timeouts or {}
     red_err = reduce_errors or {}
     mfaults = mount_faults or {}
@@ -840,6 +1250,14 @@ def decide(
         if plan is None:
             all_reduced = False
             continue
+        stop = getattr(inst, "stop_after", "")
+        chosen = tuple(getattr(inst, "measure_units", ()))
+        if stop:  # a measurement instance (refit spec 8 b): nothing after its stop stage, its chosen units only
+            bad = _measurement_error(inst, plan)
+            if bad is not None:
+                return Decision(fatal=("measurement", bad))
+            if _measured_done(inst, plan):
+                continue
         for stage in plan["stages"]:
             if stage["reduced"]:
                 continue
@@ -864,17 +1282,39 @@ def decide(
             def timed(u: str, group=group, name=name) -> tuple[str, ...]:
                 return tuple(j for p in group for j in timed_out.get((p, name, u), ()))
 
-            # A stage's own job size (e.g. 36 memory-heavy fits in 12 jobs of 3), else the campaign's.
-            units_per_job = int(per_stage.get(f"{inst.job}/{name}", units_per_job_default))
             # Candidates: pending or recorded-failed units, minus those spent (coverage >= attempts). Memory-
             # deferred units run only in an escalate job.
             pending = list(stage.get("pending_units") or [])
             candidates = list(dict.fromkeys(pending + list(stage.get("failed_units") or {})))
-            memory_units = [u for u in (stage.get("memory_units") or []) if covered(u) < attempts]
+            measured = bool(chosen) and name == stop
+            if measured:  # only the chosen units of the stop stage run, never its reduce
+                pending = [u for u in pending if u in chosen]
+                candidates = [u for u in candidates if u in chosen]
+            memory_units = [
+                u for u in (stage.get("memory_units") or []) if covered(u) < attempts and (not measured or u in chosen)
+            ]
             to_run = [u for u in candidates if u not in memory_units and covered(u) < attempts]
             # A unit charged by TIMEOUT_LIMIT timed-out jobs is STUCK: reported, never relaunched on any path.
             stuck = [u for u in dict.fromkeys([*to_run, *memory_units]) if len(timed(u)) >= TIMEOUT_LIMIT]
             to_run = [u for u in to_run if u not in stuck]
+            # The job size from the cost record (refit spec 5.4), else the campaign's.
+            try:
+                units_per_job = (
+                    max(1, len(to_run))  # chosen units, or a one-shard instance: ONE job (owner ruling 106, spec 8 b)
+                    if measured or getattr(inst, "one_shard", False)
+                    else _units_per_job(
+                        costs,
+                        inst.job,
+                        stage,
+                        to_run,
+                        dict(getattr(inst, "stage_units_per_job", {}) or {}).get(
+                            str(stage["name"]), units_per_job_default
+                        ),
+                        worst_ratio,
+                    )
+                )
+            except ValueError as exc:  # a unit that alone passes the margin: a configuration error, never a retry
+                return Decision(fatal=("sizing", str(exc)))
             memory_units = [u for u in memory_units if u not in stuck]
             stage_launches: list[Launch] = []
             flight = _stage_flight(live_jobs, flight_insts, name)
@@ -892,7 +1332,16 @@ def decide(
                     stage_launches.extend(
                         _keyed_launches(inst, name, memory_units, units_per_job, max_shards, workers, escalate=True)
                     )
-                if to_run and _keyed(inst):
+                fused = (
+                    _fused_next(costs, inst, plan, stage, to_run, worst_ratio)
+                    if to_run and not memory_units and not stuck and len(group) == 1 and name != stop
+                    else None
+                )
+                if fused is not None:  # a short stage runs in its next stage's job, on one box (refit spec 5.6)
+                    stage_launches.append(
+                        Launch(inst.id, (name, fused), (0, 1), "run", workers, tuple(to_run), keyed=False)
+                    )
+                elif to_run and _keyed(inst):
                     stage_launches.extend(_keyed_launches(inst, name, to_run, units_per_job, max_shards, workers))
                 elif to_run:  # a download instance: round-robin --shard I/N slices (its data is fetched by shard)
                     units = list(stage.get("units") or [])
@@ -910,6 +1359,9 @@ def decide(
                             reports=reports,
                         )
                     )
+                elif measured and not memory_units and not stuck:  # chosen units spent: never a reduce
+                    spent = [u for u in candidates if covered(u) >= attempts]
+                    reports.append((inst.id, f"{name}: chosen unit(s) {spent} spent {attempts} attempts unmeasured"))
                 elif not memory_units and not stuck:  # nothing can run: reduce or report
                     spent_pending = [u for u in pending if covered(u) >= attempts]
                     _reduce_or_report(
@@ -938,6 +1390,9 @@ def decide(
             launches.extend(stage_launches)
             break  # one stage per instance per step
 
+    # The instance with the most remaining central cost on its chain launches first (stable: instance order)
+    remaining = {inst.id: _remaining_chain_cost(costs, inst, plans.get(inst.id)) for inst in instances}
+    launches.sort(key=lambda lx: -remaining.get(lx.instance_id, 0.0))
     return Decision(launches=tuple(launches), done=all_reduced, reports=tuple(reports))
 
 
@@ -1004,16 +1459,19 @@ def _reduce_or_report(
     launches.append(Launch(inst.id, (name,), (0, 1), "reduce", workers))
 
 
-def _job_spec(campaign, commit: str, inst, launch: Launch, plan: Mapping, *, store):
+def _job_spec(campaign, commit: str, inst, launch: Launch, plan: Mapping, *, store, image: str = ""):
     """The ``launch.JobSpec`` of one Launch. An inner_parallel stage runs one unit with ``inner_width`` threads;
     any other stage runs ``budget`` unit workers. A keyed launch names its units by ``--shard-keys`` (an empty
     list for a reduce trigger); an unkeyed one runs its ``--shard I/N`` slice. Every job gets ONE HF attempt."""
     from scripts.hf_jobs.launch import BUCKET_MOUNT, JobSpec, keys_file_bytes
 
     by_name = {s["name"]: s for s in plan["stages"]}
-    stage_rec = by_name[launch.stages[0]]
+    recs = [by_name[n] for n in launch.stages]  # one stage, or a short stage and its next (same shape; refit spec 5.6)
+    stage_rec = recs[0]
     # A per-"job/stage" peak-RSS hint caps each worker; an escalate job runs alone on the whole box.
-    peak = campaign.peak_rss_by_stage.get(f"{inst.job}/{stage_rec['name']}")
+    peaks = [p for p in (campaign.peak_rss_by_stage.get(f"{inst.job}/{r['name']}") for r in recs) if p]
+    peak = max(peaks) if peaks else None
+    packing = 1
     if launch.escalate:
         workers, inner_workers = 1, 1
         cap_bytes: int | None = _BOX_RAM - _HEADROOM
@@ -1022,7 +1480,10 @@ def _job_spec(campaign, commit: str, inst, launch: Launch, plan: Mapping, *, sto
         inner = bool(stage_rec.get("inner_parallel"))
         budget = launch.workers
         workers = 1 if inner else budget
-        inner_workers = min(budget, int(stage_rec.get("inner_width", 1))) if inner else 1
+        packing = int(stage_rec.get("packing", 1)) if inner else 1
+        # A packed stage's one pool takes the whole budget; one unit at a time needs only its own width
+        width = budget if packing > 1 else min(budget, int(stage_rec.get("inner_width", 1)))
+        inner_workers = width if inner else 1
         cap_bytes = int(peak) if peak else None
         peak_rss_bytes = int(peak) if peak else None
 
@@ -1039,6 +1500,7 @@ def _job_spec(campaign, commit: str, inst, launch: Launch, plan: Mapping, *, sto
             return None  # rate-limited: `step` skips this launch and backs off
         shard_keys_path = f"{BUCKET_MOUNT}/{inst.run_key}/{rel}"
 
+    calibration = bool(getattr(campaign, "measurement", False))  # every job of a measurement campaign calibrates
     return JobSpec(
         campaign=campaign.name,
         run_key=inst.run_key,
@@ -1054,13 +1516,18 @@ def _job_spec(campaign, commit: str, inst, launch: Launch, plan: Mapping, *, sto
         inner_workers=inner_workers,
         cap_bytes=cap_bytes,
         peak_rss_bytes=peak_rss_bytes,
-        timeout_s=int(stage_rec.get("timeout_s") or DEFAULT_TIMEOUT_S),
+        timeout_s=max(_stage_limit(inst, r) for r in recs) + (calibration_allowance_s() if calibration else 0),
         attempts=1,  # the driver is the only retry authority (`campaign.attempts` per unit)
         datasets=inst.datasets,
         extras=(),
         shard_keys_path=shard_keys_path,
         escalate=launch.escalate,
         tag=launch.tag,
+        packing=packing,
+        shared_key=getattr(inst, "shared_key", ""),
+        image=image,
+        campaign_inputs=getattr(inst, "campaign_inputs", ()),
+        calibration=calibration,
     )
 
 
@@ -1078,9 +1545,15 @@ def _current_work(instances: Sequence, plans: Mapping[str, Mapping | None]) -> s
     return work
 
 
-def _job_key(job: Mapping) -> tuple:
+def _label_stages(labels: Mapping) -> tuple[str, ...]:
+    """The stages a job runs, from its ``stage`` label (``launch.labels_for`` joins a fused job's stages with "-")."""
+    return tuple(p for p in str(labels.get("stage") or "").split("-") if p)
+
+
+def _job_keys(job: Mapping) -> list[tuple]:
+    """``(run_key, variant, stage)`` of each stage the job runs."""
     labels = job.get("labels") or {}
-    return (labels.get("run_key"), labels.get("variant"), labels.get("stage"))
+    return [(labels.get("run_key"), labels.get("variant"), st) for st in _label_stages(labels)]
 
 
 def _fatal_block(
@@ -1096,7 +1569,7 @@ def _fatal_block(
         if str(job.get("id") or "") in baseline_error_ids:
             continue  # a fault present before this run started: the operator chose to resume past it
         verdict = classify(job)
-        if verdict.outcome is JobOutcome.FATAL and _job_key(job) in work:
+        if verdict.outcome is JobOutcome.FATAL and any(k in work for k in _job_keys(job)):
             return (verdict.reason, verdict.detail)
     return None
 
@@ -1121,9 +1594,10 @@ def _manifest_for(job: Mapping, index: Mapping[tuple, tuple], store_for) -> tupl
     if found is None:
         return None
     inst, plan = found
-    stage = labels.get("stage")
-    if not stage:
+    stages = _label_stages(labels)
+    if not stages:
         return None  # no stage label: not a job this controller launched
+    stage = stages[0]  # a fused job's manifest is its first stage's (refit spec 5.6)
     srec = next((s for s in plan["stages"] if s["name"] == stage), None)
     if srec is None:
         return None
@@ -1281,17 +1755,143 @@ def _stage_flight(live_jobs: Sequence[Mapping], insts: Sequence, stage: str) -> 
     for job in live_jobs:
         if classify(job).outcome is not JobOutcome.IN_FLIGHT:
             continue
-        labels = job.get("labels") or {}
-        if (labels.get("run_key"), labels.get("variant"), labels.get("stage")) in want:
+        if any(k in want for k in _job_keys(job)):  # a fused job is in flight for each of its stages (refit spec 5.6)
             flight.append(job)
     return flight
+
+
+def _remaining_chain_cost(costs: Costs | None, inst, plan: Mapping | None) -> float:
+    """The central cost still to run on ``inst``'s chain: the pending units of its unreduced stages, by the cost
+    record (a stage or unit it does not hold counts 0)."""
+    if costs is None or plan is None:
+        return 0.0
+    total = 0.0
+    for stage in plan["stages"]:
+        if stage.get("reduced"):
+            continue
+        try:
+            st = costs.stage(inst.job, str(stage["name"]))
+        except MissingCostError:
+            continue
+        pending = stage.get("pending_units")
+        keys = st.units if pending is None else [k for k in pending if k in st.units]
+        total += sum(st.units[k].central_s for k in keys)
+    return total
+
+
+def calibration_allowance_s() -> int:
+    """The time a measurement job adds to its limit for its two calibration readings (refit spec 8 b): each reading
+    the reference time of the calibration work at the ratio of the limits (`WORST_RATIO`, the reference load record)."""
+    from scripts.hf_jobs.calibrate import load_pin
+
+    return 2 * math.ceil(load_pin().reference_s * WORST_RATIO)
+
+
+def _stage_limit(inst, stage: Mapping) -> int:
+    """A job's limit for ``stage``: a declared campaign's hand limit for it (owner ruling 114), else `_limit_s`."""
+    hand = dict(getattr(inst, "stage_timeout_s", {}) or {}).get(str(stage["name"]))
+    return int(hand) if hand else _limit_s(stage)
+
+
+def _limit_s(stage: Mapping) -> int:
+    """The limit of a plan stage: its declared ``timeout_s``, else ``DEFAULT_TIMEOUT_S`` (spec 5.4)."""
+    return int(stage.get("timeout_s") or DEFAULT_TIMEOUT_S)
+
+
+def _fused_next(
+    costs: Costs | None, inst, plan: Mapping, stage: Mapping, keys: Sequence[str], worst_ratio: float
+) -> str | None:
+    """The stage that ``stage`` runs with in one job (refit spec 5.6), or ``None``.
+
+    Fused when all of these hold: the cost record holds both stages and every unit; the stage's units cost less
+    than ``fuse_below_s`` centrally; this is the stage's first attempt (every unit pending, none failed); the next
+    stage in plan order needs it, its other needs are reduced, and it is not reduced; neither stage is shared; both
+    have the same execution shape (inner_parallel, inner_width, packing); and the two stages' limit costs at the worst
+    ratio fit ``MARGIN`` x the larger of their limits (the two stages run one after the other, each bounded by
+    :func:`~scripts.hf_jobs.costs.job_load`), so the next stage runs whole in that job. The job runs
+    ``--stages <stage>,<next>`` with ``--shard 0/1`` (the executor's one-box chain)."""
+    if costs is None or not keys:
+        return None
+    name = str(stage["name"])
+    if stage.get("shared") or stage.get("failed_units") or list(keys) != list(stage.get("pending_units") or []):
+        return None
+    if stage.get("n_units") is not None and len(keys) != int(stage["n_units"]):
+        return None
+    order = [str(s["name"]) for s in plan["stages"]]
+    i = order.index(name)
+    if i + 1 >= len(order):
+        return None
+    nxt = plan["stages"][i + 1]
+    reduced = {str(s["name"]) for s in plan["stages"] if s.get("reduced")}
+    if nxt.get("reduced") or nxt.get("shared") or name not in nxt.get("needs", ()):
+        return None
+    if any(n != name and n not in reduced for n in nxt.get("needs", ())):
+        return None
+    shape = ("inner_parallel", "inner_width", "packing")
+    if any(stage.get(k) != nxt.get(k) for k in shape):
+        return None
+    try:
+        first, second = costs.stage(inst.job, name), costs.stage(inst.job, str(nxt["name"]))
+        central = sum(costs.unit(inst.job, name, k).central_s for k in keys)
+        load = job_load([costs.unit(inst.job, name, k).limit_s for k in keys], first.packing)
+    except MissingCostError:
+        return None
+    if not second.units or central >= costs.fuse_below_s:
+        return None
+    load += job_load([u.limit_s for u in second.units.values()], second.packing)
+    limit = max(_limit_s(stage), _limit_s(nxt))
+    return str(nxt["name"]) if load * worst_ratio <= MARGIN * limit else None
+
+
+def _resolve_job_image(given: str | Callable[[str | None], str] | None, commit: str, variant: str | None) -> str:
+    """The job image by digest of an instance's ``variant`` (None: the release image): ``given`` (a reference, or a
+    callable of the variant), else the image of ``commit``'s lock, its label checked against that lock."""
+    if isinstance(given, str):
+        return given
+    if given is not None:
+        return given(variant)
+    return _image_of(commit, variant)
+
+
+@functools.cache
+def _image_of(commit: str, variant: str | None) -> str:
+    from scripts.hf_jobs import image
+
+    lock = image.lock_sha256(commit)
+    verdict = image.compare_verdict(lock)
+    return image.job_image_for(lock, compare_verdict=verdict, registry_api=image.GhcrRegistry(), variant=variant)
+
+
+def _cost_record() -> Costs:
+    """The cost record the jobs are sized by: the active candidate manifest's before commit 2 (refit spec 8 h), else
+    the committed ``scripts/hf_jobs/costs.toml`` -- the same record the launch gate reads (`preflight.gate_costs`)."""
+    from scripts.hf_jobs.preflight import gate_costs
+
+    return gate_costs()
+
+
+def _units_per_job(
+    costs: Costs | None, job: str, stage: Mapping, keys: Sequence[str], default: int, worst_ratio: float
+) -> int:
+    """The units per job of ``keys`` of ``job/stage``: derived from the cost record (spec 5.4, 8 f), or the campaign's
+    ``units_per_job`` for a stage the record does not hold (the format-only record holds none)."""
+    if costs is None or not keys:
+        return default
+    try:
+        limit = _limit_s(stage)
+        return derive_sizing(costs, job, str(stage["name"]), keys, limit_s=limit, worst_ratio=worst_ratio).units_per_job
+    except MissingCostError:
+        return default
 
 
 def _generation_key(inst, stage: Mapping) -> tuple[str, str] | None:
     """``(run_key, generation)`` of a plan stage: the directory its units write. ``None`` for a record without a
     ``generation`` (such a stage has no peers)."""
     gen = stage.get("generation")
-    return None if gen is None else (inst.run_key, str(gen))
+    if gen is None:
+        return None
+    # A shared stage's generation is campaign-wide, so its peers span run keys
+    return ("<shared>", str(gen)) if stage.get("shared") else (inst.run_key, str(gen))
 
 
 def _peers(instances: Sequence, plans: Mapping[str, Mapping | None]) -> dict[tuple[str, str], tuple[str, ...]]:
@@ -1338,6 +1938,8 @@ def _top_up(
     ``max_shards - len(flight)`` jobs: the escalation launches first, then the run launches in the room left."""
     if not _keyed(inst):
         return []
+    if any(stage in _label_stages(job.get("labels") or {})[1:] for job in flight):
+        return []  # a fused job runs this stage whole after its first stage (refit spec 5.6): the stage waits for it
     held: set[str] = set()
     for job in flight:
         units = flight_units.get(str(job.get("id") or ""))

@@ -24,18 +24,14 @@ ratio was the wrong invariant; the mirror is the right one. See ADR-045.
 
 from __future__ import annotations
 
-import importlib.util
-import os
-from pathlib import Path
-
 import numpy as np
 import pytest
 
-_TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
+from tests._staged_source import unavailable
 
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.skipif(not _TOKEN, reason="pining data (PINING_FOR_THE_DATA_TOKEN)"),
+    pytest.mark.skipif(unavailable() is not None, reason=str(unavailable())),  # owner ruling 72
 ]
 
 # Complete-mirror per-action agreement is machine precision (measured max |delta| ~6e-14 on both
@@ -45,12 +41,11 @@ _INVARIANCE_ATOL = 1e-9
 
 
 def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
+    """The test-side seam (owner ruling 72): `load_matches` from the staged tracking corpus in the data-test job, from
+    the pining loader elsewhere."""
+    from tests import _staged_source
+
+    return _staged_source
 
 
 def _bekkers(actions, frames) -> np.ndarray:
@@ -70,6 +65,9 @@ def test_bekkers_is_invariant_under_a_complete_physical_mirror_on_real_data(prov
     if match is None:
         pytest.skip(f"no {provider} match available from the pining listing")
     _provider, _match_id, actions, frames, _home = match
+    # Frame coordinates are float32 storage (ADR-106); the kernels compute in float64. Upcast before the
+    # reflection, so the mirror is exact and the 1e-9 bound measures the kernel, not float32 rounding of 105 - x.
+    frames = frames.astype({c: "float64" for c in frames.columns if frames[c].dtype == np.float32})
 
     base = _bekkers(actions, frames)
     mask = np.ones(len(frames), dtype=bool)

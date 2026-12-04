@@ -20,6 +20,7 @@ import json
 import math
 import sys
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -307,3 +308,62 @@ def read_cv_unit(fs) -> dict:
     arrays = ("te", "p", "y", "groups", "providers")
     unit.update({k: _from_npy(fs.files[f"{k}.npy"]) for k in arrays if f"{k}.npy" in fs.files})
     return unit
+
+
+#: The out-of-fold table a staged xShot / xCross fit writes beside its bundle (refit 4.144.0; spec 5.10): the
+#: input of gate B and of the attribution run. It stays in the run's staging folder: `adopt` bundles only the
+#: allowlisted files.
+OOF_FILE = "cv_oof.parquet"
+
+
+def _match_digest(value: object) -> str:
+    """A stable digest of a match label (in-job outputs carry digests, never the raw corpus id)."""
+    import hashlib
+
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:16]
+
+
+def oof_from_units(units: Mapping[str, Mapping], *, groups, providers, arm_rows) -> pd.DataFrame:
+    """The out-of-fold table from the cv units ``{"<arm>__<fold>": unit}``: one row per held-out row with its arm,
+    fold, match digest, ordinal within its match (in extract order), provider, label ``y`` and prediction ``p``.
+
+    ``groups`` / ``providers`` are the extract rows' match labels and providers; ``arm_rows(arm)`` maps an arm to
+    its rows' positions in the extract (a unit's ``te`` indexes the arm's rows). The (match, ordinal) key is the
+    same for two fits of one staged corpus -- the G fit and its control read the same rows in the same order."""
+    groups = np.asarray(groups).astype(str)
+    ordinal = pd.Series(np.arange(len(groups))).groupby(groups).cumcount().to_numpy()
+    parts = []
+    for key in sorted(units):
+        arm, _, fold = key.rpartition("__")
+        unit = units[key]
+        rows = np.asarray(arm_rows(arm))[np.asarray(unit["te"], dtype=np.int64)]
+        parts.append(
+            pd.DataFrame(
+                {
+                    "arm": arm,
+                    "fold": int(fold),
+                    "match": [_match_digest(g) for g in groups[rows]],
+                    "row": ordinal[rows].astype(np.int64),
+                    "provider": np.asarray(providers)[rows].astype(str),
+                    "y": np.asarray(unit["y"]).astype(np.int8),
+                    "p": np.asarray(unit["p"], dtype=np.float64),
+                }
+            )
+        )
+    cols = ["arm", "fold", "match", "row", "provider", "y", "p"]
+    return pd.concat(parts, ignore_index=True)[cols] if parts else pd.DataFrame(columns=cols)
+
+
+def oof_file(ctx, *, keys, groups, providers, arm_rows) -> bytes:
+    """The ``cv`` stage's units ``keys`` (the trainer's own ``_cv_units``) read back from the store (one listing) as
+    the :data:`OOF_FILE` parquet bytes."""
+    import io
+
+    from scripts._stages import read_listed
+
+    gen = ctx.generation("cv")
+    names = ctx.store.names(gen)
+    units = {k: read_cv_unit(read_listed(ctx.store, gen, k, names)) for k in sorted(keys)}
+    buf = io.BytesIO()
+    oof_from_units(units, groups=groups, providers=providers, arm_rows=arm_rows).to_parquet(buf, index=False)
+    return buf.getvalue()

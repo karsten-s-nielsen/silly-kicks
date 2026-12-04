@@ -105,6 +105,7 @@ def test_convert_to_frames_reports_the_exclusion():
                 "ball_x": 0.0,
                 "ball_y": 0.0,
                 "ball_z": 0.0,
+                "ball_is_detected": True,  # the ball flag is a required input
                 "is_visible": True,
                 "frame_rate": 10.0,
                 "pitch_length": 105.0,

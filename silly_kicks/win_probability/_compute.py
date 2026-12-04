@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks.id_compat import canonical_id_series
+from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
 
 from ._columns import WIN_PROBABILITY_COLUMNS
 from ._config import WinProbabilityParams
@@ -63,7 +64,8 @@ def _score_states(states: pd.DataFrame, model: WinProbabilityModel, strength: di
             dl = d_raw + l_raw
             d_cal = rem * (d_raw / dl) if dl > 0 else rem / 2.0
             di_up = min(di + 1, 2 * K)
-            leverage = model._apply_isotonic(float(Pw[di_up, m])) - w
+            # a shoot-out row holds the end state; one more goal there changes no match result
+            leverage = 0.0 if int(r["period_id"]) == SHOOTOUT_PERIOD else model._apply_isotonic(float(Pw[di_up, m])) - w
             pw[pos] = w
             pd_[pos] = d_cal
             pl[pos] = rem - d_cal

@@ -1,15 +1,14 @@
-"""Shared per-match plumbing for the TF-58 coordination drivers D1/D2/D3 (spec 8.3).
+"""Shared per-match plumbing for the TF-58 coordination pipelines D1/D2/D3 and the numerics no-flip gate (spec 8.3).
 
-One place owns the argparse surface every coordination driver shares (``add_common_args``), the resumable
-tracking source (``corpus_source`` -> ``pining_source`` refs + load), the per-stage wall-clock counters the
-manifest carries (``StageTimer``, R8), and the per-match metric-table builder every driver melts its shards
-from (``match_tables``). Keeping it here -- rather than in each of ``derive_coordination_params`` /
-``calibrate_coordination`` / ``validate_team_coordination`` -- is what lets the three drivers reuse ONE corpus
-walk and ONE table schema (ADR-052 shared-driver discipline).
+One place owns the per-stage wall-clock counters (``StageTimer``), the per-match metric-table builder every pass
+melts (``match_tables``) and its split (``split_tables``), the params resolution (the artifact handoff), and the ADR-128
+corpus seam the four pipelines share: the staged refs and loads, the pre-flight stage, the campaign params and the
+corpus label. Keeping it here -- rather than in each driver -- is what lets the drivers reuse ONE corpus walk and ONE
+table schema (ADR-052 shared-driver discipline). Refit 4.144.0 (group E) retired the worker-partition machinery the
+stage runner replaced.
 
-Imports of the heavy corpus machinery (``_loader_pining``, ``_partition``) stay INSIDE the functions that need
-them, the ``_driver`` house pattern: those modules pull pandas/network deps that the pure helpers here (and
-the unit tests that import them) must not require.
+Imports of the heavy corpus machinery stay INSIDE the functions that need them, the ``_driver`` house pattern: those
+modules pull pandas/network deps that the pure helpers here (and the unit tests that import them) must not require.
 """
 
 from __future__ import annotations
@@ -20,13 +19,13 @@ import hashlib
 import json
 import time
 import warnings
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Literal
 
 import pandas as pd
 
-from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.coordination import (
     COORD_WINDOW_COLUMNS,
     COORDINATION_CLUSTER_PLAYER_COLUMNS,
@@ -43,6 +42,7 @@ from silly_kicks.coordination import (
     possession_windows_from_frames,
 )
 from silly_kicks.coordination._compute import _result_from_signals, rsi_switch_times
+from silly_kicks.id_compat import canonical_id_series
 
 #: The TF-58 tracking corpus: SkillCorner (909), GradientSports (64), IDSSE (7) ~= 980 matches (spec 8.3).
 TF58_PROVIDERS = ("skillcorner", "gradientsports", "idsse")
@@ -51,6 +51,9 @@ TF58_PROVIDERS = ("skillcorner", "gradientsports", "idsse")
 #: possession-terminal / period columns are available to the D3 hypothesis reducers (H3/H5) at reduce time.
 RESULT_TABLES = ("windows", "pair", "pair_phase", "spectral", "cluster_team", "cluster_player", "team_sync", "rsi")
 
+#: The id columns of a long ``match_tables`` frame that carry the STAGED id type (integers for Gradient Sports,
+#: strings for the other providers). The library emits every other id column as a canonical string.
+STAGED_TYPE_IDS = ("game_id", "attacking_team_id", "terminal_team_id")
 #: The leading tags every block of a long ``match_tables`` frame carries.
 LEAD_COLUMNS = ("provider", "match_id", "variant", "table")
 #: The H7 switch-event blocks' own columns (``rsi_switch_times`` / ``possession_change_times``).
@@ -98,44 +101,7 @@ def _split_providers(text: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in text.split(",") if part.strip())
 
 
-def add_common_args(parser) -> None:
-    """Add the corpus-driver arguments every coordination driver shares (the ``validate_*`` CLI shape)."""
-    parser.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    parser.add_argument("--token", default=None, help="pining token (else resolved from the environment)")
-    parser.add_argument("--max-matches", type=int, default=None, help="cap matches per provider (dev)")
-    parser.add_argument("--cache-dir", default=None, help="raw-artifact cache dir (or $SILLY_KICKS_CORPUS_CACHE_DIR)")
-    parser.add_argument(
-        "--match-ids-json",
-        default=None,
-        help='JSON {"skillcorner": ["id", ...], ...} pinning WHICH matches this process handles (parallel split).',
-    )
-    parser.add_argument(
-        "--providers",
-        type=_split_providers,
-        default=TF58_PROVIDERS,
-        help="comma-separated provider list (default: the full TF-58 corpus)",
-    )
-    parser.add_argument(
-        "--corpus-json",
-        default=None,
-        help='JSON {"skillcorner": ["id", ...], ...}: the FULL unsplit corpus of a partitioned run. Required with '
-        "--match-ids-json wherever workers' shares are combined, so the combine proves it saw all of it.",
-    )
-    parser.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    parser.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-
-
-def load_match_ids(args) -> dict[str, list[str]] | None:
-    """The ``--match-ids-json`` mapping (provider -> ids), or ``None`` when the whole corpus is requested."""
-    if not args.match_ids_json:
-        return None
-    return json.loads(Path(args.match_ids_json).read_text(encoding="utf-8"))
-
-
-# --------------------------------------------------------------------------- partitioned passes (spec 8.3, B-1)
-#: The columns every pass table carries; a combined table is ordered by them (stable), so a reduce reads the same
-#: rows in the same order whether one worker or sixteen produced them.
-_ORDER_COLUMNS = ("provider", "match_id")
+# --------------------------------------------------------------------------- params, labels, exclusions (spec 8.3)
 
 
 def params_token(providers, params_for: Callable[[str], CoordinationParams] = CoordinationParams.for_provider) -> str:
@@ -154,38 +120,6 @@ def params_token(providers, params_for: Callable[[str], CoordinationParams] = Co
     return hashlib.sha256(json.dumps(blob, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
 
 
-def run_params_token(args, params_for: Callable[[str], CoordinationParams] = CoordinationParams.for_provider) -> str:
-    """The :func:`params_token` a corpus pass puts in its shard token: over EVERY TF-58 provider (plus any other
-    ``--providers`` named), never only the providers this worker's slice holds.
-
-    Every worker of one run must write ONE shard generation -- the combine refuses a mix (B-1) -- yet workers are
-    launched with the providers of their own slice. A token over ``args.providers`` alone therefore split one run
-    into several generations (the 2026-10-03 MEDIA-PC no-flip reduce refused exactly that). A params change for any
-    provider still re-keys every worker: conservative, never stale.
-    """
-    return params_token(sorted(set(TF58_PROVIDERS) | {str(p) for p in args.providers}), params_for)
-
-
-def expected_corpus(args, providers) -> set[str] | None:
-    """The joined shard keys a combine of this pass must see in full: ``--corpus-json`` restricted to the pass's
-    ``providers`` -- or ``None`` for an unpartitioned run, whose one worker's own listing IS the corpus.
-
-    A partitioned run (``--match-ids-json``) without ``--corpus-json`` is refused: nothing else can tell a combine
-    that a worker never ran, and spec 8.3 says the full corpus is used, never a partial one.
-    """
-    from scripts._driver import join_key
-
-    if getattr(args, "corpus_json", None):
-        corpus = json.loads(Path(args.corpus_json).read_text(encoding="utf-8"))
-        return {join_key((p, str(m))) for p in providers for m in corpus.get(p, [])}
-    if getattr(args, "match_ids_json", None):
-        raise SystemExit(
-            "a partitioned run (--match-ids-json) must pass --corpus-json (the FULL unsplit corpus) so every combine "
-            "can prove it saw all of it (spec 8.3: never a partial corpus)"
-        )
-    return None
-
-
 def read_artifact(args, name: str, *, hint: str = "") -> tuple[dict, str]:
     """The upstream artifact ``--<name>`` as ``(content, sha256 of its bytes)`` -- refused when absent.
 
@@ -202,19 +136,6 @@ def read_artifact(args, name: str, *, hint: str = "") -> tuple[dict, str]:
 #: The manifest fields naming where a pass's params came from; every combine requires the workers to agree on them.
 PARAMS_PROVENANCE_FIELDS = ("params_source", "derivation_sha256", "calibration_sha256")
 _IN_PACKAGE_HINT = " Pass --in-package-params for a dev run on the committed module instead."
-
-
-def add_params_args(ap) -> None:
-    """The artifact-handoff flags of every pass that computes with the FINAL params (owner ruling M-5)."""
-    ap.add_argument("--derivation", default=None, help="D1's derivation.json (the artifact handoff, owner ruling M-5)")
-    ap.add_argument(
-        "--calibration", default=None, help="D2's calibration.json (the artifact handoff, owner ruling M-5)"
-    )
-    ap.add_argument(
-        "--in-package-params",
-        action="store_true",
-        help="dev run: compute with the committed CoordinationParams.for_provider instead of the D1/D2 artifacts",
-    )
 
 
 def params_resolver(args) -> tuple[Callable[[str], CoordinationParams], dict]:
@@ -238,36 +159,6 @@ def params_resolver(args) -> tuple[Callable[[str], CoordinationParams], dict]:
         "calibration_sha256": calibration_sha,
     }
     return (lambda provider: params_from_artifacts(provider, derivation, calibration)), provenance
-
-
-def table_pairs(*tables: pd.DataFrame) -> set[tuple[str, str]]:
-    """The (provider, match) pairs the given combined pass tables hold -- the population an artifact's aggregates come
-    from (a table names the match ``match_id``, or ``game_id``)."""
-    out: set[tuple[str, str]] = set()
-    for table in tables:
-        if not len(table) or "provider" not in table.columns:
-            continue
-        col = "match_id" if "match_id" in table.columns else ("game_id" if "game_id" in table.columns else None)
-        if col is not None:
-            out |= {(str(p), str(m)) for p, m in zip(table["provider"], table[col], strict=True)}
-    return out
-
-
-def corpus_visibility_label(pairs, *, token: str | None) -> str:
-    """ADR-038 / ADR-132 (spec 8.3): an artifact's corpus-visibility (provenance) label: ``public`` iff every used
-    match is publicly obtainable (``PUBLICLY_OBTAINABLE``, fail-closed: an unregistered match is not), never from the
-    provider name. The pining manifest's per-match ``visibility`` stays the licensing check: a match may claim
-    ``public`` there only if it is raw-redistributable (``assert_public_corpus`` refuses otherwise)."""
-    from scripts import _loader_pining
-    from scripts._corpus import PUBLICLY_OBTAINABLE, artifact_label, assert_public_corpus, in_registry
-
-    used = {(str(p), str(m)) for p, m in pairs}
-    providers = sorted({p for p, _m in used})
-    manifest = _loader_pining.match_visibility(providers, token=token) if providers else {}
-    visibility = {key: manifest.get(key, "private") for key in used}
-    assert_public_corpus(visibility)
-    all_obtainable = bool(used) and all(in_registry(PUBLICLY_OBTAINABLE, p, m) for p, m in used)
-    return artifact_label(all_obtainable=all_obtainable)
 
 
 def visibility_preflight(refs, load, *, attempts: int = 3) -> None:
@@ -317,217 +208,6 @@ def visibility_preflight(refs, load, *, attempts: int = 3) -> None:
         )
 
 
-def write_worker_partial(dest, name: str, res, prov, timer, *, tag: str, extra: Mapping | None = None) -> pd.DataFrame:
-    """This worker's share of pass ``name``: its own shards as ``<name>.<tag>.parquet`` (written atomically) and a
-    ``manifest_<name>.<tag>.json`` naming exactly what it was handed (``listed``) and what became of each key
-    (``produced`` / ``excluded_keys`` / ``failed_keys``) -- the evidence :func:`combine_workers` proves completeness
-    from. Returns the share."""
-    from scripts._driver import read_shards
-    from scripts._partition import write_table_atomically
-
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    parts = read_shards(res)
-    non_empty = [f for f in parts if len(f)]
-    share = pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
-    write_table_atomically(share, dest / f"{name}.{tag}.parquet", tag=tag)
-    manifest = _worker_manifest(res, prov, timer, name=name, tag=tag, extra=extra)
-    (dest / f"manifest_{name}.{tag}.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
-    return share
-
-
-def _worker_manifest(res, prov, timer, *, name: str, tag: str, extra: Mapping | None) -> dict:
-    """The completeness-evidence manifest :func:`combine_workers` proves from (what was ``listed`` and what became of
-    each key). Shared by the single-share and the per-variant writers -- the evidence is the SAME for every variant of
-    one pass (same matches), so a variant share reuses it verbatim (only its ``pass`` name differs)."""
-    return {
-        **res.manifest(),
-        **timer.manifest(),
-        "pass": name,
-        "partition": tag,
-        "listed": list(res.keys),
-        "produced": list(res.shard_keys),
-        "excluded_keys": sorted(res.exclusions),
-        "failed_keys": sorted(res.failures),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
-        **(dict(extra) if extra else {}),
-    }
-
-
-def write_worker_partial_by_variant(
-    dest, name_for: Callable[[str], str], res, prov, timer, *, tag: str, variants, extra: Mapping | None = None
-) -> None:
-    """Like :func:`write_worker_partial` but writes ONE share per ``variant`` value instead of one stacked share
-    (reduce-memory, ADR-112 follow-up): a reused-signals layer-a pass emits every post-preparation variant in its
-    per-match shards, and concatenating the whole stack materialises ~13x the melt in one frame (the D2 baseline
-    OOM). Materialise ONE variant at a time -- the per-match shards are re-read per variant (I/O-for-memory) and
-    filtered to that variant, so the worker's peak is one variant's melt, not the stack. ``name_for(variant)`` gives
-    the share name; each variant's manifest is the same completeness evidence (identical matches). Nothing is dropped
-    -- the union of the per-variant shares is exactly the stacked share."""
-    from scripts._driver import shard_path
-    from scripts._partition import write_table_atomically
-
-    dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
-    for variant in variants:
-        parts: list[pd.DataFrame] = []
-        for k in res.shard_keys:
-            df = read_parquet_file(shard_path(res.shard_dir, k))
-            sub = df[df["variant"] == variant] if len(df) else df
-            if len(sub):
-                parts.append(sub.reset_index(drop=True))
-        share = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
-        name = name_for(variant)
-        write_table_atomically(share, dest / f"{name}.{tag}.parquet", tag=tag)
-        manifest = _worker_manifest(res, prov, timer, name=name, tag=tag, extra=extra)
-        (dest / f"manifest_{name}.{tag}.json").write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
-
-
-def _read_concat_categorical(paths: list[Path]) -> pd.DataFrame:
-    """Read + concat per-worker shares with the string columns as a SHARED sorted ``CategoricalDtype``
-    (reduce-memory, rev 3). Each share's string columns are read dictionary-encoded (pyarrow) -> ``category``
-    (so the wide object melt is never materialised); the per-share categories are unioned and SORTED so
-    ``sort_values``/``groupby`` order matches the object path exactly -- NOT append-order ``union_categoricals``.
-    The concat stays categorical; a downstream reduce must be categorical-safe (``observed=True`` etc.)."""
-    import pyarrow as pa
-    import pyarrow.parquet as pq
-
-    frames: list[pd.DataFrame] = []
-    cats: dict[str, set] = {}
-    for p in paths:
-        schema = pq.read_schema(p)
-        str_cols = [
-            n
-            for n, t in zip(schema.names, schema.types, strict=True)
-            if pa.types.is_string(t) or pa.types.is_large_string(t)
-        ]
-        df = pq.read_table(p, read_dictionary=str_cols).to_pandas()
-        if not len(df):
-            continue
-        for c in str_cols:
-            if isinstance(df[c].dtype, pd.CategoricalDtype):
-                cats.setdefault(c, set()).update(df[c].cat.categories.tolist())
-        frames.append(df)
-    if not frames:
-        return pd.DataFrame()
-    dtypes = {c: pd.CategoricalDtype(categories=sorted(v), ordered=False) for c, v in cats.items()}
-    for df in frames:
-        for c, dt in dtypes.items():
-            if c in df.columns:
-                df[c] = df[c].astype(dt)
-    return pd.concat(frames, ignore_index=True)
-
-
-def combine_workers(
-    dest, name: str, *, expected: set[str] | None, consistent: tuple[str, ...] = (), categorical: bool = False
-) -> tuple[pd.DataFrame, dict]:
-    """Every worker's share of pass ``name``, combined -- or a refusal naming what is missing (spec 8.3, B-1).
-
-    Refuses unless: the workers ran ONE shard generation on ONE commit; no key failed; no key was handed to two
-    workers; every worker accounted for every key it was handed; every worker recorded the SAME value for each
-    manifest field in ``consistent`` (e.g. a calibrated width, an artifact digest); and the union of the shares is
-    exactly ``expected`` (``--corpus-json``; an unpartitioned run is one worker tagged ``all``). The combined table is
-    sorted (stably) by provider and match, so its rows do not depend on how the corpus was split. Returns
-    ``(table, summary)``; the summary carries the population checked and the summed per-stage timings (R8).
-    """
-    from scripts._partition import UNPARTITIONED_TAG
-
-    dest = Path(dest)
-    prefix = f"manifest_{name}."
-    manifests = {
-        path.name[len(prefix) : -len(".json")]: json.loads(path.read_text(encoding="utf-8"))
-        for path in sorted(dest.glob(f"{prefix}*.json"))
-    }
-    if not manifests:
-        raise SystemExit(f"no worker manifest for pass {name!r} in {dest}: run the pass first")
-    problems: list[str] = []
-    generations = {m["generation"] for m in manifests.values()}
-    commits = {m["run_commit"] for m in manifests.values()}
-    if len(generations) != 1:
-        problems.append(f"the workers ran different shard generations {sorted(generations)}")
-    if len(commits) != 1:
-        problems.append(f"the workers ran different commits {sorted(commits)}")
-    failed = sorted(k for m in manifests.values() for k in m["failed_keys"])
-    if failed:
-        problems.append(f"{len(failed)} key(s) failed, e.g. {failed[:5]} -- re-run their worker to retry them")
-    owner: dict[str, str] = {}
-    shared: set[str] = set()
-    for tag, m in manifests.items():
-        for k in m["listed"]:
-            if k in owner:
-                shared.add(k)
-            owner[k] = tag
-        unaccounted = set(m["listed"]) - set(m["produced"]) - set(m["excluded_keys"]) - set(m["failed_keys"])
-        if unaccounted:
-            problems.append(f"worker {tag!r} neither produced nor excluded {len(unaccounted)} key(s) it was handed")
-    agreed: dict[str, object] = {}
-    for field in consistent:
-        values = {json.dumps(m.get(field), sort_keys=True, default=str) for m in manifests.values()}
-        if len(values) != 1:
-            problems.append(f"the workers disagree on {field!r}: {sorted(values)}")
-        else:
-            agreed[field] = next(iter(manifests.values())).get(field)
-    if shared:
-        problems.append(f"{len(shared)} key(s) were handed to more than one worker, e.g. {sorted(shared)[:5]}")
-    listed = set(owner)
-    if expected is None and len(manifests) > 1:
-        problems.append(f"{len(manifests)} worker shares but no --corpus-json to prove they cover the corpus")
-    elif expected is None and next(iter(manifests)) != UNPARTITIONED_TAG:
-        # review R2-1: one PARTITION's share is a slice of the corpus, not the corpus -- only an unpartitioned run
-        # (one worker tagged 'all') may stand for it without --corpus-json
-        problems.append(
-            f"one worker share tagged {next(iter(manifests))!r} (a partition) but no --corpus-json to prove it covers "
-            f"the corpus -- an unpartitioned run is tagged {UNPARTITIONED_TAG!r}"
-        )
-    if expected is not None and listed != expected:
-        missing, extra = sorted(expected - listed), sorted(listed - expected)
-        problems.append(f"the shares miss {len(missing)} corpus key(s) (e.g. {missing[:5]}) and add {len(extra)}")
-    if problems:
-        raise SystemExit(
-            f"refusing to combine pass {name!r} in {dest}: " + "; ".join(problems) + ". A stale manifest from an "
-            "earlier, differently split run in the same --out also lands here: use a fresh --out per run."
-        )
-    paths = [dest / f"{name}.{tag}.parquet" for tag in sorted(manifests)]
-    if categorical:
-        # reduce-memory (rev 3): string cols -> shared sorted CategoricalDtype, concat stays categorical.
-        table = _read_concat_categorical(paths)
-    else:
-        shares = [read_parquet_file(p) for p in paths]
-        non_empty = [s for s in shares if len(s)]
-        table = pd.concat(non_empty, ignore_index=True) if non_empty else pd.DataFrame()
-    order = [c for c in _ORDER_COLUMNS if c in table.columns]
-    if order:
-        table = table.sort_values(order, kind="mergesort").reset_index(drop=True)
-    stage_seconds: dict[str, float] = {}
-    for m in manifests.values():
-        for stage, seconds in (m.get("stage_seconds") or {}).items():
-            stage_seconds[stage] = stage_seconds.get(stage, 0.0) + float(seconds)
-    summary = {
-        "pass": name,
-        "n_workers": len(manifests),
-        "partitions": sorted(manifests),
-        "n_listed": len(listed),
-        # the exact corpus the shares cover, independent of the split (D2 keys its objective identity on it, C27)
-        "population_digest": hashlib.sha256("\n".join(sorted(listed)).encode("utf-8")).hexdigest()[:16],
-        "n_attempted": sum(int(m.get("n_attempted", 0) or 0) for m in manifests.values()),
-        "n_produced": sum(len(m["produced"]) for m in manifests.values()),
-        "n_excluded": sum(len(m["excluded_keys"]) for m in manifests.values()),
-        # the actual excluded keys (not just the count), for a reduce to check against a DECLARED set (exclusions nit)
-        "excluded_keys": sorted({k for m in manifests.values() for k in m["excluded_keys"]}),
-        "n_failed": 0,
-        "population_checked_against": "corpus_json" if expected is not None else "unpartitioned_listing",
-        "generation": next(iter(generations)),
-        "run_commit": next(iter(commits)),
-        "run_tree_dirty": any(bool(m["run_tree_dirty"]) for m in manifests.values()),
-        "run_tree_state": sorted({str(m.get("run_tree_state")) for m in manifests.values()}),
-        "stage_seconds": stage_seconds,
-        "consistent": agreed,
-    }
-    return table, summary
-
-
 #: The CLOSED vocabulary of reasons a corpus match may be DECLARED excluded with (exclusions nit). An exclusion for any
 #: other reason -- or an UNDECLARED exclusion -- fails the gate: a PASS must cover (scored union declared_excluded) ==
 #: corpus, never a silent subset. The owner ratifies / extends this set.
@@ -565,27 +245,6 @@ def assert_exclusions_declared(excluded_keys, declared: Mapping[str, str]) -> di
             f"(e.g. {undeclared[:5]}). Add them to --declared-excluded with a reason, or re-run so they are scored."
         )
     return {k: declared[k] for k in sorted(excluded_keys)}
-
-
-def corpus_source(args) -> tuple[list, Callable]:
-    """``(refs, load)`` for ``for_each`` over the requested TF-58 tracking corpus (ADR-052 D14).
-
-    ``providers_for_slice`` narrows the provider list to those this partition actually owns, so N workers
-    sliced on disjoint ``--match-ids-json`` sets never re-load one another's providers in full (the measured
-    ``_wanted_for_provider`` trap). Everything else is ``pining_source``: the cache dir is resolved once here.
-    """
-    from scripts._loader_pining import pining_source, resolve_cache_dir
-    from scripts._partition import providers_for_slice
-
-    match_ids = load_match_ids(args)
-    providers = providers_for_slice(list(args.providers), match_ids)
-    return pining_source(
-        providers,
-        match_ids=match_ids,
-        max_per_provider=args.max_matches,
-        cache_dir=resolve_cache_dir(args.cache_dir),
-        token=args.token,
-    )
 
 
 class StageTimer:
@@ -701,7 +360,19 @@ def match_tables(
             with stage("switch_events"):
                 parts.append(_switch_event_blocks(vsignals, changes, loaded.provider, loaded.match_id, name))
     with stage("melt"):
-        return pd.concat(parts, ignore_index=True) if parts else _empty_long_frame()
+        return _canonical_ids(pd.concat(parts, ignore_index=True)) if parts else _empty_long_frame()
+
+
+def _canonical_ids(long_frame: pd.DataFrame) -> pd.DataFrame:
+    """``long_frame`` with each id of `STAGED_TYPE_IDS` as its canonical string (`id_compat`; a null stays null),
+    in place. A provider that stages integer ids then emits what the string-id providers emit. The corpus combine
+    makes ONE categorical of a string column and nulls every other value: it kept no Gradient Sports id of these
+    columns beside the other providers' strings (owner ruling 40)."""
+    for c in STAGED_TYPE_IDS:
+        if c in long_frame.columns:
+            ids = canonical_id_series(long_frame[c])
+            long_frame[c] = ids.where(ids.notna(), float("nan"))
+    return long_frame
 
 
 def _untimed(_stage: str) -> contextlib.AbstractContextManager[None]:
@@ -766,3 +437,286 @@ def _melt_result(result, provider: object, match_id: object, variant: str) -> pd
 
 def _empty_long_frame() -> pd.DataFrame:
     return pd.DataFrame(columns=["provider", "match_id", "variant", "table"])
+
+
+# =============================================================================== the ADR-128 corpus seam
+# Refit 4.144.0 (the HF move): a coordination driver is an ADR-128 pipeline over the staged tracking
+# corpus. The stage runner gives what the partitioned passes' worker machinery gave (spec 8.3): one generation and
+# commit, no failed unit (max_failures=0), every listed unit accounted, and the listing IS the corpus.
+
+#: The parameters that choose WHICH matches a coordination pipeline walks (every ItemStage digests them).
+CORPUS_SELECTION = ("providers", "max_matches", "match_ids_json")
+#: The parameters of the stage that writes a coordination artifact: the selection and the corpus label it stamps.
+ARTIFACT_SELECTION = (*CORPUS_SELECTION, "corpus_visibility")
+#: The D1 / D2 artifacts a FINAL-params pass computes with, as declared campaign inputs, by file name.
+PARAMS_ARTIFACTS = ("derivation.json", "calibration.json")
+_REPO = Path(__file__).resolve().parent.parent
+
+
+def corpus_params() -> tuple:
+    """The corpus parameters every coordination pipeline shares."""
+    from scripts._stages import Param
+
+    return (
+        Param("dataset", str, "tracking_corpus", help="the staged tracking corpus (the TF-58 providers)"),
+        Param("providers", str, ",".join(TF58_PROVIDERS), help="comma-separated providers (default: the TF-58 corpus)"),
+        Param("max_matches", int, None, help="cap matches per provider (dev)"),
+        Param("match_ids_json", str, None, help='a checkout file {"skillcorner": ["id", ...], ...} pinning matches'),
+        Param(
+            "corpus_visibility",
+            str,
+            None,
+            required=True,
+            choices=("public", "sc_extended"),
+            help="the corpus label (ADR-038, ADR-132) the launcher computed from the staged units (owner ruling 74)",
+        ),
+    )
+
+
+def selection_from_args(args: Sequence[str]) -> dict:
+    """The staged selection a coordination job's arguments make (`corpus_params`: its providers, its pinned match ids,
+    the per-provider cap), as `_driver_sources.select_matches` takes it: the launcher labels the job's corpus from it
+    (ADR-123 Amendment B, owner ruling 74)."""
+    import argparse
+
+    from scripts._stages import Param
+
+    ap = argparse.ArgumentParser(add_help=False)
+    for p in corpus_params():
+        if isinstance(p, Param) and p.name in CORPUS_SELECTION:
+            ap.add_argument(p.cli, dest=p.name, type=p.type, default=p.default)
+    params = vars(ap.parse_known_args(list(args))[0])
+    return {
+        "providers": _split_providers(params["providers"]),
+        "match_ids": pinned_match_ids(params),
+        "max_per_provider": params["max_matches"],
+    }
+
+
+def params_param():
+    """The FINAL-params switch of every pass that computes with them (the artifact handoff)."""
+    from scripts._stages import Param
+
+    return Param(
+        "in_package_params",
+        flag=True,
+        help="dev run: compute with the committed CoordinationParams.for_provider, not the declared D1/D2 artifacts",
+    )
+
+
+def checkout_path(path: str) -> Path:
+    q = Path(path)
+    return q if q.is_absolute() else _REPO / q
+
+
+def pinned_match_ids(params) -> dict[str, Sequence[str]] | None:
+    """The ``--match-ids-json`` mapping (provider -> ids), or ``None`` for the whole corpus."""
+    if not params["match_ids_json"]:
+        return None
+    return json.loads(checkout_path(params["match_ids_json"]).read_text(encoding="utf-8"))
+
+
+def staged_refs(ctx, providers: tuple[str, ...] | None = None) -> list:
+    """The staged units of the selected providers (or of ``providers``: a pass's own subset), pinned, the first
+    ``--max-matches`` per provider."""
+    from scripts._driver_sources import staged_source
+
+    p = ctx.params
+    return staged_source(
+        ctx.data_root,
+        p["dataset"],
+        providers=providers if providers is not None else _split_providers(p["providers"]),
+        match_ids=pinned_match_ids(p),
+        max_per_provider=p["max_matches"],
+    )[0]
+
+
+def staged_load_match(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def staged_excluded_keys(ctx) -> list[str]:
+    """The keys (``provider__match``) of the selected matches the staging EXCLUDED (the S1 geometry gate; the corpus's
+    ``exclusions.json``): a PASS must declare each (spec 8.3). Under ``--max-matches`` (a dev cap) none."""
+    from scripts._driver_sources import staged_exclusions
+
+    p = ctx.params
+    if p["max_matches"] is not None:
+        return []
+    providers, pinned = set(_split_providers(p["providers"])), pinned_match_ids(p)
+    out = []
+    for stem in sorted(staged_exclusions(ctx.data_root, p["dataset"])):
+        provider, _, match = stem.partition("__")
+        if provider in providers and (pinned is None or match in {str(m) for m in pinned.get(provider, ())}):
+            out.append(stem)
+    return out
+
+
+def params_provenance(src: Mapping) -> dict:
+    """A run's params provenance in the legacy shape: every field of :data:`PARAMS_PROVENANCE_FIELDS`, ``None`` where
+    the source has none (``in_package`` carries no digest)."""
+    return {f: src.get(f) for f in PARAMS_PROVENANCE_FIELDS}
+
+
+def campaign_params(params) -> tuple[Callable[[str], CoordinationParams], dict]:
+    """`params_resolver` for a pipeline: the committed module under ``--in-package-params`` (a dev run), else the D1
+    ``derivation.json`` and D2 ``calibration.json`` the job DECLARES as campaign inputs (by file name, each read
+    whole and sha256-checked by `read_campaign_artifact`): the artifact handoff."""
+    if params["in_package_params"]:
+        return params_resolver(SimpleNamespace(in_package_params=True))
+    from scripts._driver_sources import declared_campaign_inputs, read_campaign_artifact
+
+    by_name = {Path(d["path"]).name: d for d in declared_campaign_inputs()}
+    missing = [n for n in PARAMS_ARTIFACTS if n not in by_name]
+    if missing:
+        raise SystemExit(
+            f"this pass needs the declared campaign inputs {missing} (the artifacts it computes with, by the artifact "
+            f"handoff).{_IN_PACKAGE_HINT}"
+        )
+    paths = {
+        n: read_campaign_artifact(by_name[n]["run_key"], by_name[n]["path"], sha256=by_name[n]["sha256"])
+        for n in PARAMS_ARTIFACTS
+    }
+    return params_resolver(
+        SimpleNamespace(
+            in_package_params=False,
+            derivation=str(paths["derivation.json"]),
+            calibration=str(paths["calibration.json"]),
+        )
+    )
+
+
+def preflight_refs(refs, *, attempts: int = 3) -> list:
+    """The units `visibility_preflight` may load: the first ``attempts`` of each detection-aware provider."""
+    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS
+
+    seen: dict[str, int] = {}
+    out = []
+    for ref in refs:
+        if ref.provider in _DETECTION_AWARE_PROVIDERS and seen.get(ref.provider, 0) < attempts:
+            seen[ref.provider] = seen.get(ref.provider, 0) + 1
+            out.append(ref)
+    return out
+
+
+def preflight_stage():
+    """The ADR-069 Layer 2 pre-flight as a stage, run before any compute (`visibility_preflight`)."""
+    from scripts._stages import Stage
+
+    def work(key, ctx) -> dict:
+        refs = staged_refs(ctx)
+        visibility_preflight(preflight_refs(refs), lambda ref: staged_load_match(ref, ctx))
+        return {"checked": len(preflight_refs(refs))}
+
+    return Stage(
+        name="preflight",
+        units=lambda ctx: ["only"],
+        work=work,
+        reduce=lambda r, ctx: r["only"],
+        params=CORPUS_SELECTION,
+        uses_dataset=True,
+        dataset_files=lambda ctx: sorted({f for r in preflight_refs(staged_refs(ctx)) for f in r.files}),
+    )
+
+
+def pass_providers(params, allowed: tuple[str, ...]) -> tuple[str, ...]:
+    """A pass's providers: the selected ones it can take, or all of ``allowed`` when the selection names none of them
+    (the legacy ``_stoppage_args`` / ``_occlusion_args``)."""
+    return tuple(prov for prov in _split_providers(params["providers"]) if prov in allowed) or allowed
+
+
+def declared_artifact(name: str) -> tuple[dict, str]:
+    """A declared campaign input by file name as ``(content, sha256)``, read whole and sha256-checked; refused
+    when the job declares none (the artifact handoff)."""
+    from scripts._driver_sources import declared_campaign_inputs, read_campaign_artifact
+
+    match = [d for d in declared_campaign_inputs() if Path(d["path"]).name == name]
+    if len(match) != 1:
+        raise SystemExit(
+            f"this pass needs ONE declared campaign input {name} (the artifact handoff); found {len(match)}"
+        )
+    d = match[0]
+    data = read_campaign_artifact(d["run_key"], d["path"], sha256=d["sha256"]).read_bytes()
+    return json.loads(data.decode("utf-8")), hashlib.sha256(data).hexdigest()
+
+
+def is_string_column(s: pd.Series) -> bool:
+    """A column of strings (or all missing) as main's legacy share read saw it: a parquet string column, whatever its
+    pandas dtype -- object, or pandas 3's default ``str`` (a `pd.StringDtype`)."""
+    stringlike = s.dtype == object or isinstance(s.dtype, pd.StringDtype)
+    return stringlike and pd.api.types.infer_dtype(s, skipna=True) in ("string", "empty")
+
+
+def concat_categorical(frames) -> pd.DataFrame:
+    """The units' tables combined exactly as the current main's unpartitioned combine did (the units in ONE share,
+    read by the legacy one-share read, now the test oracle `tests/oracles/_reference/
+    coordination_read_concat_categorical.py`): the stage reduces' in-memory twin, dtypes and category ORDER included.
+
+    - A string column, and a categorical whose categories DIFFER between units (``match_tables``' per-match signal
+      sets), becomes ONE categorical whose categories are the values in FIRST-APPEARANCE order over the units in the
+      given order: the legacy share held them as strings, read them back dictionary-encoded (appearance order), and
+      its sorted re-cast was a no-op (pandas treats unordered dtypes with the same category set as equal). A unit
+      where the column is all None takes part (the share was string-typed as a whole).
+    - A categorical with ONE dtype in every unit keeps it (the legacy read left a dictionary column alone).
+
+    The category order sets ``groupby``/``sort_values`` order downstream (the construct order of ``metrics.json``);
+    the callers pass the units in sorted key order, so it is the same for any W and N (ADR-128)."""
+    frames = [f.copy() for f in frames if len(f)]
+    if not frames:
+        return pd.DataFrame()
+    dtypes_seen: dict[str, set] = {}
+    for df in frames:
+        for c in df.columns:
+            if isinstance(df[c].dtype, pd.CategoricalDtype):
+                dtypes_seen.setdefault(c, set()).add((tuple(df[c].cat.categories), df[c].cat.ordered))
+    native = {c for c, seen in dtypes_seen.items() if len(seen) == 1}
+    order: dict[str, dict] = {}  # column -> its values in first-appearance order (a dict keeps insertion order)
+    for df in frames:
+        for c in df.columns:
+            s = df[c]
+            if c in native:
+                continue
+            if isinstance(s.dtype, pd.CategoricalDtype):
+                values = s.astype(object)
+            elif is_string_column(s):
+                values = s
+            else:
+                continue
+            seen = order.setdefault(c, {})
+            for v in pd.unique(values.dropna()):
+                seen.setdefault(v, None)
+    for c, seen in list(order.items()):
+        if not seen:  # all None in every unit: no string column to encode
+            del order[c]
+    for df in frames:
+        for c, seen in order.items():
+            if c in df.columns:
+                values, categories = df[c].astype(object), list(seen)
+                values = values.where(values.isin(categories))  # a value outside the categories is null (main's cast)
+                df[c] = pd.Categorical(values, categories=categories, ordered=False)
+    return pd.concat(frames, ignore_index=True)
+
+
+#: The column a unit's stage seconds ride on (the per-stage wall clock), JSON, one value per unit.
+UNIT_TIMING = "_unit_stage_seconds"
+
+
+def with_unit_timing(table: pd.DataFrame, timer: StageTimer) -> pd.DataFrame:
+    """A unit's table with its stage seconds (``timer``) on every row."""
+    return table.assign(**{UNIT_TIMING: json.dumps(timer.as_dict(), sort_keys=True)})
+
+
+def split_unit_timing(table: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, float]]:
+    """``(table without the timing column, the stage seconds summed over its units)``: one value per unit (its first
+    row per ``(provider, match_id)``)."""
+    if UNIT_TIMING not in table.columns:
+        return table, {}
+    keys = [c for c in ("provider", "match_id", "game_id") if c in table.columns][:2]
+    per_unit = table.drop_duplicates(keys)[UNIT_TIMING] if keys else table[UNIT_TIMING].iloc[:1]
+    total: dict[str, float] = {}
+    for blob in per_unit.astype(str):
+        for stage, seconds in json.loads(blob).items():
+            total[stage] = total.get(stage, 0.0) + float(seconds)
+    return table.drop(columns=[UNIT_TIMING]), total

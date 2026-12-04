@@ -75,15 +75,19 @@ def _match_frames_and_actions():
 
 
 def test_driver_run_reports_precision_recall_timing(tmp_path):
+    """The pipeline's per-match rows, aggregate and memo (refit 4.144.0: the driver is an ADR-128 pipeline; its unit
+    work is `_evaluate_match`, its report `_aggregate` + `_render`)."""
     import scripts.measure_ball_contact_validation as d
 
     actions, frames = _match_frames_and_actions()
-    refs = [_Ref("idsse_m1")]  # colon-free: shard keys become filenames (Windows forbids ':')
-
-    def load(ref):
-        return ("idsse", "m1", actions, frames, None)
-
-    m = d.run(tmp_path, providers=["idsse"], provenance={"commit": "test", "dirty": False}, source=(refs, load))
+    rows, tally = d._evaluate_match(actions, frames)
+    long = pd.DataFrame(rows, columns=["kind", "value", "dv", "matched"])
+    long.insert(0, "provider", "idsse")
+    counters = {"n_matches": 1, **tally, **{f"{k}__idsse": v for k, v in tally.items()}}
+    m = d._aggregate(long, counters, n_matches=1, providers=["idsse"], provenance={"commit": "test", "dirty": False})
+    files = d._render(m)
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
 
     o = m["overall"]
     assert {

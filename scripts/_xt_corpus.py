@@ -15,7 +15,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import numpy as np
 import pandas as pd
@@ -24,7 +24,6 @@ from silly_kicks.xthreat import ExpectedThreat, XtZoneCounts
 
 if TYPE_CHECKING:
     from scripts._driver import CorpusPassResult
-    from scripts._loader_pining import MatchRef
 
 
 class _AdmissionRecordLike(Protocol):
@@ -125,10 +124,10 @@ class XtFitProvenance:
 
 
 def xt_count_pass(
-    refs: Sequence[MatchRef],
+    refs: Sequence[Any],  # any match ref: only ``key`` and ``load_actions`` read it (no pining type, refit 4.144.0)
     *,
-    key: Callable[[MatchRef], object],
-    load_actions: Callable[[MatchRef], pd.DataFrame],
+    key: Callable[[Any], object],
+    load_actions: Callable[[Any], pd.DataFrame],
     shard_root,
     token_inputs: Mapping[str, object],
     tag: str = "all",
@@ -208,3 +207,89 @@ def fit_xt_from_count_pass(
         unmeasured_admitted=(tuple(admission.unmeasured_admitted) if admission is not None else ()),
     )
     return xt, prov
+
+
+# ---- the ADR-128 count stage (refit 4.144.0, the HF move) ----------------------------------------------------------
+
+
+#: The parameter naming the staged EVENTS corpus a count stage reads: the job's second dataset (the campaign row's
+#: ``probe_dataset``), beside the tracking corpus its scored stages read.
+EVENTS_DATASET_PARAM = "probe_dataset"
+
+
+def staged_events_refs(ctx, *, providers: Sequence[str], max_per_provider: int | None = None):
+    """The units of the staged events corpus (``ctx.params[EVENTS_DATASET_PARAM]``) for ``providers`` (the first
+    ``max_per_provider`` per provider in stem order): each unit's shard IS its actions; no frame exists to read."""
+    from scripts._driver_sources import staged_source
+
+    return staged_source(
+        ctx.data_root,
+        ctx.params[EVENTS_DATASET_PARAM],
+        providers=list(providers),
+        max_per_provider=max_per_provider,
+        events_only=True,
+    )[0]
+
+
+def _default_refs(ctx):
+    return staged_events_refs(
+        ctx,
+        providers=[p for p in str(ctx.params["providers"]).split(",") if p],
+        max_per_provider=ctx.params.get("max_per_provider"),
+    )
+
+
+def xt_count_stage(
+    *,
+    refs: Callable | None = None,
+    params: tuple[str, ...] = ("providers", "max_per_provider"),
+    name: str = "xt_counts",
+    l: int = 16,
+    w: int = 12,
+):
+    """The corpus xT fit as an ADR-128 ``ItemStage`` (the pipeline form of `xt_count_pass` + `fit_xt_from_count_pass`).
+
+    One unit per match of the staged EVENTS corpus (the job's second dataset, ``--probe-dataset``) counts its zones
+    from its actions (``refs(ctx)``, by default the ``providers`` / ``max_per_provider`` selection; see
+    `staged_events_refs`). The fit reads events only, so it also covers matches a tracking admission keeps out of the
+    scored stages (the SkillCorner S1 geometry gate is a tracking decision). The stage's reduce sums the counts
+    in sorted key order and calls ``fit_from_counts`` -- byte-identical to a pooled fit -- and its output is JSON
+    (pickle-free, ADR-011/100): ``{"xt": ExpectedThreat.to_dict(), "counts_digest", "fit_keys", "l", "w"}``. A failed
+    unit stops the fit (the stage tolerance is 0, the `fit_xt_from_count_pass` default) and a resume retries it.
+    ``params`` are the selection parameters: the surface depends on WHICH matches are counted, so they join the
+    token (a reduced output is reused whenever the token matches). Read it with `xt_from_stage`."""
+    from scripts._stages import ItemStage
+
+    def load(ref, ctx):
+        from scripts._driver_sources import staged_load
+
+        return staged_load(ctx.data_root, ctx.params[EVENTS_DATASET_PARAM], ref, events_only=True)
+
+    def work(item, ctx) -> pd.DataFrame:
+        return counts_to_frame(ExpectedThreat(l=l, w=w).zone_counts(item.actions))
+
+    def fit(results, ctx) -> dict:
+        keys = [k for k in sorted(results) if results[k] is not None]
+        if not keys:
+            raise ValueError("no matches loaded")
+        total = counts_from_frames([results[k] for k in keys], l=l, w=w)
+        xt = ExpectedThreat(l=l, w=w).fit_from_counts(**total.as_fit_kwargs())
+        return {"xt": xt.to_dict(), "counts_digest": _counts_digest(total), "fit_keys": keys, "l": l, "w": w}
+
+    return ItemStage(
+        name=name,
+        refs=refs or _default_refs,
+        key=lambda ref: ref.key,
+        load=load,
+        work=work,
+        reduce=fit,
+        params=params,
+        declare=lambda _params: {"events_only": True, "count_schema": COUNT_SHARD_SCHEMA_VERSION, "l": l, "w": w},
+        uses_dataset=True,
+        dataset_param=EVENTS_DATASET_PARAM,
+    )
+
+
+def xt_from_stage(ctx, name: str = "xt_counts") -> ExpectedThreat:
+    """The fitted surface an `xt_count_stage` wrote (its JSON output, reloaded exactly)."""
+    return ExpectedThreat.from_dict(ctx.upstream(name)["xt"])

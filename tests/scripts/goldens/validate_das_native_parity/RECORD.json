@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_das_native_parity",
+  "entry_point_sha256": "5655807e37f5bd06ed35eb6cf19cf059ef3424e42c50a76053f03704c917a2e5",
+  "files": {
+    "metrics.json": "b8a420db211bb9925ac3e2990e7dbf3b47abcb370dd682c54275219c9fa43f58"
+  },
+  "fixture": "validate_das_native_parity",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

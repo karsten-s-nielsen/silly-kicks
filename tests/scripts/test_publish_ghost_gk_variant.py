@@ -36,7 +36,7 @@ def test_publisher_verify_only_handles_position_only_feature_count(tmp_path, mon
 
     art = tmp_path / "sweeper_position_only"
     _fit_and_save(art, feature_set="position_only", grid_spec=GhostGridSpec(0.0, 52.5, 18.0, 50.0, 0.5))
-    monkeypatch.setattr(sys, "argv", ["prog", "--artifact-dir", str(art), "--verify-only"])
+    monkeypatch.setattr(sys, "argv", ["prog", "--artifact-dir", str(art), "--verify-only", "--tag", "release-test"])
     main()  # must NOT raise (feature_names come from metadata -> the 21-col sample matches)
 
 
@@ -45,5 +45,5 @@ def test_publisher_verify_only_handles_faithful_sweeper(tmp_path, monkeypatch):
 
     art = tmp_path / "sweeper"
     _fit_and_save(art, feature_set="faithful", grid_spec=GhostGridSpec(0.0, 52.5, 18.0, 50.0, 0.5))
-    monkeypatch.setattr(sys, "argv", ["prog", "--artifact-dir", str(art), "--verify-only"])
+    monkeypatch.setattr(sys, "argv", ["prog", "--artifact-dir", str(art), "--verify-only", "--tag", "release-test"])
     main()  # must NOT raise

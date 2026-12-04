@@ -4,36 +4,30 @@ Sizes TF-58's exposure: its collective variables (compute_team_shape / _defensiv
 OUTFIELD positions and do NOT consult `visibility`. This measures how observed the outfield actually
 is, so TF-58's per-player-observation policy is a measured decision, not an assumption.
 
-Reuses the single-source loader (gk_observability_multi.load_public) + the same flattening. Public tier
-only (matches with visibility=="public"). Read-only; prints aggregates only. Public numbers = citable.
-"""
-import collections
-import io
-import json
-import os
-import subprocess
-import sys
-from pathlib import Path
+Public tier only. Read-only; prints aggregates only. Public numbers = citable.
 
-# Public token, fail-closed public-only. Set BEFORE importing the loader (it reads the env at import).
-os.environ.setdefault("PINING_FOR_THE_DATA_TOKEN", "test-token-pining-for-the-data")
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+Refit 4.144.0 (owner ruling 27): an ADR-128 pipeline over the staged private snapshot of SkillCorner Open Data,
+through the single-source loader `scripts._sc_open_data` (shared with gk_observability_multi), one unit per match;
+the report stage writes what the main printed (``report.txt``) and its table. Run:
+``python -m docs.research.gk-observability.outfield_detection_probe --run-all --out <dir>``.
+"""
+
+from __future__ import annotations
+
+import collections
+import contextlib
+import io
 
 import numpy as np
 import pandas as pd
 import pyarrow.compute as pc
 
-from gk_observability_multi import BASE, TOK, TRK_COLS, load_public  # noqa: E402
-
-# NB: gk_observability_multi already rewraps sys.stdout for UTF-8 at import; do NOT rewrap again
-# (double-wrapping the same buffer → GC closes it → "I/O operation on closed file").
-
-# pooled accumulators
-pf = collections.defaultdict(float)  # scalar sums
-per_match = []
+from scripts._sc_open_data import dataset_root, load_snapshot_match, refs_work, unit_refs, unit_row, units_in_order
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 
-def process_match_outfield(mid, meta, ev, t):
+def process_match_outfield(mid, meta, ev, t, pf, per_match):
+    """One match's outfield detection into the accumulators ``pf`` (scalar sums) and ``per_match`` (rows)."""
     home_id, away_id = int(meta["home_team"]["id"]), int(meta["away_team"]["id"])
     pid2team, gk_ids = {}, set()
     for p in meta.get("players", []):
@@ -103,42 +97,95 @@ def process_match_outfield(mid, meta, ev, t):
         pf[f"tf_ge{k}"] += float((det_per_frame >= k).sum())
 
 
-def main():
-    mj = json.loads(
-        subprocess.run(
-            ["curl", "-sL", "-H", f"Authorization: Bearer {TOK}", f"{BASE}/skillcorner/matches"],
-            capture_output=True,
-        ).stdout
-    )
-    matches = [m["id"] for m in mj["matches"] if m.get("visibility") == "public"]
-    print(f"PUBLIC SkillCorner matches: {len(matches)}")
-    for i, mid in enumerate(matches):
-        try:
-            meta, ev, t = load_public(mid)
-            process_match_outfield(mid, meta, ev, t)
-            print(f"[ok {mid}] ({i + 1}/{len(matches)})")
-        except Exception as e:
-            print(f"[ERR {mid}] {type(e).__name__}: {e}")
+def match_contributions(root, ref) -> dict:
+    """One match's share of the accumulators and the error of a match that failed."""
+    pf, per_match, error = collections.defaultdict(float), [], None
+    try:
+        meta, ev, t = load_snapshot_match(root, ref)
+        process_match_outfield(ref.match_id, meta, ev, t, pf, per_match)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
+    return {
+        "match_id": ref.match_id,
+        "index": ref.index,
+        "error": error,
+        "pf": {k: float(v) for k, v in pf.items()},
+        "per_match": [{k: (v if isinstance(v, (int, str)) else float(v)) for k, v in r.items()} for r in per_match],
+    }
 
-    if not per_match:
-        print("no matches processed")
-        return
-    df = pd.DataFrame(per_match)
-    OUT = Path(__file__).resolve().parent
-    df.to_csv(OUT / "outfield_detection_public.csv", index=False)
-    print("\n==== OUTFIELD PER-PLAYER DETECTION (public, in-play frames, pooled over matches) ====")
-    print(f"  outfield per-player-frame detection rate : {pf['player_frames_det'] / pf['player_frames']:.3f}  "
-          f"(n={int(pf['player_frames']):,} player-frames)")
-    print(f"  mean outfielders PRESENT per team-frame  : {pf['sum_present'] / pf['team_frames']:.2f}")
-    print(f"  mean outfielders DETECTED per team-frame : {pf['sum_detected'] / pf['team_frames']:.2f}  (of 10 nominal)")
-    print(f"  team-frames total                        : {int(pf['team_frames']):,}")
-    for k in (10, 9, 8, 7, 5):
-        print(f"  frac team-frames with >= {k:2d} detected     : {pf[f'tf_ge{k}'] / pf['team_frames']:.3f}")
-    print("\n==== PER-MATCH (spread) ====")
-    with pd.option_context("display.width", 200, "display.max_rows", 40):
-        print(df.round(3).to_string(index=False))
-    print("\nCSV:", OUT / "outfield_detection_public.csv")
+
+def render(units: list[dict]) -> tuple[str, dict[str, str]]:
+    """What the main printed and the table it wrote, from every match's share in listing order."""
+    pf, per_match = collections.defaultdict(float), []
+    files: dict[str, str] = {}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        print(f"PUBLIC SkillCorner matches: {len(units)}")
+        for i, u in enumerate(units):
+            if u["error"] is None:
+                print(f"[ok {u['match_id']}] ({i + 1}/{len(units)})")
+            else:
+                print(f"[ERR {u['match_id']}] {u['error']}")
+            for k, v in u["pf"].items():
+                pf[k] += v
+            per_match.extend(u["per_match"])
+
+        if not per_match:
+            print("no matches processed")
+            return buf.getvalue(), files
+        df = pd.DataFrame(per_match)
+        files["outfield_detection_public.csv"] = df.to_csv(index=False)
+        print("\n==== OUTFIELD PER-PLAYER DETECTION (public, in-play frames, pooled over matches) ====")
+        print(f"  outfield per-player-frame detection rate : {pf['player_frames_det'] / pf['player_frames']:.3f}  "
+              f"(n={int(pf['player_frames']):,} player-frames)")
+        print(f"  mean outfielders PRESENT per team-frame  : {pf['sum_present'] / pf['team_frames']:.2f}")
+        print(f"  mean outfielders DETECTED per team-frame : {pf['sum_detected'] / pf['team_frames']:.2f}  (of 10 nominal)")
+        print(f"  team-frames total                        : {int(pf['team_frames']):,}")
+        for k in (10, 9, 8, 7, 5):
+            print(f"  frac team-frames with >= {k:2d} detected     : {pf[f'tf_ge{k}'] / pf['team_frames']:.3f}")
+        print("\n==== PER-MATCH (spread) ====")
+        with pd.option_context("display.width", 200, "display.max_rows", 40):
+            print(df.round(3).to_string(index=False))
+        print("\nCSV:", "outfield_detection_public.csv")
+    return buf.getvalue(), files
+
+
+# ---- the ADR-128 pipeline -------------------------------------------------------------------------------------------
+
+
+def _report(key, ctx) -> FileSet:
+    text, files = render(ctx.upstream("matches"))
+    print(text, end="")
+    return FileSet({"report.txt": text.encode("utf-8"), **{n: s.encode("utf-8") for n, s in files.items()}})
+
+
+PIPELINE = Pipeline(
+    name="outfield_detection_probe",
+    module="docs.research.gk-observability.outfield_detection_probe",
+    params=(Param("dataset", str, "sc_open", help="the SkillCorner Open Data snapshot"),),
+    stages=(
+        Stage(
+            name="refs",
+            units=lambda ctx: ["only"],
+            work=refs_work,
+            reduce=lambda r, ctx: r["only"],
+            uses_dataset=True,
+            dataset_files=lambda ctx: ["matches.json"],
+        ),
+        ItemStage(
+            name="matches",
+            refs=unit_refs,
+            key=lambda ref: ref.key,
+            work=lambda ref, ctx: unit_row(match_contributions(dataset_root(ctx), ref)),
+            needs=("refs",),
+            reduce=lambda r, ctx: units_in_order(r),
+            uses_dataset=True,
+        ),
+        Stage(name="report", units=lambda ctx: ["only"], work=_report, needs=("matches",), reduce=lambda r, ctx: r["only"]),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

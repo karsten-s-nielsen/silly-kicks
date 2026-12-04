@@ -181,3 +181,51 @@ def test_a_refused_hub_only_repo_always_fails(tmp_path):
     kw = _fake_world(tmp_path, refuse="silly-kicks/xshot-occurrence-v1")
     with pytest.raises(SystemExit, match="Hub-only"):
         H.run(**kw)
+
+
+# --- refit 4.144.0: the mirror gate reads the pinned revision; `--pins` checks every pin -----------------
+
+
+def test_mirror_gate_reads_the_pinned_revision():
+    from silly_kicks.tracking._hub_pins import HubPin
+
+    pins = {"silly-kicks/ghost-outfield-v1": HubPin("p" * 40, "0" * 64)}
+    fetched = []
+    revision, download = H.pinned_reader(
+        pins, latest_sha=lambda repo: "main-sha", fetch=lambda repo, f, rev: fetched.append((repo, f, rev)) or "x"
+    )
+    assert revision("silly-kicks/ghost-outfield-v1") == "p" * 40  # the pin, never main
+    assert revision("silly-kicks/xsuccess-v1") == "main-sha"  # an unpinned repository reads as before
+    download("silly-kicks/ghost-outfield-v1", "metadata.json")
+    assert fetched == [("silly-kicks/ghost-outfield-v1", "metadata.json", "p" * 40)]
+
+
+def test_every_pin_of_the_tree_is_collected():
+    from silly_kicks.tracking import _ghost_gk, _ghost_outfield, _xcross_attempt, _xshot_occurrence
+
+    tables = (_ghost_gk._HUB_PINS, _ghost_outfield._HUB_PINS, _xcross_attempt._HUB_PINS, _xshot_occurrence._HUB_PINS)
+    assert H.all_pins() == {k: v for t in tables for k, v in t.items()}
+    assert len(H.all_pins()) == 9
+
+
+def test_pin_check_reports_a_missing_tag_and_a_wrong_digest(tmp_path):
+    import hashlib
+
+    from silly_kicks.tracking._hub_pins import HubPin
+
+    good = tmp_path / "good"
+    good.write_bytes(b"abc  model.json\n")
+    pins = {
+        "o/ok": HubPin("a" * 40, hashlib.sha256(b"abc  model.json\n").hexdigest()),
+        "o/missing": HubPin("b" * 40, "0" * 64),
+        "o/wrong": HubPin("c" * 40, "0" * 64),
+    }
+
+    def resolve(repo, rev):
+        if repo == "o/missing":
+            raise LookupError(f"404 {repo}@{rev}")
+
+    problems = H.check_pins(pins, resolve=resolve, fetch=lambda repo, f, rev: str(good))
+    assert len(problems) == 2
+    assert any("o/missing" in p and "does not resolve" in p for p in problems)
+    assert any("o/wrong" in p and "digest" in p for p in problems)

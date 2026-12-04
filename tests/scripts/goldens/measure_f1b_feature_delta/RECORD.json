@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "--data-dir",
+    "{data}/f1b_corpus",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.measure_f1b_feature_delta",
+  "entry_point_sha256": "918c0180005aa94f1bf77db2612742728b9b243ac5a0fd11af052e4ed8c991a6",
+  "files": {
+    "f1b_feature_delta.parquet": "88321c1cf43c73625b3240c7168dc05318ba197569af2e89022278008d7e66ce",
+    "metrics.json": "1b18a6bd8963e7524e54ffbdb630f721c8cf1412a192bcda01811b29269bc5c8"
+  },
+  "fixture": "measure_f1b_feature_delta",
+  "golden_names": {},
+  "made_from_tree": "2ab4d474e32dc9babc071678a3ab01d8a1d47bd2",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "owner ruling 17 (refit 4.144.0): the current main reads a float64 frame corpus that no longer exists (ADR-106 stores float32); its input here is the toy's raw idsse match built by the loader with the frame storage dtype patched to float64 -- what the pipeline builds in its units",
+  "pipeline_names": {}
+}

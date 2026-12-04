@@ -1,0 +1,171 @@
+{
+ "commit": "2e9e646f539b41074d9eb1e9eb7734258d92dc49",
+ "columns": [
+  "is_gk_distribution",
+  "xt_gk_origin_x",
+  "xt_gk_origin_y",
+  "xt_gk_origin_source",
+  "xt_gk_dest_x",
+  "xt_gk_dest_y",
+  "xt_gk_dest_source"
+ ],
+ "matches": {
+  "trusted": [
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 5.0,
+    "xt_gk_origin_y": 30.0,
+    "xt_gk_origin_source": "native",
+    "xt_gk_dest_x": 8.0,
+    "xt_gk_dest_y": 34.0,
+    "xt_gk_dest_source": "next_event"
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 8.0,
+    "xt_gk_origin_y": 34.0,
+    "xt_gk_origin_source": "native",
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": "unresolved"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 10.0,
+    "xt_gk_origin_y": 40.0,
+    "xt_gk_origin_source": "native",
+    "xt_gk_dest_x": 25.0,
+    "xt_gk_dest_y": 45.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 4.0,
+    "xt_gk_origin_y": 34.0,
+    "xt_gk_origin_source": "tracking_gk",
+    "xt_gk_dest_x": 45.0,
+    "xt_gk_dest_y": 30.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 6.0,
+    "xt_gk_origin_y": 25.0,
+    "xt_gk_origin_source": "native",
+    "xt_gk_dest_x": 40.0,
+    "xt_gk_dest_y": 20.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   }
+  ],
+  "distrusted": [
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 4.0,
+    "xt_gk_origin_y": 34.0,
+    "xt_gk_origin_source": "tracking_gk",
+    "xt_gk_dest_x": 50.0,
+    "xt_gk_dest_y": 34.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 5.5,
+    "xt_gk_origin_y": 34.0,
+    "xt_gk_origin_source": "goalkick_prior",
+    "xt_gk_dest_x": 50.0,
+    "xt_gk_dest_y": 30.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 4.0,
+    "xt_gk_origin_y": 34.0,
+    "xt_gk_origin_source": "tracking_gk",
+    "xt_gk_dest_x": 50.0,
+    "xt_gk_dest_y": 40.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   },
+   {
+    "is_gk_distribution": true,
+    "xt_gk_origin_x": 5.5,
+    "xt_gk_origin_y": 34.0,
+    "xt_gk_origin_source": "goalkick_prior",
+    "xt_gk_dest_x": 50.0,
+    "xt_gk_dest_y": 28.0,
+    "xt_gk_dest_source": "native"
+   },
+   {
+    "is_gk_distribution": false,
+    "xt_gk_origin_x": null,
+    "xt_gk_origin_y": null,
+    "xt_gk_origin_source": null,
+    "xt_gk_dest_x": null,
+    "xt_gk_dest_y": null,
+    "xt_gk_dest_source": null
+   }
+  ]
+ }
+}

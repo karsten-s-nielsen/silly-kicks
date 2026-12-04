@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -40,6 +41,9 @@ import pandas as pd
 from scripts import _open_data_stages as od
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
 from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+
+if TYPE_CHECKING:
+    from silly_kicks.win_probability import WinProbabilityParams
 
 #: Columns one match's shard carries -- exactly what WinProbabilityModel.fit reads (via games +
 #: strength_column) plus match_date (chronology) + home_team_id + per-shot xg (strength).
@@ -92,6 +96,20 @@ _team_final_goals = WIN_PROBABILITY_TRAINING.final_goals
 chronological_strength = WIN_PROBABILITY_TRAINING.chronological_strength
 _attach_strength = WIN_PROBABILITY_TRAINING.attach_strength
 _games_frame = WIN_PROBABILITY_TRAINING.games_frame
+metrics_from_folds = WIN_PROBABILITY_TRAINING.metrics_from_folds
+#: GroupKFold's ``n_splits`` is ``min(5, n_matches)``: the ``folds`` stage has one unit per possible fold.
+_N_FOLD_UNITS = WIN_PROBABILITY_TRAINING.n_fold_units
+
+
+def fold_predictions(pooled: pd.DataFrame, games: pd.DataFrame, params, k: int) -> pd.DataFrame:
+    """The library's fold ``k`` (1-based) out-of-fold predictions, with its progress line: each fold is a unit of the
+    ``folds`` stage (refit spec 5.8b)."""
+    from scripts._study_shared import print_fold
+
+    t0 = time.monotonic()
+    return WIN_PROBABILITY_TRAINING.fold_predictions(
+        pooled, games, params, k, on_fold=lambda k, n: print_fold("win_probability", k, n, t0)
+    )
 
 
 def calibration_metrics(pooled: pd.DataFrame, games: pd.DataFrame, params) -> dict:
@@ -114,6 +132,8 @@ def render_model_card(metrics: dict) -> str:
     n_matches = metrics.get("n_matches", "?")
     n_comp = metrics.get("n_competitions", "?")
     commit = metrics.get("training_commit", "?")
+    from scripts.hf_jobs.credits import credit_region  # owner ruling 22: the StatsBomb data credit
+
     return f"""# In-game win-probability model -- `default` variant (TF-63, ADR-101)
 
 **What it is.** A per-action in-game win-probability model: an interval-hazard logistic on
@@ -125,7 +145,8 @@ Loaded via `silly_kicks.win_probability.WinProbabilityModel.bundled()`.
 
 **Strength.** `base_strength(match, team)` = mean xG-supremacy over the team's STRICTLY-EARLIER matches
 (leakage-free by date). At serve it is an injected pre-match prior (odds-derived supremacy); optional,
-default even.
+default even. The xG of the fit is StatsBomb's own pre-shot xG (`statsbomb_xg`); another xG passed as
+`xg_column` gives the outputs under another xG distribution.
 
 **Corpus + metrics.** {n_matches} public StatsBomb open-data matches ({n_comp} (competition, season)
 releases). GroupKFold-by-match out-of-fold: ECE {ece:.3f}, reliability slope {slope:.3f}. Corpus
@@ -141,6 +162,8 @@ calibration `ece<=0.10` and `|slope-1|<=0.25`. A refit passes on its own `accept
 JSON + SHA256 + feature-contract probe; `load()` is fail-closed (chirality N/A -- no geometric
 features). Every bundled model carries a card (ADR-088). Attribution: Paul, Klemp & Memmert (2025);
 Dixon & Robinson (1998); Robberechts, Van Haaren & Davis (2019) -- see NOTICE.
+
+{credit_region()}
 """
 
 
@@ -162,23 +185,40 @@ def _extract_reduce(results, ctx):
     return combine_frames(frames, ids=("game_id",)) if frames else pd.DataFrame(columns=_SHARD_COLUMNS)
 
 
-def _fit_work(key, ctx) -> FileSet:
-    import tempfile
-
-    from scripts._corpus_identity import open_data_identity
-    from silly_kicks.win_probability import WinProbabilityModel, WinProbabilityParams
+def _fit_inputs(ctx) -> tuple[pd.DataFrame, pd.DataFrame, WinProbabilityParams]:
+    """The pooled corpus with its chronological strength, the games and the params: what every unit of the
+    ``folds`` and ``fit`` stages rebuilds from the ``extract`` output, the same way."""
+    from silly_kicks.win_probability import WinProbabilityParams
 
     pooled = ctx.upstream("extract")
     if not len(pooled):
         raise RuntimeError("no action rows collected from the corpus; nothing to fit")
-    comps = [tuple(c) for c in ctx.upstream("refs")["competitions"]]
     params = WinProbabilityParams.default()
-
     strength = chronological_strength(pooled)
     pooled = _attach_strength(pooled, strength)
-    games = _games_frame(pooled)
+    return pooled, _games_frame(pooled), params
 
-    metrics = calibration_metrics(pooled, games, params)
+
+def _fold_work(key, ctx) -> pd.DataFrame:
+    pooled, games, params = _fit_inputs(ctx)
+    return fold_predictions(pooled, games, params, int(key))
+
+
+def _folds_reduce(results, ctx) -> pd.DataFrame:
+    """The folds' predictions in fold order (the order the one-unit fit appended them)."""
+    return pd.concat([results[k] for k in sorted(results, key=int)], ignore_index=True)
+
+
+def _fit_work(key, ctx) -> FileSet:
+    import tempfile
+
+    from scripts._corpus_identity import open_data_identity
+    from silly_kicks.win_probability import WinProbabilityModel
+
+    pooled, games, params = _fit_inputs(ctx)
+    comps = [tuple(c) for c in ctx.upstream("refs")["competitions"]]
+
+    metrics = metrics_from_folds(pooled, ctx.upstream("folds"))
     # v1 ships the BASE GLM+chain (model._isotonic stays None -> identity serve). The metrics.json ece is
     # the HONEST base-model OOF calibration, consistent with what serves. The isotonic layer is reserved
     # in the model infra (spec sec. 5.1); if the full-corpus base OOF ece exceeds ece_max it is fit then,
@@ -254,10 +294,17 @@ PIPELINE = Pipeline(
             max_failures=None,  # legacy for_each recorded failures and fit over the rest
         ),
         Stage(
+            name="folds",
+            units=lambda ctx: [str(k) for k in range(1, _N_FOLD_UNITS + 1)],
+            work=_fold_work,
+            needs=("extract",),
+            reduce=_folds_reduce,
+        ),
+        Stage(
             name="fit",
             units=lambda ctx: ["only"],
             work=_fit_work,
-            needs=("refs", "extract"),
+            needs=("refs", "extract", "folds"),
             reduce=lambda r, ctx: r["only"],
         ),
     ),

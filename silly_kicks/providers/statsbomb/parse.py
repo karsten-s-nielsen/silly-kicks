@@ -53,6 +53,65 @@ ACTING_TEAM_ID = 0
 OPPONENT_TEAM_ID = 1
 
 
+#: The columns of :func:`parse_shot_freeze_frames`, in order.
+SHOT_FREEZE_FRAME_COLUMNS = ("event_id", "teammate", "keeper", "location", "fidelity_version")
+
+#: StatsBomb's position id of a goalkeeper.
+_SB_GOALKEEPER_POSITION_ID = 1
+
+
+def parse_shot_freeze_frames(events: list[dict], *, shot_fidelity_version: int | None = None) -> pd.DataFrame:
+    """The players StatsBomb recorded around each shot (the event's ``shot.freeze_frame``), one row per shot and player.
+
+    Columns :data:`SHOT_FREEZE_FRAME_COLUMNS`: the shot's ``event_id`` (a string, as the converter's
+    ``original_event_id``), ``teammate`` (the shooter's side), ``keeper`` (the player's position is the goalkeeper),
+    the raw StatsBomb ``location``, and ``fidelity_version``: the grid the converter reads this match's shot locations
+    on (``shot_fidelity_version`` of :func:`silly_kicks.spadl.statsbomb.convert_to_actions`; when not given, inferred
+    from ``events`` by the converter's own rule), so a scene converts the players exactly as the shot's
+    ``start_x``/``start_y`` were converted. A shot without a freeze frame gives no row. Shape only: the caller owns
+    I/O.
+
+    A shot freeze frame is not an SB360 frame: it lists the players StatsBomb placed around the shot, with no camera
+    polygon, so it does not take the snapshot contract of :func:`shape_snapshots` (whose field of view and visibility
+    semantics it does not have; ADR-062/077).
+
+    Examples
+    --------
+    >>> shot = {"id": "s1", "type": {"name": "Shot"}, "location": [100.0, 40.0], "shot": {"freeze_frame": [
+    ...     {"location": [110.0, 40.0], "position": {"id": 1, "name": "Goalkeeper"}, "teammate": False}]}}
+    >>> parse_shot_freeze_frames([shot])[["event_id", "teammate", "keeper", "fidelity_version"]].values.tolist()
+    [['s1', False, True, 1]]
+    """
+    if shot_fidelity_version is None:
+        from silly_kicks.spadl.statsbomb import _infer_xy_fidelity_versions
+
+        typed = pd.DataFrame(
+            {
+                "type_name": [(e.get("type") or {}).get("name") for e in events],
+                "location": [e.get("location") for e in events],
+            }
+        )
+        shot_fidelity_version = _infer_xy_fidelity_versions(typed)[0]
+    rows: list[tuple] = []
+    for event in events:
+        if (event.get("type") or {}).get("name") != "Shot":
+            continue
+        for player in (event.get("shot") or {}).get("freeze_frame") or []:
+            position = player.get("position") or {}
+            keeper = position.get("id") == _SB_GOALKEEPER_POSITION_ID or position.get("name") == "Goalkeeper"
+            rows.append(
+                (
+                    str(event["id"]),
+                    bool(player.get("teammate")),
+                    bool(keeper),
+                    player.get("location"),
+                    shot_fidelity_version,
+                )
+            )
+    out = pd.DataFrame(rows, columns=list(SHOT_FREEZE_FRAME_COLUMNS))
+    return out.astype({"event_id": object, "teammate": bool, "keeper": bool, "fidelity_version": "int64"})
+
+
 @dataclasses.dataclass(frozen=True)
 class JoinReport:
     """How well the 360 file joined to its own events file.

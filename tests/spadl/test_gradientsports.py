@@ -509,6 +509,7 @@ class TestGradientsportsBodyPart:
             ("L", "foot_left"),
             ("R", "foot_right"),
             ("H", "head"),
+            ("HE", "head"),  # the code the WC2022 events carry for a header (owner ruling 98)
             ("O", "other"),
             (None, "foot"),
         ],

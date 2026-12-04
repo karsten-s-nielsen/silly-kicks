@@ -601,6 +601,71 @@ D16's "optional `numba` kernels" now reads "numba kernels by default": numba is 
 amendment), `coordination._kernels._numba.use_numba()` delegates to `silly_kicks._numba_dispatch`, the numpy
 references run only under `SILLY_KICKS_COORDINATION_FORCE_NUMPY=1`, and a missing numba raises.
 
+## Amendment (refit 4.144.0, 2026-11-25): the occlusion legs read the fully observed providers only
+
+The decision "D1 occlusion is spec-based" called the externally computed observed fraction right for "the
+fully-observed GS/IDSSE". Release 4.144.0 makes Gradient Sports detection-aware (Finding G; ADR-069 amendment): an
+undetected Gradient Sports row is an estimated position, so the coordination signals mask it, and a Gradient Sports
+match is no longer a fully observed ground truth for the synthetic occlusion. The full-corpus run showed it: 46,425
+Gradient Sports occlusion rows against 44,045,391 IDSSE rows (4.143: 465,156,357 rows over 71 matches).
+
+Owner ruling (2026-11-25): `OCCLUSION_PROVIDERS` is the TF-58 providers the visibility registry lists as fully
+observed (`silly_kicks.tracking._provider_visibility._FULLY_OBSERVED_PROVIDERS`: IDSSE, 7 matches). It holds for
+the width calibration and for the error leg, in D1 and in D3. A provider enters the occlusion legs only through that
+registry. D3's stoppage leg keeps Gradient Sports and IDSSE (its criterion is `ball_state`).
+
+Owner ruling 60 (2026-11-25), a ruling of its own: `OCCLUSION_MIN_MATCHES_PER_BIN` stays 5, a property of the
+estimator (a median error from fewer than 5 matches is not stable), not of the corpus size. On the 7 matches no
+construct is estimable at floors 5 to 2 (0 of 429) and 179 are at floor 1; 4.143 had 264 on 71 matches. At every
+floor each family's `min_observed_fraction` is 1.0, the fail-closed value, as in 4.143.
+
+## Amendment (refit 4.144.0, 2026-11-25): D2 records a level it cannot score and never selects it
+
+Spec 8.4 says the sweep never runs on a partial corpus, and the grid library makes a NaN objective a fatal error. On
+the full corpus of release 4.144.0 two Welch-segment levels (1.5 and 2.0 x the derived length) give no finite
+coherence value at all: Gradient Sports is detection-aware (the amendment above), so only IDSSE's 7 matches have long
+scored windows, and stoppages split their periods into runs shorter than those segments. That is a property of the
+level on this corpus, not a missing input.
+
+Owner ruling (2026-11-25): a level whose affected families give no finite value in any fold is a degenerate
+candidate (`ruthless.guards`). `calibrate_coordination` records it with the library's penalty score, its NaN folds
+and the mark `unscoreable`; the selection never takes it; `calibration.json` lists such levels under `unscoreable`.
+The sweep finishes with the evidence of the other levels. A baseline without a finite fold, and a level whose member
+is missing, stay fatal.
+
+## Amendment (refit 4.144.0, 2026-11-25): the weighted quantile sorts stably
+
+`derive_coordination_params.weighted_quantile` is written out since this release (numpy 1.26 has no `weights=`). It is
+numpy 2's weighted `inverted_cdf` except for the sort: stable here, numpy's default (not stable) there. Where tied
+values end on a cumulative share equal to `q` within rounding, the order of the tied rows' weights in the sum decides
+the last bit, and so the value. Measured by the full-corpus oracle: with 4.143's numpy call ONE value of
+`derivation.json` differs (a CI bound, 0.186584 against 0.186364; 3 of 400 bootstrap draws); the generated module is
+byte-equal. Owner ruling 59 (2026-11-25): the release keeps the stable form (its result depends on the input and its
+row order alone, on every CPU and numpy version), and the oracle proves D1's read with it on both sides.
+The 4.151.0 amendment below holds the definition now (`main`'s form, measured equal to this one on every D1 input).
+
+## Amendment (refit 4.144.0, 2026-11-25): every id of the long frame is a canonical string
+
+`match_tables` emits `game_id`, `attacking_team_id` and `terminal_team_id` as canonical strings for every provider
+(`scripts/_coordination_corpus._canonical_ids`, through `id_compat.canonical_id_series`; a null stays null). These
+three columns followed the staged id type: integers for Gradient Sports, strings for SkillCorner and IDSSE. The corpus
+combine makes ONE categorical of a string column and nulls every other value (main's read, kept as the oracle). So
+beside the other providers' strings, each Gradient Sports value of the three was null: 64 of 966 matches. H3 and H5
+then saw no Gradient Sports attacker, and a group keyed on `game_id` dropped the Gradient Sports rows. Owner ruling 40
+(2026-11-23): fixed in this release, after the projection was proven byte-equal to main at production scale. D3's
+hypotheses and D2's hypothesis gate now count the Gradient Sports matches; the release's run gives the new numbers.
+No toy run showed the loss: the coordination toy wrote one id type for every provider. It now writes each provider's
+own (`PROVIDER_ID_KIND`), and a test pins that (`tests/scripts/test_toy_corpora.py`).
+
+## Amendment (refit 4.144.0, 2026-11-26): the corpus label is the launcher's
+
+Every artifact still records `corpus_visibility` (ADR-038, spec 8.3), with the same values. The drivers no longer
+compute it (`_coordination_corpus.corpus_visibility_label`, then `staged_visibility_label`, are gone). The campaign
+computes it off HF from the lock's staged units and the job's own selection (`arm_policy.corpus_label`) and passes it
+as the required `--corpus-visibility`; the stage that writes the artifact stamps it and keys its token on it (ADR-123
+Amendment B.2, owner ruling 74). The label covers the selected units, a superset of the used ones, so it is the used
+units' label or a more restricted one.
+
 ## Amendment (4.151.0, the floor cycle; owner ruling 2026-12-03)
 
 D1's one quantile definition, `weighted_quantile`, runs numpy 2's weighted `inverted_cdf` steps itself (numpy 1.26,

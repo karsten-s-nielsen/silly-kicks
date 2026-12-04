@@ -22,22 +22,22 @@ how many groups clear each reliability threshold, and the detector's own verdict
 no player or team names, no event ids, nothing from which a position could be reconstructed. The
 `team_id` values are replaced by a per-match dense rank, so even the identifier does not travel.
 
-Usage (on the box, scripts/ on sys.path, pining token in env):
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged EVENTS corpus (events only, no frames): one unit
+per match, then the report (``metrics.json`` and the combined ``shot_distribution.parquet``). Usage:
 
-    python scripts/measure_gs_shot_distribution.py --out docs/research/gs_input_convention
+    python -m scripts.measure_gs_shot_distribution --dataset events_corpus [--providers gradientsports] --run-all \
+        --out docs/research/gs_input_convention
 """
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
-from pathlib import Path
 
 import pandas as pd
 
-from scripts._driver import for_each, reconcile
 from scripts._input_contract import declare_inputs
-from scripts._provenance import git_provenance, require_clean_tree
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 #: The thresholds the detector itself uses. Read from the library rather than restated, so a change
 #: to either default moves this measurement instead of silently invalidating it.
@@ -45,6 +45,9 @@ from silly_kicks.spadl.orientation import detect_input_convention
 
 _DEFAULT_HIGH = 10
 _DEFAULT_MEDIUM = 5
+
+#: One row per (match, team, period) group: counts only, the team as a per-match dense rank.
+_COLUMNS = ["provider", "match_id", "team_rank", "period_id", "n_shots", "reliable_high", "reliable_medium"]
 
 
 def input_contract() -> dict:
@@ -74,9 +77,7 @@ def measure_match(item) -> pd.DataFrame:
     shot_ids = {spadlcfg.actiontype_id[t] for t in ("shot", "shot_penalty", "shot_freekick")}
     shots = actions[actions["type_id"].isin(shot_ids)]
     if shots.empty:
-        return pd.DataFrame(
-            columns=["provider", "match_id", "team_rank", "period_id", "n_shots", "reliable_high", "reliable_medium"]
-        )
+        return pd.DataFrame(columns=_COLUMNS)
 
     # Dense-rank the team ids so no real identifier travels.
     ranks = {t: i for i, t in enumerate(sorted(shots["team_id"].dropna().unique()))}
@@ -86,9 +87,7 @@ def measure_match(item) -> pd.DataFrame:
     grouped["team_rank"] = grouped["team_id"].map(ranks)
     grouped["reliable_high"] = grouped["n_shots"] >= _DEFAULT_HIGH
     grouped["reliable_medium"] = grouped["n_shots"] >= _DEFAULT_MEDIUM
-    return grouped.drop(columns=["team_id"])[
-        ["provider", "match_id", "team_rank", "period_id", "n_shots", "reliable_high", "reliable_medium"]
-    ]
+    return grouped.drop(columns=["team_id"])[_COLUMNS]
 
 
 def summarise(table: pd.DataFrame) -> dict:
@@ -127,69 +126,97 @@ def summarise(table: pd.DataFrame) -> dict:
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out", required=True, help="Output DIRECTORY: shards, combined table, metrics.json.")
-    ap.add_argument("--providers", nargs="+", default=["gradientsports"])
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--cache-dir", default=None)
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="permit a dev run from a modified tree; the artifact still records dirty: true",
-    )
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)
 
-    from scripts._events_admission import events_only_loader
-    from scripts._loader_pining import list_match_refs, resolve_cache_dir
+def _providers(params) -> list[str]:
+    return sorted(p for p in str(params["providers"]).split(",") if p)
 
-    out = Path(args.out)
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    # EVENTS-ONLY (spec section 3, S->E): this pass reads actions only, never frames. The admitted
-    # events-only loader (Rule D) is the one sanctioned events_only=True consumer path.
-    refs = list_match_refs(providers=list(args.providers), max_per_provider=args.max_per_provider)
-    load, admission = events_only_loader(refs, cache_dir=cache_dir)
-    token_inputs = {
-        "providers": sorted(args.providers),
-        "thresholds": [_DEFAULT_HIGH, _DEFAULT_MEDIUM],
-        "schema": "gs-shot-distribution-1",
-    }
-    # The admission digest joins the token ONLY when a SkillCorner ref was requested (interp 8), so a
-    # GS-only pass keeps its generation byte-identical.
-    if admission.digest is not None:
-        token_inputs["admission_digest"] = admission.digest
-    res = for_each(
-        refs,
-        key=lambda ref: f"{ref.provider}_{ref.match_id}",  # pre-migration key; _KEY_EXCEPTIONS
-        load=load,
-        work=measure_match,
-        shard_root=out,
-        token_inputs=token_inputs,
-        label="match",
-    )
-    table = reconcile(res.shard_dir, out / "shot_distribution.parquet", tag="all")
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    # EVENTS-ONLY (spec section 3, S->E): the events corpus's shard IS the actions; no frame is ever read.
+    return staged_source(
+        ctx.data_root,
+        ctx.params["dataset"],
+        providers=_providers(ctx.params),
+        max_per_provider=ctx.params["max_per_provider"],
+        events_only=True,
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, events_only=True)
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_COLUMNS)
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import pipeline_manifest_fields
+
+    table = ctx.upstream("matches")
     metrics = {
         **summarise(table),
-        # Record the SCOPE, not just the result. This pass is EVENTS-ONLY (no frames loaded), so the
-        # admission digest and any unmeasured-admitted matches are what a reader must be able to check.
+        # Record the SCOPE, not just the result. This pass is EVENTS-ONLY (no frames loaded). The staged corpus was
+        # admitted when it was staged, so no admission artifact applies here.
         "scope": {
-            "providers": sorted(args.providers),
-            "max_per_provider": args.max_per_provider,
+            "providers": _providers(ctx.params),
+            "max_per_provider": ctx.params["max_per_provider"],
             "events_only": True,
-            "admission_digest": admission.digest,
-            "unmeasured_admitted": list(admission.unmeasured_admitted),
+            "admission_digest": None,
+            "unmeasured_admitted": [],
         },
         "input_contract": input_contract(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        **res.manifest(),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        **pipeline_manifest_fields(ctx, "matches"),
     }
-    (out / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    print(json.dumps({k: v for k, v in metrics.items() if k != "input_contract"}, indent=2))
+    buf = io.BytesIO()
+    table.to_parquet(buf, index=False)
+    return FileSet(
+        {"metrics.json": json.dumps(metrics, indent=2).encode("utf-8"), "shot_distribution.parquet": buf.getvalue()}
+    )
+
+
+PIPELINE = Pipeline(
+    name="measure_gs_shot_distribution",
+    module="scripts.measure_gs_shot_distribution",
+    params=(
+        Param("dataset", str, required=True, help="the staged events corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("providers", str, "gradientsports", help="comma-separated providers"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=lambda item, ctx: measure_match(item),
+            reduce=_reduce,
+            # The selection joins the token: the stage's reduce (the combined table) is reused whenever it matches.
+            params=("providers", "max_per_provider"),
+            declare=lambda params: {"thresholds": [_DEFAULT_HIGH, _DEFAULT_MEDIUM], "schema": "gs-shot-distribution-1"},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

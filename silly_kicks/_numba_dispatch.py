@@ -18,7 +18,15 @@ from types import ModuleType
 __all__ = ["FAMILIES", "NumbaUnavailableError", "import_kernels", "numba_version", "require_numba", "use_numba"]
 
 #: The kernel families (the 2026-11-06 census). Each has one switch, ``SILLY_KICKS_<FAMILY>_FORCE_NUMPY``.
-FAMILIES: tuple[str, ...] = ("GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK")
+FAMILIES: tuple[str, ...] = (
+    "GHOST",
+    "DAS",
+    "COORDINATION",
+    "PITCH_CONTROL",
+    "BALL_CARRIER",
+    "XTGK",
+    "ELASTIC_SYNC",
+)
 
 _NUMBA: ModuleType | None = None  # the imported numba module, once probed
 

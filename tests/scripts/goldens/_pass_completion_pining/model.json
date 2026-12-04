@@ -1,0 +1,107 @@
+{
+  "feature_names": [
+    "distance",
+    "angle",
+    "forward",
+    "lateral",
+    "origin_x",
+    "origin_y",
+    "target_x",
+    "target_y",
+    "origin_third",
+    "target_third"
+  ],
+  "coef": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.03524799175874592,
+    0.0,
+    0.03524799175874592,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "intercept": 0.6939898094169717,
+  "mean": [
+    10.0,
+    0.0,
+    10.0,
+    0.0,
+    50.27777777777778,
+    34.0,
+    60.27777777777778,
+    34.0,
+    1.0,
+    1.0
+  ],
+  "scale": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    5.555833326389235,
+    1.0,
+    5.555833326389235,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "feature_contract": {
+    "feature_names": [
+      "distance",
+      "angle",
+      "forward",
+      "lateral",
+      "origin_x",
+      "origin_y",
+      "target_x",
+      "target_y",
+      "origin_third",
+      "target_third"
+    ],
+    "probe_features": [
+      [
+        40.44749683231337,
+        -0.13255153229667402,
+        40.0,
+        6.0,
+        20.0,
+        34.0,
+        60.0,
+        40.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "geometry": {
+      "field_length": 105.0,
+      "field_width_half": 34.0
+    }
+  },
+  "chirality": {
+    "probe_input": {
+      "origin_x": [
+        20.0,
+        80.0
+      ],
+      "origin_y": [
+        34.0,
+        10.0
+      ],
+      "target_x": [
+        60.0,
+        88.0
+      ],
+      "target_y": [
+        40.0,
+        30.0
+      ]
+    },
+    "probe_prediction": [
+      0.6224911847716946,
+      0.7423915154688692
+    ]
+  }
+}

@@ -14,17 +14,20 @@ Legs (native tier; each pre-registered, aggregate-only):
 - Net of team: leave-one-keeper-out (club-adjusted) + team-fixed-effect residual keeper ICC.
 - Transfer: crossing-keeper residual sign-agreement + correlation.
 
-The pure stat kernels (``icc1`` / ``club_adjusted_residuals`` / ``transfer_signs``) are unit-tested
-(``tests/scripts/test_gk_decision_battery_kernels.py``); the corpus orchestration is owner-run
-(it needs the owner-tier corpus) and is NOT exercised in CI beyond those kernels + the provenance gate.
+An ADR-128 pipeline (refit 4.144.0, the HF move): the native leg reads the SkillCorner GI files of the staged
+``raw_provider`` (events + roster; a match without both is COUNTED in ``n_gi_unavailable``), the reconstruction legs
+(``--reconstruction``) the staged ``tracking_corpus`` (the same SkillCorner matches) and ``sb360_corpus``. The kernels
+and all three legs are tested on toys (``tests/scripts/test_gk_decision_battery_kernels.py``).
 
-Usage (owner):
-    python scripts/validate_gk_decision.py --out docs/research/gk_decision_construct_validity
+Usage:
+    python -m scripts.validate_gk_decision --run-all --out docs/research/gk_decision_construct_validity \
+        [--reconstruction]
 """
 
 from __future__ import annotations
 
-import argparse
+import dataclasses
+import functools
 import json
 import sys
 from math import sqrt
@@ -37,15 +40,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts._parquet_bytes import read_parquet_file
 from scripts._reliability import icc1  # repo root joined sys.path just above
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
-_RNG = np.random.default_rng(20260912)
+_SEED = 20260912
+#: The kernel's default generator (a caller's own draws); `reduce_samples` seeds its own (`_SEED`).
+_RNG = np.random.default_rng(_SEED)
 _MIN_PER_KEEPER = 5
 _DECISION_METRICS = ("decision_value", "sel_efficiency", "decision_pct")
 
 
 # --------------------------------------------------------------------------- pure stat kernels
-def icc_vs_permutation(df: pd.DataFrame, col: str, *, n_perm: int = 1000) -> dict:
-    """Observed keeper ICC(1) + a keeper-label permutation null (p95, p-value)."""
+def icc_vs_permutation(df: pd.DataFrame, col: str, *, n_perm: int = 1000, rng=None) -> dict:
+    """Observed keeper ICC(1) + a keeper-label permutation null (p95, p-value); ``rng`` draws the permutations
+    (default: the module generator)."""
+    rng = _RNG if rng is None else rng
     s = df.dropna(subset=[col]).groupby("keeper").filter(lambda g: len(g) >= _MIN_PER_KEEPER)
     if s["keeper"].nunique() < 2:
         return {
@@ -58,7 +66,7 @@ def icc_vs_permutation(df: pd.DataFrame, col: str, *, n_perm: int = 1000) -> dic
     g_arr = s["keeper"].to_numpy()
     v_arr = s[col].to_numpy(dtype="float64")
     obs = icc1(v_arr, g_arr)
-    perm = np.array([icc1(v_arr, _RNG.permutation(g_arr)) for _ in range(n_perm)])
+    perm = np.array([icc1(v_arr, rng.permutation(g_arr)) for _ in range(n_perm)])
     perm = perm[~np.isnan(perm)]
     return {
         "icc": obs,
@@ -126,7 +134,10 @@ def _one_sample_t(values: np.ndarray, mu: float) -> float:
 
 
 def reduce_samples(samples: pd.DataFrame) -> dict:
-    """Pool per-decision native samples into the aggregate verdicts (the REDUCE over all shards)."""
+    """Pool per-decision native samples into the aggregate verdicts (the REDUCE over all shards). The permutation
+    nulls draw from a generator seeded HERE, so the verdicts do not depend on earlier draws in the process (the
+    legacy main's single call drew first from the fresh module generator: the same stream)."""
+    rng = np.random.default_rng(_SEED)
     df = samples.rename(columns={"team_id": "team"})
     out: dict = {
         "n_decisions": len(df),
@@ -139,7 +150,7 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
             "decision_value_mean": float(df["decision_value"].mean()),
             "decision_value_t_vs_0": _one_sample_t(df["decision_value"].to_numpy(), 0.0),
         },
-        "discrimination_one_way": {c: icc_vs_permutation(df, c) for c in _DECISION_METRICS},
+        "discrimination_one_way": {c: icc_vs_permutation(df, c, rng=rng) for c in _DECISION_METRICS},
         "net_of_team": {},
         "transfer": {c: transfer_signs(df, c) for c in _DECISION_METRICS},
     }
@@ -147,9 +158,9 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
         club = df.assign(resid=club_adjusted_residuals(df, c))
         team_fe = df.assign(resid=df[c] - df.groupby("team")[c].transform("mean"))
         out["net_of_team"][c] = {
-            "club_adjusted": icc_vs_permutation(club.dropna(subset=["resid"]), "resid"),
-            "team_fixed_effect": icc_vs_permutation(team_fe.dropna(subset=["resid"]), "resid"),
-            "team_one_way": icc_vs_permutation(df.rename(columns={"keeper": "_k", "team": "keeper"}), c),
+            "club_adjusted": icc_vs_permutation(club.dropna(subset=["resid"]), "resid", rng=rng),
+            "team_fixed_effect": icc_vs_permutation(team_fe.dropna(subset=["resid"]), "resid", rng=rng),
+            "team_one_way": icc_vs_permutation(df.rename(columns={"keeper": "_k", "team": "keeper"}), c, rng=rng),
         }
     return out
 
@@ -239,98 +250,43 @@ def _gk_ids_from_meta(meta: dict) -> list:
     return [p["id"] for p in meta.get("players", []) if (p.get("player_role") or {}).get("acronym") == "GK"]
 
 
-def _download_first(dest, artifacts, tries, *, tok, base, mid):
-    """First artifact path matching any (suffix, role) in ``tries``, downloaded if absent (or None)."""
-    from scripts._loader_pining import _artifact_key, _download_to_temp
-
-    for suffix, role in tries:
-        try:
-            key = _artifact_key(artifacts, suffix=suffix, role=role)
-        except Exception:  # noqa: S112 -- this (suffix, role) is simply absent; try the next candidate
-            continue
-        if key not in artifacts:
-            continue
-        target = dest / str(artifacts[key])
-        if not (target.exists() and target.stat().st_size > 0):
-            _download_to_temp("skillcorner", mid, key, tok, base, dest).replace(target)
-        return target
-    return None
+#: The GI build roles: a match is GI-available only with BOTH (`scripts._raw_build.raw_role_files`).
+_GI_ROLES = ("events", "metadata")
 
 
-#: The (suffix, role) candidate pairs that resolve a GI match's events / metadata artifact keys
-#: (both the canonical filename-suffix schema and the 2026-07 role schema).
-_GI_EV_TRIES = [("_dynamic_events.csv", "events"), (None, "events")]
-_GI_MD_TRIES = [("_match.json", "metadata"), (None, "metadata")]
+def gi_refs(data_root, dataset, *, match_ids, max_matches):
+    """The SkillCorner GI matches a pass will ATTEMPT (each ref's ``files`` = its events and roster), plus the ids
+    with NO GI events or roster -- from the staged raw files' NAMES, nothing read (resume-before-load, ADR-052 D14).
+    The candidates: every staged SkillCorner match (stem order), or ``match_ids`` in their order; capped by
+    ``max_matches``. An unavailable match is COUNTED (``n_gi_unavailable``), never silently dropped."""
+    from scripts._driver_sources import staged_raw_refs
+    from scripts._raw_build import raw_role_files
 
-
-def _resolve_gi_key(artifacts, tries):
-    """First artifact KEY matching any (suffix, role) in ``tries`` that is present, else ``None``.
-
-    Mirrors `_download_first`'s key resolution WITHOUT downloading, so `list_gi_refs` can decide a
-    match's GI-availability from the manifest alone (the resume-before-load contract, ADR-052 D14).
-    """
-    from scripts._loader_pining import _artifact_key
-
-    for suffix, role in tries:
-        try:
-            key = _artifact_key(artifacts, suffix=suffix, role=role)
-        except Exception:  # noqa: S112 -- this (suffix, role) is absent; try the next candidate
-            continue
-        if key in artifacts:
-            return key
-    return None
-
-
-def list_gi_refs(*, token, match_ids, max_matches):
-    """The SkillCorner GI matches a pass will ATTEMPT, as REFS, plus the ids with NO GI artifacts.
-
-    Lists the manifest ONCE and resolves each match's GI artifact keys WITHOUT downloading, so
-    ``for_each`` can key/skip a ref before paying its load (ADR-052 D14). A match whose manifest
-    carries no events OR no metadata artifact is COUNTED in ``unavailable`` (``n_gi_unavailable``),
-    never silently dropped -- a corpus that shrinks unnoticed is the failure this cycle removes.
-    """
-    from scripts._loader_pining import MatchRef, _base_url, _list_matches, _resolve_token
-
-    tok = _resolve_token(token)
-    base = _base_url()
-    manifest = {m["id"]: m for m in _list_matches("skillcorner", tok, base)}
-    ids = list(manifest) if match_ids is None else [m for m in match_ids if m in manifest]
+    by_game = {r.game: r for r in staged_raw_refs(data_root, dataset, provider="skillcorner")}
+    games = list(by_game) if match_ids is None else [str(m) for m in match_ids if str(m) in by_game]
     if max_matches is not None:
-        ids = ids[:max_matches]
+        games = games[:max_matches]
     refs, unavailable = [], []
-    for mid in ids:
-        artifacts = manifest[mid]["artifacts"]
-        if _resolve_gi_key(artifacts, _GI_EV_TRIES) and _resolve_gi_key(artifacts, _GI_MD_TRIES):
-            refs.append(MatchRef("skillcorner", str(mid), dict(artifacts)))
+    for g in games:
+        ref = by_game[g]
+        chosen = raw_role_files("skillcorner", [f.rsplit("/", 1)[1] for f in ref.files], _GI_ROLES)
+        if len(chosen) == len(_GI_ROLES):
+            refs.append(dataclasses.replace(ref, files=tuple(f"skillcorner/{g}/{chosen[r]}" for r in _GI_ROLES)))
         else:
-            unavailable.append(str(mid))
+            unavailable.append(g)
     return refs, unavailable
 
 
-def load_gi_match(ref, *, token, cache_dir):
-    """Download ONE GI ref's small artifacts (events csv/parquet + roster json) -> (mid, gi, gk_ids).
+def load_gi_match(data_root, dataset, ref):
+    """ONE GI match's events and roster -> ``(match_id, gi events, keeper ids)``, each file read whole under the read
+    gate (`raw_build_paths`)."""
+    from scripts._driver_sources import raw_build_paths
 
-    The per-item load behind `for_each`'s resume check (ADR-052 D14). Raw data stays in the
-    (gitignored) cache and is never committed; aggregate outputs only are shareable. RAISES if an
-    artifact `list_gi_refs` resolved in the manifest cannot actually be fetched -- a recorded failure
-    `for_each` retries, never a silent skip.
-    """
-    from scripts._loader_pining import _base_url, _resolve_token
-
-    tok = _resolve_token(token)
-    base = _base_url()
-    root = Path(cache_dir) if cache_dir else Path("gk_decision_gi_cache")
-    dest = root / ref.match_id
-    dest.mkdir(parents=True, exist_ok=True)
-    ev_path = _download_first(dest, ref.artifacts, _GI_EV_TRIES, tok=tok, base=base, mid=ref.match_id)
-    md_path = _download_first(dest, ref.artifacts, _GI_MD_TRIES, tok=tok, base=base, mid=ref.match_id)
-    if ev_path is None or md_path is None:
-        raise RuntimeError(
-            f"skillcorner {ref.match_id}: GI events/metadata resolved in the manifest but did not download"
-        )
-    gi = read_parquet_file(ev_path) if ev_path.suffix == ".parquet" else pd.read_csv(ev_path, low_memory=False)
-    meta = json.loads(md_path.read_text(encoding="utf-8"))
-    return ref.match_id, gi, _gk_ids_from_meta(meta)
+    paths = raw_build_paths(data_root, dataset, ref, roles=_GI_ROLES)
+    ev = paths["events"]
+    gi = read_parquet_file(ev) if ev.suffix == ".parquet" else pd.read_csv(ev, low_memory=False)
+    meta = json.loads(paths["metadata"].read_text(encoding="utf-8"))
+    return ref.game, gi, _gk_ids_from_meta(meta)
 
 
 def _measure_match(item) -> pd.DataFrame:
@@ -410,165 +366,133 @@ def _per_keeper_match(samples: pd.DataFrame, value_col: str) -> pd.DataFrame:
     return samples.groupby(["keeper", "game_id"], dropna=False)[value_col].mean().reset_index()
 
 
-def _combine_shards(res) -> pd.DataFrame:
-    """Concat a pass's per-match shards, reading from ``shard_keys`` (a marker-only excluded key has no
-    parquet, ADR-052 D13/interp 11) and dropping empties."""
-    from scripts._driver import read_shards
-
-    parts = [f for f in read_shards(res) if not f.empty]
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
-
-
-def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids, max_matches, dest) -> dict:
-    """Owner-run reconstruction legs (NOT CI-exercised -- needs the owner-tier tracking + SB360 corpora).
-
-    Both legs are resume-before-load ``for_each`` passes over match REFS (ADR-052 D14), combined from
-    ``shard_keys``. Fidelity: the reconstructed-from-tracking samples for each SkillCorner GI match,
-    joined per (keeper, game_id) against the NATIVE-GI ``native_samples`` this run already computed in
-    the native pass (never re-run through ``_measure_match``), Spearman (the RANKING chosen-vs-available
-    needs; native GI and reconstructed keep different per-decision ids, so the join is per keeper).
-    SB360: naive (reachability 0) vs reachability-filtered reconstructed option sets -> the spec-3C sweep.
-    """
-    from scripts._driver import for_each
-    from scripts._loader_pining import pining_source
-    from silly_kicks.expected_passing import PassCompletionModel
-    from silly_kicks.gk_decision import GkDecisionParams
-
-    xpass = PassCompletionModel.bundled()
-    default_reach = GkDecisionParams().reachability_min_xpass  # fidelity measured at the SHIPPED default (0.85)
+def reconstruction_verdicts(*, native_samples, recon, sb_rows, gi_ids) -> dict:
+    """The reconstruction legs' verdicts. Fidelity: the reconstructed-from-tracking samples of each SkillCorner GI
+    match joined per (keeper, game_id) against the NATIVE samples of this run (never re-run through
+    ``_measure_match``), Spearman (the RANKING chosen-vs-available needs; native GI and reconstructed keep different
+    per-decision ids, so the join is per keeper). SB360: naive (reachability 0) vs reachability-filtered
+    reconstructed option sets -> the spec-3C sweep."""
     out: dict = {"fidelity": {}, "sb360_reachability_sweep": {}}
-
-    # -- Rosetta-Stone fidelity: reconstruct the SAME GI matches from tracking (sharded, resumable) --
-    if gi_ids:
-        sc_refs, sc_load = pining_source(
-            providers=["skillcorner"], match_ids={"skillcorner": gi_ids}, cache_dir=cache_dir, token=token
-        )
-        recon_res = for_each(
-            sc_refs,
-            key=lambda r: r.key,
-            load=sc_load,
-            work=lambda m: _recon_samples(
-                m.actions, m.frames, xpass=xpass, convention="match_ltr", reachability=default_reach
-            ),
-            shard_root=dest / "recon_shards",
-            token_inputs={"leg": "sc_fidelity_recon", "reachability": default_reach, "schema": "gk-decision-recon-1"},
-            label="match",
-        )
-        recon = _combine_shards(recon_res)
-        if not native_samples.empty and not recon.empty:
-            for c in ("decision_value", "sel_efficiency"):
-                out["fidelity"][c] = fidelity_spearman(
-                    _per_keeper_match(recon, c),
-                    _per_keeper_match(native_samples, c),
-                    value_col=c,
-                    keys=["keeper", "game_id"],
-                )
-
-    # -- SB360 reachability THRESHOLD sweep (grid; recommends the per-provider threshold, ADR-009) --
-    sb_refs, sb_load = pining_source(
-        providers=["statsbomb"],
-        match_ids={"statsbomb": sb_ids} if sb_ids else None,
-        max_per_provider=max_matches,
-        cache_dir=cache_dir,
-        token=token,
-    )
-    sb_res = for_each(
-        sb_refs,
-        key=lambda r: r.key,
-        load=sb_load,
-        work=lambda m: _recon_option_rows(
-            m.actions,
-            m.frames,
-            xpass=xpass,
-            convention="per_action_ltr",
-            visible_area=m.visible_area,
-            apply_bridge=True,
-        ),
-        shard_root=dest / "sb360_shards",
-        token_inputs={"leg": "sb360_reachability_sweep", "schema": "gk-decision-sb360-1"},
-        label="match",
-    )
-    sb_rows = _combine_shards(sb_res)
+    if gi_ids and not native_samples.empty and not recon.empty:
+        for c in ("decision_value", "sel_efficiency"):
+            out["fidelity"][c] = fidelity_spearman(
+                _per_keeper_match(recon, c),
+                _per_keeper_match(native_samples, c),
+                value_col=c,
+                keys=["keeper", "game_id"],
+            )
     if not sb_rows.empty:
         out["sb360_reachability_sweep"] = reachability_sweep(sb_rows)
     return out
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--token", default=None, help="pining token (else resolved from the environment)")
-    ap.add_argument("--cache-dir", default=None, help="persistent GI-artifact cache (gitignored)")
-    ap.add_argument("--match-ids-json", default=None, help='JSON ["<id>", ...] pinning WHICH matches (parallel split)')
-    ap.add_argument("--max-matches", type=int, default=None)
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    ap.add_argument(
-        "--reconstruction",
-        action="store_true",
-        help="ALSO run the owner-run reconstruction legs (SkillCorner fidelity + SB360 sweep)",
-    )
-    ap.add_argument("--sb-match-ids-json", default=None, help='JSON ["<id>", ...] pinning SB360 matches for the sweep')
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
+_REPO = Path(__file__).resolve().parent.parent
+
+
+def _checkout_json(path: str | None):
+    if not path:
+        return None
+    p = Path(path)
+    return json.loads((p if p.is_absolute() else _REPO / p).read_text(encoding="utf-8"))
+
+
+@functools.lru_cache(maxsize=1)
+def _xpass():
+    from silly_kicks.expected_passing import PassCompletionModel
+
+    return PassCompletionModel.bundled()
+
+
+def _gi_work(key, ctx) -> dict:
+    p = ctx.params
+    refs, unavailable = gi_refs(
+        ctx.data_root, p["dataset"], match_ids=_checkout_json(p["match_ids_json"]), max_matches=p["max_matches"]
+    )
+    return {"refs": [dataclasses.asdict(r) for r in refs], "unavailable": unavailable}
+
+
+def _native_refs(ctx) -> list:
+    from scripts._driver_sources import StagedRef
+
+    return [StagedRef(**{**d, "files": tuple(d["files"])}) for d in ctx.upstream("gi")["refs"]]
+
+
+def _recon_refs(ctx) -> list:
+    """The reconstruction's fidelity units: the staged tracking of the GI matches (none without --reconstruction)."""
+    p = ctx.params
+    gi_ids = [d["game"] for d in ctx.upstream("gi")["refs"]]
+    if not p["reconstruction"] or not gi_ids:
+        return []
+    from scripts._driver_sources import staged_source
+
+    return staged_source(
+        ctx.data_root, p["probe_dataset"], providers=["skillcorner"], match_ids={"skillcorner": gi_ids}
+    )[0]
+
+
+def _sb360_refs(ctx) -> list:
+    """The SB360 sweep's units (none without --reconstruction): pinned by --sb-match-ids-json, capped by
+    --max-matches per provider."""
+    p = ctx.params
+    if not p["reconstruction"]:
+        return []
+    from scripts._driver_sources import staged_source
+
+    sb_ids = _checkout_json(p["sb_match_ids_json"])
+    return staged_source(
+        ctx.data_root,
+        p["pool_dataset"],
+        providers=["statsbomb"],
+        match_ids={"statsbomb": sb_ids} if sb_ids else None,
+        max_per_provider=p["max_matches"],
+    )[0]
+
+
+def _staged(param: str):
+    def load(ref, ctx):
+        from scripts._driver_sources import staged_load
+
+        return staged_load(ctx.data_root, ctx.params[param], ref)
+
+    return load
+
+
+def _recon_work(m, ctx) -> pd.DataFrame:
+    from silly_kicks.gk_decision import GkDecisionParams
+
+    reach = GkDecisionParams().reachability_min_xpass  # fidelity measured at the SHIPPED default (0.85)
+    return _recon_samples(m.actions, m.frames, xpass=_xpass(), convention="match_ltr", reachability=reach)
+
+
+def _sb360_work(m, ctx) -> pd.DataFrame:
+    return _recon_option_rows(
+        m.actions, m.frames, xpass=_xpass(), convention="per_action_ltr", visible_area=m.visible_area,
+        apply_bridge=True,
+    )  # fmt: skip
+
+
+def _concat(results, ctx) -> pd.DataFrame:
+    """A pass's per-match tables in sorted-key order, empties dropped (the legacy `_combine_shards`)."""
+    parts = [results[k] for k in sorted(results) if len(results[k])]
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def _report(key, ctx) -> FileSet:
     from scripts._input_contract import declare_inputs
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
-
-    prov = (
-        {"commit": "n/a", "dirty": False, "tree_state": "clean", "dirty_files": []}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
-
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-
-    if args.list_matches:
-        # list_gi_refs resolves GI-availability from the manifest WITHOUT downloading (the old path
-        # downloaded every match's artifacts just to print ids).
-        refs, _unavailable = list_gi_refs(token=args.token, match_ids=match_ids, max_matches=args.max_matches)
-        print(json.dumps([r.match_id for r in refs], indent=2))
-        return
-
-    from scripts._driver import for_each
-
-    dest = Path(args.out)
-
-    # Native pass: resume-before-load over GI REFS (ADR-052 D14). A match whose manifest lacks GI
-    # artifacts is COUNTED (n_gi_unavailable), never silently dropped. The key is ("skillcorner",
-    # match_id) -- byte-identical to the pre-migration key, so finished native shards resume.
-    gi_refs, gi_unavailable = list_gi_refs(token=args.token, match_ids=match_ids, max_matches=args.max_matches)
-    res = for_each(
-        gi_refs,
-        key=lambda r: r.key,
-        load=lambda r: load_gi_match(r, token=args.token, cache_dir=args.cache_dir),
-        work=_measure_match,
-        shard_root=dest / "shards",
-        token_inputs={"metric": "gk_decision_native", "schema": "gk-decision-native-1"},
-        label="match",
-    )
-    samples = _combine_shards(res)
+    p = ctx.params
+    samples, gi = ctx.upstream("native"), ctx.upstream("gi")
     verdicts: dict = reduce_samples(samples) if not samples.empty else {"n_decisions": 0}
-    verdicts["n_gi_unavailable"] = len(gi_unavailable)
-
-    if args.reconstruction:
-        sb_ids = (
-            json.loads(Path(args.sb_match_ids_json).read_text(encoding="utf-8")) if args.sb_match_ids_json else None
-        )
-        # Native samples are read back from THIS run's native pass -- the reconstruction fidelity leg
-        # joins them per (keeper, game_id), never re-running _measure_match.
-        verdicts["reconstruction"] = _reconstruction_verdicts(
+    verdicts["n_gi_unavailable"] = len(gi["unavailable"])
+    if p["reconstruction"]:
+        verdicts["reconstruction"] = reconstruction_verdicts(
             native_samples=samples,
-            token=args.token,
-            cache_dir=args.cache_dir,
-            gi_ids=[r.match_id for r in gi_refs],
-            sb_ids=sb_ids,
-            max_matches=args.max_matches,
-            dest=dest,
+            recon=ctx.upstream("recon"),
+            sb_rows=ctx.upstream("sb360"),
+            gi_ids=[d["game"] for d in gi["refs"]],
         )
-
     contract = declare_inputs(
         driver="validate_gk_decision",
         metric_columns=list(_DECISION_METRICS),
@@ -582,15 +506,92 @@ def main() -> None:
         ],
     )
     report = {
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
         "input_contract": contract,
         "verdicts": verdicts,
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(verdicts, indent=2))
+    return FileSet({"metrics.json": json.dumps(report, indent=2).encode("utf-8")})
+
+
+_SELECTION = ("match_ids_json", "max_matches")
+
+PIPELINE = Pipeline(
+    name="validate_gk_decision",
+    module="scripts.validate_gk_decision",
+    params=(
+        Param("dataset", str, "raw_provider", help="the staged raw provider files (the SkillCorner GI events)"),
+        # the campaign passes a driver's second and third datasets as --probe-dataset and --pool-dataset
+        Param("probe_dataset", str, "tracking_corpus", help="the staged tracking corpus (the fidelity leg)"),
+        Param("pool_dataset", str, "sb360_corpus", help="the staged SB360 corpus (the reachability sweep)"),
+        Param("match_ids_json", str, None, help='a checkout file ["<id>", ...] pinning WHICH GI matches'),
+        Param("sb_match_ids_json", str, None, help='a checkout file ["<id>", ...] pinning the SB360 matches'),
+        Param("max_matches", int, None),
+        Param("reconstruction", flag=True, help="ALSO run the reconstruction legs (SkillCorner fidelity + SB360)"),
+    ),
+    stages=(
+        Stage(
+            name="gi",
+            units=lambda ctx: ["only"],
+            work=_gi_work,
+            reduce=lambda r, ctx: r["only"],
+            params=_SELECTION,
+            uses_dataset=True,
+            dataset_files=lambda ctx: (),  # the listing reads the staging lock (file names only)
+        ),
+        ItemStage(
+            name="native",
+            refs=_native_refs,
+            key=lambda ref: ref.key,
+            load=lambda ref, ctx: load_gi_match(ctx.data_root, ctx.params["dataset"], ref),
+            work=lambda item, ctx: _measure_match(item),
+            needs=("gi",),
+            reduce=_concat,
+            params=_SELECTION,
+            declare=lambda p: {"metric": "gk_decision_native", "schema": "gk-decision-native-1"},
+            uses_dataset=True,
+            max_failures=None,  # the legacy for_each recorded a failed match and went on
+        ),
+        ItemStage(
+            name="recon",
+            refs=_recon_refs,
+            key=lambda ref: ref.key,
+            load=_staged("probe_dataset"),
+            work=_recon_work,
+            needs=("gi",),
+            reduce=_concat,
+            params=(*_SELECTION, "reconstruction"),
+            declare=lambda p: {"leg": "sc_fidelity_recon", "schema": "gk-decision-recon-1"},
+            uses_dataset=True,
+            dataset_param="probe_dataset",
+            max_failures=None,
+        ),
+        ItemStage(
+            name="sb360",
+            refs=_sb360_refs,
+            key=lambda ref: ref.key,
+            load=_staged("pool_dataset"),
+            work=_sb360_work,
+            reduce=_concat,
+            params=(*_SELECTION, "sb_match_ids_json", "reconstruction"),
+            declare=lambda p: {"leg": "sb360_reachability_sweep", "schema": "gk-decision-sb360-1"},
+            uses_dataset=True,
+            dataset_param="pool_dataset",
+            max_failures=None,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("gi", "native", "recon", "sb360"),
+            reduce=lambda r, ctx: r["only"],
+            params=("reconstruction",),
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(PIPELINE))

@@ -146,7 +146,8 @@ def assert_public_corpus(visibility: dict[tuple[str, str], str], *, expect_full_
 
 
 # The 17 matches the wheel-bundled PUBLIC-arm models were trained on: xshot / xcross `default` and
-# `position_only` (all 17) and gk_completion `skillcorner` (the 10 SkillCorner ids). This is
+# `position_only` (all 17) and gk_completion `skillcorner` (the 10 SkillCorner ids; its own pin is
+# GK_COMPLETION_PUBLIC_ARM below). This is
 # RAW_REDISTRIBUTABLE as it stood before the 2026-09-10 SkillCorner growth (ce0401a^). The committed bundles pin
 # THIS set until the adoption release of the corpus-widening refit (ADR-132 supersedes D4; the widened arms are
 # built from the staged `xshot187` units, never from this pin).
@@ -173,6 +174,23 @@ BUNDLED_PUBLIC_ARM: dict[str, tuple[str, ...]] = {
         "DFL-MAT-J03WR9",
     ),
 }
+
+
+#: gk_completion's own training record: the 10 SkillCorner ids of ``BUNDLED_PUBLIC_ARM["skillcorner"]`` it was
+#: trained on. gk_completion is not refit in this cycle, so it keeps this pin when ``BUNDLED_PUBLIC_ARM`` moves to
+#: the refit arm (the corpus-widening design, section 7, "Adoption release").
+GK_COMPLETION_PUBLIC_ARM: tuple[str, ...] = (
+    "1886347",
+    "1899585",
+    "1925299",
+    "1953632",
+    "1996435",
+    "2006229",
+    "2011166",
+    "2013725",
+    "2015213",
+    "2017461",
+)
 
 
 def bundled_public_arm_pairs(providers: tuple[str, ...] = ("idsse", "skillcorner")) -> list[list[str]]:

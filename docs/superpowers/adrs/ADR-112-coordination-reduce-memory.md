@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-10-06 |
-| **Status** | Accepted |
+| **Status** | Accepted; amended 2026-11-24 (refit 4.144.0, group E: Option A as a read-side projection) |
 | **Deciders** | owner (Karsten); implementing session |
 
 ## Context
@@ -47,3 +47,39 @@ One further, SEPARATELY-APPROVED reduce-statistic change also rides this cycle (
 5. **Occlusion per-bin CI bootstrap: match-grain + capped (2026-10-07, VALUE-CHANGING, explicitly approved)**. During the authoritative DGX run the D1 `occ_err` reduce ran > 1 h single-thread — profiled to the per-bin CI bootstrap (`_bootstrap_weighted_median_ci`): 400 draws each resampling + weighted-quantile-sorting the whole million-row bin (O(400·n log n)). Owner approved **option A**: resample at MATCH grain (cluster bootstrap — the statistically-sounder unit, since `occ_err` rows within a match are not independent) and cap each bin's CI to a seeded 20k-row subsample (per-match-balanced so every draw's pool ≤ cap; point estimate untouched). This supersedes this cycle's "no reduce-statistic change" / "occlusion kernels byte-identical" claims FOR THE OCCLUSION per-bin CI ONLY (`derivation.json` `ci_by_bin` values change; `err_by_bin` and everything else unchanged). Measured ~1 s per 1.5M-row bin (occ reduce hours → minutes). Re-materialization of `derivation.json` under it is owed at the authoritative run.
 
 Related: ADR-111 (TF-58), ADR-073 (`SCALE_GUARDED`), ADR-105 (vectorized batch), ADR-056 (anti-rot gate population). Spec: `docs/superpowers/specs/2026-10-06-tf58-reduce-memory-design.md`.
+
+## Amendment (refit 4.144.0, 2026-11-24): Option A as a read-side projection
+
+The HF move (ADR-128) runs each reduce on one `cpu-upgrade` job (32 GB; the bar is 25.6 GB, owner ruling 34). The
+categorical combine's full melt does not fit (about 58 GB at the D3 metrics concat). Owner ruling 32 chose map-side
+projection (Option A); ruling 35 made it a READ-side projection. Spec:
+`docs/superpowers/specs/2026-11-23-group-e-map-side-projection-design.md`.
+
+- **Units keep every cell.** Each pass unit returns ONE compressed blob: the match's whole long frame as one parquet
+  file, with each string column's values in first-appearance order in the file metadata. Nothing is dropped, so
+  Option A's completeness risk (a dropped consumed cell) does not arise and `metrics.json` liveness needs no schema
+  change.
+- **Consumers read through one seam**, `scripts/_coordination_projection.py`: `read_table` (one table within its own
+  schema, the units' merged first-appearance categories, main's NaN rule for a non-string value in a string column),
+  the Tier B `PROJECTIONS` (the one place a projected column is named; a read refuses a predicate column it does not
+  declare), and construct-range buckets (16 members holding whole constructs in main's groupby order) for the
+  occlusion reduces. D1's occlusion reducers read an occlusion source (per construct, member by member; the summaries
+  from the unit blobs in unit order; the thin-provider draws once per (family, provider), ruling 36). D2's levels
+  reduce to one member per variant: the objective's tables, the fold population and the hypotheses' projections
+  (ruling 37).
+- **The category order is main's**: first appearance over every table's rows, units in order. This Decision's
+  "sorted" cast was a no-op for unordered dtypes (the Task 6.4 ruling; `test_concat_categorical_equals_the_legacy_one_share_combine`).
+- **Retired**: the worker-partition machinery (`combine_workers`, `write_worker_partial[_by_variant]`, `corpus_source`
+  and the rest); `_read_concat_categorical` is a test-only oracle copy
+  (`tests/oracles/_reference/coordination_read_concat_categorical.py`).
+- **Proof**: on the toy, D3's and D1's artifacts from the projected path equal main's combine (the G2 oracles; D1's
+  against a reference copy of main's nine reducers), D2's pipeline equals its golden from main (kept whole, ruling
+  41), and D2's objective over a member equals its score on main's combined table. Precondition tests show every
+  consumer path is assessable; mutation tests show every declared column and row group matters, or is a key that other
+  declared keys determine (asserted exactly).
+- **Production scale** (2026-11-25; one DGX run of each of the four pipelines over the staged corpus, 966 matches;
+  spec section 7): every artifact from the projected path equals main's combine over the same stored units byte
+  for byte (D1 with the release's quantile, ADR-111; D2 without its objective ids). No job passes the bar: the
+  largest unit holds 10.8 GB (D3 `report`; 17.4 GB before its stoppage leg was read alone), the largest reduce
+  9.7 GB (D2's baseline level). Main's combine needed up to 94.7 GB for the same artifacts. Owner ruling 40
+  (canonical string ids in `match_tables`, ADR-111) followed as its own value-changing step.

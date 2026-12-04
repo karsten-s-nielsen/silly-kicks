@@ -33,6 +33,7 @@ from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
 from silly_kicks.spadl._goals import _SHOT_TYPE_NAMES
+from silly_kicks.spadl.schema import is_time_unmeasured
 from silly_kicks.tracking._ball_carrier import derive_team_in_possession, infer_ball_carrier
 from silly_kicks.tracking._gk_resolve import resolve_defended_goals
 from silly_kicks.tracking._xcross_attempt import (
@@ -87,6 +88,16 @@ class OpportunityConfig:
     emit_outcome_partition: bool = False  # Layer 2: Y_attempt / Y_close_attempt / Y_far_attempt
     treatment_covariate: str | None = None  # D5: None = action-occurrence treatment (legacy)
     treatment_threshold_m: float | None = None
+    # refit 4.144.0: the model's recipe -- the providers its rows read as fully observed. The
+    # builders below take it from the model's metadata; the default is the empty set (the mask on).
+    detection_off: frozenset[str] = frozenset()
+
+
+def _recipe(model_metadata: dict, model: str) -> frozenset[str]:
+    """The model's ``detection_off`` record; a metadata with none is ``main``'s set, with the warning."""
+    from silly_kicks.tracking._provider_visibility import recorded_detection_off
+
+    return recorded_detection_off(model_metadata, model=model, source="OpportunityConfig")
 
 
 def xcross_config(model_metadata: dict) -> OpportunityConfig:
@@ -94,7 +105,7 @@ def xcross_config(model_metadata: dict) -> OpportunityConfig:
 
     Examples
     --------
-    >>> cfg = xcross_config({"cross_types": ["cross"]})
+    >>> cfg = xcross_config({"cross_types": ["cross"], "detection_off": []})
     >>> cfg.treatment_type_names
     ('cross',)
     >>> cfg.extractor, cfg.domain, cfg.outcome_window_anchor_inclusive, cfg.outcome_type_names
@@ -103,6 +114,7 @@ def xcross_config(model_metadata: dict) -> OpportunityConfig:
     return OpportunityConfig(
         treatment_type_names=tuple(model_metadata.get("cross_types", ("cross",))),
         outcome_type_names=tuple(sorted(_SHOT_TYPE_NAMES)),
+        detection_off=_recipe(model_metadata, "xcross_attempt"),
     )
 
 
@@ -139,6 +151,7 @@ def shot_arm_config(model_metadata: dict) -> OpportunityConfig:
         extractor="xs",  # P2: the extractor AXIS (see _extract_row)
         confounders=SHOT_ARM_CONFOUNDERS,
         gk_block=("GK_r", "GK_theta"),  # P2: xS GK names -- xcross gk_* don't exist in xS features
+        detection_off=_recipe(model_metadata, "xshot_occurrence"),
     )
 
 
@@ -198,6 +211,7 @@ def layer2_config(model_metadata: dict) -> OpportunityConfig:
         extractor="xs",
         confounders=LAYER2_BUILD_CONFOUNDERS,  # NOT LAYER2_CONFOUNDERS -- see the constant's note
         gk_block=("GK_r", "GK_theta"),
+        detection_off=_recipe(model_metadata, "xshot_occurrence"),
     )
 
 
@@ -207,11 +221,18 @@ def _extract_row(cfg, grp, *, gk_team_id, goal_x, carrier_pid, sd):
     if cfg.extractor == "xs":
         from silly_kicks.tracking._xshot_occurrence import extract_xshot_features
 
-        return extract_xshot_features(grp, gk_team_id=gk_team_id, goal_x=goal_x).iloc[0]
+        return extract_xshot_features(grp, gk_team_id=gk_team_id, goal_x=goal_x, detection_off=cfg.detection_off).iloc[
+            0
+        ]
     from silly_kicks.tracking._xcross_attempt import extract_xcross_features
 
     return extract_xcross_features(
-        grp, gk_team_id=gk_team_id, goal_x=goal_x, carrier_player_id=carrier_pid, score_differential=sd
+        grp,
+        gk_team_id=gk_team_id,
+        goal_x=goal_x,
+        carrier_player_id=carrier_pid,
+        score_differential=sd,
+        detection_off=cfg.detection_off,
     ).iloc[0]
 
 
@@ -381,6 +402,7 @@ def _team_period_action_times(actions, gid, per, team, type_names) -> np.ndarray
         & (actions["period_id"] == per)
         & ids_match(actions["team_id"], team)
         & actions["type_id"].isin(type_ids)
+        & ~is_time_unmeasured(actions)  # ADR-135 (spec r15 section 5.4): an unmeasured time is no treatment time
     )
     return np.sort(actions.loc[sel, "time_seconds"].to_numpy(dtype=float))
 
@@ -464,6 +486,7 @@ def _outcome_distances(actions, gid, per, team, anchor, cfg) -> np.ndarray:
         & (actions["period_id"] == per)
         & ids_match(actions["team_id"], team)
         & actions["type_id"].isin(type_ids)
+        & ~is_time_unmeasured(actions)  # ADR-135 (spec r15 section 5.4): an unmeasured time is no outcome
     )
     if cfg.outcome_result_ids is not None:
         sel &= actions["result_id"].isin(cfg.outcome_result_ids)

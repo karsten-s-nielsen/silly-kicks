@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "--data-dir",
+    "{data}/toyctd/shards",
+    "--actions-dir",
+    "{data}/toyctd/_actions",
+    "--home-teams",
+    "{data}/toyctd/home_teams.json",
+    "--store",
+    "{data}/s1/s1.db",
+    "--out",
+    "{out}",
+    "--k-neighbours",
+    "2",
+    "--objective-matches-per-provider",
+    "3",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.check_stage1_argmax",
+  "entry_point_sha256": "4f0d8924901c893ed0a481a7adf5fb9704c1b4ffc520493cd1b87204c88ca406",
+  "files": {
+    "carrier_selected.json": "02503ea365e3820437175257989c5442cd7f7b0ac21eb5e52c896befe877f602",
+    "metrics.json": "f9931102d486de901d6300ba94fc39ea6c2c838ad053aab9c3211b647de91a2d"
+  },
+  "fixture": "check_stage1_argmax",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

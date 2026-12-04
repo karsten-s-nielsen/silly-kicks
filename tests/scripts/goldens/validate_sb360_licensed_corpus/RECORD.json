@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "--fixture-only",
+    "--shard-root",
+    "{out}/shards",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_sb360_licensed_corpus",
+  "entry_point_sha256": "f0a685905283a497924bf1a625f13de05c23562f895324c22482321b01d45998",
+  "files": {
+    "coverage.parquet": "d2df98209d4ff0530874755564f133af138bc0692fd68e4f7228ea108f59a81f",
+    "manifest_all.json": "0bb8ec4f3c25be9421e42d7b8a3d0669e524a194840d8d55671da182b1c965fc"
+  },
+  "fixture": "validate_sb360_licensed_corpus",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

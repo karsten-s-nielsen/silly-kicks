@@ -24,6 +24,82 @@ OVERLAP_MIN_ESS_FRACTION = 0.10
 OVERLAP_MAX_WEIGHT_SHARE = 0.10
 
 
+class DegenerateBootstrapError(ValueError):
+    """A seeded bootstrap resample holds only treated or only control rows (owner ruling 78).
+
+    The ZSB bootstrap resamples ``n`` rows with replacement and refits the propensity in each resample; with few
+    treated (or control) rows one resample can hold a single class, where no propensity can be fitted. The bootstrap
+    replays its own draws first and raises this, with the counts, before any fit. It is a ``ValueError``; a harness
+    reports it as the status of its sensitivity block.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> Z = np.zeros(20, dtype=int)
+    >>> Z[0] = 1
+    >>> try:
+    ...     sensitivity_analysis(Z, np.zeros((20, 1)), np.zeros(20), gammas=(0.0,), n_boot=5, seed=0)
+    ... except DegenerateBootstrapError as e:
+    ...     print(e.n_treated, e.n_control, e.missing)
+    1 19 treated
+    """
+
+    def __init__(self, *, n: int, n_treated: int, resample: int, n_boot: int, seed: int, missing: str) -> None:
+        self.n, self.n_treated, self.n_control = n, n_treated, n - n_treated
+        self.resample, self.n_boot, self.seed, self.missing = resample, n_boot, seed, missing
+        super().__init__(
+            f"bootstrap resample {resample} of {n_boot} (seed {seed}) holds no {missing} row: {n_treated} treated / "
+            f"{n - n_treated} control of {n}; the propensity refit needs both classes in every resample"
+        )
+
+
+class EValueNotEstimableError(ValueError):
+    """The E-value is not estimable: one arm holds no row with Y = 1 (owner rulings 84 and 85).
+
+    No treated event (``missing == "treated"``): the IPW risk ratio is 0 from a zero count, and no resample can hold a
+    treated event, so the E-value and its confidence limit would both read infinite, which says "infinitely robust"
+    about zero events. No control event (``missing == "control"``): the IPW control risk is 0, so the risk ratio
+    divides by a zero count and the E-value was a silent NaN. `e_value` refuses instead (the treated arm is checked
+    first); `sensitivity_analysis` keeps the MSM band, leaves the E-value fields ``None`` and puts this reason into
+    ``SensitivityResult.e_value_note``. It is a ``ValueError`` and carries ``n_treated``, ``n_control`` and
+    ``missing``.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> Z = np.array([1, 1, 0, 0, 0, 0])
+    >>> Y = np.array([0.0, 0.0, 1.0, 0.0, 1.0, 0.0])
+    >>> try:
+    ...     e_value(Z, np.zeros((6, 1)), Y, n_boot=5, seed=0)
+    ... except EValueNotEstimableError as e:
+    ...     print(e.n_treated)
+    2
+    """
+
+    def __init__(self, *, n_treated: int, n_control: int, missing: str) -> None:
+        self.n_treated, self.n_control, self.missing = n_treated, n_control, missing
+        if missing == "treated":
+            why = f"({n_treated} treated rows), so the risk ratio is 0 from a zero count"
+        else:
+            why = f"({n_control} control rows), so the risk ratio divides by a zero count"
+        super().__init__(f"E-value not estimable: no {missing} row has Y = 1 {why}")
+
+
+def _require_two_class_resamples(Z, *, n_boot: int, seed) -> None:
+    """Replay the bootstrap's seeded draws (`_bootsens_att` and `e_value` each draw ``n_boot`` resamples of ``n``
+    from one ``default_rng(seed)``) and refuse the first resample that holds one class, before any fit."""
+    Z = np.asarray(Z).astype(int)
+    n = len(Z)
+    rng = np.random.default_rng(seed)
+    for b in range(n_boot):
+        t = int(Z[rng.integers(0, n, n)].sum())
+        if t in (0, n):
+            raise DegenerateBootstrapError(
+                n=n, n_treated=int(Z.sum()), resample=b, n_boot=n_boot, seed=seed,
+                missing="treated" if t == 0 else "control",
+            )  # fmt: skip
+
+
 def _logit(p: np.ndarray) -> np.ndarray:
     p = np.clip(np.asarray(p, dtype=float), 1e-12, 1 - 1e-12)
     return np.log(p / (1.0 - p))
@@ -140,6 +216,8 @@ class SensitivityResult:
     seed: int
     outcome_is_binary: bool
     notes: tuple[str, ...]
+    # Owner rulings 84/85: why the E-value fields are None for a binary outcome (EValueNotEstimableError), else None.
+    e_value_note: str | None = None
 
 
 def _agreement_ok(matched_att: float, ipw_att: float, matched_se: float) -> bool:
@@ -182,6 +260,7 @@ def marginal_sensitivity(
     Z = np.asarray(Z)
     if not (len(gammas) and gammas[0] == 0.0 and all(gammas[i] <= gammas[i + 1] for i in range(len(gammas) - 1))):
         raise ValueError("gammas must be ascending, non-negative, and start at 0.0")
+    _require_two_class_resamples(Z, n_boot=n_boot, seed=seed)  # owner ruling 78: refuse by name, before any fit
     A = Z.astype(float)
     lo = []
     hi = []
@@ -238,9 +317,41 @@ def marginal_sensitivity(
 
 def _ev(rr: float) -> float:
     rr = float(rr)
+    if rr == 0.0:  # owner ruling 88: RR and 1/RR alike, and 1/0 is +inf (a CI limit of 0 with few resamples)
+        return float("inf")
     if rr < 1.0:
         rr = 1.0 / rr
     return rr + np.sqrt(rr * (rr - 1.0))
+
+
+def _risk_ratio(p1: float, p0: float) -> float:
+    """The risk ratio ``p1 / p0`` of one (re)sample (owner ruling 86): +inf when the control risk is 0 and the treated
+    risk is not (it counts in the percentiles), NaN for 0/0 (no event in either arm: no ratio, it stays out)."""
+    if p0 > 0:
+        return p1 / p0
+    return np.inf if p1 > 0 else np.nan
+
+
+def _boot_quantile(boots: np.ndarray, q: float) -> float:
+    """A percentile of the bootstrap risk ratios: numpy's linear ``np.nanquantile`` with +inf kept as a value.
+
+    Owner ruling 86: a resample with a treated event and no control event has the risk ratio +inf, and it counts.
+    numpy's interpolation gives NaN between two infinite order statistics (inf - inf). Here the percentile is +inf as
+    soon as the interpolation moves toward an infinite order statistic, the order statistic itself at an exact index,
+    and numpy's own value when no resample is infinite. A NaN (a 0/0 resample: no event in either arm) stays out.
+    """
+    if not np.isinf(boots).any():
+        return float(np.nanquantile(boots, q))
+    v = np.sort(boots[~np.isnan(boots)])
+    h = (len(v) - 1) * q  # numpy's virtual index of the linear method
+    lo = int(np.floor(h))
+    t = h - lo
+    if t == 0.0:
+        return float(v[lo])
+    a, b = v[lo], v[lo + 1]
+    if np.isinf(b):
+        return float("inf")
+    return float(a + (b - a) * t if t < 0.5 else b - (b - a) * (1 - t))  # numpy's _lerp
 
 
 def _ev_ci_limit(ci: tuple[float, float]) -> float:
@@ -278,12 +389,16 @@ def e_value(Z, X, Y, *, target="att", n_boot=DEFAULT_N_BOOT, alpha=DEFAULT_ALPHA
     Y = np.asarray(Y, dtype=float)
     if not np.all(np.isin(np.unique(Y), (0.0, 1.0))):
         raise ValueError("e_value requires a binary outcome Y in {0, 1}")
+    for arm, side in (("treated", Z == 1), ("control", Z == 0)):  # owner rulings 84 and 85: a zero count, no E-value
+        if not np.any(Y[side] == 1.0):
+            raise EValueNotEstimableError(n_treated=int(np.sum(Z == 1)), n_control=int(np.sum(Z == 0)), missing=arm)
+    _require_two_class_resamples(Z, n_boot=n_boot, seed=seed)  # owner ruling 78
     n = len(Z)
 
     def _rr(zz, xx, yy):
         p1 = float(np.mean(yy[zz == 1]))
         lo, _ = _extrema_md(1.0 - zz.astype(float), xx, yy, 0.0, estimand_all=False, reg_adjust=False, seed=seed)
-        return p1 / lo if lo > 0 else np.nan
+        return _risk_ratio(p1, lo)
 
     Xf = np.asarray(X, dtype=float)
     rr = _rr(Z, Xf, Y)
@@ -292,7 +407,7 @@ def e_value(Z, X, Y, *, target="att", n_boot=DEFAULT_N_BOOT, alpha=DEFAULT_ALPHA
     for b in range(n_boot):
         s = rng.integers(0, n, n)
         boots[b] = _rr(Z[s], Xf[s], Y[s])
-    rr_ci = (float(np.nanquantile(boots, alpha / 2)), float(np.nanquantile(boots, 1 - alpha / 2)))
+    rr_ci = (_boot_quantile(boots, alpha / 2), _boot_quantile(boots, 1 - alpha / 2))
     return _ev(rr), _ev_ci_limit(rr_ci), float(rr), rr_ci, _matched_rr(Z, X, Y, seed=seed)
 
 
@@ -315,5 +430,8 @@ def sensitivity_analysis(
     Y = np.asarray(Y, dtype=float)
     if not np.all(np.isin(np.unique(Y), (0.0, 1.0))):
         return base  # non-binary: MSM only, E-value fields stay None
-    ep, eci, rr, rr_ci, mrr = e_value(Z, X, Y, target=target, n_boot=n_boot, alpha=alpha, seed=seed)
+    try:
+        ep, eci, rr, rr_ci, mrr = e_value(Z, X, Y, target=target, n_boot=n_boot, alpha=alpha, seed=seed)
+    except EValueNotEstimableError as e:  # owner rulings 84/85: the MSM band stays, the E-value fields stay None
+        return dataclasses.replace(base, e_value_note=str(e))
     return dataclasses.replace(base, rr=rr, rr_ci=rr_ci, matched_rr=mrr, e_value_point=ep, e_value_ci=eci)

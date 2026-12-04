@@ -153,3 +153,24 @@ branch ships `ship_order[-1]`, the **broadest** arm present (`ship_order` is nar
 corpus ships `sc_extended` over all its rows — faithful to the committed single-candidate `sc_extended`
 run. Regression: `test_train_script_ships_broadest_arm_when_not_paired` (a 2-tier `--arms` → shipped
 `sc_extended`). Applies to `xshot_occurrence` and `xcross_attempt` identically.
+
+### Amendment B.2 (refit 4.144.0, 2026-11-26): a corpus label is a job parameter too
+
+The I1 gate was red for 91 of the 96 job closures; no gate run after the group-E work had included it.
+Two causes. (1) The TF-58 coordination drivers, moved to ADR-128 pipelines in this refit, stamped their artifact's
+corpus label (ADR-038) in-job: from each used match's staged licensing record (`_driver_sources.staged_match_visibility`,
+in nearly every job's closure) and the registry. (2) The StatsBomb data credit (owner ruling 22) put the card manifest
+(`scripts/hf_jobs/manifest.py`, which names the `artifact_label` metrics key) into four trainers' closures.
+
+Owner ruling 74 (2026-11-26): the label is computed OFF-HF, as I2 computes the arms.
+- `datasets record` keeps each unit's staged licensing `visibility` (its `_home` record, from the pining manifest) in
+  the lock. The record is launcher data: no job reads it (I3).
+- `arm_policy.corpus_label` labels the job's own selection of the lock's units: its providers, its pinned match ids,
+  its per-provider cap, by the one rule the job's `staged_source` applies (`_driver_sources.select_matches`). It is
+  `public` iff every selected unit is publicly obtainable (fail-closed), behind `assert_public_corpus`.
+- The campaign passes the label as the required `--corpus-visibility` to every driver with
+  `DriverSpec.corpus_label_from_units` (the four coordination drivers); a job that names it itself is refused. The job
+  only stamps it.
+- The job can drop a selected unit (a staged exclusion, its preflight) but never add one. So the label is the label of
+  the units it used, or a more restricted one; it is never an unearned `public`.
+- The credit moved to `scripts/hf_jobs/credits.py`; the manifest imports it, and the trainers import only it.

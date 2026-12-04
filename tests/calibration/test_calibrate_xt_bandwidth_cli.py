@@ -2,6 +2,8 @@
 
 import math
 
+import pytest
+
 import silly_kicks
 from scripts.calibrate_xt_bandwidth import build_manifest, run_xt_bandwidth, xt_quality_cross_check
 from tests._xthreat_helpers import _corpus_with_shots, _sparse_overfit_corpus
@@ -101,370 +103,112 @@ def test_scores_per_game_does_not_leak_goal_across_game_boundary():
     assert y[0] == 0  # game A's pass is NOT credited with game B's goal (would be 1 if leaked)
 
 
-def test_load_corpus_pining_is_events_only(monkeypatch, tmp_path):
-    # xT bandwidth calibration consumes ACTIONS only, so the corpus loads EVENTS-ONLY (no tracking
-    # fetched/parsed) through the admitted events_only_loader, on match REFS (resume re-downloads
-    # nothing). The provider-qualified string game_id guards mixed-dtype + cross-provider collision.
-    import types
-
-    import pandas as pd
-
-    import scripts._events_admission as adm
-    import scripts._loader_pining as loader
-    from scripts.calibrate_xt_bandwidth import _load_corpus
-
-    captured = {}
-    cols = ["game_id", "start_x", "start_y", "end_x", "end_y", "type_id", "result_id"]
-
-    def _fake_events_only_loader(refs, *, cache_dir=None, allow_unmeasured=False, artifact_path=None):
-        captured["cache_dir"] = cache_dir
-        captured["ref_keys"] = [r.key for r in refs]
-
-        def _load(ref):
-            actions = pd.DataFrame([["ignored", 50.0, 34.0, 60.0, 34.0, 0, 1]], columns=cols)
-            return loader.LoadedMatch(ref.provider, ref.match_id, actions, None, "H", None, None)
-
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
-
-    monkeypatch.setattr(
-        loader, "list_match_refs", lambda *, providers, **kw: [loader.MatchRef("skillcorner", "m1", {})]
-    )
-    monkeypatch.setattr(adm, "events_only_loader", _fake_events_only_loader)
-    args = _corpus_args(
-        providers=["skillcorner"],
-        max_matches_per_provider=None,
-        cache_dir=None,
-        report_out=str(tmp_path / "r"),
-        shard_dir=None,
-    )
-    actions, ids = _load_corpus(args)
-    assert captured["ref_keys"] == [("skillcorner", "m1")]  # walked as refs, not streamed
-    assert "skillcorner" in ids
-    assert list(actions["game_id"].unique()) == ["skillcorner:m1"]
-
-
-def _corpus_args(**over):
-    base = {"source": "pining", "corpus_cache": None, "subsample_games": None, "seed": 42}
-    base.update(over)
-    return type("A", (), base)()
-
-
-def test_corpus_cache_roundtrip_skips_reassembly(tmp_path, monkeypatch):
-    # The corpus parquet cache means a second load does NOT re-assemble (no re-download/parse) — the
-    # basis of the corpus-size contrast (build full once, subsample cheaply).
-    import pandas as pd
-
-    import scripts.calibrate_xt_bandwidth as cli
-
-    calls = {"n": 0}
-
-    def _fake_assemble(args):
-        calls["n"] += 1
-        return pd.DataFrame(
-            {
-                "game_id": ["skillcorner:m1", "skillcorner:m1", "idsse:M2"],
-                "start_x": [1.0, 2.0, 3.0],
-                "type_id": [0, 0, 0],
-            }
-        )
-
-    monkeypatch.setattr(cli, "_assemble_corpus", _fake_assemble)
-    cache = tmp_path / "corpus.parquet"
-    args = _corpus_args(corpus_cache=str(cache))
-    _df1, ids1 = cli._load_corpus(args)  # assembles + writes cache
-    _df2, ids2 = cli._load_corpus(args)  # reads cache — no reassembly
-    assert calls["n"] == 1
-    assert cache.exists()
-    assert set(ids1) == set(ids2) == {"skillcorner", "idsse"}
-
-
-def test_assemble_corpus_canonicalizes_for_parquet(tmp_path, monkeypatch):
+def test_canon_loaded_makes_a_mixed_provider_corpus_serializable(tmp_path):
     # DGX full-run regression: the full SPADL actions carry provider-specific/heterogeneous columns
     # (original_event_id mixed int/str; mixed-dtype team_id/player_id across providers) that break
-    # pyarrow's to_parquet. _assemble_corpus must project to the canonical SPADL columns + str-cast
-    # the id columns so the multi-provider corpus serializes.
-    import pandas as pd
-
-    import scripts._loader_pining as loader
-    import scripts.calibrate_xt_bandwidth as cli
-
-    cols = [
-        "game_id",
-        "period_id",
-        "time_seconds",
-        "team_id",
-        "player_id",
-        "bodypart_id",
-        "type_id",
-        "result_id",
-        "start_x",
-        "start_y",
-        "end_x",
-        "end_y",
-        "original_event_id",
-    ]
-
-    # One row per match, keyed the way the INVERTED walk asks for them: one named match per call.
-    rows = {
-        # provider A: int team_id + int original_event_id
-        ("skillcorner", "m1"): pd.DataFrame([[1, 1, 0.0, 10, 100, 0, 0, 1, 1.0, 1.0, 2.0, 2.0, 5]], columns=cols),
-        # provider B: str team_id + str original_event_id -> heterogeneous object columns on concat
-        ("gradientsports", "g1"): pd.DataFrame(
-            [["x", 1, 0.0, "TB", "P9", 0, 0, 1, 3.0, 3.0, 4.0, 4.0, "e9"]], columns=cols
-        ),
-    }
-
+    # pyarrow's to_parquet. Each unit's actions are projected to the canonical SPADL columns with str-cast ids and a
+    # provider-qualified game_id, so the multi-provider corpus serializes.
     import types
 
-    import scripts._events_admission as adm
+    import pandas as pd
 
-    def _fake_events_only_loader(refs, *, cache_dir=None, allow_unmeasured=False, artifact_path=None):
-        def _load(ref):
-            return loader.LoadedMatch(ref.provider, ref.match_id, rows[ref.key], None, "H", None, None)
+    import scripts.calibrate_xt_bandwidth as cli
 
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
+    def loaded(provider, match_id, team_id, original_event_id):
+        actions = pd.DataFrame(
+            {
+                "game_id": [match_id],
+                "period_id": [1],
+                "time_seconds": [1.0],
+                "team_id": [team_id],
+                "player_id": [7],
+                "type_id": [0],
+                "result_id": [1],
+                "start_x": [10.0],
+                "start_y": [30.0],
+                "end_x": [40.0],
+                "end_y": [30.0],
+                "original_event_id": [original_event_id],
+            }
+        )
+        return types.SimpleNamespace(provider=provider, match_id=match_id, actions=actions)
 
-    monkeypatch.setattr(
-        loader, "list_match_refs", lambda *, providers, **kw: [loader.MatchRef(p, m, {}) for (p, m) in sorted(rows)]
+    df = pd.concat(
+        [
+            cli._canon_loaded(loaded("skillcorner", "m1", 10, 5)),
+            cli._canon_loaded(loaded("gradientsports", "g1", "T", "e")),
+        ],
+        ignore_index=True,
     )
-    monkeypatch.setattr(adm, "events_only_loader", _fake_events_only_loader)
-    args = _corpus_args(
-        providers=["skillcorner", "gradientsports"],
-        max_matches_per_provider=None,
-        cache_dir=None,
-        report_out=str(tmp_path / "r"),
-        shard_dir=None,
-    )
-    df = cli._assemble_corpus(args)
-    assert "original_event_id" not in df.columns  # heterogeneous provider extra dropped
-    assert df["team_id"].map(type).eq(str).all()  # asymmetric ids string-cast  # type: ignore[arg-type]
+    assert "original_event_id" not in df.columns
     assert set(df["game_id"]) == {"skillcorner:m1", "gradientsports:g1"}
     df.to_parquet(tmp_path / "c.parquet")  # must NOT raise pyarrow ArrowTypeError
 
 
-def _shardable_corpus(monkeypatch, *, loaded, raises=(), exclude=()):
-    """Patch the events-only seam with a per-ref fake that RECORDS every match it is asked to load.
-
-    Every listed ref loads (returns actions) unless it is in ``raises`` (a transient fetch failure
-    that arrives after `_build_match_with_retry` has given up -> a recorded failure) or ``exclude``
-    (the S1 admission gate refuses it -> a `MatchExcluded` marker, the events-only replacement for the
-    old "yields nothing" empty shard).
-    """
-    import types
-
-    import pandas as pd
-
-    import scripts._events_admission as adm
-    import scripts._loader_pining as loader
-
-    cols = ["game_id", "period_id", "time_seconds", "team_id", "player_id", "start_x", "type_id", "result_id"]
-    pairs = [("skillcorner", "m1"), ("idsse", "M2")]
-    raises = set(raises)
-    exclude = set(exclude)
-
-    def _fake_events_only_loader(refs, *, cache_dir=None, allow_unmeasured=False, artifact_path=None):
-        def _load(ref):
-            loaded.append(ref.key)
-            if ref.key in raises:
-                raise OSError(f"transient fetch failure for {ref.key}")
-            if ref.key in exclude:
-                raise loader.MatchExcluded(
-                    "S1 geometry", details={"player_off_pitch_rate": 0.0, "ball_off_pitch_rate": 0.0}
-                )
-            actions = pd.DataFrame([["x", 1, 0.0, 10, 100, 5.0, 0, 1]], columns=cols)
-            return loader.LoadedMatch(ref.provider, ref.match_id, actions, None, "H", None, None)
-
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
-
-    monkeypatch.setattr(
-        loader,
-        "list_match_refs",
-        lambda *, providers, **kw: [loader.MatchRef(p, m, {}) for (p, m) in pairs if p in providers],
-    )
-    monkeypatch.setattr(adm, "events_only_loader", _fake_events_only_loader)
-    return pairs
-
-
-def test_a_RESUMED_corpus_pass_does_not_reload_an_already_sharded_match(monkeypatch, tmp_path):
-    """The whole point of inverting the walk onto `select_match_ids`.
-
-    `for_each` skips `work(item)`, never the production of `item` -- so had the driver kept
-    streaming `load_matches`, a resumed run would re-download and re-parse every match in order to
-    then skip a set of trivial writes. This asserts the loader is not entered at all on the second
-    pass, and (non-vacuity) that the second pass nonetheless returns the same corpus rather than
-    nothing: an implementation that simply produced an empty frame would satisfy the call count.
-    """
-    import scripts.calibrate_xt_bandwidth as cli
-
-    loaded: list = []
-    _shardable_corpus(monkeypatch, loaded=loaded)
-    args = _corpus_args(
-        providers=["skillcorner", "idsse"],
-        max_matches_per_provider=None,
-        cache_dir=None,
-        report_out=str(tmp_path / "r"),
-        shard_dir=None,
-    )
-
-    first = cli._assemble_corpus(args)
-    assert sorted(loaded) == [("idsse", "M2"), ("skillcorner", "m1")]
-
-    loaded.clear()
-    second = cli._assemble_corpus(args)
-    assert loaded == [], f"resume re-entered the loader for {loaded}"
-    assert set(second["game_id"]) == set(first["game_id"]) == {"skillcorner:m1", "idsse:M2"}
-    assert len(second) == len(first) == 2
-
-
-def test_a_CHANGED_declared_input_starts_a_NEW_generation_and_reloads(monkeypatch, tmp_path):
-    """The other side of the band: resume must NOT serve shards built under different inputs.
-
-    `_CORPUS_COLS` is a declared `token_inputs` entry precisely because it determines shard content.
-    Changing it must land the pass in a different generation directory, so every match is loaded
-    again -- the inverse of the test above, and the reason a stale shard is unrepresentable here
-    rather than merely guarded.
-    """
-    import scripts.calibrate_xt_bandwidth as cli
-
-    loaded: list = []
-    _shardable_corpus(monkeypatch, loaded=loaded)
-    args = _corpus_args(
-        providers=["skillcorner", "idsse"],
-        max_matches_per_provider=None,
-        cache_dir=None,
-        report_out=str(tmp_path / "r"),
-        shard_dir=None,
-    )
-
-    cli._assemble_corpus(args)
-    loaded.clear()
-    monkeypatch.setattr(cli, "_CORPUS_COLS", [c for c in cli._CORPUS_COLS if c != "player_id"])
-    cli._assemble_corpus(args)
-    assert sorted(loaded) == [("idsse", "M2"), ("skillcorner", "m1")], "a changed token reused stale shards"
-
-    shard_root = tmp_path / "r_corpus" / "shards"
-    generations = sorted(p.name for p in shard_root.iterdir() if p.is_dir())
-    assert len(generations) == 2, f"expected two generation dirs side by side, found {generations}"
-
-
-def test_an_EXCLUDED_match_writes_a_MARKER_and_is_not_retried(monkeypatch, tmp_path):
-    """The S1 admission gate REFUSES a match's events -> `MatchExcluded` -> a `.excluded.json` marker.
-
-    A decided outcome (deterministic for a given artifact + verdict), replayed on resume so the
-    download+parse is never paid again -- the events-only replacement for the old empty shard. The
-    excluded match is absent from the corpus but its marker records the decision (ADR-052 D13).
-    """
-    import scripts.calibrate_xt_bandwidth as cli
-
-    loaded: list = []
-    _shardable_corpus(monkeypatch, loaded=loaded, exclude=[("skillcorner", "m1")])
-    args = _corpus_args(
-        providers=["skillcorner", "idsse"],
-        max_matches_per_provider=None,
-        cache_dir=None,
-        report_out=str(tmp_path / "r"),
-        shard_dir=None,
-    )
-
-    first = cli._assemble_corpus(args)
-    assert set(first["game_id"]) == {"idsse:M2"}
-    shard_root = tmp_path / "r_corpus" / "shards"
-    (generation,) = [p for p in shard_root.iterdir() if p.is_dir()]
-    assert (generation / "skillcorner__m1.excluded.json").is_file(), "the excluded match left no marker"
-    assert not (generation / "skillcorner__m1.parquet").exists(), "an excluded match must not write a shard"
-
-    loaded.clear()
-    second = cli._assemble_corpus(args)
-    assert loaded == [], "the excluded match was re-attempted on resume"
-    assert set(second["game_id"]) == {"idsse:M2"}
-
-
-def test_a_NARROWED_corpus_does_not_inherit_the_previous_run_s_matches(monkeypatch, tmp_path):
-    """The corpus must be THIS run's requested matches, never the whole generation directory.
-
-    `--providers` and `--max-matches-per-provider` are corpus SELECTORS, deliberately absent from
-    `token_inputs` so that narrowing the corpus reuses the shards it can instead of re-downloading
-    them. That makes the generation directory a SUPERSET of any one run -- so combining it with
-    `_driver.reconcile`, whose whole-generation read is right for a partitioned driver, silently
-    returns matches nobody asked for. MEASURED against that implementation: a `--providers
-    skillcorner` run following a two-provider run returned ['idsse:M2', 'skillcorner:m1'].
-
-    The first assertion is the non-vacuity partner: the wide run must genuinely have deposited an
-    idsse shard, or the narrow run has nothing to inherit and this passes for the wrong reason.
-    """
-    import scripts.calibrate_xt_bandwidth as cli
-
-    loaded: list = []
-    _shardable_corpus(monkeypatch, loaded=loaded)
-    wide = cli._assemble_corpus(
-        _corpus_args(
-            providers=["skillcorner", "idsse"],
-            max_matches_per_provider=None,
-            cache_dir=None,
-            report_out=str(tmp_path / "r"),
-            shard_dir=None,
-        )
-    )
-    assert set(wide["game_id"]) == {"skillcorner:m1", "idsse:M2"}
-
-    loaded.clear()
-    narrow = cli._assemble_corpus(
-        _corpus_args(
-            providers=["skillcorner"],
-            max_matches_per_provider=None,
-            cache_dir=None,
-            report_out=str(tmp_path / "r"),
-            shard_dir=None,
-        )
-    )
-    assert set(narrow["game_id"]) == {"skillcorner:m1"}, "the narrowed run inherited a shard it did not request"
-    assert loaded == [], "narrowing re-loaded a match whose shard already existed"
-
-
-def test_a_FAILED_match_raises_but_KEEPS_the_shards_the_pass_did_write(monkeypatch, tmp_path):
-    """`for_each` records a failing item and carries on, which is right for a corpus pass and wrong
-    for a corpus that feeds a cited recommendation: silently dropping a match moves the sweep with
-    nothing in the manifest to show for it. So the driver persists everything, then refuses.
-
-    The second half is what makes the refusal cheap: the successful match's shard survives, so the
-    re-run retries ONLY the failure. Asserted by call record, not by inference.
-    """
-    import pytest
-
-    import scripts.calibrate_xt_bandwidth as cli
-
-    loaded: list = []
-    _shardable_corpus(monkeypatch, loaded=loaded, raises=[("idsse", "M2")])
-    args = _corpus_args(
-        providers=["skillcorner", "idsse"],
-        max_matches_per_provider=None,
-        cache_dir=None,
-        report_out=str(tmp_path / "r"),
-        shard_dir=None,
-    )
-
-    with pytest.raises(RuntimeError, match="failed to load"):
-        cli._assemble_corpus(args)
-    assert sorted(loaded) == [("idsse", "M2"), ("skillcorner", "m1")]
-
-    loaded.clear()
-    with pytest.raises(RuntimeError, match="failed to load"):
-        cli._assemble_corpus(args)
-    assert loaded == [("idsse", "M2")], f"the re-run should retry only the failure, it loaded {loaded}"
-
-
-def test_subsample_games_reduces_corpus(monkeypatch):
+def test_subsample_games_reduces_corpus():
     import pandas as pd
 
     import scripts.calibrate_xt_bandwidth as cli
 
-    monkeypatch.setattr(
-        cli,
-        "_assemble_corpus",
-        lambda args: pd.DataFrame(
-            {"game_id": [f"p:{g}" for g in range(5) for _ in range(4)], "start_x": 1.0, "type_id": 0}
-        ),
-    )
-    df, ids = cli._load_corpus(_corpus_args(subsample_games=2))
-    assert df["game_id"].nunique() == 2
-    assert sum(len(v) for v in ids.values()) == 2
+    df = pd.DataFrame({"game_id": [f"p:{g}" for g in range(5) for _ in range(4)], "start_x": 1.0, "type_id": 0})
+    out = cli._subsample(df, 2, seed=42)
+    assert out["game_id"].nunique() == 2 and len(out) == 8
+    assert cli._subsample(df, None, seed=42) is df and cli._subsample(df, 9, seed=42) is df
+
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) ---------------------------------------------------------------
+
+_MODULE = "scripts.calibrate_xt_bandwidth"
+
+
+def _run(tmp_path, *args, store=None):
+    from scripts import calibrate_xt_bandwidth as cli
+    from scripts._toy_corpora import TOY_PARAMS, build_toy_for
+    from tests.scripts._stage_harness import export, run_in_process
+
+    data = build_toy_for(_MODULE, tmp_path / "data")
+    argv = list(args) or list(TOY_PARAMS[_MODULE])
+    ctx = run_in_process(cli.PIPELINE, argv, store=store or tmp_path / "store", data_root=data)
+    return export(ctx, tmp_path / f"out{len(list((tmp_path).glob('out*')))}")
+
+
+def test_the_pipeline_studies_the_events_corpus_and_writes_the_report(tmp_path):
+    import json
+
+    out = _run(tmp_path)
+    assert sorted(f.name for f in out.iterdir()) == ["xt_bandwidth_report.json", "xt_bandwidth_report.md"]
+    report = json.loads((out / "xt_bandwidth_report.json").read_text(encoding="utf-8"))
+    manifest = report["calibration_manifest"]
+    assert manifest["source"] == "events_corpus" and manifest["applies_to_library_default"] is False
+    assert manifest["recommendation"] is not None and manifest["run_commit"]
+    assert sorted(manifest["match_ids"]) == ["idsse", "skillcorner"]
+
+
+def test_a_narrowed_run_studies_only_its_own_matches(tmp_path):
+    """The corpus is THIS run's requested matches, never a wider earlier run's (one shared store)."""
+    import json
+
+    store = tmp_path / "store"
+    _run(tmp_path, "--dataset", "toyxtb", "--providers", "skillcorner,idsse", "--n-trials", "2", store=store)
+    narrow = _run(tmp_path, "--dataset", "toyxtb", "--providers", "skillcorner", "--n-trials", "2", store=store)
+    manifest = json.loads((narrow / "xt_bandwidth_report.json").read_text(encoding="utf-8"))["calibration_manifest"]
+    assert list(manifest["match_ids"]) == ["skillcorner"]
+
+
+def test_a_failed_match_stops_the_study(tmp_path, monkeypatch):
+    """A calibration corpus that silently omitted a match would move the recommendation: one failed unit stops the
+    run before the study (the units that loaded are kept for the retry)."""
+    from scripts import calibrate_xt_bandwidth as cli
+    from tests.scripts._stage_harness import StageIncompleteError
+
+    real = cli._canon_loaded
+
+    def flaky(item):
+        if item.provider == "idsse":
+            raise ValueError("planted failure")
+        return real(item)
+
+    monkeypatch.setattr(cli, "_canon_loaded", flaky)
+    with pytest.raises(StageIncompleteError, match="corpus"):
+        _run(tmp_path)
+    assert not list((tmp_path / "store").rglob("study"))  # the study never ran

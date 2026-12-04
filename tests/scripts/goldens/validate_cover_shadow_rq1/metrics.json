@@ -1,0 +1,115 @@
+{
+  "headline_fp_rate": {
+    "majority": 0.3930131004366812,
+    "center": 0.44541484716157204,
+    "mean": 0.43231441048034935,
+    "max": 0.5676855895196506
+  },
+  "pass_plus_cross_secondary": {
+    "majority": 0.3953488372093023,
+    "center": 0.4573643410852713,
+    "mean": 0.43410852713178294,
+    "max": 0.5736434108527132
+  },
+  "optimistic": {
+    "leakage_inflated": true,
+    "auc": {
+      "n_blocked": 0.8352713178294574,
+      "margin_mean": 0.9466484268125855,
+      "abs_p_blocked": {
+        "center": 0.8034275725794193,
+        "mean": 0.8525611795105639,
+        "max": 0.8283173734610123
+      }
+    },
+    "confusion": {
+      "tp": 102,
+      "fp": 102,
+      "tn": 156,
+      "fn": 0,
+      "precision": 0.5,
+      "recall": 1.0,
+      "specificity": 0.6046511627906976,
+      "balanced_accuracy": 0.8023255813953488
+    },
+    "reliability_slope": 1.1013906806293434
+  },
+  "recalibration_baseline": {
+    "ece": 0.26551186868686866,
+    "reliability_curve": {
+      "bin_mid": [
+        0.05,
+        0.15000000000000002,
+        0.25,
+        0.35000000000000003,
+        0.45,
+        0.55,
+        0.6500000000000001,
+        0.75,
+        0.8500000000000001,
+        0.95
+      ],
+      "mean_pred": [
+        0.06560909090909088,
+        0.15357655502392345,
+        0.25378636363636364,
+        0.35233086680761094,
+        0.45181157024793384,
+        0.5501242424242424,
+        0.6495260942760943,
+        0.7494126794258373,
+        0.8449242424242425,
+        0.9545209790209788
+      ],
+      "emp_rate": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.10909090909090909,
+        0.26666666666666666,
+        0.3888888888888889,
+        0.5,
+        0.5666666666666667,
+        0.8846153846153846
+      ],
+      "n": [
+        5,
+        19,
+        30,
+        43,
+        55,
+        60,
+        54,
+        38,
+        30,
+        26
+      ]
+    },
+    "note": "pre-recalibration baseline (p_blocked is P(screened), not P(fail)); the sigma/lambda cycle drives ECE down. Selection-biased to attempted passes -- see the TF-24 handoff."
+  },
+  "paper_reconciliation": {
+    "cascioli_majority_recall": 0.369,
+    "cascioli_majority_precision": 0.22,
+    "required_sentence": "our majority recall 1.000 vs the paper's 0.369 (recomputed from Cascioli Appendix B, not the handoff table)."
+  },
+  "deleaked_recall": {
+    "is_deleaked": true,
+    "target_source_counts": {
+      "end_xy": 309,
+      "intended_receiver": 51
+    },
+    "recall": 1.0,
+    "failed_pass_validity_note": "the failed-pass validity (receiver top-1 vs the trajectory-weak-labelled set) is an UPPER BOUND on the easy tail (R1), reported in the receiver model's metrics.json -- not recomputed here.",
+    "robustness_band_note": "a trained-model-vs-geometric-proxy recall band is a same-failure-mode ROBUSTNESS check, NOT evidence the inference is correct (M3) -- both extrapolations can be wrong the same way.",
+    "residual_bias_note": "the gates bound the lane-pressure channel (ablation) + the easy-subset transfer (validation); the hard-subset, non-lane-pressure covariate bias stays UNMEASURED (R3).",
+    "candidate_count_shift_note": "SB360-train vs GS-serve candidate-count gap (M2) is recorded in the receiver training metrics -- a ranking-distribution shift this recall does not correct for."
+  },
+  "scope_note": "This measures OVER-PREDICTION (specificity on completed passes), NOT DETECTION (recall) -- recall needs the failed-pass class, whose target the Power-2017 expected-receiver model now DE-LEAKS (opt-in `--receiver-model`); the failed-pass legs stay confounded and an easy-tail upper bound (R1). The clean headline is not a full validation.",
+  "n_passes": 360,
+  "n_pass_only": 320,
+  "n_completed": 258,
+  "corpus_visibility": "public",
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true
+}

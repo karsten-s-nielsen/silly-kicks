@@ -42,10 +42,19 @@ def test_rt_only_output_value_identical_to_3_30_golden(case):
     current = current.drop(columns=["shot_blocked", "cross_blocked"], errors="ignore")
     # ADR-133 (4.144.0) ADDED `cross_native` (the provider's own cross label); additive, post-dates the golden.
     current = current.drop(columns=["cross_native"], errors="ignore")
+    # ADR-135 (4.144.0) ADDED `time_source` (the source of each row's time); additive, post-dates the golden.
+    current = current.drop(columns=["time_source"], errors="ignore")
     # ADR-125 (4.137.0) ADDED the `z_source` ball-z provenance column to the tracking-frame schema
     # (tracking cases only); it post-dates the 3.30 golden and is additive (declares provenance, changes
     # no existing value), so it is carved out exactly like the block-detection columns above.
     current = current.drop(columns=["z_source"], errors="ignore")
+    # ADR-103 amended (4.144.0) ADDED `detection_confidence` (tracking cases only); additive.
+    current = current.drop(columns=["detection_confidence"], errors="ignore")
+    if case == "gs_tracking":
+        # 4.144.0: Gradient Sports `visibility` CHANGED VALUE on purpose, from the uniform None of 3.30 to
+        # each object's own VISIBLE / ESTIMATED flag. A declared correction, not a regression: out of this claim.
+        current = current.drop(columns=["visibility"])
+        golden = golden.drop(columns=["visibility"])
     # ADR-103 (4.125.0) DROPPED the all-null `confidence` frame column; it is present in the 3.30
     # golden and gone from current output. Removing a column that was uniformly null is not a value
     # change, so it is carved out of the invariance claim (mirrors the additive carve-out above).

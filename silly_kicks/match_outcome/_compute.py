@@ -38,7 +38,8 @@ def compute_match_outcome(
     actions : pd.DataFrame
         SPADL actions (``type_id`` / ``result_id`` int-coded) for one or more matches.
     xg_column : str
-        Name of the injected pre-shot xG column (silly-kicks ships no xG -- port pattern).
+        Name of the injected pre-shot xG column (port pattern; ``silly_kicks.xg.add_xg`` gives one from a model
+        your own run fitted). The bundled dependence model was fit on StatsBomb's ``statsbomb_xg``.
     params : MatchOutcomeParams
         Frozen thresholds; the two opt-in corrections (spec §4).
 
@@ -60,12 +61,15 @@ def compute_match_outcome(
     if len(actions) == 0:
         return _finalize([]), MatchOutcomeReport(params, 0, 0, 0, 0, 0, 0, 0)
 
-    # Distinct-team count per game in ONE vectorized groupby (never a per-game rescan; ADR-068).
+    # Distinct-team count per game over the match rows (no shoot-out row, no row without a period: a team with no
+    # match row is no team of the match), in ONE vectorized groupby (never a per-game rescan; ADR-068).
     canon = _id_keys(actions["game_id"])
+    in_match = in_match_mask(actions)
     nteams = (
-        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": _id_keys(actions["team_id"]).to_numpy()})
+        pd.DataFrame({"_cg": canon.to_numpy(), "team_id": _id_keys(actions["team_id"]).to_numpy()})[in_match]
         .groupby("_cg", sort=False)["team_id"]
         .nunique(dropna=True)
+        .reindex(canon.dropna().unique(), fill_value=0)  # a row with no game id belongs to no game
     )
     n_matches_in = int(nteams.shape[0])
     scored_canon = set(nteams.index[nteams == 2])

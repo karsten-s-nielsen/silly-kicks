@@ -72,8 +72,9 @@ on the typed `huggingface_hub` API from preflight to adoption and publish.
   `--escalate` job runs it. A unit that fails there too exceeds one cpu-upgrade box and is reported.
 - Worker sizing reads the cgroup, not the host: inside an HF cpu-upgrade container `os.cpu_count()` and
   the CPU affinity were 64 and `/proc/meminfo` showed 503 GB available, while the cgroup allowed 8 CPUs
-  (`cpu.max` 800000 100000) and 32 GB (`memory.max`). `_parallel_launch.available_cpus` and
-  `available_ram_bytes` read cgroup v2 first.
+  (`cpu.max` 800000 100000) and 32 GB (`memory.max`). `_resources.available_cpus` and
+  `available_ram_bytes` read cgroup v2 first (moved from the retired DGX launcher `_parallel_launch`, refit
+  4.144.0, owner ruling 28).
 
 - Multi-provider stage outputs (real HF, Cycle 1): gradientsports stages int ids (`game_id` int64, frames
   `player_id` Int64 and `team_id` float64), idsse and skillcorner str ids (frames `team_id` a category of
@@ -83,7 +84,10 @@ on the typed `huggingface_hub` API from preflight to adoption and publish.
   name (`assert_storable`, also run by `_encode`). The defect reached HF because every toy corpus carried ONE
   id type; the toys now write each provider's measured id dtypes (`_toy_corpora.PROVIDER_ID_KIND`), and
   `datasets.lock.json` records each staged provider's id kind (`provider_id_kinds`), which a test holds the
-  toy profile to, so the fixtures cannot drift from the data.
+  toy profile to, so the fixtures cannot drift from the data. Amended in refit 4.144.0 (owner ruling 64): that
+  test read the modules of one campaign file, and five toys outside it wrote other id types; one of them hid
+  an id loss in the coordination combine until a full-corpus run. A second test now holds EVERY toy builder
+  to `PROVIDER_ID_KIND` (`tests/scripts/test_toy_corpora.py`).
 
 ### Pinned environment, launcher, preflight (spec 5.4)
 
@@ -162,8 +166,9 @@ on the typed `huggingface_hub` API from preflight to adoption and publish.
   pin, corpus digest + n = the staging record, shipped tier = the expected tier); bundle the allowlisted
   files (a public bundle is rehydrated with the canonical public ids AFTER its digest is verified); write the
   observed fields; copy `training_commit` from the campaign record into the manifest (the ONE field a tool
-  writes there, spec INV-9); re-render card regions; write verdict JSONs; draft the CHANGELOG; run the full
-  local gate; stop at the commit gate. ADR-037 guards: a clean tree at the campaign commit; a diff limited to
+  writes there, spec INV-9); re-render card regions; write verdict JSONs; draft the CHANGELOG; run the
+  local gate (amended 2026-11-30: the adopted artifacts' test files by path, never the tests/ tree); stop at the
+  commit gate. ADR-037 guards: a clean tree at the campaign commit; a diff limited to
   an allowlist.
 - `publish` (an owner go every time) uses the unchanged ADR-088 `publish_model_with_card`, then verifies
   what the Hub holds (model-only file set, remote `SHA256SUMS` = local, README = `card_bytes(card)`, a
@@ -210,7 +215,7 @@ P1 and P2 correct approved spec TEXT.
 | P12 | The ADR-052 resilience gate recognises `ItemStage` as `for_each` adoption. |
 | P13 | `for_each` gains checksum-verified resume (`<key>.sha256`; a `.checksummed` generation marker). |
 | P14 | Profile history is keyed by `(pipeline, stage, declared-params digest)`. |
-| P15 | The census certifies by `rebaseline` against the committed 4.120.0 (`dd7ed4f`) census: a numeric difference is an environment delta (adopted) or a code delta (`git log dd7ed4f..<commit>` over the `input_contract()` modules is non-empty), which stops for an owner ruling. |
+| P15 | The census certifies by `rebaseline` against the committed census (`REBASELINE_FROM`; 4.120.0 `dd7ed4f` until the 4.144.0 release refit). Amended 2026-11-17 (owner R25, R26): a numeric difference passes only inside the driver's declared `tolerance`; every other difference stops for an owner ruling, whatever its cause. The classification (environment delta, or code delta over the `input_contract()` modules) is reported as information for that ruling; a driver without a `REBASELINE_FROM` entry gets none. |
 | P16 | Each migration ran a one-off legacy-equivalence check (pre-migration CLI vs `--run-all`, byte-identical payload SHA-256 on a toy corpus in `.venv-hfjobs`). |
 | P17 | Removed: the per-trainer phase flags; receiver `--owner-rows`; census `--list-matches`. The receiver's live-pining inputs became staged-dataset parameters. |
 | P18 | `--replica N` gives a fresh store for the INV-1 same-commit re-run. |
@@ -511,6 +516,11 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
     artifacts keep their `training_commit`.
 42. **Preflight check 7, `storage`**, keeps `storage_headroom_bytes` under the org limit; `campaign <file> prune`
     deletes old run keys only with the owner's approval flag (the owner will not raise the limit for leftovers).
+    Amendment 2026-11-17 (owner; release-refit delta spec 4.2, PR-S209): check 7 measures the namespace of the
+    campaign's bucket (`campaign.py`, `c.bucket.split("/")[0]`). The release-refit stages and bucket live in the PRO
+    user namespace `karstenskyt/` (1 TB private storage): `tf46_refit.toml` sets that bucket and
+    `storage_limit_bytes = 1_000_000_000_000`, and `cycle1.toml` takes the same bucket and limit at the adoption
+    commit; the `silly-kicks` org keeps its 100 GB limit and its older repositories.
 43. **A `FileSet` result is present only with every member listed** (`lost_units`, `lost_output`); the driver reruns
     it within its attempts, then reports a lost result, never a crash.
 44. **`post_verify` loads an artifact without a Hub class** through the job loader on the downloaded Hub files.
@@ -577,3 +587,45 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   negative thinning, the objective folds) lives once in `silly_kicks/tracking/_two_arm_training.py`. The trainers share
   their `cv`, `assemble` and extract `declare` code in `scripts/_two_arm_trainer.py`, and `XCROSS_TRAINING.gate_combine`
   takes `(folds, positive_rate)`, as xShot's does. Stage tokens, objective ids and artifacts stay byte-equal (toy runs).
+
+## Amendment (2026-11-30): the 4.144.0 release refit
+
+The rebuilt release refit (spec `docs/superpowers/specs/2026-11-20-release-refit-4144-design.md`; its owner rulings
+in section 14) changes the contract in six places. Each is in the code named here and in
+`docs/howto/hf-jobs-training.md`.
+
+1. **Three commits per refit cycle (O33).** Commit 1 holds the code; commit 2 holds the run record of commit 1 (the
+   stage record, the cost record, the image verdict); commit 3 holds the adoption with the research re-runs. Each SHA
+   that a later commit names stays on the branch. A failure after commit 2 that needs a code change goes back to the
+   owner.
+2. **`adopt`'s local gate runs test files by path (owner test rule).** The owner's standing rule is that no session
+   runs the full test suite; CI is the full-suite gate. `adopt._local_gate` therefore runs the test files that load or
+   read the adopted artifacts (`registry.ARTIFACT_TESTS`, `gate_tests`), plus ruff check, ruff format and pyright. It
+   never runs the `tests/` tree. A trainer whose artifact is never adopted (the library xG) declares none.
+3. **A read kind for a finished campaign's artifact (O38).** A job reads another campaign's output from that
+   campaign's private bucket: `[[jobs.campaign_inputs]]` declares the bucket, the run key, the path and the sha256;
+   the launcher mounts the bucket read-only, and the job reads through `_driver_sources.read_campaign_artifact`,
+   which checks the sha256 behind the dataset read gate. No new Hub repository.
+4. **The cost record and derived sizing (spec 5.4, 8).** `scripts/hf_jobs/costs.toml` holds each stage's 3 limit
+   ratios, each unit's limit and central cost, the trial profile of a study or HPO stage, and the `[[load]]` records
+   (O13's 4.87 at load 25, written by every build and never changed). `derive_sizing` packs a stage's jobs so that its
+   longest unit at the ratio of the limits takes at most 0.6 x its limit. The measurement campaign
+   (`tf46_refit_measure.toml`, generated by `measure_plan`) builds the record: each job runs a pinned calibration unit
+   at its start and end, and a job whose two readings differ by more than 1.25x is measured again with `campaign
+   <file> remeasure` (owner rulings 106-125).
+5. **The launch gate, preflight check 8 (owner rulings 109, 110).** At `launch`, `resume` and `--dry-run`, with that
+   launch's arguments: `L = min(--max-jobs, concurrency_cap)`; the ratio of the limits is the larger of 4.87 and the
+   highest worst ratio of record at a load at or below `L`; it refuses a format-only record, a stage or unit with no
+   cost entry and a breached margin, and refuses no plan for its length (O49). Its text gives the projection, the
+   cost, the critical path, the ratio spread, the cost of one interruption and the advance go for cancels. A campaign
+   that sizes its jobs by hand (`sizing = "declared"`) is admitted only on a closed check list. Each launch writes `N`
+   and `L` into the run key's run ledger.
+6. **The watch and the candidate records (spec 8 c, 8 h; owner rulings 111, 116).** `python -m scripts.hf_jobs.watch`
+   runs the stop rule beside the driver (the slow platform, the critical path, the slow job, the fail-safe); a stop
+   writes a marker in the bucket that each driver step obeys. Before commit 2, a step-3 campaign with
+   `records = "candidate"` reads the stage record, the cost record and the image verdict from the content-addressed
+   candidate store `candidates/<commit 1>/` of the cycle's bucket, through the manifest sha256 that the launch names
+   (`--candidate-manifest`); the launcher and each job check every record against it.
+
+**Scope.** `scripts/hf_jobs/{adopt,campaign,candidates,costs,costs_build,driver,launch,measure_plan,preflight,registry,
+watch,calibrate,executor}.py`, `scripts/_stages.py`. Scripts only.

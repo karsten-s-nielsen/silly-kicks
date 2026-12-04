@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--n-folds",
+    "2",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_territory_counterfactual",
+  "entry_point_sha256": "c9056f9361edf831e66f52fc4cff9cc1581c0add49488cfb9e698a6b9cc8d669",
+  "files": {
+    "metrics.json": "e39e73a2315212d7bc75fa3a30c37b462f5083956c1bf4102a13ff7524c79c43",
+    "named_defender_signs.parquet": "ca997a8a292babd213fe9fe162a34a301e230dd9129c112b17e7fbf50bc92981"
+  },
+  "fixture": "validate_territory_counterfactual",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

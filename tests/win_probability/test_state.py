@@ -166,3 +166,16 @@ def test_a_shootout_row_holds_the_end_state():
     assert (a_rows["score_diff"] == 1).all() and (b_rows["score_diff"] == -1).all()
     assert (p5["man_advantage"] == 0).all()
     pd.testing.assert_frame_equal(s[s["period_id"] != 5].reset_index(drop=True), plain.reset_index(drop=True))
+
+
+@pytest.mark.parametrize(("result", "man_advantage_after"), [(pd.NA, 0), (C.result_id["yellow_card"], 1)])
+def test_a_foul_with_a_missing_result_is_no_card(result, man_advantage_after):
+    # two fouls of one player: two yellows make a red (the control); two missing results make no card
+    acts = _actions().assign(player_id="p0")
+    fouls = acts.iloc[[0, 0]].assign(action_id=[98, 99], type_id=FOUL, time_seconds=[25, 26])
+    acts = pd.concat([acts, fouls], ignore_index=True).sort_values("time_seconds", kind="stable")
+    acts["result_id"] = acts["result_id"].astype("Int64")
+    acts.loc[acts["action_id"].isin([98, 99]), "result_id"] = result
+    states = derive_match_states(acts, games=_GAMES, params=_P)
+    after = states[states["action_id"].isin([2, 3])]  # team B's rows after the two fouls of team A's player
+    assert (after["man_advantage"] == man_advantage_after).all()

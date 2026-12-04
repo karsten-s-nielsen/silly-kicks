@@ -274,3 +274,14 @@ primary metric itself is NaN (a shot row for packing, an unresolvable-destinatio
 companion to the primary would couple the observability signal to the very quantity it exists to be
 independent of. The companion answers "how much of this metric's region did the provider observe?",
 which is well-defined whether or not the metric resolved a value for that row.
+
+**Amendment (refit 4.144.0, owner rulings 137 and 138).** The SB360 audit's fixture 4 adds a pressed shot (owner
+ruling of 2026-11-22), and its single-player probe now moves 16 more columns, so the completeness gate requires
+them. The defensive-line companion covers `back_line_high_x`, `compactness_x` and `lateral_width` (the defended
+third); the team-shape defending companion covers the seven other `team_shape_*_defending` columns (the defending
+own half). `add_shape_graph` (the defending own half; `shape_graph_defending_*`), `add_line_break` (threshold method)
+and the umbrella `add_off_ball_context` (the defended third; `n_attackers_behind_line_*`) gain the opt-in
+`visible_area` kwarg: eleven companioned aggregators in total. `xshot_occurrence` and `xcross_attempt` are exempt
+with the ghost keeper's reason: a learned model's FOV dependence is its whole-frame receptive field.
+
+**Amendment (merge of `main` 4.151.0, owner ruling 2026-12-04).** The branch takes `main`'s SB360 fixture: `sb360-fixture-3` with the entry-scoped `shot_pressed` variant for `add_defensive_credit`, which gives the credit a pressed shot without moving any other entry's verdict. Fixture 4 left with it. On fixture 3 `xshot_occurrence` and `xcross_attempt` are `no_support`, so their two exemptions left too. The companions of rulings 137 and 138 stay: the gate allows companions beyond the required set. The re-stage and refit cycle builds the region-support evidence again as an `ENTRY_VARIANTS` variant (`TODO.md`, the refit row, item (4)). The fixture-4 ruling's date (2026-11-22) rests on `docs/research/finding-g/reader-sweep.md`; no words of the owner are recorded for it.

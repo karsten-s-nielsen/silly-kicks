@@ -8,58 +8,29 @@ reason about next cycle.
 Also counts the behind-the-line population (`gr_x < 0`) while the rows are in hand: ADR-050 parks
 "should a behind-the-line point count as in-box", and answering it later would otherwise cost a
 second corpus pass over data we are already holding.
+
+An ADR-128 pipeline (refit 4.144.0, the HF move): one unit per match of the staged tracking corpus (frames,
+actions and the home team through `_driver_sources.staged_source`), then the corpus report.
+
+    python -m scripts.measure_box_constant_delta --dataset tracking_corpus --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
 import contextlib
+import io
 import json
-import pathlib
 
 import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 import silly_kicks.tracking._geometry as _geo
-from scripts._driver import for_each, reconcile
 from scripts._offpitch import OFF_PITCH_MARGIN_M
-from scripts._parquet_bytes import read_parquet_file
-from scripts._provenance import git_provenance, require_clean_tree
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
 _LEGACY_BOX_WIDTH = 40.3
 _LEGACY_DEPTH = 16.5
-
-
-def frame_parquets(data_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Every TRACKING-FRAME parquet under `data_dir`, and nothing else.
-
-    Accepts BOTH layouts. `materialize_tc3_frames` adopts ADR-052's `for_each`, which writes
-    `shard_root/<token>/<key>.parquet` -- NOT `{provider}/{id}/frames.parquet`. A
-    `**/frames.parquet` glob silently finds nothing there and this driver exits having measured no
-    rows, which on a remote box reads as "the corpus is empty" rather than "you pointed at the wrong
-    directory".
-
-    **Sidecar directories are EXCLUDED, and that is a regression fix, not tidiness.** The bare
-    `**/*.parquet` fallback was safe only while frames were the sole parquet under `--out`. Once
-    `materialize_tc3_frames` began emitting `_actions/<key>.parquet` for the trainer, the fallback
-    swept those up too and this driver died mid-corpus on
-    `ArrowInvalid: No match for FieldRef.Name(x)` -- SPADL actions carry `start_x`/`end_x`, never
-    `x`. Measured on the real 179-match pass.
-
-    The rule is the leading underscore: `_actions/`, `_home/` and any future sidecar are siblings of
-    the shard generation under one `--out`, and none of them holds frames. Excluding by NAME rather
-    than by probing each file's schema keeps this cheap and, more importantly, keeps a genuinely
-    malformed FRAME shard loud instead of silently skipped.
-    """
-    named = sorted(data_dir.glob("**/frames.parquet"))
-    if named:
-        return named
-    return sorted(
-        p
-        for p in data_dir.glob("**/*.parquet")
-        if not any(part.startswith("_") for part in p.relative_to(data_dir).parts[:-1])
-    )
 
 
 _GOAL_Y = 34.0
@@ -258,15 +229,6 @@ def measure_training_flip(
     raise ValueError(f"unknown model {model!r}; expected 'ghost' or 'xcross'")
 
 
-def _load_home_team_id(data_dir: pathlib.Path, key: str):
-    """Per-match home_team_id from the tc3 `_home/<key>.json` sidecar, or None."""
-    p = data_dir / "_home" / f"{key}.json"
-    if not p.is_file():
-        return None
-    data = json.loads(p.read_text(encoding="utf-8"))
-    return data.get("home_team_id", data) if isinstance(data, dict) else data
-
-
 _FLIP_COUNT_KEYS = (
     "n_examples",
     "n_changed",
@@ -299,43 +261,19 @@ def _emitted_shard_columns() -> tuple[str, ...]:
 _EMITTED_SHARD_COLUMNS = _emitted_shard_columns()
 
 
-def _match_key(fp: pathlib.Path, data_dir: pathlib.Path) -> str:
-    """An INJECTIVE `for_each` key from the full relative path.
-
-    The shard layout's stem is already `provider__id` (unique), but the named `{provider}/{id}/
-    frames.parquet` layout has stem `frames` for every match -- so keying on the stem alone would
-    collide and `for_each._require_injective` would (correctly) raise. The whole relative path is
-    unique in both layouts.
-    """
-    return "__".join(fp.relative_to(data_dir).with_suffix("").parts)
-
-
-def _sidecar_key(fp: pathlib.Path) -> str:
-    """The `_actions/`/`_home/` sidecar key: the stem, or the id dir in the named layout.
-
-    Shards are `_actions/<provider>__<id>.parquet`; the named tc3 tree is `_actions/<id>.parquet`
-    beside `<provider>/<id>/frames.parquet`, so a `frames` stem resolves to its parent (`<id>`).
-    """
-    return fp.parent.name if fp.stem == "frames" else fp.stem
-
-
-def _measure_one_match(fp: pathlib.Path, data_dir: pathlib.Path, margin_m: float) -> pd.DataFrame:
-    """One per-match shard row: the geometry classification plus the per-model training-flip counts.
+def measure_match(
+    match_key: str, frames: pd.DataFrame, actions, home_team_id, margin_m: float = OFF_PITCH_MARGIN_M
+) -> pd.DataFrame:
+    """One per-match row: the geometry classification plus the per-model training-flip counts.
 
     Counts, never fractions -- a mean of per-match fractions is wrong when matches differ in
     example/point counts, so the corpus fractions are computed from summed counts in
-    `_aggregate_training_flip`.
+    `_aggregate_training_flip`. ``actions`` None = the match has no actions: the cross leg is absent.
     """
-    frames = read_parquet_file(fp)
-    skey = _sidecar_key(fp)
-    actions_p = data_dir / "_actions" / f"{skey}.parquet"
-    actions = read_parquet_file(actions_p) if actions_p.is_file() else None
-    home = _load_home_team_id(data_dir, skey)
-
     gx = frames["x"].to_numpy(dtype=float)
     gy = frames["y"].to_numpy(dtype=float)
     row: dict[str, object] = {
-        "match_key": _match_key(fp, data_dir),
+        "match_key": match_key,
         "geom_n_rows": int(gx.size),
         "geom_n_behind_line": int((gx < 0.0).sum()),
     }
@@ -343,7 +281,7 @@ def _measure_one_match(fp: pathlib.Path, data_dir: pathlib.Path, margin_m: float
     for model in _MODELS:
         present = model == "ghost" or actions is not None  # xcross needs cross opportunities
         if present:
-            res = measure_training_flip(frames, actions, home, model=model, margin_m=margin_m)
+            res = measure_training_flip(frames, actions, home_team_id, model=model, margin_m=margin_m)
         else:
             res = {**{k: 0 for k in _FLIP_COUNT_KEYS}, "dist_to_goal_hist": [0] * _N_HIST_BINS}
         row[f"{model}__present"] = int(present)
@@ -385,54 +323,96 @@ def _aggregate_training_flip(combined: pd.DataFrame) -> dict:
     return out
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="Measure the ghost box-constant feature delta.")
-    ap.add_argument("--data-dir", type=pathlib.Path, required=True)
-    ap.add_argument("--out", type=pathlib.Path, required=True)
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)
 
-    paths = frame_parquets(args.data_dir)
-    if not paths:
-        raise SystemExit(
-            f"no *.parquet under {args.data_dir}. Run materialize_tc3_frames first, and point "
-            f"--data-dir at its --out (the shard generation directory beneath it is searched too)."
-        )
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    margin_m = OFF_PITCH_MARGIN_M
-    # ADR-052: this pass runs the ghost + xcross trainers per match (minutes each), so it writes one
-    # shard per match through `for_each` -- a crash resumes, an existing shard is skipped, and each
-    # item prints progress -- rather than holding every result in memory and writing once at the end.
-    res = for_each(
-        paths,
-        key=lambda fp: _match_key(fp, args.data_dir),
-        work=lambda fp: _measure_one_match(fp, args.data_dir, margin_m),
-        shard_root=args.out / "_shards",  # underscore-prefixed so `frame_parquets` never re-reads it
-        token_inputs={"schema": _SHARD_SCHEMA_VERSION, "driver": "box-constant-delta", "margin_m": margin_m},
-        label="match",
-    )
-    combined = reconcile(res.shard_dir, args.out / "box_constant_delta.parquet", tag="all")
+    return staged_source(ctx.data_root, ctx.params["dataset"])[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    # The ghost and cross extractors run per match (minutes each on a real match): one stored unit per match.
+    return measure_match(f"{item.provider}__{item.match_id}", item.frames, item.actions, item.home_team_id)
+
+
+def _declare(params) -> dict[str, object]:
+    """What determines a row's CONTENT beyond the code: the row schema and the off-pitch margin."""
+    return {"schema": _SHARD_SCHEMA_VERSION, "margin_m": OFF_PITCH_MARGIN_M}
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results)]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+
+
+def _report(key, ctx) -> FileSet:
+    combined = ctx.upstream("matches")
     if not len(combined):
-        raise SystemExit("every shard was empty -- the corpus yielded no measurable frames.")
+        raise SystemExit("every unit was empty -- the corpus yielded no measurable frames.")
 
     out: dict[str, object] = {}
     out.update(_aggregate_geometry(combined))
     # Phase B (basis A): the training-feature-delta decision inputs, per trained model.
     out["training_flip"] = _aggregate_training_flip(combined)
-    out["off_pitch_margin_m"] = margin_m
-    out.update(res.manifest())
-    # `git_provenance()` returns a DICT, not an object -- `prov.commit` raises AttributeError. pyright
-    # caught that once; the unit tests could not, because only `test_main_...` exercises `main()`.
-    out["run_commit"] = prov["commit"]
-    out["run_tree_dirty"] = prov["dirty"]
+    out["off_pitch_margin_m"] = OFF_PITCH_MARGIN_M
+    stage = ctx.summary("matches")
+    out.update(
+        {
+            "generation": ctx.tokens["matches"],
+            "n_attempted": stage["n_units"],
+            "n_failed": stage["n_failed"],
+            "n_counters_unrecorded": 0,  # a pipeline unit's result is stored with its checksum: nothing to replay
+            "n_excluded": stage["n_excluded"],
+        }
+    )
+    out["run_commit"] = ctx.prov["commit"]
+    out["run_tree_dirty"] = ctx.prov["dirty"]
 
-    (args.out / "metrics.json").write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(out, indent=2))
+    buf = io.BytesIO()
+    combined.to_parquet(buf)
+    return FileSet(
+        {
+            "metrics.json": (json.dumps(out, indent=2) + "\n").encode("utf-8"),
+            "box_constant_delta.parquet": buf.getvalue(),
+        }
+    )
+
+
+PIPELINE = Pipeline(
+    name="measure_box_constant_delta",
+    module="scripts.measure_box_constant_delta",
+    params=(Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            reduce=_reduce,
+            max_failures=None,  # the legacy for_each recorded a failed match and measured the rest
+            declare=_declare,
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

@@ -60,3 +60,46 @@ def test_the_fit_check_reads_no_committed_rho():
     a, _ = acceptance_gates(matches, fresh_rho=rho, committed_rho=-0.4)
     b, _ = acceptance_gates(matches, fresh_rho=rho, committed_rho=0.4)
     assert a == b
+
+
+def test_acceptance_gates_pass_a_refit_of_the_same_matches_in_any_order():
+    # the fit check reads the fit, not the match order: a refit of the same matches in any order passes
+    from scripts.train_match_outcome_dependence import acceptance_gates, fit_rho
+
+    matches = _synthetic_matches()
+    committed = fit_rho(matches)
+    rng = np.random.default_rng(7)
+    for _ in range(4):
+        perm = [matches[i] for i in rng.permutation(len(matches))]
+        gates, _ = acceptance_gates(perm, fresh_rho=fit_rho(perm), committed_rho=committed)
+        assert gates["fit_reaches_the_likelihood_optimum"] is True
+
+
+def test_acceptance_gates_pass_when_the_fresh_rho_fits_the_data_better():
+    # refit mode (ADR-130): the fresh rho replaces the committed one on purpose; it fits the matches no worse
+    from scripts.train_match_outcome_dependence import acceptance_gates, fit_rho
+
+    matches = _synthetic_matches()
+    gates, detail = acceptance_gates(matches, fresh_rho=fit_rho(matches), committed_rho=0.3)
+    assert gates == {"rho_inside_bounds": True, "fit_reaches_the_likelihood_optimum": True}
+    assert detail["nll_fresh"] <= detail["nll_committed"]
+
+
+def test_acceptance_gates_pass_a_refit_against_a_tighter_optimum():
+    # the arithmetic of a tighter optimum differs only by rounding: the committed rho passes against it
+    from typing import cast
+
+    from scipy.optimize import OptimizeResult, minimize_scalar
+
+    from scripts.train_match_outcome_dependence import acceptance_gates, fit_rho
+    from silly_kicks.match_outcome._training import _nll  # the likelihood the trainer fits
+
+    matches = _synthetic_matches()
+    committed = fit_rho(matches)
+    tight = cast(
+        OptimizeResult,
+        minimize_scalar(lambda r: _nll(r, matches), bounds=(-0.5, 0.5), method="bounded", options={"xatol": 1e-12}),
+    )
+    gates, detail = acceptance_gates(matches, fresh_rho=committed, committed_rho=float(tight.x))
+    assert gates["fit_reaches_the_likelihood_optimum"] is True
+    assert detail["nll_drop_at_neighbours"] <= 0.0

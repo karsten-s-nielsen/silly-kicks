@@ -191,3 +191,35 @@ def test_a_code_delta_rebaseline_within_tolerance_passes(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "_code_delta", lambda *a, **k: ["scripts/_crossed_icc.py"])
     res = A._rebaseline(SPEC, _fresh(tmp_path), "0" * 40, run=lambda *a, **k: None)
     assert res["ok"] and res["within_tolerance"] and res["delta"] == "code" and not res["identical"]
+
+
+# ---- the decision rule: a difference passes only inside the declared tolerance; no baseline entry, no crash -------
+
+
+def _beyond(doc):
+    doc["census"]["tier2"]["lo"] += 1e-3  # beyond the absolute bound of tier2.lo
+
+
+def test_rebaseline_passes_only_inside_tolerance(tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "_code_delta", lambda *a, **k: [])  # no declared module changed: an environment delta
+    res = A._rebaseline(SPEC, _fresh(tmp_path, edit=_beyond), "0" * 40, run=lambda *a, **k: None)
+    assert not res["ok"] and res["within_tolerance"] is False
+    assert res["delta"] == "environment"  # the classification stays, as information for the owner's ruling
+
+
+def test_rebaseline_from_resolves(tmp_path, monkeypatch):
+    import dataclasses
+
+    other = dataclasses.replace(SPEC, name="a_driver_without_a_baseline_entry", tolerance=None)
+    assert other.name not in A.REBASELINE_FROM
+    monkeypatch.setattr(A, "_code_delta", lambda *a, **k: pytest.fail("no baseline entry: nothing to classify"))
+    res = A._rebaseline(other, _fresh(tmp_path, edit=_beyond), "0" * 40, run=lambda *a, **k: None)
+    assert res["ok"] is False and res["delta"] is None and not res["identical"]
+
+
+def test_a_driver_without_a_baseline_entry_passes_inside_its_tolerance(tmp_path, monkeypatch):
+    # no REBASELINE_FROM entry: a fresh output inside the declared tolerance is ok, with no code delta to classify
+    monkeypatch.setattr(A, "REBASELINE_FROM", {})
+    monkeypatch.setattr(A, "_code_delta", lambda *a, **k: pytest.fail("no baseline entry: nothing to classify"))
+    res = A._rebaseline(SPEC, _fresh(tmp_path), "0" * 40, run=lambda *a, **k: None)
+    assert res["ok"] is res["within_tolerance"] is True and res["delta"] is None

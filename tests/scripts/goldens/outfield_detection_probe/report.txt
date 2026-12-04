@@ -1,0 +1,21 @@
+PUBLIC SkillCorner matches: 2
+[ok 1925299] (1/2)
+[ok 1925300] (2/2)
+
+==== OUTFIELD PER-PLAYER DETECTION (public, in-play frames, pooled over matches) ====
+  outfield per-player-frame detection rate : 0.850  (n=28,000 player-frames)
+  mean outfielders PRESENT per team-frame  : 10.00
+  mean outfielders DETECTED per team-frame : 8.50  (of 10 nominal)
+  team-frames total                        : 2,800
+  frac team-frames with >= 10 detected     : 0.201
+  frac team-frames with >=  9 detected     : 0.533
+  frac team-frames with >=  8 detected     : 0.822
+  frac team-frames with >=  7 detected     : 0.955
+  frac team-frames with >=  5 detected     : 0.999
+
+==== PER-MATCH (spread) ====
+  match  outfield_det_rate  mean_present  mean_detected  frac_ge10  frac_ge9  frac_ge8  frac_ge7  frac_ge5  n_team_frames
+1925299               0.85          10.0          8.504      0.197     0.530     0.827     0.958     0.999           1400
+1925300               0.85          10.0          8.504      0.206     0.536     0.816     0.951     0.999           1400
+
+CSV: /home/karsten/refit144/rk/docs/research/gk-observability/outfield_detection_public.csv

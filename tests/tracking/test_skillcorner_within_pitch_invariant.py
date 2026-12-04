@@ -27,6 +27,7 @@ def _bronze(extra_player_native_x=None, ball_native_x=0.0):
                 ball_x=ball_native_x,
                 ball_y=0.0,
                 ball_z=0.0,
+                ball_is_detected=True,  # the ball flag is a required input
                 is_visible=True,
                 frame_rate=10.0,
                 pitch_length=105.0,
@@ -48,6 +49,7 @@ def _bronze(extra_player_native_x=None, ball_native_x=0.0):
                 ball_x=ball_native_x,
                 ball_y=0.0,
                 ball_z=0.0,
+                ball_is_detected=True,  # the ball flag is a required input
                 is_visible=True,
                 frame_rate=10.0,
                 pitch_length=105.0,

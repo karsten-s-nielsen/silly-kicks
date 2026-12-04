@@ -1,0 +1,14 @@
+{
+  "argv": [],
+  "entry_point": "docs.research.ghost_gk_spread_aggregates.harness.12_prod_probe1",
+  "entry_point_sha256": "156432a95f0eb3f369747004b27b4ed9abb43f0382b390cd75f2eeb958d5f0f6",
+  "files": {
+    "probe.out": "3f493e49fa29b2f3148f8f44cc225ba65cdc7863c1c42089fd2bc66a5ee83f80"
+  },
+  "fixture": "12_prod_probe1",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

@@ -157,3 +157,21 @@ def test_load_open_data_matches_wrapper_is_byte_identical_to_4ac26d0(fake_sb, kw
     for (_p, _m, a_live, f_live, _h), (_p2, _m2, a_frozen, f_frozen, _h2) in zip(live, frozen, strict=True):
         pd.testing.assert_frame_equal(a_live, a_frozen)
         assert f_live.empty and f_frozen.empty
+
+
+def test_refs_carry_the_team_names_the_manifest_gives(fake_sb):
+    """The xG trainer's run-time hold-out reads the two team names (the library xG spec, section 5.4)."""
+    fake_sb.manifests[(43, 106)][101].update(
+        {"home_team": {"home_team_id": _HOME, "home_team_name": "Qatar"}, "away_team": {"away_team_name": "Ecuador"}}
+    )
+    refs = sbod.list_open_data_refs([(43, 106)])
+    assert (refs[0].home_team_name, refs[0].away_team_name) == ("Qatar", "Ecuador")
+    assert (refs[1].home_team_name, refs[1].away_team_name) == ("", "")  # a manifest without names
+    assert refs[0] == sbod.OpenDataRef(43, 106, "101", _HOME)  # the names are not part of the key
+
+
+def test_load_open_data_match_is_open_data_actions_over_the_cached_events(fake_sb):
+    ref = sbod.list_open_data_refs([(43, 106)])[0]
+    loaded = sbod.load_open_data_match(ref)
+    events = sbod.load_open_data_events(ref)
+    pd.testing.assert_frame_equal(loaded.actions, sbod.open_data_actions(events, ref.match_id, ref.home_team_id))

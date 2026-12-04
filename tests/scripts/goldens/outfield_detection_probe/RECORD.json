@@ -1,0 +1,15 @@
+{
+  "argv": [],
+  "entry_point": "docs.research.gk-observability.outfield_detection_probe",
+  "entry_point_sha256": "03814a3f7d359d3653b0ba14bffeef98dedac860b10846913a480c73be8149a2",
+  "files": {
+    "outfield_detection_public.csv": "580fd564d736a13e84f8fee333fa1c7d3fff5b1c6ff6d8ff48f838fa80e94447",
+    "report.txt": "d3f146e2473d2c6bd37cf6a5f0911501346de305e9a6f846e1eb79beaa725baf"
+  },
+  "fixture": "outfield_detection_probe",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

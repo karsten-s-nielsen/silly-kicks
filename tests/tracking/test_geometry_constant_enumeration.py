@@ -17,6 +17,8 @@ _MODULES = [
     SK / "tracking" / "_ghost_gk.py",
     SK / "tracking" / "_ghost_outfield.py",
     SK / "tracking" / "_xshot_occurrence.py",
+    # the goal geometry the xShot extractor imports (and its feature contract declares) is assigned here
+    SK / "_shot_geometry.py",
     SK / "tracking" / "_xcross_attempt.py",
     SK / "tracking" / "defensive_credit" / "_params.py",
 ]

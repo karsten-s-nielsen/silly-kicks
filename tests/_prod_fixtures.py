@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from silly_kicks.tracking.schema import TRACKING_FRAMES_COLUMNS
+from silly_kicks.tracking.schema import CATEGORY_DTYPES, TRACKING_FRAMES_COLUMNS
 from silly_kicks.vaep.feature_framework import gamestates
 from tests.tracking._add_star_catalogue import make_actions, make_frames
 
@@ -128,6 +128,7 @@ def make_production_frames(
     f["source_provider"] = "synthetic"
     f["is_goalkeeper_source"] = "native"
     f["z_source"] = "measured"
+    f["detection_confidence"] = pd.NA  # only Gradient Sports carries a detection confidence
     if mixed_ids:
         str_half = f["frame_id"].to_numpy() >= n_frames // 2
         for col in ("player_id", "team_id"):
@@ -136,9 +137,13 @@ def make_production_frames(
                 [v if (pd.isna(v) or not s) else str(v) for v, s in zip(vals, str_half, strict=True)], object
             )
             f[col] = pd.Series(out, index=f.index, dtype=object)
-        dtypes = {k: v for k, v in TRACKING_FRAMES_COLUMNS.items() if k not in ("player_id", "team_id")}
+        dtypes = {
+            k: CATEGORY_DTYPES.get(k, v)
+            for k, v in TRACKING_FRAMES_COLUMNS.items()
+            if k not in ("player_id", "team_id")
+        }
     else:
-        dtypes = dict(TRACKING_FRAMES_COLUMNS)
+        dtypes = {k: CATEGORY_DTYPES.get(k, v) for k, v in TRACKING_FRAMES_COLUMNS.items()}
     return f[list(TRACKING_FRAMES_COLUMNS)].astype(dtypes)
 
 

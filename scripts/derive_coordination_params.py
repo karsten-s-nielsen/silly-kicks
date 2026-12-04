@@ -1,21 +1,19 @@
 #!/usr/bin/env python
 """D1 (Tier B, spec 8.2): derive per-provider coordination parameters from the ~980-match corpus.
 
-Five shardable passes (ADR-052: expensive passes are their own passes), each run per worker over a disjoint
-``--match-ids-json`` slice; every step that needs a corpus-wide input COMBINES all workers' shares first and refuses a
-partial corpus (``--corpus-json``, spec 8.3):
-  --pass a              raw positions, native rate -> per (provider, match, player, axis, run) residual-analysis cutoff
-  --pass b              with the pass-A cutoffs (all workers) -> MAD epsilon, ACF zero crossing, median frequency,
-                        possession-gap F1
-  --pass occlusion-cal  GS + IDSSE (fully observed) -> the FOV-width calibration histogram
-  --pass occlusion      ONE width W from every worker's histogram -> occluded-vs-truth error curves at W
-  --pass reduce         combines a / b / occlusion, writes ``<--out>/derivation.json`` and ``<--out>/
-                        _provider_params_generated.py`` (``render_generated_params(derivation, None)``) -- never the
-                        package: D2/D3 read the artifact (owner ruling 2026-10-02), and commit 2 copies both in.
-
-Shared corpus flags come from ``_coordination_corpus.add_common_args``: ``--out``, ``--token``, ``--max-matches``,
-``--cache-dir``, ``--match-ids-json``, ``--providers``, ``--allow-dirty`` (dev-only; the artifact is marked dirty) and
-``--list-matches``. The tree is checked with ``require_clean_tree(git_provenance())`` FIRST (ADR-037).
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus. Every pass computes with the
+interim params (Tier B is what D1 derives); every step that needs a corpus-wide input reads the WHOLE upstream stage,
+and a failed match fails its stage (no artifact over a partial corpus, spec 8.3):
+  ``preflight``      ADR-069 Layer 2, before any compute.
+  ``a``              raw positions, native rate -> per (provider, match, player, axis, run) residual-analysis cutoff.
+  ``cutoffs``        the per-provider cutoffs from EVERY pass-a unit.
+  ``b``              with those cutoffs -> MAD epsilon, ACF zero crossing, median frequency, possession-gap F1.
+  ``occlusion_cal``  the fully observed providers (IDSSE) -> the FOV-width calibration histogram.
+  ``width``          ONE width W from every unit's histogram (40 m when the histogram is empty, recorded).
+  ``occlusion``      the occluded-vs-truth error curves at W.
+  ``derivation``     writes ``derivation.json`` and ``_provider_params_generated.py``
+                     (``render_generated_params(derivation, None)``) -- never the package: D2/D3 read the artifact
+                     (owner ruling 2026-10-02; the campaign declares it as their input), and commit 2 copies both in.
 
 The pooled base is PROVIDER-NEUTRAL (one draw/provider; TF58-PLAN-02/A3): a provider absent from the generated
 map is by construction unseen, and Tier-B quantities are properties of a provider's DATA, so the base must not inherit
@@ -28,37 +26,36 @@ compose them over the corpus tables built by scripts/_coordination_corpus.match_
 
 from __future__ import annotations
 
-import argparse
 import copy
 import dataclasses
 import json
 import math
-import pathlib
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
-if TYPE_CHECKING:
-    from scripts._driver import CorpusPassResult
+from scripts import _coordination_projection as cp
 
 # Sibling driver modules imported in package form so ``python -m scripts.derive_coordination_params`` resolves them;
-# tests import this driver and patch the names bound HERE (``corpus_source`` / ``match_tables`` / ...).
+# tests import this driver and patch the names bound HERE (``match_tables`` / ...).
 from scripts import _coordination_thresholds as thr
 from scripts._coordination_corpus import (
+    ARTIFACT_SELECTION,
+    CORPUS_SELECTION,
+    TF58_PROVIDERS,
     StageTimer,
-    add_common_args,
     build_windows,
-    combine_workers,
-    corpus_source,
-    corpus_visibility_label,
-    expected_corpus,
-    run_params_token,
-    table_pairs,
-    visibility_preflight,
-    write_worker_partial,
+    corpus_params,
+    params_token,
+    pass_providers,
+    preflight_stage,
+    split_unit_timing,
+    staged_load_match,
+    staged_refs,
+    with_unit_timing,
 )
 from scripts._coordination_hypotheses import boundary_f1_by_gap
 from scripts._coordination_occlusion import (
@@ -69,6 +66,7 @@ from scripts._coordination_occlusion import (
 )
 from scripts._coordination_params_codegen import INTERIM_BASE, render_generated_params
 from scripts._coordination_reliability import CONSTRUCT_KEY_COLS, reliability_scored_columns
+from scripts._stages import FileSet, ItemStage, Pipeline, Stage, done_results, main
 from silly_kicks.coordination import build_coordination_signals
 from silly_kicks.coordination._columns import COORD_METHOD_FAMILIES, TEAM_SIGNALS, reliability_kind
 from silly_kicks.coordination._compute import _result_from_signals
@@ -82,7 +80,7 @@ from silly_kicks.coordination._kernels._spectral import (
 from silly_kicks.coordination._kernels._surrogates import key_words
 from silly_kicks.coordination._signals import _build_coordination_signals, _split_indices
 from silly_kicks.tracking._geometry import GEOMETRY_VERSION
-from silly_kicks.tracking._provider_visibility import detected_mask
+from silly_kicks.tracking._provider_visibility import _FULLY_OBSERVED_PROVIDERS, detected_mask
 from silly_kicks.tracking.preprocess._butterworth import residual_analysis_cutoff
 
 #: The residual-analysis grid (spec 8.2): [0.1, 5.0] Hz in 0.05 steps, 5.0 INCLUSIVE (review A-52; it stopped at
@@ -384,18 +382,23 @@ def provider_bootstrap_se(
     """
     units = units.reset_index(drop=True)
     matches = np.asarray(pd.unique(units["match"]))
-    entropy = int(input_contract()["digest"], 16)
-    rng = np.random.default_rng(np.random.SeedSequence(entropy=entropy, spawn_key=key_words(seed_key)))
     # F2 (speed): resample per-match ROW-INDEX arrays and take ONE .iloc per draw, rather than
     # pd.concat-ing per-match frames 1000x. Row order within a draw is identical to the concat
     # (drawn-match order, each match's rows in situ) -> byte-identical reducer input (ADR-105).
     pos = {m: np.flatnonzero((units["match"] == m).to_numpy()) for m in matches}
     vals = np.empty(n_boot, dtype=np.float64)
-    for i in range(n_boot):
-        drawn = rng.choice(matches, size=matches.shape[0], replace=True)
+    for i, drawn in enumerate(bootstrap_draws(matches, seed_key=seed_key, n_boot=n_boot)):
         rows = np.concatenate([pos[m] for m in drawn])
         vals[i] = reducer(units.iloc[rows].reset_index(drop=True))
     return float(np.std(vals, ddof=1))
+
+
+def bootstrap_draws(matches: np.ndarray, *, seed_key: tuple, n_boot: int) -> list[np.ndarray]:
+    """The ``n_boot`` match resamples (with replacement) of `provider_bootstrap_se`, seeded by ``seed_key``: the one
+    draw sequence, so the D1 occlusion source's streamed bootstrap draws the same matches (Group E, spec 4.3)."""
+    entropy = int(input_contract()["digest"], 16)
+    rng = np.random.default_rng(np.random.SeedSequence(entropy=entropy, spawn_key=key_words(seed_key)))
+    return [rng.choice(matches, size=matches.shape[0], replace=True) for _ in range(n_boot)]
 
 
 def thin_provider_flags(per_provider: Mapping[str, float], se: Mapping[str, float]) -> dict[str, str]:
@@ -439,9 +442,13 @@ def input_contract() -> dict:
 
 # =============================================================================== corpus passes + reduce (Task 20)
 #: Bumping this invalidates every shard generation (it is in each pass's ``token_inputs``).
-_SHARD_SCHEMA_VERSION = "tf58-d1-1"
-#: The occlusion leg runs only over the fully-observed providers (spec 8.2, D9): GS 64 + IDSSE 7.
-OCCLUSION_PROVIDERS = ("gradientsports", "idsse")
+_SHARD_SCHEMA_VERSION = "tf58-d1-2"  # Group E: an occlusion unit result is one blob (spec 4.1)
+#: The occlusion legs (the width calibration and the error curves) simulate a broadcast camera on GROUND TRUTH, so they
+#: run only over the corpus providers the visibility registry lists as fully observed (spec 8.2; owner ruling 54):
+#: IDSSE's 7 matches. A detection-aware provider's masked positions are its estimates, never truth -- Gradient
+#: Sports left the fully observed set in refit 4.144.0 (its feed marks only 40 % of its outfield positions VISIBLE), and
+#: at the full corpus its 64 occlusion units held 0.1 % of the error rows.
+OCCLUSION_PROVIDERS = tuple(p for p in sorted(TF58_PROVIDERS) if p in _FULLY_OBSERVED_PROVIDERS)
 #: FOV widths (m) swept to calibrate W to SkillCorner's 66.6% outfield rate (sharded histogram, then interp).
 _WIDTH_GRID = tuple(float(w) for w in range(10, 106, 5))
 #: Detection-gap lengths (s) for the bridged-position RMSE curve -> ``max_detection_gap_s``.
@@ -588,36 +595,6 @@ def pass_a_match(loaded) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=_PASS_A_COLUMNS)
 
 
-def _pass_a(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
-    timer = StageTimer()
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=pass_a_match,
-            shard_root=dest / "a_shards",
-            token_inputs={
-                "pass": "a",
-                "grid": RESIDUAL_GRID.tolist(),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "a", res, prov, timer, tag=tag)
-    return res
-
-
 # --------------------------------------------------------------------------- Pass B (epsilon / ACF / freq / gap F1)
 def _provider_cutoffs_from_pass_a(a_df: pd.DataFrame) -> dict[str, float]:
     """Per-provider Butterworth cutoff: the match-weighted median of that provider's per-run cutoffs (spec 8.2)."""
@@ -742,56 +719,6 @@ def pass_b_match(loaded, cutoff_hz: float) -> pd.DataFrame:
         for gap, f1 in boundary_f1_by_gap(frames, actions, POSSESSION_GAP_GRID, params=params).items():
             emit(None, None, None, "boundary_f1", None, f1, gap_s=float(gap))
     return pd.DataFrame(rows, columns=_PASS_B_COLUMNS)
-
-
-def _corpus_providers(args) -> tuple:
-    """Every provider the ``--corpus-json`` lists (the full corpus), else the pass's ``--providers``. A corpus-wide
-    combine expects ALL of the corpus, not just the worker's provider subset (review B m5); when there is no corpus
-    list, :func:`expected_corpus` handles the unpartitioned / refusal cases from ``--providers``."""
-    if getattr(args, "corpus_json", None):
-        return tuple(json.loads(pathlib.Path(args.corpus_json).read_text(encoding="utf-8")).keys())
-    return tuple(args.providers)
-
-
-def _pass_b(args, prov) -> CorpusPassResult:
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
-    # The cutoffs are corpus-wide: EVERY worker's pass-a share, over EVERY provider the corpus lists -- NOT this
-    # worker's `--providers` subset. Pass a ran the whole corpus, so a subset-slice pass-b worker must still expect all
-    # of it; keying the expectation off `args.providers` fails such a worker closed ("add N"), review B m5.
-    a_df, _a = combine_workers(dest, "a", expected=expected_corpus(args, _corpus_providers(args)))
-    cutoffs = _provider_cutoffs_from_pass_a(a_df)
-    default_cutoff = _interim_params().butterworth_cutoff_hz
-    timer = StageTimer()
-    refs, load = corpus_source(args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-
-    def work(loaded):
-        return pass_b_match(loaded, cutoffs.get(loaded.provider, default_cutoff))
-
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=work,
-            shard_root=dest / "b_shards",
-            token_inputs={
-                "pass": "b",
-                "cutoffs": {k: round(v, 6) for k, v in sorted(cutoffs.items())},
-                "possession_gap_grid": list(POSSESSION_GAP_GRID),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "b", res, prov, timer, tag=tag, extra={"cutoffs": cutoffs})
-    return res
 
 
 # --------------------------------------------------------------------------- Occlusion leg (spec 8.2, D9)
@@ -1026,80 +953,6 @@ def occlusion_metrics(loaded, width_m: float, *, params: CoordinationParams | No
     return pd.DataFrame(rows, columns=_OCC_COLUMNS)
 
 
-def _occlusion_args(args):
-    """A shallow copy of ``args`` restricted to the fully-observed occlusion providers (spec 8.2, D9)."""
-    providers = tuple(p for p in args.providers if p in OCCLUSION_PROVIDERS)
-    return argparse.Namespace(**{**vars(args), "providers": providers or OCCLUSION_PROVIDERS})
-
-
-def _pass_occlusion_cal(args, prov) -> CorpusPassResult:
-    """Sub-pass 1 of the occlusion leg: this worker's share of the FOV-width calibration histogram."""
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
-    timer = StageTimer()
-    refs, load = corpus_source(_occlusion_args(args))
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("calibrate"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=occlusion_width_hist,
-            shard_root=dest / "occlusion_cal_shards",
-            token_inputs={
-                "pass": "occlusion_cal",
-                "widths": list(_WIDTH_GRID),
-                "schema": _SHARD_SCHEMA_VERSION,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(dest, "occlusion_cal", res, prov, timer, tag=tag)
-    return res
-
-
-def _pass_occlusion(args, prov) -> CorpusPassResult:
-    """Sub-pass 2: ONE width W interpolated from EVERY worker's histogram (B-1: a per-worker W would split the corpus
-    into differently calibrated regimes), then this worker's occluded-vs-truth error curves at W."""
-    from scripts._driver import for_each
-    from scripts._partition import worker_tag
-
-    dest = pathlib.Path(args.out)
-    tag = worker_tag(args.match_ids_json)
-    occ_args = _occlusion_args(args)
-    hist, _cal = combine_workers(dest, "occlusion_cal", expected=expected_corpus(args, occ_args.providers))
-    width_m = calibrate_width_from_hist(hist) if len(hist) else 40.0
-    timer = StageTimer()
-    refs, load = corpus_source(occ_args)
-    visibility_preflight(refs, load)  # ADR-069 Layer 2: before any compute
-    with timer("corpus"):
-        res = for_each(
-            refs,
-            key=lambda r: r.key,
-            load=load,
-            work=lambda loaded: occlusion_metrics(loaded, width_m),
-            shard_root=dest / "occlusion_shards",
-            token_inputs={
-                "pass": "occlusion",
-                "width_m": round(width_m, 4),
-                "detection_gap_grid": list(_DETECTION_GAP_GRID),
-                "geometry_version": GEOMETRY_VERSION,
-                "schema": _SHARD_SCHEMA_VERSION,
-                "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
-            },
-            tag=tag,
-            label="match",
-        )
-    write_worker_partial(
-        dest, "occlusion", res, prov, timer, tag=tag, extra={"width_m": width_m, "n_calibrated": len(hist)}
-    )
-    return res
-
-
 def _interim_params(_provider: str = "") -> CoordinationParams:
     """The params every D1 pass computes with: the interim base (Tier B is what D1 derives, so it cannot use it).
 
@@ -1109,7 +962,7 @@ def _interim_params(_provider: str = "") -> CoordinationParams:
 
 
 # --------------------------------------------------------------------------- reduce (per-provider + pooled, A3)
-#: The occlusion leg's outputs (spec 8.2). They are derived ONCE, from the fully observed providers (GS + IDSSE)
+#: The occlusion leg's outputs (spec 8.2). They are derived ONCE, from the fully observed providers (IDSSE)
 #: simulating SkillCorner's broadcast camera, for the detection-aware provider -- not per-provider quantities. Every
 #: provider block therefore carries the pooled value: a provider without occlusion units (SkillCorner itself) must
 #: never fall back to "cannot assess" and override exactly the values the leg exists to derive (review A-05).
@@ -1255,52 +1108,69 @@ def _per_construct_shares(
 ) -> dict[str, dict[str, dict]]:
     """Per family, per construct: the occlusion-error curve (weighted median per bin), the match count per bin, the
     between-match SD and the qualifying share + estimable verdict (A-09 / C.8.6). ``{family: {construct: record}}``."""
+    return _shares_from_groups(_frame_groups(occ_df), provider_neutral=provider_neutral, min_matches=min_matches)
+
+
+def _frame_groups(occ_df: pd.DataFrame):
+    """``((family, construct), occ_err rows, occ_full rows)`` of an occlusion frame, in ``groupby`` order."""
     if not len(occ_df) or "construct" not in occ_df.columns:
-        return {}
+        return
     err = occ_df[occ_df["quantity"] == "occ_err"]
     full = occ_df[occ_df["quantity"] == "occ_full"]
-    if not len(err):
-        return {}
-    out: dict[str, dict[str, dict]] = {}
     for (family, construct), ge in err.groupby(["family", "construct"], observed=True):
-        kind = str(ge["kind"].iloc[0])
         gf = full[(full["family"] == family) & (full["construct"] == construct)] if len(full) else full
-        full_vals = gf["value"].to_numpy(dtype=np.float64) if len(gf) else np.empty(0)
-        if full_vals[np.isfinite(full_vals)].size < 2:
-            rec = {
-                "share": 1.0,
-                "estimable": False,
-                "reason": "insufficient_full_obs",
-                "threshold": None,
-                "crossing_bin": None,
-                "curve": {},
-                "n_by_bin": {},
-                "ci_by_bin": {},
-                "kind": kind,
-                "between_sd": float("nan"),
-            }
-        else:
-            sd = _between_sd(full_vals, kind)
-            err_by_bin: dict[float, float] = {}
-            n_by_bin: dict[float, int] = {}
-            ci_by_bin: dict[float, list[float]] = {}  # B-R3-02: per-bin CI (spec/C.5 "curve + n/CI per bin")
-            for ob, g in ge.groupby("obs_bin", observed=True):
-                w = unit_weights(g["provider"].to_numpy(), g["match_id"].to_numpy(), provider_neutral=provider_neutral)
-                vals = g["value"].to_numpy(dtype=np.float64)
-                err_by_bin[_as_float(ob)] = weighted_quantile(vals, 0.5, w)
-                n_by_bin[_as_float(ob)] = len(pd.unique(g["match_id"]))
-                ci_by_bin[_as_float(ob)] = _bootstrap_weighted_median_ci(vals, w, g["match_id"].to_numpy())
-            share = construct_qualifying_share(err_by_bin, n_by_bin, sd, min_matches=min_matches)
-            rec = {
-                **share,
-                "curve": err_by_bin,
-                "n_by_bin": n_by_bin,
-                "ci_by_bin": ci_by_bin,
-                "kind": kind,
-                "between_sd": float(sd),
-            }
-        out.setdefault(str(family), {})[str(construct)] = rec
+        yield (family, construct), ge, gf
+
+
+def _shares_from_groups(groups, *, provider_neutral: bool, min_matches: int) -> dict[str, dict[str, dict]]:
+    out: dict[str, dict[str, dict]] = {}
+    for (family, construct), ge, gf in groups:
+        if len(ge):
+            rec = _construct_record(ge, gf, provider_neutral=provider_neutral, min_matches=min_matches)
+            out.setdefault(str(family), {})[str(construct)] = rec
     return out
+
+
+def _construct_record(ge: pd.DataFrame, gf: pd.DataFrame, *, provider_neutral: bool, min_matches: int) -> dict:
+    """One construct's record (TF-58 spec C.8.6) from its own ``occ_err`` and ``occ_full`` rows only: every record
+    depends on its group alone (its ``unit_weights``; the CI bootstrap reseeds per call), so the D1 occlusion source
+    computes it one group at a time (Group E, spec 4.3)."""
+    kind = str(ge["kind"].iloc[0])
+    full_vals = gf["value"].to_numpy(dtype=np.float64) if len(gf) else np.empty(0)
+    if full_vals[np.isfinite(full_vals)].size < 2:
+        rec = {
+            "share": 1.0,
+            "estimable": False,
+            "reason": "insufficient_full_obs",
+            "threshold": None,
+            "crossing_bin": None,
+            "curve": {},
+            "n_by_bin": {},
+            "ci_by_bin": {},
+            "kind": kind,
+            "between_sd": float("nan"),
+        }
+    else:
+        sd = _between_sd(full_vals, kind)
+        err_by_bin: dict[float, float] = {}
+        n_by_bin: dict[float, int] = {}
+        ci_by_bin: dict[float, list[float]] = {}  # per-bin CI (spec/C.5 "curve + n/CI per bin")
+        for ob, g in ge.groupby("obs_bin", observed=True):
+            w = unit_weights(g["provider"].to_numpy(), g["match_id"].to_numpy(), provider_neutral=provider_neutral)
+            vals = g["value"].to_numpy(dtype=np.float64)
+            err_by_bin[_as_float(ob)] = weighted_quantile(vals, 0.5, w)
+            n_by_bin[_as_float(ob)] = len(pd.unique(g["match_id"]))
+            ci_by_bin[_as_float(ob)] = _bootstrap_weighted_median_ci(vals, w, g["match_id"].to_numpy())
+        share = construct_qualifying_share(err_by_bin, n_by_bin, sd, min_matches=min_matches)
+        rec = {
+            **share,
+            "curve": err_by_bin,
+            "n_by_bin": n_by_bin,
+            "ci_by_bin": ci_by_bin,
+            "kind": kind,
+            "between_sd": float(sd),
+        }
+    return rec
 
 
 def _reduce_min_observed(
@@ -1312,6 +1182,10 @@ def _reduce_min_observed(
     shares = _per_construct_shares(
         occ_df, provider_neutral=provider_neutral, min_matches=thr.OCCLUSION_MIN_MATCHES_PER_BIN
     )
+    return _min_observed_from_shares(shares, why=why, fallback=fallback)
+
+
+def _min_observed_from_shares(shares: dict, *, why: dict[str, str], fallback: bool = True) -> dict[str, float]:
     out: dict[str, float] = {}
     for family in COORD_METHOD_FAMILIES:
         fam_constructs = shares.get(family, {})
@@ -1341,6 +1215,10 @@ def occlusion_per_construct_detail(occ_df: pd.DataFrame, *, provider_neutral: bo
     shares = _per_construct_shares(
         occ_df, provider_neutral=provider_neutral, min_matches=thr.OCCLUSION_MIN_MATCHES_PER_BIN
     )
+    return _detail_from_shares(shares)
+
+
+def _detail_from_shares(shares: dict) -> dict[str, dict]:
     detail: dict[str, dict] = {}
     for family in COORD_METHOD_FAMILIES:
         fam_constructs = shares.get(family, {})
@@ -1381,13 +1259,18 @@ def occlusion_per_construct_detail(occ_df: pd.DataFrame, *, provider_neutral: bo
 
 
 def _reduce_max_gap(
-    occ_df: pd.DataFrame, *, provider_neutral: bool, why: dict[str, str], fallback: bool = True
+    occ_df: pd.DataFrame,
+    *,
+    provider_neutral: bool,
+    why: dict[str, str],
+    fallback: bool = True,
+    has_units: bool | None = None,
 ) -> float:
     interim = _interim_params().max_detection_gap_s
     rmse = occ_df[occ_df["quantity"] == "bridge_rmse"] if len(occ_df) else occ_df
     noise = occ_df[occ_df["quantity"] == "noise_rms"] if len(occ_df) else occ_df
     reason = None
-    if not len(occ_df):
+    if not (len(occ_df) if has_units is None else has_units):  # has_units: the source's rows, not only these
         reason = "no occlusion units"
     elif not len(rmse) or not len(noise):
         reason = "no bridged-RMSE or noise unit"
@@ -1426,6 +1309,140 @@ def _reduce_max_gap(
     return float("nan")
 
 
+#: The reads of the occlusion units (`_coordination_projection.PROJECTIONS`, spec 4.2): the per-construct rows
+#: (``occ_err``, ``occ_full``), the small quantities (8 rows a match) read whole, the whole-table summaries' columns.
+_PROJ = cp.PROJECTIONS["d1_occlusion"]
+_CONSTRUCT_QUANTITIES = _PROJ["constructs"][0]["quantity"]  # type: ignore[index]
+_SMALL_QUANTITIES = _PROJ["small"][0]["quantity"]  # type: ignore[index]
+
+
+class OcclusionSource:
+    """What the D1 occlusion reducers read, without one occlusion frame copied per provider and quantity (Group E,
+    spec 4.3): the (family, construct) groups in main's ``groupby`` order -- from a frame, or member by member from the
+    construct-range buckets -- the small quantities, the (provider, match) pairs, and the whole-table summaries' columns
+    read in unit order. The per-construct records of each weighting are computed in one pass and kept (small)."""
+
+    def __init__(self, groups, small: pd.DataFrame, pairs: pd.DataFrame, summary_frame, match_order) -> None:
+        self._groups, self.small, self.pairs = groups, small, pairs
+        self._summary_frame, self._match_order = summary_frame, match_order
+        self._shares: dict[tuple, dict] = {}
+
+    @classmethod
+    def from_frame(cls, occ_df: pd.DataFrame) -> OcclusionSource:
+        """The source over one occlusion frame (the unit tests' and main's path)."""
+        q = occ_df["quantity"] if len(occ_df) else pd.Series(dtype=object)
+        small = occ_df[q.isin(_SMALL_QUANTITIES).to_numpy()] if len(occ_df) else occ_df
+        pairs = occ_df[["provider", "match_id"]] if len(occ_df) else pd.DataFrame(columns=["provider", "match_id"])
+
+        def match_order(family, provider):
+            d = occ_df[q.isin(_CONSTRUCT_QUANTITIES).to_numpy()] if len(occ_df) else occ_df
+            d = d[(d["provider"] == provider) & (d["family"] == family)] if len(d) else d
+            return np.asarray(pd.unique(d["match_id"])) if len(d) else np.asarray([])
+
+        return cls(lambda: _frame_groups(occ_df), small, pairs, lambda: occ_df, match_order)
+
+    @classmethod
+    def from_blobs(cls, unit_blobs, buckets) -> OcclusionSource:
+        """The source over the occlusion units' blobs and their construct-range buckets (the pipeline's path)."""
+        from scripts import _coordination_projection as cp
+
+        def groups():
+            for name in sorted(n for n in buckets if n.startswith("bucket_")):
+                yield from _frame_groups(cp.read_bucket(buckets[name]))
+
+        def read(name):
+            rows, columns = cp.PROJECTIONS["d1_occlusion"][name]
+            return cp.read_frame(unit_blobs, columns, rows)
+
+        small = read("small")
+        pairs = pd.DataFrame(sorted(cp.read_pairs(unit_blobs)), columns=["provider", "match_id"])
+        rows, columns = cp.PROJECTIONS["d1_occlusion"]["match_order"]
+        order: dict[tuple[str, str], list] = {}
+        for blob in unit_blobs:  # one unit (one match) at a time: never the whole table's keys at once
+            keys = cp.read_frame([blob], columns, rows)
+            for fam, prov, mid in keys[["family", "provider", "match_id"]].drop_duplicates().itertuples(index=False):
+                seen = order.setdefault((str(fam), str(prov)), [])
+                if mid not in seen:
+                    seen.append(mid)
+
+        def match_order(family, provider):
+            return np.asarray(order.get((str(family), str(provider)), []), dtype=object)
+
+        return cls(groups, small, pairs, lambda: read("summaries"), match_order)
+
+    def has_rows(self, restrict: str | None) -> bool:
+        """Whether the occlusion table has any row (of ``restrict``'s provider when given)."""
+        pr = self.pairs
+        return bool(len(pr)) if restrict is None or not len(pr) else bool((pr["provider"] == restrict).any())
+
+    def small_of(self, restrict: str | None) -> pd.DataFrame:
+        s = self.small
+        return s[s["provider"] == restrict] if restrict is not None and len(s) else s
+
+    def summary_frame(self) -> pd.DataFrame:
+        return self._summary_frame()
+
+    def compute_shares(self, configs) -> None:
+        """Each ``(provider_neutral, restrict)`` weighting's per-construct records, in ONE pass over the groups."""
+        todo = [c for c in dict.fromkeys(configs) if c not in self._shares]
+        acc: dict[tuple, dict] = {c: {} for c in todo}
+        for (family, construct), ge, gf in self._groups() if todo else ():
+            for neutral, restrict in todo:
+                e = ge[(ge["provider"] == restrict).to_numpy()] if restrict is not None else ge
+                f = gf[(gf["provider"] == restrict).to_numpy()] if restrict is not None and len(gf) else gf
+                if len(e):
+                    rec = _construct_record(
+                        e, f, provider_neutral=neutral, min_matches=thr.OCCLUSION_MIN_MATCHES_PER_BIN
+                    )
+                    acc[(neutral, restrict)].setdefault(str(family), {})[str(construct)] = rec
+        self._shares.update(acc)
+
+    def shares(self, provider_neutral: bool, restrict: str | None) -> dict:
+        self.compute_shares([(provider_neutral, restrict)])
+        return self._shares[(provider_neutral, restrict)]
+
+    def min_observed_se(self, blocks, *, n_boot: int) -> dict[tuple, float]:
+        """`_thin_providers`' match-bootstrap SE of each ``(family, provider)`` block's ``min_observed_fraction``:
+        the draws of `provider_bootstrap_se` (drawn ONCE per block), each draw's construct rows rebuilt group by group
+        in draw order (each drawn match's rows in situ), one pass over the groups (spec 4.3)."""
+        draws, records = {}, {}
+        for fam, prov in blocks:
+            matches = self._match_order(fam, prov)
+            if matches.size:
+                draws[(fam, prov)] = bootstrap_draws(
+                    matches, seed_key=("min_observed_fraction", fam, prov), n_boot=n_boot
+                )
+                records[(fam, prov)] = [{} for _ in range(n_boot)]
+        for (family, construct), ge, gf in self._groups() if draws else ():
+            for (fam, prov), drawn_all in draws.items():
+                if str(family) != str(fam):
+                    continue
+                e = ge[(ge["provider"] == prov).to_numpy()]
+                f = gf[(gf["provider"] == prov).to_numpy()] if len(gf) else gf
+                e_pos = {m: np.flatnonzero((e["match_id"] == m).to_numpy()) for m in pd.unique(e["match_id"])}
+                f_pos = {m: np.flatnonzero((f["match_id"] == m).to_numpy()) for m in pd.unique(f["match_id"])}
+                for i, drawn in enumerate(drawn_all):
+                    ei = e.iloc[np.concatenate([e_pos.get(m, np.empty(0, int)) for m in drawn])]
+                    if not len(ei):
+                        continue
+                    fi = f.iloc[np.concatenate([f_pos.get(m, np.empty(0, int)) for m in drawn])] if len(f) else f
+                    rec = _construct_record(
+                        ei, fi, provider_neutral=False, min_matches=thr.OCCLUSION_MIN_MATCHES_PER_BIN
+                    )
+                    records[(fam, prov)][i][str(construct)] = rec
+        out: dict[tuple, float] = {}
+        for fam, prov in blocks:
+            if (fam, prov) not in records:
+                out[(fam, prov)] = float("nan")
+                continue
+            vals = [
+                _min_observed_from_shares({fam: r} if r else {}, why={}, fallback=False)[fam]
+                for r in records[(fam, prov)]
+            ]
+            out[(fam, prov)] = float(np.std(np.asarray(vals, dtype=np.float64), ddof=1))
+        return out
+
+
 def _reduce_params(
     a_df,
     b_df,
@@ -1444,10 +1461,10 @@ def _reduce_params(
     shortfall flag of the Welch rule (resolution kept, fewer than 8 segments). ``fallback=False`` returns NaN where a
     value cannot be derived -- the thin-provider report's honest per-provider estimates."""
     why = why if why is not None else {}
+    occ = occ_df if isinstance(occ_df, OcclusionSource) else OcclusionSource.from_frame(occ_df)
     if restrict is not None:
         a_df = a_df[a_df["provider"] == restrict] if len(a_df) else a_df
         b_df = b_df[b_df["provider"] == restrict] if len(b_df) else b_df
-        occ_df = occ_df[occ_df["provider"] == restrict] if len(occ_df) else occ_df
     if len(a_df):
         cutoff = provider_cutoff(
             a_df["cutoff_hz"].to_numpy(dtype=np.float64),
@@ -1468,9 +1485,15 @@ def _reduce_params(
         welch_shortfall["shortfall"] = bool(shortfall)
     return {
         "butterworth_cutoff_hz": cutoff,
-        "max_detection_gap_s": _reduce_max_gap(occ_df, provider_neutral=provider_neutral, why=why, fallback=fallback),
-        "min_observed_fraction": _reduce_min_observed(
-            occ_df, provider_neutral=provider_neutral, why=why, fallback=fallback
+        "max_detection_gap_s": _reduce_max_gap(
+            occ.small_of(restrict),
+            provider_neutral=provider_neutral,
+            why=why,
+            fallback=fallback,
+            has_units=occ.has_rows(restrict),
+        ),
+        "min_observed_fraction": _min_observed_from_shares(
+            occ.shares(provider_neutral, restrict), why=why, fallback=fallback
         ),
         "vc_epsilon": _weighted_by_signal(
             quantity("vc_epsilon"), 0.5, provider_neutral=provider_neutral, key="vc_epsilon", why=why, fallback=fallback
@@ -1495,7 +1518,8 @@ def _reduce_params(
 def _provider_weights(a_df, b_df, occ_df, providers) -> dict[str, dict[str, dict[str, float]]]:
     """Per provider and pass, its total weight in the provider-neutral pooled base (each provider with units carries
     an equal share, TF58-PLAN-02) and its match count -- plan Task 20's diagnostic beside ``pooled``."""
-    frames = {"a": a_df, "b": b_df, "occlusion": occ_df}
+    occ = occ_df if isinstance(occ_df, OcclusionSource) else OcclusionSource.from_frame(occ_df)
+    frames = {"a": a_df, "b": b_df, "occlusion": occ.pairs}
     counts = {
         name: {p: (int(df.loc[df["provider"] == p, "match_id"].nunique()) if len(df) else 0) for p in providers}
         for name, df in frames.items()
@@ -1509,34 +1533,87 @@ def _provider_weights(a_df, b_df, occ_df, providers) -> dict[str, dict[str, dict
     }
 
 
-def _summary(values: np.ndarray, provider: np.ndarray, match: np.ndarray) -> dict[str, object]:
-    finite = np.isfinite(values)
-    v = values[finite]
+def _summary(values: np.ndarray, keep: np.ndarray, pairs: Callable[[np.ndarray], int]) -> dict[str, object]:
+    """The unweighted summary of ``values[keep]`` (finite values only): their count, the distinct (provider, match)
+    pairs among them (``pairs``), their mean and five quantiles -- from ONE copy of those values, which the quantiles
+    partition in place (spec 4.4: D1's summaries frame holds about 430M rows)."""
+    v = values[keep]
     if not v.size:
         return {"n_units": 0, "n_matches": 0}
-    q = np.quantile(v, [0.05, 0.25, 0.5, 0.75, 0.95])
+    n, mean = int(v.size), float(v.mean())
+    q = np.quantile(v, [0.05, 0.25, 0.5, 0.75, 0.95], overwrite_input=True)
+    del v
     return {
-        "n_units": int(v.size),
-        "n_matches": len({(str(a), str(b)) for a, b in zip(provider[finite], match[finite], strict=True)}),
-        "mean": float(v.mean()),
+        "n_units": n,
+        "n_matches": pairs(keep),
+        "mean": mean,
         **{name: float(x) for name, x in zip(("p05", "p25", "p50", "p75", "p95"), q, strict=True)},
     }
 
 
-def _distribution_summaries(a_df, b_df, occ_df) -> dict[str, object]:
+def _str_codes(s: pd.Series) -> tuple[np.ndarray, int]:
+    """``s`` as integer codes below the returned count, equal ``str`` values sharing one (main compared ``str``
+    values): a categorical of distinct string labels keeps its own codes (-1 is NaN); anything else is factorized."""
+    if isinstance(s.dtype, pd.CategoricalDtype):
+        labels = [str(c) for c in s.cat.categories]
+        if len(set(labels)) == len(labels) and str(np.nan) not in labels:
+            return s.cat.codes.to_numpy(), len(labels)
+    codes, uniques = pd.factorize(s.astype(str))
+    return codes, len(uniques)
+
+
+def _pair_counter(df: pd.DataFrame) -> Callable[[np.ndarray], int]:
+    """The number of distinct ``(str(provider), str(match_id))`` pairs among the rows ``keep``, from integer codes."""
+    p, n_p = _str_codes(df["provider"])
+    m, n_m = _str_codes(df["match_id"])
+
+    def count(keep: np.ndarray) -> int:
+        key = p[keep].astype(np.intp)  # (p + 1) * (n_m + 1) + m + 1, in place: one integer per kept row
+        key += 1
+        key *= n_m + 1
+        key += m[keep]
+        key += 1
+        seen = np.zeros((n_p + 1) * (n_m + 1), dtype=bool)
+        seen[key] = True
+        return int(seen.sum())
+
+    return count
+
+
+def _groups(s: pd.Series) -> tuple[np.ndarray, list]:
+    """``s``'s group codes and labels in ``groupby(sort=True, observed=True)``'s order (a categorical's category
+    order, else sorted values); code -1 (NaN) is in no group."""
+    if isinstance(s.dtype, pd.CategoricalDtype):
+        return s.cat.codes.to_numpy(), list(s.cat.categories)
+    codes, uniques = pd.factorize(s, sort=True)
+    return codes, list(uniques)
+
+
+def _distribution_summaries(a_df, b_df, occ_df, small=None) -> dict[str, object]:
     """Every intermediate distribution the reducers consume (plan Task 20): per quantity its unweighted descriptive
-    summary, broken down by the reducer's own key (signal, family, gap) where it has one."""
+    summary, broken down by the reducer's own key (signal, family, gap) where it has one. The small quantities read
+    ``small`` when given (their rows, with ``gap_s``; group E: the summaries' projection holds only occ_err and
+    occ_full, spec 4.3). Each summary reads one mask over integer codes, never a copy of the frame (spec 4.4)."""
 
-    def summ(df: pd.DataFrame, col: str = "value") -> dict[str, object]:
-        if not len(df):
-            return {"n_units": 0, "n_matches": 0}
-        return _summary(df[col].to_numpy(dtype=np.float64), df["provider"].to_numpy(), df["match_id"].to_numpy())
-
-    def by(df: pd.DataFrame, key: str) -> dict[str, object]:
-        return {str(k): summ(g) for k, g in df.groupby(key, sort=True, observed=True)} if len(df) else {}
+    def summaries(df: pd.DataFrame, col: str = "value", quantity=None, key=None) -> dict[str, object]:
+        rows = (df["quantity"] == quantity).to_numpy() if quantity is not None and len(df) else np.ones(len(df), bool)
+        if not rows.any():  # main read no column of a quantity without rows
+            return {"n_units": 0, "n_matches": 0, **({f"by_{key}": {}} if key else {})}
+        values, pairs = df[col].to_numpy(dtype=np.float64), _pair_counter(df)
+        finite = np.isfinite(values)
+        out = _summary(values, rows & finite, pairs)
+        if key:
+            (codes, labels), by = _groups(df[key]), {}
+            for g, label in enumerate(labels):
+                group = rows & (codes == g)
+                if group.any():  # a group of the quantity's rows, finite or not (main's groupby)
+                    group &= finite
+                    by[str(label)] = _summary(values, group, pairs)
+            out[f"by_{key}"] = by
+        return out
 
     out: dict[str, object] = {
-        "cutoff_hz": summ(a_df, "cutoff_hz") if "cutoff_hz" in a_df.columns else summ(a_df.iloc[0:0])
+        "cutoff_hz": summaries(a_df, "cutoff_hz") if "cutoff_hz" in a_df.columns else summaries(a_df.iloc[0:0])
     }
     for quantity, key in (
         ("median_freq_cpm", "signal"),
@@ -1544,8 +1621,7 @@ def _distribution_summaries(a_df, b_df, occ_df) -> dict[str, object]:
         ("acf_zero_s", "signal"),
         ("boundary_f1", "gap_s"),
     ):
-        sub = b_df[b_df["quantity"] == quantity] if len(b_df) else b_df
-        out[quantity] = {**summ(sub), f"by_{key}": by(sub, key)}
+        out[quantity] = summaries(b_df, quantity=quantity, key=key)
     for quantity, key in (
         ("bridge_rmse", "gap_s"),
         ("occ_err", "family"),
@@ -1553,8 +1629,8 @@ def _distribution_summaries(a_df, b_df, occ_df) -> dict[str, object]:
         ("noise_rms", None),
         ("gk_rate", None),
     ):
-        sub = occ_df[occ_df["quantity"] == quantity] if len(occ_df) else occ_df
-        out[quantity] = {**summ(sub), **({f"by_{key}": by(sub, key)} if key else {})}
+        src = small if small is not None and quantity in _SMALL_QUANTITIES else occ_df
+        out[quantity] = summaries(src, quantity=quantity, key=key)
     return out
 
 
@@ -1579,6 +1655,7 @@ def _thin_providers(a_df, b_df, occ_df, per_provider, *, n_boot: int) -> dict[st
     surfaced for the owner (Task 28 Step 1 stops on any). ``not_assessable`` when fewer than two providers carry
     the quantity."""
     providers = sorted(per_provider)
+    occ = occ_df if isinstance(occ_df, OcclusionSource) else OcclusionSource.from_frame(occ_df)
 
     def _units(df: pd.DataFrame, provider: str, mask=None) -> pd.DataFrame:
         d = df[df["provider"] == provider] if len(df) else df
@@ -1620,7 +1697,7 @@ def _thin_providers(a_df, b_df, occ_df, per_provider, *, n_boot: int) -> dict[st
         ),
         "max_detection_gap_s": _scalar(
             "max_detection_gap_s",
-            lambda p: _units(occ_df, p, lambda d: d["quantity"].isin(["bridge_rmse", "noise_rms"])),
+            lambda p: _units(occ.small, p, lambda d: d["quantity"].isin(["bridge_rmse", "noise_rms"])),
             lambda u: _reduce_max_gap(u, provider_neutral=False, why={}, fallback=False),
         ),
         "band_low_cpm": _scalar("band_low_cpm", med, _band_reducer(0)),
@@ -1645,20 +1722,16 @@ def _thin_providers(a_df, b_df, occ_df, per_provider, *, n_boot: int) -> dict[st
 
     fam_keys = sorted({k for p in providers for k in per_provider[p].get("min_observed_fraction", {})})
     fam_out = {}
+    blocks = []
     for fam in fam_keys:
         values = {p: per_provider[p].get("min_observed_fraction", {}).get(fam, float("nan")) for p in providers}
-
-        def units_of(p, fam=fam):
-            return _units(
-                occ_df, p, lambda d, fam=fam: (d["quantity"].isin(["occ_err", "occ_full"])) & (d["family"] == fam)
-            )
-
-        fam_out[fam] = _block(
-            values,
-            units_of,
-            lambda u, fam=fam: _reduce_min_observed(u, provider_neutral=False, why={}, fallback=False)[fam],
-            ("min_observed_fraction", fam),
-        )
+        present = {q: v for q, v in values.items() if isinstance(v, (int, float)) and np.isfinite(v)}
+        fam_out[fam] = {"values": present}
+        blocks += [(fam, q) for q in present]
+    se = occ.min_observed_se(blocks, n_boot=n_boot)  # the streamed bootstraps of every block, in one pass
+    for fam, block in fam_out.items():
+        block["se"] = {q: se[(fam, q)] for q in block["values"]}
+        block["flags"] = thin_provider_flags(block["values"], block["se"])
     out["min_observed_fraction"] = fam_out
     return out
 
@@ -1666,7 +1739,7 @@ def _thin_providers(a_df, b_df, occ_df, per_provider, *, n_boot: int) -> dict[st
 def build_derivation(
     a_df: pd.DataFrame,
     b_df: pd.DataFrame,
-    occ_df: pd.DataFrame,
+    occ_df: pd.DataFrame | OcclusionSource,
     prov,
     *,
     n_boot: int = 1000,
@@ -1681,10 +1754,13 @@ def build_derivation(
     providers = sorted(
         set(a_df.get("provider", pd.Series(dtype=str))) | set(b_df.get("provider", pd.Series(dtype=str)))
     )
+    occ = occ_df if isinstance(occ_df, OcclusionSource) else OcclusionSource.from_frame(occ_df)
+    # the per-construct records of every weighting the reducers use, one streamed pass (Group E, spec 4.3)
+    occ.compute_shares([(True, None), (False, None), *((False, p) for p in providers)])
     pooled_why: dict[str, str] = {}
     pooled_welch: dict[str, bool] = {}
     pooled = _reduce_params(
-        a_df, b_df, occ_df, provider_neutral=True, restrict=None, why=pooled_why, welch_shortfall=pooled_welch
+        a_df, b_df, occ, provider_neutral=True, restrict=None, why=pooled_why, welch_shortfall=pooled_welch
     )
     per_provider: dict[str, dict[str, object]] = {}
     estimates: dict[str, dict[str, object]] = {}  # honest per-provider estimates (NaN where underivable)
@@ -1693,36 +1769,35 @@ def build_derivation(
     for p in providers:
         why_p: dict[str, str] = {}
         welch_p: dict[str, bool] = {}
-        block = _reduce_params(
-            a_df, b_df, occ_df, provider_neutral=False, restrict=p, why=why_p, welch_shortfall=welch_p
-        )
+        block = _reduce_params(a_df, b_df, occ, provider_neutral=False, restrict=p, why=why_p, welch_shortfall=welch_p)
         for key in OCCLUSION_KEYS:  # corpus-level: the pooled occlusion-derived value, for every provider (A-05)
             block[key] = copy.deepcopy(pooled[key])
         per_provider[p] = block
         provider_why[p] = {k: v for k, v in why_p.items() if k.split(".")[0] not in OCCLUSION_KEYS}
         provider_welch[p] = welch_p
-        estimates[p] = _reduce_params(a_df, b_df, occ_df, provider_neutral=False, restrict=p, fallback=False)
-    gk = occ_df[occ_df["quantity"] == "gk_rate"]["value"].to_numpy(dtype=np.float64) if len(occ_df) else np.array([])
+        estimates[p] = _reduce_params(a_df, b_df, occ, provider_neutral=False, restrict=p, fallback=False)
+    small = occ.small
+    gk = small[small["quantity"] == "gk_rate"]["value"].to_numpy(dtype=np.float64) if len(small) else np.array([])
     return {
         "pooled": pooled,
         "providers": per_provider,
         # plan Task 20: each provider's weight and match count beside `pooled`, the corpus-representative (match-
         # weighted) value of every quantity, every intermediate distribution summary -- and (review A-32) the reason
         # for every value that fell back, plus the Welch rule's spec-8.2 shortfall flag
-        "provider_weights": _provider_weights(a_df, b_df, occ_df, providers),
-        "representative": _reduce_params(a_df, b_df, occ_df, provider_neutral=False, restrict=None),
-        "summaries": _distribution_summaries(a_df, b_df, occ_df),
+        "provider_weights": _provider_weights(a_df, b_df, occ, providers),
+        "representative": _reduce_params(a_df, b_df, occ, provider_neutral=False, restrict=None),
+        "summaries": _distribution_summaries(a_df, b_df, occ.summary_frame(), occ.small),
         "fallbacks": {"pooled": pooled_why, "providers": provider_why},
         "welch_shortfall": {
             "pooled": pooled_welch.get("shortfall", False),
             "providers": {p: w.get("shortfall", False) for p, w in provider_welch.items()},
         },
-        "thin_providers": _thin_providers(a_df, b_df, occ_df, estimates, n_boot=n_boot) if estimates else {},
+        "thin_providers": _thin_providers(a_df, b_df, occ, estimates, n_boot=n_boot) if estimates else {},
         "occlusion": {
             "gk_rate": float(np.nanmean(gk)) if gk.size else float("nan"),
             "gk_rate_target": _SKILLCORNER_GK_RATE,
             # A-09 / C.8.6: the per-construct curves + over-restriction diagnostic behind the per-family MAX threshold.
-            "per_construct": occlusion_per_construct_detail(occ_df, provider_neutral=True),
+            "per_construct": _detail_from_shares(occ.shares(True, None)),
             "min_matches_per_bin": thr.OCCLUSION_MIN_MATCHES_PER_BIN,  # C.5: the estimability floor, recorded
             "width_m": float(occlusion_width_m) if occlusion_width_m is not None else None,
             # review B m6: record WHETHER the width was calibrated from the FOV histogram or fell back to the 40 m
@@ -1741,65 +1816,189 @@ def build_derivation(
     }
 
 
-def _reduce(args, prov) -> None:
-    dest = pathlib.Path(args.out)
-    # B-1: every worker's share of the three passes, proven complete against the listed corpus (or refused, spec 8.3);
-    # the occlusion shares must all have used ONE calibrated width.
-    occ_providers = _occlusion_args(args).providers
-    a_df, a_sum = combine_workers(dest, "a", expected=expected_corpus(args, args.providers))
-    b_df, b_sum = combine_workers(dest, "b", expected=expected_corpus(args, args.providers), consistent=("cutoffs",))
-    occ_df, occ_sum = combine_workers(
-        dest,
-        "occlusion",
-        expected=expected_corpus(args, occ_providers),
-        consistent=("width_m", "n_calibrated"),
-        categorical=True,  # reduce-memory: occ_err is the 465M-row OOM share
-    )
-    # the FOV-width calibration sub-pass is its own pass; surface its timing + population too (review m8: stage_seconds
-    # omitted occlusion-cal). Its table (the histogram) is not an artifact input -- only its summary is used here.
-    _occcal_df, occcal_sum = combine_workers(dest, "occlusion_cal", expected=expected_corpus(args, occ_providers))
+# =============================================================================== the ADR-128 pipeline
+def _timed(stage: str, kernel: Callable[..., pd.DataFrame], *, blob: bool = False) -> Callable[..., pd.DataFrame]:
+    """A per-match kernel as a unit work: its table with the unit's seconds under ``stage``; with
+    ``blob``, the table as one blob (Group E, spec 4.1)."""
+
+    def work(loaded, ctx) -> pd.DataFrame:
+        timer = StageTimer()
+        with timer(stage):
+            table = kernel(loaded, ctx)
+        out = with_unit_timing(table, timer)
+        return cp.blob_unit(out) if blob else out
+
+    return work
+
+
+def _concat(results, ctx) -> pd.DataFrame:
+    """Every unit's table in (provider, match) order (the legacy combine's order), through `combine_frames`: Gradient
+    Sports' int team and player ids beside the other providers' str ids become the canonical strings the legacy
+    combines grouped on (the full-corpus run, step 6: parquet cannot store the mix)."""
+    from scripts._stages import combine_frames
+
+    return combine_frames([results[k] for k in sorted(results) if len(results[k])], ids=("team_id", "player_id"))
+
+
+def _cutoffs(key, ctx) -> dict:
+    """The per-provider residual-analysis cutoffs from EVERY pass-a unit, and the interim default."""
+    a_df, _seconds = split_unit_timing(ctx.upstream("a"))
+    return {"cutoffs": _provider_cutoffs_from_pass_a(a_df), "default": _interim_params().butterworth_cutoff_hz}
+
+
+def _b_kernel(loaded, ctx) -> pd.DataFrame:
+    c = ctx.upstream("cutoffs")
+    return pass_b_match(loaded, c["cutoffs"].get(loaded.provider, c["default"]))
+
+
+def _blobs_reduce(results, ctx) -> pd.DataFrame:
+    """The units' blobs in sorted key order (each unit's whole table, compressed; Group E, spec 4.1)."""
+    return pd.DataFrame({cp.BLOB_COLUMN: cp.unit_blobs(results)})
+
+
+def _occlusion_reduce(results, ctx) -> FileSet:
+    """The occlusion units' ``occ_err`` and ``occ_full`` rows in construct-range buckets (spec 4.3), plus the units'
+    (provider, match) pairs and stage seconds; the derivation reads the unit blobs themselves for the rest."""
+    blobs = cp.unit_blobs(results)
+    rows, columns = cp.PROJECTIONS["d1_occlusion"]["constructs"]
+    files = dict(cp.construct_buckets(blobs, columns=columns, rows=rows))
+    files["units.json"] = json.dumps(cp.unit_record(blobs), sort_keys=True).encode("utf-8")
+    return FileSet(files)
+
+
+def _width(key, ctx) -> dict:
+    """ONE FOV width W from every occlusion-cal unit's histogram (a per-unit W would split the corpus into
+    differently calibrated regimes); 40 m when the histogram is empty (``width_source`` records which)."""
+    hist = cp.read_frame(list(ctx.upstream("occlusion_cal")[cp.BLOB_COLUMN]))
+    return {"width_m": calibrate_width_from_hist(hist) if len(hist) else 40.0, "n_calibrated": len(hist)}
+
+
+def _derivation(key, ctx) -> FileSet:
+    tables, seconds_of, summaries = {}, {}, {}
+    for name in ("a", "b"):
+        tables[name], seconds_of[name] = split_unit_timing(ctx.upstream(name))
+    seconds_of["occlusion_cal"] = cp.unit_record(list(ctx.upstream("occlusion_cal")[cp.BLOB_COLUMN]))["seconds"]
+    buckets = ctx.upstream("occlusion").files
+    occ_units = json.loads(buckets["units.json"])
+    seconds_of["occlusion"] = occ_units["seconds"]
+    unit_blobs = cp.unit_blobs({k: v for k, v in done_results(ctx, "occlusion").items() if isinstance(v, pd.DataFrame)})
+    occ = OcclusionSource.from_blobs(unit_blobs, buckets)
+    for name, label in (("a", "a"), ("b", "b"), ("occlusion_cal", "occlusion-cal"), ("occlusion", "occlusion")):
+        seconds = seconds_of[name]
+        s = ctx.summary(name)
+        summaries[label] = {
+            "stage_seconds": seconds,
+            "n_attempted": s["n_units"],
+            "n_failed": s["n_failed"],
+            "n_excluded": s["n_excluded"],
+        }
+    width = ctx.upstream("width")
     derivation = build_derivation(
-        a_df,
-        b_df,
-        occ_df,
-        prov,
+        tables["a"],
+        tables["b"],
+        occ,
+        ctx.prov,
         n_boot=THIN_PROVIDER_N_BOOT,
-        occlusion_width_m=occ_sum["consistent"]["width_m"],
-        occlusion_n_calibrated=occ_sum["consistent"].get("n_calibrated"),
+        occlusion_width_m=width["width_m"],
+        occlusion_n_calibrated=width["n_calibrated"],
     )
-    summaries = {"a": a_sum, "b": b_sum, "occlusion-cal": occcal_sum, "occlusion": occ_sum}
     derivation["stage_seconds"] = {name: s["stage_seconds"] for name, s in summaries.items()}  # Ruling C(a) timers
     derivation["population"] = {
         name: {k: v for k, v in s.items() if k != "stage_seconds"} for name, s in summaries.items()
     }
-    # ADR-038: the label of the matches the aggregates came from (spec 8.3; NDA-tier aggregates are allowed, labelled)
-    pairs = table_pairs(a_df, b_df, occ_df)
-    derivation["corpus_visibility"] = corpus_visibility_label(pairs, token=getattr(args, "token", None))
-    # M-5 artifact handoff: both outputs land in --out, never the package or docs/research (D2/D3 read the artifact on
-    # the clean commit-1 tree; commit 2 copies them in, where the codegen test pins the module to derivation.json).
-    (dest / "derivation.json").write_text(json.dumps(derivation, indent=2, default=str), encoding="utf-8")
-    (dest / GENERATED_ARTIFACT).write_text(render_generated_params(derivation, None), encoding="utf-8")
+    # ADR-038: the label of the matches the aggregates came from (spec 8.3; NDA-tier aggregates are allowed, labelled),
+    # computed by the launcher from the staged units (ADR-123 Amendment B, owner ruling 74)
+    derivation["corpus_visibility"] = ctx.params["corpus_visibility"]
     print(json.dumps({"pooled": derivation["pooled"], "occlusion": derivation["occlusion"]}, indent=2, default=str))
+    return FileSet(
+        {
+            "derivation.json": json.dumps(derivation, indent=2, default=str).encode("utf-8"),
+            GENERATED_ARTIFACT: render_generated_params(derivation, None).encode("utf-8"),
+        }
+    )
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--pass", dest="which", required=True, choices=["a", "b", "occlusion-cal", "occlusion", "reduce"])
-    add_common_args(ap)
-    args = ap.parse_args()
+def _declare(name: str, **extra) -> Callable[[Mapping], dict]:
+    """A pass's declared constants (the unit token): the interim params it computes with and its grids."""
+    return lambda p: {
+        "pass": name,
+        "schema": _SHARD_SCHEMA_VERSION,
+        "params": params_token(sorted(TF58_PROVIDERS), _interim_params),
+        **extra,
+    }
 
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    if args.list_matches:
-        refs, _ = corpus_source(args)
-        print(json.dumps([list(r.key) for r in refs], indent=2))
-        return
-    if not args.out:
-        raise SystemExit("--out is required")
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    passes = {"a": _pass_a, "b": _pass_b, "occlusion-cal": _pass_occlusion_cal, "occlusion": _pass_occlusion}
-    {**passes, "reduce": _reduce}[args.which](args, prov)
+def _pass_stage(
+    name, kernel, *, timer_stage="corpus", providers=None, needs=(), reduce=_concat, declare=None, blob=False
+):
+    """One corpus pass: an ItemStage over the selected staged units (of ``providers``' subset when given)."""
+    return ItemStage(
+        name=name,
+        refs=lambda ctx: staged_refs(ctx, pass_providers(ctx.params, providers) if providers else None),
+        key=lambda ref: ref.key,
+        load=staged_load_match,
+        work=_timed(timer_stage, kernel, blob=blob),
+        needs=("preflight", *needs),
+        reduce=reduce,
+        params=CORPUS_SELECTION,
+        declare=declare,
+        uses_dataset=True,
+    )
+
+
+def _single(name, work, needs, **kw) -> Stage:
+    return Stage(name=name, units=lambda ctx: ["only"], work=work, needs=needs, reduce=lambda r, ctx: r["only"], **kw)
+
+
+PIPELINE = Pipeline(
+    name="derive_coordination_params",
+    module="scripts.derive_coordination_params",
+    params=corpus_params(),
+    stages=(
+        preflight_stage(),
+        _pass_stage(
+            "a",
+            lambda loaded, ctx: pass_a_match(loaded),
+            declare=_declare("a", grid=RESIDUAL_GRID.tolist(), geometry_version=GEOMETRY_VERSION),
+        ),
+        _single("cutoffs", _cutoffs, ("a",)),
+        _pass_stage(
+            "b",
+            _b_kernel,
+            needs=("cutoffs",),
+            declare=_declare("b", possession_gap_grid=list(POSSESSION_GAP_GRID), geometry_version=GEOMETRY_VERSION),
+        ),
+        _pass_stage(
+            "occlusion_cal",
+            lambda loaded, ctx: occlusion_width_hist(loaded),
+            timer_stage="calibrate",
+            providers=OCCLUSION_PROVIDERS,
+            reduce=_blobs_reduce,
+            blob=True,
+            declare=_declare("occlusion_cal", widths=list(_WIDTH_GRID)),
+        ),
+        _single("width", _width, ("occlusion_cal",)),
+        _pass_stage(
+            "occlusion",
+            lambda loaded, ctx: occlusion_metrics(loaded, ctx.upstream("width")["width_m"]),
+            providers=OCCLUSION_PROVIDERS,
+            needs=("width",),
+            reduce=_occlusion_reduce,  # Group E: the construct-range buckets (spec 4.3)
+            blob=True,
+            declare=_declare(
+                "occlusion", detection_gap_grid=list(_DETECTION_GAP_GRID), geometry_version=GEOMETRY_VERSION
+            ),
+        ),
+        _single(
+            "derivation",
+            _derivation,
+            ("a", "b", "occlusion_cal", "width", "occlusion"),
+            params=ARTIFACT_SELECTION,
+        ),
+    ),
+    output="derivation",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

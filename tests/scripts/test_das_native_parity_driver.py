@@ -1,10 +1,10 @@
 """Local reduce-path + seam tests for scripts/validate_das_native_parity.py (spec 7.2, Task 14).
 
 The clean-tree / --allow-dirty / no-rev-parse / enrolment conformance is asserted by
-tests/scripts/test_provenance_wiring.py (this driver is in ARTIFACT_DRIVERS). Here: the FULL map+reduce
-runs offline on an injected two-match synthetic corpus (golden scenes) with the accessible-space leg
-STUBBED by the golden reference outputs, producing a schema-complete metrics.json whose counts
-reconcile -- the mandatory local check before any DGX run (the trainer-locally rule).
+tests/scripts/test_provenance_wiring.py (this driver is in ARTIFACT_DRIVERS). Here: the FULL pipeline (refit
+4.144.0: an ADR-128 pipeline over the staged tracking corpus) runs offline on a staged two-match synthetic corpus
+(golden scenes) with the accessible-space leg STUBBED by the golden reference outputs, producing a
+schema-complete metrics.json whose counts reconcile -- the mandatory local check before any DGX run.
 
 The corpus map uses ``direction_col="dir"`` (the golden frames carry it and have no keeper rows); the
 production GoalMap direction path is covered by test_das_pack / test_das_divergences (D-DIR). The numba
@@ -13,7 +13,6 @@ leg is disabled here for speed/determinism (engine parity is test_das_engine_par
 
 from __future__ import annotations
 
-import sys
 from pathlib import Path
 
 import _loader_pining as lp
@@ -96,21 +95,46 @@ def _corpus(*, perturb_ref_game: int | None = None, string_ids: bool = False):
     return refs, load, stub_ref
 
 
-def _run(tmp_path, monkeypatch, *, perturb_ref_game=None, string_ids=False):
+_REF_ENV = {"accessible-space": "2.0.15", "pandas": "2.3.3"}
+
+
+def _stage_corpus(data_root: Path, refs, load) -> None:
+    """The corpus as units of a staged tracking corpus (``dastc``): each match's frames, actions and home team."""
+    from scripts._toy_corpora import stage_match
+
+    for ref in refs:
+        provider, mid, actions, frames = load(ref)
+        home = frames["team_id"].dropna().iloc[0]
+        stage_match(data_root / "dastc", provider, mid, frames, actions, home.item() if hasattr(home, "item") else home)
+
+
+def _pipeline(tmp_path, monkeypatch, stub_ref, *extra, store="store"):
+    """The pipeline over the staged corpus, the reference leg STUBBED (it and the inferred leg return the golden
+    reference arrays) and the reference interpreter faked; returns ``metrics.json``."""
+    import json
+
+    from tests.scripts._stage_harness import export, run_in_process
+
     monkeypatch.setattr(D, "_numba_available", lambda: False)  # skip the numba compile in a unit test
+    monkeypatch.setattr(D, "_reference_leg_subprocess", lambda frames, **_kw: stub_ref(frames))
+    monkeypatch.setattr(D, "_resolve_reference_python", lambda arg: "ref-python")
+    monkeypatch.setattr(D, "_probe_reference_env", lambda python: dict(_REF_ENV))
+    params = ["--dataset", "dastc", "--providers", "skillcorner", "--direction-col", "dir", *extra]
+    ctx = run_in_process(D.PIPELINE, params, store=tmp_path / store, data_root=tmp_path / "data")
+    return json.loads((export(ctx, tmp_path / f"out_{store}") / "metrics.json").read_text(encoding="utf-8"))
+
+
+def _run(tmp_path, monkeypatch, *, perturb_ref_game=None, string_ids=False):
     refs, load, stub_ref = _corpus(perturb_ref_game=perturb_ref_game, string_ids=string_ids)
-    return D.run_corpus(refs, load, tmp_path / "out", prov=_CLEAN_PROV, direction_col="dir", reference_leg=stub_ref)
+    _stage_corpus(tmp_path / "data", refs, load)
+    return _pipeline(tmp_path, monkeypatch, stub_ref)
 
 
 def test_full_reduce_path_is_schema_complete_and_counts_reconcile(tmp_path, monkeypatch):
     out = _run(tmp_path, monkeypatch)
 
-    # metrics.json written and re-readable.
-    import json
-
-    on_disk = json.loads((tmp_path / "out" / "metrics.json").read_text(encoding="utf-8"))
-    assert on_disk["run_commit"] == _CLEAN_PROV["commit"]
-    assert on_disk["run_tree_dirty"] is False
+    # metrics.json written, re-readable and provenanced.
+    assert out["run_commit"] and isinstance(out["run_tree_dirty"], bool)
 
     # Conservation: two matches attempted, none failed or excluded (ADR-052).
     assert out["n_attempted"] == 2
@@ -269,6 +293,24 @@ def test_summarize_benchmark_speedups_use_the_matches_where_both_paths_finished(
     assert s["speedup_n"] == {"add_das": 3, "das_xfns": 2}
     assert s["old_path_over_memory"] == {"gs": 1}
     assert s["n_matches"] == 3  # the GS match still counts for every engine figure
+
+
+@pytest.mark.parametrize("expect_native", [True, False])
+def test_only_the_new_path_runs_the_checkout(monkeypatch, expect_native):
+    """Owner ruling 29 (revised): the job image holds no code (spec 5.7), so the new-path interpreter imports THIS
+    checkout from PYTHONPATH; the old path keeps none (it must run the released 4.127.0, never the checkout)."""
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["pythonpath"] = kw["env"].get("PYTHONPATH")
+        (Path(cmd[3]) / "timing.json").write_text(f'{{"native": {str(expect_native).lower()}, "silly_kicks": "x"}}')
+
+    monkeypatch.setattr(D.subprocess, "run", fake_run)
+    monkeypatch.setenv("PYTHONPATH", "/somewhere/else")
+    D._path_subprocess(
+        pd.DataFrame({"a": [1]}), pd.DataFrame({"a": [1]}), python="py", repeat=1, expect_native=expect_native
+    )
+    assert seen["pythonpath"] == (str(Path(D.__file__).resolve().parents[1]) if expect_native else None)
 
 
 def test_path_subprocess_passes_the_ceiling_and_returns_a_trip(monkeypatch):
@@ -527,21 +569,6 @@ def test_input_contract_declares_reference_env_pins():
     assert ic["params"]["reference_env_pins"] == {"accessible-space": "2.0.15", "pandas": "<3"}
 
 
-def test_run_corpus_stamps_reference_env(tmp_path, monkeypatch):
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    out = D.run_corpus(
-        refs,
-        load,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        reference_env={"pandas": "2.3.3", "accessible_space": "2.0.15"},
-    )
-    assert out["reference_env"] == {"pandas": "2.3.3", "accessible_space": "2.0.15"}
-
-
 def test_n_outside_golden_bound_applies_allclose_per_row():
     abs_d = [0.0, 5e-13, 2e-12, 1e-6]
     rel_d = [0.0, 5e-15, float("nan"), 1e-8]  # exact; inside (ref 100); ref==0 & |d|>atol; outside
@@ -638,145 +665,6 @@ def test_measure_match_records_dkey_and_direction(monkeypatch):
     assert int(m["n_dkey_frames"]) == 0  # the golden scenes are single-period: exactly 0, not ">= 0"
 
 
-def test_reduce_refuses_an_unaccounted_match(tmp_path, monkeypatch):
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-    D.run_corpus(
-        refs[:1],
-        load,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    with pytest.raises(SystemExit, match="have no shard"):
-        D.reduce_parity_artifact(refs, root, tmp_path / "out", prov=_CLEAN_PROV, direction_col="dir")
-
-
-def test_reduce_at_another_commit_is_refused_by_the_generation_check(tmp_path, monkeypatch):
-    """CCC-PLAN-21: the commit-keyed generation makes this the refusal that fires."""
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-    D.run_corpus(
-        refs,
-        load,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    other = {**_CLEAN_PROV, "commit": "1" * 40}
-    with pytest.raises(SystemExit, match=r"does not match this reduce's token .*commit 1{40}"):
-        D.reduce_parity_artifact(refs, root, tmp_path / "out", prov=other, direction_col="dir")
-
-
-def test_a_token_mismatch_at_the_same_commit_names_the_token_inputs(tmp_path, monkeypatch):
-    """B r3 CCC-PLAN-26: a direction_col mismatch is not blamed on the commit alone."""
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-    D.run_corpus(
-        refs,
-        load,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    with pytest.raises(SystemExit, match=r"does not match this reduce's token .*direction_col None"):
-        D.reduce_parity_artifact(refs, root, tmp_path / "out", prov=_CLEAN_PROV, direction_col=None)
-
-
-def test_print_generation_is_the_token_the_map_writes(tmp_path, monkeypatch, capsys):
-    """B r3 CCC-PLAN-28: the launcher's done-marker is keyed on the generation this prints."""
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-    D.run_corpus(
-        refs,
-        load,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col=None,
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    assert [p.name for p in root.iterdir() if p.is_dir()] == [D._map_generation(_CLEAN_PROV["commit"])]
-
-
-def test_a_planted_foreign_manifest_is_refused(tmp_path, monkeypatch):
-    """Defence in depth (CCC-PLAN-21): a manifest naming another commit inside THIS commit's generation
-    (e.g. copied in by hand) is refused by the commits_seen check, which this test keeps exercised."""
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-    D.run_corpus(
-        refs,
-        load,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    (gen,) = [p for p in root.iterdir() if p.is_dir()]
-    (gen / "manifest_rogue.json").write_text('{"n_attempted": 1, "run_commit": "' + "1" * 40 + '"}', encoding="utf-8")
-    with pytest.raises(SystemExit, match="another commit"):
-        D.reduce_parity_artifact(refs, root, tmp_path / "out", prov=_CLEAN_PROV, direction_col="dir")
-
-
-def test_population_records_accounted_and_commit(tmp_path, monkeypatch):
-    out = _run(tmp_path, monkeypatch)
-    assert out["population"]["accounted"] == 2  # informational: the reduce refuses before it could differ (B r2 C7)
-    assert out["commits_seen"] == [_CLEAN_PROV["commit"]]
-
-
-def test_main_slices_providers_to_the_allowlist(tmp_path, monkeypatch):
-    """CCC-PLAN-08: a worker slice without IDSSE ids must not process the whole IDSSE manifest."""
-    seen = {}
-
-    def fake_pining_source(providers, **kw):
-        seen["providers"] = list(providers)
-        raise SystemExit("stop")
-
-    monkeypatch.setattr(D, "pining_source", fake_pining_source)
-    sl = tmp_path / "s.json"
-    sl.write_text('[{"provider": "skillcorner", "match_id": "1"}]')
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "d",
-            "--out",
-            str(tmp_path / "o"),
-            "--match-ids-json",
-            str(sl),
-            "--allow-dirty",
-            "--shards-only",
-            "--worker-tag",
-            "w0",
-        ],
-    )
-    with pytest.raises(SystemExit, match="stop"):
-        D.main()
-    assert seen["providers"] == ["skillcorner"]
-
-
 def test_old_path_frames_restore_pre_f1b_dtypes():
     f = pd.DataFrame(
         {"x": pd.Series([1.0], dtype="float32"), "team_id": pd.Series([1], dtype="Int64").astype("category")}
@@ -848,76 +736,45 @@ def test_foreign_cpu_fraction():
     assert D._foreign_cpu_fraction(busy0=0.0, busy1=30.0, own0=0.0, own1=20.0, elapsed=10.0, ncpu=4) == 0.25
 
 
-def test_overlapping_map_workers_are_refused_at_the_reduce(tmp_path, monkeypatch):
-    """Exclusion counts ride the worker manifests and are REPLAYED on resume, so two workers covering
-    one match would count its exclusion twice (combined-cycle Phase B overlap guard)."""
+# ---- the pipeline's own contract (refit 4.144.0): what the for_each launcher's reduce refusals guarded ----------
+
+
+def test_the_report_stamps_the_probed_reference_env(tmp_path, monkeypatch):
+    out = _run(tmp_path, monkeypatch)
+    assert out["reference_env"] == _REF_ENV
+
+
+def test_population_records_accounted_and_commit(tmp_path, monkeypatch):
+    out = _run(tmp_path, monkeypatch)
+    assert out["population"]["accounted"] == 2
+    assert out["commits_seen"] == [out["run_commit"]]  # one run, one commit (the stage tokens carry it)
+
+
+def test_a_failed_match_fails_the_parity_stage(tmp_path, monkeypatch):
+    """The legacy reduce refused a listed match without a shard; the parity stage tolerates no failed unit, so no
+    report is written over a partial corpus."""
+    from scripts._stages import StageIncompleteError
+
+    refs, load, stub_ref = _corpus()
+    _stage_corpus(tmp_path / "data", refs, load)
+
+    def flaky(frames):
+        if int(frames["game_id"].iloc[0]) == 2:
+            raise RuntimeError("reference leg died")
+        return stub_ref(frames)
+
+    with pytest.raises(StageIncompleteError, match="parity"):
+        _pipeline(tmp_path, monkeypatch, flaky)
+
+
+def test_the_units_are_the_staged_matches_of_the_providers_and_the_pin(tmp_path, monkeypatch):
+    """A selection without IDSSE ids walks no IDSSE match; the pin keeps only its matches."""
     import json
 
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
     refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-    for tag, subset in (("w0", refs), ("w1", refs[1:])):
-        D.run_corpus(
-            subset,
-            load,
-            tmp_path / "out",
-            prov=_CLEAN_PROV,
-            shard_root=root,
-            direction_col="dir",
-            reference_leg=stub_ref,
-            shards_only=True,
-            worker_tag=tag,
-        )
-    from scripts._driver import join_key
-
-    (w1,) = list(root.glob("*/manifest_w1.json"))
-    assert json.loads(w1.read_text(encoding="utf-8"))["partition_keys"] == sorted(join_key(r.key) for r in refs[1:])
-    with pytest.raises(ValueError, match="overlap"):
-        D.reduce_parity_artifact(refs, root, tmp_path / "out", prov=_CLEAN_PROV, direction_col="dir")
-
-
-def test_exclusions_are_counted_from_the_markers_not_lost_on_a_relaunch(tmp_path, monkeypatch):
-    """`_parallel_launch` relaunches a killed worker with ONLY its remaining items, under the same tag, and the
-    killed attempt never wrote its manifest. Summing manifests then loses every match the first attempt
-    excluded (final-review finding, combined-cycle Phase B amendment 2). The reduce counts the exclusion
-    MARKERS over the population instead: one per excluded match, however many passes it took."""
-    from scripts._item_outcome import ItemExcluded
-
-    monkeypatch.setattr(D, "_numba_available", lambda: False)
-    refs, load, stub_ref = _corpus()
-    root = tmp_path / "shards"
-
-    def load_excluding_first(ref):
-        if ref is refs[0]:
-            raise ItemExcluded("planted: ball off pitch")
-        return load(ref)
-
-    # attempt 1: excludes refs[0], then is "killed" before its manifest is written
-    D.run_corpus(
-        refs[:1],
-        load_excluding_first,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    for mf in root.glob("*/manifest_w0.json"):
-        mf.unlink()
-    # the relaunch: same tag, remaining items only
-    D.run_corpus(
-        refs[1:],
-        load_excluding_first,
-        tmp_path / "out",
-        prov=_CLEAN_PROV,
-        shard_root=root,
-        direction_col="dir",
-        reference_leg=stub_ref,
-        shards_only=True,
-        worker_tag="w0",
-    )
-    out = D.reduce_parity_artifact(refs, root, tmp_path / "out", prov=_CLEAN_PROV, direction_col="dir")
-    assert out["n_excluded"] == 1
-    assert out["population"]["excluded"]["excluded"] == 1
+    _stage_corpus(tmp_path / "data", refs, load)
+    pin = tmp_path / "pin.json"
+    pin.write_text(json.dumps([{"provider": "skillcorner", "match_id": "2"}]), encoding="utf-8")
+    out = _pipeline(tmp_path, monkeypatch, stub_ref, "--match-ids-json", str(pin))
+    assert out["population"]["listed_per_provider"] == {"skillcorner": 1}
+    assert out["n_attempted"] == 1

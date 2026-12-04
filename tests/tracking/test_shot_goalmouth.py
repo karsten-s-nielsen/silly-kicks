@@ -820,3 +820,14 @@ class TestAddAggregator:
             # also trip on pandas Future/DeprecationWarnings on a future pandas bump
             _w.simplefilter("error", UserWarning)
             add_shot_goalmouth(actions, frames)
+
+
+@pytest.mark.parametrize("source", ["placeholder", "order_only"])
+def test_a_shot_with_an_unmeasured_time_gets_no_goalmouth(source):
+    # ADR-135 (spec r15 section 5.4): the ball after a shot whose time is not the kick is not that shot's flight
+    actions, frames = make_match()
+    measured = compute_shot_goalmouth(actions.assign(time_source="event"), frames).iloc[0]
+    assert np.isfinite(measured["shot_crossing_y"])  # non-vacuity
+    out = compute_shot_goalmouth(actions.assign(time_source=source), frames).iloc[0]
+    assert np.isnan(out["shot_crossing_y"])
+    assert pd.isna(out["shot_crossing_source"])

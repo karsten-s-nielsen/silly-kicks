@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "--stage",
+    "1",
+    "--source",
+    "pining",
+    "--providers",
+    "skillcorner",
+    "--n-trials",
+    "2",
+    "--store",
+    "{out}/tc.db",
+    "--report-out",
+    "{out}/calibration_report",
+    "--carrier-best",
+    "{out}/carrier_best.json",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.calibrate_tracking_defaults",
+  "entry_point_sha256": "66417a880aa72c56e0a6fc57056d88c835c6c197d69cf05b70fa3897afe2f9aa",
+  "files": {
+    "calibration_report.json": "c497aaa5ef3a5db6c049f21f486f291b8030e180ba71757912674e9888ebe5d5",
+    "carrier_best.json": "5a75cc807f2d00699439b6e59e6e94214b1020f4a79de3629f84092e2bf6f201"
+  },
+  "fixture": "calibrate_tracking_defaults",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

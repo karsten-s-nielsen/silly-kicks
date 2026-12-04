@@ -20,10 +20,18 @@ import dataclasses
 import warnings
 from typing import TYPE_CHECKING, Literal
 
+import numpy as np
 import pandas as pd
 
 from . import direction
-from .schema import GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
+from .schema import (
+    CATEGORY_DTYPES,
+    DETECTION_CONFIDENCE_DTYPE,
+    GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS,
+    TrackingConversionReport,
+    _frame_storage_dtype,
+    z_source_for,
+)
 from .sportec import _resolve_output_convention
 
 if TYPE_CHECKING:
@@ -47,8 +55,38 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
         "z",
         "speed_native",
         "ball_state",
+        "visibility_native",
+        "confidence_native",
     }
 )
+
+#: The closed vocabulary of the required ``visibility_native`` input column, the raw per-object flag of the GS records:
+#: VISIBLE = the object was detected in the broadcast image (True), ESTIMATED = the provider estimated it
+#: (False). It becomes the boolean ``visibility`` and is not stored again.
+VISIBILITY_NATIVE_VALUES: dict[str, bool] = {"VISIBLE": True, "ESTIMATED": False}
+
+#: The closed vocabulary of the required ``confidence_native`` input column, the raw per-object detection confidence;
+#: it becomes ``detection_confidence`` (``DETECTION_CONFIDENCE_DTYPE``). The raw GS ball object carries no
+#: ``confidence`` (0 of 8,037,275 ball objects in the 64-match census; owner ruling 2026-11-22), so a null is accepted
+#: on a ball row only, where it gives ``detection_confidence`` ``<NA>``; a null on a player row raises.
+CONFIDENCE_NATIVE_VALUES: tuple[str, ...] = ("LOW", "MEDIUM", "HIGH")
+
+
+def _closed_vocabulary(native: pd.Series, allowed, name: str, *, null_ok: np.ndarray | None = None) -> list:
+    """The column's values, refused when any is outside ``allowed`` (a null included, except on the rows that
+    ``null_ok`` marks): a closed vocabulary, never a guess. The message names the column and the offending values."""
+    values = native.astype(object).tolist()
+    may_be_null = [False] * len(values) if null_ok is None else null_ok.tolist()
+    bad = sorted(
+        {
+            repr(v)
+            for v, nullable in zip(values, may_be_null, strict=True)
+            if not (isinstance(v, str) and v in allowed) and not (nullable and pd.isna(v))
+        }
+    )
+    if bad:
+        raise ValueError(f"gradientsports convert_to_frames: {name} outside {sorted(allowed)}: {', '.join(bad[:5])}")
+    return values
 
 
 def convert_to_frames(
@@ -117,6 +155,15 @@ def convert_to_frames(
     missing = EXPECTED_INPUT_COLUMNS - set(raw_frames.columns)
     if missing:
         raise ValueError(f"gradientsports convert_to_frames missing columns: {sorted(missing)}")
+    visibility_native = _closed_vocabulary(
+        raw_frames["visibility_native"], VISIBILITY_NATIVE_VALUES, "visibility_native"
+    )
+    confidence_native = _closed_vocabulary(
+        raw_frames["confidence_native"],
+        CONFIDENCE_NATIVE_VALUES,
+        "confidence_native",
+        null_ok=raw_frames["is_ball"].to_numpy(dtype=bool),
+    )
 
     out = raw_frames.copy()
     out["x"] = out["x_centered"] + 52.5
@@ -139,13 +186,19 @@ def convert_to_frames(
     out["speed"] = out["speed_native"].astype("float64")
     speed_source: list[object] = ["native" if pd.notna(v) else None for v in out["speed"]]
     out["speed_source"] = pd.Series(speed_source, index=out.index, dtype="object")
-    out["visibility"] = None
+    # The raw per-object flags: the boolean visibility, the detection confidence, and each row's
+    # z provenance from its own flag (measured on VISIBLE, estimated on ESTIMATED; ADR-125 amended).
+    out["visibility"] = pd.Series(
+        [VISIBILITY_NATIVE_VALUES[v] for v in visibility_native], index=out.index, dtype=object
+    )
     out["source_provider"] = _PROVIDER_NAME
     out["is_goalkeeper_source"] = "native"
-    out["z_source"] = Z_PROVENANCE["gradientsports"]  # ADR-125: measured (optical); ground-level noise only
+    out["z_source"] = z_source_for(_PROVIDER_NAME, out)
+    out["detection_confidence"] = pd.Categorical(confidence_native, dtype=DETECTION_CONFIDENCE_DTYPE)
 
     final = pd.DataFrame({col: out[col] for col in GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS})
-    for col, dtype_str in GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS.items():
+    for col, declared in GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS.items():
+        dtype_str = _frame_storage_dtype(col, declared)  # the one storage dtype (owner ruling 17)
         if dtype_str == "bool":
             final[col] = final[col].astype("bool")
         elif dtype_str == "Int64":
@@ -153,7 +206,7 @@ def convert_to_frames(
         elif dtype_str in {"int64", "float64", "float32"}:
             final[col] = pd.to_numeric(final[col], errors="coerce").astype(dtype_str)  # type: ignore[arg-type]
         elif dtype_str == "category":
-            final[col] = final[col].astype("category")
+            final[col] = final[col].astype(CATEGORY_DTYPES.get(col, "category"))
         elif dtype_str == "object":
             final[col] = final[col].astype(object)
 

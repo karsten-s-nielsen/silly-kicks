@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "--out",
+    "{out}/agreement.json",
+    "--records-out",
+    "{out}/records.csv",
+    "--provider",
+    "idsse",
+    "--max-matches",
+    "1",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.measure_cover_shadow_argmax_agreement",
+  "entry_point_sha256": "436f966f841925f09f3d0749ff113a83869367ce067108ee536372cc9caad842",
+  "files": {
+    "agreement.json": "2b7ed84d293c45b17da6f304a279023ab5c56bfc4a86f0d05daa9c7cc76b23dc",
+    "records.csv": "bc37fb0163b734e6fbe13b33ac3209924e8a4d7d35c592f8f15c158167b12e7b"
+  },
+  "fixture": "measure_cover_shadow_argmax_agreement",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

@@ -1,0 +1,22 @@
+{
+  "argv": [
+    "--provider",
+    "wyscout",
+    "--wyscout-dir",
+    "{data}/toywys",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_team_kpi_reliability",
+  "entry_point_sha256": "9cf4f8482305b362e3d5a452bdf939a913381e57cfd928218591d5cfc8c54721",
+  "files": {
+    "metrics.json": "4619a3ddb291753bbd4d645b669f94e9bcac388b85edce00bcad9eb4a85260f8"
+  },
+  "fixture": "validate_team_kpi_reliability",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

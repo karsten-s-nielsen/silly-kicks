@@ -1,0 +1,23 @@
+{
+  "argv": [
+    "--arm-values",
+    "{data}/_campaign/tf60armpv/layer3_arm_values.parquet",
+    "--xt-npz",
+    "{data}/pv_old/xt.npz",
+    "--actions-dir",
+    "{data}/toypv/_actions",
+    "--driver",
+    "{data}/pv_old/armdrv.py"
+  ],
+  "entry_point": "docs.research.tf60_layer3_construct_validity.harness.predictive_validity",
+  "entry_point_sha256": "ba0c78ade88b4cd92a16328aaa64342039d3003fbada8e3307f154d25a928709",
+  "files": {
+    "predval_findings.json": "e6025869b799904a74e1e387a0a38c0947db83da78b226035c08a88b3dc5dbd4"
+  },
+  "fixture": "tf60_predictive_validity",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

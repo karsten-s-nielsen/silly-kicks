@@ -1,18 +1,25 @@
-"""Owner-run validation suite for xT-GK v2 (ADR-036 SPart 5).
+"""Validation suite for xT-GK v2 (ADR-036 SPart 5).
 
 Construct validity is OUT-OF-SAMPLE (possession-parity split) and reported as LIFT over baselines --
 V is (by construction) the expected first-shot xG, so absolute AUC vs a possession->shot target is
-partly circular; the informative quantity is v2's margin over raw completion / destination-only V /
-the v1 composite. The synthetic CI smoke uses a constant-rho stub (frames-free); the owner-run passes
-the REAL calibrated rho with frames-derived retention_features.
+partly circular; the informative quantity is v2's margin over raw completion and destination-only V. The v1
+composite left the baselines with v1 (ADR-121; the library xG spec, section 5.6, item 4, owner ruling 16). The
+synthetic CI smoke uses a constant-rho stub (frames-free); the run passes the REAL calibrated rho with
+frames-derived retention_features.
+
+An ADR-128 pipeline (refit 4.144.0): it reads ONE declared cohort run of `scripts/build_xtgk_cohort.py` and writes
+``<provider>.md``, ``stdout.txt`` (the summary it printed) and ``provenance.json`` (the xG model's provenance block).
 """
 
 from __future__ import annotations
+
+import json
 
 import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from scripts._stages import FileSet, Param, Pipeline, Stage, main
 from silly_kicks.spadl.utils import add_possessions
 from silly_kicks.xtgk import (
     EmpiricalTurnoverValue,
@@ -122,20 +129,11 @@ def construct_validity_scores(
     )
     raw_completion = (test_gk["result_id"] == spadlconfig.result_id["success"]).astype(int).to_numpy()
     dest = _destination_only_v(test_gk, v, pl, pressure_column)
-    v1 = (
-        pd.to_numeric(test_gk["xt_gk"], errors="coerce").to_numpy()
-        if "xt_gk" in test_gk.columns
-        else np.full(len(test_gk), np.nan)
-    )
 
     v2_arr = v2["xt_gk_v2"].to_numpy()
     v2_auc, raw_auc, dest_auc = _auc(y, v2_arr), _auc(y, raw_completion), _auc(y, dest)
-    v1_ok = np.isfinite(v1)
-    v1_auc = _auc(y, v1)  # _auc filters non-finite scores (v1 nulls dropped from its denominator)
-    # apples-to-apples v2-vs-v1: v2 restricted to the v1-covered rows (v1 covers ~89% GS / 100% SC), so the
-    # "does v2 beat v1" number is on a matched denominator (the lift below uses full-test-gk baselines).
-    v2_on_v1_rows = _auc(y[v1_ok], v2_arr[v1_ok])
-    baselines = [b for b in (raw_auc, dest_auc, v1_auc) if np.isfinite(b)]
+    # the lift over the two baselines (the v1 composite left with v1, ADR-121; owner ruling 16)
+    baselines = [b for b in (raw_auc, dest_auc) if np.isfinite(b)]
     lift = float(v2_auc - max(baselines)) if (np.isfinite(v2_auc) and baselines) else float("nan")
 
     # component decomposition (did the faithful V_opp un-swamp the value-added rho*dV term?)
@@ -158,8 +156,6 @@ def construct_validity_scores(
         "xt_gk_v2": {"auc": v2_auc},
         "raw_completion": {"auc": raw_auc},
         "destination_xt": {"auc": dest_auc},
-        "v1_stored": {"auc": v1_auc, "n": int(v1_ok.sum())},
-        "v2_on_v1_rows": {"auc": v2_on_v1_rows},
         "lift": lift,
         "decomposition": decomposition,
         "n_test_gk": len(test_gk),
@@ -175,8 +171,7 @@ def construct_validity_scores(
             "GK-distribution-domain eval (is_gk_distribution); V out-of-sample (possession-parity split), "
             "rho IN-SAMPLE (the production model serves its training population); V is ~expected first-shot "
             "xG so absolute AUC vs possession-reaches-shot is partly circular -- read LIFT over max(baselines). "
-            "V_opp = faithful observed-post-turnover (possession-bound), TRAIN-fit; v1_stored from "
-            "fct_action_context.xt_gk (no frames)."
+            "V_opp = faithful observed-post-turnover (possession-bound), TRAIN-fit."
         ),
     }
 
@@ -222,9 +217,8 @@ def _deep_cell_disentanglement(scores: dict) -> tuple[list[str], dict[int, int]]
     return rows, level_census
 
 
-def _write_report(provider: str, variant: str, scores: dict) -> str:
-    from pathlib import Path
-
+def report_markdown(provider: str, variant: str, scores: dict) -> str:
+    """The construct-validity report of one provider (``<provider>.md``)."""
     d = scores["decomposition"]
     disentangle, _ = _deep_cell_disentanglement(scores)
     lines = [
@@ -235,12 +229,7 @@ def _write_report(provider: str, variant: str, scores: dict) -> str:
         f"| **xt_gk_v2** | {scores['xt_gk_v2']['auc']:.4f} | {scores['n_test_gk']} |\n",
         f"| raw_completion | {scores['raw_completion']['auc']:.4f} | {scores['n_test_gk']} |\n",
         f"| destination_xt | {scores['destination_xt']['auc']:.4f} | {scores['n_test_gk']} |\n",
-        f"| v1_stored (c.xt_gk) | {scores['v1_stored']['auc']:.4f} | {scores['v1_stored']['n']} |\n",
-        f"| xt_gk_v2 (on v1-covered rows) | {scores['v2_on_v1_rows']['auc']:.4f} | {scores['v1_stored']['n']} |\n",
         f"\n**LIFT** (v2 - max baseline, full GK-test): **{scores['lift']:+.4f}**\n",
-        f"\n**v2 vs v1 (matched rows):** v2 {scores['v2_on_v1_rows']['auc']:.4f} "
-        f"vs v1 {scores['v1_stored']['auc']:.4f} "
-        f"(d {scores['v2_on_v1_rows']['auc'] - scores['v1_stored']['auc']:+.4f})\n",
         "\n### Component decomposition (did the faithful V_opp un-swamp rho*dV?)\n",
         "| term | \\|mean\\| share |\n|---|---|\n" + "".join(f"| {k} | {v:.0%} |\n" for k, v in d["share"].items()),
         f"\nAUC (harness target): **rho*dV alone {d['auc_rho_dv']:.4f}** * +retention {d['auc_partial']:.4f} * "
@@ -248,61 +237,70 @@ def _write_report(provider: str, variant: str, scores: dict) -> str:
         *disentangle,
         f"\n> {scores['_note']}\n",
     ]
-    out = Path(__file__).resolve().parent.parent / "docs" / "research" / "xtgk_v2_construct_validity" / f"{provider}.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("".join(lines), encoding="utf-8")
-    return str(out)
+    return "".join(lines)
 
 
-def main() -> int:
-    import argparse
-
-    # Parse args BEFORE the heavy/connection imports so `--help` short-circuits connection-free.
-    ap = argparse.ArgumentParser(description="xT-GK v2 construct-validity with the real bundled rho (SP5).")
-    ap.add_argument("--provider", default="gradientsports")
-    ap.add_argument(
-        "--cohort-cache",
-        default=None,
-        help=(
-            "parquet path; fetch the cohort once and reuse it. Absent = fetch every run (today's "
-            "behaviour). Explicitly named because a mart re-materializes and a cached cohort has no "
-            "token this can verify -- so reuse must be the operator's decision, never automatic."
-        ),
-    )
-    ap.add_argument(
-        "--retention-weights",
-        default=None,
-        help="Path to a rho artifact dir (model.json + SHA256SUMS). Overrides the provider variant. "
-        "Used by the ADR-036 two-leg SP5 re-run: leg 1 = corrected coords + PRE-FIX rho; "
-        "leg 2 = corrected coords + retrained rho.",
-    )
-    a = ap.parse_args()
-
-    from _loader_databricks import load_xtgk_cohort, resolve_retention_model  # type: ignore[import-not-found]
-    from validate_xtgk_possession_value import (  # type: ignore[import-not-found]
+def _validate_work(key, ctx) -> FileSet:
+    """The cohort run through the frame-aware prep, the construct-validity scores with the provider's rho, the report,
+    the summary lines and the xG model's provenance block."""
+    from scripts._retention_cohort import resolve_retention_model
+    from scripts.build_xtgk_cohort import read_cohort_run, xg_provenance
+    from scripts.validate_xtgk_possession_value import (
         _FRAME_PRESENT_COLUMN,
         _PRESSURE_COLUMN,
         _XG_COLUMN,
         prepare_cohort,
     )
-
-    from scripts._driver import cohort_cache
     from silly_kicks.xtgk._retention import variant_key_for_provider
 
-    raw = cohort_cache(a.cohort_cache, build=lambda: load_xtgk_cohort(a.provider)[0])
+    raw, manifest = read_cohort_run(provider=ctx.params.get("provider"))
+    provider = manifest["provider"]
     actions = prepare_cohort(raw, pressure_column=_PRESSURE_COLUMN, frame_present_column=_FRAME_PRESENT_COLUMN)
     # ADR-036 two-leg SP5: the report MUST name which rho produced it, else leg 1 (pre-fix rho) and
     # leg 2 (retrained rho) are indistinguishable in their own artifacts.
-    variant = a.retention_weights or f"variant:{variant_key_for_provider(a.provider)}"
-    rho = resolve_retention_model(a.provider, a.retention_weights)
+    weights = ctx.params["retention_weights"]
+    variant = weights or f"variant:{variant_key_for_provider(provider)}"
+    rho = resolve_retention_model(provider, weights)
     scores = construct_validity_scores(actions, xg_column=_XG_COLUMN, pressure_column=_PRESSURE_COLUMN, retention=rho)
-    print(f"provider={a.provider} rho={variant} n_test_gk={scores['n_test_gk']}")
-    for k in ("xt_gk_v2", "raw_completion", "destination_xt", "v1_stored", "v2_on_v1_rows"):
-        print(f"  {k}: AUC={scores[k]['auc']:.4f}" + (f" (n={scores[k]['n']})" if "n" in scores[k] else ""))
-    print(f"  LIFT (v2 - max baseline) = {scores['lift']:+.4f}")
-    print("wrote", _write_report(a.provider, variant, scores))
-    return 0
+    printed = [f"provider={provider} rho={variant} n_test_gk={scores['n_test_gk']}"]
+    printed += [f"  {k}: AUC={scores[k]['auc']:.4f}" for k in ("xt_gk_v2", "raw_completion", "destination_xt")]
+    printed.append(f"  LIFT (v2 - max baseline) = {scores['lift']:+.4f}")
+    prov = {"provider": provider, "rho": variant, **xg_provenance(manifest)}
+    prov |= {"run_commit": ctx.prov["commit"], "run_tree_dirty": ctx.prov["dirty"]}
+    return FileSet(
+        {
+            f"{provider}.md": report_markdown(provider, variant, scores).encode("utf-8"),
+            "stdout.txt": ("\n".join(printed) + "\n").encode("utf-8"),
+            "provenance.json": (json.dumps(prov, indent=2, sort_keys=True) + "\n").encode("utf-8"),
+        }
+    )
+
+
+#: The rho artifact directory that overrides the provider's bundled variant (the ADR-036 two-leg SP5 re-run).
+RETENTION_WEIGHTS = Param(
+    "retention_weights", str, None, help="a rho artifact dir (model.json + SHA256SUMS) in the job's checkout"
+)
+#: The provider of the job's one cohort run (a per-provider job names it; the reader then refuses another's run).
+COHORT_PROVIDER = Param(
+    "provider", str, None, help="the provider of the declared cohort run; a cohort of another provider is refused"
+)
+
+PIPELINE = Pipeline(
+    name="validate_xtgk_v2",
+    module="scripts.validate_xtgk_v2",
+    params=(RETENTION_WEIGHTS, COHORT_PROVIDER),
+    stages=(
+        Stage(
+            name="validate",
+            units=lambda ctx: ["only"],
+            work=_validate_work,
+            reduce=lambda r, ctx: r["only"],
+            params=("retention_weights", "provider"),
+        ),
+    ),
+    output="validate",
+)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(PIPELINE))

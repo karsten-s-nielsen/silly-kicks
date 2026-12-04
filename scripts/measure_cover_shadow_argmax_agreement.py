@@ -30,31 +30,25 @@ Pre-registered decision rule (named BEFORE any number was seen; do not move it a
 0.9 is a STATED ENGINEERING THRESHOLD, not derived -- "a consumer reading ``..._player_id`` assumes
 it is usually right".
 
-Requires ``PINING_FOR_THE_DATA_TOKEN`` in the environment (never hardcode it).
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: the shared xT count stage (one
+surface fit on the corpus), one unit per match (its scored actions), and the report (``agreement.json`` and the
+per-action ``records.csv``). Usage::
 
-Usage::
-
-    python scripts/measure_cover_shadow_argmax_agreement.py --max-matches 4 --out docs/research/...
+    python -m scripts.measure_cover_shadow_argmax_agreement --dataset tracking_corpus --max-matches 4 --run-all \
+        --out docs/research/cover_shadow_identity
 """
 
 from __future__ import annotations
 
-import argparse
+import io
 import json
 import math
-import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
-from scripts._driver import for_each, read_shards
-from scripts._events_admission import events_only_loader
-from scripts._loader_pining import pining_source, resolve_cache_dir
-from scripts._provenance import git_provenance, require_clean_tree
-from scripts._xt_corpus import fit_xt_from_count_pass, xt_count_pass
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
+from scripts._xt_corpus import xt_count_stage
 from silly_kicks.tracking import link_actions_to_frames, resolve_defended_goals
 from silly_kicks.tracking._action_orientation import (
     FIELD_LENGTH,
@@ -277,135 +271,118 @@ def _decide(n: int, rate: float) -> str:
     return f"DO_NOT_SHIP_SILENTLY (agreement {rate:.4f} < 0.90) -- gate to detailed=True or drop"
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--provider", default="gradientsports")
-    ap.add_argument("--max-matches", type=int, default=4)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument("--cache-dir", default=None)
-    ap.add_argument("--out", default=None, help="Write the JSON report here.")
-    ap.add_argument("--records-out", default=None, help="Write the per-action CSV here.")
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="Permit a dev run from a modified tree. The artifact is still marked dirty.",
-    )
-    ap.add_argument(
-        "--allow-failed",
-        action="store_true",
-        help="fit the xT surface without matches that FAILED the events-only count pass (recorded).",
-    )
-    ap.add_argument(
-        "--allow-unmeasured",
-        action="store_true",
-        help="admit unmeasured SkillCorner matches into the events-only xT fit (recorded).",
-    )
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    # FIRST, before paying for any corpus work: `git rev-parse HEAD` returns the same SHA whether
-    # or not the tree is modified, so stamping the bare SHA would record a commit that does not
-    # describe the code that ran. Enforcement lives in main(), not in the work functions -- a
-    # `run()` that refuses on a dirty checkout cannot be tested without mocking git.
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
 
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    refs, load = pining_source(
-        providers=[args.provider],
-        max_per_provider=args.max_matches,
-        tracking_limit=args.tracking_limit,
-        cache_dir=cache_dir,
+def _selection(ctx):
+    from scripts._driver_sources import staged_source
+
+    return staged_source(
+        ctx.data_root,
+        ctx.params["dataset"],
+        providers=[ctx.params["provider"]],
+        max_per_provider=ctx.params["max_matches"],
+    )[0]
+
+
+def _fit_selection(ctx):
+    """The same selection in the staged events corpus (the xT fit reads events only)."""
+    from scripts._xt_corpus import staged_events_refs
+
+    return staged_events_refs(ctx, providers=[ctx.params["provider"]], max_per_provider=ctx.params["max_matches"])
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
+
+
+def _work(item, ctx) -> pd.DataFrame:
+    # One xT surface for every match, so the identity comparison is not confounded by a per-match threat surface.
+    from scripts._xt_corpus import xt_from_stage
+
+    return pd.DataFrame.from_records(
+        measure_match(item.actions, item.frames, item.home_team_id, xt_from_stage(ctx), match_id=item.match_id)
     )
-    if not refs:
-        print("no matches loaded", file=sys.stderr)
-        return 1
 
-    # Fit xT ONCE on the corpus -- one surface for every match, so the identity comparison is not
-    # confounded by a per-match threat surface. xT is event-only and its per-match zone counts are
-    # additive (ADR-102), so the fit is a resumable EVENTS-ONLY count pass reduced by fit_from_counts
-    # (byte-identical to a pooled fit), NOT a whole-corpus materialization -- the OOM class disappears
-    # and a resume re-reads no finished match. gradientsports needs no admission artifact; a
-    # SkillCorner slice routes through events_only_loader's admission gate (--allow-unmeasured records).
-    ev_load, admission = events_only_loader(refs, cache_dir=cache_dir, allow_unmeasured=args.allow_unmeasured)
-    xt_shard_root = (Path(args.out).parent / "xt_fit_shards") if args.out else Path("cover_shadow_argmax_xt_fit_shards")
-    fit_res = xt_count_pass(
-        refs,
-        key=lambda r: r.key,
-        load_actions=lambda r: ev_load(r).actions,
-        shard_root=xt_shard_root,
-        token_inputs={"fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in refs)},
-    )
-    xt, xt_prov = fit_xt_from_count_pass(fit_res, allow_failed=args.allow_failed, admission=admission)
 
-    # The ARMS pass: a resume-before-load for_each over the SAME match refs, with the fitted xT closed
-    # over. Each match's frames load only when its shard is missing, so a resume skips the per-match
-    # MEASUREMENT -- where the time goes (the exact path was measured at 98-125 ms per action over
-    # ~1000 actions a match).
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=lambda item: pd.DataFrame.from_records(
-            measure_match(item.actions, item.frames, item.home_team_id, xt, match_id=item.match_id)
-        ),
-        shard_root=Path(args.out).parent / "shards" if args.out else Path("cover_shadow_argmax_shards"),
-        # This driver's generation MOVES on migration (spec section 7): the token now declares the
-        # REQUESTED refs (a ref list precedes the load, so it cannot know S1 exclusions in advance)
-        # plus the fit's counts_digest. The surface is an input to both scored paths, so a run reusing
-        # shards computed against a different surface would silently mix two threat models in one
-        # agreement rate -- and counts_digest SUBSUMES which S1-excluded matches were admitted (the
-        # summed counts differ). `passer_reprojected` is declared because ADR-028 RC1 changes the
-        # CHEAP path's nominee on away rows: shards written before that fix must not be reused after it.
-        token_inputs={
-            "provider": args.provider,
-            "requested_match_ids": sorted(r.match_id for r in refs),
-            "counts_digest": xt_prov.counts_digest,
-            "tracking_limit": args.tracking_limit,
-            "tol_attrib": TOL_ATTRIB,
-            "passer_reprojected": "adr028-rc1",
-        },
-        tag="cover_shadow_argmax",
-        label="match",
-    )
-    if res.failures:
-        print(f"{len(res.failures)} match(es) failed: {res.failures}", file=sys.stderr)
-        return 1
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
 
-    # Combined from THIS PASS'S shard keys rather than `_driver.reconcile`: there is no partition
-    # surface here, so a whole-generation read would fold in matches from a wider earlier run.
-    # `shard_keys`, not `keys`: an S1-excluded key has a `.excluded.json` marker and no parquet.
-    parts = [f for f in read_shards(res) if len(f)]
-    df = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+def _report(key, ctx) -> FileSet:
+    df = ctx.upstream("matches")
     if df.empty:
-        print("no scoreable actions", file=sys.stderr)
-        return 1
-
+        raise ValueError("no scoreable actions")
+    fit = ctx.upstream("xt_counts")
+    summary = ctx.summary("matches")
     report = summarize(df)
-    report["run_commit"] = prov["commit"]
-    report["run_tree_dirty"] = prov["dirty"]
-    report["run_tree_state"] = prov["tree_state"]
-    # Fit and scored corpora can differ within an M-shape driver (S1 exclusion), so record BOTH sets
-    # plus the fit provenance (spec section 8).
+    report["run_commit"] = ctx.prov["commit"]
+    report["run_tree_dirty"] = ctx.prov["dirty"]
+    report["run_tree_state"] = ctx.prov.get("tree_state")
+    # Fit and scored corpora can differ within an M-shape driver, so record BOTH sets plus the fit provenance
+    # (spec section 8). The staged corpus was loaded with its tracking, so no admission artifact applies.
     report["corpus"] = {
-        "provider": args.provider,
-        "n_requested": len(refs),
-        "requested_match_ids": [r.match_id for r in refs],
-        "n_fit_matches": len(xt_prov.fit_keys),
-        "counts_digest": xt_prov.counts_digest,
-        "admission_digest": xt_prov.admission_digest,
-        "unmeasured_admitted": list(xt_prov.unmeasured_admitted),
-        "n_scored_matches": len(res.shard_keys),
-        "tracking_limit": args.tracking_limit,
+        "provider": ctx.params["provider"],
+        "n_requested": summary["n_units"],
+        "requested_match_ids": [r.game for r in _selection(ctx)],
+        "n_fit_matches": len(fit["fit_keys"]),
+        "counts_digest": fit["counts_digest"],
+        "admission_digest": None,
+        "unmeasured_admitted": [],
+        "n_scored_matches": summary["n_done"],
+        "tracking_limit": ctx.params["tracking_limit"],
     }
-    print(json.dumps(report, indent=2))
+    buf = io.StringIO()
+    df.to_csv(buf, index=False)
+    return FileSet(
+        {"agreement.json": json.dumps(report, indent=2).encode("utf-8"), "records.csv": buf.getvalue().encode("utf-8")}
+    )
 
-    if args.out:
-        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.out).write_text(json.dumps(report, indent=2), encoding="utf-8")
-    if args.records_out:
-        Path(args.records_out).parent.mkdir(parents=True, exist_ok=True)
-        df.to_csv(args.records_out, index=False)
-    return 0
+
+PIPELINE = Pipeline(
+    name="measure_cover_shadow_argmax_agreement",
+    module="scripts.measure_cover_shadow_argmax_agreement",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("probe_dataset", str, required=True, help="the staged events corpus (the xT fit reads events only)"),
+        Param("provider", str, "gradientsports"),
+        Param("max_matches", int, 4, help="the first N matches of the provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+    ),
+    stages=(
+        # The corpus xT fit (the shared count stage over the staged events corpus, `--probe-dataset`) for the same
+        # selection: the surface is an input to both scored paths, so its selection joins the token.
+        xt_count_stage(refs=_fit_selection, params=("provider", "max_matches")),
+        ItemStage(
+            name="matches",
+            refs=_selection,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            reduce=_reduce,
+            needs=("xt_counts",),
+            # The selection and the frame cap join the token; the surface arrives as the upstream fit's token.
+            # `passer_reprojected` is declared because ADR-028 RC1 changes the CHEAP path's nominee on away rows:
+            # units written before that fix must not be reused after it.
+            params=("provider", "max_matches", "tracking_limit"),
+            declare=lambda params: {"tol_attrib": TOL_ATTRIB, "passer_reprojected": "adr028-rc1"},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("provider", "max_matches", "tracking_limit"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(PIPELINE))

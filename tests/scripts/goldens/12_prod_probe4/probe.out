@@ -1,0 +1,5 @@
+parent peak GB after load 0.35
+[P] workers=4: 16 queries in 0.1s -> 0.00s/query wall, throughput 841174 q/hour, worker peak RSS 0.21 GB
+[P] workers=8: 16 queries in 0.1s -> 0.00s/query wall, throughput 878816 q/hour, worker peak RSS 0.21 GB
+[P] workers=16: 16 queries in 0.1s -> 0.01s/query wall, throughput 575371 q/hour, worker peak RSS 0.21 GB
+[P] sample spreads [3.299, 3.633, 3.611, 3.328, 3.328]

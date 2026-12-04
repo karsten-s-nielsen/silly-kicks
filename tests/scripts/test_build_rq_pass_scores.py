@@ -1,4 +1,4 @@
-"""Task 3/4: the corpus-pass driver `scripts/build_rq_pass_scores.py`."""
+"""Task 3/4: the corpus-pass driver `scripts/build_rq_pass_scores.py` (an ADR-128 pipeline since refit 4.144.0)."""
 
 from __future__ import annotations
 
@@ -38,49 +38,31 @@ def test_lane_scoring_non_degenerate(mini_actions, mini_frames):
     assert a0["p_blocked_max"] > 0.0
 
 
-def test_main_writes_pass_scores_and_stamps_provenance(tmp_path, monkeypatch, mini_actions, mini_frames):
+def _run_pipeline(tmp_path, actions, frames, *extra):
+    """The pipeline in process on one staged Gradient Sports match (the mini fixture); its manifest."""
     import json
-    import sys
 
-    from _fake_corpus import SpyLoader, install_fake_corpus, make_loaded, make_ref
+    from scripts._toy_corpora import stage_match
+    from tests.scripts._stage_harness import export, run_in_process
 
-    install_fake_corpus(
-        monkeypatch,
-        B,
-        refs=[make_ref("gradientsports", "m1")],
-        loader=SpyLoader(
-            {("gradientsports", "m1"): make_loaded("gradientsports", "m1", actions=mini_actions, frames=mini_frames)}
-        ),
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "build_rq_pass_scores.py",
-            "--out",
-            str(tmp_path / "out"),
-            "--shard-root",
-            str(tmp_path / "sh"),
-            "--allow-dirty",
-            "--min-passes",
-            "1",
-            "--min-completed",
-            "1",
-        ],
-    )
-    B.main()
-    man = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    stage_match(tmp_path / "data" / "tc", "gradientsports", "m1", frames, actions, 1)
+    args = ["--dataset", "tc", "--min-passes", "1", "--min-completed", "1", *extra]
+    ctx = run_in_process(B.PIPELINE, args, store=tmp_path / "store", data_root=tmp_path / "data")
+    out = export(ctx, tmp_path / "out")
+    assert (out / "pass_scores.parquet").is_file()
+    return json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+
+
+def test_the_pipeline_writes_pass_scores_and_stamps_provenance(tmp_path, mini_actions, mini_frames):
+    man = _run_pipeline(tmp_path, mini_actions, mini_frames)
     assert man["schema"] == "rq-scores-2" and man["n_passes"] > 0
     assert isinstance(man["run_tree_dirty"], bool) and man["run_commit"]
 
 
-def test_main_deleak_wiring_runs_with_receiver_model(tmp_path, monkeypatch, mini_actions, mini_frames):
+def test_the_deleak_wiring_runs_with_receiver_model(tmp_path, monkeypatch, mini_actions, mini_frames):
     """L1: exercise the --receiver-model wiring end-to-end (from_variant -> threaded into score_match ->
     the receiver_model generation token). The de-leak SEMANTICS are unit-tested in test_rq_corpus_deleak;
-    this pins that the driver path itself runs and writes output."""
-    import json
-    import sys
-
+    this pins that the pipeline path itself runs and writes output."""
     import numpy as np
     import pandas as pd
 
@@ -92,50 +74,19 @@ def test_main_deleak_wiring_runs_with_receiver_model(tmp_path, monkeypatch, mini
         pd.concat([intended, others], ignore_index=True), np.array([1] * 12 + [0] * 12)
     )
     monkeypatch.setattr(ReceiverModel, "from_variant", classmethod(lambda cls, key: fitted))
-
-    from _fake_corpus import SpyLoader, install_fake_corpus, make_loaded, make_ref
-
-    install_fake_corpus(
-        monkeypatch,
-        B,
-        refs=[make_ref("gradientsports", "m1")],
-        loader=SpyLoader(
-            {("gradientsports", "m1"): make_loaded("gradientsports", "m1", actions=mini_actions, frames=mini_frames)}
-        ),
-    )
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "build_rq_pass_scores.py",
-            "--out",
-            str(tmp_path / "out"),
-            "--shard-root",
-            str(tmp_path / "sh"),
-            "--receiver-model",
-            "gs_owner",
-            "--allow-dirty",
-            "--min-passes",
-            "1",
-            "--min-completed",
-            "1",
-        ],
-    )
-    B.main()
-    man = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    B._receiver.cache_clear()  # the variant cache must not serve (or keep) the stub across tests
+    try:
+        man = _run_pipeline(tmp_path, mini_actions, mini_frames, "--receiver-model", "gs_owner")
+    finally:
+        B._receiver.cache_clear()
     assert man["n_passes"] > 0  # the --receiver-model wiring executed without error and scored passes
 
 
 def test_help_parses_and_exits_zero():
-    import sys
-
     import pytest
 
+    from scripts._stages import main
+
     with pytest.raises(SystemExit) as exc:
-        old = sys.argv
-        sys.argv = ["build_rq_pass_scores.py", "--help"]
-        try:
-            B.main()
-        finally:
-            sys.argv = old
+        main(B.PIPELINE, ["--help"])
     assert exc.value.code == 0

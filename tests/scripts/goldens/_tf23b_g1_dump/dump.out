@@ -1,0 +1,3 @@
+ERROR gradientsports/10517: KeyError: 'challenger_player_id'
+OK idsse/DFL-MAT-J03WMX: 17273 rows, periods=[1] -> idsse_DFL-MAT-J03WMX.parquet
+SKIP idsse/DFL-MAT-NOTRACK: missing cached artifact(s)

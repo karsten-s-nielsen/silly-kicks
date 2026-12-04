@@ -1518,8 +1518,13 @@ def _resolve_action_frame_context(
     frames: pd.DataFrame,
     *,
     links: pd.DataFrame | None = None,
+    detection_off: frozenset[str] = frozenset(),
 ) -> ActionFrameContext:  # type: ignore[name-defined]  # noqa: F821
     """Build the linked-context structure used by all 4 action_context features.
+
+    ``detection_off`` (refit 4.144.0): the providers read as fully observed. With ``"gradientsports"`` in it the
+    keeper-row drop below leaves an undetected GS keeper row in place, as on ``main`` (the control fit of a retrain).
+    The library default is the empty set: the rule is on.
 
     Calls link_actions_to_frames once, then derives:
       - actor_rows: one row per action where the actor's player_id appears in the linked frame.
@@ -1636,7 +1641,7 @@ def _resolve_action_frame_context(
         # ~80%-extrapolated keeper position (E7, ADR-109). One upstream gate feeds every consumer.
         # `source_provider`/`visibility` are frames-only columns -> unsuffixed through the merge.
         if not defending_gk_rows.empty and "visibility" in defending_gk_rows.columns:
-            _gk_provider = detection_aware_provider(defending_gk_rows)
+            _gk_provider = detection_aware_provider(defending_gk_rows, detection_off=detection_off)
             if _gk_provider is not None:
                 _detected = detected_mask(defending_gk_rows["visibility"], provider=_gk_provider)
                 defending_gk_rows = defending_gk_rows.loc[_detected]

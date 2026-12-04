@@ -12,7 +12,7 @@ structural guarantee that a hard-coded-NaN contract column — the TF-41
 ANY aggregator. There is deliberately NO exception set: a conditional column
 gets a fixture that exercises its condition, never an exclusion.
 
-Meta-assertion: the wired surface == the registered ``tracking.__all__``
+Meta-assertion: the wired surface == the registered ``tracking.__all__`` and ``xg.__all__``
 ``add_*`` exports (mirrors the ADR-019 dtype gate's B3 pattern), so a new
 aggregator cannot land without a liveness entry.
 """
@@ -24,7 +24,14 @@ import pandas as pd
 import pytest
 
 import silly_kicks.tracking as tracking
-from tests.tracking._add_star_catalogue import _actions, _ball_contact_scene, _frames, liveness_entries
+from tests.tracking._add_star_catalogue import (
+    _actions,
+    _ball_contact_scene,
+    _frames,
+    _masked_scene_frames,
+    _xg_scene_inputs,
+    liveness_entries,
+)
 
 # ADR-041 opt-out: auto-enumerating gate: sweeps EVERY registered aggregator on defaults, so the OBSO family's
 # synthetic-EPV notice is expected and irrelevant here.
@@ -102,9 +109,38 @@ def test_ball_contact_fixture_has_resolvable_contacts():
     )
 
 
+def test_masked_scene_precondition():
+    """The scene's own precondition (ADR-056): a detection-aware provider, detected AND undetected players, and an
+    undetected count that varies across frames."""
+    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS
+
+    frames = _masked_scene_frames()
+    assert set(frames["source_provider"].dropna()) <= _DETECTION_AWARE_PROVIDERS
+    hidden = ~frames["visibility"].astype(bool)
+    assert hidden.any() and (~hidden).any()
+    per_frame = frames[hidden].groupby("frame_id").size().reindex(frames["frame_id"].unique(), fill_value=0)
+    assert per_frame.nunique() > 1
+
+
+def test_xg_fixture_precondition():
+    """The xG fixture's own precondition (ADR-056): a shot with a usable scene, a masked position in it, and a
+    penalty -- so no added column is constant or empty by construction of the fixture."""
+    import silly_kicks.spadl.config as spadlconfig
+    from silly_kicks.xg import shot_scenes_from_frames
+
+    actions, frames, _model = _xg_scene_inputs()
+    scenes = shot_scenes_from_frames(actions, frames)
+    assert scenes["action_id"].nunique() >= 1
+    assert (scenes["n_masked_positions"].dropna() > 0).any()
+    assert (actions["type_id"] == spadlconfig.actiontype_id["shot_penalty"]).any()
+
+
 def test_meta_surface_complete():
     """Every registered add_* export is wired into the liveness gate (B3 pattern)."""
-    registered = {n for n in tracking.__all__ if n.startswith("add_")}
+    import silly_kicks.xg as xg
+
+    registered = {n for pkg in (tracking, xg) for n in pkg.__all__ if n.startswith("add_")}
+    assert "add_xg" in registered  # non-vacuity: the population spans both packages
     assert set(ENTRIES) == registered, (
         f"liveness gate surface drift: missing={registered - set(ENTRIES)}, stale={set(ENTRIES) - registered}"
     )

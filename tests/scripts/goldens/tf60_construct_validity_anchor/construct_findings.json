@@ -1,0 +1,143 @@
+{
+  "n_rows": 300,
+  "n_matches": 3,
+  "n_keepers": 10,
+  "outfield": {
+    "threat_vs_num_superiority": {
+      "n": 296,
+      "rho": -0.85,
+      "p_one_sided": 3.95724508033453e-84,
+      "ci95": [
+        -0.8788,
+        -0.815
+      ],
+      "criterion_rho<0_p<0.05_|rho|>=0.10": true
+    },
+    "threat_vs_neg_compactness": {
+      "n": 300,
+      "rho": 0.6998,
+      "p_one_sided": 1.0,
+      "ci95": [
+        0.6371,
+        0.7534
+      ],
+      "criterion_rho<0_p<0.05_|rho|>=0.10": false
+    },
+    "space_vs_num_superiority": {
+      "n": 296,
+      "rho": -0.5331,
+      "p_one_sided": 1.956804867393804e-23,
+      "ci95": [
+        -0.61,
+        -0.4462
+      ],
+      "criterion_rho<0_p<0.05_|rho|>=0.10": true
+    },
+    "space_vs_neg_compactness": {
+      "n": 300,
+      "rho": 0.4188,
+      "p_one_sided": 0.9999999999999821,
+      "ci95": [
+        0.3208,
+        0.508
+      ],
+      "criterion_rho<0_p<0.05_|rho|>=0.10": false
+    }
+  },
+  "keeper": {
+    "runnable": true,
+    "named_found": [
+      {
+        "name": "Alisson",
+        "median": -0.006,
+        "count": 30
+      },
+      {
+        "name": "Neuer",
+        "median": -0.005,
+        "count": 30
+      }
+    ],
+    "n_named": 2,
+    "n_rest": 8,
+    "corpus_median": -0.00165,
+    "mwu_U": 0.0,
+    "p_one_sided_less": 0.022222222222222223,
+    "criterion_below_median_p<0.05": true,
+    "adr060_diff_named_minus_rest": -0.00415,
+    "adr060_pooled_se": 0.00056,
+    "adr060_effect_over_se": -7.365
+  },
+  "keeper_table_top": [
+    {
+      "keeper_key": "32",
+      "median": -0.006,
+      "mean": -0.005993333333333334,
+      "count": 30,
+      "name": "Alisson"
+    },
+    {
+      "keeper_key": "4602",
+      "median": -0.005,
+      "mean": -0.004993333333333333,
+      "count": 30,
+      "name": "Neuer"
+    },
+    {
+      "keeper_key": "k03",
+      "median": -0.0024000000000000002,
+      "mean": -0.0023933333333333333,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k04",
+      "median": -0.0021000000000000003,
+      "mean": -0.0020933333333333338,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k05",
+      "median": -0.0018000000000000002,
+      "mean": -0.0017933333333333334,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k06",
+      "median": -0.0015000000000000002,
+      "mean": -0.0014933333333333335,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k07",
+      "median": -0.0012000000000000001,
+      "mean": -0.0011933333333333336,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k08",
+      "median": -0.0009000000000000002,
+      "mean": -0.0008933333333333334,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k09",
+      "median": -0.0006000000000000003,
+      "mean": -0.0005933333333333335,
+      "count": 30,
+      "name": NaN
+    },
+    {
+      "keeper_key": "k10",
+      "median": -0.00030000000000000035,
+      "mean": -0.0002933333333333337,
+      "count": 30,
+      "name": NaN
+    }
+  ]
+}

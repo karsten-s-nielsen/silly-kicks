@@ -47,7 +47,7 @@ def test_instances_carry_dataset_args_and_derived_run_keys():
     insts = C.instances(c, "abcdef1" + "0" * 33)
     assert len(insts) == 21
     xc = next(i for i in insts if i.job == "xcross_attempt" and i.tier == "sc_extended" and i.variant == "default")
-    assert ["--dataset", "xshot115"] == list(xc.args[xc.args.index("--dataset") : xc.args.index("--dataset") + 2])
+    assert ["--dataset", "xshot187"] == list(xc.args[xc.args.index("--dataset") : xc.args.index("--dataset") + 2])
     assert "--probe-dataset" in xc.args and "--arms-json" in xc.args
     assert xc.run_key == "cycle1-abcdef1-xcross_attempt-sc_extended"
 
@@ -92,15 +92,15 @@ def test_the_long_pole_is_the_first_instance():
 def test_cycle1_runs_the_36_xsuccess_fits_as_twelve_jobs_of_three():
     """HFU fit-units spec 3.4: the `fit` stage has its own job size (3 units) and a peak-RSS hint (8 GiB) that
     gives exactly 3 unit workers on a `cpu-upgrade` box, so 12 jobs run all 36 fits at once."""
-    from scripts._parallel_launch import size_workers
+    from scripts._resources import size_workers
     from scripts.hf_jobs.driver import _nshards
     from scripts.hf_jobs.executor import ExecutorConfig
     from scripts.train_xsuccess import FIT_UNITS
 
     c = C.load_campaign(CYCLE1)
-    assert c.units_per_job_by_stage == {"xsuccess/fit": 3}
     assert c.peak_rss_by_stage["xsuccess/fit"] == 8 * 1024**3
-    assert _nshards(len(FIT_UNITS), c.units_per_job_by_stage["xsuccess/fit"], c.max_shards) == 12
+    # the job size of the 36 fits comes from the cost record (refit spec 5.4); 3 per job is 12 jobs
+    assert _nshards(len(FIT_UNITS), 3, c.max_shards) == 12
     gib = 1024**3
     for box_ram in (30 * gib, 32 * gib):  # the cgroup figure of a 32 GB cpu-upgrade box
         assert size_workers(c.peak_rss_by_stage["xsuccess/fit"], box_ram, 8, ExecutorConfig().headroom_bytes) == 3

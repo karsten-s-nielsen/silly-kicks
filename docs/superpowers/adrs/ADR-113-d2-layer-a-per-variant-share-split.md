@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-10-07 |
-| **Status** | Accepted |
+| **Status** | Superseded (refit 4.144.0, 2026-11-24) by the ADR-112 amendment: D2's levels reduce to one member per variant on the ADR-128 stage runner; the worker shares are retired |
 | **Deciders** | owner (Karsten); implementing session |
 
 ## Context

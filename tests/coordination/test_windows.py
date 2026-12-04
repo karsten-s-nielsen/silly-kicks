@@ -285,11 +285,12 @@ def test_window_n_phases_must_be_na_or_an_integer_of_at_least_two(bad):
         validate_windows(_caller(frames, bad))
 
 
-@pytest.mark.parametrize("good", [pd.NA, 2, 3, 7])
-@pytest.mark.parametrize("dtype", ["Int64", "int64", "object"])
+@pytest.mark.parametrize(
+    ("good", "dtype"),
+    # every pair except NA in a numpy int64 column, which cannot hold it
+    [(g, d) for g in (pd.NA, 2, 3, 7) for d in ("Int64", "int64", "object") if not (g is pd.NA and d == "int64")],
+)
 def test_window_n_phases_accepts_na_and_integers_of_at_least_two(good, dtype):
-    if good is pd.NA and dtype == "int64":
-        pytest.skip("a numpy int64 column cannot hold NA")
     frames = make_coordination_match(seconds=20.0, hz=10.0)
     w = _caller(frames, pd.NA)
     w["n_phases"] = pd.Series([good] * len(w), dtype=dtype, index=w.index)
