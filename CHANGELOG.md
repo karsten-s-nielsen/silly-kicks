@@ -20,7 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   take `main`'s `entity_order` key (`ball=`).
 - The flag gate counts the branch's entries (161 to 169); `restart_gaps`, `detection_aware_provider` and
   `z_source_for` read no `is_ball` or `is_goalkeeper` and join its `NOT_READ` set. Six of the branch's repository
-  guards take the `repo_guard` marker.
+  guards take the `repo_guard` marker. The action-time research fixture writes `visibility` as `True`, not as the
+  text `"visible"`, which the seam refuses.
 - The process-id gate reads the lines added since `main` 4.152.0 (cd0e2bbe); since the merge of 4.150.0 it read
   them since 4.149.0, so `main`'s own lines failed it on a full clone. One test docstring names no reviewer id.
 - The causal sensitivity guards take `main`'s form (the same owner rulings 78 and 84 to 88).
