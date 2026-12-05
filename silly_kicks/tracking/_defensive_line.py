@@ -14,6 +14,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._collective import back_line_batch, pack_groups
 from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
@@ -81,8 +82,8 @@ def select_back_line_players(
     See NOTICE for full bibliographic citations.
     """
     outfield = frames[
-        (~frames["is_ball"].astype(bool))
-        & (~frames["is_goalkeeper"].astype(bool))
+        (~_flag(frames["is_ball"]))
+        & (~_flag(frames["is_goalkeeper"]))
         & ids_match(frames["team_id"], team_id)
         & frames["x"].notna()
     ]
@@ -205,7 +206,7 @@ def compute_defensive_line(
 
     # --- Core computation ---
     # Filter to outfield players with valid coordinates (x-valid only; NaN y propagates as before).
-    outfield = frames[(~frames["is_ball"]) & (~frames["is_goalkeeper"]) & frames["x"].notna()].copy()
+    outfield = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"])) & frames["x"].notna()].copy()
 
     # Delegate the six back-line columns to the vectorised kernel (ADR D13, byte-identical). Group order
     # (sort=True) matches the legacy iteration order. observed=True is deterministic across pandas majors.

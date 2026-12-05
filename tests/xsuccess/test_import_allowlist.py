@@ -5,6 +5,10 @@ imports only; function-local `xgboost`/`sklearn` are invisible to this gate by d
 import ast
 import pathlib
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _PKG = pathlib.Path(__file__).parents[2] / "silly_kicks" / "xsuccess"
 _ALLOWED_SILLY = {"silly_kicks.spadl", "silly_kicks.id_compat"}
 _ALLOWED_TOP = {"numpy", "pandas"}

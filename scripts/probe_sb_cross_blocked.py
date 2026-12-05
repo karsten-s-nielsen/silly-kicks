@@ -89,6 +89,9 @@ def _open_events(comp_season: str, limit: int) -> dict[str, list[dict]]:
     except ImportError:
         print("statsbombpy not installed; skipping --open fetch", file=sys.stderr)
         return {}
+    from scripts._sb_open_data import assert_statsbomb_open_data_mode
+
+    assert_statsbomb_open_data_mode()  # ADR-128 P6: read at the pinned open-data commit, never the private API
     comp, season = (int(x) for x in comp_season.split("/"))
     matches = sb.matches(competition_id=comp, season_id=season)
     out = {}

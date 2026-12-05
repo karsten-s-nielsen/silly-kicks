@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 _FIELD_LENGTH = 105.0
@@ -28,9 +29,9 @@ def opponents_action_ltr(
     is the CALLER's choice -- a keeper can press (Item 5) but is never an outfield shot-blocker (Item 2).
     """
     fr = frame_slice
-    is_opp = ~ids_match(fr["team_id"], acting_team_id) & fr["team_id"].notna() & ~fr["is_ball"].astype(bool)
+    is_opp = ~ids_match(fr["team_id"], acting_team_id) & fr["team_id"].notna() & ~_flag(fr["is_ball"])
     if exclude_goalkeeper:
-        is_opp = is_opp & ~fr["is_goalkeeper"].astype(bool)
+        is_opp = is_opp & ~_flag(fr["is_goalkeeper"])
     opp = fr[is_opp.to_numpy()].copy()
     if opp.empty:
         return opp

@@ -14,6 +14,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -153,9 +154,7 @@ def _tracking_gk_xy(
         fr = frame_rows.get(i, fid[i])
         if fr.empty:
             continue
-        gk = fr[
-            fr["is_goalkeeper"].astype(bool) & (~fr["is_ball"].astype(bool)) & ids_match(fr["team_id"], team_ids[i])
-        ]
+        gk = fr[_flag(fr["is_goalkeeper"]) & (~_flag(fr["is_ball"])) & ids_match(fr["team_id"], team_ids[i])]
         if gk.empty:
             continue
         if prov is not None and not bool(_truthy_bool(gk["visibility"]).any()):
@@ -213,7 +212,7 @@ def _tracking_gk_xy_detected(
 
     # Restrict to DETECTED (visible) acting-team GK rows for the per-(game,period) window search.
     gk = frames[
-        frames["is_goalkeeper"].astype(bool) & (~frames["is_ball"].astype(bool)) & _truthy_bool(frames["visibility"])
+        _flag(frames["is_goalkeeper"]) & (~_flag(frames["is_ball"])) & _truthy_bool(frames["visibility"])
     ].copy()
     if gk.empty:
         return res
@@ -265,15 +264,9 @@ def _tracking_gk_xy_detected(
 
 
 def _truthy_bool(s: pd.Series) -> np.ndarray:
-    """Coerce a possibly object/string ``is_*`` column to a bool mask. NEVER ``.astype(bool)`` a
-    provider string qualifier -- ``pd.Series(["False"]).astype(bool)`` is ``True`` (non-empty string),
-    the exact trap behind the ADR-019 object-``is_ball`` ``~``-no-op bug. Real bool/numeric columns
-    pass through sensibly; string ``"true"``/``"1"``/``"yes"`` (case-insensitive) -> ``True``."""
-    if pd.api.types.is_bool_dtype(s):
-        return s.to_numpy(dtype=bool)
-    if pd.api.types.is_numeric_dtype(s):
-        return s.fillna(0).to_numpy() != 0
-    return s.fillna("").astype(str).str.strip().str.lower().isin(("true", "1", "yes")).to_numpy()
+    """A flag column (``is_*``, ``visibility``) as a bool mask: :func:`silly_kicks._flags._flag`, as an array. NEVER
+    ``.astype(bool)`` a provider string qualifier -- ``pd.Series(["False"]).astype(bool)`` is ``True``."""
+    return _flag(s).to_numpy()
 
 
 def _tracking_ball_xy(

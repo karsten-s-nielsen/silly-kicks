@@ -27,6 +27,8 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 from . import direction
 from .schema import SPORTEC_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
 
@@ -172,7 +174,7 @@ def convert_to_frames(
         expected = int(g["frame_id"].max() - g["frame_id"].min() + 1)
         actual = int(g["frame_id"].nunique())
         cov[int(p)] = float(actual) / max(expected, 1)  # type: ignore[arg-type]
-        ball_g = g[g["is_ball"]]
+        ball_g = g[_flag(g["is_ball"])]
         if len(ball_g):
             dt = 1.0 / float(ball_g["frame_rate"].iloc[0])
             ball_out[int(p)] = float((ball_g["ball_state"] == "dead").sum() * dt)  # type: ignore[arg-type]
