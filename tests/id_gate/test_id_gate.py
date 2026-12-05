@@ -30,7 +30,7 @@ from tests.id_gate import _variants as V
 
 HERE = pathlib.Path(__file__).parent
 #: Rule 3's ceilings: a list longer than its ceiling fails, and raising one shows in the diff of this file.
-STILL_RED_CEILING = 122
+STILL_RED_CEILING = 85
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
 NOT_YET_CEILING = 145
@@ -125,6 +125,10 @@ def test_entry(entry: P.Entry) -> None:
         "tests/id_gate/_inputs.py; it cannot join not_yet_exercised.txt, which only shrinks."
     )
     assert not case_violations(entry.key, run.cases, STILL_RED)
+    assert not run.hidden, (
+        f"rule 4: the gate cannot read the {', '.join(run.hidden)} in {entry.key}'s result, so no case compares it. "
+        "Give tests/id_gate/_variants.py norm (and untxt) a rule for that type."
+    )
 
 
 @pytest.mark.parametrize("key", sorted(k for k in NOT_YET if k in BY_KEY))
@@ -162,6 +166,29 @@ def test_validate_id_dtypes_txt_differs_in_its_dtypes_only() -> None:
 
     assert masked(ref) == masked(got)
     assert ref.per_column != got.per_column  # non-vacuous: the report names other dtypes
+
+
+# ------------------------------------------------------------------------------------- the normalizer reads content
+class _Slotted:
+    __slots__ = ("v",)
+
+
+def test_norm_tells_mappings_and_sets_apart_by_content() -> None:
+    from types import MappingProxyType
+
+    assert V.norm(MappingProxyType({"a": 1.0})) != V.norm(MappingProxyType({"a": 2.0}))
+    assert V.norm(MappingProxyType({"a": 1.0})) == V.norm({"a": 1.0})
+    assert V.norm(frozenset({("1", "1", "5")})) != V.norm(frozenset({("1", "1", "6")}))
+    assert V.norm({1, 2}) == V.norm({2, 1}) != V.norm({1, 3})
+    assert V.hidden(V.norm(MappingProxyType({"a": frozenset({1})}))) == set()
+    assert V.hidden(V.norm([_Slotted()])) == {"_Slotted"}  # rule 4's positive control
+
+
+def test_untxt_maps_a_read_only_mapping_back() -> None:
+    from types import MappingProxyType
+
+    key = (V.to_txt(5), V.to_txt(1), V.to_txt(6))
+    assert V.untxt(MappingProxyType({key: 0.0})) == V.untxt({key: 0.0}) == {("5", "1", "6"): 0.0}
 
 
 # ---------------------------------------------------------------------------------------------- positive controls

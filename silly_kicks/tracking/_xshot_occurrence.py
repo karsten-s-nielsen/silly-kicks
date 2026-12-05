@@ -21,6 +21,7 @@ from typing import Literal, overload
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._nan_safety import nan_safe_enrichment
 
 # The goal geometry (goal-relative coords: defended goal at x=0, centre y=34) and the open-goal fraction live in the
@@ -181,8 +182,8 @@ def _xshot_row(
         y=frame_data["y"].map(lambda v: _geo.to_goal_relative_y(float(v), goal_x=goal_x)),
     )
 
-    is_ball = fd["is_ball"].astype(bool)
-    is_gk = fd["is_goalkeeper"].astype(bool)
+    is_ball = _flag(fd["is_ball"])
+    is_gk = _flag(fd["is_goalkeeper"])
     ball = fd[is_ball]
     players = fd[~is_ball]
     players_is_gk = is_gk[~is_ball]
@@ -878,7 +879,7 @@ def prepare_xshot_training_data(
         tip = grp["team_in_possession"].iloc[0]
         if pd.isna(tip):
             continue
-        outfield = grp[~grp["is_ball"].astype(bool)]
+        outfield = grp[~_flag(grp["is_ball"])]
         others = [t for t in outfield["team_id"].dropna().unique() if t != tip]
         if not others:
             continue
@@ -887,7 +888,7 @@ def prepare_xshot_training_data(
         if goal_x is None:
             continue
         if attacking_third_only:
-            ball = grp[grp["is_ball"].astype(bool)]
+            ball = grp[_flag(grp["is_ball"])]
             ball_x = float(ball["x"].iloc[0]) if len(ball) else float("nan")
             if not _ball_in_attacking_third(ball_x, goal_x):
                 continue
@@ -1021,7 +1022,7 @@ def compute_xshot_occurrence(
             continue
         # Defending team = a non-ball team that is NOT in possession. Exclude the
         # ball row (sentinel team_id) so it is never mistaken for a defending team.
-        outfield = grp[~grp["is_ball"].astype(bool)]
+        outfield = grp[~_flag(grp["is_ball"])]
         teams = [t for t in outfield["team_id"].dropna().unique() if t != tip]
         if not teams:
             continue

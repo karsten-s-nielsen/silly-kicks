@@ -16,6 +16,8 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 # Which providers' feeds carry a per-player detection flag (spec 4.3).
 # A null `visibility` is AMBIGUOUS: for a fully-observed provider it means "no flag exists and
 # none is needed"; for a detection-aware provider it means "the pipeline DISCARDED the flag"
@@ -168,7 +170,7 @@ def masking_provider(frames: pd.DataFrame, *, detection_off: frozenset[str]) -> 
     provider = hit[0]
     if "visibility" not in frames.columns:
         raise ValueError(_detection_discarded_message(provider))
-    ball = frames["is_ball"].to_numpy(dtype=bool)
+    ball = _flag(frames["is_ball"]).to_numpy()
     for kind in (~ball, ball):
         flags = frames.loc[kind, "visibility"]
         if len(flags):
@@ -193,18 +195,8 @@ def drop_undetected(frame: pd.DataFrame, provider: str | None) -> tuple[pd.DataF
     """
     if provider is None:
         return frame, None
-    seen = _truthy_flags(frame["visibility"])
+    seen = _flag(frame["visibility"]).to_numpy()
     return frame[seen], int(len(seen) - np.count_nonzero(seen))
-
-
-def _truthy_flags(flags: pd.Series) -> np.ndarray:
-    """``flags`` as a bool array: a missing row is ``False``, every other row its value's truth. Read from the object
-    values, so no pandas fill-and-downcast runs (deprecated for an object array since pandas 2.2)."""
-    values = flags.to_numpy(dtype=object)
-    out = np.zeros(len(values), dtype=bool)
-    present = ~pd.isna(values)
-    out[present] = values[present].astype(bool)
-    return out
 
 
 def _detection_discarded_message(provider: str) -> str:
@@ -255,8 +247,9 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
       never the default, never keyed to a specific consumer).
     - ``provider`` in :data:`_FULLY_OBSERVED_PROVIDERS` -> all-``True`` (no detection flag exists).
     - ``provider`` in :data:`_DETECTION_AWARE_PROVIDERS` -> the entirely-null trap raises
-      (:func:`assert_detection_aware_visibility`), then each row's flag (detected ``True``; extrapolated /
-      per-row-null ``False``).
+      (:func:`assert_detection_aware_visibility`), then ``visibility`` read through the flag seam
+      (``silly_kicks._flags``: detected ``True``; extrapolated / per-row-null ``False``; text by its word, and text
+      that is no true word and no false word refused by name, as for every flag column).
 
     PUBLIC (exported via ``silly_kicks.tracking.__all__``): the shared detection primitive for every
     consumer -- the intra-``tracking`` :func:`keeper_detection_mask`, the TF-64 keeper-row wrappers,
@@ -270,7 +263,7 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
     if provider in _FULLY_OBSERVED_PROVIDERS:
         return np.ones(len(visibility), dtype=bool)
     assert_detection_aware_visibility(visibility, provider=provider)
-    return _truthy_flags(visibility)
+    return _flag(visibility).to_numpy()
 
 
 # --- TF-64 GK detection-gate: public keeper-row wrappers over detected_mask (ADR-109) -----------
@@ -384,7 +377,7 @@ def keeper_detected(
     from silly_kicks.id_compat import ids_match
 
     provider = detection_aware_provider(frame_rows, detection_off=detection_off)
-    kr = frame_rows[~frame_rows["is_ball"].astype(bool) & ids_match(frame_rows["player_id"], gk_id).to_numpy()]
+    kr = frame_rows[~_flag(frame_rows["is_ball"]) & ids_match(frame_rows["player_id"], gk_id).to_numpy()]
     return _keeper_rows_verdict(kr, provider=provider, assume_keeper_observed=assume_keeper_observed)
 
 
@@ -401,7 +394,7 @@ def resolve_detected_keeper_xy(
     honest-NaNs rather than consuming an extrapolated position.
     """
     provider = detection_aware_provider(frame_rows, detection_off=detection_off)
-    kr = frame_rows[frame_rows["is_goalkeeper"].astype(bool) & ~frame_rows["is_ball"].astype(bool)]
+    kr = frame_rows[_flag(frame_rows["is_goalkeeper"]) & ~_flag(frame_rows["is_ball"])]
     if _keeper_rows_verdict(kr, provider=provider, assume_keeper_observed=assume_keeper_observed) is not True:
         return (float("nan"), float("nan"))
     row = kr.iloc[0]

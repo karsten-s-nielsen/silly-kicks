@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.xg._config import XGConfig
 
@@ -127,7 +128,7 @@ def shot_scenes_from_freeze_frames(actions: pd.DataFrame, freeze_frames: pd.Data
 
 def _players(frames: pd.DataFrame) -> pd.DataFrame:
     """The non-ball rows of ``frames`` with canonical game and period keys ``_g`` / ``_p``."""
-    players = frames[~frames["is_ball"].to_numpy(dtype=bool)].copy()
+    players = frames[~_flag(frames["is_ball"]).to_numpy()].copy()
     players["_g"] = canonical_id_series(players["game_id"])
     players["_p"] = canonical_id_series(players["period_id"])
     return players
@@ -184,7 +185,7 @@ def _scene_rows(shot: pd.Series, rows: pd.DataFrame, n_masked: int, goal_map) ->
     shooting = ids_match(rows["team_id"], shot["team_id"]).to_numpy(dtype=bool)
     known = rows["team_id"].notna().to_numpy()
     defending = known & ~shooting
-    keeper = defending & rows["is_goalkeeper"].to_numpy(dtype=bool)
+    keeper = defending & _flag(rows["is_goalkeeper"]).to_numpy()
     if keeper.sum() != 1:
         return None
     attacking = shooting

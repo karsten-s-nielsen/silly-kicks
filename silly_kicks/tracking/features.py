@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import (
     align_join_keys,
@@ -1072,7 +1073,7 @@ def _build_ball_xy_v_per_action(
     """
     frame_keys = frame_join_keys(actions, frames)
     pointers_with_period = pointers_with_action_columns(actions, ctx.pointers, frame_keys[:-1])
-    ball_rows = frames.loc[frames["is_ball"], [*frame_keys, "x", "y", "vx", "vy"]]
+    ball_rows = frames.loc[_flag(frames["is_ball"]), [*frame_keys, "x", "y", "vx", "vy"]]
     pointers_with_period, ball_rows = align_join_keys(pointers_with_period, ball_rows, frame_keys)
     merged = pointers_with_period.merge(ball_rows, on=frame_keys, how="left")
     out = merged[["action_row", "x", "y", "vx", "vy"]]
@@ -1213,7 +1214,7 @@ def pressure_on_target(
         pressure = pressure_on_target(frame, player_id=10, method="bekkers_pi")
         # float (bekkers_pi: [0, 1], higher = more pressed); NaN if the player is absent.
     """
-    players = frame[~frame["is_ball"].astype(bool)]
+    players = frame[~_flag(frame["is_ball"])]
     row = players[ids_match(players["player_id"], player_id)]
     if len(row) == 0:
         return float("nan")
@@ -2479,7 +2480,7 @@ def add_team_shape(
     out = actions.copy()
 
     # Compute shape for both teams (ONCE each)
-    teams = frames[~frames["is_ball"].astype(bool)]["team_id"].dropna().unique()
+    teams = frames[~_flag(frames["is_ball"])]["team_id"].dropna().unique()
     if len(teams) < 2:
         # Can't determine attacking/defending split — fill NaN
         for suffix in ("attacking", "defending"):
@@ -2623,7 +2624,7 @@ def team_shape_xfns() -> list:
                     out[f"{col}_a{i}"] = np.nan
             return out
 
-        teams = frames[~frames["is_ball"].astype(bool)]["team_id"].dropna().unique()
+        teams = frames[~_flag(frames["is_ball"])]["team_id"].dropna().unique()
         shape_indexed = {}
         for tid in teams:
             s = compute_team_shape(frames, team_id=tid)
@@ -3111,7 +3112,7 @@ def _precompute_das_lookup(
 
     das_frames = get_individual_das(frames, **kwargs)
 
-    player_rows = das_frames[das_frames["is_ball"] != True]  # noqa: E712
+    player_rows = das_frames[~_flag(das_frames["is_ball"])]
     # Drop NaN-DAS rows (non-scoreable frames) before summing; without this the lookup would store NaN.
     valid_rows = player_rows.dropna(subset=["DAS"])
     # Keyed on (game, period_id, frame_id): (period_id, frame_id) names a frame of EVERY game in
@@ -3563,8 +3564,8 @@ def _gk_influence_at_actions(
                 continue
 
             gk_rows = frame_data[
-                frame_data["is_goalkeeper"].astype(bool)
-                & (~frame_data["is_ball"].astype(bool))
+                _flag(frame_data["is_goalkeeper"])
+                & (~_flag(frame_data["is_ball"]))
                 & (~ids_match(frame_data["team_id"], tid))
             ]
             if gk_rows.empty:
@@ -3590,7 +3591,7 @@ def _gk_influence_at_actions(
                 continue
 
             # Resolve ball position for near/far post zones
-            ball_rows = frame_data[frame_data["is_ball"].astype(bool)]
+            ball_rows = frame_data[_flag(frame_data["is_ball"])]
             ball_y = float(ball_rows.iloc[0]["y"]) if not ball_rows.empty and pd.notna(ball_rows.iloc[0]["y"]) else None
 
             # Build Zone instances per-action with resolved goal_x + ball_y
@@ -3837,8 +3838,8 @@ def _closing_time_per_series(
             continue
 
         gk_rows = frame_data[
-            frame_data["is_goalkeeper"].astype(bool)
-            & (~frame_data["is_ball"].astype(bool))
+            _flag(frame_data["is_goalkeeper"])
+            & (~_flag(frame_data["is_ball"]))
             & (~ids_match(frame_data["team_id"], tid))
         ]
         if gk_rows.empty:
@@ -3856,7 +3857,7 @@ def _closing_time_per_series(
         if goal_x is None:
             continue  # no usable end for this frame; the row is skipped, never fabricated
 
-        ball_rows = frame_data[frame_data["is_ball"].astype(bool)]
+        ball_rows = frame_data[_flag(frame_data["is_ball"])]
         ball_y = float(ball_rows.iloc[0]["y"]) if not ball_rows.empty and pd.notna(ball_rows.iloc[0]["y"]) else None
 
         if zone_name == "six_yard_box":
@@ -4062,8 +4063,8 @@ def gk_influence_xfns(
                 return None
 
             gk_rows = frame_data[
-                frame_data["is_goalkeeper"].astype(bool)
-                & (~frame_data["is_ball"].astype(bool))
+                _flag(frame_data["is_goalkeeper"])
+                & (~_flag(frame_data["is_ball"]))
                 & (~ids_match(frame_data["team_id"], team_id))
             ]
             if gk_rows.empty:
@@ -4086,7 +4087,7 @@ def gk_influence_xfns(
                 return None
 
             # Resolve ball_y from frame
-            ball_rows = frame_data[frame_data["is_ball"].astype(bool)]
+            ball_rows = frame_data[_flag(frame_data["is_ball"])]
             ball_y = float(ball_rows.iloc[0]["y"]) if not ball_rows.empty and pd.notna(ball_rows.iloc[0]["y"]) else 34.0
 
             # Build zones per-action with resolved goal_x + ball_y
@@ -4644,7 +4645,7 @@ def _player_influence_at_actions(
 
             # Populate player->team lookup from frame data
             if pi_dict is not None:
-                outfield = frame_data[~frame_data["is_ball"].astype(bool) & ~frame_data["is_goalkeeper"].astype(bool)]
+                outfield = frame_data[~_flag(frame_data["is_ball"]) & ~_flag(frame_data["is_goalkeeper"])]
                 for _, prow in outfield.iterrows():
                     p_id = prow["player_id"]
                     if p_id not in player_team_lookup:
@@ -5067,7 +5068,7 @@ def player_influence_xfns(
 
             # Populate player->team lookup
             if pi_dict is not None:
-                outfield = frame_data[~frame_data["is_ball"].astype(bool) & ~frame_data["is_goalkeeper"].astype(bool)]
+                outfield = frame_data[~_flag(frame_data["is_ball"]) & ~_flag(frame_data["is_goalkeeper"])]
                 for _, prow in outfield.iterrows():
                     p_id = prow["player_id"]
                     if p_id not in player_team_lookup:
@@ -5289,9 +5290,7 @@ def add_ghost_gk(
 
     # Extract ghost predictions from GK rows
     gk_ghost = ghost_frames[
-        ghost_frames["is_goalkeeper"].astype(bool)
-        & ~ghost_frames["is_ball"].astype(bool)
-        & ghost_frames["ghost_gk_x"].notna()
+        _flag(ghost_frames["is_goalkeeper"]) & ~_flag(ghost_frames["is_ball"]) & ghost_frames["ghost_gk_x"].notna()
     ][["game_id", "period_id", "frame_id", "team_id", "ghost_gk_x", "ghost_gk_y"]].copy()
 
     # Build linked lookup: each pointer reads its action's game, period, and team BY POSITION (W9.4)
@@ -5358,7 +5357,7 @@ def add_ghost_gk(
     # ghost -- exactly the rows this branch is not about. Reusing it made the branch unreachable
     # (measured: the token never fired, and the row still reported `no_keeper`).
     _gm = resolve_defended_goals(frames)
-    _all_gk = frames[frames["is_goalkeeper"].astype(bool) & ~frames["is_ball"].astype(bool)][
+    _all_gk = frames[_flag(frames["is_goalkeeper"]) & ~_flag(frames["is_ball"])][
         ["game_id", "period_id", "frame_id", "team_id"]
     ].drop_duplicates()
     _linked_gk, _all_gk = align_join_keys(linked, _all_gk, ["game_id", "period_id", "frame_id"])
@@ -5578,7 +5577,7 @@ def _shape_graph_columns(actions: pd.DataFrame, frames: pd.DataFrame, *, links: 
     for col in col_names:
         out[col] = np.nan
 
-    teams = frames[~frames["is_ball"].astype(bool)]["team_id"].dropna().unique()
+    teams = frames[~_flag(frames["is_ball"])]["team_id"].dropna().unique()
     if len(teams) < 2:
         return out
 
@@ -7205,6 +7204,7 @@ def add_defensive_credit(
 
 
 # --- TF-51 v2 Item 5: pressure-commitment cue (descriptive feature, NOT signed credit) ---
+
 from ._press_commitment import compute_press_commitment  # noqa: E402 -- module-level, cycle-safe
 
 

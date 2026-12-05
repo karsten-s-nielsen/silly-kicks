@@ -30,6 +30,7 @@ import pandas as pd
 from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import scoring_team_keys
@@ -962,7 +963,7 @@ def extract_ghost_gk_features(
         features = extract_ghost_gk_features(frame, gk_team_id=1, goal_x=0.0)
         features.shape  # (1, 26)
     """
-    is_ball = frame_data["is_ball"].astype(bool).to_numpy()
+    is_ball = _flag(frame_data["is_ball"]).to_numpy()
     players = ~is_ball
     # ADR-019: gk_team_id is a caller-supplied scalar and need NOT share the frames' team_id dtype; `ids_match`
     # (never a raw compare). The split reads the PLAYER rows only, as `is_goalkeeper` may be NA on the ball row.
@@ -970,7 +971,7 @@ def extract_ghost_gk_features(
     is_gk = np.zeros(len(frame_data), dtype=bool)
     player_rows = frame_data[players]
     is_gk_team[players] = ids_match(player_rows["team_id"], gk_team_id).to_numpy(dtype=bool)
-    is_gk[players] = player_rows["is_goalkeeper"].astype(bool).to_numpy()
+    is_gk[players] = _flag(player_rows["is_goalkeeper"]).to_numpy()
     row = _ghost_feature_row(
         xs=frame_data["x"].to_numpy(),
         ys=frame_data["y"].to_numpy(),
@@ -1113,8 +1114,8 @@ def _extract_all_ghost_gk_features(
     # `iterrows` over the keeper subset, so each keeper's values carry the same upcast as before; the team split is ONE
     # `ids_match` per keeper team (ADR-019), sliced per frame; the score and phase lookups run once per frame.
     group_keys = ["game_id", "period_id", "frame_id"]
-    is_ball_all = work["is_ball"].astype(bool).to_numpy()
-    is_gk_all = work["is_goalkeeper"].astype(bool).to_numpy()
+    is_ball_all = _flag(work["is_ball"]).to_numpy()
+    is_gk_all = _flag(work["is_goalkeeper"]).to_numpy()
     xs_all = work["x"].to_numpy()
     ys_all = work["y"].to_numpy()
     vxs_all = work["vx"].to_numpy() if "vx" in work.columns else None
@@ -2789,7 +2790,7 @@ def compute_ghost_gk(
     )
 
     # Merge into GK rows via single join
-    gk_mask = out["is_goalkeeper"].astype(bool) & ~out["is_ball"].astype(bool)
+    gk_mask = _flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])
     gk_rows_df = out.loc[gk_mask, ["game_id", "period_id", "frame_id", "team_id"]].copy()
     gk_rows_df = gk_rows_df.merge(
         result_df,

@@ -15,6 +15,7 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 # Public seam: the kinematic TTI shared with pitch control.
@@ -77,7 +78,7 @@ class ReachabilityConstraint:
             c = ReachabilityConstraint(ReachabilityParams.default())
             reachable = c.is_feasible(player_id=10, candidate_xy=(9.0, 30.0), frame=frame)
         """
-        rows = frame[ids_match(frame["player_id"], player_id) & ~frame["is_ball"].astype(bool)]
+        rows = frame[ids_match(frame["player_id"], player_id) & ~_flag(frame["is_ball"])]
         if len(rows) == 0:
             return False  # unknown player -> fail-closed
         r = rows.iloc[0]

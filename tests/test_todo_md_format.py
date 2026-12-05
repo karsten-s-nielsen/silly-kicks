@@ -10,6 +10,10 @@ no-breadcrumbs-on-shipped-work convention.
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TODO_PATH = REPO_ROOT / "TODO.md"
 

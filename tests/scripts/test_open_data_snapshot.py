@@ -23,8 +23,6 @@ SNAP = "f" * 40
 def toy_server(tmp_path, monkeypatch):
     """The toy open-data tree over local http (``SILLY_KICKS_OPEN_DATA_BASE``), plus one 360 file."""
     pytest.importorskip("statsbombpy")
-    from statsbombpy import config  # type: ignore[import-not-found]
-
     from scripts._toy_corpora import build_open_data, serve_open_data
 
     root = build_open_data(tmp_path / "od")
@@ -36,13 +34,12 @@ def toy_server(tmp_path, monkeypatch):
     for m in matches:  # the manifest field that says a match has 360 frames
         m["match_status_360"] = "available" if m["match_id"] == 7298 else "unscheduled"
     manifest.write_text(json.dumps(matches), encoding="utf-8")
-    saved = dict(config.OPEN_DATA_PATHS)
     with serve_open_data(root) as url:
         monkeypatch.setenv(O.OPEN_DATA_BASE_ENV, url)
         O.pin_open_data_revision(REV)
         yield root
-    config.OPEN_DATA_PATHS.clear()
-    config.OPEN_DATA_PATHS.update(saved)
+    monkeypatch.delenv(O.OPEN_DATA_BASE_ENV)
+    O.pin_open_data_revision()  # no variable: statsbombpy's own URLs again (a reader that skips the guard reads them)
 
 
 def _kinds():

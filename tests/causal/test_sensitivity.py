@@ -106,7 +106,8 @@ def test_bootsens_att_deterministic():
 
 
 def _two_treated(n: int = 142):
-    """The xShot causal toy's shape on the idsse half (owner ruling 78): 2 treated rows of 142."""
+    """The xShot causal toy's shape on the idsse half (owner ruling 2026-11-26, Part Deux's 78): 2 treated rows of
+    142."""
     rng = np.random.default_rng(0)
     Z = np.zeros(n, dtype=int)
     Z[:2] = 1
@@ -114,7 +115,8 @@ def _two_treated(n: int = 142):
 
 
 def test_a_one_class_bootstrap_resample_is_refused_by_name():
-    """Owner ruling 78: with few treated rows a with-replacement resample can hold one class, where the propensity
+    """Owner ruling 2026-11-26, Part Deux's 78: with few treated rows a with-replacement resample can hold one class,
+    where the propensity
     refit cannot run (sklearn refused it with a bare ValueError). The bootstrap replays its own seeded draws first and
     refuses by name, with the counts, before any fit -- in the MSM band and in the E-value bootstrap alike."""
     Z, X, Y = _two_treated()
@@ -156,7 +158,8 @@ def test_the_refusal_never_fires_where_every_resample_has_both_classes():
 
 
 def _no_treated_event(n: int = 200):
-    """A sample whose treated arm holds no Y = 1 (owner ruling 84): every event is a control's."""
+    """A sample whose treated arm holds no Y = 1 (owner ruling 2026-11-27, Part Deux's 84): every event is a
+    control's."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(n, 1))
     Z = (rng.uniform(size=n) < 0.5).astype(int)
@@ -166,7 +169,8 @@ def _no_treated_event(n: int = 200):
 
 
 def test_a_treated_arm_without_an_event_has_no_e_value():
-    """Owner ruling 84: no treated Y = 1 makes the risk ratio 0 from a zero count (it raised ZeroDivisionError); the
+    """Owner ruling 2026-11-27, Part Deux's 84: no treated Y = 1 makes the risk ratio 0 from a zero count (it raised
+    ZeroDivisionError); the
     E-value is not estimable, refused by name, and `sensitivity_analysis` keeps the MSM band with the reason in the new
     `e_value_note` field (the caveats in `notes` stay as they are)."""
     Z, X, Y = _no_treated_event()
@@ -184,7 +188,8 @@ def test_a_treated_arm_without_an_event_has_no_e_value():
 
 
 def _no_control_event(n: int = 200):
-    """A sample whose control arm holds no Y = 1 (owner ruling 85): every event is a treated row's."""
+    """A sample whose control arm holds no Y = 1 (owner ruling 2026-11-27, Part Deux's 85): every event is a treated
+    row's."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(n, 1))
     Z = (rng.uniform(size=n) < 0.5).astype(int)
@@ -194,7 +199,8 @@ def _no_control_event(n: int = 200):
 
 
 def test_a_control_arm_without_an_event_has_no_e_value():
-    """Owner ruling 85, the mirror of ruling 84: no control Y = 1 makes the IPW control risk 0, so the risk ratio
+    """Owner ruling 2026-11-27, Part Deux's 85, the mirror of its 84: no control Y = 1 makes the IPW control risk 0, so
+    the risk ratio
     divides by a zero count (it returned a NaN E-value without a word); refused by name, the MSM band kept, the reason
     in `e_value_note`, and no NaN in the result."""
     Z, X, Y = _no_control_event()
@@ -211,7 +217,8 @@ def test_a_control_arm_without_an_event_has_no_e_value():
 
 
 def test_an_outcome_without_any_event_names_the_treated_arm():
-    """Owner rulings 84 and 85: with no event in either arm, the treated arm is checked first."""
+    """Owner rulings 2026-11-27, Part Deux's 84 and 85: with no event in either arm, the treated arm is checked
+    first."""
     Z, X, _ = _no_treated_event()
     with pytest.raises(S.EValueNotEstimableError, match="no treated row has Y = 1") as exc:
         S.e_value(Z, X, np.zeros(len(Z)), n_boot=20, seed=0)
@@ -219,7 +226,8 @@ def test_an_outcome_without_any_event_names_the_treated_arm():
 
 
 def _one_control_event(n: int = 200):
-    """A sample with one control event (owner ruling 86): about 37 % of the resamples hold no control event."""
+    """A sample with one control event (owner ruling 2026-11-27, Part Deux's 86): about 37 % of the resamples hold no
+    control event."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(n, 1))
     Z = (rng.uniform(size=n) < 0.5).astype(int)
@@ -230,7 +238,8 @@ def _one_control_event(n: int = 200):
 
 
 def test_a_resample_without_a_control_event_counts_as_infinite():
-    """Owner ruling 86: a resample with a treated event and no control event has the risk ratio +inf, and it counts in
+    """Owner ruling 2026-11-27, Part Deux's 86: a resample with a treated event and no control event has the risk ratio
+    +inf, and it counts in
     the percentile bootstrap (as NaN, `np.nanquantile` skipped it, so the upper limit read finite)."""
     Z, X, Y = _one_control_event()
     with warnings.catch_warnings():
@@ -241,7 +250,8 @@ def test_a_resample_without_a_control_event_counts_as_infinite():
 
 
 def test_the_risk_ratio_of_a_zero_control_risk():
-    """Owner ruling 86: a resample with a treated event and no control event has the risk ratio +inf (it counts); one
+    """Owner ruling 2026-11-27, Part Deux's 86: a resample with a treated event and no control event has the risk ratio
+    +inf (it counts); one
     with no event in either arm (0/0) has no ratio, NaN, and stays out of the percentiles; no treated event gives 0."""
     assert S._risk_ratio(0.3, 0.1) == pytest.approx(3.0)
     assert S._risk_ratio(0.3, 0.0) == np.inf
@@ -250,7 +260,8 @@ def test_the_risk_ratio_of_a_zero_control_risk():
 
 
 def test_the_bootstrap_calls_the_risk_ratio_rule():
-    """Owner ruling 86 at the call site: on a 1 + 1 event sample with 20 resamples (seed 36) a 0/0 resample stays out;
+    """Owner ruling 2026-11-27, Part Deux's 86 at the call site: on a 1 + 1 event sample with 20 resamples (seed 36) a
+    0/0 resample stays out;
     counted as +inf it would move the lower limit from 0.2150 to 0.2723."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(200, 1))
@@ -263,7 +274,8 @@ def test_the_bootstrap_calls_the_risk_ratio_rule():
 
 
 def _one_treated_event(n: int = 200):
-    """A sample with one treated event (owner ruling 88): with few resamples every resample can lack it."""
+    """A sample with one treated event (owner ruling 2026-11-28, Part Deux's 88): with few resamples every resample can
+    lack it."""
     rng = np.random.default_rng(0)
     X = rng.normal(size=(n, 1))
     Z = (rng.uniform(size=n) < 0.5).astype(int)
@@ -274,7 +286,8 @@ def _one_treated_event(n: int = 200):
 
 
 def test_a_risk_ratio_limit_of_zero_has_an_infinite_e_value():
-    """Owner ruling 88: with one treated event and 5 resamples (seed 19) every resample lacks it, so rr_ci is (0, 0);
+    """Owner ruling 2026-11-28, Part Deux's 88: with one treated event and 5 resamples (seed 19) every resample lacks
+    it, so rr_ci is (0, 0);
     the E-value of a risk ratio 0 is +inf (RR and 1/RR alike), not a ZeroDivisionError."""
     assert S._ev(0.0) == np.inf
     Z, X, Y = _one_treated_event()
@@ -283,7 +296,8 @@ def test_a_risk_ratio_limit_of_zero_has_an_infinite_e_value():
 
 
 def test_the_bootstrap_quantile_keeps_infinity_as_a_value():
-    """Owner ruling 86: numpy's linear interpolation gives NaN between two infinite order statistics (inf - inf); the
+    """Owner ruling 2026-11-27, Part Deux's 86: numpy's linear interpolation gives NaN between two infinite order
+    statistics (inf - inf); the
     helper gives +inf there, the lower value at an exact index, and numpy's own value where nothing is infinite."""
     inf, nan = np.inf, np.nan
     assert S._boot_quantile(np.array([1.0, inf, inf]), 0.5) == inf
@@ -320,7 +334,8 @@ def test_evalue_worked_examples():
     assert S._ev(1.0) == pytest.approx(1.0, abs=1e-12)
     assert S._ev(0.5) == S._ev(2.0)
     assert S._ev_ci_limit((0.8, 1.3)) == 1.0
-    # owner ruling 89: the limit nearest 1 -- the upper one for a CI below 1 (protective), the lower one above 1
+    # owner ruling 2026-11-28, Part Deux's 89: the limit nearest 1 -- the upper one for a CI below 1 (protective), the
+    # lower one above 1
     assert S._ev_ci_limit((0.4, 0.7)) == S._ev(0.7)
     assert S._ev_ci_limit((1.5, 3.0)) == S._ev(1.5)
 
@@ -409,4 +424,5 @@ def test_purity_and_binary_fold():
     r = S.sensitivity_analysis(Z, X, Y, gammas=(0.0, 0.5), n_boot=20, seed=0)
     assert np.array_equal(Z, Z0) and np.array_equal(X, X0) and np.array_equal(Y, Y0)
     assert r.outcome_is_binary and r.e_value_point is not None and r.matched_rr is not None
-    assert r.e_value_note is None  # owner ruling 84: the note is set only when the E-value is not estimable
+    # owner ruling 2026-11-27, Part Deux's 84: the note is set only when the E-value is not estimable
+    assert r.e_value_note is None

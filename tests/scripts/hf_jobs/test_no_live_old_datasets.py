@@ -20,6 +20,8 @@ import subprocess
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = pathlib.Path(__file__).resolve().parents[3]
 RETIRED = ("xshot" + "17", "xshot" + "115")
 _NAME = re.compile(r"xshot(?:" + "17|115" + r")(?![0-9])")

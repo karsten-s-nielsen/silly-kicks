@@ -14,6 +14,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 # --- registered constants (all NEW; not shared with sibling probes) ---------------------------
 MIN_DOMAIN_FRAMES: int = 200
 SATURATING_MULTIPLE: float = 5.0
@@ -103,7 +105,7 @@ def paired_vector_controls(
     """
     from silly_kicks.id_compat import ids_match
 
-    is_ball = frame["is_ball"].astype("boolean").fillna(False).to_numpy(dtype=bool)
+    is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
     on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
     cand = np.flatnonzero(on_def & ~is_ball & (np.arange(len(frame)) != defender_pos))
     out: dict[str, pd.DataFrame] = {}

@@ -17,6 +17,7 @@ import pandas as pd
 import pytest
 from scipy.spatial import ConvexHull, QhullError
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import compute_defensive_line, compute_team_shape, resolve_defended_goals
 from tests.tracking._legacy_collective_oracle import (
@@ -84,13 +85,23 @@ def _hull_class(pts: np.ndarray) -> tuple[str, float]:
         return ("collinear", 0.0) if np.all(det == 0.0) else ("flat", 0.0)
 
 
+def _flags_as_read(frames: pd.DataFrame) -> pd.DataFrame:
+    """The flags as the library reads them (ADR-139, owner rulings 2026-12-04). The frozen oracle applies a bare ``~``,
+    which raised ``TypeError`` on the slim fixtures' ``object`` flags with None; fed the read flags, it keeps the
+    parity proof of the numbers for every flag dtype."""
+    return frames.assign(is_ball=_flag(frames["is_ball"]), is_goalkeeper=_flag(frames["is_goalkeeper"]))
+
+
 @pytest.mark.parametrize("rel", _FRAME_FIXTURES)
 @pytest.mark.parametrize(("n", "amn"), _DL_VARIANTS)
 def test_defensive_line_byte_identical_to_legacy(rel, n, amn):
     frames = _frames(rel)
     goal_map = resolve_defended_goals(frames)
     new, new_err = _outcome(compute_defensive_line, frames, goal_map=goal_map, n=n, adaptive_max_n=amn)
-    old, old_err = _outcome(legacy_compute_defensive_line, frames, goal_map=goal_map, n=n, adaptive_max_n=amn)
+    old, old_err = _outcome(
+        legacy_compute_defensive_line, _flags_as_read(frames), goal_map=goal_map, n=n, adaptive_max_n=amn
+    )
+    assert new_err is None  # an object flag with None no longer raises (it raised TypeError before ADR-139)
     assert new_err == old_err
     if old is not None:
         assert new is not None  # parity: same (result, err) shape, so new is not None when old is not

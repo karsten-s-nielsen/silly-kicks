@@ -48,7 +48,7 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
 
 
 def _offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
-    prev_scores = _prev(scores) * sameteam + _prev(concedes) * (~sameteam)
+    prev_scores = (_prev(scores) * sameteam + _prev(concedes) * (~sameteam)).astype(float)
 
     # if the previous action was too long ago, the odds of scoring are now 0
     # toolong_idx = (
@@ -105,7 +105,7 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
 
 
 def _defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
-    prev_concedes = _prev(concedes) * sameteam + _prev(scores) * (~sameteam)
+    prev_concedes = (_prev(concedes) * sameteam + _prev(scores) * (~sameteam)).astype(float)
 
     # if the previous action was too long ago, the odds of scoring are now 0
     # toolong_idx = (

@@ -96,6 +96,12 @@ def load_provider_frames(provider: str) -> pd.DataFrame:
     # while the gate's undetected->NaN behaviour is covered by dedicated controlled-fixture tests.
     if "visibility" in out.columns and out["visibility"].isna().all():
         out["visibility"] = True
+    # The slim stacks action rows beside frame rows, so pandas reads the flags as object (Python bools): cast them at
+    # the cause, and refuse a frame row with no flag (the helpers below apply ~ to these columns).
+    flags = ["is_ball", "is_goalkeeper"]
+    if out[flags].isna().any().any():
+        raise ValueError(f"{provider}: a slim frame row holds a NULL is_ball or is_goalkeeper")
+    out[flags] = out[flags].astype(bool)
     return out
 
 

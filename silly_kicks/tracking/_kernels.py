@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys, ids_differ, ids_equal
 from silly_kicks.spadl.schema import is_time_unmeasured
 
@@ -761,7 +762,7 @@ def _actor_pre_window_one_game(
 
     # Cast is_ball to bool explicitly: slim-parquet providers store it as object
     # dtype where Python `~` yields -1 / -2 ints rather than logical negation.
-    sliced = sliced[~sliced["is_ball"].astype(bool)].copy()
+    sliced = sliced[~_flag(sliced["is_ball"])].copy()
     actor_id_per_action = actions[["action_id", "player_id"]].rename(columns={"player_id": "actor_player_id"})
     sliced = sliced.merge(actor_id_per_action, on="action_id", how="left")
     sliced = sliced[ids_equal(sliced["player_id"], sliced["actor_player_id"]).to_numpy()].copy()

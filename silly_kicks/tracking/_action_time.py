@@ -21,6 +21,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import _id_keys, canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._skillcorner_inference import restart_subtype
@@ -163,7 +164,7 @@ def _detected(ball: pd.DataFrame) -> np.ndarray:
     if "visibility" not in ball.columns or ball["visibility"].isna().all():
         return np.zeros(len(ball), dtype=bool) if provider is not None else np.ones(len(ball), dtype=bool)
     if provider is None:
-        return ball["visibility"].astype("boolean").fillna(False).to_numpy(dtype=bool)
+        return _flag(ball["visibility"]).to_numpy()
     return detected_mask(ball["visibility"], provider=provider)
 
 
@@ -238,7 +239,7 @@ def _ball_by_period(
     """The detected ball frames of each (game, period), sorted by time, built once (no per-row filter)."""
     if len(frames) == 0 or "is_ball" not in frames.columns:
         return {}
-    ball = frames[frames["is_ball"].fillna(False).to_numpy(dtype=bool)]
+    ball = frames[_flag(frames["is_ball"]).to_numpy()]
     # keyed by the canonical game id: one game id spelled two ways is one game (ADR-019)
     ball = ball.assign(_game_key=canonical_id_series(ball["game_id"].reset_index(drop=True)).to_numpy())
     out = {}

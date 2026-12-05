@@ -152,6 +152,18 @@ Scope: every public `add_*` enrichment helper in `silly_kicks.spadl.utils`,
 `silly_kicks.atomic.spadl.utils`, and any future post-conversion enrichment
 module.
 
+## Amendment (4.152.0, PR-S218) — one rule for a missing id; a row with no period stays
+
+- **One rule for a missing id.** A missing game id matches no game, not even another missing one. Where a function
+  numbers or counts per game, the missing-game rows form one extra group, so no count reads NaN and nothing raises;
+  inside that group each row starts its own possession. The same holds for a missing team in the VAEP formula's
+  same-team test (NaN) and in the atomic adapters (never the same team).
+- **A missing `action_id` or a missing time moves no row** in `convert_to_atomic`: the row takes its place by the other.
+- **A row with no `period_id` stays** (owner ruling 2026-12-04, "keep the row"): `convert_to_atomic` keeps it in its
+  place, and it pairs with nothing. `period_id` stays `int64` for every input that has all its periods, and is `Int64`
+  only for an input with a missing period. The shared chronology check leaves out a row with no period, as it leaves
+  out a row with no time.
+
 ## Related
 
 - **Spec:** `docs/superpowers/specs/2026-04-30-nan-safety-enrichment-helpers-design.md`

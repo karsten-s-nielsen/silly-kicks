@@ -23,6 +23,7 @@ import numpy.typing as npt
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl.schema import is_order_only, is_time_unmeasured
 
@@ -142,9 +143,9 @@ def _packing_setup(
     # tests; y is used solely for the direction angle of the ACTION, which lives in
     # attack-positive action coords already) -- structural mirrors both because SGM/SDI
     # consume 2-D defender positions (review minor 13).
-    players = frame[~frame["is_ball"].astype(bool)]
+    players = frame[~_flag(frame["is_ball"])]
     opp_all = players[~ids_match(players["team_id"], attacking_team_id).to_numpy()]
-    opp = opp_all if params.include_gk else opp_all[~opp_all["is_goalkeeper"].astype(bool).to_numpy()]
+    opp = opp_all if params.include_gk else opp_all[~_flag(opp_all["is_goalkeeper"]).to_numpy()]
     dx_ = opp["x"].to_numpy(dtype="float64")
     dx_ = dx_[np.isfinite(dx_)]
     if dx_.size == 0:

@@ -383,8 +383,8 @@ def add_possessions(
     pids_full = pd.array([pd.NA] * n, dtype="Int64")
     pids_full[non_card_idx] = non_card_with_pids["possession_id"].to_numpy()
     pids_series = pd.Series(pids_full, index=sorted_actions.index)
-    pids_series = pids_series.groupby(sorted_actions["game_id"], sort=False).ffill()
-    pids_series = pids_series.groupby(sorted_actions["game_id"], sort=False).bfill()
+    pids_series = pids_series.groupby(sorted_actions["game_id"], sort=False, dropna=False).ffill()
+    pids_series = pids_series.groupby(sorted_actions["game_id"], sort=False, dropna=False).bfill()
     pids_series = pids_series.fillna(0).astype(np.int64)
 
     sorted_actions["possession_id"] = pids_series.to_numpy()
@@ -499,7 +499,7 @@ def _compute_possessions(
 
     sorted_actions["_new_possession"] = new_possession_mask.astype(np.int64)
     sorted_actions["possession_id"] = (
-        sorted_actions.groupby("game_id", sort=False)["_new_possession"].cumsum() - 1
+        sorted_actions.groupby("game_id", sort=False, dropna=False)["_new_possession"].cumsum() - 1
     ).astype(np.int64)
     sorted_actions = sorted_actions.drop(columns=["_new_possession"])
     return sorted_actions

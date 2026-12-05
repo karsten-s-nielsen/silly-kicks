@@ -29,6 +29,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
@@ -331,10 +332,10 @@ def _frame_domain_state(grp, goal_map, gid, per, advance_m, cfg):
     if in_poss.empty:
         return None, None, False
     poss_team = in_poss.iloc[0]
-    ball = grp[grp["is_ball"]]
+    ball = grp[_flag(grp["is_ball"])]
     if "ball_state" in grp.columns and len(ball) and str(ball["ball_state"].iloc[0]) == "dead":
         return poss_team, None, False
-    non_ball = grp[~grp["is_ball"].astype(bool)]
+    non_ball = grp[~_flag(grp["is_ball"])]
     defending = [d for d in non_ball["team_id"].dropna().unique() if not same_id(d, poss_team)]
     if not defending:
         return poss_team, None, False
@@ -352,7 +353,7 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
     grp, gid, per, team, goal_x = sp["grp"], sp["gid"], sp["per"], sp["team"], sp["goal_x"]
     carrier_s = grp["ball_carrier_player_id"].dropna()
     carrier_pid = carrier_s.iloc[0] if not carrier_s.empty else None
-    non_ball = grp[~grp["is_ball"].astype(bool)]
+    non_ball = grp[~_flag(grp["is_ball"])]
     defending = [d for d in non_ball["team_id"].dropna().unique() if not same_id(d, team)]
     sd = np.nan
     if score_fn is not None:

@@ -25,6 +25,7 @@ from enum import IntEnum
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.tracking._das_taxonomy import DAS_SOURCE_UNSCOREABLE_FRAME, DasUnscoreableError
 from silly_kicks.tracking._gk_resolve import GoalMap, resolve_defended_goals
@@ -129,7 +130,7 @@ def pack_frames(
 
     carrier_col = player_in_possession_col if (player_in_possession_col in frames.columns) else None
 
-    is_ball_all = frames["is_ball"].astype(bool).to_numpy()
+    is_ball_all = _flag(frames["is_ball"]).to_numpy()
     players = frames.loc[~is_ball_all]
 
     # Fail-loud structural checks (spec 6.7). ---------------------------------------------------------
@@ -278,14 +279,14 @@ def pack_paired(
             raise ValueError(f"paired legs must both carry column {col!r}.")
         av = _canon_list(a[col]) if col not in ("x", "y", "vx", "vy") else None
         if col in ("is_ball",):
-            if not np.array_equal(a[col].astype(bool).to_numpy(), c[col].astype(bool).to_numpy()):
+            if not np.array_equal(_flag(a[col]).to_numpy(), _flag(c[col]).to_numpy()):
                 raise ValueError("paired legs disagree on is_ball row-for-row.")
             continue
         cv = _canon_list(c[col])
         if av != cv:
             raise ValueError(f"paired legs disagree on {col!r} row-for-row (only kinematics may differ).")
 
-    is_ball = a["is_ball"].astype(bool).to_numpy()
+    is_ball = _flag(a["is_ball"]).to_numpy()
     for col in ("x", "y", "vx", "vy"):
         ba = np.asarray(a.loc[is_ball, col], dtype=np.float64)
         bc = np.asarray(c.loc[is_ball, col], dtype=np.float64)

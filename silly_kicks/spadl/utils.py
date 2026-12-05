@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import _id_keys, _raw_ids
+from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 from silly_kicks.spadl.schema import is_order_only
@@ -200,12 +200,12 @@ def add_gk_role(
             f"add_gk_role: distribution_lookback_actions must be >= 1, got {distribution_lookback_actions}"
         )
 
-    sorted_actions = _sort_actions_chronological_or_action_id(actions)
+    sorted_actions, own_spelling = _canonical_game_sort(actions)  # ADR-019: a game spelled two ways is one game
 
     n = len(sorted_actions)
     if n == 0:
         sorted_actions["gk_role"] = pd.Categorical([], categories=list(_GK_ROLE_CATEGORIES))
-        return sorted_actions
+        return own_spelling(sorted_actions)
 
     type_id = sorted_actions["type_id"].to_numpy()
     start_x = sorted_actions["start_x"].to_numpy(dtype=np.float64)
@@ -248,17 +248,21 @@ def add_gk_role(
         cur_is_known_gk = ids_isin(cur_player_arr, goalkeeper_ids).to_numpy()
         cur_player_na = pd.isna(cur_player_arr)
 
+    # The shifted reads below shift a numpy integer id on its nullable twin: a numpy shift casts to float64, which
+    # merges ids above 2**53.
+    player_n, game_n, team_n = (_nullable_int_ids(s) for s in (player_id, game_id, team_id))
+
     for k in range(1, distribution_lookback_actions + 1):
         shifted_keeper = is_keeper_series.shift(k, fill_value=False).to_numpy(dtype=bool)
-        shifted_player = _raw_ids(player_id.shift(k))
-        shifted_game = _raw_ids(game_id.shift(k))
+        shifted_player = _raw_ids(player_n.shift(k))
+        shifted_game = _raw_ids(game_n.shift(k))
         same_player = cur_player_arr == shifted_player
         same_game = cur_game_arr == shifted_game
 
         match = same_player
 
         if goalkeeper_ids is not None:
-            shifted_team = _raw_ids(team_id.shift(k))
+            shifted_team = _raw_ids(team_n.shift(k))
             same_team = cur_team_arr == shifted_team
 
             match = match | (cur_is_known_gk & same_team)
@@ -283,7 +287,7 @@ def add_gk_role(
     role[is_distribution] = "distribution"
 
     sorted_actions["gk_role"] = pd.Categorical(role, categories=list(_GK_ROLE_CATEGORIES))
-    return sorted_actions
+    return own_spelling(sorted_actions)
 
 
 _ADD_GK_DISTRIBUTION_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
@@ -467,7 +471,7 @@ def _add_gk_distribution_metrics(
     # add_gk_role's internal ordering, so the require_gk_role path is value/order-identical; the
     # gk_role-present path now returns a sorted copy (it previously assigned the four columns straight
     # onto the caller's frame -- the motivating in-place-mutation defect).
-    out = _sort_actions_chronological_or_action_id(actions)
+    out, own_spelling = _canonical_game_sort(actions)  # ADR-019: a game spelled two ways is one game
     if "gk_role" not in out.columns:
         if require_gk_role:
             out = add_role(out)
@@ -480,7 +484,7 @@ def _add_gk_distribution_metrics(
         out["gk_pass_length_class"] = pd.Categorical([], categories=list(_GK_PASS_LENGTH_CATEGORIES))
         out["is_launch"] = pd.Series([], dtype=bool)
         out["gk_xt_delta"] = pd.Series([], dtype=np.float64)
-        return out
+        return own_spelling(out)
 
     # Identify distribution rows.
     is_distribution = (out["gk_role"] == "distribution").to_numpy()
@@ -525,7 +529,7 @@ def _add_gk_distribution_metrics(
     out["gk_pass_length_class"] = pd.Categorical(length_class, categories=list(_GK_PASS_LENGTH_CATEGORIES))
     out["is_launch"] = is_launch
     out["gk_xt_delta"] = xt_delta
-    return out
+    return own_spelling(out)
 
 
 _ADD_PRE_SHOT_GK_CONTEXT_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
@@ -1253,7 +1257,7 @@ def add_possessions(
     # game is possession_id=0 (game_change is True there → cumsum starts at 1 → -1 = 0).
     sorted_actions["_new_possession"] = new_possession_mask.astype(np.int64)
     sorted_actions["possession_id"] = (
-        sorted_actions.groupby("game_id", sort=False)["_new_possession"].cumsum() - 1
+        sorted_actions.groupby("game_id", sort=False, dropna=False)["_new_possession"].cumsum() - 1
     ).astype(np.int64)
     sorted_actions = sorted_actions.drop(columns=["_new_possession"])
 
@@ -1378,6 +1382,8 @@ def _resolve_next_touch_positions(actions: pd.DataFrame) -> pd.Series:
     a = actions.reset_index(drop=True)
     if len(a) == 0:
         return pd.Series(pd.NA, index=a.index, dtype="Int64")
+
+    a = a.assign(game_id=_id_keys(a["game_id"]))  # ADR-019: a game spelled two ways is one game for the sort and groups
 
     # Chronological order for the positional next-touch .shift (spec §3d): key on time_seconds when
     # present with action_id as tiebreak (a mart may carry non-chronological action_id), NOT
@@ -1753,6 +1759,42 @@ def _chronological_order(actions: pd.DataFrame) -> np.ndarray:
     return actions[cols].reset_index(drop=True).sort_values(cols, kind="mergesort").index.to_numpy()
 
 
+def _chronological_rows(actions: pd.DataFrame) -> pd.DataFrame:
+    """``actions`` sorted by :func:`_chronological_order` (game, period, time, action_id; stable), the game on its
+    ADR-019 key (``id_compat._id_keys``), so a game spelled two ways sorts as one game. The rows keep their own
+    spellings; the index is reset. A missing id does not move a row (ADR-003): a row with no action_id takes its place
+    in time, and a row with no time or no period its place in action_id order (the sort reads the time, and the period,
+    of the row before it there, or of the row after it when no row before it has one).
+    A caller that needs the action_id order checks it first (``_assert_chronological_action_id``)."""
+    sort_cols = [c for c in ("game_id", "period_id", "time_seconds", "action_id") if c in actions.columns]
+    keyed = actions[sort_cols].reset_index(drop=True)  # the sort keys only: no copy of the rows
+    keyed["game_id"] = _id_keys(keyed["game_id"])
+    if "period_id" in keyed.columns and "action_id" in keyed.columns and keyed["period_id"].isna().any():
+        # a row with no period takes the period and time of the last row before it (action_id order) that has one,
+        # or of the first row after it when no row before it has one
+        no_period = keyed["period_id"].isna().to_numpy()
+        by_id = keyed.sort_values(["game_id", "action_id"], kind="mergesort")
+        keys = by_id["game_id"]
+        fill_cols = ["period_id"] + (["time_seconds"] if "time_seconds" in keyed.columns else [])
+        known = by_id[fill_cols].where(by_id["period_id"].notna(), np.nan)
+        grouped = known.groupby(keys, sort=False, dropna=False)
+        filled = grouped.ffill().fillna(grouped.bfill()).reindex(keyed.index)
+        for col in fill_cols:
+            keyed.loc[no_period, col] = filled.loc[no_period, col].to_numpy()
+    # a time column with no value at all has nothing to fill from, so it is not filled
+    has_time = "time_seconds" in keyed.columns and keyed["time_seconds"].notna().any()
+    if has_time and "action_id" in keyed.columns and keyed["time_seconds"].isna().any():
+        # infer_objects: an object time column with a value fills with no pandas-2 downcasting FutureWarning
+        keyed["time_seconds"] = keyed["time_seconds"].infer_objects()
+        by_id = keyed.sort_values(["game_id", "period_id", "action_id"], kind="mergesort")
+        times = by_id.groupby(["game_id", "period_id"], sort=False, dropna=False)["time_seconds"]
+        keyed["time_seconds"] = keyed["time_seconds"].fillna(times.ffill().fillna(times.bfill()))
+    order = _chronological_order(keyed)
+    if (order == np.arange(len(order))).all():  # already in order: no gather
+        return actions.reset_index(drop=True)
+    return actions.iloc[order].reset_index(drop=True)
+
+
 def _assert_chronological_action_id(actions: pd.DataFrame) -> None:
     """Assert ``action_id`` order is chronological within each ``(game_id, period_id)``.
 
@@ -1764,15 +1806,18 @@ def _assert_chronological_action_id(actions: pd.DataFrame) -> None:
     corruption (``add_restart_coordinates`` / VAEP labels / ``secured_reception`` all assume it),
     so failing fast at the converter boundary is correct.
 
-    NaN ``time_seconds`` rows cannot be ordered and are excluded (not violations). Empty frames,
-    and frames lacking any of ``{game_id, period_id, action_id, time_seconds}``, are out of scope
-    and pass (a non-action schema is not a converter output).
+    A row with a NaN ``time_seconds``, or with no ``period_id`` (its time is relative to a period it
+    does not name), cannot be ordered and is excluded (not a violation): ``convert_to_atomic`` keeps a
+    period-less row in its place (ADR-003). Empty frames, and frames lacking any of
+    ``{game_id, period_id, action_id, time_seconds}``, are out of scope and pass (a non-action
+    schema is not a converter output).
     """
     required = ("game_id", "period_id", "action_id", "time_seconds")
     if len(actions) == 0 or any(c not in actions.columns for c in required):
         return
     ts = actions["time_seconds"].to_numpy(dtype="float64")
-    finite = np.isfinite(ts)
+    # a row with no time, or no period (its time is relative to a period it does not name), cannot be ordered
+    finite = np.isfinite(ts) & actions["period_id"].notna().to_numpy()
     if not finite.any():
         return
     sub = actions.loc[finite, list(required)].sort_values(["game_id", "period_id", "action_id"], kind="mergesort")

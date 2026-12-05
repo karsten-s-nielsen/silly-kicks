@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 # NOTE: Metrica does NOT import the SkillCorner nominal clock constant. Metrica sample
 # games use MIXED raw clocks (some continuous, some period-relative --- verified on real
 # bronze 2026-06-18), so the clock is rebased per-(period) min (see convert_to_frames).
@@ -207,7 +209,7 @@ def convert_to_frames(
     # "derived". (SkillCorner, by contrast, passes its authoritative per-player roster flag.)
     df, derived_picks = derive_goalkeepers(df)
     df["is_goalkeeper_source"] = None
-    df.loc[~df["is_ball"], "is_goalkeeper_source"] = "derived"
+    df.loc[~_flag(df["is_ball"]), "is_goalkeeper_source"] = "derived"
     n_derived = len(derived_picks)
     # Observability cross-check (lakehouse "never silently substitute"): the flat list's total
     # count should match the derived GK count across teams; disagreement is surfaced, not hidden.

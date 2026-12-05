@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 from scipy.spatial import Delaunay, QhullError
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking._geometry import FIELD_LENGTH, to_goal_relative_x_array, to_goal_relative_y_array
@@ -1066,8 +1067,8 @@ def _outfield_selection(frames: pd.DataFrame) -> pd.DataFrame:
     """The rows a shape graph is built from: not the ball, not a goalkeeper, ``x`` and ``y`` not NaN, in frame-row
     order."""
     keep = (
-        ~frames["is_ball"].astype(bool).to_numpy()
-        & ~frames["is_goalkeeper"].astype(bool).to_numpy()
+        ~_flag(frames["is_ball"]).to_numpy()
+        & ~_flag(frames["is_goalkeeper"]).to_numpy()
         & frames["x"].notna().to_numpy()
         & frames["y"].notna().to_numpy()
     )

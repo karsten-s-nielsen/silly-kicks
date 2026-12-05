@@ -15,6 +15,8 @@ from typing import Protocol, runtime_checkable
 
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 # Public seams only (compute_threat_pc computes the surface DIRECTLY, never via PitchControlCache;
 # id_compat is the repo-wide dtype-safe id seam, ADR-019).
 from silly_kicks.id_compat import canonical_id, ids_match
@@ -102,8 +104,8 @@ def _nearest_to_ball_player_id(frame: pd.DataFrame):
     """The non-ball player nearest the ball (the presumed carrier), or None."""
     if frame is None or "is_ball" not in frame.columns:
         return None
-    ball = frame[frame["is_ball"].astype(bool)]
-    players = frame[~frame["is_ball"].astype(bool)].dropna(subset=["x", "y"])
+    ball = frame[_flag(frame["is_ball"])]
+    players = frame[~_flag(frame["is_ball"])].dropna(subset=["x", "y"])
     if len(ball) == 0 or len(players) == 0:
         return None
     bx = float(ball.iloc[0]["x"])
@@ -234,7 +236,7 @@ def _non_ball_player_ids(frame, *, agents: Collection | None) -> list:
     """
     if frame is None or not hasattr(frame, "columns") or "player_id" not in frame.columns:
         return []
-    players = frame[~frame["is_ball"].astype(bool)] if "is_ball" in frame.columns else frame
+    players = frame[~_flag(frame["is_ball"])] if "is_ball" in frame.columns else frame
     ids = list(players["player_id"].dropna())
     if agents is not None:
         wanted = {canonical_id(a) for a in agents}

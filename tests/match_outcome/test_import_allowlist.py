@@ -11,8 +11,12 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 import silly_kicks
 import silly_kicks.match_outcome  # must import cleanly
+
+pytestmark = pytest.mark.repo_guard
 
 ROOT = pathlib.Path(silly_kicks.__file__).resolve().parent
 PKG = ROOT / "match_outcome"

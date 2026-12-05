@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 # Same-provider single-source: spadl.skillcorner (the SkillCorner EVENTS converter) owns the
 # nominal period offsets; SK tracking imports the SAME constant so frames match events (kills
 # duplicated-truth #3). SK P2 raw clock starts exactly at the nominal 2700 (verified). NB: this
@@ -94,7 +96,7 @@ def _count_gross_off_pitch(x: pd.Series, y: pd.Series, is_ball: pd.Series) -> in
     standalone ``_TOL_BALL`` (no existing guard)."""
     px = x.to_numpy(float)
     py = y.to_numpy(float)
-    ball = is_ball.to_numpy(bool)
+    ball = _flag(is_ball).to_numpy()
     px_lo, px_hi = _SPADL_X_MIN + _S1_PLAYER_MARGIN, _SPADL_X_MAX - _S1_PLAYER_MARGIN
     py_lo, py_hi = _SPADL_Y_MIN + _S1_PLAYER_MARGIN, _SPADL_Y_MAX - _S1_PLAYER_MARGIN
     x_lo = np.where(ball, -_TOL_BALL, px_lo)
@@ -137,7 +139,7 @@ def geometry_rate_gate(frames: pd.DataFrame) -> GeometryGateReport:
     """
     x = frames["x"].to_numpy(float)
     y = frames["y"].to_numpy(float)
-    is_ball = frames["is_ball"].to_numpy(bool)
+    is_ball = _flag(frames["is_ball"]).to_numpy()
     exc = np.maximum(
         np.maximum(np.maximum(-x, x - 105.0), 0.0),
         np.maximum(np.maximum(-y, y - 68.0), 0.0),
@@ -329,9 +331,9 @@ def convert_to_frames(
     # batch a transiently goal-parked outfielder gets flagged, and across the lakehouse's per-batch
     # builds the union reached ~15 "keepers"/team. Trusting the batch-invariant roster makes SkillCorner
     # batching-immune (and matches gradientsports.py / sportec.py, which already roster-trust).
-    players = df[~df["is_ball"].astype(bool)]
+    players = df[~_flag(df["is_ball"])]
     native_gk = {
-        (str(g), str(t)): set(grp.loc[grp["is_goalkeeper"].astype(bool), "player_id"].dropna().astype(str))
+        (str(g), str(t)): set(grp.loc[_flag(grp["is_goalkeeper"]), "player_id"].dropna().astype(str))
         for (g, t), grp in players.groupby(["game_id", "team_id"], sort=False)
     }
     absent = [(g, t) for (g, t), gks in native_gk.items() if not gks]
@@ -343,16 +345,16 @@ def convert_to_frames(
     n_derived = len(derived_picks)
     df["is_goalkeeper_source"] = None
     for g, t in native_gk:
-        m = (df["game_id"].astype(str) == g) & (df["team_id"].astype(str) == t) & ~df["is_ball"].astype(bool)
+        m = (df["game_id"].astype(str) == g) & (df["team_id"].astype(str) == t) & ~_flag(df["is_ball"])
         df.loc[m, "is_goalkeeper_source"] = "derived" if (g, t) in derived_picks else "native"
 
     # S2 guard (CR 2026-06-30): a resolved per-(game, team) GK count outside [1, 2] is implausible
     # (squad-wide contamination, or a missing roster). Warn + count; never fires once the 1/team roster
     # is trusted, but guards the derive-fallback path + any future provider/path that derives.
-    resolved = df[~df["is_ball"].astype(bool)]
+    resolved = df[~_flag(df["is_ball"])]
     gk_count: dict[tuple[str, str], int] = {
         (str(g), str(t)): int(grp["player_id"].nunique())
-        for (g, t), grp in resolved[resolved["is_goalkeeper"].astype(bool)].groupby(["game_id", "team_id"], sort=False)
+        for (g, t), grp in resolved[_flag(resolved["is_goalkeeper"])].groupby(["game_id", "team_id"], sort=False)
     }
     over = {f"{g}/{t}": n for (g, t), n in gk_count.items() if n > 2}
     zero = [f"{g}/{t}" for g, t in native_gk if (g, t) not in gk_count]

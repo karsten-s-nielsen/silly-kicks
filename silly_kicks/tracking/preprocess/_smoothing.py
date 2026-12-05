@@ -21,7 +21,7 @@ import pandas as pd
 
 from .. import schema as _schema
 from ._config_dataclass import PreprocessConfig
-from ._densify import bridge_small, densify_group, segments, sorted_group_slices
+from ._densify import bridge_small, densify_group, entity_order, segments, sorted_group_slices
 
 # game_id in the key so a two-game frame never smooths one entity's series across the game boundary (review A-31;
 # the defect fixed in resample_frames this cycle). Single-game frames are byte-identical (game_id is constant).
@@ -201,11 +201,16 @@ def smooth_frames(
             return out
 
     sort_cols = ["game_id", "period_id", "is_ball", "player_id", "frame_id"]  # game_id first (A-31)
-    sorted_frames = frames.sort_values(sort_cols, kind="mergesort").reset_index()
+    ordered, ball = entity_order(frames, sort_cols)  # is_ball read through the flag seam (ADR-139)
+    sorted_frames = ordered.reset_index()
     original_index = sorted_frames["index"].to_numpy()
     sorted_frames = sorted_frames.drop(columns="index")
 
-    hz = float(sorted_frames["frame_rate"].dropna().iloc[0]) if "frame_rate" in sorted_frames.columns else 25.0
+    # an empty frame has no rate to read: it runs through and returns empty, with this function's columns
+    has_rate = "frame_rate" in sorted_frames.columns and len(sorted_frames) > 0
+    if has_rate and sorted_frames["frame_rate"].isna().all():  # no rate to read: refused (owner ruling 2026-12-04)
+        raise ValueError("smooth_frames: frame_rate is all missing; set it, or drop the column for 25.0 Hz")
+    hz = float(sorted_frames["frame_rate"].dropna().iloc[0]) if has_rate else 25.0
     # SG requires odd window_length >= poly_order + 2.
     # `int(round(x)) | 1` forces odd, but `max(odd, even)` can still yield even
     # when poly_order + 2 (the lower bound) is even -- re-odd-ify after the max.
@@ -224,7 +229,7 @@ def smooth_frames(
     # spans a big gap. Contiguous single-detection-run groups are byte-identical to the old row path.
     # W7.3 (spec 2026-11-08 tracking-batch): the frames are sorted on the group keys, so each group is one
     # contiguous slice -- no groupby, no per-group index list (a NA key is its own group, as groupby(dropna=False)).
-    groups = list(sorted_group_slices(sorted_frames, _GROUP_KEYS))
+    groups = list(sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball))
     fid_all = sorted_frames["frame_id"].to_numpy()
     x_all = sorted_frames["x"].to_numpy(dtype=float)
     y_all = sorted_frames["y"].to_numpy(dtype=float)

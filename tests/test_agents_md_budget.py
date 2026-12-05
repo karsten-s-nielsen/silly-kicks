@@ -21,6 +21,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _PIN = "77286f4"
 _INV = Path("tests/fixtures/agents_md_invariant_inventory.json")
 _OLD_SNAPSHOT = Path("tests/fixtures/claude_md_at_77286f4.md")

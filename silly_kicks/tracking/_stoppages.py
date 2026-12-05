@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
@@ -231,7 +232,7 @@ def with_stoppage_state(
         raise ValueError("with_stoppage_state takes the frames of ONE match with that match's spans")
     keys = ["game_id", "period_id", "frame_id"]
     uniq = out[[*keys, "time_seconds"]].drop_duplicates(keys).sort_values(keys, kind="mergesort")
-    ball = out[out["is_ball"].astype(bool)].drop_duplicates(keys)[[*keys, "x", "y"]]
+    ball = out[_flag(out["is_ball"])].drop_duplicates(keys)[[*keys, "x", "y"]]
     uniq = uniq.merge(ball, on=keys, how="left")
     code = np.full(len(uniq), _LIVE, dtype=np.int8)
     src = np.zeros(len(uniq), dtype=np.int8)  # index into STOPPAGE_SOURCES

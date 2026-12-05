@@ -18,6 +18,7 @@ from typing import Literal, overload
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spc
@@ -327,8 +328,8 @@ def _features_of_masked_frame(
     time and period given apart: a frame whose every object is undetected (``f`` empty) is a frame of absent objects,
     never an error. `extract_xcross_features` and the training and serve paths (which mask once per match) call it."""
     _refuse_deferred_feature_set(feature_set)
-    is_ball = f["is_ball"].to_numpy(dtype=bool)
-    is_gk = f["is_goalkeeper"].to_numpy(dtype=bool)
+    is_ball = _flag(f["is_ball"]).to_numpy()
+    is_gk = _flag(f["is_goalkeeper"]).to_numpy()
     # CANONICAL id arrays (ADR-019): a nullable-Int64 id column (GradientSports) -> .to_numpy()
     # upcasts to float64, so a naive ``.astype(str)`` yields "366.0" and never matches the clean-int
     # carrier id "366" -> carrier_mask all-False -> every carrier-anchored feature (and the
@@ -578,7 +579,7 @@ def prepare_xcross_training_data(
             if (gid, pid, fid) not in keep_frames:
                 continue
         elif has_ball_state:
-            ball_row = grp[grp["is_ball"]]
+            ball_row = grp[_flag(grp["is_ball"])]
             # M3: judge ball_state on the ball row (row-level), not .all() over every player row
             if len(ball_row) and str(ball_row["ball_state"].iloc[0]) == "dead":
                 continue
@@ -590,14 +591,14 @@ def prepare_xcross_training_data(
         # frame whose team_id column carries pd.NA (e.g. the ball row, or an unresolved GS jersey)
         # does not (a) hit "t not in (poss_team, 'ball')" -> "boolean value of NA is ambiguous", or
         # (b) be mistaken for a defending team. Mirrors compute_xcross_attempt's dropna()+!= pattern.
-        non_ball = grp[~grp["is_ball"].astype(bool)]
+        non_ball = grp[~_flag(grp["is_ball"])]
         defending = [t for t in non_ball["team_id"].dropna().unique() if t != poss_team]
         if not defending:
             continue
         goal_x = goal_map.get(gid, pid, defending[0], allow_guess=True)
         if goal_x is None:
             continue
-        ball = grp[grp["is_ball"]]
+        ball = grp[_flag(grp["is_ball"])]
         bx = float(ball["x"].iloc[0]) if len(ball) else np.nan
         by = float(ball["y"].iloc[0]) if len(ball) else np.nan
         if wide_area_only and not _in_wide_area(bx, by, goal_x, advance_m):
@@ -1076,7 +1077,7 @@ def compute_xcross_attempt(
         tip = grp["team_in_possession"].iloc[0]
         if pd.isna(tip):
             continue
-        outfield = grp[~grp["is_ball"].astype(bool)]
+        outfield = grp[~_flag(grp["is_ball"])]
         teams = [t for t in outfield["team_id"].dropna().unique() if t != tip]
         if not teams:
             continue

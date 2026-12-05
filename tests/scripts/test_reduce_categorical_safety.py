@@ -16,6 +16,9 @@ import pathlib
 import sys
 
 import pandas as pd
+import pytest
+
+pytestmark = pytest.mark.repo_guard
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 if str(_SCRIPTS) not in sys.path:

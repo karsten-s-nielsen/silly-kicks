@@ -130,6 +130,8 @@ import warnings
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 PACKAGE_ROOT = REPO_ROOT / "silly_kicks"
 _ROOT_MODULE = "silly_kicks"
