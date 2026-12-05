@@ -16,6 +16,7 @@ import pandas as pd
 if TYPE_CHECKING:
     from silly_kicks._frame_index import RowGroups
 
+from silly_kicks._flags import _flag
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
 from silly_kicks.tracking._opponent_resolution import opponents_action_ltr, opponents_within
 
@@ -124,7 +125,7 @@ def _lane_blocker(
         return _empty()
     px = opp["_px"].to_numpy()
     py = opp["_py"].to_numpy()
-    non_gk = ~opp["is_goalkeeper"].astype(bool).to_numpy()
+    non_gk = ~_flag(opp["is_goalkeeper"]).to_numpy()
 
     gx, gy = _GOAL_XY
     lane = np.array([gx - origin_x, gy - origin_y], dtype="float64")

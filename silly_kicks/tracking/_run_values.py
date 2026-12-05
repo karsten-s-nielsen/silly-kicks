@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_equal, ids_match
 
@@ -262,13 +263,13 @@ def detect_off_ball_runs(
         # (identical rule to the TF-4 kernel: the frame nearest the action clock decides).
         dead_actions: set = set()
         if "ball_state" in game_frames.columns:
-            ball_in_window = sliced[sliced["is_ball"].astype(bool)]
+            ball_in_window = sliced[_flag(sliced["is_ball"])]
             if not ball_in_window.empty:
                 closest_idx = ball_in_window["time_offset_seconds"].abs().groupby(ball_in_window["action_id"]).idxmin()
                 closest = ball_in_window.loc[closest_idx]
                 dead_actions = set(closest.loc[closest["ball_state"] == "dead", "action_id"])
 
-        sliced = sliced[~sliced["is_ball"].astype(bool)].copy()
+        sliced = sliced[~_flag(sliced["is_ball"])].copy()
         actor = game_actions[["action_id", "player_id", "team_id"]].rename(
             columns={"player_id": "actor_player_id", "team_id": "action_team_id"}
         )

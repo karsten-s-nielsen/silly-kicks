@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.spadl import config as spadlconfig
@@ -152,7 +153,7 @@ def detect_line_breaking(
     # Outfield opponents grouped ONCE by (game, period, frame, team) (group_rows, ADR-068). The keys are canonical
     # (ADR-019; spec R2): an int game_id on one side and a str or float on the other is the same game -- never an
     # astype(str) re-key, which made a gamestate slot's float game_id 7.0 miss the frames' game 7.
-    outfield = frames[(~frames["is_ball"].astype(bool)).to_numpy() & (~frames["is_goalkeeper"].astype(bool)).to_numpy()]
+    outfield = frames[(~_flag(frames["is_ball"])).to_numpy() & (~_flag(frames["is_goalkeeper"])).to_numpy()]
     groups = group_rows(
         outfield[["game_id", "period_id", "frame_id", "team_id"]], ("game_id", "period_id", "frame_id", "team_id")
     )

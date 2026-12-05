@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys, canonical_id_series, ids_equal
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl.utils import _chronological_order
@@ -132,7 +133,7 @@ def select_rest_defense_samples(
 
     # --- ball x + ball_state from the linked frame ----------------------------------------------
     ball = (
-        frames.loc[frames["is_ball"], ["game_id", "period_id", "frame_id", "x", "ball_state"]]
+        frames.loc[_flag(frames["is_ball"]), ["game_id", "period_id", "frame_id", "x", "ball_state"]]
         .rename(columns={"x": "ball_x"})
         .drop_duplicates(subset=RD_FRAME_KEYS, keep="first")
     )

@@ -5,6 +5,67 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.152.0] — 2026-12-04 — one id seam for the converters and their enrichers; one reading of a flag column; the id gate reads every result (PR-S218)
+
+> **The behaviour notice:** for one-spelling ids in chronological row order, with no missing id, ids below 2**53 and
+> `bool` flag columns, no output changes (the id gate's 267 entries and 190 converter outputs compared, both pandas).
+> The inputs below change. A flag column with text that is no true word and no false word now raises a `ValueError`
+> that names the value.
+
+### Changed
+
+- **One id seam for the converters and their enrichers** (ADR-019 and ADR-003 amendments):
+  - `add_gk_role`, `add_gk_distribution_metrics` (standard, atomic): a game spelled two ways is one game (canonical-key
+    order, each row's spelling kept); numpy or nullable integer player ids above 2**53 stay apart.
+  - `add_possessions` (standard, atomic) and the functions that use it: a missing game no longer raises
+    `IntCastingNaNError`; each missing-game row is its own possession, and the present games are unchanged. Atomic: a
+    card row inside a missing game takes the possession before it.
+  - `add_possessions`, `add_pre_shot_gk_context` (standard, atomic): `Int64` / `UInt64` ids above 2**53 with a missing
+    id stay apart.
+  - atomic `add_packing`, `add_off_ball_run_values`: a `pd.NA` game runs (a missing game is never the same game), and
+    numpy integer team ids above 2**53 stay apart.
+  - the VAEP formula's same-team test (`value` and its halves, standard and atomic): on pandas 3 a string team column
+    with a missing team gives NaN at the two rows that read it, as on pandas 2 (it raised `TypeError`).
+  - `detect_input_convention`, `validate_input_convention`, `resolve_next_touch_receiver`: a game or team spelled two
+    ways is one.
+  - every standard converter (`_add_dribbles`): no dribble across two games in one period; a team or game spelled two
+    ways is one; numpy integer team ids above 2**53 stay apart.
+  - `convert_to_atomic`: duplicate index labels, a shuffled row order, numpy integer ids above 2**53, a missing
+    `action_id` and an id spelled two ways convert (the row placed by its time; one id); a row with no `period_id` stays
+    in its place and pairs with nothing, and `period_id` is `Int64` for that input only (owner ruling 2026-12-04, "keep
+    the row"); an `action_id` that runs against time raises across two spellings of one game too, as for one.
+- **One reading of a flag column** (ADR-139): every read of `is_ball`, `is_goalkeeper` and `visibility` goes through
+  `silly_kicks._flags._flag`. On the 161 id-gate entries that take a flag: an `object` column with None or NaN, a
+  nullable `boolean` column with NA, a float column with NaN, the text `"False"` / `"True"`, and a column that spells
+  each value two ways all give the bool-flag output, where they raised (17 to 135 entries) or gave a wrong value (up to
+  106 entries). `restdefense`'s `bool_flag` reads text by its word. `resample_frames`, `interpolate_frames`,
+  `smooth_frames` and `derive_velocities` key one ball for two spellings of the flag. `compute_corner_run_encoding`
+  reads `"False"` as false. `detected_mask` reads `"False"` as false. Text that is no true word and no false word is
+  refused by name (owner ruling 2026-12-04).
+- **An empty frame into `smooth_frames` or `derive_velocities`** returns an empty frame with the function's columns
+  (it raised `IndexError`), as `resample_frames` and `interpolate_frames` do. A non-empty frame whose `frame_rate` is
+  all missing is refused with a `ValueError` that names the function and the column (it raised `IndexError`; owner
+  ruling 2026-12-04); an absent column still reads 25.0 Hz.
+- **`scripts._sb_open_data`:** with no variable set after an earlier pin, the URLs are statsbombpy's own `master` URLs.
+  Three open-data scripts call the pin guard before their first read.
+- **CI installs statsbombpy at `uv.lock`'s version on every job that collects the tests** (owner rulings 2026-12-01 and
+  2026-12-04); `tests/test_ci_statsbombpy_wired.py` pins it.
+- **Tests:** the repository guards (46 files) carry a `repo_guard` marker, and `tests/test_repo_guard_marker_wired.py`
+  holds the set equal to its rule. The builder runs them once, by path, at the end of a build (owner ruling 2026-12-05;
+  `docs/context/ci.md`).
+- CI: `.test_durations` is regenerated from CI-measured, leg-aware captures (ADR-074; owner ruling 2026-12-05).
+
+### Added
+
+- `silly_kicks._flags._flag`, the flag seam; `tests/id_gate/test_flag_gate.py` (1,142 cases), the flag gate.
+- The causal sensitivity guards (`causal/sensitivity.py`): a resample with one class is refused by name before any fit;
+  an E-value that cannot be estimated is reported, not raised (owner rulings 2026-11-26 to 2026-11-28).
+- The id gate reads mappings and sets by content, and a result it cannot read fails its entry (rule 4).
+
+The price: library +730 -317 lines in 91 files (the flag seam at every read is most of it); scripts +41 -15 in 4;
+tests +1,825 -95 in 72, of which the `repo_guard` marker and its test +301 in 46 files; CI +6 -2;
+`pyproject.toml` +1; `.test_durations` regenerated: +1,282 -4 entries, 15,429 changed.
+
 ## [4.151.0] — 2026-12-04 — the declared floor at the lakehouse's versions; a pandas-2 leg at the training set (PR-S217)
 
 > **The pandas notice:** silly-kicks 4.151.0 needs pandas 2.3.3 or later (it accepted 2.1.1 before). pip upgrades

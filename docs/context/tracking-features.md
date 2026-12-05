@@ -82,3 +82,5 @@
   `_build_phase_lookup` (`tracking/_ghost_gk.py`) take `(game_id, period_id, time_seconds)`; ghost-GK, ghost-outfield
   and the causal census pass each frame's or spell's own period. xCross reads `_build_score_lookup_v1`, its trained
   input, until its own refit; the goal gate names that copy as its one ghost exception.
+
+- **One reading of a flag column (4.152.0, PR-S218; ADR-139).** Every read of `is_ball`, `is_goalkeeper` and `visibility` goes through `silly_kicks._flags._flag`: `True`, a nonzero number or the text true/1/yes is true; `False`, zero, the text false/0/no/empty and a missing value are false; other text raises a `ValueError` that names it. A group or sort key on `is_ball` reads it through `tracking.preprocess._densify.entity_order` (a plain `bool` column sorts as before). The flag gate (`tests/id_gate/test_flag_gate.py`) holds the 161 entries to the bool-flag output for six input classes. An empty frame into `smooth_frames` or `derive_velocities` returns an empty frame with the function's columns; a non-empty frame whose `frame_rate` is all missing is refused by name (owner ruling 2026-12-04), and an absent column reads 25.0 Hz.

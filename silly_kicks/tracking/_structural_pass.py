@@ -31,6 +31,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 # SGM eps-floor on rho (BUG-3 fix, 2026-06-09). A single defender at 3-sigma contributes
@@ -132,9 +133,9 @@ def compute_structural_pass_metrics(
     ):
         return dict(nan_out)
 
-    players = frame[~frame["is_ball"].astype(bool)]
+    players = frame[~_flag(frame["is_ball"])]
     opp = players[
-        ~ids_match(players["team_id"], attacking_team_id).to_numpy() & ~players["is_goalkeeper"].astype(bool).to_numpy()
+        ~ids_match(players["team_id"], attacking_team_id).to_numpy() & ~_flag(players["is_goalkeeper"]).to_numpy()
     ]
     dx = opp["x"].to_numpy(dtype="float64")
     dy = opp["y"].to_numpy(dtype="float64")

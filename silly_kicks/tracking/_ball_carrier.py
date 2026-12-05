@@ -16,6 +16,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import restore_id_dtype
 
 
@@ -55,7 +56,7 @@ def _pre_index_frames(
     """
     has_velocity = "vx" in frames.columns and "vy" in frames.columns
 
-    ball_mask = frames["is_ball"] == True  # noqa: E712
+    ball_mask = _flag(frames["is_ball"])
     ball_rows = frames[ball_mask]
     player_rows = frames[~ball_mask & frames["x"].notna()]
 

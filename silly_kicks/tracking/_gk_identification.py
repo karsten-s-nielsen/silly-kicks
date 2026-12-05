@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 
 # Module-level constants (locked thresholds from spec §4.2)
@@ -76,7 +77,7 @@ def derive_goalkeepers(
         return frames.copy(), {}
 
     # Filter to player rows only (exclude ball)
-    player_rows = frames[~frames["is_ball"]].copy()
+    player_rows = frames[~_flag(frames["is_ball"])].copy()
 
     # Input validation: NaN game_id/team_id on player rows
     if player_rows["game_id"].isna().any() or player_rows["team_id"].isna().any():

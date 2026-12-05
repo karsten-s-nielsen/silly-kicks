@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 from scipy.signal import butter, sosfilt, sosfilt_zi
 
+from ._densify import entity_order, sorted_group_slices
+
 
 def winter_correction(order: int) -> float:
     """Dual-pass cutoff correction ``(2**0.5 - 1) ** (1 / (2 * order))`` (Winter 2009): applying a
@@ -385,8 +387,9 @@ def resample_frames(frames: pd.DataFrame, target_hz: float, *, max_gap_seconds: 
     # F1b (ADR-106): interpolate in float64, store back at the INPUT dtype (float32 storage), like interpolate/smooth.
     stored = {c: str(frames[c].dtype) for c in ("x", "y", "speed", "vx", "vy") if c in frames.columns}
     parts: list[pd.DataFrame] = []
-    ordered = frames.sort_values([*_RESAMPLE_ENTITY, "time_seconds"], kind="mergesort")
-    for _key, g in ordered.groupby(_RESAMPLE_ENTITY, dropna=False, observed=True, sort=False):
+    ordered, ball = entity_order(frames, [*_RESAMPLE_ENTITY, "time_seconds"])  # is_ball through the flag seam (ADR-139)
+    for rows in sorted_group_slices(ordered, _RESAMPLE_ENTITY, ball=ball):  # sorted on the entity: contiguous groups
+        g = ordered.iloc[rows]
         t = g["time_seconds"].to_numpy(dtype="float64")
         if t.size == 0:
             continue

@@ -15,6 +15,7 @@ from typing import Literal, cast
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import (
@@ -205,7 +206,7 @@ def play_left_to_right(frames: pd.DataFrame, home_team_id) -> pd.DataFrame:
         return out
 
     # Identify periods where the home team has "rtl" direction → need flipping
-    is_ball = out["is_ball"].astype(bool)
+    is_ball = _flag(out["is_ball"])
     home_player_mask = (~is_ball) & ids_match(out["team_id"], home_team_id)
     home_rtl_mask = home_player_mask & (out["team_attacking_direction"] == "rtl")
     home_rtl_idx = np.flatnonzero(home_rtl_mask.to_numpy())
@@ -300,7 +301,7 @@ def orient_frames_to_ltr(
     if missing:
         raise ValueError(f"orient_frames_to_ltr: frames missing required columns: {missing}")
 
-    is_ball = out["is_ball"].astype(bool)
+    is_ball = _flag(out["is_ball"])
     players = out[~is_ball]
     if players.empty:
         return out
@@ -1140,7 +1141,7 @@ def validate_gk_position_clamp(
     # `_as_bool` resolves NA to False and pins non-nullable np.bool_ (is_goalkeeper / is_ball are bool
     # per the frame schema, so this is the NA-safe coercion the family uses). A keeper is a non-ball
     # is_goalkeeper row.
-    is_gk = _as_bool(frames["is_goalkeeper"]) & (~_as_bool(frames["is_ball"]))
+    is_gk = _flag(frames["is_goalkeeper"]) & (~_flag(frames["is_ball"]))
     gk = frames.loc[is_gk, ["game_id", "team_id", "x"]]
     gk = gk[gk["x"].notna()]
     if gk.empty:
@@ -1222,7 +1223,7 @@ def validate_z_provenance(
         declared = str(vals[0]) if len(vals) == 1 else ("mixed" if len(vals) > 1 else None)
     else:
         declared = None
-    ball = frames.loc[frames["is_ball"].to_numpy(dtype=bool)] if "is_ball" in frames else frames.iloc[:0]
+    ball = frames.loc[_flag(frames["is_ball"]).to_numpy()] if "is_ball" in frames else frames.iloc[:0]
     z = ball["z"].to_numpy(dtype=float) if "z" in ball.columns else np.array([], dtype=float)
     z = z[np.isfinite(z)]
     if len(z) == 0:
@@ -1574,7 +1575,7 @@ def _resolve_action_frame_context(
     # ADR-019: dtype-safe id comparisons at the actor / opponent / GK masks. Canonicalize each
     # suffixed id column AT MOST ONCE and reuse across masks (A1 de-dup); the fast path leaves a
     # same-kind/both-object pair raw-compared at zero cost.
-    not_ball = ~long["is_ball"].astype(bool)
+    not_ball = ~_flag(long["is_ball"])
     _canon_cache: dict[str, pd.Series] = {}
 
     def _canon_col(col: str) -> pd.Series:

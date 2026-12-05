@@ -30,6 +30,8 @@ import pytest
 
 import silly_kicks
 
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = pathlib.Path(silly_kicks.__file__).resolve().parent
 _PROVIDERS = _ROOT / "providers"
 

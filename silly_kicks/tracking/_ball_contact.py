@@ -20,6 +20,7 @@ from itertools import pairwise
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.tracking.schema import Z_SOURCE_VALUES
 
@@ -376,8 +377,8 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
     if missing:
         raise ValueError(f"detect_ball_contacts requires frame columns {sorted(missing)}")
 
-    ball = frames.loc[frames["is_ball"].to_numpy(dtype=bool)]
-    players = frames.loc[~frames["is_ball"].to_numpy(dtype=bool)]
+    ball = frames.loc[_flag(frames["is_ball"]).to_numpy()]
+    players = frames.loc[~_flag(frames["is_ball"]).to_numpy()]
     if len(ball) == 0:
         return _empty_contacts(frames)
 

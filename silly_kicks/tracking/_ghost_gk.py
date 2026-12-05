@@ -30,6 +30,7 @@ import pandas as pd
 from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import scoring_team_keys
@@ -777,7 +778,7 @@ def extract_ghost_gk_features(
     flip = goal_x > 50.0
 
     # --- Ball ---
-    ball = frame_data[frame_data["is_ball"].astype(bool)]
+    ball = frame_data[_flag(frame_data["is_ball"])]
     if len(ball) > 0:
         bx_raw = float(ball["x"].iloc[0])
         by_raw = float(ball["y"].iloc[0])
@@ -794,7 +795,7 @@ def extract_ghost_gk_features(
     ball_dist = float(np.sqrt(ball_x**2 + (ball_y - _GOAL_Y) ** 2)) if not np.isnan(ball_x) else np.nan
 
     # --- Player splits ---
-    players = frame_data[~frame_data["is_ball"].astype(bool)]
+    players = frame_data[~_flag(frame_data["is_ball"])]
     # ADR-019: gk_team_id is a caller-supplied scalar and need NOT share the frames'
     # team_id dtype (GS emits nullable Int64; sportec/kloppy carry object strings). A raw
     # compare is silently all-False across dtypes -> an EMPTY defending split and a corrupt
@@ -805,7 +806,7 @@ def extract_ghost_gk_features(
     # `!=` put it) into neither split. `~ids_match` reproduces the original NA semantics
     # exactly -- for an NA player team_id AND for an NA gk_team_id.
     _is_gk_team = ids_match(players["team_id"], gk_team_id)
-    _is_gk_flag = players["is_goalkeeper"].astype(bool)
+    _is_gk_flag = _flag(players["is_goalkeeper"])
     defending = players[_is_gk_team & ~_is_gk_flag]
     attacking = players[~_is_gk_team & ~_is_gk_flag]
     gk_rows = players[_is_gk_team & _is_gk_flag]
@@ -1047,7 +1048,7 @@ def _extract_all_ghost_gk_features(
     prev_timestamps: dict[tuple, float] = {}
 
     for (gid, pid, fid), frame_data in grouped:
-        gk_rows = frame_data[frame_data["is_goalkeeper"].astype(bool) & ~frame_data["is_ball"].astype(bool)]
+        gk_rows = frame_data[_flag(frame_data["is_goalkeeper"]) & ~_flag(frame_data["is_ball"])]
         time_s = float(frame_data["time_seconds"].iloc[0]) if "time_seconds" in frame_data.columns else 0.0
 
         # PR-S66 §5: when link_frame_ids is set, build a feature row only for
@@ -1079,8 +1080,8 @@ def _extract_all_ghost_gk_features(
             # velocity state computed here is bit-identical to the extractor's.
             defending = frame_data[
                 ids_match(frame_data["team_id"], gk_team)
-                & ~frame_data["is_goalkeeper"].astype(bool)
-                & ~frame_data["is_ball"].astype(bool)
+                & ~_flag(frame_data["is_goalkeeper"])
+                & ~_flag(frame_data["is_ball"])
             ]
             if len(defending) > 0:
                 _dxs = defending["x"].to_numpy(dtype="float64")
@@ -2691,7 +2692,7 @@ def compute_ghost_gk(
     )
 
     # Merge into GK rows via single join
-    gk_mask = out["is_goalkeeper"].astype(bool) & ~out["is_ball"].astype(bool)
+    gk_mask = _flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])
     gk_rows_df = out.loc[gk_mask, ["game_id", "period_id", "frame_id", "team_id"]].copy()
     gk_rows_df = gk_rows_df.merge(
         result_df,

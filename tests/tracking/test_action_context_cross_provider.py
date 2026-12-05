@@ -57,7 +57,13 @@ def _load_frames(provider: str) -> pd.DataFrame:
         "visibility",
         "source_provider",
     }
-    return frames[[c for c in frames.columns if c in keep]].copy()
+    out = frames[[c for c in frames.columns if c in keep]].copy()
+    # object in the slim (its action rows hold NULLs): cast, as load_provider_frames does
+    flags = ["is_ball", "is_goalkeeper"]
+    if out[flags].isna().any().any():
+        raise ValueError(f"{provider}: a slim frame row holds a NULL is_ball or is_goalkeeper")
+    out[flags] = out[flags].astype(bool)
+    return out
 
 
 def _synthesize_actions(frames: pd.DataFrame, n_actions: int = 10) -> pd.DataFrame:

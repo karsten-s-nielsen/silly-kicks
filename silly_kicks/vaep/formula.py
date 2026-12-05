@@ -19,7 +19,10 @@ _CORNER_SCORING_PROB: float = 0.046500  # empirical corner scoring rate
 
 def _same_team(actions: pd.DataFrame) -> pd.Series:
     team = _id_keys(actions["team_id"])  # one key per team (ADR-019); a one-type column keeps its raw ids
-    return _prev(team) == team
+    same = _prev(team) == team
+    # pandas 3 compares a string column to bool[pyarrow], which a float cannot multiply: use the masked boolean that
+    # pandas 2 gives (a missing team stays missing, NA)
+    return same.astype("boolean") if isinstance(same.dtype, pd.ArrowDtype) else same
 
 
 def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:

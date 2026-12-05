@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 from ._grids import pitch_grid
@@ -45,7 +46,7 @@ def compute_voronoi(
     n_cells = params.grid_cells_x * params.grid_cells_y
 
     # Filter players (no ball rows, no NaN positions)
-    players = frame[~frame["is_ball"].astype(bool)].copy()
+    players = frame[~_flag(frame["is_ball"])].copy()
     players = players.dropna(subset=["x", "y"])
 
     if players.empty:

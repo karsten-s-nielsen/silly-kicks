@@ -18,6 +18,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
@@ -111,7 +112,7 @@ def _native_actor_is_gk(actions: pd.DataFrame, frames: pd.DataFrame) -> npt.NDAr
     Byte-identical to the frozen v1 ``_gk_distribution_mask`` set-membership block (global over all
     frames, NOT the linked frame). dtype-safe via ``canonical_id_series`` (ADR-019).
     """
-    gk = frames[frames["is_goalkeeper"].astype(bool) & (~frames["is_ball"].astype(bool))]
+    gk = frames[_flag(frames["is_goalkeeper"]) & (~_flag(frames["is_ball"]))]
     keyed_by_game = "game_id" in actions.columns and "game_id" in frames.columns
 
     gk_team = canonical_id_series(gk["team_id"]).to_numpy()
@@ -159,7 +160,7 @@ def _gk_from_frames_linked(
     else:
         pointers = links
 
-    gk_rows = frames[(frames["is_goalkeeper"] == True) & (~frames["is_ball"])].copy()  # noqa: E712
+    gk_rows = frames[(_flag(frames["is_goalkeeper"])) & (~_flag(frames["is_ball"]))].copy()
     if gk_rows.empty:
         return out
 
@@ -304,7 +305,7 @@ def acting_gk_from_frames(
     if not need.any() or len(frames) == 0:
         return out
 
-    gk_rows = frames[(frames["is_goalkeeper"] == True) & (~frames["is_ball"])]  # noqa: E712
+    gk_rows = frames[(_flag(frames["is_goalkeeper"])) & (~_flag(frames["is_ball"]))]
     if gk_rows.empty:
         return out
 

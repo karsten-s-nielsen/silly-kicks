@@ -8,6 +8,10 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2] / "silly_kicks"
 _PC_NAMES = {
     "compute_pitch_control",
