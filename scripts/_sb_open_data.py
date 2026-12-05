@@ -21,6 +21,7 @@ import dataclasses
 import json
 import os
 import re
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import cast
@@ -48,29 +49,38 @@ class OpenDataSnapshotMissError(RuntimeError):
 
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
+#: The attribute of ``statsbombpy.config`` that keeps statsbombpy's own URLs, read before the first pin. Every pin
+#: renders from them, so the URLs are a function of the environment at each call (an in-place edit outlives the
+#: variable that made it, and so did an earlier pin). The state lives with the dict the pin edits, not in this module.
+_PRISTINE_ATTR = "_silly_kicks_pristine_paths"
+
 
 def pin_open_data_revision(revision: str | None = None) -> str | None:
     """Pin every statsbombpy open-data URL to ONE commit of statsbomb/open-data (ADR-128, decision P6).
 
     statsbombpy formats ``config.OPEN_DATA_PATHS`` (``.../open-data/master/data/...``) on every call and
-    ``statsbombpy.public`` binds that same dict, so an in-place edit pins every later call in this process.
-    ``revision`` defaults to ``$SILLY_KICKS_OPEN_DATA_REVISION``; ``None`` there leaves the URLs alone.
-    ``$SILLY_KICKS_OPEN_DATA_BASE`` (tests) replaces the whole host+revision prefix instead.
+    ``statsbombpy.public`` binds that same dict, so the edit is in place and pins every later call in this process.
+    ``revision`` defaults to ``$SILLY_KICKS_OPEN_DATA_REVISION``. ``$SILLY_KICKS_OPEN_DATA_BASE`` (tests) replaces
+    the whole host+revision prefix instead. With neither, the URLs are statsbombpy's own (``master``) again.
     """
     from statsbombpy import config  # type: ignore[import-not-found]  # optional network dep
 
     base = os.environ.get(OPEN_DATA_BASE_ENV)
     rev = revision or os.environ.get(OPEN_DATA_REVISION_ENV)
-    if base:
-        for k, url in list(config.OPEN_DATA_PATHS.items()):
-            config.OPEN_DATA_PATHS[k] = re.sub(r"^https?://.+?/data/", base.rstrip("/") + "/data/", url)
-        return rev
-    if not rev:
-        return None
-    if not _SHA.match(rev):
+    if rev and not base and not _SHA.match(rev):
         raise ValueError(f"open-data revision must be a 40-hex commit SHA, got {rev!r}")
-    for k, url in list(config.OPEN_DATA_PATHS.items()):
-        config.OPEN_DATA_PATHS[k] = re.sub(r"/open-data/[^/]+/data/", f"/open-data/{rev}/data/", url)
+    pristine: dict[str, str] | None = getattr(config, _PRISTINE_ATTR, None)
+    if pristine is None:
+        pristine = dict(config.OPEN_DATA_PATHS)
+        setattr(config, _PRISTINE_ATTR, pristine)
+    if base:
+        paths = {k: re.sub(r"^https?://.+?/data/", base.rstrip("/") + "/data/", u) for k, u in pristine.items()}
+    elif rev:
+        paths = {k: re.sub(r"/open-data/[^/]+/data/", f"/open-data/{rev}/data/", u) for k, u in pristine.items()}
+    else:
+        paths = dict(pristine)
+    config.OPEN_DATA_PATHS.clear()
+    config.OPEN_DATA_PATHS.update(paths)
     return rev
 
 
@@ -89,8 +99,10 @@ def assert_statsbomb_open_data_mode() -> None:
             "anyone); refusing to run. Unset the credentials to use the open-data corpus."
         )
     # Every open-data consumer calls this guard first, so it is the ONE place the revision pin (P6)
-    # applies: a no-op unless $SILLY_KICKS_OPEN_DATA_REVISION (or the test base) is set.
-    if os.environ.get(OPEN_DATA_REVISION_ENV) or os.environ.get(OPEN_DATA_BASE_ENV):
+    # applies: with $SILLY_KICKS_OPEN_DATA_REVISION (or the test base) set, or after an earlier pin (which it undoes
+    # when neither is set any more); otherwise it does not touch statsbombpy at all.
+    pinned = hasattr(sys.modules.get("statsbombpy.config"), _PRISTINE_ATTR)
+    if os.environ.get(OPEN_DATA_REVISION_ENV) or os.environ.get(OPEN_DATA_BASE_ENV) or pinned:
         pin_open_data_revision()
 
 

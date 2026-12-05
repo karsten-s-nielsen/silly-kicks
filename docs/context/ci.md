@@ -47,6 +47,19 @@ numba (`NUMBA_CACHE_DIR` + `actions/cache`) + pip caching are prioritized there.
 wall-clock `assert ms < budget` perf tests — performance regressions are guarded by **deterministic
 structural guards** (call-count spies; `tests/_perf_structural.py` + the `*_perf_budget.py` files).
 
+**The repository guards run once, by path, at the end of a build (owner ruling 2026-12-05).** A repository guard
+reads the repository (its files, its CI, its docs), not the library's behaviour, so a change can turn one red that the
+changed test files do not show. Each carries `pytestmark = pytest.mark.repo_guard` (46 files at 4.152.0).
+`tests/test_repo_guard_marker_wired.py` holds the marked set equal to its rule in both directions: a name pattern
+(case-exact), or a repository-scan token with no import of repository code, or its declared list. At the end of a
+build, before the reviews, the builder lists the marked files and runs them by path (`-m repo_guard` would collect the
+whole tree). `--untracked` finds a new guard before its commit:
+
+```bash
+git grep -l --untracked -E "^pytestmark = .*\brepo_guard\b" -- ":(glob)tests/**/test_*.py" > D:/Temp/<task>/repo_guards.txt
+python -m pytest $(cat D:/Temp/<task>/repo_guards.txt) -m "not e2e" -p no:randomly --tb=short
+```
+
 **CI's pandas-major span is DECLARED, not inherited (ADR-057).** Since 4.151.0 two legs run a declared
 pandas-2 set (the owner's rulings of 2026-12-03): `ubuntu-3.10` pins the floor, exactly pandas 2.3.3 and
 numpy 1.26.4, the lakehouse's versions; `ubuntu-3.12.14` installs `uv.lock` with `uv sync --locked`, the lock
@@ -154,3 +167,5 @@ quoted assertion body or a pasted measurement.** Registration proves coverage; o
 assertion proves behaviour. Corollary for tolerances: measure at the scale you assert at —
 grid-level float noise does not transfer to a derived area (a 3.3e-16 relative grid
 asymmetry is not a 1e-12 absolute bound on an m² quantity).
+
+- **statsbombpy in every collecting job (4.152.0, PR-S218; owner rulings 2026-12-01 and 2026-12-04).** The test job installs it at `uv.lock`'s version (`uv pip install`, and the lock leg's `--group hfjobs`), as the slow job does, so the open-data tests run on every leg (they skip at import without it). `tests/test_ci_statsbombpy_wired.py` pins the version to the lock.

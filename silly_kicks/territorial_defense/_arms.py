@@ -18,6 +18,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import ids_match
 
@@ -124,7 +125,7 @@ def arm_a_threat_suppressed_batch(
 
 def nearest_defender_pos(frame: pd.DataFrame, target_xy, *, defending_team_id) -> int:
     """Positional index of the defending-team (non-ball) row nearest ``target_xy``; -1 if none."""
-    is_ball = frame["is_ball"].astype("boolean").fillna(False).to_numpy(dtype=bool)
+    is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
     on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
     mask = on_def & ~is_ball
     if not mask.any():

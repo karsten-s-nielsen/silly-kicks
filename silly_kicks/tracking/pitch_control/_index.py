@@ -26,6 +26,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 _COLUMNS = ["is_ball", "is_goalkeeper", "x", "y", "player_id", "team_id"]
 
 
@@ -132,7 +134,7 @@ class _SpearmanFrameIndex:
         """The index of consecutive frames in ``rows`` (frame ``f`` is the next ``lengths[f]`` rows); one part."""
         n_frames = len(lengths)
         bounds = np.concatenate([[0], np.cumsum(lengths)]).astype(np.int64)
-        is_ball = rows["is_ball"].astype(bool).to_numpy()
+        is_ball = _flag(rows["is_ball"]).to_numpy()
         x = rows["x"].to_numpy(dtype=np.float64)
         y = rows["y"].to_numpy(dtype=np.float64)
         keep = ~is_ball & ~np.isnan(x) & ~np.isnan(y)
@@ -161,7 +163,7 @@ class _SpearmanFrameIndex:
         return cls(
             pos=np.ascontiguousarray(pos, dtype=np.float64),
             vel=np.ascontiguousarray(vel, dtype=np.float64),
-            is_gk=np.ascontiguousarray(players["is_goalkeeper"].astype(bool).to_numpy(), dtype=bool),
+            is_gk=np.ascontiguousarray(_flag(players["is_goalkeeper"]).to_numpy(), dtype=bool),
             offsets=offsets,
             ball_x=ball_x,
             ball_y=ball_y,

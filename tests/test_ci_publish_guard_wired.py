@@ -19,8 +19,11 @@ from __future__ import annotations
 import pathlib
 import re
 
+import pytest
 import yaml
 from packaging.requirements import Requirement
+
+pytestmark = pytest.mark.repo_guard
 
 _REPO = pathlib.Path(__file__).resolve().parent.parent
 _PUBLISH = _REPO / ".github" / "workflows" / "publish.yml"

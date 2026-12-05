@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 if TYPE_CHECKING:
@@ -507,9 +508,7 @@ def _ensure_velocity_columns(frame: pd.DataFrame, *, method: str = "spearman") -
 
 def _extract_teammate_positions(frame: pd.DataFrame, attacking_team_id: int | str) -> np.ndarray:
     """Extract (n, 2) array of non-ball attacking-team positions from a frame."""
-    mask = (
-        ids_match(frame["team_id"], attacking_team_id) & (frame["is_ball"] != True)  # noqa: E712
-    )
+    mask = ids_match(frame["team_id"], attacking_team_id) & (~_flag(frame["is_ball"]))
     teammates = frame.loc[mask, ["x", "y"]].dropna()
     if teammates.empty:
         return np.empty((0, 2), dtype="float64")

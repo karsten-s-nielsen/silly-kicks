@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 from ._velocity_availability import zero_velocity_if_unavailable
@@ -49,7 +50,7 @@ class SpaceCreationParams:
 
 def _unique_team_ids(frame: pd.DataFrame) -> np.ndarray:
     """Unique non-NaN team ids among non-ball rows of a single frame."""
-    non_ball = frame.loc[frame["is_ball"] != True, "team_id"]  # noqa: E712
+    non_ball = frame.loc[~_flag(frame["is_ball"]), "team_id"]
     return np.asarray(non_ball.dropna().unique())
 
 
@@ -223,7 +224,7 @@ def compute_space_created(
 
     # Resolve ball position
     if ball_position is None:
-        ball_rows = frame[frame["is_ball"] == True]  # noqa: E712
+        ball_rows = frame[_flag(frame["is_ball"])]
         if len(ball_rows) > 0:
             ball_position = (float(ball_rows.iloc[0]["x"]), float(ball_rows.iloc[0]["y"]))
         else:
@@ -305,7 +306,7 @@ def compute_space_created(
     baseline_obso = np.clip(np.asarray(baseline_surface.surface) * obso_multiplier, 0.0, 1.0)
 
     # 3. Identify attacking-team players (including GK)
-    atk_mask = ids_match(frame["team_id"], attacking_team_id) & (frame["is_ball"] != True)  # noqa: E712
+    atk_mask = ids_match(frame["team_id"], attacking_team_id) & (~_flag(frame["is_ball"]))
     atk_players = frame.loc[atk_mask]
 
     if atk_players.empty:
@@ -511,9 +512,7 @@ def _naive_leave_one_out(
     for player_row in atk_players.itertuples():
         pid = player_row.player_id
 
-        removed_frame = frame[
-            ~((frame["player_id"] == pid) & (frame["is_ball"] != True))  # noqa: E712
-        ]
+        removed_frame = frame[~((frame["player_id"] == pid) & (~_flag(frame["is_ball"])))]
 
         removed_surface = compute_pitch_control(
             removed_frame,

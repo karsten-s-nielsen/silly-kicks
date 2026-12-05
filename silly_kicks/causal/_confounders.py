@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 
 #: The only accepted provenance. `join_layer2_confounders` refuses anything else by name.
@@ -23,7 +24,7 @@ def _defending_team_id(spells: pd.DataFrame, frames: pd.DataFrame) -> pd.Series:
     """The team NOT in possession, per spell -- ADR-019 dtype-safe (never a raw ``!=``)."""
     from silly_kicks.id_compat import same_id
 
-    non_ball = frames.loc[~frames["is_ball"].astype(bool), ["game_id", "team_id"]].dropna()
+    non_ball = frames.loc[~_flag(frames["is_ball"]), ["game_id", "team_id"]].dropna()
     # Precomputed once per game rather than rescanned per spell: the per-row form was
     # O(n_spells x n_frames) on a frames table, and pandas-stubs types `.loc[mask, col]` as a
     # scalar union that no amount of casting reads cleanly.
@@ -48,7 +49,7 @@ def _pressure_at_entry(spells: pd.DataFrame, frames: pd.DataFrame, add_pressure_
     from silly_kicks.id_compat import ids_match
     from silly_kicks.spadl import config as _cfg
 
-    ball = frames.loc[frames["is_ball"].astype(bool), ["game_id", "period_id", "frame_id", "x", "y"]]
+    ball = frames.loc[_flag(frames["is_ball"]), ["game_id", "period_id", "frame_id", "x", "y"]]
     ball = ball.drop_duplicates(subset=["game_id", "period_id", "frame_id"]).set_index(
         ["game_id", "period_id", "frame_id"]
     )
@@ -60,7 +61,7 @@ def _pressure_at_entry(spells: pd.DataFrame, frames: pd.DataFrame, add_pressure_
     # needs one: the possessing-team outfielder nearest the ball at entry, i.e. the carrier by the
     # ordinary definition. Resolved here rather than re-running carrier inference, which
     # `build_opportunities` has already paid for internally and does not surface on the spell row.
-    players = frames.loc[~frames["is_ball"].astype(bool)]
+    players = frames.loc[~_flag(frames["is_ball"])]
     # ADR-068: build the per-frame lookup ONCE instead of re-scanning the entire `players` table per
     # spell (was O(n_spells * n_player_rows) -- the exact O(n^2) the sibling _defending_team_id fixed).
     frame_groups = group_rows(players, ("game_id", "period_id", "frame_id"))

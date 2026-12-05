@@ -22,6 +22,8 @@ from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 from . import direction
 from .schema import GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
 from .sportec import _resolve_output_convention
@@ -165,7 +167,7 @@ def convert_to_frames(
         expected = int(g["frame_id"].max() - g["frame_id"].min() + 1)
         actual = int(g["frame_id"].nunique())
         cov[int(p)] = float(actual) / max(expected, 1)  # type: ignore[arg-type]
-        ball_g = g[g["is_ball"]]
+        ball_g = g[_flag(g["is_ball"])]
         if len(ball_g):
             dt = 1.0 / float(ball_g["frame_rate"].iloc[0])
             ball_out[int(p)] = float((ball_g["ball_state"] == "dead").sum() * dt)  # type: ignore[arg-type]
@@ -312,7 +314,7 @@ def add_gradientsports_player_ids(
         raise ValueError(f"add_gradientsports_player_ids: roster missing columns: {sorted(miss_r)}")
 
     out = jersey_frames.copy()
-    is_ball = out["is_ball"].astype(bool)
+    is_ball = _flag(out["is_ball"])
     is_player = ~is_ball
 
     # team_side -> team_id (Int64; ball / unknown side -> NA)
@@ -377,7 +379,7 @@ def add_gradientsports_player_ids(
     # N2: vocabulary-drift guard -- if position groups are present + players matched but ZERO
     # are flagged GK, the "GK" literal likely drifted; announce it instead of a silent GK-less
     # match (which would degrade defending_gk / gk_influence for GS).
-    if has_pos and n_player and not bool(out["is_goalkeeper"].any()):
+    if has_pos and n_player and not bool(_flag(out["is_goalkeeper"]).any()):
         observed = sorted({str(v) for v in roster["position_group_type"].dropna().unique()})
         warnings.warn(
             f"gradientsports: no GK found (positionGroupType values were {observed}); expected literal 'GK'",

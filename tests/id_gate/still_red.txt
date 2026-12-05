@@ -1,17 +1,3 @@
-silly_kicks.atomic.spadl.base.convert_to_atomic	2-game	R:ValueError@spadl/utils.py:1773
-silly_kicks.atomic.spadl.base.convert_to_atomic	2-team	D
-silly_kicks.atomic.spadl.base.convert_to_atomic	nan-action	R:ValueError@spadl/utils.py:1773
-silly_kicks.atomic.spadl.base.convert_to_atomic	nan-period	R:IntCastingNaNError@spadl/utils.py:1849
-silly_kicks.atomic.spadl.utils.add_gk_distribution_metrics	2-game	D@spadl/utils.py:1744
-silly_kicks.atomic.spadl.utils.add_gk_role	2-game	D@spadl/utils.py:1744
-silly_kicks.atomic.spadl.utils.add_possessions	nan-game	R:IntCastingNaNError@atomic/spadl/utils.py:495
-silly_kicks.atomic.spadl.utils.add_possessions	pdna-game	R:IntCastingNaNError@atomic/spadl/utils.py:496
-silly_kicks.atomic.tracking.features.add_off_ball_run_values	pdna-game	R:TypeError@atomic/tracking/features.py:242
-silly_kicks.atomic.tracking.features.add_packing	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.atomic.tracking.features.add_packing	pdna-game	R:TypeError@atomic/tracking/features.py:242
-silly_kicks.atomic.vaep.formula.defensive_value	pdna-team	R:TypeError@atomic/vaep/formula.py:108	3
-silly_kicks.atomic.vaep.formula.offensive_value	pdna-team	R:TypeError@atomic/vaep/formula.py:51	3
-silly_kicks.atomic.vaep.formula.value	pdna-team	R:TypeError@atomic/vaep/formula.py:51	3
 silly_kicks.calibration._xt_bandwidth_objective.XtBandwidthObjective.__init__	nan-game	R:TypeError@calibration/_cv.py:56	3
 silly_kicks.calibration._xt_bandwidth_objective.XtBandwidthObjective.__init__	pdna-game	R:TypeError@calibration/_cv.py:56	3
 silly_kicks.coordination._compute.compute_team_coordination	2-game	D
@@ -35,17 +21,6 @@ silly_kicks.positioning._compute.compute_positioning_gap	2-game	D@positioning/_c
 silly_kicks.positioning._compute.compute_positioning_gap	2-player	R:TypeError@tracking/_ball_carrier.py:63
 silly_kicks.positioning._compute.compute_positioning_gap	cat-team	R:TypeError@positioning/_compute.py:271
 silly_kicks.positioning._objectives.PressureObjective.score	2-team	R:ValueError@tracking/_action_orientation.py:272
-silly_kicks.restdefense._compute.compute_rest_defense	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.restdefense._compute.compute_rest_defense	pdna-game	R:IntCastingNaNError@spadl/utils.py:1250
-silly_kicks.spadl.orientation.detect_input_convention	2-game	D
-silly_kicks.spadl.orientation.detect_input_convention	2-team	D
-silly_kicks.spadl.orientation.validate_input_convention	2-game	D
-silly_kicks.spadl.orientation.validate_input_convention	2-team	D
-silly_kicks.spadl.utils.add_gk_distribution_metrics	2-game	D@spadl/utils.py:1744
-silly_kicks.spadl.utils.add_gk_role	2-game	D@spadl/utils.py:1744
-silly_kicks.spadl.utils.add_possessions	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.spadl.utils.add_possessions	pdna-game	R:IntCastingNaNError@spadl/utils.py:1250
-silly_kicks.spadl.utils.resolve_next_touch_receiver	2-game	D@spadl/utils.py:1381
 silly_kicks.team_metrics._compute.compute_team_kpis	2-game	D
 silly_kicks.team_metrics._compute.compute_team_kpis	2-team	D
 silly_kicks.team_metrics._compute.compute_team_kpis	cat-game	R:TypeError@team_metrics/_possession.py:111
@@ -75,22 +50,15 @@ silly_kicks.tracking._xshot_occurrence.compute_xshot_occurrence	2-team	D@trackin
 silly_kicks.tracking.defensive_credit._bravery.compute_bravery	2-game	D@tracking/defensive_credit/_bravery.py:158,tracking/defensive_credit/_bravery.py:91
 silly_kicks.tracking.defensive_credit._bravery.compute_bravery	2-team	D@tracking/defensive_credit/_bravery.py:158,tracking/defensive_credit/_bravery.py:91
 silly_kicks.tracking.defensive_credit._orchestration.compute_defensive_credits	2-game	D
-silly_kicks.tracking.defensive_credit._orchestration.compute_defensive_credits	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.tracking.defensive_credit._orchestration.compute_defensive_credits	pdna-game	R:IntCastingNaNError@spadl/utils.py:1250
 silly_kicks.tracking.features.add_defensive_credit	2-game	R:ValueError@tracking/_link_identity.py:332
-silly_kicks.tracking.features.add_defensive_credit	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.tracking.features.add_defensive_credit	pdna-game	R:IntCastingNaNError@spadl/utils.py:1250
 silly_kicks.tracking.features.add_elastic_sync	2-game	D@tracking/_elastic_sync.py:755,tracking/_elastic_sync.py:848
 silly_kicks.tracking.features.add_elastic_sync	nan-action	R:ValueError@tracking/_elastic_sync.py:446
 silly_kicks.tracking.features.add_elastic_sync	x-game	D
 silly_kicks.tracking.features.add_off_ball_context	nan-game	R:KeyError@tracking/_off_ball_runs.py:279
 silly_kicks.tracking.features.add_off_ball_context	pdna-game	R:KeyError@tracking/_off_ball_runs.py:279
-silly_kicks.tracking.features.add_off_ball_run_values	2-game	D@spadl/utils.py:1381,tracking/_run_values.py:252,id_compat.py:168
 silly_kicks.tracking.features.add_off_ball_runs	nan-game	R:KeyError@tracking/_off_ball_runs.py:279
 silly_kicks.tracking.features.add_off_ball_runs	pdna-game	R:KeyError@tracking/_off_ball_runs.py:279
 silly_kicks.tracking.features.add_packing	2-game	D@spadl/utils.py:1381,id_compat.py:168,spadl/utils.py:1725,tracking/_packing.py:397
-silly_kicks.tracking.features.add_packing	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.tracking.features.add_packing	pdna-game	R:IntCastingNaNError@spadl/utils.py:1250
 silly_kicks.tracking.features.add_team_shape	2-game	D@id_compat.py:168
 silly_kicks.tracking.features.add_team_shape	x-game	D
 silly_kicks.tracking.features.pressure_on_target	2-team	R:ValueError@tracking/_action_orientation.py:272
@@ -105,17 +73,12 @@ silly_kicks.tracking.utils.link_actions_to_frames_elastic	x-game	D
 silly_kicks.tracking.utils.validate_id_dtypes	str	D
 silly_kicks.vaep.features.context.player_possession_time	2-player	D@vaep/features/context.py:45
 silly_kicks.vaep.features.context.team	2-team	D@vaep/features/context.py:82
-silly_kicks.vaep.formula.defensive_value	pdna-team	R:TypeError@vaep/formula.py:136	3
-silly_kicks.vaep.formula.offensive_value	pdna-team	R:TypeError@vaep/formula.py:70	3
-silly_kicks.vaep.formula.value	pdna-team	R:TypeError@vaep/formula.py:70	3
 silly_kicks.win_probability._compute.compute_win_probability	nan-action	R:ValueError@win_probability/_state.py:84
 silly_kicks.win_probability._compute.compute_win_probability	nan-period	R:ValueError@win_probability/_state.py:68
 silly_kicks.win_probability._compute.goal_leverage	nan-action	R:ValueError@win_probability/_state.py:84
 silly_kicks.win_probability._compute.goal_leverage	nan-period	R:ValueError@win_probability/_state.py:68
 silly_kicks.xtgk._retention_labels.retains	2-game	D@id_compat.py:168,spadl/utils.py:1725,xtgk/_retention_labels.py:56
 silly_kicks.xtgk._retention_labels.retains	2-team	D
-silly_kicks.xtgk._retention_labels.retains	nan-game	R:IntCastingNaNError@spadl/utils.py:1248
-silly_kicks.xtgk._retention_labels.retains	pdna-game	R:IntCastingNaNError@spadl/utils.py:1250
 silly_kicks.xtgk._turnover.EmpiricalTurnoverValue.fit	nan-game	R:ValueError@xtgk/_turnover.py:193
 silly_kicks.xtgk._turnover.EmpiricalTurnoverValue.fit	pdna-game	R:ValueError@xtgk/_turnover.py:193
 silly_kicks.xthreat._eval.holdout_split	nan-game	R:TypeError@xthreat/_eval.py:47	3

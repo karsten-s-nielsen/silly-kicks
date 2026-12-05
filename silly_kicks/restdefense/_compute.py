@@ -15,6 +15,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
 from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series
 from silly_kicks.tracking import (
@@ -77,7 +78,7 @@ def _engine_tables(frames: pd.DataFrame, goal_map, params: RestDefenseParams):
     pk = canonical_id_series(frames["period_id"])
     tk = canonical_id_series(frames["team_id"])
     keymask = np.array([(g, p, t) in resolved for g, p, t in zip(gk, pk, tk, strict=True)])
-    rframes = frames[frames["is_ball"].to_numpy(dtype=bool) | keymask]
+    rframes = frames[_flag(frames["is_ball"]).to_numpy() | keymask]
     dl = compute_defensive_line(rframes, goal_map=goal_map, n=params.n_rearguard)
     team_ids = rframes.loc[rframes["team_id"].notna(), "team_id"].dropna().unique()
     ts = pd.concat([compute_team_shape(rframes, team_id=t) for t in team_ids], ignore_index=True)

@@ -15,6 +15,10 @@ from __future__ import annotations
 import pathlib
 import re
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _REPO = pathlib.Path(__file__).resolve().parent.parent
 _DIRS = [_REPO / "docs/howto", _REPO / "docs/context"]
 _MD_LINK = re.compile(r"\]\((?!https?://)([^)\s#]+)(?:#([^)\s]+))?\)")

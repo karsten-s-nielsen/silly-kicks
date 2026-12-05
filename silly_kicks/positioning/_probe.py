@@ -30,6 +30,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import resolve_defended_goals
 
@@ -212,7 +213,7 @@ def _worst_attacker_exposure(frame: pd.DataFrame, *, xt, goal_map, attacking_tea
     """
     threat = ThreatObjective(xt=xt, goal_map=goal_map, attacking_team_id=attacking_team_id)
     total = threat.score(frame)
-    nonball = frame[~frame["is_ball"].astype(bool)]
+    nonball = frame[~_flag(frame["is_ball"])]
     attackers = nonball.loc[ids_match(nonball["team_id"], attacking_team_id), "player_id"].dropna()
     if len(attackers) == 0:
         return float("nan")

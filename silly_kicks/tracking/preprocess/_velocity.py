@@ -16,7 +16,7 @@ import pandas as pd
 from scipy.signal import savgol_filter
 
 from ._config_dataclass import PreprocessConfig
-from ._densify import bridge_small, segments, sorted_group_slices
+from ._densify import bridge_small, entity_order, segments, sorted_group_slices
 from ._guard import apply_plausibility_guard
 from ._kalman import kalman_ca
 
@@ -150,11 +150,16 @@ def derive_velocities(
         )
 
     sort_cols = ["game_id", "period_id", "is_ball", "player_id", "frame_id"]  # game_id first (TF-65 §4.1a)
-    sorted_frames = frames.sort_values(sort_cols, kind="mergesort").reset_index()
+    ordered, ball = entity_order(frames, sort_cols)  # is_ball read through the flag seam (ADR-139)
+    sorted_frames = ordered.reset_index()
     original_index = sorted_frames["index"].to_numpy()
     sorted_frames = sorted_frames.drop(columns="index")
 
-    hz = float(sorted_frames["frame_rate"].dropna().iloc[0]) if "frame_rate" in sorted_frames.columns else 25.0
+    # an empty frame has no rate to read: it runs through and returns empty, with this function's columns
+    has_rate = "frame_rate" in sorted_frames.columns and len(sorted_frames) > 0
+    if has_rate and sorted_frames["frame_rate"].isna().all():  # no rate to read: refused (owner ruling 2026-12-04)
+        raise ValueError("derive_velocities: frame_rate is all missing; set it, or drop the column for 25.0 Hz")
+    hz = float(sorted_frames["frame_rate"].dropna().iloc[0]) if has_rate else 25.0
     window_frames = max(round(cfg.sg_window_seconds * hz) | 1, cfg.sg_poly_order + 2)
     if window_frames % 2 == 0:
         window_frames += 1
@@ -177,7 +182,7 @@ def derive_velocities(
     # W7.3 (spec 2026-11-08 tracking-batch): each group is one contiguous slice of the sorted frames; one
     # covariance cache per call (W7.1).
     cov_cache: dict = {}
-    for rows in sorted_group_slices(sorted_frames, _GROUP_KEYS):
+    for rows in sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball):
         gvx, gvy, gax, gay, gpv, gvv, gav = _derive_group_dense(
             fid_all[rows],
             x_sm[rows],

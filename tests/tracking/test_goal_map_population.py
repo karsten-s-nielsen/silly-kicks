@@ -18,6 +18,10 @@ import ast
 import pathlib
 import re
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 PITCHY = re.compile(r"(FIELD_LENGTH|PITCH_LENGTH)", re.I)
 
 # SB_FIELD_LENGTH is 120.0 (StatsBomb native), NOT a pitch end. Without this exclusion a

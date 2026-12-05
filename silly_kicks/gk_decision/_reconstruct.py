@@ -26,6 +26,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks import reflection
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_isin, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import (
@@ -52,7 +53,7 @@ def _disk(cx: float, cy: float, r: float, n: int = 24) -> np.ndarray:
 
 
 def _ball_mask(frame: pd.DataFrame) -> np.ndarray:
-    return frame["is_ball"].astype("boolean").fillna(False).to_numpy(dtype=bool)
+    return _flag(frame["is_ball"]).to_numpy(dtype=bool)
 
 
 class ReconstructedOptionSet:

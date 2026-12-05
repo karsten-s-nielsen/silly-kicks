@@ -1,429 +1,53 @@
+# Converter cycle (PR-S218): the TEMPORARY workflow of the throwaway commit (never on the feature branch). It replaces
+# ci.yml only in the throwaway commit pushed to refs/heads/durations/converter-cycle and runs on that draft PR: the
+# durations capture of docs/context/ci.md ("To regenerate"), on an ubuntu and a windows leg, the whole not-e2e suite with
+# --store-durations under the warm numba cache, the dotfile uploaded with include-hidden-files. The slow job's
+# statsbombpy pin is installed so the statsbombpy tests run and their durations are recorded. Taken from cycle 6's
+# capture workflow (D:\Temp\refactor-c6\durations\ci_capture.yml), its durations-capture job only.
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
 
 permissions: read-all
 
-# A newer push/PR update supersedes an in-flight run for the same ref instead of
-# queueing, so CI resources aren't spent on stale commits.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# uv (astral-sh/setup-uv) runs the installs ~10-30x faster than pip; UV_SYSTEM_PYTHON makes
-# `uv pip install` target the setup-python interpreter with no venv. The lint job stays on pip
-# (its ADR-057 numpy pin is deliberate). uv resolves byte-identical versions to pip (verified).
 env:
   UV_SYSTEM_PYTHON: "1"
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - run: pip install ruff==0.15.7 pyright==1.1.409 pandas-stubs==2.3.3.260113
-      - run: ruff check silly_kicks/ tests/ scripts/
-      - run: ruff format --check silly_kicks/ tests/ scripts/
-      # numpy is pinned HERE, not on the line above, and that placement is the whole point: this
-      # install re-resolves the dependency graph and is what MOVES numpy. Measured on two runs a
-      # day apart -- main's lint resolved 2.5.2 then downgraded to 2.4.6, while PR-S150's stayed on
-      # 2.5.2, and the 7 pyright errors that difference produced blocked a PR whose diff could not
-      # reach the three files reporting them. numpy supplies inline types to pyright exactly as
-      # pandas-stubs supplies stubs, so leaving it floating while pinning the other three typing
-      # inputs made the gate's verdict a function of resolution luck (ADR-057's rule: a pinned
-      # consumer and a floating producer are one dependency). The floating TEST legs deliberately stay
-      # unpinned -- there, floating is COVERAGE, and it is what caught the pandas-3 copy-on-write
-      # defect in this same release. The floor leg and the uv.lock leg are declared sets (ADR-057).
-      - run: pip install -e ".[test]" "numpy==2.5.2"
-      # config-driven include: silly_kicks + tests + scripts (pyproject [tool.pyright])
-      - run: pyright
-
-  test:
+  durations-capture:
     runs-on: ${{ matrix.os }}
     strategy:
-      # fail-fast: false -- one shard failing must NOT cancel the others; the full picture (which
-      # shard/leg is red, the shard-reconcile partition) is what we want. See the CI-parallelization ADR.
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        # ADR-057 (amended in 4.151.0): the 3.10 leg runs the declared floor (the pins below); the 3.12.14 leg runs
-        # the training jobs' set from uv.lock (`uv sync --locked`: a stale lock fails the leg); the 3.12 legs float.
-        # Python 3.11 stays declared in pyproject.toml and no leg runs it.
-        python-version: ["3.10", "3.12.14", "3.12"]
-        # Duration-sharded via pytest-split (--splits/--group), one shard per parallel job on its own
-        # runner -- so the `xdist -n auto` memory-kill (see the bulk-step comment) cannot recur. N=12,
-        # kept consistent with `--splits 12` by tests/test_ci_shard_wiring.py; the runtime
-        # shard-reconcile job proves the shards partition each leg's suite (union == full, disjoint).
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        exclude:
-          - os: windows-latest
-            python-version: "3.10"
-          - os: windows-latest
-            python-version: "3.12.14"
-        include:
-          - python-version: "3.10"
-            floor: '"pandas==2.3.3" "numpy==1.26.4"'
-          - python-version: "3.12.14"
-            lock: true
+        python-version: ["3.12"]
     env:
-      # Strict mode: promote the in-converter direction-of-play invariant
-      # assertion in `silly_kicks.spadl.utils._finalize_output` (PR-S22 /
-      # ADR-006) from default-warn to raise, AND promote the input-convention
-      # validator's `on_mismatch` resolution from "warn" to "raise". Catches
-      # home_team_id-heuristic regressions in test fixtures and any future
-      # loader-shape drift in consumer pipelines that pin against silly-kicks
-      # main. See feedback_home_team_id_heuristic_fragile.md.
       SILLY_KICKS_ASSERT_INVARIANTS: "1"
-      # Lever C: persist numba's compiled @njit kernels across runs (actions/cache below). Most
-      # impactful on the install/numba-bound windows leg, whose 1:49 install sharding cannot divide.
       NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: ${{ matrix.python-version }}
-          # Caches the pip wheel-DOWNLOAD cache (not the built/installed env, and not same-commit
-          # parallel jobs -- they race to populate; the win is subsequent commits). Test jobs only;
-          # the lint job's exact typing pins (ADR-057) are untouched.
           cache: pip
-      # Lever C -- restore/persist numba's on-disk compiled @njit kernels. The three hashFiles patterns
-      # cover ALL 6 numba files: 4 @njit-DECORATED in tracking (_numba_kernels, _ghost_gk_numba,
-      # _ball_carrier_numba, _das_numba via the tracking glob) + coordination/_kernels/_numba (via the
-      # coordination glob) + 1 CALL-form (_turnover.py `_njit(cache=_NUMBA_CACHE)(...)`, listed explicitly).
-      # The on-disk cache is OPT-IN in the library (tests/tracking/test_numba_cache_gating.py): the job-level
-      # NUMBA_CACHE_DIR below is what turns it on here.
-      # Pinned by tests/test_ci_shard_wiring.py::test_numba_cache_key_covers_all_njit_files so a NEW @njit
-      # file fails CI until the key is extended. A narrow key (not silly_kicks/**/*.py) is deliberate: it
-      # survives across PRs that touch non-numba code, which helps the windows floor.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ github.workspace }}/.numba_cache
           key: numba-${{ matrix.os }}-${{ matrix.python-version }}-${{ hashFiles('silly_kicks/tracking/**/*_numba*.py', 'silly_kicks/xtgk/_turnover.py', 'silly_kicks/coordination/**/*_numba*.py') }}
-      # DAS is a NATIVE engine (ADR-107): `accessible-space` is no longer installed on any CI leg.
-      # The TF-28 DAS + gkdv DAS-arm suites run on every leg (they no longer importorskip a library);
-      # their numerics are pinned against the committed golden oracle
-      # (tests/tracking/_fixtures/das_golden/, checksummed with no library needed). The dev-only
-      # `das-reference` extra (pinned accessible-space==2.0.15) is installed only where the oracle is
-      # regenerated, where the corpus parity driver runs, and in the `das-reference-contract` job -- not here.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-      - if: ${{ !matrix.lock }}
-        run: uv pip install -e ".[kloppy,xgboost,test]" ${{ matrix.floor }}
-      - if: ${{ matrix.lock }}
-        run: |
-          uv sync --locked --python ${{ matrix.python-version }} --extra kloppy --extra xgboost --extra test
-          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
-      # Bulk suite, DURATION-SHARDED across parallel jobs. xdist `-n auto` was reverted: on the
-      # 4-core/7GB CI runners it regressed py3.12 to a memory/JIT-pressure kill (4x heavy ML imports +
-      # 4x numba compiles + the ghost-GK suite), the opposite of the 16-core local speedup. Sharding
-      # gives the parallelism xdist could not -- each `--splits 12 --group <shard>` runs on its OWN
-      # runner, so there is no shared-memory contention. `-p no:randomly` pins collection order (the
-      # partition is only valid if every shard collects identically); the split is balanced by the
-      # committed `.test_durations`. Perf budgets are deterministic structural guards (no wall-clock);
-      # the benchmark *measurements* run single-threaded in the standalone `benchmark` job for clean timing.
-      #
-      # Slow-test gating (ADR-023): every leg runs the SAME `not e2e and not slow` selection, so no leg
-      # is structurally heavier. The platform-/interpreter-INVARIANT heavy tests (@pytest.mark.slow) run
-      # ONCE in the dedicated `slow` job below (ubuntu-3.12, sharded x6), decoupled from this matrix.
-      # Version-sensitive tests (golden/snapshot/absolute) are deliberately NOT marked slow -- they stay
-      # on all legs (OS + interpreter axes). Guarded by tests/test_ci_slow_gating_wired.py +
-      # tests/test_ci_slow_reconcile_wired.py; pytest-split re-computes the split WITHIN the marker
-      # selection, so the 3 shards always cover exactly that set.
-      - run: pytest tests/ -m "not e2e and not slow" --splits 12 --group ${{ matrix.shard }} -p no:randomly --benchmark-skip --tb=short --durations=25
-      # Public-API doctest enforcement (PR-S124). Initial scope: the PUBLIC surface only --
-      # `--ignore-glob="*/_[!_]*.py"` skips single-underscore private modules while KEEPING dunder
-      # `__init__.py`, so runnable examples on non-underscore modules are executed and stay honest.
-      # Private-module examples are kept CORRECT (the whole package sweep is clean) but are
-      # deliberately NOT executed here, to bound CI wall-clock. Runs on EVERY leg because doctest
-      # output (repr) is version-sensitive; verified green on py3.10 + py3.14. No `addopts` in
-      # pyproject, and `testpaths` is ignored when a path is passed, so no `-o` override is needed.
-      # NOT sharded (a separate invocation over MODULES, not the test suite) -- so it runs on each
-      # leg's shard 1 only (once per leg), gated by test_ci_doctest_wired.py.
-      - if: ${{ matrix.shard == 1 }}
-        run: pytest --doctest-modules silly_kicks/ --ignore-glob="*/_[!_]*.py" --tb=short
-      # Record which pandas MAJOR this leg actually resolved: the floor leg and the uv.lock leg declare pandas 2,
-      # the floating 3.12 legs resolve pandas 3 (`>=2.3.3,!=3.0.4`, no upper bound). The `pandas-span` job below
-      # asserts that the union still spans both majors. Recorded on shard 1
-      # ONLY -- the artifact name has no shard component, so N shards would collide and
-      # upload-artifact@v4 hard-fails on the duplicate. Gated by test_ci_pandas_span_wired.py.
-      - if: ${{ matrix.shard == 1 }}
-        name: Record resolved pandas major
-        run: |
-          python -c "import pandas, pathlib; pathlib.Path('pandas-major.txt').write_text(pandas.__version__.split('.')[0])"
-      - if: ${{ matrix.shard == 1 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pandas-major-${{ matrix.os }}-${{ matrix.python-version }}
-          path: pandas-major.txt
-      # Node-ID lists for the shard-reconcile job. `shell: bash` is REQUIRED: windows-latest defaults
-      # to pwsh where `grep` is absent and `sort` is Sort-Object -- the pipe would redden every Windows
-      # shard. Each shard uploads its own set; shard 1 also uploads that leg's FULL set (no --splits),
-      # and shard-reconcile asserts union(shards) == full and pairwise-disjoint, per leg.
-      - shell: bash
-        run: pytest tests/ -m "not e2e and not slow" --splits 12 --group ${{ matrix.shard }} -p no:randomly --co -q | grep -E "^tests/.*::" | sort > shard-nodeids.txt
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: shard-nodeids-${{ matrix.os }}-${{ matrix.python-version }}-${{ matrix.shard }}
-          path: shard-nodeids.txt
-      - if: ${{ matrix.shard == 1 }}
-        shell: bash
-        run: pytest tests/ -m "not e2e and not slow" -p no:randomly --co -q | grep -E "^tests/.*::" | sort > full-nodeids.txt
-      - if: ${{ matrix.shard == 1 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: full-nodeids-${{ matrix.os }}-${{ matrix.python-version }}
-          path: full-nodeids.txt
-
-  # ADR-023: the platform-/interpreter-INVARIANT heavy tail (@pytest.mark.slow, ~272 tests / ~40.7 min CI-measured)
-  # runs ONCE here, sharded x6, on the primary interpreter -- decoupled from the symmetric `test` matrix
-  # so no matrix leg is structurally heavier. Balanced by the SAME committed .test_durations (pytest-split
-  # filters to the -m selection). Wiring pinned by test_ci_slow_gating_wired / _shard_wiring / _slow_reconcile_wired.
-  slow:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        slow-shard: [1, 2, 3, 4, 5, 6]
-    env:
-      SILLY_KICKS_ASSERT_INVARIANTS: "1"
-      NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ github.workspace }}/.numba_cache
-          key: numba-ubuntu-latest-3.12-${{ hashFiles('silly_kicks/tracking/**/*_numba*.py', 'silly_kicks/xtgk/_turnover.py', 'silly_kicks/coordination/**/*_numba*.py') }}
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true
       - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
-      - run: pytest tests/ -m "slow and not e2e" --splits 6 --group ${{ matrix.slow-shard }} -p no:randomly --benchmark-skip --tb=short --durations=25
-      # reconcile artifacts (proofs #2/#3): each slow-shard uploads its node-ID set; slow-shard 1 also
-      # uploads the slow FULL set and the combined `not e2e` (incl slow) set for the conservation check.
-      - shell: bash
-        run: pytest tests/ -m "slow and not e2e" --splits 6 --group ${{ matrix.slow-shard }} -p no:randomly --co -q | grep -E "^tests/.*::" | sort > slow-shard-nodeids.txt
+      - run: pytest tests/ -m "not e2e" -p no:randomly --benchmark-skip --tb=short --store-durations --clean-durations
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
         with:
-          name: slow-shard-nodeids-${{ matrix.slow-shard }}
-          path: slow-shard-nodeids.txt
-      - if: ${{ matrix.slow-shard == 1 }}
-        shell: bash
-        run: pytest tests/ -m "slow and not e2e" -p no:randomly --co -q | grep -E "^tests/.*::" | sort > slow-full-nodeids.txt
-      - if: ${{ matrix.slow-shard == 1 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: slow-full-nodeids
-          path: slow-full-nodeids.txt
-      - if: ${{ matrix.slow-shard == 1 }}
-        shell: bash
-        run: pytest tests/ -m "not e2e" -p no:randomly --co -q | grep -E "^tests/.*::" | sort > combined-full-nodeids.txt
-      - if: ${{ matrix.slow-shard == 1 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: combined-full-nodeids
-          path: combined-full-nodeids.txt
-
-  # Asserts what tests/test_ci_pandas_span_wired.py CANNOT see. That guard reads `ci.yml`, so it
-  # catches a matrix edit -- but a span collapse caused by a DEPENDENCY constraint (adding
-  # `pandas<3` to pyproject.toml) leaves `ci.yml` untouched and every leg on pandas 2. That is not
-  # hypothetical: pyproject already pins `!=3.0.4` because pandas 3.0.4 segfaults, so constraining
-  # pandas is established practice here. This job observes what each leg INSTALLED, which is the
-  # only place the span is actually visible.
-  pandas-span:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: pandas-major-*
-          path: majors/
-      - name: The matrix must span both pandas majors
-        run: |
-          python - <<'PY'
-          import pathlib, sys
-
-          majors = {p.read_text().strip() for p in pathlib.Path("majors").rglob("pandas-major.txt")}
-          if not majors:
-              sys.exit("::error::no pandas-major artifacts found -- the recording step did not run, "
-                       "so this job would otherwise pass having observed NOTHING")
-          if len(majors) < 2:
-              sys.exit(f"::error::every CI leg resolved pandas major(s) {sorted(majors)}. The "
-                       f"differential coverage this repo relies on is GONE. If a pandas upper "
-                       f"bound was just added to pyproject.toml, that is the cause -- and "
-                       f"tests/test_ci_pandas_span_wired.py cannot see it, which is why this job "
-                       f"exists.")
-          print(f"pandas majors covered: {sorted(majors)}")
-          PY
-
-  # Benchmark MEASUREMENTS on the primary environment, STANDALONE + parallel so they never sit on a
-  # shard's critical path (spec N1: latency is the constraint; a standalone job hides fully behind the
-  # ~7-min shards and contributes 0 to wall-clock). No hard timing asserts after the structural-guard
-  # conversion; single-threaded for clean trend data.
-  benchmark:
-    runs-on: ubuntu-latest
-    env:
-      SILLY_KICKS_ASSERT_INVARIANTS: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-      - run: uv pip install -e ".[kloppy,xgboost,test]"
-      - run: pytest tests/ -m "not e2e" --benchmark-only --tb=short
-
-  # The DAS reference leg's CONTRACT with its pinned oracle (combined-cycle Phase B, F1/F5/F6): the REAL
-  # accessible-space 2.0.15, on small synthetic scenes, must reproduce native DAS through
-  # scripts/_das_reference_leg.py. The library is the dev-only `das-reference` extra, so it is installed in
-  # THIS job only -- never in the test matrix, never in the wheel. SK_REQUIRE_DAS_REFERENCE=1 turns a missing
-  # library into a failure, never a silent skip. Pinned by tests/test_ci_das_reference_contract_wired.py.
-  das-reference-contract:
-    runs-on: ubuntu-latest
-    env:
-      SK_REQUIRE_DAS_REFERENCE: "1"
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-          cache: pip
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-        with:
-          enable-cache: true
-      - run: uv pip install -e ".[test,das-reference]"
-      - run: python -m pytest tests/scripts/test_das_reference_contract.py -p no:randomly --tb=short -q -rs
-
-  # Runtime PARTITION proof (the enumerate-and-conserve guard this repo wants): the shards must cover
-  # each leg's suite EXACTLY -- union(shard node-ID sets) == full set AND pairwise-disjoint, per leg.
-  # Strictly stronger than a count sum (which cancels a dup against a drop) and the only guard that can
-  # catch cross-runner COLLECTION DIVERGENCE (a module-top importorskip resolving differently on one
-  # machine after an install flake). Complements the pre-flight tests/test_ci_shard_wiring.py. Modeled
-  # on pandas-span (fails loud on zero artifacts rather than passing having observed NOTHING).
-  shard-reconcile:
-    needs: [test, slow]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: shard-nodeids-*
-          path: shards/
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: full-nodeids-*
-          path: fulls/
-      # slow-decouple reconcile inputs. The sharded set is a glob; the two single artifacts are matched
-      # by their EXACT name as a literal pattern -- a `-*` suffix would NOT match a suffix-less name.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: slow-shard-nodeids-*
-          path: slow-shards/
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: slow-full-nodeids
-          path: slow-full/
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: combined-full-nodeids
-          path: combined/
-      - name: Shards must PARTITION each leg's suite (union == full, pairwise-disjoint)
-        env:
-          EXPECTED_N: "12"   # keep consistent with the shard axis; test_ci_shard_wiring.py pins the axis to 1..N
-        run: |
-          python - <<'PY'
-          import os, pathlib, sys
-
-          N = int(os.environ["EXPECTED_N"])
-          # artifact dir names: shard-nodeids-<os>-<py>-<shard> and full-nodeids-<os>-<py>. leg = "<os>-<py>"
-          # (e.g. ubuntu-latest-3.12); <os>/<py> contain '-'/'.', so parse by stripping the known prefix
-          # and (for shards) the trailing -<shard>, never by a fragile regex.
-          def leg_shard(name): return name[len("shard-nodeids-"):].rsplit("-", 1)[0]
-          def leg_full(name):  return name[len("full-nodeids-"):]
-          # node IDs can contain spaces (parametrized: test[a b]) -> read one-per-LINE, never .split().
-          # A real pytest --co node ID starts with the rootdir-relative path ("tests/..."); require that
-          # so a warning line like "  Test: tests/x.py::y, argvalues type: generator" (leading spaces)
-          # is NOT mistaken for a node ID (it was, and every shard printed it -> false "duplicate").
-          def load(p): return {ln for ln in p.read_text().splitlines() if ln.startswith("tests/") and "::" in ln}
-
-          shards, fulls = {}, {}
-          for f in pathlib.Path("shards").rglob("shard-nodeids.txt"):
-              shards.setdefault(leg_shard(f.parent.name), []).append(load(f))
-          for f in pathlib.Path("fulls").rglob("full-nodeids.txt"):
-              fulls[leg_full(f.parent.name)] = load(f)
-
-          # non-vacuity on BOTH sides + leg-set symmetry -- an empty download must FAIL, not "OK: 0 legs".
-          assert fulls,  "::error::no full-nodeids artifacts -- reconcile would pass vacuously"
-          assert shards, "::error::no shard-nodeids artifacts -- reconcile would pass vacuously"
-
-          errs = []
-          if set(shards) != set(fulls):
-              errs.append(f"leg mismatch: shards={sorted(shards)} fulls={sorted(fulls)}")
-          for lg in sorted(set(shards) | set(fulls)):
-              groups, full = shards.get(lg), fulls.get(lg)
-              if groups is None: errs.append(f"{lg}: full present but NO shard artifacts"); continue
-              if full is None:   errs.append(f"{lg}: shard artifacts present but NO full to compare"); continue
-              if len(groups) != N: errs.append(f"{lg}: {len(groups)} shard artifacts, expected {N} (a shard is missing)")
-              seen = set()
-              for g in groups:
-                  dup = seen & g
-                  if dup: errs.append(f"{lg}: {len(dup)} node(s) in >1 shard e.g. {sorted(dup)[:3]}")
-                  seen |= g
-              missing, extra = full - seen, seen - full
-              if missing: errs.append(f"{lg}: {len(missing)} test(s) in NO shard e.g. {sorted(missing)[:3]}")
-              if extra:   errs.append(f"{lg}: {len(extra)} test(s) not in full set e.g. {sorted(extra)[:3]}")
-
-          # --- proof #2: the slow job's 4 shards partition the `slow and not e2e` set ---
-          slow_shard_sets = [load(f) for f in pathlib.Path("slow-shards").rglob("slow-shard-nodeids.txt")]
-          slow_full_files = list(pathlib.Path("slow-full").rglob("slow-full-nodeids.txt"))
-          combined_files  = list(pathlib.Path("combined").rglob("combined-full-nodeids.txt"))
-          assert slow_shard_sets, "::error::no slow-shard-nodeids -- slow partition would pass vacuously"
-          assert slow_full_files, "::error::no slow-full-nodeids -- slow partition would pass vacuously"
-          assert combined_files,  "::error::no combined-full-nodeids -- conservation would pass vacuously"
-          slow_full = load(slow_full_files[0])
-          combined  = load(combined_files[0])
-          seen_slow: set[str] = set()
-          for g in slow_shard_sets:
-              dup = seen_slow & g
-              if dup: errs.append(f"slow: {len(dup)} node(s) in >1 slow-shard e.g. {sorted(dup)[:3]}")
-              seen_slow |= g
-          if seen_slow != slow_full:
-              errs.append(f"slow shards != slow full: missing {len(slow_full - seen_slow)}, extra {len(seen_slow - slow_full)}")
-
-          # CONSERVATION: non-slow(ubuntu-latest-3.12) disjoint-union slow == combined `not e2e`. This is
-          # the proof that decoupling dropped NOTHING -- the tests removed from the matrix reappear exactly
-          # once in the slow job. Do not remove; test_ci_slow_reconcile_wired.py pins this marker.
-          nonslow_primary = fulls.get("ubuntu-latest-3.12")
-          if nonslow_primary is None:
-              errs.append("conservation: no ubuntu-latest-3.12 non-slow full to cross-check")
-          else:
-              overlap = nonslow_primary & slow_full
-              if overlap:
-                  errs.append(f"conservation: {len(overlap)} node(s) in BOTH non-slow and slow e.g. {sorted(overlap)[:3]}")
-              union = nonslow_primary | slow_full
-              if union != combined:
-                  errs.append(f"conservation: non-slow U slow != not-e2e: missing {len(combined - union)}, extra {len(union - combined)}")
-
-          if errs:
-              # A red here can also mean cross-runner COLLECTION DIVERGENCE (a module-top importorskip
-              # resolving differently on one machine) -- that is the INTENDED catch. Diagnose the
-              # diverging node IDs; never "fix" it by weakening this guard.
-              sys.exit("::error::shard partition broken (or cross-runner collection divergence):\n" + "\n".join(errs))
-          print(
-              f"OK: {len(fulls)} legs x {N} shards partition; slow x{len(slow_shard_sets)} partitions; "
-              f"non-slow U slow == not-e2e (conservation held)"
-          )
-          PY
+          name: test-durations-${{ matrix.os }}
+          path: .test_durations
+          include-hidden-files: true

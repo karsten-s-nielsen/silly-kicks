@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from ._config_dataclass import PreprocessConfig
+from ._densify import entity_order, sorted_group_slices
 
 # game_id in the key so a two-game frame never interpolates across the game boundary (TF-65 §4.1a;
 # mirrors the A-31 fix in _smoothing.py). Single-game frames are byte-identical (game_id is constant).
@@ -82,7 +83,8 @@ def interpolate_frames(
         )
 
     sort_cols = ["game_id", "period_id", "is_ball", "player_id", "frame_id"]  # game_id first (TF-65 §4.1a)
-    sorted_frames = frames.sort_values(sort_cols, kind="mergesort").reset_index()
+    ordered, ball = entity_order(frames, sort_cols)  # is_ball read through the flag seam (ADR-139)
+    sorted_frames = ordered.reset_index()
     original_index = sorted_frames["index"].to_numpy()
     sorted_frames = sorted_frames.drop(columns="index")
 
@@ -94,8 +96,8 @@ def interpolate_frames(
     y = sorted_frames["y"].to_numpy(dtype=float, copy=True)
     t = sorted_frames["time_seconds"].to_numpy(dtype=float)
 
-    for _key, idx in sorted_frames.groupby(_GROUP_KEYS, dropna=False).groups.items():
-        idx_arr = np.asarray(list(idx), dtype=int)
+    for rows in sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball):  # sorted on the keys: contiguous groups
+        idx_arr = np.arange(rows.start, rows.stop)
         gx, gy = _interp_per_group(t[idx_arr], x[idx_arr], y[idx_arr], cfg.max_gap_seconds)
         x[idx_arr] = gx
         y[idx_arr] = gy

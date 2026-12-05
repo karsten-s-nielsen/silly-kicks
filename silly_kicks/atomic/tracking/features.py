@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.atomic.spadl import config as atomicconfig
 from silly_kicks.atomic.spadl.utils import _as_standard, _strip_standard
-from silly_kicks.id_compat import ids_equal
+from silly_kicks.id_compat import _same_as_next
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import _kernels
 from silly_kicks.tracking import features as _tf
@@ -237,12 +237,11 @@ def _packing_atomic_adapter(actions: pd.DataFrame, params: PackingParams) -> pd.
     same_gp = np.zeros(n, dtype=bool)
     if n > 1:
         next_type[:-1] = type_id[1:]
-        game = actions["game_id"].to_numpy()
         period = actions["period_id"].to_numpy()
-        same_gp[:-1] = (game[1:] == game[:-1]) & (period[1:] == period[:-1])
+        # ADR-019/003: one game spelled two ways is one game; a missing game is never the same game
+        same_gp[:-1] = _same_as_next(actions["game_id"])[:-1] & (period[1:] == period[:-1])
     is_dribble = type_id == atomicconfig.actiontype_id["dribble"]
-    team_s = actions["team_id"].reset_index(drop=True)
-    next_team_same = ids_equal(team_s, team_s.shift(-1)).to_numpy()
+    next_team_same = _same_as_next(actions["team_id"])
     keeper_reception_ids = [atomicconfig.actiontype_id["keeper_pick_up"], atomicconfig.actiontype_id["keeper_claim"]]
     is_received = same_gp & (
         (next_type == atomicconfig.actiontype_id["receival"])
@@ -285,11 +284,10 @@ def _defensive_credit_atomic_adapter(actions: pd.DataFrame, params: DefensiveCre
     same_gp = np.zeros(n, dtype=bool)
     if n > 1:
         next_type[:-1] = type_id[1:]
-        game = actions["game_id"].to_numpy()
         period = actions["period_id"].to_numpy()
-        same_gp[:-1] = (game[1:] == game[:-1]) & (period[1:] == period[:-1])
-    team_s = actions["team_id"].reset_index(drop=True)
-    next_team_same = ids_equal(team_s, team_s.shift(-1)).to_numpy()
+        # ADR-019/003: one game spelled two ways is one game; a missing game is never the same game
+        same_gp[:-1] = _same_as_next(actions["game_id"])[:-1] & (period[1:] == period[:-1])
+    next_team_same = _same_as_next(actions["team_id"])
 
     recv = atomicconfig.actiontype_id["receival"]
     keeper = [atomicconfig.actiontype_id["keeper_pick_up"], atomicconfig.actiontype_id["keeper_claim"]]

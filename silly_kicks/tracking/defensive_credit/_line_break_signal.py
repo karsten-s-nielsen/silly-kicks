@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
@@ -78,8 +79,8 @@ def precompute_line_break_between_lines(
         is_opp = (
             ~ids_match(fr["team_id"], acting)
             & fr["team_id"].notna()
-            & ~fr["is_ball"].astype(bool)
-            & ~fr["is_goalkeeper"].astype(bool)
+            & ~_flag(fr["is_ball"])
+            & ~_flag(fr["is_goalkeeper"])
         )
         opp = fr[is_opp.to_numpy()]
         if opp.empty:

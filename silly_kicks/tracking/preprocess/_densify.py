@@ -13,6 +13,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 
 def densify_group(g: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Reindex one group to its contiguous ``frame_id`` range.
@@ -89,14 +91,30 @@ def bridge_small(values: np.ndarray, max_gap_frames: int) -> np.ndarray:
     return out
 
 
-def sorted_group_slices(frame: pd.DataFrame, keys: list[str]) -> list[slice]:
+def entity_order(frames: pd.DataFrame, sort_cols: list[str]) -> tuple[pd.DataFrame, np.ndarray]:
+    """``frames`` sorted on ``sort_cols`` (a stable sort; the index kept), and ``is_ball`` read through the flag seam
+    (``silly_kicks._flags``) in that order. Two spellings of one flag key one entity, and a flag the seam cannot read
+    is refused (ADR-139). A plain ``bool`` column is the seam's reading already, so the frame sorts as before; any
+    other class sorts on its reading. The caller's columns are not touched."""
+    if frames["is_ball"].dtype == np.bool_:
+        ordered = frames.sort_values(sort_cols, kind="mergesort")
+        return ordered, ordered["is_ball"].to_numpy()
+    ball = _flag(frames["is_ball"]).to_numpy()
+    keys = pd.DataFrame({c: (ball if c == "is_ball" else frames[c].reset_index(drop=True)) for c in sort_cols})
+    pos = keys.sort_values(sort_cols, kind="mergesort").index.to_numpy()
+    return frames.iloc[pos], ball[pos]
+
+
+def sorted_group_slices(frame: pd.DataFrame, keys: list[str], *, ball: np.ndarray | None = None) -> list[slice]:
     """The row slices of each ``keys`` group of ``frame``, which is sorted on ``keys`` first (spec 2026-11-08
     tracking-batch W7.3: one sort, no per-group index lists). A missing key value is its own group, as
-    ``groupby(dropna=False)`` makes it (the ball's ``player_id`` is NA)."""
+    ``groupby(dropna=False)`` makes it (the ball's ``player_id`` is NA). ``ball``, when given, is the ``is_ball`` key
+    read through the flag seam (:func:`entity_order`)."""
     n = len(frame)
     if n == 0:
         return []
-    codes = np.column_stack([pd.factorize(frame[k], use_na_sentinel=True)[0] for k in keys])
+    cols = [ball if (k == "is_ball" and ball is not None) else frame[k] for k in keys]
+    codes = np.column_stack([pd.factorize(c, use_na_sentinel=True)[0] for c in cols])
     change = np.ones(n, dtype=bool)
     change[1:] = (codes[1:] != codes[:-1]).any(axis=1)
     starts = np.flatnonzero(change)

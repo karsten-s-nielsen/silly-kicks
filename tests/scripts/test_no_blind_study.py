@@ -6,6 +6,10 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 
 
