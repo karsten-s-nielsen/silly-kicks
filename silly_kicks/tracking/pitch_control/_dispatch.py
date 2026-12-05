@@ -15,6 +15,7 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
 
 from ._fernandez_bornn import compute_fernandez_bornn
@@ -418,7 +419,7 @@ def _resolve_ball_position(
         return explicit
 
     # Try to extract from ball row
-    ball_rows = frame[frame["is_ball"].astype(bool)]
+    ball_rows = frame[_flag(frame["is_ball"])]
     if ball_rows.empty:
         return None
     bx = float(ball_rows["x"].iloc[0])

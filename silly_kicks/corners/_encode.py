@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -35,7 +36,7 @@ def _nearest_frame_xy(frames: pd.DataFrame, period: int, t: float, team) -> pd.D
     period_mask = (frames["period_id"] == period).to_numpy()
     team_mask = ids_match(frames["team_id"], team).to_numpy()
     sub = frames[period_mask & team_mask]
-    sub = sub[~sub.get("is_ball", pd.Series(False, index=sub.index)).astype(bool)] if "is_ball" in sub.columns else sub
+    sub = sub[~_flag(sub["is_ball"]).to_numpy()] if "is_ball" in sub.columns else sub
     if sub.empty:
         return None
     fid = sub.iloc[(sub["time_seconds"] - t).abs().to_numpy().argmin()]["frame_id"]

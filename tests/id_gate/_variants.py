@@ -13,6 +13,7 @@ import math
 import pathlib
 import traceback
 import warnings
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -93,6 +94,10 @@ def norm(x: Any, depth: int = 0) -> Any:
     if isinstance(x, dict):
         items = ((k if isinstance(k, str) else str(canonical_id(k)), _id_or_norm(k, v, depth)) for k, v in x.items())
         return ("d", tuple(sorted(items)))
+    if isinstance(x, Mapping):  # a read-only mapping (mappingproxy): by content, as a dict
+        return norm(dict(x), depth)
+    if isinstance(x, (set, frozenset)):  # by content, in a stable order
+        return ("set", tuple(sorted(repr(norm(v, depth + 1)) for v in x)))
     if isinstance(x, tuple) and hasattr(x, "_fields"):
         fields = getattr(x, "_fields")  # noqa: B009 - a NamedTuple, which the type checker sees as a tuple
         return ("nt", type(x).__name__, tuple((f, _id_or_norm(f, v, depth)) for f, v in zip(fields, x, strict=True)))
@@ -111,6 +116,15 @@ def norm(x: Any, depth: int = 0) -> Any:
         attrs = ((k, norm(v, depth + 1)) for k, v in vars(x).items() if not k.startswith("_"))
         return ("o", type(x).__name__, tuple(sorted(attrs)))
     return ("r", type(x).__name__)
+
+
+def hidden(n: Any) -> set[str]:
+    """The type names a normalized result holds as ``("r", name)`` leaves: content the compare cannot see."""
+    if isinstance(n, tuple):
+        if len(n) == 2 and n[0] == "r" and isinstance(n[1], str):
+            return {n[1]}
+        return set().union(*(hidden(x) for x in n))
+    return set()
 
 
 # ----------------------------------------------------------------------------------------------------- variants
@@ -264,6 +278,8 @@ def untxt(x: Any, depth: int = 0) -> Any:
             )
             for k, v in x.items()
         }
+    if isinstance(x, Mapping):  # a read-only mapping (mappingproxy): by content, as a dict
+        return untxt(dict(x), depth)
     if isinstance(x, tuple) and hasattr(x, "_fields"):
         return type(x)(*[untxt(v, depth + 1) for v in x])
     if isinstance(x, (list, tuple, set, frozenset)):
@@ -495,6 +511,7 @@ class Run:
     status: str
     why: str = ""
     cases: dict[str, str] = dataclasses.field(default_factory=dict)
+    hidden: tuple[str, ...] = ()
 
 
 def _as_built(fn: Any, kw: dict[str, Any], fam: str) -> tuple[Any, dict[str, Any]]:
@@ -534,6 +551,7 @@ def run_entry(entry: Entry, fn: Any = None, only: tuple[str, ...] = VARIANTS) ->
         return Run("not-exercised", how)
     run = Run("ran", how)
     nref = norm(ref)
+    run.hidden = tuple(sorted(hidden(nref)))
     if "2g1g" in only and (one := one_game(kw)) is not None:
         try:
             r1 = call(fn, one)

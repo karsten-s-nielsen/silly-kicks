@@ -45,6 +45,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._polygon import as_polygon
 from silly_kicks.id_compat import canonical_id, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
@@ -198,10 +199,10 @@ def _rows_for_team(
     if goal_x is None:
         return []
     flip = goal_x > 50.0
-    non_ball = frame[~frame["is_ball"].astype(bool)]
+    non_ball = frame[~_flag(frame["is_ball"])]
 
     # --- ball state (goal-relative to t_team's defended goal) ---
-    ball = frame[frame["is_ball"].astype(bool)]
+    ball = frame[_flag(frame["is_ball"])]
     if len(ball) > 0:
         bx = float(ball["x"].iloc[0])
         by = float(ball["y"].iloc[0])
@@ -220,7 +221,7 @@ def _rows_for_team(
 
     # --- opponent (the OTHER team) counter-threat geometry (leakage-safe: not t_team's rearguard) ---
     t_mask = ids_match(non_ball["team_id"], t_team)
-    gk_mask = non_ball["is_goalkeeper"].astype(bool)
+    gk_mask = _flag(non_ball["is_goalkeeper"])
     opp = non_ball[~t_mask & ~gk_mask]
     if len(opp) > 0:
         ox = opp["x"].to_numpy(dtype="float64")
@@ -368,7 +369,7 @@ def _extract_all_ghost_outfield_features(
         if carrier_team is None or pd.isna(carrier_team):
             continue
 
-        non_ball = frame[~frame["is_ball"].astype(bool)]
+        non_ball = frame[~_flag(frame["is_ball"])]
         real_teams = list(non_ball["team_id"].dropna().unique())
         if len({canonical_id(t) for t in real_teams}) != 2:
             continue
@@ -459,7 +460,7 @@ def _outfield_probe_frame() -> pd.DataFrame:
         r(None, None, 55.0, 30.0, ball=True, vx=1.5, vy=0.5),
     ]
     df = pd.DataFrame(rows)
-    df["is_ball"] = df["is_ball"].astype(bool)
+    df["is_ball"] = _flag(df["is_ball"])
     return df
 
 

@@ -548,11 +548,14 @@ def run(
 
     import silly_kicks.tracking._shot_goalmouth as sgm
     from scripts._driver import for_each, shard_path
+    from scripts._sb_open_data import assert_statsbomb_open_data_mode
     from silly_kicks.spadl import config as spadlconfig
     from silly_kicks.tracking import resolve_defended_goals
     from silly_kicks.tracking._gk_geometry import _truthy_bool
     from silly_kicks.tracking._shot_goalmouth import ShotGoalmouthParams, ShotGoalmouthReport
     from silly_kicks.tracking.features import add_shot_goalmouth
+
+    assert_statsbomb_open_data_mode()  # ADR-128 P6: read at the pinned open-data commit, never the private API
 
     # Resolve the cache root ONCE and share it with the loader AND `_smoothed_ball_z` (spec section 4.5).
     cache_root = resolve_cache_dir(cache_dir)

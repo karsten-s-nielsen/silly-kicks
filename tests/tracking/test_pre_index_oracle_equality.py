@@ -1,8 +1,10 @@
 """The rewritten ``_pre_index_frames`` equals its oracle (HFU fit-units spec 4.3).
 
 The oracle (`tests/tracking/_pre_index_oracle.py`) is the function as it was at 4.140.0, copied verbatim except the
-player-id sort, which skips a missing id (ADR-019). Every case below is a named frame table; the new function must
-return an equal dict (`assert_pre_index_equal`), or raise the same exception type where the oracle raises.
+player-id sort, which skips a missing id (ADR-019). It gets the ball flag as the library reads it (`_flag`, ADR-139,
+owner rulings 2026-12-04): a missing flag is false, where the 4.140.0 read of a nullable `boolean` NA differed. Every
+case below is a named frame table; the new function must return an equal dict (`assert_pre_index_equal`), or raise
+the same exception type where the oracle raises.
 `test_the_equality_test_detects_a_fault` and `test_assert_pre_index_equal_detects` prove that an inequality fails.
 """
 
@@ -16,6 +18,7 @@ import pandas as pd
 import pytest
 
 from scripts._toy_corpora import PROVIDER_ID_KIND, _game_frames, staged_frames
+from silly_kicks._flags import _flag
 from silly_kicks.tracking import _ball_carrier
 from silly_kicks.tracking._ball_carrier import _pre_index_frames, infer_ball_carrier
 from tests.tracking._pre_index_oracle import assert_pre_index_equal, pre_index_frames_oracle
@@ -250,7 +253,8 @@ def test_assert_pre_index_equal_accepts_nan_and_object_arrays():
 def test_new_equals_oracle(build):
     frames = build()
     before = frames.copy(deep=True)
-    assert_pre_index_equal(pre_index_frames_oracle(frames.copy(deep=True)), _pre_index_frames(frames))
+    oracle_input = frames.copy(deep=True).assign(is_ball=_flag(frames["is_ball"]))  # the flag as the library reads it
+    assert_pre_index_equal(pre_index_frames_oracle(oracle_input), _pre_index_frames(frames))
     pd.testing.assert_frame_equal(frames, before, check_exact=True)  # the input is not changed
 
 

@@ -3,9 +3,15 @@
 import pandas as pd
 
 import silly_kicks.spadl.config as _spadl
+from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _same_as_next
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.spadl.base import _add_dribbles
-from silly_kicks.spadl.utils import _finalize_output, _validate_preserve_native
+from silly_kicks.spadl.utils import (
+    _assert_chronological_action_id,
+    _chronological_rows,
+    _finalize_output,
+    _validate_preserve_native,
+)
 
 from . import config as _atomicspadl
 from .schema import ATOMIC_SPADL_COLUMNS
@@ -60,18 +66,39 @@ def convert_to_atomic(
     """
     _validate_preserve_native(actions, preserve_native, "convert_to_atomic", schema=ATOMIC_SPADL_COLUMNS)
 
-    atomic_actions = actions.copy()
-    # Compute all extras from the original actions
+    # Positional rows (a duplicate index label cannot misalign the shifted compares), and a numpy integer
+    # id on its nullable twin, so the shifts below hold it exactly (int64 shift casts to float64, which merges ids above
+    # 2**53). The output takes each id's input dtype back below.
+    atomic_actions = actions.reset_index(drop=True)
+    # A row with no period stays (ADR-003, owner ruling 2026-12-04): it pairs with nothing (float NaN equals no period)
+    # and keeps its place in action_id order (``_chronological_rows``). The output's period_id is int64 unless the input
+    # holds a missing period; then it is nullable ``Int64``.
+    missing_period = bool(atomic_actions["period_id"].isna().any())
+    if missing_period:
+        atomic_actions["period_id"] = atomic_actions["period_id"].astype("float64")
+    for col in ("game_id", "team_id", "player_id"):
+        if col in atomic_actions.columns:
+            atomic_actions[col] = _nullable_int_ids(atomic_actions[col])
+    # The input's action_id is chronological within each (game, period): the converters' invariant (ADR-065), checked
+    # here so a wrong order raises as main's output check did. A row with no action_id cannot be ordered by it and takes
+    # its place in time (ADR-003). The check reads the game on its ADR-019 key, so an inversion across two spellings
+    # of one game raises too. The extras then pair each action with the next one in chronological order, so a
+    # shuffled input pairs as the sorted one.
+    check_cols = [c for c in ("game_id", "period_id", "action_id", "time_seconds") if c in atomic_actions.columns]
+    orderable = atomic_actions["action_id"].notna() & atomic_actions["period_id"].notna()  # a period-relative time
+    checked = atomic_actions.loc[orderable, check_cols]  # without its period cannot be ordered
+    _assert_chronological_action_id(checked.assign(game_id=_id_keys(checked["game_id"])))
+    atomic_actions = _chronological_rows(atomic_actions)
     pass_extras = _compute_pass_extras(atomic_actions)
     shot_extras = _compute_shot_extras(atomic_actions)
     foul_extras = _compute_foul_extras(atomic_actions)
-    # Single concat + sort + renumber
+    # Single concat + sort + renumber: an extra row keeps its source's time or a later one, action_id + 0.1 breaks ties
     atomic_actions = pd.concat(
         [atomic_actions, pass_extras, shot_extras, foul_extras],
         ignore_index=True,
         sort=False,
     )
-    atomic_actions = atomic_actions.sort_values(["game_id", "period_id", "action_id"]).reset_index(drop=True)
+    atomic_actions = _chronological_rows(atomic_actions)
     atomic_actions["action_id"] = range(len(atomic_actions))
     # Add dribbles (needs correct order)
     atomic_actions = _add_dribbles(atomic_actions)
@@ -86,6 +113,8 @@ def convert_to_atomic(
     # a category's categories, and numpy reads "str" as text, which writes a missing id as "nan".
     ids = [c for c in ("game_id", "team_id", "player_id") if c in actions.columns]
     schema = dict(ATOMIC_SPADL_COLUMNS) | dict.fromkeys(ids, "object")
+    if missing_period:
+        schema["period_id"] = "Int64"
     atomic_actions = _finalize_output(atomic_actions, schema, extra_columns=preserve_native)
     return atomic_actions.astype({c: actions[c].dtype for c in ids})
 
@@ -93,7 +122,7 @@ def convert_to_atomic(
 def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     """Compute receival/interception/out/offside extras for pass-like actions."""
     next_actions = actions.shift(-1)
-    same_team = (actions.team_id == next_actions.team_id).fillna(False).astype(bool)
+    same_team = pd.Series(_same_as_next(actions["team_id"]), index=actions.index)
 
     passlike = [
         "pass",
@@ -118,7 +147,7 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     ]
     interception_ids = [_spadl.actiontype_id[ty] for ty in interceptionlike]
 
-    samegame = (actions.game_id == next_actions.game_id).fillna(False).astype(bool)
+    samegame = pd.Series(_same_as_next(actions["game_id"]), index=actions.index)
     sameperiod = actions.period_id == next_actions.period_id
     # samephase = next_actions.time_seconds - actions.time_seconds < max_pass_duration
     extra_idx = (
@@ -172,7 +201,7 @@ def _compute_shot_extras(actions: pd.DataFrame) -> pd.DataFrame:
     shotlike = ["shot", "shot_freekick", "shot_penalty"]
     shot_ids = [_spadl.actiontype_id[ty] for ty in shotlike]
 
-    samegame = (actions.game_id == next_actions.game_id).fillna(False).astype(bool)
+    samegame = pd.Series(_same_as_next(actions["game_id"]), index=actions.index)
     sameperiod = actions.period_id == next_actions.period_id
 
     shot = actions.type_id.isin(shot_ids)

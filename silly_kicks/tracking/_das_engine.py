@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 import scipy.integrate
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.tracking._das_pack import PackedFrames, Reason
 from silly_kicks.tracking._das_params import XC_PARAMS, PassSimParams, SimGrids, simulation_grids
@@ -361,7 +362,7 @@ def compute_xc(
 
     fkey = pd.MultiIndex.from_frame(frames[_XC_FRAME_KEYS].apply(lambda c: c.map(canonical_id)))
     frames = frames.reset_index(drop=True)
-    is_ball_all = frames["is_ball"].astype(bool).to_numpy()
+    is_ball_all = _flag(frames["is_ball"]).to_numpy()
     fteam = canonical_id_series(frames["team_id"]).to_numpy()
     fpid = canonical_id_series(frames["player_id"]).to_numpy()
 

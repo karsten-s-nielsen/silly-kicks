@@ -8,7 +8,7 @@ SPADL format.
 import numpy as np
 import pandas as pd  # type: ignore
 
-from silly_kicks.id_compat import ids_differ, ids_equal
+from silly_kicks.id_compat import _id_keys, _same_as_next, ids_differ, ids_equal
 
 from . import config as spadlconfig
 from .utils import _SET_PIECE_RESTART_TYPE_NAMES
@@ -265,7 +265,9 @@ max_dribble_duration: float = 10.0
 def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     next_actions = actions.shift(-1)
 
-    same_team = actions.team_id == next_actions.team_id
+    # ADR-019: a team or game spelled two ways is one; positional, so duplicate index labels align
+    same_team = pd.Series(_same_as_next(actions["team_id"]), index=actions.index)
+    same_game = pd.Series(_same_as_next(actions["game_id"]), index=actions.index)
     # not_clearance = actions.type_id != actiontypes.index("clearance")
     not_offensive_foul = same_team & (next_actions.type_id != spadlconfig.actiontype_id["foul"])
     not_headed_shot = (next_actions.type_id != spadlconfig.actiontype_id["shot"]) & (
@@ -281,7 +283,16 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     same_phase = dt < max_dribble_duration
     same_period = actions.period_id == next_actions.period_id
 
-    dribble_idx = same_team & far_enough & not_too_far & same_phase & same_period & not_offensive_foul & not_headed_shot
+    dribble_idx = (
+        same_game
+        & same_team
+        & far_enough
+        & not_too_far
+        & same_phase
+        & same_period
+        & not_offensive_foul
+        & not_headed_shot
+    )  # same_game: no dribble across the boundary where two games meet in one period
 
     dribbles = pd.DataFrame()
     prev = actions[dribble_idx]
@@ -303,6 +314,18 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     dribbles["result_id"] = spadlconfig.result_id["success"]
 
     actions = pd.concat([actions, dribbles], ignore_index=True, sort=False)
-    actions = actions.sort_values(["game_id", "period_id", "action_id"]).reset_index(drop=True)  # type: ignore[reportAssignmentType]
+    # A row with no period sorts in the period of the row before it in its game, or of the row after it when no row
+    # before it has a period (a missing id moves no row: ADR-003).
+    # The dribbles follow every input row and always have a period, so the fill reads the input's own order.
+    # infer_objects: an object period column with a value fills with no pandas-2 downcasting FutureWarning; a column
+    # with no value at all has nothing to fill from, so it is not filled.
+    sort_period = actions["period_id"].infer_objects()
+    if sort_period.isna().any() and sort_period.notna().any():
+        by_game = sort_period.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False, dropna=False)
+        sort_period = by_game.ffill().fillna(by_game.bfill())
+    # main's action_id order (not the time-first chronological order: a time-first sort would reorder an inverted
+    # input that _finalize_output's chronology check must see), the game on its ADR-019 key
+    keyed = pd.DataFrame({"g": _id_keys(actions["game_id"]), "p": sort_period, "a": actions["action_id"]})
+    actions = actions.iloc[keyed.sort_values(["g", "p", "a"]).index.to_numpy()].reset_index(drop=True)
     actions["action_id"] = range(len(actions))
     return actions

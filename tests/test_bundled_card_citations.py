@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = Path(__file__).resolve().parents[1]
 
 #: The bundled cards of 4.140.0. A new bundle with a card must be added here (the population test fails first).

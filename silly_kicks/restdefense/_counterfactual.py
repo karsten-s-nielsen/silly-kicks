@@ -21,6 +21,7 @@ import pandas as pd
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from silly_kicks.tracking import GoalMap
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys, canonical_id, ids_equal
 from silly_kicks.spadl import config as spadlconfig
 
@@ -81,8 +82,8 @@ def _apply_domain(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Split frame keys into ``(eligible, dropped)`` per the spec domain, one row per frame on both
     sides so they partition the input exactly (the conservation the report rests on)."""
-    players = frames[~frames["is_ball"].astype(bool)]
-    ball = frames[frames["is_ball"].astype(bool)]
+    players = frames[~_flag(frames["is_ball"])]
+    ball = frames[_flag(frames["is_ball"])]
 
     keys = frames[RD_FRAME_KEYS].drop_duplicates().sort_values(RD_FRAME_KEYS).reset_index(drop=True)
 
@@ -129,9 +130,9 @@ def _count_present(players: pd.DataFrame, work: pd.DataFrame, *, which: str, n_r
     """Per-frame boolean: does A have >= n_rearguard finite field defenders (rearguard) / a keeper?"""
     finite = players[players["x"].notna() & players["y"].notna()]
     if which == "keeper":
-        pool = finite[finite["is_goalkeeper"].astype(bool)]
+        pool = finite[_flag(finite["is_goalkeeper"])]
     else:
-        pool = finite[~finite["is_goalkeeper"].astype(bool)]
+        pool = finite[~_flag(finite["is_goalkeeper"])]
     # count A's players per frame, then compare to the per-frame possession team.
     counts = pool.groupby([*RD_FRAME_KEYS, "team_id"], dropna=False).size().rename("n").reset_index()
     left, right = align_join_keys(
@@ -229,8 +230,8 @@ def build_restdefense_ghost_frames(
         # keeper is substituted (without this the served row joins nothing and the eligible frame falls
         # to `no_ghost_served`). A substitution window (two keepers in one frame) is deduped to one,
         # keep="first", mirroring the gkdv dose-target dedup.
-        non_ball = src[~src["is_ball"].astype(bool)]
-        gk_rows = non_ball[non_ball["is_goalkeeper"].astype(bool)].drop_duplicates(
+        non_ball = src[~_flag(src["is_ball"])]
+        gk_rows = non_ball[_flag(non_ball["is_goalkeeper"])].drop_duplicates(
             subset=[*RD_FRAME_KEYS, "team_id"], keep="first"
         )[[*RD_FRAME_KEYS, "team_id", "player_id"]]
         left, right = align_join_keys(served, gk_rows, [*RD_FRAME_KEYS, "team_id"])
@@ -289,7 +290,7 @@ def _build_provenance(
     dropped: pd.DataFrame,
 ) -> pd.DataFrame:
     """Per-(frame, substituted-player) provenance for eligible frames + one row per dropped frame."""
-    players = frames[~frames["is_ball"].astype(bool)]
+    players = frames[~_flag(frames["is_ball"])]
     actual = players[[*RD_FRAME_KEYS, "team_id", "player_id", "x", "y"]].rename(
         columns={"x": "actual_x", "y": "actual_y"}
     )
@@ -350,7 +351,7 @@ def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame) -> pd.DataFra
     scored = provenance[provenance["drop_reason"].isna()]
     if not len(scored):
         return out
-    non_ball = ~out["is_ball"].astype(bool)
+    non_ball = ~_flag(out["is_ball"])
     side = out.loc[non_ball, [*RD_FRAME_KEYS, "team_id", "player_id"]]
     ghost = scored[[*RD_FRAME_KEYS, "team_id", "player_id", "ghost_x", "ghost_y"]]
     left, right = align_join_keys(side, ghost, [*RD_FRAME_KEYS, "team_id", "player_id"])
