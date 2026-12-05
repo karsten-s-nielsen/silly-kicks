@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 from scipy.signal import argrelextrema, find_peaks
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
@@ -112,7 +113,7 @@ def _ball_kinematics(
     if frames.empty:
         return pd.DataFrame(columns=out_cols)
 
-    ball_mask = frames["is_ball"] == True  # noqa: E712
+    ball_mask = _flag(frames["is_ball"])
     has_z = "z" in frames.columns
     sel = ["game_id", "period_id", "frame_id", "x", "y"] + (["z"] if has_z else [])
     b = frames.loc[ball_mask, sel].copy()
@@ -220,7 +221,7 @@ def _detect_candidate_frames(
     if ball.empty:
         return {}
 
-    ball_mask = frames["is_ball"] == True  # noqa: E712
+    ball_mask = _flag(frames["is_ball"])
     pl = frames.loc[~ball_mask, ["game_id", "period_id", "frame_id", "player_id", "x", "y"]].copy()
     pl = pl.dropna(subset=["x", "y", "player_id"])
     if pl.empty:
@@ -603,7 +604,7 @@ def _build_frame_lookups(frames: pd.DataFrame, *, params: ElasticSyncParams) -> 
     out: dict[tuple, _FrameLookups] = {}
     if ball.empty:
         return out
-    ball_mask = frames["is_ball"] == True  # noqa: E712
+    ball_mask = _flag(frames["is_ball"])
     pl = frames.loc[~ball_mask, ["game_id", "period_id", "frame_id", "player_id", "team_id", "x", "y"]].copy()
     pl = pl.dropna(subset=["x", "y", "player_id"])
     merged = pl.merge(

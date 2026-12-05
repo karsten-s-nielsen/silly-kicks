@@ -21,6 +21,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _PIN = "77286f4"
 _INV = Path("tests/fixtures/agents_md_invariant_inventory.json")
 _OLD_SNAPSHOT = Path("tests/fixtures/claude_md_at_77286f4.md")
@@ -30,7 +34,8 @@ _CONTEXT = Path("docs/context")
 
 _TARGET_BYTES = 45 * 1024  # §3.1 TARGET — enforces the ~80% cut
 # §3.1 CEILING — landed (24131) + 15% (anti-regression brake) = 27750; + 478 B for the ADR-133 Key-conventions
-# bullet (owner ruling 2026-11-13: add the bullet and raise the ceiling by its size).
+# bullet (owner ruling 2026-11-13: add the bullet and raise the ceiling by its size). Since then the ceiling holds
+# (owner ruling 2026-12-01, "Hold the ceiling: trade or leave out"): a new bullet trades bytes; it does not raise it.
 _CEILING_BYTES = 28228
 _MAX_BULLET_CHARS = 600  # §3.5.2
 _CONTEXT_MIN_BYTES = 100 * 1024  # the moved WHY must land, not vanish

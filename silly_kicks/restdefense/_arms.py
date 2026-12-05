@@ -27,6 +27,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.gkdv import GkdvParams, delta_das_batch, delta_threat_suppression_batch
 from silly_kicks.id_compat import align_join_keys, canonical_id, ids_differ
 from silly_kicks.tracking import GoalEndUnresolvedError
@@ -305,7 +306,7 @@ def _opponent_by_frame(frames, scored_prov) -> pd.Series:
 
     A is the rearguard team in ``scored_prov``; B is the other team present on that frame.
     """
-    non_ball = frames[~frames["is_ball"].astype(bool)]
+    non_ball = frames[~_flag(frames["is_ball"])]
     fteams = non_ball[[*RD_FRAME_KEYS, "team_id"]].dropna(subset=["team_id"]).drop_duplicates()
     a_per = scored_prov[[*RD_FRAME_KEYS, "team_id"]].drop_duplicates().rename(columns={"team_id": "a_team"})
     left, right = align_join_keys(a_per, fteams, list(RD_FRAME_KEYS))

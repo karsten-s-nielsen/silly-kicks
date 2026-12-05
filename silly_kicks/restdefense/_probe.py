@@ -20,6 +20,8 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 # Public verdict FUNCTIONS only (they read the private gkdv thresholds internally); re-exported so the
 # driver can import the whole probe surface from one place, exactly as gkdv/_probe defines them.
 from silly_kicks.gkdv import layer0_instrument_verdict, layer1_responsiveness_verdict
@@ -239,7 +241,7 @@ def _substitute(frames: pd.DataFrame, targets: pd.DataFrame) -> pd.DataFrame:
     out = frames.copy()
     if not len(targets):
         return out
-    non_ball = ~out["is_ball"].astype(bool)
+    non_ball = ~_flag(out["is_ball"])
     side = out.loc[non_ball, [*RD_FRAME_KEYS, "team_id", "player_id"]]
     move = targets[[*RD_FRAME_KEYS, "team_id", "player_id", "imp_x", "imp_y"]]
     left, right = align_join_keys(side, move, [*RD_FRAME_KEYS, "team_id", "player_id"])
@@ -296,7 +298,7 @@ def paired_vector_controls(
 
     # Pool = A's outfielders that are NOT dose targets. The target exclusion happens ONCE (an anti-join
     # before grouping), so the per-frame loop is O(1) group lookups -- never a rescan (ADR-073).
-    outfield = frames[(~frames["is_ball"].astype(bool)) & (~frames["is_goalkeeper"].astype(bool))]
+    outfield = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"]))]
     tkeys = targets[[*RD_FRAME_KEYS, "team_id", "player_id"]].drop_duplicates().copy()
     tkeys["_is_target"] = True
     left, right = align_join_keys(outfield, tkeys, [*RD_FRAME_KEYS, "team_id", "player_id"])

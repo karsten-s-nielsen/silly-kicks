@@ -17,6 +17,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
 from silly_kicks.id_compat import ids_match
 
@@ -24,12 +25,9 @@ from ._columns import RD_FRAME_KEYS
 
 
 def bool_flag(series: pd.Series) -> np.ndarray:
-    """Coerce a boolean flag column (bool / object-of-bools / nullable ``boolean``) to a numpy bool
-    array, NA -> False, WITHOUT the object-``fillna`` downcast FutureWarning and WITHOUT the
-    ``astype(bool)``-on-``"false"`` string trap: the explicit ``astype("boolean")`` refuses a genuine
-    string rather than truthily accepting it. Real provider frames carry ``is_goalkeeper`` as OBJECT
-    (Python bools), so a plain ``.fillna(False)`` warns on every call."""
-    return pd.Series(series).astype("boolean").fillna(False).to_numpy(dtype=bool)
+    """A flag column as a numpy bool array: :func:`silly_kicks._flags._flag` (a missing value is False; the text
+    ``"false"`` is False, not truthy). Real provider frames carry ``is_goalkeeper`` as OBJECT (Python bools)."""
+    return _flag(pd.Series(series)).to_numpy()
 
 
 def count_goalside(

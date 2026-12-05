@@ -20,6 +20,10 @@ import ast
 import pathlib
 import sys
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 if str(_SCRIPTS) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS))

@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks._visible_area import polygons_by_action_row
 from silly_kicks.id_compat import canonical_id, ids_match
@@ -51,7 +52,7 @@ def remove_player_row(frame: pd.DataFrame, *, player_pos: int) -> pd.DataFrame:
 
 
 def _defender_count(frame: pd.DataFrame, defending_team_id) -> int:
-    is_ball = frame["is_ball"].astype("boolean").fillna(False).to_numpy(dtype=bool)
+    is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
     on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
     return int((on_def & ~is_ball).sum())
 

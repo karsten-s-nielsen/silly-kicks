@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.tracking._link_identity import LinkedFrameRows, pointers_by_action_row, require_links_bound
 
@@ -96,7 +97,7 @@ def _acting_attacks_rtl(frame: pd.DataFrame, team_id) -> bool:
     """
     if "team_attacking_direction" not in frame.columns:
         return False
-    prow = frame[ids_match(frame["team_id"], team_id) & ~frame["is_ball"].to_numpy(dtype=bool)]
+    prow = frame[ids_match(frame["team_id"], team_id) & ~_flag(frame["is_ball"]).to_numpy()]
     return (not prow.empty) and str(prow["team_attacking_direction"].iloc[0]) == "rtl"
 
 
@@ -125,7 +126,7 @@ _PASSER_EXCLUSION_M = 1.0
 
 
 def _split_players(frame: pd.DataFrame, action_team, passer_id, *, passer_xy: np.ndarray | None = None):
-    non_ball = frame[~frame["is_ball"].to_numpy(dtype=bool)]
+    non_ball = frame[~_flag(frame["is_ball"]).to_numpy()]
     is_team = ids_match(non_ball["team_id"], action_team)
     is_passer = ids_match(non_ball["player_id"], passer_id)
     teammates = non_ball[is_team & ~is_passer]
@@ -133,7 +134,7 @@ def _split_players(frame: pd.DataFrame, action_team, passer_id, *, passer_xy: np
         pxy = np.asarray(passer_xy, dtype=np.float64)
         d = np.linalg.norm(teammates[["x", "y"]].to_numpy(dtype=np.float64) - pxy, axis=1)
         teammates = teammates[d > _PASSER_EXCLUSION_M]  # identity-less: drop the actor-as-candidate at the release
-    opp_outfield = non_ball[~is_team & ~non_ball["is_goalkeeper"].astype(bool)]
+    opp_outfield = non_ball[~is_team & ~_flag(non_ball["is_goalkeeper"])]
     return teammates, opp_outfield
 
 
@@ -148,7 +149,7 @@ def _ball_release_dir(frame: pd.DataFrame) -> np.ndarray:
     """
     if "vx" not in frame.columns or "vy" not in frame.columns:
         raise KeyError("release direction needs ball velocity (vx/vy) -- absent on this frame set")
-    ball = frame[frame["is_ball"].to_numpy(dtype=bool)]
+    ball = frame[_flag(frame["is_ball"]).to_numpy()]
     if ball.empty:
         raise NoReleaseDirectionError("frame has no ball row -- cannot derive the release direction")
     v = np.array([float(ball["vx"].iloc[0]), float(ball["vy"].iloc[0])], dtype=np.float64)
@@ -387,8 +388,8 @@ class ReceiverModel:
         # fingerprint, i.e. the ADR-011 feature-value prong is silently inert. The first non-ball row is
         # the attacking team on both probe frames, so this is byte-identical for chirality and non-empty
         # for the contract.
-        non_ball = frame[~frame["is_ball"].to_numpy(dtype=bool)]
-        ball = frame[frame["is_ball"].to_numpy(dtype=bool)].iloc[0]
+        non_ball = frame[~_flag(frame["is_ball"]).to_numpy()]
+        ball = frame[_flag(frame["is_ball"]).to_numpy()].iloc[0]
         return pd.Series(
             {
                 "player_id": "__probe_passer__",
@@ -691,7 +692,7 @@ def intended_receiver_positions(
                 ranked = model.rank(act, fr)
                 rid = ranked.index[0] if not ranked.empty else pd.NA
             if rid is not pd.NA:
-                match = fr[ids_match(fr["player_id"], rid) & ~fr["is_ball"].to_numpy(dtype=bool)]
+                match = fr[ids_match(fr["player_id"], rid) & ~_flag(fr["is_ball"]).to_numpy()]
                 if not match.empty:
                     x, y = float(match["x"].iloc[0]), float(match["y"].iloc[0])
         rows.append({"action_id": aid, "receiver_id": rid, "x": x, "y": y, "source": source})

@@ -15,6 +15,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl import config as _spadlconfig
 
@@ -145,7 +146,7 @@ def _eligible_groups(frames: pd.DataFrame, model, arm: str, advance_m: float) ->
         # Defending team(s) = non-ball player rows of the OTHER team. Filter by is_ball (not the
         # string "ball") so a provider/fixture that encodes the ball's team_id differently can't be
         # mistaken for a defending team (it would then have no GK row -> the frame would be dropped).
-        non_ball = grp[~grp["is_ball"].astype(bool)]
+        non_ball = grp[~_flag(grp["is_ball"])]
         # .dropna() guards a non-ball player row with NA team_id (unresolved GS jersey): `pd.NA !=
         # poss_team` is NA -> `if` raises "boolean value of NA is ambiguous" (mirrors prepare/compute).
         defending = [t for t in non_ball["team_id"].dropna().unique() if t != poss_team]
@@ -154,7 +155,7 @@ def _eligible_groups(frames: pd.DataFrame, model, arm: str, advance_m: float) ->
         goal_x = goal_map.get(gid, pid, defending[0], allow_guess=True)
         if goal_x is None:
             continue
-        ball = grp[grp["is_ball"]]
+        ball = grp[_flag(grp["is_ball"])]
         bx = float(ball["x"].iloc[0]) if len(ball) else np.nan
         by = float(ball["y"].iloc[0]) if len(ball) else np.nan
         if arm == "xcross":
@@ -165,7 +166,7 @@ def _eligible_groups(frames: pd.DataFrame, model, arm: str, advance_m: float) ->
                 continue
         cpid = grp["ball_carrier_player_id"].dropna()
         cpid = cpid.iloc[0] if not cpid.empty else None
-        gk_mask = grp["is_goalkeeper"].astype(bool) & (grp["team_id"] == defending[0])
+        gk_mask = _flag(grp["is_goalkeeper"]) & (grp["team_id"] == defending[0])
         if cpid is None or not gk_mask.any():
             continue
         groups_list.append((grp.reset_index(drop=True), defending[0], goal_x, cpid))
@@ -206,7 +207,7 @@ def _nearest_def_mask(grp: pd.DataFrame, gk_team, cpid) -> np.ndarray | None:
 
     Moved line-for-line from the ``gk_substitution_probe`` sampling loop."""
     carr = grp[grp["player_id"].astype(str) == str(cpid)]
-    defenders = grp[(grp["team_id"] == gk_team) & ~grp["is_ball"].astype(bool) & ~grp["is_goalkeeper"].astype(bool)]
+    defenders = grp[(grp["team_id"] == gk_team) & ~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]
     if not (len(carr) and len(defenders)):
         return None
     cx, cy = float(carr["x"].iloc[0]), float(carr["y"].iloc[0])
@@ -221,13 +222,11 @@ def _model_relevant_def_pool(grp: pd.DataFrame, gk_team, cpid, *, k: int = 5) ->
     model reference (5 nearest defenders to the BALL; ``def_xy`` is already GK-free, so the
     'minus GK' is a no-op). Returns an array of 0-5 player_ids (4 when nearest_def is among the
     ball-nearest-k, 5 when it is not, fewer on a sparse-defender frame)."""
-    ball = grp[grp["is_ball"].astype(bool)]
+    ball = grp[_flag(grp["is_ball"])]
     if not len(ball):
         return np.empty(0, dtype=object)
     bx, by = float(ball["x"].iloc[0]), float(ball["y"].iloc[0])
-    defenders = grp[
-        ids_match(grp["team_id"], gk_team) & ~grp["is_ball"].astype(bool) & ~grp["is_goalkeeper"].astype(bool)
-    ]
+    defenders = grp[ids_match(grp["team_id"], gk_team) & ~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]
     if not len(defenders):
         return np.empty(0, dtype=object)
     d2 = (defenders["x"].to_numpy(float) - bx) ** 2 + (defenders["y"].to_numpy(float) - by) ** 2
@@ -245,13 +244,11 @@ def _attacker_diag_pool(grp: pd.DataFrame, gk_team, cpid, *, k: int = 5) -> np.n
     """Non-gating diagnostic pool (spec §3): up to ``k`` nearest ATTACKERS (the ~gk_team team,
     non-GK) to the ball, with the carrier (``cpid``) excluded by id. Reported only (actor_role
     'attacker_diag'); NEVER banded by evaluate_xs_probe."""
-    ball = grp[grp["is_ball"].astype(bool)]
+    ball = grp[_flag(grp["is_ball"])]
     if not len(ball):
         return np.empty(0, dtype=object)
     bx, by = float(ball["x"].iloc[0]), float(ball["y"].iloc[0])
-    attackers = grp[
-        ~ids_match(grp["team_id"], gk_team) & ~grp["is_ball"].astype(bool) & ~grp["is_goalkeeper"].astype(bool)
-    ]
+    attackers = grp[~ids_match(grp["team_id"], gk_team) & ~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]
     # carrier id crosses columns (ball_carrier_player_id vs player_id) -> ADR-019 ids_match.
     attackers = attackers[~ids_match(attackers["player_id"], cpid)]
     if not len(attackers):
@@ -304,7 +301,7 @@ def _panel_deltas(model, frames, *, arm, n_frames, n_random, seed, advance_m) ->
         moves = [(dx, dy) for _name, dx, dy in _displacement_panel(goal_x)]
         kw = _extract_kwargs(arm, gk_team, goal_x, cpid, feature_set=getattr(model, "feature_set", "faithful"))
         # GK
-        gk_mask = grp["is_goalkeeper"].astype(bool) & (grp["team_id"] == gk_team)
+        gk_mask = _flag(grp["is_goalkeeper"]) & (grp["team_id"] == gk_team)
         gk_deltas = _delta_for_move(model, grp, gk_mask, moves, extract_fn, kw)
         gk_off = _moved_off_pitch(grp, gk_mask, moves)
         rows += _tidy_rows(gid, pid, fid, "gk", 0, moves, gk_deltas, gk_off, False, False)
@@ -315,7 +312,7 @@ def _panel_deltas(model, frames, *, arm, n_frames, n_random, seed, advance_m) ->
             nd_off = _moved_off_pitch(grp, nd_mask, moves)
             rows += _tidy_rows(gid, pid, fid, "nearest_def", 0, moves, nd_deltas, nd_off, False, False)
         # Averaged random-outfielder band (control b)
-        outs = grp[~grp["is_ball"].astype(bool) & ~grp["is_goalkeeper"].astype(bool)]
+        outs = grp[~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]
         out_ids = outs["player_id"].to_numpy()
         if len(out_ids):
             pick = rng.choice(out_ids, size=min(n_random, len(out_ids)), replace=False)
@@ -381,7 +378,7 @@ def _targets_deltas(
         ghost_clamped = bool(trow["ghost_clamped"])
         ghost_oob = bool(trow["ghost_out_of_box"])
         kw = _extract_kwargs(arm, gk_team, goal_x, cpid, feature_set=getattr(model, "feature_set", "faithful"))
-        gk_mask = grp["is_goalkeeper"].astype(bool) & (grp["team_id"] == gk_team)
+        gk_mask = _flag(grp["is_goalkeeper"]) & (grp["team_id"] == gk_team)
         if int(gk_mask.sum()) > 1:
             warnings.warn(
                 f"frame {(gid, pid, fid)!r}: {int(gk_mask.sum())} goalkeeper rows for the defending "
@@ -410,7 +407,7 @@ def _targets_deltas(
             out_ids = _model_relevant_def_pool(grp, gk_team, cpid)
             attacker_ids = _attacker_diag_pool(grp, gk_team, cpid)
         else:  # "random" -- the frozen v1 pool: all non-ball, non-GK players of BOTH teams
-            out_ids = grp[~grp["is_ball"].astype(bool) & ~grp["is_goalkeeper"].astype(bool)]["player_id"].to_numpy()
+            out_ids = grp[~_flag(grp["is_ball"]) & ~_flag(grp["is_goalkeeper"])]["player_id"].to_numpy()
             attacker_ids = None
         contexts.append((grp, gid, pid, fid, moves, kw, out_ids, attacker_ids, ghost_clamped, ghost_oob, base_p))
 

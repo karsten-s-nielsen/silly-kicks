@@ -27,6 +27,8 @@ from silly_kicks.causal.opportunities import (
 )
 from silly_kicks.causal.power import InjectionSpec, att_power_curve
 from silly_kicks.causal.sensitivity import (
+    DegenerateBootstrapError,
+    EValueNotEstimableError,
     SensitivityResult,
     e_value,
     marginal_sensitivity,
@@ -40,6 +42,8 @@ __all__ = [
     "PLACEBO_BAND_PERCENTILE",
     "SHOT_ARM_CONFOUNDERS",
     "CausalEstimate",
+    "DegenerateBootstrapError",
+    "EValueNotEstimableError",
     "InjectionSpec",
     "OpportunityConfig",
     "SensitivityResult",

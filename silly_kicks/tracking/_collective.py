@@ -19,6 +19,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import restore_id_dtype
 
 COLLECTIVE_VARIABLES: tuple[str, ...] = (
@@ -306,9 +307,9 @@ def compute_collective_variables(frames: pd.DataFrame, *, include_goalkeeper: bo
     if missing:
         raise ValueError(f"compute_collective_variables: frames missing columns {missing}")
     cols = ["game_id", "period_id", "frame_id", "team_id", "n_players", *COLLECTIVE_VARIABLES]
-    mask = (~frames["is_ball"].astype(bool)) & frames["x"].notna() & frames["y"].notna()
+    mask = (~_flag(frames["is_ball"])) & frames["x"].notna() & frames["y"].notna()
     if not include_goalkeeper:
-        mask = mask & (~frames["is_goalkeeper"].astype(bool))
+        mask = mask & (~_flag(frames["is_goalkeeper"]))
     outfield = frames[mask]
     if outfield.empty:
         return pd.DataFrame(columns=cols)

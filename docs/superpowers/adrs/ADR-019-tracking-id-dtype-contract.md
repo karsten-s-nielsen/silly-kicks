@@ -237,3 +237,20 @@ canonical keys cost `WinProbabilityModel.fit` 57 to 98 %, `compute_match_outcome
 - **Its limits:** an entry is checked on its fixture only; a case on `still_red.txt` is not compared, so a second defect
   in that case is not seen until the case leaves the list; the population reads annotations as text, and an
   unannotated parameter takes a table unless its name is on `NON_TABLE_NAMES`.
+
+## Amendment (4.152.0, PR-S218) — the converter seams; ids above 2**53; the id gate reads every result
+
+- **The seams.** `id_compat._same_as_next(ids)` gives, per row, whether the next row holds the same id: one id spelled
+  two ways is one, a missing id matches nothing, by position (no shift, so no float64 cast). `_nullable_int_ids(s)`
+  puts a numpy integer id column on `Int64` / `UInt64` only when an id is above 2**53. `_raw_ids` keeps `int64` ids above
+  2**53 exact. `spadl.utils._chronological_rows(actions)` gives the rows in chronological order (the game on its
+  `_id_keys`; a row with no time takes its place by `action_id`). Each site that only sorts or groups takes `_id_keys`
+  as it is.
+- **The converters and enrichers** read ids through these seams (`add_gk_role`, `add_gk_distribution_metrics`,
+  `add_possessions`, `add_pre_shot_gk_context`, `_add_dribbles`, `convert_to_atomic`, the atomic adapters,
+  `detect_input_convention`, `resolve_next_touch_receiver`). `convert_to_atomic` checks the input's chronology on the
+  game's key, so an `action_id` that runs against time raises across two spellings of one game too.
+- **The id gate reads every result.** Its normalizer reads a read-only mapping (`mappingproxy`) as a dict and a set by
+  its sorted content; `untxt` maps a mapping as a dict. Rule 4: an entry whose result still holds content the gate
+  cannot read fails, naming the type (before, a `GoalMap` and one field of `compute_team_coordination` were outside
+  every compare).

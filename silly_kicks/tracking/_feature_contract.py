@@ -22,6 +22,8 @@ from collections.abc import Callable
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 from ._warnings import (
     MissingFeatureContractWarning,
     PredatesDeclaredConstantWarning,
@@ -188,7 +190,7 @@ def contract_probe_frame() -> pd.DataFrame:
         ),
     ]
     frame = pd.DataFrame(rows)
-    frame["is_ball"] = frame["is_ball"].astype(bool)
+    frame["is_ball"] = _flag(frame["is_ball"])
     return frame
 
 

@@ -174,6 +174,9 @@ def _ids_for_cell(override, comp_id: int, season_id: int) -> tuple[bool, list | 
 def _load_catalogue() -> list[dict]:
     from statsbombpy import sb  # type: ignore[import-not-found]
 
+    from scripts._sb_open_data import assert_statsbomb_open_data_mode
+
+    assert_statsbomb_open_data_mode()  # ADR-128 P6: read at the pinned open-data commit, never the private API
     return _values(_retry(lambda: sb.competitions(fmt="dict")))
 
 
@@ -351,7 +354,9 @@ def _list_match_refs(selected, args):
     """
     from statsbombpy import sb  # type: ignore[import-not-found]
 
-    from scripts._sb_open_data import OpenDataRef
+    from scripts._sb_open_data import OpenDataRef, assert_statsbomb_open_data_mode
+
+    assert_statsbomb_open_data_mode()  # ADR-128 P6: read at the pinned open-data commit, never the private API
 
     override = json.loads(args.match_ids_json.read_text()) if args.match_ids_json else None
     refs: list = []
