@@ -28,6 +28,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys
 from silly_kicks.spadl import config as _spadlconfig
 
@@ -63,14 +64,14 @@ def _build_dose_targets(frames: pd.DataFrame, provenance: pd.DataFrame) -> pd.Da
     defending = scored[_same_team(scored["gk_team_id"], scored["defending_team_id"])]
     defending = defending[[*_FRAME_KEYS, "defending_team_id", "ghost_x", "ghost_y", "displacement_m"]]
 
-    players = frames[~frames["is_ball"].astype(bool)]
+    players = frames[~_flag(frames["is_ball"])]
     # Deduplicate keeper rows to ONE per (frame, team) -- MIRRORS the engine's provenance builder
     # (`_engine._build_provenance` `gk_rows.drop_duplicates(subset=[*_FRAME_KEYS, "team_id"], keep="first")`),
     # and it is load-bearing: a substitution window puts BOTH keepers on the pitch for a defending team
     # in the same frame (real GS matches carry 22/23/24-player frames), so without the dedup this LEFT
     # merge fans out and `_substitute_defending_keeper`'s `joined.index = gk_side.index` raises a length
     # mismatch. `keep="first"` matches the engine so the imposed keeper is the SAME row the engine ghosted.
-    gk = players[players["is_goalkeeper"].astype(bool)].drop_duplicates(subset=[*_FRAME_KEYS, "team_id"], keep="first")[
+    gk = players[_flag(players["is_goalkeeper"])].drop_duplicates(subset=[*_FRAME_KEYS, "team_id"], keep="first")[
         [*_FRAME_KEYS, "team_id", "x", "y"]
     ]
     gk = gk.rename(columns={"team_id": "defending_team_id", "x": "actual_x", "y": "actual_y"})
@@ -98,7 +99,7 @@ def _substitute_defending_keeper(
     move = targets[[*_FRAME_KEYS, "defending_team_id"]].copy()
     move["imp_x"] = imp_x
     move["imp_y"] = imp_y
-    gk_mask = (out["is_goalkeeper"].astype(bool) & ~out["is_ball"].astype(bool)).to_numpy()
+    gk_mask = (_flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])).to_numpy()
     gk_side = out.loc[gk_mask, [*_FRAME_KEYS, "team_id"]].rename(columns={"team_id": "defending_team_id"})
     left, right = align_join_keys(gk_side, move, [*_FRAME_KEYS, "defending_team_id"])
     joined = left.merge(right, on=[*_FRAME_KEYS, "defending_team_id"], how="left")
@@ -336,7 +337,7 @@ def paired_vector_controls(
     """
     from silly_kicks._frame_index import group_rows  # ADR-068 grouping seam (imports only id_compat)
 
-    outfield_mask = (~frames["is_ball"].astype(bool) & ~frames["is_goalkeeper"].astype(bool)).to_numpy()
+    outfield_mask = (~_flag(frames["is_ball"]) & ~_flag(frames["is_goalkeeper"])).to_numpy()
     outfield = frames.loc[outfield_mask]
     groups = group_rows(outfield, (*_FRAME_KEYS, "team_id"))  # key -> DataFrame (empty on miss)
     # numeric targets as float arrays (itertuples attrs are typed `Scalar` -> not float()-able);

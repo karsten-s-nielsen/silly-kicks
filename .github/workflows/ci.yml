@@ -115,11 +115,13 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true
+      # statsbombpy at uv.lock's version (owner rulings 2026-12-01 and 2026-12-04): the open-data tests skip at import
+      # without it; the lock leg takes it through the hfjobs group. tests/test_ci_statsbombpy_wired.py pins both.
       - if: ${{ !matrix.lock }}
-        run: uv pip install -e ".[kloppy,xgboost,test]" ${{ matrix.floor }}
+        run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0" ${{ matrix.floor }}
       - if: ${{ matrix.lock }}
         run: |
-          uv sync --locked --python ${{ matrix.python-version }} --extra kloppy --extra xgboost --extra test
+          uv sync --locked --python ${{ matrix.python-version }} --extra kloppy --extra xgboost --extra test --group hfjobs
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
       # Bulk suite, DURATION-SHARDED across parallel jobs. xdist `-n auto` was reverted: on the
       # 4-core/7GB CI runners it regressed py3.12 to a memory/JIT-pressure kill (4x heavy ML imports +
@@ -208,6 +210,8 @@ jobs:
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
         with:
           enable-cache: true
+      # statsbombpy at uv.lock's version (owner rulings 2026-12-01 and 2026-12-04): the open-data tests skip at import
+      # without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
       - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
       - run: pytest tests/ -m "slow and not e2e" --splits 6 --group ${{ matrix.slow-shard }} -p no:randomly --benchmark-skip --tb=short --durations=25
       # reconcile artifacts (proofs #2/#3): each slow-shard uploads its node-ID set; slow-shard 1 also

@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 from ._velocity_availability import velocity_unavailable_by_design, zero_velocity_if_unavailable
 from .pitch_control import PitchControlCache, PitchControlParams, PitchControlSurface, SpearmanParams
 from .pitch_control._spearman import compute_tti
@@ -157,8 +159,8 @@ def compute_player_influence(
     cell_area = pc.cell_area
 
     # --- Identify outfield players ---
-    players = frame[~frame["is_ball"].astype(bool)].copy()
-    players = players[~players["is_goalkeeper"].astype(bool)]
+    players = frame[~_flag(frame["is_ball"])].copy()
+    players = players[~_flag(players["is_goalkeeper"])]
     players = players.dropna(subset=["x", "y", "team_id"])
 
     if len(players) == 0:

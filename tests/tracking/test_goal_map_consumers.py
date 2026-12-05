@@ -222,18 +222,17 @@ def test_serve_ghost_gk_positions_returns_NO_ROW_for_an_unresolvable_end():
 #
 # Every outcome below was MEASURED on the current tree and transcribed, in the SB360 registry's
 # idiom: the point is to make a future change to any of these paths VISIBLE, not to assert what
-# the behaviour ought to be. Two findings the matrix produced, both recorded rather than fixed
-# (neither is this cycle's doing, and repairing either is a scope decision):
+# the behaviour ought to be. The matrix once recorded two findings, and ADR-139 (one reading of a
+# flag column, owner rulings 2026-12-04) closed both. The cells hold the outcomes measured after it,
+# on pandas 2.3.3 and 3.1.2:
 #
-# 1. `nullable_boolean_na` RAISES for ALL SIX consumers, identically --
-#    ValueError: cannot convert to bool-dtype NumPy array with missing values. A pd.NA in a
-#    nullable-boolean `is_goalkeeper` reaches `.astype(bool)` unguarded everywhere. It is uniform,
-#    so it is a property of the shared idiom rather than of any one aggregator.
+# 1. `nullable_boolean_na`: all six consumers RAISED ValueError (a pd.NA in a nullable-boolean
+#    `is_goalkeeper` reached `.astype(bool)` unguarded). The seam reads a missing flag as false, so
+#    that one keeper row is read as no keeper, and all six are LIVE.
 #
-# 2. `string_is_ball` splits the surface. Four consumers go all-NaN (every row reads as the ball,
-#    because `pd.Series(["false"]).astype(bool)` is True, so no players remain); `add_cover_shadows`
-#    and `add_shot_goalmouth` stay live, i.e. they do NOT share that idiom. The all-NaN four
-#    degrade honestly; the split itself is the finding.
+# 2. `string_is_ball`: four consumers went all-NaN (`pd.Series(["false"]).astype(bool)` is True, so
+#    every row read as the ball) while `add_cover_shadows` and `add_shot_goalmouth` stayed live. The
+#    seam reads the text "true"/"false" by its word, so all six are LIVE and the split is gone.
 #
 # `add_cover_shadows` staying LIVE on the three keeper-degenerate shapes is NOT in tension with
 # the SB360 `gk_absent` collapse: there both teams' outfield means landed past the midline and the
@@ -253,12 +252,12 @@ _SHAPES = (
 #: (consumer, shape) -> "live" | "all_nan" | "raises"
 _CONSUMER_MATRIX: dict[tuple[str, str], str] = {}
 for _fn, _row in {
-    "add_gk_influence": ("live", "all_nan", "all_nan", "all_nan", "all_nan", "raises"),
-    "add_cover_shadows": ("live", "live", "live", "live", "live", "raises"),
-    "add_ghost_gk": ("live", "all_nan", "all_nan", "live", "all_nan", "raises"),
-    "add_xcross_attempt": ("live", "live", "live", "live", "all_nan", "raises"),
-    "add_xshot_occurrence": ("live", "live", "live", "live", "all_nan", "raises"),
-    "add_shot_goalmouth": ("live", "live", "live", "live", "live", "raises"),
+    "add_gk_influence": ("live", "all_nan", "all_nan", "all_nan", "live", "live"),
+    "add_cover_shadows": ("live", "live", "live", "live", "live", "live"),
+    "add_ghost_gk": ("live", "all_nan", "all_nan", "live", "live", "live"),
+    "add_xcross_attempt": ("live", "live", "live", "live", "live", "live"),
+    "add_xshot_occurrence": ("live", "live", "live", "live", "live", "live"),
+    "add_shot_goalmouth": ("live", "live", "live", "live", "live", "live"),
 }.items():
     for _shape, _outcome in zip(_SHAPES, _row, strict=True):
         _CONSUMER_MATRIX[(_fn, _shape)] = _outcome

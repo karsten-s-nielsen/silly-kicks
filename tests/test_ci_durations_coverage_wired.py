@@ -19,6 +19,10 @@ import pathlib
 import subprocess
 import sys
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = pathlib.Path(__file__).resolve().parents[1]
 _DURATIONS = _ROOT / ".test_durations"
 

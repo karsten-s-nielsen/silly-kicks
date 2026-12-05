@@ -426,7 +426,12 @@ def detect_input_convention(
         )
         assert result.convention.value == "possession_perspective"
     """
+    from silly_kicks.id_compat import _id_keys, _is_one_type
+
     df = events
+    for col in (match_col, team_col):  # ADR-019: one game or team spelled two ways is one group, under its first
+        if col in df.columns and not _is_one_type(df[col]):  # spelling in the caller's input (read before any filter)
+            df = df.assign(**{col: df[col].astype(object).groupby(_id_keys(df[col]), sort=False).transform("first")})
     if is_shot_col is not None:
         df = df[df[is_shot_col].fillna(False).astype(bool)]
     # Coerce x_col to numeric -- some provider bronze schemas (e.g. Sportec via

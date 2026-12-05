@@ -8,6 +8,10 @@ without enforcing per-function/NOTICE coupling (which would be too brittle).
 
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 NOTICE_PATH = REPO_ROOT / "NOTICE"
 

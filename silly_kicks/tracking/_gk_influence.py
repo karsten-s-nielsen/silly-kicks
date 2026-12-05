@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
@@ -195,7 +196,7 @@ def compute_zone_closing_times(
         cts = compute_zone_closing_times(frame, gk_player_id=1,
             zones=[Zone.six_yard_box(goal_x=0.0)])
     """
-    players = frame[~frame["is_ball"].astype(bool)].dropna(subset=["x", "y"])
+    players = frame[~_flag(frame["is_ball"])].dropna(subset=["x", "y"])
     # ADR-019: caller-supplied gk_player_id vs the frame's player_id column is a cross-source
     # compare -- route through ids_match (byte-identical on matched dtypes; resolves an Int64
     # frame id against a str/int query instead of silently raising 'not found').
@@ -336,7 +337,7 @@ def compute_gk_influence(
     _velocity_less = velocity_unavailable_by_design(frame)
 
     # --- Validate GK presence ---
-    players = frame[~frame["is_ball"].astype(bool)]
+    players = frame[~_flag(frame["is_ball"])]
     players = players.dropna(subset=["x", "y"])
     # ADR-019: caller-supplied gk_player_id vs the frame's player_id column is a cross-source
     # compare -- route through ids_match (byte-identical on matched dtypes; resolves an Int64

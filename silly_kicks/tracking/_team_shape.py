@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._collective import collective_from_positions, pack_groups
 
@@ -79,8 +80,8 @@ def compute_team_shape(
     # Filter to outfield players with valid coordinates
     mask = (
         ids_match(frames["team_id"], team_id)
-        & (~frames["is_ball"].astype(bool))
-        & (~frames["is_goalkeeper"].astype(bool))
+        & (~_flag(frames["is_ball"]))
+        & (~_flag(frames["is_goalkeeper"]))
         & frames["x"].notna()
         & frames["y"].notna()
     )

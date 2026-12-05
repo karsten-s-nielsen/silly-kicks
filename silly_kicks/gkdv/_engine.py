@@ -29,6 +29,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 # twice -- matched and mismatched-but-value-equal scalar -- and requires identical output.
 # It replaced an AST lint that was incomplete by construction: safe and unsafe uses are the
 # IDENTICAL AST, separable only by the scalar's provenance, which no syntactic rule can see.
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys, canonical_id, ids_equal, same_id
 from silly_kicks.spadl import config as spadlconfig
 
@@ -229,8 +230,8 @@ def _apply_domain(
     trustworthy. ``eligible`` carries the pinned per-frame context (possession team,
     defending team, both goal ends) so nothing downstream re-derives it.
     """
-    players = frames[~frames["is_ball"].astype(bool)]
-    ball = frames[frames["is_ball"].astype(bool)]
+    players = frames[~_flag(frames["is_ball"])]
+    ball = frames[_flag(frames["is_ball"])]
 
     keys = frames[_FRAME_KEYS].drop_duplicates().sort_values(_FRAME_KEYS).reset_index(drop=True)
 
@@ -279,7 +280,7 @@ def _apply_domain(
     work["attacked_goal_x"] = work["defended_goal_x"]
 
     # --- defending GK presence (finite coordinates) -------------------------------------
-    gk_rows = players[players["is_goalkeeper"].astype(bool)]
+    gk_rows = players[_flag(players["is_goalkeeper"])]
     gk_ok = gk_rows[gk_rows["x"].notna() & gk_rows["y"].notna()]
     # Canonical keys on BOTH sides (ADR-019) -- a raw tuple-set membership test is a raw
     # `==` in disguise and would silently report "no defending GK" on a dtype mismatch.
@@ -437,10 +438,8 @@ def _build_provenance(
     Both teams' keepers are kept (that is what the serving seam returns, and ``_metric``
     consumes the pair); selecting the DEFENDING one is :func:`provenance_to_targets`'s job.
     """
-    players = frames[~frames["is_ball"].astype(bool)]
-    gk_rows = players[players["is_goalkeeper"].astype(bool)].drop_duplicates(
-        subset=[*_FRAME_KEYS, "team_id"], keep="first"
-    )
+    players = frames[~_flag(frames["is_ball"])]
+    gk_rows = players[_flag(players["is_goalkeeper"])].drop_duplicates(subset=[*_FRAME_KEYS, "team_id"], keep="first")
     actual_cols = [*_FRAME_KEYS, "team_id", "x", "y", "player_id"]
     if "is_goalkeeper_source" in gk_rows.columns:
         actual_cols.append("is_goalkeeper_source")
@@ -510,7 +509,7 @@ def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame, params: GkdvP
     if not len(defending):
         return out
 
-    gk_mask = (out["is_goalkeeper"].astype(bool) & ~out["is_ball"].astype(bool)).to_numpy()
+    gk_mask = (_flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])).to_numpy()
     gk_side = out.loc[gk_mask, [*_FRAME_KEYS, "team_id"]].rename(columns={"team_id": "gk_team_id"})
     ghost_side = defending[[*_FRAME_KEYS, "gk_team_id", "ghost_x", "ghost_y"]]
     # ADR-019: the join keys are canonicalized on BOTH sides before the merge. A raw merge

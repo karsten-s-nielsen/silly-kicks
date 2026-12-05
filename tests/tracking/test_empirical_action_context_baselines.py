@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 DATASETS_DIR = Path(__file__).resolve().parent.parent / "datasets" / "tracking"
 JSON_PATH = DATASETS_DIR / "empirical_action_context_baselines.json"
 SLIM_DIR = DATASETS_DIR / "action_context_slim"
