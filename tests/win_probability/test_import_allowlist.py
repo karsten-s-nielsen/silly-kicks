@@ -10,7 +10,11 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 import silly_kicks
+
+pytestmark = pytest.mark.repo_guard
 
 _PKG_ROOT = pathlib.Path(silly_kicks.__file__).resolve().parent
 _WP_ROOT = _PKG_ROOT / "win_probability"

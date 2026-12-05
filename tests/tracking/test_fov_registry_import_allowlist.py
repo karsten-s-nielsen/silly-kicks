@@ -12,6 +12,10 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 MODULE = pathlib.Path(__file__).resolve().parents[2] / "silly_kicks" / "tracking" / "_fov_registry.py"
 
 #: The layers _fov_registry must never import -- a cycle if it did, because THEY depend on IT. The

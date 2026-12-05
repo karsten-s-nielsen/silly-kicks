@@ -15,6 +15,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.coordination._catalog import PairSpec  # noqa: F401  (re-exported convenience for consumers)
 from silly_kicks.coordination._columns import TEAM_SIGNALS
@@ -174,7 +175,7 @@ def _refuse(frames: pd.DataFrame, windows: pd.DataFrame) -> None:
     direction = frames["team_attacking_direction"]
     if direction.isna().all():
         raise ValueError("frames are unoriented (team_attacking_direction all null); orient first (spec 7.3)")
-    is_ball = frames["is_ball"].to_numpy(dtype=bool)
+    is_ball = _flag(frames["is_ball"]).to_numpy()
     # duplicate checks read only their key columns (a full-width boolean take of every column was the cost)
     if frames.loc[~is_ball, ["game_id", "period_id", "frame_id", "player_id"]].duplicated().any():
         raise ValueError("duplicate (game, period, frame, player_id) among non-ball rows (spec 7.3)")
@@ -334,7 +335,7 @@ def _prepare_period(
     grid_n = grid_span(0.0, t_max, fs)[1]  # the grid covers t_max under the same float-tolerant edge rule (F7)
     t = np.arange(grid_n) / fs
 
-    non_ball = gp[~gp["is_ball"].to_numpy(dtype=bool)]
+    non_ball = gp[~_flag(gp["is_ball"]).to_numpy()]
     teams_raw = sorted(pd.unique(non_ball["team_id"].dropna()), key=lambda x: str(canonical_id(x)))
     team_a, team_b = teams_raw[0], teams_raw[1]
     goal_x = {tm: gmap.get(game, period, tm) for tm in (team_a, team_b)}
@@ -372,7 +373,7 @@ def _prepare_period(
     team_xy: dict[object, dict[object, _PlayerXY]] = {}
     for tm in (team_a, team_b):
         team_rows = non_ball[(non_ball["team_id"] == tm).to_numpy(dtype=bool, na_value=False)]  # NA team -> not tm
-        outfield_rows = team_rows[~team_rows["is_goalkeeper"].to_numpy(dtype=bool)]
+        outfield_rows = team_rows[~_flag(team_rows["is_goalkeeper"]).to_numpy()]
         resampled: dict[tuple[object, bool, bool], _PlayerXY] = {}
 
         def xy_for(
@@ -383,7 +384,7 @@ def _prepare_period(
             cache: dict[tuple[object, bool, bool], _PlayerXY] = resampled,
         ) -> _PlayerXY:
             best = best and not bool(pg["_detected"].all())  # every row detected: one series serves both
-            key = (pid, bool(pg["is_goalkeeper"].any()), best)  # (player, holds keeper rows, best-estimate rows)
+            key = (pid, bool(_flag(pg["is_goalkeeper"]).any()), best)  # (player, holds keeper rows, best-estimate rows)
             if key not in cache:
                 cache[key] = xy_of(pg, best)
             return cache[key]
@@ -514,7 +515,7 @@ def _player_xy(
     )
     on_pitch = _on_pitch_grid(present_t, grid_n, fs)
     observed = _detected_grid(det["time_seconds"].to_numpy(dtype=np.float64), grid_n, fs) & on_pitch
-    return _PlayerXY(x, y, runs, on_pitch, observed, bool(pg["is_goalkeeper"].iloc[0]))
+    return _PlayerXY(x, y, runs, on_pitch, observed, bool(_flag(pg["is_goalkeeper"]).iloc[0]))
 
 
 def _player_series(xy: _PlayerXY, tm, pid, fs: float, params: CoordinationParams) -> PlayerSeries:

@@ -7,6 +7,8 @@ import pathlib
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "silly_kicks"
 GKDV = ROOT / "gkdv"
 TRACKING = ROOT / "tracking"

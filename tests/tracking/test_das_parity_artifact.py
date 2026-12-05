@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 _DIR = Path("docs/research/das_native_parity")
 _M = json.loads((_DIR / "metrics.json").read_text(encoding="utf-8"))
 _P = json.loads((_DIR / "performance.json").read_text(encoding="utf-8"))

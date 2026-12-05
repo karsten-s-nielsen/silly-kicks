@@ -15,6 +15,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _DSL = Path(__file__).resolve().parents[1] / "docs" / "c4" / "architecture.dsl"
 _MAX_DESCRIPTION_CHARS = 200
 

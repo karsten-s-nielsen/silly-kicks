@@ -236,3 +236,22 @@ def test_direction_labels_agree_with_keeper_geometry(provider):
             f"{provider}: {one_sided} period(s) with one-sided keeper coverage, 0 comparable "
             f"({len(keepers)} keeper rows present). Geometry-vs-label check inexpressible here."
         )
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_loaded_flags_are_bool_and_the_pass_actors_are_outfield_players(provider):
+    """The slim loader gives bool flags, so the helpers' masks hold: every synthesized pass's actor is an outfield
+    player row (not the ball, not a keeper) in the frame at its time (the mix's keeper_save is a keeper's action)."""
+    from silly_kicks.id_compat import canonical_id_series
+    from silly_kicks.spadl import config as spadlconfig
+
+    frames = load_provider_frames(provider)
+    assert frames["is_ball"].dtype == bool and frames["is_goalkeeper"].dtype == bool
+    acts = synthesize_actions(frames)
+    acts = acts[acts["type_id"] == spadlconfig.actiontype_id["pass"]]
+    keys = ["period_id", "time_seconds"]
+    left = frames.assign(_pid=canonical_id_series(frames["player_id"]))
+    right = acts[keys].assign(_pid=canonical_id_series(acts["player_id"])).drop_duplicates()
+    rows = left.merge(right, on=[*keys, "_pid"])
+    assert len(rows) > 0  # the actors are found in the frames (no vacuous pass)
+    assert not rows["is_ball"].any() and not rows["is_goalkeeper"].any()

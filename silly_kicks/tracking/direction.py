@@ -19,6 +19,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.reflection import reflect_columns
 from silly_kicks.spadl import config as _spadlconfig
@@ -156,6 +157,7 @@ def compute_attacking_direction(
     the adapter then per-period flips x/y so the final output is in
     home-team-attacks-LTR coordinates.
     """
+    is_ball = _flag(is_ball)  # the caller's flag column, read once (silly_kicks._flags)
     out = pd.Series([None] * len(team_id), dtype="object", index=team_id.index)
     flags = home_attacks_right_per_period(
         home_team_start_left=home_team_start_left,
@@ -247,10 +249,10 @@ def orient_frames_to_ltr_by_geometry(
         return frames.copy()
 
     out = frames.copy() if copy else frames
-    is_ball = out["is_ball"].astype(bool)
+    is_ball = _flag(out["is_ball"])
     is_player = ~is_ball
     is_home = ids_match(out["team_id"], home_team_id).fillna(False)
-    is_gk = out["is_goalkeeper"].astype(bool)
+    is_gk = _flag(out["is_goalkeeper"])
 
     if not bool((is_player & is_home).any()):
         msg = (
@@ -375,7 +377,7 @@ def finalize_orientation(
     out = _flip_frames_by_flag(out, flip_mask)
 
     out["team_attacking_direction"] = None
-    is_player = (~out["is_ball"].astype(bool)).to_numpy(dtype=bool)
+    is_player = (~_flag(out["is_ball"])).to_numpy(dtype=bool)
     # ADR-019 dtype-safe is_home: a raw `==` silently matched ZERO players when home_team_id was
     # int and team_id object-string -> every player mislabeled -> play_left_to_right double-flip
     # -> mis-oriented frames (2026-06-09 fix). Do NOT "simplify" back to ==.

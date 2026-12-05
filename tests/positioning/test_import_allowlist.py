@@ -13,8 +13,12 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 import silly_kicks
 import silly_kicks.positioning  # must import cleanly
+
+pytestmark = pytest.mark.repo_guard
 
 ROOT = pathlib.Path(silly_kicks.__file__).resolve().parent
 PKG_DIR = ROOT / "positioning"

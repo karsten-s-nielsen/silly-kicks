@@ -19,6 +19,7 @@ See docs/superpowers/specs/2026-06-06-tracking-id-dtype-contract-design.md.
 from __future__ import annotations
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 
 
@@ -179,10 +180,36 @@ def _id_keys(ids: pd.Series) -> pd.Series:
     return ids if _is_one_type(ids) else canonical_id_series(ids)
 
 
+def _same_as_next(ids: pd.Series) -> npt.NDArray[np.bool_]:
+    """Per row, whether the next row holds the same id: one id spelled two ways is one id (ADR-019), a missing id
+    matches nothing, and the last row has no next row. Positional, so duplicate index labels play no part; no shift,
+    so a numpy integer id above 2**53 stays exact (a shift casts it to float64)."""
+    s = ids.reset_index(drop=True)
+    out = np.zeros(len(s), dtype=bool)
+    if len(s) > 1:
+        out[:-1] = ids_equal(s.iloc[:-1], s.iloc[1:]).to_numpy()
+    return out
+
+
+def _nullable_int_ids(s: pd.Series) -> pd.Series:
+    """An id column that a shift keeps exact: a numpy integer column with an id above 2**53 on its nullable twin
+    (``Int64`` / ``UInt64``), any other column as it is. A numpy integer shift casts to float64, which holds every id
+    up to 2**53 exactly and merges larger ones; the nullable twin holds every id, at a cost in speed."""
+    if s.dtype.kind in "iu" and len(s) and (int(s.max()) > 2**53 or int(s.min()) < -(2**53)):
+        return s.astype("UInt64" if s.dtype.kind == "u" else "Int64")
+    return s
+
+
 def _raw_ids(s: pd.Series) -> np.ndarray:
     """An id column as an array a raw compare can hold: a missing id of any spelling (None, NaN or pd.NA, which
-    ``to_numpy()`` keeps in an object or a string column) becomes NaN; a column with no missing id is read as it is."""
-    return s.to_numpy(na_value=np.nan) if s.hasnans else s.to_numpy()
+    ``to_numpy()`` keeps in an object or a string column) becomes NaN; a column with no missing id is read as it is. A
+    nullable integer column with a missing id reads as float64 while every id is at most 2**53 (exact there), and as
+    objects once one is larger, where float64 would merge two ids."""
+    if not s.hasnans:
+        return s.to_numpy()
+    if pd.api.types.is_integer_dtype(s.dtype) and (s.dropna().abs() > 2**53).any():
+        return s.to_numpy(dtype=object, na_value=np.nan)
+    return s.to_numpy(na_value=np.nan)
 
 
 def _directly_comparable(a_dtype, b_dtype) -> bool:

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
 
@@ -579,12 +580,12 @@ def _lane_control_setup(
     man-markers ONCE, not once per dangerous receiver. Returns ``None`` when there are no lane-blockers
     (the core then yields the zero result); raises :class:`GoalEndUnresolvedError` when the attacked
     goal is unresolved -- identical to the inline ``lane_control`` setup it factors."""
-    players = frame[~frame["is_ball"].astype(bool)].copy()
+    players = frame[~_flag(frame["is_ball"])].copy()
     defenders_all = players[~ids_match(players["team_id"], attacking_team_id)].copy()
     attackers_all = players[ids_match(players["team_id"], attacking_team_id)].copy()
 
     # Exclude GK from lane-blocking defenders
-    defenders_outfield = defenders_all[~defenders_all["is_goalkeeper"].astype(bool)]
+    defenders_outfield = defenders_all[~_flag(defenders_all["is_goalkeeper"])]
 
     # Man-marking filter. The DEFENDERS' own goal = the end the attacking team ATTACKS. `attacked_goal`
     # is a real lookup of the opponent's entry; `105.0 - get(...)` would be a second implementation of
@@ -746,17 +747,17 @@ def _voronoi_threat(
     """
     from scipy.spatial.distance import cdist
 
-    players = frame[~frame["is_ball"].astype(bool)].copy()
+    players = frame[~_flag(frame["is_ball"])].copy()
     attackers = players[ids_match(players["team_id"], attacking_team_id)].copy()
 
     # Exclude GK from receiver set
-    attackers_outfield = attackers[~attackers["is_goalkeeper"].astype(bool)]
+    attackers_outfield = attackers[~_flag(attackers["is_goalkeeper"])]
 
     if attackers_outfield.empty:
         return 0.0, {}
 
     # Ball position
-    ball_rows = frame[frame["is_ball"].astype(bool)]
+    ball_rows = frame[_flag(frame["is_ball"])]
     if ball_rows.empty or pd.isna(ball_rows.iloc[0]["x"]):
         return 0.0, {}
     ball_x = float(ball_rows.iloc[0]["x"])
@@ -1045,9 +1046,9 @@ def compute_blocking_score(
     if defenders_to_remove is None:
         # Auto-identify lane-blockers (non-man-marking, non-GK defenders)
         cs_params = CoverShadowParams()
-        players = frame[~frame["is_ball"].astype(bool)]
+        players = frame[~_flag(frame["is_ball"])]
         defenders_outfield = players[
-            (~ids_match(players["team_id"], attacking_team_id)) & (~players["is_goalkeeper"].astype(bool))
+            (~ids_match(players["team_id"], attacking_team_id)) & (~_flag(players["is_goalkeeper"]))
         ]
         attackers = players[ids_match(players["team_id"], attacking_team_id)]
         # The DEFENDERS' own goal = the end the attacking team ATTACKS. `attacked_goal` is a
@@ -1173,11 +1174,11 @@ def _compute_cover_shadow_dict(
     # cover-shadow columns are model-relative (Tier 1), so none is suppressed.
     frame_data = zero_velocity_if_unavailable(frame_data, method=method)
 
-    players = frame_data[~frame_data["is_ball"].astype(bool)]
+    players = frame_data[~_flag(frame_data["is_ball"])]
     attackers = players[ids_match(players["team_id"], attacking_team_id)]
-    attackers_outfield = attackers[~attackers["is_goalkeeper"].astype(bool)]
+    attackers_outfield = attackers[~_flag(attackers["is_goalkeeper"])]
 
-    ball_rows = frame_data[frame_data["is_ball"].astype(bool)]
+    ball_rows = frame_data[_flag(frame_data["is_ball"])]
     if ball_rows.empty or pd.isna(ball_rows.iloc[0]["x"]):
         return None
     ball_x = float(ball_rows.iloc[0]["x"])
@@ -1230,7 +1231,7 @@ def _compute_cover_shadow_dict(
 
     # Identify lane-blockers from man-marking filter
     defenders_outfield = players[
-        (~ids_match(players["team_id"], attacking_team_id)) & (~players["is_goalkeeper"].astype(bool))
+        (~ids_match(players["team_id"], attacking_team_id)) & (~_flag(players["is_goalkeeper"]))
     ]
     # The DEFENDERS' own goal = the end the attacking team ATTACKS. `attacked_goal` is a
     # real lookup of the opponent's entry; `105.0 - get(...)` would be a second

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_equal, ids_match
 
 if TYPE_CHECKING:
@@ -81,7 +82,7 @@ def _reduce_team_das_by_frame(out: pd.DataFrame, attacking_team_id_by_frame) -> 
     # NON-CONTIGUOUS index (a filtered frame slice), so combine the two masks via numpy to avoid
     # pandas LABEL alignment -- a label-aligned ``&`` silently yields all-False when the indexes do
     # not overlap (measured: the SB360 velocity-full leg zeroed every attacking player).
-    is_att_player = (~out["is_ball"].astype(bool)).to_numpy() & ids_equal(out["team_id"], att_per_row).to_numpy()
+    is_att_player = (~_flag(out["is_ball"])).to_numpy() & ids_equal(out["team_id"], att_per_row).to_numpy()
     das = out["DAS"].where(is_att_player)  # NaN outside the attacking team's players
     result = das.groupby([out[k] for k in _FRAME_KEY]).sum(min_count=1)
     result.index.names = _FRAME_KEY
@@ -102,7 +103,7 @@ def team_das(frames: pd.DataFrame, *, attacking_team_id: int | str, goal_map: Go
     # House idiom (~df["is_ball"].astype(bool)), NOT `!= True`: on a nullable BooleanDtype or
     # object column `pd.NA != True` yields pd.NA. ids_match (ADR-019) handles the id column vs the
     # caller-supplied scalar -- a raw `==` there mis-resolves silently across dtypes.
-    rows = out[~out["is_ball"].astype(bool) & ids_match(out["team_id"], attacking_team_id)]
+    rows = out[~_flag(out["is_ball"]) & ids_match(out["team_id"], attacking_team_id)]
     return float(rows["DAS"].dropna().sum())
 
 

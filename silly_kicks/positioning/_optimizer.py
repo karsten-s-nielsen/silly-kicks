@@ -23,6 +23,7 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 from ._config import SAParams
@@ -151,7 +152,7 @@ class SimulatedAnnealing:
         # Pre-resolve each movable player's row index in `current` (stable across the run).
         row_of: dict = {}
         for pid in movable:
-            idx = current.index[ids_match(current["player_id"], pid) & ~current["is_ball"].astype(bool)]
+            idx = current.index[ids_match(current["player_id"], pid) & ~_flag(current["is_ball"])]
             if len(idx):
                 row_of[pid] = idx[0]
         movable = [pid for pid in movable if pid in row_of]

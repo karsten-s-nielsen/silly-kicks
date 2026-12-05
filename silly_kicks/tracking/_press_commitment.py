@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 from ._link_identity import LinkedFrameRows, pointers_by_action_row, require_links_bound
@@ -128,7 +129,7 @@ def compute_press_commitment(
         if fr.empty:
             continue  # unlinked
 
-        actor = fr[ids_match(fr["player_id"], a["player_id"]).to_numpy() & ~fr["is_ball"].astype(bool).to_numpy()]
+        actor = fr[ids_match(fr["player_id"], a["player_id"]).to_numpy() & ~_flag(fr["is_ball"]).to_numpy()]
         if actor.empty:
             continue  # actor not tracked in the linked frame -> unlinked (no usable actor)
         ax = float(actor["x"].iloc[0])
