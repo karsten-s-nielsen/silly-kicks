@@ -14,8 +14,6 @@ makes ``load()`` fail loudly instead of serving skewed values.
 
 from __future__ import annotations
 
-import hashlib
-import json
 import warnings
 from collections.abc import Callable
 
@@ -24,6 +22,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 
+from ._probe_hash import canonical_frame_sha
 from ._warnings import (
     MissingFeatureContractWarning,
     PredatesDeclaredConstantWarning,
@@ -205,7 +204,7 @@ def feature_contract(extract_on_probe: Callable[[], np.ndarray], *, constants: d
     it would ship a fingerprint with silent holes in it.
     """
     frame = contract_probe_frame()
-    probe_sha = hashlib.sha256(json.dumps(frame.to_dict("records"), sort_keys=True, default=str).encode()).hexdigest()
+    probe_sha = canonical_frame_sha(frame)
     values = np.asarray(extract_on_probe(), dtype=float).ravel()
     if not np.all(np.isfinite(values)):
         raise ValueError(f"feature contract produced non-finite values: {values!r}")

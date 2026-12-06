@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 from _parquet_bytes import read_parquet_file
 
-from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
+from silly_kicks.spadl import SHOOTOUT_PERIOD
 
 
 def main() -> None:

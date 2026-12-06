@@ -115,3 +115,12 @@ The parquet `null_count` path was verified on a real native SkillCorner shard: `
 1,080,126 = the observed 4.3%), not float-NaN — so the metadata read is reliable. Should a future
 producer store `visibility` as float, the read fallback still decides correctly; re-check the metadata
 path then.
+
+## Amendment (2026-12-06, refactor cycle 3a, PR-S219): the detection-aware provider set is public
+
+- The set is public as `silly_kicks.tracking.DETECTION_AWARE_PROVIDERS` (owner ruling 9.8), so a training script reads
+  the library's own set, never a copy of it. The private name `_DETECTION_AWARE_PROVIDERS` is deleted, with no alias,
+  and every reference reads the public name. The text above that names `_DETECTION_AWARE_PROVIDERS` describes the same
+  set under its old name.
+- The refusal of an unclassified provider names the public set: "unclassified provider ...: add it to
+  DETECTION_AWARE_PROVIDERS or ...".

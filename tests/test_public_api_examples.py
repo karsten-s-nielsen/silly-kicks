@@ -464,6 +464,19 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/corners/_routines.py",
     "silly_kicks/corners/_encode.py",
     "silly_kicks/corners/_effectiveness.py",
+    # cycle 3a: the training layer's public ports (ADR-128). Exporting a function or class from these files makes
+    # each file public (rule P1), so every public-by-name symbol in it carries a real Examples section: the link
+    # identity seam (linked_frame_rows, pointers_by_action_row; its 16 other symbols have consumers in 22 package
+    # modules and 7 scripts, docs/PRIVATE_CONSUMERS.md), the goal rule (match_goal_counts, in_match_mask), the
+    # coordination reliability primitives (reliability_kind, circular_reliability) and the stoppage spans.
+    "silly_kicks/tracking/_link_identity.py",
+    "silly_kicks/spadl/_goals.py",
+    "silly_kicks/coordination/_columns.py",
+    "silly_kicks/coordination/_kernels/_circular.py",
+    "silly_kicks/tracking/_stoppages.py",
+    # cycle 3a, Q5 (a): the extra-free calibration metrics (ece, reliability_slope), renamed from the private
+    # _calibration_metrics.py to a public module (no copy, no alias). Documented on promotion.
+    "silly_kicks/calibration_metrics.py",
 )
 
 
@@ -524,10 +537,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     ),
     "silly_kicks/tracking/_provider_visibility.py::detected_mask": (
         "Series-consuming per-row detection primitive; exercised by test_detection_aware_visibility.py."
-    ),
-    "silly_kicks/tracking/_provider_visibility.py::assert_detection_aware_visibility": (
-        "Internal fail-loud guard (entirely-null visibility, in no __all__); rides module discovery. "
-        "Exercised by test_detection_aware_visibility.py."
     ),
     "silly_kicks/tracking/_velocity_availability.py::velocity_unavailable_by_design": (
         "Internal ADR-063 predicate: True iff every row declares speed_source='unavailable'. Not exported."
@@ -667,9 +676,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/corners/_routines.py::IntegrityError": (
         "Artifact-integrity error category raised by CornerRoutineModel.load on a tampered artifact."
     ),
-    "silly_kicks/tracking/_ghost_gk.py::keeper_detection_mask": (
-        "Per-frame mask marking frames whose keeper is genuinely detected rather than interpolated."
-    ),
     "silly_kicks/tracking/_ghost_gk.py::serve_ghost_gk_positions": (
         "Serving helper returning the model's ghost keeper positions for a set of frames."
     ),
@@ -682,9 +688,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     ),
     "silly_kicks/tracking/_ghost_outfield.py::serve_ghost_outfield_positions": (
         "Serving helper returning the model's ghost rearguard positions for a set of frames."
-    ),
-    "silly_kicks/tracking/_ghost_outfield.py::ghost_rearguard_coherence": (
-        "Reported (not gated) coherence measure over a served ghost-rearguard table."
     ),
     # --- TF-24 calibration harness (ADR-009). The class XtBandwidthObjective needs a real
     # multi-match corpus AND a fitted frozen-xT artifact plus an Optuna trial to demonstrate;

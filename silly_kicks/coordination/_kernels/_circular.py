@@ -28,7 +28,14 @@ HIST_BIN_LABELS: tuple[str, ...] = (
 
 
 def wrap_deg(a: npt.ArrayLike) -> np.ndarray:
-    """Wrap degrees into ``(-180, 180]`` (180 kept, -180 folded up to +180)."""
+    """Wrap degrees into ``(-180, 180]`` (180 kept, -180 folded up to +180).
+
+    Examples
+    --------
+    >>> from silly_kicks.coordination._kernels._circular import wrap_deg
+    >>> wrap_deg([190.0, -180.0, 45.0]).tolist()
+    [-170.0, 180.0, 45.0]
+    """
     a = np.asarray(a, dtype=np.float64)
     w = (a + 180.0) % 360.0 - 180.0
     return np.where(w == -180.0, 180.0, w)
@@ -39,6 +46,17 @@ def circular_summary(z_sum: npt.ArrayLike, n: npt.ArrayLike) -> tuple[np.ndarray
 
     ``mean_deg = deg(arg(z_sum))``; ``R = |z_sum| / n`` (mean resultant length); the circular SD is
     ``deg(sqrt(-2 ln R))``. ``n == 0`` yields NaN for all three; ``R == 0`` yields ``+inf`` for the SD.
+
+    Examples
+    --------
+    Two phasors at +10 and -10 degrees: mean 0, concentration cos(10 degrees):
+
+    >>> import numpy as np
+    >>> from silly_kicks.coordination._kernels._circular import circular_summary
+    >>> z_sum = np.exp(1j * np.radians([10.0, -10.0])).sum()
+    >>> mean_deg, r, circ_sd_deg = circular_summary(z_sum, 2)
+    >>> round(float(mean_deg), 6), round(float(r), 4)
+    (0.0, 0.9848)
     """
     z_sum = np.asarray(z_sum, dtype=np.complex128)
     n = np.asarray(n, dtype=np.float64)
@@ -58,13 +76,28 @@ def hist_bin_index(z: npt.ArrayLike) -> np.ndarray:
 
     Each bin spans ``[centre - 15, centre + 15)``; the +/-180 bin wraps (an angle in ``[165, 180]`` and one
     in ``(-180, -165)`` both fall in bin 0).
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from silly_kicks.coordination._kernels._circular import hist_bin_index
+    >>> hist_bin_index(np.exp(1j * np.radians([0.0, 170.0, -170.0]))).tolist()  # the +/-180 bin wraps
+    [6, 0, 0]
     """
     a = np.degrees(np.angle(np.asarray(z)))  # (-180, 180]
     return np.asarray((np.floor((a + 195.0) / 30.0).astype(np.int64) % 12).astype(np.int8))
 
 
 def near_in_phase(z: npt.ArrayLike, near_deg: float) -> np.ndarray:
-    """True where the unit phasor ``z`` is within ``near_deg`` of 0 phase: ``Re(z) >= cos(near_deg)``."""
+    """True where the unit phasor ``z`` is within ``near_deg`` of 0 phase: ``Re(z) >= cos(near_deg)``.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from silly_kicks.coordination._kernels._circular import near_in_phase
+    >>> near_in_phase(np.exp(1j * np.radians([5.0, 60.0])), 30.0).tolist()
+    [True, False]
+    """
     return np.asarray(np.real(z) >= np.cos(np.radians(near_deg)))
 
 
@@ -83,6 +116,15 @@ def circular_reliability(values_deg: npt.ArrayLike, groups: npt.ArrayLike) -> tu
     caller can apply the ``CIRCULAR_RELIABILITY_MIN_RBAR`` floor (circular reliability is undefined as
     concentration -> 0). ``reliability`` is NaN when there are fewer than two groups, no more
     observations than groups, or no total variance (every observation in one direction).
+
+    Examples
+    --------
+    Two groups, each tight around its own direction: near-perfect reliability:
+
+    >>> from silly_kicks.coordination import circular_reliability
+    >>> reliability, rbar_total = circular_reliability([10.0, 12.0, 100.0, 102.0], ["a", "a", "b", "b"])
+    >>> round(reliability, 2), round(rbar_total, 2)
+    (1.0, 0.71)
     """
     v = np.asarray(values_deg, dtype=np.float64)
     g = np.asarray(groups, dtype=object)

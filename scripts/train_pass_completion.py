@@ -30,6 +30,8 @@ import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
 from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
+from scripts.hf_jobs.headtohead import _public_actions, ece
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.expected_passing import PASS_COMPLETION_TRAINING
 
 #: The owner-tier pining corpus as ``(refs, load, corpus_label, source_token)``, built from the parsed
@@ -275,6 +277,74 @@ def pining_main(argv: list[str] | None = None, *, pining_source: PiningSource) -
         (wdir / name).write_bytes(data)
     print(f"weights + MODEL_CARD.md -> {wdir} (pining: never bundle or publish)")
 
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_pass_completion(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    from silly_kicks.expected_passing import PassCompletionModel
+
+    ox, oy, tx, ty = (np.asarray(bundle[k], dtype=float) for k in ("ox", "oy", "tx", "ty"))
+    y = np.asarray(bundle["y"], dtype=float)
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        m = PassCompletionModel.load(d)
+        out[f"{tag}_ece"] = ece(y, np.asarray(m.predict_completion(ox, oy, tx, ty), dtype=float))
+    return out
+
+
+def _public_eval_pass_completion() -> dict:  # pragma: no cover - needs statsbombpy + scripts/ (DGX/P1)
+    import silly_kicks.spadl.config as spadlconfig
+
+    acts = _public_actions()
+    passes = acts[acts["type_id"] == spadlconfig.actiontype_id["pass"]]
+    succ = spadlconfig.result_id["success"]
+    return {
+        "ox": passes["start_x"].to_numpy(dtype=float),
+        "oy": passes["start_y"].to_numpy(dtype=float),
+        "tx": passes["end_x"].to_numpy(dtype=float),
+        "ty": passes["end_y"].to_numpy(dtype=float),
+        "y": (passes["result_id"] == succ).to_numpy(dtype=float),
+    }
+
+
+def _synthetic_bundle_pass_completion(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    return {
+        "ox": [20.0, 40.0, 60.0, 80.0],
+        "oy": [34.0, 20.0, 48.0, 10.0],
+        "tx": [60.0, 70.0, 85.0, 95.0],
+        "ty": [34.0, 30.0, 38.0, 20.0],
+        "y": [1, 0, 1, 1],
+    }
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="pass_completion",
+        module="scripts.train_pass_completion",
+        extras=("statsbombpy",),
+        # The committed recipe (HFU spec 14.2, F6): the whole public open-data corpus.
+        base_args=("--all-competitions",),
+        builds=(VariantBuild("default", (), "expected_passing/weights", ""),),
+        certification="public",
+        pipeline="scripts.train_pass_completion",  # ADR-128 pipeline (HFU spec 15.5a)
+        primary_metric="ece",
+        metric_direction="lower_better",
+        delta=0.01,
+        cv_metric="ece",
+    ),
+    scorer=_score_pass_completion,
+    synthetic_bundle=_synthetic_bundle_pass_completion,
+    public_eval=_public_eval_pass_completion,
+    owner_eval=None,
+    rows_eval=None,
+    feature_set_eval=False,
+    model_class="silly_kicks.expected_passing:PassCompletionModel",
+    integrity_family=False,
+    campaign_params=None,
+    card_rows=None,
+)
 
 if __name__ == "__main__":
     raise SystemExit(main(PIPELINE))

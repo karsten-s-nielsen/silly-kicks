@@ -19,15 +19,22 @@ from __future__ import annotations
 import hashlib
 import json
 import warnings
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import canonical_id, ids_match
-from silly_kicks.tracking._link_identity import LinkedFrameRows, pointers_by_action_row, require_links_bound
+from silly_kicks.id_compat import canonical_id, ids_match, same_id
+from silly_kicks.tracking._link_identity import (
+    LinkedFrameRows,
+    linked_frame_rows,
+    pointers_by_action_row,
+    require_links_bound,
+)
 
 _WEIGHTS_ROOT = Path(__file__).parent / "_receiver_weights"
 _VARIANT_CACHE: dict[str, ReceiverModel] = {}
@@ -69,6 +76,13 @@ class NoReleaseDirectionError(Exception):
 
 _PUBLIC_COLS = ["ball_dist", "lane_pressure", "space"]
 _OWNER_EXTRA_COLS = ["release_dir_align", "closing_speed"]
+
+#: The receiver model's feature columns per feature set: ``"public"`` (position-only, every provider) and
+#: ``"owner"`` (adds the release-direction features, which need the ball's velocity). A trainer reads it for
+#: its row schema; :func:`prepare_receiver_training_data` emits these columns.
+RECEIVER_FEATURE_COLUMNS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"public": tuple(_PUBLIC_COLS), "owner": tuple(_PUBLIC_COLS + _OWNER_EXTRA_COLS)}
+)
 
 
 @dataclass(frozen=True)
@@ -285,6 +299,170 @@ def variant_key_for_provider(provider: str) -> str:
 # Provider-preference keys (the non-"default" values variant_key_for_provider can emit) that gracefully
 # degrade to the shipped 'default' when their own variant isn't bundled -- see ReceiverModel.from_variant.
 _DEGRADABLE_VARIANT_KEYS = frozenset({"gs_owner", "skillcorner"})
+
+
+# ---------------------------------------------------------------------------
+# Training rows (the public port of the receiver trainer's extraction, cycle 3a)
+# ---------------------------------------------------------------------------
+
+#: Q2 label-admission lane width -- DELIBERATELY tighter than trajectory_weak_labels' 5.0 m TRAVEL gate
+#: (which it overloads as its perpendicular bound). A candidate farther than this from the
+#: release->reception ray is not "clearly the target": the pass is DROPPED (counted), never guessed onto
+#: the nearest visible teammate -- which, on visibility-truncated SB360, would be a confident mislabel.
+_LABEL_LANE_WIDTH_M = 2.0
+_LABELING_STRATEGIES = ("id", "trajectory")
+_ROW_KEY_COLUMNS = ("candidate_id", "label", "game_id", "action_id", "n_candidates")
+
+
+def _trajectory_winner(teammates: pd.DataFrame, release: np.ndarray, reception: np.ndarray, lane_width: float):
+    """``candidate_id`` of the teammate nearest the release->reception ray (forward of the passer), within
+    ``lane_width`` (Q1 reception anchor + Q2 tight bound). ``None`` when none is clearly on the ray -- the
+    pass is then dropped, never guessed onto the nearest visible teammate."""
+    ray = reception - release
+    length = float(np.linalg.norm(ray))
+    if length < 1e-9:
+        return None
+    u = ray / length
+    best_perp, best_id = np.inf, None
+    for _, tm in teammates.iterrows():
+        rel = np.array([float(tm["x"]), float(tm["y"])], dtype=np.float64) - release
+        proj = float(rel @ u)
+        if proj <= 0.0:  # forward of the passer only
+            continue
+        perp = float(np.linalg.norm(rel - proj * u))
+        if perp < best_perp:
+            best_perp, best_id = perp, canonical_id(tm["player_id"])
+    return best_id if best_perp <= lane_width else None
+
+
+def prepare_receiver_training_data(
+    actions: pd.DataFrame, frames: pd.DataFrame, *, feature_set: str = "public", labeling_strategy: str = "id"
+) -> pd.DataFrame:
+    """The receiver model's training rows: per completed pass, one row per teammate candidate.
+
+    The public port of the extraction that :class:`ReceiverModel` trains on (ADR-066: the features read
+    the PRE-PASS state only; the label reads the outcome). Each completed pass (or cross) is linked to its
+    frame; :func:`receiver_candidate_features` gives each teammate candidate's features, and one candidate
+    is labelled the receiver:
+
+    * ``labeling_strategy="id"`` (identity providers): the candidate whose real id is the observed
+      next-touch receiver. A pass with no unique match on the frame is DROPPED.
+    * ``labeling_strategy="trajectory"`` (identity-less SB360): the candidate nearest the
+      release->reception ray, within 2.0 m. An ambiguous pass is DROPPED.
+
+    Both anchor the reception on the SAME next-touch action that the label identity comes from (Q1). A
+    ball-less owner frame (:class:`NoReleaseDirectionError`) skips its pass, never the match.
+
+    Parameters
+    ----------
+    actions : pd.DataFrame
+        SPADL actions of one match.
+    frames : pd.DataFrame
+        Tracking frames of the same match.
+    feature_set : {"public", "owner"}
+        The feature columns, as :data:`RECEIVER_FEATURE_COLUMNS` names them. ``"owner"`` adds the
+        release-direction features, which need the ball's velocity (``vx``, ``vy``).
+    labeling_strategy : {"id", "trajectory"}
+        How the receiver is labelled (above).
+
+    Returns
+    -------
+    pd.DataFrame
+        The feature columns of ``feature_set``, then ``candidate_id``, ``label`` (1 for the receiver,
+        else 0), ``game_id``, ``action_id`` and ``n_candidates``. Empty, with these columns, when no pass
+        qualifies.
+
+    Raises
+    ------
+    ValueError
+        If ``labeling_strategy`` is not ``"id"`` or ``"trajectory"``, or ``feature_set`` is not ``"public"``
+        or ``"owner"``.
+
+    Examples
+    --------
+    Training rows of one SkillCorner match (identity provider)::
+
+        from silly_kicks.tracking import prepare_receiver_training_data
+
+        rows = prepare_receiver_training_data(actions, frames, feature_set="public", labeling_strategy="id")
+        positives = rows[rows["label"] == 1]
+    """
+    from silly_kicks.spadl.config import actiontypes, results
+    from silly_kicks.spadl.utils import _resolve_next_touch_positions, resolve_next_touch_receiver
+    from silly_kicks.tracking import link_actions_to_frames
+
+    if labeling_strategy not in _LABELING_STRATEGIES:
+        raise ValueError(f"labeling_strategy must be one of {_LABELING_STRATEGIES}, got {labeling_strategy!r}")
+    if feature_set not in RECEIVER_FEATURE_COLUMNS:  # up front: a match with no qualifying pass refuses too
+        raise ValueError(f"feature_set must be 'public' or 'owner', got {feature_set!r}")
+    type_ids = {n: i for i, n in enumerate(actiontypes)}
+    pass_types = {type_ids["pass"], type_ids["cross"]}
+    success = {n: i for i, n in enumerate(results)}["success"]
+    feature_names = list(RECEIVER_FEATURE_COLUMNS["owner" if feature_set == "owner" else "public"])
+    out_cols = [*feature_names, *_ROW_KEY_COLUMNS]
+
+    links, _ = link_actions_to_frames(actions, frames)
+    a = actions.reset_index(drop=True)  # positional alignment for _resolve_next_touch_positions/receiver
+    positions = _resolve_next_touch_positions(a)  # Int64 positional index of the next same-team touch
+    receiver = resolve_next_touch_receiver(a, positions=positions)  # id, from that SAME action (Q1)
+    # each pass reads its OWN game's frame BY POSITION (spec 2026-11-08 tracking-batch section 4.9 W9.4, R8)
+    frames_of = linked_frame_rows(actions, frames, links)
+    rows = []
+    for p, (_idx, act) in enumerate(a.iterrows()):  # p is the positional index (a is reset_index)
+        if act["type_id"] not in pass_types or int(act["result_id"]) != success:
+            continue  # train on COMPLETED passes only
+        fr = frames_of[p]
+        if fr.empty:
+            continue
+        try:
+            feats = receiver_candidate_features(act, fr, feature_set=feature_set)
+        except NoReleaseDirectionError:
+            continue  # Q5: ball-less owner frame -> skip this pass (never crash the match)
+        if feats.empty:
+            continue
+        if labeling_strategy == "id":
+            obs = receiver.iloc[p]
+            if obs is None or (isinstance(obs, float) and np.isnan(obs)) or obs is pd.NA:
+                continue  # no resolvable receiver -> drop
+            matches = [cid for cid in feats["candidate_id"] if same_id(cid, obs)]
+            if len(matches) != 1:  # Q4: identity provider, receiver off-frame / not unique -> DROP
+                continue
+            winner = matches[0]
+        else:  # trajectory
+            npos = positions.iloc[p]
+            if pd.isna(npos):
+                continue  # no next touch -> no reception anchor -> drop
+            nxt = a.iloc[int(npos)]
+            attacks_rtl = _acting_attacks_rtl(fr, act["team_id"])  # reproject action coords -> frame coords
+
+            def _to_frame(x, y, _rtl=attacks_rtl):
+                return (105.0 - float(x), 68.0 - float(y)) if _rtl else (float(x), float(y))
+
+            release = np.array(_to_frame(act["start_x"], act["start_y"]), dtype=np.float64)
+            reception = np.array(_to_frame(nxt["start_x"], nxt["start_y"]), dtype=np.float64)
+            # same passer-exclusion as the feature candidates, so the winner is always among them (Q4/A-F1)
+            teammates, _opp = _split_players(fr, act["team_id"], act["player_id"], passer_xy=_passer_xy(act, fr))
+            winner = _trajectory_winner(teammates, release, reception, _LABEL_LANE_WIDTH_M)
+            if winner is None:  # Q2: ambiguous -> DROP (never all-zero, never label-nearest-regardless)
+                continue
+        for _, cf in feats.iterrows():
+            rows.append(
+                {
+                    **{c: cf[c] for c in feature_names},
+                    "candidate_id": cf["candidate_id"],
+                    "label": 1 if same_id(cf["candidate_id"], winner) else 0,
+                    "game_id": act["game_id"],
+                    "action_id": act["action_id"],
+                    "n_candidates": len(feats),
+                }
+            )
+    if not rows:
+        return pd.DataFrame(columns=out_cols)
+    df = pd.DataFrame(rows)
+    got, want = set(df.columns), set(out_cols)
+    if got != want:  # the keys the rows ACTUALLY carry vs the declaration (4.77.1), never a selection
+        raise AssertionError(f"receiver row schema drift: missing {sorted(want - got)}, extra {sorted(got - want)}")
+    return df[out_cols]  # deterministic column order, AFTER the schema check
 
 
 class ReceiverModel:

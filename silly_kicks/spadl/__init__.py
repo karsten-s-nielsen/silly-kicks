@@ -5,6 +5,7 @@ __all__ = [
     "GRADIENTSPORTS_SPADL_COLUMNS",
     "PER_PERIOD_ABSOLUTE",
     "POSSESSION_PERSPECTIVE",
+    "SHOOTOUT_PERIOD",
     "SKILLCORNER_SPADL_COLUMNS",
     "SPADL_COLUMNS",
     "SPORTEC_SPADL_COLUMNS",
@@ -32,7 +33,9 @@ __all__ = [
     "detect_input_convention",
     "diagnose_coordinates",
     "gradientsports",
+    "in_match_mask",
     "kloppy",
+    "match_goal_counts",
     "opta",
     "play_left_to_right",
     "require_et_direction",
@@ -56,6 +59,7 @@ from ._coordinate_diagnosis import (
     CoordinateTableDiagnosis,
     diagnose_coordinates,
 )
+from ._goals import SHOOTOUT_PERIOD, in_match_mask, match_goal_counts
 from .config import actiontypes_df, bodyparts_df, results_df
 from .orientation import (
     ABSOLUTE_FRAME_HOME_RIGHT,

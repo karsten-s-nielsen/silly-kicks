@@ -11,6 +11,10 @@ surface; ``train_ghost_gk`` re-imports it under the same name (the re-import is 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING, NoReturn
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 def validate_corpus_visibility(provider_by_path: dict[Path, str]) -> None:
@@ -27,12 +31,29 @@ def validate_corpus_visibility(provider_by_path: dict[Path, str]) -> None:
     shard dropped the ``visibility`` column entirely (M2, consume side). A shard whose statistics are
     unavailable falls back to reading the one column.
     """
-    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS
+    from silly_kicks.tracking import DETECTION_AWARE_PROVIDERS
 
     for path, provider in provider_by_path.items():
-        if provider not in _DETECTION_AWARE_PROVIDERS:
+        if provider not in DETECTION_AWARE_PROVIDERS:
             continue
         _check_shard_visibility(path, provider)
+
+
+def _raise_discarded(path: Path, provider: str, visibility: pd.Series | None = None) -> NoReturn:
+    """Raise the library's detection-discarded error (``tracking.assert_detection_aware_visibility``) for one shard,
+    the shard's name first. ``visibility`` is the all-null column when it was read; the statistics path reads no
+    column and passes none (an empty series raises the same error). Every caller's provider is detection-aware."""
+    import pandas as pd
+
+    from silly_kicks.tracking import assert_detection_aware_visibility
+
+    try:
+        assert_detection_aware_visibility(
+            pd.Series([], dtype=object) if visibility is None else visibility, provider=provider
+        )
+    except ValueError as exc:
+        raise ValueError(f"{path.name}: {exc}") from exc
+    raise AssertionError(f"{path.name}: provider {provider!r} is not detection-aware")
 
 
 def _check_shard_visibility(path: Path, provider: str) -> None:
@@ -42,7 +63,6 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
 
     from scripts import _dataset_reads
     from scripts._parquet_bytes import table_from_parquet_bytes
-    from silly_kicks.tracking._provider_visibility import _detection_discarded_message
 
     with _dataset_reads.read_slot():
         pf = pq.ParquetFile(path)
@@ -76,7 +96,7 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
                 .to_pandas()
             )
             if vis.isna().all():
-                raise ValueError(f"{path.name}: {_detection_discarded_message(provider)}")
+                _raise_discarded(path, provider, vis)
             return
-        if null_count == num_rows:
-            raise ValueError(f"{path.name}: {_detection_discarded_message(provider)}")
+        if null_count == num_rows:  # the statistics say all null: the column itself is not read
+            _raise_discarded(path, provider)

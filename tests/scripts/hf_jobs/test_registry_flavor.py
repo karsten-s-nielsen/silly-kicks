@@ -7,11 +7,11 @@ def test_every_trainer_runs_on_cpu_upgrade():
     from scripts.hf_jobs import launch
 
     assert launch.FLAVOR == "cpu-upgrade"
-    for name, spec in {**reg.REGISTRY, **reg.BLOCKED}.items():
+    for name, spec in {**reg.trainer_specs(), **reg.trainer_specs(blocked=True)}.items():
         assert not hasattr(spec, "flavor"), f"{name} carries its own flavor"
 
 
 def test_blocked_trainer_is_untouched():
-    # gk_retention stays BLOCKED (Databricks-marts); not re-flavored into REGISTRY.
-    assert "gk_retention" in reg.BLOCKED
-    assert "gk_retention" not in reg.REGISTRY
+    # gk_retention stays blocked (Databricks-marts); not re-flavored into the launchable specs.
+    assert "gk_retention" in reg.trainer_specs(blocked=True)
+    assert "gk_retention" not in reg.trainer_specs()

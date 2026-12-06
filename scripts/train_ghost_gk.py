@@ -24,6 +24,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -31,7 +32,16 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts._corpus_visibility import validate_corpus_visibility
+from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, int_key, main
+from scripts.hf_jobs.headtohead import (
+    EvalDataUnavailableError,
+    _fold_frame,
+    _home_for,
+    _synthetic_feature_frame,
+    mae_euclidean,
+)
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 
 
 def cache_token() -> str:
@@ -50,10 +60,10 @@ def cache_token() -> str:
     precisely the invalidation this function exists to produce for the box-constant re-fit.
     """
     import silly_kicks.spadl.config as _spc
-    from silly_kicks.tracking import _geometry as _geo
 
-    lo = _geo.GOAL_Y - _spc.penalty_area_half_width
-    hi = _geo.GOAL_Y + _spc.penalty_area_half_width
+    goal_y = _spc.field_width / 2  # the goal centre
+    lo = goal_y - _spc.penalty_area_half_width
+    hi = goal_y + _spc.penalty_area_half_width
     return f"v3-box{lo:.4f}-{hi:.4f}-{_spc.penalty_area_depth:.4f}"
 
 
@@ -164,7 +174,7 @@ def per_provider_high_sweeper_coverage(labels, provider_labels, *, threshold: fl
 def grid_spec_from_args(grid_x_max):
     """The `GhostGridSpec` a run trains on: DEFAULT_GHOST_GRID unless `--grid-x-max` extends the
     ceiling (TF-60 PR3). Only x_max is swept; y and resolution stay at the default (sec 5)."""
-    from silly_kicks.tracking._ghost_gk import DEFAULT_GHOST_GRID, GhostGridSpec
+    from silly_kicks.tracking import DEFAULT_GHOST_GRID, GhostGridSpec
 
     if grid_x_max is None:
         return DEFAULT_GHOST_GRID
@@ -206,7 +216,7 @@ def validate_corpus_providers(providers: list[str]) -> None:
     (``_provider_visibility.validate_provider``); only the moment it fires changes, from "after an
     hour" to "immediately".
     """
-    from silly_kicks.tracking._provider_visibility import validate_provider
+    from silly_kicks.tracking import validate_provider
 
     for provider in providers:
         validate_provider(provider)
@@ -288,7 +298,7 @@ _PARAMS = (
 
 def _carrier(p) -> dict:
     """PR-S81: ONE carrier cp from the parameters (default = library), passed to prepare AND fit."""
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
+    from silly_kicks.tracking import DEFAULT_CARRIER_PARAMS
 
     cp = dict(DEFAULT_CARRIER_PARAMS)
     if p["carrier_tolerance"] is not None:
@@ -385,11 +395,11 @@ def _validate_work(key, ctx) -> dict:
 def _validate_files(ctx) -> list[str]:
     """The dataset files `_validate_work` reads (its ``dataset_files``): the first shard's schema, every
     detection-aware shard's footer (`validate_corpus_visibility`) and the home-team map."""
-    from silly_kicks.tracking._provider_visibility import _DETECTION_AWARE_PROVIDERS
+    from silly_kicks.tracking import DETECTION_AWARE_PROVIDERS
 
     refs = _refs(ctx)
     files = {
-        r.files[0] for r in refs if r.source_provider != "unknown" and r.source_provider in _DETECTION_AWARE_PROVIDERS
+        r.files[0] for r in refs if r.source_provider != "unknown" and r.source_provider in DETECTION_AWARE_PROVIDERS
     }
     if refs:
         files.add(refs[0].files[0])
@@ -418,8 +428,7 @@ def _extract_work(item, ctx):
     the legacy per-game sums). A game with no home-team mapping is skipped, as the legacy did; a unit
     with NO mapped game is an exclusion, so the skip is reported in the stage summary."""
     from scripts._item_outcome import ItemExcluded
-    from silly_kicks.tracking import prepare_ghost_gk_training_data
-    from silly_kicks.tracking._ghost_gk import GHOST_GK_FEATURE_NAMES, keeper_detection_mask
+    from silly_kicks.tracking import GHOST_GK_FEATURE_NAMES, keeper_detection_mask, prepare_ghost_gk_training_data
 
     _assert_no_column_collision(GHOST_GK_FEATURE_NAMES)
     _ref, file_frames, actions = item
@@ -559,7 +568,7 @@ def _folds(ctx):
 
 def _cv_work(key, ctx) -> dict:
     from scripts._train_guard import require_training_sklearn
-    from silly_kicks.tracking._ghost_gk import GhostGkModel
+    from silly_kicks.tracking import GhostGkModel
 
     require_training_sklearn()
     features, labels, _groups, provider_labels, _keepers = _corpus(ctx)
@@ -612,7 +621,7 @@ def _fit_work(key, ctx):
 
     from scripts._stages import FileSet
     from scripts._train_guard import require_training_sklearn
-    from silly_kicks.tracking._ghost_gk import GhostGkModel
+    from silly_kicks.tracking import GhostGkModel
 
     require_training_sklearn()
     features, labels, groups, provider_labels, _keepers = _corpus(ctx)
@@ -673,7 +682,7 @@ def _importance_work(key, ctx) -> dict:
 
     from scripts._stages import materialize_fileset
     from scripts._train_guard import require_training_sklearn
-    from silly_kicks.tracking._ghost_gk import GhostGkModel
+    from silly_kicks.tracking import GhostGkModel
 
     p = ctx.params
     if p["skip_permutation_importance"]:
@@ -914,6 +923,138 @@ PIPELINE = Pipeline(
         ),
     ),
     output="assemble",
+)
+
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_ghost_gk(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    from silly_kicks.tracking import GhostGkModel
+
+    te = _fold_frame(bundle)
+    feats = bundle["features"].iloc[te]
+    true_xy = np.asarray(bundle["true_xy"], dtype=float)[te]
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        out[f"{tag}_cv_mae_euclidean"] = mae_euclidean(GhostGkModel.load(d).predict_mean(feats), true_xy)
+    return out
+
+
+def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> dict:
+    from silly_kicks.tracking import prepare_ghost_gk_training_data
+
+    feats_list, true_list, groups = [], [], []
+    for f in shards:
+        frames = read_parquet_file(f)
+        gid = str(frames["game_id"].iloc[0])
+        hid = _home_for(gid, home)
+        if hid is None:
+            continue
+        apath = actions_dir / f.name
+        actions = read_parquet_file(apath) if apath.exists() else None
+        feats, labs, _meta = prepare_ghost_gk_training_data(
+            frames,
+            home_team_id=hid,
+            actions=actions,
+            subsample_fps=1.0,
+            feature_set="faithful",
+            return_meta=True,
+        )
+        if len(feats) == 0:
+            continue
+        feats_list.append(feats.reset_index(drop=True))
+        true_list.append(labs[["gk_x", "gk_y"]].to_numpy(dtype=float))
+        groups.append(np.full(len(feats), gid))
+    if not feats_list:
+        raise EvalDataUnavailableError("ghost_gk: no shards with a resolvable home_team_id + GK labels")
+    return {
+        "features": pd.concat(feats_list, ignore_index=True),
+        "true_xy": np.concatenate(true_list),
+        "groups": np.concatenate(groups),
+    }
+
+
+def _synthetic_bundle_ghost_gk(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    rng = np.random.default_rng(0)
+    from silly_kicks.tracking import GhostGkModel
+
+    feats = _synthetic_feature_frame(committed_dir, 16, GhostGkModel.load)
+    return {"features": feats, "true_xy": rng.random((16, 2)) * 10.0, "groups": np.arange(16) % 4}
+
+
+#: The mirror card's table rows: label -> [(metrics key, format)] (moved from scripts/hf_jobs/manifest.py;
+#: the formats are the card test's).
+_GK_ROWS: dict[str, list[tuple[Any, str]]] = {
+    "Held-out CV euclidean MAE": [
+        ("cv_mae_euclidean_mean", ".3f"),
+        *[(("per_provider_mae_euclidean", p), ".3f") for p in ("gradientsports", "skillcorner", "sportec")],
+    ],
+    "> 30 m high-sweeper stratum MAE": [("high_sweeper_stratum_mae_mean", ".2f")],
+    "Training corpus": [("n_games", "d"), ("n_samples", "d")],
+}
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="ghost_gk",
+        module="scripts.train_ghost_gk",
+        extras=(),
+        base_args=(),
+        # 5 builds (4 wheel variants + the Hub-only `full`); ADR-128: `--run-all --out` writes the bundle
+        # files directly (no ghost_gk_v1/ subdir). run_args pinned from the committed variants' metadata
+        # (feature_set + grid_spec): default/position_only use the 30 m DEFAULT_GHOST_GRID; the sweeper
+        # pair lift the grid ceiling to 52.5 m. `default` and `full` share extract/cache/cv/fit (E11).
+        builds=(
+            # Decision P10 (ADR-128): the committed default bundle records "variant": "default", so the build
+            # passes it explicitly (the trainer's own default is "full").
+            VariantBuild(
+                "default",
+                ("--feature-set", "faithful", "--variant", "default"),
+                "tracking/_ghost_gk_weights/default",
+                "",
+            ),
+            # P10 applies here too: the committed position_only bundle ALSO records "variant": "default".
+            VariantBuild(
+                "position_only",
+                ("--feature-set", "position_only", "--variant", "default"),
+                "tracking/_ghost_gk_weights/position_only",
+                "",
+                feature_set="position_only",
+            ),
+            VariantBuild(
+                "sweeper",
+                ("--feature-set", "faithful", "--grid-x-max", "52.5", "--variant", "sweeper"),
+                "tracking/_ghost_gk_weights/sweeper",
+                "",
+            ),
+            VariantBuild(
+                "sweeper_position_only",
+                ("--feature-set", "position_only", "--grid-x-max", "52.5", "--variant", "sweeper_position_only"),
+                "tracking/_ghost_gk_weights/sweeper_position_only",
+                "",
+                feature_set="position_only",
+            ),
+            # Hub-only (silly-kicks/ghost-gk-v1): no wheel dir; the artifact manifest names its destination.
+            VariantBuild("full", ("--feature-set", "faithful", "--variant", "full"), "", ""),
+        ),
+        pipeline="scripts.train_ghost_gk",
+        cv_metric="cv_mae_euclidean_mean",
+        primary_metric="cv_mae_euclidean",
+        metric_direction="lower_better",
+        delta=0.05,
+    ),  # metres; committed default ~1.13 m
+    scorer=_score_ghost_gk,
+    synthetic_bundle=_synthetic_bundle_ghost_gk,
+    public_eval=None,
+    owner_eval=_owner_eval_ghost_gk,
+    rows_eval=None,
+    feature_set_eval=False,
+    model_class="silly_kicks.tracking:GhostGkModel",
+    integrity_family=False,
+    campaign_params=None,
+    card_rows=_GK_ROWS,
 )
 
 if __name__ == "__main__":

@@ -28,7 +28,7 @@ from silly_kicks.tracking import GoalMap, collective_from_positions, resolve_def
 from silly_kicks.tracking._collective import back_line_batch, compact_rows  # array kernels (not public seams)
 from silly_kicks.tracking._geometry import to_goal_relative_x_array, to_goal_relative_y_array
 from silly_kicks.tracking._provider_visibility import (
-    _DETECTION_AWARE_PROVIDERS,
+    DETECTION_AWARE_PROVIDERS,
     detected_mask,
     validate_provider,
 )
@@ -772,7 +772,7 @@ def _build_coordination_signals(
     det_mode = (
         detection
         if detection != "auto"
-        else ("detection_aware" if provider in _DETECTION_AWARE_PROVIDERS else "fully_observed")
+        else ("detection_aware" if provider in DETECTION_AWARE_PROVIDERS else "fully_observed")
     )
     # Single-source the detection verdict through the ADR-109 primitive: for a detection-aware
     # provider this runs `assert_detection_aware_visibility` (the §7.3 all-null edge refusal, same

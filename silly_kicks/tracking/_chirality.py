@@ -7,13 +7,13 @@ synthetic frame: derived from behavior, so a mislabeled artifact cannot satisfy 
 
 from __future__ import annotations
 
-import hashlib
-import json
 import warnings
 from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
+
+from ._probe_hash import canonical_frame_sha
 
 _CHIRALITY_VERSION = "chirality-probe-1"
 
@@ -113,7 +113,7 @@ def chirality_fingerprint(predict_on_frame: Callable[[pd.DataFrame], np.ndarray]
     """predict_on_frame: Callable[[pd.DataFrame], np.ndarray] --- the model's own feature
     extraction + predict on the canonical frame. Returns a JSON-serializable dict."""
     frame = canonical_probe_frame()
-    frame_sha = hashlib.sha256(json.dumps(frame.to_dict("records"), sort_keys=True, default=str).encode()).hexdigest()
+    frame_sha = canonical_frame_sha(frame)
     outputs = np.asarray(predict_on_frame(frame), dtype=float).ravel()
     if not np.all(np.isfinite(outputs)):
         raise ValueError(f"chirality fingerprint produced non-finite outputs: {outputs!r}")

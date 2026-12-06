@@ -77,9 +77,9 @@ def _banned_hits(path: Path) -> set[str]:
 def _hf_job_entries() -> list[str]:
     """Every module an HF campaign launches: each registry trainer's pipeline module and every driver (spec 5.8
     item 4)."""
-    from scripts.hf_jobs.registry import DRIVERS, REGISTRY
+    from scripts.hf_jobs.registry import DRIVERS, trainer_specs
 
-    mods = {s.pipeline or s.module for s in REGISTRY.values()} | {d.module for d in DRIVERS.values()}
+    mods = {s.pipeline or s.module for s in trainer_specs().values()} | {d.module for d in DRIVERS.values()}
     return sorted(m.removeprefix("scripts.") for m in mods)
 
 

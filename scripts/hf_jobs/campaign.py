@@ -217,16 +217,10 @@ def _mounts(names: Iterable[str | None]) -> tuple[Any, ...]:
     return tuple(out)
 
 
-def corpus_visibility_arg(d: Any) -> str:
-    """``--corpus-visibility`` for ``receiver_model`` (its CLI vocabulary, ADR-132 spec 6.2): ``public`` iff the
-    dataset's provenance is public, else ``restricted``."""
-    return "public" if d.provenance == "public" else "restricted"
-
-
 def instances(c: Campaign, commit: str, *, replica: int | None = None) -> list[Instance]:
     """Every (job, tier, variant) of the campaign with its module, args and datasets (spec 5.5)."""
-    from scripts.hf_jobs import arm_policy
-    from scripts.hf_jobs.datasets import declared, locked, staged_units
+    from scripts.hf_jobs import arm_policy, registry
+    from scripts.hf_jobs.datasets import staged_units
     from scripts.hf_jobs.registry import DriverSpec, spec_for
 
     out: list[Instance] = []
@@ -239,6 +233,8 @@ def instances(c: Campaign, commit: str, *, replica: int | None = None) -> list[I
                 args = (*spec.base_args, "--dataset", j.dataset)
                 out.append(Instance(j.job, j.tier, v, spec.module, args, mounts, rk))
             continue
+        if spec.databricks_blocked:  # Q9: refused by name, before any launch
+            raise ValueError(f"job {j.job!r} has databricks_blocked=True: no campaign launches it (cycle 3a, Q9)")
         builds = {b.variant: b for b in spec.builds}
         for v in j.variants:
             b = builds[v]
@@ -255,13 +251,9 @@ def instances(c: Campaign, commit: str, *, replica: int | None = None) -> list[I
                 units = staged_units(j.dataset)
                 payload = arm_policy.restrict_arms(arm_policy.compute_arms(units), j.arms, units)
                 args += ("--arms-json", json.dumps(payload, sort_keys=True))
-            if j.job == "receiver_model":  # decision P5: visibility is a parameter, never read in-job
-                args += (
-                    "--corpus-visibility",
-                    corpus_visibility_arg(declared()[j.dataset]),
-                    "--corpus-n-matches",
-                    str(locked(j.dataset)["n_units"]),
-                )
+            campaign_params = registry.adapter_field(j.job, "campaign_params")
+            if campaign_params is not None:  # the model's own job parameters (its adapter)
+                args += campaign_params(j)
             out.append(Instance(j.job, j.tier, v, spec.pipeline or spec.module, args, mounts, rk))
     return out
 
