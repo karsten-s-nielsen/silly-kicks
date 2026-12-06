@@ -91,7 +91,6 @@ _LEGACY_UNMIGRATED: dict[str, dict[str, str]] = {
             "validate_xshot_causal",
         )
     },
-    "train_gk_retention": {"reason": "blocked: no non-Databricks data path (registry BLOCKED)", "approval": _SEED},
     # TF-46 merged to main before this gate landed (spec 12 R8): legacy, and the FIRST burn-down item
     # (owner ruling 10).
     **{
@@ -184,14 +183,15 @@ def test_member_plans_on_its_toy_input(name, tmp_path):
 
 @pytest.mark.parametrize("name", _compliant())
 def test_member_registers_a_parity_fixture_and_a_job_entry(name):
-    from scripts.hf_jobs.registry import DRIVERS, REGISTRY
+    from scripts.hf_jobs.registry import DRIVERS, trainer_specs
 
     mod = importlib.import_module(f"scripts.{name}")
     tests = list(pathlib.Path("tests/scripts").glob("test_parity_*.py"))
     assert any(f'"{mod.PIPELINE.module}"' in t.read_text(encoding="utf-8") for t in tests), (
         f"{name}: no W1N1-vs-W2N2 parity test"
     )
-    registered = any(s.pipeline == mod.PIPELINE.module for s in REGISTRY.values()) or any(
+    specs = (*trainer_specs().values(), *trainer_specs(blocked=True).values())  # a blocked trainer is registered too
+    registered = any(s.pipeline == mod.PIPELINE.module for s in specs) or any(
         d.module == mod.PIPELINE.module for d in DRIVERS.values()
     )
     assert registered != (name in _LOCAL_ONLY), (
@@ -228,4 +228,5 @@ def test_the_compliant_set_is_the_cycle1_migration():
         "build_territory_ranking_census",
         "build_cross_definition",  # ADR-133: born ready (scaffolded)
         "validate_shape_graph_roles",  # local-only (owner ruling 2026-11-11)
+        "train_gk_retention",  # cycle 3a: on the stage contract, blocked (owner ruling 12)
     }

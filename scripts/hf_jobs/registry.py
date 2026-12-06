@@ -11,8 +11,12 @@ consumes this.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import functools
+import importlib
+import pathlib
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 
@@ -113,223 +117,9 @@ class DriverSpec:
 # The floor gates EVERY variant (no silent regression on a non-default variant). ``delta`` is the pinned
 # per-trainer tolerance; OWNER-RATIFIED, FAIL-CLOSED (missing/NaN blocks). A noisier trainer needs a LARGER
 # delta; tightened by the owner after the first head-to-head deltas, never loosened silently.
-REGISTRY: dict[str, TrainerSpec] = {
-    "win_probability": TrainerSpec(
-        name="win_probability",
-        module="scripts.train_win_probability",
-        extras=("statsbombpy",),
-        base_args=(),
-        # ADR-128: `--run-all --out` writes the bundle files directly (no weights/ subdir).
-        builds=(VariantBuild("default", ("--all-competitions",), "win_probability/weights", ""),),
-        primary_metric="ece",
-        metric_direction="lower_better",
-        delta=0.01,
-        certification="public",
-        pipeline="scripts.train_win_probability",
-        cv_metric="ece",
-    ),
-    "pass_completion": TrainerSpec(
-        name="pass_completion",
-        module="scripts.train_pass_completion",
-        extras=("statsbombpy",),
-        # The committed recipe (HFU spec 14.2, F6): the whole public open-data corpus.
-        base_args=("--all-competitions",),
-        builds=(VariantBuild("default", (), "expected_passing/weights", ""),),
-        certification="public",
-        pipeline="scripts.train_pass_completion",  # ADR-128 pipeline (HFU spec 15.5a)
-        primary_metric="ece",
-        metric_direction="lower_better",
-        delta=0.01,
-        cv_metric="ece",
-    ),
-    "match_outcome_dependence": TrainerSpec(
-        name="match_outcome_dependence",
-        module="scripts.train_match_outcome_dependence",
-        extras=("statsbombpy",),
-        base_args=(),
-        # match_outcome writes the artifact DIRECTLY to --out (no weights/ subdir) -- verified.
-        builds=(VariantBuild("default", (), "match_outcome/weights", ""),),
-        certification="public",
-        pipeline="scripts.train_match_outcome_dependence",  # ADR-128 pipeline (HFU spec §5)
-        primary_metric="log_loss",
-        metric_direction="lower_better",
-        delta=0.01,
-        # One MLE parameter, no out-of-fold metric: parity is the fitted rho (launch 3 measured 2e-11).
-        cv_metric="rho",
-        cv_tolerance=1e-6,
-    ),
-    "xsuccess": TrainerSpec(
-        name="xsuccess",
-        module="scripts.train_xsuccess",
-        extras=("statsbombpy",),
-        # The committed recipe (HFU spec 14.2, F7): the whole public open-data corpus, 30 HPO trials.
-        base_args=("--all-competitions", "--hpo-trials", "30"),
-        builds=(VariantBuild("default", (), "xsuccess/weights", ""),),
-        certification="public",
-        pipeline="scripts.train_xsuccess",  # ADR-128 pipeline (HFU spec 15.5a)
-        primary_metric="ece",
-        metric_direction="lower_better",
-        delta=0.01,
-        cv_metric="brier",
-    ),
-    "ghost_gk": TrainerSpec(
-        name="ghost_gk",
-        module="scripts.train_ghost_gk",
-        extras=(),
-        base_args=(),
-        # 5 builds (4 wheel variants + the Hub-only `full`); ADR-128: `--run-all --out` writes the bundle
-        # files directly (no ghost_gk_v1/ subdir). run_args pinned from the committed variants' metadata
-        # (feature_set + grid_spec): default/position_only use the 30 m DEFAULT_GHOST_GRID; the sweeper
-        # pair lift the grid ceiling to 52.5 m. `default` and `full` share extract/cache/cv/fit (E11).
-        builds=(
-            # Decision P10 (ADR-128): the committed default bundle records "variant": "default", so the build
-            # passes it explicitly (the trainer's own default is "full").
-            VariantBuild(
-                "default",
-                ("--feature-set", "faithful", "--variant", "default"),
-                "tracking/_ghost_gk_weights/default",
-                "",
-            ),
-            # P10 applies here too: the committed position_only bundle ALSO records "variant": "default".
-            VariantBuild(
-                "position_only",
-                ("--feature-set", "position_only", "--variant", "default"),
-                "tracking/_ghost_gk_weights/position_only",
-                "",
-                feature_set="position_only",
-            ),
-            VariantBuild(
-                "sweeper",
-                ("--feature-set", "faithful", "--grid-x-max", "52.5", "--variant", "sweeper"),
-                "tracking/_ghost_gk_weights/sweeper",
-                "",
-            ),
-            VariantBuild(
-                "sweeper_position_only",
-                ("--feature-set", "position_only", "--grid-x-max", "52.5", "--variant", "sweeper_position_only"),
-                "tracking/_ghost_gk_weights/sweeper_position_only",
-                "",
-                feature_set="position_only",
-            ),
-            # Hub-only (silly-kicks/ghost-gk-v1): no wheel dir; the artifact manifest names its destination.
-            VariantBuild("full", ("--feature-set", "faithful", "--variant", "full"), "", ""),
-        ),
-        pipeline="scripts.train_ghost_gk",
-        cv_metric="cv_mae_euclidean_mean",
-        primary_metric="cv_mae_euclidean",
-        metric_direction="lower_better",
-        delta=0.05,
-    ),  # metres; committed default ~1.13 m
-    "ghost_outfield": TrainerSpec(
-        name="ghost_outfield",
-        module="scripts.train_ghost_outfield",
-        extras=(),
-        base_args=(),
-        builds=(
-            # ADR-128: `--run-all --out` writes the bundle files directly (no <variant>/ subdir).
-            VariantBuild("default", ("--variant", "default"), "tracking/_ghost_outfield_weights/default", ""),
-            VariantBuild(
-                "position_only",
-                ("--variant", "position_only"),
-                "tracking/_ghost_outfield_weights/position_only",
-                "",
-                feature_set="position_only",
-            ),
-        ),
-        pipeline="scripts.train_ghost_outfield",
-        cv_metric="cv_mae",
-        primary_metric="cv_mae",
-        metric_direction="lower_better",
-        delta=0.10,
-    ),  # metres; committed default ~6.0 m
-    "xshot_occurrence": TrainerSpec(
-        name="xshot_occurrence",
-        module="scripts.train_xshot_occurrence",
-        extras=(),
-        base_args=("--n-trials", "50"),
-        visibility_gated=True,  # ships public/sc_extended/full; --arms policy computed off-HF (ADR-123 Amd B)
-        # ADR-128: `--run-all --out` writes the bundle files directly (no xshot_occurrence_v1/ subdir); the
-        # controller adds `--dataset` and `--arms-json` (the off-HF arm policy).
-        builds=(
-            VariantBuild("default", ("--feature-set", "faithful"), "tracking/_xshot_weights/default", ""),
-            VariantBuild(
-                "position_only",
-                ("--feature-set", "position_only"),
-                "tracking/_xshot_weights/position_only",
-                "",
-                feature_set="position_only",
-            ),
-        ),
-        pipeline="scripts.train_xshot_occurrence",
-        cv_metric="candidates.{shipped_variant}.metrics.pr_auc",
-        primary_metric="pr_auc",
-        metric_direction="higher_better",
-        delta=0.01,
-        tier_certification={"public": "public", "sc_extended": "owner"},
-    ),
-    "xcross_attempt": TrainerSpec(
-        name="xcross_attempt",
-        module="scripts.train_xcross_attempt",
-        extras=(),
-        base_args=("--n-trials", "50"),
-        probe=True,  # held-out TF-19 probe from a staged per-game probe dataset (ADR-123: --probe-data-dir, no pining)
-        visibility_gated=True,  # ships public/sc_extended/full; --arms policy computed off-HF (ADR-123 Amd B)
-        # ADR-128: `--run-all --out` writes the bundle files directly (no xcross_attempt_v1/ subdir); the
-        # controller adds `--dataset`, `--probe-dataset` and `--arms-json` (the off-HF arm policy).
-        builds=(
-            # No parameter match (ADR-128 item 17; owner 2026-11-09): CV parity certifies, in-sample is recorded.
-            VariantBuild(
-                "default", ("--feature-set", "faithful"), "tracking/_xcross_weights/default", "", in_sample_gate=False
-            ),
-            VariantBuild(
-                "position_only",
-                ("--feature-set", "position_only"),
-                "tracking/_xcross_weights/position_only",
-                "",
-                feature_set="position_only",
-            ),
-        ),
-        pipeline="scripts.train_xcross_attempt",
-        cv_metric="candidates.{shipped_variant}.metrics.pr_auc",
-        primary_metric="pr_auc",
-        metric_direction="higher_better",
-        delta=0.01,
-        tier_certification={"public": "public", "sc_extended": "owner"},
-    ),
-    "receiver_model": TrainerSpec(
-        name="receiver_model",
-        module="scripts.train_receiver_model",
-        extras=(),
-        # ADR-123 dataset-AGNOSTIC: the job reads the STAGED dataset (--dataset); the controller passes the
-        # visibility as parameters (--corpus-visibility / --corpus-n-matches, decision P5). NO pining in-job.
-        # --provider still selects the labeling strategy; --feature-set public is the shipped variant.
-        # The pool (HFU spec 14.2, F10): the campaign job names `pool_dataset`; only its Gradient Sports units
-        # pool in (the committed `providers_trained`).
-        base_args=("--provider", "statsbomb", "--feature-set", "public", "--pool-provider", "gradientsports"),
-        # ADR-128: `--run-all --out` writes the bundle files directly (no model/ subdir).
-        builds=(VariantBuild("default", (), "tracking/_receiver_weights/default", ""),),
-        pipeline="scripts.train_receiver_model",
-        cv_metric="top1_cv",
-        primary_metric="top1",
-        metric_direction="higher_better",
-        delta=0.01,
-    ),
-    # --- scaffold: trainers above ---
-}
-
-BLOCKED: dict[str, TrainerSpec] = {
-    "gk_retention": TrainerSpec(
-        name="gk_retention",
-        module="scripts.train_gk_retention",
-        extras=(),
-        base_args=(),
-        builds=(VariantBuild("default", (), "xtgk/_retention_weights/default", "model"),),
-        primary_metric="ece",
-        metric_direction="lower_better",
-        delta=0.01,
-        databricks_blocked=True,
-    ),
-}
+#
+# Cycle 3a: each trainer declares its spec in its own ``ADAPTER`` (``TrainerAdapter`` below), and the registry
+# finds the trainers by their file names (``trainer_names``): no table of models here (spec 4.2).
 
 
 #: ADR-128 spec 5.8: the corpus drivers a campaign launches (the census in Cycle 1).
@@ -357,15 +147,95 @@ DRIVERS: dict[str, DriverSpec] = {
 }
 
 
+@dataclass(frozen=True)
+class TrainerAdapter:
+    """What the HF job modules read of one model; its trainer declares it as ``ADAPTER`` (cycle 3a, spec 4.2).
+
+    The HF job modules (``registry``, ``headtohead``, ``adopt``, ``campaign``, ``manifest``) hold no per-model
+    code: they read each model through its adapter, which the registry finds by the trainer's file name.
+
+    - ``spec``: the registry fields (``TrainerSpec``).
+    - ``scorer``: the head-to-head scorer, ``(committed_dir, fresh_dir, bundle) -> {"committed_<m>", "fresh_<m>"}``;
+      ``None`` for a model with no head-to-head.
+    - ``synthetic_bundle``: ``(committed_dir) -> bundle``, an in-shape eval bundle for the feasibility tests only.
+    - ``public_eval``: ``() -> bundle``, the public eval from open data; ``None`` when the public eval scores the
+      run's own extract rows (``rows_eval``) or there is none.
+    - ``owner_eval``: ``(shards, home, actions_dir[, feature_set]) -> bundle``, the eval over the staged corpus.
+    - ``rows_eval``: ``(feature_set) -> feature columns`` when the public eval reads the run's own extract rows.
+    - ``feature_set_eval``: the owner eval takes the scored variant's feature set (xgboost names are strict).
+    - ``model_class``: the public ``module:Class`` whose ``load`` reads the artifact (``adopt``).
+    - ``integrity_family``: the ADR-126 integrity verdict is part of certification.
+    - ``campaign_params``: ``(job) -> extra arguments`` of a campaign job of this model, or ``None``.
+    - ``card_rows``: the mirror card's table rows (label -> ``[(metrics key, format)]``), or ``None`` for a model
+      with no mirror card (``manifest.table_rows`` refuses it).
+    """
+
+    spec: TrainerSpec
+    scorer: Callable[[pathlib.Path, pathlib.Path, dict], dict[str, float]] | None
+    synthetic_bundle: Callable[[pathlib.Path], dict] | None
+    public_eval: Callable[[], dict] | None
+    owner_eval: Callable[..., dict] | None
+    rows_eval: Callable[[str], list[str]] | None
+    feature_set_eval: bool
+    model_class: str | None
+    integrity_family: bool
+    campaign_params: Callable[[Any], tuple[str, ...]] | None
+    card_rows: Mapping[str, Sequence[tuple[Any, str]]] | None
+
+
+_SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
+
+
+def trainer_names() -> tuple[str, ...]:
+    """The model names, one per ``scripts/train_<name>.py``, read from the file names: no import, no list."""
+    return tuple(sorted(p.stem[len("train_") :] for p in _SCRIPTS.glob("train_*.py")))
+
+
+def adapter_for(name: str) -> TrainerAdapter:
+    """The ``ADAPTER`` of ``scripts/train_<name>.py``; this imports that trainer only."""
+    if name not in trainer_names():
+        raise KeyError(f"no trainer named {name!r} (no scripts/train_{name}.py)")
+    adapter = getattr(importlib.import_module(f"scripts.train_{name}"), "ADAPTER", None)
+    if adapter is None:
+        raise LookupError(f"scripts/train_{name}.py declares no ADAPTER")
+    if not isinstance(adapter, TrainerAdapter) or adapter.spec.name != name:
+        raise TypeError(f"scripts/train_{name}.py: ADAPTER must be a TrainerAdapter whose spec is named {name!r}")
+    return adapter
+
+
+def adapter_field(name: str, field: str) -> Any:
+    """One model's adapter field, or ``None`` for a job name that is no trainer (a driver); this imports that trainer
+    only. ``False`` reads as ``None``."""
+    if name not in trainer_names():
+        return None
+    value = getattr(adapter_for(name), field)
+    return None if value is False else value
+
+
+@functools.cache
+def adapters() -> Mapping[str, TrainerAdapter]:
+    """Every adapter by model name. The first call imports every trainer once; the result is cached."""
+    return MappingProxyType({n: adapter_for(n) for n in trainer_names()})
+
+
+def trainer_specs(*, blocked: bool = False) -> dict[str, TrainerSpec]:
+    """The trainers' specs by model name: the launchable ones, or with ``blocked=True`` the ones that
+    ``databricks_blocked`` keeps from a campaign. The first call imports every trainer once (spec 4.2)."""
+    return {n: a.spec for n, a in adapters().items() if a.spec.databricks_blocked == blocked}
+
+
 def spec_for(name: str) -> TrainerSpec | DriverSpec:
-    """The trainer or driver spec for a campaign job name (REGISTRY, then DRIVERS, then BLOCKED)."""
-    for table in (REGISTRY, DRIVERS, BLOCKED):
-        if name in table:
-            return table[name]
+    """The trainer or driver spec for a campaign job name. A trainer's spec imports that trainer only."""
+    if name in DRIVERS:
+        return DRIVERS[name]
+    if name in trainer_names():
+        return adapter_for(name).spec
     raise KeyError(f"no trainer or driver named {name!r} in the job registry")
 
 
 def get(name: str) -> TrainerSpec:
-    if name in REGISTRY:
-        return REGISTRY[name]
-    return BLOCKED[name]
+    """The trainer spec of ``name`` (a driver name is a ``KeyError``)."""
+    spec = spec_for(name)
+    if isinstance(spec, DriverSpec):
+        raise KeyError(f"{name!r} is a driver, not a trainer")
+    return spec

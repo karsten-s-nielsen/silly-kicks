@@ -58,7 +58,7 @@ def test_moved_symbols_not_reexported_from_ghost_gk():
     for name in (
         "validate_provider",
         "assert_detection_aware_visibility",
-        "_DETECTION_AWARE_PROVIDERS",
+        "DETECTION_AWARE_PROVIDERS",
         "_FULLY_OBSERVED_PROVIDERS",
     ):
         assert not hasattr(gg, name), (

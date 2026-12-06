@@ -149,7 +149,8 @@ def params_from_artifacts(provider: str, derivation: Mapping[str, Any] | None, c
     """
     import dataclasses
 
-    from silly_kicks.coordination._config import CoordinationParams, _merge_override
+    from silly_kicks.coordination import CoordinationParams
+    from silly_kicks.coordination._config import _merge_override  # declared pair: D1's internals (3b)
 
     if derivation is None:
         raise SystemExit("the artifact handoff needs D1's derivation.json (--derivation): run D1 --pass reduce first")

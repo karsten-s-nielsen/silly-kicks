@@ -22,6 +22,7 @@ Requires: silly-kicks[train,xgboost].
 
 from __future__ import annotations
 
+import functools
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -43,6 +44,8 @@ from scripts._two_arm_trainer import (
     _public_folds,
     _source_key,
 )
+from scripts.hf_jobs.headtohead import _fold_frame, _synthetic_feature_frame, pr_auc
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.tracking import XSHOT_TRAINING
 
 sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
@@ -236,15 +239,6 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
     )
 
 
-def _extract_counters(item, _frame) -> dict:
-    """The ADR-126 integrity inputs of one match (shots by the label's own ``type_id`` set, frames,
-    duration): counters only, never in a token or the artifact (ADR-128 plan Task 20)."""
-    from scripts._integrity_counters import integrity_counters
-
-    _prov, _mid, shots, frames, _home = item
-    return integrity_counters(frames, shots, XSHOT_TRAINING.default_action_types)
-
-
 def _feature_names(feature_set: str) -> list[str]:
     return list(XSHOT_TRAINING.feature_names["position_only" if feature_set == "position_only" else "faithful"])
 
@@ -348,7 +342,7 @@ PIPELINE = Pipeline(
             key=_source_key,
             load=_extract_load,
             work=_extract_work,
-            counters=_extract_counters,
+            counters=functools.partial(_tat.extract_counters, training=XSHOT_TRAINING),
             reduce=_extract_reduce,
             reduce_order=_mid_of,
             declare=_extract_declare,
@@ -397,6 +391,73 @@ PIPELINE = Pipeline(
         ),
     ),
     output="assemble",
+)
+
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_xshot(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    from silly_kicks.tracking import XShotOccurrenceModel
+
+    te = _fold_frame(bundle)
+    feats, y = bundle["features"].iloc[te], np.asarray(bundle["y"])[te]
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        out[f"{tag}_pr_auc"] = pr_auc(y, np.asarray(XShotOccurrenceModel.load(d).predict_proba(feats), dtype=float))
+    return out
+
+
+def _owner_eval_xshot(shards, home, actions_dir, feature_set: str = "faithful") -> dict:
+    from silly_kicks.tracking import prepare_xshot_training_data
+
+    return _tat._owner_eval_classifier(shards, home, actions_dir, prepare_xshot_training_data, feature_set)
+
+
+def _synthetic_bundle_xshot_occurrence(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    from silly_kicks.tracking import XShotOccurrenceModel
+
+    feats = _synthetic_feature_frame(committed_dir, 16, XShotOccurrenceModel.load)
+    return {"features": feats, "y": np.arange(16) % 2, "groups": np.arange(16) % 4}
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="xshot_occurrence",
+        module="scripts.train_xshot_occurrence",
+        extras=(),
+        base_args=("--n-trials", "50"),
+        visibility_gated=True,  # ships public/sc_extended/full; --arms policy computed off-HF (ADR-123 Amd B)
+        # ADR-128: `--run-all --out` writes the bundle files directly (no xshot_occurrence_v1/ subdir); the
+        # controller adds `--dataset` and `--arms-json` (the off-HF arm policy).
+        builds=(
+            VariantBuild("default", ("--feature-set", "faithful"), "tracking/_xshot_weights/default", ""),
+            VariantBuild(
+                "position_only",
+                ("--feature-set", "position_only"),
+                "tracking/_xshot_weights/position_only",
+                "",
+                feature_set="position_only",
+            ),
+        ),
+        pipeline="scripts.train_xshot_occurrence",
+        cv_metric="candidates.{shipped_variant}.metrics.pr_auc",
+        primary_metric="pr_auc",
+        metric_direction="higher_better",
+        delta=0.01,
+        tier_certification={"public": "public", "sc_extended": "owner"},
+    ),
+    scorer=_score_xshot,
+    synthetic_bundle=_synthetic_bundle_xshot_occurrence,
+    public_eval=None,
+    owner_eval=_owner_eval_xshot,
+    rows_eval=_feature_names,
+    feature_set_eval=True,
+    model_class="silly_kicks.tracking:XShotOccurrenceModel",
+    integrity_family=True,
+    campaign_params=None,
+    card_rows=None,
 )
 
 if __name__ == "__main__":

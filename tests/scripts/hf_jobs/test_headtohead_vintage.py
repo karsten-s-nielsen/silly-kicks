@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scripts import _two_arm_trainer
 from scripts.hf_jobs import headtohead as h2h
 from scripts.hf_jobs import registry as reg
 
@@ -14,7 +15,7 @@ def test_build_eval_accepts_feature_set_kw():
 
 def test_position_only_variant_carries_its_feature_set():
     for name in ("xshot_occurrence", "xcross_attempt", "ghost_gk"):
-        spec = reg.REGISTRY[name]
+        spec = reg.get(name)
         po = next((b for b in spec.builds if b.variant == "position_only"), None)
         assert po is not None and po.feature_set == "position_only", name
         default = next(b for b in spec.builds if b.variant == "default")
@@ -37,7 +38,7 @@ def test_owner_eval_classifier_threads_feature_set_to_prepare(tmp_path):
         seen["feature_set"] = feature_set
         return pd.DataFrame({"f0": [0.1, 0.2]}), np.array([0, 1]), np.array(["g1", "g1"])
 
-    bundle = h2h._owner_eval_classifier(
+    bundle = _two_arm_trainer._owner_eval_classifier(
         [fpath], {"g1": "home1"}, actions_dir, fake_prepare, feature_set="position_only"
     )
     assert seen["feature_set"] == "position_only"

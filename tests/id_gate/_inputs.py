@@ -39,6 +39,7 @@ TRACKING_PARAMS = frozenset(
         "visible_area",
         "carrier",
         "tracking",
+        "pointers",
     }
 )
 ACTIONS_PARAMS = ("actions", "game_actions", "base_actions", "actions_for_context", "a")
@@ -229,7 +230,7 @@ def _tracking_value(pname: str, fam: str, entry: Entry) -> Any:
         )
     if pname == "atomic_actions":
         return _atomic_tracking()[0].copy() if fam == "atomic-tracking" else fixture("AT")
-    if pname == "links":
+    if pname in ("links", "pointers"):  # pointers: the linker's output under its name in the link-identity seam
         return _atomic_tracking()[1].copy() if fam == "atomic-tracking" else fixture("TL")
     if pname in FRAMES_PARAMS:
         return fixture("TF")
@@ -244,11 +245,54 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
     """The input for one parameter, or :class:`NeedInput`."""
     import silly_kicks.tracking as T
 
-    if pname in (*ACTIONS_PARAMS, *FRAMES_PARAMS, *ONE_FRAME_PARAMS, "atomic_actions", "links", "visible_area"):
+    if pname == "frames" and entry.name == "prepare_ghost_outfield_training_data":
+        frames = _tracking_value(pname, fam, entry)
+        frames["team_in_possession"] = frames["team_id"].dropna().iloc[0]  # a training cohort records possession
+        return frames
+    if pname == "frames" and entry.name == "with_stoppage_state":  # the frames of ONE match, as it requires
+        frames = fixture("TF")
+        return frames[frames["game_id"] == frames["game_id"].dropna().iloc[0]].reset_index(drop=True)
+    if pname == "spans" and entry.name == "with_stoppage_state":  # the event spans of that match
+        actions = fixture("TA")
+        return T.event_stoppage_spans(actions[actions["game_id"] == fixture("TF")["game_id"].dropna().iloc[0]])
+    if entry.module == "silly_kicks.calibration_metrics" and pname in ("y", "p"):  # outcomes and forecasts, no ids
+        return np.array([0.0, 1.0, 1.0, 0.0, 1.0]) if pname == "y" else np.array([0.1, 0.8, 0.6, 0.3, 0.9])
+    if pname == "events" and entry.name == "skillcorner_stoppage_spans":  # SkillCorner dynamic_events, with ids
+        ids = fixture("TF").dropna(subset=["player_id"]).drop_duplicates("player_id").head(4)
+        return pd.DataFrame(
+            {
+                "game_id": ids["game_id"].to_numpy(),
+                "team_id": ids["team_id"].astype(object).to_numpy(),
+                "player_id": ids["player_id"].to_numpy(),
+                "event_type": "player_possession",
+                "frame_start": [10, 40, 70, 100],
+                "frame_end": [20, 50, 80, 110],
+                "game_interruption_after": ["throw_in_against", None, None, None],
+                "game_interruption_before": [None, "throw_in_for", None, None],
+            }
+        )
+    if pname in (
+        *ACTIONS_PARAMS,
+        *FRAMES_PARAMS,
+        *ONE_FRAME_PARAMS,
+        "atomic_actions",
+        "links",
+        "pointers",
+        "visible_area",
+    ):
         return _tracking_value(pname, fam, entry)
+    if pname == "served":  # a served ghost-outfield table (ghost_rearguard_coherence)
+        frames = _tracking_value("frames", "tracking", entry).assign(team_in_possession=cat._HOME)
+        return T.serve_ghost_outfield_positions(frames, home_team_id=cat._HOME)
+    if pname == "action_row":  # the action linked to the one-frame input (geometric_proxy_receiver)
+        ta, tl = fixture("TA"), fixture("TL")
+        return ta.iloc[int(tl.loc[tl["frame_id"].notna(), "action_row"].iloc[0])]
     if pname in CONSTANTS:
         return CONSTANTS[pname]
     spadl = fam in ("spadl", "atomic")
+    if pname == "match":  # one match (match_goal_counts)
+        a = fixture("SP" if spadl else "TA")
+        return a[a["game_id"] == a["game_id"].iloc[0]].reset_index(drop=True)
     if pname in ("games", "game"):
         games = fixture("SP_GAMES") if spadl else tracking_games()
         return games if pname == "games" else games.iloc[0]

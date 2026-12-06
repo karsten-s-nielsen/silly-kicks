@@ -37,6 +37,7 @@ from silly_kicks.coordination._columns import (
     COORDINATION_TEAM_SYNC_KEYS,
     COORDINATION_TEAM_SYNC_METRIC_COLUMNS,
     DEFAULT_LEVELS,
+    reliability_kind,
 )
 from silly_kicks.coordination._compute import (
     CoordinationResult,
@@ -48,8 +49,10 @@ from silly_kicks.coordination._compute import (
     compute_spectral,
     compute_team_coordination,
     compute_vector_coding,
+    rsi_switch_times,
 )
 from silly_kicks.coordination._config import CoordinationParams
+from silly_kicks.coordination._kernels._circular import circular_reliability
 from silly_kicks.coordination._report import CoordinationCoverageWarning, CoordinationReport
 from silly_kicks.coordination._series import compute_coordination_series
 from silly_kicks.coordination._signals import CoordinationSignals, build_coordination_signals
@@ -96,6 +99,7 @@ __all__ = [
     "CoordinationSignals",
     "PairSpec",
     "build_coordination_signals",
+    "circular_reliability",
     "compute_cluster_phase",
     "compute_coherence",
     "compute_coordination_series",
@@ -108,4 +112,6 @@ __all__ = [
     "period_windows",
     "possession_windows_from_actions",
     "possession_windows_from_frames",
+    "reliability_kind",
+    "rsi_switch_times",
 ]

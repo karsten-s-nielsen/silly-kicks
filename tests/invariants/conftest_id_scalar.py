@@ -988,6 +988,14 @@ def _tracking_model_entries() -> list[IdScalarEntry]:
             ),
         ),
         _e(
+            # The training port of the same extraction (cycle 3a): home_team_id enters only the
+            # score perspective via same_id (ADR-019), so a dtype swap must not move a row.
+            "silly_kicks.tracking._ghost_outfield.prepare_ghost_outfield_training_data",
+            lambda s: T.prepare_ghost_outfield_training_data(
+                tracking_frames().assign(team_in_possession=HOME), tracking_actions(), home_team_id=s, both_teams=True
+            ),
+        ),
+        _e(
             "silly_kicks.tracking._xshot_occurrence.add_xshot_occurrence",
             lambda s: T.add_xshot_occurrence(tracking_actions(), frames_attacking_wide(), home_team_id=s),
             live_columns=("xshot_occurrence",),

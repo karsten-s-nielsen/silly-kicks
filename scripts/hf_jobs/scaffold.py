@@ -3,10 +3,11 @@ trainer|driver <name> [--root DIR]``.
 
 It writes a two-stage pipeline that passes ``tests/scripts/test_compute_contract.py`` on day one -- an
 ``ItemStage`` ``extract`` over ``staged_flat_refs`` (one row per match) and a single-unit ``fit``
-(trainer) or ``report`` (driver) stage that returns a ``FileSet`` -- plus its W1N1-vs-W2N2 parity test,
-its registry entry (``TrainerSpec`` / ``DriverSpec``), its toy input (``TOY_PARAMS`` + ``TOY_BUILDERS``)
-and, for a trainer, a commented ``[[artifacts]]`` stub in the artifact manifest. Insertion is text
-insertion before the scaffold markers; an existing name is refused.
+(trainer) or ``report`` (driver) stage that returns a ``FileSet`` -- plus its W1N1-vs-W2N2 parity test and
+its toy input (``TOY_PARAMS`` + ``TOY_BUILDERS``). A trainer declares its ``ADAPTER`` in its own module (the
+registry finds it by its file name; cycle 3a, spec 4.2) and gets a commented ``[[artifacts]]`` stub in the
+artifact manifest; a driver gets its registry entry (``DriverSpec``). Insertion is text insertion before the
+scaffold markers; an existing name is refused.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ from collections.abc import Sequence
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 MARKERS = {
-    "trainer": "    # --- scaffold: trainers above ---",
     "driver": "    # --- scaffold: drivers above ---",
     "toy_params": "    # --- scaffold: toys above ---",
     "toy_builders": "    # --- scaffold: toy builders above ---",
@@ -29,7 +29,7 @@ _MODULE = '''"""{title}: a born-ready ADR-128 {kind} (scaffolded by `python -m s
 
 Follow docs/howto/compute-pipelines.md: units are keyed and single-threaded; every reduce combines in
 sorted key order; the module reads only staged datasets (the I1 gate). Replace the stage bodies; keep the
-contract (`PIPELINE`, the parity test, the registry entry, the toy input).
+contract (`PIPELINE`, the parity test, the toy input, and a trainer's `ADAPTER` or a driver's registry entry).
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ import pandas as pd
 
 from scripts._driver_sources import dataset_dir, read_dataset_parquet, staged_flat_refs
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
-
+{adapter_import}
 _PARAMS = (Param("dataset", str, required=True, help="the staged flat dataset (scripts/hf_jobs/datasets.toml)"),)
 
 
@@ -100,7 +100,7 @@ PIPELINE = Pipeline(
     ),
     output="{final}",
 )
-
+{adapter}
 
 if __name__ == "__main__":
     raise SystemExit(main(PIPELINE))
@@ -133,7 +133,11 @@ def test_w1n1_equals_w2n2(tmp_path):
     assert fanned_jobs(tmp_path / "s2", gens["extract"]) == 2
 '''
 
-_TRAINER_ENTRY = """    "{name}": TrainerSpec(
+_ADAPTER_IMPORT = "from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild\n"
+_ADAPTER = """
+#: What the HF job modules read of this model (spec 4.2); the registry finds it by this file's name.
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
         name="{name}",
         module="scripts.{module}",
         extras=(),
@@ -145,6 +149,17 @@ _TRAINER_ENTRY = """    "{name}": TrainerSpec(
         certification="owner",
         pipeline="scripts.{module}",
     ),
+    scorer=None,  # the head-to-head scorer, (committed_dir, fresh_dir, bundle) -> metrics, when it has one
+    synthetic_bundle=None,
+    public_eval=None,
+    owner_eval=None,
+    rows_eval=None,
+    feature_set_eval=False,
+    model_class=None,  # the public "module:Class" that loads its artifact, when one ships
+    integrity_family=False,
+    campaign_params=None,
+    card_rows=None,
+)
 """
 _DRIVER_ENTRY = """    "{name}": DriverSpec("{name}", "scripts.{module}", "rebaseline", "docs/research/{name}"),
 """
@@ -188,8 +203,8 @@ def scaffold(kind: str, name: str, *, root: pathlib.Path = REPO_ROOT) -> list[pa
     for p in (mod_path, test_path):
         if p.exists():
             raise SystemExit(f"{p} exists: refusing to overwrite (pick another name)")
-    if f'"{name}":' in registry.read_text(encoding="utf-8") or f'"scripts.{module}"' in toys.read_text(
-        encoding="utf-8"
+    if (kind == "driver" and f'"{name}":' in registry.read_text(encoding="utf-8")) or f'"scripts.{module}"' in (
+        toys.read_text(encoding="utf-8")
     ):
         raise SystemExit(f"{name!r} is already registered")
     fields = {
@@ -200,12 +215,15 @@ def scaffold(kind: str, name: str, *, root: pathlib.Path = REPO_ROOT) -> list[pa
         "final": "fit" if kind == "trainer" else "report",
         "output_file": "metrics.json" if kind == "trainer" else f"{name}.json",
     }
+    fields["adapter_import"] = _ADAPTER_IMPORT if kind == "trainer" else ""
+    fields["adapter"] = _ADAPTER.format(**fields) if kind == "trainer" else ""
     mod_path.write_text(_MODULE.format(**fields), encoding="utf-8")
     test_path.write_text(_PARITY.format(**fields), encoding="utf-8")
-    _insert(registry, MARKERS[kind], (_TRAINER_ENTRY if kind == "trainer" else _DRIVER_ENTRY).format(**fields))
+    if kind == "driver":
+        _insert(registry, MARKERS["driver"], _DRIVER_ENTRY.format(**fields))
     _insert(toys, MARKERS["toy_params"], _TOY_PARAMS.format(**fields))
     _insert(toys, MARKERS["toy_builders"], _TOY_BUILDER.format(**fields))
-    written = [mod_path, test_path, registry, toys]
+    written = [mod_path, test_path, *([registry] if kind == "driver" else []), toys]
     if kind == "trainer":
         manifest = root / "docs" / "artifacts" / "manifest.toml"
         with manifest.open("a", encoding="utf-8") as f:

@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.tracking as tracking
-from silly_kicks.tracking._run_features import FAMILY_MODEL_REQUIREMENTS
+from silly_kicks.tracking import FAMILY_MODEL_REQUIREMENTS
 
 
 @functools.cache
@@ -235,7 +235,7 @@ def with_pressure_methods(fn):
 
 
 #: Model-injection routing is SINGLE-SOURCED from the library
-#: (:data:`silly_kicks.tracking._run_features.FAMILY_MODEL_REQUIREMENTS`): the production producer
+#: (:data:`silly_kicks.tracking.FAMILY_MODEL_REQUIREMENTS`): the production producer
 #: (``run_tracking_features``) and this audit read ONE map of which family needs which injected model,
 #: so the two can never disagree about it. Only the audit-synthesized INPUTS (:func:`audit_xt`,
 #: ``audit_xg=0.12``, the fixed ``visible_area`` polygon) stay LOCAL -- an audit concern, not the

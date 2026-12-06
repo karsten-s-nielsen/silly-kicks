@@ -246,6 +246,8 @@ def _txt_variant(kw: dict[str, Any]) -> dict[str, Any]:
         }
     if isinstance(kw.get("game"), pd.Series):
         tx["game"] = as_txt(kw["game"].to_frame().T).iloc[0]
+    if isinstance(kw.get("action_row"), pd.Series):  # one action, in the same id spelling as its frame
+        tx["action_row"] = as_txt(kw["action_row"].to_frame().T).iloc[0]
     return tx
 
 
@@ -295,12 +297,26 @@ def untxt(x: Any, depth: int = 0) -> Any:
     return _untxt1(x)
 
 
+def _txt_equal(got: Any, ref: Any) -> bool:
+    """The ``txt`` compare (``untxt`` drops the hash column).
+
+    A bare TXT text is a scalar id result, with no column name to say that it is an id. It compares as a canonical id,
+    as an id column does in :func:`norm`: a returned ``canonical_id`` (``"TXT-7"`` from text ids, ``"7"`` from the
+    fixture's) is the same id.
+    """
+    if isinstance(got, str) and got.startswith(TXT) and isinstance(ref, (str, int, np.integer)):
+        return _untxt1(got, key=True) == canonical_id(ref)
+    return norm(untxt(got)) == norm(untxt(ref))
+
+
 def _paired(new: dict[str, Any]) -> dict[str, Any]:
-    """The inputs paired with a variant's tables, rebuilt from them: the links; a ghost frame from its actual frame."""
+    """The inputs paired with a variant's tables, rebuilt from them: the links (or the same table under the
+    link-identity seam's name, ``pointers``); a ghost frame from its actual frame."""
     out = dict(new)
     if isinstance(out.get("actual_frame"), pd.DataFrame) and "ghost_frame" in out:
         out["ghost_frame"] = out["actual_frame"].copy()  # the builder builds both from the same frame
-    if not isinstance(out.get("links"), pd.DataFrame):
+    link_key = next((k for k in ("links", "pointers") if isinstance(out.get(k), pd.DataFrame)), None)
+    if link_key is None:
         return out
     a = next(
         (out[k] for k in ("actions", "game_actions", "atomic_actions") if isinstance(out.get(k), pd.DataFrame)), None
@@ -318,7 +334,7 @@ def _paired(new: dict[str, Any]) -> dict[str, Any]:
     import silly_kicks.tracking as T
 
     try:
-        return {**out, "links": T.link_actions_to_frames(a, f)[0]}
+        return {**out, link_key: T.link_actions_to_frames(a, f)[0]}
     except Exception:
         return out
 
@@ -572,7 +588,7 @@ def run_entry(entry: Entry, fn: Any = None, only: tuple[str, ...] = VARIANTS) ->
         if label.startswith(("nan-", "pdna-")):
             run.cases[label] = "="  # no raise: ADR-003
         elif label == "txt":
-            run.cases[label] = "=" if norm(untxt(got)) == norm(untxt(ref)) else "D"  # untxt drops the hash column
+            run.cases[label] = "=" if _txt_equal(got, ref) else "D"
         else:
             run.cases[label] = "=" if norm(got) == nref else "D"
     return run

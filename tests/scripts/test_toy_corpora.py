@@ -98,3 +98,40 @@ def test_every_toy_writes_the_locked_id_kinds_and_mixes_them_where_the_campaign_
         assert kind == PROVIDER_ID_KIND[provider], (module, provider, kind)  # what the builder really wrote
     if len(set(locked.values())) > 1:  # the campaign's data mixes id kinds: the toy must, too
         assert set(written.values()) >= set(locked.values()), (module, written, locked)
+
+
+#: The columns that ``prepare_retention_training_data``, ``extract_retention_features`` and ``retains`` read.
+_GK_RETENTION_COLUMNS = [
+    "game_id",
+    "period_id",
+    "action_id",
+    "time_seconds",
+    "team_id",
+    "possession_id",
+    "type_id",
+    "start_x",
+    "start_y",
+    "end_x",
+    "end_y",
+    "pressure",
+    "is_gk_distribution",
+]
+
+
+def test_gk_retention_cohort_schema(tmp_path):
+    """The made-up gk_retention cohort (cycle 3a, Q3 (a)) has the real schema, is byte-deterministic, and the trainer
+    labels every one of its episodes (no truncated window), with both labels present."""
+    import pandas as pd
+
+    from scripts._toy_corpora import build_gk_retention_cohort
+    from scripts.train_gk_retention import prepare_retention_training_data
+
+    a = build_gk_retention_cohort(tmp_path / "a", games=4, episodes=20, seed=7)
+    b = build_gk_retention_cohort(tmp_path / "b", games=4, episodes=20, seed=7)
+    assert a.read_bytes() == b.read_bytes()
+    cohort = pd.read_parquet(a)
+    assert list(cohort.columns) == _GK_RETENTION_COLUMNS
+    _X, y, groups = prepare_retention_training_data(cohort)
+    assert len(y) == 4 * 20  # every episode is in the domain and labelled
+    assert set(y.tolist()) == {0, 1}
+    assert len(set(groups.tolist())) == 4

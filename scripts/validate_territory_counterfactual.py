@@ -201,7 +201,7 @@ def completion_metrics(y: np.ndarray, oof: np.ndarray) -> dict:
     """Held-out AUC / ECE / Brier + the base rate over the finite-prediction rows."""
     from sklearn.metrics import roc_auc_score
 
-    from silly_kicks._calibration_metrics import ece
+    from silly_kicks.calibration_metrics import ece
 
     keep = np.isfinite(oof)
     yk = y[keep].astype(float)

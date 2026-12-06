@@ -440,9 +440,9 @@ def test_an_interrupted_gate_keeps_the_adoption(tmp_path, monkeypatch):
 
 
 def test_every_registry_trainer_has_a_loader():
-    from scripts.hf_jobs.registry import REGISTRY
+    from scripts.hf_jobs.registry import trainer_specs
 
-    assert set(REGISTRY) == set(A.LOADERS)
+    assert all(A.loader_for(name) for name in trainer_specs())
 
 
 # ---- bootstrap_observed (plan Task 20): the observed fields of the artifacts that ship today -------

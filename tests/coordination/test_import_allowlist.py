@@ -33,7 +33,7 @@ _KERNEL_ALLOWED_MODULES = {"silly_kicks._numba_dispatch"}
 _PRIVATE_IMPORT_ALLOWLIST: set[tuple[str, str]] = {
     ("_signals", "silly_kicks.tracking._collective"),  # back_line_batch / compact_rows array kernels (not public)
     ("_signals", "silly_kicks.tracking._geometry"),  # to_goal_relative_{x,y}_array twins (ADR-051)
-    ("_signals", "silly_kicks.tracking._provider_visibility"),  # _DETECTION_AWARE_PROVIDERS + detection-aware checks
+    ("_signals", "silly_kicks.tracking._provider_visibility"),  # DETECTION_AWARE_PROVIDERS + detection-aware checks
     ("_windows", "silly_kicks.tracking._provider_visibility"),  # dead_ball_observed (ADR-069)
     # winter_correction / butterworth_min_length; grid_span (the ONE run-edge rule, F7) and butterworth_lowpass_rows
     # (x and y in one pass, ADR-111 ruling C) -- array kernels with no public seam

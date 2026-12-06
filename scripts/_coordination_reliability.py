@@ -8,7 +8,7 @@ with the two match-halves as the retest axis -- so the binding reliability is a 
 an upper bound on true match-to-match reliability (``HONESTY_LINES``).
 
 Binding reliability is linear ICC(1) (``scripts/_reliability.icc1``) for a linear construct and rotation-invariant
-circular reliability (``silly_kicks.coordination._kernels._circular.circular_reliability``) for a circular-mean
+circular reliability (``silly_kicks.coordination.circular_reliability``) for a circular-mean
 construct -- a plain ICC on a circular mean is origin-dependent. Every cell carries a 95% bootstrap CI and an
 explicit power verdict from the pre-registered thresholds in ``_coordination_thresholds``; an underpowered or
 hopelessly imprecise cell is terminal "unmeasurable" and is NEVER pooled up a level to rescue power.
@@ -28,7 +28,7 @@ import scipy.stats
 
 from scripts import _coordination_thresholds as thr
 from scripts._reliability import _COMPARABILITY_ICC_TOL, icc1
-from silly_kicks.coordination._columns import (
+from silly_kicks.coordination import (
     COORDINATION_CLUSTER_PLAYER_METRIC_COLUMNS,
     COORDINATION_CLUSTER_TEAM_METRIC_COLUMNS,
     COORDINATION_PAIR_METRIC_COLUMNS,
@@ -36,10 +36,10 @@ from silly_kicks.coordination._columns import (
     COORDINATION_RSI_METRIC_COLUMNS,
     COORDINATION_SPECTRAL_METRIC_COLUMNS,
     COORDINATION_TEAM_SYNC_METRIC_COLUMNS,
-    COVERAGE_COLUMNS,
+    circular_reliability,
     reliability_kind,
 )
-from silly_kicks.coordination._kernels._circular import circular_reliability
+from silly_kicks.coordination._columns import COVERAGE_COLUMNS  # declared pair: D1's internals (re-derived in 3b)
 from silly_kicks.id_compat import canonical_id
 
 #: The C.1 construct grain per shard table: the keys that define WHAT a metric column measures.

@@ -49,7 +49,7 @@ structural guards** (call-count spies; `tests/_perf_structural.py` + the `*_perf
 
 **The repository guards run once, by path, at the end of a build (owner ruling 2026-12-05).** A repository guard
 reads the repository (its files, its CI, its docs), not the library's behaviour, so a change can turn one red that the
-changed test files do not show. Each carries `pytestmark = pytest.mark.repo_guard` (46 files at 4.152.0).
+changed test files do not show. Each carries `pytestmark = pytest.mark.repo_guard` (46 files at 4.152.0; 47 with the guard of cycle 3a below).
 `tests/test_repo_guard_marker_wired.py` holds the marked set equal to its rule in both directions: a name pattern
 (case-exact), or a repository-scan token with no import of repository code, or its declared list. At the end of a
 build, before the reviews, the builder lists the marked files and runs them by path (`-m repo_guard` would collect the
@@ -59,6 +59,26 @@ whole tree). `--untracked` finds a new guard before its commit:
 git grep -l --untracked -E "^pytestmark = .*\brepo_guard\b" -- ":(glob)tests/**/test_*.py" > D:/Temp/<task>/repo_guards.txt
 python -m pytest $(cat D:/Temp/<task>/repo_guards.txt) -m "not e2e" -p no:randomly --tb=short
 ```
+
+**No script imports a private library name, except a declared pair (cycle 3a, PR-S219; ADR-140).**
+`tests/scripts/test_no_private_library_import.py` (a repository guard) reads every `import` and `from ... import`
+statement under `scripts/` with `ast.parse`, inside functions too. A statement counts when its qualified name
+(`module.name` for a `from` import, `module` for a plain import) is under `silly_kicks` and has a part after the root
+that starts with an underscore. A docstring or a comment is not a statement, so it never counts.
+- The found (file, name) pairs must equal `DECLARED` in both directions. A found pair that is not declared fails, so a
+  declared file cannot add a private import. A declared pair that is not found fails (anti-rot), so the list only
+  shrinks.
+- `DECLARED` is a table of 268 pairs in 59 files. Each file has a reason: D1's internals, the legacy Databricks
+  loader, the frozen 4.139 shape-graph gate, an input-contract record, a module-existence probe, or a validation,
+  research, publish or fixture script outside the training layer. The training layer declares none: a script that
+  needs a library internal gets a public port in the library. `DECLARED_CEILING` equals the table's size (an `==`
+  check), and a diff that removes a pair lowers it, so a removed pair cannot come back.
+- **String paths (Q8 (a), the owner's ruling).** The guard also reads every `str` literal that is not a module, class
+  or function docstring. A `silly_kicks` dotted path in it (`module.name`, or `module:Class` read as `module.Class`)
+  with a private part is a pair in the same declared set: an `importlib` target, a `module:Class` string or an
+  input-contract record reaches a private module as surely as an import. The named limit: an f-string is not read, and
+  a `+`-joined string is read part by part.
+- The guard imports only the standard library and `pytest`, so the marker rule selects it by its text.
 
 **CI's pandas-major span is DECLARED, not inherited (ADR-057).** Since 4.151.0 two legs run a declared
 pandas-2 set (the owner's rulings of 2026-12-03): `ubuntu-3.10` pins the floor, exactly pandas 2.3.3 and

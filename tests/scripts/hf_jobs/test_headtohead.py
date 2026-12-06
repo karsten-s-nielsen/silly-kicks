@@ -5,9 +5,9 @@ import pytest
 
 from scripts.hf_jobs import registry as reg
 from scripts.hf_jobs.headtohead import (
-    SCORERS,
     EvalDataUnavailableError,
     build_eval,
+    scorer_for,
     stamp,
     synthetic_bundle,
 )
@@ -16,14 +16,16 @@ from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 REPO = pathlib.Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize("name", sorted(reg.REGISTRY))
+@pytest.mark.parametrize("name", sorted(reg.trainer_specs()))
 def test_every_trainer_has_a_feasible_scorer(name):
     # Scoring PATH proof: load the COMMITTED model as BOTH operands on an injected synthetic bundle ->
     # finite, equal paired scalar. Proves load + predict + metric + fold is feasible per trainer at build
     # time, with no corpus / statsbombpy. (The REAL bundle comes from build_eval at P1; see below.)
-    spec = reg.REGISTRY[name]
+    spec = reg.get(name)
     committed = REPO / "silly_kicks" / spec.weights_paths[0]
-    out = SCORERS[name](committed, committed, synthetic_bundle(name, committed))
+    scorer = scorer_for(name)
+    assert scorer is not None, name
+    out = scorer(committed, committed, synthetic_bundle(name, committed))
     m = spec.primary_metric
     c, f = out[f"committed_{m}"], out[f"fresh_{m}"]
     assert math.isfinite(c) and math.isfinite(f) and c == pytest.approx(f)
@@ -57,7 +59,7 @@ def test_cli_e2e_writes_pair_plus_stamp_and_floor_admits(tmp_path, monkeypatch):
 
     from scripts.hf_jobs import floor, headtohead
 
-    spec = reg.REGISTRY["win_probability"]
+    spec = reg.get("win_probability")
     committed = str(REPO / "silly_kicks" / spec.weights_paths[0])
     monkeypatch.setattr(
         headtohead,
@@ -130,7 +132,7 @@ def test_match_outcome_eval_row_reads_the_library_rule_and_the_match_rows():
     # the public eval of match_outcome_dependence: xG and the realized result of the match rows only
     import numpy as np
 
-    from scripts.hf_jobs.headtohead import _match_outcome_eval_row
+    from scripts.train_match_outcome_dependence import _match_outcome_eval_row
 
     row = _match_outcome_eval_row(_match_rows(_SHOOTOUT_MATCH), home=1)
     assert row is not None

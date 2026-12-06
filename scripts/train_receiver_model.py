@@ -23,36 +23,38 @@ from __future__ import annotations
 
 import json
 import pathlib
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from scripts._cover_shadow_thresholds import MIN_RECEIVER_MARGIN
+from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
-from silly_kicks.id_compat import canonical_id, same_id
+from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _synthetic_feature_frame, top1
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.spadl.config import actiontypes, results
-from silly_kicks.tracking import link_actions_to_frames
-from silly_kicks.tracking._receiver import _OWNER_EXTRA_COLS, _PUBLIC_COLS, ReceiverModel, receiver_candidate_features
+from silly_kicks.tracking import (
+    RECEIVER_FEATURE_COLUMNS,
+    ReceiverModel,
+    link_actions_to_frames,
+    prepare_receiver_training_data,
+)
 
 _T = {n: i for i, n in enumerate(actiontypes)}
 _R = {n: i for i, n in enumerate(results)}
 _PASS_TYPES = {_T["pass"], _T["cross"]}
 _SUCCESS = _R["success"]
 _SHARD_SCHEMA_VERSION = "receiver-rows-2"  # v2: per-provider labeling (id / trajectory), drop-on-ambiguous
-#: Q2 label-admission lane width -- DELIBERATELY tighter than trajectory_weak_labels' 5.0 m TRAVEL gate
-#: (which it overloads as its perpendicular bound). A candidate farther than this from the
-#: release->reception ray is not "clearly the target": the pass is DROPPED (counted), never guessed onto
-#: the nearest visible teammate -- which, on visibility-truncated SB360, would be a confident mislabel.
-_LABEL_LANE_WIDTH_M = 2.0
 
 
 def _feature_names(feature_set: str) -> list[str]:
-    return list(_PUBLIC_COLS + (_OWNER_EXTRA_COLS if feature_set == "owner" else []))
+    return list(RECEIVER_FEATURE_COLUMNS["owner" if feature_set == "owner" else "public"])
 
 
 def _emitted_columns(feature_set: str) -> list[str]:
     """The shard schema (4.77.1). Feature-set-dependent, so it is threaded into the generation token so
-    an in-set column addition to _PUBLIC_COLS/_OWNER_EXTRA_COLS moves the digest (no stale-shard reuse)."""
+    an in-set column addition to RECEIVER_FEATURE_COLUMNS moves the digest (no stale-shard reuse)."""
     return [*_feature_names(feature_set), "candidate_id", "label", "game_id", "action_id", "n_candidates"]
 
 
@@ -79,109 +81,23 @@ def labeling_strategy_for_provider(provider: str) -> str:
     return "trajectory" if provider == "statsbomb" else "id"
 
 
-def _trajectory_winner(teammates: pd.DataFrame, release: np.ndarray, reception: np.ndarray, lane_width: float):
-    """``candidate_id`` of the teammate nearest the release->reception ray (forward of the passer), within
-    ``lane_width`` (Q1 reception anchor + Q2 tight bound). ``None`` when none is clearly on the ray -- the
-    pass is then dropped, never guessed onto the nearest visible teammate."""
-    ray = reception - release
-    length = float(np.linalg.norm(ray))
-    if length < 1e-9:
-        return None
-    u = ray / length
-    best_perp, best_id = np.inf, None
-    for _, tm in teammates.iterrows():
-        rel = np.array([float(tm["x"]), float(tm["y"])], dtype=np.float64) - release
-        proj = float(rel @ u)
-        if proj <= 0.0:  # forward of the passer only
-            continue
-        perp = float(np.linalg.norm(rel - proj * u))
-        if perp < best_perp:
-            best_perp, best_id = perp, canonical_id(tm["player_id"])
-    return best_id if best_perp <= lane_width else None
-
-
 def extract_candidate_rows(
     actions: pd.DataFrame, frames: pd.DataFrame, *, feature_set: str = "public", labeling_strategy: str = "id"
 ) -> pd.DataFrame:
     """Per completed pass, one row per teammate candidate: features + a single-receiver label.
 
-    ``labeling_strategy`` (Q4, from :func:`labeling_strategy_for_provider`): ``"id"`` labels the candidate
-    whose real id is the observed next-touch receiver (identity providers; a no-match pass is DROPPED);
-    ``"trajectory"`` labels the candidate nearest the release->reception ray within ``_LABEL_LANE_WIDTH_M``
-    (identity-less SB360; an ambiguous pass is DROPPED). Both anchor the reception on the SAME next-touch
-    action the label identity comes from (Q1). A ball-less owner frame is skipped (Q5), never a crash.
+    The library's public training port (``silly_kicks.tracking.prepare_receiver_training_data``; cycle 3a moved
+    this extraction into the library). ``labeling_strategy`` (Q4, from :func:`labeling_strategy_for_provider`):
+    ``"id"`` labels the candidate whose real id is the observed next-touch receiver (identity providers; a no-match
+    pass is DROPPED); ``"trajectory"`` labels the candidate nearest the release->reception ray within the label lane
+    (identity-less SB360; an ambiguous pass is DROPPED). Both anchor the reception on the SAME next-touch action the
+    label identity comes from (Q1). A ball-less owner frame is skipped (Q5), never a crash. The rows carry exactly the
+    columns that the stage token declares (``_emitted_columns``), checked at every shard (4.77.1).
     """
-    from silly_kicks.spadl.utils import _resolve_next_touch_positions, resolve_next_touch_receiver
-    from silly_kicks.tracking._receiver import (
-        NoReleaseDirectionError,
-        _acting_attacks_rtl,
-        _passer_xy,
-        _split_players,
-    )
-
-    links, _ = link_actions_to_frames(actions, frames)
-    a = actions.reset_index(drop=True)  # positional alignment for _resolve_next_touch_positions/receiver
-    positions = _resolve_next_touch_positions(a)  # Int64 positional index of the next same-team touch
-    receiver = resolve_next_touch_receiver(a, positions=positions)  # id, from that SAME action (Q1)
-    from silly_kicks.tracking._link_identity import linked_frame_rows
-
-    # each pass reads its OWN game's frame BY POSITION (spec 2026-11-08 tracking-batch section 4.9 W9.4, R8)
-    frames_of = linked_frame_rows(actions, frames, links)
-    rows = []
-    for p, (_idx, act) in enumerate(a.iterrows()):  # p is the positional index (a is reset_index)
-        if act["type_id"] not in _PASS_TYPES or int(act["result_id"]) != _SUCCESS:
-            continue  # train on COMPLETED passes only
-        fr = frames_of[p]
-        if fr.empty:
-            continue
-        try:
-            feats = receiver_candidate_features(act, fr, feature_set=feature_set)
-        except NoReleaseDirectionError:
-            continue  # Q5: ball-less owner frame -> skip this pass (never crash the match)
-        if feats.empty:
-            continue
-        if labeling_strategy == "id":
-            obs = receiver.iloc[p]
-            if obs is None or (isinstance(obs, float) and np.isnan(obs)) or obs is pd.NA:
-                continue  # no resolvable receiver -> drop
-            matches = [cid for cid in feats["candidate_id"] if same_id(cid, obs)]
-            if len(matches) != 1:  # Q4: identity provider, receiver off-frame / not unique -> DROP
-                continue
-            winner = matches[0]
-        else:  # trajectory
-            npos = positions.iloc[p]
-            if pd.isna(npos):
-                continue  # no next touch -> no reception anchor -> drop
-            nxt = a.iloc[int(npos)]
-            attacks_rtl = _acting_attacks_rtl(fr, act["team_id"])  # reproject action coords -> frame coords
-
-            def _to_frame(x, y, _rtl=attacks_rtl):
-                return (105.0 - float(x), 68.0 - float(y)) if _rtl else (float(x), float(y))
-
-            release = np.array(_to_frame(act["start_x"], act["start_y"]), dtype=np.float64)
-            reception = np.array(_to_frame(nxt["start_x"], nxt["start_y"]), dtype=np.float64)
-            # same passer-exclusion as the feature candidates, so the winner is always among them (Q4/A-F1)
-            teammates, _opp = _split_players(fr, act["team_id"], act["player_id"], passer_xy=_passer_xy(act, fr))
-            winner = _trajectory_winner(teammates, release, reception, _LABEL_LANE_WIDTH_M)
-            if winner is None:  # Q2: ambiguous -> DROP (never all-zero, never label-nearest-regardless)
-                continue
-        for _, cf in feats.iterrows():
-            rows.append(
-                {
-                    **{c: cf[c] for c in _feature_names(feature_set)},
-                    "candidate_id": cf["candidate_id"],
-                    "label": 1 if same_id(cf["candidate_id"], winner) else 0,
-                    "game_id": act["game_id"],
-                    "action_id": act["action_id"],
-                    "n_candidates": len(feats),
-                }
-            )
     cols = _emitted_columns(feature_set)
-    if not rows:
-        return pd.DataFrame(columns=cols)
-    df = pd.DataFrame(rows)
-    _assert_emitted_schema(df, cols)  # keys rows ACTUALLY carry vs the declaration (4.77.1)
-    return df[cols]  # deterministic column order, AFTER the schema assertion
+    rows = prepare_receiver_training_data(actions, frames, feature_set=feature_set, labeling_strategy=labeling_strategy)
+    _assert_emitted_schema(rows, cols)  # keys rows ACTUALLY carry vs the token's declaration (4.77.1)
+    return rows[cols]  # deterministic column order, AFTER the schema assertion
 
 
 def _top1_accuracy(model, rows: pd.DataFrame, feature_set: str) -> float:
@@ -674,6 +590,103 @@ PIPELINE = Pipeline(
         ),
     ),
     output="assemble",
+)
+
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_receiver(committed_dir: pathlib.Path, fresh_dir: pathlib.Path, bundle: dict) -> dict:
+    from silly_kicks.tracking import ReceiverModel
+
+    rows = bundle["rows"]  # one row per (decision, candidate): features + label (1 = actual receiver)
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        model = ReceiverModel.load(d)
+        hits = []
+        for _key, grp in rows.groupby(["game_id", "action_id"], sort=False):
+            scores = np.asarray(model.predict_candidates(grp[model.feature_names]), dtype=float)
+            labels = np.asarray(grp["label"])
+            hits.append(1.0 if labels[int(np.argmax(scores))] == 1 else 0.0)  # top-1 candidate is the receiver
+        out[f"{tag}_top1"] = top1(np.array(hits)) if hits else float("nan")
+    return out
+
+
+def _owner_eval_receiver(shards, home, actions_dir) -> dict:
+    parts = []
+    for f in shards:
+        apath = actions_dir / f.name
+        if not apath.exists():
+            continue
+        rows = extract_candidate_rows(
+            read_parquet_file(apath), read_parquet_file(f), feature_set="public", labeling_strategy="id"
+        )
+        if len(rows):
+            parts.append(rows)
+    if not parts:
+        raise EvalDataUnavailableError("receiver: no candidate rows (no completed passes with a labeled receiver)")
+    return {"rows": pd.concat(parts, ignore_index=True)}
+
+
+def _synthetic_bundle_receiver_model(committed_dir: pathlib.Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    from silly_kicks.tracking import ReceiverModel
+
+    rows = _synthetic_feature_frame(committed_dir, 5, ReceiverModel.load)  # 5 candidates, one decision
+    rows["game_id"] = "g1"
+    rows["action_id"] = 0
+    rows["label"] = 0
+    rows.loc[0, "label"] = 1  # candidate 0 is the actual receiver
+    return {"rows": rows}
+
+
+def corpus_visibility_arg(d: Any) -> str:
+    """``--corpus-visibility`` for ``receiver_model`` (its CLI vocabulary, ADR-132 spec 6.2): ``public`` iff the
+    dataset's provenance is public, else ``restricted``."""
+    return "public" if d.provenance == "public" else "restricted"
+
+
+def _receiver_campaign_params(j: Any) -> tuple[str, ...]:
+    """Decision P5: the receiver's corpus visibility is a parameter, never read in-job."""
+    from scripts.hf_jobs.datasets import declared, locked
+
+    return (
+        "--corpus-visibility",
+        corpus_visibility_arg(declared()[j.dataset]),
+        "--corpus-n-matches",
+        str(locked(j.dataset)["n_units"]),
+    )
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="receiver_model",
+        module="scripts.train_receiver_model",
+        extras=(),
+        # ADR-123 dataset-AGNOSTIC: the job reads the STAGED dataset (--dataset); the controller passes the
+        # visibility as parameters (--corpus-visibility / --corpus-n-matches, decision P5). NO pining in-job.
+        # --provider still selects the labeling strategy; --feature-set public is the shipped variant.
+        # The pool (HFU spec 14.2, F10): the campaign job names `pool_dataset`; only its Gradient Sports units
+        # pool in (the committed `providers_trained`).
+        base_args=("--provider", "statsbomb", "--feature-set", "public", "--pool-provider", "gradientsports"),
+        # ADR-128: `--run-all --out` writes the bundle files directly (no model/ subdir).
+        builds=(VariantBuild("default", (), "tracking/_receiver_weights/default", ""),),
+        pipeline="scripts.train_receiver_model",
+        cv_metric="top1_cv",
+        primary_metric="top1",
+        metric_direction="higher_better",
+        delta=0.01,
+    ),
+    scorer=_score_receiver,
+    synthetic_bundle=_synthetic_bundle_receiver_model,
+    public_eval=None,
+    owner_eval=_owner_eval_receiver,
+    rows_eval=None,
+    feature_set_eval=False,
+    model_class="silly_kicks.tracking:ReceiverModel",
+    integrity_family=False,
+    campaign_params=_receiver_campaign_params,
+    card_rows=None,
 )
 
 if __name__ == "__main__":

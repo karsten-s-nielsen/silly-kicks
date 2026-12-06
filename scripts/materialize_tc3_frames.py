@@ -39,10 +39,7 @@ import pandas as pd
 from scripts._driver import for_each, join_key
 from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
-from silly_kicks.tracking._provider_visibility import (
-    _DETECTION_AWARE_PROVIDERS,
-    assert_detection_aware_visibility,
-)
+from silly_kicks.tracking import DETECTION_AWARE_PROVIDERS, assert_detection_aware_visibility
 
 #: Identity columns -- used to ORDER rows deterministically, never to restrict what is hashed.
 _KEY_COLUMNS = ("game_id", "period_id", "frame_id", "player_id", "x", "y", "team_id")
@@ -219,7 +216,7 @@ def _guard_provider_frames(frames: pd.DataFrame, provider: str) -> None:
     always carries a real ``visibility``) is unaffected -- this fires only on a future revert to a
     detection-discarding builder (e.g. the kloppy gateway's ``visibility=None``).
     """
-    if provider not in _DETECTION_AWARE_PROVIDERS:
+    if provider not in DETECTION_AWARE_PROVIDERS:
         return
     if "visibility" not in frames.columns:
         raise ValueError(

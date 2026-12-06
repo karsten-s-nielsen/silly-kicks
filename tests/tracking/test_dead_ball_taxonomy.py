@@ -25,7 +25,7 @@ def test_skillcorner_and_metrica_unobserved():
 
 
 def test_unclassified_provider_raises():
-    with pytest.raises(ValueError, match="_DETECTION_AWARE_PROVIDERS"):
+    with pytest.raises(ValueError, match="add it to DETECTION_AWARE_PROVIDERS or"):
         dead_ball_observed("wyscout")
 
 

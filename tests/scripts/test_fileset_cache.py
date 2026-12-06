@@ -106,6 +106,24 @@ def test_no_env_means_direct_read(tmp_path, monkeypatch):
     assert _read_tree(tmp_path / "dest") == FILES
 
 
+@pytest.mark.parametrize("cached", [True, False], ids=["job_local_cache", "direct_read"])
+def test_an_empty_fileset_materializes_to_an_empty_directory(tmp_path, monkeypatch, cached):
+    """A FileSet with no files (a stage that captured nothing, e.g. an empty probe cohort) materializes to an empty
+    directory, so the consumer's own check ("is the file there?") decides. Without the fix the job-local cache
+    raised ``FileNotFoundError`` at ``os.replace`` (no part directory was made) and the direct read left no
+    directory."""
+    if cached:
+        monkeypatch.setenv(S.FILESET_CACHE_ENV, str(tmp_path / "cache"))
+    else:
+        monkeypatch.delenv(S.FILESET_CACHE_ENV, raising=False)
+    store = S.LocalStore(tmp_path / "store")
+    S.write_result(store, "p/probe/tok1/_output", S.FileSet({}))
+    ctx: Any = types.SimpleNamespace(generation=lambda stage: f"p/{stage}/tok1", store=store)
+    dest = S.materialize_fileset(ctx, "probe", "_output", tmp_path / "dest")
+    assert dest.is_dir()
+    assert _read_tree(dest) == {}
+
+
 def test_large_read_prints_rate(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(S, "READ_LOG_BYTES", 1000)
     store = S.LocalStore(tmp_path)
