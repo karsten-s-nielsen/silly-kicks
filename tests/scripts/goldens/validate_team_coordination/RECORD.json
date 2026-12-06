@@ -1,0 +1,65 @@
+{
+  "argv": [
+    "--pass",
+    "metrics",
+    "--out",
+    "{out}",
+    "--providers",
+    "skillcorner,idsse",
+    "--in-package-params",
+    "--derivation",
+    "{data}/_campaign/toycoord-1111111-derive_coordination_params-owner/derivation.json",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_team_coordination",
+  "entry_point_sha256": "7ef76c5fb89455c8e93e804d41dc1b9a65a6e599de584acb6fb5d02c4016556a",
+  "files": {
+    "metrics.json": "4cf2cb8c0cc71305c1ed2481e53c65094642d618ec11b7e5864b1e38b0a2cd12",
+    "report.md": "fc80b993b494caf10fdb93637ed98501a84e16fc7ce04f9bf5fb9b323a00ab3c"
+  },
+  "fixture": "validate_team_coordination",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "SkillCorner + IDSSE: the current main fails on a Gradient Sports stoppage unit (owner ruling 31)",
+  "passes": [
+    [
+      "--pass",
+      "stoppage",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,idsse",
+      "--in-package-params",
+      "--derivation",
+      "{data}/_campaign/toycoord-1111111-derive_coordination_params-owner/derivation.json",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "occlusion",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,idsse",
+      "--in-package-params",
+      "--derivation",
+      "{data}/_campaign/toycoord-1111111-derive_coordination_params-owner/derivation.json",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "reduce",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,idsse",
+      "--in-package-params",
+      "--derivation",
+      "{data}/_campaign/toycoord-1111111-derive_coordination_params-owner/derivation.json",
+      "--allow-dirty"
+    ]
+  ],
+  "pipeline_names": {}
+}

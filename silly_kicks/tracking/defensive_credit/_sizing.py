@@ -18,7 +18,7 @@ def xg_of_shot(shot_action: pd.Series, *, xg_column: str) -> float:
     if xg_column not in shot_action.index:
         raise ValueError(
             f"xg_column {xg_column!r} not found on the shot action. Supply a calibrated per-shot xG "
-            f"column (silly-kicks ships no xG model; see spec section 7)."
+            f"column (silly_kicks.xg.add_xg gives one from a model your own run fitted; see spec section 7)."
         )
     return float(shot_action[xg_column])
 

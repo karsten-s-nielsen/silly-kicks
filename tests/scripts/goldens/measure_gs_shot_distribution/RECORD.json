@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "gradientsports",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.measure_gs_shot_distribution",
+  "files": {
+    "metrics.json": "ea0b9f7b7e1f6bda4c66c7e544eb729e1e50765a2e13ea0a53df09be9e74a377",
+    "shot_distribution.parquet": "0a771de0ca68b3f835e7b1fdffd4755d105f9e52db8fa8cdea698d93798d2806"
+  },
+  "fixture": "measure_gs_shot_distribution",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

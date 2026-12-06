@@ -1,0 +1,34 @@
+# The calibration unit's pin (refit 4.144.0, spec section 8 b): the reference job of the run of 2026-11-17 (its 19 unit
+# keys, from the job's log), run by `scripts/hf_jobs/calibrate.py` with the pinned commit's code. The dataset at its
+# revision is a pinned input of this cycle: a Hub delete may never remove it
+# (`python -m scripts.hf_jobs.storage_budget --check-deletes`).
+commit = "6eee84cedaa55b086173c3ca72f8e9bdc129847d"
+reference_run = "tf46_refit-3ec4b79"
+reference_job = "6afcdb31884144d2f44f95de"
+job = "xshot_occurrence"
+stage = "extract"
+units = [
+    "skillcorner__skillcorner-1414465",
+    "skillcorner__skillcorner-1422928",
+    "skillcorner__skillcorner-1429036",
+    "skillcorner__skillcorner-1434991",
+    "skillcorner__skillcorner-1443283",
+    "skillcorner__skillcorner-1463749",
+    "skillcorner__skillcorner-1481937",
+    "skillcorner__skillcorner-1486704",
+    "skillcorner__skillcorner-1492545",
+    "skillcorner__skillcorner-1498966",
+    "skillcorner__skillcorner-1506182",
+    "skillcorner__skillcorner-1512139",
+    "skillcorner__skillcorner-1517179",
+    "skillcorner__skillcorner-1524305",
+    "skillcorner__skillcorner-1528510",
+    "skillcorner__skillcorner-1534700",
+    "skillcorner__skillcorner-1543050",
+    "skillcorner__skillcorner-1552423",
+    "skillcorner__skillcorner-1562415",
+]
+workers = 8
+dataset = "karstenskyt/hf-refit-xshot187"
+revision = "b6013d0f0749fb511379724d2e276f1dc29135e4"
+reference_s = 288

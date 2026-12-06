@@ -190,3 +190,150 @@ def test_d3_reduce_byte_identical_object_vs_sorted_categorical(metrics_frame, oc
     obj = _report(metrics_frame, occ=occ_frame)
     cat = _report(_to_sorted_categorical(metrics_frame), occ=_to_sorted_categorical(occ_frame))
     assert cat == obj  # full build_report (hypotheses + reliability + liveness + occlusion) unchanged under categorical
+
+
+# --------------------------------------------------------------------------- the ADR-128 reduce (refit 4.144.0)
+def _units_round_trip(frames, tmp_path):
+    """Each unit's table as the stage store holds it: written and read back one by one."""
+    out = []
+    for i, f in enumerate(frames):
+        path = tmp_path / f"unit{i}.parquet"
+        f.to_parquet(path, index=False)
+        out.append(pd.read_parquet(path))
+    return out
+
+
+def _legacy_one_share(frames, tmp_path):
+    """The legacy unpartitioned combine: the units' tables concatenated into ONE share (what `for_each` wrote),
+    read back by `_read_concat_categorical` (what `combine_workers(..., categorical=True)` read; the retired machinery's
+    test-only oracle copy)."""
+    from tests.oracles._reference.coordination_read_concat_categorical import _read_concat_categorical
+
+    path = tmp_path / "share.parquet"
+    pd.concat(frames, ignore_index=True).to_parquet(path, index=False)
+    return _read_concat_categorical([path])
+
+
+def test_concat_categorical_equals_the_legacy_one_share_combine(tmp_path):
+    """The stage reduces' combine reproduces the current main's unpartitioned combine exactly, dtypes and category
+    ORDER included (the order sets the construct order of metrics.json):
+
+    - a string column, and a categorical whose categories DIFFER between units (match_tables' per-match signal
+      sets), take their categories in FIRST-APPEARANCE order over the units in order -- the legacy share held them
+      as strings, read back dictionary-encoded, and its sorted re-cast was a no-op (pandas treats unordered dtypes
+      with the same category set as equal);
+    - a categorical with ONE dtype in every unit keeps it (a dictionary column was left alone);
+    - a string column that is all None in one unit takes part (the legacy share was string-typed as a whole)."""
+    from scripts._coordination_corpus import concat_categorical
+
+    catalog = pd.CategoricalDtype(["team", "dyad"])
+    frames = [
+        pd.DataFrame(
+            {
+                "provider": ["skillcorner"] * 2,
+                "signal_a": pd.Series(["stretch_x", "centroid_y"], dtype="category"),
+                "signal_b": [None, None],
+                "level": pd.Series(["dyad", "team"], dtype=catalog),
+                "value": [1.0, 2.0],
+            }
+        ),
+        pd.DataFrame(
+            {
+                "provider": ["idsse", "idsse"],
+                "signal_a": pd.Series(["team_length", "centroid_x"], dtype="category"),
+                "signal_b": ["centroid_x", None],
+                "level": pd.Series(["team", "team"], dtype=catalog),
+                "value": [3.0, 4.0],
+            }
+        ),
+    ]
+    want = _legacy_one_share(frames, tmp_path)
+    got = concat_categorical(_units_round_trip(frames, tmp_path))
+    # the precondition that makes this test bite: appearance order is not the sorted order
+    assert list(want["signal_a"].cat.categories) == ["stretch_x", "centroid_y", "team_length", "centroid_x"]
+    assert list(want["provider"].cat.categories) == ["skillcorner", "idsse"]
+    pd.testing.assert_frame_equal(got, want)
+
+
+@pytest.mark.skipif(
+    np.lib.NumpyVersion(pd.__version__) < "2.3.0",
+    reason="pandas < 2.3 has no `str` dtype (StringDtype(na_value=nan)), so no unit can hold one",
+)
+def test_concat_categorical_takes_a_pandas_str_column_as_a_string_column(tmp_path):
+    """Pandas 3 types a string column ``str`` (a `pd.StringDtype`), not object: the stage reduces' combine encodes it
+    as the legacy share read did -- every parquet string column dictionary-encoded, whatever its pandas dtype. The
+    units are re-typed after their round trip, so the rule is pinned on the pandas 2 legs too."""
+    from scripts._coordination_corpus import concat_categorical
+
+    frames = [
+        pd.DataFrame({"provider": ["skillcorner"] * 2, "signal_b": ["centroid_x", None], "value": [1.0, 2.0]}),
+        pd.DataFrame({"provider": ["idsse"] * 2, "signal_b": [None, "stretch_x"], "value": [3.0, 4.0]}),
+    ]
+    want = _legacy_one_share(frames, tmp_path)
+    str_typed = pd.StringDtype(na_value=np.nan)
+    units = [f.astype({"provider": str_typed, "signal_b": str_typed}) for f in _units_round_trip(frames, tmp_path)]
+    pd.testing.assert_frame_equal(concat_categorical(units), want)
+
+
+def test_concat_categorical_makes_a_value_outside_the_categories_null_without_a_warning():
+    """A value outside a string column's categories (an int game id beside other units' string ids) becomes null, as
+    main's cast made it, and raises no pandas warning (pandas 3.1 warns there; pandas 4 raises)."""
+    import warnings
+
+    from scripts._coordination_corpus import concat_categorical
+
+    frames = [
+        pd.DataFrame({"game_id": pd.Series([701, 701], dtype=object), "value": [1.0, 2.0]}),
+        pd.DataFrame({"game_id": ["J", "J"], "value": [3.0, 4.0]}),
+    ]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = concat_categorical(frames)
+    assert list(out["game_id"].cat.categories) == ["J"]
+    assert out["game_id"].isna().tolist() == [True, True, False, False]
+
+
+def _unit(provider: str, game: int) -> pd.DataFrame:
+    """One short match with the id types its provider stages (`PROVIDER_ID_KIND`: Gradient Sports integers,
+    SkillCorner strings), as the long frame `match_tables` emits for it."""
+    from scripts._toy_corpora import PROVIDER_ID_KIND, staged_actions, staged_frames
+
+    kind = PROVIDER_ID_KIND[provider]
+    frames = make_coordination_match(seconds=60.0, provider=provider).assign(game_id=game)
+    actions = staged_actions(make_coordination_actions(frames), kind)
+    loaded = make_loaded(provider, str(game), frames=staged_frames(frames, kind), actions=actions)
+    return match_tables(loaded, CoordinationParams(), n_surrogates=0, include_switch_events=True)
+
+
+#: The id columns that follow the staged id type (the other id columns are canonical strings from the library).
+_STAGED_TYPE_IDS = ("game_id", "attacking_team_id", "terminal_team_id")
+
+
+def test_match_tables_emits_every_id_as_a_canonical_string():
+    """Owner ruling 40: an integer id (Gradient Sports stages integers) leaves `match_tables` as its canonical
+    string, so an id column holds one type for every provider."""
+    unit = _unit("gradientsports", 701)
+    ids = [c for c in unit.columns if c.endswith("_id") and c not in ("period_id", "window_id")]
+    assert set(_STAGED_TYPE_IDS) <= set(ids)
+    for c in ids:
+        values = unit[c].dropna().unique()
+        assert len(values) and all(isinstance(v, str) for v in values), (c, values[:3])
+    assert set(unit["game_id"].dropna()) == {"701"}
+    assert set(unit["attacking_team_id"].dropna()) == {"1", "2"} == set(unit["terminal_team_id"].dropna())
+
+
+def test_gradient_sports_ids_survive_the_combine_beside_string_ids(tmp_path):
+    """Owner ruling 40: main's combine makes ONE categorical of a string column and nulls every other value. With
+    integer ids in the Gradient Sports units and string ids in the others, each Gradient Sports `game_id`,
+    `attacking_team_id` and `terminal_team_id` was lost (the full-corpus run: 64 of 966 matches), and with them the
+    rows of every group keyed on one of the three. As canonical strings they stay."""
+    from scripts._coordination_corpus import concat_categorical
+
+    units = [_unit("gradientsports", 701), _unit("skillcorner", 700)]
+    combined = concat_categorical(_units_round_trip(units, tmp_path))
+    kept = combined[(combined["provider"] == "gradientsports").to_numpy()]
+    for c in _STAGED_TYPE_IDS:
+        held = int(units[0][c].notna().sum())
+        assert held > 0 and units[1][c].notna().any()  # the precondition: both units hold the id
+        assert int(kept[c].notna().sum()) == held, c
+    assert sorted(combined["game_id"].dropna().astype(str).unique()) == ["700", "701"]

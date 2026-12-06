@@ -16,9 +16,20 @@ import tests.scripts._corpus_load_rules as clr
 _SEED = "ADR-128 landing seed"
 _RULING = re.compile(r"^owner ruling \d{4}-\d{2}-\d{2}: .+")
 
+#: The shared reason of the DGX stagers (refit 4.144.0).
+_STAGER_REASON = (
+    "a DGX STAGER on the `scripts._stage_core` seam (refit 4.144.0): it reads the pining "
+    "cache, which stays off HF, and writes a staged dataset the moved entry points read; it computes nothing a "
+    "stage owns."
+)
+
 #: Members that are legitimately not compute pipelines (the ADR-056 _NOT_A_DRIVER pattern). Adding one is
 #: a reviewed decision.
 _NOT_A_PIPELINE: dict[str, str] = {
+    "stage_corners": (
+        "the DGX staging of the corner dataset (refit 4.144.0): it reads the pining cache, which "
+        "stays off HF, and writes the staged dataset the corner pipelines read; it computes nothing a stage owns."
+    ),
     "_loader_pining_to_cache": (
         "the pining CACHE WARMER: it downloads raw artifacts into a local cache and computes nothing a stage "
         "could own; it runs only where the pining token lives (DGX), never on HF."
@@ -28,6 +39,14 @@ _NOT_A_PIPELINE: dict[str, str] = {
         "it is the input side of every staged dataset, not a compute pipeline."
     ),
     "_xt_corpus": "a LIBRARY helper (the xT corpus pass) called by drivers; its pipeline is its caller's.",
+    "_stage_core": (
+        "a LIBRARY helper: the ONE DGX staging seam (refit 4.144.0) -- `stage_units` drives "
+        "`for_each` for the stagers; it has no CLI of its own and its pipeline is its caller's."
+    ),
+    "stage_tracking_corpus": "the `tracking_corpus` " + _STAGER_REASON,
+    "stage_events_corpus": "the `events_corpus` " + _STAGER_REASON,
+    "stage_sb360_corpus": "the `sb360_corpus` " + _STAGER_REASON,
+    "stage_raw_provider": "the `raw_provider` " + _STAGER_REASON,
     "_stages": (
         "the stage-contract ENGINE itself (ADR-128): it calls for_each only to run one ItemStage unit; every "
         "pipeline is built on it, it is not one."
@@ -50,57 +69,9 @@ _LOCAL_ONLY: dict[str, str] = {
 #: addition must cite a dated owner ruling ("owner ruling YYYY-MM-DD: ..."). The PR diff is the review
 #: point for growth (no in-repo test can see history).
 _LEGACY_UNMIGRATED: dict[str, dict[str, str]] = {
-    **{
-        n: {"reason": "Cycle 3+ driver burn-down (ADR-128 section 11)", "approval": _SEED}
-        for n in (
-            "build_gkdv_arm_values",
-            "build_layer2_spells",
-            "build_rq_pass_scores",
-            "build_sb360_coverage",
-            "build_skillcorner_s1_event_validity",
-            "build_tf19_instrument_responsiveness",
-            "build_tf56_positioning_validity",
-            "build_tf60_layer3_arm_values",
-            "calibrate_coordination",
-            "calibrate_tracking_defaults",
-            "calibrate_xt_bandwidth",
-            "check_stage1_argmax",
-            "derive_coordination_params",
-            "derive_opengoal_range",
-            "evolve_xsuccess_features",
-            "measure_ball_contact_validation",
-            "measure_box_constant_delta",
-            "measure_cover_shadow_argmax_agreement",
-            "measure_f1b_feature_delta",
-            "measure_gs_shot_distribution",
-            "measure_rc4_orientation",
-            "run_signoff_power",
-            "tune_structural_pass_sigma",
-            "validate_coordination_numerics",
-            "validate_das_native_parity",
-            "validate_gk_decision",
-            "validate_match_outcome_calibration",
-            "validate_sb360_licensed_corpus",
-            "validate_shot_goalmouth_sb",
-            "validate_team_coordination",
-            "validate_team_kpi_reliability",
-            "validate_territorial_defense",
-            "validate_territory_counterfactual",
-            "validate_xcross_causal",
-            "validate_xs_probe",
-            "validate_xshot_causal",
-        )
-    },
-    "train_gk_retention": {"reason": "blocked: no non-Databricks data path (registry BLOCKED)", "approval": _SEED},
-    # TF-46 merged to main before this gate landed (spec 12 R8): legacy, and the FIRST burn-down item
-    # (owner ruling 10).
-    **{
-        n: {
-            "reason": "TF-46 corners, merged before the gate (spec 12 R8): first Cycle 3+ burn-down item (ruling 10)",
-            "approval": _SEED,
-        }
-        for n in ("build_corner_routines", "validate_corners")
-    },
+    # TF-46's build_corner_routines and validate_corners were the first burn-down item of the compute contract
+    # (ADR-128); they are pipelines over the corner dataset since refit 4.144.0. measure_f1b_feature_delta, the last
+    # seed entry, is a pipeline over the raw idsse files since refit 4.144.0 (owner ruling 17).
 }
 
 
@@ -112,7 +83,8 @@ def _population() -> dict[str, ast.AST]:
     return {
         name: tree
         for name, tree in clr.all_script_trees().items()
-        if name.startswith("train_") or ({"for_each", "ItemStage"} & _calls(tree))
+        # `stage_units` is the DGX staging seam's corpus walk (scripts._stage_core; it calls `for_each`)
+        if name.startswith("train_") or ({"for_each", "ItemStage", "stage_units"} & _calls(tree))
     }
 
 
@@ -227,5 +199,52 @@ def test_the_compliant_set_is_the_cycle1_migration():
         "train_xsuccess",
         "build_territory_ranking_census",
         "build_cross_definition",  # ADR-133: born ready (scaffolded)
+        "train_xg",  # refit 4.144.0 (the library xG): born ready (scaffolded)
+        "build_xtgk_cohort",  # refit 4.144.0 (the xT-GK cohort on the library xG): born ready (scaffolded)
+        "validate_xg",  # refit 4.144.0 (the validation of the library xG)
         "validate_shape_graph_roles",  # local-only (owner ruling 2026-11-11)
+        "build_corner_routines",  # refit 4.144.0: the first burn-down item, migrated
+        "validate_corners",  # refit 4.144.0
+        "derive_coordination_params",  # refit 4.144.0: the HF move
+        "validate_team_coordination",  # refit 4.144.0: the HF move
+        "validate_coordination_numerics",  # refit 4.144.0: the HF move
+        "calibrate_coordination",  # refit 4.144.0 (group E): the HF move, off the burn-down list
+        "validate_das_native_parity",  # refit 4.144.0: the HF move
+        "validate_shot_goalmouth_sb",  # refit 4.144.0: the HF move
+        "validate_gk_decision",  # refit 4.144.0: the HF move
+        "validate_team_kpi_reliability",  # refit 4.144.0: the HF move
+        "probe_tracking_baselines",  # refit 4.144.0: the HF move
+        "check_stage1_argmax",  # refit 4.144.0: the HF move
+        "calibrate_tracking_defaults",  # refit 4.144.0: the HF move
+        "train_gk_retention",  # refit 4.144.0: the tracking_corpus cohort, off Databricks
+        "calibrate_xt_bandwidth",  # refit 4.144.0: the HF move
+        "validate_territory_counterfactual",  # refit 4.144.0: the HF move
+        "build_sb360_coverage",  # refit 4.144.0: the HF move
+        "build_worldcup_fixture",  # refit 4.144.0: the HF move
+        "validate_match_outcome_calibration",  # refit 4.144.0: the HF move
+        "evolve_xsuccess_features",  # refit 4.144.0: the HF move
+        "measure_box_constant_delta",  # refit 4.144.0: the HF move
+        "_tf23b_g1_dump",  # refit 4.144.0: the HF move
+        "build_skillcorner_s1_event_validity",  # refit 4.144.0: the HF move
+        "build_tf56_positioning_validity",  # refit 4.144.0: the HF move
+        "regenerate_gs_et_native_gk",  # refit 4.144.0: the HF move
+        "validate_territorial_defense",  # refit 4.144.0: the HF move
+        "validate_sb360_licensed_corpus",  # refit 4.144.0: the HF move
+        "_pass_completion_pining",  # refit 4.144.0: the HF move
+        "measure_rc4_orientation",  # refit 4.144.0: the HF move
+        "measure_gs_shot_distribution",  # refit 4.144.0: the HF move
+        "measure_cover_shadow_argmax_agreement",  # refit 4.144.0: the HF move
+        "build_tf19_instrument_responsiveness",  # refit 4.144.0: the HF move
+        "build_tf60_layer3_arm_values",  # refit 4.144.0: the HF move
+        "build_gkdv_arm_values",  # refit 4.144.0: the HF move
+        "validate_xcross_causal",  # refit 4.144.0: the HF move
+        "validate_xshot_causal",  # refit 4.144.0: the HF move
+        "validate_xs_probe",  # refit 4.144.0: the HF move
+        "measure_f1b_feature_delta",  # refit 4.144.0 (owner ruling 17): off the burn-down list, the raw idsse files
+        "measure_ball_contact_validation",  # refit 4.144.0: the HF move
+        "build_layer2_spells",  # refit 4.144.0: the HF move
+        "run_signoff_power",  # refit 4.144.0: the HF move
+        "build_rq_pass_scores",  # refit 4.144.0: the HF move
+        "tune_structural_pass_sigma",  # refit 4.144.0: the HF move
+        "derive_opengoal_range",  # refit 4.144.0: the HF move
     }

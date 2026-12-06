@@ -23,8 +23,19 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._nan_safety import nan_safe_enrichment
+
+# The goal geometry (goal-relative coords: defended goal at x=0, centre y=34) and the open-goal fraction live in the
+# shared leaf, which the library xG reads too; the names stay importable from here (the feature contract declares
+# goal_width from GOAL_WIDTH).
+from silly_kicks._shot_geometry import DEFENDER_RADIUS as DEFENDER_RADIUS
+from silly_kicks._shot_geometry import GOAL_WIDTH as GOAL_WIDTH
+from silly_kicks._shot_geometry import GOAL_Y_CENTRE as GOAL_Y_CENTRE
+from silly_kicks._shot_geometry import GOAL_Y_MAX as GOAL_Y_MAX
+from silly_kicks._shot_geometry import GOAL_Y_MIN as GOAL_Y_MIN
+from silly_kicks._shot_geometry import open_goal_fraction as _open_goal_fraction
 from silly_kicks.id_compat import align_join_keys, ids_match
 from silly_kicks.spadl import config as _spc
+from silly_kicks.spadl.schema import is_time_unmeasured
 from silly_kicks.tracking import _geometry as _geo
 from silly_kicks.tracking._artifact_integrity import skill_gates
 from silly_kicks.tracking._ball_carrier import (
@@ -32,12 +43,20 @@ from silly_kicks.tracking._ball_carrier import (
     derive_team_in_possession,
     infer_ball_carrier,
 )
+from silly_kicks.tracking._hub_pins import HubPin, snapshot_pinned
 from silly_kicks.tracking._link_identity import (
     append_columns_by_action_row,
     pointers_with_action_columns,
     require_links_bound,
 )
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
+from silly_kicks.tracking._provider_visibility import (
+    MAIN_DETECTION_OFF,
+    drop_undetected,
+    masking_provider,
+    recorded_detection_off,
+    validate_detection_off,
+)
 from silly_kicks.tracking._stoppages import require_stoppage_state, training_frame_mask
 from silly_kicks.tracking._two_arm_training import (
     TwoArmTraining,
@@ -58,92 +77,6 @@ from silly_kicks.tracking._velocity_availability import (
 from silly_kicks.tracking.schema import SPEED_SOURCE_UNAVAILABLE
 from silly_kicks.tracking.utils import link_actions_to_frames
 
-# Goal geometry (goal-relative coords: defended goal at x=0, centre y=34).
-GOAL_WIDTH = 7.32
-GOAL_Y_CENTRE = 34.0
-GOAL_Y_MIN = GOAL_Y_CENTRE - GOAL_WIDTH / 2.0  # 30.34
-GOAL_Y_MAX = GOAL_Y_CENTRE + GOAL_WIDTH / 2.0  # 37.66
-DEFENDER_RADIUS = 0.375  # 75 cm diameter (paper Appendix A)
-
-
-def _open_goal_fraction(ball: tuple[float, float], defenders: np.ndarray) -> float:
-    """Unobstructed share of the goal mouth from the ball (paper Appendix A).
-
-    Each defender between the ball and the goal line is a circle of radius
-    ``DEFENDER_RADIUS``; the ball->defender tangent pair projects an obstructed
-    interval onto the goal line. Intervals are UNIONed (overlaps not double
-    counted). The GK is not passed in (excluded as an occluder).
-
-    Parameters
-    ----------
-    ball : (x, y)
-        Ball position in goal-relative coords (goal line at x=0).
-    defenders : np.ndarray
-        Shape (n, 2) of non-GK defender (x, y) in goal-relative coords.
-
-    Returns
-    -------
-    float
-        Open fraction in [0, 1]; NaN if the ball position is NaN/behind goal.
-
-    Examples
-    --------
-    >>> import numpy as np
-    >>> _open_goal_fraction((20.0, 34.0), np.empty((0, 2)))
-    1.0
-    """
-    bx, by = ball
-    if math.isnan(bx) or math.isnan(by):
-        return float("nan")
-    if bx <= 0:
-        return float("nan")  # ball on/behind goal line --- undefined
-
-    intervals: list[tuple[float, float]] = []
-    for dx, dy in defenders:
-        if math.isnan(dx) or math.isnan(dy):
-            continue
-        # Only defenders strictly between ball and goal line cast a shadow.
-        if dx >= bx or dx <= 0:
-            continue
-        d_bd = math.hypot(dx - bx, dy - by)
-        if d_bd <= DEFENDER_RADIUS:
-            # Ball essentially on the defender --- full obstruction of the mouth.
-            intervals.append((GOAL_Y_MIN, GOAL_Y_MAX))
-            continue
-        half = math.asin(DEFENDER_RADIUS / d_bd)
-        base = math.atan2(dy - by, dx - bx)  # ball -> defender bearing
-        ys: list[float] = []
-        for ang in (base - half, base + half):
-            cos_a = math.cos(ang)
-            if abs(cos_a) < 1e-12:
-                continue
-            t = (0.0 - bx) / cos_a  # param to reach x=0 along the tangent ray
-            if t <= 0:
-                continue
-            ys.append(by + t * math.sin(ang))
-        if len(ys) < 2:
-            continue
-        lo, hi = sorted(ys)
-        lo = max(lo, GOAL_Y_MIN)
-        hi = min(hi, GOAL_Y_MAX)
-        if hi > lo:
-            intervals.append((lo, hi))
-
-    if not intervals:
-        return 1.0
-    intervals.sort()
-    merged_len = 0.0
-    cur_lo, cur_hi = intervals[0]
-    for lo, hi in intervals[1:]:
-        if lo <= cur_hi:
-            cur_hi = max(cur_hi, hi)
-        else:
-            merged_len += cur_hi - cur_lo
-            cur_lo, cur_hi = lo, hi
-    merged_len += cur_hi - cur_lo
-    return max(0.0, 1.0 - merged_len / GOAL_WIDTH)
-
-
 XShotFeatureSet = Literal["faithful", "extended", "position_only"]
 
 _BALL_FEATURES = ["r", "theta", "z", "speed", "openGoal"]
@@ -157,6 +90,12 @@ XSHOT_FEATURE_NAMES_FAITHFUL = _BALL_FEATURES + _GK_FEATURES + _DEF_INTERLEAVED 
 # so a fitted model can score on a velocity-less SB360 freeze-frame. Dropped (shorter vector), never
 # NaN-filled -- the feature contract raises on non-finite (ADR-050).
 XSHOT_FEATURE_NAMES_POSITION_ONLY = [f for f in XSHOT_FEATURE_NAMES_FAITHFUL if f != "speed"]
+
+#: ``main``'s ``detection_off`` set for xShot (refit 4.144.0): a bundle with no record is read with it.
+MAIN_DETECTION_OFF_XSHOT: frozenset[str] = MAIN_DETECTION_OFF["xshot_occurrence"]
+
+#: The output column that counts the masked positions per scored frame: an output, never a model feature.
+XSHOT_N_MASKED_COLUMN = "xshot_occurrence_n_masked_positions"
 # 26 (faithful minus `speed`)
 
 
@@ -184,8 +123,15 @@ def extract_xshot_features(
     gk_team_id: int | str,
     goal_x: float,
     feature_set: XShotFeatureSet = "faithful",
+    detection_off: frozenset[str] = frozenset(),
 ) -> pd.DataFrame:
     """Extract xS features from one frame (goal-relative). Returns a 1-row frame.
+
+    ``detection_off`` (refit 4.144.0): the providers read as fully observed. For every other
+    detection-aware provider (Gradient Sports, SkillCorner) an undetected player's or ball's position is read as
+    an absent object (:func:`._provider_visibility.drop_undetected`): ``r``/``theta``/``z``/``speed`` (the ball)
+    and ``GK_r``/``GK_theta`` (the keeper) are NaN when masked; ``openGoal``, ``DefDist_k``/``DefAngle_k`` and
+    ``OffDist_k``/``OffAngle_k`` run over the detected players only. The default is the empty set: the mask is on.
 
     The defending team is ``gk_team_id`` (the team whose goal is being attacked);
     ``goal_x`` is the absolute x of that defended goal (0.0 or 105.0).
@@ -201,6 +147,21 @@ def extract_xshot_features(
 
     See NOTICE for full bibliographic citations.
     """
+    provider = masking_provider(frame_data, detection_off=detection_off)
+    return _xshot_row(frame_data, gk_team_id=gk_team_id, goal_x=goal_x, feature_set=feature_set, provider=provider)[0]
+
+
+def _xshot_row(
+    frame_data: pd.DataFrame,
+    *,
+    gk_team_id: int | str,
+    goal_x: float,
+    feature_set: XShotFeatureSet,
+    provider: str | None,
+) -> tuple[pd.DataFrame, int | None]:
+    """One frame's feature row and its count of masked positions (``None``: the recipe reads the frame's provider
+    as fully observed). ``provider`` is :func:`._provider_visibility.masking_provider` of the input table, decided
+    once by the caller (the all-null rule runs over the input table)."""
     if feature_set == "extended":
         raise NotImplementedError(
             "xShotOccurrence feature_set='extended' is not implemented in this "
@@ -215,6 +176,7 @@ def extract_xshot_features(
     # radial stayed byte-identical -- and a per-site fix leaves "no call site can be missed" an
     # assertion rather than a property. `assign` returns a NEW frame (ADR-033: never mutate the
     # caller's).
+    frame_data, n_masked = drop_undetected(frame_data, provider)  # a masked object reads as absent
     fd = frame_data.assign(
         x=frame_data["x"].map(lambda v: _geo.to_goal_relative_x(float(v), goal_x=goal_x)),
         y=frame_data["y"].map(lambda v: _geo.to_goal_relative_y(float(v), goal_x=goal_x)),
@@ -299,7 +261,7 @@ def extract_xshot_features(
     # Feature-set-driven final assembly of ONE computation (DRY): position_only selects the same
     # `values` minus `speed`; a velocity-less frame leaves `speed` NaN but it is simply not selected.
     names = XSHOT_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else XSHOT_FEATURE_NAMES_FAITHFUL
-    return pd.DataFrame([[values[c] for c in names]], columns=names)
+    return pd.DataFrame([[values[c] for c in names]], columns=names), n_masked
 
 
 #: SPADL action types that count as a shot occurrence (ADR-126). Defined above
@@ -350,7 +312,10 @@ def build_xshot_labels(
     # Filter to shot type_ids FIRST (ADR-126), then the shared occurrence helper (M-3). frames
     # carry the possessing team as `team_in_possession`; shots carry the acting team as `team_id`.
     type_ids = {_spc.actiontype_id[t] for t in shot_types}
-    shots_f = shots[shots["type_id"].isin(type_ids)][["game_id", "period_id", "team_id", "time_seconds"]]
+    # ADR-135 (spec r15 section 5.4): a shot row whose time is not the kick ("placeholder" / "order_only") is no
+    # labelled shot
+    keep = shots["type_id"].isin(type_ids).to_numpy(dtype=bool) & ~is_time_unmeasured(shots)
+    shots_f = shots.loc[keep, ["game_id", "period_id", "team_id", "time_seconds"]]
     y = _build_occurrence_labels(frames_index, shots_f, horizon=horizon_seconds, frame_team_col="team_in_possession")
     return pd.Series(y, index=frames_index.index)
 
@@ -376,6 +341,20 @@ _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xshot-occurrence-position-only-v1"
 #: velocity-keyed auto-select (``variant_key_for_velocity``) still never routes to either.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
 _HUB_VARIANTS = frozenset(_HUB_REPOS)
+
+
+#: The Hub pins of this release (refit 4.144.0): repository -> its revision and the sha256 of its
+#: LF-normalized SHA256SUMS. A default `from_hub` load takes the pin; the release sets its tags with the model commit.
+_HUB_PINS: dict[str, HubPin] = {
+    "silly-kicks/xshot-occurrence-position-only-v1": HubPin(
+        revision="9b7c08f3827164212caad446f943a60b06586e71",
+        sums_sha256="00a54b9d5e4be47539a7897cd01b63b9077c17e270f786412ae1902b1709c0d1",
+    ),
+    "silly-kicks/xshot-occurrence-v1": HubPin(
+        revision="41adcc26c9c8e2bd928a7696985b33510eeeeb5d",
+        sums_sha256="8bc987e506a7e945df8a27c404a6fa9b308e0677d1f5cfbb45dbe5f6668b93ba",
+    ),
+}
 
 
 class IntegrityError(Exception):
@@ -459,6 +438,9 @@ class XShotOccurrenceModel:
         # The stoppage rule and the per-provider stoppage sources of the training frames (ADR-130). Written into
         # metadata.json only when set, so a re-save of an older bundle stays byte-identical.
         self.stoppage_provenance: dict | None = None
+        # The recipe (refit 4.144.0): the providers this fit read as fully observed. A fresh model is the
+        # builders' default (the mask on); `fit` keeps the set it was given, `save` writes it, `load` reads it.
+        self.detection_off: frozenset[str] = frozenset()
 
     def fit(
         self,
@@ -467,8 +449,10 @@ class XShotOccurrenceModel:
         *,
         carrier_params: dict | None = None,
         horizon_seconds: float = 1.0,
+        detection_off: frozenset[str] = frozenset(),
     ) -> XShotOccurrenceModel:
-        """Fit the classifier. Records ``carrier_params`` into the model (R3).
+        """Fit the classifier. Records ``carrier_params`` into the model and ``detection_off``, the set the
+        training rows were built with (the builders' default, the mask on).
 
         Examples
         --------
@@ -480,6 +464,7 @@ class XShotOccurrenceModel:
             raise RuntimeError("xShotOccurrence requires xgboost>=2.0 (calibrated base_score / intercept estimation).")
         self.carrier_params = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
         self.horizon_seconds = horizon_seconds
+        self.detection_off = validate_detection_off(detection_off, model="xshot_occurrence")
         params = dict(self._params)
         # N4: anchor calibration to the train positive rate explicitly so the M2 "log-loss keeps
         # P(shot) calibrated without scale_pos_weight" claim does not silently depend on xgboost's
@@ -546,6 +531,8 @@ class XShotOccurrenceModel:
             "provider_list": self.provider_list,
             "chirality": _chirality_block(self),
             "feature_contract": _feature_contract_block(self.feature_set),
+            # the recipe, always written (a sorted list); `stamp_feature_contracts` never writes it
+            "detection_off": sorted(self.detection_off),
             # LAST, matching the bundled artifacts' key order (the ADR-054 c487c49 hand-patch
             # appended it) so a re-save stays byte-identical (test_weights_bundle_golden).
             "training_commit": self.training_commit,
@@ -608,6 +595,7 @@ class XShotOccurrenceModel:
                 stacklevel=2,
             )
         model = cls(feature_set=meta.get("feature_set", "faithful"), params=meta.get("params"))
+        model.detection_off = recorded_detection_off(meta, model="xshot_occurrence", source=str(path))
         model.carrier_params = meta.get("carrier_params", dict(_DEFAULT_CARRIER_PARAMS))
         model.horizon_seconds = meta.get("horizon_seconds", 1.0)
         model.shot_types = meta.get("shot_types", model.shot_types)
@@ -667,7 +655,7 @@ class XShotOccurrenceModel:
         return model
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> XShotOccurrenceModel:
+    def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> XShotOccurrenceModel:
         """Download published weights from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[xshot]``.
@@ -680,7 +668,9 @@ class XShotOccurrenceModel:
             from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
         except ImportError:
             raise ImportError("xShotOccurrence Hub weights require: pip install silly-kicks[xshot]") from None
-        local_dir = snapshot_download(repo_id=repo_id)
+        local_dir = snapshot_pinned(
+            repo_id, revision=revision, pins=_HUB_PINS, error_cls=IntegrityError, download=snapshot_download
+        )  # the release pin, its digest checked; an explicit revision as asked
         return cls.load(Path(local_dir))
 
 
@@ -775,6 +765,7 @@ def prepare_xshot_training_data(
     shot_types: tuple[str, ...] | None = ...,
     carrier_params: dict | None = ...,
     return_keys: Literal[False] = ...,
+    detection_off: frozenset[str] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]: ...
 
 
@@ -790,6 +781,7 @@ def prepare_xshot_training_data(
     shot_types: tuple[str, ...] | None = ...,
     carrier_params: dict | None = ...,
     return_keys: Literal[True],
+    detection_off: frozenset[str] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]: ...
 
 
@@ -804,6 +796,7 @@ def prepare_xshot_training_data(
     shot_types: tuple[str, ...] | None = None,
     carrier_params: dict | None = None,
     return_keys: bool = False,
+    detection_off: frozenset[str] = frozenset(),
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray] | tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]:
     """Build (features, labels, groups) for one match's frames -- the shared,
     public train/serve-parity entry point (spec §3.5).
@@ -852,6 +845,8 @@ def prepare_xshot_training_data(
         raise NotImplementedError("feature_set='extended' is not implemented; use 'faithful' or 'position_only'.")
     cp: dict = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
     types = _DEFAULT_SHOT_TYPES if shot_types is None else tuple(shot_types)
+    # the training rows are built with the fit's `detection_off` (the trainer passes the campaign's set)
+    provider = masking_provider(frames, detection_off=detection_off)
 
     work = frames
     if "stoppage_state" in frames.columns:  # ADR-130: dead frames and unknown label horizons are not training rows
@@ -897,7 +892,9 @@ def prepare_xshot_training_data(
             ball_x = float(ball["x"].iloc[0]) if len(ball) else float("nan")
             if not _ball_in_attacking_third(ball_x, goal_x):
                 continue
-        feat_rows.append(extract_xshot_features(grp, gk_team_id=def_team, goal_x=goal_x, feature_set=feature_set))
+        feat_rows.append(
+            _xshot_row(grp, gk_team_id=def_team, goal_x=goal_x, feature_set=feature_set, provider=provider)[0]
+        )
         labels_idx.append(
             {
                 "game_id": gid,
@@ -1002,6 +999,10 @@ def compute_xshot_occurrence(
     # carrier -> different team_in_possession, AND diverge from the trainer (which
     # runs it on full frames) -> train/serve skew (R3). So: carrier on full frames;
     # restrict ONLY the per-frame extract + batched predict (the expensive part).
+    # the model's recipe decides which provider's undetected positions are masked; the all-null rule runs
+    # over the input table, before any work.
+    # a model object with no recipe (a duck-typed or older model) reads as a bundle with no record: main's set
+    provider = masking_provider(frames, detection_off=getattr(m, "detection_off", MAIN_DETECTION_OFF_XSHOT))
     carrier = infer_ball_carrier(frames, **m.carrier_params)
     poss = derive_team_in_possession(frames, carrier)
     goal_map = resolve_defended_goals(frames)
@@ -1030,8 +1031,11 @@ def compute_xshot_occurrence(
         if goal_x is None:
             n_skipped_goal += 1
             continue
-        feat_rows.append(extract_xshot_features(grp, gk_team_id=def_team, goal_x=goal_x, feature_set=m.feature_set))
-        keys.append((gid, pid, frame_id, tip))
+        row, n_masked = _xshot_row(
+            grp, gk_team_id=def_team, goal_x=goal_x, feature_set=m.feature_set, provider=provider
+        )
+        feat_rows.append(row)
+        keys.append((gid, pid, frame_id, tip, pd.NA if n_masked is None else n_masked))
 
     # N1: surface coverage loss rather than dropping silently.
     if n_skipped_goal and n_groups and n_skipped_goal / n_groups > 0.05:
@@ -1047,7 +1051,7 @@ def compute_xshot_occurrence(
     # Pass 2: ONE batched predict over the stacked matrix, scatter back.
     feature_matrix = pd.concat(feat_rows, ignore_index=True)
     probs = m.predict_proba(feature_matrix)
-    key_df = pd.DataFrame(keys, columns=["game_id", "period_id", "frame_id", "team_id"])
+    key_df = pd.DataFrame(keys, columns=["game_id", "period_id", "frame_id", "team_id", "__n"])
     key_df["__p"] = probs
     # N-B: join on TEMPORARY string keys so we never mutate out["game_id"]/["team_id"]
     # dtypes (preserve the TRACKING_FRAMES schema --- "add one column, change nothing else").
@@ -1058,7 +1062,8 @@ def compute_xshot_occurrence(
     key_df = key_df.drop(columns=["game_id", "team_id"])
     out = out.merge(key_df, on=["__gid", "period_id", "frame_id", "__tid"], how="left")
     out["xshot_occurrence"] = out["__p"]
-    return out.drop(columns=["__p", "__gid", "__tid"])
+    out[XSHOT_N_MASKED_COLUMN] = out["__n"].astype("Int64")
+    return out.drop(columns=["__p", "__n", "__gid", "__tid"])
 
 
 @nan_safe_enrichment
@@ -1101,8 +1106,10 @@ def add_xshot_occurrence(
         scored = compute_xshot_occurrence(frames, model=model, home_team_id=home_team_id, link_frame_ids=link_frame_ids)
 
     # Map each action to the xS at its linked frame + its own team.
+    if XSHOT_N_MASKED_COLUMN not in scored.columns:  # a precomputed frame table of an older compute
+        scored = scored.assign(**{XSHOT_N_MASKED_COLUMN: pd.array([pd.NA] * len(scored), dtype="Int64")})
     xcol = scored[scored["xshot_occurrence"].notna()][
-        ["game_id", "period_id", "frame_id", "team_id", "xshot_occurrence"]
+        ["game_id", "period_id", "frame_id", "team_id", "xshot_occurrence", XSHOT_N_MASKED_COLUMN]
     ].copy()
     # each pointer reads its action's game, period, and team BY POSITION (spec 2026-11-08
     # tracking-batch section 4.9 W9.4), never by action_id
@@ -1119,7 +1126,9 @@ def add_xshot_occurrence(
     linked, xcol = align_join_keys(linked, xcol, merge_keys)
     merged = linked.merge(xcol, on=merge_keys, how="left")
     deduped = merged.drop_duplicates(subset=["action_row"], keep="first")
-    out = append_columns_by_action_row(out, deduped.set_index("action_row")[["xshot_occurrence"]])
+    col = deduped.set_index("action_row")[["xshot_occurrence", XSHOT_N_MASKED_COLUMN]]
+    out = append_columns_by_action_row(out, col)
+    out[XSHOT_N_MASKED_COLUMN] = out[XSHOT_N_MASKED_COLUMN].astype("Int64")
     # Provenance (closed set {default, position_only, custom}, ADR/D5): which variant auto-select
     # served. Re-resolved deterministically from the frames' velocity-availability (compute uses the
     # same key); an explicit model= is "custom". The xfns/VAEP path stays numeric (it never calls

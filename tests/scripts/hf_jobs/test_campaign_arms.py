@@ -38,7 +38,7 @@ def _arms_payload(inst: C.Instance) -> dict:
 
 
 def test_gated_job_without_arms_refused(tmp_path):
-    c = _write(tmp_path, 'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot17"\nvariants = ["default"]\n')
+    c = _write(tmp_path, 'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n')
     with pytest.raises(ValueError, match="arms"):
         C.instances(c, SHA)
 
@@ -46,7 +46,7 @@ def test_gated_job_without_arms_refused(tmp_path):
 def test_job_gets_only_its_arms(tmp_path):
     c = _write(
         tmp_path,
-        'job = "xcross_attempt"\ntier = "sc_extended"\ndataset = "xshot115"\nprobe_dataset = "xcross_probe"\n'
+        'job = "xcross_attempt"\ntier = "sc_extended"\ndataset = "xshot187"\nprobe_dataset = "xcross_probe"\n'
         'variants = ["default"]\narms = ["sc_extended"]\n',
     )
     (inst,) = C.instances(c, SHA)
@@ -55,10 +55,17 @@ def test_job_gets_only_its_arms(tmp_path):
     assert c.jobs[0].arms == ("sc_extended",)
 
 
-def test_an_arm_the_dataset_lacks_is_refused(tmp_path):
+def test_an_arm_the_dataset_lacks_is_refused(tmp_path, monkeypatch):
+    from scripts.hf_jobs import datasets as D
+
+    units = staged_units("xshot187")
+    public = set(arm_policy.compute_arms(units)["arms"]["public"])
+    only_public = [u for u in units if arm_policy._injob_key(u) in public]
+    assert 0 < len(only_public) < len(units)  # a dataset that produces the public arm only
+    monkeypatch.setattr(D, "staged_units", lambda name: only_public)
     c = _write(
         tmp_path,
-        'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot17"\nvariants = ["default"]\n'
+        'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n'
         'arms = ["public", "sc_extended"]\n',
     )
     with pytest.raises(ValueError, match="not produced by the dataset"):
@@ -69,7 +76,8 @@ def test_an_unknown_arm_name_is_refused_at_load(tmp_path):
     with pytest.raises(ValueError, match="full"):
         _write(
             tmp_path,
-            'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot17"\nvariants = ["default"]\narms = ["full"]\n',
+            'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n'
+            'arms = ["full"]\n',
         )
 
 
@@ -114,13 +122,56 @@ def test_committed_campaigns_keep_todays_arms(name):
     assert gated
     for inst in gated:
         job = next(j for j in c.jobs if j.job == inst.job and j.tier == inst.tier)
+        assert job.dataset == "xshot187"
         today = arm_policy.compute_arms(staged_units(job.dataset))
-        if job.dataset == "xshot17":  # the wheel jobs: the only arm xshot17 produces
-            assert job.arms == ("public",) and _arms_payload(inst) == today
-        else:  # the Hub jobs on xshot115: the arm today's run ships (ship_order[-1])
-            assert job.dataset == "xshot115" and job.arms == ("sc_extended",)
+        if job.tier == "public":  # the wheel jobs train both arms; the rule ships one
+            assert job.arms == ("public", "sc_extended") and _arms_payload(inst) == today
+        else:  # the Hub jobs: the sc_extended arm (ship_order[-1])
+            assert job.arms == ("sc_extended",)
             assert today["ship_order"][-1] == "sc_extended"
             assert _arms_payload(inst) == {
                 "arms": {"sc_extended": today["arms"]["sc_extended"]},
                 "ship_order": ["sc_extended"],
             }
+
+
+_PAIRED = (
+    'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n'
+    'arms = ["public", "sc_extended"]\n'
+)
+
+
+def test_ship_variant_is_parsed(tmp_path):
+    # action-time repair spec 4.8: a campaign job may force the shipped arm of a paired run
+    assert _write(tmp_path, _PAIRED + 'ship_variant = "public"\n').jobs[0].ship_variant == "public"
+    assert _write(tmp_path, _PAIRED).jobs[0].ship_variant is None
+
+
+def test_ship_variant_on_a_trainer_without_the_option_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="takes no --ship-variant"):  # the option check, before the arms check
+        _write(tmp_path, 'job = "receiver_model"\ntier = "public"\ndataset = "sb_open"\nvariants = ["default"]\n'
+               'ship_variant = "public"\n')  # fmt: skip
+
+
+def test_ship_variant_outside_the_jobs_arms_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="ship_variant"):
+        _write(tmp_path, 'job = "xshot_occurrence"\ntier = "public"\ndataset = "xshot187"\nvariants = ["default"]\n'
+               'arms = ["sc_extended"]\nship_variant = "public"\n')  # fmt: skip
+
+
+def test_ship_variant_reaches_the_instance_after_the_arms(tmp_path):
+    (inst,) = C.instances(_write(tmp_path, _PAIRED + 'ship_variant = "public"\n'), SHA)
+    i = inst.args.index("--ship-variant")
+    assert inst.args[i + 1] == "public"
+    assert i > inst.args.index("--arms-json")
+    (plain,) = C.instances(_write(tmp_path, _PAIRED), SHA)
+    assert "--ship-variant" not in plain.args
+
+
+def test_the_wheel_jobs_of_the_refit_force_the_public_arm():
+    # the wheel xShot and xCross ship the public arm; the Hub jobs keep the paired rule
+    c = C.load_campaign(_CAMPAIGNS / "tf46_refit.toml")
+    gated = [j for j in c.jobs if j.job in ("xshot_occurrence", "xcross_attempt")]
+    wheel = {j.name: j.ship_variant for j in gated if j.tier == "public" and j.control is not None}
+    assert wheel == {"xshot_occurrence_public": "public", "xcross_attempt_public": "public"}
+    assert all(j.ship_variant is None for j in gated if j.tier == "sc_extended")

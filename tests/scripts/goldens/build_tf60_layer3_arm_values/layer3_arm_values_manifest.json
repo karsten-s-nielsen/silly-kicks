@@ -1,0 +1,77 @@
+{
+  "n_frames_in": 142,
+  "n_frames_scored": 142,
+  "n_matches": 1,
+  "n_attempted": 1,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "n_partitions": 1,
+  "partitions": [
+    "all"
+  ],
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "commit_consistent": true,
+  "commits_seen": [
+    "6eee84cedaa55b086173c3ca72f8e9bdc129847d"
+  ],
+  "generations_seen": [
+    "6d2cf9e75723ec31"
+  ],
+  "generation_consistent": true,
+  "dropped_fields": [
+    "run_tree_state"
+  ],
+  "run_tree_dirty": true,
+  "drop_reasons": {},
+  "conservation_holds": true,
+  "arm_values_written": {
+    "path": "/home/karsten/refit144/tmp/tmp__v8llcd/out/layer3_arm_values.parquet",
+    "n_rows": 142,
+    "n_keepers": 2,
+    "n_outfield_nonnull": 142,
+    "n_gk_nonnull": 142
+  },
+  "input_contract": {
+    "version": 1,
+    "driver": "build_tf60_layer3_arm_values",
+    "params": {
+      "gkdv": {
+        "domain_ball_to_goal_m": 35.0,
+        "ghost_keeps_actual_velocity": true,
+        "lambda_gk": 3.0,
+        "pitch_control_method": "spearman",
+        "possession_stride": 5
+      },
+      "restdefense": {
+        "_is_universal_default": false,
+        "danger_field_weight": false,
+        "min_ball_advance_m": 52.5,
+        "n_rearguard": 4,
+        "possession_stride": 1,
+        "w_field_params": {
+          "x_midpoint_m": 30.0,
+          "x_steepness_m": 8.0,
+          "y_center_m": 34.0,
+          "y_sigma_m": 20.0
+        },
+        "zone_depth_m": null
+      }
+    },
+    "covariates": {
+      "xt_surface": [
+        "corpus-fit"
+      ]
+    },
+    "extractors": [
+      "silly_kicks.restdefense._arms",
+      "silly_kicks.restdefense._counterfactual",
+      "silly_kicks.restdefense._compute"
+    ],
+    "models": [
+      "silly_kicks.tracking._ghost_outfield.GhostOutfieldModel",
+      "silly_kicks.tracking._ghost_gk.GhostGkModel"
+    ],
+    "digest": "c24228ed5fca39af10984d99bf22f4e6d64ce6772e92e1f95a3c538c49f7cfc3"
+  }
+}

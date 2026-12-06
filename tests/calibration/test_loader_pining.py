@@ -2,6 +2,7 @@ import pandas as pd
 import pytest
 
 import scripts._loader_pining as L
+import scripts._raw_build as rb  # the builders' own module (moved out of the loader, refit 4.144.0)
 
 
 def test_dedupe_gs_frame_records_keeps_first_per_period_frame():
@@ -244,7 +245,7 @@ def test_build_skillcorner_frames_chains_bronze_native_preprocess(tmp_path, monk
 
     monkeypatch.setattr("silly_kicks.tracking.skillcorner.convert_to_frames", _fake_convert)
     # stub records the with_velocity it was threaded (keyword-only kwarg added for the TF-46 opt-in)
-    monkeypatch.setattr(L, "_preprocess", lambda f, *, with_velocity=True: f.assign(_with_velocity=with_velocity))
+    monkeypatch.setattr(rb, "_preprocess", lambda f, *, with_velocity=True: f.assign(_with_velocity=with_velocity))
 
     frames, report = L.build_skillcorner_frames(
         {"metadata": str(tmp_path / "m.json"), "tracking": str(tmp_path / "t.jsonl")},

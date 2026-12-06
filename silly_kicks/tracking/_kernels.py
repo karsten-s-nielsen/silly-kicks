@@ -22,6 +22,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys, ids_differ, ids_equal
+from silly_kicks.spadl.schema import is_time_unmeasured
 
 from ._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
 from ._gk_resolve import GoalMap
@@ -243,7 +244,8 @@ def _pre_shot_gk_position(
     )
     if "type_id" not in actions.columns:
         return out
-    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy()
+    # ADR-135 (spec r15 section 5.4): a shot whose time is not the kick has no pre-shot frame: NaN
+    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy() & ~is_time_unmeasured(actions)
     if not is_shot.any():
         return out
 
@@ -303,7 +305,8 @@ def _pre_shot_gk_angle(
     )
     if "type_id" not in actions.columns:
         return out
-    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy()
+    # ADR-135 (spec r15 section 5.4): a shot whose time is not the kick has no pre-shot frame: NaN
+    is_shot = actions["type_id"].isin(shot_type_ids).to_numpy() & ~is_time_unmeasured(actions)
     if not is_shot.any():
         return out
 

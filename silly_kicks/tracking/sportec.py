@@ -30,7 +30,13 @@ import pandas as pd
 from silly_kicks._flags import _flag
 
 from . import direction
-from .schema import SPORTEC_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
+from .schema import (
+    CATEGORY_DTYPES,
+    SPORTEC_TRACKING_FRAMES_COLUMNS,
+    TrackingConversionReport,
+    _frame_storage_dtype,
+    z_source_for,
+)
 
 if TYPE_CHECKING:
     from .preprocess import PreprocessConfig
@@ -153,16 +159,18 @@ def convert_to_frames(
     out["visibility"] = None
     out["source_provider"] = "sportec"
     out["is_goalkeeper_source"] = "native"
-    out["z_source"] = Z_PROVENANCE["sportec"]  # ADR-125: measured (dense optical 3D; IDSSE = this path)
+    out["z_source"] = z_source_for("sportec", out)  # ADR-125: measured (dense optical 3D; IDSSE = this path)
+    out["detection_confidence"] = pd.NA  # no per-object confidence
 
     final = pd.DataFrame({col: out[col] for col in SPORTEC_TRACKING_FRAMES_COLUMNS})
-    for col, dtype_str in SPORTEC_TRACKING_FRAMES_COLUMNS.items():
+    for col, declared in SPORTEC_TRACKING_FRAMES_COLUMNS.items():
+        dtype_str = _frame_storage_dtype(col, declared)  # the one storage dtype (owner ruling 17)
         if dtype_str == "bool":
             final[col] = final[col].astype("bool")
         elif dtype_str in {"int64", "float64", "float32"}:
             final[col] = pd.to_numeric(final[col], errors="coerce").astype(dtype_str)  # type: ignore[arg-type]
         elif dtype_str == "category":
-            final[col] = final[col].astype("category")
+            final[col] = final[col].astype(CATEGORY_DTYPES.get(col, "category"))
         elif dtype_str == "object":
             final[col] = final[col].astype(object)
 

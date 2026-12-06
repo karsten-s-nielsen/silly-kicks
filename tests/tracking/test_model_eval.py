@@ -1,5 +1,7 @@
 """PR-1: generic substitution core + registry (ADR-037). xS evaluator tests are added in Task 3."""
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -68,6 +70,40 @@ def test_substitution_deltas_target_mode_moves_gk_to_supplied_position():
     # for ALL rows (kills an always-True mutant; the True direction is pinned in the
     # off-pitch policy test below).
     assert not out["moved_off_pitch"].astype(bool).any()
+
+
+def _with_na_ball_id(frames: pd.DataFrame) -> pd.DataFrame:
+    """The frames as a tracking converter gives them: the ball row's ``player_id`` is ``pd.NA`` (ADR-058)."""
+    out = frames.copy()
+    out.loc[out["is_ball"].astype(bool), "player_id"] = pd.NA
+    return out
+
+
+def test_panel_mode_reads_frames_whose_ball_row_has_no_player_id():
+    """The actor masks compare ids through `id_compat` (ADR-019). A raw ``==`` on the id array raised
+    ``boolean value of NA is ambiguous`` on such frames (found by the pandas-floor run of a moved pipeline); the
+    ball is never an actor, so the rows equal those of the same frames with a ``None`` ball id."""
+    frames = probe_frames()
+    ref = me.substitution_deltas(planted_model("mixed"), frames, arm="xcross", mode="panel", seed=42)
+    out = me.substitution_deltas(planted_model("mixed"), _with_na_ball_id(frames), arm="xcross", mode="panel", seed=42)
+    assert len(ref) > 0
+    pd.testing.assert_frame_equal(out, ref)
+
+
+def test_targets_mode_reads_frames_whose_ball_row_has_no_player_id():
+    """The same rule on the targets path (the placebo and the attacker masks)."""
+    frames = probe_frames()
+    gk = frames[frames["is_goalkeeper"].astype(bool)]
+    targets = (
+        gk[["game_id", "period_id", "frame_id"]]
+        .drop_duplicates()
+        .assign(target_x=90.0, target_y=34.0, ghost_clamped=False, ghost_out_of_box=False)
+    )
+    kwargs: dict[str, Any] = dict(arm="xs", mode="targets", targets=targets, n_placebo_replicates=3, seed=42)
+    ref = me.substitution_deltas(planted_model("mixed"), frames, **kwargs)
+    out = me.substitution_deltas(planted_model("mixed"), _with_na_ball_id(frames), **kwargs)
+    assert set(ref["actor_role"]) >= {"gk", "nearest_def", "placebo_out"}
+    pd.testing.assert_frame_equal(out, ref)
 
 
 def test_substitution_deltas_carries_moved_off_pitch_and_scores_off_pitch_controls():

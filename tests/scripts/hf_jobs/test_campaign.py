@@ -56,7 +56,8 @@ def test_load_campaign_reads_the_driver_settings():
     c = C.load_campaign(CYCLE1)
     assert (c.name, c.concurrency_cap, c.attempts) == ("cycle1", 25, 3)
     assert c.launch_batch == 16  # HFU spec 17.5
-    assert (c.storage_limit_bytes, c.storage_headroom_bytes) == (100_000_000_000, 20_000_000_000)
+    # Refit 4.144.0: the karstenskyt namespace's private limit is 1 TB (was the silly-kicks org's 100 GB)
+    assert (c.storage_limit_bytes, c.storage_headroom_bytes) == (1_000_000_000_000, 20_000_000_000)
     assert len(c.sha256) == 64 and c.jobs
 
 
@@ -153,31 +154,71 @@ def _with_mode(tmp_path, mode: str | None) -> pathlib.Path:
     return p
 
 
-def test_the_campaign_mode_defaults_to_rematerialize_and_accepts_refit(tmp_path):
+def test_the_campaign_mode_defaults_to_rematerialize_and_accepts_each_mode(tmp_path):
     assert C.load_campaign(_with_mode(tmp_path, None)).mode == "rematerialize"
-    assert C.load_campaign(_with_mode(tmp_path, "refit")).mode == "refit"
+    for mode in C.MODES:
+        assert C.load_campaign(_with_mode(tmp_path, mode)).mode == mode
 
 
 def test_the_campaign_mode_refuses_any_other_value(tmp_path):
     with pytest.raises(ValueError, match="mode"):
-        C.load_campaign(_with_mode(tmp_path, "retrain"))
+        C.load_campaign(_with_mode(tmp_path, "rebuild"))
 
 
-def test_tf46_refit_holds_exactly_the_eight_refit_instances():
+def _with_job_mode(tmp_path, mode: str) -> pathlib.Path:
+    text = CYCLE1.read_text(encoding="utf-8")
+    text = text.replace('job = "pass_completion"\n', f'job = "pass_completion"\nmode = "{mode}"\n', 1)
+    p = tmp_path / "c.toml"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+@pytest.mark.parametrize("mode", C.MODES)
+def test_a_job_mode_overrides_the_campaign_mode(tmp_path, mode):
+    c = C.load_campaign(_with_job_mode(tmp_path, mode))
+    modes = {i.job: i.mode for i in C.instances(c, "0" * 40)}
+    assert modes["pass_completion"] == mode
+    assert modes["xsuccess"] == c.mode == "rematerialize"  # a job without its own mode takes the campaign's
+
+
+def test_a_job_mode_refuses_any_other_value(tmp_path):
+    with pytest.raises(ValueError, match="mode"):
+        C.load_campaign(_with_job_mode(tmp_path, "rebuild"))
+
+
+def test_tf46_refit_holds_the_release_refit_instances_and_their_modes():
+    """The 4.144.0 release refit: the 8 xShot/xCross arms and the match-outcome fit refit on their own acceptance
+    gates; the same-corpus models retrain under the standing certification; the census rematerializes."""
     c = C.load_campaign(REFIT)
-    got = {(i.job, i.tier, i.variant) for i in C.instances(c, "0" * 40)}
+    got = {(i.job, i.tier, i.variant): i.mode for i in C.instances(c, "0" * 40)}
     want = {
-        (job, tier, variant)
-        for job in ("xshot_occurrence", "xcross_attempt")
-        for tier in ("public", "sc_extended")
-        for variant in ("default", "position_only")
+        **{
+            (job, tier, variant): "refit"
+            for job in ("xshot_occurrence", "xcross_attempt")
+            for tier in ("public", "sc_extended")
+            for variant in ("default", "position_only")
+        },
+        ("match_outcome_dependence", "public", "default"): "refit",
+        ("xsuccess", "public", "default"): "retrain",
+        ("pass_completion", "public", "default"): "retrain",
+        ("win_probability", "public", "default"): "retrain",
+        ("receiver_model", "owner", "default"): "retrain",
+        **{
+            ("ghost_gk", "owner", v): "retrain"
+            for v in ("default", "position_only", "sweeper", "sweeper_position_only", "full")
+        },
+        **{("ghost_outfield", "owner", v): "retrain" for v in ("default", "position_only")},
+        ("build_territory_ranking_census", "public", "default"): "rematerialize",
     }
-    assert c.mode == "refit" and got == want and c.concurrency_cap == 8
+    assert got == want and len(got) == 21
+    assert c.mode == "refit" and c.bucket == "karstenskyt/hf-refit-scratch"
+    assert c.storage_limit_bytes == 10**12 and c.jobs[0].job == "xsuccess"
 
 
 CAMPAIGNS = sorted(pathlib.Path("scripts/hf_jobs/campaigns").glob("*.toml"))
 
 
+@pytest.mark.usefixtures("commit2_datasets_mount_by_name")  # tests/scripts/hf_jobs/conftest.py
 @pytest.mark.parametrize("path", CAMPAIGNS, ids=lambda p: p.stem)
 def test_a_selection_gives_each_jobs_instances_unchanged(path) -> None:
     c = C.load_campaign(path)
@@ -230,3 +271,21 @@ def test_cmd_preflight_of_a_selection_writes_its_own_report(monkeypatch) -> None
     report = C.cmd_preflight(C.select_jobs(C.load_campaign(CYCLE1), "ghost_gk"), SHA, api=_ListApi([]))
     assert report["jobs"] == ["ghost_gk"]
     assert list(uploaded) == [preflight.report_rel("cycle1", SHA, ("ghost_gk",))]
+
+
+# ---- one instance key per job: two jobs of one driver need their own variants ------------------------------------
+
+_XG_RESEARCH = pathlib.Path("scripts/hf_jobs/campaigns/xg_research.toml")
+
+
+def test_two_jobs_that_would_share_an_instance_key_are_refused(tmp_path):
+    """An instance is keyed by its run key (campaign, commit, job, tier, image, detection set) and its variant. Two
+    jobs of one driver with one variant would be one instance to the launcher: one plan would replace the other."""
+    text = _XG_RESEARCH.read_text(encoding="utf-8")
+    shared = text.replace('variants = ["skillcorner"]', 'variants = ["gradientsports"]')
+    assert shared != text  # the per-provider jobs carry their own variants
+    p = tmp_path / "c.toml"
+    p.write_text(shared, encoding="utf-8")
+    with pytest.raises(ValueError, match="share an instance key"):
+        C.load_campaign(p)
+    C.load_campaign(_XG_RESEARCH)  # the committed file: one instance key per job

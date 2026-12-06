@@ -62,6 +62,13 @@ def _match(game: int, team_ids: tuple[int, int], seed: int):
     return make_loaded("sportec", str(game), frames=frames, actions=actions)
 
 
+def _d2_read(frame: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """D2's read of a level (group E): the frame as one unit, its ``base`` member, the hypotheses' projections."""
+    from scripts import _coordination_projection as cp
+
+    return d2.hypothesis_tables(dict(d2.level_members(cp.unit_blobs({"u": cp.blob_unit(frame)})))["base"])
+
+
 @pytest.fixture(scope="module")
 def real_frame() -> pd.DataFrame:
     """Four matches (team 1 in all, teams 2 and 3 in two each) through the REAL match_tables, switch events in."""
@@ -82,7 +89,7 @@ def test_fixture_preconditions(real_frame):
     assert {"shot", "tackle"} <= set(windows["terminal_action"].dropna())
 
 
-@pytest.mark.parametrize("split", [d3.split_tables, d2.split_tables], ids=["D3", "D2"])
+@pytest.mark.parametrize("split", [d3.split_tables, _d2_read], ids=["D3", "D2"])
 def test_each_split_table_carries_only_its_own_columns(real_frame, split):
     # the outer union's foreign columns are gone: a table's slice has no column that is all-NaN there and absent from
     # its own schema -- in particular no pair slice carries windows' attacking_team_id or spectral's team_id.
@@ -92,7 +99,7 @@ def test_each_split_table_carries_only_its_own_columns(real_frame, split):
     assert "attacking_team_id" in tables["windows"].columns
 
 
-@pytest.mark.parametrize("split", [d3.split_tables, d2.split_tables], ids=["D3", "D2"])
+@pytest.mark.parametrize("split", [d3.split_tables, _d2_read], ids=["D3", "D2"])
 def test_hypotheses_run_on_real_match_tables(real_frame, split):
     results = evaluate_hypotheses(split(real_frame), seed=CoordinationParams().surrogate_seed)
     assert set(results) == {"H1", "H2", "H3", "H4", "H5", "H6", "H7"}

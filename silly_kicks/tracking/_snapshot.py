@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .schema import SPEED_SOURCE_UNAVAILABLE, TRACKING_FRAMES_COLUMNS
+from .schema import CATEGORY_DTYPES, SPEED_SOURCE_UNAVAILABLE, TRACKING_FRAMES_COLUMNS, _frame_storage_dtype
 
 #: BOTH teams are labelled with this ONE value on purpose: a snapshot shares its event's SPADL
 #: action-LTR frame, so it is already action-LTR and the geometry layer must NEVER re-project it
@@ -177,6 +177,7 @@ def snapshot_to_tracking_frames(
     # --- combine, enforce column order, and enforce the declared DTYPES ---
     frames = pd.concat([player_frames, ball_frames], ignore_index=True)
     frames["z_source"] = "absent"  # ADR-125: SB360 snapshots carry no continuous ball z -> is_aerial NaN
+    frames["detection_confidence"] = pd.NA  # a snapshot has no per-object confidence
     frames = frames[list(TRACKING_FRAMES_COLUMNS.keys())]
     frames = _cast_to_declared_schema(frames)
 
@@ -233,7 +234,8 @@ def _cast_to_declared_schema(frames: pd.DataFrame) -> pd.DataFrame:
     dtype on pandas 3, so ``== object`` misses it and casts ``"m1"`` to the ``int64`` base (ADR-057
     cross-major trap: assert the behaviour, never the dtype literal).
     """
-    for col, declared in TRACKING_FRAMES_COLUMNS.items():
+    for col, schema_dtype in TRACKING_FRAMES_COLUMNS.items():
+        declared = _frame_storage_dtype(col, schema_dtype)  # the one storage dtype (owner ruling 17)
         if declared == "category" and col in _ID_COLUMNS:
             # F1b (ADR-106): team_id is `category` over the CALLER's domain. A numeric id is cast to
             # Int64 FIRST -- else the ball row's NA upcast it to float64 and the category would hold
@@ -245,6 +247,9 @@ def _cast_to_declared_schema(frames: pd.DataFrame) -> pd.DataFrame:
             continue
         if col in _ID_COLUMNS and not pd.api.types.is_numeric_dtype(frames[col].dtype):
             continue  # genuine string ids (object on pandas 2, str/string[pyarrow] on pandas 3) -- keep
+        if col in CATEGORY_DTYPES:  # a fixed-category column: its declared categories, always
+            frames[col] = frames[col].astype(CATEGORY_DTYPES[col])
+            continue
         if str(frames[col].dtype) != declared:
             # Routed through `pandas_dtype` because the schema stores dtypes as `str` and
             # pandas-stubs types `astype`'s parameter as a literal union, not `str`.
@@ -254,7 +259,12 @@ def _cast_to_declared_schema(frames: pd.DataFrame) -> pd.DataFrame:
 
 def _empty_frames() -> pd.DataFrame:
     """Return an empty DataFrame with TRACKING_FRAMES_COLUMNS schema."""
-    return pd.DataFrame({col: pd.Series([], dtype=dtype) for col, dtype in TRACKING_FRAMES_COLUMNS.items()})
+    return pd.DataFrame(
+        {
+            col: pd.Series([], dtype=CATEGORY_DTYPES.get(col, _frame_storage_dtype(col, dtype)))
+            for col, dtype in TRACKING_FRAMES_COLUMNS.items()
+        }
+    )
 
 
 def _empty_links() -> pd.DataFrame:

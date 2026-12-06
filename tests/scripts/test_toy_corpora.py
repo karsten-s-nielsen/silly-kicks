@@ -98,3 +98,55 @@ def test_every_toy_writes_the_locked_id_kinds_and_mixes_them_where_the_campaign_
         assert kind == PROVIDER_ID_KIND[provider], (module, provider, kind)  # what the builder really wrote
     if len(set(locked.values())) > 1:  # the campaign's data mixes id kinds: the toy must, too
         assert set(written.values()) >= set(locked.values()), (module, written, locked)
+
+
+def test_the_coordination_toy_writes_each_providers_id_kind_and_mixes_them(tmp_path):
+    """The TF-58 corpus holds integer ids (Gradient Sports) beside string ids, so the coordination toy must: on a toy
+    of ONE id kind the corpus combine lost no id, and the loss showed only on the full corpus (owner ruling 40). The
+    campaign's dataset has no lock record yet, so the expected kinds are `PROVIDER_ID_KIND`'s alone."""
+    from scripts._toy_corpora import PROVIDER_ID_KIND, _coordination_toy
+    from scripts.hf_jobs import datasets as D
+
+    root = _coordination_toy(tmp_path / "data") / "toycoord"
+    written = D.measure_id_kinds("toycoord", _toy_rec(root), repo="toy", revision="local", fs=_LocalFs(root))
+    assert written == {p: PROVIDER_ID_KIND[p] for p in ("gradientsports", "idsse", "skillcorner")}
+    assert set(written.values()) == {"int", "str"}
+
+
+#: The toy datasets of RAW provider files: no staged id column to measure (the raw readers type the ids).
+_RAW_TOYS = {"toyg1raw", "toys1raw", "toygsraw", "toygdraw"}
+
+
+@pytest.mark.slow  # every toy builder runs once (ADR-023: expensive and invariant; the slow job runs it)
+def test_every_toy_builder_writes_each_providers_id_kind(tmp_path):
+    """Owner ruling 64: EVERY toy builder's staged units carry the id types their provider stages
+    (`PROVIDER_ID_KIND`), one kind per provider. The gate above reads the modules of one campaign file; the
+    coordination toy was outside it, wrote one id type for every provider, and hid an id loss that showed only on the
+    full corpus (owner ruling 40). A survey then found four more toys outside it that broke the rule."""
+    import re
+
+    from scripts._toy_corpora import PROVIDER_ID_KIND, TOY_BUILDERS
+    from scripts.hf_jobs import datasets as D
+
+    wrong: dict[tuple[str, str], object] = {}
+    raw: set[str] = set()
+    measured = 0
+    for key in sorted(TOY_BUILDERS):
+        data = TOY_BUILDERS[key](tmp_path / re.sub(r"[^A-Za-z0-9_]", "_", key))
+        if not data.is_dir():  # a builder whose toy is its session's environment, not a folder
+            continue
+        for root in sorted(q for q in data.iterdir() if q.is_dir() and not q.name.startswith((".", "_"))):
+            try:
+                written = D.measure_id_kinds(root.name, _toy_rec(root), repo="toy", revision="local", fs=_LocalFs(root))
+            except ValueError as exc:  # a provider whose id columns are not of ONE kind
+                if str(exc).endswith(": []"):
+                    raw.add(root.name)  # no id column in any footer
+                else:
+                    wrong[(key, root.name)] = str(exc)
+                continue
+            measured += bool(written)
+            if bad := {q: k for q, k in written.items() if k != PROVIDER_ID_KIND[q]}:
+                wrong[(key, root.name)] = bad
+    assert wrong == {}
+    assert raw == _RAW_TOYS  # exact: a new raw toy is named here, and none of these gains id columns unseen
+    assert measured >= 40  # the gate measured the staged toys (46 datasets when ruling 64 landed), not nothing

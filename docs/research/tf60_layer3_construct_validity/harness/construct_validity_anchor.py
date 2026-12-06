@@ -17,12 +17,17 @@ Keeper arm:
   vs the rest; criterion: named set BELOW corpus median (more deterrent), one-sided p < 0.05.
   Plus an ADR-060 exceeds_noise_floor-style paired-difference SE report.
 
+An ADR-128 pipeline (refit 4.144.0, the HF move). It reads no dataset: its input is ONE
+build_tf60_layer3_arm_values run, declared as two campaign inputs, that run's
+``layer3_arm_values.parquet`` and ``layer3_arm_values_manifest.json``. The LOCKED named keepers
+come from the committed pin beside this file (``named_keepers.json``: keeper key -> name).
+
 Usage:
-  python construct_validity_anchor.py --arm-values <dir> [--keeper-names-json <map>]
+  python -m docs.research.tf60_layer3_construct_validity.harness.construct_validity_anchor --run-all --out <dir>
 """
 from __future__ import annotations
 
-import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -30,6 +35,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy import stats
+
+from scripts._stages import FileSet, Pipeline, Stage, main
 
 ARM_COLS = ("game_id", "period_id", "team_id", "action_id", "keeper_key",
             "rd_num_superiority", "rd_compactness_x",
@@ -40,12 +47,16 @@ ARM_COLS = ("game_id", "period_id", "team_id", "action_id", "keeper_key",
 NAMED_KEEPERS = ("Alisson", "Neuer")  # LOCKED 2026-09-06; identical to TF-19 NAMED_KEEPER_PRIOR
 
 
-def load_arm_values(arm_dir: Path) -> pd.DataFrame:
-    shards = [p for p in arm_dir.rglob("*.parquet") if "manifest" not in p.name]
-    if not shards:
-        raise SystemExit(f"no shards under {arm_dir}")
-    df = pd.concat([pd.read_parquet(p) for p in shards], ignore_index=True)
-    return df
+#: The committed pin of the LOCKED named set: ``{keeper key: name}`` (Alisson and Neuer, their Gradient Sports ids).
+_PIN = Path(__file__).resolve().parent / "named_keepers.json"
+
+#: The two files of the arm-values run that the job declares.
+_UPSTREAM = ("layer3_arm_values.parquet", "layer3_arm_values_manifest.json")
+
+
+def named_keepers() -> dict[str, str]:
+    """The pinned keeper-name map (the ``--keeper-names-json`` map before the move)."""
+    return json.loads(_PIN.read_text(encoding="utf-8"))
 
 
 def spearman_one_sided(x: pd.Series, y: pd.Series, *, direction: str = "less") -> dict:
@@ -109,16 +120,8 @@ def keeper_mwu(t: pd.DataFrame, *, names_supplied: bool) -> dict:
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--arm-values", required=True, type=Path)
-    ap.add_argument("--keeper-names-json", type=Path, default=None)
-    ap.add_argument("--out", type=Path, default=None)
-    args = ap.parse_args()
-
-    df = load_arm_values(args.arm_values)
-    names = json.loads(args.keeper_names_json.read_text()) if args.keeper_names_json else None
-
+def anchor_result(df: pd.DataFrame, names: dict | None) -> dict:
+    """The pre-registered anchor on the arm-values table ``df`` (``names``: keeper key -> name)."""
     result = {"n_rows": int(len(df)), "n_matches": int(df["game_id"].nunique()),
               "n_keepers": int(df["keeper_key"].nunique())}
     result["outfield"] = {
@@ -130,11 +133,53 @@ def main() -> None:
     t = per_keeper_table(df, names)
     result["keeper"] = keeper_mwu(t, names_supplied=names is not None)
     result["keeper_table_top"] = t.sort_values("median").head(15).to_dict("records")
+    return result
 
-    print(json.dumps(result, indent=2, default=str))
-    if args.out:
-        args.out.write_text(json.dumps(result, indent=2, default=str))
+
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) --------------------------------------------------------
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._driver_sources import declared_run_files
+
+    files = declared_run_files(_UPSTREAM, producer="build_tf60_layer3_arm_values")
+    upstream = json.loads(files[_UPSTREAM[1]].read_text(encoding="utf-8"))
+    result = {
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        # the arm-values run this result derives from (the keys of the committed findings; the run's partition
+        # count stands where the count of per-worker manifests stood)
+        "provenance": {
+            "arm_values_run_commit": upstream.get("run_commit"),
+            "arm_values_run_tree_dirty": upstream.get("run_tree_dirty"),
+            "arm_values_n_manifests": upstream.get("n_partitions"),
+        },
+        **anchor_result(pd.read_parquet(files[_UPSTREAM[0]]), named_keepers()),
+    }
+    return FileSet({"construct_findings.json": json.dumps(result, indent=2, default=str).encode("utf-8")})
+
+
+def _declare(params) -> dict:
+    """What the result depends on beyond the declared arm-values run (which joins every token): the pinned names."""
+    return {"named_keepers_sha256": hashlib.sha256(_PIN.read_bytes().replace(b"\r\n", b"\n")).hexdigest()}
+
+
+PIPELINE = Pipeline(
+    name="tf60_construct_validity_anchor",
+    module="docs.research.tf60_layer3_construct_validity.harness.construct_validity_anchor",
+    params=(),
+    stages=(
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            declare=_declare,
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

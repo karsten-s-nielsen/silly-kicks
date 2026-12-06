@@ -11,7 +11,16 @@ import pytest
 
 from silly_kicks.tracking._artifact_integrity import forecast_skill, provider_skill, skill_gates
 
-_FIELDS = {"n_matches", "n_oof_rows", "n_positive", "row_share", "brier_skill", "log_loss_skill", "pr_auc_lift"}
+_FIELDS = {
+    "n_matches",
+    "n_oof_rows",
+    "n_positive",
+    "row_share",
+    "brier_skill",
+    "log_loss_skill",
+    "pr_auc_lift",
+    "bootstrap",  # the reported match-cluster bound (ADR-132 item 5)
+}
 
 
 def _corpus(seed: int = 0):

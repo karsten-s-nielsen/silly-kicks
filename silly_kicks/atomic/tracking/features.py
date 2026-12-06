@@ -566,6 +566,10 @@ def _restore_reception_touches(actions: pd.DataFrame, adapted: pd.DataFrame) -> 
 def add_off_ball_run_values(actions, frames, xt, *, links=None, pitch_control_cache=None, params=None):
     """Atomic-SPADL mirror of TF-35 run valuation: the five wide columns (ADR-042).
 
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
+
     Reuses the packing mirror's adapter (:func:`_packing_atomic_adapter`) to synthesize
     ``end`` from ``x+dx``/``y+dy`` and a type-aware ``result_id`` -- pass/cross succeed
     iff the NEXT atom is a ``receival`` or a same-team keeper reception -- because TF-35's
@@ -1072,6 +1076,10 @@ def add_actor_pre_window(
     pre_seconds: float = 0.5,
 ) -> pd.DataFrame:
     """Atomic-SPADL aggregator for TF-3 features.
+
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
 
     Examples
     --------

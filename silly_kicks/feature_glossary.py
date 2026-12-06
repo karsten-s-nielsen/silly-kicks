@@ -207,6 +207,7 @@ _M_TEAM_BUILDUP = "silly_kicks.team_metrics._buildup"  # TF-52 build-up / post-r
 _M_TEAM_COMPUTE = "silly_kicks.team_metrics._compute"  # TF-52 within-Ns post-recovery companions
 _M_MATCH_OUTCOME = "silly_kicks.match_outcome._compute"  # TF-53 match-outcome win/draw/loss + xPoints
 _M_WIN_PROB = "silly_kicks.win_probability._compute"  # TF-63 in-game win probability + goal leverage
+_M_XG = "silly_kicks.xg._compute"  # the library xG (geometric and shot-context variants)
 _M_POSITIONING = "silly_kicks.positioning._compute"  # TF-56 prescriptive positioning gap (reachable optimum)
 # TF-54b territorial_defense was DEMOTED to experimental (ADR-090 construct-validity: instrument_void),
 # so its three columns carry no glossary entry -- the code is retained privately for the redesign
@@ -1188,7 +1189,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     FeatureColumn(
         name="first_contact_aerial_source",
         definition="Ball-z provenance at the first contact (ADR-125): measured / estimated / absent -- "
-        "is_aerial is trustworthy only where 'measured'.",
+        "is_aerial is trustworthy only where 'measured', and only a measured ball above 2.6 m rules a touch out "
+        "(the overhead rule).",
         unit="dimensionless",
         emitting_module=_M_BALL_CONTACT,
     ),
@@ -1723,11 +1725,31 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         attribution=_A_XSHOT,
     ),
     FeatureColumn(
+        name="xshot_occurrence_n_masked_positions",
+        definition=(
+            "How many positions (players and ball) of the scored frame were masked as undetected before the xS "
+            "features read them (refit 4.144.0): 0 = the mask ran and masked none; <NA> = the model's "
+            "recipe reads the frame's provider as fully observed. An output, never a model or VAEP feature."
+        ),
+        unit="count",
+        emitting_module=_M_XSHOT,
+    ),
+    FeatureColumn(
         name="xcross_attempt",
         definition="Modelled probability that the in-possession team attempts a cross within ~1 s of the frame.",
         unit="probability",
         emitting_module=_M_XCROSS,
         attribution=_A_XCROSS,
+    ),
+    FeatureColumn(
+        name="xcross_attempt_n_masked_positions",
+        definition=(
+            "How many positions (players and ball) of the scored frame were masked as undetected before the xCross "
+            "features read them (refit 4.144.0): 0 = the mask ran and masked none; <NA> = the model's "
+            "recipe reads the frame's provider as fully observed. An output, never a model or VAEP feature."
+        ),
+        unit="count",
+        emitting_module=_M_XCROSS,
     ),
     # Velocity-keyed variant provenance (closed set {default, position_only, custom}). Distinct from a
     # value: which model auto-select served, so a NaN->value change on SB360 is auditable per action.
@@ -2701,13 +2723,49 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Goal leverage at the action's pre-action game state: dP(win | goal) = P(win | score+1) - "
             "P(win | score), the swing in the acting team's win probability from scoring one more goal. "
-            "High for a late equalizer, ≈ 0 in a decided (garbage-time) state. Weights VAEP_adjusted into "
+            "High for a late go-ahead goal; low for a late equalizer by a trailing team; ≈ 0 in a decided "
+            "(garbage-time) state; 0 on a shoot-out row (period 5). Weights VAEP_adjusted into "
             "xImpact (VAEP.rate_ximpact)."
         ),
         unit="probability",
         emitting_module=_M_WIN_PROB,
         attribution=_A_WIN_PROB,
         higher_is_better=True,
+    ),
+    # --- the library xG (silly_kicks.xg._compute) ---
+    FeatureColumn(
+        name="xg",
+        definition=(
+            "Expected goals of a shot: the probability that it is a goal, from a model your own run fitted "
+            "(geometric: the shot location, header, free kick; shot-context: those plus the keeper, the open goal, "
+            "the defenders in the cone and the nearest defender). A penalty takes the fit data's penalty rate. NaN "
+            "on a row that is not a shot, and on a shot the chosen variant cannot score."
+        ),
+        unit="xG",
+        emitting_module=_M_XG,
+        attribution=None,
+        higher_is_better=True,
+    ),
+    FeatureColumn(
+        name="xg_source",
+        definition="Provenance of xg: geometric / shot_context (the variant that scored it) / penalty_rate.",
+        unit="dimensionless",
+        emitting_module=_M_XG,
+        attribution=None,
+    ),
+    FeatureColumn(
+        name="xg_n_masked_positions",
+        definition=(
+            "Under the shot-context variant, how many player positions the detection rule masked in the frame the "
+            "shot reads (an undetected player reads as absent), a shot left without a scene included; 0 for a "
+            "provider read as fully observed and for a freeze frame; <NA> where no frame was read and under the "
+            "geometric variant. With scenes passed in (scenes=, the freeze-frame path) the count comes from the "
+            "scene rows, and a shot without a scene row is <NA>. Unlike xshot_occurrence_n_masked_positions, a "
+            "fully observed provider gives 0 here, not <NA>."
+        ),
+        unit="count",
+        emitting_module=_M_XG,
+        attribution=None,
     ),
     # --- TF-56 prescriptive positioning gap (silly_kicks.positioning._compute) ---
     FeatureColumn(

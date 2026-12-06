@@ -1,23 +1,21 @@
 """Reproduce the TF-45 SGM sigma choice (frozen default 15.0) on real WC2022 GS data.
 
-Owner-gated (needs PINING_FOR_THE_DATA_TOKEN). Emits the sigma-sweep table used to
-justify sigma=15 and the e2e SGM-conditioning ceiling (max|SGM|<=200, p99<=20).
+Emits the sigma-sweep table used to justify sigma=15 and the e2e SGM-conditioning ceiling
+(max|SGM|<=200, p99<=20).
 
-Usage: python scripts/tune_structural_pass_sigma.py [n_matches] [--shard-dir DIR]
-
-The per-match sweep is resumable on the shared `scripts/_driver` seam: one parquet shard per
-match, so a crash part-way through an owner-tier GS corpus resumes instead of restarting.
+An ADR-128 pipeline (refit 4.144.0, the HF move) over the staged tracking corpus: one unit per
+Gradient Sports match (its per-pass sweep), then the table (``tune_structural_pass_sigma.out``,
+the lines the pining main printed). Usage, on HF or locally:
+  python -m scripts.tune_structural_pass_sigma --dataset tracking_corpus [--n-matches 3] \
+      --run-all --out <DIR>
 """
 
 from __future__ import annotations
 
-import argparse
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
-from scripts._loader_pining import pining_source, resolve_cache_dir
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.tracking._structural_pass import _structural_pass_core
 from silly_kicks.tracking.utils import link_actions_to_frames
 
@@ -66,60 +64,73 @@ def _match_records(item) -> pd.DataFrame | None:
     return pd.DataFrame(records) if records else None
 
 
-def report(df: pd.DataFrame) -> None:
-    """Print the sweep table. Pure of I/O beyond stdout, so it is callable on any assembled frame."""
+def report(df: pd.DataFrame) -> list[str]:
+    """The sweep table's lines. Pure, so it is callable on any assembled frame."""
     from sklearn.metrics import roc_auc_score
 
     label = df["enters_third"].to_numpy(bool)
-    print(f"passes={len(df)} base_rate_enters_third={label.mean():.3f}")
-    print(f"{'sigma':>6} {'sgmAUC':>7} {'p99abs':>9} {'maxabs':>9}")
+    lines = [f"passes={len(df)} base_rate_enters_third={label.mean():.3f}"]
+    lines.append(f"{'sigma':>6} {'sgmAUC':>7} {'p99abs':>9} {'maxabs':>9}")
     for sig in SIGMAS:
         s = df[f"sgm_{sig}"].to_numpy(float)
         m = np.isfinite(s)
         auc = roc_auc_score(label[m], s[m]) if label[m].any() and not label[m].all() else float("nan")
-        print(f"{sig:>6.1f} {auc:>7.4f} {np.percentile(np.abs(s[m]), 99):>9.3f} {np.abs(s[m]).max():>9.1f}")
+        lines.append(f"{sig:>6.1f} {auc:>7.4f} {np.percentile(np.abs(s[m]), 99):>9.3f} {np.abs(s[m]).max():>9.1f}")
+    return lines
 
 
-def main(n_matches: int = 3, shard_dir: str | None = None) -> None:
-    from scripts._driver import for_each, read_shards
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
 
-    # STREAMED, not inverted onto `select_match_ids`: the per-item cost here is the linking plus a
-    # seven-sigma sweep over every completed pass in the match, so the shard check already skips
-    # the expensive half. See `derive_opengoal_range` for the same judgement and its reasoning.
-    cache_dir = resolve_cache_dir(None)
-    refs, load = pining_source(["gradientsports"], max_per_provider=n_matches, cache_dir=cache_dir)
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_match_records,
-        shard_root=Path(shard_dir or "tune_structural_pass_sigma_shards") / "shards",
-        # What determines a shard's CONTENT: the sigma grid swept, the final-third boundary that
-        # labels each pass, and the kernel that scores it. `--n-matches` only chooses how many
-        # matches are walked, and the key already separates one match's shard from another's.
-        token_inputs={
-            "sigmas": list(SIGMAS),
-            "final_third_x": FINAL_THIRD_X,
-            "kernel": "_structural_pass_core",
-        },
-        tag="sigma_sweep",
-        label="match",
-    )
-    if res.failures:
-        raise RuntimeError(f"{len(res.failures)} match(es) failed: {res.failures}. Re-run to retry only them.")
+    return staged_source(
+        ctx.data_root, ctx.params["dataset"], providers=["gradientsports"], max_per_provider=ctx.params["n_matches"]
+    )[0]
 
-    # Combined from THIS PASS'S keys, not `_driver.reconcile`: that helper's whole-generation read
-    # requires a partition surface (see its docstring), and this driver has none -- so it would
-    # otherwise fold in matches from a wider earlier run over the same --shard-dir.
-    frames = [f for f in read_shards(res) if len(f)]
-    if not frames:
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def _report(key, ctx) -> FileSet:
+    df = ctx.upstream("matches")
+    if not len(df):
         raise ValueError("no scoreable passes in the corpus -- refusing to print a sweep over nothing")
-    report(pd.concat(frames, ignore_index=True))
+    lines = report(df)
+    return FileSet({"tune_structural_pass_sigma.out": ("\n".join(lines) + "\n").encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="tune_structural_pass_sigma",
+    module="scripts.tune_structural_pass_sigma",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("n_matches", int, 3, help="the first N Gradient Sports matches (stem order)"),
+    ),
+    stages=(
+        ItemStage(
+            name="matches",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=lambda item, ctx: _match_records(item),
+            reduce=_reduce,
+            params=("n_matches",),
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report", units=lambda ctx: ["only"], work=_report, needs=("matches",), reduce=lambda r, ctx: r["only"]
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="TF-45 SGM sigma sweep over real WC2022 GS matches")
-    ap.add_argument("n_matches", nargs="?", type=int, default=3)
-    ap.add_argument("--shard-dir", default=None, help="dir for the resumable per-match shards")
-    _args = ap.parse_args()
-    main(_args.n_matches, _args.shard_dir)
+    raise SystemExit(main(PIPELINE))

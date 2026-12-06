@@ -39,6 +39,8 @@ def _jersey_frames() -> pd.DataFrame:
         z=0.0,
         speed_native=1.0,
         ball_state="alive",
+        visibility_native="VISIBLE",  # the raw GS flags (4.144.0)
+        confidence_native="HIGH",
     )
     rows = [
         {**base, "team_side": "home", "jersey_number": "8", "is_ball": False, "x_centered": 0.0, "y_centered": 0.0},
@@ -212,6 +214,8 @@ class TestSyntheticEndToEndJoin:
                 z=0.0,
                 speed_native=0.0,
                 ball_state="alive",
+                visibility_native="VISIBLE",  # the raw GS flags (4.144.0)
+                confidence_native="HIGH",
             )
             rows += [
                 {

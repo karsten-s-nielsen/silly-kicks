@@ -121,6 +121,8 @@ def test_test_jobs_are_deliberately_NOT_pinned() -> None:
     """
     wf = yaml.safe_load(_CI.read_text(encoding="utf-8"))
     for name, job in wf["jobs"].items():
+        # the `test` matrix keeps the free resolution (its floor leg pins the declared floor), so ADR-057's span is
+        # untouched.
         if name == "lint":
             continue
         for step in job.get("steps", []):

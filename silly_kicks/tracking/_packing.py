@@ -25,6 +25,7 @@ import pandas as pd
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match, same_id
+from silly_kicks.spadl.schema import is_order_only, is_time_unmeasured
 
 from ._defensive_line import select_back_line_players
 from ._gk_resolve import GoalEndUnresolvedError, GoalMap
@@ -392,6 +393,9 @@ def secured_reception(
     rp_arr = rp.to_numpy(dtype="object")
     poss_na = pd.isna(poss)  # NA possession never decides (execution-review D6, ADR-027 class)
     window = params.secured_window_seconds
+    # a reception at an "order_only" time (spec r15 section 4.13), or at a shot row with an unmeasured time (section
+    # 5.4), opens no secured window (ADR-135)
+    order_only = is_order_only(a) | (np.isin(typ, list(_SHOT_TYPES)) & is_time_unmeasured(a))
 
     labels = np.full(len(a), np.nan, dtype=float)  # 1.0 / 0.0 / NaN tri-state
     group_keys = [k for k in ("game_id", "period_id") if k in a.columns]
@@ -420,6 +424,8 @@ def secured_reception(
             if not np.isfinite(lx_arr[gi]) or pd.isna(rp_arr[gi]) or pd.isna(team[gi]):
                 continue
             r_pos = int(rp_arr[gi])
+            if order_only[r_pos]:
+                continue  # <NA>: the secured window would open at an "order_only" time
             lr_opt = rank.get(r_pos)
             if lr_opt is None:
                 continue  # defensive: reception outside this group (helper never emits this)

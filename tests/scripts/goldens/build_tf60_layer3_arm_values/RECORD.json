@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--providers",
+    "idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.build_tf60_layer3_arm_values",
+  "entry_point_sha256": "142471bb90014333cb7cf7f669572dc7ded093f9575d957e5e562f76cf1cccb2",
+  "files": {
+    "layer3_arm_values.parquet": "3fd8e9ddccaaaf0135627b4f2bb393047a5027367a092242b1e029284307941f",
+    "layer3_arm_values_manifest.json": "0e20afd7c033eca11ddbab7df98072a6088dfb888652cd13f7b137bd270c383d"
+  },
+  "fixture": "build_tf60_layer3_arm_values",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

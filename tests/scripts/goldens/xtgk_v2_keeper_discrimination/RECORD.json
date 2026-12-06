@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--provider",
+    "gradientsports",
+    "--cohort-cache",
+    "{data}/cache/cohort.parquet"
+  ],
+  "entry_point": "scripts.xtgk_v2_keeper_discrimination",
+  "entry_point_sha256": "feb6dc13e23245947156ae05b8d4574eb415935a1ac361f458eb085bb4f4aa84",
+  "files": {
+    "keeper_discrimination.md": "69e324c4a2a539d8b72961314eb93dd9af3cc998c6b6d753c4bf7e6c7cf13975",
+    "stdout.txt": "e5a75b1b840da573ded40207c6f0b688ee9a27a2f32e95071cf2bf63279a2783"
+  },
+  "fixture": "xtgk_v2_keeper_discrimination",
+  "golden_names": {},
+  "made_from_tree": "2ab4d474e32dc9babc071678a3ab01d8a1d47bd2",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

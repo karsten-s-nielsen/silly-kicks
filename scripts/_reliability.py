@@ -56,7 +56,10 @@ def split_half_reliability(samples: pd.DataFrame, kpi: str, *, team_col="team_id
     pair = means.dropna(subset=[0, 1])
     if len(pair) < _MIN_TEAMS or pair[0].std() == 0 or pair[1].std() == 0:
         return {"r": float("nan"), "n_teams": len(pair)}
-    r = float(np.corrcoef(pair[0].to_numpy(), pair[1].to_numpy())[0, 1])
+    # float64 explicitly: the mean of a nullable count KPI is Float64, which pandas 2.1 (the floor) gives as an object
+    # array that np.corrcoef cannot average
+    halves = [pair[h].to_numpy(dtype=np.float64, na_value=np.nan) for h in (0, 1)]
+    r = float(np.corrcoef(halves[0], halves[1])[0, 1])
     return {"r": r, "n_teams": len(pair)}
 
 

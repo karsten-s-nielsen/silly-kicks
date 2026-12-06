@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 
 import numpy as np
 import pandas as pd
@@ -17,7 +16,7 @@ from scripts.validate_match_outcome_calibration import (
     three_way_brier,
 )
 from silly_kicks.match_outcome import apply_dependence, goal_count_pmf
-from tests.scripts.test_match_outcome_train import _fake_corpus, _patch_open_corpus
+from tests.scripts.test_match_outcome_train import _fake_corpus
 from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 
 
@@ -110,24 +109,86 @@ def test_reduce_calibration_per_config():
     assert set(summary.columns) >= {"brier", "calibration_slope", "mean_xpoints", "mean_points", "xpoints_bias"}
 
 
-@pytest.mark.slow
-def test_calibration_main_writes_metrics(tmp_path, monkeypatch):
-    """Does-it-run smoke for main() end-to-end on a synthetic corpus (no network; --allow-dirty)."""
+def test_the_pipeline_writes_the_metrics_and_the_table(tmp_path, monkeypatch):
+    """The ADR-128 pipeline (refit 4.144.0, the HF move) end to end on the toy open data, served by the toy server."""
+    pytest.importorskip("statsbombpy")  # the open-data pin needs it (the test extras on CI; absent from some venvs)
     from scripts import validate_match_outcome_calibration as cal
+    from scripts._toy_corpora import toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
+    from tests.scripts._stage_harness import export, run_in_process
 
-    _patch_open_corpus(monkeypatch, _fake_corpus())
-    out = tmp_path / "cal"
-    monkeypatch.setattr(
-        sys, "argv", ["validate_match_outcome_calibration.py", "--out", str(out), "--folds", "2", "--allow-dirty"]
-    )
-    cal.main()
-
+    with preserved_open_data_paths(), toy_session(cal.PIPELINE.module, tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        ctx = run_in_process(cal.PIPELINE, ["--folds", "2"], store=tmp_path / "store", data_root=data)
+        out = export(ctx, tmp_path / "out")
+    assert sorted(f.name for f in out.iterdir()) == ["metrics.json", "per_config_calibration.parquet"]
     metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
-    assert metrics["n_matches"] == 6
-    configs = {r["config"] for r in metrics["per_config"]}
-    assert configs == {"independent", "collapse", "dixon_coles", "both"}
+    assert metrics["n_matches"] >= 3
+    assert {r["config"] for r in metrics["per_config"]} == {"independent", "collapse", "dixon_coles", "both"}
+    assert all(r["n"] == 2 * metrics["n_matches"] for r in metrics["per_config"])  # two teams per match
     assert metrics["input_contract"]["driver"] == "validate_match_outcome_calibration"
     assert "run_commit" in metrics and len(metrics["cv_rho_by_fold"]) == 2
+    assert metrics["n_attempted"] == metrics["n_matches"] and metrics["n_failed"] == 0
+
+
+def _run_calibration(tmp_path, monkeypatch) -> dict:
+    pytest.importorskip("statsbombpy")
+    from scripts import validate_match_outcome_calibration as cal
+    from scripts._toy_corpora import toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
+    from tests.scripts._stage_harness import export, run_in_process
+
+    with preserved_open_data_paths(), toy_session(cal.PIPELINE.module, tmp_path / "data") as (data, env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        ctx = run_in_process(cal.PIPELINE, ["--folds", "2"], store=tmp_path / "store", data_root=data)
+        out = export(ctx, tmp_path / "out")
+    return json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+
+
+def test_a_match_whose_prepass_fails_leaves_the_corpus_and_the_rest_are_scored(tmp_path, monkeypatch):
+    """As the legacy prepass `for_each` did: the failed match is recorded and left out; the study runs on the rest."""
+    from scripts import validate_match_outcome_calibration as cal
+
+    full = _run_calibration(tmp_path / "a", monkeypatch)["n_matches"]
+    real = cal.extract_stats_slice
+
+    def flaky(match_id, actions, **kwargs):
+        if str(match_id) == "7298":
+            raise ValueError("planted failure")
+        return real(match_id, actions, **kwargs)
+
+    monkeypatch.setattr(cal, "extract_stats_slice", flaky)
+    metrics = _run_calibration(tmp_path / "b", monkeypatch)
+    assert metrics["n_matches"] == full - 1 and metrics["n_failed"] == 0
+
+
+def test_a_match_that_fails_to_score_is_counted_and_the_rest_are_scored(tmp_path, monkeypatch):
+    """As the legacy scoring `for_each` did: ``n_failed`` counts it, ``n_attempted`` is every two-team match."""
+    from scripts import validate_match_outcome_calibration as cal
+
+    real = cal._build_rows
+
+    def flaky(mid, **kwargs):
+        if str(mid) == "7298":
+            raise ValueError("planted failure")
+        return real(mid, **kwargs)
+
+    monkeypatch.setattr(cal, "_build_rows", flaky)
+    metrics = _run_calibration(tmp_path, monkeypatch)
+    assert (metrics["n_attempted"], metrics["n_failed"]) == (metrics["n_matches"], 1)
+    assert all(r["n"] == 2 * (metrics["n_matches"] - 1) for r in metrics["per_config"])
+
+
+def test_a_match_without_two_teams_leaves_the_cv_corpus(tmp_path):
+    """A one-team match gives an empty stats row: it is dropped from the corpus, as before the move."""
+    from scripts import validate_match_outcome_calibration as cal
+
+    one_team = pd.DataFrame(
+        {"team_id": [1, 1], "type_id": [0, 0], "result_id": [1, 1], "period_id": [1, 1], "time_seconds": [1.0, 2.0]}
+    )
+    assert cal.extract_stats_slice("x", one_team, gap=5.0).empty
 
 
 def test_stats_prepass_reduce_equals_in_memory():

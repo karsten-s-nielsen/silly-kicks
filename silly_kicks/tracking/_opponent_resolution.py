@@ -19,6 +19,15 @@ _FIELD_LENGTH = 105.0
 _FIELD_WIDTH = 68.0
 
 
+def _opponent_mask(fr: pd.DataFrame, acting_team_id, *, exclude_goalkeeper: bool) -> np.ndarray:
+    """The opponent rows of ``fr`` as a numpy boolean mask: ADR-019 dtype-safe team mask, ADR-027 NaN-team exclusion,
+    no ball row, and no keeper row when ``exclude_goalkeeper``."""
+    is_opp = ~ids_match(fr["team_id"], acting_team_id) & fr["team_id"].notna() & ~_flag(fr["is_ball"])
+    if exclude_goalkeeper:
+        is_opp = is_opp & ~_flag(fr["is_goalkeeper"])
+    return np.asarray(is_opp.to_numpy(), dtype=bool)
+
+
 def opponents_action_ltr(
     frame_slice: pd.DataFrame, acting_team_id, flip: bool, *, exclude_goalkeeper: bool = False
 ) -> pd.DataFrame:
@@ -29,10 +38,7 @@ def opponents_action_ltr(
     is the CALLER's choice -- a keeper can press (Item 5) but is never an outfield shot-blocker (Item 2).
     """
     fr = frame_slice
-    is_opp = ~ids_match(fr["team_id"], acting_team_id) & fr["team_id"].notna() & ~_flag(fr["is_ball"])
-    if exclude_goalkeeper:
-        is_opp = is_opp & ~_flag(fr["is_goalkeeper"])
-    opp = fr[is_opp.to_numpy()].copy()
+    opp = fr[_opponent_mask(fr, acting_team_id, exclude_goalkeeper=exclude_goalkeeper)].copy()
     if opp.empty:
         return opp
     x = opp["x"].to_numpy(dtype="float64")
@@ -56,18 +62,26 @@ def opponents_within(
 
     Columns: ``player_id``, ``team_id``, ``distance_m`` (ascending). Empty when none within threshold.
     """
-    opp = opponents_action_ltr(frame_slice, acting_team_id, flip, exclude_goalkeeper=exclude_goalkeeper)
-    if opp.empty:
+    # The `opponents_action_ltr` reprojection without its frame copy (refit spec 5.8b): this reads four columns, so it
+    # masks the arrays. The ids are sliced as Series before `to_numpy`, so a nullable or categorical id converts
+    # exactly as the opponent subset does (the full column's NA ball row would change the array dtype).
+    fr = frame_slice
+    is_opp = _opponent_mask(fr, acting_team_id, exclude_goalkeeper=exclude_goalkeeper)
+    if not is_opp.any():
         return _empty()
-    dist = np.hypot(opp["_px"].to_numpy() - anchor_x, opp["_py"].to_numpy() - anchor_y)
+    x = fr["x"].to_numpy(dtype="float64")[is_opp]
+    y = fr["y"].to_numpy(dtype="float64")[is_opp]
+    px = _FIELD_LENGTH - x if flip else x
+    py = _FIELD_WIDTH - y if flip else y
+    dist = np.hypot(px - anchor_x, py - anchor_y)
     within = dist <= threshold_m
     if not within.any():
         return _empty()
     return (
         pd.DataFrame(
             {
-                "player_id": opp["player_id"].to_numpy()[within],
-                "team_id": opp["team_id"].to_numpy()[within],
+                "player_id": fr["player_id"][is_opp].to_numpy()[within],
+                "team_id": fr["team_id"][is_opp].to_numpy()[within],
                 "distance_m": dist[within],
             }
         )

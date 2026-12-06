@@ -10,6 +10,7 @@ from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _raw_ids
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl import utils as _spadl_utils  # a module, so its decorated helpers stay out of this namespace
+from silly_kicks.spadl.schema import is_order_only
 from silly_kicks.spadl.utils import (
     CoverageMetrics,
     _add_gk_distribution_metrics,
@@ -456,6 +457,7 @@ def _compute_possessions(
 
     # Rule 1 (PR-S12, 2.1.0): brief-opposing-action merge. Vectorized look-ahead.
     if merge_brief_opposing_actions > 0 and brief_window_seconds > 0:
+        order_only = is_order_only(sorted_actions)
         suppress_at_i = np.zeros(n, dtype=bool)
         suppress_at_k = np.zeros(n, dtype=bool)
         for k in range(1, merge_brief_opposing_actions + 1):
@@ -474,7 +476,12 @@ def _compute_possessions(
             period_at_k[n - k :] = -1
 
             same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
-            within_time = (time_at_k - time_seconds) <= brief_window_seconds
+            # no time test reads an "order_only" row at either end (ADR-135, spec r15 section 4.13): such a pair is
+            # never a brief opposing action, so its boundary stays
+            oo_at_k = np.ones(n, dtype=bool)  # the sentinel rows never match
+            if n > k:
+                oo_at_k[: n - k] = order_only[k:]
+            within_time = ((time_at_k - time_seconds) <= brief_window_seconds) & ~order_only & ~oo_at_k
             team_back = team_at_k == prev_team
             if not one_type:
                 team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()

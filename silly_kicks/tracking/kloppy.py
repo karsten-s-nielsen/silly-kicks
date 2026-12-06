@@ -24,7 +24,13 @@ from silly_kicks._flags import _flag
 from silly_kicks.id_compat import same_id
 from silly_kicks.spadl._kloppy_coordinates import socceraction_coordinate_system
 
-from .schema import KLOPPY_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
+from .schema import (
+    CATEGORY_DTYPES,
+    KLOPPY_TRACKING_FRAMES_COLUMNS,
+    TrackingConversionReport,
+    _frame_storage_dtype,
+    z_source_for,
+)
 from .sportec import _resolve_output_convention
 from .utils import _derive_speed
 
@@ -211,16 +217,18 @@ def convert_to_frames(
         team_mask = (df["game_id"] == gid) & (df["team_id"] == tid) & ~_flag(df["is_ball"])
         df.loc[team_mask, "is_goalkeeper_source"] = source
 
-    df["z_source"] = Z_PROVENANCE.get(provider_name, "absent")  # ADR-125: by underlying provider; fail-safe absent
+    df["z_source"] = z_source_for(provider_name, df)  # ADR-125: by underlying provider; fail-safe absent
+    df["detection_confidence"] = pd.NA  # no per-object confidence
 
     final = pd.DataFrame({col: df[col] for col in KLOPPY_TRACKING_FRAMES_COLUMNS})
-    for col, dtype_str in KLOPPY_TRACKING_FRAMES_COLUMNS.items():
+    for col, declared in KLOPPY_TRACKING_FRAMES_COLUMNS.items():
+        dtype_str = _frame_storage_dtype(col, declared)  # the one storage dtype (owner ruling 17)
         if dtype_str == "bool":
             final[col] = final[col].astype("bool")
         elif dtype_str in {"int64", "float64", "float32"}:
             final[col] = pd.to_numeric(final[col], errors="coerce").astype(dtype_str)  # type: ignore[arg-type]
         elif dtype_str == "category":
-            final[col] = final[col].astype("category")
+            final[col] = final[col].astype(CATEGORY_DTYPES.get(col, "category"))
         elif dtype_str == "object":
             final[col] = final[col].astype(object)
 

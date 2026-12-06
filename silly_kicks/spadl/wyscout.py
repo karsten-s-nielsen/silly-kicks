@@ -344,6 +344,7 @@ def convert_to_actions(
     actions["cross_native"] = _native_cross_flag(actions["type_id"])
     actions = classify_deliveries(actions)
     actions = _derive_end_coordinates(actions)
+    actions["time_source"] = "event"  # the provider's event clock (ADR-135)
     actions["action_id"] = range(len(actions))
     actions = _add_dribbles(actions)
 

@@ -12,10 +12,12 @@ from .appearances import extract_keeper_appearances
 from .parse import (
     ACTING_TEAM_ID,
     OPPONENT_TEAM_ID,
+    SHOT_FREEZE_FRAME_COLUMNS,
     JoinReport,
     acting_side_gk_visible,
     defending_gk_visible,
     observed_pitch_fraction,
+    parse_shot_freeze_frames,
     polygon_to_spadl,
     shape_snapshots,
 )
@@ -23,11 +25,13 @@ from .parse import (
 __all__ = [
     "ACTING_TEAM_ID",
     "OPPONENT_TEAM_ID",
+    "SHOT_FREEZE_FRAME_COLUMNS",
     "JoinReport",
     "acting_side_gk_visible",
     "defending_gk_visible",
     "extract_keeper_appearances",
     "observed_pitch_fraction",
+    "parse_shot_freeze_frames",
     "polygon_to_spadl",
     "shape_snapshots",
 ]

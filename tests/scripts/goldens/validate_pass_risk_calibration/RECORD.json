@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--pass-scores",
+    "{data}/_campaign/rqps/pass_scores.parquet",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_pass_risk_calibration",
+  "entry_point_sha256": "02f15ba7340c6ca942e50739588cff30c8d6efdb17b0c03326f001665d6a6d46",
+  "files": {
+    "README.md": "bf968118c55f91db569654fb8a0ea5cd9ed5d6fb207a94f0e9e2a06e9da2d57b",
+    "metrics.json": "65c3cf7da60bd156a7f01697f43d59b094d775fe33b9d0a8d0898b42bb316d7d"
+  },
+  "fixture": "validate_pass_risk_calibration",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

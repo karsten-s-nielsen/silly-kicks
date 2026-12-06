@@ -27,6 +27,7 @@ def _bronze_row(frame, period, ts, player, team, x, y, is_gk, is_vis=True):
         "ball_x": 5.0,
         "ball_y": 1.0,
         "ball_z": 2.0,
+        "ball_is_detected": True,  # the ball flag is a required input
         "is_visible": is_vis,
         "frame_rate": 10,
         "pitch_length": 105.0,

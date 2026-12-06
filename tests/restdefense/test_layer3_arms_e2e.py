@@ -5,17 +5,20 @@ non-empty, RestDefenseGhostReport conservation reconciles, the merged table carr
 and -- on SB360 -- a FOV companion drops below 1.0 on a cropped advanced-ball frame), NEVER metric
 VALUES, so it stays compatible with the reported-not-gated convention.
 
-The two fixtures below ``pytest.skip`` with an explicit reason when the owner's real-match data is not
-wired (the ``test_tracking_real_data_sweep`` env-gated pattern; a silent skip hides breakage). Wire
-``real_linked_tracking_match`` to a real full-coverage tracking match (native GK) and
-``real_sb360_match`` to a real StatsBomb-360 match + roster at review time.
+The real matches come through the data-test source seam (`tests/_staged_source.py`; refit 4.144.0, owner ruling 91):
+``real_linked_tracking_match`` is a full-coverage tracking match with native keepers (Gradient Sports), from the
+staged tracking corpus in the data-test job, else from pining; ``real_sb360_match`` is a StatsBomb-360 match with its
+lineup roster, from pining only, because the staged SB360 corpus holds no roster (in the data-test job it skips, and
+the DGX round of the release checks runs it with the pining token). Each fixture skips with its reason when no real
+data is reachable (a silent skip hides breakage).
 """
 
 from __future__ import annotations
 
-import os
-
 import pytest
+
+#: The Gradient Sports match of the tracking test (in the staged tracking corpus; the packing e2e reads it too).
+_GS_MATCH = "10503"
 
 
 @pytest.fixture
@@ -33,22 +36,39 @@ def fitted_corpus_xt():
 
 @pytest.fixture
 def real_linked_tracking_match():
-    """``(actions, frames, home_team_id)`` for a real full-coverage tracking match (native GK).
+    """``(actions, frames, home_team_id)`` for a real full-coverage tracking match with native keepers: Gradient
+    Sports match ``_GS_MATCH`` through the seam (the staged tracking corpus in the data-test job, else pining); an
+    absent match raises the seam's LookupError, which names it."""
+    from tests import _staged_source as seam
 
-    Wire to the owner's loader at review time (e.g. ``scripts._loader_pining.load_matches`` behind the
-    pining token). Skips cleanly until then."""
-    if not os.environ.get("SK_LAYER3_E2E_TRACKING"):
-        pytest.skip("SK_LAYER3_E2E_TRACKING not set; wire a real linked-tracking match to run this e2e.")
-    # Owner wiring goes here (load actions/frames/home for the pointed match).
-    pytest.skip("SK_LAYER3_E2E_TRACKING is set but the loader wiring is owner-provided at review time.")
+    reason = seam.unavailable()
+    if reason:
+        pytest.skip(reason)
+    m = seam.load_match("gradientsports", _GS_MATCH)
+    return m.actions, m.frames, m.home_team_id
 
 
 @pytest.fixture
 def real_sb360_match():
-    """``(actions, frames, visible_area, roster, home_team_id)`` for a real StatsBomb-360 match."""
-    if not os.environ.get("SK_LAYER3_E2E_SB360"):
-        pytest.skip("SK_LAYER3_E2E_SB360 not set; wire a real SB360 match + roster to run this e2e.")
-    pytest.skip("SK_LAYER3_E2E_SB360 is set but the loader wiring is owner-provided at review time.")
+    """``(actions, frames, visible_area, roster, home_team_id)`` for a real StatsBomb-360 match, with the
+    ``{team_id: gk_id}`` roster of its lineup, from pining through the seam. The staged SB360 corpus holds no roster,
+    so in the data-test job this test skips; the DGX round of the release checks runs it with the pining token."""
+    from tests import _staged_source as seam
+
+    if seam.staged_root():
+        pytest.skip("the staged SB360 corpus holds no roster: the DGX round runs this test with the pining token")
+    reason = seam.unavailable()
+    if reason:
+        pytest.skip(reason)
+    from scripts._sb_raw import parse_roster
+    from scripts._sb_roster import build_gk_roster_map
+
+    first = next(iter(seam.load_statsbomb_matches(max_matches=1)), None)
+    if first is None:
+        raise LookupError("pining lists no StatsBomb-360 match")
+    _provider, match_id, actions, frames, home, visible_area = first
+    roster = build_gk_roster_map(parse_roster(seam.raw_json("statsbomb", match_id, "roster")))
+    return actions, frames, visible_area, roster, home
 
 
 def _conserves(report) -> bool:

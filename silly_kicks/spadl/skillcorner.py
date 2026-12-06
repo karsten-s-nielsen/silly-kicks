@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as spadlconfig
-from ._skillcorner_inference import infer_defensive_actions, infer_keeper_saves
+from ._skillcorner_inference import infer_defensive_actions, infer_keeper_saves, infer_penalties, infer_restarts
 from .base import (
     _DERIVE_END_TYPE_IDS,
     _add_dribbles,
@@ -36,7 +36,7 @@ from .base import (
 )
 from .orientation import POSSESSION_PERSPECTIVE, to_spadl_ltr
 from .schema import SKILLCORNER_SPADL_COLUMNS, ConversionReport
-from .utils import _blocked_flag, _finalize_output
+from .utils import _blocked_flag, _finalize_output, _validate_preserve_native
 
 
 def _scale_to_spadl(
@@ -204,7 +204,7 @@ def convert_to_actions(
     events: pd.DataFrame,
     match_metadata: dict,
     *,
-    preserve_native: bool = False,
+    preserve_native: bool | list[str] = False,
 ) -> tuple[pd.DataFrame, ConversionReport]:
     """Convert SkillCorner dynamic_events.csv to SPADL actions.
 
@@ -216,9 +216,10 @@ def convert_to_actions(
     match_metadata : dict
         Parsed ``match.json`` dict. Required keys: ``pitch_length``,
         ``pitch_width``, ``home_team`` (with ``id`` sub-key).
-    preserve_native : bool, default False
-        When True, attach ``original_event_id`` (the SC ``event_id``)
-        as an extra column.
+    preserve_native : bool or list of str, default False
+        ``original_event_id`` (the SC ``event_id``) is a schema column, so ``True`` adds no column. A list keeps the
+        listed ``player_possession`` fields (for example ``["team_score", "opponent_team_score"]``, the running
+        score) as extra columns: a native row carries its possession's value, a derived row ``<NA>``.
 
     Returns
     -------
@@ -241,6 +242,13 @@ def convert_to_actions(
     -----
     A native row (pass, shot, clearance, set-piece delivery, foul, loss) sits at the kick: ``time_end`` and
     ``x_end``/``y_end``. Start-type interceptions/recoveries and keeper saves stay at the possession start.
+
+    A restart (corner, free kick, goal kick, throw-in) and a penalty are their own derived rows (ADR-135): one per
+    ``game_interruption_before`` / ``game_interruption_after`` marker, with ``player_id`` ``<NA>`` (the data has no
+    taker), a rule-point start, ``original_event_id`` of the possession after the stoppage, and ``time_source``
+    ``"placeholder"`` (the next reception less 0.02 s, at or after the kick) or ``"order_only"`` (an "after"-only
+    marker: the time keeps the row order only). The first possession after a restart takes its type from its own
+    ``end_type``. See ``infer_restarts`` and ``infer_penalties`` in ``silly_kicks.spadl._skillcorner_inference``.
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).
     SkillCorner has no native cross label (``cross_native`` is ``<NA>``), and its events miss defenders'
     touches in the box, so a cross whose first touch is a defender's reads as a pass in events alone.
@@ -263,6 +271,8 @@ def convert_to_actions(
     pitch_length = match_metadata["pitch_length"]
     pitch_width = match_metadata["pitch_width"]
     home_team_id = str(match_metadata["home_team"]["id"])
+    native_fields: list[str] = list(preserve_native) if isinstance(preserve_native, list) else []
+    _validate_preserve_native(events, native_fields, "skillcorner", schema=SKILLCORNER_SPADL_COLUMNS)
     missing_cols = [c for c in _REQUIRED_END_COLUMNS if c not in events.columns]
     if missing_cols:
         raise ValueError(
@@ -348,11 +358,6 @@ def convert_to_actions(
     )
 
     # --- Action type + result dispatch ---
-    gi_before = (
-        pp["game_interruption_before"].fillna("")
-        if "game_interruption_before" in pp.columns
-        else pd.Series("", index=pp.index)
-    )
     gi_after = (
         pp["game_interruption_after"].fillna("")
         if "game_interruption_after" in pp.columns
@@ -367,21 +372,9 @@ def convert_to_actions(
     next_team = pp["team_id"].shift(-1)
     same_team_next = (pp["team_id"] == next_team).fillna(False)
 
-    # Short corner/freekick detection: next action same team within 15m
-    next_sx = sx.shift(-1)
-    next_sy = sy.shift(-1)
-    dist_to_next = np.sqrt((sx - next_sx) ** 2 + (sy - next_sy) ** 2)
-    is_short = same_team_next & (dist_to_next < 15.0)
-
     # --- Vectorized dispatch ---
-    # Priority 1: set pieces from game_interruption_before
-    # Exclude shots -- a free kick or corner that ends with a shot is a shot, not a set piece pass
-    is_goalkick = gi_before == "goal_kick_for"
-    is_corner = (gi_before == "corner_for") & (end_type != "shot")
-    is_throw_in = gi_before == "throw_in_for"
-    is_freekick = (gi_before == "free_kick_for") & (end_type != "shot")
-
-    # Priority 2: end_type
+    # A restart is its own derived row (infer_restarts below; ADR-135): the possession after it is the
+    # receiver's, so it takes its type from its own end_type, never from game_interruption_before.
     is_shot = end_type == "shot"
     is_pass = end_type == "pass"
     is_clearance = end_type == "clearance"
@@ -398,12 +391,6 @@ def convert_to_actions(
 
     type_id_arr = np.select(
         [
-            is_goalkick,
-            is_corner & is_short,
-            is_corner & ~is_short,
-            is_throw_in,
-            is_freekick & is_short,
-            is_freekick & ~is_short,
             is_shot,
             is_pass,
             is_clearance,
@@ -412,12 +399,6 @@ def convert_to_actions(
             is_unknown,
         ],
         [
-            spadlconfig.actiontype_id["goalkick"],
-            spadlconfig.actiontype_id["corner_short"],
-            spadlconfig.actiontype_id["corner_crossed"],
-            spadlconfig.actiontype_id["throw_in"],
-            spadlconfig.actiontype_id["freekick_short"],
-            spadlconfig.actiontype_id["freekick_crossed"],
             spadlconfig.actiontype_id["shot"],
             spadlconfig.actiontype_id["pass"],
             spadlconfig.actiontype_id["clearance"],
@@ -510,8 +491,11 @@ def convert_to_actions(
             "result_source": result_source_arr,
             "bodypart_id": bodypart_arr,
             "action_provenance": "native",
+            "time_source": "tracking",  # the provider's time on its own tracking clock (ADR-135)
         }
     )
+    for field in native_fields:
+        actions[field] = pp[field].to_numpy(dtype=object)
 
     # --- Derived actions ---
     # Prepare OBE for inference
@@ -571,6 +555,10 @@ def convert_to_actions(
     for _derived in (defensive, ks):
         if len(_derived) > 0 and "result_source" not in _derived.columns:
             _derived["result_source"] = "native"
+        if len(_derived) > 0:
+            _derived["time_source"] = "tracking"  # at the reception, on the tracking clock (ADR-135)
+            for field in native_fields:  # a derived row has no event of its own
+                _derived[field] = pd.NA
 
     # Merge all actions
     parts = [actions]
@@ -585,6 +573,35 @@ def convert_to_actions(
 
     # --- Post-processors ---
     actions = _derive_end_coordinates(actions)
+
+    # --- Restart and penalty rows (ADR-135) ---
+    # Added after _derive_end_coordinates: each carries its own end (an "after"-only restart ends at its start), which
+    # the next action's start must not replace. Their places are SPADL rule points, so the inference reads the
+    # possession places in the SPADL frame (each possession in its own team's frame).
+    rx, ry = _transform_coords(
+        pp["x_start"].astype("float64"), pp["y_start"].astype("float64"), pitch_length, pitch_width
+    )
+    pp_restarts = pp[["event_id", "period", "start_seconds", "time_seconds", "team_id"]].copy()
+    pp_restarts["x_start"], pp_restarts["y_start"] = rx.to_numpy(), ry.to_numpy()
+    pp_restarts["x_end"], pp_restarts["y_end"] = sx.to_numpy(), sy.to_numpy()
+    for col in ("game_interruption_before", "game_interruption_after", "team_score", "opponent_team_score"):
+        if col in pp.columns:
+            pp_restarts[col] = pp[col].to_numpy()
+    restart_rows = pd.concat(
+        [
+            infer_restarts(pp_restarts, match_metadata=match_metadata),
+            infer_penalties(pp_restarts, match_metadata),
+        ],
+        ignore_index=True,
+    )
+    if len(restart_rows) > 0:
+        restart_rows["game_id"] = game_id
+        restart_rows["action_id"] = 0  # re-indexed below
+        for field in native_fields:
+            restart_rows[field] = pd.NA
+        actions = pd.concat([actions, restart_rows[actions.columns]], ignore_index=True)
+        actions = actions.sort_values(["period_id", "time_seconds"], kind="mergesort").reset_index(drop=True)
+        actions["action_id"] = np.arange(len(actions), dtype="int64")
 
     # --- LTR normalization (no-op for possession perspective) ---
     # Runs BEFORE _add_dribbles (ADR-133): the delivery rule needs canonical LTR rows with no
@@ -633,7 +650,9 @@ def convert_to_actions(
     # Block-detection: SkillCorner records no shot/cross-block signal (real-data verified, both
     # tiers) -> all pd.NA. Set AFTER the derived-actions pd.concat above to avoid the
     # `defensive[actions.columns]` reindex KeyError on frames that lack these columns.
-    extra = ["original_event_id"] if preserve_native else None
+    # ``original_event_id`` is a schema column, so ``preserve_native=True`` adds no column; a list adds its
+    # fields.
+    extra = native_fields or None
     actions["shot_blocked"] = _blocked_flag(len(actions))
     actions["cross_blocked"] = _blocked_flag(len(actions))
     actions["cross_native"] = _blocked_flag(len(actions))  # SkillCorner has no native cross label (ADR-133)

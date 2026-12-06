@@ -310,6 +310,7 @@ def convert_to_actions(
         no_label = actions["type_id"].isin([*_CORNER_IDS, *_FREEKICK_IDS]).to_numpy() | _synthesized_rows(actions)
         actions.loc[no_label, "cross_native"] = pd.NA
         actions = classify_deliveries(actions)
+        actions["time_source"] = "event"  # the provider's event clock (ADR-135)
         actions["action_id"] = range(len(actions))
         actions = _add_dribbles(actions)
 
@@ -320,6 +321,8 @@ def convert_to_actions(
     else:
         actions = raw_actions
 
+    if "time_source" not in actions.columns:
+        actions["time_source"] = "event"  # the empty-input path (ADR-135)
     extras = list(preserve_native) if preserve_native else None
     actions = _finalize_output(actions, schema=KLOPPY_SPADL_COLUMNS, extra_columns=extras)
 

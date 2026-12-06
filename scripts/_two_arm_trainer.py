@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,7 +22,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from scripts._stages import FileSet
+from scripts._detection_off import parse_detection_off
+from scripts._stages import FileSet, Param
 from scripts._study_shared import artifact_size_gate
 from silly_kicks.tracking import TwoArmTraining, subsample_negatives
 
@@ -56,6 +58,19 @@ _public_folds = TwoArmTraining.public_folds
 
 class AcceptanceGatesFailedError(RuntimeError):
     """The shipped candidate failed a fail-closed acceptance gate. main() maps this to exit 1."""
+
+
+#: The operator's override of the paired verdict (action-time repair spec 4.8): force-ship this arm. The
+#: paired test still runs and its verdict is recorded (``rule_verdict`` / ``rule_why``). Needs the two-arm corpus.
+SHIP_VARIANT_PARAM = Param(
+    "ship_variant",
+    str,
+    None,
+    choices=("public", "sc_extended"),  # ADR-132: no `full` arm exists
+    help="Operator override: force-ship THIS variant regardless of the two-arm bundle-selection "
+    "verdict (the paired test still runs and its verdict + deltas are recorded). Requires the "
+    "multi-candidate (run_paired) corpus. Default None = normal gate-selected ship.",
+)
 
 
 def _build_candidate_masks(match_keys, armspec) -> dict:
@@ -107,14 +122,14 @@ def _arm_rows(inp, arm: str) -> np.ndarray:
 
 
 def extract_declare(spec: TwoArmSpec, p) -> dict:
-    """What determines an extract shard's CONTENT (the legacy `_extract` token inputs, unchanged, in their key order):
-    the extractor, the label horizon, the region filter and the carrier params the features are built against.
-    `feature_set` changes the X columns (xShot 27 vs 26, xCross 16 vs 15), so it MUST key the generation (the 4.77.1
-    trap). xCross's probe provider filters are NOT declared: they select which matches are copied into a cohort, not
-    what a feature row contains."""
+    """What determines an extract shard's CONTENT, in the legacy key order: the extractor, its column set, the label
+    horizon, the region filter and the carrier params the features are built against. The extract builds the superset
+    (the faithful columns) ONCE for every variant (the prep projects the variant's columns; refit spec 5.2), so the
+    column set keys the generation: a changed column set changes the key (the 4.77.1 trap). xCross's probe provider
+    filters are NOT declared: they select which matches are copied into a cohort, not what a feature row contains."""
     return {
         "extractor": spec.extractor,
-        "feature_set": p["feature_set"],
+        "columns": list(spec.training.feature_names["faithful"]),
         "horizon_seconds": p["horizon_seconds"],
         spec.region_flag: True,
         "carrier_params": dict(spec.training.carrier_params),
@@ -296,6 +311,8 @@ def paired_data_effect(
 
 
 _INPUTS: dict = {}
+#: Packed study units (refit spec 5.1) are threads of one worker: one of them materializes the inputs.
+_INPUTS_LOCK = threading.Lock()
 
 
 def inputs(spec: TwoArmSpec, ctx):
@@ -309,14 +326,15 @@ def inputs(spec: TwoArmSpec, ctx):
     from scripts._study_shared import load_study_inputs
 
     tok = ctx.tokens["prep"]
-    if tok not in _INPUTS:
-        _INPUTS.clear()
-        base = tempfile.mkdtemp(prefix=f"{spec.prefix}_inputs_")
-        atexit.register(shutil.rmtree, base, ignore_errors=True)
-        root = Path(base) / "inputs"
-        materialize_fileset(ctx, "prep", "only", root)
-        _INPUTS[tok] = (root, load_study_inputs(root))
-    return _INPUTS[tok]
+    with _INPUTS_LOCK:
+        if tok not in _INPUTS:
+            _INPUTS.clear()
+            base = tempfile.mkdtemp(prefix=f"{spec.prefix}_inputs_")
+            atexit.register(shutil.rmtree, base, ignore_errors=True)
+            root = Path(base) / "inputs"
+            materialize_fileset(ctx, "prep", "only", root)
+            _INPUTS[tok] = (root, load_study_inputs(root))
+        return _INPUTS[tok]
 
 
 def study_rows(spec: TwoArmSpec, inp, tag: str) -> np.ndarray:
@@ -336,17 +354,29 @@ def study_rows(spec: TwoArmSpec, inp, tag: str) -> np.ndarray:
     return np.flatnonzero(inp.arms[tag])
 
 
+def _digest(*arrays: np.ndarray) -> str:
+    """The sha256 of the arrays' bytes, in order (a content key of the prepared-fold cache; refit spec 5.1)."""
+    import hashlib
+
+    h = hashlib.sha256()
+    for a in arrays:
+        h.update(np.ascontiguousarray(a).tobytes())
+    return h.hexdigest()
+
+
 #: One entry each, per spawned InnerPool child (a child serves one study): the row slice and the plan.
 _FOLD_DATA: dict = {}
 _FOLD_PLAN: dict = {}
 
 
-def study_fold_task(training, corpus_dir, rows_path, plan_path, fold_i, params, ns, seed):
-    """One CV fold of one HPO trial, in an InnerPool child (module-level: pickled by reference).
+def study_fold_task(training, corpus_dir, rows_path, plan_path, fold_i, params, ns, seed, unit):
+    """One CV fold of one HPO trial, in a pool child (module-level: pickled by reference).
 
     Re-derives exactly the rows `hpo_once` hands its objective (``X.iloc[rows]``, ``y[rows]``) from the
     memory-mapped study inputs, then evaluates the SAME fold the serial objective would, with the
-    ``eval_fold`` of ``training`` (the model's ``TwoArmTraining``)."""
+    ``eval_fold`` of ``training`` (the model's ``TwoArmTraining``). ``unit`` is ``(prep token, rows digest, plan
+    digest)``: with the fold, the subsample fraction and the seed it keys the child's prepared fold, so every later
+    trial of the study reuses it (refit spec 5.1)."""
     from scripts._corpus_mmap import load_design_matrix
 
     eval_fold = training.eval_fold
@@ -362,7 +392,8 @@ def study_fold_task(training, corpus_dir, rows_path, plan_path, fold_i, params, 
         _FOLD_PLAN[str(plan_path)] = {i: (z[f"arr_{2 * i}"], z[f"arr_{2 * i + 1}"]) for i in range(len(z.files) // 2)}
     Xr, yr = _FOLD_DATA[dkey]
     tr, te = _FOLD_PLAN[str(plan_path)][fold_i]
-    return eval_fold(Xr, yr, fold_i, tr, te, params, negative_subsample=ns, subsample_seed=seed)
+    key = (*unit, int(fold_i), float(ns or 0.0), int(seed))
+    return eval_fold(Xr, yr, fold_i, tr, te, params, negative_subsample=ns, subsample_seed=seed, cache_key=key)
 
 
 def study_work(spec: TwoArmSpec, tag, ctx) -> dict:
@@ -391,10 +422,12 @@ def study_work(spec: TwoArmSpec, tag, ctx) -> dict:
             corpus_dir, rows_path, plan_path = root / "corpus", work / f"rows_{tag}.npy", work / f"plan_{tag}.npz"
             np.save(rows_path, rows)
             np.savez(plan_path, *[a for _i, tr, te in plan for a in (tr, te)])
+            # The children's prepared-fold cache key: the corpus (the prep token), these rows, this plan
+            unit = (ctx.tokens["prep"], _digest(rows), _digest(*[a for _i, tr, te in plan for a in (tr, te)]))
 
             def _fold_map(params: dict) -> dict:
                 items = {
-                    int_key(i): (spec.training, corpus_dir, rows_path, plan_path, i, params, ns, seed)
+                    int_key(i): (spec.training, corpus_dir, rows_path, plan_path, i, params, ns, seed, unit)
                     for i, _, _ in plan
                 }
                 return pool.map_keyed(study_fold_task, items)
@@ -525,6 +558,7 @@ def select_work(spec: TwoArmSpec, key, ctx) -> dict:
         )
         shipped, why = two_arm_ship(paired["sc_extended"]["nested"])
         print(f"Two-arm verdict: ship {shipped} -- {why}")
+        rule_verdict, rule_why = shipped, why  # the paired rule's arm and reason, kept when an override sets them aside
         ship_variant = cfg.get("ship_variant")
         if ship_variant is not None:
             why = f"operator --ship-variant override (two-arm rule verdict was: {shipped} -- {why})"
@@ -543,6 +577,8 @@ def select_work(spec: TwoArmSpec, key, ctx) -> dict:
             "by_provider": paired["sc_extended"].get("by_provider", {}),  # ADR-132: reported, not deciding
             "shipped": shipped,
             "why": why,
+            "rule_verdict": rule_verdict,
+            "rule_why": rule_why,
         }
     else:
         # ADR-123 Amendment B: ship the BROADEST arm NAME present (ship_order is narrow->broad); an owner-tier
@@ -591,7 +627,11 @@ def fit_work(spec: TwoArmSpec, key, ctx):
     model.training_commit = cfg["run_prov"]["commit"]
     model.stoppage_provenance = cfg.get("stoppage")  # ADR-130
     model.fit(
-        Xfit, pd.Series(yfit), carrier_params=spec.training.carrier_params, horizon_seconds=cfg["horizon_seconds"]
+        Xfit,
+        pd.Series(yfit),
+        carrier_params=spec.training.carrier_params,
+        horizon_seconds=cfg["horizon_seconds"],
+        detection_off=parse_detection_off(cfg.get("detection_off", ""), model=spec.training.name),
     )
     with tempfile.TemporaryDirectory() as tmp:
         art = Path(tmp) / spec.artifact
@@ -653,5 +693,11 @@ def assemble_work(spec: TwoArmSpec, key, ctx):
         metrics.update(spec.extra_metrics(ctx, inp, fit, shipped, candidates))
     files = dict(fit.files)
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
+    # refit 4.144.0: the fit's out-of-fold table, gate B's and the attribution run's input (not bundled)
+    from scripts._study_shared import OOF_FILE, oof_file
+
+    files[OOF_FILE] = oof_file(
+        ctx, keys=_cv_units(ctx), groups=inp.groups, providers=inp.providers, arm_rows=lambda a: _arm_rows(inp, a)
+    )
     print(f"Wrote artifact + metrics ({sorted(files)})")
     return FileSet(files)

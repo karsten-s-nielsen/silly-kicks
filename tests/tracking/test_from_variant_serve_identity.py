@@ -114,7 +114,15 @@ def test_publish_verify_only_is_feature_set_aware_for_a_position_only_artifact()
 
     art = _XSHOT_WEIGHTS_ROOT / "position_only"
     r = subprocess.run(  # noqa: S603 -- controlled: sys.executable + a fixed in-repo script, no untrusted input
-        [sys.executable, "scripts/publish_xshot_occurrence.py", "--artifact-dir", str(art), "--verify-only"],
+        [
+            sys.executable,
+            "scripts/publish_xshot_occurrence.py",
+            "--artifact-dir",
+            str(art),
+            "--verify-only",
+            "--tag",
+            "release-test",
+        ],
         capture_output=True,
         text=True,
     )

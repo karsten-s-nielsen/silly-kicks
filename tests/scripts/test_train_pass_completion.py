@@ -1,5 +1,6 @@
 """The pass-completion pipeline (HFU spec 15.5a) on a tiny in-memory open-data corpus (no network), and the
-owner-tier pining CLI (``scripts/_pass_completion_pining.py``, the I1 severance, ADR-123 Amendment B)."""
+owner-tier cross-check (``scripts/_pass_completion_pining.py``, an ADR-128 pipeline over the staged events corpus
+since refit 4.144.0; the I1 severance, ADR-123 Amendment B)."""
 
 from __future__ import annotations
 
@@ -134,43 +135,37 @@ def test_all_competitions_token_differs_from_single_competition(tmp_path, monkey
     assert token([]) != token(["--all-competitions"])
 
 
-def test_the_pining_cli_needs_the_injected_source(tmp_path):
-    """I1 severance: the HF module runs the pipeline; its pining CLI cannot run without the injected source."""
-    with pytest.raises(TypeError):
-        TPC.pining_main(["--out", str(tmp_path / "out"), "--allow-dirty"])  # type: ignore[call-arg]
-    assert not (tmp_path / "out").exists()
+def test_the_hf_trainer_hosts_no_pining_cli():
+    """I1 severance: the HF module is the pipeline alone; the owner-tier cross-check is its own pipeline."""
+    assert not hasattr(TPC, "pining_main") and not hasattr(TPC, "PiningSource")
 
 
-def test_the_pining_entry_trains_through_the_injected_source(tmp_path, monkeypatch):
-    """The owner entry injects the events-only pining source; the fit, metrics and card are the trainer's
-    own. The IMPL-05 warning still fires, and the card reproduces through the entry with the bare
-    ``--providers`` list (the corpus label carries a ``pining:`` prefix)."""
-    from _fake_corpus import make_ref
-
+def test_the_cross_check_trains_on_the_staged_events_corpus(tmp_path):
+    """The owner-tier cross-check: one unit per staged statsbomb match (events only), the trainer's own fit, metrics
+    and card. The not-public warning still fires, and the card reproduces through the pipeline with the bare
+    ``--providers`` list (the corpus label carries a ``pining:`` prefix: the staged corpus's origin)."""
     import scripts._pass_completion_pining as PCP
+    from scripts._toy_corpora import TOY_GENERATION, stage_homes
+    from tests.scripts._stage_harness import export, run_in_process
 
-    by_id = {str(g): _match(g, complete=True) for g in (1, 2)}
-    asked: dict = {}
+    ev = tmp_path / "data" / "ev"
+    (ev / "shards" / TOY_GENERATION).mkdir(parents=True)
+    for g in (1, 2):
+        _provider, mid, actions, _frames, _home = _match(g, complete=True)
+        actions.to_parquet(ev / "shards" / TOY_GENERATION / f"statsbomb__{mid}.parquet")
+    (ev / "home_teams.json").write_text(json.dumps({"1": 1, "2": 1}), encoding="utf-8")
+    stage_homes(ev)
 
-    def _refs(*, providers, match_ids=None, max_per_provider=None):
-        asked["providers"] = providers
-        return [make_ref("statsbomb", g) for g in by_id]
-
-    def _events_only_loader(refs, *, cache_dir=None):
-        return (lambda ref: by_id[ref.match_id]), None
-
-    monkeypatch.setattr("scripts._loader_pining.list_match_refs", _refs)
-    monkeypatch.setattr("scripts._events_admission.events_only_loader", _events_only_loader)
-
-    out = tmp_path / "out"
     with pytest.warns(UserWarning, match="MUST NOT be bundled or published"):
-        PCP.main(["--source", "pining", "--providers", "statsbomb", "--out", str(out), "--allow-dirty"])
-
-    assert asked["providers"] == ["statsbomb"]
+        ctx = run_in_process(PCP.PIPELINE, ["--dataset", "ev"], store=tmp_path / "store", data_root=tmp_path / "data")
+    out = export(ctx, tmp_path / "out")
     metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
     assert metrics["providers"] == "pining:statsbomb" and metrics["n_matches"] == 2
-    card = (out / "weights" / "MODEL_CARD.md").read_text(encoding="utf-8")
-    assert "`python scripts/_pass_completion_pining.py --out <DIR>\n--source pining --providers statsbomb`" in card
+    card = (out / "MODEL_CARD.md").read_text(encoding="utf-8")
+    assert (
+        "`python -m scripts._pass_completion_pining --run-all --store <STORE> --dataset events_corpus --out <DIR>\n"
+        "--providers statsbomb`"
+    ) in card
 
 
 def test_card_states_corpus_identity():

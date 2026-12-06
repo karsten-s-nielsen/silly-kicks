@@ -1,7 +1,5 @@
 import importlib.util
 import json
-import sys
-import types
 from pathlib import Path
 
 import numpy as np
@@ -71,7 +69,8 @@ def test_build_analyze_write_chain(tmp_path):
     assert {"Z", "Y", *PAPER_CONFOUNDERS, *GK_BLOCK} <= set(opp.columns)  # column contract
     assert opp["Z"].nunique() == 2  # both arms present -> analyze runs the full path
     m = V.analyze(opp, seed=0)
-    V._write(tmp_path, m)
+    for name, data in V._files(m, {"commit": "t" * 40, "dirty": False}).items():
+        (tmp_path / name).write_bytes(data)
     assert (tmp_path / "metrics.json").exists() and (tmp_path / "report.md").exists()
     m = json.loads((tmp_path / "metrics.json").read_text())
     assert m["status"] == "ok"
@@ -90,17 +89,22 @@ def test_build_analyze_write_chain(tmp_path):
 
 
 @pytest.mark.e2e
-def test_run_with_fake_loader(tmp_path, monkeypatch):
-    # Inject a fake _loader_pining so run()'s `from _loader_pining import load_matches` picks it up
-    # (function-local-import mocking) -> exercises run()'s coverage/eligible-pool/write.
+def test_the_pipeline_on_a_staged_match(tmp_path):
+    # The driver walks its corpus as an ADR-128 pipeline over a staged tracking corpus: one synthetic match staged as
+    # one unit -> exercises the unit work and the report's coverage/eligible-pool/write.
+    import scripts.validate_xcross_causal as pipeline_module
+    from scripts._toy_corpora import stage_match
+    from tests.scripts._stage_harness import export, run_in_process
+
     frames = _multi_spell_frames(80)
-    acts = _synth_actions(frames)
-    fake = types.ModuleType("_loader_pining")
-    fake.load_matches = lambda **kw: iter([("skillcorner", "m1", acts, frames, 5)])  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "_loader_pining", fake)
-    V = _driver()
-    metrics = V.run(tmp_path, ["skillcorner"], 0.0, 0)
-    assert (tmp_path / "metrics.json").exists()
+    stage_match(tmp_path / "data" / "tc", "skillcorner", "m1", frames, _synth_actions(frames), 5)
+    ctx = run_in_process(
+        pipeline_module.PIPELINE,
+        ["--dataset", "tc", "--providers", "skillcorner", "--carrier-coverage-min", "0.0"],
+        store=tmp_path / "store",
+        data_root=tmp_path / "data",
+    )
+    metrics = json.loads((export(ctx, tmp_path / "out") / "metrics.json").read_text(encoding="utf-8"))
     assert "coverage" in metrics and metrics["coverage"]["skillcorner"]["n_opp"] >= 2
 
 

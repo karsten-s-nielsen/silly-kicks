@@ -1,0 +1,29 @@
+# The old-test job (refit 4.144.0): the 100 files of `git diff --name-status 6eee84ce d6bb375b --
+# tests` (A and M; `scripts.hf_jobs.old_tests.OLD_TEST_FILES`, asserted exactly by its test) run from a checkout of
+# d6bb375b's tests/ against the new code. A check campaign: nothing is adopted or published; the release checks class each
+# failure.
+#   .venv-hfjobs/Scripts/python -m scripts.hf_jobs campaign scripts/hf_jobs/campaigns/old_tests.toml <command>
+
+[campaign]
+name = "old_tests"
+mode = "rematerialize"
+# Limits declared by hand (refit spec 8 h): this check campaign launches before the cost record has entries.
+sizing = "declared"
+# Refit 4.144.0: the cycle's campaign buckets are in the karstenskyt namespace (private limit 1 TB).
+bucket = "karstenskyt/hf-refit-scratch"
+concurrency_cap = 25
+attempts = 3
+units_per_job = 20
+max_shards = 12
+launch_batch = 16
+backoff_max_s = 300.0
+mount_fault_budget = 12
+mount_cap = 25
+storage_limit_bytes = 1000000000000
+storage_headroom_bytes = 20000000000
+
+[[jobs]]
+job = "old_tests"
+tier = "owner"
+variants = ["default"]
+# No dataset: the old tests are CI tests; the job fetches d6bb375b from origin (an unreachable commit stops it).

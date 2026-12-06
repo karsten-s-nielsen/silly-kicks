@@ -32,6 +32,26 @@ def test_bundled_public_arm_is_the_original_17_inside_the_registered_public_corp
     assert set(BUNDLED_PUBLIC_ARM["idsse"]) == RAW_REDISTRIBUTABLE["idsse"]
 
 
+def test_gk_completion_keeps_its_own_pin():
+    """gk_completion is not refit in this cycle: its training set is its own pin, the 10 SkillCorner ids it was
+    trained on, so the move of ``BUNDLED_PUBLIC_ARM`` to the refit arm does not move it."""
+    from scripts._corpus import GK_COMPLETION_PUBLIC_ARM
+
+    assert GK_COMPLETION_PUBLIC_ARM == (
+        "1886347",
+        "1899585",
+        "1925299",
+        "1953632",
+        "1996435",
+        "2006229",
+        "2011166",
+        "2013725",
+        "2015213",
+        "2017461",
+    )
+    assert set(GK_COMPLETION_PUBLIC_ARM) <= RAW_REDISTRIBUTABLE["skillcorner"]
+
+
 def test_bundled_public_arm_pairs_shape():
     pairs = bundled_public_arm_pairs()
     assert len(pairs) == 17

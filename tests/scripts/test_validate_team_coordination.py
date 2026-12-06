@@ -1,6 +1,7 @@
 """TF-58 Task 23 (D3, §8.5): ``validate_team_coordination`` -- pure reduce kernels + driver wiring.
 
-The corpus passes are exercised with a fake corpus (resume-before-load); the report kernels are pinned directly.
+The pipeline (refit 4.144.0: an ADR-128 pipeline over the staged tracking corpus) runs on the coordination toy with
+the family tables faked; the report kernels are pinned directly.
 Thresholds are referenced from ``_coordination_thresholds`` -- an AST guard proves the driver inlines none.
 """
 
@@ -19,16 +20,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 import validate_team_coordination as d
-from _fake_corpus import SpyLoader, make_loaded, make_ref
 
 _CLEAN = {"commit": "0" * 40, "dirty": False, "tree_state": "clean"}
-
-
-@pytest.fixture(autouse=True)
-def _private_manifest(monkeypatch):
-    """ADR-038 label lookups never reach the network here: the stub manifest lists nothing, so every match is
-    private (fail-closed)."""
-    monkeypatch.setattr("scripts._loader_pining.match_visibility", lambda providers, *, token=None, base_url=None: {})
 
 
 def _args(tmp_path, **over):
@@ -50,36 +43,6 @@ def _args(tmp_path, **over):
     return SimpleNamespace(**base)
 
 
-def _write_share(dest, name, df, *, tag="all", stage_seconds=None, n_attempted=None, **extra):
-    """One worker's share of a D3 pass, in the layout ``write_worker_partial`` writes (table + manifest)."""
-    keys = []
-    if len(df) and "provider" in df.columns:
-        ids = df["match_id"] if "match_id" in df.columns else df["game_id"]
-        keys = sorted({f"{p}__{m}" for p, m in zip(df["provider"], ids, strict=True)})
-    df.to_parquet(dest / f"{name}.{tag}.parquet", index=False)
-    manifest = {
-        "generation": "g1",
-        "n_attempted": len(keys) if n_attempted is None else n_attempted,
-        "stage_seconds": stage_seconds or {},
-        "listed": keys,
-        "produced": keys,
-        "excluded_keys": [],
-        "failed_keys": [],
-        "run_commit": _CLEAN["commit"],
-        "run_tree_dirty": False,
-        "run_tree_state": "clean",
-        "params_source": "in_package",
-        **extra,
-    }
-    (dest / f"manifest_{name}.{tag}.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-
-def _write_all_shares(dest, metrics_df, **metrics_extra):
-    _write_share(dest, "metrics", metrics_df, **metrics_extra)
-    _write_share(dest, "stoppage", pd.DataFrame())
-    _write_share(dest, "occlusion", pd.DataFrame(), width_m=40.0)
-
-
 # --------------------------------------------------------------------------- stoppage interval agreement (D20)
 def test_stoppage_interval_agreement_precision_recall_iou():
     # ball_state truth: two dead spans; events: one exact hit, one miss (no overlap), so precision 1/2, recall 1/2.
@@ -99,6 +62,29 @@ def test_stoppage_interval_agreement_empty_is_nan_not_crash():
 
 
 # --------------------------------------------------------------------------- liveness (real-data)
+def test_liveness_block_reads_a_nullable_integer_column_holding_na():
+    """A metric column of the table can be ``Int64`` with ``<NA>``; the read holds at the pandas floor (2.1.1
+    raises on ``.to_numpy(dtype=float64)`` without ``na_value``)."""
+    rows = [
+        {
+            "table": "spectral",
+            "game_id": "g",
+            "period_id": 1,
+            "window_kind": "period",
+            "window_id": i,
+            "team_id": "A",
+            "signal": "centroid_x",
+            "coord_median_freq_cpm": 0.4,
+            "coord_duration_s": 90.0 + i,
+        }
+        for i in range(3)
+    ]
+    tables = d.split_tables(pd.DataFrame(rows))
+    tables["spectral"]["coord_duration_s"] = pd.array([90, None, 92], dtype="Int64")
+    live = d.liveness_block(tables)
+    assert live["columns"]["spectral.coord_duration_s"] == {"live": True, "n_finite": 2, "n_unique": 2}
+
+
 def test_liveness_block_flags_a_dead_column():
     rows = []
     for i in range(4):
@@ -189,41 +175,6 @@ def test_stage_timing_summarises_the_combined_passes():
     assert "stoppage" not in timings
 
 
-def test_reduce_includes_the_stage_timing_summary(tmp_path):
-    _write_all_shares(
-        tmp_path, _failing_spectral_metrics_df(), stage_seconds={"corpus": 20.0, "compute": 12.0}, n_attempted=2
-    )
-    d._reduce(_args(tmp_path), _CLEAN)
-    report = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
-    assert report["stage_timing"]["metrics"]["seconds_per_match"] == 10.0
-    assert report["stage_timing"]["metrics"]["compute_seconds_per_match"] == 6.0
-    assert report["population"]["metrics"]["n_workers"] == 1
-    # review m8: metrics.json must carry the ADR-038 corpus_visibility label, like the other three artifacts
-    assert report["corpus_visibility"] and isinstance(report["corpus_visibility"], str)
-
-
-def test_reduce_refuses_a_missing_pass(tmp_path):
-    # every leg is part of the validation artifact: a reduce without the stoppage pass refuses, never reports less
-    _write_share(tmp_path, "metrics", _failing_spectral_metrics_df())
-    _write_share(tmp_path, "occlusion", pd.DataFrame(), width_m=40.0)
-    with pytest.raises(SystemExit, match="no worker manifest for pass 'stoppage'"):
-        d._reduce(_args(tmp_path), _CLEAN)
-    assert not (tmp_path / "metrics.json").exists()
-
-
-def test_reduce_refuses_shares_computed_with_different_params(tmp_path):
-    # M-5: one artifact pair for the whole corpus -- two workers that read different derivations are refused
-    df = _failing_spectral_metrics_df()
-    _write_share(tmp_path, "metrics", df[df["game_id"] == "g0"], tag="w0", derivation_sha256="aaa")
-    _write_share(tmp_path, "metrics", df[df["game_id"] != "g0"], tag="w1", derivation_sha256="bbb")
-    _write_share(tmp_path, "stoppage", pd.DataFrame())
-    _write_share(tmp_path, "occlusion", pd.DataFrame(), width_m=40.0)
-    corpus = tmp_path / "corpus.json"
-    corpus.write_text(json.dumps({"skillcorner": ["g0", "g1", "g2"]}), encoding="utf-8")
-    with pytest.raises(SystemExit, match="disagree on 'derivation_sha256'"):
-        d._reduce(_args(tmp_path, corpus_json=str(corpus), providers=("skillcorner",)), _CLEAN)
-
-
 # --------------------------------------------------------------------------- params: the artifact handoff (M-5)
 def test_params_resolver_requires_the_artifacts_unless_told_otherwise(tmp_path):
     with pytest.raises(SystemExit, match="--derivation"):
@@ -253,15 +204,6 @@ def test_params_resolver_reads_the_artifact_pair_and_records_their_digests(tmp_p
 
 
 # --------------------------------------------------------------------------- reduce: every hypothesis + AST guard
-def test_reduce_reports_every_hypothesis(tmp_path):
-    _write_all_shares(tmp_path, _failing_spectral_metrics_df())
-    d._reduce(_args(tmp_path), _CLEAN)
-    report = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
-    assert set(report["hypotheses"]) == {"H1", "H2", "H3", "H4", "H5", "H6", "H7"}
-    assert report["corpus_visibility"] == "sc_extended"  # ADR-038: SkillCorner only, nothing public
-    assert (tmp_path / "report.md").is_file()
-
-
 def test_driver_inlines_no_hypothesis_threshold_literal():
     """Plan Task 23: the driver has NO numeric literal equal to a threshold constant -- every threshold is
     referenced via ``thr.<NAME>`` (TF58-IMPL-08: guard ints too, not only floats).
@@ -291,118 +233,180 @@ def test_driver_inlines_no_hypothesis_threshold_literal():
 
 
 # --------------------------------------------------------------------------- calibrated occlusion width
-def test_calibrated_width_reads_derivation(tmp_path):
-    (tmp_path / "derivation.json").write_text(json.dumps({"occlusion": {"width_m": 42.5}}), encoding="utf-8")
-    assert d._calibrated_width(_args(tmp_path, derivation=str(tmp_path / "derivation.json"))) == 42.5
-
-
-def test_calibrated_width_refuses_without_width(tmp_path):
-    (tmp_path / "derivation.json").write_text(json.dumps({"occlusion": {}}), encoding="utf-8")
-    with pytest.raises(SystemExit, match="width_m"):
-        d._calibrated_width(_args(tmp_path, derivation=str(tmp_path / "derivation.json")))
-
-
 # --------------------------------------------------------------------------- corpus wiring (resume + dirty + IC)
-def test_pass_metrics_resumes_before_load_and_excludes(tmp_path, monkeypatch):
-    frames = pd.DataFrame({"game_id": ["m1"]})
-    matches = {
-        ("sportec", "m1"): make_loaded("sportec", "m1", frames=frames, actions=None),
-        ("sportec", "m2"): make_loaded("sportec", "m2", frames=frames, actions=None),
-    }
-    refs = [make_ref("sportec", "m1"), make_ref("sportec", "m2"), make_ref("sportec", "bad")]
-    loader = SpyLoader(matches, exclude={("sportec", "bad"): "planted visibility gate"})
-    monkeypatch.setattr(d, "corpus_source", lambda args: (refs, loader))
-    monkeypatch.setattr(
-        d,
-        "match_tables",
-        lambda loaded, params, **kw: pd.DataFrame(
-            [{"provider": loaded.provider, "match_id": str(loaded.match_id), "table": "rsi", "variant": "base"}]
-        ),
-    )
-
-    res1 = d._pass_metrics(_args(tmp_path), _CLEAN)
-    assert res1.excluded == 1 and res1.skipped == 0
-    n_loads = len(loader.calls)
-    res2 = d._pass_metrics(_args(tmp_path), _CLEAN)
-    assert res2.attempted == 0 and res2.skipped == 2 and res2.excluded == 1
-    assert len(loader.calls) == n_loads  # resume-before-load: nothing re-loaded
-    assert (tmp_path / "metrics.all.parquet").is_file()
 
 
-def test_pass_metrics_manifest_carries_the_per_stage_breakdown(tmp_path, monkeypatch):
-    # R8 (plan L2770, Task 23 L3271): the driver threads its StageTimer into match_tables, so the per-stage breakdown
-    # of a match's compute lands in manifest_metrics.json (the official artifact), not in a scratch harness.
-    frames = pd.DataFrame({"game_id": ["m1"]})
-    loader = SpyLoader({("sportec", "m1"): make_loaded("sportec", "m1", frames=frames, actions=None)})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("sportec", "m1")], loader))
-    seen = {}
+# --------------------------------------------------------------------------- the pipeline (refit 4.144.0)
+def _team_data(tmp_path, monkeypatch, *, derivation=None) -> Path:
+    """The coordination toy (``toycoord``) and, unless ``derivation`` is False, D1's derivation.json declared as a
+    campaign input (``{"occlusion": {"width_m": 40.0}}`` by default)."""
+    import hashlib
 
-    def fake_match_tables(loaded, params, *, timer=None, **kw):
-        seen["timer"] = timer
-        if timer is not None:
-            with timer("family.cluster_phase"):
-                pass
-        return pd.DataFrame(
-            [{"provider": loaded.provider, "match_id": str(loaded.match_id), "table": "rsi", "variant": "base"}]
-        )
+    from scripts._driver_sources import CAMPAIGN_INPUTS_ENV
+    from scripts._toy_corpora import _coordination_toy
 
-    monkeypatch.setattr(d, "match_tables", fake_match_tables)
-    d._pass_metrics(_args(tmp_path), _CLEAN)
-    assert seen["timer"] is not None
-    manifest = json.loads((tmp_path / "manifest_metrics.all.json").read_text(encoding="utf-8"))
-    assert {"corpus", "compute", "family.cluster_phase"} <= set(manifest["stage_seconds"])
+    data = _coordination_toy(tmp_path / "data")
+    if derivation is not False:
+        run = data / "_campaign" / "d1"
+        run.mkdir(parents=True)
+        f = run / "derivation.json"
+        f.write_text(json.dumps(derivation or {"occlusion": {"width_m": 40.0}}), encoding="utf-8")
+        decl = [{"root": str(data / "_campaign"), "run_key": "d1", "path": "derivation.json",
+                 "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}]  # fmt: skip
+        monkeypatch.setenv(CAMPAIGN_INPUTS_ENV, json.dumps(decl))
+    return data
 
 
-def test_reduce_refuses_a_dirty_tree(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "scripts._provenance.git_provenance",
-        lambda: {"commit": "abc", "dirty": True, "tree_state": "dirty", "dirty_files": ["x.py"]},
-    )
-    monkeypatch.setattr("sys.argv", ["validate_team_coordination.py", "--pass", "reduce", "--out", str(tmp_path)])
-    with pytest.raises(SystemExit, match="DIRTY"):
-        d.main()
+def _run_team(tmp_path, monkeypatch, data, *extra, occlusion=None):
+    """The pipeline with the family tables faked (one spectral table per match) and the occlusion leg faked."""
+    from tests.scripts._stage_harness import export, run_in_process
+
+    def tables(loaded, params, **kw):  # the real tables lead with (provider, match_id): LEAD_COLUMNS
+        mid = str(loaded.match_id)
+        return _failing_spectral_metrics_df().assign(provider=loaded.provider, match_id=mid, game_id=mid)
+
+    monkeypatch.setattr(d, "match_tables", tables)
+    monkeypatch.setattr(d, "occlusion_metrics", occlusion or (lambda loaded, width_m, params=None: pd.DataFrame()))
+    # the corpus label the launcher computes (owner ruling 74): the job stamps whatever it is given
+    args = ["--dataset", "toycoord", "--corpus-visibility", "public", *extra]
+    ctx = run_in_process(d.PIPELINE, args, store=tmp_path / "s", data_root=data)
+    out = export(ctx, tmp_path / "out")
+    return json.loads((out / "metrics.json").read_text(encoding="utf-8")), out
 
 
-def test_input_contract_declared_and_written(tmp_path):
-    ic = d.input_contract()
-    assert ic["driver"] == "validate_team_coordination" and len(ic["digest"]) == 64
-    _write_all_shares(tmp_path, pd.DataFrame())
-    d._reduce(_args(tmp_path), _CLEAN)
-    report = json.loads((tmp_path / "metrics.json").read_text(encoding="utf-8"))
+def test_the_pipeline_writes_metrics_and_report(tmp_path, monkeypatch):
+    data = _team_data(tmp_path, monkeypatch)
+    report, out = _run_team(tmp_path, monkeypatch, data, "--in-package-params")
+    assert set(report["hypotheses"]) == {"H1", "H2", "H3", "H4", "H5", "H6", "H7"}
+    assert report["corpus_visibility"] == "public"  # ADR-038: the launcher's label, stamped (owner ruling 74)
+    assert set(report["stage_timing"]) == {"metrics", "stoppage", "occlusion"}
+    assert report["stage_timing"]["metrics"]["n_matches"] == 3  # every TF-58 provider's toy match
+    assert report["population"]["stoppage"]["n_attempted"] == 2  # Gradient Sports + IDSSE only
+    assert report["population"]["occlusion"]["consistent"]["width_m"] == 40.0
     assert report["input_contract"]["driver"] == "validate_team_coordination"
+    assert (out / "report.md").is_file()
 
 
-def test_occlusion_pass_computes_with_the_final_params(tmp_path, monkeypatch):
-    # review A-10 / R2-3: D3's occlusion leg ran at bare CoordinationParams() defaults with no params in its token;
-    # it computes with the artifact params (M-5) and records their provenance like every other D3 pass
-    import json
-
-    from scripts._coordination_params_codegen import INTERIM_BASE
-
-    derivation = tmp_path / "derivation.json"
-    derivation.write_text(
-        json.dumps(
-            {
-                "pooled": {**INTERIM_BASE, "butterworth_cutoff_hz": 0.55},
-                "providers": {},
-                "occlusion": {"width_m": 40.0},
-            }
-        ),
-        encoding="utf-8",
-    )
-    calibration = tmp_path / "calibration.json"
-    calibration.write_text(json.dumps({"confirmation": {"gate_cleared": False}}), encoding="utf-8")
-    loader = SpyLoader({("sportec", "m1"): make_loaded("sportec", "m1", frames=pd.DataFrame({"game_id": ["m1"]}))})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("sportec", "m1")], loader))
+def test_the_occlusion_stage_computes_at_the_declared_width_with_the_final_params(tmp_path, monkeypatch):
+    data = _team_data(tmp_path, monkeypatch, derivation={"occlusion": {"width_m": 37.5}})
     seen = []
 
-    def spy(loaded, width_m, *, params):
-        seen.append(params)
-        return pd.DataFrame({"provider": [loaded.provider], "match_id": [loaded.match_id], "value": [1.0]})
+    def occ(loaded, width_m, params=None):
+        seen.append((loaded.provider, width_m, params == d.CoordinationParams.for_provider(loaded.provider)))
+        return pd.DataFrame()
 
-    monkeypatch.setattr(d, "occlusion_metrics", spy)
-    args = _args(tmp_path, derivation=str(derivation), calibration=str(calibration), in_package_params=False)
-    d._pass_occlusion(args, {"commit": "0" * 40, "dirty": False, "tree_state": "clean"})
-    assert seen and seen[0].butterworth_cutoff_hz == 0.55
-    manifest = json.loads((tmp_path / "manifest_occlusion.all.json").read_text(encoding="utf-8"))
-    assert manifest["params_source"] == "artifacts" and len(manifest["derivation_sha256"]) == 64
+    _run_team(tmp_path, monkeypatch, data, "--in-package-params", occlusion=occ)
+    assert sorted(seen) == [("idsse", 37.5, True)]  # owner ruling 54: the fully observed providers only
+
+
+def test_a_run_without_the_declared_derivation_is_refused(tmp_path, monkeypatch):
+    data = _team_data(tmp_path, monkeypatch, derivation=False)
+    with pytest.raises(SystemExit, match=r"derivation\.json"):
+        _run_team(tmp_path, monkeypatch, data, "--in-package-params")
+
+
+def test_a_derivation_without_the_width_is_refused(tmp_path, monkeypatch):
+    data = _team_data(tmp_path, monkeypatch, derivation={"pooled": {}})
+    with pytest.raises(SystemExit, match=r"occlusion\.width_m"):
+        _run_team(tmp_path, monkeypatch, data, "--in-package-params")
+
+
+def test_the_report_records_the_run_tree_hash(tmp_path, monkeypatch):
+    data = _team_data(tmp_path, monkeypatch)
+    monkeypatch.setattr("scripts._provenance.git_tree_hash", lambda: "deadbeef" * 5)
+    report, _out = _run_team(tmp_path, monkeypatch, data, "--in-package-params")
+    assert report["run_tree_hash"] == "deadbeef" * 5
+
+
+def test_the_report_reads_the_stoppage_leg_alone_and_first(tmp_path, monkeypatch):
+    """Spec 4.4: no step holds a grain it does not read. The report reads the stoppage units once, the columns the
+    stoppage leg declares, and that frame is gone before the hypotheses read a metric table. (The full-corpus run
+    decoded the whole stoppage frame, 71 units, and held it through every later step: 12.6 GB at that read, 17.4 GB
+    at the unit's peak, measured.)"""
+    import gc
+    import weakref
+
+    from scripts import _coordination_projection as cp
+
+    reads, held = [], []
+    read_frame, hypotheses = cp.read_frame, d.evaluate_hypotheses
+
+    def spy_read(blobs, columns=None, rows=None):
+        out = read_frame(blobs, columns, rows)
+        reads.append((None if columns is None else tuple(columns), weakref.ref(out)))
+        return out
+
+    def spy_hypotheses(tables):
+        gc.collect()
+        held.extend(columns for columns, frame in reads if frame() is not None)
+        return hypotheses(tables)
+
+    monkeypatch.setattr(cp, "read_frame", spy_read)
+    monkeypatch.setattr(d, "evaluate_hypotheses", spy_hypotheses)
+    report, _out = _run_team(tmp_path, monkeypatch, _team_data(tmp_path, monkeypatch), "--in-package-params")
+    assert report["stoppage_leg"]["metric_by_split_mode"]  # the precondition: the leg read rows
+    assert held == []  # no frame a long-frame read gave is alive when the hypotheses start
+    assert all(columns is not None for columns, _frame in reads)  # no read of every column
+    assert [columns for columns, _frame in reads].count(cp.PROJECTIONS["stoppage_leg"]["stoppage"][1]) == 1
+
+
+# --------------------------------------------------------------------------- owner ruling 31 (2026-11-23): D3 stoppage
+def _stoppage_loaded(provider: str):
+    from scripts._toy_coordination import make_coordination_actions, make_coordination_match
+
+    frames = make_coordination_match(seconds=60.0, provider=provider, dead_intervals=((20.0, 26.0),))
+    return SimpleNamespace(provider=provider, match_id="m1", frames=frames, actions=make_coordination_actions(frames))
+
+
+def _one_table(loaded, params, **kw):
+    return pd.DataFrame({"provider": [loaded.provider], "match_id": [str(loaded.match_id)], "table": ["spectral"]})
+
+
+def test_a_provider_without_an_observed_dead_ball_runs_only_the_split_modes(monkeypatch):
+    """Gradient Sports has no dead-ball record (ADR-130): its ball_state would be its events in another form, so it
+    runs the events and none modes and gets NO agreement row (events against events would agree with itself)."""
+    monkeypatch.setattr(d, "match_tables", _one_table)
+    out = d.stoppage_match(_stoppage_loaded("gradientsports"))
+    assert set(out["stoppage_mode"]) == {"events", "none"}
+    assert "stoppage_agreement" not in set(out["table"])
+
+
+def test_an_observed_dead_ball_provider_runs_every_mode_and_the_agreement(monkeypatch):
+    monkeypatch.setattr(d, "match_tables", _one_table)
+    out = d.stoppage_match(_stoppage_loaded("idsse"))
+    assert set(out["stoppage_mode"]) == {"ball_state", "events", "none", "n/a"}
+    assert (out["table"] == "stoppage_agreement").sum() == 1
+
+
+def test_the_stoppage_leg_says_which_providers_the_agreement_covers():
+    rows = pd.DataFrame(
+        [
+            {"provider": "idsse", "match_id": "m1", "table": "stoppage_agreement", "stoppage_mode": "n/a",
+             "precision": 1.0, "recall": 1.0, "iou": 1.0},
+            {"provider": "gradientsports", "match_id": "m2", "table": "spectral", "stoppage_mode": "events"},
+        ]
+    )  # fmt: skip
+    scope = d.stoppage_leg(rows)["agreement_scope"]
+    assert scope["providers"] == ["idsse"] and scope["without_agreement"] == ["gradientsports"]
+    assert "ADR-130" in scope["note"]
+
+
+def test_the_split_mode_spread_compares_the_modes_on_one_population():
+    """Only an observed dead-ball provider runs ball_state, so the spread over the three modes is taken on the
+    providers that ran all three: Gradient Sports' events/none values must not move it. Each mode's mean keeps every
+    match that ran it, with the match counts beside it."""
+    col = "coord_median_freq_cpm"
+    rows = pd.DataFrame(
+        [
+            {"provider": "idsse", "match_id": "1", "table": "spectral", "stoppage_mode": "ball_state", col: 2.0},
+            {"provider": "idsse", "match_id": "1", "table": "spectral", "stoppage_mode": "events", col: 3.0},
+            {"provider": "idsse", "match_id": "1", "table": "spectral", "stoppage_mode": "none", col: 4.0},
+            {"provider": "gradientsports", "match_id": "2", "table": "spectral", "stoppage_mode": "events", col: 9.0},
+            {"provider": "gradientsports", "match_id": "2", "table": "spectral", "stoppage_mode": "none", col: 9.0},
+        ]
+    )
+    spectral = d.stoppage_leg(rows)["metric_by_split_mode"]["spectral"]
+    assert spectral["ball_state"] == 2.0 and spectral["events"] == 6.0 and spectral["none"] == 6.5
+    assert spectral["n_matches_by_mode"] == {"ball_state": 1, "events": 2, "none": 2}
+    assert spectral["spread"] == 2.0  # idsse only: 4.0 - 2.0 (with Gradient Sports mixed in it would be 4.5)
+    assert spectral["spread_population"] == ["idsse"]

@@ -567,3 +567,11 @@ from shards, were correct; only the manifests over-counted).
   relaunches a killed worker with only its remaining items, and the killed attempt never wrote its manifest,
   so the DAS parity reduce counts `n_excluded` from the exclusion markers over the population rather than
   from the summed manifests.
+
+## Amendment (refit 4.144.0, owner ruling 97) — D8's exemption is retired with `cohort_cache`
+
+The four xT-GK entry points read declared cohort runs as ADR-128 pipelines now, and `train_gk_retention` is a
+pipeline too, so no script calls `cohort_cache`. Owner ruling 97 removed it, with D8's exemption for loop-free adopters (the
+`_SHARD_PRIMITIVES` property, `_runs_a_per_item_pass`, the two exemption tests and the skip branches of the two
+escape-hatch tests). D8 above is the record of why the exemption existed; it no longer describes the gate.
+`test_cohort_cache_is_gone` keeps the name out of every script.

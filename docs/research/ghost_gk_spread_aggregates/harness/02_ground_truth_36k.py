@@ -10,7 +10,7 @@ Predictor     : per-(tree,leaf) moment aggregates {n,Sx,Sy,Sxx,Sxy,Syy} ONLY.
 from __future__ import annotations
 import pathlib, sys, time, json, warnings
 import numpy as np, pandas as pd
-REPO = pathlib.Path(r"D:/Development/karstenskyt__silly-kicks_part-deux"); sys.path.insert(0,str(REPO))
+REPO = pathlib.Path(r"<repo>"); sys.path.insert(0,str(REPO))
 D = pathlib.Path(__file__).resolve().parent
 warnings.filterwarnings("ignore")
 from silly_kicks.tracking._ghost_gk import (

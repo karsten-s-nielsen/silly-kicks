@@ -13,6 +13,7 @@ from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.spadl.schema import is_order_only
 
 from . import config as spadlconfig
 from .schema import SPADL_COLUMNS
@@ -1018,6 +1019,7 @@ def _compute_possession_boundaries(
     # the time window AND same game_id/period_id, suppress both the boundary
     # at i AND the boundary at i+k (the team-flip-back).
     if merge_brief_opposing_actions > 0 and brief_window_seconds > 0:
+        order_only = is_order_only(sorted_actions)
         suppress_at_i = np.zeros(n, dtype=bool)
         suppress_at_k = np.zeros(n, dtype=bool)
         for k in range(1, merge_brief_opposing_actions + 1):
@@ -1039,7 +1041,12 @@ def _compute_possession_boundaries(
             period_at_k[n - k :] = -1
 
             same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
-            within_time = (time_at_k - time_seconds) <= brief_window_seconds
+            # no time test reads an "order_only" row at either end (ADR-135, spec r15 section 4.13): such a pair is
+            # never a brief opposing action, so its boundary stays
+            oo_at_k = np.ones(n, dtype=bool)  # the sentinel rows never match
+            if n > k:
+                oo_at_k[: n - k] = order_only[k:]
+            within_time = ((time_at_k - time_seconds) <= brief_window_seconds) & ~order_only & ~oo_at_k
             team_back = team_at_k == prev_team
             if not one_type:
                 team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()
@@ -1882,6 +1889,17 @@ def _finalize_output(
             raise ValueError(
                 f"_finalize_output: extra_columns overlap with schema: {sorted(overlap)}. "
                 f"These names are already part of the canonical schema; remove them from extra_columns."
+            )
+
+    if "time_source" in schema and "time_source" in df.columns:
+        from .schema import TIME_SOURCE_VALUES
+
+        source = df["time_source"]
+        bad = source.isna() | ~source.isin(TIME_SOURCE_VALUES)
+        if bool(bad.any()):
+            raise ValueError(
+                f"_finalize_output: time_source must be one of {TIME_SOURCE_VALUES} on every row; got "
+                f"{sorted(map(str, pd.unique(source[bad])))}"
             )
 
     cols = [*schema.keys(), *extras]

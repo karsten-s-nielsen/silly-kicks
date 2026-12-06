@@ -203,10 +203,25 @@ def test_validate_corpus_visibility_ok_on_native_skillcorner(tmp_path):
 
 
 def test_validate_corpus_visibility_noop_for_fully_observed(tmp_path):
-    # A fully-observed provider legitimately carries no `visibility` column -> no-op (not a raise).
+    # A fully-observed provider legitimately carries no `visibility` column -> no-op (not a raise). Gradient Sports
+    # is detection-aware since 4.144.0, so the fully-observed case is Sportec's.
+    shard = _write_shard(tmp_path / "sportec__m3.parquet", provider="sportec", visibility=None)
+    t = _load("train_ghost_gk")
+    assert t.validate_corpus_visibility({shard: "sportec"}) is None
+
+
+def test_validate_corpus_visibility_gs_shard_without_the_flag_raises_with_the_gs_remedy(tmp_path):
     shard = _write_shard(tmp_path / "gradientsports__m3.parquet", provider="gradientsports", visibility=None)
     t = _load("train_ghost_gk")
-    assert t.validate_corpus_visibility({shard: "gradientsports"}) is None
+    with pytest.raises(ValueError, match="visibility_native"):
+        t.validate_corpus_visibility({shard: "gradientsports"})
+
+
+def test_validate_corpus_visibility_reads_a_switched_off_provider_as_fully_observed(tmp_path):
+    # the control fit (detection_off = Gradient Sports) runs on frames staged before the flag, as on main
+    shard = _write_shard(tmp_path / "gradientsports__m3.parquet", provider="gradientsports", visibility=None)
+    t = _load("train_ghost_gk")
+    assert t.validate_corpus_visibility({shard: "gradientsports"}, detection_off=frozenset({"gradientsports"})) is None
 
 
 def test_validate_corpus_visibility_raises_when_column_absent_for_skillcorner(tmp_path):
@@ -257,9 +272,10 @@ def test_main_calls_validate_corpus_visibility_before_extraction():
         return isinstance(n.func, ast.Name) and n.func.id == "validate_corpus_visibility"
 
     def _extracts_or_fits(n):
-        return (isinstance(n.func, ast.Name) and n.func.id == "keeper_detection_mask") or (
-            isinstance(n.func, ast.Attribute) and n.func.attr == "fit"
-        )
+        # the extract stage filters through `_filter_detected_keepers` (refit 4.144.0), which calls the mask
+        return (
+            isinstance(n.func, ast.Name) and n.func.id in ("keeper_detection_mask", "_filter_detected_keepers")
+        ) or (isinstance(n.func, ast.Attribute) and n.func.attr == "fit")
 
     assert _calls("_validate_work", _is_visibility), "the validate stage must call validate_corpus_visibility"
 

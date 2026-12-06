@@ -18,14 +18,13 @@ escape hatch for a driver whose loops genuinely cannot invert, and such a driver
 
 Relationship to its neighbours: `_partition.py` keeps partitioning and manifest aggregation (it
 reads `manifest_*.json` only -- shard reconciliation was always driver-local), and `_cache.py`
-supplies the fail-closed cache metadata the cohort cache reuses.
+supplies fail-closed cache metadata.
 """
 
 from __future__ import annotations
 
 import collections
 import dataclasses
-import importlib.util
 import pathlib
 import re
 import time
@@ -892,30 +891,3 @@ def for_each(
         exclusions,
         tracebacks=tracebacks,
     )
-
-
-def cohort_cache(path, *, build):
-    """Fetch-once / reuse for a whole-cohort query, opt-in via an explicitly named path.
-
-    Deliberately NOT automatic and deliberately NOT inside the loader. A query result has no token
-    this module can compute without running the query, and the marts behind these cohorts
-    re-materialize regularly -- so an automatic cache would silently serve a stale cohort, which is
-    a plausible number from a computation that did not happen. A path the operator names cannot be
-    reused by accident.
-
-    ``path=None`` is a pure passthrough, so a caller that does not opt in behaves exactly as before.
-    """
-    from scripts._parquet_bytes import read_parquet_file
-
-    if path is None:
-        return build()
-    path = pathlib.Path(path)
-    if not path.exists() and not (importlib.util.find_spec("pyarrow") or importlib.util.find_spec("fastparquet")):
-        # Before the multi-minute load, not after it: pandas only raises at to_parquet time.
-        raise ValueError("--cohort-cache requires a parquet engine: pip install pyarrow")
-    if path.exists():
-        return read_parquet_file(path)
-    df = build()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(path, index=False)
-    return df

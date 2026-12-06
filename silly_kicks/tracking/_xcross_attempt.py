@@ -29,12 +29,20 @@ from silly_kicks.tracking._ball_carrier import (
     infer_ball_carrier,
 )
 from silly_kicks.tracking._gk_resolve import resolve_defended_goals
+from silly_kicks.tracking._hub_pins import HubPin, snapshot_pinned
 from silly_kicks.tracking._link_identity import (
     append_columns_by_action_row,
     pointers_with_action_columns,
     require_links_bound,
 )
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
+from silly_kicks.tracking._provider_visibility import (
+    MAIN_DETECTION_OFF,
+    drop_undetected,
+    masking_provider,
+    recorded_detection_off,
+    validate_detection_off,
+)
 from silly_kicks.tracking._stoppages import training_frame_mask
 from silly_kicks.tracking._two_arm_training import _pinned_params
 from silly_kicks.tracking._velocity_availability import (
@@ -84,6 +92,26 @@ XCROSS_FEATURE_NAMES_FAITHFUL = _BALL_FEATURES + _CONFOUNDERS + XCROSS_GK_BLOCK 
 # a velocity-less SB360 freeze-frame. Dropped (shorter vector), never NaN-filled (feature contract
 # raises on non-finite, ADR-050).
 XCROSS_FEATURE_NAMES_POSITION_ONLY = [f for f in XCROSS_FEATURE_NAMES_FAITHFUL if f != "ball_speed"]  # 15
+
+#: ``main``'s ``detection_off`` set for xCross (refit 4.144.0): a bundle with no record is read with it; a
+#: caller that masked a frame itself passes it to the builder so the frame is not masked twice.
+MAIN_DETECTION_OFF_XCROSS: frozenset[str] = MAIN_DETECTION_OFF["xcross_attempt"]
+
+#: The output column that counts the masked positions per scored frame: an output, never a model feature.
+XCROSS_N_MASKED_COLUMN = "xcross_attempt_n_masked_positions"
+
+#: The Hub pins of this release (refit 4.144.0): repository -> its revision and the sha256 of its
+#: LF-normalized SHA256SUMS. A default `from_hub` load takes the pin; the release sets its tags with the model commit.
+_HUB_PINS: dict[str, HubPin] = {
+    "silly-kicks/xcross-attempt-position-only-v1": HubPin(
+        revision="43ab500daa1a994b768f9db955f4de07071db737",
+        sums_sha256="4c1a40077fa2c61abfe9cacf07b7b5afd1acbbc132e25bea95262bf14084293d",
+    ),
+    "silly-kicks/xcross-attempt-v1": HubPin(
+        revision="8d5ea042ecb785d725a81a8b62eaf589adb97ea0",
+        sums_sha256="fd3dab2df9c386f145ff0ce1e069e8ec345877fb5a639bf5378cea5f6c00183c",
+    ),
+}
 
 # Domain-filter constants (M1 re-justified; M-4 corridor = cross_zone dense-zone, not SkillCorner's).
 _WIDE_Y_LOW = 14.0  # cross_zone wide corridor (specialty.py:54)
@@ -181,6 +209,7 @@ def extract_xcross_features(
     feature_set: XCrossFeatureSet = ...,
     score_differential: float = ...,
     return_box_detail: Literal[False] = ...,
+    detection_off: frozenset[str] = ...,
 ) -> pd.DataFrame: ...
 
 
@@ -194,6 +223,7 @@ def extract_xcross_features(
     feature_set: XCrossFeatureSet = ...,
     score_differential: float = ...,
     return_box_detail: Literal[True],
+    detection_off: frozenset[str] = ...,
 ) -> tuple[pd.DataFrame, dict]: ...
 
 
@@ -206,6 +236,7 @@ def extract_xcross_features(
     feature_set: XCrossFeatureSet = "faithful",
     score_differential: float = np.nan,
     return_box_detail: bool = False,
+    detection_off: frozenset[str] = frozenset(),
 ) -> pd.DataFrame | tuple[pd.DataFrame, dict]:
     """Extract the faithful xCross feature row for a single (game, period, frame) snapshot.
 
@@ -217,13 +248,86 @@ def extract_xcross_features(
     All spatial features are in goal-relative coordinates (attacked goal at gr_x = 0). The GK block
     is the contiguous tail (``XCROSS_GK_BLOCK``). ``score_differential`` is supplied by the caller
     (prepare/compute build it from match-context actions; NaN when unavailable). NaN-tolerant.
+
+    ``detection_off`` (refit 4.144.0): the providers read as fully observed. For every other
+    detection-aware provider an undetected player's or ball's position is read as an absent object
+    (:func:`._provider_visibility.drop_undetected`): the ball, carrier and keeper features are NaN when that object
+    is masked; ``dist_nearest_def``, ``dist_nearest_teammate``, ``space_controlled`` and ``box_off_def_ratio`` run
+    over the detected players only. The default is the empty set: the mask is on.
     """
+    _refuse_deferred_feature_set(feature_set)
+    # a masked object reads as absent; the frame's own time and period are read from the UNMASKED input, so a
+    # frame with nothing detected is still a frame (a caller that masked the frame already passes
+    # MAIN_DETECTION_OFF_XCROSS).
+    f, _n_masked = drop_undetected(frame_data, masking_provider(frame_data, detection_off=detection_off))
+    return _features_of_masked_frame(
+        f,
+        time_seconds=float(frame_data["time_seconds"].iloc[0]),
+        period_id=int(frame_data["period_id"].iloc[0]),
+        gk_team_id=gk_team_id,
+        goal_x=goal_x,
+        carrier_player_id=carrier_player_id,
+        feature_set=feature_set,
+        score_differential=score_differential,
+        return_box_detail=return_box_detail,
+    )
+
+
+def _refuse_deferred_feature_set(feature_set: str) -> None:
+    """``extended`` is a deferred extension point: every path that builds feature rows refuses it."""
     if feature_set == "extended":
         raise NotImplementedError(
             "xCrossAttempt feature_set='extended' is a deferred extension point; "
             "only 'faithful' and 'position_only' are implemented. See the design spec."
         )
-    f = frame_data
+
+
+@overload
+def _features_of_masked_frame(
+    f: pd.DataFrame,
+    *,
+    time_seconds: float,
+    period_id: int,
+    gk_team_id,
+    goal_x: float,
+    carrier_player_id,
+    feature_set: XCrossFeatureSet,
+    score_differential: float,
+    return_box_detail: Literal[False],
+) -> pd.DataFrame: ...
+
+
+@overload
+def _features_of_masked_frame(
+    f: pd.DataFrame,
+    *,
+    time_seconds: float,
+    period_id: int,
+    gk_team_id,
+    goal_x: float,
+    carrier_player_id,
+    feature_set: XCrossFeatureSet,
+    score_differential: float,
+    return_box_detail: Literal[True],
+) -> tuple[pd.DataFrame, dict]: ...
+
+
+def _features_of_masked_frame(
+    f: pd.DataFrame,
+    *,
+    time_seconds: float,
+    period_id: int,
+    gk_team_id,
+    goal_x: float,
+    carrier_player_id,
+    feature_set: XCrossFeatureSet,
+    score_differential: float,
+    return_box_detail: bool,
+) -> pd.DataFrame | tuple[pd.DataFrame, dict]:
+    """The xCross feature row of an ALREADY-MASKED frame ``f`` (its undetected objects removed), with the frame's
+    time and period given apart: a frame whose every object is undetected (``f`` empty) is a frame of absent objects,
+    never an error. `extract_xcross_features` and the training and serve paths (which mask once per match) call it."""
+    _refuse_deferred_feature_set(feature_set)
     is_ball = _flag(f["is_ball"]).to_numpy()
     is_gk = _flag(f["is_goalkeeper"]).to_numpy()
     # CANONICAL id arrays (ADR-019): a nullable-Int64 id column (GradientSports) -> .to_numpy()
@@ -345,8 +449,8 @@ def extract_xcross_features(
     # time_seconds = frame.timestamp.total_seconds() and kloppy timestamps are period-relative
     # (sportec native expects the same contract). ET periods (3/4/5) get 0 by design (the paper's
     # feature is "final 10 min of a half"). Locked by test_ten_minute_warning_period2_early_is_zero.
-    t = float(f["time_seconds"].iloc[0])
-    period = int(f["period_id"].iloc[0])
+    t = float(time_seconds)
+    period = int(period_id)
     out["ten_minute_warning"] = 1 if period in (1, 2) and t >= 35 * 60 else 0
 
     # Feature-set-driven final assembly of ONE computation (DRY): position_only selects `out` minus
@@ -402,6 +506,7 @@ def prepare_xcross_training_data(
     cross_types: tuple[str, ...] = ...,
     carrier_params: dict | None = ...,
     return_meta: Literal[False] = ...,
+    detection_off: frozenset[str] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]: ...
 
 
@@ -418,6 +523,7 @@ def prepare_xcross_training_data(
     cross_types: tuple[str, ...] = ...,
     carrier_params: dict | None = ...,
     return_meta: Literal[True],
+    detection_off: frozenset[str] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]: ...
 
 
@@ -433,6 +539,7 @@ def prepare_xcross_training_data(
     cross_types: tuple[str, ...] = _DEFAULT_CROSS_TYPES,
     carrier_params: dict | None = None,
     return_meta: bool = False,
+    detection_off: frozenset[str] = frozenset(),
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray] | tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]:
     """Return (features, labels, groups=game_id) for one match. Shared train/serve extractor =
     anti-skew guarantee. ``home_team_id`` is USED to sign score_differential (PA-H1).
@@ -448,6 +555,8 @@ def prepare_xcross_training_data(
     from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
 
     cp: dict = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
+    # the training rows are built with the fit's `detection_off` (decided once over the input table)
+    provider = masking_provider(frames, detection_off=detection_off)
     carrier = infer_ball_carrier(frames, **cp)
     poss = derive_team_in_possession(frames, carrier)
     goal_map = resolve_defended_goals(frames)  # H1: precompute once, from FULL frames
@@ -506,8 +615,10 @@ def prepare_xcross_training_data(
             # scalar "5", so the compare is ALWAYS False and every row's sign flips.
             sd = raw if same_id(poss_team, home_team_id) else -raw
         if return_meta:
-            _feat, _detail = extract_xcross_features(
-                grp,
+            _feat, _detail = _features_of_masked_frame(
+                drop_undetected(grp, provider)[0],
+                time_seconds=float(grp["time_seconds"].iloc[0]),
+                period_id=int(grp["period_id"].iloc[0]),
                 gk_team_id=defending[0],
                 goal_x=goal_x,
                 carrier_player_id=carrier_pid,
@@ -519,13 +630,16 @@ def prepare_xcross_training_data(
             meta_details.append(_detail)
         else:
             feat_rows.append(
-                extract_xcross_features(
-                    grp,
+                _features_of_masked_frame(
+                    drop_undetected(grp, provider)[0],
+                    time_seconds=float(grp["time_seconds"].iloc[0]),
+                    period_id=int(grp["period_id"].iloc[0]),
                     gk_team_id=defending[0],
                     goal_x=goal_x,
                     carrier_player_id=carrier_pid,
                     feature_set=feature_set,
                     score_differential=sd,
+                    return_box_detail=False,
                 )
             )
         frame_index_rows.append(
@@ -659,6 +773,8 @@ class XCrossAttemptModel:
         # The stoppage rule and the per-provider stoppage sources of the training frames (ADR-130). Written
         # into metadata.json only when set, so a re-save of an older bundle stays byte-identical.
         self.stoppage_provenance: dict | None = None
+        # The recipe (refit 4.144.0): the providers this fit read as fully observed; see XShotOccurrenceModel.
+        self.detection_off: frozenset[str] = frozenset()
 
     def fit(
         self,
@@ -667,14 +783,17 @@ class XCrossAttemptModel:
         *,
         carrier_params: dict | None = None,
         horizon_seconds: float = 1.0,
+        detection_off: frozenset[str] = frozenset(),
     ) -> XCrossAttemptModel:
-        """Fit the classifier. Records ``carrier_params`` into the model (R3)."""
+        """Fit the classifier. Records ``carrier_params`` into the model and ``detection_off``, the set the
+        training rows were built with (the builders' default, the mask on)."""
         import xgboost as xgb
 
         if int(xgb.__version__.split(".")[0]) < 2:
             raise RuntimeError("xCrossAttempt requires xgboost>=2.0 (calibrated base_score).")
         self.carrier_params = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
         self.horizon_seconds = horizon_seconds
+        self.detection_off = validate_detection_off(detection_off, model="xcross_attempt")
         params = dict(self._params)
         params["base_score"] = float(np.asarray(labels, dtype=float).mean())  # calibrated intercept
         clf = xgb.XGBClassifier(**params)
@@ -727,6 +846,8 @@ class XCrossAttemptModel:
             "provider_list": self.provider_list,
             "chirality": _chirality_block(self),
             "feature_contract": _feature_contract_block(self.feature_set),
+            # the recipe, always written (a sorted list); `stamp_feature_contracts` never writes it
+            "detection_off": sorted(self.detection_off),
             # LAST, matching the bundled artifacts' key order (ADR-054 c487c49 hand-patch) so a
             # re-save stays byte-identical (test_weights_bundle_golden).
             "training_commit": self.training_commit,
@@ -781,6 +902,7 @@ class XCrossAttemptModel:
                 stacklevel=2,
             )
         model = cls(feature_set=meta.get("feature_set", "faithful"), params=meta.get("params"))
+        model.detection_off = recorded_detection_off(meta, model="xcross_attempt", source=str(path))
         model.carrier_params = meta.get("carrier_params", dict(_DEFAULT_CARRIER_PARAMS))
         model.horizon_seconds = meta.get("horizon_seconds", 1.0)
         model.cross_types = meta.get("cross_types", model.cross_types)
@@ -832,7 +954,7 @@ class XCrossAttemptModel:
         return model
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> XCrossAttemptModel:
+    def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> XCrossAttemptModel:
         """Download published weights from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[xcross]``.
@@ -845,7 +967,9 @@ class XCrossAttemptModel:
             from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
         except ImportError:
             raise ImportError("xCrossAttempt Hub weights require: pip install silly-kicks[xcross]") from None
-        local_dir = snapshot_download(repo_id=repo_id)
+        local_dir = snapshot_pinned(
+            repo_id, revision=revision, pins=_HUB_PINS, error_cls=IntegrityError, download=snapshot_download
+        )  # the release pin, its digest checked; an explicit revision as asked
         return cls.load(Path(local_dir))
 
 
@@ -932,6 +1056,10 @@ def compute_xcross_attempt(
 
     # N-A (mirror xS): carrier inference + possession run on the FULL contiguous frames (cross-frame
     # hysteresis); restrict ONLY the per-frame extract + batched predict to link_frame_ids.
+    # the model's recipe decides which provider's undetected positions are masked; the all-null rule runs
+    # over the input table, before any work.
+    # a model object with no recipe (a duck-typed or older model) reads as a bundle with no record: main's set
+    provider = masking_provider(frames, detection_off=getattr(m, "detection_off", MAIN_DETECTION_OFF_XCROSS))
     carrier = infer_ball_carrier(frames, **m.carrier_params)
     poss = derive_team_in_possession(frames, carrier)
     goal_map = resolve_defended_goals(frames)  # H1: once, from FULL frames
@@ -964,24 +1092,28 @@ def compute_xcross_attempt(
             raw = score_fn(gid, float(grp["time_seconds"].iloc[0]))
             # ADR-019: see the sibling site above -- a naive str compare flips every sign.
             sd = raw if same_id(tip, home_team_id) else -raw
+        masked, n_masked = drop_undetected(grp, provider)
         feat_rows.append(
-            extract_xcross_features(
-                grp,
+            _features_of_masked_frame(
+                masked,
+                time_seconds=float(grp["time_seconds"].iloc[0]),
+                period_id=int(grp["period_id"].iloc[0]),
                 gk_team_id=def_team,
                 goal_x=goal_x,
                 carrier_player_id=carrier_pid,
                 score_differential=sd,
                 feature_set=m.feature_set,
+                return_box_detail=False,
             )
         )
-        keys.append((gid, pid, frame_id, tip))
+        keys.append((gid, pid, frame_id, tip, pd.NA if n_masked is None else n_masked))
 
     if not feat_rows:
         return out
 
     feature_matrix = pd.concat(feat_rows, ignore_index=True)
     probs = m.predict_proba(feature_matrix)
-    key_df = pd.DataFrame(keys, columns=["game_id", "period_id", "frame_id", "team_id"])
+    key_df = pd.DataFrame(keys, columns=["game_id", "period_id", "frame_id", "team_id", "__n"])
     key_df["__p"] = probs
     # N-B (mirror xS): join on TEMPORARY canonical id keys -> never mutate out dtypes.
     # canonical_id_series (ADR-019) is the dtype-safe stringify (366/366.0/Int64(366) -> "366"),
@@ -993,7 +1125,8 @@ def compute_xcross_attempt(
     key_df = key_df.drop(columns=["game_id", "team_id"])
     out = out.merge(key_df, on=["__gid", "period_id", "frame_id", "__tid"], how="left")
     out["xcross_attempt"] = out["__p"]
-    return out.drop(columns=["__p", "__gid", "__tid"])
+    out[XCROSS_N_MASKED_COLUMN] = out["__n"].astype("Int64")
+    return out.drop(columns=["__p", "__n", "__gid", "__tid"])
 
 
 @nan_safe_enrichment
@@ -1035,8 +1168,10 @@ def add_xcross_attempt(
             link_frame_ids=link_frame_ids,
         )
 
+    if XCROSS_N_MASKED_COLUMN not in scored.columns:  # a precomputed frame table of an older compute
+        scored = scored.assign(**{XCROSS_N_MASKED_COLUMN: pd.array([pd.NA] * len(scored), dtype="Int64")})
     xcol = scored[scored["xcross_attempt"].notna()][
-        ["game_id", "period_id", "frame_id", "team_id", "xcross_attempt"]
+        ["game_id", "period_id", "frame_id", "team_id", "xcross_attempt", XCROSS_N_MASKED_COLUMN]
     ].copy()
     # each pointer reads its action's game, period, and team BY POSITION (spec 2026-11-08
     # tracking-batch section 4.9 W9.4), never by action_id
@@ -1048,7 +1183,9 @@ def add_xcross_attempt(
     linked, xcol = align_join_keys(linked, xcol, merge_keys)
     merged = linked.merge(xcol, on=merge_keys, how="left")
     deduped = merged.drop_duplicates(subset=["action_row"], keep="first")
-    out = append_columns_by_action_row(out, deduped.set_index("action_row")[["xcross_attempt"]])
+    col = deduped.set_index("action_row")[["xcross_attempt", XCROSS_N_MASKED_COLUMN]]
+    out = append_columns_by_action_row(out, col)
+    out[XCROSS_N_MASKED_COLUMN] = out[XCROSS_N_MASKED_COLUMN].astype("Int64")
     # Provenance (closed set {default, position_only, custom}, D5): which variant auto-select served.
     out["xcross_attempt_variant"] = "custom" if model is not None else _variant_key_for_velocity(frames)
     return out

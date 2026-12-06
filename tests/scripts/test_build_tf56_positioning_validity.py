@@ -159,57 +159,56 @@ def test_conceded_threat_windows_select_attacking_actions_only():
     assert neg_val == pytest.approx(0.4)
 
 
-def test_xt_fingerprint_discriminates_surfaces_for_cache_safety():
-    """SHOULD-FIX 09: the shard cache key must change with the xT SURFACE, not just its file path.
+def _tokens(tmp_path, *args: str) -> dict:
+    """The pipeline's stage tokens for the staged toy under ``tmp_path / "data"``."""
+    from scripts._stages import LocalStore, make_context
+    from tests.scripts._stage_harness import PROV, params_from_args
 
-    Shards are resumable across runs; token_inputs carries _xt_fingerprint(xt) so a re-fit producing a
-    DIFFERENT surface yields a different generation digest -> stale cross-xT shards are never pooled
-    into the composite verdict. (test_injected_xt_roundtrips proves save/load fidelity, NOT this.)
+    argv = ["--dataset", "toypos", "--probe-dataset", "toypos_ev", "--providers", "gradientsports", *args]
+    ctx = make_context(
+        drv.PIPELINE,
+        params_from_args(drv.PIPELINE, argv),
+        PROV,
+        store=LocalStore(tmp_path / "store"),
+        data_root=tmp_path / "data",
+    )
+    return dict(ctx.tokens)
+
+
+def test_a_changed_events_corpus_is_a_new_fit_and_a_new_scoring_generation(tmp_path):
+    """Resumability in the pipeline form: units are resumable across runs, so a unit scored
+    under one xT surface must never pool with a unit scored under another.
+
+    The fit stage's token follows the events corpus it counts (a re-admitted or re-converted match changes the
+    corpus), and the scoring stage NEEDS the fit stage, so its token -- its generation -- follows the surface. The
+    scoring stage does not read the events corpus itself: the only way its token can move here is through the fit.
     """
-    from silly_kicks.xthreat import ExpectedThreat
+    from scripts._toy_corpora import _positioning_toy
 
-    a = ExpectedThreat(l=16, w=12)
-    a.xT = np.tile(np.linspace(0.0, 1.0, 16), (12, 1))
-    b = ExpectedThreat(l=16, w=12)
-    b.xT = np.tile(np.linspace(0.0, 2.0, 16), (12, 1))  # a DIFFERENT surface
-    assert drv._xt_fingerprint(a) == drv._xt_fingerprint(a)  # stable
-    assert drv._xt_fingerprint(a) != drv._xt_fingerprint(b)  # discriminates surfaces
+    _positioning_toy(tmp_path / "data")
+    before = _tokens(tmp_path)
+    assert _tokens(tmp_path) == before  # stable while nothing changes
+
+    shard = next((tmp_path / "data" / "toypos_ev" / "shards").rglob("gradientsports__2.parquet"))
+    events = pd.read_parquet(shard)
+    first_end_x = float(events["end_x"].to_numpy(dtype=float)[0])
+    events.loc[events.index[0], "end_x"] = first_end_x + 1.0  # one match's events change
+    events.to_parquet(shard)
+    after = _tokens(tmp_path)
+    assert after["xt_counts"] != before["xt_counts"], "a changed events corpus must start a NEW fit generation"
+    assert after["matches"] != before["matches"], "a changed surface must start a NEW scoring generation"
+    assert after["report"] != before["report"]
 
 
-def test_events_only_fit_token_carries_admission_digest_so_a_reverdict_starts_a_new_generation(tmp_path, spadl_actions):
-    """TF56V2-IMPL-01: the events-only xT-fit shard generation must CHANGE when the admission verdict
-    changes. Fit-side mirror of test_xt_fingerprint (which protects the SCORING pass).
+def test_the_fit_selection_joins_the_scoring_generation(tmp_path):
+    """WHICH matches are counted decides the surface: the selection joins the fit token and, through it, the
+    scoring token (a reduced output is reused whenever its token matches)."""
+    from scripts._toy_corpora import _positioning_toy
 
-    The events-only fit admits the sound S1-excluded SkillCorner matches, so its corpus DEPENDS on
-    verdicts.json. `for_each` is resume-before-load, so under a warm cache a Task-0 re-run after a
-    SkillCorner verdict flips (sound<->insufficient) would, if the fit token omitted the admission
-    digest, resolve to the SAME generation and POOL the stale count shard -> a stale within-corpus xT.
-    `xt_fp` then keys the scoring pass on that stale surface, so the staleness is MASKED, not detected.
-    The fit token must carry the admission digest (the sibling idiom) so an admission change is a NEW
-    fit generation. Reproduces the finding's token collision: identical refs, admission A vs B.
-    """
-    from scripts._loader_pining import MatchRef
-    from scripts._xt_corpus import xt_count_pass
-
-    refs = [MatchRef(provider="skillcorner", match_id="1")]  # IDENTICAL refs across both runs
-
-    def _fit_gen(admission_digest):
-        res = xt_count_pass(
-            refs,
-            key=lambda r: r.key,
-            load_actions=lambda _r: spadl_actions,
-            shard_root=tmp_path / "fit",
-            token_inputs=drv._fit_token_inputs(refs, admission_digest),
-        )
-        return res.shard_dir.name
-
-    gen_a = _fit_gen("digest-A")
-    gen_b = _fit_gen("digest-B")
-    assert gen_a != gen_b, "a flipped SkillCorner verdict must start a NEW fit generation (no stale count-shard reuse)"
-    # the digest joins the token when present, is omitted when None (a non-SkillCorner corpus keeps a stable token).
-    assert "admission_digest" in drv._fit_token_inputs(refs, "d")
-    assert "admission_digest" not in drv._fit_token_inputs(refs, None)
-    assert _fit_gen(None) not in {gen_a, gen_b}  # the digest-omitted generation is distinct from a digested one
+    _positioning_toy(tmp_path / "data")
+    whole, capped = _tokens(tmp_path), _tokens(tmp_path, "--max-per-provider", "1")
+    assert whole["xt_counts"] != capped["xt_counts"]
+    assert whole["matches"] != capped["matches"]
 
 
 def _positioning_scene():
@@ -268,23 +267,26 @@ def test_measure_match_smoke_produces_a_valid_shard():
     assert np.isfinite(float(row["conceded_threat_10s"]))
 
 
-def test_injected_xt_roundtrips_and_scores_identically(tmp_path, spadl_actions):
-    """PARALLEL-COHERENCE proof: a saved+loaded xT scores a shard BYTE-IDENTICALLY to the fit xT.
+def test_the_surface_a_unit_reads_back_scores_identically(spadl_actions):
+    """PARALLEL-COHERENCE proof: the surface a scoring unit reads back from the fit stage scores a shard
+    BYTE-IDENTICALLY to the fitted surface.
 
-    The parallel protocol fits xT once (--fit-only --xt-path), then workers LOAD it. This is only
-    coherent if load(save(xt)) reproduces the exact scoring surface -- otherwise each worker's shard
-    would sit on a different xT and the pooled predictive correlation would be incoherent. Guards the
-    ADR-100 (SK-XT-SER) round-trip AT the driver's use site, not just in the xthreat unit tests.
+    The fit stage fits xT once; its output is JSON (``ExpectedThreat.to_dict``) in the store, and every scoring
+    unit reloads it (``xt_from_stage`` -> ``from_dict``). That is only coherent if the reload reproduces the exact
+    scoring surface -- otherwise each unit would sit on a different xT and the pooled predictive correlation would
+    be incoherent. Guards the ADR-100 (SK-XT-SER) round-trip AT the driver's use site, not just in the xthreat
+    unit tests.
     """
+    import json
+
     from silly_kicks.xthreat import ExpectedThreat
 
     frame, _toy_xt, params = _positioning_scene()
-    # A real fitted xT. The driver fits via the events-only count pass (ADR-102), which is
-    # byte-identical to this pooled fit; the round-trip coherence being proved here is xT-fit-mode-agnostic.
+    # A real fitted xT. The driver fits via the events-only count stage (ADR-102), which is byte-identical to this
+    # pooled fit; the round-trip coherence being proved here is xT-fit-mode-agnostic.
     xt = ExpectedThreat().fit(spadl_actions)
-    p = str(tmp_path / "xt.json")
-    xt.save(p)
-    loaded = ExpectedThreat.load(p)
+    stored = json.dumps({"xt": xt.to_dict()}, separators=(",", ":"), allow_nan=True)  # as the store writes it
+    loaded = ExpectedThreat.from_dict(json.loads(stored)["xt"])  # as `xt_from_stage` reads it
     assert np.array_equal(np.asarray(loaded.xT, dtype=float), np.asarray(xt.xT, dtype=float))
 
     actions = pd.DataFrame(
@@ -302,23 +304,32 @@ def test_injected_xt_roundtrips_and_scores_identically(tmp_path, spadl_actions):
     )
     s_fit, _ = drv._measure_match(actions, frame, xt=xt, params=params)
     s_loaded, _ = drv._measure_match(actions, frame, xt=loaded, params=params)
-    pd.testing.assert_frame_equal(s_fit, s_loaded)  # injected xT == fit xT -> workers are coherent
+    pd.testing.assert_frame_equal(s_fit, s_loaded)  # reloaded xT == fit xT -> the units are coherent
 
 
-def test_default_providers_resolve_an_idsse_worker_slice():
-    """The --providers default must use the pining API/cache tokens so a worker resolves non-empty.
+def test_default_providers_select_the_idsse_units(tmp_path):
+    """The --providers default uses the staged corpus's provider keys, so the DFL/Sportec matches are selected.
 
-    REGRESSION: the default was "skillcorner,sportec,gradientsports", but the API/cache key for
-    DFL/Sportec is ``idsse``. A worker ``--match-ids-json {"idsse":[...]}`` then hit
-    ``providers_for_slice([...sportec...], {"idsse":...}) == []`` -> load_matches yielded 0 -> every
-    idsse worker wrote an empty shard (found by the DGX 3-step protocol probe).
+    REGRESSION: the default was "skillcorner,sportec,gradientsports", but the DFL/Sportec key is ``idsse``
+    ("sportec" is the converter's name), so every idsse match was silently left out (found by the DGX 3-step
+    protocol probe). In the staged corpus the key is the unit's prefix: ``idsse__<match>``.
     """
-    from scripts._partition import providers_for_slice
+    from scripts._stages import LocalStore, make_context
+    from scripts._toy_corpora import _positioning_match, stage_match
+    from tests.scripts._stage_harness import PROV, params_from_args
 
-    assert "sportec" not in drv._DEFAULT_PROVIDERS  # idsse is the DFL/Sportec API+cache key
-    providers = [str(p) for p in drv._DEFAULT_PROVIDERS.split(",")]  # str(): erase LiteralString -> list[str]
-    kept = providers_for_slice(providers, {"idsse": ["X"]})
-    assert kept == ["idsse"]  # a worker's idsse slice resolves non-empty (was [] under the sportec default)
+    assert "sportec" not in drv._DEFAULT_PROVIDERS  # idsse is the DFL/Sportec key
+    frames, actions = _positioning_match(1, 0.0)
+    for provider in ("idsse", "gradientsports", "skillcorner"):
+        stage_match(tmp_path / "data" / "tc", provider, "1", frames, actions, 1)
+    ctx = make_context(
+        drv.PIPELINE,
+        params_from_args(drv.PIPELINE, ["--dataset", "tc", "--probe-dataset", "tc"]),  # the default --providers
+        PROV,
+        store=LocalStore(tmp_path / "store"),
+        data_root=tmp_path / "data",
+    )
+    assert sorted(r.stem for r in drv._selection(ctx)) == ["gradientsports__1", "idsse__1", "skillcorner__1"]
 
 
 def test_input_contract_declares_the_driver_and_symbols():
@@ -326,21 +337,21 @@ def test_input_contract_declares_the_driver_and_symbols():
     assert contract["driver"] == "build_tf56_positioning_validity"
 
 
-def test_driver_fits_xt_via_events_only_count_pass_not_in_memory_pool():
-    """The xT fit is the shipped resumable events-only count pass (ADR-102), never the retired
-    whole-corpus in-memory pool that OOM'd on the full owner corpus.
+def test_driver_fits_xt_via_the_events_only_count_stage_not_in_memory_pool():
+    """The xT fit is the shared resumable events-only count stage (ADR-102), never the retired whole-corpus
+    in-memory pool that OOM'd on the full owner corpus.
 
-    Guards the 4.124.0 load-seam migration: the driver fits via the ``_xt_corpus`` count-pass seam
-    through the events-only admission edge, scores over match REFS via ``pining_source`` (resume-
-    before-load, ADR-052 D14), does NOT define the old ``_fit_corpus_xt`` in-memory pool, and does NOT
-    stream ``load_matches`` into ``for_each`` (CI Rule A/C, tests/scripts/test_corpus_driver_resilience.py).
+    The pipeline fits through ``_xt_corpus.xt_count_stage`` (one unit per match of the staged events corpus) and
+    each scoring unit reads that ONE surface (``xt_from_stage``); it does NOT define the old ``_fit_corpus_xt``
+    in-memory pool, streams no ``load_matches``, and names no pining loader (the moved entry points read staged
+    datasets only, `tests/scripts/test_moved_entry_points.py`).
     """
     tree = ast.parse(Path(drv.__file__).read_text(encoding="utf-8"))
     called = {n.func.id for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
     called |= {n.func.attr for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
-    assert {"xt_count_pass", "fit_xt_from_count_pass"} <= called  # the ADR-102 events-only fit seam
-    assert "events_only_loader" in called  # the admission edge (CI Rule D)
-    assert "pining_source" in called  # refs + per-ref load (resume-before-load, not streaming)
+    assert {"xt_count_stage", "xt_from_stage"} <= called  # the ADR-102 events-only fit, and the one surface
+    assert [st.name for st in drv.PIPELINE.stages] == ["xt_counts", "matches", "report"]
+    assert drv.PIPELINE.stage("matches").needs == ("xt_counts",)
     defined = {n.name for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
     assert "_fit_corpus_xt" not in defined  # the OOM in-memory pool is removed
-    assert "load_matches" not in called  # no streaming loader in a driver (CI Rule A)
+    assert not {"load_matches", "pining_source", "events_only_loader", "xt_count_pass"} & called

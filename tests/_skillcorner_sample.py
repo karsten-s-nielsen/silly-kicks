@@ -48,13 +48,42 @@ def find_artifact(match_dir: Path, suffix: str) -> Path | None:
 
 
 def available_matches(required_suffixes: tuple[str, ...]) -> list[str]:
-    """Match ids whose dir contains every required artifact suffix."""
+    """Match ids whose LOCAL sample folder holds every required artifact suffix (a test that reads the sample's own
+    file formats, e.g. the JSONL tracking; `sample_matches` also reads the staged raw files)."""
     out = []
     for mid in MATCH_IDS:
         d = SAMPLE_DIR / mid
         if all(find_artifact(d, s) is not None for s in required_suffixes):
             out.append(mid)
     return out
+
+
+#: The sample folder's file of each raw build role (`scripts._raw_build.RAW_SUFFIXES` names the staged files).
+_SAMPLE_SUFFIX = {
+    "events": "_dynamic_events.csv",
+    "metadata": "_match.json",
+    "tracking": "_tracking_extrapolated.jsonl",
+}
+
+
+def sample_paths(mid: str, roles: tuple[str, ...]) -> dict[str, Path] | None:
+    """``{role: path}`` of one public sample match (``events`` / ``metadata`` / ``tracking``): the staged raw files in
+    the data-test job (owner rulings 72, 79), else the local sample folder; None when a role is missing."""
+    from tests._staged_source import raw_files, staged_root
+
+    if staged_root() is not None:
+        try:
+            staged = raw_files("skillcorner", match_id=mid, roles=roles)
+        except LookupError:
+            return None
+        return None if staged is None else staged[1]
+    found = {role: find_artifact(SAMPLE_DIR / mid, _SAMPLE_SUFFIX[role]) for role in roles}
+    return None if any(p is None for p in found.values()) else {r: p for r, p in found.items() if p is not None}
+
+
+def sample_matches(roles: tuple[str, ...]) -> list[str]:
+    """The public sample match ids with a file for every role in ``roles`` (staged in the job, else local)."""
+    return [mid for mid in MATCH_IDS if sample_paths(mid, roles) is not None]
 
 
 # --- ground-truth extraction (pure) ---

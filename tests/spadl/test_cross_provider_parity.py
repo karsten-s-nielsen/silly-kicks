@@ -25,6 +25,7 @@ import pytest
 
 from scripts._sb_raw import flatten_events
 from silly_kicks.spadl import coverage_metrics
+from tests._idsse_fixtures import idsse_fixture_native
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _KEEPER_TYPE_NAMES = frozenset({"keeper_save", "keeper_claim", "keeper_punch", "keeper_pick_up"})
@@ -38,13 +39,7 @@ _KEEPER_TYPE_NAMES = frozenset({"keeper_save", "keeper_claim", "keeper_punch", "
 def _load_idsse_fixture():
     from silly_kicks.spadl import sportec
 
-    parquet_path = _REPO_ROOT / "tests" / "datasets" / "idsse" / "sample_match.parquet"
-    if not parquet_path.exists():
-        pytest.fail(
-            f"IDSSE fixture not found at {parquet_path}. Regenerate via "
-            f"scripts/extract_provider_fixtures.py --provider idsse."
-        )
-    events = pd.read_parquet(parquet_path)
+    events = idsse_fixture_native("sample_match")  # the documented path
     # IDSSE bronze ``team`` column uses literal "home"/"away" labels (not team_ids).
     # Pass "home" so the converter mirrors only away-team rows per the
     # ABSOLUTE_FRAME_HOME_RIGHT contract. PR-S22 fixed the prior
@@ -239,8 +234,7 @@ def _input_team_values_for(provider: str) -> set[str]:
     output team_id values must be a subset of this set.
     """
     if provider == "sportec":
-        parquet_path = _REPO_ROOT / "tests" / "datasets" / "idsse" / "sample_match.parquet"
-        events = pd.read_parquet(parquet_path)
+        events = idsse_fixture_native("sample_match")  # the documented path
         return set(events["team"].dropna().astype(str).tolist())
     if provider == "metrica":
         parquet_path = _REPO_ROOT / "tests" / "datasets" / "metrica" / "sample_match.parquet"
@@ -304,8 +298,7 @@ class TestSportecAdrContractOnProductionFixture:
     def _load_actions():
         from silly_kicks.spadl import sportec
 
-        parquet_path = _REPO_ROOT / "tests" / "datasets" / "idsse" / "sample_match.parquet"
-        events = pd.read_parquet(parquet_path)
+        events = idsse_fixture_native("sample_match")  # the documented path
 
         # The IDSSE bronze fixture already uses literal "home"/"away" labels in
         # the team column (verified empirically; PR-S22). Earlier versions of

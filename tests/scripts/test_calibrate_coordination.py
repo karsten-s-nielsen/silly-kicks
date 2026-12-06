@@ -1,42 +1,37 @@
 """TF-58 Task 22 (D2, §8.4): the gated Tier-C calibration driver.
 
-All fixtures are synthetic layer-a shards written under ``tmp_path``; nothing touches the corpus. The ruthless
-OAT/confirm grid, the reliability objective, the ADR-060 selection, the confirmation gate, the worker-share combine
-(B-1), the artifact handoff (M-5) and the provenance wiring are exercised directly.
+All fixtures are synthetic layer-a units (blobs) reduced by the pipeline's own level reduce; nothing touches the
+corpus. The ruthless OAT/confirm grid, the reliability objective over the level members, the ADR-060 selection, the
+confirmation gate, the joint point's member, the artifact handoff and the store identity are exercised directly
+(the stage runner, the toy run against main's golden and the W1N1-vs-W2N2 parity are their own tests).
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import sys
-from pathlib import Path
+import pathlib
+from collections.abc import Mapping
 from types import SimpleNamespace
+from typing import cast
 
 import numpy as np
 import pandas as pd
 import pytest
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-
-import calibrate_coordination as d
-from ruthless import GridSearchStrategy, InProcessBackend
+from ruthless import Direction, GridSearchStrategy, InProcessBackend
 from ruthless.errors import FatalEvaluationError
+from ruthless.guards import penalty_metrics
 from ruthless.result import Candidate
 
 import scripts._coordination_params_codegen as cg
+import scripts.calibrate_coordination as d
+from scripts import _coordination_projection as cp
 from scripts._provenance import store_path_for
+from scripts._stages import FileSet, ItemStage, RunContext
+from tests.scripts._projection_mutations import invisible_drops
 
 _CLEAN = {"commit": "0" * 40, "dirty": False, "tree_state": "clean"}
 _DIRTY = {"commit": "0" * 40, "dirty": True, "tree_state": "dirty"}
-_REPO = Path(__file__).resolve().parents[2]
-
-
-@pytest.fixture(autouse=True)
-def _private_manifest(monkeypatch):
-    """ADR-038 label lookups never reach the network here: the stub manifest lists nothing, so every match is
-    private (fail-closed)."""
-    monkeypatch.setattr("scripts._loader_pining.match_visibility", lambda providers, *, token=None, base_url=None: {})
 
 
 # --------------------------------------------------------------------------- constants (C26)
@@ -57,21 +52,23 @@ def test_level_counts_match_spec():
     }
 
 
-def test_preparation_levels_are_the_eleven_layer_a_passes():
+def test_preparation_levels_are_the_eleven_layer_a_stages():
     # plan Task 22: 7 + 5 - 1 shared baseline = 11 layer-a passes; post-preparation levels ride the baseline pass.
     levels = d.preparation_levels()
     assert len(levels) == 11 and levels[0] == d.BASELINE_LEVEL
-    assert all(d.canonical_level(level) == level for level in levels)
+    names = [s.name for s in d.PIPELINE.stages]
+    assert [n for n in names if n.startswith("a_")] == [d._stage_name(level) for level in levels]
+    assert names[-1] == "confirm" and d.PIPELINE.output == "confirm"
 
 
-def test_layer_a_level_is_canonical_and_refuses_anything_but_a_preparation_level():
-    assert d.canonical_level("butterworth_cutoff_hz=0.50") == "butterworth_cutoff_hz=0.5"
+def test_a_level_names_an_off_baseline_preparation_level_or_is_refused():
+    assert d._parse_level("butterworth_cutoff_hz=0.50") == ("butterworth_cutoff_hz", 0.5)
     with pytest.raises(SystemExit, match="variants of the baseline"):
-        d.canonical_level("welch_segment_s=1.5")  # a post-preparation level is a variant, never its own pass
+        d._parse_level("welch_segment_s=1.5")  # a post-preparation level is a variant, never its own pass
     with pytest.raises(SystemExit, match="not an off-baseline level"):
-        d.canonical_level("butterworth_cutoff_hz=0.6")  # off the pre-registered grid
+        d._parse_level("butterworth_cutoff_hz=0.6")  # off the pre-registered grid
     with pytest.raises(SystemExit, match="not an off-baseline level"):
-        d.canonical_level("butterworth_cutoff_hz=1.0")  # the baseline is the 'baseline' pass
+        d._parse_level("butterworth_cutoff_hz=1.0")  # the baseline is the 'baseline' pass
 
 
 class _ConstObjective:
@@ -185,19 +182,117 @@ def test_reliability_over_folds_survives_spectral_possession_rows(tmp_path):
     assert np.isfinite(mean) and len(folds) >= 1
 
 
-def _write_level(out: Path, level_key: str, frames: list[pd.DataFrame]):
-    """The COMBINED per-level table(s) a reader reads. The baseline is stored PER VARIANT (ADR-112 follow-up, option
-    C): one combined file per variant present in the frames; a non-baseline level is a single file."""
-    df = pd.concat(frames, ignore_index=True)
-    if level_key == d.BASELINE_LEVEL:
-        for variant in sorted(df["variant"].unique()):
-            path = d.level_combined_path(out, d.BASELINE_LEVEL, variant)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            df[df["variant"] == variant].to_parquet(path, index=False)
-    else:
-        path = d.level_combined_path(out, level_key)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        df.to_parquet(path, index=False)
+def _unit(frame: pd.DataFrame) -> pd.DataFrame:
+    """A layer-a unit's result as the pipeline stores it: the long frame as one blob, with its stage seconds."""
+    return cp.blob_unit(frame.assign(_unit_stage_seconds='{"corpus": 1.0}'))
+
+
+def _members(level_key: str, frames: list[pd.DataFrame]) -> dict[str, dict[str, bytes]]:
+    """A level's members ``{level: {variant: member}}``, through the pipeline's level reduce."""
+    frame = pd.concat(frames, ignore_index=True)
+    files = d._members_reduce({"u": _unit(frame)}, None).files
+    return {level_key: {v: files[d._member_name(v)] for v in frame["variant"].unique()}}
+
+
+def test_a_level_member_holds_the_objective_tables_and_every_tables_fold_population():
+    """Spec 4.3: a variant's member holds the objective's tables as main's frame held them and the fold population of
+    EVERY table's rows -- a match with no family rows (here: a windows row only) still enters the folds."""
+    pairs = _pair_frame("skillcorner", 6, "base", sep=0.3)
+    lone = pd.DataFrame({"provider": ["skillcorner"], "match_id": ["skillcorner-lone"], "variant": ["base"],
+                         "table": ["windows"], "window_kind": ["period"]})  # fmt: skip
+    frame = pd.concat([pairs, lone], ignore_index=True)
+    got = d.objective_frame(_members(d.BASELINE_LEVEL, [frame])[d.BASELINE_LEVEL]["base"])
+    assert list(d._join_keys(got)) == list(d._join_keys(frame))
+    rows = got[(got["table"] == "pair").to_numpy()]
+    for c in ("coord_rp_resultant_length", "coord_rp_pct_near_in_phase"):
+        np.testing.assert_array_equal(rows[c].to_numpy(dtype=float), pairs[c].to_numpy(dtype=float))
+
+
+def _objective_tables(n_matches: int = 6) -> pd.DataFrame:
+    """Every table and column the objective reads, each column with its own team separation (so each moves the
+    score), two providers, and a match with no family row (a windows row only: it still enters the folds)."""
+    rng = np.random.default_rng(7)
+    rows = []
+    for provider in ("skillcorner", "idsse"):
+        for m in range(n_matches):
+            for table, (_rows, cols) in cp.PROJECTIONS["d2_objective"].items():
+                team = "team_a_id" if "team_a_id" in cols else "team_id"
+                metrics = [c for c in cols if c.startswith("coord_")]
+                for t in (1, 2):
+                    values = {c: 0.5 + 0.1 * k * t + rng.normal(0, 0.05) for k, c in enumerate(metrics, 1)}
+                    rows.append({"provider": provider, "match_id": f"{provider}-{m}", "variant": "base",
+                                 "table": table, team: str(t), **values})  # fmt: skip
+    rows.append({"provider": "idsse", "match_id": "idsse-lone", "variant": "base", "table": "windows"})
+    return pd.DataFrame(rows)
+
+
+def test_the_objective_reads_exactly_mains_frame_and_every_declared_column_matters():
+    """Spec 6's oracle and mutation test for D2's objective projection: the member's read scores exactly what main
+    scored on its combined level table; dropping any declared column changes the score (or fails the read)."""
+    from scripts._coordination_corpus import concat_categorical
+
+    frame = _objective_tables()
+
+    def score(f: pd.DataFrame) -> str:
+        mean, folds = d.reliability_over_folds(f, d.COORD_METHOD_FAMILIES, d.match_cv_splits(d._join_keys(f)))
+        return json.dumps([mean, list(folds)])
+
+    def run() -> str:
+        return score(d.objective_frame(_members(d.BASELINE_LEVEL, [frame])[d.BASELINE_LEVEL]["base"]))
+
+    assert invisible_drops("d2_objective", run, score(concat_categorical([frame]))) == set()
+
+
+def test_a_level_reduce_decodes_each_unit_once_for_its_members(monkeypatch):
+    """Spec 4.3: a level's reduce reads its units' blobs ONCE for every variant's member (not once per variant and
+    table); the units' pairs and seconds are their own small reads."""
+    decodes = []
+    real = cp.table_from_parquet_bytes
+    monkeypatch.setattr(cp, "table_from_parquet_bytes", lambda b, *a, **kw: decodes.append(a) or real(b, *a, **kw))
+    frames = [_level_frame(d.BASELINE_LEVEL, None, n_matches=2).assign(match_id=f"m{i}") for i in range(3)]
+    d._members_reduce({f"u{i}": _unit(f) for i, f in enumerate(frames)}, None)
+    assert sum(1 for a in decodes if a and "table" in a[0]) == 3  # one member decode per unit, 14 variants
+
+
+def test_the_joint_unit_applies_every_move_of_the_joint_point(monkeypatch):
+    """Owner ruling 47: the joint pass prepares the match at the joint point's preparation moves and builds its ONE
+    variant at its post-preparation moves on top -- the joint golden compares only what the confirmation records, so
+    this pins the construction itself (a dropped post-preparation move once left the golden green)."""
+    base, seen = d.CoordinationParams(), {}
+    joint = {**d.BASELINE, "butterworth_cutoff_hz": 0.67, "welch_segment_s": 1.5}
+    ctx = SimpleNamespace(upstream=lambda s: {"oat": {"joint_point": joint}, "derivation": {"derivation": {}}}[s])
+    monkeypatch.setattr(d, "_artifact_base", lambda derivation: lambda provider: base)
+    monkeypatch.setattr(
+        d, "_tables_unit", lambda loaded, prep, variants=None: seen.update(prep=prep, variants=variants)
+    )
+    d._joint_work(SimpleNamespace(provider="idsse"), ctx)
+    prep = d.apply_level(base, "butterworth_cutoff_hz", 0.67)
+    assert seen == {"prep": prep, "variants": {"joint": d.apply_level(prep, "welch_segment_s", 1.5)}}
+    assert prep != base and seen["variants"]["joint"] != prep  # both moves move something
+
+
+def test_a_level_member_is_written_with_its_frame_alone(monkeypatch):
+    """Spec 4.4: `level_members` drops a variant's per-table frames before it writes the member, so only the member's
+    frame is held while it is written."""
+    import weakref
+
+    frames = [_level_frame(d.BASELINE_LEVEL, None, n_matches=2).assign(match_id=f"m{i}") for i in range(2)]
+    blobs = cp.unit_blobs({f"u{i}": _unit(f) for i, f in enumerate(frames)})
+    refs, alive, real_combine, real_blob = [], [], cp._combine, cp.blob_unit
+
+    def combine(*a, **kw):  # the per-table frames that read_split yields
+        out = real_combine(*a, **kw)
+        refs.append(weakref.ref(out))
+        return out
+
+    def blob(frame):
+        alive.append(sum(r() is not None for r in refs))
+        return real_blob(frame)
+
+    monkeypatch.setattr(cp, "_combine", combine)
+    monkeypatch.setattr(cp, "blob_unit", blob)
+    members = [variant for variant, _member in d.level_members(blobs)]
+    assert len(alive) == len(members) > 1 and not any(alive)
 
 
 def _candidate(param, value):
@@ -207,34 +302,80 @@ def _candidate(param, value):
     return Candidate(id="c", params=params, program=None)
 
 
-def test_objective_reads_the_deviating_level(tmp_path):
+def test_objective_reads_the_deviating_level():
     # baseline level: low team separation; the cutoff=0.5 preparation level: high separation -> higher ICC.
-    _write_level(tmp_path, d.BASELINE_LEVEL, [_pair_frame("skillcorner", 10, "base", sep=0.02)])
-    _write_level(tmp_path, "butterworth_cutoff_hz=0.5", [_pair_frame("skillcorner", 10, "base", sep=0.6)])
-    obj = d.CoordinationReliabilityObjective(tmp_path)
+    members = {
+        **_members(d.BASELINE_LEVEL, [_pair_frame("skillcorner", 10, "base", sep=0.02)]),
+        **_members("butterworth_cutoff_hz=0.5", [_pair_frame("skillcorner", 10, "base", sep=0.6)]),
+    }
+    obj = d.CoordinationReliabilityObjective(members)
     base_rel = obj.evaluate(_candidate(None, 0.0))["reliability"]
     dev_rel = obj.evaluate(_candidate("butterworth_cutoff_hz", 0.5))["reliability"]
     assert np.isfinite(base_rel) and np.isfinite(dev_rel)
-    assert dev_rel > base_rel  # the deviating level's shards -- higher separation -> higher ICC
+    assert dev_rel > base_rel  # the deviating level's member -- higher separation -> higher ICC
 
 
-def test_objective_reads_a_post_preparation_variant(tmp_path):
-    # a post-preparation level is a variant inside the BASELINE file, not its own file.
+def test_objective_reads_a_post_preparation_variant():
+    # a post-preparation level is a variant of the BASELINE level, not its own level.
     base = _pair_frame("skillcorner", 10, "base", sep=0.02)
     wide = _pair_frame("skillcorner", 10, d.variant_label("welch_segment_s", 1.5), sep=0.6)
-    _write_level(tmp_path, d.BASELINE_LEVEL, [base, wide])
-    obj = d.CoordinationReliabilityObjective(tmp_path)
+    obj = d.CoordinationReliabilityObjective(_members(d.BASELINE_LEVEL, [base, wide]))
     assert (
         obj.evaluate(_candidate("welch_segment_s", 1.5))["reliability"]
         > obj.evaluate(_candidate(None, 0.0))["reliability"]
     )
 
 
-def test_missing_shard_raises_fatal(tmp_path):
-    _write_level(tmp_path, d.BASELINE_LEVEL, [_pair_frame("skillcorner", 10, "base", sep=0.3)])
-    obj = d.CoordinationReliabilityObjective(tmp_path)
-    with pytest.raises(FatalEvaluationError, match="layer-a shards missing"):
-        obj.evaluate(_candidate("butterworth_cutoff_hz", 0.5))  # no file for this preparation level
+def test_a_missing_member_raises_fatal():
+    obj = d.CoordinationReliabilityObjective(_members(d.BASELINE_LEVEL, [_pair_frame("skillcorner", 10, "base", 0.3)]))
+    with pytest.raises(FatalEvaluationError, match="no layer-a member"):
+        obj.evaluate(_candidate("butterworth_cutoff_hz", 0.5))  # no member for this preparation level
+
+
+# --------------------------------------------------------------------------- an unscoreable level (owner ruling 57)
+def _without_coherence(frame: pd.DataFrame, variant: str) -> pd.DataFrame:
+    """``frame`` with no finite coherence value in ``variant``'s rows: the Welch levels cannot be scored there (the
+    full corpus at step 6: no window holds a segment of 1.5 x the derived length)."""
+    out = frame.copy()
+    out.loc[out["variant"] == variant, "coord_coh_band_mean"] = np.nan
+    return out
+
+
+def test_an_unscoreable_level_scores_the_grid_librarys_penalty_and_keeps_its_nan_folds():
+    """Owner ruling 57: a level whose affected families give no finite value in any fold is a degenerate candidate,
+    not a broken evaluation. Its recorded score is `ruthless.guards`' penalty, its folds stay NaN, and the record
+    carries the mark."""
+    variant = d.variant_label("welch_segment_s", 1.5)
+    wide = _without_coherence(_pair_frame("skillcorner", 10, variant, sep=0.6), variant)
+    obj = d.CoordinationReliabilityObjective(
+        _members(d.BASELINE_LEVEL, [_pair_frame("skillcorner", 10, "base", sep=0.3), wide])
+    )
+    metrics = obj.evaluate(_candidate("welch_segment_s", 1.5))
+    folds = [v for k, v in metrics.items() if k.startswith("fold_")]
+    assert metrics["reliability"] == penalty_metrics("reliability", Direction.MAXIMIZE)["reliability"]
+    assert folds and np.isnan(folds).all() and metrics[d.UNSCOREABLE] == 1.0
+    scored = obj.evaluate(_candidate(None, 0.0))  # non-vacuity: the baseline of the same members has a score
+    assert np.isfinite(scored["reliability"]) and d.UNSCOREABLE not in scored
+
+
+def test_an_unscoreable_baseline_stays_a_fatal_evaluation():
+    """Every level is compared with the baseline: without a baseline score the sweep has no meaning."""
+    base = _pair_frame("skillcorner", 10, "base", sep=0.3)
+    base[[c for c in base.columns if c.startswith("coord_")]] = np.nan
+    obj = d.CoordinationReliabilityObjective(_members(d.BASELINE_LEVEL, [base]))
+    with pytest.raises(FatalEvaluationError, match="the baseline has no finite fold"):
+        obj.evaluate(_candidate(None, 0.0))
+
+
+def test_a_marked_level_is_never_a_selection_candidate():
+    """The mark, not the size of the penalty, keeps the level out: a marked record with the best score of its
+    parameter is still not selected."""
+    history = _history("welch_segment_s", moved_gain=0.20)
+    assert d.select_per_parameter(history)["welch_segment_s"].moved is True  # non-vacuity: unmarked, it moves
+    history[-1].metrics[d.UNSCOREABLE] = 1.0
+    selection = d.select_per_parameter(history)["welch_segment_s"]
+    assert selection.moved is False
+    assert d.unscoreable_levels(history) == {"welch_segment_s": [float(d.SWEEP["welch_segment_s"][-1])]}
 
 
 # --------------------------------------------------------------------------- selection (ADR-060)
@@ -276,121 +417,6 @@ def test_confirmation_gate_requires_both_reliability_and_hypotheses():
     assert d._confirm_gate(False, one_fail) is False
 
 
-# --------------------------------------------------------------------------- worker shares + artifacts (B-1, M-5)
-def _derivation_file(tmp_path: Path, derivation: dict | None = None) -> tuple[Path, dict, str]:
-    """D1's derivation.json as the DGX chain hands it to D2 (path, content, sha256 of its bytes)."""
-    derivation = derivation or {"pooled": dict(cg.INTERIM_BASE), "providers": {"skillcorner": dict(cg.INTERIM_BASE)}}
-    data = json.dumps(derivation, sort_keys=True).encode("utf-8")
-    path = tmp_path / "derivation.json"
-    path.write_bytes(data)
-    return path, derivation, hashlib.sha256(data).hexdigest()
-
-
-def _write_share(dest: Path, name: str, df: pd.DataFrame, *, tag="all", generation="g1", **extra):
-    """One worker's share of a D2 pass, in the layout ``write_worker_partial`` writes (table + manifest)."""
-    keys = sorted({f"{p}__{m}" for p, m in zip(df["provider"], df["match_id"], strict=True)}) if len(df) else []
-    dest.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(dest / f"{name}.{tag}.parquet", index=False)
-    manifest = {
-        "generation": generation,
-        "n_attempted": len(keys),
-        "stage_seconds": {"corpus": 1.0},
-        "listed": keys,
-        "produced": keys,
-        "excluded_keys": [],
-        "failed_keys": [],
-        "run_commit": _CLEAN["commit"],
-        "run_tree_dirty": False,
-        "run_tree_state": "clean",
-        **extra,
-    }
-    (dest / f"manifest_{name}.{tag}.json").write_text(json.dumps(manifest), encoding="utf-8")
-
-
-def _level_frame(level: str, high_variant: str | None, n_matches: int = 10) -> pd.DataFrame:
-    """One layer-a level's metric table: the baseline carries every post-preparation variant (spec 8.4)."""
-    if level != d.BASELINE_LEVEL:
-        return _pair_frame("skillcorner", n_matches, "base", sep=(0.6 if level == high_variant else 0.05))
-    variants = ["base"] + [
-        d.variant_label(p, float(v))
-        for p in d.POST_PREPARATION_PARAMS
-        for v in d.SWEEP[p]
-        if not np.isclose(v, d.BASELINE[p])
-    ]
-    return pd.concat(
-        [_pair_frame("skillcorner", n_matches, var, sep=(0.6 if var == high_variant else 0.05)) for var in variants],
-        ignore_index=True,
-    )
-
-
-def _plant_share(out: Path, level: str, frame: pd.DataFrame, *, tag: str = "all", **extra):
-    """Write a level's worker share(s) in the production layout: the baseline splits its stacked variants into
-    PER-VARIANT shares (ADR-112 follow-up, option C); a non-baseline level is a single share."""
-    if level == d.BASELINE_LEVEL:
-        for variant in sorted(frame["variant"].unique()):
-            _write_share(
-                out, d.level_share_name(d.BASELINE_LEVEL, variant), frame[frame["variant"] == variant], tag=tag, **extra
-            )
-    else:
-        _write_share(out, d.level_share_name(level), frame, tag=tag, **extra)
-
-
-def _plant_all_levels(out: Path, sha: str, high_variant: str | None = None):
-    """Plant one worker's share of every layer-a level the OAT enumerates (baseline + the preparation levels)."""
-    for level in d.preparation_levels():
-        _plant_share(out, level, _level_frame(level, high_variant), derivation_sha256=sha)
-
-
-def _args(out, derivation=None, **over):
-    base = dict(
-        out=str(out),
-        layer="confirm",
-        level=d.BASELINE_LEVEL,
-        providers=("skillcorner",),
-        match_ids_json=None,
-        corpus_json=None,
-        max_matches=None,
-        cache_dir=None,
-        token=None,
-        allow_dirty=True,
-        list_matches=False,
-        derivation=None if derivation is None else str(derivation),
-    )
-    base.update(over)
-    return SimpleNamespace(**base)
-
-
-def test_layer_b_combines_every_worker_share_of_every_level(tmp_path):
-    out = tmp_path / "out"
-    path, _derivation, sha = _derivation_file(tmp_path)
-    corpus = tmp_path / "corpus.json"
-    corpus.write_text(json.dumps({"skillcorner": [f"skillcorner-{m}" for m in range(10)]}), encoding="utf-8")
-    for level in d.preparation_levels():
-        frame = _level_frame(level, None)
-        first = frame["match_id"].isin([f"skillcorner-{m}" for m in range(5)])
-        _plant_share(out, level, frame[first], tag="w0", derivation_sha256=sha)
-        _plant_share(out, level, frame[~first], tag="w1", derivation_sha256=sha)
-    args = _args(out, path, corpus_json=str(corpus), match_ids_json=str(tmp_path / "w0.json"))
-    d._layer_b(args, _CLEAN)
-    oat = json.loads((out / "oat.json").read_text(encoding="utf-8"))
-    assert oat["derivation_sha256"] == sha and set(oat["joint_point"]) == set(d.BASELINE)
-    assert all(p["n_workers"] == 2 and p["n_listed"] == 10 for p in oat["population"].values())
-    assert len(pd.read_parquet(d.level_combined_path(out, d.BASELINE_LEVEL, "base"))["match_id"].unique()) == 10
-    # B-1: a level one worker never ran is refused, never scored on half the corpus
-    (out / f"manifest_{d.level_share_name('butterworth_cutoff_hz=0.5')}.w1.json").unlink()
-    with pytest.raises(SystemExit, match="miss 5 corpus key"):
-        d._layer_b(args, _CLEAN)
-
-
-def test_layer_b_refuses_levels_computed_from_different_derivations(tmp_path):
-    out = tmp_path / "out"
-    _plant_all_levels(out, "a" * 64)
-    stray = d.level_share_name("max_detection_gap_s=2.0")
-    _write_share(out, stray, _level_frame("x", None), derivation_sha256="b" * 64)  # computed from another derivation
-    with pytest.raises(SystemExit, match="different derivations"):
-        d._layer_b(_args(out), _CLEAN)
-
-
 # --------------------------------------------------------------------------- C27 objective identity + stores
 def test_objective_id_changes_when_any_generation_changes():
     a = d.objective_id_for(["layer_a__baseline.parquet", "layer_a__x.parquet"])
@@ -419,22 +445,6 @@ def test_objective_id_and_contract_track_the_objective_DEFINITION(monkeypatch):
     assert d.input_contract()["digest"] != base_ic
 
 
-def test_oat_id_moves_when_one_level_is_regenerated_or_its_population_changes(tmp_path):
-    # M-3: the id is built from the shard generations the combine ACTUALLY read (and the corpus they cover), so a
-    # single regenerated level -- or the same generation grown by more matches -- can never resume stale scores.
-    out = tmp_path / "out"
-    _plant_all_levels(out, "a" * 64)
-    summaries, _sha = d.combine_levels(_args(out))
-    first = d.objective_id_for(d.generation_tokens(summaries))
-    assert d.objective_id_for(d.generation_tokens(d.combine_levels(_args(out))[0])) == first  # stable on a rerun
-    level = d.level_share_name("butterworth_cutoff_hz=0.5")
-    _write_share(out, level, _level_frame("x", None), generation="g2", derivation_sha256="a" * 64)
-    regenerated = d.objective_id_for(d.generation_tokens(d.combine_levels(_args(out))[0]))
-    _write_share(out, level, _level_frame("x", None, n_matches=11), generation="g2", derivation_sha256="a" * 64)
-    grown = d.objective_id_for(d.generation_tokens(d.combine_levels(_args(out))[0]))
-    assert len({first, regenerated, grown}) == 3
-
-
 def test_dirty_tree_oat_id_never_resumes(tmp_path):
     # C4 (the one D21 identity rule): a dirty-tree id carries a per-call nonce and opens a FRESH store.
     clean = d.objective_id_for(["t"], prov=_CLEAN)
@@ -460,16 +470,58 @@ def test_resume_from_store_skips_evaluated_points(tmp_path):
     assert second.diagnostics["n_from_store"] == second.diagnostics["n_unique"]  # everything replayed from the store
 
 
-# --------------------------------------------------------------------------- confirm: artifact + fallback
-def test_calibration_artifact_fields_and_fallback(tmp_path):
-    out = tmp_path / "out"
-    path, derivation, sha = _derivation_file(tmp_path)
-    _plant_all_levels(out, sha, high_variant=None)  # no level clearly beats baseline -> no move -> fallback
-    committed = (_REPO / cg.GENERATED_PATH).read_bytes()
+# --------------------------------------------------------------------------- the stages over planted members
+def _level_frame(level: str, high_variant: str | None, n_matches: int = 10) -> pd.DataFrame:
+    """One layer-a level's metric table: the baseline carries every post-preparation variant (spec 8.4)."""
+    if level != d.BASELINE_LEVEL:
+        return _pair_frame("skillcorner", n_matches, "base", sep=(0.6 if level == high_variant else 0.05))
+    variants = ["base"] + [
+        d.variant_label(p, float(v))
+        for p in d.POST_PREPARATION_PARAMS
+        for v in d.SWEEP[p]
+        if not np.isclose(v, d.BASELINE[p])
+    ]
+    return pd.concat(
+        [_pair_frame("skillcorner", n_matches, var, sep=(0.6 if var == high_variant else 0.05)) for var in variants],
+        ignore_index=True,
+    )
 
-    d._confirm(_args(out, path), _CLEAN)
 
-    art = json.loads((out / "calibration.json").read_text(encoding="utf-8"))
+class _Ctx:
+    """What `_oat` and `_confirm` read of the stage runner: upstream results, unit summaries, provenance and the
+    corpus label the launcher gave (`--corpus-visibility`, owner ruling 74)."""
+
+    def __init__(self, upstream: dict, prov=_CLEAN) -> None:
+        self._up, self.prov = upstream, prov
+        self.params = {"corpus_visibility": "public"}
+
+    def upstream(self, name):
+        return self._up[name]
+
+    def summary(self, name) -> dict:
+        return {"n_units": 10, "n_failed": 0, "n_excluded": 0}
+
+
+_DERIVATION = {"pooled": dict(cg.INTERIM_BASE), "providers": {"skillcorner": dict(cg.INTERIM_BASE)}}
+
+
+def _run(high_variant: str | None = None, without_coherence: str | None = None) -> Mapping[str, bytes]:
+    """Every level's reduce over planted units, then the stages ``oat`` and ``confirm``: the confirm's files.
+    ``without_coherence``: a baseline variant whose rows hold no finite coherence value."""
+    frames = {level: _level_frame(level, high_variant) for level in d.preparation_levels()}
+    if without_coherence is not None:
+        frames[d.BASELINE_LEVEL] = _without_coherence(frames[d.BASELINE_LEVEL], without_coherence)
+    up: dict = {d._stage_name(level): d._members_reduce({"u": _unit(frame)}, None) for level, frame in frames.items()}
+    up["derivation"] = {"derivation": _DERIVATION, "sha256": "d" * 64}
+    ctx = _Ctx(up)
+    up["oat"] = d._oat("only", ctx)
+    up["joint"] = d._members_reduce({}, None)  # no unit: the joint is a precomputed level
+    return d._confirm("only", ctx).files
+
+
+def test_calibration_artifact_fields_and_fallback():
+    files = _run(high_variant=None)  # no level clearly beats baseline -> no move -> fallback
+    art = json.loads(files["calibration.json"])
     assert set(art) >= {
         "selections",
         "joint_point",
@@ -485,219 +537,87 @@ def test_calibration_artifact_fields_and_fallback(tmp_path):
         "stage_seconds",
         "corpus_visibility",
     }
-    assert art["corpus_visibility"] == "sc_extended"  # ADR-038: SkillCorner only, nothing public
+    assert art["corpus_visibility"] == "public"  # ADR-038: the label the launcher computed, stamped (ruling 74)
     assert art["confirmation"]["gate_cleared"] is False and art["fallback_reason"]  # Tier-B stands, reason recorded
-    assert art["derivation_sha256"] == sha and set(art["population"]) == set(d.preparation_levels())
-    # the final module lands in --out: on a fallback it is exactly D1's module (the Tier-B values stand) ...
-    assert (out / d.GENERATED_ARTIFACT).read_text(encoding="utf-8") == cg.render_generated_params(derivation, None)
-    # ... and the package module is never touched (M-5: the DGX chain stays on the clean commit-1 tree).
-    assert (_REPO / cg.GENERATED_PATH).read_bytes() == committed
+    assert art["derivation_sha256"] == "d" * 64 and set(art["population"]) == set(d.preparation_levels())
+    # on a fallback the generated module is exactly D1's (the Tier-B values stand)
+    assert files[d.GENERATED_ARTIFACT].decode("utf-8") == cg.render_generated_params(_DERIVATION, None)
 
 
-def test_confirm_regenerates_params_when_gate_clears(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    path, derivation, sha = _derivation_file(tmp_path)
-    _plant_all_levels(out, sha, high_variant=d.variant_label("welch_segment_s", 1.5))  # welch=1.5 clearly wins
+def test_the_sweep_finishes_past_an_unscoreable_level_and_lists_it():
+    """Owner ruling 57: the stages ``oat`` and ``confirm`` finish (main stopped with a fatal error), calibration.json
+    lists the level under ``unscoreable``, and the parameter does not move to it. Without such a level the list is
+    empty, and the key is there."""
+    art = json.loads(_run(without_coherence=d.variant_label("welch_segment_s", 1.5))["calibration.json"])
+    assert art["unscoreable"] == {"welch_segment_s": [1.5]}
+    assert art["selections"]["welch_segment_s"]["selected"]["params"]["welch_segment_s"] != 1.5
+    assert art["joint_point"]["welch_segment_s"] == d.BASELINE["welch_segment_s"]
+    assert json.loads(_run()["calibration.json"])["unscoreable"] == {}
+
+
+def test_confirm_regenerates_params_when_gate_clears(monkeypatch):
     # unit-isolate the reliability leg of the confirm gate from the hypothesis leg
     monkeypatch.setattr(d, "gated_pass", lambda results: True)
-
-    d._confirm(_args(out, path), _CLEAN)
-
-    art = json.loads((out / "calibration.json").read_text(encoding="utf-8"))
+    files = _run(high_variant=d.variant_label("welch_segment_s", 1.5))  # welch=1.5 clearly wins
+    art = json.loads(files["calibration.json"])
     assert art["confirmation"]["gate_cleared"] is True
     assert art["moved_multipliers"] == {"welch_segment_s": {"multiplier": 1.5}}
-    generated = (out / d.GENERATED_ARTIFACT).read_text(encoding="utf-8")
-    assert generated == cg.render_generated_params(derivation, art["moved_multipliers"])
-    assert generated != cg.render_generated_params(derivation, None)  # non-vacuity: the move reached the module
+    generated = files[d.GENERATED_ARTIFACT].decode("utf-8")
+    assert generated == cg.render_generated_params(_DERIVATION, art["moved_multipliers"])
+    assert generated != cg.render_generated_params(_DERIVATION, None)  # non-vacuity: the move reached the module
 
 
-def test_confirm_refuses_a_derivation_other_than_the_one_the_levels_used(tmp_path):
-    out = tmp_path / "out"
-    path, _derivation, _sha = _derivation_file(tmp_path)
-    _plant_all_levels(out, "e" * 64)  # the shares were computed from another derivation.json
-    with pytest.raises(SystemExit, match="different derivation"):
-        d._confirm(_args(out, path), _CLEAN)
-    assert not (out / "calibration.json").exists()
+def test_the_toy_derivation_hashes_as_the_golden_records_it_on_every_os(tmp_path):
+    """D2's golden records the sha256 of the toy's derivation.json (``derivation_sha256``): the toy writes it with LF
+    on every OS, so the golden holds on Windows too (text mode wrote CRLF there). Not a golden
+    test: every CI leg, Windows included, runs it."""
+    from scripts import _toy_corpora as toys
+
+    toys._calibration_toy(tmp_path)
+    raw = (tmp_path / "_campaign" / toys.COORD_TOY_D1_RUN / "derivation.json").read_bytes()
+    golden = pathlib.Path(__file__).parent / "goldens" / "calibrate_coordination" / "calibration.json"
+    assert hashlib.sha256(raw).hexdigest() == json.loads(golden.read_text(encoding="utf-8"))["derivation_sha256"]
 
 
-def test_confirm_requires_the_derivation(tmp_path):
-    out = tmp_path / "out"
-    _plant_all_levels(out, "e" * 64)
-    with pytest.raises(SystemExit, match="--derivation"):
-        d._confirm(_args(out), _CLEAN)
+def test_the_derivation_stage_refuses_without_the_declared_artifact(monkeypatch):
+    from scripts._driver_sources import CAMPAIGN_INPUTS_ENV
+
+    monkeypatch.delenv(CAMPAIGN_INPUTS_ENV, raising=False)
+    with pytest.raises(SystemExit, match=r"derivation\.json"):
+        d._derivation("only", None)
 
 
-def test_refuses_dirty_tree_without_flag(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        "scripts._provenance.git_provenance",
-        lambda: {"commit": "abc", "dirty": True, "tree_state": "dirty", "dirty_files": ["x.py"]},
-    )
-    monkeypatch.setattr("sys.argv", ["calibrate_coordination.py", "--layer", "confirm", "--out", str(tmp_path)])
-    with pytest.raises(SystemExit, match="DIRTY"):
-        d.main()
+def test_the_oat_id_moves_when_any_members_content_changes():
+    # the id digests what the stores READ, so a regenerated member can never resume stale scores.
+    members = {d.BASELINE_LEVEL: {"base": b"a", "v": b"b"}, "x": {"base": b"c"}}
+    first = d.objective_id_for(d._member_tokens(members))
+    assert d.objective_id_for(d._member_tokens({k: dict(v) for k, v in members.items()})) == first  # stable
+    assert d.objective_id_for(d._member_tokens({**members, "x": {"base": b"C"}})) != first
+
+
+def test_the_joint_point_reads_its_precomputed_member_or_the_joint_pass():
+    members = {level: {"base": level.encode()} for level in d.preparation_levels()}
+    members[d.BASELINE_LEVEL] = {"base": b"base", d.variant_label("welch_segment_s", 1.5): b"welch"}
+    ctx = _Ctx({"joint": FileSet({d._member_name("joint"): b"joint", "units.json": b"{}"})})
+    point = dict(d.BASELINE)
+    assert d._joint_member(point, members, ctx) == b"base"  # nothing moved: the baseline
+    assert d._joint_member({**point, "welch_segment_s": 1.5}, members, ctx) == b"welch"  # one post-prep: a variant
+    assert d._joint_member({**point, "butterworth_cutoff_hz": 0.5}, members, ctx) == b"butterworth_cutoff_hz=0.5"
+    two = {**point, "butterworth_cutoff_hz": 0.5, "welch_segment_s": 1.5}
+    assert d._joint_member(two, members, ctx) == b"joint"  # >= 2 moved: the joint pass
+
+
+def test_the_joint_pass_lists_units_only_when_the_joint_moves_two_or_more(monkeypatch):
+    joint = next(s for s in d.PIPELINE.stages if s.name == "joint")
+    assert isinstance(joint, ItemStage)
+    monkeypatch.setattr(d, "staged_refs", lambda ctx: ["ref"])
+    assert joint.refs(cast("RunContext", _Ctx({"oat": {"needs_joint_pass": False}}))) == []
+    assert joint.refs(cast("RunContext", _Ctx({"oat": {"needs_joint_pass": True}}))) == ["ref"]
 
 
 def test_input_contract_declared_and_written():
     ic = d.input_contract()
     assert ic["driver"] == "calibrate_coordination" and len(ic["digest"]) == 64
-
-
-# --------------------------------------------------------------------------- joint source (IMPL-04)
-def test_joint_source_picks_the_right_precomputed_file_and_variant(tmp_path):
-    base = _pair_frame("skillcorner", 4, "base", sep=0.1)
-    welch = _pair_frame("skillcorner", 4, d.variant_label("welch_segment_s", 1.5), sep=0.6)
-    _write_level(tmp_path, d.BASELINE_LEVEL, [base, welch])
-    _write_level(tmp_path, "butterworth_cutoff_hz=0.5", [_pair_frame("skillcorner", 4, "base", sep=0.5)])
-
-    f0, v0, s0 = d._joint_source(tmp_path, dict(d.BASELINE))  # nothing moved -> baseline base
-    assert v0 == "base" and (f0["variant"] == "base").all() and s0 is None
-    f1, v1, _ = d._joint_source(tmp_path, {**d.BASELINE, "welch_segment_s": 1.5})  # 1 post-prep -> baseline variant
-    assert v1 == d.variant_label("welch_segment_s", 1.5) and (f1["variant"] == v1).all()
-    f2, v2, _ = d._joint_source(tmp_path, {**d.BASELINE, "butterworth_cutoff_hz": 0.5})  # 1 prep -> its level file
-    assert v2 == "base" and len(f2) == len(base) and (f2["variant"] == "base").all()
-
-
-_MULTI = {**d.BASELINE, "butterworth_cutoff_hz": 0.5, "welch_segment_s": 1.5}  # prep + post-prep -> a joint pass
-
-
-def _one_match_corpus(monkeypatch):
-    from _fake_corpus import SpyLoader, make_loaded, make_ref
-
-    # a detection-aware match carries its `visibility` flag (the corpus passes' Layer-2 pre-flight checks it)
-    frames = pd.DataFrame({"x": [1.0], "is_ball": [False], "visibility": [True]})
-    loaded = make_loaded("skillcorner", "m1", frames=frames, actions=None)
-    loader = SpyLoader({("skillcorner", "m1"): loaded})
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([make_ref("skillcorner", "m1")], loader))
-
-
-def _write_oat(out: Path, joint: dict, sha: str) -> None:
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "oat.json").write_text(json.dumps({"joint_point": joint, "derivation_sha256": sha}), encoding="utf-8")
-
-
-def test_layer_joint_runs_the_joint_prep_pass_and_confirm_combines_it(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    path, _derivation, sha = _derivation_file(tmp_path)
-    _write_oat(out, _MULTI, sha)
-    _one_match_corpus(monkeypatch)
-    joint_frame = _pair_frame("skillcorner", 4, "joint", sep=0.6)
-    monkeypatch.setattr(d, "match_tables", lambda loaded, params, **kw: joint_frame.copy())
-
-    d._layer_joint(_args(out, path, layer="joint"), _CLEAN)
-    frame, variant, summary = d._joint_source(out, _MULTI, args=_args(out, path))
-    assert variant == "joint" and len(frame) == len(joint_frame) and (frame["variant"] == "joint").all()
-    assert summary is not None and summary["consistent"]["joint"] == _MULTI
-    assert d.level_combined_path(out, "joint").is_file()  # the joint-prep combined table was written
-
-
-def test_layer_joint_is_a_no_op_when_the_joint_is_precomputed(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    path, _derivation, sha = _derivation_file(tmp_path)
-    _write_oat(out, {**d.BASELINE, "welch_segment_s": 1.5}, sha)  # one move: precomputed in layer a
-    _one_match_corpus(monkeypatch)
-    monkeypatch.setattr(d, "match_tables", lambda *a, **kw: pytest.fail("no joint pass is needed"))
-    assert d._layer_joint(_args(out, path, layer="joint"), _CLEAN) is None
-    assert not list(out.glob("manifest_joint_prep.*.json"))
-
-
-def test_joint_source_refuses_shares_computed_for_another_joint(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    path, _derivation, sha = _derivation_file(tmp_path)
-    _write_oat(out, _MULTI, sha)
-    _one_match_corpus(monkeypatch)
-    monkeypatch.setattr(d, "match_tables", lambda *a, **kw: _pair_frame("skillcorner", 4, "joint", sep=0.6))
-    d._layer_joint(_args(out, path, layer="joint"), _CLEAN)
-    other = {**_MULTI, "welch_segment_s": 2.0}
-    with pytest.raises(SystemExit, match="another joint"):
-        d._joint_source(out, other, args=_args(out, path))
-
-
-def test_layer_joint_refuses_a_derivation_other_than_the_oat_used(tmp_path, monkeypatch):
-    out = tmp_path / "out"
-    path, _derivation, _sha = _derivation_file(tmp_path)
-    _write_oat(out, _MULTI, "f" * 64)
-    _one_match_corpus(monkeypatch)
-    with pytest.raises(SystemExit, match="different derivation"):
-        d._layer_joint(_args(out, path, layer="joint"), _CLEAN)
-
-
-def test_layer_joint_requires_the_oat_selection(tmp_path):
-    path, _derivation, _sha = _derivation_file(tmp_path)
-    with pytest.raises(SystemExit, match="--layer b first"):
-        d._layer_joint(_args(tmp_path / "out", path, layer="joint"), _CLEAN)
-
-
-# --------------------------------------------------------------------------- layer a: params + per-stage timing (R8)
-def _timer_spy(seen: list, frame: pd.DataFrame):
-    """A ``match_tables`` stand-in that records the params + ``timer`` it is handed and books one family stage."""
-
-    def fake(loaded, params, *, timer=None, **kw):
-        seen.append((params, timer))
-        if timer is not None:
-            with timer("family.cluster_phase"):
-                pass
-        return frame.copy()
-
-    return fake
-
-
-def test_layer_a_manifest_carries_the_per_stage_breakdown(tmp_path, monkeypatch):
-    # R8 (plan L2770): layer a threads its StageTimer into match_tables, so the level's worker manifest carries the
-    # per-stage breakdown beside the corpus wall clock.
-    path, _derivation, _sha = _derivation_file(tmp_path)
-    _one_match_corpus(monkeypatch)
-    seen: list = []
-    monkeypatch.setattr(d, "match_tables", _timer_spy(seen, _pair_frame("skillcorner", 4, "base", sep=0.1)))
-    d._layer_a(_args(tmp_path, path, layer="a"), _CLEAN)
-    assert seen and all(t is not None for _p, t in seen)
-    name = d.level_share_name(d.BASELINE_LEVEL, "base")  # the baseline is written per variant (option C)
-    manifest = json.loads((tmp_path / f"manifest_{name}.all.json").read_text(encoding="utf-8"))
-    assert {"corpus", "family.cluster_phase"} <= set(manifest["stage_seconds"])
-
-
-def test_layer_a_computes_with_the_derivation_artifact_and_tokens_its_digest(tmp_path, monkeypatch):
-    # M-5 + M-4: layer a computes with the derivation.json it is handed (never the in-package module), and the
-    # artifact's digest is in the shard token -- a different derivation is a different shard generation.
-    pooled = {**dict(cg.INTERIM_BASE), "welch_segment_s": 120.0}
-    path, derivation, sha = _derivation_file(tmp_path, {"pooled": pooled, "providers": {}})
-    _one_match_corpus(monkeypatch)
-    seen: list = []
-    monkeypatch.setattr(d, "match_tables", _timer_spy(seen, _pair_frame("skillcorner", 4, "base", sep=0.1)))
-    level = "butterworth_cutoff_hz=0.5"
-    d._layer_a(_args(tmp_path / "one", path, layer="a", level=level), _CLEAN)
-    params = seen[0][0]
-    assert params.welch_segment_s == 120.0  # the artifact's value, not the committed module's
-    expected = cg.params_from_artifacts("skillcorner", derivation, None)
-    assert params.butterworth_cutoff_hz == pytest.approx(expected.butterworth_cutoff_hz * 0.5)  # the level applied
-    name = d.level_share_name(level)
-    first = json.loads((tmp_path / "one" / f"manifest_{name}.all.json").read_text(encoding="utf-8"))
-    assert first["derivation_sha256"] == sha
-    (tmp_path / "x").mkdir()
-    other, _d2, _s2 = _derivation_file(tmp_path / "x")  # another derivation.json (the interim base)
-    d._layer_a(_args(tmp_path / "one", other, layer="a", level=level), _CLEAN)
-    second = json.loads((tmp_path / "one" / f"manifest_{name}.all.json").read_text(encoding="utf-8"))
-    assert second["generation"] != first["generation"]  # the derivation digest is in the shard token
-
-
-def test_layer_a_requires_the_derivation(tmp_path, monkeypatch):
-    _one_match_corpus(monkeypatch)
-    with pytest.raises(SystemExit, match="--derivation"):
-        d._layer_a(_args(tmp_path, layer="a"), _CLEAN)
-
-
-def test_joint_prep_pass_manifest_carries_the_per_stage_breakdown(tmp_path, monkeypatch):
-    # R8: the joint preparation pass is a corpus pass like any other -- its manifest carries the corpus wall clock
-    # and match_tables' per-stage breakdown, not an empty timer.
-    out = tmp_path / "out"
-    path, _derivation, sha = _derivation_file(tmp_path)
-    _write_oat(out, _MULTI, sha)
-    _one_match_corpus(monkeypatch)
-    seen: list = []
-    monkeypatch.setattr(d, "match_tables", _timer_spy(seen, _pair_frame("skillcorner", 4, "joint", sep=0.6)))
-    d._layer_joint(_args(out, path, layer="joint"), _CLEAN)
-    assert seen and all(t is not None for _p, t in seen)
-    manifest = json.loads((out / "manifest_joint_prep.all.json").read_text(encoding="utf-8"))
-    assert {"corpus", "family.cluster_phase"} <= set(manifest["stage_seconds"])
 
 
 def test_fallback_reason_names_the_actual_cause():

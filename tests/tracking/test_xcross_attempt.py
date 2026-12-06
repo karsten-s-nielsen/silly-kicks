@@ -270,6 +270,14 @@ def _mini_match():
     return frames, actions
 
 
+def test_prepare_refuses_the_deferred_extended_feature_set():
+    """``extended`` is a deferred extension point: the training extract refuses it as the serve model does (it read
+    the faithful columns for it silently once the per-frame extractor no longer sat on the training path)."""
+    frames, actions = _mini_match()
+    with pytest.raises(NotImplementedError, match="deferred extension point"):
+        xc.prepare_xcross_training_data(frames, actions, home_team_id="A", feature_set="extended")
+
+
 def test_prepare_returns_features_labels_groups():
     frames, actions = _mini_match()
     X, y, groups = xc.prepare_xcross_training_data(frames, actions, home_team_id="A")
@@ -446,10 +454,11 @@ def test_compute_actions_populate_score_differential(monkeypatch):
     import silly_kicks.tracking._xcross_attempt as mod
 
     seen_scores: list = []
-    real = mod.extract_xcross_features
+    # the serve path's feature call: the core of an already-masked frame (the frame's time apart)
+    real = mod._features_of_masked_frame
     monkeypatch.setattr(
         mod,
-        "extract_xcross_features",
+        "_features_of_masked_frame",
         lambda *a, **k: seen_scores.append(k.get("score_differential")) or real(*a, **k),
     )
     xc.compute_xcross_attempt(frames, model=model, home_team_id="A", actions=actions2)

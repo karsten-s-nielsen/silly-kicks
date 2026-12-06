@@ -1,0 +1,28 @@
+{
+  "argv": [
+    "--family",
+    "xshot_occurrence",
+    "--shipped",
+    "silly_kicks/tracking/_xshot_weights/default/metrics.json",
+    "--fresh",
+    "{data}/fresh/metrics.json",
+    "--n-events",
+    "21",
+    "--fps",
+    "10.0",
+    "--out",
+    "{out}/metrics.json",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_trained_artifact_integrity",
+  "entry_point_sha256": "3900dae186512ddf862d26f9cd64f16f0899aa36295e65dfd49edefdd9e7636e",
+  "files": {
+    "metrics.json": "3485ed8f5fc76b32aed207fd59d76974c09350da1e84943f64c7e9ab743408b9"
+  },
+  "fixture": "validate_trained_artifact_integrity",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

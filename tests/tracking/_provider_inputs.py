@@ -13,6 +13,7 @@ from pathlib import Path
 import pandas as pd
 
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.tracking.gradientsports import VISIBILITY_NATIVE_VALUES
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SLIM_DIR = REPO_ROOT / "tests" / "datasets" / "tracking" / "action_context_slim"
@@ -76,7 +77,12 @@ def load_provider_frames(provider: str) -> pd.DataFrame:
                 # This synthetic fixture does NOT swap ends at half-time.
                 "team_attacking_direction": df["team_id"].map({100: "ltr", 200: "rtl"}),
                 "confidence": pd.NA,
-                "visibility": pd.NA,
+                # The raw per-object flag (refit 4.144.0): Gradient Sports is detection-aware, so the
+                # boolean visibility comes from the fixture's visibility_native through the converter's own
+                # vocabulary -- an ESTIMATED player is not a detection.
+                "visibility": pd.Series(
+                    [VISIBILITY_NATIVE_VALUES[v] for v in df["visibility_native"]], index=df.index, dtype=object
+                ),
                 "source_provider": "gradientsports",
             }
         )

@@ -938,3 +938,20 @@ def test_prepare_with_an_all_live_stoppage_column_keeps_every_frame_of_main():
     frames = _synthetic_match_frames(n_frames=20).assign(stoppage_state="live")
     X, y, g = xs.prepare_xshot_training_data(frames, _xs_shots(), home_team_id=1)
     assert _xs_digest(X, y, g) == _XS_MAIN_DIGEST
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"), [("event", [0, 1, 1]), ("placeholder", [0, 0, 0]), ("order_only", [0, 0, 0])]
+)
+def test_label_skips_a_shot_with_an_unmeasured_time(source, expected):
+    # ADR-135 (spec r15 section 5.4): a derived penalty row whose time is not the kick is no labelled shot
+    import pandas as pd
+
+    fidx = pd.DataFrame(
+        {"game_id": [1, 1, 1], "period_id": [1, 1, 1], "time_seconds": [0.0, 0.5, 1.0], "team_in_possession": [2, 2, 2]}
+    )
+    shots = pd.DataFrame(
+        {"game_id": [1], "period_id": [1], "team_id": [2], "time_seconds": [1.2], "type_id": [_SHOT_TID],
+         "time_source": [source]}
+    )  # fmt: skip
+    assert list(xs.build_xshot_labels(fidx, shots, horizon_seconds=1.0)) == expected

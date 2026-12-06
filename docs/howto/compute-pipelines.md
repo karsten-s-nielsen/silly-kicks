@@ -39,8 +39,12 @@ module to read only staged datasets (the I1 gate, below).
   further declared inputs; `uses_dataset=True` keys the token on the dataset identity (`dataset_param` names
   a second dataset). A plain `Stage` with `uses_dataset=True` also declares `dataset_files(ctx)`: the
   dataset-relative files (or fnmatch patterns) its units read, `()` for none. An `ItemStage` declares through
-  its refs' `files`. `cross_commit_version="<name>-<n>"` lets an extraction stage resume across commits
-  (decision P9); every other stage recomputes after a code change.
+  its refs' `files`. `cross_commit_version="<name>-<n>"` lets a stage resume across commits (decision P9);
+  every other stage recomputes after a code change. A compute stage that opts in (a study, prep, cv, select,
+  fit or hpo stage; refit spec 5.9) also takes `declare=_input_contract.code_declaration("scripts.<trainer>")`: the
+  digest of every repo module the trainer can run (`code_closure`) and of `uv.lock`, so a commit that changes
+  neither reuses its units and one that changes either moves its identity (no stale reuse;
+  `tests/scripts/test_cross_commit_identity.py` holds the closure against the trainer's real imports).
 - Failure rule: `max_failures` (default 0) is a REDUCE-time tolerance (`_stages.exceeds_tolerance`): a run job
   records a failed unit, runs its other units and exits 0; the reduce, the reduce trigger and the driver refuse
   over it. `abort_first_k` (the first k completed units all failed = a systematic bug) aborts the job, exit 3.
@@ -129,7 +133,9 @@ read-audit gate (`tests/scripts/test_dataset_read_audit.py`) refuses a direct re
 does not declare. Declare every dataset in `scripts/hf_jobs/datasets.toml` and record it in the
 lock (`python -m scripts.hf_jobs datasets record <name>`). Never import a pining loader in a module a
 campaign launches: the I1 gate (`tests/scripts/hf_jobs/test_visibility_blind_gate.py`) checks the static
-import closure; a visibility policy arrives as an explicit parameter (ADR-123 Amendment B).
+import closure; a visibility policy arrives as an explicit parameter (ADR-123 Amendment B). A corpus label
+(ADR-038) is a parameter too: set `DriverSpec.corpus_label_from_units`, and the campaign computes
+`--corpus-visibility` from the lock's staged units (`arm_policy.corpus_label`; Amendment B.2).
 
 ## Parity test
 
@@ -139,7 +145,9 @@ equal, and assert non-vacuity -- `completion_out_of_order` for a fanned ItemStag
 an inner pool, `ran_concurrently` for a stage that must overlap. Mark it `@pytest.mark.slow` with its
 measured cost (ADR-023). Build the toy input through `_toy_corpora`: it writes each provider's REAL id
 dtypes (`PROVIDER_ID_KIND`, held to `datasets.lock.json` `provider_id_kinds` by a test), so a toy run meets
-the int / str id mix a real multi-provider corpus has. A reduce that concatenates unit frames uses
+the int / str id mix a real multi-provider corpus has. Write every staged unit through `staged_frames`,
+`staged_actions` and `staged_home`: `test_every_toy_builder_writes_each_providers_id_kind` holds EVERY toy
+builder to it (owner ruling 64, refit 4.144.0). A reduce that concatenates unit frames uses
 `_stages.combine_frames(ids=...)`, naming its id columns.
 
 ## Sizing

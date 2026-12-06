@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--folds",
+    "2",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_match_outcome_calibration",
+  "entry_point_sha256": "bbb3fc1a655c029321b14a616b270d96e23f9675c1a9267e40aec7d85bb525ae",
+  "files": {
+    "metrics.json": "3aee01869500c94301899ca2d7360635e184ab7474d6192cf06f0c9201e44d24",
+    "per_config_calibration.parquet": "34f5c43e8eeac5f57644e7bf4dac1c2f46d0d3ed8b01088dc7e5b4e62f26169c"
+  },
+  "fixture": "validate_match_outcome_calibration",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

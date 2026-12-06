@@ -45,3 +45,11 @@ silly_kicks/win_probability/weights/SHA256SUMS binary
 # the digest was computed on a CRLF working copy and ubuntu read LF. Same reason as the three
 # model-artifact pins above; recorded because this is now the fourth time.
 tests/datasets/statsbomb/three-sixty/*.json binary
+# Requirement records of the 4.144.0 release refit (tests/test_requirement_records.py): byte-equal to their source
+# at d6bb375b, so never line-ending-converted on a Windows checkout.
+docs/superpowers/specs/2026-11-18-action-time-repair-design.md text eol=lf
+docs/superpowers/plans/2026-11-18-action-time-repair-plan.md text eol=lf
+docs/superpowers/specs/2026-11-17-release-refit-delta-design.md text eol=lf
+docs/superpowers/plans/2026-11-13-xshot187-refit-plan.md text eol=lf
+docs/research/action-time-repair/reader-sweep.md text eol=lf
+docs/superpowers/specs/2026-11-12-corpus-widening-design.md text eol=lf

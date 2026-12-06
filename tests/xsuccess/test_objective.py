@@ -110,3 +110,21 @@ def test_combine_keeps_the_skip_rules():
     ll, pr, br = O._combine([None, None])
     assert ll == math.inf and math.isnan(pr) and math.isnan(br)
     assert O._fold_score(np.zeros((4, 2)), np.array([1, 1, 1, 1]), np.arange(4), np.arange(2), _PARAMS) is None
+
+
+def test_the_trainer_fold_task_keys_its_prepared_fold_by_the_unit(monkeypatch):
+    """`train_xsuccess._fold_task` scores through the record's `eval_fold` (4.149.0) with the fold cache key
+    ``(X digest, y digest, plan digest, fold, 0.0, 0)``, so every later trial reuses the prepared fold (refit spec
+    5.1)."""
+    import dataclasses
+
+    import scripts.train_xsuccess as T
+
+    folds = [(np.array([0, 1]), np.array([2, 3])), (np.array([2, 3]), np.array([0, 1]))]
+    monkeypatch.setattr(
+        T, "_FOLD_DATA", {("x.npy", "y.npy", "plan.npz"): (np.zeros((4, 2)), np.array([0, 1, 0, 1]), folds)}
+    )
+    seen: list[dict] = []
+    monkeypatch.setattr(T, "XS", dataclasses.replace(T.XS, eval_fold=lambda *a, **k: seen.append(k) or 0.25))
+    assert T._fold_task("x.npy", "y.npy", "plan.npz", 1, {"max_depth": 3}, ("dx", "dy", "dp")) == 0.25
+    assert seen == [{"cache_key": ("dx", "dy", "dp", 1, 0.0, 0)}]

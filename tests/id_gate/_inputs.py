@@ -124,6 +124,8 @@ def _wc() -> tuple[pd.DataFrame, pd.DataFrame]:
     for c in ("shot_blocked", "cross_blocked", "cross_native"):
         if c not in a.columns:
             a[c] = pd.array([pd.NA] * len(a), dtype="boolean")
+    if "time_source" not in a.columns:  # ADR-135 SPADL column: an event feed's rows carry the event's own time
+        a["time_source"] = "event"
     shots = a["type_id"].isin([cfg.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")])
     a["xg"] = np.where(shots, np.where(a["type_id"].eq(cfg.actiontype_id["shot_penalty"]), 0.76, 0.1), np.nan)
     a = a.sort_values(["game_id", "period_id", "time_seconds", "action_id"], kind="mergesort").reset_index(drop=True)
@@ -240,10 +242,119 @@ def _tracking_value(pname: str, fam: str, entry: Entry) -> Any:
     raise KeyError(pname)
 
 
+# ---- the release refit's public callables (PR-S209; rule 1: each takes a table and runs here) ----------------------
+_NO_REFIT_VALUE = object()
+
+
+@functools.cache
+def _timed_actions() -> pd.DataFrame:
+    """The SPADL fixture with each ``time_source`` value (ADR-135) on its rows, so the two predicates are live."""
+    from silly_kicks.spadl.schema import TIME_SOURCE_VALUES
+
+    a = _wc()[0].copy()
+    a["time_source"] = [TIME_SOURCE_VALUES[i % len(TIME_SOURCE_VALUES)] for i in range(len(a))]
+    return a
+
+
+@functools.cache
+def _action_time_pair() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A SkillCorner corner whose kick the ball's rest and release measure (ADR-135), in two games: game 2 is game 1
+    100 s later, so the restart gaps differ. The ids are numbers, as the catalogue's (a text id's other spelling would
+    be another id)."""
+    from tests.tracking.test_action_time import _corner_match
+
+    a, f = _corner_match()
+    a = a.assign(team_id=cat._HOME, player_id=a["player_id"].map(lambda v: v if pd.isna(v) else 7).astype("Int64"))
+    g2 = a["game_id"].iloc[0] + GAME2_OFFSET
+    a2 = a.assign(game_id=g2, time_seconds=a["time_seconds"] + 100.0, action_id=a["action_id"] + len(a))
+    f2 = f.assign(game_id=g2, time_seconds=f["time_seconds"] + 100.0, frame_id=f["frame_id"] + 1000)
+    return pd.concat([a, a2], ignore_index=True), pd.concat([f, f2], ignore_index=True)
+
+
+@functools.cache
+def _xg_pair() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """A pass, an open-play shot, a penalty and a shoot-out penalty with the shot's frame (ADR-136), doubled."""
+    from tests.xg.test_compute import _match
+    from tests.xg.test_scene import _frame, _frames
+
+    a = two_games(_match())
+    g2 = a["game_id"] != a["game_id"].iloc[0]
+    oid = a["original_event_id"].astype(str)
+    a["original_event_id"] = oid.where(~g2, oid + "-g2")  # a feed's event ids are unique
+    return a, two_games(_frames(_frame(100, 10.0)))
+
+
+@functools.cache
+def _xg_freeze_frames() -> pd.DataFrame:
+    """The StatsBomb freeze frames of the xG fixture's open-play shots (``shot-1`` and game 2's ``shot-1-g2``), parsed
+    as a feed gives them."""
+    from silly_kicks.providers.statsbomb import parse_shot_freeze_frames
+
+    players = [(10, True, False, [80.0, 45.0]), (20, False, False, [100.0, 42.0]), (21, False, True, [118.0, 40.0])]
+    events = [
+        {
+            "id": event_id,
+            "type": {"name": "Shot"},
+            "location": [102.0, 40.0],
+            "shot": {
+                "freeze_frame": [
+                    {"location": loc, "position": {"id": 1 if gk else 23}, "teammate": mate}
+                    for _pid, mate, gk, loc in players
+                ]
+            },
+        }
+        for event_id in ("shot-1", "shot-1-g2")
+    ]
+    return parse_shot_freeze_frames(events, shot_fidelity_version=2)
+
+
+@functools.cache
+def _xg_model() -> Any:
+    from tests.xg.test_compute import _model
+
+    return _model("shot_context")
+
+
+@functools.cache
+def _xg_features() -> tuple[pd.DataFrame, np.ndarray]:
+    from silly_kicks.xg import XG_CONTEXT_FEATURES
+    from tests.xg.test_model import _data
+
+    return _data(XG_CONTEXT_FEATURES)
+
+
+def _refit_value(pname: str, entry: Entry) -> Any:
+    """The input of a refit callable's parameter, or ``_NO_REFIT_VALUE``."""
+    if entry.module == "silly_kicks.spadl.schema" and pname == "actions":
+        return _timed_actions().copy()
+    if entry.module == "silly_kicks.tracking._action_time" and pname in ("actions", "frames"):
+        return _action_time_pair()[pname == "frames"].copy()
+    if entry.key == "silly_kicks.tracking.schema.z_source_for":
+        if pname == "provider":
+            return "gradientsports"  # a provider whose z source reads each row's visibility (ADR-125)
+        if pname == "frames":
+            f = fixture("TF")
+            f["visibility"] = np.arange(len(f)) % 2 == 0
+            return f
+    if entry.module.startswith("silly_kicks.xg."):
+        if pname in ("actions", "frames"):
+            return _xg_pair()[pname == "frames"].copy()
+        if pname == "model":
+            return copy.deepcopy(_xg_model())
+        if pname == "freeze_frames":
+            return _xg_freeze_frames().copy()
+        if pname in ("features", "goals"):
+            x, y = _xg_features()
+            return x.copy() if pname == "features" else y.copy()
+    return _NO_REFIT_VALUE
+
+
 def build_value(pname: str, fam: str, entry: Entry) -> Any:
     """The input for one parameter, or :class:`NeedInput`."""
     import silly_kicks.tracking as T
 
+    if (got := _refit_value(pname, entry)) is not _NO_REFIT_VALUE:
+        return got
     if pname in (*ACTIONS_PARAMS, *FRAMES_PARAMS, *ONE_FRAME_PARAMS, "atomic_actions", "links", "visible_area"):
         return _tracking_value(pname, fam, entry)
     if pname in CONSTANTS:
@@ -356,6 +467,8 @@ def target(entry: Entry) -> Any:
         return cls
     if entry.owner[1] == "ExpectedThreat":
         return getattr(cat._fresh_xt(), entry.name)  # a fitted xT (the conftest grid)
+    if entry.owner[1] == "XGModel":
+        return getattr(copy.deepcopy(_xg_model()), entry.name)  # the library xG ships no weights (ADR-136)
     for factory in ("bundled", "load_bundled", "default"):
         make = getattr(cls, factory, None)
         if callable(make):

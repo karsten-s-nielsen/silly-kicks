@@ -219,6 +219,9 @@ hfjobs = [
     "statsbombpy>=1.13",
     "packaging>=23",  # preflight check_numba evaluates `uv export` markers (HFU spec 13.2); declared, not transitive
 ]
+# The HF job image's CPU variant (refit spec 5.7): xgboost-cpu at the job's xgboost version, alone. The image installs
+# it after a sync without xgboost; both wheels write the `xgboost` package, so the two never install together.
+cpu-jobs = ["xgboost-cpu==3.4.1; python_version >= '3.12'"]
 
 [tool.uv]
 # ADR-128: the HF job image and `.venv-hfjobs` run python 3.12 from uv.lock. Pin xgboost there to the
@@ -258,6 +261,11 @@ exclude = ["silly_kicks/tracking/_ghost_gk_weights/full", "silly_kicks/tracking/
 [tool.ruff]
 line-length = 120
 target-version = "py310"
+# A bare `ruff check` / `ruff format` covers the CI lint scope only (silly_kicks/ tests/ scripts/). docs/ holds
+# research harness scripts that are not lint-gated, and a `--fix` run with an EMPTY file list rewrote 24 of them
+# twice (2026-11-21, 2026-11-22). A docs file NAMED on the command line is still linted (force-exclude is off).
+# Guard: tests/test_ruff_scope_guard.py.
+extend-exclude = ["docs"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "N", "UP", "B", "S", "RUF"]
@@ -296,9 +304,6 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "S", "RUF"]
 # False positive: ruff S105 flags string literals like "Free Kick" as "hardcoded passwords"
 # because they're compared to variables named pass_type, shot_type, etc.
 "silly_kicks/spadl/statsbomb.py" = ["S105"]
-# S608 false positive: the SQL has only module-level constants interpolated
-# (no user input). This is a build-time fixture extractor.
-"scripts/extract_provider_fixtures.py" = ["S608"]
 # TF-24 calibration: ML-style uppercase X/Y in the Stage-2 Brier objective.
 "silly_kicks/calibration/_vaep_brier_objective.py" = ["N803", "N806"]
 # TF-16 xShotOccurrence: ML-style uppercase X feature matrices in the HPO objective.
@@ -369,6 +374,7 @@ pythonpath = [".", "tests"]
 markers = [
     "e2e: end-to-end tests requiring downloaded datasets",
     "slow: tests that take significant wall-clock time (e.g., model fits)",
+    "golden: a moved entry point's pipeline against a stored output of its old main; valid only on the exact uv.lock, run once in the CI goldens job",
     "repo_guard: reads the repository (files, CI, docs), not library behaviour; run once by path at the end of a build (docs/context/ci.md)",
 ]
 # A NEW call site that silently serves the synthetic placeholder EPV surface must fail

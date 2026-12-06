@@ -86,6 +86,7 @@ def test_committed_declarations_carry_the_spec_values():
         "tc3": ("restricted", "extended"),
         "xshot17": ("redistributable", "public"),
         "xshot115": ("restricted", "extended"),
+        "xshot187": ("restricted", "extended"),
         "xcross_probe": ("restricted", "public"),
         "sb360": ("restricted", "extended"),
         "sb_open": ("redistributable", "public"),
@@ -157,7 +158,7 @@ def test_private_repo_required(tmp_path, monkeypatch):
 def test_staged_repos_exempt_only_the_upstream_open_source():
     sb_open = D.declared()["sb_open"]
     assert D.staged_repos(sb_open) == ["silly-kicks/hf-refit-sb-open"]  # the upstream statsbomb/open-data is exempt
-    assert D.staged_repos(D.declared()["tc3"]) == ["silly-kicks/hf-refit-tc3"]
+    assert D.staged_repos(D.declared()["tc3"]) == ["karstenskyt/hf-refit-tc3-8d96d36"]  # the stage of record
 
 
 def test_private_check_fails_closed_on_api_error():
@@ -171,9 +172,10 @@ def test_campaign_preflight_refuses_public_staged_repo():
             raise AssertionError("the private check runs first")
 
     c = P.check_datasets(
-        ["xshot17", "sb_open"], api=_PubApi({}, private=lambda repo: repo != "silly-kicks/hf-refit-xshot17")
+        ["xshot187", "sb_open"],
+        api=_PubApi({}, private=lambda repo: repo != "karstenskyt/hf-refit-xshot187-8d96d36"),
     )
-    assert not c.ok and "xshot17" in c.detail and "not a private" in c.detail
+    assert not c.ok and "xshot187" in c.detail and "not a private" in c.detail
     report = P.assemble_report("fx", "0" * 40, "h", [c])
     assert not report["ok"]
 
@@ -223,8 +225,17 @@ def test_the_record_cli_injects_the_launcher_policy(monkeypatch, capsys):
 
     monkeypatch.setattr(D, "record", fake_record)
     monkeypatch.setattr("scripts.hf_jobs.hub_client.install_timeouts", lambda: None)
-    assert entry.main(["datasets", "record", "xshot17"]) == 0
-    assert seen == {"name": "xshot17", "policy": arm_policy}
+    assert entry.main(["datasets", "record", "xshot187"]) == 0
+    assert seen == {"name": "xshot187", "policy": arm_policy}
     assert '"repo": "r"' in capsys.readouterr().out
     with pytest.raises(TypeError):
-        D.record("xshot17")  # pyright: ignore[reportCallIssue]  -- no default policy: a caller must inject it
+        D.record("xshot187")  # pyright: ignore[reportCallIssue]  -- no default policy: a caller must inject it
+
+
+def test_the_lock_names_the_declared_repository_of_each_dataset():
+    # a repository change in datasets.toml must be followed by `datasets record`, which writes the lock: each declared
+    # dataset has a staging record, and the record names the declared repository
+    lock = D._read_lock()
+    declared = D.declared()
+    assert sorted(lock) == sorted(declared)
+    assert {n: lock[n]["repo"] for n in declared} == {n: d.repo for n, d in declared.items()}

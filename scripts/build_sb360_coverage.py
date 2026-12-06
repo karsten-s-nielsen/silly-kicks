@@ -4,31 +4,33 @@ Layer B of the SB360 coverage audit. Layer A establishes what the CODE does on f
 this establishes what real freeze-frames CONTAIN -- the keeper-visibility rate that decides
 whether the GK surface is usable at all.
 
-Corpus pass, so it adopts the ADR-052 seam (``for_each``, per-match shards, resumable) and the
-ADR-037 provenance rule (``require_clean_tree`` in ``main()``, before any corpus work).
+An ADR-128 pipeline (refit 4.144.0, the HF move): ``refs`` resolves each competition cell by id AND name from the
+pinned open-data snapshot and lists its matches; ``matches`` measures one match per unit (its events and 360
+freeze-frames are read behind the resume check); ``report`` writes ``coverage.parquet`` (every match's rows, in key
+order) and ``manifest.json`` (the counts and the run's provenance). A match that fails is recorded and the rest are
+measured, as the legacy ``for_each`` pass did.
 
 ``statsbombpy`` is imported LAZILY inside the work functions so ``--help`` and the unit tests
 never need the optional dependency.
+
+Usage (owner): ``python -m scripts.build_sb360_coverage --run-all --out <dir>`` (``--competitions 72:107,43:106,44:107
+--matches-per-cell 8`` are the defaults).
 
 Spec: docs/superpowers/specs/2026-08-04-sb360-coverage-audit-design.md
 """
 
 from __future__ import annotations
 
-import argparse
+import dataclasses
 import functools
+import io
 import json
 import math
 import pathlib
-import sys
 import warnings
-from typing import cast
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-
-from scripts._driver import for_each
-from scripts._provenance import git_provenance, require_clean_tree
 from scripts._sb_raw import flatten_events
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.providers.statsbomb import (
     acting_side_gk_visible,
     defending_gk_visible,
@@ -82,12 +84,6 @@ _EMITTED_SHARD_COLUMNS = (
     "match_join_rate",
 )
 
-#: Default shard root. TOP-LEVEL and ending in ``_shards`` so the anchored ``/*_shards/`` glob
-#: at .gitignore:90 covers it. A nested path such as ``docs/research/.../_shards`` is NOT
-#: covered -- the anchor is deliberate, so an unanchored glob cannot silence tracked paths at
-#: depth -- and would dirty the tree on every run.
-DEFAULT_SHARD_ROOT = "sb360_coverage_shards"
-
 #: StatsBomb's pitch. `visible_area` is delivered in THIS frame, not SPADL's 105x68; dividing
 #: by 105*68 yields ~1.34 for a fully-visible frame, i.e. a "fraction" above 1.
 # Re-exported from the port so the script and the library cannot disagree about the SB grid.
@@ -110,35 +106,6 @@ def _type_id_to_name() -> dict[int, str]:
 
     df = spadl.actiontypes_df()
     return {int(i): str(n) for i, n in zip(df["type_id"], df["type_name"], strict=True)}
-
-
-def _retry(fn, attempts: int = 4, base_sleep: float = 5.0):
-    """Ride out transient network blips (DNS, resets) on the SB open-data calls.
-
-    Mirrors ``scripts/validate_shot_goalmouth_sb.py::_retry``, which found this necessary at
-    ~17 calls. This driver makes roughly three per match, so a full three-cell run at eight
-    matches per cell is ~72 -- and ``for_each`` records a failure rather than losing the pass,
-    but a match lost to one failed DNS lookup is still a match re-fetched later for no reason.
-    """
-    import time
-
-    for k in range(attempts):
-        try:
-            return fn()
-        except Exception:
-            if k == attempts - 1:
-                raise
-            time.sleep(base_sleep * (2**k))
-    raise AssertionError("unreachable: the final attempt either returned or raised")
-
-
-def _values(payload) -> list[dict]:
-    """statsbombpy returns dict-keyed-by-id or a list depending on call and version.
-
-    Both shapes yield event/frame/match/competition DICTS at runtime; the cast states that contract
-    so consumers (``.get`` / ``[...]``) type-check, since statsbombpy models neither ``fmt`` in-type.
-    """
-    return cast("list[dict]", list(payload.values()) if isinstance(payload, dict) else list(payload))
 
 
 def resolve_competition(comp_id: int, season_id: int, *, catalogue, expect_name: str) -> dict:
@@ -169,15 +136,6 @@ def _ids_for_cell(override, comp_id: int, season_id: int) -> tuple[bool, list | 
     if not ids:
         return (True, None)
     return (False, list(ids))
-
-
-def _load_catalogue() -> list[dict]:
-    from statsbombpy import sb  # type: ignore[import-not-found]
-
-    from scripts._sb_open_data import assert_statsbomb_open_data_mode
-
-    assert_statsbomb_open_data_mode()  # ADR-128 P6: read at the pinned open-data commit, never the private API
-    return _values(_retry(lambda: sb.competitions(fmt="dict")))
 
 
 def measure_match(item):
@@ -343,34 +301,27 @@ def measure_match(item):
     return pd.DataFrame(rows) if rows else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
 
 
-def _list_match_refs(selected, args):
+def _list_match_refs(selected, *, override, matches_per_cell: int, manifest):
     """The matches this pass will ATTEMPT, as ``OpenDataRef``s -- WITHOUT fetching events or 360.
 
-    A cheap manifest listing per cell (``sb.matches``), so ``for_each`` can key/skip a ref BEFORE the
-    expensive events+360 load (ADR-052 D14); the load happens in :func:`load_match_raw`. Selection
-    mirrors the streamed predecessor: per-cell ``matches_per_cell`` cap, and a partition naming no ids
-    for a cell DROPS it (an empty list and an absent key are both falsy -- `_ids_for_cell`
-    distinguishes them). ``home_team_id`` rides along from the manifest the listing already fetched.
+    ``manifest(competition_id, season_id)`` is the cell's match manifest ``{match_id: match}`` (the open-data
+    snapshot's, `scripts._sb_open_data._open_matches`), so the stage keys/skips a ref BEFORE the expensive
+    events+360 load (ADR-052 D14); the load happens in :func:`load_match_raw`. Selection mirrors the streamed
+    predecessor: per-cell ``matches_per_cell`` cap, and a partition naming no ids for a cell DROPS it (an empty list
+    and an absent key are both falsy -- `_ids_for_cell` distinguishes them). ``home_team_id`` rides along from the
+    manifest the listing already read.
     """
-    from statsbombpy import sb  # type: ignore[import-not-found]
+    from scripts._sb_open_data import OpenDataRef
 
-    from scripts._sb_open_data import OpenDataRef, assert_statsbomb_open_data_mode
-
-    assert_statsbomb_open_data_mode()  # ADR-128 P6: read at the pinned open-data commit, never the private API
-
-    override = json.loads(args.match_ids_json.read_text()) if args.match_ids_json else None
     refs: list = []
     for row in selected:
         c, s = row["competition_id"], row["season_id"]
         drop, ids = _ids_for_cell(override, c, s)
         if drop:
             continue
-        # Loop variables bound as defaults: `_retry` happens to invoke immediately, so a
-        # late-binding capture would work by luck rather than by construction (ruff B023).
-        raw = _retry(lambda c=c, s=s: sb.matches(competition_id=c, season_id=s, fmt="dict"))
-        matches = {m["match_id"]: m for m in _values(raw)}
+        matches = manifest(c, s)
         if ids is None:
-            ids = sorted(matches)[: args.matches_per_cell]
+            ids = sorted(matches)[:matches_per_cell]
         for mid in ids:
             home = matches[mid].get("home_team") or {}
             home_id = home.get("home_team_id", home.get("id")) if isinstance(home, dict) else home
@@ -384,7 +335,7 @@ def load_match_raw(ref, *, cache_dir):
     """Fetch (and JSON-cache) ONE ref's events + 360 freeze-frames -> ``(ref, events, frames_raw)``.
 
     The per-item load behind for_each's resume check: a resumed run whose shard exists never reaches
-    it, so the expensive events+360 pull is paid once (ADR-052 D14). ``--cache-dir`` persists the raw
+    it, so the expensive events+360 pull is paid once (ADR-052 D14). The ``cache_dir`` parameter persists the raw
     JSON so even a first pass over the same corpus twice is a disk read.
     """
     from scripts._sb_open_data import fetch_open_360_raw
@@ -393,74 +344,125 @@ def load_match_raw(ref, *, cache_dir):
     return ref, events, frames_raw
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    # Top-level `*_shards/`, matching the seven sibling drivers and the ANCHORED `/*_shards/`
-    # glob at .gitignore:90. Not a tidiness choice: an un-ignored shard root makes the NEXT
-    # artifact-writing run refuse on its predecessor's own scratch, and the likely operator
-    # response is `--allow-dirty`, which stamps `run_tree_dirty: true` onto a run whose CODE was
-    # clean -- laundering the exact fact ADR-052 wired the gate to preserve. Verified with
-    # `git check-ignore`: `sb360_coverage_shards/` is covered, `docs/research/.../_shards/` is
-    # NOT, because the glob is anchored to the repo root on purpose.
-    ap.add_argument("--out", type=pathlib.Path, default=pathlib.Path(DEFAULT_SHARD_ROOT))
-    ap.add_argument("--competitions", nargs="+", default=["72:107", "43:106", "44:107"])
-    ap.add_argument("--matches-per-cell", type=int, default=8)
-    ap.add_argument("--match-ids-json", type=pathlib.Path, default=None)
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="persist each match's raw events+360 JSON here (else $SILLY_KICKS_CORPUS_CACHE_DIR) so "
-        "a resume -- or a second pass over the same corpus -- is a disk read, not a re-fetch.",
-    )
-    ap.add_argument("--list-matches", action="store_true")
-    ap.add_argument("--tag", default="all")
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    # FIRST, before any corpus work: `git rev-parse HEAD` returns the same SHA whether or not
-    # the tree is modified, so a driver stamping the bare SHA records a commit that does not
-    # describe the code that ran (ADR-037).
-    prov = git_provenance()
-    require_clean_tree(prov, allow_dirty=args.allow_dirty)
 
-    cells = [tuple(int(p) for p in c.split(":")) for c in args.competitions]
-    catalogue = _load_catalogue()
-    selected = [resolve_competition(c, s, catalogue=catalogue, expect_name=EXPECTED_NAMES[(c, s)]) for c, s in cells]
+def _cells(params) -> list[tuple[int, int]]:
+    return [tuple(int(p) for p in c.split(":")) for c in params["competitions"].split(",")]  # type: ignore[misc]
 
-    if args.list_matches:
-        # Manifest-only (no events/360 fetch): the old path streamed the same listing to print ids.
-        print(json.dumps([r.match_id for r in _list_match_refs(selected, args)]))
-        return
 
-    res = for_each(
-        _list_match_refs(selected, args),
-        key=lambda r: f"{r.competition_id}_{r.season_id}_{r.match_id}",
-        load=lambda r: load_match_raw(r, cache_dir=args.cache_dir),
-        work=measure_match,
-        shard_root=args.out,
-        token_inputs={
-            "competitions": sorted(f"{c}:{s}" for c, s in cells),
-            "matches_per_cell": args.matches_per_cell,
-            # Moves with `_EMITTED_SHARD_COLUMNS`; see the constant for why an un-bumped token
-            # silently serves the previous schema. Measured on the -2 -> -3 move: 22 stale
-            # shards carrying `mean_visible_pitch_fraction` would have been combined in place
-            # of the ADR-042 denominator, with the pass reporting success.
-            "schema": _SHARD_SCHEMA_VERSION,
-        },
-        tag=args.tag,
-        label="match",
+def _refs_work(key, ctx) -> dict:
+    """Resolve every cell by id AND name, then list its matches -- from the pinned snapshot, fail-closed public."""
+    import scripts._sb_open_data as sbod
+    from scripts._driver_sources import resolve_cache_dir
+
+    sbod.assert_statsbomb_open_data_mode()
+    root = resolve_cache_dir(ctx.params["cache_dir"])
+    catalogue = sbod._open_competitions(root)
+    selected = [
+        resolve_competition(c, s, catalogue=catalogue, expect_name=EXPECTED_NAMES[(c, s)])
+        for c, s in _cells(ctx.params)
+    ]
+    path = ctx.params["match_ids_json"]
+    override = json.loads(pathlib.Path(path).read_text(encoding="utf-8")) if path else None
+    refs = _list_match_refs(
+        selected,
+        override=override,
+        matches_per_cell=ctx.params["matches_per_cell"],
+        manifest=lambda c, s: sbod._open_matches(int(c), int(s), root),
     )
-    (args.out / f"manifest_{args.tag}.json").write_text(
-        json.dumps({**res.manifest(), **prov}, indent=2), encoding="utf-8"
-    )
-    # `processed` = shards written THIS run = (all keys with a shard) minus the ones skipped as
-    # already-done. NOT `attempted - skipped - failed`: `res.attempted` already EXCLUDES skips
-    # (_driver.py), so subtracting them again under-counts by the skip total.
-    print(
-        f"attempted={res.attempted} processed={len(res.shard_keys) - res.skipped} "
-        f"skipped={res.skipped} failed={res.failed}"
-    )
+    return {"refs": [dataclasses.asdict(r) for r in refs]}
+
+
+def _match_refs(ctx):
+    from scripts._sb_open_data import OpenDataRef
+
+    return [OpenDataRef(**d) for d in ctx.upstream("refs")["refs"]]
+
+
+def _load(ref, ctx):
+    """Resume-before-download: the executor calls this only for a pending unit (ADR-052 D14)."""
+    from scripts._driver_sources import resolve_cache_dir
+
+    return load_match_raw(ref, cache_dir=resolve_cache_dir(ctx.params["cache_dir"]))
+
+
+def _reduce(results, ctx):
+    import pandas as pd
+
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce, the sorted shard glob
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+
+
+def _report(key, ctx) -> FileSet:
+    rows = ctx.upstream("matches")
+    summary = ctx.summary("matches")
+    manifest = {
+        "competitions": sorted(f"{c}:{s}" for c, s in _cells(ctx.params)),
+        "matches_per_cell": ctx.params["matches_per_cell"],
+        "schema": _SHARD_SCHEMA_VERSION,
+        "generation": ctx.tokens["matches"],
+        "n_attempted": summary["n_units"],
+        "n_failed": summary["n_failed"],
+        "n_rows": len(rows),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
+    }
+    buf = io.BytesIO()
+    rows.to_parquet(buf, index=False)
+    print(f"attempted={summary['n_units']} failed={summary['n_failed']} rows={len(rows)}")
+    return FileSet({"coverage.parquet": buf.getvalue(), "manifest.json": json.dumps(manifest, indent=2).encode()})
+
+
+_SELECTION = ("competitions", "matches_per_cell", "match_ids_json")
+
+PIPELINE = Pipeline(
+    name="build_sb360_coverage",
+    module="scripts.build_sb360_coverage",
+    params=(
+        Param("dataset", str, "sb_open", help="declared dataset name (scripts/hf_jobs/datasets.toml)"),
+        Param("competitions", str, "72:107,43:106,44:107", help="comma-separated competition:season cells"),
+        Param("matches_per_cell", int, 8, help="the lowest match ids taken per cell"),
+        Param("match_ids_json", str, None, help='a checkout file {"72:107": [id, ...]} pinning each cell\'s matches'),
+        Param("cache_dir", str, None, help="raw events + 360 JSON cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"),
+    ),
+    stages=(
+        Stage(
+            name="refs",
+            units=lambda ctx: ["only"],
+            work=_refs_work,
+            reduce=lambda r, ctx: r["only"],
+            params=_SELECTION,
+            uses_dataset=True,
+            dataset_files=lambda ctx: (),  # open data from the snapshot: no dataset file
+        ),
+        ItemStage(
+            name="matches",
+            refs=_match_refs,
+            # keeps the pre-migration f"{comp}_{season}_{mid}" key (NOT ref.key)
+            key=lambda ref: f"{ref.competition_id}_{ref.season_id}_{ref.match_id}",
+            load=_load,
+            work=lambda item, ctx: measure_match(item),
+            needs=("refs",),
+            reduce=_reduce,
+            params=_SELECTION,
+            declare=lambda p: {"schema": _SHARD_SCHEMA_VERSION},  # moves with `_EMITTED_SHARD_COLUMNS`
+            uses_dataset=True,
+            max_failures=None,  # the legacy for_each recorded a failed match and measured the rest
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=_SELECTION,
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

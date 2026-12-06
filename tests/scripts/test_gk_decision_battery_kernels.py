@@ -168,34 +168,73 @@ def test_reachability_sweep_threshold_grid_recommends_crossing():
     assert out["recommended_threshold"] == 0.85 and out["shipped_default"] == 0.85
 
 
-# --- list_gi_refs: GI-availability resolved from the manifest WITHOUT downloading (ADR-052 D14) -----
-
-_GI_MANIFEST = [
-    {"id": "m_full", "artifacts": {"a": "m_full_dynamic_events.csv", "b": "m_full_match.json"}},
-    {"id": "m_no_meta", "artifacts": {"a": "m_no_meta_dynamic_events.csv"}},  # events but no metadata
-    {"id": "m_role", "artifacts": {"events": "e.csv", "metadata": "md.json"}},  # 2026-07 role schema
-    {"id": "m_tracking_only", "artifacts": {"t": "tracking.jsonl"}},  # neither -> unavailable
-]
+# --- the GI listing: availability resolved from the staged raw files' names, nothing read (ADR-052 D14) -----------
 
 
-def test_list_gi_refs_counts_unavailable_without_downloading(monkeypatch):
-    import scripts._loader_pining as lp
+def test_gi_refs_split_the_available_from_the_unavailable(tmp_path):
+    from scripts._toy_corpora import GI_TOY_MATCHES, GI_TOY_UNAVAILABLE, build_gi_raw
 
-    monkeypatch.setattr(lp, "_list_matches", lambda *_a, **_k: _GI_MANIFEST)
-    refs, unavailable = vgd.list_gi_refs(token=None, match_ids=None, max_matches=None)
+    build_gi_raw(tmp_path / "toygdraw")
+    refs, unavailable = vgd.gi_refs(tmp_path, "toygdraw", match_ids=None, max_matches=None)
+    # A match needs BOTH its GI events and its roster to be GI-available; the rest is COUNTED, never dropped.
+    assert [r.game for r in refs] == list(GI_TOY_MATCHES) and unavailable == [GI_TOY_UNAVAILABLE]
+    assert refs[0].key == ("skillcorner", "100")  # the native stage keys on it, as the legacy for_each did
+    assert sorted(f.rsplit("/", 1)[1] for f in refs[0].files) == [
+        "skillcorner_100_dynamic_events.csv",
+        "skillcorner_100_match.json",
+    ]
 
-    # A match needs BOTH an events and a metadata artifact (either schema) to be GI-available.
-    assert [r.match_id for r in refs] == ["m_full", "m_role"]
-    assert unavailable == ["m_no_meta", "m_tracking_only"]  # counted, never silently dropped
-    assert all(r.provider == "skillcorner" for r in refs)
-    assert refs[0].key == ("skillcorner", "m_full")  # a MatchRef the native for_each keys on
+
+def test_gi_refs_respect_match_ids_and_max(tmp_path):
+    from scripts._toy_corpora import build_gi_raw
+
+    build_gi_raw(tmp_path / "toygdraw")
+    refs, unavailable = vgd.gi_refs(tmp_path, "toygdraw", match_ids=["102", "103", "100"], max_matches=2)
+    assert [r.game for r in refs] == ["102"] and unavailable == ["103"]  # match_ids order, capped to 2, then split
 
 
-def test_list_gi_refs_respects_match_ids_and_max(monkeypatch):
-    import scripts._loader_pining as lp
+def test_reduce_samples_does_not_depend_on_earlier_draws():
+    rng = np.random.default_rng(0)
+    df = pd.DataFrame(
+        {
+            "keeper": np.repeat(["k1", "k2", "k3"], 8),
+            "team_id": np.repeat(["t1", "t2", "t1"], 8),
+            "decision_value": rng.normal(size=24),
+            "sel_efficiency": rng.uniform(size=24),
+            "decision_pct": rng.uniform(size=24),
+        }
+    )
+    import json
 
-    monkeypatch.setattr(lp, "_list_matches", lambda *_a, **_k: _GI_MANIFEST)
-    refs, unavailable = vgd.list_gi_refs(token=None, match_ids=["m_role", "m_full"], max_matches=1)
+    first = json.dumps(vgd.reduce_samples(df), sort_keys=True)  # by value, NaN included (NaN != NaN in a dict)
+    vgd._RNG.permutation(10)  # a draw from the module generator in between (e.g. a kernel test)
+    assert json.dumps(vgd.reduce_samples(df), sort_keys=True) == first
 
-    assert [r.match_id for r in refs] == ["m_role"]  # match_ids order, then capped to 1
-    assert unavailable == []
+
+def _gd_run(tmp_path, extra=()):
+    import json
+
+    from scripts import validate_gk_decision as G
+    from scripts._toy_corpora import TOY_PARAMS, build_toy_for
+    from tests.scripts._stage_harness import export, run_in_process
+
+    data = build_toy_for(G.PIPELINE.module, tmp_path / "data")
+    params = [*TOY_PARAMS[G.PIPELINE.module], *extra]
+    ctx = run_in_process(G.PIPELINE, params, store=tmp_path / "s", data_root=data)
+    out = export(ctx, tmp_path / "out")
+    return json.loads((out / "metrics.json").read_text(encoding="utf-8"))
+
+
+@pytest.mark.slow  # the permutation nulls (12 x 1000 ICCs)
+def test_the_native_leg_pipeline(tmp_path):
+    m = _gd_run(tmp_path)
+    v = m["verdicts"]
+    assert v["n_gi_unavailable"] == 1 and v["n_decisions"] > 0 and v["n_crossing_keepers"] == 1
+    assert "reconstruction" not in v and m["run_commit"]
+
+
+@pytest.mark.slow  # the permutation nulls and the two reconstruction legs
+def test_the_reconstruction_legs_run_on_their_corpora(tmp_path):
+    m = _gd_run(tmp_path, ("--reconstruction",))
+    rec = m["verdicts"]["reconstruction"]
+    assert set(rec) == {"fidelity", "sb360_reachability_sweep"}

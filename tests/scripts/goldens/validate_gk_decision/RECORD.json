@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "--cache-dir",
+    "{data}/gi_cache",
+    "--out",
+    "{out}",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.validate_gk_decision",
+  "entry_point_sha256": "f3df2f141a033548f4921220fd2364b8f1010630dca663906cb5f7d044064daa",
+  "files": {
+    "metrics.json": "d4fead78bb2a0f440c653c3016c017536368e6382d66da3c69477b4965f628ef"
+  },
+  "fixture": "validate_gk_decision",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

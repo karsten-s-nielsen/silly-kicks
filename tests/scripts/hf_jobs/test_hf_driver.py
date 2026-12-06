@@ -23,6 +23,7 @@ from scripts import _stages as s
 from scripts.hf_jobs.campaign import Campaign, Instance
 from scripts.hf_jobs.driver import (
     Launch,
+    Limits,
     StepResult,
     _attribute,
     _job_spec,
@@ -33,6 +34,7 @@ from scripts.hf_jobs.driver import (
     run,
     step,
 )
+from scripts.hf_jobs.preflight import Check
 
 _FIXTURE = pathlib.Path(__file__).parent / "fixtures" / "real_jobinfo.json"
 
@@ -504,6 +506,43 @@ def test_the_reduce_errors_of_a_shared_stage_count_every_peer(tmp_path) -> None:
     assert len(d.reports) == 1 and d.reports[0][0] == a.id and "reduce" in d.reports[0][1]
 
 
+def _shared_pair(tmp_path, units: Sequence[str] = ("a",), *, shared: bool = True):
+    """Two instances of DIFFERENT run keys (two tiers) whose plans show one stage with one generation; ``shared``
+    marks it a campaign-wide stage (the xShot extract of both tiers; refit spec 5.2)."""
+    st = s.Stage(name="extract", units=lambda c: list(units), work=_work(), shared=shared)
+    return _inst(run_key="rk-public"), _inst(run_key="rk-sc"), _realplan(_ctx(tmp_path, (st,)))
+
+
+def test_driver_launches_a_shared_stage_once(tmp_path) -> None:
+    a, b, plan = _shared_pair(tmp_path)
+    d = _decide_all([a, b], {a.id: plan, b.id: plan})
+    assert [(lx.instance_id, lx.keys) for lx in d.launches] == [(a.id, ("a",))]
+
+
+def test_a_shared_stage_in_flight_under_another_run_key_is_not_launched_again(tmp_path) -> None:
+    a, b, plan = _shared_pair(tmp_path, ("a", "b"))
+    live, units = _fly(b, "extract", {"j1": ["a", "b"]})
+    d = _decide_all([a, b], {a.id: plan, b.id: plan}, live, flight_units=units)
+    assert d.launches == ()
+
+
+def test_an_unshared_stage_of_two_run_keys_launches_for_each(tmp_path) -> None:
+    a, b, plan = _shared_pair(tmp_path, shared=False)
+    d = _decide_all([a, b], {a.id: plan, b.id: plan})
+    assert sorted(lx.instance_id for lx in d.launches) == sorted([a.id, b.id])
+
+
+def test_a_job_names_the_campaign_shared_store(tmp_path) -> None:
+    from scripts.hf_jobs.launch import BUCKET_MOUNT, _run_argv
+
+    inst = Instance("job", "public", "default", "mod", (), (), "rk", shared_key="camp-0123456-shared")
+    launch = Launch(inst.id, ("extract",), (0, 1), "run", 8, ("a",))
+    spec = _job_spec(_campaign(), _COMMIT, inst, launch, _single_stage_plan(tmp_path), store=_FakeStore())
+    assert spec is not None and spec.shared_key == "camp-0123456-shared"
+    argv = _run_argv(spec)
+    assert argv[argv.index("--shared-store") + 1] == f"{BUCKET_MOUNT}/camp-0123456-shared"
+
+
 def test_the_next_peer_decides_when_the_first_has_no_plan(tmp_path) -> None:
     a, b, plan = _peer_pair(tmp_path)
     d = _decide_all([a, b], {a.id: None, b.id: plan})
@@ -848,6 +887,24 @@ def test_job_spec_run_shard_is_valid_and_sharded(tmp_path) -> None:
     assert store.uploads
 
 
+def test_a_packed_inner_stage_job_gets_the_whole_budget_and_its_packing(tmp_path) -> None:
+    """An inner_parallel stage's job runs ONE pool over the job's whole CPU budget, ``packing`` units at once
+    (the plan record's ``packing``), and the job's argv carries it."""
+    from scripts._stages import DEFAULT_PACKING
+    from scripts.hf_jobs.launch import _run_argv
+
+    inst = _inst()
+    plan = _single_stage_plan(tmp_path, inner_parallel=True, inner_width=5)
+    launch = Launch(inst.id, ("extract",), (1, 3), "run", 8, ("b", "c"))
+    spec = _job_spec(_campaign(), _COMMIT, inst, launch, plan, store=_FakeStore())
+    assert spec is not None
+    assert (spec.workers, spec.inner_workers, spec.packing) == (1, 8, DEFAULT_PACKING)
+    argv = _run_argv(spec)
+    assert argv[argv.index("--packing") + 1] == str(DEFAULT_PACKING)
+    flat = _job_spec(_campaign(), _COMMIT, inst, launch, _single_stage_plan(tmp_path / "f"), store=_FakeStore())
+    assert flat is not None and flat.packing == 1  # a stage without an inner pool packs nothing
+
+
 def test_job_spec_reduce_trigger_stages_an_empty_key_set(tmp_path) -> None:
     """A reduce trigger is a run over an EMPTY ``--shard-keys``: the executor runs no unit and reduces the
     stage inline (main's engine, unchanged). So the spec carries a ``shard_keys_path`` to a staged ``[]``."""
@@ -900,10 +957,37 @@ def _open_gate() -> None:
     """A passing launch gate for the step tests; the real gate has its own tests below."""
 
 
+_IMAGE = "ghcr.io/karsten-s-nielsen/silly-kicks-jobs@sha256:" + "d" * 64
+
+
 def _step(campaign, **kw):
-    """``step`` at ``_COMMIT`` with a fake API, a token and an open launch gate (``api=`` may override)."""
+    """``step`` at ``_COMMIT`` with a fake API, a token, an open launch gate and a resolved job image."""
     kw.setdefault("api", _FakeApi())
+    kw.setdefault("image", _IMAGE)
     return step(campaign, _COMMIT, token="t", gate=_open_gate, **kw)
+
+
+def test_every_launch_runs_the_run_image(tmp_path) -> None:
+    """Each job of a step runs the job image of the launched commit's lock, by digest (refit spec 5.7)."""
+    recorder = _LaunchRecorder()
+    plan = _single_stage_plan(tmp_path)
+    res = _step(_campaign(), instances=[_inst()], read_plan=lambda i: plan, live_records=lambda: [], launch_fn=recorder)
+    assert res.launched >= 1 and {s.image for s in recorder.specs} == {_IMAGE}
+
+
+def test_a_stale_image_stops_the_run_before_any_launch(tmp_path) -> None:
+    from scripts.hf_jobs.image import StaleImageError
+
+    def stale(variant: str | None) -> str:
+        raise StaleImageError("built from another lock")
+
+    recorder = _LaunchRecorder()
+    plan = _single_stage_plan(tmp_path)
+    res = _step(
+        _campaign(), instances=[_inst()], read_plan=lambda i: plan, live_records=lambda: [], launch_fn=recorder,
+        image=stale,
+    )  # fmt: skip
+    assert res.fatal is not None and res.fatal[0] == "image" and recorder.specs == []
 
 
 def test_step_refuses_at_the_launch_gate_before_anything(tmp_path) -> None:
@@ -1309,12 +1393,17 @@ def _main_args():
 def test_main_launch_routes_to_run_loop() -> None:
     seen: dict = {}
 
-    def fake_runner(campaign, commit, *, api, token, replica, poll_s) -> int:
-        seen.update(commit=commit, poll_s=poll_s, replica=replica)
+    def fake_runner(campaign, commit, *, api, token, replica, poll_s, limits) -> int:
+        seen.update(commit=commit, poll_s=poll_s, replica=replica, limits=limits)
         return 7
 
-    rc = main(["camp.toml", "launch", "--poll-s", "5"], runner=fake_runner, **_main_args())
-    assert rc == 7 and seen == {"commit": _COMMIT, "poll_s": 5.0, "replica": None}
+    limits = Limits(max_jobs=25, load=20, ratio=4.87)
+
+    def open_gate(campaign, commit, **_kw):  # check 8 runs first (owner ruling 110; tests/.../test_launch_gate.py)
+        return Check("launch_gate", True, "ok"), limits
+
+    rc = main(["camp.toml", "launch", "--poll-s", "5"], runner=fake_runner, launch_gate_fn=open_gate, **_main_args())
+    assert rc == 7 and seen == {"commit": _COMMIT, "poll_s": 5.0, "replica": None, "limits": limits}
 
 
 @pytest.mark.parametrize(
@@ -1340,6 +1429,19 @@ def test_main_routes_each_command(monkeypatch, tmp_path, module, attr, argv, ret
 def test_main_adopt_family_requires_staging() -> None:
     with pytest.raises(SystemExit, match="staging"):
         main(["camp.toml", "retrieve"], **_main_args())
+
+
+def test_main_publish_passes_the_release_tag(tmp_path, monkeypatch) -> None:
+    """Refit 4.144.0: ``campaign <file> publish --tag T`` hands T to ``adopt.publish``; no ``--tag`` hands it
+    the empty tag, which ``adopt.publish`` refuses."""
+    from scripts.hf_jobs import adopt
+
+    seen: list = []
+    monkeypatch.setattr(adopt, "publish", lambda ids, **kw: (seen.append(kw["tag"]), {})[1])
+    argv = ["camp.toml", "publish", "--staging", str(tmp_path), "--sandbox"]
+    assert main([*argv, "--tag", "release-4.144.0"], **_main_args()) == 0
+    assert main(argv, **_main_args()) == 0
+    assert seen == ["release-4.144.0", ""]
 
 
 def test_package_main_routes_campaign_to_the_driver(monkeypatch) -> None:
@@ -2304,7 +2406,7 @@ def test_step_prints_each_report_as_a_stuck_line(tmp_path, capsys) -> None:
     assert len(lines) == 1 and lines[0].endswith("; fix the cause, stop the driver, then run resume")
 
 
-# ---- units_per_job_by_stage (HFU fit-units spec 3.4) --------------------------------------------------
+# ---- the job size of a stage comes from the cost record (scripts/hf_jobs/costs.py; refit spec 5.4) -------------
 
 _GRID = [f"u{i:02d}" for i in range(36)]
 
@@ -2313,38 +2415,46 @@ def _grid_plan(tmp_path) -> dict:
     return _realplan(_ctx(tmp_path, (s.Stage(name="fit", units=lambda c: list(_GRID), work=_work()),)))
 
 
-def test_a_stage_override_gives_twelve_jobs_of_three(tmp_path) -> None:
-    inst = _inst()  # job name "job": the override key is "<job>/<stage>"
-    decision = _dec(inst, _grid_plan(tmp_path), units_per_job_by_stage={"job/fit": 3})
+def _grid_costs(job: str = "job", stage: str = "fit", limit_s: float = 290.0):
+    """A cost record whose units of ``job/stage`` fit 3 per job: 3 x 290 s x 4.87 <= 0.6 x 7,200 s < 4 x ..."""
+    from scripts.hf_jobs.costs import Costs, StageCost, UnitCost
+
+    units = {u: UnitCost(limit_s=limit_s, central_s=limit_s / 2) for u in _GRID}
+    return Costs("measured", 300, {(job, stage): StageCost(ratios=(1.0, 1.6, 4.87), units=units)}, {})
+
+
+def test_the_cost_record_gives_twelve_jobs_of_three(tmp_path) -> None:
+    inst = _inst()  # job name "job": the record key is "<job>/<stage>"
+    decision = _dec(inst, _grid_plan(tmp_path), costs=_grid_costs())
     assert [lx.keys for lx in decision.launches] == [tuple(_GRID[i : i + 3]) for i in range(0, 36, 3)]
     assert [lx.shard for lx in decision.launches] == [(i, 12) for i in range(12)]
 
 
-def test_a_stage_without_an_override_uses_the_global_value(tmp_path) -> None:
+def test_a_stage_without_a_cost_entry_uses_the_campaign_value(tmp_path) -> None:
     inst = _inst()
     plan = _grid_plan(tmp_path)
     assert [len(lx.keys) for lx in _dec(inst, plan).launches] == [18, 18]  # 36 units / 20 per job = 2 jobs
-    other = _dec(inst, plan, units_per_job_by_stage={"another_job/fit": 3, "job/extract": 3})
+    other = _dec(inst, plan, costs=_grid_costs(job="another_job"))
     assert [len(lx.keys) for lx in other.launches] == [18, 18]
 
 
-def test_the_override_reaches_the_round_robin_path(tmp_path) -> None:
+def test_the_cost_record_reaches_the_round_robin_path(tmp_path) -> None:
     inst = _download_inst()
     plan = _grid_plan(tmp_path)
     assert len(_dec(inst, plan).launches) == 2
-    decision = _dec(inst, plan, units_per_job_by_stage={"job/fit": 3})
+    decision = _dec(inst, plan, costs=_grid_costs())
     assert [lx.shard for lx in decision.launches] == [(i, 12) for i in range(12)]
     assert all(not lx.keyed and len(lx.keys) == 3 for lx in decision.launches)
 
 
-def test_an_escalate_launch_keeps_one_worker_under_an_override(tmp_path) -> None:
+def test_an_escalate_launch_keeps_one_worker_under_a_cost_record(tmp_path) -> None:
     stage = s.Stage(name="fit", units=lambda c: ["a", "b"], work=_work(fail=("b",)), max_failures=None)
     ctx = _ctx(tmp_path, (stage,))
     _run(ctx, "fit", "a")
     _run(ctx, "fit", "b")
     plan = _realplan(ctx)
     plan["stages"][0]["memory_units"] = ["b"]  # b deferred for memory (the engine's plan field)
-    d = _dec(_inst(), plan, units_per_job_by_stage={"job/fit": 3})
+    d = _dec(_inst(), plan, costs=_grid_costs())
     assert [(lx.escalate, lx.workers, lx.keys) for lx in d.launches] == [(True, 1, ("b",))]
 
 

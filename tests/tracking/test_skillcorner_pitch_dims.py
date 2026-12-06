@@ -24,6 +24,7 @@ def _bronze(pitch_length: float, pitch_width: float, *, x: float, y: float) -> p
                 "ball_x": 0.0,
                 "ball_y": 0.0,
                 "ball_z": 0.0,
+                "ball_is_detected": True,  # the ball flag is a required input
                 "is_visible": True,
                 "frame_rate": 10.0,
                 "pitch_length": pitch_length,

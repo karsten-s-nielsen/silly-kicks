@@ -35,6 +35,30 @@ _KERNEL_DIRS = (
 # astype'd, or the values are non-numeric). Empty today; grows only with a stated reason.
 _UPCAST_EXEMPT: dict[str, str] = {}
 
+# (module_path, function) -> reason. A narrower exemption: only the reads inside the named function, so every other
+# read of the module stays gated.
+_GHOST_STORED_DTYPE = (
+    "the shared ghost-GK feature kernel `_ghost_feature_row` takes x/y in their STORED dtype by design (refit 4.144.0, "
+    "the hot-spot work): main computed some ghost features as float32 Series arithmetic (the line width "
+    "`Series.max() - Series.min()`, now `_value_range`), and the refactor is bit-identical to main (its oracle, "
+    "tests/oracles/_reference/ghost_gk_features.py). An upcast here would change the features, i.e. retrain-level."
+)
+_UPCAST_EXEMPT_FUNCTIONS: dict[tuple[str, str], str] = {
+    ("silly_kicks/tracking/_ghost_gk.py", "extract_ghost_gk_features"): _GHOST_STORED_DTYPE,
+    ("silly_kicks/tracking/_ghost_gk.py", "_extract_all_ghost_gk_features"): _GHOST_STORED_DTYPE,
+}
+
+
+def _exempt_lines(tree: ast.AST, rel: str) -> set[int]:
+    """The lines of the functions ``_UPCAST_EXEMPT_FUNCTIONS`` names in module ``rel``."""
+    names = {fn for (mod, fn) in _UPCAST_EXEMPT_FUNCTIONS if mod == rel}
+    return {
+        line
+        for n in ast.walk(tree)
+        if isinstance(n, ast.FunctionDef) and n.name in names
+        for line in range(n.lineno, (n.end_lineno or n.lineno) + 1)
+    }
+
 
 def _kernel_files() -> list[Path]:
     out: list[Path] = []
@@ -91,7 +115,8 @@ def test_frame_coord_reads_upcast_to_float64():
         if rel in _UPCAST_EXEMPT:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        lines = _bare_coord_reads(tree)
+        exempt = _exempt_lines(tree, rel)
+        lines = [line for line in _bare_coord_reads(tree) if line not in exempt]
         if lines:
             violations[rel] = lines
     assert not violations, (
@@ -105,3 +130,14 @@ def test_upcast_exempt_paths_exist():
     # anti-rot: an exemption for a deleted/renamed file is a silent hole.
     for rel in _UPCAST_EXEMPT:
         assert Path(rel).is_file(), rel
+
+
+def test_each_exempt_function_exists_and_still_reads_a_bare_coordinate():
+    """Anti-rot for the function exemptions: the function exists in its module, and it still holds a bare read (an
+    exemption with nothing left to exempt is stale and must go)."""
+    for rel, fn in _UPCAST_EXEMPT_FUNCTIONS:
+        tree = ast.parse(Path(rel).read_text(encoding="utf-8"))
+        spans = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == fn]
+        assert len(spans) == 1, (rel, fn)
+        lines = range(spans[0].lineno, (spans[0].end_lineno or spans[0].lineno) + 1)
+        assert any(line in lines for line in _bare_coord_reads(tree)), (rel, fn)

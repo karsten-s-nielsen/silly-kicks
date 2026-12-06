@@ -1,0 +1,29 @@
+{
+  "n_matches": 1,
+  "n_spells": 142,
+  "n_treated": 1,
+  "n_attempted": 1,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "n_partitions": 1,
+  "partitions": [
+    "all"
+  ],
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "commit_consistent": true,
+  "commits_seen": [
+    "6eee84cedaa55b086173c3ca72f8e9bdc129847d"
+  ],
+  "generations_seen": [
+    "b9d5ce070b90e091"
+  ],
+  "generation_consistent": true,
+  "dropped_fields": [
+    "run_tree_state"
+  ],
+  "run_tree_dirty": true,
+  "treated_prevalence": 0.007042253521126761,
+  "spells_path": "/home/karsten/refit144/tmp/tmp2yjmlmzn/out/layer2_spells.parquet",
+  "n_rows_written": 142
+}

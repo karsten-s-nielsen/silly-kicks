@@ -1,8 +1,8 @@
 """TF-24 PR-A e2e: real GS data proves carrier accuracy 0.0 -> nonzero (the bug fix).
 
-Sources GS WC2022 (owner-tier / private) from the pining-for-the-data mock provider API.
-Env-gated (skips in CI and whenever the owner token is absent). NO local paths; commits
-nothing GS-derived (licence gate)."""
+Sources GS WC2022 (owner-tier / private): the staged raw files in the data-test job, else the pining-for-the-data
+mock provider API (owner rulings 72, 79). Skips where neither is reachable (CI). NO local paths; commits nothing
+GS-derived (licence gate)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ import urllib.request
 
 import pandas as pd
 import pytest
+
+from tests._staged_source import raw_files, unavailable
 
 # API base is the deployed mock-provider URL (NOT a secret; includes the /v1 stage); the OWNER
 # token is read from the env (never hardcoded -- it is the gated secret).
@@ -49,24 +51,35 @@ def _fetch_artifact(match_id: str, artifact: str) -> bytes:
         return resp.read()
 
 
+def _gs_raw_artifacts() -> tuple[str, dict[str, bytes]]:
+    """``(match_id, {artifact: bytes})`` of the first match with all four artifacts: the staged raw files in the job,
+    else the first match of the pining listing."""
+    roles = ("metadata", "roster", "events", "tracking")
+    staged = raw_files(_PROVIDER, roles=roles)  # owner rulings 72, 79
+    if staged is not None:
+        match_id, paths = staged
+        return match_id, {r: paths[r].read_bytes() for r in roles}
+    match_id = str(_get_json(f"/{_PROVIDER}/matches")["matches"][0]["id"])  # type: ignore[index]
+    return match_id, {r: _fetch_artifact(match_id, r) for r in roles}
+
+
 def _read_jsonl(raw: bytes) -> list[dict]:
     text = bz2.decompress(raw).decode("utf-8") if raw[:2] == b"BZ" else raw.decode("utf-8")
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
 @pytest.mark.e2e
-@pytest.mark.skipif(not _TOKEN, reason="PINING_FOR_THE_DATA_TOKEN not set")
+@pytest.mark.skipif(unavailable() is not None, reason=str(unavailable()))
 def test_real_gs_carrier_accuracy_nonzero():
     from silly_kicks.tracking import infer_ball_carrier, link_actions_to_frames
     from silly_kicks.tracking.gradientsports import add_gradientsports_player_ids, convert_to_frames
 
-    matches = _get_json(f"/{_PROVIDER}/matches")["matches"]  # type: ignore[index]
-    match_id = str(matches[0]["id"])
+    match_id, raw = _gs_raw_artifacts()
 
-    meta = json.loads(_fetch_artifact(match_id, "metadata"))[0]  # metadata artifact is a 1-element list
-    roster_raw = json.loads(_fetch_artifact(match_id, "roster"))
-    events_raw = json.loads(_fetch_artifact(match_id, "events"))
-    frames_raw = _read_jsonl(_fetch_artifact(match_id, "tracking"))[:3000]  # slice for runtime
+    meta = json.loads(raw["metadata"])[0]  # metadata artifact is a 1-element list
+    roster_raw = json.loads(raw["roster"])
+    events_raw = json.loads(raw["events"])
+    frames_raw = _read_jsonl(raw["tracking"])[:3000]  # slice for runtime
 
     home_team_id = int(meta["homeTeam"]["id"])
     away_team_id = int(meta["awayTeam"]["id"])
@@ -79,43 +92,11 @@ def test_real_gs_carrier_accuracy_nonzero():
         }
     )
 
-    # flatten tracking JSONL -> jersey-keyed long form (homePlayers/awayPlayers/balls)
-    rows = []
-    for fr in frames_raw:
-        base = dict(
-            game_id=int(match_id),
-            period_id=int(fr["period"]),
-            frame_id=int(fr["frameNum"]),
-            time_seconds=float(fr.get("periodGameClockTime", 0.0)),
-            frame_rate=29.97,
-            z=0.0,
-            speed_native=float("nan"),
-            ball_state="alive",
-        )
-        for side, key in (("home", "homePlayers"), ("away", "awayPlayers")):
-            for p in fr.get(key, []):
-                rows.append(
-                    {
-                        **base,
-                        "team_side": side,
-                        "jersey_number": str(p["jerseyNum"]),
-                        "is_ball": False,
-                        "x_centered": float(p["x"]),
-                        "y_centered": float(p["y"]),
-                    }
-                )
-        for b in fr.get("balls", []):
-            rows.append(
-                {
-                    **base,
-                    "team_side": None,
-                    "jersey_number": None,
-                    "is_ball": True,
-                    "x_centered": float(b["x"]),
-                    "y_centered": float(b["y"]),
-                }
-            )
-    jersey_frames = pd.DataFrame(rows)
+    # flatten tracking JSONL -> jersey-keyed long form through the production loader's flattener (one place;
+    # period-relative clock, ADR-133; the raw per-object flags ride along, refit 4.144.0)
+    from scripts._loader_pining import _gs_frame_rows
+
+    jersey_frames = pd.DataFrame(_gs_frame_rows(frames_raw, int(match_id)))
 
     resolved, report = add_gradientsports_player_ids(
         jersey_frames, roster, home_team_id=home_team_id, away_team_id=away_team_id

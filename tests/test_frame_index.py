@@ -116,3 +116,15 @@ def test_group_rows_category_key_is_observed_only_no_phantom_groups():
     assert set(g._indices) == {"a", "b"}  # NOT "z" -- the zero-row category is not a phantom group
     assert g.get("z").empty  # a genuinely-absent key still misses (empty frame)
     assert len(g.get("a")) == 2
+
+
+def test_positions_are_the_rows_get_takes():
+    """Refit 4.144.0: `positions` gives the row positions `get` takes -- in row order -- and an empty array
+    on a miss, so a caller can slice its own column arrays instead of building a frame per lookup."""
+    df = pd.DataFrame({"p": [1, 1, 2, 1], "f": [5, 6, 5, 5], "x": [0.1, 0.2, 0.3, 0.4]})
+    g = group_rows(df, ("p", "f"))
+    pos = g.positions(1, 5)
+    assert pos.dtype == np.intp and pos.tolist() == [0, 3]
+    pd.testing.assert_frame_equal(df.take(pos), g.get(1, 5))
+    assert g.positions(9, 9).tolist() == []
+    assert group_rows(df, "p").positions(2).tolist() == [2]

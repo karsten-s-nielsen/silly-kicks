@@ -67,7 +67,7 @@ def test_bronze_carries_detection_and_ball_z_and_pitch_dims():
                 {"player_id": 10, "x": -50.0, "y": 0.0, "is_detected": True},
                 {"player_id": 11, "x": 5.0, "y": 3.0, "is_detected": False},
             ],
-            "ball_data": {"x": 0.0, "y": 0.0, "z": 1.5},
+            "ball_data": {"x": 0.0, "y": 0.0, "z": 1.5, "is_detected": False},
         }
     ]
     bronze = _skillcorner_bronze(raw, meta, match_id="m1")
@@ -85,12 +85,14 @@ def test_bronze_carries_detection_and_ball_z_and_pitch_dims():
         "ball_x",
         "ball_y",
         "ball_z",
+        "ball_is_detected",
         "is_visible",
         "frame_rate",
         "pitch_length",
         "pitch_width",
     }
     assert bronze["is_visible"].tolist() == [True, False]  # is_detected survives
+    assert bronze["ball_is_detected"].tolist() == [False, False]  # the ball's own flag survives (per row)
     assert bronze["ball_z"].iloc[0] == 1.5  # ball_z survives
     assert bronze["pitch_length"].iloc[0] == 104.0  # real dims reach the builder
     assert bronze.loc[bronze["player_id"] == "10", "is_goalkeeper"].iloc[0]  # roster GK
@@ -188,6 +190,9 @@ def test_action_frame_colocation_on_a_non_105_pitch():
     links = links.dropna(subset=["frame_id"]).copy()
     links["frame_id"] = links["frame_id"].astype("int64")
     merged = links.merge(actions[["action_id", "period_id", "team_id", "start_x", "start_y"]], on="action_id")
+    # ADR-135 (refit 4.144.0): a placeholder or order-only action carries no position, so it cannot be co-located
+    # (2 such actions in 1886347); it is not part of this geometry check
+    merged = merged.dropna(subset=["start_x", "start_y"])
     ball = frames.loc[frames["is_ball"].astype(bool), ["frame_id", "period_id", "x", "y"]].copy()
     ball["frame_id"] = ball["frame_id"].astype("int64")
     j = merged.merge(ball, on=["frame_id", "period_id"], how="inner")

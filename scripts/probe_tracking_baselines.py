@@ -1,252 +1,282 @@
-"""One-off empirical probe for silly-kicks tracking PR-1 (PR-S19).
+"""The per-provider tracking statistics behind the realistic synthetic fixtures (PR-S19; refit 4.144.0).
 
-Reads per-provider tracking statistics from:
-  Source 1: Databricks SQL --- soccer_analytics.dev_gold.fct_tracking_frames
-            (providers: metrica, idsse, skillcorner)
-  Source 2: Local Gradient Sports WC2022 JSONL.bz2 (1 match minimum to characterize)
+``tests/datasets/tracking/empirical_probe_baselines.json`` gives the synthetic generators
+(``tests/datasets/tracking/<provider>/generate_synthetic.py``, ``_generator_common.inject_realistic_edge_cases``)
+their frame rate and the rates of their edge cases: off-pitch player y, NaN ball coordinates, off-pitch ball x.
 
-Writes: tests/datasets/tracking/empirical_probe_baselines.json
+Sources (refit 4.144.0, owner ruling 13)
+----------------------------------------
+PR-S19 read the statistics from the Databricks gold mart (Metrica, IDSSE, SkillCorner) and from one local Gradient
+Sports file. Neither source is available to this repository's jobs, so this ADR-128 pipeline reads:
 
-Run once during PR-S19 development. Both this script AND its output JSON are
-committed to the repo. The real datasets are NOT committed.
+- Gradient Sports, IDSSE (key ``sportec``) and SkillCorner: every match of the staged tracking corpus, as canonical
+  frames (SPADL metres, 105 x 68);
+- Metrica: the committed test dataset ``tests/datasets/tracking/metrica/lakehouse_derived.parquet`` (a slice of the
+  same mart table, StatsBomb units, 120 x 80).
 
-Usage::
+Every rate is a fraction of PLAYER rows (one row per player per frame, as the mart was), measured against the
+provider's own pitch frame; a ball rate reads the ball of the row's frame (a frame without a ball row counts as a NaN
+ball). The percentiles pool per-match histograms of bin width ``BIN`` (0.01 m/s, 0.01 pitch units), so they are exact
+to that width and every unit stays small. A value the sources cannot measure (Metrica's native-speed flag) keeps its
+declared default (``_DECLARED_DEFAULTS``).
 
-    python scripts/probe_tracking_baselines.py
-
-Notes
+Usage
 -----
-- The Gradient Sports local path contains brackets (``[Karsten]``, ``[Microsoft]``) that
-  ``glob`` interprets as character classes, so listing uses ``Path.iterdir()``
-  + suffix filter rather than ``Path.glob()`` (memory:reference_pff_data_local).
-- The probe is defensive about schema variation and lakehouse availability;
-  it falls back to documented defaults where queries or columns are missing.
+    python -m scripts.probe_tracking_baselines --run-all --out <dir> [--dataset tracking_corpus]
+
+Writes ``empirical_probe_baselines.json``. It replaces the committed file only after the owner has seen the
+differences and the tests that read it (owner ruling 13).
 """
 
 from __future__ import annotations
 
-import bz2
 import json
-import os
 from pathlib import Path
-from typing import Any
 
+import numpy as np
 import pandas as pd
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-OUTPUT_JSON = REPO_ROOT / "tests" / "datasets" / "tracking" / "empirical_probe_baselines.json"
+from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 
-LAKEHOUSE_TABLE = "soccer_analytics.dev_gold.fct_tracking_frames"
-GRADIENTSPORTS_LOCAL_DIR = Path(r"D:\[Karsten]\Dropbox\[Microsoft]\Downloads\FIFA World Cup 2022\Tracking Data")
+REPO = Path(__file__).resolve().parents[1]
+METRICA_REL = "tests/datasets/tracking/metrica/lakehouse_derived.parquet"
 
+#: The histogram bin width of the speed and distance percentiles.
+BIN = 0.01
 
-def _list_gradientsports_tracking_files(gs_dir: Path) -> list[Path]:
-    """List Gradient Sports .jsonl.bz2 files via iterdir() to bypass bracketed-path glob issues."""
-    if not gs_dir.is_dir():
-        return []
-    return sorted(p for p in gs_dir.iterdir() if p.is_file() and p.name.endswith(".jsonl.bz2"))
+#: (x length, y width) of each pitch frame: the off-pitch bounds.
+_PITCH = {"spadl_105x68": (105.0, 68.0), "statsbomb_120x80": (120.0, 80.0)}
 
+#: The staged provider name -> its key in the JSON (the generators' names).
+_JSON_KEY = {"idsse": "sportec"}
 
-def probe_lakehouse() -> dict[str, dict[str, Any]]:
-    """Query fct_tracking_frames per provider via Databricks SQL.
+#: The four providers the JSON must carry, each measured.
+_PROVIDERS = ("metrica", "sportec", "skillcorner", "gradientsports")
 
-    Returns a dict keyed by silly-kicks provider name (idsse->sportec).
-    On any failure (connector missing, env unset, query error), returns {}.
-    """
-    try:
-        from databricks import sql  # type: ignore[import-not-found]
-    except ImportError:
-        print("  [warn] databricks-sql-connector not installed; skipping lakehouse probe")
-        return {}
+#: Values a source cannot measure (PR-S19's documented defaults): Metrica tracking carries no speed of its own.
+_DECLARED_DEFAULTS = {
+    "metrica": {"frame_rate_p50": 25.0, "speed_native_supplied": False},
+    "sportec": {"frame_rate_p50": 25.0, "speed_native_supplied": True},
+    "skillcorner": {"frame_rate_p50": 10.0, "speed_native_supplied": False},
+    "gradientsports": {"frame_rate_p50": 30.0, "speed_native_supplied": True},
+}
 
-    raw_host = os.environ.get("DATABRICKS_SERVER_HOSTNAME") or os.environ.get("DATABRICKS_HOST", "")
-    server_hostname = raw_host.removeprefix("https://").removeprefix("http://").rstrip("/")
-    http_path = os.environ.get("DATABRICKS_HTTP_PATH", "")
-    if http_path.startswith("//"):
-        http_path = http_path[1:]
-    token = os.environ.get("DATABRICKS_TOKEN", "")
-    if not (server_hostname and http_path and token):
-        print("  [warn] DATABRICKS_HOST/HTTP_PATH/TOKEN not all set; skipping lakehouse probe")
-        return {}
-
-    out: dict[str, dict[str, Any]] = {}
-    try:
-        conn = sql.connect(
-            server_hostname=server_hostname,
-            http_path=http_path,
-            access_token=token,
-        )
-    except Exception as e:
-        print(f"  [warn] databricks connect failed: {e}; skipping lakehouse probe")
-        return {}
-
-    try:
-        with conn.cursor() as cur:
-            for raw_provider in ("metrica", "idsse", "skillcorner"):
-                key = "sportec" if raw_provider == "idsse" else raw_provider
-                try:
-                    # raw_provider is interpolated from a fixed tuple literal
-                    # ("metrica", "idsse", "skillcorner") and the Databricks
-                    # token used here is read-only on this mart.
-                    cur.execute(
-                        f"""
-                        SELECT
-                            approx_percentile(frame_rate, 0.5)               AS frame_rate_p50,
-                            count(DISTINCT period)                           AS n_periods,
-                            avg(CASE WHEN x IS NULL THEN 1.0 ELSE 0.0 END)   AS nan_rate_x,
-                            avg(CASE WHEN y IS NULL THEN 1.0 ELSE 0.0 END)   AS nan_rate_y,
-                            avg(CASE WHEN ball_x IS NULL THEN 1.0 ELSE 0.0 END) AS nan_rate_ball_x,
-                            avg(CASE WHEN ball_y IS NULL THEN 1.0 ELSE 0.0 END) AS nan_rate_ball_y,
-                            avg(CASE WHEN speed IS NULL THEN 1.0 ELSE 0.0 END) AS nan_rate_speed,
-                            avg(CASE WHEN speed_ms IS NULL THEN 1.0 ELSE 0.0 END) AS nan_rate_speed_ms,
-                            approx_percentile(speed_ms, 0.5)                 AS speed_ms_p50,
-                            approx_percentile(speed_ms, 0.99)                AS speed_ms_p99,
-                            approx_percentile(distance_to_ball, 0.5)         AS distance_to_ball_p50,
-                            approx_percentile(distance_to_ball, 0.95)        AS distance_to_ball_p95,
-                            avg(CASE WHEN x < 0 OR x > 120 THEN 1.0 ELSE 0.0 END) AS off_pitch_x_rate,
-                            avg(CASE WHEN y < 0 OR y > 80 THEN 1.0 ELSE 0.0 END) AS off_pitch_y_rate,
-                            avg(CASE WHEN ball_x < 0 OR ball_x > 120 THEN 1.0 ELSE 0.0 END) AS off_pitch_ball_x_rate,
-                            count(DISTINCT match_id)                         AS n_matches,
-                            count(*)                                         AS n_rows
-                        FROM {LAKEHOUSE_TABLE}
-                        WHERE source_provider = '{raw_provider}'
-                        """
-                    )
-                    row = cur.fetchone()
-                    if row is None:
-                        continue
-                    cols = [d[0] for d in cur.description]  # type: ignore[reportOptionalIterable]
-                    out[key] = {c: _coerce(v) for c, v in zip(cols, row, strict=False)}
-                    # The lakehouse mart is wide-form 120x80 (StatsBomb units); flag
-                    # this so synthetic generators do not import the unit choice.
-                    out[key]["lakehouse_wide_form_units"] = "statsbomb_120x80"
-                    out[key]["speed_native_supplied"] = (
-                        out[key].get("nan_rate_speed_ms") is not None and out[key]["nan_rate_speed_ms"] < 0.5
-                    )
-                except Exception as e:
-                    print(f"  [warn] lakehouse query for {raw_provider} failed: {e}")
-                    continue
-    finally:
-        conn.close()
-    return out
+_COUNT_COLS = ["provider", "units", "stat", "bin", "n"]
+_HISTOGRAMS = ("frame_rate", "period", "speed", "dist")
+_COUNTS_SCHEMA = "probe_counts_v1"
 
 
-def _coerce(v: Any) -> Any:
-    """Coerce Databricks SQL row values to JSON-serializable scalars."""
-    if v is None:
-        return None
-    if isinstance(v, (int, float, str, bool)):
-        return v
-    return float(v) if hasattr(v, "__float__") else str(v)
-
-
-def probe_gradientsports_local(jsonl_bz2_path: Path, max_frames: int = 5000) -> dict[str, Any]:
-    """Read up to ``max_frames`` Gradient Sports tracking frames and characterize them.
-
-    Gradient Sports JSONL schema: each line is one frame with nested ``balls`` (list),
-    ``homePlayers`` / ``awayPlayers`` (lists). Frame rate is 29.97 fps per
-    Gradient Sports metadata; we report 30 as the canonical bucket.
-    """
-    rows: list[dict[str, Any]] = []
-    n_balls_present = 0
-    n_homeplayers_total = 0
-    n_awayplayers_total = 0
-    n_off_pitch_x = 0
-    n_off_pitch_y = 0
-    n_player_rows = 0
-    with bz2.open(jsonl_bz2_path, "rt", encoding="utf-8") as fh:
-        for i, line in enumerate(fh):
-            if i >= max_frames:
-                break
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            rows.append(obj)
-            balls = obj.get("balls") or []
-            if balls:
-                n_balls_present += 1
-            for grp in (obj.get("homePlayers") or [], obj.get("awayPlayers") or []):
-                for p in grp:
-                    n_player_rows += 1
-                    px, py = p.get("x"), p.get("y")
-                    if px is not None and (px < -52.5 or px > 52.5):
-                        n_off_pitch_x += 1
-                    if py is not None and (py < -34.0 or py > 34.0):
-                        n_off_pitch_y += 1
-            n_homeplayers_total += len(obj.get("homePlayers") or [])
-            n_awayplayers_total += len(obj.get("awayPlayers") or [])
-
-    n_frames = len(rows)
-    if n_frames == 0:
-        return {"frame_rate_p50": 30.0, "n_frames_sample": 0, "match_filename": jsonl_bz2_path.name}
-
-    df = pd.DataFrame({"period": [r.get("period") for r in rows]})
-    n_periods = int(df["period"].dropna().nunique())
-
-    return {
-        "frame_rate_p50": 30.0,  # Gradient Sports documented 29.97 Hz; round to 30 for synthetic generators
-        "n_periods": n_periods,
-        "n_frames_sample": n_frames,
-        "ball_visible_rate": float(n_balls_present) / n_frames,
-        "avg_home_players_per_frame": float(n_homeplayers_total) / n_frames,
-        "avg_away_players_per_frame": float(n_awayplayers_total) / n_frames,
-        "off_pitch_x_rate": float(n_off_pitch_x) / max(n_player_rows, 1),
-        "off_pitch_y_rate": float(n_off_pitch_y) / max(n_player_rows, 1),
-        "speed_native_supplied": False,  # Gradient Sports JSONL doesn't carry per-player speed natively
-        "ball_row_rate": 1.0,
-        "match_filename": jsonl_bz2_path.name,
-    }
-
-
-def main() -> None:
-    print("[1/3] Probing lakehouse...")
-    lakehouse_stats = probe_lakehouse()
-    print(f"  Got {len(lakehouse_stats)} provider entries: {list(lakehouse_stats)}")
-
-    print("[2/3] Probing local Gradient Sports WC22 (1 match)...")
-    matches = _list_gradientsports_tracking_files(GRADIENTSPORTS_LOCAL_DIR)
-    if not matches:
-        print(f"  [warn] No Gradient Sports tracking files in {GRADIENTSPORTS_LOCAL_DIR}; entry will use defaults.")
-        gs_stats: dict[str, Any] = {
-            "frame_rate_p50": 30.0,
-            "n_frames_sample": 0,
-            "speed_native_supplied": True,
-            "ball_row_rate": 1.0,
-            "match_filename": None,
+def frame_rows(frames: pd.DataFrame) -> pd.DataFrame:
+    """One row per player per frame of canonical tracking ``frames``, with the ball of its frame (NaN when the frame
+    has no ball row) and whether its speed is the provider's own. Coordinates upcast to float64."""
+    is_ball = frames["is_ball"].astype(bool).to_numpy()
+    players = frames.loc[~is_ball, ["period_id", "frame_id", "frame_rate", "x", "y", "speed", "speed_source"]]
+    ball = (
+        frames.loc[is_ball, ["period_id", "frame_id", "x", "y"]]
+        .drop_duplicates(["period_id", "frame_id"])
+        .rename(columns={"x": "ball_x", "y": "ball_y"})
+    )
+    rows = players.merge(ball, on=["period_id", "frame_id"], how="left", sort=False)
+    return pd.DataFrame(
+        {
+            "period": rows["period_id"].to_numpy(),
+            "frame_rate": rows["frame_rate"].to_numpy(dtype="float64"),
+            "x": rows["x"].to_numpy(dtype="float64"),
+            "y": rows["y"].to_numpy(dtype="float64"),
+            "speed": rows["speed"].to_numpy(dtype="float64"),
+            "ball_x": rows["ball_x"].to_numpy(dtype="float64"),
+            "ball_y": rows["ball_y"].to_numpy(dtype="float64"),
+            "speed_native": rows["speed_source"].astype(str).eq("native").to_numpy(),
         }
-    else:
-        gs_stats = probe_gradientsports_local(matches[0])
-        print(f"  Probed {gs_stats.get('match_filename')} ({gs_stats.get('n_frames_sample')} frames)")
+    )
 
+
+def _hist(values: np.ndarray, scale: float) -> tuple[np.ndarray, np.ndarray]:
+    v = values[np.isfinite(values)]
+    return np.unique(np.floor(np.maximum(v, 0.0) / scale).astype("int64"), return_counts=True)
+
+
+def row_counts(rows: pd.DataFrame, *, provider: str, units: str, n_matches: int = 1) -> pd.DataFrame:
+    """The counts and histograms of one match's player ``rows`` (`frame_rows`, or the Metrica mart slice): long
+    form (``provider``, ``units``, ``stat``, ``bin``, ``n``); `pool` sums them over matches."""
+    xmax, ymax = _PITCH[units]
+    x, y, bx, by, sp = (rows[c].to_numpy(dtype="float64") for c in ("x", "y", "ball_x", "ball_y", "speed"))
+    scalars = {
+        "match": n_matches,
+        "rows": len(rows),
+        "nan_x": np.isnan(x).sum(),
+        "nan_y": np.isnan(y).sum(),
+        "nan_ball_x": np.isnan(bx).sum(),
+        "nan_ball_y": np.isnan(by).sum(),
+        "nan_speed": np.isnan(sp).sum(),
+        "off_x": ((x < 0) | (x > xmax)).sum(),
+        "off_y": ((y < 0) | (y > ymax)).sum(),
+        "off_ball_x": ((bx < 0) | (bx > xmax)).sum(),
+    }
+    if "speed_native" in rows.columns:
+        scalars["speed_native"] = rows["speed_native"].to_numpy(dtype=bool).sum()
+    records = [(stat, 0, int(n)) for stat, n in scalars.items()]
+    for stat, values, scale in (
+        ("frame_rate", rows["frame_rate"].to_numpy(dtype="float64"), 1e-3),
+        ("period", rows["period"].to_numpy(dtype="float64"), 1.0),
+        ("speed", sp, BIN),
+        ("dist", np.hypot(x - bx, y - by), BIN),
+    ):
+        bins, ns = _hist(values, scale)
+        records += [(stat, int(b), int(n)) for b, n in zip(bins, ns, strict=True)]
+    out = pd.DataFrame(records, columns=["stat", "bin", "n"])
+    out.insert(0, "units", units)
+    out.insert(0, "provider", provider)
+    return out.astype({"bin": "int64", "n": "int64"})
+
+
+def pool(tables: list[pd.DataFrame]) -> pd.DataFrame:
+    """The sum of count tables, in sorted (``provider``, ``units``, ``stat``, ``bin``) order."""
+    tables = [t for t in tables if len(t)]
+    if not tables:
+        return pd.DataFrame({c: pd.Series(dtype="int64" if c in ("bin", "n") else "object") for c in _COUNT_COLS})
+    keys = ["provider", "units", "stat", "bin"]
+    return pd.concat(tables, ignore_index=True).groupby(keys, sort=True, observed=True)["n"].sum().reset_index()
+
+
+def _pct(counts: pd.DataFrame, stat: str, q: float, scale: float) -> float | None:
+    h = counts[counts["stat"] == stat].sort_values("bin")
+    if h.empty:
+        return None
+    cum = h["n"].to_numpy().cumsum()
+    i = int(np.searchsorted(cum, q * cum[-1], side="left"))
+    return round(float(h["bin"].iloc[i]) * scale, 6)
+
+
+def provider_stats(counts: pd.DataFrame) -> dict:
+    """The JSON entry of ONE provider's pooled counts."""
+    (units,) = counts["units"].unique()
+    one = counts[~counts["stat"].isin(_HISTOGRAMS)]
+    n = dict(zip(one["stat"], one["n"].astype(int), strict=True))
+    rows = n["rows"]
     out = {
-        "probe_run_date": "2026-04-30",
-        "probe_run_source_lakehouse_table": LAKEHOUSE_TABLE,
-        "probe_run_source_gradientsports_path_marker": "FIFA World Cup 2022/Tracking Data",
-        "providers": _ensure_all_providers({**lakehouse_stats, "gradientsports": gs_stats}),
+        "frame_rate_p50": _pct(counts, "frame_rate", 0.5, 1e-3),
+        "n_periods": int((counts["stat"] == "period").sum()),
+        "nan_rate_x": n["nan_x"] / rows,
+        "nan_rate_y": n["nan_y"] / rows,
+        "nan_rate_ball_x": n["nan_ball_x"] / rows,
+        "nan_rate_ball_y": n["nan_ball_y"] / rows,
+        "nan_rate_speed": n["nan_speed"] / rows,
+        "speed_ms_p50": _pct(counts, "speed", 0.5, BIN),
+        "speed_ms_p99": _pct(counts, "speed", 0.99, BIN),
+        "distance_to_ball_p50": _pct(counts, "dist", 0.5, BIN),
+        "distance_to_ball_p95": _pct(counts, "dist", 0.95, BIN),
+        "off_pitch_x_rate": n["off_x"] / rows,
+        "off_pitch_y_rate": n["off_y"] / rows,
+        "off_pitch_ball_x_rate": n["off_ball_x"] / rows,
+        "n_matches": n["match"],
+        "n_rows": rows,
+        "units": units,
     }
-
-    print(f"[3/3] Writing {OUTPUT_JSON}...")
-    OUTPUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_JSON.write_text(json.dumps(out, indent=2, default=str))
-    print("Done.")
-
-
-def _ensure_all_providers(stats: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Guarantee all four provider keys present; backfill defaults where missing."""
-    defaults = {
-        "metrica": {"frame_rate_p50": 25.0, "speed_native_supplied": False},
-        "sportec": {"frame_rate_p50": 25.0, "speed_native_supplied": True},
-        "skillcorner": {"frame_rate_p50": 10.0, "speed_native_supplied": False},
-        "gradientsports": {"frame_rate_p50": 30.0, "speed_native_supplied": True},
-    }
-    out = dict(stats)
-    for name, defaults_dict in defaults.items():
-        out.setdefault(name, defaults_dict)
-        for k, v in defaults_dict.items():
-            out[name].setdefault(k, v)
+    if "speed_native" in n:
+        out["speed_native_supplied"] = n["speed_native"] / rows >= 0.5
     return out
+
+
+def metrica_counts() -> pd.DataFrame:
+    """The counts of the committed Metrica test dataset (the mart's wide form: the ball as columns of each row)."""
+    df = read_parquet_file(REPO / METRICA_REL)
+    rows = pd.DataFrame(
+        {
+            "period": df["period"].to_numpy(),
+            "frame_rate": df["frame_rate"].to_numpy(dtype="float64"),
+            "x": df["x"].to_numpy(dtype="float64"),
+            "y": df["y"].to_numpy(dtype="float64"),
+            "speed": df["speed_ms"].to_numpy(dtype="float64"),
+            "ball_x": pd.to_numeric(df["ball_x"]).to_numpy(dtype="float64"),
+            "ball_y": pd.to_numeric(df["ball_y"]).to_numpy(dtype="float64"),
+        }
+    )
+    return row_counts(rows, provider="metrica", units="statsbomb_120x80", n_matches=int(df["match_id"].nunique()))
+
+
+def baselines_document(counts: pd.DataFrame, *, dataset: str, prov: dict) -> dict:
+    """The JSON of every provider's pooled ``counts``; a provider of `_PROVIDERS` without rows is refused."""
+    missing = [p for p in _PROVIDERS if not (counts["provider"] == p).any()]
+    if missing:
+        raise ValueError(f"no measured rows for {missing}: the JSON must measure all of {list(_PROVIDERS)}")
+    providers = {}
+    for p in _PROVIDERS:
+        entry = provider_stats(counts[counts["provider"] == p])
+        for k, v in _DECLARED_DEFAULTS[p].items():
+            if entry.get(k) is None:
+                entry[k] = v
+        entry["source"] = METRICA_REL if p == "metrica" else f"{dataset} (staged tracking corpus)"
+        providers[p] = entry
+    return {
+        "percentile_bin_width": BIN,
+        "run_commit": prov["commit"],
+        "run_tree_dirty": prov["dirty"],
+        "providers": providers,
+    }
+
+
+# ---- the ADR-128 pipeline -------------------------------------------------------------------------------------------
+
+
+def _refs(ctx):
+    from scripts._driver_sources import staged_source
+
+    p = ctx.params
+    providers = [x for x in p["providers"].split(",") if x]
+    return staged_source(
+        ctx.data_root, p["dataset"], providers=providers, max_per_provider=p["max_matches_per_provider"]
+    )[0]
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref)
+
+
+def _match_counts(item, ctx) -> pd.DataFrame:
+    provider = str(item.provider)
+    return row_counts(frame_rows(item.frames), provider=_JSON_KEY.get(provider, provider), units="spadl_105x68")
+
+
+def _report(key, ctx) -> FileSet:
+    doc = baselines_document(
+        pool([metrica_counts(), ctx.upstream("frames")]), dataset=ctx.params["dataset"], prov=ctx.prov
+    )
+    for name, entry in doc["providers"].items():
+        print(f"{name}: {entry['n_matches']} matches, {entry['n_rows']} player rows ({entry['units']})")
+    return FileSet({"empirical_probe_baselines.json": (json.dumps(doc, indent=2) + "\n").encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="probe_tracking_baselines",
+    module="scripts.probe_tracking_baselines",
+    params=(
+        Param("dataset", str, "tracking_corpus", help="the staged tracking corpus"),
+        Param("providers", str, "gradientsports,idsse,skillcorner"),
+        Param("max_matches_per_provider", int, None, help="Dev smoke only; a capped run is not a result."),
+    ),
+    stages=(
+        ItemStage(
+            name="frames",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_match_counts,
+            reduce=lambda r, ctx: pool([r[k] for k in sorted(r)]),
+            params=("providers", "max_matches_per_provider"),
+            declare=lambda p: {"schema": _COUNTS_SCHEMA, "bin_width": BIN},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report", units=lambda ctx: ["only"], work=_report, needs=("frames",), reduce=lambda r, ctx: r["only"]
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

@@ -34,10 +34,13 @@ precisely why measuring is cheap and worth having on the record.
 
 Usage
 -----
-    python scripts/measure_platform_probe.py --out "$HOME/pr5_runs/platform_probe"       # each machine
-    python scripts/measure_platform_probe.py --out DIR --compare A.json B.json           # once, after
+A leg is an ADR-128 pipeline (refit 4.144.0, the HF move: its HF leg runs from a campaign; the DGX and Mac legs run
+the same pipeline locally). One unit writes ``leg.json`` (the platform is inside it)::
 
-Writes ``<machine>-<system>-py<major.minor>.json`` per leg, then ``metrics.json`` on compare.
+    python -m scripts.measure_platform_probe --run-all --out <dir>                       # each machine
+    python -m scripts.measure_platform_probe --compare A.json B.json --out DIR           # once, after (local)
+
+``--compare`` joins two leg files into ``metrics.json`` and exits 1 unless the status is ``ok``.
 """
 
 from __future__ import annotations
@@ -49,7 +52,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from _provenance import git_provenance, require_clean_tree
+
+from scripts._stages import FileSet, Pipeline, Stage, main
 
 #: (label, importable module, n features the bundled contract declares)
 _TARGETS = (
@@ -63,13 +67,8 @@ _TARGETS = (
 _QUANTIZED = {"xcross": ["space_controlled", "box_off_def_ratio"]}
 
 
-def _leg_filename() -> str:
-    v = sys.version_info
-    return f"{platform.machine()}-{platform.system()}-py{v.major}.{v.minor}.json".lower()
-
-
-def measure_leg() -> dict:
-    """Recompute every bundled contract block on this interpreter."""
+def measure_leg(*, prov: dict) -> dict:
+    """Recompute every bundled contract block on this interpreter; ``prov`` is the run's provenance."""
     import importlib
 
     from silly_kicks.tracking import _geometry as _geo
@@ -86,7 +85,6 @@ def measure_leg() -> dict:
             "quantized_features": _QUANTIZED.get(label, []),
         }
 
-    prov = git_provenance()
     return {
         "platform": {
             "machine": platform.machine(),
@@ -160,36 +158,41 @@ def compare(a: dict, b: dict) -> dict:
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+# ---- the leg pipeline (refit 4.144.0: the HF leg) and the local compare -------------------------------------------
+
+
+def _leg(key, ctx) -> FileSet:
+    leg = measure_leg(prov=ctx.prov)
+    print(f"wrote leg.json  ({leg['n_features_total']} features across {len(leg['blocks'])} models)")
+    return FileSet({"leg.json": json.dumps(leg, indent=2).encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="measure_platform_probe",
+    module="scripts.measure_platform_probe",
+    params=(),
+    stages=(Stage(name="leg", units=lambda ctx: ["only"], work=_leg, reduce=lambda r, ctx: r["only"]),),
+    output="leg",
+)
+
+
+def compare_main(argv: list[str] | None = None) -> int:
+    """``--compare A B --out DIR``: the local join of two leg files (no corpus, no HF): ``metrics.json``, exit 0
+    only when the status is ``ok``."""
+    ap = argparse.ArgumentParser(description="join two platform legs")
+    ap.add_argument("--compare", nargs=2, type=Path, required=True, metavar=("LEG_A", "LEG_B"))
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--compare", nargs=2, type=Path, default=None, metavar=("LEG_A", "LEG_B"))
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="permit a dev run on a dirty tree; the artifact still records run_tree_dirty=true",
-    )
-    a = ap.parse_args()
-    # ADR-037: the CLI refuses, the writer records the truth.
-    require_clean_tree(git_provenance(), allow_dirty=a.allow_dirty)
+    a = ap.parse_args(argv)
+    legs = [json.loads(path.read_text(encoding="utf-8")) for path in a.compare]
+    m = compare(*legs)
     a.out.mkdir(parents=True, exist_ok=True)
-
-    if a.compare:
-        legs = [json.loads(p.read_text(encoding="utf-8")) for p in a.compare]
-        m = compare(*legs)
-        (a.out / "metrics.json").write_text(json.dumps(m, indent=2), encoding="utf-8")
-        print(f"status={m['status']}  max_abs_delta={m['max_abs_delta_overall']}")
-        for r in m["refusals"]:
-            print(f"  REFUSED: {r}")
-        if m["status"] != "ok":
-            raise SystemExit(1)
-        return
-
-    leg = measure_leg()
-    path = a.out / _leg_filename()
-    path.write_text(json.dumps(leg, indent=2), encoding="utf-8")
-    print(f"wrote {path.name}  ({leg['n_features_total']} features across {len(leg['blocks'])} models)")
+    (a.out / "metrics.json").write_text(json.dumps(m, indent=2), encoding="utf-8")
+    print(f"status={m['status']}  max_abs_delta={m['max_abs_delta_overall']}")
+    for r in m["refusals"]:
+        print(f"  REFUSED: {r}")
+    return 0 if m["status"] == "ok" else 1
 
 
 if __name__ == "__main__":
-    main()
+    # the local join keeps its CLI; every other invocation is the leg pipeline
+    raise SystemExit(compare_main() if "--compare" in sys.argv[1:] else main(PIPELINE))

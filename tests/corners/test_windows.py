@@ -120,3 +120,14 @@ def test_pure_does_not_mutate_inputs():
     pd.testing.assert_frame_equal(frames, fb)
     pd.testing.assert_frame_equal(contacts, kb)
     assert out is not corners
+
+
+def test_a_corner_without_a_kick_time_has_no_window():
+    import numpy as np
+
+    out = add_corner_windows(_corner(t_kick=float("nan")), _frames(), _contacts())
+    row = out.iloc[0]
+    for col in ("t_init", "t_target", "t_outcome", "first_contact_time"):
+        assert np.isnan(row[col]), col
+    assert pd.isna(row["target_snapshot_source"])
+    assert pd.isna(row["winner_player_id"]) and pd.isna(row["winner_team_id"])

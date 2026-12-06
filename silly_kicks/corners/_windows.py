@@ -79,6 +79,8 @@ def add_corner_windows(
     src_col = out["corner_source"].astype(object)
     for i in range(n):
         t_kick = float(out["t_kick"].iloc[i])
+        if not np.isfinite(t_kick):
+            continue  # no measured kick (ADR-135, spec 5.2): no snapshot window and no outcome window
         period = int(out["period_id"].iloc[i])
         t_init[i] = t_kick - params.init_lead_s
         t_outcome[i] = t_kick + params.outcome_window_s

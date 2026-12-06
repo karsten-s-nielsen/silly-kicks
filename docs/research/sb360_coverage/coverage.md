@@ -89,9 +89,9 @@ were a stable rate.
 ## Reproducing
 
 ```bash
-python scripts/build_sb360_coverage.py --matches-per-cell 8
+python -m scripts.build_sb360_coverage --run-all --out <dir> --matches-per-cell 8
 ```
 
-Shards land in the gitignored top-level `sb360_coverage_shards/`, one per match, resumable. The
-run refuses a dirty tree; `--allow-dirty` is available for development and stamps
-`dirty: true` onto the artifact rather than hiding it.
+Since refit 4.144.0 the driver is an ADR-128 pipeline: it reads the pinned open-data snapshot, resumes per
+match from its stage store, and writes `coverage.parquet` (every match's rows) and `manifest.json` (the counts,
+and the run's commit and tree state).

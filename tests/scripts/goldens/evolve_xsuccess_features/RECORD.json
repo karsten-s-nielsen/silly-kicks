@@ -1,0 +1,24 @@
+{
+  "argv": [
+    "--out",
+    "{out}/run",
+    "--allow-dirty",
+    "--competition-id",
+    "43",
+    "--season-id",
+    "106",
+    "--candidate",
+    "docs/research/xsuccess_vaep_adjusted/evolved_logistic_winner.py"
+  ],
+  "entry_point": "scripts.evolve_xsuccess_features",
+  "entry_point_sha256": "359a3ba9abcb910ef50b94042314246c084a0f01751ad3ff56a5cec4d234ce95",
+  "files": {
+    "fitness.json": "b7be624b1481d35e60e50ebc28eee142d2017ccf632f55a222775d411b6ca9f9"
+  },
+  "fixture": "evolve_xsuccess_features",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

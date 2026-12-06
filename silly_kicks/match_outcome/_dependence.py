@@ -93,6 +93,10 @@ def apply_dependence(home_pmf: np.ndarray, away_pmf: np.ndarray, *, rho: float) 
 class DependenceModel:
     """A fitted Dixon-Coles rho served from a pickle-free JSON artifact (fail-closed load).
 
+    The bundled rho was fit on StatsBomb's own pre-shot xG (``statsbomb_xg``). Another xG passed as
+    ``xg_column`` (for example the library's ``silly_kicks.xg.add_xg``) gives the outputs under another xG
+    distribution.
+
     Examples
     --------
     >>> import numpy as np

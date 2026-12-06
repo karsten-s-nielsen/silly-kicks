@@ -53,13 +53,16 @@ def extract_refs(ctx):
     return [OpenDataRef(**d) for d in ctx.upstream("refs")["refs"]]
 
 
-def load_open_match(ref, ctx):
-    """Resume-before-download: the executor calls this only for a pending unit (ADR-052 D14)."""
+def load_open_match(ref, ctx, *, preserve_native: tuple[str, ...] = ()):
+    """Resume-before-download: the executor calls this only for a pending unit (ADR-052 D14). ``preserve_native``
+    names StatsBomb native columns the actions keep (`load_open_data_match`)."""
     from scripts._driver_sources import resolve_cache_dir
     from scripts._sb_open_data import assert_statsbomb_open_data_mode, load_open_data_match
 
     assert_statsbomb_open_data_mode()  # pins the revision in THIS worker process (decision P6)
-    return load_open_data_match(ref, cache_dir=resolve_cache_dir(ctx.params["cache_dir"]))
+    return load_open_data_match(
+        ref, preserve_native=preserve_native, cache_dir=resolve_cache_dir(ctx.params["cache_dir"])
+    )
 
 
 def corpus_label(params, comps) -> str:

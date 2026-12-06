@@ -24,7 +24,9 @@ from typing import Any
 HERE = pathlib.Path(__file__).resolve().parent
 DECLARED = HERE / "datasets.toml"
 LOCK = HERE / "datasets.lock.json"
-KINDS = ("flat_tc3", "pergame", "statsbomb_open")
+#: ``raw_files`` (refit 4.144.0): raw provider files at ``<provider>/<match>/<file>`` beside one file table per
+#: match (``shards/<gen>/<provider>__<match>.parquet``); each locked unit lists its files.
+KINDS = ("flat_tc3", "pergame", "statsbomb_open", "raw_files")
 ACCESS = ("mount", "download", "open")
 #: ADR-132 (corpus widening spec 6.2): question 1 -- may the RAW data be redistributed?
 RAW = ("redistributable", "restricted")
@@ -89,12 +91,24 @@ def _declared_entry(name: str, d: dict) -> Declared:
 
 def declared() -> dict[str, Declared]:
     from scripts._toml import load_toml
+    from scripts.hf_jobs.candidates import active_record
 
-    raw = load_toml(DECLARED)["datasets"]
+    cand = active_record("datasets.toml") if DECLARED == HERE / "datasets.toml" else None
+    if cand is not None:  # a candidate launch reads the stage record of its manifest (refit spec 8 h)
+        from scripts._toml import loads_toml
+
+        raw = loads_toml(cand.decode("utf-8"))["datasets"]
+    else:
+        raw = load_toml(DECLARED)["datasets"]
     return {n: _declared_entry(n, d) for n, d in raw.items()}
 
 
 def _read_lock(path: pathlib.Path = LOCK) -> dict:
+    from scripts.hf_jobs.candidates import active_record
+
+    cand = active_record("datasets.lock.json") if path == LOCK else None
+    if cand is not None:  # a candidate launch reads the lock of its manifest (refit spec 8 h)
+        return json.loads(cand)
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
@@ -123,6 +137,12 @@ def expected_identity(name: str, naming: str) -> dict:
     if ident is None:
         raise KeyError(f"{name}: no {naming!r} identity recorded (namings: {sorted(rec['identity'])})")
     return ident
+
+
+def _home_record(fs: Any, path: str) -> dict:
+    """A staged unit's ``_home/<stem>.json`` record (its home team, match meta and licensing visibility)."""
+    with fs.open(path, "rb") as fh:
+        return json.loads(fh.read())
 
 
 def _source_provider(fs: Any, path: str) -> str:
@@ -158,14 +178,18 @@ def _id_kind(arrow_type: str) -> str | None:
     raise ValueError(f"unexpected arrow id type {s!r}")
 
 
-def _unit_files(rec: dict, stem: str) -> tuple[str, str]:
+def _unit_files(rec: dict, stem: str) -> tuple[str, ...]:
+    if rec["kind"] == "raw_files":
+        unit = next(u for u in rec["units"] if u["stem"] == stem)
+        provider, game = stem.split("__", 1)
+        return tuple(f"{provider}/{game}/{f}" for f in unit["files"])
     if rec["kind"] == "flat_tc3":
         return f"shards/{rec['generation']}/{stem}.parquet", f"_actions/{stem}.parquet"
     return f"{stem}/frames.parquet", f"{stem}/actions.parquet"
 
 
 def _unit_provider(rec: dict, unit: dict) -> str:
-    return unit["stem"].split("__", 1)[0] if rec["kind"] == "flat_tc3" else unit["source_provider"]
+    return unit["stem"].split("__", 1)[0] if rec["kind"] in ("flat_tc3", "raw_files") else unit["source_provider"]
 
 
 def measure_id_kinds(name: str, rec: dict, *, repo: str, revision: str, fs: Any = None) -> dict[str, str]:
@@ -236,8 +260,11 @@ def record(
     fs: Any = None,
     now: str | None = None,
     lock_path: pathlib.Path = LOCK,
+    candidate: tuple[Any, str] | None = None,
 ) -> dict:
-    """Measure the staged dataset ``name`` and write its lock entry. Off-HF, read-only on the Hub.
+    """Measure the staged dataset ``name`` and write its lock entry. Off-HF, read-only on the Hub. Before commit 2,
+    ``candidate`` (a candidate store and commit 1) takes the entry: the lock goes to the store with `candidates.put`
+    (over the store's newest lock, else the tree's), never into the tree (refit spec 8 h).
 
     ``policy`` (ADR-132) supplies ``check_provenance(name, declared, units)`` and ``public_ids(units)``: the
     launcher-only ``arm_policy`` module. It is INJECTED, never imported here, because the in-job trainers import
@@ -284,6 +311,28 @@ def record(
             stems = [pathlib.PurePosixPath(f).stem for f in shards]
             paths = {s: f"datasets/{d.repo}@{rev}/shards/{gens[0]}/{s}.parquet" for s in stems}
             generation = gens[0]
+            # An SB360 corpus: one visible-area table per unit, or none at all (`staged_source` declares each unit's
+            # table from this record; a partial set would leave some units without their FOV gate).
+            areas = {
+                pathlib.PurePosixPath(f).stem
+                for f in files
+                if f.startswith("_visible_area/") and f.endswith(".parquet")
+            }
+            without = sorted(set(stems) - areas)
+            if areas and without:
+                raise ValueError(
+                    f"{name}: _visible_area/ holds {len(stems) - len(without)} of {len(stems)} units "
+                    f"(missing: {', '.join(without[:5])}); a corpus with visible areas has one per unit"
+                )
+            visible_area = bool(areas)
+        elif d.kind == "raw_files":
+            shards = sorted(f for f in files if f.startswith("shards/") and f.endswith(".parquet"))
+            gens = sorted({f.split("/")[1] for f in shards})
+            if len(gens) != 1:
+                raise ValueError(f"{name}: declared kind raw_files needs ONE shards/<gen>/; saw gens={gens}")
+            stems = [pathlib.PurePosixPath(f).stem for f in shards]
+            paths = {}
+            generation = gens[0]
         elif d.kind == "pergame":
             dirs = sorted({f.split("/")[0] for f in files if f.endswith("/frames.parquet") and not f.startswith(".")})
             if not dirs:
@@ -297,10 +346,27 @@ def record(
             from huggingface_hub import HfFileSystem
 
             fs = HfFileSystem()
+        # each unit's `_home/<stem>.json` record (a staged tracking corpus): the lock keeps its licensing visibility,
+        # from which the launcher labels a run's corpus (ADR-123 Amendment B, owner ruling 74)
+        listed = {f.removeprefix("_home/").removesuffix(".json") for f in files if f.startswith("_home/")}
+        homes = set(stems) & listed if d.kind == "flat_tc3" else set()
         units = []
         for s in stems:
             game = s.split("__", 1)[1] if "__" in s else s
-            units.append({"stem": s, "source_provider": _source_provider(fs, paths[s]), "game": game})
+            if d.kind == "raw_files":  # no parquet to read: the converter name follows the stem's provider
+                from scripts._corpus_identity import converter_of
+
+                provider = s.split("__", 1)[0]
+                folder = f"{provider}/{game}/"
+                names = sorted(f[len(folder) :] for f in files if f.startswith(folder) and "/" not in f[len(folder) :])
+                units.append({"stem": s, "source_provider": converter_of(provider), "game": game, "files": names})
+                continue
+            unit = {"stem": s, "source_provider": _source_provider(fs, paths[s]), "game": game}
+            if s in homes:
+                visibility = _home_record(fs, f"datasets/{d.repo}@{rev}/_home/{s}.json").get("visibility")
+                if visibility is not None:
+                    unit["visibility"] = str(visibility)
+            units.append(unit)
         entry = {
             "repo": d.repo,
             "revision": rev,
@@ -313,10 +379,32 @@ def record(
             "public_ids": policy.public_ids(units),
             "recorded_at": stamp,
         }
-        entry["provider_id_kinds"] = measure_id_kinds(name, entry, repo=d.repo, revision=rev, fs=fs)
+        if d.kind == "flat_tc3":
+            entry["visible_area"] = visible_area
+        if d.kind != "raw_files":  # raw files carry no id columns to measure
+            entry["provider_id_kinds"] = measure_id_kinds(name, entry, repo=d.repo, revision=rev, fs=fs)
         policy.check_provenance(name, d, units)
     for repo in staged_repos(d):  # ADR-132 (spec 6.1)
         require_private(repo, api=api if api is not None else _hf_api())
+    if candidate is not None:
+        from scripts.hf_jobs import candidates
+
+        store, commit = candidate
+        sha = candidates.latest_sha256(store, commit)
+        listed = (
+            sha is not None
+            and "datasets.lock.json" in candidates.manifest(store, commit, manifest_sha256=sha)["records"]
+        )
+        lock = (
+            json.loads(candidates.get(store, commit, "datasets.lock.json", manifest_sha256=sha))
+            if listed and sha is not None
+            else _read_lock(lock_path)
+        )
+        lock[name] = entry
+        candidates.put(
+            store, commit, "datasets.lock.json", (json.dumps(lock, indent=2, sort_keys=True) + "\n").encode()
+        )
+        return entry
     lock = _read_lock(lock_path)
     lock[name] = entry
     lock_path.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -389,6 +477,11 @@ def fetch_patterns(
     out: set[str] = set()
     for idx, sname in enumerate(stages):
         st = ctx.pipeline.stage(sname)
+        if st.uses_dataset and name in {ctx.params.get(p) for p in st.extra_datasets}:
+            raise ValueError(
+                f"{sname}: dataset {name!r} is an extra dataset of the stage; a download job fetches only the files of "
+                "its main dataset, so an extra dataset must be mounted"
+            )
         if not st.uses_dataset or ctx.params.get(st.dataset_param) != name:
             continue
         if isinstance(st, ItemStage):

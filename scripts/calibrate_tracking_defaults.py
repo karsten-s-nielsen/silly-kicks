@@ -1,34 +1,39 @@
-"""TF-24 calibration CLI -- orchestrates the two Optuna studies + diagnostics.
+"""TF-24 calibration -- orchestrates the two Optuna studies + diagnostics.
 
 Pure objectives/CV/gates live in silly_kicks.calibration; this script owns I/O (loaders), study
 orchestration, the frozen-xT artifact, and the report + data/version manifest.
 
-Usage (all three providers come from pining: SkillCorner+IDSSE public, GS via owner token):
-    python scripts/calibrate_tracking_defaults.py --stage 1 --source pining \
-        --providers skillcorner idsse gradientsports --n-trials 100 --store tc3_stage1.db
-    python scripts/calibrate_tracking_defaults.py --stage 2 --source pining \
-        --providers skillcorner idsse gradientsports --n-trials 60 --store tc3_stage2.db \
-        --xt-artifact calibration_xt.npz --carrier-best carrier_best.json
+An ADR-128 pipeline (refit 4.144.0, the HF move). ``study`` loads the fold -- the objective's INPUT, every selected
+unit's (actions, frames, home team) from the staged ``tracking_corpus`` -- in its one unit, so the fold is never a
+second copy of the corpus (see `_load_fold`). Stage 2 fits its frozen xT on a HELD-OUT events corpus
+(``xt_corpus``: at most 8 units per provider of ``events_corpus``, none of the calibration matches; id-space-safe)
+and takes {beta, gamma} from the Stage-1 SELECTION artifact ``carrier_selected.json``, a declared campaign input
+(the `check_stage1_argmax` run). Stage 1 also writes ``carrier_best.json`` (the raw sweep best).
 
-The frozen-xT corpus (bronze.spadl_actions) is fetched via Databricks regardless of --source
-(it is the disjoint exogenous corpus, not calibration data) unless --xt-corpus-source pining is
-used (default -- id-space-safe held-out fit); DATABRICKS_* env vars are needed only for the
-databricks xT corpus, not for the pining match loads.
+Usage:
+    python -m scripts.calibrate_tracking_defaults --run-all --out <dir> --stage 1 \
+        --providers skillcorner,idsse,gradientsports --n-trials 100
+    python -m scripts.calibrate_tracking_defaults --run-all --out <dir> --stage 2 \
+        --providers skillcorner,idsse,gradientsports --n-trials 60     # + the declared carrier_selected.json
 """
 
 from __future__ import annotations
 
-import argparse
 import datetime as _dt
+import gc
 import json
+import tempfile
+from collections.abc import Iterable
 from importlib.metadata import version
+from pathlib import Path
 
+import optuna
 import pandas as pd
 from ruthless import InProcessBackend, render_json, render_summary_md
 from ruthless.strategies.optuna_ import OptunaStrategy
 
 import silly_kicks
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.calibration import stage1_config, stage2_config
 from silly_kicks.calibration._carrier_objective import CarrierAccuracyObjective
 from silly_kicks.calibration._vaep_brier_objective import AugmentedVaepBrierObjective
@@ -122,44 +127,26 @@ def _load_budget_bytes(*, fraction: float = 0.6) -> int:
         return int(8 * 1e9 * fraction)  # conservative 8 GB assumption when psutil is absent
 
 
-def _load_fold(args):
-    """Wire the chosen loader into the {provider: [(actions, frames, home)]} fold + match_ids.
+def _load_fold(loaded: Iterable[tuple], *, allow_large: bool) -> tuple[dict, dict]:
+    """The {provider: [(actions, frames, home)]} fold + match_ids from ``loaded`` ``(provider, match_id, actions,
+    frames, home)`` units.
 
-    WHY THIS LOOP HAS NO SHARDS, unlike every other corpus walk in `scripts/` (ADR-052). What it
-    accumulates is not a RESULT -- it is the Optuna objective's INPUT. ``fold`` holds the raw
-    ``(actions, frames, home)`` triples, which `CachedObjective` prepares once and then re-reads on
-    every trial; there is no per-match output to persist, so a shard here would be a second copy of
-    the tracking corpus in a second format, and resuming it would still have to hand the whole
-    thing to the objective. The resilience this loop can actually have is paying the DOWNLOAD only
-    once, which is what ``--cache-dir`` does through the loader's own artifact cache; the xT-corpus
-    walk in `_load_xt_corpus_pining` is the one whose per-match result IS a table, and that is the
-    one that shards.
+    WHY THIS HAS NO SHARDS, unlike every other corpus walk in `scripts/` (ADR-052). What it accumulates is not a
+    RESULT -- it is the Optuna objective's INPUT. ``fold`` holds the raw ``(actions, frames, home)`` triples, which
+    `CachedObjective` prepares once and then re-reads on every trial; there is no per-match output to persist, so a
+    shard here would be a second copy of the tracking corpus in a second format, and resuming it would still have to
+    hand the whole thing to the objective. The held-out xT corpus is the walk whose per-match result IS a table, and
+    that one is its own stage.
     """
-    if args.source == "pining":
-        import scripts._loader_pining as loader
-    else:
-        import scripts._loader_databricks as loader
-    match_ids = _parse_match_ids(getattr(args, "match_ids", None))
-    # Memory bounds: tracking_limit caps frames/match; max_per_provider caps matches/provider.
-    # Both default to None (load everything) for back-compat; set them to run the sweep locally.
-    load_kwargs = dict(
-        providers=args.providers,
-        match_ids=match_ids,
-        tracking_limit=getattr(args, "tracking_limit", None),
-        max_per_provider=getattr(args, "max_matches_per_provider", None),
-    )
-    # Pining-only: the artifact cache is a downloaded-file store, which bronze has no analogue for.
-    if args.source == "pining" and getattr(args, "cache_dir", None):
-        load_kwargs["cache_dir"] = args.cache_dir
     fold: dict[str, list[tuple]] = {}
     used_ids: dict[str, list[str]] = {}
     # ADR-068 RAM fail-fast: the fold IS the objective's input (no shards, load-everything is
     # intentional -- see the docstring), so a SILENT cap would corrupt the sweep. Instead REFUSE
     # loudly before an OOM: accumulate the fold's footprint and raise the moment it passes a
     # fraction of available RAM, naming the existing bound flags. `--allow-large` disables it (DGX).
-    budget = None if getattr(args, "allow_large", False) else _load_budget_bytes()
+    budget = None if allow_large else _load_budget_bytes()
     fold_bytes = 0
-    for provider, mid, actions, frames, home in loader.load_matches(**load_kwargs):  # type: ignore[reportArgumentType]
+    for provider, mid, actions, frames, home in loaded:
         _assert_match_game_id_consistent(provider, mid, actions, frames)
         fold.setdefault(provider, []).append((actions, frames, home))
         used_ids.setdefault(provider, []).append(mid)
@@ -176,112 +163,18 @@ def _load_fold(args):
     return fold, used_ids
 
 
-def _resolve_xt(args, fold, used_ids):
-    """Fit-and-freeze the xT artifact on a disjoint corpus, or load + sha256-verify (N1)."""
-    from pathlib import Path
-
-    from silly_kicks.calibration._xt import fit_frozen_xt, load_xt, save_xt
-
-    if args.xt_artifact and Path(args.xt_artifact).exists():
-        return load_xt(args.xt_artifact)
-
-    calib_ids = {str(m) for ids in used_ids.values() for m in ids}
-    if args.xt_corpus_source == "pining":
-        corpus, corpus_ids = _load_xt_corpus_pining(args, calib_ids)
-        overlap = corpus_ids & calib_ids
-        if overlap:  # held-out corpus must be disjoint by construction
-            raise ValueError(f"pining xT corpus overlaps calibration matches: {sorted(overlap)[:5]}")
-        frozen = fit_frozen_xt(
-            corpus,
-            exclude_match_ids=set(),
-            match_id_col="game_id",
-            source="pining:held-out",
-            fit_date=_dt.date.today().isoformat(),
-        )
-    else:  # databricks
-        corpus = _load_xt_corpus_databricks()
-        frozen = fit_frozen_xt(
-            corpus,
-            exclude_match_ids=calib_ids,
-            match_id_col="game_id",
-            source="bronze.spadl_actions",
-            fit_date=_dt.date.today().isoformat(),
-        )
-    if args.xt_artifact:
-        save_xt(frozen, args.xt_artifact)
-    return frozen
-
-
-def _load_xt_corpus_pining(args, calib_ids) -> tuple[pd.DataFrame, set[str]]:
-    """Load actions from pining matches NOT in the calibration set (id-space-safe corpus, N1).
-
-    The xT grid consumes ACTIONS only, so this is an EVENTS-ONLY pass over match REFS (ADR-052 D14):
-    the resume check fires on the ref BEFORE the load, so a resumed run re-downloads nothing, and the
-    frame cap is gone because no tracking is fetched at all. It routes through the admitted
-    `events_only_loader`, so a SkillCorner match the S1 geometry gate excluded on the tracking side is
-    admitted iff its EVENTS pass the Task-0 check -- which is why the admission artifact's digest joins
-    the token (spec section 7 generation move).
-    """
-    from pathlib import Path
-
-    import scripts._loader_pining as pining_loader
-    from scripts._driver import for_each, shard_path
-    from scripts._events_admission import events_only_loader
-
-    per_provider_cap = 8  # bound the corpus; enough matches for a stable xT grid
+def _held_out_refs(refs, calib_ids: set[str], *, per_provider_cap: int = 8) -> list:
+    """The held-out xT corpus: per provider, the first ``per_provider_cap`` staged refs (listing order) whose
+    match (``ref.game``) is not a calibration match -- enough matches for a stable xT grid, disjoint from the fold by
+    construction."""
     counts: dict[str, int] = {}
-    held_out_refs: list = []
-    for ref in pining_loader.list_match_refs(providers=args.providers):
-        if str(ref.match_id) in calib_ids or counts.get(ref.provider, 0) >= per_provider_cap:
+    held: list = []
+    for ref in refs:
+        if str(ref.game) in calib_ids or counts.get(ref.provider, 0) >= per_provider_cap:
             continue
         counts[ref.provider] = counts.get(ref.provider, 0) + 1
-        held_out_refs.append(ref)
-
-    load, admission = events_only_loader(
-        held_out_refs,
-        cache_dir=getattr(args, "cache_dir", None),
-        allow_unmeasured=getattr(args, "allow_unmeasured", False),
-    )
-
-    def _work(item):
-        return item.actions[[c for c in _XT_COLS if c in item.actions.columns]]
-
-    # What determines a shard's CONTENT: the columns kept. The held-out SELECTION is not declared --
-    # it is derived from the calibration set, so narrowing the calibration corpus widens this one, and
-    # re-downloading a match already on disk because a different match joined the set would be waste.
-    # The admission digest joins the token because the events-only corpus now DEPENDS on the artifact
-    # (it admits the sound S1-excluded SkillCorner matches); omitted when None (no SkillCorner ref).
-    token_inputs: dict[str, object] = {"xt_cols": list(_XT_COLS)}
-    if admission.digest is not None:
-        token_inputs["admission_digest"] = admission.digest
-
-    res = for_each(
-        held_out_refs,
-        key=lambda r: r.key,
-        load=load,
-        work=_work,
-        shard_root=Path(f"{args.report_out}_xt_corpus_shards"),
-        token_inputs=token_inputs,
-        tag="xt_corpus",
-        label="match",
-    )
-    if res.failures:
-        raise RuntimeError(f"{len(res.failures)} xT-corpus match(es) failed: {res.failures}")
-
-    # Combined from THIS PASS'S SHARD keys (no partition surface here -- see `reconcile`'s
-    # precondition). `shard_keys`, not `keys`: an S1-excluded key has a `.excluded.json` marker and no
-    # parquet. `corpus_ids` counts matches that CONTRIBUTED ACTIONS -- the set feeds one disjointness
-    # assertion over ids that exclude `calib_ids` by construction, so a match contributing zero
-    # actions is not in the corpus in the sense that check is about.
-    parts, corpus_ids = [], set()
-    for k in res.shard_keys:
-        frame = read_parquet_file(shard_path(res.shard_dir, k))
-        if len(frame):
-            parts.append(frame)
-            corpus_ids.add(k.split("__", 1)[1])
-    if not parts:
-        raise ValueError("the held-out xT corpus is empty -- no match contributed any actions")
-    return pd.concat(parts, ignore_index=True), corpus_ids
+        held.append(ref)
+    return held
 
 
 def _load_carrier_selection(path) -> dict:
@@ -311,162 +204,223 @@ def _load_carrier_selection(path) -> dict:
     }
 
 
-def _load_xt_corpus_databricks() -> pd.DataFrame:
-    """Load the xT-fit corpus from bronze.spadl_actions -- ONLY the columns ExpectedThreat needs (N3)."""
-    import scripts._loader_databricks as databricks_loader
-
-    conn = databricks_loader._connect()
-    try:
-        cur = conn.cursor()
-        cols = ", ".join(_XT_COLS)
-        return databricks_loader._query_param(cur, f"SELECT {cols} FROM soccer_analytics.bronze.spadl_actions")  # noqa: S608
-    finally:
-        conn.close()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="TF-24 tracking-defaults calibration")
-    ap.add_argument("--stage", choices=["1", "2", "diagnostics"], required=True)
-    ap.add_argument("--source", choices=["pining", "databricks", "auto"], default="pining")
-    ap.add_argument("--providers", nargs="+", required=True)
-    ap.add_argument("--n-trials", type=int, default=100)
-    ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--store", required=True)
-    ap.add_argument("--xt-artifact", default=None)
-    ap.add_argument("--xt-corpus-source", choices=["pining", "databricks"], default="pining")
-    ap.add_argument(
-        "--carrier-best",
-        default=None,
-        help="the Stage-1 SELECTION artifact carrier_selected.json (NOT the raw sweep best)",
-    )
-    ap.add_argument("--report-out", default="calibration_report")
-    ap.add_argument(
-        "--match-ids",
-        action="append",
-        default=None,
-        metavar="PROVIDER:id1,id2",
-        help="Restrict to specific match ids per provider (repeatable), e.g. "
-        "--match-ids gradientsports:10517,10519 --match-ids idsse:M1",
-    )
-    ap.add_argument(
-        "--max-matches-per-provider",
-        type=int,
-        default=None,
-        help="Cap the number of matches loaded per provider (bounds memory; prevents the "
-        "TF-24 sweep OOM when loading all matches at full tracking depth locally).",
-    )
-    ap.add_argument(
-        "--tracking-limit",
-        type=int,
-        default=None,
-        help="Cap frames loaded per match (passed to the kloppy parsers; bounds memory).",
-    )
-    ap.add_argument(
-        "--cache-dir",
-        default=None,
-        help="Persist every downloaded pining artifact here and reuse it on re-runs. The "
-        "calibration fold cannot be sharded (it IS the objective's input, see _load_fold), so "
-        "this is the resilience that loop can have: a crashed sweep re-reads from disk instead "
-        "of re-downloading the tracking corpus. Ignored for --source databricks.",
-    )
-    ap.add_argument(
-        "--allow-unmeasured",
-        action="store_true",
-        help="admit unmeasured SkillCorner matches into the events-only held-out xT corpus "
-        "(recorded; else the pass refuses, naming them).",
-    )
-    ap.add_argument(
-        "--allow-dirty",
-        action="store_true",
-        help="permit a dev run from a modified tree; the report still records dirty: true",
-    )
-    ap.add_argument(
-        "--allow-large",
-        action="store_true",
-        help="skip the RAM fail-fast guard in _load_fold (default: refuse BEFORE OOM when the "
-        "accumulating fold would exceed available memory). Use on a box you know can hold the "
-        "full corpus, e.g. DGX.",
-    )
-    args = ap.parse_args()
+def stage1_trials(store: Path) -> list[dict]:
+    """The COMPLETE trials of a Stage-1 store that carry ``beta`` and ``gamma``, in trial order: what
+    `check_stage1_argmax` reads (its recorded optimum's neighbours). The sqlite store itself carries run timestamps,
+    so the run writes this table instead of the store."""
+    study = optuna.load_study(study_name=None, storage=f"sqlite:///{store}")
+    return [
+        {"number": t.number, "beta": float(t.params["beta"]), "gamma": float(t.params["gamma"]), "value": t.value}
+        for t in sorted(study.trials, key=lambda t: t.number)
+        if t.state.name == "COMPLETE" and {"beta", "gamma"} <= set(t.params)
+    ]
 
-    # ADR-037: refuse BEFORE `_load_fold` downloads the pining tracking corpus. The harness
-    # RECOMMENDS library defaults, so its manifest is cited in an apply-PR -- a recommendation
-    # nobody can trace back to a commit cannot be reproduced or audited.
+
+def _providers(params) -> list[str]:
+    return [p for p in (params["providers"] or "").split(",") if p]
+
+
+def _calibration_refs(ctx) -> list:
+    """The fold's staged units: the given providers, the ``--match-ids`` pins, at most ``--max-matches-per-provider``
+    per provider."""
+    from scripts._driver_sources import staged_source
+
+    p = ctx.params
+    match_ids = _parse_match_ids(p["match_ids"].split(";")) if p["match_ids"] else None
+    return staged_source(
+        ctx.data_root, p["dataset"], providers=_providers(p), match_ids=match_ids,
+        max_per_provider=p["max_matches_per_provider"],
+    )[0]  # fmt: skip
+
+
+def _xt_refs(ctx) -> list:
+    """Stage 2's held-out xT units of the events corpus; none for another stage."""
+    from scripts._driver_sources import staged_source
+
+    if ctx.params["stage"] != "2":
+        return []
+    calib_ids = {str(r.game) for r in _calibration_refs(ctx)}
+    events = staged_source(
+        ctx.data_root, ctx.params["probe_dataset"], providers=_providers(ctx.params), events_only=True
+    )
+    return _held_out_refs(events[0], calib_ids)
+
+
+def _xt_load(ref, ctx):
+    from scripts._driver_sources import staged_load
+
+    return staged_load(ctx.data_root, ctx.params["probe_dataset"], ref, events_only=True)
+
+
+def _xt_reduce(results, ctx) -> pd.DataFrame:
+    frames = [results[k] for k in sorted(results) if len(results[k])]
+    return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=_XT_COLS)
+
+
+def _study_files(ctx) -> list[str]:
+    return [f for r in _calibration_refs(ctx) for f in r.files]
+
+
+def _study(key, ctx) -> FileSet:
+    from scripts._driver_sources import declared_run_files, staged_load
     from scripts._input_contract import declare_inputs
-    from scripts._provenance import git_provenance, objective_id, require_clean_tree, store_path_for
+    from scripts._provenance import objective_id
+    from silly_kicks.calibration._xt import fit_frozen_xt, save_xt
 
-    provenance = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-
-    fold, used_ids = _load_fold(args)
+    p = ctx.params
+    stage = p["stage"]
+    refs = _calibration_refs(ctx)
+    loaded = (
+        (lm.provider, str(lm.match_id), lm.actions, lm.frames, lm.home_team_id)
+        for lm in (staged_load(ctx.data_root, p["dataset"], r, tracking_limit=p["tracking_limit"]) for r in refs)
+    )
+    fold, used_ids = _load_fold(loaded, allow_large=p["allow_large"])
 
     xt = None
     carrier_params = None
-    if args.stage == "2":
-        xt = _resolve_xt(args, fold, used_ids)  # pining held-out (default) / databricks bronze
-        # {beta, gamma} from the Stage-1 SELECTION artifact; tolerance_m is HELD (ADR-060), not read
-        # from the file. Refuses an unprovenanced / dirty upstream.
-        carrier_params = _load_carrier_selection(args.carrier_best)
+    if stage == "2":
+        corpus = ctx.upstream("xt_corpus")
+        if not len(corpus):
+            raise ValueError("the held-out xT corpus is empty -- no match contributed any actions")
+        calib_ids = {str(m) for ids in used_ids.values() for m in ids}
+        overlap = {str(g) for g in corpus["game_id"].unique()} & calib_ids
+        if overlap:  # held-out corpus must be disjoint by construction
+            raise ValueError(f"held-out xT corpus overlaps calibration matches: {sorted(overlap)[:5]}")
+        xt = fit_frozen_xt(
+            corpus,
+            exclude_match_ids=set(),
+            match_id_col="game_id",
+            source="events_corpus:held-out",
+            fit_date=_dt.date.today().isoformat(),
+        )
+        # {beta, gamma} from the Stage-1 SELECTION artifact (a declared campaign input); tolerance_m is HELD
+        # (ADR-060), not read from the file. Refuses an unprovenanced / dirty upstream.
+        selection = declared_run_files(("carrier_selected.json",), producer="check_stage1_argmax")
+        carrier_params = _load_carrier_selection(selection["carrier_selected.json"])
 
-    # D21: one ruthless store identity per (objective class, code commit, declared inputs). The two
-    # stages use different objectives (distinct qualnames); `stage` is kept explicit per the per-site
-    # rule. Output / resume-only knobs (store path, n_trials, allow_dirty, report_out) are excluded so
-    # they never fork the store key; every other CLI arg is an input the objective depends on.
-    resume_knobs = {"store", "n_trials", "allow_dirty", "report_out"}
-    objective_cls = CarrierAccuracyObjective if args.stage == "1" else AugmentedVaepBrierObjective
+    # one ruthless store identity per (objective class, code commit, declared inputs); n_trials is a resume knob.
+    objective_cls = CarrierAccuracyObjective if stage == "1" else AugmentedVaepBrierObjective
     oid = objective_id(
         objective_cls,
         declare_inputs(
             driver="calibrate_tracking_defaults",
-            args={k: v for k, v in vars(args).items() if k not in resume_knobs},
+            args={k: v for k, v in p.items() if k != "n_trials"},
             match_ids=used_ids,
-            stage=args.stage,
+            stage=stage,
         ),
-        prov=provenance,
+        prov=ctx.prov,
     )
+    files: dict[str, bytes] = {}
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        tmp = str(Path(tmp_dir).resolve())
+        result, objective = run_stage(
+            stage=int(stage) if stage != "diagnostics" else "diagnostics",
+            fold=fold,
+            n_trials=p["n_trials"],
+            seed=p["seed"],
+            store_path=str(Path(tmp) / "tc.db"),  # a fresh temporary store per unit: no id-keyed name
+            xt=xt,  # FrozenXt artifact; the Stage-2 objective unwraps the inner ExpectedThreat itself
+            carrier_params=carrier_params,
+            objective_id=oid,
+        )
+        if xt is not None:
+            save_xt(xt, Path(tmp) / "calibration_xt.npz")
+            files["calibration_xt.npz"] = (Path(tmp) / "calibration_xt.npz").read_bytes()
+        if stage == "1":  # what check_stage1_argmax reads of the store (the store is a temporary file of the unit)
+            files["stage1_trials.json"] = json.dumps(stage1_trials(Path(tmp) / "tc.db"), indent=2).encode("utf-8")
+        # A finished optuna study keeps its sqlite file open until the garbage collector frees its objects (they form
+        # reference cycles), and Windows cannot delete an open file: collect before the temporary folder goes. The
+        # module imports optuna at its top for the same reason: optuna's import keeps the import errors of its
+        # optional extras with their tracebacks, so a first import inside ruthless's study run would pin that run's
+        # frame, its study and the open store for the life of the process.
+        gc.collect()
 
-    result, objective = run_stage(
-        stage=int(args.stage) if args.stage != "diagnostics" else "diagnostics",
-        fold=fold,
-        n_trials=args.n_trials,
-        seed=args.seed,
-        store_path=store_path_for(args.store, oid),  # a dirty id opens a fresh store, never --store itself
-        xt=xt,  # FrozenXt artifact; the Stage-2 objective unwraps the inner ExpectedThreat itself
-        carrier_params=carrier_params,
-        objective_id=oid,
-    )
-
-    # M9: Stage 1 writes carrier_best.json so Stage 2 consumes a RECORDED artifact (not hand-typed).
-    if args.stage == "1" and result.best is not None:
+    # Stage 1 writes carrier_best.json so the selection consumes a RECORDED artifact (not hand-typed).
+    if stage == "1" and result.best is not None:
         best_carrier = {k: result.best.candidate.params[k] for k in ("beta", "gamma")}
-        with open(args.carrier_best or "carrier_best.json", "w", encoding="utf-8") as fh:
-            json.dump(best_carrier, fh, indent=2)
+        files["carrier_best.json"] = json.dumps(best_carrier, indent=2).encode("utf-8")
         print(f"Wrote carrier_best.json: {best_carrier}")
 
     manifest = build_manifest(
-        source=args.source,
-        seed=args.seed,
-        n_trials=args.n_trials,
+        source="tracking_corpus",
+        seed=p["seed"],
+        n_trials=p["n_trials"],
         match_ids=used_ids,
         xt=xt,
-        stage=args.stage,
+        stage=stage,
         diagnostics=getattr(objective, "diagnostics", None),
     )
     report = {
         "ruthless": json.loads(render_json(result)),
         "calibration_manifest": manifest,
-        "run_commit": provenance["commit"],
-        "run_tree_dirty": provenance["dirty"],
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
     }
-    with open(f"{args.report_out}.json", "w", encoding="utf-8") as fh:
-        json.dump(report, fh, indent=2)
-    with open(f"{args.report_out}.md", "w", encoding="utf-8") as fh:
-        fh.write(render_summary_md(result))
-        fh.write("\n\n## Calibration manifest\n\n```json\n")
-        fh.write(json.dumps(manifest, indent=2))
-        fh.write("\n```\n")
+    md = (
+        render_summary_md(result)
+        + "\n\n## Calibration manifest\n\n```json\n"
+        + json.dumps(manifest, indent=2)
+        + "\n```\n"
+    )
+
+    # the Optuna store's temporary path is written as <unit-temp>, so a re-run of the same inputs writes the same bytes
+    def untemp(text: str) -> str:
+        return text.replace(json.dumps(tmp)[1:-1], "<unit-temp>").replace(tmp, "<unit-temp>")
+
+    files["calibration_report.json"] = untemp(json.dumps(report, indent=2)).encode("utf-8")
+    files["calibration_report.md"] = untemp(md).encode("utf-8")
     print(render_summary_md(result))
     print(f"Best: {result.best.metrics if result.best else None}")
+    return FileSet(files)
+
+
+_SELECTION = ("stage", "providers", "match_ids", "max_matches_per_provider")
+
+PIPELINE = Pipeline(
+    name="calibrate_tracking_defaults",
+    module="scripts.calibrate_tracking_defaults",
+    params=(
+        Param("dataset", str, "tracking_corpus", help="the staged tracking corpus (the fold)"),
+        Param("probe_dataset", str, "events_corpus", help="the staged events corpus (Stage 2's held-out xT)"),
+        Param("stage", str, None, help="1 (carrier) or 2 (VAEP Brier)"),
+        Param("providers", str, None, help="comma-separated providers (no default: the corpus is by argument)"),
+        Param("n_trials", int, 100),
+        Param("seed", int, 42),
+        Param("match_ids", str, None, help="PROVIDER:id1,id2[;PROVIDER:...] restricting the fold"),
+        Param("max_matches_per_provider", int, None, help="cap the matches loaded per provider (bounds memory)"),
+        Param("tracking_limit", int, None, help="cap the frames loaded per match (bounds memory)"),
+        Param("allow_large", flag=True, help="skip the RAM fail-fast guard of the fold (a box that holds it)"),
+    ),
+    stages=(
+        ItemStage(
+            name="xt_corpus",
+            refs=_xt_refs,
+            key=lambda ref: ref.key,
+            load=_xt_load,
+            work=lambda item, ctx: item.actions[[c for c in _XT_COLS if c in item.actions.columns]],
+            reduce=_xt_reduce,
+            params=_SELECTION,
+            declare=lambda p: {"xt_cols": list(_XT_COLS)},
+            uses_dataset=True,
+            dataset_param="probe_dataset",
+        ),
+        Stage(
+            name="study",
+            units=lambda ctx: ["only"],
+            work=_study,
+            needs=("xt_corpus",),
+            reduce=lambda r, ctx: r["only"],
+            params=(*_SELECTION, "n_trials", "seed", "tracking_limit", "allow_large"),
+            uses_dataset=True,
+            dataset_files=_study_files,
+        ),
+    ),
+    output="study",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

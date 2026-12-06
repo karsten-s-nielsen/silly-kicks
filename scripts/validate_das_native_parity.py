@@ -12,22 +12,25 @@ Runs FOUR legs over the owner-tier pining corpus and writes an AGGREGATES-ONLY a
 * ``native production (periodic quadrature)`` -- the shipped engine; its difference from the reference
   leg is the quadrature shift the ADR/CHANGELOG quote (ADR-108).
 
-The corpus map is ``for_each`` (ADR-052: per-match shards, resumable, resume-before-load over
-``list_match_refs``, conserving); the parity percentiles are CORPUS statistics computed in the REDUCE
-over ALL shards. The clean-tree guard runs FIRST (ADR-037); the input contract declares which symbols
-the numbers depend on (ADR-056).
+An ADR-128 pipeline (refit 4.144.0, the HF move; owner ruling 26): the ``reference_env`` stage probes the
+reference interpreter once (``--reference-python``, else ``$SK_DAS_REFERENCE_PYTHON``: the job image's
+``/opt/das-ref``), the ``parity`` stage scores one staged match per unit (a failed match fails the stage: no report
+over a partial corpus), and the ``report`` stage computes the parity percentiles as CORPUS statistics over every
+unit. ``--benchmark`` runs the ``benchmark`` stage instead (the path-timing leg under the old-path interpreter).
+The legs ``_das_reference_leg.py`` and ``_das_path_timing.py`` run as subprocesses of these stages. The input
+contract declares which symbols the numbers depend on (ADR-056).
 
 The commit-2 artifact GATE (``tests/tracking/test_das_parity_artifact.py``) checks the spec 4.2 / 7.2
 bounds against the owner run; this driver's own test pins the reduce PATH + schema + conservation.
 
-Usage (owner):
-    python scripts/validate_das_native_parity.py --out docs/research/das_native_parity
-    python scripts/validate_das_native_parity.py --list-matches
+Usage:
+    python -m scripts.validate_das_native_parity --run-all --out docs/research/das_native_parity
+    python -m scripts.validate_das_native_parity --run-all --out <dir> --benchmark \
+        --benchmark-sample-json <sample.json>
 """
 
 from __future__ import annotations
 
-import argparse
 import dataclasses
 import functools
 import hashlib
@@ -47,12 +50,8 @@ import pandas as pd
 
 from scripts._das_reference_leg import _check_reference_env, _id_key
 from scripts._input_contract import declare_inputs
-
-# Corpus seam (owner-ratified reuse; ADR-052 D14). ``pining_source`` lists refs (resume-before-load
-# over ``list_match_refs``) and loads one full match per item; exposed at module scope so a test can
-# inject a fake corpus through it (tests/scripts/_fake_corpus.install_fake_corpus patches this name).
-from scripts._loader_pining import pining_source, resolve_cache_dir
 from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking._das_pack import PackedFrames, Reason
 from silly_kicks.tracking._das_params import DAS_PARAMS
@@ -258,8 +257,8 @@ def _frame_flags(packed: PackedFrames) -> pd.DataFrame:
 # is tests/scripts/test_das_reference_leg.py.
 _REFERENCE_MODULE = Path(__file__).with_name("_das_reference_leg.py")
 _PROVISION_HINT = (
-    "python3.12 -m venv ~/das-parity/py2ref && "
-    "~/das-parity/py2ref/bin/pip install 'accessible-space==2.0.15' 'pandas<3' pyarrow"
+    "the job image's /opt/das-ref venv (docker/jobs.Dockerfile: 'accessible-space==2.0.15', pandas<3 and pyarrow, "
+    "pinned by hash)"
 )
 _PROBE_CODE = (
     "import importlib.metadata as m, pandas, numpy, platform, pyarrow, sys;"  # pyarrow: the leg reads parquet
@@ -757,194 +756,6 @@ def reduce_parity(shards: list[pd.DataFrame]) -> dict:
     return out
 
 
-def _map_token(direction_col: str | None, commit: str) -> dict:
-    """The map's shard-generation token inputs. The RUN COMMIT is one of them (combined-cycle spec 2):
-    shards are attributable to the commit that built them even if a worker dies before its manifest."""
-    return {
-        "metric": "das_native_parity",
-        "schema": _SHARD_SCHEMA_VERSION,
-        "direction": direction_col or "goal_map",
-        "commit": commit,
-    }
-
-
-def _map_generation(commit: str, direction_col: str | None = None) -> str:
-    """The shard-generation directory name the map writes for ``commit`` (and the reduce expects)."""
-    from scripts._driver import _token
-
-    return _token(_map_token(direction_col, commit), None)
-
-
-def run_corpus(
-    refs,
-    load,
-    dest: Path,
-    *,
-    prov: dict,
-    shard_root: Path | None = None,
-    direction_col: str | None = None,
-    reference_leg,
-    reference_env: dict | None = None,
-    shards_only: bool = False,
-    worker_tag: str = "serial",
-    inferred_leg=None,
-) -> dict:
-    """The map+reduce+write, factored out of ``main`` so the reduce PATH is testable offline.
-
-    ``load(ref) -> (provider, match_id, actions, frames)``; ``reference_leg`` and ``direction_col`` are
-    injected by the test (golden reference outputs + the golden ``dir`` column), so the full corpus
-    pass runs with no ``accessible-space`` and no network. Production passes the pandas-2 subprocess leg
-    (``_reference_leg_subprocess``) and the ``GoalMap`` direction. ``reference_env`` is the reference
-    interpreter's version strings (from ``_probe_reference_env``); it rides each worker's manifest and is
-    stamped into the reduced artifact for provenance.
-
-    ``shards_only`` runs the MAP only: it writes the per-match shards plus THIS worker's
-    ``manifest_<worker_tag>.json`` (``res.manifest()`` + ``reference_env``; otherwise in-memory only),
-    then returns WITHOUT reducing. That is what lets N processes each take a ``--match-ids-json`` subset
-    against one resumable ``shard_root`` and have the launcher call :func:`reduce_parity_artifact` exactly
-    ONCE over the full population afterward -- N concurrent subset-scoped ``metrics.json`` writes would
-    each race an artifact that is NOT the full-corpus one (DPL-PLAN-03). Every worker MUST pass a UNIQUE
-    ``worker_tag`` or the manifests collide. The serial path writes its manifest too and reduces through
-    the same single-sourced :func:`reduce_parity_artifact`.
-    """
-    from scripts._driver import for_each
-    from scripts._partition import partition_keys
-
-    def _work(item):
-        return _measure_match(item, reference_leg=reference_leg, inferred_leg=inferred_leg, direction_col=direction_col)
-
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        shard_root=shard_root if shard_root is not None else dest / "shards",
-        token_inputs=_map_token(direction_col, prov["commit"]),
-        label="match",
-    )
-    # Persist this worker's manifest so the reduce can aggregate exclusions it cannot see from shards
-    # alone (SB360 structural exclusion, `.excluded.json` markers). res.manifest() is in-memory only.
-    (res.shard_dir / f"manifest_{worker_tag}.json").write_text(
-        json.dumps(
-            {
-                **res.manifest(),
-                "reference_env": reference_env or {},
-                "run_commit": prov["commit"],
-                "run_tree_dirty": prov["dirty"],
-                **partition_keys(res),  # the keys this pass covered (overlap guard, combined-cycle Phase B)
-            },
-            default=str,
-        ),
-        encoding="utf-8",
-    )
-    if shards_only:
-        return {"shards_only": True, "shard_dir": str(res.shard_dir)}
-    root = shard_root if shard_root is not None else dest / "shards"
-    return reduce_parity_artifact(refs, root, dest, prov=prov, direction_col=direction_col)
-
-
-def reduce_parity_artifact(refs, shard_root: Path, dest: Path, *, prov: dict, direction_col: str | None = None) -> dict:
-    """Reduce the shards under ``shard_root`` into the single combined ``metrics.json`` (spec 7.2).
-
-    Single-sources the reduce for both the serial ``run_corpus`` and the parallel launcher, which calls
-    this ONCE after every ``shards_only`` worker finishes. Parity VALUES come from the shard parquet;
-    the population's exclusion counters come from ``_partition.aggregate_manifests`` (summing the
-    per-worker ``manifest_*.json``), never re-derived from shards -- shards cannot see a match excluded
-    with no output row (DPL-PLAN-10). ``listed_per_provider`` comes from the FULL ``refs`` (as serial
-    ``_population`` does), so a subset worker never under-reports the corpus. The emitted schema is
-    byte-identical to the pre-split serial artifact.
-    """
-    from scripts._partition import aggregate_manifests
-
-    shard_root = Path(shard_root)
-    shard_files = sorted(shard_root.rglob("*.parquet"))
-    if not shard_files:
-        raise SystemExit(f"no parity shards under {shard_root} -- run the map (shards) first")
-    gen_dirs = {p.parent for p in shard_files}
-    if len(gen_dirs) != 1:
-        raise SystemExit(
-            f"expected ONE shard generation under {shard_root}, found {sorted(str(g) for g in gen_dirs)}; "
-            "use a fresh --shard-root per corpus run"
-        )
-    gen_dir = next(iter(gen_dirs))
-    from scripts._driver import exclusion_path, shard_path
-
-    expected = _map_generation(prov["commit"], direction_col)
-    if gen_dir.name != expected:
-        # The token covers the commit AND every other map input (B r3 CCC-PLAN-26): name them all.
-        raise SystemExit(
-            f"the shard generation {gen_dir.name} does not match this reduce's token {expected} "
-            f"(commit {prov['commit']}, direction_col {direction_col!r}); "
-            "reduce at the build commit with the build's flags"
-        )
-    missing = [
-        r.key for r in refs if not shard_path(gen_dir, r.key).is_file() and not exclusion_path(gen_dir, r.key).is_file()
-    ]
-    if missing:
-        raise SystemExit(
-            f"{len(missing)} of {len(refs)} listed matches have no shard (first: {missing[:3]}); "
-            "re-run that worker (it resumes)"
-        )
-    # reference_env (the pandas-2 reference interpreter's versions) is map-time provenance carried on the
-    # per-worker manifests, so a --reduce-only invocation needs no reference interpreter (README hazard 4).
-    # Collect the DISTINCT non-empty reference_env across workers. A mixed-reference-interpreter corpus
-    # (workers run against different pandas/accessible-space versions) yields non-comparable parity
-    # numbers, so refuse rather than silently stamp one (DRR-IMPL-01). The launcher passes one
-    # --reference-python to all workers, so this fires only on operator error; the reduce is cheap to redo.
-    seen: dict[str, dict] = {}
-    for mp in sorted(gen_dir.glob("manifest_*.json")):
-        env = json.loads(mp.read_text(encoding="utf-8")).get("reference_env")
-        if env:
-            seen[json.dumps(env, sort_keys=True)] = env
-    if len(seen) > 1:
-        raise SystemExit(
-            "reference_env disagreement across workers -- a mixed-reference-interpreter corpus parity "
-            f"artifact is invalid: {sorted(seen)}. Re-run the map with one --reference-python."
-        )
-    reference_env: dict = next(iter(seen.values())) if seen else {}
-    shards = [read_parquet_file(s) for s in shard_files]
-    parity = reduce_parity(shards)
-    scored_providers = {p: parity[p]["n_matches_scored"] for p in parity}
-    # Sum the per-worker manifests, then rebuild the exact `res.manifest()` shape so the artifact's
-    # top-level fields are unchanged from the serial version (Hyrum: metrics.json is a published seam).
-    agg = aggregate_manifests(gen_dir, defaults=("n_attempted", "n_failed", "n_counters_unrecorded", "n_excluded"))
-    # Defence in depth (CCC-PLAN-21): the commit-keyed generation already refuses a worker built at another
-    # commit, so this fires only for a foreign manifest inside THIS generation (test_a_planted_foreign_manifest...).
-    foreign = sorted(set(agg["commits_seen"]) - {prov["commit"]})
-    if foreign:
-        raise SystemExit(f"worker manifest(s) from another commit {foreign}")
-    manifest = {
-        "generation": gen_dir.name,
-        "n_attempted": agg["n_attempted"],
-        "n_failed": agg["n_failed"],
-        "n_counters_unrecorded": agg["n_counters_unrecorded"],
-        # From the exclusion MARKERS over the population, not the summed manifests: `_parallel_launch`
-        # relaunches a killed worker with only its remaining items, and the killed attempt never wrote its
-        # manifest, so a match it excluded would vanish from the sum (final-review, combined-cycle Phase B).
-        # A marker is per match and survives every pass; a shard wins over a stale marker, as in `for_each`.
-        "n_excluded": sum(
-            1 for r in refs if exclusion_path(gen_dir, r.key).is_file() and not shard_path(gen_dir, r.key).is_file()
-        ),
-    }
-    out = {
-        "providers": parity,
-        "population": _population(refs, scored_providers, manifest, accounted=len(refs)),
-        **manifest,
-        "run_commit": prov["commit"],
-        "run_tree_dirty": bool(prov["dirty"] or agg["run_tree_dirty"]),
-        "commit_consistent": agg["commit_consistent"],
-        "commits_seen": agg["commits_seen"],
-        "run_tree_state": prov.get("tree_state"),
-        "run_platform": prov.get("platform"),
-        "run_machine": prov.get("machine"),
-        "reference_env": reference_env or {},
-        "input_contract": input_contract(),
-    }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
-    return out
-
-
 def _population(refs, scored_providers: dict, manifest: dict, *, accounted: int) -> dict:
     """Matches listed / scored / excluded per provider (spec 7.2). SB360 is structurally unscoreable
     (velocity-less freeze-frames, ADR-063): recorded, not silently dropped."""
@@ -1018,6 +829,8 @@ def _path_subprocess(
         frames.to_parquet(d / "frames.parquet")
         actions.to_parquet(d / "actions.parquet")
         env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        if expect_native:  # the new path runs THIS checkout (the job image holds no code; owner ruling 29 revised)
+            env["PYTHONPATH"] = str(Path(__file__).resolve().parent.parent)
         subprocess.run(  # noqa: S603 -- resolved prerequisite interpreter + our own module path
             [python, str(_PATH_TIMING_MODULE), str(d), str(d), str(repeat), str(float(memory_limit_gib))],
             check=True,
@@ -1199,7 +1012,6 @@ def _loadavg() -> float | None:
 def run_benchmark(
     refs,
     load,
-    dest: Path,
     *,
     prov: dict,
     reference_python: str,
@@ -1251,8 +1063,6 @@ def run_benchmark(
         "run_machine": prov.get("machine"),
         "input_contract": input_contract(),
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "performance.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
     return out
 
 
@@ -1263,7 +1073,7 @@ def run_benchmark(
 
 def _load_match_ids(spec: list[dict]) -> dict[str, list[str]]:
     """Group a ``--list-matches``-shaped list (``[{"provider", "match_id"}, ...]``) into the
-    ``pining_source(match_ids=)`` mapping.
+    ``{provider: [match_id, ...]}`` mapping that ``staged_source(match_ids=)`` filters by.
 
     Selection then flows through ``_wanted_for_provider`` -- the SAME rule ``for_each`` resumes on -- so
     an owner can split ``--list-matches`` into N subsets and run N processes against ONE resumable shard
@@ -1276,177 +1086,212 @@ def _load_match_ids(spec: list[dict]) -> dict[str, list[str]]:
     return out
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
-    ap.add_argument("--shard-root", default=None, help="shard root (default <out>/shards)")
-    ap.add_argument("--providers", nargs="*", default=None, help="providers to walk (default: all velocity-bearing)")
-    ap.add_argument("--token", default=None, help="pining token (else resolved from the environment)")
-    ap.add_argument(
-        "--reference-python",
-        default=None,
-        help="pandas<3 + accessible-space==2.0.15 interpreter for the reference leg (else "
-        "$SK_DAS_REFERENCE_PYTHON); a documented prerequisite -- see the module docstring",
-    )
-    ap.add_argument("--max-matches", type=int, default=None)
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help="restrict the run to the matches in this JSON file (the --list-matches shape: "
-        "[{provider, match_id}, ...]); split it across processes to parallelise the reference leg",
-    )
-    ap.add_argument("--cache-dir", default=None)
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    ap.add_argument(
-        "--shards-only",
-        action="store_true",
-        help="MAP only: write shards + this worker's manifest, skip the reduce (parallel worker). "
-        "Pair with a UNIQUE --worker-tag and a shared --shard-root; the launcher reduces once at the end.",
-    )
-    ap.add_argument(
-        "--reduce-only",
-        action="store_true",
-        help="REDUCE only: assemble metrics.json from the shards already under --shard-root (or "
-        "<out>/shards), then exit. Run after all --shards-only workers finish.",
-    )
-    ap.add_argument(
-        "--worker-tag",
-        default="serial",
-        help="unique tag for this worker's manifest_<tag>.json under --shards-only (default 'serial').",
-    )
-    ap.add_argument(
-        "--benchmark", action="store_true", help="write performance.json over --benchmark-sample-json (run ALONE)"
-    )
-    ap.add_argument("--benchmark-sample-json", default=None, help="the fixed sample ([{provider, match_id}, ...])")
-    ap.add_argument(
-        "--old-path-python",
-        default=None,
-        help="silly-kicks 4.127.0 + accessible-space 2.0.15 + pandas<3 (else $SK_DAS_OLDPATH_PYTHON)",
-    )
-    ap.add_argument(
-        "--new-path-python", default=None, help="this checkout installed with pandas<3 (else $SK_DAS_NEWPATH_PYTHON)"
-    )
-    ap.add_argument("--repeat", type=int, default=3, help="best-of-N timing repeats (benchmark only)")
-    ap.add_argument(
-        "--path-memory-limit-gib",
-        type=float,
-        default=_PATH_MEMORY_LIMIT_GIB,
-        help="memory ceiling per add_das/das_xfns path run (benchmark only); a run above it is recorded as "
-        "not fitting (default %(default)s)",
-    )
-    ap.add_argument(
-        "--print-generation",
-        action="store_true",
-        help="print the shard generation a map at THIS commit writes (the launcher's --das-generation) and exit",
-    )
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move; owner ruling 26) ---------------------------------------------
 
-    if args.print_generation:
-        from scripts._provenance import git_provenance as _git_provenance
+_REPO = Path(__file__).resolve().parent.parent
 
-        print(_map_generation(_git_provenance()["commit"]))
-        return
 
-    from scripts._provenance import git_provenance, require_clean_tree
+def _checkout(path: str) -> Path:
+    q = Path(path)
+    return q if q.is_absolute() else _REPO / q
 
-    if not args.list_matches and not args.out:
-        raise SystemExit("--out is required unless --list-matches is given")
 
-    # Clean-tree guard FIRST, before any corpus work (ADR-037). --list-matches writes no artifact.
-    prov = (
-        {"commit": "n/a", "dirty": False, "tree_state": "clean", "platform": "n/a", "machine": "n/a"}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
+def _providers(params) -> list[str]:
+    return [x for x in params["providers"].split(",") if x]
 
-    providers: list[str] = list(args.providers) if args.providers else list(_DEFAULT_PROVIDERS)
 
-    if args.list_matches:
-        refs, _ = pining_source(providers, token=args.token)
-        print(json.dumps([{"provider": r.provider, "match_id": r.match_id} for r in refs], indent=2))
-        return
-
-    dest = Path(args.out)
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    match_ids = (
-        _load_match_ids(json.loads(Path(args.match_ids_json).read_text("utf-8"))) if args.match_ids_json else None
-    )
-    if args.benchmark:
-        if args.match_ids_json:
+def _selection(params) -> dict[str, list[str]] | None:
+    """The pinned matches: the benchmark sample (``--benchmark``) or ``--match-ids-json`` (the list-matches shape)."""
+    if params["benchmark"]:
+        if params["match_ids_json"]:
             raise SystemExit(
                 "--benchmark takes its population from --benchmark-sample-json only; drop --match-ids-json"
             )
-        if not args.benchmark_sample_json:
+        if not params["benchmark_sample_json"]:
             raise SystemExit("--benchmark needs --benchmark-sample-json (a fixed, seeded sample)")
-        match_ids = _benchmark_match_ids(Path(args.benchmark_sample_json))
+        return _benchmark_match_ids(_checkout(params["benchmark_sample_json"]))
+    if params["match_ids_json"]:
+        return _load_match_ids(json.loads(_checkout(params["match_ids_json"]).read_text("utf-8")))
+    return None
+
+
+def _refs(ctx) -> list:
+    """The staged matches of ``--providers`` (sliced to the pinned providers), pinned, the first ``--max-matches`` per
+    provider."""
+    from scripts._driver_sources import staged_source
     from scripts._partition import providers_for_slice
 
-    refs, base_load = pining_source(
-        providers_for_slice(providers, match_ids),
-        token=args.token,
-        match_ids=match_ids,
-        max_per_provider=args.max_matches,
-        cache_dir=cache_dir,
-    )
-    if match_ids is not None and not refs:
-        raise SystemExit(f"--match-ids-json {args.match_ids_json} selected no matches from providers {providers}.")
+    p = ctx.params
+    ids = _selection(p)
+    refs = staged_source(
+        ctx.data_root,
+        p["dataset"],
+        providers=providers_for_slice(_providers(p), ids),
+        match_ids=ids,
+        max_per_provider=p["max_matches"],
+    )[0]
+    if ids is not None and not refs:
+        raise SystemExit(f"the pinned matches select no staged match of providers {_providers(p)}")
+    return refs
 
-    def _load(ref):
-        lm = base_load(ref)
-        return (lm.provider, lm.match_id, lm.actions, lm.frames)
 
-    if args.benchmark:
-        if not args.benchmark_sample_json:
-            raise SystemExit("--benchmark needs --benchmark-sample-json (a fixed, seeded sample)")
-        old_python = args.old_path_python or os.environ.get("SK_DAS_OLDPATH_PYTHON")
-        new_python = args.new_path_python or os.environ.get("SK_DAS_NEWPATH_PYTHON")
-        if not old_python or not new_python:
-            raise SystemExit("--benchmark needs both pandas-2 path interpreters (old 4.127.0, new = this checkout)")
-        out = run_benchmark(
-            refs,
-            _load,
-            dest,
-            prov=prov,
-            reference_python=_resolve_reference_python(args.reference_python),
-            old_path_python=old_python,
-            new_path_python=new_python,
-            repeat=args.repeat,
-            sample_sha256=hashlib.sha256(Path(args.benchmark_sample_json).read_bytes()).hexdigest(),
-            memory_limit_gib=args.path_memory_limit_gib,
-        )
-        print(json.dumps(out["summary"], indent=2, default=str))
-        return
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
 
-    # Reduce-only: assemble the combined artifact from shards already on disk (after the workers).
-    # Needs NO reference interpreter -- reference_env rides the manifests (README hazard 4).
-    if args.reduce_only:
-        root = Path(args.shard_root) if args.shard_root else dest / "shards"
-        out = reduce_parity_artifact(refs, root, dest, prov=prov, direction_col=None)
-        print(json.dumps({k: v for k, v in out.items() if k != "input_contract"}, indent=2, default=str))
-        return
+    lm = staged_load(ctx.data_root, ctx.params["dataset"], ref)
+    return (lm.provider, lm.match_id, lm.actions, lm.frames)
 
-    # Map (shards-only or full): the pandas-2 subprocess reference leg + GoalMap direction (ADR-055).
-    # Resolve + probe the reference interpreter BEFORE any corpus work (fail-loud on a bad/absent env).
-    reference_python = _resolve_reference_python(args.reference_python)
-    ref_env = _probe_reference_env(reference_python)
-    out = run_corpus(
-        refs,
-        _load,
-        dest,
-        prov=prov,
-        shard_root=Path(args.shard_root) if args.shard_root else None,
-        reference_leg=functools.partial(_reference_leg_subprocess, reference_python=reference_python),
+
+def _reference_env_work(key, ctx) -> dict:
+    """Resolve and probe the reference interpreter ONCE, before any corpus work (fail-loud on a bad or absent env);
+    its versions are the run's reference provenance."""
+    return _probe_reference_env(_resolve_reference_python(ctx.params["reference_python"]))
+
+
+def _parity_work(item, ctx) -> pd.DataFrame:
+    python = _resolve_reference_python(ctx.params["reference_python"])
+    return _measure_match(
+        item,
+        reference_leg=functools.partial(_reference_leg_subprocess, reference_python=python),
         # das-native 7.2: the library's OWN direction inference vs the GoalMap direction (team DAS)
-        inferred_leg=functools.partial(
-            _reference_leg_subprocess, reference_python=reference_python, infer_direction=True
-        ),
-        reference_env=ref_env,
-        shards_only=args.shards_only,
-        worker_tag=args.worker_tag,
+        inferred_leg=functools.partial(_reference_leg_subprocess, reference_python=python, infer_direction=True),
+        direction_col=ctx.params["direction_col"],
     )
+
+
+def _parity_reduce(results, ctx) -> pd.DataFrame:
+    """Every unit's long shard in sorted-key order (the legacy sorted shard glob); the providers' int and str ids made
+    storable (`combine_frames`: the reduce counts and groups them, it never joins on them)."""
+    from scripts._stages import combine_frames
+
+    parts = [results[k] for k in sorted(results)]
+    return (
+        combine_frames(parts, ids=("game_id", "player_id")) if parts else pd.DataFrame(columns=_EMITTED_SHARD_COLUMNS)
+    )
+
+
+def _benchmark_work(key, ctx) -> dict:
+    p = ctx.params
+    old_python = p["old_path_python"] or os.environ.get("SK_DAS_OLDPATH_PYTHON")
+    new_python = p["new_path_python"] or os.environ.get("SK_DAS_NEWPATH_PYTHON")
+    if not old_python or not new_python:
+        raise SystemExit("--benchmark needs both pandas-2 path interpreters (old 4.127.0, new = this checkout)")
+    return run_benchmark(
+        _refs(ctx),
+        lambda ref: _load(ref, ctx),
+        prov=ctx.prov,
+        reference_python=_resolve_reference_python(p["reference_python"]),
+        old_path_python=old_python,
+        new_path_python=new_python,
+        repeat=p["repeat"],
+        sample_sha256=hashlib.sha256(_checkout(p["benchmark_sample_json"]).read_bytes()).hexdigest(),
+        memory_limit_gib=p["path_memory_limit_gib"],
+    )
+
+
+def _report(key, ctx) -> FileSet:
+    p, prov = ctx.params, ctx.prov
+    if p["benchmark"]:
+        out = ctx.upstream("benchmark")
+        print(json.dumps(out["summary"], indent=2, default=str))
+        return FileSet({"performance.json": json.dumps(out, indent=2, default=str).encode("utf-8")})
+    shard = ctx.upstream("parity")
+    parity = reduce_parity([shard] if len(shard) else [])
+    refs = _refs(ctx)
+    summary = ctx.summary("parity")
+    manifest = {
+        "generation": ctx.tokens["parity"],
+        "n_attempted": summary["n_units"],
+        "n_failed": summary["n_failed"],
+        "n_counters_unrecorded": 0,
+        "n_excluded": summary["n_excluded"],
+    }
+    out = {
+        "providers": parity,
+        "population": _population(
+            refs, {q: parity[q]["n_matches_scored"] for q in parity}, manifest, accounted=len(refs)
+        ),
+        **manifest,
+        "run_commit": prov["commit"],
+        "run_tree_dirty": bool(prov["dirty"]),
+        "commit_consistent": True,  # one run: every unit is keyed on this commit (the stage tokens)
+        "commits_seen": [prov["commit"]],
+        "run_tree_state": prov.get("tree_state"),
+        "run_platform": prov.get("platform"),
+        "run_machine": prov.get("machine"),
+        "reference_env": ctx.upstream("reference_env"),
+        "input_contract": input_contract(),
+    }
     print(json.dumps({k: v for k, v in out.items() if k != "input_contract"}, indent=2, default=str))
+    return FileSet({"metrics.json": json.dumps(out, indent=2, default=str).encode("utf-8")})
+
+
+_SELECTION = ("providers", "max_matches", "match_ids_json", "benchmark", "benchmark_sample_json")
+
+PIPELINE = Pipeline(
+    name="validate_das_native_parity",
+    module="scripts.validate_das_native_parity",
+    params=(
+        Param("dataset", str, "tracking_corpus", help="the staged tracking corpus"),
+        Param("providers", str, ",".join(_DEFAULT_PROVIDERS), help="providers to walk (default: velocity-bearing)"),
+        Param("max_matches", int, None, help="the first N staged matches per provider"),
+        Param("match_ids_json", str, None, help="a checkout file [{provider, match_id}, ...] pinning WHICH matches"),
+        Param(
+            "reference_python",
+            str,
+            None,
+            help="pandas<3 + accessible-space==2.0.15 interpreter of the reference leg (else $SK_DAS_REFERENCE_PYTHON)",
+        ),
+        Param("direction_col", str, None, help="a frame column carrying the direction (tests); default the GoalMap"),
+        Param("benchmark", flag=True, help="write performance.json over --benchmark-sample-json"),
+        Param("benchmark_sample_json", str, None, help="the fixed sample ([{provider, match_id}, ...])"),
+        Param("old_path_python", str, None, help="silly-kicks 4.127.0 + accessible-space 2.0.15 + pandas<3"),
+        Param("new_path_python", str, None, help="this checkout installed with pandas<3"),
+        Param("repeat", int, 3, help="best-of-N timing repeats (benchmark only)"),
+        Param("path_memory_limit_gib", float, _PATH_MEMORY_LIMIT_GIB, help="memory ceiling per path run (benchmark)"),
+    ),
+    stages=(
+        Stage(
+            name="reference_env",
+            units=lambda ctx: ["only"],
+            work=_reference_env_work,
+            reduce=lambda r, ctx: r["only"],
+            params=("reference_python",),
+        ),
+        ItemStage(
+            name="parity",
+            refs=lambda ctx: [] if ctx.params["benchmark"] else _refs(ctx),
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_parity_work,
+            needs=("reference_env",),
+            reduce=_parity_reduce,
+            params=(*_SELECTION, "direction_col"),
+            declare=lambda q: {"metric": "das_native_parity", "schema": _SHARD_SCHEMA_VERSION},
+            uses_dataset=True,
+        ),
+        Stage(
+            name="benchmark",
+            units=lambda ctx: ["only"] if ctx.params["benchmark"] else [],
+            work=_benchmark_work,
+            needs=("reference_env",),
+            reduce=lambda r, ctx: r.get("only", {}),
+            params=(*_SELECTION, "repeat", "path_memory_limit_gib"),
+            uses_dataset=True,
+            dataset_files=lambda ctx: [f for r in _refs(ctx) for f in r.files] if ctx.params["benchmark"] else [],
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("reference_env", "parity", "benchmark"),
+            reduce=lambda r, ctx: r["only"],
+            params=_SELECTION,
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

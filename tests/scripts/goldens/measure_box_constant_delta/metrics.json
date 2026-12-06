@@ -1,0 +1,58 @@
+{
+  "n_flipped": 0,
+  "n_flipped_band_only": 0,
+  "n_flipped_boundary_only": 0,
+  "n_flipped_both": 0,
+  "n_rows": 322,
+  "n_behind_line": 4,
+  "training_flip": {
+    "ghost": {
+      "n_examples": 20,
+      "n_changed": 3,
+      "n_rows_with_behind_line": 3,
+      "n_behind_line": 3,
+      "n_real_near_line": 3,
+      "n_offpitch": 0,
+      "n_matches": 3,
+      "changed_fraction": 0.15,
+      "train_behind_line_base_rate": 0.15,
+      "real_near_line_fraction": 1.0,
+      "offpitch_fraction": 0.0,
+      "dist_to_goal_hist": [
+        0,
+        3,
+        0,
+        0,
+        0
+      ]
+    },
+    "xcross": {
+      "n_examples": 18,
+      "n_changed": 2,
+      "n_rows_with_behind_line": 2,
+      "n_behind_line": 2,
+      "n_real_near_line": 2,
+      "n_offpitch": 0,
+      "n_matches": 3,
+      "changed_fraction": 0.1111111111111111,
+      "train_behind_line_base_rate": 0.1111111111111111,
+      "real_near_line_fraction": 1.0,
+      "offpitch_fraction": 0.0,
+      "dist_to_goal_hist": [
+        0,
+        2,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "off_pitch_margin_m": 2.0,
+  "generation": "5f84f46aa36d4fe5",
+  "n_attempted": 3,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true
+}

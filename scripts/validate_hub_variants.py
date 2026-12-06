@@ -210,6 +210,50 @@ def run(
     return doc
 
 
+# ---- the release pins (refit 4.144.0, spec 5.11) ---------------------------------------------------------
+
+
+def all_pins() -> dict:
+    """Every Hub pin of the tree: the ``_HUB_PINS`` tables of the four model modules with a ``from_hub``."""
+    from silly_kicks.tracking import _ghost_gk, _ghost_outfield, _xcross_attempt, _xshot_occurrence
+
+    out: dict = {}
+    for module in (_ghost_gk, _ghost_outfield, _xcross_attempt, _xshot_occurrence):
+        out.update(module._HUB_PINS)
+    return out
+
+
+def pinned_reader(pins, *, latest_sha, fetch):
+    """The mirror gate's ``(revision, download)`` pair: a pinned repository is read at its pin (never ``main``), an
+    unpinned one at its latest commit, as before. ``fetch(repo, filename, revision)`` returns a local path."""
+
+    def revision(repo_id: str) -> str:
+        return pins[repo_id].revision if repo_id in pins else latest_sha(repo_id)
+
+    def download(repo_id: str, filename: str) -> str:
+        return fetch(repo_id, filename, revision(repo_id))
+
+    return revision, download
+
+
+def check_pins(pins, *, resolve, fetch) -> list[str]:
+    """``--pins``: each pin's revision resolves on the Hub (``resolve(repo, revision)`` raises when it does not) and
+    the digest of its LF-normalized ``SHA256SUMS`` equals the pin. Returns the problems (empty when every pin holds)."""
+    from silly_kicks.tracking._hub_pins import sums_digest
+
+    problems = []
+    for repo, pin in sorted(pins.items()):
+        try:
+            resolve(repo, pin.revision)
+        except Exception as exc:
+            problems.append(f"{repo}@{pin.revision}: the pinned revision does not resolve ({exc})")
+            continue
+        got = sums_digest(Path(fetch(repo, "SHA256SUMS", pin.revision)))
+        if got != pin.sums_sha256:
+            problems.append(f"{repo}@{pin.revision}: SHA256SUMS digest {got} is not the pin {pin.sums_sha256}")
+    return problems
+
+
 def _live_run(**kw) -> dict:
     """``run`` against the live Hub, ANONYMOUSLY (B r4 CCC-PLAN-35): ``from_hub`` calls snapshot_download
     without a token argument, so the implicit login is disabled before huggingface_hub is imported.
@@ -223,10 +267,17 @@ def _live_run(**kw) -> dict:
     from silly_kicks import tracking
 
     api = HfApi()
+    # a pinned repository is read at its release pin (the mirror gate compares the PINNED revision with the
+    # wheel bundle); `from_hub` takes the pin by default
+    revision, download = pinned_reader(
+        all_pins(),
+        latest_sha=lambda repo_id: api.model_info(repo_id, token=False).sha,
+        fetch=lambda repo_id, f, rev: hf_hub_download(repo_id, f, token=False, force_download=True, revision=rev),
+    )
     return run(
         listed={m.id for m in api.list_models(author=ORG, token=False)},
-        revision=lambda repo_id: api.model_info(repo_id, token=False).sha,
-        download=lambda repo_id, f: hf_hub_download(repo_id, f, token=False, force_download=True),
+        revision=revision,
+        download=download,
         load_model=lambda cls_name, repo_id: getattr(tracking, cls_name).from_hub(repo_id),
         score_for=_score_fn,
         load_refusals=_load_refusals(),
@@ -249,7 +300,25 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="fail unless every mirror's Hub training_commit equals its wheel bundle's (the post-release D9 check)",
     )
+    ap.add_argument(
+        "--pins",
+        action="store_true",
+        help="check, with network access, that each release pin resolves and its SHA256SUMS digest matches",
+    )
     args = ap.parse_args(argv)
+    if args.pins:
+        from huggingface_hub import HfApi, hf_hub_download
+
+        api = HfApi()
+        problems = check_pins(
+            all_pins(),
+            resolve=lambda repo, rev: api.model_info(repo, revision=rev),
+            fetch=lambda repo, f, rev: hf_hub_download(repo, f, revision=rev, force_download=True),
+        )
+        print(json.dumps({"pins": len(all_pins()), "problems": problems}, indent=2))
+        if problems:
+            raise SystemExit(f"{len(problems)} release pin(s) do not hold -- see above")
+        return
 
     from scripts._provenance import git_provenance, require_clean_tree
 

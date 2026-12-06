@@ -1,0 +1,82 @@
+{
+  "verdict": {
+    "predictive": "arm_unscoreable",
+    "predictive_5s": "arm_unscoreable",
+    "predictive_r": NaN,
+    "predictive_p": NaN,
+    "predictive_n": 5,
+    "predictive_5s_r": NaN,
+    "predictive_5s_p": NaN,
+    "discriminating": true,
+    "non_degenerate": true,
+    "composite": "no_go",
+    "n_domain": 5,
+    "gap_median": 3.999999523162842,
+    "n_units": 2,
+    "unit_gap_std": 0.11670916877230764,
+    "n_feasible_fraction": 1.0,
+    "converged_fraction": 1.0,
+    "note_optimizer_stability": "fixture instrument (tests/positioning/test_probe.py::optimizer_stability); not a corpus statistic"
+  },
+  "registered_constants": {
+    "MIN_DOMAIN_FRAMES": 200,
+    "PREDICTIVE_ALPHA": 0.05,
+    "CONCEDED_WINDOWS_S": [
+      5.0,
+      10.0
+    ],
+    "MIN_UNITS": 2
+  },
+  "conservation": {
+    "n_frames_in": 12,
+    "n_frames_scored": 5,
+    "n_frames_dropped": 7,
+    "n_matches": 2
+  },
+  "generation": "7a1b496ff91cb98c",
+  "n_attempted": 2,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "run_commit": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "run_tree_dirty": true,
+  "run_tree_state": "dirty",
+  "partition": "all",
+  "input_contract": {
+    "version": 1,
+    "driver": "build_tf56_positioning_validity",
+    "params": {
+      "conceded_windows_s": [
+        5.0,
+        10.0
+      ],
+      "min_domain_frames": 200,
+      "min_units": 2,
+      "positioning": {
+        "domain_ball_to_goal_m": 35.0,
+        "reachability": {
+          "max_acceleration": 7.0,
+          "max_reach_seconds": 0.7,
+          "reaction_time": 0.1
+        },
+        "sa": {
+          "cooling": 0.995,
+          "init_sigma_m": 2.0,
+          "init_temperature": 1.0,
+          "num_iterations": 2000,
+          "patience": 200
+        },
+        "sample_fps": 1.0
+      },
+      "predictive_alpha": 0.05,
+      "schema": "tf56-positioning-2"
+    },
+    "extractors": [
+      "silly_kicks.positioning._compute",
+      "silly_kicks.positioning._probe",
+      "silly_kicks.positioning._solve"
+    ],
+    "models": [],
+    "digest": "d445892918fdca742791485a40a224086a565da540f1ae916d6141598ae6ae11"
+  }
+}

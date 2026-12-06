@@ -5,6 +5,8 @@ tests/scripts/ has NO __init__.py; conftest puts scripts/ on sys.path.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import _xt_corpus as xc
 import numpy as np
 import pandas as pd
@@ -145,3 +147,63 @@ def test_admission_threads_into_provenance(tmp_path):
     res = _pass(tmp_path, [1, 2])
     _xt, prov = xc.fit_xt_from_count_pass(res, l=_L, w=_W, admission=_Rec())
     assert prov.admission_digest == "abc123" and prov.unmeasured_admitted == ("gs__9",)
+
+
+# ---- the ADR-128 count stage (refit 4.144.0, the HF move) ----------------------------------------------------------
+
+
+def test_the_count_stage_fits_the_pooled_surface_from_the_events_corpus(tmp_path):
+    """`xt_count_stage` over the staged EVENTS corpus (the job's ``--probe-dataset``): each unit reads its actions
+    (the shard), the stage's reduce is the pooled fit (integer sums, byte-identical), and `xt_from_stage` reloads it
+    exactly from the stage output; the output also records the counts digest and the fitted keys."""
+    import json
+    import types
+
+    from scripts._stages import Param, Pipeline, Stage
+    from scripts._toy_corpora import _events_corpus_from, build_flat_corpus, stage_homes
+    from tests.scripts._stage_harness import run_in_process
+
+    data = tmp_path / "data"
+    tc = build_flat_corpus(tmp_path / "src" / "tc", n_games=2, providers=("gradientsports",), n_frames=4)
+    for i, p in enumerate(sorted((tc / "_actions").glob("*.parquet"))):  # real zone counts, distinct per match
+        _actions(i).assign(game_id=int(p.stem.split("__")[1])).to_parquet(p)
+    _events_corpus_from(stage_homes(tc), data / "ev")
+    seen: dict = {}
+
+    def use(_key, ctx):
+        seen["xt"] = xc.xt_from_stage(ctx)
+        return seen["xt"].to_dict()
+
+    pipeline = Pipeline(
+        name="xt_stage_probe",
+        module="tests.scripts.test_xt_corpus",
+        params=(Param("probe_dataset", str, required=True), Param("providers", str, "gradientsports"),
+                Param("max_per_provider", int, None)),
+        stages=(
+            xc.xt_count_stage(),
+            Stage(name="use", units=lambda ctx: ["only"], work=use, needs=("xt_counts",),
+                  reduce=lambda r, ctx: r["only"]),
+        ),
+    )  # fmt: skip
+    ctx = run_in_process(pipeline, ["--probe-dataset", "ev"], store=tmp_path / "store", data_root=data)
+    out = ctx.upstream("xt_counts")
+    assert out["fit_keys"] == ["gradientsports__100", "gradientsports__101"]
+    pooled = ExpectedThreat(l=_L, w=_W)
+    pooled.fit(pd.concat([_actions(0), _actions(1)], ignore_index=True))
+    np.testing.assert_array_equal(seen["xt"].xT, pooled.xT)
+    total = xc.counts_from_frames([xc.counts_to_frame(ExpectedThreat(l=_L, w=_W).zone_counts(_actions(i)))
+                                   for i in (0, 1)], l=_L, w=_W)  # fmt: skip
+    assert out["counts_digest"] == xc._counts_digest(total)
+    json.dumps(out)  # the stage output is JSON (pickle-free)
+    ctx = types.SimpleNamespace(data_root=data, params={"probe_dataset": "ev", "providers": "gradientsports",
+                                                        "max_per_provider": None})  # fmt: skip
+    refs = xc.xt_count_stage().refs(cast(Any, ctx))  # a stand-in for the RunContext: the refs read these two fields
+    assert all(r.files[0].startswith("shards/") and r.files[0].endswith(f"/{r.stem}.parquet") for r in refs)
+    assert xc.xt_count_stage().dataset_param == "probe_dataset"
+
+
+def test_the_count_stage_refuses_a_fit_over_no_match():
+    reduce = xc.xt_count_stage().reduce
+    assert reduce is not None
+    with pytest.raises(ValueError, match="no matches loaded"):
+        reduce({}, cast(Any, None))  # the reduce reads no context

@@ -6,8 +6,10 @@ the action instant ~= the action start coordinate. The ball is identity-free (no
 player-id bridge) and is the most on-target Gate-C probe (the historical bug was
 builder-y vs event-y at the action location).
 
-Committed fixtures are a real Databricks slice (post-join ``skillcorner_tracking`` +
-``spadl_actions`` for one match; see meta.json ``source``). Metrica is NOT event-anchored
+Committed fixtures are a real slice of SkillCorner open-data match 2011166, rebuilt from the pining cache by
+``scripts/build_skillcorner_bronze_fixture.py`` (refit 4.144.0: the loader's own bronze builder, with the ball's
+``ball_is_detected``, and its events converter; see meta.json ``source``). They were first a lakehouse (Databricks)
+slice, no longer an approved source. Metrica is NOT event-anchored
 here --- its builder y is canonical-correct (validated dx=dy=0 vs the kloppy gateway in
 test_builder_kloppy_parity_e2e), but the lakehouse metrica ``spadl_actions`` event-y did
 not co-locate with the canonical tracking ball in a pilot (a lakehouse events data issue,
@@ -29,7 +31,7 @@ _CENTRE_BAND_M = 5.0  # exclude |y-34|<5: the |68-2y| error vanishes at centre
 
 pytestmark = pytest.mark.skipif(
     not (_FIX / "meta.json").exists(),
-    reason="TF-23 event-anchored fixtures not captured yet (DGX/Databricks step; see plan Task 6 Step 1)",
+    reason="event-anchored fixtures not built: run scripts/build_skillcorner_bronze_fixture.py (DGX, pining cache)",
 )
 
 
@@ -62,7 +64,7 @@ def _y_identity_residuals(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.Dat
 
 
 def test_skillcorner_event_anchored_y_identity_both_teams():
-    """SkillCorner is the event-anchored Gate-C provider (real committed Databricks slice;
+    """SkillCorner is the event-anchored Gate-C provider (a real committed slice built from the pining cache;
     actions + tracking share the native SkillCorner identity). Metrica is covered by the
     kloppy-oracle parity instead (test_builder_kloppy_parity_e2e) --- its builder y is
     canonical-correct (dx=dy=0 vs the gateway on open-data game 1), but the lakehouse

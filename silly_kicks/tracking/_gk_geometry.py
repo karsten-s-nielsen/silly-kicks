@@ -389,6 +389,14 @@ def resolve_restart_geometry(
     is_corner = np.isin(tid, _CORNER_TYPES)
     is_throw = tid == _THROW_IN
     eligible = np.ones(n, dtype=bool) if impute_types is None else np.isin(tid, tuple(impute_types))
+    # ADR-135 (action-time repair spec section 4.7): a derived restart row with an unmeasured time
+    # ("placeholder" / "order_only") or a measured kick ("kick") has a start that the time step or the converter
+    # already set; the origin tiers do not touch it (its linked frame is a reception frame, not the spot), and it
+    # takes its own source below.
+    src_col = actions["time_source"].astype(object).to_numpy() if "time_source" in actions.columns else None
+    unmeasured = np.isin(src_col, ("placeholder", "order_only")) if src_col is not None else np.zeros(n, dtype=bool)
+    kicked = (src_col == "kick") if src_col is not None else np.zeros(n, dtype=bool)
+    own_start = unmeasured | kicked
 
     # ---------- origin ----------
     ox, oy = sx.copy(), sy.copy()
@@ -409,14 +417,14 @@ def resolve_restart_geometry(
     # OrientationUnresolvedWarnings for a single call.
     _flip = _resolve_flip(actions, frames, None) if frames is not None else None
 
-    origin_eligible = eligible
-    if distrust_native_origin and is_gk.any():
+    origin_eligible = eligible & ~own_start
+    if distrust_native_origin and (is_gk & ~own_start).any():
         gk_det = (
             _tracking_gk_xy_detected(actions, frames, links, clamp_goal_area=True, flip=_flip)
             if frames is not None
             else np.full((n, 2), np.nan)
         )
-        for i in np.where(is_gk)[0]:
+        for i in np.where(is_gk & ~own_start)[0]:
             if np.isfinite(gk_det[i, 0]):
                 ox[i], oy[i] = gk_det[i]
                 osrc[i], oconf[i] = "tracking_gk", _CONF_TRACKING_GK
@@ -424,7 +432,7 @@ def resolve_restart_geometry(
                 ox[i], oy[i] = _RULE_POINT
                 osrc[i], oconf[i] = "restart_prior", _PRIOR_CONF[_GOALKICK]
         # lock goal-kicks out of the native-first ORIGIN cascade (destination still uses ``eligible``).
-        origin_eligible = eligible & ~is_gk
+        origin_eligible = eligible & ~is_gk & ~own_start
 
     need = (osrc == "unresolved") & origin_eligible
     # tier 2a: goalkick in-area tracking-GK (goalkick ONLY; no tracking_ball for goalkick)
@@ -463,6 +471,19 @@ def resolve_restart_geometry(
         else:
             continue  # open-play / freekick_short -> no rule-point
         osrc[i], oconf[i] = "restart_prior", _PRIOR_CONF[t]
+
+    # A derived restart row (ADR-135, section 4.7): a rule point never reads as native, a measured rest point never
+    # as a prior. A free kick (its start is the previous possession's end, not a spot) and a NaN start (it follows
+    # an "after"-only restart) are unresolved; a corner, goal kick, throw-in or penalty keeps its own start as a prior.
+    for i in np.where(own_start)[0]:
+        t = int(tid[i])
+        finite = bool(np.isfinite(sx[i]) and np.isfinite(sy[i]))
+        if kicked[i] and finite:
+            ox[i], oy[i], osrc[i], oconf[i] = sx[i], sy[i], "tracking_ball", _CONF_TRACKING_BALL
+        elif unmeasured[i] and finite and t in _PRIOR_CONF:
+            ox[i], oy[i], osrc[i], oconf[i] = sx[i], sy[i], "restart_prior", _PRIOR_CONF[t]
+        else:
+            ox[i], oy[i], osrc[i], oconf[i] = np.nan, np.nan, "unresolved", 0.0
 
     out["enriched_start_x"], out["enriched_start_y"] = ox, oy
     out["start_coord_source"], out["start_coord_confidence"] = osrc, oconf

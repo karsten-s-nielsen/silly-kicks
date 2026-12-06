@@ -60,3 +60,5 @@ python -m scripts.train_receiver_model --feature-set public --provider statsbomb
 ## Provenance (4.140.0)
 
 <!-- generated:provenance -->**Provenance (silly-kicks 4.140.0).** `run_commit=a1a3b52` · `corpus_visibility: restricted` · 30 matches<!-- /generated:provenance -->
+
+<!-- generated:data_credit -->**Data source: StatsBomb.** Fit on StatsBomb Open Data (https://github.com/statsbomb/open-data), used under the StatsBomb Public Data User Agreement (non-commercial). ![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)<!-- /generated:data_credit -->

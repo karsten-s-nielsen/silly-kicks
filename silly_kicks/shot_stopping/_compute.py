@@ -62,7 +62,7 @@ def compute_shot_stopping(
     """
     if psxg_column not in actions.columns:
         raise KeyError(
-            f"psxg_column {psxg_column!r} is not in actions -- silly-kicks ships no xG/PSxG model. "
+            f"psxg_column {psxg_column!r} is not in actions -- silly-kicks ships no PSxG model. "
             "Inject a Post-Shot xG column (port pattern; cf. xg_column in vaep/labels.py, ADR-085)."
         )
     for col in (defending_gk_column, defending_team_column):

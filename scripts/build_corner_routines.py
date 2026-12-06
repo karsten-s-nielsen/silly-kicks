@@ -5,28 +5,38 @@ contact+1s, t_kick+2s)) positions from tracking frames (TF-79 for first contact)
 GMMs over the pooled snapshots, encodes each corner's run vector, then fits the CornerRoutineModel NMF
 basis. Writes the two params-only npz artifacts + a metrics.json fit summary.
 
-Clean-tree guard runs FIRST (ADR-037); the input contract declares the symbols the fit depends on
-(ADR-056). Aggregate-only outputs under the reversibility policy -- no reversible ids committed. The
-real corpus run is opt-in / e2e (run on the DGX or media-PC); tests/scripts cover the pure kernels.
+An ADR-128 pipeline (refit 4.144.0): it reads ONE staged dataset, the corner dataset that
+`scripts/stage_corners.py` builds on the DGX (``--dataset``), never the raw pining cache, so it runs on HF. Stages:
+``snapshots`` (one unit per staged match) and ``fit`` (the two models + ``metrics.json``). The input contract declares
+the symbols the fit depends on (ADR-056). Aggregate-only outputs under the reversibility policy -- no reversible ids
+committed.
+
+    python -m scripts.build_corner_routines --dataset corners --data-root <root> --store <store> --run-all --out <dir>
 """
 
 from __future__ import annotations
 
-import argparse
 import json
+import tempfile
+import types
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
+
+_PARAMS = (Param("dataset", str, required=True, help="the staged corner dataset (scripts/hf_jobs/datasets.toml)"),)
+
 _SHARD_SCHEMA_VERSION = "corner-snapshots-1"
 _EMITTED_SHARD_COLUMNS = ("game_id", "corner_id", "player_id", "init_x", "init_y", "target_x", "target_y")
 
 
-def _snapshot_rows(item) -> pd.DataFrame:
-    """Per-(corner, attacking player) reflected initial + target positions for one match."""
+def _snapshot_rows(item, *, contacts: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Per-(corner, attacking player) reflected initial + target positions for one match. ``contacts`` takes the
+    match's `detect_ball_contacts` output when the caller already has it (one contact pass per match)."""
     from silly_kicks.corners import add_corner_windows, identify_corners
-    from silly_kicks.corners._encode import _nearest_frame_xy, _reflect_y
+    from silly_kicks.corners._encode import FrameSnapshots, _nearest_frame_xy, _reflect_y
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     actions, frames = item.actions, item.frames
@@ -36,17 +46,21 @@ def _snapshot_rows(item) -> pd.DataFrame:
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
-    contacts = detect_ball_contacts(frames)
+    if contacts is None:
+        contacts = detect_ball_contacts(frames)
     windowed = add_corner_windows(corners, frames, contacts)
 
     rows: list[dict] = []
+    snapshots = FrameSnapshots(frames)  # one index per match, not a frame scan per lookup
     # SB360 (statsbomb) is freeze-frame only: its initial snapshot is the KICK freeze frame (t_kick),
     # not the -2s continuous snapshot (spec section 7; the -2s-vs-kick divergence is measured in section 12.7).
     for _, c in windowed.iterrows():
+        if pd.isna(c["corner_side"]):
+            continue  # no measured side (ADR-135, spec 5.2): no snapshot row; a missing kick time has no frame below
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
         init_t = float(c["t_kick"]) if item.provider == "statsbomb" else float(c["t_init"])
-        init = _nearest_frame_xy(frames, period, init_t, team)
-        target = _nearest_frame_xy(frames, period, float(c["t_target"]), team)
+        init = _nearest_frame_xy(frames, period, init_t, team, snapshots=snapshots)
+        target = _nearest_frame_xy(frames, period, float(c["t_target"]), team, snapshots=snapshots)
         if init is None or target is None:
             continue
         init, target = _reflect_y(init, side), _reflect_y(target, side)
@@ -69,13 +83,6 @@ def _snapshot_rows(item) -> pd.DataFrame:
             f"(currently {_SHARD_SCHEMA_VERSION!r}). emitted={tuple(rows[0])}"
         )
     return pd.DataFrame(rows) if rows else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
-
-
-def _combine_shards(res) -> pd.DataFrame:
-    from scripts._driver import read_shards
-
-    parts = [f for f in read_shards(res) if not f.empty]
-    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
 
 
 def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str | None = None) -> dict:
@@ -118,66 +125,93 @@ def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str |
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--token", default=None)
-    ap.add_argument("--cache-dir", default=None)
-    # Multi-provider pooled fit (spec D4): continuous tracking (skillcorner + idsse, the DFL/Sportec
-    # optical source served under the "idsse" pining key) + SB360 freeze (statsbomb). "sportec" is NOT
-    # a separate pining provider -- it is the same data as "idsse" and 404s the listing; Metrica is
-    # excluded (3 ancient demo games). The library still accepts any provider passed explicitly.
-    ap.add_argument("--providers", nargs="*", default=["skillcorner", "idsse", "statsbomb"])
-    ap.add_argument("--match-ids-json", default=None, help='per-provider pins: JSON {"<provider>": ["<id>", ...]}')
-    ap.add_argument("--max-matches", type=int, default=None)
-    ap.add_argument("--allow-dirty", action="store_true")
-    args = ap.parse_args()
+# ---------------------------------------------------------------------------------------------- pipeline
+def _refs(ctx):
+    from scripts._driver_sources import staged_flat_refs
 
-    from scripts._driver import for_each
+    return staged_flat_refs(ctx.data_root, ctx.params["dataset"])  # files: (frames, actions)
+
+
+def _load(ref, ctx):
+    from scripts._driver_sources import dataset_dir, read_dataset_parquet
+
+    root = dataset_dir(ctx.data_root, ctx.params["dataset"])
+    return types.SimpleNamespace(
+        provider=ref.provider,
+        frames=read_dataset_parquet(root / ref.files[0]),
+        actions=read_dataset_parquet(root / ref.files[1]),
+    )
+
+
+def _snapshots_work(item, ctx) -> pd.DataFrame:
+    return _snapshot_rows(item)
+
+
+def _concat(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce (ADR-128)
+    if not parts:
+        return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
+    return combine_frames(parts, ids=("game_id", "player_id"))
+
+
+def _fit_work(key, ctx) -> FileSet:
     from scripts._input_contract import declare_inputs
-    from scripts._loader_pining import pining_source
-    from scripts._provenance import git_provenance, require_clean_tree
 
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    dest = Path(args.out)
-
-    refs, load = pining_source(
-        providers=args.providers,
-        match_ids=match_ids,
-        max_per_provider=args.max_matches,
-        cache_dir=args.cache_dir,
-        token=args.token,
-        with_velocity=False,  # corners read x/y only; skip the ~32s/match velocity derivation
-    )
-    res = for_each(
-        refs,
-        key=lambda r: r.key,
-        load=load,
-        work=_snapshot_rows,
-        shard_root=dest / "shards",
-        token_inputs={"metric": "corner_snapshots", "schema": _SHARD_SCHEMA_VERSION},
-        label="match",
-    )
-    snapshots = _combine_shards(res)
-    summary = fit_models(snapshots, dest, training_commit=prov["commit"]) if not snapshots.empty else {"n_corners": 0}
-
-    contract = declare_inputs(
-        driver="build_corner_routines",
-        emitted_shard_columns=list(_EMITTED_SHARD_COLUMNS),
-        schema_version=_SHARD_SCHEMA_VERSION,
-        models=["RunZoneModel", "CornerRoutineModel"],
-    )
+    snapshots = ctx.upstream("snapshots")
+    files: dict[str, bytes] = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        summary = (
+            fit_models(snapshots, root, training_commit=ctx.prov["commit"]) if len(snapshots) else {"n_corners": 0}
+        )
+        for path in sorted(p for p in root.rglob("*") if p.is_file()):
+            files[path.relative_to(root).as_posix()] = path.read_bytes()
+    stage = ctx.summary("snapshots")
     report = {
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "input_contract": contract,
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "input_contract": declare_inputs(
+            driver="build_corner_routines",
+            emitted_shard_columns=list(_EMITTED_SHARD_COLUMNS),
+            schema_version=_SHARD_SCHEMA_VERSION,
+            models=["RunZoneModel", "CornerRoutineModel"],
+        ),
         "verdicts": summary,
+        # ADR-128: the corpus-scoped counters of the per-match stage and its generation.
+        "generation": ctx.tokens["snapshots"],
+        "n_attempted": stage["n_units"],
+        "n_failed": stage["n_failed"],
+        "n_excluded": stage["n_excluded"],
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(json.dumps(summary, indent=2))
+    files["metrics.json"] = json.dumps(report, indent=2).encode("utf-8")
+    return FileSet(files)
+
+
+PIPELINE = Pipeline(
+    name="build_corner_routines",
+    module="scripts.build_corner_routines",
+    params=_PARAMS,
+    stages=(
+        ItemStage(
+            name="snapshots",
+            refs=_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_snapshots_work,
+            reduce=_concat,
+            uses_dataset=True,
+        ),
+        Stage(
+            name="fit",
+            units=lambda ctx: ["only"],
+            work=_fit_work,
+            needs=("snapshots",),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="fit",
+)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(PIPELINE))

@@ -1,25 +1,24 @@
 """SkillCorner SPADL converter e2e tests.
 
-Requires the 10 A-League matches downloaded from pining-for-the-data API
-at C:\\Users\\Karsten\\AppData\\Local\\Temp\\skillcorner_sample\\
+The 20 public A-League sample matches: the staged raw files in the data-test job (owner rulings 72, 79), else the
+local sample folder (``SKILLCORNER_SAMPLE_DIR``, downloaded from the pining-for-the-data API).
 """
 
 import json
 
-import pandas as pd
 import pytest
 
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.schema import SKILLCORNER_SPADL_COLUMNS
 from silly_kicks.spadl.skillcorner import convert_to_actions
 from tests._skillcorner_sample import MATCH_IDS as _MATCH_IDS
-from tests._skillcorner_sample import SAMPLE_DIR as _SAMPLE_DIR
-from tests._skillcorner_sample import available_matches
-from tests._skillcorner_sample import find_artifact as _find_artifact
+from tests._skillcorner_sample import sample_matches, sample_paths
+
+_ROLES = ("events", "metadata")
 
 
 def _has_data():
-    return bool(available_matches(("_dynamic_events.csv", "_match.json")))
+    return bool(sample_matches(_ROLES))
 
 
 pytestmark = pytest.mark.e2e
@@ -27,18 +26,18 @@ pytestmark = pytest.mark.e2e
 
 @pytest.fixture(params=_MATCH_IDS)
 def match_data(request):
-    match_dir = _SAMPLE_DIR / request.param
-    events_path = _find_artifact(match_dir, "dynamic_events.csv")
-    meta_path = _find_artifact(match_dir, "match.json")
-    if events_path is None or meta_path is None:
-        pytest.skip(f"Match {request.param} not available at {match_dir}")
-    events = pd.read_csv(events_path, low_memory=False)
-    with open(meta_path, encoding="utf-8") as f:
+    from scripts._raw_build import _read_skillcorner_events
+
+    paths = sample_paths(request.param, _ROLES)
+    if paths is None:
+        pytest.skip(f"Match {request.param} not available (staged raw files or the local sample)")
+    events = _read_skillcorner_events(paths)  # the dynamic-events CSV, or the newer schema's parquet
+    with open(paths["metadata"], encoding="utf-8") as f:
         meta = json.load(f)
     return events, meta, request.param
 
 
-@pytest.mark.skipif(not _has_data(), reason="SkillCorner sample data not available")
+@pytest.mark.skipif(not _has_data(), reason="SkillCorner sample not available (no staged raw files, no local sample)")
 class TestSkillcornerE2E:
     def test_no_crash(self, match_data):
         events, meta, _mid = match_data

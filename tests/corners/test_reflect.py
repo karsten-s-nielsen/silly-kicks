@@ -54,3 +54,12 @@ def test_kinds_map_declares_only_known_kinds():
         "vector_y",
         "invariant",
     }
+
+
+def test_a_corner_without_a_side_is_not_reflected():
+    df = pd.DataFrame(
+        {"corner_side": pd.Series([None, "right"], dtype="category"), "kick_x": [104.0, 104.0], "kick_y": [8.0, 8.0]}
+    )
+    out = reflect_corners_to_canonical_side(df)
+    assert out.loc[0, "kick_y"] == 8.0
+    assert out.loc[1, "kick_y"] == 60.0

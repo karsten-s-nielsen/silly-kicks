@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "--base",
+    "{data}/g1_old/base",
+    "--tree",
+    "{data}/g1_old/tree"
+  ],
+  "entry_point": "scripts._tf23b_g1_compare",
+  "entry_point_sha256": "1b1d318e3b7d1b865e69aa4f3567dbf64f93745bec28dd270cc7fcb280ac301a",
+  "files": {
+    "compare.out": "815ffba87a2b9fc53f99fef6346c2ad13ed8840e037537a02918abbee9138408"
+  },
+  "fixture": "_tf23b_g1_compare",
+  "golden_names": {},
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

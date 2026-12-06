@@ -20,6 +20,7 @@ import pandas as pd
 from silly_kicks.id_compat import canonical_id_series, ids_differ
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl.schema import is_order_only
 
 #: Possession-start action types that mark a NON-open-play (set-piece) possession.
 _SET_PIECE_TYPE_IDS = frozenset(
@@ -71,14 +72,21 @@ def _owner_team_by_possession(actions_ctx: pd.DataFrame) -> pd.Series:
 
 
 def build_spells(actions_ctx: pd.DataFrame) -> pd.DataFrame:
-    """One row per ``(game_id, possession_id)`` with the derived spell fields (see module docstring)."""
+    """One row per ``(game_id, possession_id)`` with the derived spell fields (see module docstring).
+
+    ``start_time`` and ``end_time`` skip the spell's ``"order_only"`` rows (ADR-135, spec r15 section 4.13); a spell of
+    such rows only has them and ``duration_s`` NaN and is no recovery, so it anchors no window. Its place in the spell
+    order is its rows' order, which an ``"order_only"`` time keeps, so the spell after it still follows it.
+    """
+    timed = actions_ctx.assign(_t=actions_ctx["time_seconds"].where(~is_order_only(actions_ctx)))
     agg = (
-        actions_ctx.groupby(["game_id", "possession_id"], sort=True)
+        timed.groupby(["game_id", "possession_id"], sort=True)
         .agg(
             team_id=("team_in_possession", "first"),
             period_id=("period_id", "first"),
-            start_time=("time_seconds", "min"),
-            end_time=("time_seconds", "max"),
+            start_time=("_t", "min"),
+            end_time=("_t", "max"),
+            _order_time=("time_seconds", "min"),
             n_actions=("time_seconds", "size"),
             first_type=("type_id", "first"),
             start_x_ltr=("start_x", "first"),
@@ -89,13 +97,14 @@ def build_spells(actions_ctx: pd.DataFrame) -> pd.DataFrame:
     agg["duration_s"] = agg["end_time"] - agg["start_time"]
     agg["is_open_play"] = ~agg["first_type"].isin(_SET_PIECE_TYPE_IDS)
 
-    spells = agg.sort_values(["game_id", "period_id", "start_time", "possession_id"]).reset_index(drop=True)
+    spells = agg.sort_values(["game_id", "period_id", "_order_time", "possession_id"]).reset_index(drop=True)
     spells["prev_team_id"] = spells.groupby(["game_id", "period_id"], sort=False)["team_id"].shift(1)
     # is_recovery: team differs from the previous possession's; the first possession of a period
     # has prev = NA -> ids_differ = NA -> fillna(False) (not a recovery). .to_numpy() dodges the
     # fresh-RangeIndex alignment trap of ids_differ.
     spells["is_recovery"] = ids_differ(spells["team_id"], spells["prev_team_id"]).fillna(False).to_numpy()
-    return spells.drop(columns=["first_type"])
+    spells["is_recovery"] &= spells["start_time"].notna().to_numpy()  # an all-"order_only" spell anchors no window
+    return spells.drop(columns=["first_type", "_order_time"])
 
 
 def possession_minutes(spells: pd.DataFrame) -> pd.DataFrame:

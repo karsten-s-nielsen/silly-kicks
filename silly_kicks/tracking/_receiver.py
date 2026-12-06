@@ -314,9 +314,12 @@ class ReceiverModel:
         self._std: np.ndarray | None = None
         self.shipped_variant: str | None = None
         self.params = ReceiverParams()
+        # The recipe (refit 4.144.0): the providers this fit read as fully observed. Fresh = the mask on;
+        # `fit` keeps the set it is given, `save` always writes it, `load` reads it (no record: main's set + warning).
+        self.detection_off: frozenset[str] = frozenset()
 
     # ---- fit ----
-    def fit(self, features: pd.DataFrame, labels) -> ReceiverModel:
+    def fit(self, features: pd.DataFrame, labels, *, detection_off: frozenset[str] = frozenset()) -> ReceiverModel:
         """Fit the per-candidate logistic on candidate features + binary intended-receiver labels.
 
         Examples
@@ -327,6 +330,9 @@ class ReceiverModel:
         """
         from sklearn.linear_model import LogisticRegression
 
+        from silly_kicks.tracking._provider_visibility import validate_detection_off
+
+        self.detection_off = validate_detection_off(detection_off, model="receiver")  # the recipe
         X = features[self.feature_names].to_numpy(float)
         y = np.asarray(labels, dtype=int)
         # Sanitize non-finite to NaN so nanmean/nanstd IGNORE them (symmetric with predict_candidates,
@@ -450,6 +456,7 @@ class ReceiverModel:
         return {
             "version": self.VERSION,
             "feature_set": self.feature_set,
+            "detection_off": sorted(self.detection_off),  # always written; never by a stamp
             "feature_names": self.feature_names,
             "coef": self._coef.tolist(),
             "intercept": self._intercept,
@@ -471,7 +478,10 @@ class ReceiverModel:
 
             model = ReceiverModel.from_dict(payload)
         """
+        from silly_kicks.tracking._provider_visibility import recorded_detection_off
+
         m = cls(feature_set=d.get("feature_set", "public"))
+        m.detection_off = recorded_detection_off(d, model="receiver", source="ReceiverModel")
         m.feature_names = list(d["feature_names"])
         m._coef = np.asarray(d["coef"], dtype=float)
         m._intercept = float(d["intercept"])

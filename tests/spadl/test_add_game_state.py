@@ -182,7 +182,7 @@ class TestAddGameState:
     def test_a_goal_on_a_row_with_no_period_is_no_goal_of_the_match(self):
         """Owner ruling 135: a row with a missing period is out of the match (`spadl._goals.in_match_mask`, the one
         rule of every shoot-out reader), so its goal moves no score. 4.149.0 counted it."""
-        for missing in (pd.NA, np.nan):
+        for dtype, missing in (("Int64", pd.NA), ("float64", np.nan), ("object", None)):
             actions = _make_actions(
                 [
                     ("A", "pass", "success", 1, 10.0),
@@ -190,10 +190,10 @@ class TestAddGameState:
                     ("B", "pass", "success", 1, 25.0),
                 ]
             )
-            actions["period_id"] = actions["period_id"].astype("Int64" if missing is pd.NA else "float64")
+            actions["period_id"] = actions["period_id"].astype(pd.api.types.pandas_dtype(dtype))
             actions.loc[1, "period_id"] = missing
             result = add_game_state(actions)
-            assert (result["game_state"] == "drawing").all(), missing
+            assert (result["game_state"] == "drawing").all(), dtype
 
     def test_importable_from_spadl(self):
         """add_game_state is importable from silly_kicks.spadl."""
@@ -262,14 +262,43 @@ def test_add_game_state_owngoal_on_bad_touch_counts_for_the_other_team():
     assert states[1:] == ["losing", "winning"]
 
 
-def test_add_game_state_shootout_kick_does_not_change_the_state():
+@pytest.mark.parametrize("kick_type", ["shot_penalty", "shot"])
+def test_add_game_state_shootout_kick_does_not_change_the_state(kick_type):
+    # period 5 is the shoot-out: its kicks decide no score of the match, whatever shot type the converter gives
     events = [
         ("A", "pass", "success", 4, 10.0),
         ("B", "pass", "success", 4, 20.0),
-        ("A", "shot_penalty", "success", 5, 1.0),
+        ("A", kick_type, "success", 5, 1.0),
         ("B", "pass", "success", 5, 2.0),
     ]
     assert _states(events) == ["drawing"] * 4
+
+
+@pytest.mark.parametrize(
+    ("team_ids", "expected"),
+    [
+        ([1, 2, "1", 2], ["winning", "losing", "winning", "losing"]),
+        ([1, "1", 2, 2], ["winning", "winning", "losing", "losing"]),
+        (["1", 1, 2, 2], ["winning", "winning", "losing", "losing"]),
+    ],
+)
+def test_add_game_state_a_team_id_that_differs_only_in_dtype_is_one_team(team_ids, expected):
+    # dtype-safe ids (ADR-019): 1 and "1" in an object team_id column name one team, in any row order
+    acts = _make_actions(
+        [("A", "shot", "success", 1, 10.0), ("B", "pass", "success", 1, 20.0), ("A", "pass", "success", 1, 30.0),
+         ("B", "pass", "success", 1, 40.0)]
+    )  # fmt: skip
+    acts["team_id"] = pd.Series(team_ids, dtype=object)
+    assert add_game_state(acts)["game_state"].tolist() == expected
+
+
+def test_add_game_state_a_missing_result_is_no_goal():
+    # a nullable result_id with a missing value on a row that is no goal: every row keeps the state of the score
+    acts = _make_actions(
+        [("A", "shot", "success", 1, 10.0), ("B", "pass", "success", 1, 20.0), ("A", "pass", "success", 1, 30.0)]
+    )
+    acts["result_id"] = pd.array([config.result_id["success"], pd.NA, config.result_id["success"]], dtype="Int64")
+    assert add_game_state(acts.drop(columns=["result_name"]))["game_state"].tolist() == ["winning", "losing", "winning"]
 
 
 def test_add_game_state_team_ids_of_mixed_dtype_give_one_side():

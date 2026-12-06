@@ -8,14 +8,13 @@ The real-data check the synthetic CI fixtures cannot give:
 
 from __future__ import annotations
 
-import os
-
 import pandas as pd
 import pytest
 
+from tests._staged_source import unavailable
+
 pytestmark = pytest.mark.e2e
 
-_TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
 
 _RELEASED_SOURCES = {
     "native",
@@ -28,12 +27,13 @@ _RELEASED_SOURCES = {
 }
 
 
-@pytest.mark.skipif(not _TOKEN, reason="needs PINING_FOR_THE_DATA_TOKEN (owner-tier GS)")
+# owner ruling 72: the staged tracking corpus in the data-test job, the pining loader elsewhere
+@pytest.mark.skipif(unavailable() is not None, reason=str(unavailable()))
 def test_restart_coordinate_enrichment_real_wc2022():
-    from scripts._loader_pining import load_matches
     from silly_kicks.spadl import add_restart_coordinates
     from silly_kicks.spadl import config as spadlconfig
     from silly_kicks.tracking import RestartCoordinateReport
+    from tests._staged_source import load_matches
 
     GK = spadlconfig.actiontype_id["goalkick"]
     matches = list(load_matches(providers=["gradientsports"], max_per_provider=2, tracking_limit=None))

@@ -115,3 +115,31 @@ The parquet `null_count` path was verified on a real native SkillCorner shard: `
 1,080,126 = the observed 4.3%), not float-NaN — so the metadata read is reliable. Should a future
 producer store `visibility` as float, the read fallback still decides correctly; re-check the metadata
 path then.
+
+## Amendment (4.144.0, PR-S209, refit spec 5.10): Gradient Sports is detection-aware
+
+Status stays **Accepted**. Finding G of the refit audit: the Gradient Sports (GS) feed carries a per-object
+detection flag (`visibility` and `confidence`), and the converter dropped it. GS was listed as fully observed, so
+every detection seam read an extrapolated GS position as observed.
+
+- **The taxonomy.** `_DETECTION_AWARE_PROVIDERS = {"skillcorner", "gradientsports"}`;
+  `_FULLY_OBSERVED_PROVIDERS = {"sportec", "idsse", "metrica"}`.
+- **The GS converter input** (O19, O29). `visibility_native` and `confidence_native` are required columns. A null
+  `confidence_native` is accepted on a ball row only (the feed has no ball confidence), which gives the ball a NaN
+  `detection_confidence`. A null on a player row raises.
+- **The SkillCorner converter input** (O46). `ball_is_detected` is required; the ball `visibility` comes from it.
+- **The all-null rule per object kind** (O46). For a detection-aware provider, the rule runs once over the player
+  rows and once over the ball rows. A kind whose flag is entirely null raises with the provider's remedy (the
+  kloppy gateway's `visibility=None` is the usual cause). A kind with no rows is not an all-null case. A null flag
+  on single rows reads as undetected.
+- **xShot and xCross mask** (O40-O46). An undetected object of a detection-aware provider reads as absent
+  (`masking_provider`, `drop_undetected`), and the count columns `xshot_occurrence_n_masked_positions` and
+  `xcross_attempt_n_masked_positions` report how many positions were masked.
+- **The switch** (O21, O45). `MAIN_DETECTION_OFF` names, per model, the providers that `main` read as observed
+  (xShot and xCross: GS and SkillCorner; ghost-GK, ghost-outfield and receiver: GS). A trainer's `--detection-off`
+  reproduces `main` for an attribution control. Each bundle records its recipe (`detection_off`, ADR-050
+  amendment); a bundle with no record scores as `main` did, with `PredatesDetectionMaskWarning`. The shared seams
+  switch GS only (`_SEAM_SWITCHABLE`).
+
+The blast radius, with every reader and each research artifact's class, is
+`docs/research/finding-g/reader-sweep.md`.

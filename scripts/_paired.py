@@ -28,6 +28,15 @@ def is_paired(arm_names) -> bool:
     return all(a in names for a in PAIRED_ARMS)
 
 
+def refuse_ship_variant_without_two_arms(ship_variant, arm_names) -> None:
+    """``--ship-variant`` forces the shipped arm of a PAIRED run (action-time repair spec 4.8): it needs both arms."""
+    if ship_variant is not None and not is_paired(arm_names):
+        raise ValueError(
+            "--ship-variant requires the two-arm (run_paired) corpus (public + sc_extended; ADR-132) "
+            "so the variant masks and the TF-19 probe cohort exist."
+        )
+
+
 def refuse_retired_arms(arm_names) -> None:
     """Fail loud on a `full` arm (ADR-132 retired it; `compute_arms` never emits it). A hand-written legacy
     ``--arms-json`` must not train a third arm."""

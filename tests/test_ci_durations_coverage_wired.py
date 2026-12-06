@@ -7,7 +7,7 @@ zero recorded durations is silently mis-weighted and piles into one shard. That 
 ``tests/mcp`` (34) or ``tests/datasets`` -- every one fell back to the ~0.22 s mean, pytest-split
 underweighted coordination ~40x, and one shard ran ~40 min.
 
-This gate fails loud when any ``tests/`` subdirectory that contributes ``not e2e and not slow`` tests is
+This gate fails loud when any ``tests/`` subdirectory that contributes ``not e2e and not slow and not golden`` tests is
 entirely (or mostly) absent from ``.test_durations`` -- forcing a ``--store-durations`` regen (CI-measured
 per ADR-074) when a new block lands, so the split cannot silently drift again. Collection only (no run).
 """
@@ -33,7 +33,8 @@ _MIN_COVERAGE = 0.5
 
 
 def _collect_output() -> subprocess.CompletedProcess[str]:
-    """Collect the EXACT ``not e2e and not slow`` selection the sharded CI step shards (``--collect-only``).
+    """Collect the EXACT ``not e2e and not slow and not golden`` selection that the sharded CI step shards
+    (``--collect-only``).
 
     ``check`` is deliberately NOT used: a collection error (e.g. a new optional dep missing on one leg)
     exits non-zero, and ``check=True`` would surface it as an opaque ``CalledProcessError`` that reads
@@ -47,7 +48,7 @@ def _collect_output() -> subprocess.CompletedProcess[str]:
             "pytest",
             "tests/",
             "-m",
-            "not e2e and not slow",
+            "not e2e and not slow and not golden",
             "--collect-only",
             "-q",
             "-p",

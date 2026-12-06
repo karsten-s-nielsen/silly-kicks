@@ -147,6 +147,21 @@ def test_a_replica_run_key_is_listed():
     assert f"cycle1-{OLDER}-ghost_gk-owner-r1" in [r["run_key"] for r in _run(_world())["listing"][OLDER]]
 
 
+def test_a_superseded_commits_shared_store_is_listed_and_deleted_with_its_run_keys():
+    """The shared stages of a campaign commit live under ``<campaign>-<commit7>-shared``; a superseded commit's
+    shared store goes with its run keys (another campaign's, and a name that only starts with it, never)."""
+    b = _world()
+    b.add(f"cycle1-{OLD}-shared", 3)
+    b.add(f"cycle1-{OLDER}-shared-r1", 1)
+    b.add(f"cycle1b-{OLD}-shared", 2)
+    b.add(f"cycle1-{OLD}-shared_extra", 2)
+    listed = {r["run_key"] for rows in P.run_keys_by_commit(_campaign(), b).values() for r in rows}
+    assert {f"cycle1-{OLD}-shared", f"cycle1-{OLDER}-shared-r1"} <= listed
+    assert not {f"cycle1b-{OLD}-shared", f"cycle1-{OLD}-shared_extra"} & listed
+    _run(b, delete=True, approved=[OLD])
+    assert not any(path.startswith(f"cycle1-{OLD}-shared/") for path in b.files)
+
+
 def test_delete_without_an_approval_refuses():
     b = _world()
     with pytest.raises(P.PruneRefusedError, match="approval"):

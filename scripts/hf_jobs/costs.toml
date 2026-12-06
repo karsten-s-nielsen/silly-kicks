@@ -1,0 +1,6 @@
+# The cost record of the campaign stages (scripts/hf_jobs/costs.py; refit spec 5.4, 8). Commit 1 carries the format
+# only; the measurement run (refit spec 8 b) writes each stage's entry and sets `state = "measured"` in commit 2. A stage
+# without an entry is sized by the campaign's `units_per_job`.
+[meta]
+state = "format-only"
+fuse_below_s = 300

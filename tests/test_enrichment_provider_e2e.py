@@ -7,7 +7,7 @@ ones used during helper development.
 
 Production-shape fixtures used:
 - StatsBomb: tests/datasets/statsbomb/spadl-WorldCup-2018.h5 (1 match)
-- IDSSE (DFL Sportec via sportec converter): tests/datasets/idsse/sample_match.parquet
+- IDSSE (DFL Sportec via sportec converter): the idsse sample_match fixture, read through tests/_idsse_fixtures.py
 - Metrica (via metrica converter): tests/datasets/metrica/sample_match.parquet
 
 For atomic helpers we currently exercise the StatsBomb-derived atomic-SPADL
@@ -26,6 +26,7 @@ import pytest
 
 import silly_kicks.atomic.spadl.utils as atomic_utils
 import silly_kicks.spadl.utils as std_utils
+from tests._idsse_fixtures import idsse_fixture_native
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -64,10 +65,7 @@ def _load_idsse_via_sportec() -> pd.DataFrame:
     """IDSSE bronze events → sportec converter → SPADL."""
     from silly_kicks.spadl import sportec
 
-    parquet_path = _REPO_ROOT / "tests" / "datasets" / "idsse" / "sample_match.parquet"
-    if not parquet_path.exists():
-        pytest.skip(f"IDSSE fixture not found at {parquet_path}")
-    events = pd.read_parquet(parquet_path)
+    events = idsse_fixture_native("sample_match")  # the documented path
     # IDSSE bronze fixture's ``team`` column uses literal "home"/"away" labels
     # (not team_ids). Pass "home" so the converter mirrors only away-team rows
     # per the ABSOLUTE_FRAME_HOME_RIGHT contract. PR-S22 fixed the prior

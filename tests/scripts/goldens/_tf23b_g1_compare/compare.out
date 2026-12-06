@@ -1,0 +1,9 @@
+WARNING: file-set mismatch — only_base=['idsse_DFL-MAT-0001.parquet'] only_tree=['idsse_DFL-MAT-0002.parquet']
+=== G1 RESULT: 4 matches compared ===
+NO-OP (byte-identical, strict dtype): 2
+CHANGED (retrain scope): 2
+  - {'match': 'gradientsports_10502.parquet', 'shape_base': (18, 5), 'shape_tree': (18, 5), 'diff_periods': [3], 'max_abs_dx': 0.25, 'max_abs_dy': 0.125}
+  - {'match': 'gradientsports_10503.parquet', 'shape_base': (12, 5), 'shape_tree': (14, 5)}
+PERIOD-5 (PSO) matches: 1 -> ['gradientsports_10504.parquet']
+CHANGED_MATCH_IDS=gradientsports_10502.parquet,gradientsports_10503.parquet
+PERIOD5_MATCH_IDS=gradientsports_10504.parquet

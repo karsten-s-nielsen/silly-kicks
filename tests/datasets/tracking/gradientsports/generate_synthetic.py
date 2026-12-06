@@ -16,8 +16,10 @@ Real Gradient Sports data properties (validated against 10502.jsonl.bz2):
   - 11 players per team per frame (not 22)
   - jerseyNum is str type with real shirt numbers
   - No speed field in raw tracking JSONL
-  - confidence: LOW/MEDIUM/HIGH per player
-  - visibility: VISIBLE/ESTIMATED per player
+  - visibility_native: VISIBLE/ESTIMATED per player and ball object (the raw per-object flags the converter
+    requires since refit 4.144.0)
+  - confidence_native: LOW/MEDIUM/HIGH per player object (every ESTIMATED player is LOW); null on every ball
+    row, as the feed (no GS ball object carries a confidence: 0 of 8,037,275 in the 64-match census)
 """
 
 from __future__ import annotations
@@ -73,12 +75,18 @@ def _to_gradientsports_shape(ref: pd.DataFrame, *, game_id: int = 10501) -> pd.D
 
     out["jersey"] = out.apply(_map_jersey, axis=1)
 
-    # Add confidence and visibility (present in real Gradient Sports data).
+    # The raw per-object flags of real Gradient Sports records (refit 4.144.0): every player and ball
+    # object carries visibility_native (VISIBLE / ESTIMATED); every player object carries confidence_native (LOW /
+    # MEDIUM / HIGH; every ESTIMATED player is LOW), and no ball object does (the 64-match census). The player draws
+    # come first, in the order they always had.
     player_mask = ~out["is_ball"]
-    out["confidence"] = pd.NA
-    out["visibility"] = pd.NA
-    out.loc[player_mask, "confidence"] = rng.choice(_CONFIDENCE_VALUES, size=player_mask.sum())
-    out.loc[player_mask, "visibility"] = rng.choice(_VISIBILITY_VALUES, size=player_mask.sum(), p=[0.85, 0.15])
+    ball_mask = out["is_ball"]
+    out["confidence_native"] = pd.NA
+    out["visibility_native"] = pd.NA
+    out.loc[player_mask, "confidence_native"] = rng.choice(_CONFIDENCE_VALUES, size=player_mask.sum())
+    out.loc[player_mask, "visibility_native"] = rng.choice(_VISIBILITY_VALUES, size=player_mask.sum(), p=[0.85, 0.15])
+    out.loc[ball_mask, "visibility_native"] = rng.choice(_VISIBILITY_VALUES, size=ball_mask.sum(), p=[0.6, 0.4])
+    out.loc[player_mask & (out["visibility_native"] == "ESTIMATED"), "confidence_native"] = "LOW"
 
     return out
 

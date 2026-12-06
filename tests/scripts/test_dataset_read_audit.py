@@ -108,7 +108,9 @@ def _install(audit: _Audit, monkeypatch) -> None:
 def _toy_lock(data: pathlib.Path, names: set[str]) -> dict[str, dict]:
     """A lock record per toy dataset, measured from the toy tree like `datasets record` measures a staged
     one: the HF in-job path (units from the lock, no file read to enumerate)."""
-    from scripts._driver_sources import staged_flat_refs, staged_pergame_refs
+    import pyarrow.parquet as pq
+
+    from scripts._driver_sources import staged_flat_refs, staged_pergame_refs, staged_raw_refs
 
     lock = {}
     for name in names:
@@ -116,10 +118,27 @@ def _toy_lock(data: pathlib.Path, names: set[str]) -> dict[str, dict]:
         if not root.is_dir():
             continue  # not a staged dataset (open data arrives over HTTP)
         if (root / "shards").is_dir():
+            first = min((root / "shards").rglob("*.parquet"))
+            if "file" in pq.read_schema(first).names:  # a raw_files tree: each unit's shard is its file table
+                refs = staged_raw_refs(data, name)
+                lock[name] = {
+                    "kind": "raw_files",
+                    "generation": first.parent.name,
+                    "units": [
+                        {
+                            "stem": r.stem,
+                            "source_provider": r.source_provider,
+                            "files": [f.rsplit("/", 1)[1] for f in r.files],
+                        }
+                        for r in refs
+                    ],
+                }
+                continue
             refs = staged_flat_refs(data, name)
             lock[name] = {
                 "generation": refs[0].files[0].split("/")[1],
                 "units": [{"stem": r.stem, "source_provider": r.source_provider} for r in refs],
+                "visible_area": (root / "_visible_area").is_dir(),
             }
         else:
             refs = staged_pergame_refs(data, name)
@@ -148,28 +167,53 @@ def _run_dataset_stages(pipeline, ctx, audit: _Audit) -> dict[str | None, list[s
 
     last = max(i for i, st in enumerate(pipeline.stages) if st.uses_dataset)
     declared: dict[str | None, list[str]] = {}
+    campaign = _declared_campaign_files(audit.root)
     for st in pipeline.stages[: last + 1]:
         audit.stage = st.name
         keys = sorted_units(ctx, st)
         refs = st.ref_map(ctx) if isinstance(st, ItemStage) else {}
         pool = InnerPool(1) if st.inner_parallel else None
+        done = 0
         for k in keys:
-            if run_unit(ctx, st, k, worker="audit", pool=pool, ref=refs.get(k)) == "failed":
+            outcome = run_unit(ctx, st, k, worker="audit", pool=pool, ref=refs.get(k))
+            done += outcome == "done"
+            # A stage that TOLERATES failed units (`max_failures=None`: its report records each one, e.g. the G1
+            # dump's ERROR line) may have one in its toy: the unit's reads up to its failure were audited.
+            if outcome == "failed" and st.max_failures is not None:
                 raw = ctx.store.read_bytes(f"{ctx.generation(st.name)}/{k}.failed.json")
                 pytest.fail(f"{st.name}/{k} failed under the audit: {json.loads(raw or b'{}').get('error')}")
+        if keys and not done:  # anti-vacuity: the audit saw no unit read its files to the end
+            pytest.fail(f"{st.name}: no unit completed under the audit; its reads were not seen in full")
         reduce_stage(ctx, st.name)
+        declared[st.name] = list(campaign)
         if st.uses_dataset:
             name = ctx.params.get(st.dataset_param)
-            declared[st.name] = [f"{name}/{p}" if name else p for p in stage_files(ctx, st, keys)]
+            declared[st.name] += [f"{name}/{p}" if name else p for p in stage_files(ctx, st, keys)]
     audit.stage = None
     return declared
+
+
+def _declared_campaign_files(root: pathlib.Path) -> list[str]:
+    """The job's declared campaign inputs relative to the audit's root: a declared input class of their own
+    (`[[jobs.campaign_inputs]]`, each sha256-checked by `read_campaign_artifact`, which refuses any other file). One
+    outside the root is not seen by the audit."""
+    from scripts._driver_sources import declared_campaign_inputs
+
+    out = []
+    for d in declared_campaign_inputs():
+        try:
+            out.append((pathlib.Path(d["root"]) / d["run_key"] / d["path"]).resolve().relative_to(root).as_posix())
+        except ValueError:
+            continue
+    return out
 
 
 @pytest.mark.parametrize("name", _compliant())
 def test_every_dataset_read_is_gated_and_declared(name, tmp_path, monkeypatch):
     from scripts import _driver_sources
     from scripts._stages import LocalStore, build_parser, make_context
-    from scripts._toy_corpora import TOY_OPEN_DATA, TOY_PARAMS, toy_session
+    from scripts._toy_corpora import TOY_OPEN_DATA, TOY_PARAMS, TOY_REQUIRES_ENV, toy_session
+    from tests._statsbombpy_guard import preserved_open_data_paths
 
     mod = importlib.import_module(f"scripts.{name}")
     pipe = mod.PIPELINE
@@ -178,11 +222,14 @@ def test_every_dataset_read_is_gated_and_declared(name, tmp_path, monkeypatch):
         # is no dataset read to audit; every other compliant pipeline must declare its dataset stage.
         assert name in _LOCAL_ONLY, f"{name}: a compliant HF pipeline with no dataset stage"
         return
+    if pipe.module in TOY_REQUIRES_ENV and not os.environ.get(TOY_REQUIRES_ENV[pipe.module]):
+        pytest.skip(f"{TOY_REQUIRES_ENV[pipe.module]} is not set: the toy run needs that interpreter")
     if pipe.module in TOY_OPEN_DATA:
         # The refs unit reads the served open-data tree through statsbombpy, which only the `hfjobs` group
         # installs: these two cases run in `.venv-hfjobs` and skip in CI, like their parity tests.
         pytest.importorskip("statsbombpy")
-    with toy_session(pipe.module, tmp_path / "data") as (data, env):
+    # the open-data refs unit pins statsbombpy's URL dict in place; restore it when the case ends
+    with preserved_open_data_paths(), toy_session(pipe.module, tmp_path / "data") as (data, env):
         for k, v in env.items():
             monkeypatch.setenv(k, v)
         ns = build_parser(pipe).parse_args([*TOY_PARAMS[pipe.module], "--plan", "--store", str(tmp_path / "s")])
@@ -193,7 +240,7 @@ def test_every_dataset_read_is_gated_and_declared(name, tmp_path, monkeypatch):
         ctx = make_context(
             pipe,
             params,
-            {"commit": "t", "tree_state": "clean", "code_identity": "t"},
+            {"commit": "t", "dirty": False, "tree_state": "clean", "code_identity": "t"},
             store=LocalStore(tmp_path / "s"),
             data_root=data,
         )
@@ -223,7 +270,7 @@ def _fixture_ctx(tmp_path, data, stages):
     return pipe, make_context(
         pipe,
         {"dataset": "toyflat"},
-        {"commit": "t", "tree_state": "clean", "code_identity": "t"},
+        {"commit": "t", "dirty": False, "tree_state": "clean", "code_identity": "t"},
         store=LocalStore(tmp_path / "s"),
         data_root=data,
     )
@@ -274,6 +321,48 @@ def test_the_audit_flags_an_undeclared_read(tmp_path, monkeypatch):
     assert _findings(audit, declared) == ["meta: UNDECLARED read of toyflat/home_teams.json"]
 
 
+def test_a_declared_campaign_input_is_a_declared_read_and_nothing_else_is(tmp_path, monkeypatch):
+    """A job's declared campaign inputs (`[[jobs.campaign_inputs]]`, each sha256-checked by
+    `read_campaign_artifact`) are a declared input class of their own: reading one is not a finding, while any other
+    file of the same run folder still is."""
+    import hashlib
+
+    from scripts._driver_sources import CAMPAIGN_INPUTS_ENV, declared_run_files, read_dataset_json
+    from scripts._stages import Stage
+
+    data = _toy_flat(tmp_path)
+    run = data / "_campaign" / "toyrun" / "study" / "g1" / "_output.files"
+    run.mkdir(parents=True)
+    (run / "best.json").write_text('{"a": 1}', encoding="utf-8")
+    (run / "other.json").write_text('{"b": 2}', encoding="utf-8")
+    sha = hashlib.sha256((run / "best.json").read_bytes()).hexdigest()
+    decl = [
+        {
+            "root": str(data / "_campaign"),
+            "run_key": "toyrun",
+            "path": "study/g1/_output.files/best.json",
+            "sha256": sha,
+        }
+    ]
+    monkeypatch.setenv(CAMPAIGN_INPUTS_ENV, json.dumps(decl))
+    st = Stage(
+        name="s1",
+        units=lambda ctx: ["only"],
+        work=lambda k, ctx: [
+            json.loads(declared_run_files(("best.json",), producer="toy")["best.json"].read_text(encoding="utf-8")),
+            read_dataset_json(run / "other.json"),  # gated, but neither a dataset file nor a declared campaign input
+        ],
+        uses_dataset=True,
+        dataset_files=lambda ctx: (),
+    )
+    pipe, ctx = _fixture_ctx(tmp_path, data, (st,))
+    audit = _Audit(data)
+    _install(audit, monkeypatch)
+    declared = _run_dataset_stages(pipe, ctx, audit)
+    monkeypatch.undo()
+    assert _findings(audit, declared) == ["s1: UNDECLARED read of _campaign/toyrun/study/g1/_output.files/other.json"]
+
+
 def test_ghost_gk_validate_declares_every_detection_aware_shard_it_reads(monkeypatch):
     """`validate_corpus_visibility` reads the footer of EVERY detection-aware shard, not one: a download
     job must fetch them all (the toy corpus may hold one provider, so this pins the rule directly)."""
@@ -311,9 +400,19 @@ def test_ghost_gk_validate_declares_every_detection_aware_shard_it_reads(monkeyp
         ),
     ]
     monkeypatch.setattr(gk, "_refs", lambda ctx: refs)
-    assert gk._validate_files(None) == [
+    from types import SimpleNamespace
+
+    ctx = SimpleNamespace(params={"detection_off": ""})
+    assert gk._validate_files(ctx) == [
         "home_teams.json",
-        "shards/g/gradientsports__1.parquet",  # the schema probe (refs[0])
+        "shards/g/gradientsports__1.parquet",  # the schema probe (refs[0]); detection-aware since 4.144.0 too
         "shards/g/skillcorner__2.parquet",
         "shards/g/skillcorner__4.parquet",
     ]
+    # the control fit (Gradient Sports read as fully observed) checks only SkillCorner's flags; refs[0] stays the
+    # schema probe
+    off = SimpleNamespace(params={"detection_off": "gradientsports"})
+    assert gk._validate_files(off) == gk._validate_files(ctx)  # the probe is the GS shard here, so the set is equal
+    monkeypatch.setattr(gk, "_refs", lambda ctx: [refs[1], refs[0], *refs[2:]])
+    assert "shards/g/gradientsports__1.parquet" in gk._validate_files(ctx)
+    assert "shards/g/gradientsports__1.parquet" not in gk._validate_files(off)

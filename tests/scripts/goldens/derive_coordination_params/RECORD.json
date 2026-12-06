@@ -1,0 +1,62 @@
+{
+  "argv": [
+    "--pass",
+    "a",
+    "--out",
+    "{out}",
+    "--providers",
+    "skillcorner,gradientsports,idsse",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.derive_coordination_params",
+  "entry_point_sha256": "159fa4f0dc59427248aaeff69e85dd2eb465726f149f4e94a3da865c9d00812b",
+  "files": {
+    "_provider_params_generated.py": "f30d5657ea5bdc82a66524ccc9e77e0c7fa439543af4613a239367ddd894198f",
+    "derivation.json": "c6131800019a2cc80e7a096b36e72f626987450152b10e4182024d4b54a34855"
+  },
+  "fixture": "derive_coordination_params",
+  "golden_names": {},
+  "made_from_tree": "a2b3c5d557d7d2cbe16c75f48d46b3b550e8ade3",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "main_note": "the main of made_from_tree with one constant changed, OCCLUSION_PROVIDERS = ('idsse',): the occlusion legs read only the fully observed providers (owner ruling 54; this refit made Gradient Sports detection-aware, so its occlusion rows no longer measure a fully observed match). And with the team_id and player_id of its pass shares made storable before the write, by the refit's own rule (_stages.storable_id_column): main's write refuses integer ids beside string ids, the mix the coordination toy holds since owner ruling 40 (owner ruling 63)",
+  "passes": [
+    [
+      "--pass",
+      "b",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "occlusion-cal",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "occlusion",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ],
+    [
+      "--pass",
+      "reduce",
+      "--out",
+      "{out}",
+      "--providers",
+      "skillcorner,gradientsports,idsse",
+      "--allow-dirty"
+    ]
+  ],
+  "pipeline_names": {}
+}

@@ -16,7 +16,6 @@ self-skips when the pining corpus is unreachable (no owner token / network / emp
 from __future__ import annotations
 
 import inspect
-import os
 
 import pytest
 
@@ -41,13 +40,15 @@ def _load_licensed_matches(max_matches):
     Self-skips (via ``pytest.skip``) when the owner pining corpus is unreachable for ANY reason -- no
     token, no network, or an empty manifest -- because this is an owner-run backstop, never a CI gate.
     """
-    # Fast, network-free skip: the licensed SB360 corpus is owner-only, and the loader falls back to a
-    # PUBLIC token that would hit the network and yield nothing for the licensed statsbomb corpus. Skip
-    # up front when the owner token env var is absent so a non-owner run never blocks on the network.
-    if not os.environ.get("PINING_FOR_THE_DATA_TOKEN"):
-        pytest.skip("PINING_FOR_THE_DATA_TOKEN not set -- licensed SB360 corpus is owner-run only")
+    # Fast, network-free skip: the licensed SB360 corpus is the staged SB360 corpus in the data-test job, else the
+    # owner-only pining corpus (whose loader falls back to a PUBLIC token that would hit the network and yield
+    # nothing); skip up front when neither is reachable, so a non-owner run never blocks on the network.
+    from tests._staged_source import unavailable
+
+    if unavailable() is not None:
+        pytest.skip(str(unavailable()))
     try:
-        from scripts._loader_pining import load_statsbomb_matches
+        from tests._staged_source import load_statsbomb_matches  # owner ruling 72
 
         loaded = list(load_statsbomb_matches(max_matches=max_matches))
     except Exception as exc:  # no token / network / manifest -- owner-run only

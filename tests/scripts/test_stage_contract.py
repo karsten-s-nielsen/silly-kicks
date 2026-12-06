@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import cast
 
 import pandas as pd
 import pytest
@@ -296,6 +297,17 @@ def test_a_unit_killed_for_memory_keeps_its_attempt_count(tmp_path):
     assert led["attempt"] == 3 and s.plan(ctx)["stages"][0]["memory_units"] == []
 
 
+def test_a_packed_unit_ledger_names_its_shared_process_scope(tmp_path, monkeypatch):
+    """Units packed on threads of one worker share its process, so a packed unit's CPU time and peak RSS are
+    the process's (shared), and it never resets the peak-RSS mark that another unit's measure reads."""
+    st = s.Stage(name="a", units=lambda c: [s.int_key(0)], work=lambda key, ctx: 1)
+    ctx = _ctx(tmp_path, _p(stages=(st,)))
+    monkeypatch.setattr(s, "_reset_peak_rss", lambda: pytest.fail("a packed unit must not reset the shared mark"))
+    s.run_unit(ctx, st, "0000", worker="t", packed=True)
+    rec = json.loads(ctx.store.read_bytes(f"{ctx.generation('a')}/0000.ledger.json") or b"{}")
+    assert (rec["cpu_scope"], rec["rss_scope"]) == ("process_shared", "process_shared")
+
+
 def test_a_unit_ledger_names_the_cpu_time_of_its_process(tmp_path):
     """HFU launch top-up spec §5: with the CPU time beside the wall time, "a full core at half the speed" (launch
     8's `fit` units) shows in the ledgers of a launch. The work is user-mode arithmetic with no system call in its
@@ -428,3 +440,83 @@ def test_a_parquet_result_is_never_read_by_the_check(tmp_path, monkeypatch):
     assert (rows["done"], rows["lost_units"]) == (1, [])
     assert not any(r.startswith(ctx.generation("rows")) and r.endswith(".parquet") for r in reads)
     assert any(r.endswith("only.fileset.json") for r in reads)  # the FileSet marker IS read (non-vacuity)
+
+
+def test_export_writes_a_nested_fileset_name(tmp_path):
+    """`FileSet` allows a nested relative name (``"corpus/X.npy"``); the export creates its folder (refit 4.144.0,
+    the corner fit exports ``run_zone/`` and ``routine/``)."""
+    import types
+
+    out = s.FileSet({"run_zone/model.npz": b"z", "metrics.json": b"{}"})
+    ctx = types.SimpleNamespace(pipeline=types.SimpleNamespace(name="toy", output="fit"), upstream=lambda name: out)
+    s.export_output(cast(s.RunContext, ctx), tmp_path / "out")
+    assert (tmp_path / "out" / "run_zone" / "model.npz").read_bytes() == b"z"
+    assert (tmp_path / "out" / "metrics.json").read_bytes() == b"{}"
+
+
+def test_a_stage_keys_its_token_on_its_extra_datasets():
+    """Refit 4.144.0: a unit that needs two datasets of ONE match (a stage's frames and the raw
+    provider tracking of that match) reads both; its token keys on both identities. A stage without extras keeps
+    its token exactly (no change to an existing generation)."""
+    a = s.Stage(
+        name="a", units=lambda c: ["x"], work=lambda k, c: 1, uses_dataset=True,
+        extra_datasets=("probe_dataset",), dataset_files=lambda c: (),
+    )  # fmt: skip
+    b = s.Stage(name="b", units=lambda c: ["x"], work=lambda k, c: 1, uses_dataset=True, dataset_files=lambda c: ())
+    p = s.Pipeline(
+        name="t", module="tests.scripts._toy_pipeline", stages=(a, b),
+        params=(s.Param("x", int, 1), s.Param("probe_dataset", str)),
+    )  # fmt: skip
+    main = {"name": "d", "revision": "r"}
+    _, t1 = s.compute_tokens(
+        p, {"x": 1}, "c", main, dataset_identities={"probe_dataset": {"name": "p", "revision": "1"}}
+    )
+    _, t2 = s.compute_tokens(
+        p, {"x": 1}, "c", main, dataset_identities={"probe_dataset": {"name": "p", "revision": "2"}}
+    )
+    assert t1["a"] != t2["a"] and t1["b"] == t2["b"]
+    plain = s.Stage(name="b", units=lambda c: ["x"], work=lambda k, c: 1, uses_dataset=True, dataset_files=lambda c: ())
+    _, before = s.compute_tokens(_p(stages=(plain,)), {"x": 1}, "c", main)
+    assert before["b"] == t1["b"]
+
+
+def test_validate_rejects_an_undeclared_extra_dataset():
+    bad = (s.Stage(name="a", units=lambda c: ["x"], work=lambda k, c: 1, extra_datasets=("nope",)),)
+    with pytest.raises(ValueError, match="undeclared extra dataset"):
+        _p(stages=bad).validate()
+
+
+def test_make_context_resolves_an_extra_dataset_identity(tmp_path):
+    (tmp_path / "data" / "raw").mkdir(parents=True)
+    (tmp_path / "data" / "raw" / "f.txt").write_text("1", encoding="utf-8")
+    a = s.Stage(
+        name="a", units=lambda c: ["x"], work=lambda k, c: 1, uses_dataset=True,
+        extra_datasets=("probe_dataset",), dataset_files=lambda c: (),
+    )  # fmt: skip
+    p = s.Pipeline(
+        name="t", module="tests.scripts._toy_pipeline", stages=(a,),
+        params=(s.Param("x", int, 1), s.Param("probe_dataset", str)),
+    )  # fmt: skip
+    prov = {"commit": "c" * 40, "tree_state": "clean", "code_identity": "c" * 40}
+    ctx = s.make_context(
+        p, {"x": 1, "probe_dataset": "raw"}, prov, store=s.LocalStore(tmp_path / "s"), data_root=tmp_path / "data"
+    )
+    extra = cast(dict, ctx.token_inputs["a"]["extra_datasets"])
+    assert extra["probe_dataset"]["name"] == "raw"
+
+
+def test_a_unit_ledger_records_each_inner_task_time(tmp_path):
+    """Refit spec 8 b: the ledger of an inner-parallel unit holds each inner task's run time beside the completion
+    order (`inner_seconds`), the fold times the cost record's packing is measured from."""
+    from scripts.hf_jobs.executor import InnerPool
+    from tests.scripts._toy_pipeline import _inner_eval
+
+    def work(key, ctx):
+        return sum(ctx.pool.map_keyed(_inner_eval, {f"000{j}": (0, j, (1.0, 2.0)) for j in range(2)}).values())
+
+    st = s.Stage(name="a", units=lambda c: [s.int_key(0)], work=work, inner_parallel=True)
+    ctx = _ctx(tmp_path, _p(stages=(st,)))
+    s.run_unit(ctx, st, "0000", worker="t", pool=InnerPool(1))
+    rec = json.loads(ctx.store.read_bytes(f"{ctx.generation('a')}/0000.ledger.json") or b"{}")
+    assert [k for k, _ in rec["inner_seconds"]] == rec["inner_completion"] == ["0000", "0001"]
+    assert dict(rec["inner_seconds"])["0000"] >= 0.25  # inner key 0000 sleeps 0.3 s (Windows: it may end early)

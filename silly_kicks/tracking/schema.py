@@ -7,6 +7,32 @@ and docs/superpowers/specs/2026-04-30-tracking-namespace-pr1-design.md s 4.2.
 import dataclasses
 from typing import Any
 
+import pandas as pd
+
+from silly_kicks._flags import _flag
+
+#: The ONE storage dtype of every float frame column in ``FRAME_FLOAT_STORAGE_COLUMNS`` (ADR-106: float32 STORAGE,
+#: float64 COMPUTE; owner ruling 17, refit 4.144.0). Every storage cast reads it AT CALL TIME through
+#: ``_frame_storage_dtype``: the five adapter casts, the snapshot port's cast and the preprocess casts. So a
+#: measurement-only patch of this one value in its own process (``scripts/measure_f1b_feature_delta``) builds true
+#: float64 frames. It is a declaration, not a switch: no library code rebinds it.
+FRAME_FLOAT_STORAGE_DTYPE = "float32"
+
+#: The float frame columns stored at ``FRAME_FLOAT_STORAGE_DTYPE``: the declared coordinates and native speed, and the
+#: kinematics that preprocess derives (``smooth_frames``: the smoothed positions; ``derive_velocities``: velocity,
+#: speed, acceleration and the Kalman variances).
+FRAME_FLOAT_STORAGE_COLUMNS: frozenset[str] = frozenset(
+    {"x", "y", "z", "speed", "x_smoothed", "y_smoothed", "vx", "vy", "accel_x", "accel_y", "accel"}
+    | {"pos_var", "vel_var", "accel_var"}
+)
+
+
+def _frame_storage_dtype(column: str, declared: str) -> str:
+    """The dtype a cast stores ``column`` at: ``FRAME_FLOAT_STORAGE_DTYPE`` (read now, not at import) for a float frame
+    column, else its ``declared`` dtype."""
+    return FRAME_FLOAT_STORAGE_DTYPE if column in FRAME_FLOAT_STORAGE_COLUMNS else declared
+
+
 TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     "game_id": "int64",
     "period_id": "int64",
@@ -34,11 +60,12 @@ TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     # storage-rounding, ~1e-5 m, far below tracking-sensor precision). Halves the dominant frame
     # column memory. float32 holds NaN, so NA-on-ball-row (z) / positional-only (speed) are preserved.
     # `vx`/`vy`/`x_smoothed`/`y_smoothed` are added by preprocess (not declared here) and are cast to
-    # float32 at the end of derive_velocities/smooth_frames.
-    "x": "float32",
-    "y": "float32",
-    "z": "float32",
-    "speed": "float32",
+    # float32 at the end of derive_velocities/smooth_frames. The dtype is FRAME_FLOAT_STORAGE_DTYPE (one declaration,
+    # owner ruling 17); every cast reads it through `_frame_storage_dtype`.
+    "x": FRAME_FLOAT_STORAGE_DTYPE,
+    "y": FRAME_FLOAT_STORAGE_DTYPE,
+    "z": FRAME_FLOAT_STORAGE_DTYPE,
+    "speed": FRAME_FLOAT_STORAGE_DTYPE,
     # ADR-103 F1a: only STATIC, set-once low-cardinality columns are `category` (int codes + tiny dict,
     # ~30-50x smaller than object over a match's rows) -- value-transparent for ==/.dropna()/pd.unique/
     # presence. DYNAMIC columns that are mutated post-build stay `object`, because `category` is NOT
@@ -66,7 +93,20 @@ TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     # {**TRACKING_FRAMES_COLUMNS} spread below, so this one entry covers both schema bases (ADR-058
     # KLOPPY-mirror gate stays green). See feedback_category_dtype_only_for_static_columns.
     "z_source": "category",
+    # detection_confidence (refit 4.144.0): the provider's own per-object detection confidence, one shared
+    # ordered category LOW < MEDIUM < HIGH (DETECTION_CONFIDENCE_DTYPE; fixed, so frames of two providers concatenate
+    # without the column falling back to object). Gradient Sports carries it (its raw `confidence`); every other
+    # provider writes <NA>. Only the converters write it. Unrelated to the dropped all-null `confidence` (ADR-103).
+    "detection_confidence": "category",
 }
+
+#: The fixed dtype of the ``detection_confidence`` frame column.
+DETECTION_CONFIDENCE_DTYPE = pd.CategoricalDtype(["LOW", "MEDIUM", "HIGH"], ordered=True)
+
+#: Declared ``category`` frame columns whose categories are FIXED (every other declared category takes the categories
+#: of its values). Every frame builder casts a declared category column through
+#: ``CATEGORY_DTYPES.get(col, "category")``.
+CATEGORY_DTYPES: dict[str, pd.CategoricalDtype] = {"detection_confidence": DETECTION_CONFIDENCE_DTYPE}
 
 #: Closed vocabulary for the ``z_source`` frame column (ADR-125).
 Z_SOURCE_VALUES: tuple[str, ...] = ("measured", "estimated", "absent")
@@ -80,9 +120,39 @@ Z_PROVENANCE: dict[str, str] = {
     "sportec": "measured",
     "idsse": "measured",
     "metrica": "measured",
-    "gradientsports": "measured",
+    # Gradient Sports (refit 4.144.0; ADR-125 amended): every GS object carries its own VISIBLE / ESTIMATED flag,
+    # so its z provenance is a per-row RULE, not a match-wide value: see :func:`z_source_for`.
+    "gradientsports": "by_visibility",
     "skillcorner": "estimated",
 }
+
+#: The ``Z_PROVENANCE`` entry of a provider whose rows carry their own detection flag: a row's ``z_source`` is
+#: ``measured`` where its boolean ``visibility`` is True and ``estimated`` where it is False.
+Z_SOURCE_BY_VISIBILITY = "by_visibility"
+
+
+def z_source_for(provider: str, frames: pd.DataFrame) -> pd.Series:
+    """Each row's ``z_source`` for ``provider`` (ADR-125; refit 4.144.0), the ONE place the rule lives.
+
+    A provider's static ``Z_PROVENANCE`` value on every row; for a provider whose entry is
+    :data:`Z_SOURCE_BY_VISIBILITY`, ``measured`` where the row's boolean ``visibility`` is True and ``estimated`` where
+    it is False (a NaN ``z`` stays NaN: a VISIBLE ball with no z is measured with a NaN z). A provider not in the table
+    is ``absent`` (fail-safe: ``is_aerial`` honest-NaN).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> z_source_for("skillcorner", pd.DataFrame({"is_ball": [True]})).tolist()
+    ['estimated']
+    >>> z_source_for("gradientsports", pd.DataFrame({"visibility": [True, False]})).tolist()
+    ['measured', 'estimated']
+    """
+    rule = Z_PROVENANCE.get(provider, "absent")
+    if rule != Z_SOURCE_BY_VISIBILITY:
+        return pd.Series(rule, index=frames.index, dtype=object)
+    seen = _flag(frames["visibility"]).to_numpy()
+    return pd.Series(["measured" if s else "estimated" for s in seen.tolist()], index=frames.index, dtype=object)
+
 
 KLOPPY_TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     **TRACKING_FRAMES_COLUMNS,
@@ -170,6 +240,7 @@ TRACKING_CATEGORICAL_DOMAINS: dict[str, frozenset[str]] = {
     "source_provider": frozenset({"gradientsports", "sportec", "metrica", "skillcorner", "snapshot"}),
     "is_goalkeeper_source": frozenset({"native", "derived"}),
     "z_source": frozenset(Z_SOURCE_VALUES),  # ADR-125
+    "detection_confidence": frozenset(DETECTION_CONFIDENCE_DTYPE.categories),  # the provider's own confidence levels
 }
 
 

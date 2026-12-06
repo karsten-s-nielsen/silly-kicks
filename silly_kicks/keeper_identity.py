@@ -800,6 +800,18 @@ def _build_report(result_map: KeeperIdentityMap) -> KeeperIdentityReport:
     )
 
 
+def _is_goalkick(actions: pd.DataFrame) -> pd.Series:
+    """The goal-kick rows, read from ``type_name`` when the table carries it, else from ``type_id``.
+
+    Converter output carries ``type_id`` only (``type_name`` is added by ``add_names``); both name the same type.
+    """
+    if "type_name" in actions.columns:
+        return actions["type_name"] == _GOALKICK_TYPE_NAME
+    from silly_kicks.spadl import config as spadlconfig
+
+    return actions["type_id"] == spadlconfig.actiontype_id[_GOALKICK_TYPE_NAME]
+
+
 def _resolve_from_roster(
     actions: pd.DataFrame,
     frames: pd.DataFrame | None,
@@ -876,7 +888,7 @@ def _resolve_from_roster(
     # Goal-kick event override (event > roster). A goal-kick actor names the acting team's keeper,
     # so it beats a stale roster after a substitution. Restricted to (game, period, team) tuples the
     # frames already witnessed -- an event cannot introduce a team the match's frames never showed.
-    is_goalkick = (actions["type_name"] == _GOALKICK_TYPE_NAME) & actions["player_id"].notna()
+    is_goalkick = _is_goalkick(actions) & actions["player_id"].notna()
     goalkicks = actions.loc[is_goalkick, ["game_id", "period_id", "team_id", "player_id", "time_seconds"]].copy()
     if not goalkicks.empty:
         # Sort ascending so the LATEST goal kick per group is last (a mid-period sub: the later

@@ -18,8 +18,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.signal import savgol_filter
 
+from .. import schema as _schema
 from ._config_dataclass import PreprocessConfig
 from ._densify import bridge_small, densify_group, entity_order, segments, sorted_group_slices
 
@@ -73,11 +73,11 @@ def _savgol_per_group(values: np.ndarray, window_frames: int, poly_order: int) -
     if len(nan_idx) > 0:
         idx = np.arange(len(values))
         out[nan_idx] = np.interp(idx[nan_idx], idx[valid_idx], values[valid_idx])
-    # np.asarray cast pins the savgol_filter return type so pyright sees a concrete
-    # NDArray rather than the union it infers from scipy stubs.
-    smoothed: np.ndarray = np.asarray(
-        savgol_filter(out, window_length=window_frames, polyorder=poly_order), dtype=np.float64
-    )
+    # The exact-weight Savitzky-Golay (`_savgol`): scipy's savgol_filter solves its weights with LAPACK, whose bits
+    # vary by machine and library version (refit 4.144.0, the cross-machine finding).
+    from ._savgol import savgol_filter_exact
+
+    smoothed: np.ndarray = savgol_filter_exact(out, window_frames, poly_order)
     if len(nan_idx) > 0:
         smoothed[nan_idx] = np.nan
     return smoothed
@@ -106,6 +106,19 @@ def _smooth_one(
     raise ValueError(f"smooth_frames: unsupported method={method!r}")
 
 
+#: Groups whose two coordinates share one batched Kalman pass in ``smooth_frames`` (two series per group).
+_KALMAN_GROUPS_PER_PASS = 8
+
+
+def _dense_positions(frame_ids: np.ndarray, x_vals: np.ndarray, y_vals: np.ndarray):
+    """A group's positions on its dense ``frame_id`` grid, and each row's place on it: ``(xd, yd, dense_idx)``."""
+    g = pd.DataFrame(
+        {"frame_id": np.asarray(frame_ids), "x": np.asarray(x_vals, float), "y": np.asarray(y_vals, float)}
+    )
+    full, xd, yd, _real = densify_group(g)
+    return xd, yd, np.asarray(frame_ids, dtype=int) - int(full[0])
+
+
 def _smooth_positions_dense(
     frame_ids: np.ndarray,
     x_vals: np.ndarray,
@@ -115,8 +128,6 @@ def _smooth_positions_dense(
     poly: int,
     cfg: PreprocessConfig,
     hz: float,
-    *,
-    cov_cache: dict | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Smooth one group on its dense ``frame_id`` grid (TF-65 §4.1).
 
@@ -124,19 +135,12 @@ def _smooth_positions_dense(
     group's rows by ``frame_id`` (duplicate-frame-safe). Kalman handles gaps natively (whole-series).
     Byte-identical to the row-order path on a contiguous single-detection-run group.
     """
-    g = pd.DataFrame(
-        {"frame_id": np.asarray(frame_ids), "x": np.asarray(x_vals, float), "y": np.asarray(y_vals, float)}
-    )
-    full, xd, yd, _real = densify_group(g)
-    f0 = int(full[0])
-    dense_idx = np.asarray(frame_ids, dtype=int) - f0
+    xd, yd, dense_idx = _dense_positions(frame_ids, x_vals, y_vals)
     if method == "kalman":
-        from ._kalman import kalman_ca
+        from ._kalman import kalman_ca_many
 
-        dt = 1.0 / hz
-        xs = kalman_ca(xd, dt, cfg, cov_cache=cov_cache).pos
-        ys = kalman_ca(yd, dt, cfg, cov_cache=cov_cache).pos
-        return xs[dense_idx], ys[dense_idx]
+        kx, ky = kalman_ca_many([xd, yd], 1.0 / hz, cfg)
+        return kx.pos[dense_idx], ky.pos[dense_idx]
     maxg = round(cfg.max_gap_seconds * hz)
     valid = ~(np.isnan(xd) | np.isnan(yd))
     xs = np.full(len(xd), np.nan)
@@ -224,22 +228,37 @@ def smooth_frames(
     # NaN-position run the max_gap cap handles, and segments split at runs > max_gap so no window
     # spans a big gap. Contiguous single-detection-run groups are byte-identical to the old row path.
     # W7.3 (spec 2026-11-08 tracking-batch): the frames are sorted on the group keys, so each group is one
-    # contiguous slice -- no groupby, no per-group index list. One covariance cache per call (W7.1).
+    # contiguous slice -- no groupby, no per-group index list (a NA key is its own group, as groupby(dropna=False)).
+    groups = list(sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball))
     fid_all = sorted_frames["frame_id"].to_numpy()
     x_all = sorted_frames["x"].to_numpy(dtype=float)
     y_all = sorted_frames["y"].to_numpy(dtype=float)
-    cov_cache: dict = {}
-    for rows in sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball):
-        xs, ys = _smooth_positions_dense(
-            fid_all[rows], x_all[rows], y_all[rows], method_used, window_frames, cfg.sg_poly_order, cfg, hz,
-            cov_cache=cov_cache,
-        )  # fmt: skip
-        x_smoothed[rows] = xs
-        y_smoothed[rows] = ys
+    if method_used == "kalman":
+        # Every group's Kalman runs batched: shortest dense grid first, a block of groups per pass.
+        from ._kalman import kalman_ca_many
 
-    # F1b (ADR-106): smoothed-position STORAGE is float32, matching the float32 coordinate columns.
-    sorted_frames["x_smoothed"] = x_smoothed.astype(np.float32)
-    sorted_frames["y_smoothed"] = y_smoothed.astype(np.float32)
+        spans = [int(fid_all[g].max()) - int(fid_all[g].min()) for g in groups]
+        order = sorted(range(len(groups)), key=lambda g: spans[g])
+        for start in range(0, len(order), _KALMAN_GROUPS_PER_PASS):
+            block = order[start : start + _KALMAN_GROUPS_PER_PASS]
+            dense = [_dense_positions(fid_all[groups[g]], x_all[groups[g]], y_all[groups[g]]) for g in block]
+            kal = kalman_ca_many([s for xd, yd, _i in dense for s in (xd, yd)], 1.0 / hz, cfg, chunk=2 * len(block))
+            for j, g in enumerate(block):
+                dense_idx = dense[j][2]
+                x_smoothed[groups[g]] = kal[2 * j].pos[dense_idx]
+                y_smoothed[groups[g]] = kal[2 * j + 1].pos[dense_idx]
+    else:
+        for idx_arr in groups:
+            xs, ys = _smooth_positions_dense(
+                fid_all[idx_arr], x_all[idx_arr], y_all[idx_arr], method_used, window_frames, cfg.sg_poly_order, cfg, hz
+            )
+            x_smoothed[idx_arr] = xs
+            y_smoothed[idx_arr] = ys
+
+    # F1b (ADR-106): smoothed-position STORAGE is the one frame storage dtype (float32; owner ruling 17), read now.
+    storage = np.dtype(_schema.FRAME_FLOAT_STORAGE_DTYPE)
+    sorted_frames["x_smoothed"] = x_smoothed.astype(storage)
+    sorted_frames["y_smoothed"] = y_smoothed.astype(storage)
 
     sorted_frames = sorted_frames.iloc[np.argsort(original_index)].reset_index(drop=True)
     # ADR-103 F1a: `category` -- a match-constant string across every row (the single biggest object

@@ -11,6 +11,8 @@ smell this move removes. See ADR (detection-aware visibility guardrails) + the d
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 
@@ -21,12 +23,28 @@ from silly_kicks._flags import _flag
 # none is needed"; for a detection-aware provider it means "the pipeline DISCARDED the flag"
 # (the kloppy gateway hard-codes visibility=None). Reading the second as the first would train
 # ghost-GK on interpolator output -- ~80% of SkillCorner keeper positions are extrapolated.
-_DETECTION_AWARE_PROVIDERS = frozenset({"skillcorner"})
+# Gradient Sports joined in refit 4.144.0: every raw GS player and ball object carries VISIBLE / ESTIMATED
+# (census of 64 matches: keepers VISIBLE 0.100, outfield 0.401, ball 0.416 of records).
+_DETECTION_AWARE_PROVIDERS = frozenset({"skillcorner", "gradientsports"})
 # metrica is full optical tracking (all players every frame, NO detection flag) -- fully observed
 # like the native providers. Classifying it here keeps ghost-GK trainable on metrica (a pre-PR
 # capability the always-run detected-only filter would otherwise crash); metrica's exclusion from
 # the registered GKDV corpora is a separate corpus-composition decision (Tier-2 data quality).
-_FULLY_OBSERVED_PROVIDERS = frozenset({"gradientsports", "sportec", "idsse", "metrica"})
+_FULLY_OBSERVED_PROVIDERS = frozenset({"sportec", "idsse", "metrica"})
+
+#: The per-provider remedy when a detection-aware provider's ``visibility`` arrives entirely null: how to build frames
+#: that keep the flag.
+_DETECTION_REMEDY: dict[str, str] = {
+    "skillcorner": (
+        "the kloppy gateway hard-codes visibility=None. Build these frames with tracking.skillcorner instead, "
+        "from input that carries is_visible (the players) and ball_is_detected (the ball)"
+    ),
+    "gradientsports": (
+        "the raw per-object VISIBLE / ESTIMATED flag was not carried. Build these frames with "
+        "tracking.gradientsports from input that carries visibility_native and confidence_native "
+        "(scripts/_loader_pining reads them from homePlayers / awayPlayers / balls)"
+    ),
+}
 
 # TF-58 D20: which providers' native feeds carry a RELIABLE dead-ball signal (`ball_state`). skillcorner and
 # metrica hard-code ball_state="alive" (tracking/skillcorner.py, tracking/metrica.py), so a stoppage split
@@ -77,6 +95,110 @@ def validate_provider(provider: str) -> None:
         )
 
 
+class PredatesDetectionMaskWarning(UserWarning):
+    """A model bundle carries no record of its ``detection_off`` set (refit 4.144.0): it was fit before the
+    detection mask, so it is read with ``main``'s set for its model (``MAIN_DETECTION_OFF``) and scores as on
+    ``main``. Its own category: no subclass of another warning (AGENTS.md, warning categories).
+
+    Examples
+    --------
+    >>> import warnings
+    >>> with warnings.catch_warnings(record=True) as caught:
+    ...     warnings.simplefilter("always")
+    ...     sorted(recorded_detection_off({}, model="ghost_gk", source="an old bundle"))
+    ['gradientsports']
+    >>> caught[0].category is PredatesDetectionMaskWarning
+    True
+    """
+
+
+def recorded_detection_off(metadata: dict, *, model: str, source: str) -> frozenset[str]:
+    """A bundle's ``detection_off`` record (refit 4.144.0), as the model's set at load.
+
+    A bundle that carries one is read with it (validated: only providers the model can switch). A bundle with none --
+    every bundle of an earlier release, an older Hub revision, a bundle with no contract -- takes ``main``'s set for
+    its model (:data:`MAIN_DETECTION_OFF`) with a :class:`PredatesDetectionMaskWarning` naming that set, so it scores
+    as on ``main``. Nothing refuses for this reason.
+
+    Examples
+    --------
+    >>> sorted(recorded_detection_off({"detection_off": []}, model="xshot_occurrence", source="a refit bundle"))
+    []
+    >>> import warnings
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore")
+    ...     sorted(recorded_detection_off({}, model="xshot_occurrence", source="a bundle of 4.143"))
+    ['gradientsports', 'skillcorner']
+    """
+    if "detection_off" in metadata:
+        return validate_detection_off(metadata["detection_off"], model=model)
+    main = MAIN_DETECTION_OFF[model]
+    warnings.warn(
+        f"{source}: the {model} bundle carries no detection_off record (fit before the detection mask); it is "
+        f"read with main's set {sorted(main)} and scores as on main (refit 4.144.0)",
+        PredatesDetectionMaskWarning,
+        stacklevel=3,
+    )
+    return main
+
+
+def masking_provider(frames: pd.DataFrame, *, detection_off: frozenset[str]) -> str | None:
+    """The provider whose undetected positions the xShot / xCross builders mask (refit 4.144.0).
+
+    A detection-aware provider of ``frames`` that ``detection_off`` does not read as fully observed, else ``None``
+    (a fully-observed provider, ``snapshot`` freeze frames, frames with no ``source_provider``, or a switched-off
+    provider: no flag is read and nothing raises, as on ``main``). For a masked provider the all-null rule runs over
+    the input table once per object kind -- the player rows, then the ball rows; a kind with no row is no all-null
+    case -- and raises with the provider's remedy (ADR-069/109). A null flag on single rows reads as undetected.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> gs = pd.DataFrame({"source_provider": ["gradientsports"] * 2, "is_ball": [False, True],
+    ...                    "visibility": [True, False]})
+    >>> masking_provider(gs, detection_off=frozenset())
+    'gradientsports'
+    >>> masking_provider(gs, detection_off=frozenset({"gradientsports"})) is None
+    True
+    """
+    if "source_provider" not in frames.columns:
+        return None
+    provs = {str(p).lower() for p in pd.unique(frames["source_provider"].dropna())}
+    hit = sorted(provs & (_DETECTION_AWARE_PROVIDERS - frozenset(detection_off)))
+    if not hit:
+        return None
+    provider = hit[0]
+    if "visibility" not in frames.columns:
+        raise ValueError(_detection_discarded_message(provider))
+    ball = _flag(frames["is_ball"]).to_numpy()
+    for kind in (~ball, ball):
+        flags = frames.loc[kind, "visibility"]
+        if len(flags):
+            assert_detection_aware_visibility(flags, provider=provider)
+    return provider
+
+
+def drop_undetected(frame: pd.DataFrame, provider: str | None) -> tuple[pd.DataFrame, int | None]:
+    """``frame`` without its undetected rows (players and ball) and their count; ``(frame, None)`` when
+    ``provider`` is ``None`` (the recipe reads the provider as fully observed). A masked object is read exactly as
+    an absent one: a one-position feature is NaN, an aggregate runs over the detected objects only.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> frame = pd.DataFrame({"player_id": [7, 9, None], "visibility": [True, False, None]})
+    >>> kept, n_masked = drop_undetected(frame, "skillcorner")
+    >>> kept["player_id"].tolist(), n_masked
+    ([7.0], 2)
+    >>> drop_undetected(frame, None)[1] is None
+    True
+    """
+    if provider is None:
+        return frame, None
+    seen = _flag(frame["visibility"]).to_numpy()
+    return frame[seen], int(len(seen) - np.count_nonzero(seen))
+
+
 def _detection_discarded_message(provider: str) -> str:
     """The remedy message shared by every layer that catches a discarded detection flag.
 
@@ -85,10 +207,10 @@ def _detection_discarded_message(provider: str) -> str:
     ``keeper_detection_mask:`` prefix), because it is now surfaced from three call sites where that
     prefix would misdescribe where the failure was caught.
     """
+    remedy = _DETECTION_REMEDY.get(provider, "rebuild the frames with the provider's own detection flag")
     return (
         f"provider {provider!r} carries a detection flag, but `visibility` is entirely null -- "
-        "the pipeline discarded it (the kloppy gateway hard-codes visibility=None). Build these "
-        "frames with tracking.skillcorner instead; training on undetected keepers means training "
+        f"the pipeline discarded it: {remedy}; training on undetected keepers means training "
         "on the interpolator (spec 4.3)."
     )
 
@@ -152,14 +274,49 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
 # as an ~80%-extrapolated position (anti-pattern E7).
 
 
-def detection_aware_provider(frames: pd.DataFrame) -> str | None:
+#: ``main``'s ``detection_off`` set per model (refit 4.144.0, spec 5.10): the providers whose detection rules
+#: this cycle adds for that model. The control fit of a retrain sets exactly this set (the fit of before these rules), a
+#: bundle with no record of its set is read with it, and the switch can turn off no other provider.
+MAIN_DETECTION_OFF: dict[str, frozenset[str]] = {
+    "xshot_occurrence": frozenset({"gradientsports", "skillcorner"}),
+    "xcross_attempt": frozenset({"gradientsports", "skillcorner"}),
+    "ghost_gk": frozenset({"gradientsports"}),
+    "ghost_outfield": frozenset({"gradientsports"}),
+    "receiver": frozenset({"gradientsports"}),
+}
+
+#: The providers the SHARED seams below let ``detection_off`` read as fully observed: Gradient Sports only. The
+#: SkillCorner keeper rules are ``main``'s and stay on whatever the switch says; SkillCorner's detection mask is read by
+#: the xShot and xCross builders themselves (spec 5.10).
+_SEAM_SWITCHABLE = frozenset({"gradientsports"})
+
+
+def validate_detection_off(detection_off, *, model: str) -> frozenset[str]:
+    """``detection_off`` as a frozenset, refused when it names a provider ``model`` cannot switch.
+
+    >>> sorted(validate_detection_off(["skillcorner", "gradientsports"], model="xshot_occurrence"))
+    ['gradientsports', 'skillcorner']
+    """
+    if model not in MAIN_DETECTION_OFF:
+        raise ValueError(f"detection_off: unknown model {model!r}; the switch exists for {sorted(MAIN_DETECTION_OFF)}")
+    out = frozenset(str(p) for p in detection_off)
+    extra = sorted(out - MAIN_DETECTION_OFF[model])
+    if extra:
+        raise ValueError(
+            f"detection_off {extra} cannot be switched for {model!r}: its switchable providers are "
+            f"{sorted(MAIN_DETECTION_OFF[model])}"
+        )
+    return out
+
+
+def detection_aware_provider(frames: pd.DataFrame, *, detection_off: frozenset[str] = frozenset()) -> str | None:
     """The detection-aware provider of a frame slice, or ``None`` when the slice is not gated.
 
     The keeper detection-gate ACTIVATES only for a provider in :data:`_DETECTION_AWARE_PROVIDERS`
-    (currently ``skillcorner``). Every other frame set -- fully observed, SB360 ``snapshot``, or a
-    ``source_provider`` this taxonomy does not classify (synthetic test fixtures, a not-yet-wired
-    feed) -- is read AS-OBSERVED, byte-identical to the pre-gate behaviour (spec §2 scope = SkillCorner;
-    test 5 "fully-observed unaffected"). Returns the detection-aware provider name present in the
+    (``skillcorner`` and, since refit 4.144.0, ``gradientsports``). Every other frame set -- fully
+    observed, SB360 ``snapshot``, or a ``source_provider`` this taxonomy does not classify (synthetic test
+    fixtures, a not-yet-wired feed) -- is read AS-OBSERVED, byte-identical to the pre-gate behaviour
+    (test 5 "fully-observed unaffected"). Returns the detection-aware provider name present in the
     slice (so a caller can hand it to :func:`detected_mask`), else ``None``.
 
     Deliberately NON-raising on an unclassified ``source_provider`` (unlike :func:`validate_provider`):
@@ -172,7 +329,8 @@ def detection_aware_provider(frames: pd.DataFrame) -> str | None:
     if "source_provider" not in frames.columns:
         return None
     provs = {str(p).lower() for p in pd.unique(frames["source_provider"].dropna())}
-    hit = sorted(provs & _DETECTION_AWARE_PROVIDERS)
+    # refit 4.144.0: a provider in ``detection_off`` that the shared seams may switch is read as fully observed.
+    hit = sorted(provs & (_DETECTION_AWARE_PROVIDERS - (frozenset(detection_off) & _SEAM_SWITCHABLE)))
     return hit[0] if hit else None
 
 
@@ -201,7 +359,13 @@ def _keeper_rows_verdict(
     return bool(detected_mask(keeper_rows["visibility"], provider=provider)[0])
 
 
-def keeper_detected(frame_rows: pd.DataFrame, gk_id: object, *, assume_keeper_observed: bool = False) -> bool | None:
+def keeper_detected(
+    frame_rows: pd.DataFrame,
+    gk_id: object,
+    *,
+    assume_keeper_observed: bool = False,
+    detection_off: frozenset[str] = frozenset(),
+) -> bool | None:
     """Was keeper ``gk_id`` actually DETECTED in ``frame_rows``? (spec §3.1, ADR-109).
 
     ``frame_rows`` is the frame (all players, carrying ``source_provider``); the keeper row is
@@ -212,13 +376,13 @@ def keeper_detected(frame_rows: pd.DataFrame, gk_id: object, *, assume_keeper_ob
     """
     from silly_kicks.id_compat import ids_match
 
-    provider = detection_aware_provider(frame_rows)
+    provider = detection_aware_provider(frame_rows, detection_off=detection_off)
     kr = frame_rows[~_flag(frame_rows["is_ball"]) & ids_match(frame_rows["player_id"], gk_id).to_numpy()]
     return _keeper_rows_verdict(kr, provider=provider, assume_keeper_observed=assume_keeper_observed)
 
 
 def resolve_detected_keeper_xy(
-    frame_rows: pd.DataFrame, *, assume_keeper_observed: bool = False
+    frame_rows: pd.DataFrame, *, assume_keeper_observed: bool = False, detection_off: frozenset[str] = frozenset()
 ) -> tuple[float, float]:
     """The DETECTED defending-keeper position in ``frame_rows``, or ``(nan, nan)`` (spec §3.1).
 
@@ -229,7 +393,7 @@ def resolve_detected_keeper_xy(
     exactly one), or present-but-undetected on a detection-aware provider -- so the dependent metric
     honest-NaNs rather than consuming an extrapolated position.
     """
-    provider = detection_aware_provider(frame_rows)
+    provider = detection_aware_provider(frame_rows, detection_off=detection_off)
     kr = frame_rows[_flag(frame_rows["is_goalkeeper"]) & ~_flag(frame_rows["is_ball"])]
     if _keeper_rows_verdict(kr, provider=provider, assume_keeper_observed=assume_keeper_observed) is not True:
         return (float("nan"), float("nan"))

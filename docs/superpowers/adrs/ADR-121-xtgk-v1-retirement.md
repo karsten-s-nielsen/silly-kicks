@@ -66,3 +66,22 @@ preserved untouched.
 - The `agents_md_invariant_inventory.json` `xt-gk-v1` entry is marked `dropped_with_owner_approval: true`
   rather than deleted, so the frozen `@77286f4` snapshot check stays honest while the live-findability check
   is released.
+
+## Amendment (refit 4.144.0, 2026-11-23): a GK-distribution geometry producer returns
+
+- **Why.** `apply_resolved_gk_geometry` (the rho cohort's override, ADR-036 amendment) consumes the resolved keeper
+  geometry `xt_gk_origin_x/_y`, `xt_gk_dest_x/_y` and their `_source` columns. Their only producer was v1's
+  `compute_xt_gk` through `resolve_gk_geometry`, which this ADR deleted; the lakehouse's `fct_action_context` kept the
+  last values. O58 moves `train_gk_retention.py` off the lakehouse, so the library needs a producer again (owner
+  ruling 33: one library producer built on the parts this ADR kept).
+- **Decision.** `silly_kicks.xtgk.resolve_gk_distribution_geometry(actions, frames, *, links=None)` composes the KEPT
+  `resolve_restart_geometry` (its `distrust_native_origin` and `_tracking_gk_xy_detected`, kept by this ADR's Neutral
+  consequences) exactly as v1 did: goal kicks only, v1's trusted-provider allowlist (`NATIVE_ORIGIN_TRUSTED_PROVIDERS`),
+  the single-provider rule, one link, `goalkick_prior`. GK pass and throw-in origins stay native (owner ruling 38, v1
+  parity). Its domain is `gk_distribution_mask(resolve_gk="robust")`. It lives in `xtgk/_resolved_geometry.py` beside
+  its consumer and is the one function there that imports `silly_kicks.tracking` (the direction xtgk -> tracking;
+  `apply_resolved_gk_geometry` stays tracking-free).
+- **Not a v1 revival.** No v1 value surface, completion model, `add_xt_gk`, xfns or glossary columns return; the
+  function returns geometry only.
+- **Evidence.** Its parity test pins it to values produced by running v1 (commit `2e9e646f`) on fixture matches,
+  with the rows that the engine's later changes move named one by one (O17, ADR-135).

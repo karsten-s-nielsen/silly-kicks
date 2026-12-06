@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "--out-dir",
+    "{out}",
+    "--shard-root",
+    "{out}/shards",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts.build_skillcorner_s1_event_validity",
+  "entry_point_sha256": "1ca4531c0a3356c2a59d12ef944a880d8dfe526064deba5823f0f2671ab97372",
+  "files": {
+    "findings.md": "08ab453f3b56800ebccc364440de9750d9113f3babca8d5a80ef163906ddf763",
+    "verdicts.json": "84587903164f68583941c310927dadd14f7fa1d0248e913ccac50b19b863d84e"
+  },
+  "fixture": "build_skillcorner_s1_event_validity",
+  "golden_names": {},
+  "made_from_tree": "a65f102fd0520bd35d87e09a0bab28051649b551",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {}
+}

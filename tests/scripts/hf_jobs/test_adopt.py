@@ -8,7 +8,8 @@ import json
 import re
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 import pytest
 
@@ -252,12 +253,14 @@ def _toy_repo(tmp_path: Path, *, nocommit: bool = False) -> tuple[Path, Path]:
             }
         },
     }
+    verify["manifest_sha256"] = A.manifest_sha256(root / "docs" / "artifacts" / "manifest.toml")
     (staging / "verify.json").write_text(json.dumps(verify), encoding="utf-8")
     return root, staging
 
 
 class _Campaign:
     name = "toy"
+    adopt = True  # a campaign that adopts (refit 4.144.0: the attribution run sets False)
 
 
 def _clean() -> dict:
@@ -271,6 +274,193 @@ def test_adopt_refuses_a_dirty_tree_and_a_foreign_head(tmp_path):
         A.adopt(_Campaign(), C, staging=staging, git=lambda: dirty, root=root, gate=False)  # type: ignore[arg-type]
     with pytest.raises(A.AdoptionRefusedError, match="not the campaign commit"):
         A.adopt(_Campaign(), C, staging=staging, git=lambda: {**_clean(), "commit": "d" * 40}, root=root, gate=False)  # type: ignore[arg-type]
+
+
+# ---- ADR-132 item 10: the expectation edit -----------------------------------------------------------------------
+
+
+def _manifest(root: Path) -> Path:
+    return root / "docs" / "artifacts" / "manifest.toml"
+
+
+def _edit(root: Path, staging: Path, old: str, new: str) -> None:
+    """Edit the toy manifest in the working tree; verify then ran on the edit (its sha256 goes in verify.json)."""
+    text = _manifest(root).read_text(encoding="utf-8")
+    assert text.count(old) == 1, old
+    _manifest(root).write_text(text.replace(old, new), encoding="utf-8")
+    v = json.loads((staging / "verify.json").read_text(encoding="utf-8"))
+    v["manifest_sha256"] = A.manifest_sha256(_manifest(root))
+    (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
+
+
+def _dirty_manifest() -> dict:
+    return {**_clean(), "dirty": True, "tree_state": "dirty", "dirty_files": ["docs/artifacts/manifest.toml"]}
+
+
+_WHEEL_HEAD = 'id = "toy_wheel"\ndestination = "wheel:silly_kicks/_toy_weights/default"\njob = "ghost_gk"\n'
+_EXPECTATION = 'shipped_arm = "sc_extended"\ncorpus = "digest"\nexpect = { shipped_variant = "sc_extended" }\n'
+_WHEEL_FIELDS = 'variant = "default"\ntier = "owner"\ncertification = "owner"\n'
+_TOY_TEXT = _TOY_MANIFEST.format(commit="a" * 40)
+_HUB_ENTRY = _TOY_TEXT[_TOY_TEXT.index('\n[[artifacts]]\nid = "toy_hub"') :]  # the last entry, to its end
+_NEW_ENTRY = (
+    '\n[[artifacts]]\nid = "toy_new"\ndestination = "wheel:x"\njob = "ghost_gk"\nvariant = "full"\n'
+    'tier = "owner"\ncertification = "owner"\n'
+)
+
+
+def test_the_expectation_edit_is_adopted_and_kept(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION)
+    camp: Any = _Campaign()
+    A.adopt(camp, C, staging=staging, git=_dirty_manifest, root=root, gate=False, now="2026-10-18T00:00:00+00:00")
+    a = M.load(_manifest(root)).artifacts["toy_wheel"]
+    assert (a.shipped_arm, a.corpus, dict(a.expect)) == ("sc_extended", "digest", {"shipped_variant": "sc_extended"})
+    assert a.training_commit == C
+
+
+def test_a_certification_and_dataset_edit_is_adopted(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    edited = _WHEEL_FIELDS.replace('certification = "owner"', 'certification = "public"\ndataset = "tc3"')
+    _edit(root, staging, _WHEEL_HEAD + _WHEEL_FIELDS, _WHEEL_HEAD + edited)
+    out = A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert sorted(out["adopted"]) == ["toy_hub", "toy_wheel"]
+    arts = M.load(_manifest(root)).artifacts
+    assert (arts["toy_wheel"].certification, arts["toy_wheel"].dataset) == ("public", "tc3")
+    assert arts["toy_wheel"].training_commit == C and arts["toy_hub"].training_commit == C
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "match"),
+    [
+        (_WHEEL_HEAD + _WHEEL_FIELDS, _WHEEL_HEAD + _WHEEL_FIELDS.replace('"default"', '"full"'), "field"),
+        ('title = "Toy re-fit"', 'title = "Another re-fit"', "top-level"),
+        ('hub_role = "hf_only"\n', 'hub_role = "hf_only"\n' + _NEW_ENTRY, "artifact list"),
+        (_HUB_ENTRY, "", "artifact list"),
+        ("# toy manifest\n", "# toy manifest\n" + _HUB_ENTRY.replace("\n", "", 1), "artifact list"),
+        (_WHEEL_HEAD + _WHEEL_FIELDS, _WHEEL_HEAD + 'variant = "default"\ntier = "owner"\n', "removed"),
+        (_WHEEL_HEAD, _WHEEL_HEAD + 'dataset = "no_such_dataset"\n', "dataset"),
+        (_WHEEL_HEAD, _WHEEL_HEAD + 'shipped_arm = "everyone"\n', "domain"),
+        (_WHEEL_HEAD, _WHEEL_HEAD + 'corpus = "all"\n', "domain"),
+        (_WHEEL_HEAD, _WHEEL_HEAD + 'expect = { shipped_variant = "everyone" }\n', "domain"),
+    ],
+    ids=[
+        "another field",
+        "a top-level table",
+        "the artifact list",
+        "an artifact removed",
+        "the artifacts reordered",
+        "a removed field",
+        "an undeclared dataset",
+        "shipped_arm domain",
+        "corpus domain",
+        "expect domain",
+    ],
+)
+def test_the_expectation_edit_refuses(tmp_path, old, new, match):
+    root, staging = _toy_repo(tmp_path)
+    if old == "# toy manifest\n":  # the reorder: the hub entry moves in front of the wheel entry
+        text = _manifest(root).read_text(encoding="utf-8")
+        _manifest(root).write_text(text.replace(_HUB_ENTRY, ""), encoding="utf-8")
+    _edit(root, staging, old, new)
+    edited = _manifest(root).read_bytes()
+    with pytest.raises(A.AdoptionRefusedError, match=match):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert _manifest(root).read_bytes() == edited  # the refusal leaves the operator's edit as it is
+
+
+def test_the_expectation_edit_refuses_a_removed_expect_key(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    expect = 'expect = { shipped_variant = "public", reproducibility = "public" }\n'
+    text = _manifest(root).read_text(encoding="utf-8").replace(_WHEEL_HEAD, _WHEEL_HEAD + expect)
+    _manifest(root).write_text(text, encoding="utf-8")
+    _git(root, "commit", "-q", "-am", "an entry with expect keys")
+    _edit(root, staging, expect, 'expect = { shipped_variant = "public" }\n')
+    with pytest.raises(A.AdoptionRefusedError, match="removed"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_the_expectation_edit_refuses_an_entry_the_campaign_does_not_produce(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    v = json.loads((staging / "verify.json").read_text(encoding="utf-8"))
+    del v["instances"][_INST]["artifacts"]["toy_hub"]
+    (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
+    _edit(root, staging, 'hub_role = "hf_only"\n', 'hub_role = "hf_only"\nshipped_arm = "public"\n')
+    with pytest.raises(A.AdoptionRefusedError, match="not produced"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("other", ["docs/artifacts/observed.json", "stray.txt"], ids=["tracked", "untracked"])
+def test_the_expectation_edit_refuses_another_changed_path(tmp_path, other):
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION)
+    (root / other).write_text('{"mine": 1}\n', encoding="utf-8")
+    with pytest.raises(A.AdoptionRefusedError, match="clean"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("sha", [None, "0" * 64], ids=["missing", "another manifest"])
+def test_adopt_refuses_a_verify_json_without_the_manifest_it_checked(tmp_path, sha):
+    root, staging = _toy_repo(tmp_path)
+    v = json.loads((staging / "verify.json").read_text(encoding="utf-8"))
+    v.pop("manifest_sha256")
+    if sha is not None:
+        v["manifest_sha256"] = sha
+    (staging / "verify.json").write_text(json.dumps(v), encoding="utf-8")
+    with pytest.raises(A.AdoptionRefusedError, match="manifest_sha256"):
+        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+    assert _porcelain(root) == ""  # the refusal writes nothing
+
+
+def test_a_write_phase_failure_restores_the_tree_and_keeps_the_edit(tmp_path, monkeypatch):
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION)
+    edited = _manifest(root).read_bytes()
+
+    def _fail(*_a, **_k):
+        (root / "silly_kicks" / "_toy_weights" / "default" / "model.npz").write_bytes(b"half-written")
+        (root / "silly_kicks" / "_toy_weights" / "default" / "new.bin").write_bytes(b"new")  # a file the phase adds
+        _manifest(root).write_text("broken", encoding="utf-8")
+        raise RuntimeError("write phase failed")
+
+    monkeypatch.setattr(A, "_write_phase", _fail)
+    with pytest.raises(RuntimeError, match="write phase failed"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert _manifest(root).read_bytes() == edited
+    assert (root / "silly_kicks" / "_toy_weights" / "default" / "model.npz").read_bytes() == b"old"
+    assert _porcelain(root).splitlines() == [" M docs/artifacts/manifest.toml"]  # the added file is gone too
+
+
+def test_verify_records_the_manifest_sha256(tmp_path):
+    from scripts.hf_jobs import campaign as Camp
+
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/tf46_refit.toml"))
+    (tmp_path / "staging").mkdir()
+    rep = A.verify(c, C, staging=tmp_path / "staging", run=lambda *a, **k: None)
+    assert rep["manifest_sha256"] == A.manifest_sha256(M.MANIFEST)
+
+
+def test_the_manifest_sha256_ignores_the_training_commit(tmp_path):
+    root, _staging = _toy_repo(tmp_path)
+    before = A.manifest_sha256(_manifest(root))
+    text = _manifest(root).read_text(encoding="utf-8").replace("a" * 40, "b" * 40)
+    _manifest(root).write_text(text, encoding="utf-8")
+    assert A.manifest_sha256(_manifest(root)) == before
+    _manifest(root).write_text(text.replace('"Toy re-fit"', '"Toy"'), encoding="utf-8")
+    assert A.manifest_sha256(_manifest(root)) != before
+
+
+def test_adopted_artifact_names_its_run_commit(tmp_path):
+    """Every adopted artifact names the commit of the run that made it, in the manifest and in its bundle."""
+    root, staging = _toy_repo(tmp_path)
+    out = A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")  # type: ignore[arg-type]
+    man = M.load(_manifest(root))
+    for aid in out["adopted"]:
+        a = man.artifacts[aid]
+        assert a.training_commit == C, aid
+        if a.kind == "wheel":
+            file, _, key = (a.commit_field or "").partition(":")
+            assert json.loads((root / a.path / file).read_text(encoding="utf-8"))[key] == C, aid
+    assert sorted(out["adopted"]) == ["toy_hub", "toy_wheel"]
 
 
 def test_adopt_refuses_an_instance_that_did_not_verify(tmp_path):
@@ -430,7 +620,7 @@ def test_a_failed_restore_names_the_path(tmp_path, monkeypatch):
 def test_an_interrupted_gate_keeps_the_adoption(tmp_path, monkeypatch):
     root, staging = _toy_repo(tmp_path)
 
-    def gate(run, root):
+    def gate(run, root, tests):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(A, "_local_gate", gate)
@@ -454,10 +644,11 @@ class _FakeHub:
     def __init__(self, tmp: Path, files: dict[str, bytes]):
         self.tmp, self.files, self.asked = tmp, files, []
 
-    def hf_hub_download(self, *, repo_id: str, filename: str, repo_type: str) -> str:
+    def hf_hub_download(self, *, repo_id: str, filename: str, repo_type: str, revision: str | None = None) -> str:
         from huggingface_hub.errors import EntryNotFoundError
 
         self.asked.append((repo_id, filename, repo_type))
+        self.revisions = [*getattr(self, "revisions", []), revision]
         if filename not in self.files:
             raise EntryNotFoundError(f"{repo_id}/{filename}")
         p = self.tmp / "hub" / filename
@@ -505,6 +696,21 @@ def test_bootstrap_observed_refuses_a_shipped_artifact_that_misses_its_expectati
     with pytest.raises(A.AdoptionRefusedError, match=r"toy_hub: metadata\.json:training_commit"):
         A.bootstrap_observed(api=hub, now="2026-10-19T00:00:00+00:00")
     assert (root / "docs/artifacts/observed.json").read_text(encoding="utf-8") == "{}\n"  # nothing written
+
+
+def test_bootstrap_observed_reads_the_pinned_revision(tmp_path, monkeypatch):
+    """Refit 4.144.0: a pinned repository is recorded at its release pin, never at ``main``; one without a
+    pin reads as before (no revision)."""
+    from silly_kicks.tracking import _ghost_gk
+    from silly_kicks.tracking._hub_pins import HubPin
+
+    _root, hub = _bootstrap_world(tmp_path, monkeypatch)
+    A.bootstrap_observed(api=hub, write=False)
+    assert set(hub.revisions) == {None}
+    monkeypatch.setattr(_ghost_gk, "_HUB_PINS", {"silly-kicks/toy-v1": HubPin("p" * 40, "0" * 64)})
+    hub.revisions = []
+    A.bootstrap_observed(api=hub, write=False)
+    assert hub.revisions and set(hub.revisions) == {"p" * 40}
 
 
 def test_bootstrap_observed_without_write_leaves_the_file_alone(tmp_path, monkeypatch):
@@ -595,53 +801,41 @@ def _cycle1_instance(job: str, tier: str = "public", variant: str = "default"):
     return next(i for i in Camp.instances(c, C) if (i.job, i.tier, i.variant) == (job, tier, variant))
 
 
-class _Run:
-    """A fake ``subprocess.run`` for the head-to-head: records argv and env, writes the pair file."""
+def _main_set_rows(path: Path, fresh: Path) -> None:
+    """Eval rows and a fresh bundle that read with main's set (refit 4.144.0): the head-to-head's set check
+    passes against a committed bundle with no record."""
+    import pandas as pd
 
-    def __init__(self, pair: dict):
-        self.pair, self.calls = pair, []
+    from scripts.hf_jobs.headtohead import write_eval_rows
+
+    write_eval_rows(
+        pd.DataFrame({"f": [1.0], "_y": [1], "_group": ["a"]}),
+        path,
+        {"extract": {"params": {"detection_off": "gradientsports,skillcorner"}}},
+    )
+    (fresh / "metadata.json").write_text(json.dumps({"detection_off": ["gradientsports", "skillcorner"]}), "utf-8")
+
+
+class _Run:
+    """A fake ``subprocess.run`` (the load check): records argv and env, returns 0."""
+
+    def __init__(self):
+        self.calls = []
 
     def __call__(self, argv, **kw):
         import types
 
         self.calls.append((list(argv), kw.get("env")))
-        if "--metrics-json" in argv:  # the head-to-head; a load check only needs rc 0
-            out = Path(argv[argv.index("--metrics-json") + 1])
-            out.write_text(json.dumps(self.pair), encoding="utf-8")
         return types.SimpleNamespace(returncode=0, stderr="", stdout="")
 
 
-def test_public_builders_run_pinned(tmp_path):
-    from scripts._sb_open_data import OPEN_DATA_REVISION_ENV
-    from scripts.hf_jobs.registry import get
-
-    inst = _cycle1_instance("win_probability")
-    fresh = tmp_path / "s" / inst.id
-    fresh.mkdir(parents=True)
-    committed = A._committed_metrics(MAN.artifacts["win_probability"], {})
-    run = _Run({"committed_ece": 0.5, "fresh_ece": 0.5})
-    res = A._certify(get("win_probability"), inst, MAN.artifacts["win_probability"], fresh, committed, {}, run=run)
-    argv, env = run.calls[0]
-    assert env[OPEN_DATA_REVISION_ENV] == locked("sb_open")["revision"]
-    assert argv[argv.index("--certification") + 1] == "public" and "--eval-rows" not in argv
-    assert res["ok"] and res["cv_parity"]["ok"] and res["in_sample_parity"]["basis"] == "in_sample_parity"
-
-
-def test_flat_tc3_public_certify_passes_the_eval_rows(tmp_path):
-    from scripts.hf_jobs.registry import get
-
-    inst = _cycle1_instance("xshot_occurrence")
-    staging = tmp_path / "s"
-    fresh = staging / inst.id
-    fresh.mkdir(parents=True)
-    rows = A._eval_rows_path(staging, inst.id)
-    rows.write_bytes(b"x")
-    ref = MAN.artifacts["xshot_default"]
-    committed = A._committed_metrics(ref, {})
-    run = _Run({"committed_pr_auc": 0.5, "fresh_pr_auc": 0.5})
-    A._certify(get("xshot_occurrence"), inst, ref, fresh, committed, {}, run=run)
-    argv, _env = run.calls[0]
-    assert argv[argv.index("--eval-rows") + 1] == str(rows) and "--corpus-dir" not in argv
+def _headtohead_artifact(staging: Path, fresh: Path, pair: dict, name: str = "h2h") -> None:
+    """The retrieved artifact of the head-to-head job that scored ``fresh`` (owner ruling 24): ``pair`` and the sha256
+    of each fresh file, in a head-to-head instance folder of ``staging``."""
+    d = staging / "h2h-1111111-headtohead-public" / name
+    d.mkdir(parents=True)
+    files = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in sorted(fresh.iterdir()) if f.is_file()}
+    (d / "headtohead.json").write_text(json.dumps({**pair, "fresh": files}), encoding="utf-8")
 
 
 def test_retrieve_saves_eval_rows_for_flat_tc3_public(tmp_path):
@@ -656,6 +850,7 @@ def test_retrieve_saves_eval_rows_for_flat_tc3_public(tmp_path):
     rows = pd.DataFrame({"f": [1.0, 2.0], "_y": [0, 1], "_group": ["a", "b"]})
     write_result(store, "assemble/g1/_output", FileSet({"metrics.json": b"{}"}))
     write_result(store, "extract/g0/_output", rows)
+    store.write_bytes("extract/g0/_inputs.json", b'{"params": {}}')  # every reduced stage records its inputs
 
     def plan_fn(inst, *, bucket):
         reduced = inst.id == target.id
@@ -783,6 +978,43 @@ def test_read_many_without_a_batch_read_uses_read_bytes(tmp_path):
     assert got == {"g/k00.counters.json": store.inner.read_bytes("g/k00.counters.json"), "g/k08.counters.json": None}
 
 
+def test_retrieve_reads_a_shared_extract_from_the_campaign_store(tmp_path):
+    """A shared stage's generation lives in the campaign-wide store (``inst.shared_key``); retrieve reads the
+    extract's output (the eval rows) and counters there, and the instance's own stages from its run key's store."""
+    import pandas as pd
+
+    from scripts._stages import FileSet, LocalStore, write_result
+    from scripts.hf_jobs import campaign as Camp
+
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml"))
+    target = _cycle1_instance("xshot_occurrence")
+    own, shared = LocalStore(tmp_path / "own"), LocalStore(tmp_path / "shared")
+    write_result(own, "assemble/g1/_output", FileSet({"metrics.json": b"{}", "model.json": b"x"}))
+    write_result(shared, "extract/g0/_output", pd.DataFrame({"f": [1.0], "_y": [0], "_group": ["a"]}))
+    shared.write_bytes("extract/g0/_inputs.json", b'{"params": {}}')  # every reduced stage records its inputs
+    shared.write_bytes("extract/g0/u1.counters.json", json.dumps({"n_events": 3}).encode())
+
+    def plan_fn(inst, *, bucket):
+        reduced = inst.id == target.id
+        return {
+            "output": "assemble",
+            "stages": [
+                {"name": "extract", "generation": "extract/g0", "reduced": reduced, "units": ["u1"], "shared": True},
+                {"name": "assemble", "generation": "assemble/g1", "reduced": reduced},
+            ],
+        }
+
+    def store_fn(uri: str):
+        return shared if uri.endswith(target.shared_key) else own
+
+    assert target.shared_key and target.shared_key != target.run_key
+    A.retrieve(c, C, staging=tmp_path / "staging", plan_fn=plan_fn, store_fn=store_fn)
+    record = json.loads(A._record_path(tmp_path / "staging", target.id).read_text(encoding="utf-8"))
+    assert record["counters"]["totals"]["n_events"] == 3  # read from the shared store
+    if A._public_staged(target):  # as retrieve decides it
+        assert A._eval_rows_path(tmp_path / "staging", target.id).is_file()
+
+
 def test_retrieve_lines(tmp_path, capsys):
     import pandas as pd
 
@@ -794,6 +1026,7 @@ def test_retrieve_lines(tmp_path, capsys):
     store = LocalStore(tmp_path / "bucket")
     write_result(store, "assemble/g1/_output", FileSet({"metrics.json": b"{}", "model.json": b"x" * 1000}))
     write_result(store, "extract/g0/_output", pd.DataFrame({"f": [1.0], "_y": [0], "_group": ["a"]}))
+    store.write_bytes("extract/g0/_inputs.json", b'{"params": {}}')  # every reduced stage records its inputs
     store.write_bytes("extract/g0/u1.counters.json", json.dumps({"n_events": 3}).encode())
 
     def plan_fn(inst, *, bucket):
@@ -825,8 +1058,8 @@ def _verify_world(tmp_path, brier: float):
     metrics = {"brier": brier, "hpo_trials": 30, **expected_identity("sb_open", "open")}
     (fresh / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
     A._record_path(staging, inst.id).write_text(json.dumps(_record("sb_open")), encoding="utf-8")
-    run = _Run({"committed_ece": 0.5, "fresh_ece": 0.5})
-    return inst, staging, run
+    _headtohead_artifact(staging, fresh, {"committed_ece": 0.5, "fresh_ece": 0.5})
+    return inst, staging, _Run()
 
 
 @pytest.mark.parametrize(("brier", "outcome"), [(0.084, "ok"), (0.2, "FAIL (certification)")])
@@ -851,11 +1084,11 @@ def test_certify_passes_the_builds_in_sample_gate(tmp_path):
         inst = _cycle1_instance(job)
         fresh = tmp_path / job / inst.id
         fresh.mkdir(parents=True)
-        A._eval_rows_path(tmp_path / job, inst.id).write_bytes(b"x")
+        _main_set_rows(A._eval_rows_path(tmp_path / job, inst.id), fresh)
+        _headtohead_artifact(tmp_path / job, fresh, {"committed_pr_auc": 0.1753, "fresh_pr_auc": 0.1570})  # > delta
         ref = MAN.artifacts[ref_id]
         committed = A._committed_metrics(ref, {})
-        run = _Run({"committed_pr_auc": 0.1753, "fresh_pr_auc": 0.1570})  # in-sample regressed by > delta
-        res = A._certify(get(job), inst, ref, fresh, committed, {}, run=run)
+        res = A._certify(get(job), inst, ref, fresh, committed, {})
         assert res["ok"] is want, (job, res)
 
 
@@ -912,27 +1145,10 @@ def test_verify_keeps_instance_order_when_instances_end_in_reverse(tmp_path, mon
     staging = tmp_path / "staging"
     staging.mkdir()
     monkeypatch.setattr(A, "_verify_one", lambda inst, i, n, **_: {"ok": True, "n": i} if turn(inst.id) else None)
-    report = A.verify(c, C, staging=staging, run=_Run({}))
+    report = A.verify(c, C, staging=staging, run=_Run())
     assert ended == chain[::-1]
     assert list(report["instances"]) == chain
     assert sorted(json.loads((staging / "verify.json").read_text(encoding="utf-8"))["instances"]) == sorted(chain)
-
-
-def test_each_open_data_head_to_head_gets_its_own_cache_folder(tmp_path):
-    from scripts.hf_jobs.registry import get
-
-    staging = tmp_path / "staging"
-    dirs = []
-    for job, ref_id in (("win_probability", "win_probability"), ("pass_completion", "expected_passing")):
-        inst = _cycle1_instance(job)
-        fresh = A._artifact_dir(staging, inst.id)
-        fresh.mkdir(parents=True)
-        ref = MAN.artifacts[ref_id]
-        run = _Run({})
-        A._certify(get(job), inst, ref, fresh, A._committed_metrics(ref, {}), {}, run=run)
-        dirs.append(run.calls[0][1]["SILLY_KICKS_CORPUS_CACHE_DIR"])
-        assert dirs[-1] == str(staging / "_open_data" / inst.id)
-    assert dirs[0] != dirs[1]
 
 
 def test_adopt_finalizes_the_probe_ids_for_the_wheel_and_the_hub_entry(tmp_path):
@@ -1257,6 +1473,7 @@ def _bound_world(tmp_path: Path):
     units = [f"u{i:02d}" for i in range(40)]
     write_result(store.inner, "assemble/g1/_output", FileSet({"metrics.json": b"{}"}))
     write_result(store.inner, "extract/g0/_output", pd.DataFrame({"f": [1.0], "_y": [0], "_group": ["a"]}))
+    store.inner.write_bytes("extract/g0/_inputs.json", b'{"params": {}}')  # every reduced stage records its inputs
     for i, u in enumerate(units):
         store.write_bytes(f"extract/g0/{u}.counters.json", json.dumps({"n_events": i + 1}).encode())
 
@@ -1524,9 +1741,268 @@ def test_refit_mode_passes_an_arm_on_its_own_acceptance_gates(tmp_path, monkeypa
     assert cert["comparison"] == {"ok": False, "reason": "differs from the committed model"}  # reported, not gated
 
 
-def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("mode", "one_sided"), [("retrain", True), ("rematerialize", False)])
+def test_retrain_mode_certifies_with_the_one_sided_public_parity(tmp_path, monkeypatch, mode, one_sided):
+    """ADR-130: a ``retrain`` instance takes the standing certification with the public CV parity one-sided."""
+    _c, inst, staging = _refit_world(tmp_path, monkeypatch, {"enough_usable_folds": True})
+    seen: list[bool] = []
+
+    def _certify(*_a, one_sided=False, **_k):
+        seen.append(one_sided)
+        return {"ok": True, "basis": "public"}
+
+    monkeypatch.setattr(A, "_certify", _certify)
+    monkeypatch.setattr(A, "_integrity", lambda *a, **k: {"go": True})
+    row = A._verify_one(
+        inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode=mode
+    )
+    assert seen == [one_sided]
+    assert row is not None and row["certification"] == {"ok": True, "basis": "public"}  # no refit acceptance basis
+
+
+@pytest.mark.parametrize("mode", ["retrain", "rematerialize"])
+def test_a_non_refit_mode_still_runs_the_integrity_check(tmp_path, monkeypatch, mode):
+    # only a refit skips the integrity gate (it does not reproduce the committed model); every other mode runs it
     _c, inst, staging = _refit_world(tmp_path, monkeypatch, {"enough_usable_folds": True})
     with pytest.raises(AssertionError, match="must not run the _integrity"):
-        A._verify_one(
-            inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode="rematerialize"
-        )
+        A._verify_one(inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode=mode)
+
+
+# ---- the local gate by path (refit spec 12 step 9) -------------------------------------------------
+
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+class _Ran:
+    def __init__(self):
+        self.argvs: list[list[str]] = []
+
+    def __call__(self, argv, **_kw):
+        self.argvs.append(list(argv))
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+
+def test_local_gate_never_runs_the_tests_directory(tmp_path):
+    """The gate's pytest names test files only: no `tests/` argument and no directory (the full suite is CI's)."""
+    ran = _Ran()
+    A._local_gate(ran, REPO, ("tests/win_probability/test_bundled.py", "tests/xg/test_model.py"))
+    (pytest_argv,) = [a for a in ran.argvs if "pytest" in a]
+    paths = [a for a in pytest_argv if a.startswith("tests")]
+    assert paths == ["tests/win_probability/test_bundled.py", "tests/xg/test_model.py"]
+    assert all(a.endswith(".py") and (REPO / a).is_file() for a in paths)
+    assert not any((REPO / a).is_dir() for a in pytest_argv if not a.startswith("-") and "/" in a)
+    for word in ("check", "format", "pyright"):  # plus the lint trio
+        assert any(word in a for a in ran.argvs), word
+
+
+def test_local_gate_without_artifact_tests_runs_no_pytest():
+    ran = _Ran()
+    out = A._local_gate(ran, REPO, ())
+    assert not any("pytest" in a for a in ran.argvs) and out["pytest"]["returncode"] == 0
+    assert "no artifact test" in out["pytest"]["tail"]
+
+
+def test_local_gate_runs_each_artifact_test_by_path():
+    """The adopted instances' jobs name the files: each job's `artifact_tests`, once, in sorted order."""
+    from scripts.hf_jobs.registry import DRIVERS, REGISTRY
+
+    rep = {
+        "instances": {
+            "tf46_refit-ccccccc-win_probability-public/default": {"ok": True},
+            "tf46_refit-ccccccc-receiver_model-public/default": {"ok": True},
+            "tf46_refit-ccccccc-cross_definition-public/default": {
+                "ok": True,
+                "certification": {"basis": "rebaseline"},
+            },
+            "tf46_refit-ccccccc-xsuccess-public/default": {"ok": True, "role": "control"},  # never adopted
+        }
+    }
+    want = sorted(
+        {*REGISTRY["win_probability"].artifact_tests, *REGISTRY["receiver_model"].artifact_tests,
+         *DRIVERS["cross_definition"].artifact_tests}
+    )  # fmt: skip
+    assert A.gate_tests(rep) == tuple(want)
+
+
+def test_every_registered_job_declares_artifact_tests():
+    """Every job that can be adopted (each adopted trainer and each rebaseline driver) names the test files that load or
+    read its committed artifact; each is a test file under tests/, never a directory. A check driver and a trainer that
+    is never adopted (the library xG) declare none."""
+    from scripts.hf_jobs.registry import DRIVERS, REGISTRY
+
+    adopted = {n: s for n, s in REGISTRY.items() if s.adopted}
+    adoptable = {**adopted, **{n: d for n, d in DRIVERS.items() if d.certification != "check"}}
+    assert len(adoptable) == 11 and set(REGISTRY) - set(adopted) == {"xg"}  # 9 trainers, 2 rebaseline drivers
+    for name, spec in adoptable.items():
+        assert spec.artifact_tests, name
+        for rel in spec.artifact_tests:
+            assert rel.startswith("tests/") and rel.endswith(".py") and (REPO / rel).is_file(), (name, rel)
+            assert PurePosixPath(rel).name.startswith("test_"), (name, rel)
+    assert all(not d.artifact_tests for d in DRIVERS.values() if d.certification == "check")
+    assert all(not s.artifact_tests for s in REGISTRY.values() if not s.adopted)
+
+
+def test_local_gate_refuses_a_directory_or_a_non_test_path():
+    """The gate's pytest takes test files by path only."""
+    for bad in ("tests/", "tests/scripts", "scripts/hf_jobs/adopt.py"):
+        with pytest.raises(ValueError, match="by path"):
+            A._local_gate(_Ran(), REPO, (bad,))
+
+
+@pytest.mark.parametrize(
+    ("at_head", "match"),
+    [
+        ('certification = "legacy"', r"certification = 'legacy' is outside the domain"),
+        ('certification = "owner"\ndataset = "unrecorded"', "dataset 'unrecorded' is not locked"),
+        ('certification = "owner"\nexpect = { shipped_variant = "everyone" }', "expect.shipped_variant = 'everyone'"),
+    ],
+    ids=["a value outside its domain", "a dataset with no lock record", "an expect value outside its domain"],
+)
+def test_expectation_edit_checks_every_present_value_not_only_the_changed_ones(tmp_path, monkeypatch, at_head, match):
+    # rule 10: an edited entry's values are read changed or not: a bad value at HEAD is refused even when the edit
+    # leaves it as it is
+    from scripts.hf_jobs import datasets as D
+
+    real = D.declared
+    monkeypatch.setattr(D, "declared", lambda: {**real(), "unrecorded": object()})
+    root, staging = _toy_repo(tmp_path)
+    text = _manifest(root).read_text(encoding="utf-8")
+    bad = _WHEEL_HEAD + _WHEEL_FIELDS.replace('certification = "owner"', at_head)
+    _manifest(root).write_text(text.replace(_WHEEL_HEAD + _WHEEL_FIELDS, bad), encoding="utf-8")
+    _git(root, "commit", "-q", "-am", "a bad value at HEAD")
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + 'shipped_arm = "public"\n')
+    with pytest.raises(A.AdoptionRefusedError, match=match):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_the_manifest_sha256_ignores_comments_and_line_endings(tmp_path):
+    root, _staging = _toy_repo(tmp_path)
+    before = A.manifest_sha256(_manifest(root))
+    text = "# another comment\n" + _manifest(root).read_text(encoding="utf-8")
+    _manifest(root).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    assert A.manifest_sha256(_manifest(root)) == before
+
+
+def test_expectation_edit_refuses_a_declared_dataset_without_a_record(tmp_path, monkeypatch):
+    # rule 10's "locked" half: declared is not enough; `unrecorded` has no lock entry
+    from scripts.hf_jobs import datasets as D
+
+    real = D.declared
+    monkeypatch.setattr(D, "declared", lambda: {**real(), "unrecorded": object()})
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + 'dataset = "unrecorded"\n')
+    with pytest.raises(A.AdoptionRefusedError, match="dataset 'unrecorded' is not locked"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_expectation_edit_refuses_a_manifest_changed_after_verify(tmp_path):
+    # the edit (dirty-manifest) path: verify ran on HEAD's manifest, then the manifest changed
+    root, staging = _toy_repo(tmp_path)
+    text = _manifest(root).read_text(encoding="utf-8")
+    _manifest(root).write_text(text.replace(_WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION), encoding="utf-8")
+    with pytest.raises(A.AdoptionRefusedError, match="manifest_sha256"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+
+
+def test_expectation_edit_second_adopt_refuses_at_the_status(tmp_path):
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + _EXPECTATION)
+    A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    status = _porcelain(root)
+    with pytest.raises(A.AdoptionRefusedError, match="root tree is not clean"):
+        A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False)  # type: ignore[arg-type]
+    assert _porcelain(root) == status
+
+
+def test_verify_reads_the_instance_mode(tmp_path, monkeypatch):
+    from scripts.hf_jobs import campaign as Camp
+
+    c = Camp.load_campaign(Path("scripts/hf_jobs/campaigns/tf46_refit.toml"))
+    want = [(i.id, i.mode) for i in Camp.instances(c, C)]
+    assert len({m for _, m in want}) > 1  # non-vacuity: the campaign holds more than one mode
+    seen: list[tuple[str, str]] = []
+
+    def _one(inst, *_a, mode, **_k):
+        seen.append((inst.id, mode))
+        return {"ok": True}
+
+    monkeypatch.setattr(A, "_verify_one", _one)
+    (tmp_path / "staging").mkdir()
+    A.verify(c, C, staging=tmp_path / "staging", run=_Run())
+    assert sorted(seen) == sorted(want)
+
+
+def test_expectation_edit_refuses_a_deleted_manifest(tmp_path):
+    # a root whose only change is a deleted manifest is a refusal, not a FileNotFoundError
+    root, staging = _toy_repo(tmp_path)
+    _manifest(root).unlink()
+    with pytest.raises(A.AdoptionRefusedError, match="the manifest is deleted"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]
+    assert _porcelain(root).splitlines() == [" D docs/artifacts/manifest.toml"]
+
+
+def test_the_public_arm_edit_of_the_wheel_xshot_and_xcross_entries_is_an_expectation_edit():
+    # action-time repair spec 4.8: at the expectation edit the 4 wheel entries take the public arm's 7.1 values;
+    # the rule of the expectation edit must accept that edit on the committed manifest
+    import copy
+
+    from scripts._toml import load_toml
+
+    head = load_toml(Path("docs/artifacts/manifest.toml"))
+    edited, ids = copy.deepcopy(head), []
+    for a in edited["artifacts"]:
+        if a.get("job") in ("xshot_occurrence", "xcross_attempt") and str(a["destination"]).startswith("wheel:"):
+            a.update(shipped_arm="public", certification="public", corpus="public_ids", dataset="xshot187")
+            a["expect"] = {**a.get("expect", {}), "metrics.json:shipped_variant": "public"}
+            ids.append(a["id"])
+    assert len(ids) == 4  # non-vacuity: default + position_only of each
+    assert A.expectation_edit_violations(head, edited, ids) == []
+
+
+def _paired_metrics(staging: Path, inst_id: str, **paired) -> None:
+    d = staging / inst_id
+    d.mkdir(parents=True)
+    paired.setdefault("rule_why", "the paired gate cleared on 5/5 folds")
+    (d / "metrics.json").write_text(json.dumps({"candidates": {"paired": paired}}), encoding="utf-8")
+
+
+def test_rule_notes_read_the_fresh_metrics_of_each_instance(tmp_path):
+    _paired_metrics(tmp_path, "xs-run/xshot_occurrence/default", rule_verdict="sc_extended", shipped="public")
+    rep = {"instances": {"xs-run/xshot_occurrence/default": {"artifacts": {"xshot_wheel": {}, "xshot_hub": {}}}}}
+    want = {"rule_verdict": "sc_extended", "shipped": "public", "rule_why": "the paired gate cleared on 5/5 folds"}
+    assert A._rule_notes(tmp_path, rep) == {aid: want for aid in ("xshot_wheel", "xshot_hub")}
+
+
+def test_rule_notes_skip_an_instance_without_a_paired_record(tmp_path):
+    (tmp_path / "ghost-run/ghost_gk/default").mkdir(parents=True)
+    (tmp_path / "ghost-run/ghost_gk/default/metrics.json").write_text("{}", encoding="utf-8")
+    rep = {"instances": {"ghost-run/ghost_gk/default": {"artifacts": {"ghost_wheel": {}}}}}
+    assert A._rule_notes(tmp_path, rep) == {}
+
+
+def test_draft_names_the_set_aside_verdict_only_where_it_differs():
+    # the adoption record reports the paired verdict that the campaign's ship_variant set aside
+    from types import SimpleNamespace
+
+    def art(aid):
+        return SimpleNamespace(destination="wheel", job="xshot_occurrence", variant="default", tier="public", id=aid,
+                               shipped_arm="public", certification="public")  # fmt: skip
+
+    man = SimpleNamespace(artifacts={"a": art("a"), "b": art("b")})
+    notes = {
+        "a": {"rule_verdict": "sc_extended", "shipped": "public", "rule_why": "cleared"},
+        "b": {"rule_verdict": "public", "shipped": "public", "rule_why": "did not clear"},
+    }
+    draft = A._changelog_draft(man, ["a", "b"], "tf46", "c" * 40, rule_notes=notes)  # type: ignore[arg-type]
+    line_a, line_b = [ln for ln in draft.splitlines() if ln.startswith("- `")]
+    assert "paired rule chose `sc_extended`" in line_a and "cleared" in line_a
+    assert "paired rule" not in line_b
+
+
+def test_the_expectation_edit_reads_a_file_keyed_expect_value(tmp_path):
+    # the committed manifest keys each expect value by its file (`metrics.json:shipped_variant`); the domain applies
+    root, staging = _toy_repo(tmp_path)
+    _edit(root, staging, _WHEEL_HEAD, _WHEEL_HEAD + 'expect = { "metrics.json:shipped_variant" = "everyone" }\n')
+    with pytest.raises(A.AdoptionRefusedError, match="outside the domain"):
+        A.adopt(_Campaign(), C, staging=staging, git=_dirty_manifest, root=root, gate=False)  # type: ignore[arg-type]

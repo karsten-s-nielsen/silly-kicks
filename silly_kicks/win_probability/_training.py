@@ -24,6 +24,9 @@ from silly_kicks.spadl._goals import in_match_mask, match_goal_counts
 from . import _model as wmodel
 
 _SHOT_IDS = [spadlconfig.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")]
+#: GroupKFold's ``n_splits`` is ``min(5, n_matches)``: the trainer's ``folds`` stage has one unit per possible fold.
+_N_FOLD_UNITS = 5
+_NAN_METRICS = {"ece": float("nan"), "reliability_slope": float("nan"), "brier": float("nan"), "n_oof": 0}
 
 
 def _model_class() -> type:
@@ -73,14 +76,16 @@ def _chronological_strength(pooled: pd.DataFrame) -> dict:
     df = pd.DataFrame(per).sort_values(["date", "game_id"], kind="stable").reset_index(drop=True)
     out: dict = {}
     running: dict = {}  # canonical team -> [sum, n] over strictly-earlier matches
+    gi, ti, spi, si = (df.columns.get_loc(c) for c in ("game_id", "team", "spellings", "supremacy"))
     for _date, block in df.groupby("date", sort=True):
-        for _, r in block.iterrows():
-            s, n = running.get(r["team"], (0.0, 0))
-            for raw in r["spellings"]:
-                out[(r["game_id"], raw)] = s / n if n else 0.0
-        for _, r in block.iterrows():
-            s, n = running.get(r["team"], (0.0, 0))
-            running[r["team"]] = (s + float(r["supremacy"]), n + 1)
+        rows = block.to_numpy()  # the array block.iterrows() reads, so the same values; no Series per row
+        for r in rows:
+            s, n = running.get(r[ti], (0.0, 0))
+            for raw in r[spi]:
+                out[(r[gi], raw)] = s / n if n else 0.0
+        for r in rows:
+            s, n = running.get(r[ti], (0.0, 0))
+            running[r[ti]] = (s + float(r[si]), n + 1)
     return out
 
 
@@ -116,30 +121,31 @@ def _games_frame(pooled: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _calibration_metrics(pooled: pd.DataFrame, games: pd.DataFrame, params, *, on_fold=None) -> dict:
-    """GroupKFold-by-match OOF calibration of the served per-action p_win vs the match win-indicator.
+def _n_splits(pooled: pd.DataFrame) -> int:
+    return min(_N_FOLD_UNITS, len(pd.unique(pooled["game_id"])))
 
-    Returns ece, reliability_slope (OLS of win-indicator on p_win), brier, n_oof. base_strength is a pre-match feature
-    (leakage-free by DATE), so it is the SAME column in every fold -- only the GLM is refit per fold. ``on_fold(k, n)``
-    is called once per fold.
+
+def _fold_predictions(pooled: pd.DataFrame, games: pd.DataFrame, params, k: int, *, on_fold=None) -> pd.DataFrame:
+    """Fold ``k``'s (1-based) out-of-fold ``pred`` (the served p_win) and ``target`` (the match win-indicator), in
+    sample order; empty when the corpus has fewer than ``k`` folds (or fewer than 2).
+
+    base_strength is a pre-match feature (leakage-free by DATE), so it is the SAME column in every fold -- only the GLM
+    is refit per fold. The folds are independent given ``pooled`` and ``games``, so the trainer runs each as its own
+    unit of the ``folds`` stage (refit spec 5.8b). ``on_fold(k, n)`` is called once, after the fold is scored.
     """
     from sklearn.model_selection import GroupKFold
 
-    from silly_kicks._calibration_metrics import ece
     from silly_kicks.win_probability import WinProbabilityModel, compute_win_probability
-
-    win = _actual_win(pooled)
-    game_ids = pd.unique(pooled["game_id"])
-    groups = pooled["game_id"].to_numpy()
-    n_splits = min(5, len(game_ids))
-    if n_splits < 2:
-        return {"ece": float("nan"), "reliability_slope": float("nan"), "brier": float("nan"), "n_oof": 0}
 
     preds: list[float] = []
     targets: list[float] = []
-    gkf = GroupKFold(n_splits=n_splits)
-    idx = np.arange(len(pooled))
-    for k, (tr, te) in enumerate(gkf.split(idx, groups=groups), start=1):
+    n_splits = _n_splits(pooled)
+    if n_splits >= 2 and k <= n_splits:
+        win = _actual_win(pooled)
+        groups = pooled["game_id"].to_numpy()
+        gkf = GroupKFold(n_splits=n_splits)
+        idx = np.arange(len(pooled))
+        tr, te = list(gkf.split(idx, groups=groups))[k - 1]
         train_games = set(pd.unique(pooled.iloc[tr]["game_id"]))
         tr_pool = pooled[pooled["game_id"].isin(train_games)]
         m = WinProbabilityModel(params=params).fit(tr_pool, games=games, strength_column="base_strength")
@@ -152,13 +158,30 @@ def _calibration_metrics(pooled: pd.DataFrame, games: pd.DataFrame, params, *, o
             targets.append(win.get((gid, t), 0.0))
         if on_fold is not None:
             on_fold(k, n_splits)
+    return pd.DataFrame({"pred": np.asarray(preds, dtype=np.float64), "target": np.asarray(targets, dtype=np.float64)})
 
-    p = np.asarray(preds)
-    y = np.asarray(targets)
+
+def _metrics_from_folds(pooled: pd.DataFrame, folds: pd.DataFrame) -> dict:
+    """ece, reliability_slope (OLS of win-indicator on p_win), brier, n_oof from the folds' predictions in fold order
+    (the trainer's ``folds`` stage output)."""
+    from silly_kicks._calibration_metrics import ece
+
+    if _n_splits(pooled) < 2:
+        return dict(_NAN_METRICS)
+    p = folds["pred"].to_numpy(dtype=np.float64)
+    y = folds["target"].to_numpy(dtype=np.float64)
     if not len(p):
-        return {"ece": float("nan"), "reliability_slope": float("nan"), "brier": float("nan"), "n_oof": 0}
+        return dict(_NAN_METRICS)
     slope = float(np.polyfit(p, y, 1)[0]) if np.std(p) > 1e-9 else float("nan")
     return {"ece": float(ece(y, p)), "reliability_slope": slope, "brier": float(np.mean((p - y) ** 2)), "n_oof": len(p)}
+
+
+def _calibration_metrics(pooled: pd.DataFrame, games: pd.DataFrame, params, *, on_fold=None) -> dict:
+    """GroupKFold-by-match OOF calibration of the served per-action p_win vs the match win-indicator, in one process:
+    every fold of `_fold_predictions` in fold order, then `_metrics_from_folds` (the trainer runs the folds as its
+    ``folds`` stage's units). ``on_fold(k, n)`` is called once per fold."""
+    folds = [_fold_predictions(pooled, games, params, k, on_fold=on_fold) for k in range(1, _N_FOLD_UNITS + 1)]
+    return _metrics_from_folds(pooled, pd.concat(folds, ignore_index=True))
 
 
 def _model_expected_goals(model, params) -> float:
@@ -224,6 +247,9 @@ class WinProbabilityTraining:
     """What the win-probability trainer reads from the library (the cycle 4 form: one record, module-level fields).
 
     Every callable field is a module-level function, so an instance pickles. ``model_class`` resolves when called.
+    ``calibration_metrics`` takes ``on_fold(k, n)``, called once per fold (the trainer prints a progress line). The
+    same calibration split for a pipeline: ``fold_predictions`` scores one of the ``n_fold_units`` folds (it takes the
+    same ``on_fold``), and ``metrics_from_folds`` reads the folds' predictions in fold order.
     ``calibration_metrics`` takes ``on_fold(k, n)``, called once per fold (the trainer prints a progress line).
     ``acceptance_gates(metrics, params)`` returns the gates of a refit; ``expected_goals_tol`` is its expected-goals
     tolerance, which the trainer writes to ``metrics.json``.
@@ -246,6 +272,9 @@ class WinProbabilityTraining:
     games_frame: Callable[[pd.DataFrame], pd.DataFrame]
     final_goals: Callable[[pd.DataFrame], dict]
     calibration_metrics: Callable[..., dict]
+    n_fold_units: int
+    fold_predictions: Callable[..., pd.DataFrame]
+    metrics_from_folds: Callable[[pd.DataFrame, pd.DataFrame], dict]
     model_expected_goals: Callable[..., float]
     corpus_goals_per_match: Callable[[pd.DataFrame], float]
     model_goals_per_match: Callable[..., float]
@@ -261,6 +290,9 @@ WIN_PROBABILITY_TRAINING = WinProbabilityTraining(
     games_frame=_games_frame,
     final_goals=_final_goals,
     calibration_metrics=_calibration_metrics,
+    n_fold_units=_N_FOLD_UNITS,
+    fold_predictions=_fold_predictions,
+    metrics_from_folds=_metrics_from_folds,
     model_expected_goals=_model_expected_goals,
     corpus_goals_per_match=_corpus_goals_per_match,
     model_goals_per_match=_model_goals_per_match,

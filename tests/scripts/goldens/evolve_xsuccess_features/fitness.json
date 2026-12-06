@@ -1,0 +1,13 @@
+{
+  "seed": {
+    "logloss": 0.2520582787692547,
+    "brier": 0.07950259186327457,
+    "n_features": 35
+  },
+  "candidate": {
+    "logloss": 0.25136829540133476,
+    "brier": 0.0787580544129014,
+    "n_features": 152
+  },
+  "verdict": "beats_seed"
+}

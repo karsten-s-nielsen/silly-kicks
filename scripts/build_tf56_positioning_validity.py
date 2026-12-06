@@ -23,52 +23,41 @@ not recomputed here.
 -> the metric is DEMOTED in the same release (territorial_defense precedent); this driver only reports
 the verdict, it does not edit code.
 
-The corpus map is ``for_each`` (ADR-052: per-match shards, resumable, conserving); the pooled predictive
-/ discrimination / non-degeneracy census is computed in a REDUCE over ALL shards, never per shard.
+An ADR-128 pipeline (refit 4.144.0, the HF move): one unit per match of the staged tracking corpus (resumable,
+conserving); the pooled predictive / discrimination / non-degeneracy census is computed in the report unit over
+ALL units, never per unit.
 Frame-level correctness is validated by the OWNER RUN; the unit tests pin the pooled reduce, the verdict
 discrimination and the schema (``tests/scripts/test_build_tf56_positioning_validity.py``).
 
 silly-kicks ships no xT model, so ``xt`` is fit WITHIN the corpus and injected -- the gap is a RELATIVE
 measure and the conceded-threat leg is a within-corpus xT progression, so a within-corpus xT is
-appropriate for a construct-validity battery. The fit is a RESUMABLE EVENTS-ONLY count pass
-(``_xt_corpus.xt_count_pass`` + ``fit_xt_from_count_pass``, ADR-102): xT reads SPADL actions only, its
-per-match zone counts are additive, and the reduce is byte-identical to a pooled ``ExpectedThreat().fit``.
-No tracking is downloaded or parsed for the fit, so it cannot OOM on the full owner corpus (the retired
-``list(load_matches(..., tracking_limit=0))`` did both: ``tracking_limit`` caps frames only after the
-whole-file parse, and it held every match's actions at once). The S1 geometry gate is a TRACKING
-admission decision, so the events-only fit also covers SkillCorner matches that gate keeps out of scoring.
+appropriate for a construct-validity battery. The fit is the shared EVENTS-ONLY count stage
+(``_xt_corpus.xt_count_stage``, ADR-102) over the staged events corpus (``--probe-dataset``): xT reads SPADL
+actions only, its per-match zone counts are additive, and the stage's reduce is byte-identical to a pooled
+``ExpectedThreat().fit``. No tracking is read for the fit. The S1 geometry gate is a TRACKING admission
+decision, so the events-only fit also covers SkillCorner matches that gate keeps out of scoring. Every scoring
+unit reads the ONE surface of the fit stage, and the scoring stage needs the fit stage, so a changed fit corpus
+is a new scoring generation (no pooling of units scored under two surfaces).
 
-Usage (on the box, scripts/ on sys.path, pining token in env):
-  python scripts/build_tf56_positioning_validity.py --out <DIR> [--providers skillcorner,idsse,gradientsports] \\
-      [--max-per-provider N] [--tracking-limit N] [--sa-iterations N] [--cache-dir DIR] \\
-      [--match-ids-json FILE | --list-matches]
+Usage:
+  python -m scripts.build_tf56_positioning_validity --dataset tracking_corpus --probe-dataset events_corpus \
+      --run-all --out docs/research/tf56_positioning [--providers skillcorner,idsse,gradientsports] \
+      [--max-per-provider N] [--tracking-limit N] [--sa-iterations N]
 
-For a PARALLEL run, xT MUST be fit ONCE and SHARED across workers -- a per-slice refit would score
-each shard under a DIFFERENT surface, making the pooled predictive correlation incoherent:
-  1. FIT step: ``--fit-only --xt-path XT.json`` fits the corpus xT once (events-only count pass) and
-     saves it (SK-XT-SER JSON, ADR-100). ``--allow-unmeasured`` admits unmeasured SkillCorner matches.
-  2. WORKERS: split ``--match-ids-json`` across N processes sharing one ``--out``, each with
-     ``--xt-path XT.json`` (LOADS the shared xT; a resume-before-load ``for_each`` over match REFS
-     writes per-match shards + a per-worker manifest, NO verdict).
-  3. REDUCE: run ONCE more UNPARTITIONED over the same ``--out`` with ``--xt-path XT.json`` to produce
-     the authoritative ``metrics.json`` (resumes existing shards, reduces over ALL).
-A SERIAL run (no ``--xt-path``) fits xT via the count pass and scores in one process -- coherent but
-unparallelised. ``--out docs/research/tf56_positioning/`` puts the cited ``metrics.json`` where the
-ADR-056 staleness detector reads it.
+``--out docs/research/tf56_positioning/`` puts the cited ``metrics.json`` where the ADR-056 staleness detector
+reads it.
 """
 
 from __future__ import annotations
 
-import argparse
-import hashlib
 import json
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
+from scripts._xt_corpus import xt_count_stage
 from silly_kicks.positioning._probe import (
     MIN_DOMAIN_FRAMES,
     PREDICTIVE_ALPHA,
@@ -78,16 +67,16 @@ from silly_kicks.positioning._probe import (
 
 _FRAME_KEYS = ["game_id", "period_id", "frame_id"]
 
-#: Default provider tokens = the pining API + cache keys. ``idsse`` is the DFL/Sportec key -- NOT
-#: "sportec" (that 404s at list-matches AND makes providers_for_slice() drop an idsse worker slice).
+#: Default provider tokens = the staged corpus's unit prefixes (the provider keys). ``idsse`` is the DFL/Sportec
+#: key -- NOT "sportec" (the converter's name selects no unit).
 _DEFAULT_PROVIDERS = "skillcorner,idsse,gradientsports"
 #: Conceded-threat windows (seconds) paired with each scored gap; the primary predictive gate is 10 s.
 _CONCEDED_WINDOWS_S: tuple[float, float] = (5.0, 10.0)
 #: Discrimination floor: the gap must be non-constant across at least this many (game, team) units.
 _MIN_UNITS = 2
 
-#: The columns a per-frame shard carries. Bump _SHARD_SCHEMA_VERSION (and it is referenced in the
-#: token_inputs) whenever this changes -- the 4.77.1 stale-shard trap.
+#: The columns a per-frame shard carries. Bump _SHARD_SCHEMA_VERSION (the scoring stage declares it) whenever
+#: this changes -- the 4.77.1 stale-shard trap.
 _SHARD_COLUMNS = [
     "game_id",
     "period_id",
@@ -131,35 +120,6 @@ def _nanmed(a: np.ndarray) -> float:
     return float(np.nanmedian(a)) if a.size and bool(np.isfinite(a).any()) else float("nan")
 
 
-def _xt_fingerprint(xt) -> str:
-    """A stable 16-hex digest of the FITTED xT surface -- keys the shard cache on the surface.
-
-    ``for_each`` shards are resumable across runs; without this, a re-fit over a different corpus
-    composition + a resume would silently POOL shards scored under two different xT surfaces -- the
-    exact incoherence ``--xt-path`` prevents WITHIN a run, reopened ACROSS runs. Feeding it into
-    ``token_inputs`` makes a changed surface a NEW shard generation, so stale shards are never reused.
-    """
-    return hashlib.sha256(np.ascontiguousarray(np.asarray(xt.xT, dtype=float)).tobytes()).hexdigest()[:16]
-
-
-def _fit_token_inputs(fit_refs, admission_digest: str | None) -> dict:
-    """The declared inputs keying the events-only xT-fit shard generation (before xt_count_pass's own
-    ``events_only``/``count_schema``/``l``/``w`` augmentation).
-
-    The events-only fit corpus DEPENDS on the admission artifact -- it admits the sound S1-excluded
-    SkillCorner matches -- so ``admission_digest`` joins the token when present: a re-verdict (a
-    SkillCorner match flipping sound<->insufficient) then starts a NEW fit generation, so a warm-cache
-    Task-0 re-run never pools a stale count shard under a flipped verdict (the 4.77.1 stale-shard trap;
-    the sibling idiom -- calibrate_tracking_defaults / calibrate_xt_bandwidth / measure_gs_shot_distribution).
-    ``xt_fp`` keys the SCORING pass on the fitted surface, so WITHOUT this the stale fit is masked, not
-    detected. Omitted when None (no SkillCorner ref), so a non-SkillCorner corpus keeps a stable token.
-    """
-    token: dict[str, object] = {"fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in fit_refs)}
-    if admission_digest is not None:
-        token["admission_digest"] = admission_digest
-    return token
-
-
 def _conceded_threat(actions, xt, *, period_id, t0: float, window_s: float, defending_team_id) -> float:
     """Attacking-team xT progression conceded in the STRICTLY-FUTURE ``(t0, t0 + window_s)`` of ``period_id``.
 
@@ -191,8 +151,8 @@ def _conceded_threat(actions, xt, *, period_id, t0: float, window_s: float, defe
 def _measure_match(actions, frames, *, xt, params) -> tuple[pd.DataFrame, dict]:
     """One per-scored-frame (gap, conceded_threat_{t+dt}) shard for a match + conservation counts.
 
-    ``actions`` / ``frames`` are one match's SPADL actions + tracking frames (a ``pining_source``
-    ``LoadedMatch``'s ``.actions`` / ``.frames``). Scores the match once via ``compute_positioning_gap``
+    ``actions`` / ``frames`` are one match's SPADL actions + tracking frames (a staged ``LoadedMatch``'s
+    ``.actions`` / ``.frames``). Scores the match once via ``compute_positioning_gap``
     (the threat objective, injected ``xt``), then per scored frame derives the conceded threat over each
     window from the SAME match's SPADL actions. Returns ``(shard, counts)`` where ``counts`` carries the
     PositioningReport totals so the driver conserves.
@@ -319,186 +279,71 @@ def reduce_positioning_verdicts(pooled: dict) -> dict:
     }
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches / --fit-only)")
-    ap.add_argument("--providers", default=_DEFAULT_PROVIDERS)
-    ap.add_argument("--max-per-provider", type=int, default=None)
-    ap.add_argument("--tracking-limit", type=int, default=None)
-    ap.add_argument("--sa-iterations", type=int, default=None, help="override SAParams.num_iterations (dev speed)")
-    ap.add_argument("--cache-dir", default=None, help="raw-artifact cache root ($SILLY_KICKS_CORPUS_CACHE_DIR default)")
-    ap.add_argument(
-        "--match-ids-json", default=None, help='JSON {"skillcorner": ["..."]} pinning this worker (parallel split).'
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    ap.add_argument(
-        "--allow-failed",
-        action="store_true",
-        help="fit the xT surface without matches that FAILED the events-only count pass (recorded in provenance)",
-    )
-    ap.add_argument(
-        "--allow-unmeasured",
-        action="store_true",
-        help="admit unmeasured SkillCorner matches into the events-only xT fit (recorded)",
-    )
-    ap.add_argument("--list-matches", action="store_true", help="print available match ids as JSON and exit")
-    ap.add_argument(
-        "--xt-path",
-        default=None,
-        help="Load a pre-fit ExpectedThreat (JSON, SK-XT-SER) so PARALLEL workers score under ONE coherent "
-        "xT; if the file is absent it is fit via the events-only count pass and SAVED here (the fit step). "
-        "A per-slice refit would make the pooled predictive correlation incoherent across shards.",
-    )
-    ap.add_argument(
-        "--fit-only",
-        action="store_true",
-        help="Fit the corpus xT to --xt-path and exit (the fit step before a parallel worker fan-out).",
-    )
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    from scripts._provenance import git_provenance, require_clean_tree
+#: The conservation counts of the unit `_work` just measured, for `counters` of the SAME item (the executor calls
+#: `work(item)` and then `counters(item, frame)` in that order, single-threaded per unit).
+_META: dict = {}
 
-    if args.fit_only and not args.xt_path:
-        raise SystemExit("--fit-only requires --xt-path (the destination for the fit xT)")
-    if not args.list_matches and not args.fit_only and not args.out:
-        raise SystemExit("--out is required unless --list-matches or --fit-only is given")
 
-    prov = (
-        {"commit": "n/a", "dirty": False, "tree_state": "clean", "dirty_files": []}
-        if args.list_matches
-        else require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    )
+def _providers(params) -> list[str]:
+    return [p for p in str(params["providers"]).split(",") if p]
 
-    if args.list_matches:
-        from scripts._partition_pining import list_match_ids
 
-        print(json.dumps(list_match_ids(args.providers.split(",")), indent=2))
-        return
-
+def _positioning_params(sa_iterations: int | None):
+    """The shipped `PositioningParams`, with ``--sa-iterations`` as both the iteration count and the patience."""
     import dataclasses
 
-    from scripts._driver import for_each
-    from scripts._events_admission import events_only_loader
-    from scripts._loader_pining import list_match_refs, pining_source, resolve_cache_dir
-    from scripts._partition import providers_for_slice, worker_tag
-    from scripts._xt_corpus import fit_xt_from_count_pass, xt_count_pass
     from silly_kicks.positioning import PositioningParams, SAParams
-    from silly_kicks.xthreat import ExpectedThreat
-
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    dest = Path(args.out) if args.out else None  # None only on the --fit-only path (returns before use)
-    worker = worker_tag(args.match_ids_json)
-    providers = providers_for_slice(args.providers.split(","), match_ids)
-    cache_dir = resolve_cache_dir(args.cache_dir)
 
     params = PositioningParams()
-    if args.sa_iterations is not None:
-        params = dataclasses.replace(
-            params, sa=SAParams(num_iterations=args.sa_iterations, patience=args.sa_iterations)
-        )
+    if sa_iterations is not None:
+        params = dataclasses.replace(params, sa=SAParams(num_iterations=sa_iterations, patience=sa_iterations))
+    return params
 
-    def _fit_xt_and_ids() -> ExpectedThreat:
-        """Fit ONE within-corpus ExpectedThreat via an EVENTS-ONLY count pass (ADR-102).
 
-        xT is event-only and its per-match zone counts are additive, so the fit is a RESUMABLE,
-        byte-identical-to-pooled count pass (``scripts/_xt_corpus.py``) -- NOT a whole-corpus
-        materialization. The old ``list(load_matches(..., tracking_limit=0))`` downloaded + parsed
-        EVERY match's tracking (``tracking_limit`` caps frames only after the parse) and held every
-        match's actions at once, which OOM'd on the full owner corpus; the count pass never loads a
-        frame and shards per match. A SkillCorner slice routes through the admission gate
-        (``--allow-unmeasured`` admits + records); gradientsports / idsse need no admission artifact.
-        """
-        fit_refs = list_match_refs(providers=providers, match_ids=match_ids, max_per_provider=args.max_per_provider)
-        ev_load, admission = events_only_loader(fit_refs, cache_dir=cache_dir, allow_unmeasured=args.allow_unmeasured)
-        fit_shard_root = (dest if dest is not None else Path(args.xt_path).parent) / "xt_fit_shards"
-        fit_res = xt_count_pass(
-            fit_refs,
-            key=lambda r: r.key,
-            load_actions=lambda r: ev_load(r).actions,
-            shard_root=fit_shard_root,
-            token_inputs=_fit_token_inputs(fit_refs, admission.digest),  # admission digest joins (TF56V2-IMPL-01)
-        )
-        xt_fit, _prov_xt = fit_xt_from_count_pass(fit_res, allow_failed=args.allow_failed, admission=admission)
-        return xt_fit
+def _selection(ctx):
+    from scripts._driver_sources import staged_source
 
-    # Pass 1: obtain the within-corpus xT surface. Fit ONCE via the events-only count pass (no OOM;
-    # see _fit_xt_and_ids), OR load a pre-fit xT via --xt-path so PARALLEL workers all score under ONE
-    # coherent surface -- a per-slice refit would make the pooled predictive correlation incoherent
-    # across shards. When --xt-path is given but absent, fit here and SAVE it (the fit step); the
-    # worker fan-out then loads it (SK-XT-SER, ADR-100: pickle-free JSON + fail-closed load).
-    if args.xt_path and Path(args.xt_path).exists():
-        xt = ExpectedThreat.load(args.xt_path)
-    else:
-        xt = _fit_xt_and_ids()
-        if args.xt_path:
-            xt.save(args.xt_path)
+    return staged_source(
+        ctx.data_root,
+        ctx.params["dataset"],
+        providers=_providers(ctx.params),
+        max_per_provider=ctx.params["max_per_provider"],
+    )[0]
 
-    if args.fit_only:  # the fit step: xT persisted, nothing to score/reduce here
-        print(json.dumps({"fit_only": True, "xt_path": args.xt_path, "run_commit": prov["commit"]}, default=str))
-        return
 
-    if dest is None:  # unreachable: non-fit-only runs require --out (guarded above) -- narrows the type
-        raise SystemExit("--out is required")
+def _load(ref, ctx):
+    from scripts._driver_sources import staged_load
 
-    xt_fp = _xt_fingerprint(xt)  # keys the shard cache on the xT SURFACE (cross-run coherence; SHOULD-FIX 09)
+    return staged_load(ctx.data_root, ctx.params["dataset"], ref, tracking_limit=ctx.params["tracking_limit"])
 
-    _last_counts: dict = {}
 
-    def _work(item):
-        shard, counts = _measure_match(item.actions, item.frames, xt=xt, params=params)
-        _last_counts.clear()
-        _last_counts.update(counts)
-        return shard
+def _work(item, ctx) -> pd.DataFrame:
+    from scripts._xt_corpus import xt_from_stage
 
-    # Scoring pass: resume-before-load for_each over cheap match REFS (each worker loads only its own
-    # --match-ids-json slice's frames -> no whole-corpus OOM; ADR-052 D14). load_matches must NOT be
-    # streamed into for_each (CI Rule A/C) -- pining_source returns (refs, per-ref load).
-    refs, load = pining_source(
-        providers=providers,
-        match_ids=match_ids,
-        max_per_provider=args.max_per_provider,
-        tracking_limit=args.tracking_limit,
-        cache_dir=cache_dir,
+    shard, counts = _measure_match(
+        item.actions, item.frames, xt=xt_from_stage(ctx), params=_positioning_params(ctx.params["sa_iterations"])
     )
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        work=_work,
-        load=load,
-        counters=lambda _item, _frame: dict(_last_counts),
-        shard_root=dest / "shards",
-        token_inputs={
-            "objective": "threat",
-            "pitch_control_method": "spearman",
-            "xt": xt_fp,  # the xT SURFACE digest: a changed surface => new generation, no stale-shard pooling
-            "conceded_windows_s": list(_CONCEDED_WINDOWS_S),
-            "sa_iterations": args.sa_iterations,
-            "tracking_limit": args.tracking_limit,
-            "schema": _SHARD_SCHEMA_VERSION,
-        },
-        tag=worker,
-        label="match",
-    )
+    _META.clear()
+    _META.update(counts)
+    return shard
 
-    if args.match_ids_json is not None:
-        worker_manifest = {
-            **res.manifest(),
-            "run_commit": prov["commit"],
-            "run_tree_dirty": prov["dirty"],
-            "run_tree_state": prov.get("tree_state"),
-            "partition": worker,
-            "note": "partition worker: shards written; run an UNPARTITIONED pass for the authoritative verdict.",
-        }
-        (dest / f"manifest_{worker}.json").write_text(
-            json.dumps(worker_manifest, indent=2, default=str), encoding="utf-8"
-        )
-        print(json.dumps(worker_manifest, indent=2, default=str))
-        return
 
-    shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    shards = [read_parquet_file(s) for s in shard_files]
-    verdict = reduce_positioning_verdicts(pool_positioning_shards(shards))
+def _reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if results[k] is not None and len(results[k])]  # sorted-key reduce
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=_SHARD_COLUMNS)
 
+
+def _report(key, ctx) -> FileSet:
+    from scripts._partition import UNPARTITIONED_TAG, pipeline_manifest_fields
+    from scripts._stages import item_counters
+
+    combined = ctx.upstream("matches")
+    counters, _unrecorded = item_counters(ctx, "matches")
+    # The pooled verdict is a corpus statistic over every unit: `pool_positioning_shards` concatenates, and the
+    # sorted-key reduce already holds every unit's rows in that order.
+    verdict = reduce_positioning_verdicts(pool_positioning_shards([combined] if len(combined) else []))
     out = {
         "verdict": verdict,
         "registered_constants": {
@@ -508,21 +353,67 @@ def main() -> None:
             "MIN_UNITS": _MIN_UNITS,
         },
         "conservation": {
-            "n_frames_in": res.counters.get("n_frames_in"),
-            "n_frames_scored": res.counters.get("n_frames_scored"),
-            "n_frames_dropped": res.counters.get("n_frames_dropped"),
-            "n_matches": res.counters.get("n_matches"),
+            "n_frames_in": counters.get("n_frames_in"),
+            "n_frames_scored": counters.get("n_frames_scored"),
+            "n_frames_dropped": counters.get("n_frames_dropped"),
+            "n_matches": counters.get("n_matches"),
         },
-        **res.manifest(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
-        "partition": worker,
+        **pipeline_manifest_fields(ctx, "matches"),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
+        "partition": UNPARTITIONED_TAG,  # a pipeline run is the whole corpus (units replace worker slices)
         "input_contract": input_contract(),
     }
-    (dest / "metrics.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
-    print(json.dumps(out, indent=2, default=str))
+    return FileSet({"metrics.json": json.dumps(out, indent=2, default=str).encode("utf-8")})
+
+
+PIPELINE = Pipeline(
+    name="build_tf56_positioning_validity",
+    module="scripts.build_tf56_positioning_validity",
+    params=(
+        Param("dataset", str, required=True, help="the staged tracking corpus (scripts/hf_jobs/datasets.toml)"),
+        Param("probe_dataset", str, required=True, help="the staged events corpus (the xT fit reads events only)"),
+        Param("providers", str, _DEFAULT_PROVIDERS, help="comma-separated providers"),
+        Param("max_per_provider", int, None, help="the first N matches per provider (stem order)"),
+        Param("tracking_limit", int, None, help="per-match frame cap (dev-smoke only; None=full)"),
+        Param("sa_iterations", int, None, help="override SAParams.num_iterations (dev speed)"),
+    ),
+    stages=(
+        # The corpus xT fit (the shared count stage over the staged events corpus, `--probe-dataset`): the surface
+        # depends on WHICH matches are counted, so the selection joins its token.
+        xt_count_stage(),
+        ItemStage(
+            name="matches",
+            refs=_selection,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_work,
+            counters=lambda _item, _frame: dict(_META),
+            reduce=_reduce,
+            # needs the fit stage: its token joins this stage's token, so a changed surface is a new generation.
+            needs=("xt_counts",),
+            params=("providers", "max_per_provider", "tracking_limit", "sa_iterations"),
+            declare=lambda params: {
+                "objective": "threat",
+                "pitch_control_method": "spearman",
+                "conceded_windows_s": list(_CONCEDED_WINDOWS_S),
+                "schema": _SHARD_SCHEMA_VERSION,
+            },
+            uses_dataset=True,
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("matches",),
+            params=("providers", "max_per_provider", "tracking_limit", "sa_iterations"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main(PIPELINE))

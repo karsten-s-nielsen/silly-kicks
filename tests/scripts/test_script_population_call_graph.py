@@ -25,6 +25,7 @@ FROZEN_GROUP_ROWS_CALLERS = frozenset(
         "silly_kicks.causal._confounders._pressure_at_entry",
         "silly_kicks.causal.opportunities.build_opportunities",
         "silly_kicks.coordination._signals._build_coordination_signals",
+        "silly_kicks.corners._encode.__init__",  # refit 4.144.0: the vectorized nearest-frame lookup
         "silly_kicks.gkdv._probe.paired_vector_controls",
         "silly_kicks.match_outcome._compute.compute_match_outcome",
         "silly_kicks.restdefense._compute._score_samples",
@@ -55,6 +56,7 @@ FROZEN_GROUP_ROWS_CALLERS = frozenset(
         "silly_kicks.tracking.pitch_control._dispatch.build_pitch_control_index",
         "silly_kicks.tracking.utils._count_candidates_within_tolerance",
         "silly_kicks.tracking.utils.link_actions_to_frames",
+        "silly_kicks.xg._scene._frame_pass",  # refit 4.144.0: the one pass of the library xG scenes and shot frames
     }
 )
 

@@ -37,6 +37,13 @@ _EXEMPT: dict[str, str] = {
         "within-group chronology is the time_seconds SECONDARY key, so a non-chronological action_id "
         "across actions is immaterial (action_id here is a frame<->action merge key, not a scan order)."
     ),
+    # refit 4.144.0 (ADR-136): the library xG model's shot-scene table
+    "silly_kicks/xg/_scene.py::_assemble": (
+        "output ordering, not an action-mart scan: sort_values(['action_id','_role','gr_x','gr_y']) lays out "
+        "the shot-scene table as one block of rows per shot (its keeper, defenders, attackers by position). "
+        "No positional derivation reads this order: every consumer groups by (game, action_id) "
+        "(xg/_features.py, xg/_compute.py), so a non-chronological action_id across shots is immaterial."
+    ),
 }
 
 

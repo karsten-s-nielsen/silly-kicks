@@ -6,9 +6,9 @@ because the run keys of 13 amended-away commits were still there, and at the lim
 too. So the cleanup is a command with a listing, and it runs before the limit is near.
 
 Deletion is irreversible. ``prune`` deletes only the run keys of the commits the operator names, and only keys
-that are exactly a run key of a job of THIS campaign. It refuses HEAD's commit and a commit with a non-terminal
-job. It never lists the bucket recursively from its root, and it never touches ``_campaign``, ``_staged``,
-``_canary`` or another campaign's keys.
+that are exactly a run key of a job of THIS campaign, or its commit's shared store (refit spec 5.2). It refuses HEAD's
+commit and a commit with a non-terminal job. It never lists the bucket recursively from its root, and it never
+touches ``_campaign``, ``_staged``, ``_canary`` or another campaign's keys.
 """
 
 from __future__ import annotations
@@ -32,7 +32,8 @@ class PruneRefusedError(RuntimeError):
 def _run_key_pattern(c: Any) -> re.Pattern[str]:
     pairs = sorted({(j.job, j.tier) for j in c.jobs})
     alts = "|".join(f"{re.escape(job)}-{re.escape(tier)}" for job, tier in pairs)
-    return re.compile(rf"^{re.escape(c.name)}-(?P<c7>[0-9a-f]{{7}})-(?:{alts})(?:-r\d+)?$")
+    # `shared`: the commit's campaign-wide store of its shared stages (`campaign.shared_key`; refit spec 5.2)
+    return re.compile(rf"^{re.escape(c.name)}-(?P<c7>[0-9a-f]{{7}})-(?:{alts}|shared)(?:-r\d+)?$")
 
 
 def _files(api: Any, bucket: str, run_key: str) -> list[tuple[str, int]]:

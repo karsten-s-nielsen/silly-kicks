@@ -506,11 +506,12 @@ def _append_fixed_zone_companions(out, actions, frames, *, links, visible_area, 
     """Append the fixed action-LTR pitch-zone FOV companions for ``registry_key`` (ADR-077).
 
     The aggregate-position metrics (``add_defensive_line`` / ``add_team_shape`` /
-    ``add_player_influence``) integrate over a CONSTANT pitch band keyed only on the column's
+    ``add_player_influence``, and since owner rulings 137/138 ``add_shape_graph`` / ``add_line_break`` /
+    ``add_off_ball_context``) integrate over a CONSTANT pitch band keyed only on the column's
     ROLE, so their region builders consult neither ``goal_map`` nor ``team_id`` (see
     :mod:`silly_kicks.tracking._fov_registry`). A thin wrapper over
     :func:`_append_engine_companions` with the action's own start/end anchor and ``extras={}`` --
-    the zone is fixed geometry; the named wrapper keeps that intent at the three call sites.
+    the zone is fixed geometry; the named wrapper keeps that intent at its call sites.
     """
     return _append_engine_companions(
         out,
@@ -1013,6 +1014,10 @@ def add_actor_pre_window(
     pre_seconds: float = 0.5,
 ) -> pd.DataFrame:
     """Enrich actions with 2 TF-3 movement columns + 4 linkage-provenance columns.
+
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
 
     Returns
     -------
@@ -1872,6 +1877,10 @@ def add_off_ball_runs(
 ) -> pd.DataFrame:
     """Enrich actions with 4 off-ball-run columns.
 
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
+
     Adds (all ``float64``; NaN when the pre-window has no linked frames):
 
     - ``n_off_ball_runners_pre_window`` — count of attacking teammates making
@@ -1921,6 +1930,7 @@ def add_line_break(
     method: Literal["threshold", "ward"] = "threshold",
     n: int = 4,
     params: LineBreakingParams | None = None,
+    visible_area: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Enrich actions with line-break columns.
 
@@ -1940,6 +1950,12 @@ def add_line_break(
     performs its own ``link_actions_to_frames`` --- see §1.4 linkage
     cost note in the spec).
 
+    When ``visible_area`` (an ``action_id`` -> polygon table) is supplied with the threshold method, TWO companion
+    columns are appended -- ``n_attackers_behind_line_observed_fraction`` + ``_observed_source`` -- reporting how
+    much of the defending team's defended-third band (a FIXED action-LTR pitch zone; ADR-077) the provider observed.
+    Opt-in and additive: the primary columns are byte-identical with and without ``visible_area``. The ward method
+    emits no ``n_attackers_behind_line`` and so no companion.
+
     See NOTICE for full bibliographic citations.
 
     Examples
@@ -1955,6 +1971,10 @@ def add_line_break(
         out = actions.copy()
         out["line_break"] = df["line_break"]
         out["n_attackers_behind_line"] = df["n_attackers_behind_line"]
+        if visible_area is not None:
+            out = _append_fixed_zone_companions(
+                out, actions, frames, links=links, visible_area=visible_area, registry_key="add_line_break"
+            )
         return out
 
     # method == "ward"
@@ -1978,6 +1998,7 @@ def add_off_ball_context(
     n: int = 4,
     pre_seconds: float = 1.5,
     min_displacement_m: float = 3.0,
+    visible_area: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Umbrella: add all 6 off-ball-run + line-break columns.
 
@@ -1990,6 +2011,10 @@ def add_off_ball_context(
     - ``line_break`` (``bool``) — the action's pass/carry crosses the defending
       team's ``defensive_line_x``.
     - ``n_attackers_behind_line`` (``Int64``) — attackers beyond that line.
+
+    When ``visible_area`` is supplied, the line-break companion of :func:`add_line_break` is appended
+    (``n_attackers_behind_line_observed_fraction`` + ``_observed_source``; the defended-third band, ADR-077).
+    Opt-in and additive: the six primary columns are byte-identical with and without it.
 
     See NOTICE for full bibliographic citations.
 
@@ -2017,6 +2042,10 @@ def add_off_ball_context(
         out[col] = runs[col]
     for col in lb.columns:
         out[col] = lb[col]
+    if visible_area is not None:  # the same companion entry as add_line_break (owner ruling 138)
+        out = _append_fixed_zone_companions(
+            out, actions, frames, links=links, visible_area=visible_area, registry_key="add_line_break"
+        )
     return out
 
 
@@ -2223,6 +2252,10 @@ def add_off_ball_run_values(
     params=None,
 ) -> pd.DataFrame:
     """Append the five TF-35 off-ball-run-value columns (ADR-042).
+
+    ADR-135: on a ``"placeholder"`` / ``"order_only"`` row (``is_time_unmeasured``) the pre-action frame window is
+    not at that action's moment. ``run_tracking_features`` blanks this family's columns on such rows; a direct call
+    does not (action-time repair spec section 5.3).
 
     Adds, per action (all five ``<NA>``/NaN off-domain -- domain is a completed
     ``pass``/``cross`` whose next same-team touch resolves to a receiver):
@@ -5504,6 +5537,7 @@ def add_shape_graph(
     frames: pd.DataFrame,
     *,
     links: pd.DataFrame | None = None,
+    visible_area: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Enrich actions with 6 shape-graph columns (3 metrics x 2 teams).
 
@@ -5511,6 +5545,11 @@ def add_shape_graph(
     - ``shape_graph_density``: n_edges / max_possible_edges (float 0-1)
     - ``shape_graph_n_edges``: number of stable edges (int)
     - ``shape_graph_mean_stability``: mean angular stability in degrees
+
+    When ``visible_area`` (an ``action_id`` -> polygon table) is supplied, TWO companion columns are appended --
+    ``shape_graph_defending_observed_fraction`` + ``_observed_source`` -- reporting how much of the defending team's
+    own half (a FIXED action-LTR pitch zone; ADR-077) the provider observed; they annotate the three ``*_defending``
+    columns. Opt-in and additive: the six primary columns are byte-identical with and without ``visible_area``.
 
     See NOTICE for full bibliographic citations.
 
@@ -5520,7 +5559,16 @@ def add_shape_graph(
     >>> # See tests/tracking/test_shape_graph.py for runnable examples.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    out = _shape_graph_columns(actions, frames, links=links)
+    if visible_area is not None:  # owner ruling 137
+        out = _append_fixed_zone_companions(
+            out, actions, frames, links=links, visible_area=visible_area, registry_key="add_shape_graph"
+        )
+    return out
 
+
+def _shape_graph_columns(actions: pd.DataFrame, frames: pd.DataFrame, *, links: pd.DataFrame | None) -> pd.DataFrame:
+    """The six shape-graph columns of :func:`add_shape_graph` and the link provenance, without its companion."""
     out = actions.copy()
     col_names = []
     for metric in _SHAPE_GRAPH_METRICS:
@@ -6019,9 +6067,12 @@ def _precompute_obso_lookup(
             continue
         t_min = action_time - pre_seconds
         t_max = action_time + post_seconds
-        window_fids = unique_frame_times[
+        window_rows = unique_frame_times[
             (unique_frame_times["time_seconds"] >= t_min) & (unique_frame_times["time_seconds"] <= t_max)
-        ]["frame_id"].values
+        ]
+        window_fids = window_rows["frame_id"].values
+        # Each frame's first-row time: the per-period table keeps the first row of every frame_id, in frame row order.
+        window_times = window_rows["time_seconds"].values
 
         if len(window_fids) == 0:
             continue
@@ -6038,7 +6089,7 @@ def _precompute_obso_lookup(
             window_frames.append(wf)
 
             # Find closest frame to action time
-            wf_time = wf["time_seconds"].iloc[0] if len(wf) > 0 else float("inf")
+            wf_time = window_times[w_idx]
             dist = abs(wf_time - action_time)
             if dist < closest_dist:
                 closest_dist = dist

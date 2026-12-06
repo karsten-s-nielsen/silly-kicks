@@ -13,19 +13,9 @@ from collections.abc import Mapping
 _PIN_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")
 
 
-def thread_pin_env(base: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Return ``base`` (default ``os.environ``) copied with every thread var pinned to ``"1"``."""
-    env = dict(os.environ if base is None else base)
-    for var in _PIN_VARS:
-        env[var] = "1"
-    return env
-
-
 #: The ADR-128 stage-contract worker environment. Every unit is single-threaded (INV-2), so numba is
 #: pinned here too, and the interpreter/locale variables are fixed so string hashing, text encoding,
 #: collation and wall-clock rendering cannot differ between a laptop, the DGX and an HF job (INV-1).
-#: Kept SEPARATE from `thread_pin_env` on purpose: `_parallel_launch` (the DGX DAS launcher) leaves
-#: numba threads free, and widening its variable set would change those runs.
 DETERMINISTIC_VARS: dict[str, str] = {
     **dict.fromkeys(_PIN_VARS, "1"),
     "NUMBA_NUM_THREADS": "1",

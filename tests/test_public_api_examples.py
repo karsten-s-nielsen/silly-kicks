@@ -242,6 +242,7 @@ _PUBLIC_MODULE_FILES = (
     # tracking: per-feature primitive + result modules reached via `tracking.__all__`.
     "silly_kicks/tracking/_ball_carrier.py",
     "silly_kicks/tracking/_ball_contact.py",
+    "silly_kicks/tracking/_action_time.py",
     "silly_kicks/tracking/_collective.py",
     "silly_kicks/tracking/_defensive_line.py",
     "silly_kicks/tracking/_elastic_sync.py",
@@ -435,6 +436,13 @@ _PUBLIC_MODULE_FILES = (
     # TF-63 xImpact combiner: vaep/ximpact.py is a dotted-path public module (P2) defining
     # ximpact_values, called by VAEP.rate_ximpact. Documented on creation (runnable doctest).
     "silly_kicks/vaep/ximpact.py",
+    # the library xG: the modules that DEFINE its public surface -- XGConfig (_config), XGModel (_model), the
+    # two scene reductions (_scene), compute_xg + add_xg (_compute) -- all re-exported via the package __all__.
+    # Brand-new public modules, documented on creation (every public symbol carries an Examples section).
+    "silly_kicks/xg/_config.py",
+    "silly_kicks/xg/_model.py",
+    "silly_kicks/xg/_scene.py",
+    "silly_kicks/xg/_compute.py",
     # positioning (TF-56): the modules that DEFINE its public surface -- the frozen params (_config),
     # the Objective/Constraint/Optimizer protocols + built-ins (_objectives/_constraints/_optimizer),
     # optimise_positions (_solve), compute_positioning_gap + summarize (_compute), PositioningReport

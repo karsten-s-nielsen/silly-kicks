@@ -20,9 +20,10 @@ a corpus DISJOINT from the scored matches -- the pass K-folds the corpus by matc
 train folds and scoring the held-out fold, so no scored match is in its own fit set. The validation
 fits its OWN models (never the bundled weights), so ``run_commit`` fully describes it.
 
-The expensive per-match corpus load is sharded with ``for_each`` (ADR-052): one shard per match
-holding that match's actions, resumable on a crash. The K-fold fit + score + the whole battery run
-in the reduce over all shards, off the network. The pre-registered constants and locked prior are
+An ADR-128 pipeline (refit 4.144.0, the HF move): ``refs`` lists the corpus; ``extract`` stores one match's
+actions per unit (resumable; a failed match is recorded and the rest are kept, as the legacy ``for_each`` pass
+did); ``report`` runs the K-fold fit + score + the whole battery over every match, off the network, and writes
+``metrics.json`` and ``named_defender_signs.parquet``. The pre-registered constants and locked prior are
 committed BEFORE the owner run (the TF-19 NAMED_KEEPER_PRIOR idiom) and stamped into the artifact, so
 the gate cannot be moved after the numbers are seen; ``decide_promotion`` reads ONLY those constants.
 
@@ -30,14 +31,15 @@ The frame-level correctness (the counterfactual valuation itself) is validated b
 the territory unit tests; the offline tests here pin the pure pieces -- the synthetic-interception
 perturbation, the locked constants, ``decide_promotion``, and the provenance wiring.
 
-Usage (owner; scripts/ on sys.path):
-  python scripts/validate_territory_counterfactual.py --out <DIR> [--competitions-json FILE] \
+Usage (owner):
+  python -m scripts.validate_territory_counterfactual --run-all --out <DIR> [--competitions-json FILE] \
       [--max-per-provider N] [--n-folds K] [--match-ids-json FILE]
 """
 
 from __future__ import annotations
 
-import argparse
+import dataclasses
+import io
 import json
 import unicodedata
 from pathlib import Path
@@ -46,7 +48,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._input_contract import declare_inputs
-from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from scripts._synthetic_interception import perturb_interception
 
 # ---------------------------------------------------------------------------------------------------
@@ -678,112 +680,100 @@ def run_battery(
     return metrics, defender_table
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", required=True, help="output dir OUTSIDE the repo (shards + metrics.json + parquet)")
-    ap.add_argument(
-        "--competitions-json",
-        default=None,
-        help="JSON [[competition_id, season_id], ...] narrowing the corpus. Default: all_open_competitions() "
-        "(the FULL public StatsBomb open-data manifest -- a single tournament is too thin for the "
-        "team-discrimination / split-half read).",
-    )
-    ap.add_argument("--max-per-provider", type=int, default=None, help="cap the GLOBAL number of matches")
-    ap.add_argument("--n-folds", type=int, default=5, help="leakage-disjoint K-fold count (fit-train, score-held-out)")
-    ap.add_argument("--min-volume", type=int, default=20, help="min passes-aimed-into-hull for the elite-prior ranking")
-    ap.add_argument(
-        "--match-ids-json",
-        default=None,
-        help='JSON {"statsbomb": ["3869685", ...]} pinning WHICH matches this process handles.',
-    )
-    ap.add_argument(
-        "--cache-dir", default=None, help="raw open-data events cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"
-    )
-    ap.add_argument("--allow-dirty", action="store_true", help="permit a dirty tree (dev only; artifact is marked)")
-    args = ap.parse_args()
+# ---- the ADR-128 pipeline (refit 4.144.0, the HF move) -------------------------------------------------------------
 
-    # Clean-tree guard FIRST, before any corpus work: a cited construct-validity artifact must record
-    # the code that produced it (ADR-037 / ADR-052).
-    from scripts._provenance import git_provenance, require_clean_tree
-    from scripts._sb_open_data import all_open_competitions, assert_statsbomb_open_data_mode, open_data_source
+_REPO = Path(__file__).resolve().parent.parent
 
-    prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    assert_statsbomb_open_data_mode()  # fail-closed: never pull the private API for a public artifact
 
-    from scripts._driver import for_each
+def _checkout(path: str) -> Path:
+    """A checkout file named by a parameter: absolute, or relative to the repository root."""
+    return Path(path) if Path(path).is_absolute() else _REPO / path
 
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
-    dest = Path(args.out)
 
-    # The FULL public open-data corpus by default (revival delta); --competitions-json narrows it. The
-    # locked elite-defender prior is re-drawn for this broad corpus; the name-match census surfaces any
-    # miss. Both paths yield the same 5-tuple, so for_each consumes them unchanged.
-    competitions = (
-        [tuple(c) for c in json.loads(Path(args.competitions_json).read_text(encoding="utf-8"))]
-        if args.competitions_json
-        else all_open_competitions()
-    )
-    refs, load = open_data_source(
-        competitions,
-        match_ids=(match_ids or {}).get("statsbomb"),
-        max_matches=args.max_per_provider,
-        cache_dir=args.cache_dir,
-    )
-    corpus_label = (
+def _competitions(params) -> list[tuple[int, int]] | None:
+    """The ``--competitions-json`` list, or None for the FULL public manifest."""
+    path = params["competitions_json"]
+    return [tuple(c) for c in json.loads(_checkout(path).read_text(encoding="utf-8"))] if path else None
+
+
+def _refs_work(key, ctx) -> dict:
+    """The FULL public open-data corpus by default (revival delta); ``--competitions-json`` narrows it. The locked
+    elite-defender prior is re-drawn for this broad corpus; the name-match census surfaces any miss."""
+    import scripts._sb_open_data as sbod
+
+    sbod.assert_statsbomb_open_data_mode()  # fail-closed: never pull the private API for a public artifact
+    narrowed = _competitions(ctx.params)
+    competitions = narrowed if narrowed is not None else sbod.all_open_competitions()
+    path = ctx.params["match_ids_json"]
+    match_ids = (json.loads(_checkout(path).read_text(encoding="utf-8")) if path else {}).get("statsbomb")
+    refs = sbod.list_open_data_refs(competitions, match_ids=match_ids, max_matches=ctx.params["max_per_provider"])
+    label = (
         f"statsbomb-open ({len(competitions)} competition-seasons)"
-        if args.competitions_json
+        if narrowed is not None
         else "statsbomb-open (all_open_competitions)"
     )
+    return {
+        "refs": [dataclasses.asdict(r) for r in refs],
+        "n_competition_seasons": len(competitions),
+        "providers": label,
+    }
 
-    def _work(item):
-        _provider, match_id, actions, _frames, _home, *_ = item
-        out = actions.copy()
-        out["game_id"] = str(match_id)  # stable K-fold grouping key == the match id
-        return out
 
-    res = for_each(
-        refs,
-        key=lambda ref: ref.key,
-        load=load,
-        work=_work,
-        shard_root=dest / "shards",
-        token_inputs={
-            "metric": "territory_counterfactual",
-            "xt_method": "singh_counts",
-            "n_folds": args.n_folds,
-            # Corpus marker (the 4.77.1 stale-shard rule): a broad-corpus generation must not collide
-            # with a single-competition one. "open-data-all" is the default (full manifest); a narrowed
-            # --competitions-json run keys on its explicit competition list so two narrow runs disjoin.
-            "source": "open-data-all"
-            if not args.competitions_json
-            else {"open-data-narrowed": sorted(tuple(c) for c in competitions)},
-        },
-        label="match",
-    )
+def _match_refs(ctx):
+    from scripts._sb_open_data import OpenDataRef
 
-    shard_files = sorted(res.shard_dir.glob("*.parquet"))
-    shard_frames = [read_parquet_file(s) for s in shard_files]
-    if not shard_frames:
-        raise SystemExit("no match shards collected; nothing to validate")
+    return [OpenDataRef(**d) for d in ctx.upstream("refs")["refs"]]
 
+
+def _load(ref, ctx):
+    from scripts._open_data_stages import load_open_match
+
+    return load_open_match(ref, ctx)  # pins the snapshot revision in this worker (decision P6)
+
+
+def _extract_work(item, ctx) -> pd.DataFrame:
+    out = item.actions.copy()
+    out["game_id"] = str(item.match_id)  # stable K-fold grouping key == the match id
+    return out
+
+
+def _extract_reduce(results, ctx) -> pd.DataFrame:
+    parts = [results[k] for k in sorted(results) if len(results[k])]  # sorted-key reduce, the sorted shard glob
+    return pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
+
+
+def _declare_extract(params) -> dict:
+    """The corpus marker (the 4.77.1 stale-shard rule): a broad-corpus generation must not collide with a
+    single-competition one. "open-data-all" is the default (full manifest); a narrowed run keys on the LIST its
+    ``--competitions-json`` holds (not on the file's path), so two narrow runs disjoin."""
+    narrowed = _competitions(params)
+    source = "open-data-all" if narrowed is None else {"open-data-narrowed": sorted(list(c) for c in narrowed)}
+    return {"metric": "territory_counterfactual", "xt_method": "singh_counts", "source": source}
+
+
+def _report(key, ctx) -> FileSet:
+    from scripts._open_data_stages import pass_fields
     from silly_kicks.territory import CounterfactualParams
 
+    pooled = ctx.upstream("extract")
+    if not len(pooled):
+        raise RuntimeError("no match shards collected; nothing to validate")
+    # one frame per match, in the sorted key order of the legacy shard glob
+    shard_frames = [part.reset_index(drop=True) for _, part in pooled.groupby("game_id", sort=False)]
     cf = CounterfactualParams()  # the metric's own cone / support defaults (not gating thresholds)
     metrics, defender_table = run_battery(
         shard_frames,
-        n_folds=args.n_folds,
+        n_folds=ctx.params["n_folds"],
         cone_deg=cf.direction_cone_degrees,
         min_support=cf.min_transition_support,
         seed=20260917,
     )
     if len(defender_table):
-        metrics["elite_prior"] = elite_prior_verdict(defender_table, min_volume=args.min_volume)
-
-    decision = decide_promotion(metrics)
-
+        metrics["elite_prior"] = elite_prior_verdict(defender_table, min_volume=ctx.params["min_volume"])
+    refs = ctx.upstream("refs")
     out = {
         **metrics,
-        "decision": decision,
+        "decision": decide_promotion(metrics),
         "pre_registration": {
             "elite_defender_prior": sorted(str(x) for x in ELITE_DEFENDER_PRIOR),
             "completion_auc_floor": COMPLETION_AUC_FLOOR,
@@ -792,23 +782,77 @@ def main() -> None:
             "elite_defender_top_quantile": ELITE_DEFENDER_TOP_QUANTILE,
             "locked": PRE_REGISTRATION_LOCKED,
         },
-        "providers": corpus_label,
-        "n_competition_seasons": len(competitions),
-        **res.manifest(),
-        "run_commit": prov["commit"],
-        "run_tree_dirty": prov["dirty"],
-        "run_tree_state": prov.get("tree_state"),
+        "providers": refs["providers"],
+        "n_competition_seasons": refs["n_competition_seasons"],
+        **pass_fields(ctx),
+        "run_commit": ctx.prov["commit"],
+        "run_tree_dirty": ctx.prov["dirty"],
+        "run_tree_state": ctx.prov.get("tree_state"),
         "input_contract": input_contract(),
     }
-    dest.mkdir(parents=True, exist_ok=True)
-    (dest / "metrics.json").write_text(json.dumps(out, indent=2, default=str), encoding="utf-8")
+    files = {"metrics.json": json.dumps(out, indent=2, default=str).encode("utf-8")}
     if len(defender_table):
-        defender_table.to_parquet(dest / "named_defender_signs.parquet", index=False)
+        buf = io.BytesIO()
+        defender_table.to_parquet(buf, index=False)
+        files["named_defender_signs.parquet"] = buf.getvalue()
     print(json.dumps(out, indent=2, default=str))
+    return FileSet(files)
+
+
+_SELECTION = ("competitions_json", "max_per_provider", "match_ids_json")
+
+PIPELINE = Pipeline(
+    name="validate_territory_counterfactual",
+    module="scripts.validate_territory_counterfactual",
+    params=(
+        Param("dataset", str, "sb_open", help="declared dataset name (scripts/hf_jobs/datasets.toml)"),
+        Param(
+            "competitions_json",
+            str,
+            None,
+            help="a checkout file [[competition_id, season_id], ...] narrowing the corpus (default: every release)",
+        ),
+        Param("max_per_provider", int, None, help="cap the GLOBAL number of matches"),
+        Param("n_folds", int, 5, help="leakage-disjoint K-fold count (fit-train, score-held-out)"),
+        Param("min_volume", int, 20, help="min passes-aimed-into-hull for the elite-prior ranking"),
+        Param("match_ids_json", str, None, help='a checkout file {"statsbomb": [match ids]} pinning WHICH matches'),
+        Param("cache_dir", str, None, help="raw open-data events cache root (else $SILLY_KICKS_CORPUS_CACHE_DIR)"),
+    ),
+    stages=(
+        Stage(
+            name="refs",
+            units=lambda ctx: ["only"],
+            work=_refs_work,
+            reduce=lambda r, ctx: r["only"],
+            params=_SELECTION,
+            uses_dataset=True,
+            dataset_files=lambda ctx: (),  # open data from the snapshot: no dataset file
+        ),
+        ItemStage(
+            name="extract",
+            refs=_match_refs,
+            key=lambda ref: ref.key,
+            load=_load,
+            work=_extract_work,
+            needs=("refs",),
+            reduce=_extract_reduce,
+            params=_SELECTION,
+            declare=_declare_extract,
+            uses_dataset=True,
+            max_failures=None,  # the legacy for_each recorded a failed match and kept the rest
+        ),
+        Stage(
+            name="report",
+            units=lambda ctx: ["only"],
+            work=_report,
+            needs=("refs", "extract"),
+            params=("n_folds", "min_volume"),
+            reduce=lambda r, ctx: r["only"],
+        ),
+    ),
+    output="report",
+)
 
 
 if __name__ == "__main__":
-    import sys
-
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    main()
+    raise SystemExit(main(PIPELINE))

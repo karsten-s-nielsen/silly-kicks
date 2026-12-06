@@ -153,6 +153,9 @@ def _write_gs_match(tmp: Path, *, et_flag, frame_step: float = 0.5) -> dict[str,
                 {"jerseyNum": 11, "x": -gk_x * 0.4, "y": -10.0},
             ]
             away = [{"jerseyNum": 12, "x": -gk_x, "y": 0.0}, {"jerseyNum": 20, "x": gk_x * 0.2, "y": 3.0}]
+            # every raw GS object carries its own detection flags (refit 4.144.0)
+            for obj in (*home, *away):
+                obj.update(visibility="VISIBLE", confidence="HIGH")
             lines.append(
                 json.dumps(
                     {
@@ -162,7 +165,7 @@ def _write_gs_match(tmp: Path, *, et_flag, frame_step: float = 0.5) -> dict[str,
                         "periodGameClockTime": {1: 0.0, 2: 2700.0, 3: 5400.0, 4: 6300.0}[period] + f * frame_step,
                         "homePlayers": home,
                         "awayPlayers": away,
-                        "balls": [{"x": f * 0.2, "y": 0.0, "z": 0.1}],
+                        "balls": [{"x": f * 0.2, "y": 0.0, "z": 0.1, "visibility": "VISIBLE", "confidence": "HIGH"}],
                     }
                 )
             )
@@ -330,3 +333,27 @@ def test_sb_shot_xg_column_extracts_nested_statsbomb_xg():
     assert xg.iloc[0] == pytest.approx(0.52)  # nested extra.shot.statsbomb_xg
     # non-shot / empty / non-dict -> missing (pandas coerces the mixed list to float64, so None -> NaN)
     assert pd.isna(xg.iloc[1]) and pd.isna(xg.iloc[2]) and pd.isna(xg.iloc[3])
+
+
+@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # the pre-existing omitted output_convention (ADR-006)
+def test_gradientsports_build_match_leaves_its_rows_unchanged(tmp_path):
+    # the action-time step changes no Gradient Sports row: the full build is the provider build as it is
+    full_paths = _write_gs_match(tmp_path, et_flag=True)
+    pre, _frames, _home = lp._build_gradientsports(full_paths, None)
+    built = lp._build_match("gradientsports", "99999", full_paths, None)[0]
+    pd.testing.assert_frame_equal(built, pre)
+
+
+def test_idsse_full_build_is_the_step_applied_and_aligns_rows():
+    # the IDSSE full build is the provider build with the action-time step applied (the elastic alignment)
+    from silly_kicks.tracking import sync_action_times
+
+    full_paths = {
+        "metadata": _IDSSE / "info.xml",
+        "events": _IDSSE / "events.xml",
+        "tracking": _IDSSE / "positions.xml",
+    }
+    pre, frames, _home = lp._build_idsse(full_paths, "DFL-MAT-J03WMX", None)
+    built = lp._build_match("idsse", "DFL-MAT-J03WMX", full_paths, None)[0]
+    pd.testing.assert_frame_equal(built, sync_action_times(pre, frames))
+    assert (built["time_source"] == "elastic").any()

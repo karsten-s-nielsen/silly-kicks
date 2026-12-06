@@ -1,0 +1,32 @@
+{
+  "argv": [
+    "--out",
+    "{out}",
+    "--source",
+    "pining",
+    "--providers",
+    "gradientsports",
+    "--allow-dirty"
+  ],
+  "entry_point": "scripts._pass_completion_pining",
+  "files": {
+    "metrics.json": "45d4bf7237940eee1974dc6f951452455a3fd10b26a22350698ee16506fec680",
+    "weights/MODEL_CARD.md": "e1cbe0029a9fba0563800836306ee27e163579a61072306e0e197101bb4dce48",
+    "weights/SHA256SUMS": "d12f44f6a61e9566864d826e86fca8da86b9b5dfd0155a7696c7c81968297939",
+    "weights/model.json": "3821e0938ebb04ea12d127e02c784acc9114beaf1b049f4359efa0816f847de1"
+  },
+  "fixture": "_pass_completion_pining",
+  "golden_names": {
+    "weights/MODEL_CARD.md": "MODEL_CARD.md",
+    "weights/SHA256SUMS": "SHA256SUMS",
+    "weights/model.json": "model.json"
+  },
+  "made_from_tree": "6eee84cedaa55b086173c3ca72f8e9bdc129847d",
+  "made_on_machine": "aarch64",
+  "made_with": "the entry point's current main, before its conversion",
+  "pipeline_names": {
+    "weights/MODEL_CARD.md": "MODEL_CARD.md",
+    "weights/SHA256SUMS": "SHA256SUMS",
+    "weights/model.json": "model.json"
+  }
+}

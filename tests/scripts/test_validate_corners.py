@@ -78,6 +78,22 @@ def test_reduce_samples_model_free_backbone_and_per_provider_xg():
     assert np.isnan(cp["skillcorner"]["sum_xg_mean"])  # honest-NaN: no native SkillCorner shot xG, never faked
 
 
+def test_reduce_samples_leaves_out_a_corner_without_a_window():
+    """A corner without a window has ``<NA>`` counts (``Int64``); the means leave it out, and the read holds at the
+    pandas floor (2.1.1 raises on ``.to_numpy(dtype=float)`` without ``na_value``)."""
+    from scripts.validate_corners import reduce_samples
+
+    rows = [("A", "idsse", 1, 3, 0.4), ("B", "idsse", 0, 2, 0.2), ("A", "idsse", None, None, float("nan"))]
+    samples = pd.DataFrame(rows, columns=["team_id", "provider", "n_goals", "n_shots", "sum_xg"])
+    samples["n_goals"] = samples["n_goals"].astype("Int64")
+    samples["n_shots"] = samples["n_shots"].astype("Int64")
+
+    out = reduce_samples(samples)
+    assert out["n_corners"] == 3  # the corner without a window is counted, only its counts are left out
+    assert out["responsiveness"]["n_shots_mean"] == pytest.approx(2.5)
+    assert out["cross_provider"]["idsse"]["n_goals_mean"] == pytest.approx(0.5)
+
+
 def test_reduce_samples_handles_mixed_dtype_team_ids_across_providers():
     # Real corpus: SkillCorner team_id is str, statsbomb/idsse int -> pooled mixed dtype. A bare
     # np.unique(team_id) sort crashes ("'<' not supported between 'int' and 'str'"); reduce must
@@ -258,3 +274,96 @@ def test_injection_firewall_no_outcome_vector():
     params = set(inspect.signature(att_power_curve).parameters)
     assert "injection" in params
     assert "Y" not in params and "outcomes" not in params  # observed outcome is structurally unrepresentable
+
+
+def _corner_item():
+    """Three SkillCorner corners: a kick (measured), a placeholder (no kick time) and a kick with no start."""
+    from types import SimpleNamespace
+
+    from silly_kicks.spadl import config as spc
+
+    t = spc.actiontype_id["corner_crossed"]
+    actions = pd.DataFrame(
+        {
+            "game_id": ["g1"] * 3,
+            "period_id": [1, 1, 1],
+            "time_seconds": [100.0, 150.0, 200.0],
+            "team_id": ["tA"] * 3,
+            "start_x": [104.6, 105.0, 104.6],
+            "start_y": [0.4, 0.0, np.nan],
+            "type_id": [t, t, t],
+            "original_event_id": ["P1", "P2", "P3"],
+            "action_provenance": ["derived"] * 3,
+            "time_source": ["kick", "placeholder", "kick"],
+        }
+    )
+    times = [97.0, 98.0, 100.0, 102.0, 147.0, 148.0, 150.0, 152.0, 197.0, 198.0, 200.0, 202.0]
+    frames = pd.DataFrame(
+        {
+            "frame_id": np.repeat(np.arange(len(times)), 2),
+            "period_id": 1,
+            "time_seconds": np.repeat(times, 2),
+            "team_id": "tA",
+            "player_id": ["pa", "pb"] * len(times),
+            "x": 95.0,
+            "y": [20.0, 45.0] * len(times),
+            "is_ball": False,
+        }
+    )
+    return SimpleNamespace(actions=actions, frames=frames, provider="skillcorner")
+
+
+def test_divergence_rows_skip_a_corner_without_a_kick_time_or_side():
+    from scripts.validate_corners import _divergence_rows
+
+    rows = _divergence_rows(_corner_item(), zone_model=object())
+    assert len(rows) == 2  # the two players of the measured corner only
+
+
+# --- refit 4.144.0: the job reads the corner dataset, never pining -------------------
+
+
+def test_validate_reads_the_corner_dataset_not_pining(tmp_path):
+    import json
+
+    from scripts._toy_corpora import build_corner_corpus
+    from tests.scripts._parity import run_serial
+    from tests.scripts._refuse_pining import refusing_env
+
+    data = tmp_path / "data"
+    build_corner_corpus(data / "toycorners")
+    env = refusing_env(tmp_path)
+    models = tmp_path / "models"
+    run_serial("scripts.build_corner_routines", tmp_path / "s1", data, ["--dataset", "toycorners"], models, env=env)
+    out = tmp_path / "out"
+    run_serial(
+        "scripts.validate_corners", tmp_path / "s2", data,
+        ["--dataset", "toycorners", "--models", str(models)], out, env=env,
+    )  # fmt: skip
+    verdicts = json.loads((out / "metrics.json").read_text(encoding="utf-8"))["verdicts"]
+    assert verdicts["n_corners"] == 12
+    assert "sb360_init_divergence" in verdicts  # the idsse divergence pass ran on the staged idsse matches
+
+
+# ----------------------------------------------------------------- the research drivers: the models as a declared input
+def test_validate_corners_reads_the_declared_models_not_the_bundled_ones(tmp_path):
+    import scripts.validate_corners as vc
+
+    fit = tmp_path / "fit"  # the corner fit's output layout: run_zone/ + routine/
+    for sub in ("run_zone", "routine"):
+        (fit / sub).mkdir(parents=True)
+        (fit / sub / "metadata.json").write_text(sub, encoding="utf-8")
+    params = {"models": str(fit), "models_from": None, "research_rerun": True}
+    zone_dir, routine_dir, dirs = vc._model_dirs(params)
+    assert (zone_dir, routine_dir) == (fit / "run_zone", fit / "routine")
+    models = vc._input_contract(dirs)["models"]
+    assert {(r["model"], r["file"], r["adopted_path"]) for r in models} == {
+        ("corners_run_zone", "metadata.json", "silly_kicks/corners/_run_zone_weights/default/metadata.json"),
+        ("corners_routine", "metadata.json", "silly_kicks/corners/_routine_weights/default/metadata.json"),
+    }
+    with pytest.raises(SystemExit, match="re-run"):
+        vc._model_dirs({"models": None, "models_from": None, "research_rerun": True})
+    bundled = vc._model_dirs({"models": None, "models_from": None, "research_rerun": False})
+    assert bundled[0].parts[-2:] == ("_run_zone_weights", "default")
+    assert "models" not in vc._input_contract(bundled[2])  # the default output is unchanged
+    assert {"models", "models_from", "research_rerun"} <= {p.name for p in vc.PIPELINE.params}

@@ -52,3 +52,59 @@ Otsu & Rai (2017) is a **wild bootstrap for the matched-ATT sampling variance**,
 - **Plans:** `docs/superpowers/plans/2026-10-11-tf71-causal-sensitivity.md`
 - **ADRs:** builds on ADR-015 (causal-validation port) + ADR-037 (TF-19 second consumer); ADR-056 (declared input contracts); the native-reimplementation precedent is ADR-107/108 (native DAS, dropped `accessible-space`); reported-not-gated research is ADR-009.
 - **External references:** VanderWeele & Ding (2017), Ann Intern Med 167(4):268–274; Zhao, Small & Bhattacharya (2019), JRSS-B 81(4):735–761 (arXiv:1711.11286; reference impl `bootsens`, GPL-3, github.com/qingyuanzhao/bootsens, pinned commit `6008a8d8`); Otsu & Rai (2017), JASA 112(520); Abadie & Imbens (2008), Econometrica 76(6).
+
+## Amendment (refit 4.144.0, 2026-11-26): a one-class bootstrap resample is refused by name (owner ruling 78)
+
+ZSB's percentile bootstrap resamples `n` rows with replacement and refits the propensity in each resample. With few
+treated (or control) rows, one resample can hold a single class; the propensity refit cannot run there, and sklearn
+raised a bare `ValueError` in the middle of the bootstrap. The regenerated idsse_half fixture showed it: its xShot and
+xCross causal toys hold 2 of 142 and 4 of 91 treated rows, and resample 2 (xShot) and 35 (xCross) held no treated row.
+
+**Decision.** `marginal_sensitivity` and `e_value` (so also `sensitivity_analysis`) replay their own seeded draws (one
+`default_rng(seed)`, `n_boot` resamples of `n`, the draws the bootstrap makes) before any fit. When a resample holds one
+class they raise `silly_kicks.causal.DegenerateBootstrapError`, a `ValueError` that carries `n`, `n_treated`,
+`n_control`, `resample`, `n_boot`, `seed` and the `missing` class. Every other input gives bit-identical results: the
+replay consumes its own generator, and the bootstrap draws the same sequence from a fresh one. The harnesses
+(`validate_xshot_causal`, `validate_xcross_causal`) report it as their sensitivity block, `status: degenerate_bootstrap`
+with the counts, and run the rest of the analysis (policy at the edge, engine pure).
+
+**Alternatives rejected.** A stratified bootstrap (resample treated and control rows apart) never draws one class, but it
+is not ZSB's `bootsens.os` and would break the oracle. Skipping or redrawing a degenerate resample changes the bootstrap
+distribution silently. A floor on the treated count in the harnesses is a heuristic: the library would still raise the
+bare error for other callers.
+
+## Amendment (refit 4.144.0, 2026-11-27): the E-value when an arm or a resample has no event (owner rulings 84-88)
+
+When no treated row has Y = 1, the IPW risk ratio is 0 from a zero count, and every resample keeps it at 0. The
+E-value formula then divided by zero (a bare `ZeroDivisionError`, on 4.145.0 too); its limit, an infinite E-value with
+an infinite confidence limit, would read as "infinitely robust" about zero events.
+
+**Decision.** `e_value` raises `silly_kicks.causal.EValueNotEstimableError` (a `ValueError`, with `n_treated`) before
+any fit. `sensitivity_analysis` catches it, keeps the MSM band, leaves the E-value fields `None` (as for a non-binary
+outcome) and puts the reason into the new field `SensitivityResult.e_value_note` (`None` when the E-value is
+estimable or the outcome is not binary; additive, default `None`). The harnesses carry the field in their sensitivity
+block.
+
+**Alternatives rejected.** The infinite limit misleads. A continuity correction (Haldane's 0.5) changes the estimand
+and is not the VanderWeele-Ding E-value. Refusing the whole analysis would lose a valid MSM band.
+
+**The mirror: a control arm without an event (owner ruling 85).** When no control row has Y = 1, the IPW control risk
+is 0 and the risk ratio divides by a zero count. `e_value` returned a NaN E-value and a NaN confidence limit without a
+word (on 4.145.0 too), and the causal harnesses wrote a bare `NaN` token into `metrics.json`, which is not JSON. Now
+`e_value` refuses with the same `EValueNotEstimableError`, which carries `n_treated`, `n_control` and `missing` (the arm
+without an event, `"treated"` or `"control"`; the treated arm is checked first). `sensitivity_analysis` handles both
+arms in the same way: the MSM band stays, the E-value fields are `None`, and the reason is in `e_value_note`.
+
+**A resample without a control event (owner ruling 86).** When the sample has control events but a bootstrap resample
+has none, that resample's risk ratio is +inf if it holds a treated event. `_rr` returned NaN there, and
+`np.nanquantile` dropped it (on 4.145.0 too). With 1 control event in 200 rows, about 37 % of the resamples were
+dropped, so `rr_ci` showed a finite upper limit and the E-value confidence limit moved. Now the resample counts as
++inf (`_risk_ratio`). The percentiles come from `_boot_quantile`: numpy's linear method, but +inf as soon as the
+interpolation moves toward an infinite order statistic (numpy gives NaN for inf - inf), and numpy's own value when no
+resample is infinite. A resample with no event in either arm (0/0) has no defined ratio and stays out. The harnesses
+write a non-finite `rr_ci` limit as `"inf"`, as they do for `gamma_star`. With few resamples both `rr_ci` limits can
+be +inf, and then the E-value confidence limit is +inf too; the harnesses write it as `"inf"` as well, so their
+sensitivity block is JSON-safe for every `n_boot` (owner ruling 87). The mirror: with one treated event and few
+resamples, every resample can lack it, and `rr_ci` is (0, 0). The E-value treats RR and 1/RR alike, so the E-value of a
+risk ratio 0 is +inf (`_ev`; it raised a bare `ZeroDivisionError`, on 4.145.0 too), and the confidence limit is +inf
+(owner ruling 88). The point E-value never reaches it: ruling 84 refuses a sample without a treated event first.

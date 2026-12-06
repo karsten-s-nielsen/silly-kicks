@@ -8,7 +8,6 @@ incident failed an hour in). The per-match ``detected_mask`` trap stays for a si
 
 from __future__ import annotations
 
-import ast
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,8 +24,8 @@ from scripts._coordination_corpus import visibility_preflight  # noqa: E402
 from tests.coordination._fixtures import make_coordination_match  # noqa: E402
 from tests.scripts._script_population import coordination_corpus_drivers  # noqa: E402
 
-# DERIVED, not hand-listed (review A-54; ADR-056): the same `run_params_token` population the worker-combine token
-# guards use, single-sourced in `_script_population`. A new TF-58 corpus driver is covered automatically.
+# DERIVED, not hand-listed (ADR-056): the pipelines that run the shared pre-flight stage, the population
+# the corpus-seam gate uses, single-sourced in `_script_population`. A new TF-58 corpus driver is covered automatically.
 _DRIVERS = coordination_corpus_drivers()
 
 
@@ -89,50 +88,32 @@ def test_a_fully_verified_provider_does_not_warn():
         visibility_preflight([make_ref("skillcorner", "m1")], loader)
 
 
-def _calls(fn: ast.FunctionDef, name: str) -> list[int]:
-    return sorted(
-        node.lineno
-        for node in ast.walk(fn)
-        if isinstance(node, ast.Call)
-        and (getattr(node.func, "id", None) == name or getattr(node.func, "attr", None) == name)
-    )
-
-
 @pytest.mark.parametrize("driver", _DRIVERS)
-def test_every_corpus_pass_runs_the_preflight_before_its_for_each(driver):
-    # Registry gate (ADR-056 style, the population DERIVED): every function that opens the corpus (corpus_source) and
-    # walks it (for_each) runs visibility_preflight between the two. `main`'s --list-matches path never walks it.
-    tree = ast.parse((_SCRIPTS / f"{driver}.py").read_text(encoding="utf-8"))
-    passes = [
-        fn
-        for fn in ast.walk(tree)
-        if isinstance(fn, ast.FunctionDef) and _calls(fn, "corpus_source") and _calls(fn, "for_each")
-    ]
-    assert passes  # non-vacuity: the driver has corpus passes
-    for fn in passes:
-        pre = _calls(fn, "visibility_preflight")
-        assert pre, f"{driver}.{fn.name} walks the corpus without the Layer-2 pre-flight"
-        assert _calls(fn, "corpus_source")[0] < pre[0] < _calls(fn, "for_each")[0], f"{driver}.{fn.name}"
+def test_every_corpus_pass_needs_the_preflight(driver):
+    # Registry gate (ADR-056 style, the population DERIVED): every corpus pass (an ItemStage) of every coordination
+    # pipeline runs after the ADR-069 Layer-2 pre-flight stage, so a discarded flag refuses before any unit computes.
+    import importlib
+
+    from scripts._stages import ItemStage
+
+    pipeline = importlib.import_module(f"scripts.{driver}").PIPELINE
+    names = [s.name for s in pipeline.stages]
+    passes = [s for s in pipeline.stages if isinstance(s, ItemStage)]
+    assert passes  # non-vacuity: the pipeline has corpus passes
+    for stage in passes:
+        assert "preflight" in stage.needs, f"{driver}.{stage.name} walks the corpus without the Layer-2 pre-flight"
+        assert names.index("preflight") < names.index(stage.name)
 
 
-def test_a_pass_refuses_before_any_compute(monkeypatch, tmp_path):
-    # behaviour, end to end on one pass: the D3 metrics pass meets a discarded flag and never reaches for_each
-    import validate_team_coordination as d3
+def test_the_preflight_stage_refuses_before_any_compute(monkeypatch):
+    # behaviour, end to end: the pipelines' pre-flight stage meets a discarded flag and refuses (every pass needs it)
+    from typing import cast
 
-    loader = SpyLoader({("skillcorner", "m1"): _skillcorner("m1", discarded=True)})
-    monkeypatch.setattr(d3, "corpus_source", lambda args: ([make_ref("skillcorner", "m1")], loader))
-    monkeypatch.setattr("scripts._driver.for_each", lambda *a, **kw: pytest.fail("the pass computed"))
-    args = SimpleNamespace(
-        out=str(tmp_path),
-        providers=("skillcorner",),
-        match_ids_json=None,
-        corpus_json=None,
-        max_matches=None,
-        cache_dir=None,
-        token=None,
-        in_package_params=True,
-        derivation=None,
-        calibration=None,
-    )
+    import scripts._coordination_corpus as cc
+    from scripts._stages import RunContext
+
+    loaded = _skillcorner("m1", discarded=True)
+    monkeypatch.setattr(cc, "staged_refs", lambda ctx: [make_ref("skillcorner", "m1")])
+    monkeypatch.setattr(cc, "staged_load_match", lambda ref, ctx: loaded)
     with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
-        d3._pass_metrics(args, {"commit": "0" * 40, "dirty": False, "tree_state": "clean"})
+        cc.preflight_stage().work("only", cast("RunContext", SimpleNamespace()))

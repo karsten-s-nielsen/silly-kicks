@@ -38,6 +38,8 @@ import pandas as pd
 import pytest
 
 import silly_kicks.spadl as sp
+import silly_kicks.tracking as tracking
+import silly_kicks.xg as xg
 from silly_kicks.atomic import spadl as asp
 from silly_kicks.corners import add_corner_windows
 from silly_kicks.tracking import features as F
@@ -123,6 +125,24 @@ def _defending_gk_invoke(inputs):
 # ---------------------------------------------------------------------------
 def _one(build, invoke):
     return [("default", build, invoke)]
+
+
+def _xg_inputs(variant: str):
+    """The library xG's three call shapes: events only, frames, precomputed scenes (each with its model)."""
+
+    def make() -> list:
+        from silly_kicks.xg import shot_scenes_from_frames
+        from tests.xg.test_compute import _match, _model
+        from tests.xg.test_scene import _frame, _frames
+
+        actions, frames = _match(), _frames(_frame(100, 10.0))
+        if variant == "no_frames":
+            return [actions, _model("geometric")]
+        if variant == "frames":
+            return [actions, frames, _model("shot_context")]
+        return [actions, shot_scenes_from_frames(actions, frames), _model("shot_context")]
+
+    return make
 
 
 PURITY_ENTRIES: dict[str, list[tuple]] = {
@@ -272,6 +292,18 @@ PURITY_ENTRIES: dict[str, list[tuple]] = {
             lambda i: add_corner_windows(i[0], i[1], i[2]),
         ),
     ],
+    # Not an add_*, but a public frame-consuming transform held to the same purity contract (ADR-135). A
+    # "tracking" time source skips ELASTIC; the kick, dribble and order rules run.
+    "tracking:sync_action_times": _one(
+        lambda: [make_actions().assign(time_source="tracking"), make_frames()],
+        lambda i: tracking.sync_action_times(i[0], i[1]),
+    ),
+    # ---- the library xG (silly_kicks.xg): one variant per call, three call shapes ----
+    "xg:add_xg": [
+        ("no_frames", _xg_inputs("no_frames"), lambda i: xg.add_xg(i[0], model=i[1])),
+        ("frames", _xg_inputs("frames"), lambda i: xg.add_xg(i[0], i[1], model=i[2])),
+        ("scenes", _xg_inputs("scenes"), lambda i: xg.add_xg(i[0], scenes=i[1], model=i[2])),
+    ],
     # tracking + atomic.tracking: computed from the catalogue
     **purity_entries(),
 }
@@ -290,11 +322,18 @@ _PKG_MOD = {
     # TF-46: corners is a tracking-CONSUMING compute family (not in tracking.__all__); its one public
     # add_* (add_corner_windows) is purity-gated here under its own prefix.
     "corners": "silly_kicks.corners",
+    # the library xG: add_xg, purity-gated under its own prefix
+    "xg": "silly_kicks.xg",
 }
 
 
 def _registered_for(prefix: str) -> set[str]:
-    return {k.split(":", 1)[1] for k in PURITY_ENTRIES if k.split(":", 1)[0] == prefix}
+    """The registered ``add_*`` names of a package (a registered non-``add_*`` transform is checked apart)."""
+    return {
+        k.split(":", 1)[1]
+        for k in PURITY_ENTRIES
+        if k.split(":", 1)[0] == prefix and k.split(":", 1)[1].startswith("add_")
+    }
 
 
 SPADL_REGISTERED = _registered_for("spadl")
@@ -303,6 +342,7 @@ TRACKING_REGISTERED = _registered_for("tracking")
 ATOMIC_TRACKING_REGISTERED = _registered_for("atomic.tracking")
 KEEPER_IDENTITY_REGISTERED = _registered_for("keeper_identity")
 CORNERS_REGISTERED = _registered_for("corners")
+XG_REGISTERED = _registered_for("xg")
 
 
 def _exported_add_surface(prefix: str) -> set[str]:
@@ -364,12 +404,23 @@ def test_meta_registration_complete_per_package():
         ("atomic.tracking", ATOMIC_TRACKING_REGISTERED),
         ("keeper_identity", KEEPER_IDENTITY_REGISTERED),
         ("corners", CORNERS_REGISTERED),
+        ("xg", XG_REGISTERED),
     ):
         exported = _exported_add_surface(prefix)
         assert exported == registered_subset, (
             f"{prefix}: purity-gate surface != public add_* exports "
             f"(unwired: {exported - registered_subset}, stale: {registered_subset - exported})"
         )
+
+
+def test_meta_registered_non_add_entries_are_public():
+    """A registered non-``add_*`` transform (``tracking:sync_action_times``) is a public export of its package, so
+    an entry cannot outlive a rename or an unexport."""
+    non_add = [k for k in PURITY_ENTRIES if not k.split(":", 1)[1].startswith("add_")]
+    assert "tracking:sync_action_times" in non_add
+    for key in non_add:
+        prefix, name = key.split(":", 1)
+        assert name in getattr(importlib.import_module(_PKG_MOD[prefix]), "__all__", ()), f"{key}: not exported"
 
 
 def test_meta_all_public_add_defs_are_exported():
@@ -382,6 +433,7 @@ def test_meta_all_public_add_defs_are_exported():
     import silly_kicks.keeper_identity
     import silly_kicks.spadl.utils
     import silly_kicks.tracking.features
+    import silly_kicks.xg._compute
 
     for submod, prefix in (
         (silly_kicks.spadl.utils, "spadl"),
@@ -389,6 +441,7 @@ def test_meta_all_public_add_defs_are_exported():
         (silly_kicks.atomic.spadl.utils, "atomic.spadl"),
         (silly_kicks.atomic.tracking.features, "atomic.tracking"),
         (silly_kicks.keeper_identity, "keeper_identity"),
+        (silly_kicks.xg._compute, "xg"),
     ):
         missing = _defined_add_defs(submod) - _exported_add_surface(prefix)
         assert not missing, f"{submod.__name__}: public add_* defs missing from {prefix} export surface: {missing}"

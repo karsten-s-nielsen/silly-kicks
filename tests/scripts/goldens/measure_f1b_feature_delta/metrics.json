@@ -1,0 +1,713 @@
+{
+  "atol": 1e-06,
+  "n_matches": 1,
+  "models": {
+    "ghost_gk": {
+      "max_abs_delta_over_features": 0.00010200786380210047,
+      "moved_features": [
+        "ball_distance_to_goal",
+        "ball_to_nearest_attacker_dist",
+        "ball_x",
+        "ball_y",
+        "deepest_defender_x",
+        "defending_centroid_vx",
+        "defending_team_compactness",
+        "defensive_line_depth",
+        "defensive_line_speed",
+        "defensive_line_width",
+        "defensive_line_x",
+        "nearest_attacker_to_goal_x"
+      ],
+      "unmoved_features": [
+        "attacker_centroid_x",
+        "attacker_centroid_y",
+        "attackers_in_box",
+        "ball_in_own_half",
+        "ball_speed",
+        "ball_to_goal_angle",
+        "ball_vx",
+        "ball_vy",
+        "defenders_behind_ball",
+        "period_id",
+        "phase",
+        "score_diff",
+        "team_in_possession",
+        "time_seconds"
+      ],
+      "features": {
+        "attacker_centroid_x": {
+          "n_rows": 62,
+          "mean_abs_delta": 2.51339329907758e-07,
+          "max_abs_delta": 6.713867151120212e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "attacker_centroid_y": {
+          "n_rows": 62,
+          "mean_abs_delta": 1.7560141206362707e-07,
+          "max_abs_delta": 5.66005709856654e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "attackers_in_box": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_distance_to_goal": {
+          "n_rows": 62,
+          "mean_abs_delta": 6.627672416329695e-07,
+          "max_abs_delta": 2.0000303209144477e-06,
+          "frac_gt_atol": 0.2903225806451613,
+          "n_gt_atol": 18
+        },
+        "ball_in_own_half": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_speed": {
+          "n_rows": 62,
+          "mean_abs_delta": 1.1081948418421458e-07,
+          "max_abs_delta": 5.143844639121653e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_to_goal_angle": {
+          "n_rows": 62,
+          "mean_abs_delta": 1.056483498593152e-08,
+          "max_abs_delta": 4.4518239393498416e-08,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_to_nearest_attacker_dist": {
+          "n_rows": 62,
+          "mean_abs_delta": 9.199810433760034e-07,
+          "max_abs_delta": 4.108225691315526e-06,
+          "frac_gt_atol": 0.2903225806451613,
+          "n_gt_atol": 18
+        },
+        "ball_vx": {
+          "n_rows": 62,
+          "mean_abs_delta": 1.0278256888427858e-07,
+          "max_abs_delta": 5.931776243528475e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_vy": {
+          "n_rows": 62,
+          "mean_abs_delta": 6.720880655950875e-08,
+          "max_abs_delta": 3.854490628896201e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_x": {
+          "n_rows": 62,
+          "mean_abs_delta": 7.32175762656821e-07,
+          "max_abs_delta": 2.136230477844947e-06,
+          "frac_gt_atol": 0.2903225806451613,
+          "n_gt_atol": 18
+        },
+        "ball_y": {
+          "n_rows": 62,
+          "mean_abs_delta": 4.255122710384468e-07,
+          "max_abs_delta": 1.8310546892053026e-06,
+          "frac_gt_atol": 0.16129032258064516,
+          "n_gt_atol": 10
+        },
+        "deepest_defender_x": {
+          "n_rows": 62,
+          "mean_abs_delta": 7.290993959112447e-07,
+          "max_abs_delta": 3.662109378410605e-06,
+          "frac_gt_atol": 0.24193548387096775,
+          "n_gt_atol": 15
+        },
+        "defenders_behind_ball": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "defending_centroid_vx": {
+          "n_rows": 60,
+          "mean_abs_delta": 3.473917652504118e-07,
+          "max_abs_delta": 1.2664794937222723e-06,
+          "frac_gt_atol": 0.03333333333333333,
+          "n_gt_atol": 2
+        },
+        "defending_team_compactness": {
+          "n_rows": 62,
+          "mean_abs_delta": 3.332721214996303e-05,
+          "max_abs_delta": 0.00010200786380210047,
+          "frac_gt_atol": 1.0,
+          "n_gt_atol": 62
+        },
+        "defensive_line_depth": {
+          "n_rows": 62,
+          "mean_abs_delta": 1.0999556527548844e-06,
+          "max_abs_delta": 4.043579110657447e-06,
+          "frac_gt_atol": 0.3709677419354839,
+          "n_gt_atol": 23
+        },
+        "defensive_line_speed": {
+          "n_rows": 60,
+          "mean_abs_delta": 8.087158203551325e-07,
+          "max_abs_delta": 3.204345702556566e-06,
+          "frac_gt_atol": 0.3,
+          "n_gt_atol": 18
+        },
+        "defensive_line_width": {
+          "n_rows": 62,
+          "mean_abs_delta": 1.260080645303399e-06,
+          "max_abs_delta": 3.2043456954511385e-06,
+          "frac_gt_atol": 0.5161290322580645,
+          "n_gt_atol": 32
+        },
+        "defensive_line_x": {
+          "n_rows": 62,
+          "mean_abs_delta": 5.869711598492242e-07,
+          "max_abs_delta": 3.051757815342171e-06,
+          "frac_gt_atol": 0.12903225806451613,
+          "n_gt_atol": 8
+        },
+        "nearest_attacker_to_goal_x": {
+          "n_rows": 62,
+          "mean_abs_delta": 8.380028501944121e-07,
+          "max_abs_delta": 1.8310546892053026e-06,
+          "frac_gt_atol": 0.45161290322580644,
+          "n_gt_atol": 28
+        },
+        "period_id": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "phase": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "score_diff": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "team_in_possession": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "time_seconds": {
+          "n_rows": 62,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        }
+      },
+      "match_status_counts": {
+        "ok": 26,
+        "selection": 1
+      },
+      "selection_instability": {
+        "n_only_f64": 0,
+        "n_only_f32": 0,
+        "n_common": 62,
+        "frac": 0.0
+      }
+    },
+    "ghost_outfield": {
+      "max_abs_delta_over_features": 2.9710871380927983e-06,
+      "moved_features": [
+        "ball_distance_to_own_goal",
+        "ball_to_deepest_opp_dist",
+        "ball_x",
+        "ball_y",
+        "opp_deepest_x",
+        "opp_forward_centroid_x"
+      ],
+      "unmoved_features": [
+        "ball_in_own_half",
+        "ball_speed",
+        "ball_to_own_goal_angle",
+        "ball_vx",
+        "ball_vy",
+        "opp_forward_centroid_vx",
+        "opp_forward_centroid_y",
+        "opp_in_def_third_count",
+        "period_id",
+        "phase",
+        "score_diff",
+        "slot_index",
+        "team_in_possession",
+        "time_seconds"
+      ],
+      "features": {
+        "ball_distance_to_own_goal": {
+          "n_rows": 128,
+          "mean_abs_delta": 9.441252777353526e-07,
+          "max_abs_delta": 2.0000303209144477e-06,
+          "frac_gt_atol": 0.4375,
+          "n_gt_atol": 56
+        },
+        "ball_in_own_half": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_speed": {
+          "n_rows": 128,
+          "mean_abs_delta": 1.6467006283549246e-07,
+          "max_abs_delta": 3.8899446508366964e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_to_deepest_opp_dist": {
+          "n_rows": 128,
+          "mean_abs_delta": 9.558170243652298e-07,
+          "max_abs_delta": 2.9710871380927983e-06,
+          "frac_gt_atol": 0.375,
+          "n_gt_atol": 48
+        },
+        "ball_to_own_goal_angle": {
+          "n_rows": 128,
+          "mean_abs_delta": 1.5867201682174138e-08,
+          "max_abs_delta": 4.4518239393498416e-08,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_vx": {
+          "n_rows": 128,
+          "mean_abs_delta": 1.3836866878322307e-07,
+          "max_abs_delta": 3.9187628431136545e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_vy": {
+          "n_rows": 128,
+          "mean_abs_delta": 1.0406495495191015e-07,
+          "max_abs_delta": 3.854490628896201e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "ball_x": {
+          "n_rows": 128,
+          "mean_abs_delta": 1.0108947745557373e-06,
+          "max_abs_delta": 2.136230477844947e-06,
+          "frac_gt_atol": 0.4375,
+          "n_gt_atol": 56
+        },
+        "ball_y": {
+          "n_rows": 128,
+          "mean_abs_delta": 6.914976982130838e-07,
+          "max_abs_delta": 1.8310546892053026e-06,
+          "frac_gt_atol": 0.3125,
+          "n_gt_atol": 40
+        },
+        "opp_deepest_x": {
+          "n_rows": 128,
+          "mean_abs_delta": 9.059905994313056e-07,
+          "max_abs_delta": 1.8310546892053026e-06,
+          "frac_gt_atol": 0.5,
+          "n_gt_atol": 64
+        },
+        "opp_forward_centroid_vx": {
+          "n_rows": 128,
+          "mean_abs_delta": 3.0053509972316483e-08,
+          "max_abs_delta": 9.592149075032808e-08,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "opp_forward_centroid_x": {
+          "n_rows": 128,
+          "mean_abs_delta": 3.5762786765314303e-07,
+          "max_abs_delta": 1.2779235873949801e-06,
+          "frac_gt_atol": 0.03125,
+          "n_gt_atol": 4
+        },
+        "opp_forward_centroid_y": {
+          "n_rows": 128,
+          "mean_abs_delta": 2.7993693940686626e-07,
+          "max_abs_delta": 7.820129397373421e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "opp_in_def_third_count": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "period_id": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "phase": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "score_diff": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "slot_index": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "team_in_possession": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "time_seconds": {
+          "n_rows": 128,
+          "mean_abs_delta": 0.0,
+          "max_abs_delta": 0.0,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        }
+      },
+      "match_status_counts": {
+        "ok": 20,
+        "selection": 1
+      },
+      "selection_instability": {
+        "n_only_f64": 0,
+        "n_only_f32": 0,
+        "n_common": 128,
+        "frac": 0.0
+      }
+    },
+    "receiver": {
+      "max_abs_delta_over_features": 3.824595822266019e-06,
+      "moved_features": [
+        "ball_dist",
+        "space"
+      ],
+      "unmoved_features": [
+        "lane_pressure"
+      ],
+      "features": {
+        "ball_dist": {
+          "n_rows": 40,
+          "mean_abs_delta": 8.984201751660592e-07,
+          "max_abs_delta": 2.7373416919829197e-06,
+          "frac_gt_atol": 0.375,
+          "n_gt_atol": 15
+        },
+        "lane_pressure": {
+          "n_rows": 40,
+          "mean_abs_delta": 1.5424075641978786e-07,
+          "max_abs_delta": 5.8725298401896e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "space": {
+          "n_rows": 40,
+          "mean_abs_delta": 1.158114968874413e-06,
+          "max_abs_delta": 3.824595822266019e-06,
+          "frac_gt_atol": 0.45,
+          "n_gt_atol": 18
+        }
+      },
+      "match_status_counts": {
+        "ok": 3,
+        "selection": 1
+      },
+      "selection_instability": {
+        "n_only_f64": 0,
+        "n_only_f32": 0,
+        "n_common": 40,
+        "frac": 0.0
+      }
+    },
+    "xcross": {
+      "max_abs_delta_over_features": 0.0,
+      "moved_features": [],
+      "unmoved_features": [],
+      "features": {},
+      "match_status_counts": {
+        "empty": 1
+      },
+      "selection_instability": {
+        "n_only_f64": 0,
+        "n_only_f32": 0,
+        "n_common": 0,
+        "frac": 0.0
+      }
+    },
+    "xshot": {
+      "max_abs_delta_over_features": 7.62951093354336e-05,
+      "moved_features": [
+        "DefDist_0",
+        "DefDist_1",
+        "DefDist_2",
+        "DefDist_3",
+        "DefDist_4",
+        "OffAngle_0",
+        "OffDist_0",
+        "OffDist_1",
+        "OffDist_3",
+        "OffDist_4",
+        "r"
+      ],
+      "unmoved_features": [
+        "DefAngle_0",
+        "DefAngle_1",
+        "DefAngle_2",
+        "DefAngle_3",
+        "DefAngle_4",
+        "GK_r",
+        "GK_theta",
+        "OffAngle_1",
+        "OffAngle_2",
+        "OffAngle_3",
+        "OffAngle_4",
+        "OffDist_2",
+        "openGoal",
+        "speed",
+        "theta",
+        "z"
+      ],
+      "features": {
+        "DefAngle_0": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.7114229045045448e-07,
+          "max_abs_delta": 4.795450814221169e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "DefAngle_1": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.613779494480383e-07,
+          "max_abs_delta": 3.741302461168772e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "DefAngle_2": {
+          "n_rows": 8,
+          "mean_abs_delta": 8.152259253768612e-08,
+          "max_abs_delta": 2.0370076803111203e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "DefAngle_3": {
+          "n_rows": 8,
+          "mean_abs_delta": 5.440524174313982e-08,
+          "max_abs_delta": 1.2587121918372635e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "DefAngle_4": {
+          "n_rows": 8,
+          "mean_abs_delta": 5.5534602971807345e-08,
+          "max_abs_delta": 1.2872618271320135e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "DefDist_0": {
+          "n_rows": 8,
+          "mean_abs_delta": 6.71121397233243e-07,
+          "max_abs_delta": 1.3510904546265579e-06,
+          "frac_gt_atol": 0.25,
+          "n_gt_atol": 2
+        },
+        "DefDist_1": {
+          "n_rows": 8,
+          "mean_abs_delta": 7.444490351948829e-07,
+          "max_abs_delta": 2.1599110731074234e-06,
+          "frac_gt_atol": 0.25,
+          "n_gt_atol": 2
+        },
+        "DefDist_2": {
+          "n_rows": 8,
+          "mean_abs_delta": 6.189783250398762e-07,
+          "max_abs_delta": 1.1466016776040533e-06,
+          "frac_gt_atol": 0.375,
+          "n_gt_atol": 3
+        },
+        "DefDist_3": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.4767275386962098e-06,
+          "max_abs_delta": 2.1549867632586484e-06,
+          "frac_gt_atol": 0.75,
+          "n_gt_atol": 6
+        },
+        "DefDist_4": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.5065184668650033e-06,
+          "max_abs_delta": 2.8365634037186283e-06,
+          "frac_gt_atol": 0.625,
+          "n_gt_atol": 5
+        },
+        "GK_r": {
+          "n_rows": 8,
+          "mean_abs_delta": 2.371748530904938e-07,
+          "max_abs_delta": 4.312413652840519e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "GK_theta": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.1761783566197059e-07,
+          "max_abs_delta": 2.3685181063659577e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "OffAngle_0": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.0652547495750009e-05,
+          "max_abs_delta": 7.62951093354336e-05,
+          "frac_gt_atol": 0.375,
+          "n_gt_atol": 3
+        },
+        "OffAngle_1": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.0850236353832088e-07,
+          "max_abs_delta": 2.0680296852759739e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "OffAngle_2": {
+          "n_rows": 8,
+          "mean_abs_delta": 6.029239438265499e-08,
+          "max_abs_delta": 1.9195755518452984e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "OffAngle_3": {
+          "n_rows": 8,
+          "mean_abs_delta": 7.273815813557682e-08,
+          "max_abs_delta": 1.8500947929211975e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "OffAngle_4": {
+          "n_rows": 8,
+          "mean_abs_delta": 3.391748273906536e-08,
+          "max_abs_delta": 7.757871001157213e-08,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "OffDist_0": {
+          "n_rows": 8,
+          "mean_abs_delta": 5.243141855387073e-07,
+          "max_abs_delta": 1.1721350338667058e-06,
+          "frac_gt_atol": 0.25,
+          "n_gt_atol": 2
+        },
+        "OffDist_1": {
+          "n_rows": 8,
+          "mean_abs_delta": 9.017266164867976e-07,
+          "max_abs_delta": 1.7388027240272663e-06,
+          "frac_gt_atol": 0.5,
+          "n_gt_atol": 4
+        },
+        "OffDist_2": {
+          "n_rows": 8,
+          "mean_abs_delta": 4.4683922939547926e-07,
+          "max_abs_delta": 9.1692212222938e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "OffDist_3": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.0087077069176331e-06,
+          "max_abs_delta": 2.2343077574760173e-06,
+          "frac_gt_atol": 0.5,
+          "n_gt_atol": 4
+        },
+        "OffDist_4": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.1430211777074817e-06,
+          "max_abs_delta": 2.4213767915171047e-06,
+          "frac_gt_atol": 0.5,
+          "n_gt_atol": 4
+        },
+        "openGoal": {
+          "n_rows": 8,
+          "mean_abs_delta": 2.537015776071794e-07,
+          "max_abs_delta": 8.268712990977534e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "r": {
+          "n_rows": 8,
+          "mean_abs_delta": 6.344413980841068e-07,
+          "max_abs_delta": 1.4557408931636928e-06,
+          "frac_gt_atol": 0.25,
+          "n_gt_atol": 2
+        },
+        "speed": {
+          "n_rows": 8,
+          "mean_abs_delta": 2.410688901832714e-07,
+          "max_abs_delta": 3.9292416076364134e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "theta": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.2884270525481689e-08,
+          "max_abs_delta": 3.089003264289403e-08,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        },
+        "z": {
+          "n_rows": 8,
+          "mean_abs_delta": 1.1920928943975895e-07,
+          "max_abs_delta": 2.0980834936068504e-07,
+          "frac_gt_atol": 0.0,
+          "n_gt_atol": 0
+        }
+      },
+      "match_status_counts": {
+        "ok": 27,
+        "selection": 1
+      },
+      "selection_instability": {
+        "n_only_f64": 0,
+        "n_only_f32": 0,
+        "n_common": 8,
+        "frac": 0.0
+      }
+    }
+  },
+  "generation": "fd08f2d7efc82750",
+  "n_attempted": 1,
+  "n_failed": 0,
+  "n_counters_unrecorded": 0,
+  "n_excluded": 0,
+  "n_accounted": 1,
+  "run_commit": "2ab4d474e32dc9babc071678a3ab01d8a1d47bd2",
+  "run_tree_dirty": true
+}

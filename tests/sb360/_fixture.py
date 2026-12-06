@@ -260,6 +260,7 @@ def _actions_frame() -> pd.DataFrame:
                 "shot_blocked": pd.NA,
                 "cross_blocked": pd.NA,
                 "cross_native": pd.NA,  # ADR-133 SPADL column
+                "time_source": "event",  # ADR-135 SPADL column (the source of each row's time)
                 "type_name": tname,
             }
         )

@@ -21,7 +21,7 @@ FLAGS = ("is_ball", "is_goalkeeper")
 CLASSES = ("object-none", "object-nan", "boolean-na", "float-nan", "object-text", "object-mixed")
 #: The picked entries on the committed tree (the rule: a top-level DataFrame argument with a flag column). A change of
 #: the gate's population changes this number; update it with the diff that changes the population (ADR-056).
-PICKED_COUNT = 161
+PICKED_COUNT = 169
 #: The picked entries that read no flag: each runs with the flag columns dropped and gives its output. Every other
 #: picked entry reads a flag, so it must refuse text that is no true word and no false word, by name (owner ruling
 #: 2026-12-04). A change that makes one of these read a flag fails
@@ -33,9 +33,12 @@ NOT_READ = frozenset(
         "coordination._windows.possession_windows_from_actions",
         "spadl._coordinate_diagnosis.diagnose_coordinates",
         "spadl.base.sort_actions_chronologically",
+        "tracking._action_time.restart_gaps",
         "tracking._ball_carrier.derive_team_in_possession",
         "tracking._das.estimate_das_cost",
+        "tracking._provider_visibility.detection_aware_provider",
         "tracking._velocity_availability.zero_velocity_if_unavailable",
+        "tracking.schema.z_source_for",
         "tracking.utils.filter_extratime_frames",
         "tracking.utils.link_actions_to_frames",
         "tracking.utils.slice_around_event",

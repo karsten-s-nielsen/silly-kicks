@@ -143,7 +143,9 @@ def _build_synthetic_parquets(
                 time_seconds=ts,
                 frame_rate=25.0,
                 ball_state="alive",
-                source_provider="gradientsports",  # classified fully-observed provider (PR-S115 detected-only filter)
+                # a classified fully-observed provider (PR-S115 detected-only filter); Gradient Sports is
+                # detection-aware since 4.144.0, so the fully-observed role moved to Sportec
+                source_provider="sportec",
                 confidence=None,
                 visibility=None,
                 is_goalkeeper_source="native",
@@ -261,7 +263,9 @@ class TestRoundTripTrainPredict:
                 time_seconds=ts,
                 frame_rate=25.0,
                 ball_state="alive",
-                source_provider="gradientsports",  # classified fully-observed provider (PR-S115 detected-only filter)
+                # a classified fully-observed provider (PR-S115 detected-only filter); Gradient Sports is
+                # detection-aware since 4.144.0, so the fully-observed role moved to Sportec
+                source_provider="sportec",
                 confidence=None,
                 visibility=None,
                 is_goalkeeper_source="native",
