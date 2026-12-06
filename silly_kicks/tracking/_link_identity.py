@@ -85,13 +85,31 @@ def _canonical_strings(values: pd.Series) -> np.ndarray:
 
 
 def game_keys(game_ids: pd.Series) -> np.ndarray:
-    """The linker's game key per row: the canonical ``game_id`` string, ``"<NA>"`` for an NA game (object array)."""
+    """The linker's game key per row: the canonical ``game_id`` string, ``"<NA>"`` for an NA game (object array).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import game_keys
+    >>> game_keys(pd.Series([7, "7", None])).tolist()
+    ['7', '7', '<NA>']
+    """
     return _canonical_strings(game_ids)
 
 
 def has_game_key(actions: pd.DataFrame, frames: pd.DataFrame) -> bool:
     """True when both ``actions`` and ``frames`` carry ``game_id``. When either side has none, the call is treated
-    as one game, as before W9 (the one rule of the linker and of every pointer-to-frame join)."""
+    as one game, as before W9 (the one rule of the linker and of every pointer-to-frame join).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import has_game_key
+    >>> has_game_key(pd.DataFrame({"game_id": [1]}), pd.DataFrame({"game_id": [1], "frame_id": [10]}))
+    True
+    >>> has_game_key(pd.DataFrame({"game_id": [1]}), pd.DataFrame({"frame_id": [10]}))
+    False
+    """
     return "game_id" in actions.columns and "game_id" in frames.columns
 
 
@@ -102,6 +120,17 @@ def frame_join_keys(actions: pd.DataFrame, frames: pd.DataFrame) -> list[str]:
     A key column takes part when BOTH frames carry it. Without a game key (:func:`has_game_key`) the call is one
     game, so the key is ``["period_id", "frame_id"]``. A minimal input without ``period_id`` on one side joins on
     the rest, as it did before W9. ``frame_id`` is always last.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import frame_join_keys
+    >>> actions = pd.DataFrame({"game_id": [1], "period_id": [1]})
+    >>> frames = pd.DataFrame({"game_id": [1], "period_id": [1], "frame_id": [10]})
+    >>> frame_join_keys(actions, frames)
+    ['game_id', 'period_id', 'frame_id']
+    >>> frame_join_keys(actions.drop(columns="game_id"), frames)  # one game: no game key
+    ['period_id', 'frame_id']
     """
     shared = [c for c in ("game_id", "period_id") if c in actions.columns and c in frames.columns]
     return [*shared, "frame_id"]
@@ -118,6 +147,18 @@ def iter_games(actions: pd.DataFrame, frames: pd.DataFrame) -> Iterator[tuple[np
     When the call is one game (no game key, or one game on both sides), or ``actions`` is empty, it yields the
     inputs themselves, once: no copy. Put per-game ``add_*`` results back in action order with
     :func:`assemble_by_game`.
+
+    Examples
+    --------
+    Two games: each yields its action positions and its own frames:
+
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import iter_games
+    >>> actions = pd.DataFrame({"game_id": [1, 2, 1]})
+    >>> frames = pd.DataFrame({"game_id": [1, 2], "frame_id": [10, 20]})
+    >>> [(rows.tolist(), len(game_actions), game_frames["frame_id"].tolist())
+    ...  for rows, game_actions, game_frames in iter_games(actions, frames)]
+    [([0, 2], 2, [10]), ([1], 1, [20])]
     """
     if not has_game_key(actions, frames):
         yield np.arange(len(actions)), actions, frames
@@ -137,6 +178,20 @@ def assemble_by_game(parts: list[tuple[np.ndarray, pd.DataFrame]]) -> pd.DataFra
 
     ``parts`` holds ``(rows, result)`` for each game of :func:`iter_games`: ``result`` has one row per action of
     that game, and ``rows`` are their positions in ``actions``. One part is returned as it is.
+
+    Examples
+    --------
+    Put per-game results back in action order:
+
+    >>> import numpy as np
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import assemble_by_game
+    >>> parts = [
+    ...     (np.array([0, 2]), pd.DataFrame({"v": [1.0, 3.0]}, index=[0, 2])),
+    ...     (np.array([1]), pd.DataFrame({"v": [2.0]}, index=[1])),
+    ... ]
+    >>> assemble_by_game(parts)["v"].tolist()
+    [1.0, 2.0, 3.0]
     """
     if len(parts) == 1:
         return parts[0][1]
@@ -163,6 +218,18 @@ class LinkedFrameRows:
     :meth:`get` reads the game and period of a row of ``actions``. :meth:`at` takes an explicit key, for a row
     that is not a row of ``actions`` (a VAEP gamestate slot). :meth:`key` is that key in hashable form, for a
     per-frame cache: a cache keyed on ``(period_id, frame_id)`` alone serves one game's frame to another game.
+
+    Examples
+    --------
+    Each action reads the frame of its own game and period:
+
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import LinkedFrameRows
+    >>> actions = pd.DataFrame({"game_id": [1, 2], "period_id": [1, 1]})
+    >>> frames = pd.DataFrame({"game_id": [1, 2], "period_id": [1, 1], "frame_id": [10, 10], "x": [5.0, 7.0]})
+    >>> rows = LinkedFrameRows(actions, frames)
+    >>> rows.get(1, 10)["x"].tolist()  # action row 1 is in game 2: game 2's frame 10, not game 1's
+    [7.0]
     """
 
     def __init__(self, actions: pd.DataFrame, frames: pd.DataFrame) -> None:
@@ -182,7 +249,17 @@ class LinkedFrameRows:
 
     def group_key(self, game_id, period_id) -> tuple:
         """The hashable key of ``period_id`` in ``game_id``, for a per-period table (a time window of frames).
-        A part that is not in the join key (no game key, or no ``period_id`` on one side) is left out."""
+        A part that is not in the join key (no game key, or no ``period_id`` on one side) is left out.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from silly_kicks.tracking._link_identity import LinkedFrameRows
+        >>> actions = pd.DataFrame({"game_id": [1], "period_id": [1]})
+        >>> frames = pd.DataFrame({"game_id": [1], "period_id": [1], "frame_id": [10]})
+        >>> LinkedFrameRows(actions, frames).group_key(1, 2)
+        ('1', '2')
+        """
         key: tuple = ()
         if self._game is not None:
             game = canonical_id(game_id)
@@ -193,12 +270,35 @@ class LinkedFrameRows:
 
     def key(self, game_id, period_id, frame_id) -> tuple:
         """The hashable key of frame ``frame_id`` in ``game_id`` and ``period_id``: :meth:`group_key` plus the
-        frame."""
+        frame.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from silly_kicks.tracking._link_identity import LinkedFrameRows
+        >>> actions = pd.DataFrame({"game_id": [1], "period_id": [1]})
+        >>> frames = pd.DataFrame({"game_id": [1], "period_id": [1], "frame_id": [10]})
+        >>> LinkedFrameRows(actions, frames).key(1, 1, 10)
+        ('1', '1', '10')
+        """
         return (*self.group_key(game_id, period_id), canonical_id(frame_id))
 
     def at(self, game_id, period_id, frame_id) -> pd.DataFrame:
         """The rows of frame ``frame_id`` in ``game_id`` and ``period_id``; an empty frame (the columns and dtypes
-        of ``frames``) when ``frame_id`` is missing or names no frame there."""
+        of ``frames``) when ``frame_id`` is missing or names no frame there.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from silly_kicks.tracking._link_identity import LinkedFrameRows
+        >>> actions = pd.DataFrame({"game_id": [1], "period_id": [1]})
+        >>> frames = pd.DataFrame({"game_id": [1], "period_id": [1], "frame_id": [10], "x": [5.0]})
+        >>> rows = LinkedFrameRows(actions, frames)
+        >>> rows.at(1, 1, 10)["x"].tolist()
+        [5.0]
+        >>> rows.at(1, 1, 99).empty  # no such frame: an empty frame with the columns of frames
+        True
+        """
         if pd.isna(frame_id):
             return self._frames.iloc[:0]
         positions = self._groups.positions(*self.key(game_id, period_id, frame_id))
@@ -206,7 +306,17 @@ class LinkedFrameRows:
 
     def get(self, action_row: int, frame_id) -> pd.DataFrame:
         """The rows of frame ``frame_id`` for the action at ``action_row`` of ``actions``: its own game and period,
-        read by position. Empty as :meth:`at`."""
+        read by position. Empty as :meth:`at`.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from silly_kicks.tracking._link_identity import LinkedFrameRows
+        >>> actions = pd.DataFrame({"game_id": [1, 1], "period_id": [1, 2]})
+        >>> frames = pd.DataFrame({"game_id": [1, 1], "period_id": [1, 2], "frame_id": [10, 10], "x": [5.0, 9.0]})
+        >>> LinkedFrameRows(actions, frames).get(1, 10)["x"].tolist()  # row 1 is in period 2
+        [9.0]
+        """
         game = None if self._game is None else self._game[action_row]
         period = None if self._period is None else self._period[action_row]
         return self.at(game, period, frame_id)
@@ -219,6 +329,15 @@ def linked_frame_rows(actions: pd.DataFrame, frames: pd.DataFrame, pointers: pd.
     is found on the action's own game and period (:class:`LinkedFrameRows`). An action without a linked frame gets
     an empty frame with the columns of ``frames``. It replaces the ``action_id -> frame_id -> frames.groupby(...)``
     lookup of a per-action loop.
+
+    Examples
+    --------
+    The frame of each action, by position (one entry per action row, empty where no frame is linked)::
+
+        from silly_kicks.tracking import link_actions_to_frames, linked_frame_rows
+
+        links, _report = link_actions_to_frames(actions, frames)
+        n_rows = [len(frame) for frame in linked_frame_rows(actions, frames, links)]
     """
     frame_ids = pointers_by_action_row(actions, pointers)["frame_id"].to_numpy(dtype=object)
     rows = LinkedFrameRows(actions, frames)
@@ -226,7 +345,16 @@ def linked_frame_rows(actions: pd.DataFrame, frames: pd.DataFrame, pointers: pd.
 
 
 def fingerprint_records(actions: pd.DataFrame) -> list[str]:
-    """The canonical record string of each action row (``FINGERPRINT_RECORD_FORMAT``), built once per column."""
+    """The canonical record string of each action row (``FINGERPRINT_RECORD_FORMAT``), built once per column.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import fingerprint_records
+    >>> actions = pd.DataFrame({"game_id": [7], "period_id": [1], "action_id": [3], "time_seconds": [12.5]})
+    >>> fingerprint_records(actions)
+    ['7|1|3|0x1.9000000000000p+3']
+    """
     if len(actions) == 0:
         return []
     # no game_id column: one game with the key "<NA>", the linker's one-game rule (has_game_key)
@@ -335,7 +463,19 @@ def _verify_positions(actions: pd.DataFrame, links: pd.DataFrame, rows: np.ndarr
 def require_unambiguous_action_ids(actions: pd.DataFrame) -> None:
     """Raise ``ValueError`` when ``action_id`` does not name one row of ``actions``: the frame spans more than one
     game, or an ``action_id`` repeats (VAEP gamestate slots). It is the ``actions`` half of the W9.5 rule for
-    legacy pointers, which carry no ``action_row`` and can only join on ``action_id``."""
+    legacy pointers, which carry no ``action_row`` and can only join on ``action_id``.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import require_unambiguous_action_ids
+    >>> require_unambiguous_action_ids(pd.DataFrame({"game_id": [1, 1], "action_id": [5, 6]}))  # one game, unique ids
+    >>> try:
+    ...     require_unambiguous_action_ids(pd.DataFrame({"game_id": [1, 2], "action_id": [5, 6]}))
+    ... except ValueError:
+    ...     print("refused: two games")
+    refused: two games
+    """
     single_game = "game_id" not in actions.columns or len(set(game_keys(actions["game_id"]))) <= 1
     if not single_game or pd.Series(_canonical_strings(actions["action_id"])).duplicated().any():
         raise ValueError(_LEGACY_AMBIGUOUS)
@@ -399,6 +539,15 @@ def pointers_by_action_row(actions: pd.DataFrame, pointers: pd.DataFrame) -> pd.
     - An action with no pointer gets an all-NA row. The other columns then follow the ``reindex`` dtype rules, and
       the identity columns become ``Int64`` / ``UInt64``.
     - A pointer frame with exactly one pointer per action keeps every column dtype.
+
+    Examples
+    --------
+    Each action's linked frame id, read by position (never through an ``action_id`` join)::
+
+        from silly_kicks.tracking import link_actions_to_frames, pointers_by_action_row
+
+        links, _report = link_actions_to_frames(actions, frames)
+        frame_id = pointers_by_action_row(actions, links)["frame_id"]  # row i is the pointer of actions.iloc[i]
     """
     rows = resolve_link_positions(actions, pointers)
     table = pointers.set_axis(rows, axis=0)
@@ -419,6 +568,16 @@ def append_pointer_columns(
     how="left")``: the values come from :func:`pointers_by_action_row`, so no ``action_id`` join takes part. On one
     game with unique ids the result is bit-identical to that merge, with the same index and the same suffixes for
     a column that ``out`` already has. ``out`` is not written to.
+
+    Examples
+    --------
+    An ``add_*`` result gains each action's link columns, by position::
+
+        from silly_kicks.tracking import link_actions_to_frames
+        from silly_kicks.tracking._link_identity import append_pointer_columns
+
+        links, _report = link_actions_to_frames(actions, frames)
+        out = append_pointer_columns(actions.copy(), actions, links, ["frame_id", "time_offset_seconds"])
     """
     return append_columns_by_action_row(out, pointers_by_action_row(actions, pointers)[list(columns)])
 
@@ -430,6 +589,15 @@ def append_columns_by_action_row(out: pd.DataFrame, table: pd.DataFrame) -> pd.D
     merge on ``action_id`` (``out.merge(table, left_on="action_id", right_index=True, how="left")``) and keeps
     its result on one game with unique ids: the same index, NaN for an action with no row in ``table``, and the
     same suffixes for a column that ``out`` already has. ``out`` is not written to.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import append_columns_by_action_row
+    >>> out = pd.DataFrame({"action_id": [10, 11, 12]})
+    >>> table = pd.DataFrame({"v": [0.5, 0.7]}, index=[0, 2])  # values for action rows 0 and 2
+    >>> append_columns_by_action_row(out, table)["v"].tolist()
+    [0.5, nan, 0.7]
     """
     keyed = out.assign(**{_ROW_KEY: np.arange(len(out), dtype=np.int64)})
     return keyed.merge(table, left_on=_ROW_KEY, right_index=True, how="left").drop(columns=_ROW_KEY)
@@ -443,6 +611,16 @@ def pointers_with_action_columns(actions: pd.DataFrame, pointers: pd.DataFrame, 
     ``RangeIndex``. The pointer columns come first and keep their dtypes, then ``action_row`` when ``pointers`` are
     legacy links without it, then ``columns`` with the dtypes they have in ``actions``. When ``pointers`` already
     has a column named in ``columns``, the value of the action replaces it.
+
+    Examples
+    --------
+    Each pointer with the game, period and team of its own action::
+
+        from silly_kicks.tracking import link_actions_to_frames
+        from silly_kicks.tracking._link_identity import pointers_with_action_columns
+
+        links, _report = link_actions_to_frames(actions, frames)
+        located = pointers_with_action_columns(actions, links, ["game_id", "period_id", "team_id"])
     """
     rows = resolve_link_positions(actions, pointers)
     out = pointers.drop(columns=[c for c in columns if c in pointers.columns]).reset_index(drop=True)
@@ -459,6 +637,18 @@ def require_links_bound(actions: pd.DataFrame, links: pd.DataFrame | None) -> No
     action from a row of a larger frame). ``links=None`` passes. It is a plain call, not a wrapper decorator: a
     wrapper frame would make every ``warnings.warn(..., stacklevel=2)`` in the acceptor name the wrapper, not the
     caller (the ``nan_safe_enrichment`` marker returns the function itself for the same reason).
+
+    Examples
+    --------
+    The first statement of a ``links=`` acceptor::
+
+        from silly_kicks.tracking import link_actions_to_frames
+        from silly_kicks.tracking._link_identity import require_links_bound
+
+        def add_feature(actions, frames, *, links=None):
+            require_links_bound(actions, links)  # refuses links built from another actions frame
+            links = links if links is not None else link_actions_to_frames(actions, frames)[0]
+            return links
     """
     if links is not None:
         resolve_link_positions(actions, links)

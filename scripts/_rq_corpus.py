@@ -55,7 +55,7 @@ def extract_played_passes(
     (Task 8) -- intercepted -> the model's intended receiver, out -> the overshot (non-defender-selected)
     end direction, other -> the ``end_xy`` fallback. ``target_source`` records which.
     """
-    from silly_kicks.tracking._link_identity import linked_frame_rows, pointers_by_action_row
+    from silly_kicks.tracking import linked_frame_rows, pointers_by_action_row
 
     is_pass = actions["type_id"].isin(_PASS_TYPES).to_numpy()
     passes = actions[is_pass].copy()

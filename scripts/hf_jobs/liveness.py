@@ -222,9 +222,10 @@ def start_job_watch(role: str, *, env: Mapping[str, str] = os.environ, interval_
         # HFU spec 13.2: the job states numba is active. Probed after the dump is armed (the first numba import takes
         # seconds and must not delay the deadline dump) and before the beats start (a beat must name the caller's
         # frame, never the numba import).
-        from silly_kicks._numba_dispatch import numba_version
+        from silly_kicks.backends import backend_report
 
-        _say(f"[alive] {_label()} {role} pid={os.getpid()} start; deadline dump at {when}; numba={numba_version()}")
+        numba_version = backend_report()["numba_version"]
+        _say(f"[alive] {_label()} {role} pid={os.getpid()} start; deadline dump at {when}; numba={numba_version}")
         threading.Thread(target=_beat, args=(role, interval_s, stop), name="sk-alive", daemon=True).start()
     except Exception as exc:  # broad BY DESIGN: liveness must never fail the job it reports on
         _say(f"[alive] {role}: liveness failed to start: {type(exc).__name__}: {exc}")

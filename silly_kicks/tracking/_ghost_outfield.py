@@ -36,7 +36,6 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-import math
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -47,7 +46,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._polygon import as_polygon
-from silly_kicks.id_compat import canonical_id, ids_match, same_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 
 from . import _geometry as _geo
@@ -61,6 +60,7 @@ from ._ghost_gk import (
     _vectorized_leaf_values,
 )
 from ._gk_resolve import GoalMap, resolve_defended_goals
+from ._probe_hash import canonical_frame_sha
 from ._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -399,6 +399,77 @@ def _extract_all_ghost_outfield_features(
     return pd.DataFrame(rows)[out_cols]
 
 
+def prepare_ghost_outfield_training_data(
+    frames: pd.DataFrame,
+    actions: pd.DataFrame | None,
+    *,
+    home_team_id: int | str,
+    carrier: pd.DataFrame | None = None,
+    feature_set: GhostOutfieldFeatureSet = "faithful",
+    goal_map: GoalMap | None = None,
+    n_rearguard: int = 4,
+    both_teams: bool = False,
+) -> pd.DataFrame:
+    """The ghost-outfield model's training rows: per-(frame, team, rearguard-slot) features and targets.
+
+    The public port of the feature extraction that :class:`GhostOutfieldModel` trains on (ADR-087). A
+    trainer passes ``both_teams=True`` (possession-conditioned training: both non-ball teams' deepest
+    ``n_rearguard`` per frame, discriminated by ``team_in_possession``); serving reads only the
+    ball-carrier team's rearguard. The features are goal-relative to the modeled team's defended goal
+    (ADR-051, ADR-055), and none is derived from the modeled team's own rearguard (the targets).
+
+    Parameters
+    ----------
+    frames : pd.DataFrame
+        Tracking frames (``TRACKING_FRAMES_COLUMNS``).
+    actions : pd.DataFrame or None
+        SPADL actions of the same match; they give the score and phase context. ``None`` leaves that
+        context at its neutral value.
+    home_team_id : int or str
+        The home team; consulted only for the sign of ``score_diff`` (never for orientation).
+    carrier : pd.DataFrame or None
+        Per-frame ``ball_carrier_team_id`` (keyed by ``game_id``, ``period_id``, ``frame_id``), for
+        frames with no ``team_in_possession`` column.
+    feature_set : {"faithful", "position_only"}
+        ``"position_only"`` drops the velocity features (velocity-less providers, ADR-067).
+    goal_map : GoalMap or None
+        The match's defended-goal map; resolved from ``frames`` when ``None`` (ADR-055).
+    n_rearguard : int
+        The number of deepest outfield players per team (the slots).
+    both_teams : bool
+        ``True`` for training (both teams per frame); ``False`` for the ball-carrier team only.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per ``(game_id, period_id, frame_id, team_id, slot_index)``: the feature columns, the
+        bookkeeping key ``player_id`` (not a model feature) and the goal-relative targets
+        ``target_x`` and ``target_y``. No row where the carrier, the defended goal or a two-team frame
+        is unresolved (never a fabricated row).
+
+    Examples
+    --------
+    Training rows for one match, both teams per frame::
+
+        from silly_kicks.tracking import prepare_ghost_outfield_training_data
+
+        rows = prepare_ghost_outfield_training_data(
+            frames, actions, home_team_id=home, carrier=carrier, both_teams=True
+        )
+        targets = rows[["target_x", "target_y"]]
+    """
+    return _extract_all_ghost_outfield_features(
+        frames,
+        actions,
+        home_team_id=home_team_id,
+        carrier=carrier,
+        feature_set=feature_set,
+        goal_map=goal_map,
+        n_rearguard=n_rearguard,
+        both_teams=both_teams,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Model artifact + serving
 # ---------------------------------------------------------------------------
@@ -483,58 +554,16 @@ def _outfield_probe_actions() -> pd.DataFrame:
     )
 
 
-def _canonical_frame_sha(frame: pd.DataFrame) -> str:
-    """SHA-256 of the probe frame, pandas-major-INVARIANT (ADR-057).
-
-    ``frame.to_dict("records")`` yields native Python scalars on pandas 2 but numpy scalars on
-    pandas 3, and ``json.dumps(..., default=str)`` then serializes a native float as the JSON number
-    ``10.0`` but a numpy float (routed through ``default=str``) as the JSON STRING ``"10.0"`` -- a
-    different digest per pandas major. A bundled artifact whose chirality frame-hash was recorded
-    under one major would then fail its load-time frame-hash check under the other (measured: the
-    bundled ghost-outfield weights load under pandas 2.3.3 and fail under pandas 3.0.2), and CI spans
-    both majors (ADR-057). Coercing every value to a native scalar with ``.item()`` before serializing
-    makes the digest identical across majors; on pandas 2 it reproduces the digest the existing
-    bundled artifacts already store (verified byte-identical: ``aa21057f...``), so the fix is
-    backward-compatible with NO metadata regeneration.
-
-    NOTE: the shared ``_chirality.chirality_fingerprint`` carries the same fragile pattern for the
-    other bundled models (xS / xCross / ghost-GK); that is a pre-existing cross-cutting issue tracked
-    separately, not touched here.
-    """
-
-    def _native(v: object) -> object:
-        # A missing value has THREE representations across pandas majors -- the probe's ball row
-        # carries team_id/player_id = None, which stays None on pandas 2 (JSON ``null``) but coerces
-        # to a float NaN on pandas 3 (JSON ``NaN``); nullable columns can also yield pd.NA. Collapse
-        # all of them to a single canonical None FIRST, so the digest is identical across majors
-        # (None-vs-NaN is the gap .item() alone does not bridge -- the r4 review finding). The values
-        # come from ``to_dict("records")`` so each is a scalar; the guard is belt-and-braces against
-        # pd.isna returning an array (which would make ``bool`` raise).
-        if v is None or v is pd.NA:
-            return None
-        # float NaN covers both native ``float('nan')`` and ``np.float64('nan')`` (np.float64 subclasses
-        # float), which is what a None id becomes on pandas 3. Guarded by isinstance so non-numeric
-        # values (the string ids) never reach math.isnan.
-        if isinstance(v, float) and math.isnan(v):
-            return None
-        # numpy scalars carry .item() -> native Python; native scalars pass through unchanged.
-        item = getattr(v, "item", None)
-        return item() if callable(item) else v
-
-    records = [{k: _native(v) for k, v in rec.items()} for rec in frame.to_dict("records")]
-    return hashlib.sha256(json.dumps(records, sort_keys=True, default=str).encode()).hexdigest()
-
-
 def _outfield_chirality_block(model: GhostOutfieldModel) -> dict:
     """Behavioral chirality fingerprint (ADR-037) on the outfield probe: extractor + served mean.
 
     Built directly (not via ``chirality_fingerprint``, which hardcodes the ghost-GK canonical frame),
     so it runs on the outfield-shaped probe; the load-time check reuses the frame-agnostic
-    ``verify_chirality``. The frame hash goes through :func:`_canonical_frame_sha` so it is
+    ``verify_chirality``. The frame hash goes through :func:`._probe_hash.canonical_frame_sha` so it is
     pandas-major-invariant (ADR-057).
     """
     frame = _outfield_probe_frame()
-    frame_sha = _canonical_frame_sha(frame)
+    frame_sha = canonical_frame_sha(frame)
     feats = _extract_all_ghost_outfield_features(
         frame, _outfield_probe_actions(), home_team_id="A", feature_set=model.feature_set
     )
@@ -557,7 +586,7 @@ def _outfield_feature_contract_block(feature_set: GhostOutfieldFeatureSet = "fai
     rather than via ``feature_contract``, which hardcodes the ghost-GK contract frame.
     """
     frame = _outfield_probe_frame()
-    probe_sha = _canonical_frame_sha(frame)  # pandas-major-invariant (ADR-057), same as the chirality block
+    probe_sha = canonical_frame_sha(frame)  # pandas-major-invariant (ADR-057), same as the chirality block
     feats = _extract_all_ghost_outfield_features(
         frame, _outfield_probe_actions(), home_team_id="A", feature_set=feature_set
     )
@@ -1178,12 +1207,30 @@ def ghost_rearguard_coherence(served: pd.DataFrame) -> dict:
       (``ghost_gr_y`` non-decreasing in ``slot_index`` order). 1.0 = every ghost line is well ordered.
     * ``min_pairwise_distance_m`` --- the smallest slot-to-slot distance seen across all groups (a
       collapse indicator).
+
+    Examples
+    --------
+    One served ghost line of three slots, laterally ordered:
+
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking import ghost_rearguard_coherence
+    >>> served = pd.DataFrame({
+    ...     "game_id": [1, 1, 1], "period_id": [1, 1, 1], "frame_id": [10, 10, 10], "team_id": ["A", "A", "A"],
+    ...     "slot_index": [0, 1, 2], "ghost_gr_x": [10.0, 11.0, 10.0], "ghost_gr_y": [20.0, 34.0, 48.0],
+    ... })
+    >>> out = ghost_rearguard_coherence(served)
+    >>> out["n_groups"], out["ordering_fraction"], round(out["min_pairwise_distance_m"], 2)
+    (1, 1.0, 14.04)
     """
     finite = served.dropna(subset=["ghost_gr_x", "ghost_gr_y"])
+    # one game or team spelled two ways (7 and "7") is one group (ADR-019): group on the canonical keys
+    keyed = finite.assign(
+        _game_key=canonical_id_series(finite["game_id"]), _team_key=canonical_id_series(finite["team_id"])
+    )
     n_groups = 0
     n_ordered = 0
     min_dists: list[float] = []
-    for _key, grp in finite.groupby(["game_id", "period_id", "frame_id", "team_id"], sort=False, observed=True):
+    for _key, grp in keyed.groupby(["_game_key", "period_id", "frame_id", "_team_key"], sort=False, observed=True):
         gg = grp.sort_values("slot_index", kind="stable")
         if len(gg) < 2:
             continue

@@ -21,7 +21,8 @@ from silly_kicks._flags import _flag
 # none is needed"; for a detection-aware provider it means "the pipeline DISCARDED the flag"
 # (the kloppy gateway hard-codes visibility=None). Reading the second as the first would train
 # ghost-GK on interpolator output -- ~80% of SkillCorner keeper positions are extrapolated.
-_DETECTION_AWARE_PROVIDERS = frozenset({"skillcorner"})
+# Public (cycle 3a): a training script reads the library's own list, never a copy of it (ADR-069).
+DETECTION_AWARE_PROVIDERS: frozenset[str] = frozenset({"skillcorner"})
 # metrica is full optical tracking (all players every frame, NO detection flag) -- fully observed
 # like the native providers. Classifying it here keeps ghost-GK trainable on metrica (a pre-PR
 # capability the always-run detected-only filter would otherwise crash); metrica's exclusion from
@@ -68,10 +69,10 @@ def validate_provider(provider: str) -> None:
     --------
     >>> validate_provider("gradientsports")
     """
-    known = _DETECTION_AWARE_PROVIDERS | _FULLY_OBSERVED_PROVIDERS
+    known = DETECTION_AWARE_PROVIDERS | _FULLY_OBSERVED_PROVIDERS
     if provider not in known:
         raise ValueError(
-            f"unclassified provider {provider!r}: add it to _DETECTION_AWARE_PROVIDERS or "
+            f"unclassified provider {provider!r}: add it to DETECTION_AWARE_PROVIDERS or "
             f"_FULLY_OBSERVED_PROVIDERS -- an unknown provider is NOT assumed observed. "
             f"Known: {sorted(known)}"
         )
@@ -102,8 +103,19 @@ def assert_detection_aware_visibility(visibility: pd.Series, *, provider: str) -
     is unified (see :func:`_detection_discarded_message`). Provider classification is the caller's
     responsibility (``keeper_detection_mask`` and the trainer pre-flight both run
     :func:`validate_provider` on their own), so an unknown provider is a no-op here, not a raise.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking import assert_detection_aware_visibility
+    >>> assert_detection_aware_visibility(pd.Series([True, None]), provider="skillcorner")  # a real flag: passes
+    >>> try:
+    ...     assert_detection_aware_visibility(pd.Series([None, None]), provider="skillcorner")
+    ... except ValueError:
+    ...     print("refused: the pipeline discarded the detection flag")
+    refused: the pipeline discarded the detection flag
     """
-    if provider in _DETECTION_AWARE_PROVIDERS and visibility.isna().all():
+    if provider in DETECTION_AWARE_PROVIDERS and visibility.isna().all():
         raise ValueError(_detection_discarded_message(provider))
 
 
@@ -124,7 +136,7 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
     - ``assume_observed=True`` -> all-``True`` (the general opt-out; logged/flagged by the caller,
       never the default, never keyed to a specific consumer).
     - ``provider`` in :data:`_FULLY_OBSERVED_PROVIDERS` -> all-``True`` (no detection flag exists).
-    - ``provider`` in :data:`_DETECTION_AWARE_PROVIDERS` -> the entirely-null trap raises
+    - ``provider`` in :data:`DETECTION_AWARE_PROVIDERS` -> the entirely-null trap raises
       (:func:`assert_detection_aware_visibility`), then ``visibility`` read through the flag seam
       (``silly_kicks._flags``: detected ``True``; extrapolated / per-row-null ``False``; text by its word, and text
       that is no true word and no false word refused by name, as for every flag column).
@@ -155,7 +167,7 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
 def detection_aware_provider(frames: pd.DataFrame) -> str | None:
     """The detection-aware provider of a frame slice, or ``None`` when the slice is not gated.
 
-    The keeper detection-gate ACTIVATES only for a provider in :data:`_DETECTION_AWARE_PROVIDERS`
+    The keeper detection-gate ACTIVATES only for a provider in :data:`DETECTION_AWARE_PROVIDERS`
     (currently ``skillcorner``). Every other frame set -- fully observed, SB360 ``snapshot``, or a
     ``source_provider`` this taxonomy does not classify (synthetic test fixtures, a not-yet-wired
     feed) -- is read AS-OBSERVED, byte-identical to the pre-gate behaviour (spec §2 scope = SkillCorner;
@@ -172,7 +184,7 @@ def detection_aware_provider(frames: pd.DataFrame) -> str | None:
     if "source_provider" not in frames.columns:
         return None
     provs = {str(p).lower() for p in pd.unique(frames["source_provider"].dropna())}
-    hit = sorted(provs & _DETECTION_AWARE_PROVIDERS)
+    hit = sorted(provs & DETECTION_AWARE_PROVIDERS)
     return hit[0] if hit else None
 
 

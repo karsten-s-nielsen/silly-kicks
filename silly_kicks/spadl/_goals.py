@@ -83,7 +83,17 @@ def scoring_team_keys(match: pd.DataFrame) -> pd.Series:
 
     A goal of a match row counts for its own team; an own goal for the other team when the match has exactly two
     teams. A shoot-out row, a row with no team or no period, and every other row count for no team.
-    :func:`match_goal_counts` and the ghost models' score lookup read it."""
+    :func:`match_goal_counts` and the ghost models' score lookup read it.
+
+    Examples
+    --------
+    The team that each row's goal counts for, in one match (missing where the row is no goal)::
+
+        from silly_kicks.spadl._goals import scoring_team_keys
+
+        scorer = scoring_team_keys(match_actions)
+        goals_per_team = scorer.dropna().value_counts()
+    """
     return pd.Series(_scorers(match)[0], index=match.index, dtype=object)
 
 

@@ -20,7 +20,7 @@ from collections.abc import Mapping
 import numpy as np
 from scipy.spatial import Delaunay, QhullError
 
-from silly_kicks.tracking._shape_graph import PositionLabel, ShapeGraph
+from silly_kicks.tracking import PositionLabel, ShapeGraph
 
 # ---------------------------------------------------------------------------
 # Constants

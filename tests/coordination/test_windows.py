@@ -387,7 +387,7 @@ def test_gradient_sports_takes_the_event_intervals_and_refuses_ball_state_mode()
 
 def test_dead_ball_observed_unclassified_provider_raises():
     frames = make_coordination_match(seconds=20.0, hz=10.0, provider="idsse")
-    with pytest.raises(ValueError, match="_DETECTION_AWARE_PROVIDERS"):
+    with pytest.raises(ValueError, match="add it to DETECTION_AWARE_PROVIDERS or"):
         resolve_stoppages(frames, actions=None, provider="wyscout", max_stoppage_s=25.0)
 
 

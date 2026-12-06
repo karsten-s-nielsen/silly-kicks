@@ -54,7 +54,15 @@ COORD_STOPPAGE_SOURCE_VALUES = ("ball_state", "events", "unavailable")
 # --------------------------------------------------------------------------- signal catalogue
 @dataclass(frozen=True)
 class SignalSpec:
-    """A coordination signal's physical unit, kind, axis and scope."""
+    """A coordination signal's physical unit, kind, axis and scope.
+
+    Examples
+    --------
+    >>> from silly_kicks.coordination._columns import SignalSpec
+    >>> spec = SignalSpec(unit="metres", kind="positional", axis="x", scope="team")
+    >>> spec.unit, spec.scope
+    ('metres', 'team')
+    """
 
     unit: Literal["metres", "m^2", "dimensionless"]
     kind: Literal["positional", "magnitude", "binary"]
@@ -329,7 +337,16 @@ CIRCULAR_DISPERSION_COLUMNS: tuple[str, ...] = (
 
 
 def reliability_kind(column: str) -> str:
-    """Return ``"circular"`` for a circular-mean metric column, else ``"linear"`` (spec §8.5 / ADR-111)."""
+    """Return ``"circular"`` for a circular-mean metric column, else ``"linear"`` (spec §8.5 / ADR-111).
+
+    Examples
+    --------
+    >>> from silly_kicks.coordination import reliability_kind
+    >>> reliability_kind("coord_phi_mean_deg")  # a circular mean: rotation-invariant reliability
+    'circular'
+    >>> reliability_kind("coord_phi_sd_deg")
+    'linear'
+    """
     return "circular" if column in CIRCULAR_MEAN_COLUMNS else "linear"
 
 

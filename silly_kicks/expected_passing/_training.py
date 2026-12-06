@@ -45,7 +45,7 @@ def _cross_val_metrics(pooled: pd.DataFrame, *, on_fold=None) -> dict:
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import GroupKFold
 
-    from silly_kicks._calibration_metrics import ece
+    from silly_kicks.calibration_metrics import ece
     from silly_kicks.expected_passing import PassCompletionModel
 
     success = spadlconfig.result_id["success"]

@@ -203,6 +203,16 @@ def test_labeling_strategy_for_provider():
     assert strat("skillcorner") == "id"
 
 
+def test_extract_candidate_rows_checks_the_rows_against_the_token_columns(monkeypatch):
+    # 4.77.1: the stage token declares `_emitted_columns`; the rows that the library port emits must carry exactly
+    # those keys, or the run fails at the first shard (a changed row schema must never reuse old shards).
+    a, fr = _one_pass_match(receiver_in_frame=True)
+    declared = TRM._emitted_columns("public")
+    monkeypatch.setattr(TRM, "_emitted_columns", lambda feature_set: [*declared, "a_column_the_rows_lack"])
+    with pytest.raises(AssertionError, match=r"shard schema drift: missing \['a_column_the_rows_lack'\]"):
+        TRM.extract_candidate_rows(a, fr, feature_set="public", labeling_strategy="id")
+
+
 def test_id_strategy_labels_receiver_and_drops_off_frame_receiver():
     from scripts.train_receiver_model import extract_candidate_rows
 
@@ -226,7 +236,7 @@ def test_trajectory_strategy_labels_on_ray_and_drops_ambiguous():
 
 
 def test_trajectory_winner_unit():
-    from scripts.train_receiver_model import _LABEL_LANE_WIDTH_M, _trajectory_winner
+    from silly_kicks.tracking._receiver import _LABEL_LANE_WIDTH_M, _trajectory_winner
 
     tm = pd.DataFrame({"player_id": [112, 113], "x": [70.0, 55.0], "y": [34.0, 20.0]}).astype({"player_id": "Int64"})
     rel = np.array([50.0, 34.0])
@@ -408,7 +418,7 @@ def test_campaign_passes_the_declared_visibility_not_the_provider_name():
     args = list(recv.args)
     # ADR-132: the CLI value maps from the dataset provenance (extended -> restricted)
     assert declared()["sb360"].provenance == "extended"
-    assert args[args.index("--corpus-visibility") + 1] == C.corpus_visibility_arg(declared()["sb360"]) == "restricted"
+    assert args[args.index("--corpus-visibility") + 1] == TRM.corpus_visibility_arg(declared()["sb360"]) == "restricted"
     assert args[args.index("--corpus-n-matches") + 1] == str(locked("sb360")["n_units"])
 
 

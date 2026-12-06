@@ -211,13 +211,14 @@ def test_baseline_arm_uses_v4139_copy_with_frame_direction(monkeypatch):
 
 def test_baseline_copy_is_standalone():
     """The 4.139 baseline arm (ruling C5) imports no live helper, so a later edit of the live shape graph cannot move
-    it; only the role gate imports it."""
+    it; only the role gate imports it. Its two type imports use their public path (cycle 3a: no private library
+    import under ``scripts/``); the objects are the same ``_shape_graph`` types."""
     from tests.scripts._script_population import iter_package_modules, iter_script_modules
 
     tree = iter_script_modules()["scripts._shape_graph_v4139_baseline"]
     live = [n for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("silly_kicks")]
     assert [(n.module, sorted(a.name for a in n.names)) for n in live] == [
-        ("silly_kicks.tracking._shape_graph", ["PositionLabel", "ShapeGraph"])
+        ("silly_kicks.tracking", ["PositionLabel", "ShapeGraph"])
     ]
     importers = [
         name

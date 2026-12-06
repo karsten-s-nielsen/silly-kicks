@@ -25,10 +25,15 @@ __all__ = [
     "DAS_SOURCE_UNSCOREABLE_CALL",
     "DAS_SOURCE_UNSCOREABLE_FRAME",
     "DAS_SOURCE_VALUES",
+    "DEFAULT_CARRIER_PARAMS",
+    "DEFAULT_GHOST_GRID",
     "DEFENSIVE_CREDIT_RULES",
+    "DETECTION_AWARE_PROVIDERS",
+    "FAMILY_MODEL_REQUIREMENTS",
     "FOV_REGIME_VALUES",
     "GHOST_GK_COMPUTED",
     "GHOST_GK_DIRECTION_UNRESOLVED",
+    "GHOST_GK_FEATURE_NAMES",
     "GHOST_GK_GOAL_END_UNRESOLVED",
     "GHOST_GK_NO_KEEPER",
     "GHOST_GK_SOURCE_VALUES",
@@ -38,6 +43,7 @@ __all__ = [
     "GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS",
     "KLOPPY_TRACKING_FRAMES_COLUMNS",
     "METRICA_TRACKING_FRAMES_COLUMNS",
+    "RECEIVER_FEATURE_COLUMNS",
     "REGION_OBSERVATION_DEGENERATE_REGION",
     "REGION_OBSERVATION_SOURCE_VALUES",
     "SHAPE_GRAPH_SOURCE_VALUES",
@@ -71,6 +77,7 @@ __all__ = [
     "GhostGkDensity",
     "GhostGkModel",
     "GhostGkVariant",
+    "GhostGridSpec",
     "GhostOutfieldModel",
     "GhostOutfieldVariant",
     "GkClampDiagnosis",
@@ -86,6 +93,7 @@ __all__ = [
     "LinkReport",
     "Method",
     "MissingFeatureContractWarning",
+    "NoReleaseDirectionError",
     "ObsoParams",
     "ObsoSurface",
     "OrientationUnresolvedWarning",
@@ -163,6 +171,7 @@ __all__ = [
     "add_xcross_attempt",
     "add_xshot_occurrence",
     "align_events_to_frames",
+    "assert_detection_aware_visibility",
     "back_line_high_x",
     "back_n_count",
     "ball_carrier_at_action",
@@ -213,6 +222,7 @@ __all__ = [
     "detection_aware_provider",
     "elastic_sync_xfns",
     "estimate_das_cost",
+    "event_stoppage_spans",
     "extract_ball_features",
     "extract_xcross_features",
     "extract_xshot_features",
@@ -220,11 +230,13 @@ __all__ = [
     "features",
     "filter_extratime_frames",
     "first_contact_in_window",
+    "geometric_proxy_receiver",
     "get_das",
     "get_individual_das",
     "get_provider_defaults",
     "get_xc",
     "ghost_gk_xfns",
+    "ghost_rearguard_coherence",
     "gk_closing_time_mean_s",
     "gk_closing_time_min_s",
     "gk_distribution_mask",
@@ -237,6 +249,7 @@ __all__ = [
     "intended_receiver_positions",
     "interpolate_frames",
     "keeper_detected",
+    "keeper_detection_mask",
     "kloppy",
     "lane_control",
     "lateral_width",
@@ -244,6 +257,7 @@ __all__ = [
     "line_breaking_ward_xfns",
     "link_actions_to_frames",
     "link_actions_to_frames_elastic",
+    "linked_frame_rows",
     "max_lateral_gap",
     "metrica",
     "nearest_defender_distance",
@@ -266,6 +280,7 @@ __all__ = [
     "play_left_to_right",
     "player_influence_xfns",
     "point_observed",
+    "pointers_by_action_row",
     "pre_shot_gk_angle_default_xfns",
     "pre_shot_gk_angle_off_goal_line",
     "pre_shot_gk_angle_to_shot_trajectory",
@@ -276,6 +291,8 @@ __all__ = [
     "pre_shot_gk_x",
     "pre_shot_gk_y",
     "prepare_ghost_gk_training_data",
+    "prepare_ghost_outfield_training_data",
+    "prepare_receiver_training_data",
     "prepare_xcross_training_data",
     "prepare_xshot_training_data",
     "preprocess",
@@ -307,6 +324,7 @@ __all__ = [
     "shot_speed",
     "shot_time_to_goal_line",
     "skillcorner",
+    "skillcorner_stoppage_spans",
     "slice_around_event",
     "smooth_frames",
     "snapshot_to_tracking_frames",
@@ -321,10 +339,12 @@ __all__ = [
     "validate_fov",
     "validate_gk_position_clamp",
     "validate_id_dtypes",
+    "validate_provider",
     "validate_time_base",
     "validate_velocity_regime",
     "validate_z_provenance",
     "value_off_ball_runs",
+    "with_stoppage_state",
     "xcross_attempt_xfns",
     "xshot_occurrence_xfns",
     "zero_velocity_if_unavailable",
@@ -342,7 +362,11 @@ from . import (
     sportec,
     utils,
 )
-from ._ball_carrier import derive_team_in_possession, infer_ball_carrier
+from ._ball_carrier import (
+    DEFAULT_CARRIER_PARAMS,
+    derive_team_in_possession,
+    infer_ball_carrier,
+)
 from ._ball_contact import (
     BallContactParams,
     add_ball_contacts,
@@ -374,8 +398,10 @@ from ._das import (
 from ._defensive_line import compute_defensive_line, select_back_line_players
 from ._elastic_sync import ElasticSyncParams, align_events_to_frames, extract_ball_features
 from ._ghost_gk import (
+    DEFAULT_GHOST_GRID,
     GHOST_GK_COMPUTED,
     GHOST_GK_DIRECTION_UNRESOLVED,
+    GHOST_GK_FEATURE_NAMES,
     GHOST_GK_GOAL_END_UNRESOLVED,
     GHOST_GK_NO_KEEPER,
     GHOST_GK_SOURCE_VALUES,
@@ -385,7 +411,9 @@ from ._ghost_gk import (
     GhostGkDensity,
     GhostGkModel,
     GhostGkVariant,
+    GhostGridSpec,
     compute_ghost_gk,
+    keeper_detection_mask,
     prepare_ghost_gk_training_data,
     serve_ghost_gk_positions,
 )
@@ -393,11 +421,14 @@ from ._ghost_outfield import (
     GHOST_OUTFIELD_SOURCE_VALUES,
     GhostOutfieldModel,
     GhostOutfieldVariant,
+    ghost_rearguard_coherence,
+    prepare_ghost_outfield_training_data,
     serve_ghost_outfield_positions,
 )
 from ._gk_geometry import resolve_restart_geometry
 from ._gk_influence import compute_gk_influence
 from ._line_breaking import LineBreakingParams, detect_line_breaking
+from ._link_identity import linked_frame_rows, pointers_by_action_row
 from ._obso import ObsoParams, ObsoSurface, compute_obso_surface, compute_pass_obso
 from ._packing import (
     PackingParams,
@@ -408,18 +439,29 @@ from ._packing import (
 from ._pausa import compute_pausa, compute_pausa_batch
 from ._player_influence import PlayerInfluence, compute_player_influence
 from ._provider_visibility import (
+    DETECTION_AWARE_PROVIDERS,
+    assert_detection_aware_visibility,
     detected_mask,
     detection_aware_provider,
     keeper_detected,
     resolve_detected_keeper_xy,
+    validate_provider,
 )
 from ._receiver import (
+    RECEIVER_FEATURE_COLUMNS,
+    NoReleaseDirectionError,
     ReceiverModel,
+    geometric_proxy_receiver,
     intended_receiver_positions,
+    prepare_receiver_training_data,
     resolve_intended_receiver,
 )
 from ._restart_report import RestartCoordinateReport
-from ._run_features import TrackingFeaturesReport, run_tracking_features
+from ._run_features import (
+    FAMILY_MODEL_REQUIREMENTS,
+    TrackingFeaturesReport,
+    run_tracking_features,
+)
 from ._run_values import RunValuationParams, detect_off_ball_runs, value_off_ball_runs
 from ._shape_graph import (
     SHAPE_GRAPH_SOURCE_VALUES,
@@ -433,6 +475,7 @@ from ._shape_graph import (
 from ._shot_goalmouth import ShotGoalmouthParams, ShotGoalmouthReport, compute_shot_goalmouth
 from ._snapshot import snapshot_to_tracking_frames
 from ._space_creation import SpaceCreationParams, compute_space_created
+from ._stoppages import event_stoppage_spans, skillcorner_stoppage_spans, with_stoppage_state
 from ._structural_pass import StructuralPassParams, compute_structural_pass_metrics
 from ._team_shape import compute_team_shape
 from ._two_arm_training import TwoArmTraining, XCrossTraining

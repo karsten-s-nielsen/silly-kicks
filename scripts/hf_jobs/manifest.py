@@ -18,7 +18,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -215,26 +215,6 @@ def _event(man: Manifest, a: Artifact) -> RefitEvent:
     return man.events[a.refit_event]
 
 
-#: Mirror-card table rows: label -> [(metrics key, format)] (formats copied from the card test).
-_GK_ROWS: dict[str, list[tuple[Any, str]]] = {
-    "Held-out CV euclidean MAE": [
-        ("cv_mae_euclidean_mean", ".3f"),
-        *[(("per_provider_mae_euclidean", p), ".3f") for p in ("gradientsports", "skillcorner", "sportec")],
-    ],
-    "> 30 m high-sweeper stratum MAE": [("high_sweeper_stratum_mae_mean", ".2f")],
-    "Training corpus": [("n_games", "d"), ("n_samples", "d")],
-}
-_OUTFIELD_ROWS: dict[str, list[tuple[Any, str]]] = {
-    "Held-out CV euclidean MAE": [
-        ("cv_mae", ".2f"),
-        *[(("cv_mae_by_provider", p), ".2f") for p in ("gradientsports", "skillcorner", "sportec")],
-    ],
-    "Per-possession CV MAE": [(("cv_mae_by_possession", p), ".2f") for p in ("in_possession", "out_of_possession")],
-    "Per-slot CV MAE (slots 1&ndash;4)": [(("cv_mae_by_slot", s), ".2f") for s in ("1", "2", "3", "4")],
-    "Training corpus": [("n_games", "d"), ("n_rows", "d")],
-}
-
-
 #: Table label -> region slug (``row:<slug>``). A slug carries no digit, so a marker never adds a number
 #: to the value cell it wraps.
 _ROW_SLUG: dict[str, str] = {
@@ -246,9 +226,16 @@ _ROW_SLUG: dict[str, str] = {
 }
 
 
-def table_rows(a: Artifact) -> dict[str, list[tuple[Any, str]]]:
-    """The metrics-table rows a mirror card of wheel artifact ``a`` carries: label -> [(metrics key, format)]."""
-    return _OUTFIELD_ROWS if a.job == "ghost_outfield" else _GK_ROWS
+def table_rows(a: Artifact) -> Mapping[str, Sequence[tuple[Any, str]]]:
+    """The metrics-table rows a mirror card of wheel artifact ``a`` carries: label -> [(metrics key, format)]: its
+    model's adapter's ``card_rows``. Refuses a model whose adapter declares none: no model reads another model's rows
+    (cycle 3a)."""
+    from scripts.hf_jobs import registry
+
+    rows = registry.adapter_field(a.job, "card_rows")
+    if rows is None:
+        raise ValueError(f"{a.id}: model {a.job!r} declares no card rows (its ADAPTER's card_rows)")
+    return rows
 
 
 def row_region(label: str) -> str:

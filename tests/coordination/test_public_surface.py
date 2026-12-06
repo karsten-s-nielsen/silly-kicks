@@ -42,6 +42,11 @@ _EXPECTED = {
     "COORD_LEVELS",
     "COORD_SIGNALS",
     "COORD_WINDOW_COLUMNS",
+    # reliability primitives the training layer reads (cycle 3a, ADR-128): the reliability kind of a
+    # metric column, the circular reliability of a circular mean, and the RSI switch times
+    "reliability_kind",
+    "circular_reliability",
+    "rsi_switch_times",
     # per-family contract constants (7 families x KEYS/METRIC_COLUMNS/COLUMNS)
     *(
         f"COORDINATION_{fam}_{suffix}"

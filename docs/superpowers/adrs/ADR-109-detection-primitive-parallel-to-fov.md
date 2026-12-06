@@ -9,7 +9,7 @@
 silly-kicks has two distinct observability signals, answering different questions on different providers:
 
 - **Polygon-FOV** (`tracking/_visibility.py`, `_fov_registry.py`, `restdefense/_fov.py`): a per-frame *region* observed-fraction from a `visible_area` polygon. Produced **only** by StatsBomb-360 (`providers/statsbomb/parse.py`); a continuous threshold `fov_min_observed_fraction=0.7` (in `gk_decision/_config.py:45`, ADR-077 — not the FOV modules; D1-SPEC-02). Answers "was this REGION of the pitch observed?"
-- **Per-player detection** (`visibility` / `is_detected` flag): a boolean per player per frame on **detection-aware** providers (`_DETECTION_AWARE_PROVIDERS={skillcorner}`). Answers "was this PLAYER actually detected, or is the position extrapolated?" Consulted today at exactly one site — ghost-GK training, via `_ghost_gk.keeper_detection_mask`.
+- **Per-player detection** (`visibility` / `is_detected` flag): a boolean per player per frame on **detection-aware** providers (`_DETECTION_AWARE_PROVIDERS={skillcorner}`; since cycle 3a the public `DETECTION_AWARE_PROVIDERS`, ADR-069 amendment). Answers "was this PLAYER actually detected, or is the position extrapolated?" Consulted today at exactly one site — ghost-GK training, via `_ghost_gk.keeper_detection_mask`.
 
 Generalising per-player detection (TF-58's outfield collective variables and the deferred GK detection-gate both need it) forces a choice: fold it into the polygon-FOV abstraction, or keep it a separate seam.
 

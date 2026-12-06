@@ -12,12 +12,10 @@ exercises the REAL bundled artifacts:
   superseding the ADR-089 both-axes re-fit (``_C3``) and the ADR-067 native-SkillCorner re-fit
   (``_C2=a0fc9f9``).
 
-The bundled artifacts were fingerprinted on the DGX (pandas 3), so on a pandas-2 runtime their
-``probe_sha256`` mismatches and ``load()`` emits a TOLERATED ``UnverifiableFeatureContractWarning``
-(the fingerprint check is skipped; declared constants are still enforced) -- exactly as the existing
-pandas-2-fingerprinted defaults warn on a pandas-3 runtime. The warning is not escalated
-(``pyproject.toml``), so it is filtered here; a hard failure would be a SHA / chirality /
-declared-constant mismatch, which raises.
+The probe hashes are pandas-major-invariant (``tracking._probe_hash.canonical_frame_sha``, ADR-057), so the
+bundled artifacts verify their fingerprint on both majors with no ``UnverifiableFeatureContractWarning``;
+``tests/tracking/test_probe_hash_invariance.py`` holds that for every bundled artifact. A hard failure would be a
+SHA / chirality / declared-constant mismatch, which raises.
 """
 
 from __future__ import annotations
@@ -34,9 +32,6 @@ import silly_kicks.tracking._xcross_attempt as _xc
 import silly_kicks.tracking._xshot_occurrence as _xs
 from scripts.hf_jobs import manifest as M
 from silly_kicks.tracking.schema import SPEED_SOURCE_UNAVAILABLE
-
-# The pandas-major probe mismatch is expected on one leg and tolerated (see the module docstring).
-pytestmark = pytest.mark.filterwarnings("ignore::silly_kicks.tracking.UnverifiableFeatureContractWarning")
 
 _WEIGHTS_ROOT = pathlib.Path(_gg.__file__).parent
 # ADR-128 (spec 5.7): each bundle's training commit is declared ONCE, in the artifact manifest

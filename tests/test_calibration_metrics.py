@@ -1,6 +1,6 @@
 import numpy as np
 
-from silly_kicks._calibration_metrics import ece, reliability_slope
+from silly_kicks.calibration_metrics import ece, reliability_slope
 
 
 def test_ece_zero_for_perfectly_calibrated():

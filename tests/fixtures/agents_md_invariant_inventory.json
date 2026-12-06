@@ -878,7 +878,7 @@
     ],
     "required_tokens": [
       "_provider_visibility",
-      "_DETECTION_AWARE_PROVIDERS",
+      "DETECTION_AWARE_PROVIDERS",
       "assert_detection_aware_visibility",
       "validate_corpus_visibility"
     ],
