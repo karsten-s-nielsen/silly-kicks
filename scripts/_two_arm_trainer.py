@@ -655,3 +655,60 @@ def assemble_work(spec: TwoArmSpec, key, ctx):
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
     print(f"Wrote artifact + metrics ({sorted(files)})")
     return FileSet(files)
+
+
+def extract_counters(item, _frame, *, training: TwoArmTraining) -> dict:
+    """The ADR-126 integrity inputs of one match (the labelled actions by the label's own ``type_id`` set, frames,
+    duration): counters only, never in a token or the artifact (ADR-128 plan Task 20). ``training`` is the model's
+    public training interface (``XSHOT_TRAINING`` or ``XCROSS_TRAINING``)."""
+    from scripts._integrity_counters import integrity_counters
+
+    _prov, _mid, actions, frames, _home = item
+    return integrity_counters(frames, actions, training.default_action_types)
+
+
+# ---- the head-to-head owner eval of the two models (cycle 3a: moved from scripts/hf_jobs/headtohead.py) ----
+
+
+def _with_type_name(actions: pd.DataFrame) -> pd.DataFrame:
+    """The xshot/xcross extractors filter shots/crosses by ``type_name``; add it from ``type_id`` if absent."""
+    if "type_name" in actions.columns:
+        return actions
+    import silly_kicks.spadl.config as spadlconfig
+
+    name_by_id = {v: k for k, v in spadlconfig.actiontype_id.items()}
+    return actions.assign(type_name=actions["type_id"].map(name_by_id))
+
+
+def _owner_eval_classifier(shards, home, actions_dir, prepare, feature_set: str = "faithful") -> dict:
+    """Shared owner-eval for the xgboost occurrence classifiers (xshot/xcross): per game, frames + actions
+    -> ``prepare_<model>_training_data`` -> (features, 0/1 labels, game-id groups).
+
+    ``feature_set`` is threaded to ``prepare`` so the eval frame matches the scored variant's vintage
+    (26-feat position_only vs 27-feat faithful); xgboost ``predict_proba`` is strict on feature names."""
+    from scripts._parquet_bytes import read_parquet_file
+    from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _home_for
+
+    feats_list, y_list, groups = [], [], []
+    for f in shards:
+        frames = read_parquet_file(f)
+        gid = str(frames["game_id"].iloc[0])
+        hid = _home_for(gid, home)
+        apath = actions_dir / f.name
+        if hid is None or not apath.exists():
+            continue
+        feats, labels, grp = prepare(
+            frames, _with_type_name(read_parquet_file(apath)), home_team_id=hid, feature_set=feature_set
+        )
+        if len(feats) == 0:
+            continue
+        feats_list.append(feats.reset_index(drop=True))
+        y_list.append(np.asarray(labels))
+        groups.append(np.asarray(grp).astype(str))
+    if not feats_list:
+        raise EvalDataUnavailableError("no shards with a resolvable home_team_id + labels")
+    return {
+        "features": pd.concat(feats_list, ignore_index=True),
+        "y": np.concatenate(y_list),
+        "groups": np.concatenate(groups),
+    }

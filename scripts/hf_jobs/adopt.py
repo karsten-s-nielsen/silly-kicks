@@ -29,26 +29,26 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, TypeVar
 
 from scripts.hf_jobs import manifest as mf
+from scripts.hf_jobs import registry
 from scripts.hf_jobs.campaign import REPO_ROOT, Campaign, Instance, instances, rate_limited, read_plan, store_uri
 
 HFJOBS_PYTHON = REPO_ROOT / ".venv-hfjobs" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 VERDICTS = pathlib.Path("docs/research/trained_artifact_integrity/verdicts")
-#: Every model family's loader (``module:Class``; ``Class.load(dir)`` raises on a SHA256SUMS, chirality or
-#: feature-contract mismatch).
-LOADERS: dict[str, str] = {
-    "win_probability": "silly_kicks.win_probability._model:WinProbabilityModel",
-    "pass_completion": "silly_kicks.expected_passing._model:PassCompletionModel",
-    "xsuccess": "silly_kicks.xsuccess._model:XSuccessModel",
-    "match_outcome_dependence": "silly_kicks.match_outcome._dependence:DependenceModel",
-    "ghost_gk": "silly_kicks.tracking._ghost_gk:GhostGkModel",
-    "ghost_outfield": "silly_kicks.tracking._ghost_outfield:GhostOutfieldModel",
-    "xshot_occurrence": "silly_kicks.tracking._xshot_occurrence:XShotOccurrenceModel",
-    "xcross_attempt": "silly_kicks.tracking._xcross_attempt:XCrossAttemptModel",
-    "receiver_model": "silly_kicks.tracking._receiver:ReceiverModel",
-}
-#: The families whose ADR-126 integrity verdict is part of certification, with the extract counters
-#: that carry the label-domain event count (shots / crosses).
-INTEGRITY_FAMILIES: frozenset[str] = frozenset({"xshot_occurrence", "xcross_attempt"})
+
+
+def loader_for(job: str) -> str:
+    """The ``module:Class`` that loads an artifact of ``job``: its trainer's adapter (imports that trainer only)."""
+    path = registry.adapter_field(job, "model_class")
+    if path is None:
+        raise KeyError(f"{job}: no model loader")
+    return path
+
+
+def integrity_family(job: str) -> bool:
+    """Whether ``job``'s ADR-126 integrity verdict is part of its certification (its trainer's adapter)."""
+    return bool(registry.adapter_field(job, "integrity_family"))
+
+
 #: Decision P15: the commit the committed rebaseline output came from (the census: 4.120.0).
 REBASELINE_FROM: dict[str, str] = {"build_territory_ranking_census": "dd7ed4f"}
 #: Paths `adopt` may change besides the wheel destinations and the cards (the ADR-037 diff-scope guard).
@@ -462,7 +462,7 @@ def _declared() -> Mapping[str, Any]:
 
 def load_check(job: str, artifact_dir: pathlib.Path, *, run: Callable[..., Any] = subprocess.run) -> str | None:
     """Load the artifact with its family's ``load`` in ``.venv-hfjobs`` (step 2). None == loads clean."""
-    mod, _, cls = LOADERS[job].partition(":")
+    mod, _, cls = loader_for(job).partition(":")
     code = f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r}).load(sys.argv[1])"
     p = run(
         [str(HFJOBS_PYTHON), "-c", code, str(artifact_dir)], capture_output=True, text=True, check=False, cwd=REPO_ROOT
@@ -853,7 +853,7 @@ def _verify_one(
     checks = {"load": row["load_error"] is None, "certification": bool(row["certification"]["ok"])}
     if _dataset_kind_of(inst) == "statsbomb_open":  # the committed side has no ids (HFU spec 14.3)
         row["coverage_note"] = coverage_note(cv_ok=bool(row["certification"].get("cv_parity", {}).get("ok")))
-    if inst.job in INTEGRITY_FAMILIES and mode != "refit":  # a refit does not reproduce the committed model
+    if integrity_family(inst.job) and mode != "refit":  # a refit does not reproduce the committed model
         row["integrity"] = _integrity(ref, fresh, record, _committed_metrics(ref, observed), staging, run=run)
         checks["integrity"] = bool(row["integrity"]["go"])
     for a in targets:
@@ -1330,7 +1330,7 @@ def post_verify(
     if readme.replace(b"\r\n", b"\n") != card:
         problems.append("README.md differs from card_bytes(card)")
     if a.hub_class:
-        mod, _, cls = LOADERS[a.job].partition(":")
+        mod, _, cls = loader_for(a.job).partition(":")
         code = f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r}).from_hub(sys.argv[1])"
         p = run([str(HFJOBS_PYTHON), "-c", code, repo], capture_output=True, text=True, check=False, cwd=REPO_ROOT)
         if p.returncode != 0:

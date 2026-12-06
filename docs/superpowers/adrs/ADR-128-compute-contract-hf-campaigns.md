@@ -577,3 +577,17 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   negative thinning, the objective folds) lives once in `silly_kicks/tracking/_two_arm_training.py`. The trainers share
   their `cv`, `assemble` and extract `declare` code in `scripts/_two_arm_trainer.py`, and `XCROSS_TRAINING.gate_combine`
   takes `(folds, positive_rate)`, as xShot's does. Stage tokens, objective ids and artifacts stay byte-equal (toy runs).
+
+## Amendment (2026-12-06, refactor cycle 3a, PR-S219): the HF job modules read the trainers' adapters
+
+- Each trainer declares one module-level `ADAPTER` (`scripts/hf_jobs/registry.TrainerAdapter`): its `TrainerSpec`,
+  its head-to-head scorer and evals, its public model class, its integrity flag, its campaign parameters and its card
+  rows (ADR-140).
+- `registry.py`, `headtohead.py` and `adopt.py` read the adapters, which the registry finds by the file names
+  `scripts/train_*.py`; they hold no per-model code and no list of models. `campaign.py` and `manifest.py` read the
+  same adapters. The access is through functions only (`trainer_specs`, `spec_for`, `get`, `adapter_for`,
+  `adapter_field`, `scorer_for`, `loader_for`, `integrity_family`); the read-only views are gone (ruling 11.2).
+- `train_gk_retention` has a `PIPELINE` and runs under the worker environment (`_thread_pin.DETERMINISTIC_VARS`, one
+  thread per numeric library). A job whose spec has `databricks_blocked=True` is refused by name in
+  `campaign.instances`, before any launch.
+- The scaffolder writes a trainer's `ADAPTER` into the trainer module and edits no HF job module.

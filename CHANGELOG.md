@@ -5,6 +5,53 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.153.0] — 2026-12-06 — one trainer base and public training ports (PR-S219)
+
+> **The behaviour notice:** the stage-contract record (the stage tokens' inputs and the stage attributes) of each of
+> the 9 trainers that had a `PIPELINE` is equal to the tree before this cycle. The public results below change.
+
+### Changed
+
+- **`silly_kicks._calibration_metrics` is now the public `silly_kicks.calibration_metrics`** (owner Q5): import `ece`
+  and `reliability_slope` from it. The private path is gone, with no alias.
+- **The detection-aware provider set is public as `silly_kicks.tracking.DETECTION_AWARE_PROVIDERS`** (ADR-069
+  amendment): `_DETECTION_AWARE_PROVIDERS` is gone, with no alias. The refusal of an unclassified provider now reads
+  "add it to DETECTION_AWARE_PROVIDERS or ..." (it named the private set).
+- **`gk_retention` trains on the ADR-128 stage contract, with one thread per numeric library**
+  (`scripts/_thread_pin.DETERMINISTIC_VARS`; ADR-140). Its fitted numbers can differ from the old multi-threaded CLI in
+  the last bits: measured on one cohort, 8 of the 9 coefficients differ, by at most 4.11e-15. It reads its cohort as
+  a staged dataset (`--dataset`, the dataset's `cohort.parquet`). The old CLI (`--cohort-cache`, the Databricks load)
+  is gone, and the model stays blocked (`databricks_blocked=True`) until its real cohort is staged.
+- **The HF job modules read each model through its trainer's `ADAPTER`** (ADR-140; ADR-128 amendment):
+  - `registry.REGISTRY` and `BLOCKED`, `headtohead.SCORERS`, `adopt.LOADERS` and `INTEGRITY_FAMILIES` are gone. Read
+    `registry.trainer_specs`, `spec_for`, `get`, `adapter_for`, `adapters` and `adapter_field`,
+    `headtohead.scorer_for`, `adopt.loader_for` and `integrity_family`.
+  - `campaign.instances` refuses a job whose spec has `databricks_blocked=True`, by name, before any launch.
+  - `manifest.table_rows` refuses a model whose adapter declares no card rows; it gave such a model the keeper
+    model's rows.
+  - The scaffolder writes a trainer's `ADAPTER` into the trainer module and edits no HF job module.
+
+### Added
+
+- Public training ports, so that the trainers and their family modules import no private library name (ADR-140): 28
+  public names, among them `silly_kicks.tracking.prepare_ghost_outfield_training_data`, `prepare_receiver_training_data`
+  (the receiver trainer's extraction, moved into the library) and `RECEIVER_FEATURE_COLUMNS`.
+- A repository guard, `tests/scripts/test_no_private_library_import.py`: a private `silly_kicks` import or string path
+  under `scripts/` fails unless its (file, name) pair is declared (268 pairs in 59 files; the list only shrinks).
+
+### Fixed
+
+- **The probe hash is the same on both pandas majors** (ADR-050 and ADR-040 amendments): on pandas 3, 10 of the 12
+  bundled artifacts that store a probe hash skipped their fingerprint comparison with
+  `UnverifiableFeatureContractWarning`. The 3 probe-hash sites now hash through one function, which gives the stored
+  digests, so no artifact is saved again. An artifact that an earlier release fitted on pandas 3 stores `d86fc4ab…`:
+  it now skips that comparison with the same warning on both majors (before, on pandas 2 only). Save it again to
+  restore the check. No bundled artifact is one.
+- `ghost_rearguard_coherence`: a game or team spelled two ways (7 and "7") is one group (ADR-019); it was two groups.
+  One spelling: no change.
+- `with_stoppage_state`: a match whose `game_id` is spelled two ways (1 and "1") is one game (ADR-019); it was refused
+  as two games. One spelling: no change.
+
 ## [4.152.0] — 2026-12-05 — one id seam for the converters and their enrichers; one reading of a flag column; the id gate reads every result (PR-S218)
 
 > **The behaviour notice:** for one-spelling ids in chronological row order, with no missing id, ids below 2**53 and

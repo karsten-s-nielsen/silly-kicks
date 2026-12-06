@@ -510,7 +510,8 @@ def resolve_retention_model(provider: str, weights_dir: str | None = None):
     """
     from pathlib import Path
 
-    from silly_kicks.xtgk._retention import GkRetentionModel, variant_key_for_provider
+    from silly_kicks.xtgk import GkRetentionModel
+    from silly_kicks.xtgk._retention import variant_key_for_provider  # declared pair: the legacy loader
 
     if weights_dir:
         return GkRetentionModel.load(Path(weights_dir))

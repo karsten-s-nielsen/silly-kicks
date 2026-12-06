@@ -625,7 +625,7 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
     # ADR-130: every tracking provider's frames leave here with `stoppage_state` / `stoppage_source`. IDSSE frames
     # record the dead ball (`ball_state`); SkillCorner and Gradient Sports frames do not, so their spans come from
     # the SkillCorner game-interruption markers and the Gradient Sports restart and goal actions.
-    from silly_kicks.tracking._stoppages import event_stoppage_spans, skillcorner_stoppage_spans, with_stoppage_state
+    from silly_kicks.tracking import event_stoppage_spans, skillcorner_stoppage_spans, with_stoppage_state
 
     if provider == "idsse":
         actions, frames, home = _build_idsse(paths, match_id, tracking_limit, with_velocity=with_velocity)

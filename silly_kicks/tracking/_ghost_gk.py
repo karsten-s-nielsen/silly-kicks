@@ -421,7 +421,7 @@ def _to_gr_vy(vy: float, flip: bool) -> float:
 _VELOCITY_WINDOW_S = 0.5
 _SET_PIECE_DECAY_SECONDS = 10.0
 
-# The provider visibility taxonomy (`_DETECTION_AWARE_PROVIDERS`, `_FULLY_OBSERVED_PROVIDERS`), the
+# The provider visibility taxonomy (`DETECTION_AWARE_PROVIDERS`, `_FULLY_OBSERVED_PROVIDERS`), the
 # `validate_provider` membership rule, and the all-null `assert_detection_aware_visibility` rule live
 # in the neutral `_provider_visibility` module (imported above as `_pv`) -- accessed qualified, never
 # `from ._provider_visibility import ...`, so those names are NOT re-exported from `_ghost_gk` (a
@@ -435,6 +435,15 @@ def keeper_detection_mask(visibility: pd.Series, *, provider: str) -> np.ndarray
     (ADR-109). Kept as a named entry point for its ghost-GK-training consumer; **byte-identical** to
     the pre-ADR-109 body (same ``validate_provider`` -> fully-observed -> assert -> ``fillna(False)``
     order, ``assume_observed`` defaulting off).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking import keeper_detection_mask
+    >>> keeper_detection_mask(pd.Series([True, False, None]), provider="skillcorner").tolist()
+    [True, False, False]
+    >>> keeper_detection_mask(pd.Series([None, None]), provider="gradientsports").tolist()  # fully observed
+    [True, True]
     """
     return _pv.detected_mask(visibility, provider=provider)
 

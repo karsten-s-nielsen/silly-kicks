@@ -2,13 +2,18 @@
 
 Every heavy pipeline -- a trainer (`scripts/train_*.py`) or a corpus walker -- is a stage-contract
 pipeline (ADR-128, spec `docs/superpowers/specs/2026-10-18-compute-contract-hf-campaigns-design.md`). The
-contract lives in `scripts/_stages.py`; the executor in `scripts/hf_jobs/executor.py`. Start a new module
-with the scaffolder; it passes the gate on day one:
+contract lives in `scripts/_stages.py`; the executor in `scripts/hf_jobs/executor.py`. The stage contract
+with its family modules (`scripts/_two_arm_trainer.py`, `scripts/_open_data_stages.py`) is the trainer base
+(ADR-140). Start a new module with the scaffolder; it passes the gate on day one:
 
 ```bash
 python -m scripts.hf_jobs scaffold trainer <name>   # scripts/train_<name>.py
 python -m scripts.hf_jobs scaffold driver <name>    # scripts/build_<name>.py
 ```
+
+A new model that ships touches 5 places: its trainer (its `PIPELINE` and its `ADAPTER`), its parity test, its toy
+input, its campaign job and its artifact entry in `docs/artifacts/manifest.toml`. No HF job module changes
+(`tests/scripts/hf_jobs/test_plug_and_play.py`).
 
 ## When a module is a pipeline
 
@@ -157,14 +162,21 @@ The Cycle 1 cost-based planner and its `profile` measurements were removed (ADR-
 
 ## Scaffold and register
 
-The scaffolder writes the module, its parity test, its job-registry entry (`TrainerSpec` / `DriverSpec` in
-`scripts/hf_jobs/registry.py`), its toy input (`TOY_PARAMS` + `TOY_BUILDERS` in `scripts/_toy_corpora.py`)
-and, for a trainer, a commented `[[artifacts]]` stub in `docs/artifacts/manifest.toml`. Replace the stage
-bodies; keep the registrations. A shipped artifact needs its manifest entry and a card region set
+The scaffolder writes the module, its parity test and its toy input (`TOY_PARAMS` + `TOY_BUILDERS` in
+`scripts/_toy_corpora.py`).
+
+- A trainer declares `ADAPTER = TrainerAdapter(...)` in its own module: its `TrainerSpec` and what the HF job
+  modules read of the model (scorer, evals, model class, campaign parameters, card rows). The registry finds the
+  trainer by its file name, `scripts/train_<name>.py`, so the scaffolder edits no HF job module. A trainer also
+  gets a commented `[[artifacts]]` stub in `docs/artifacts/manifest.toml`.
+- A driver gets its job-registry entry (`DriverSpec` in `scripts/hf_jobs/registry.py`).
+
+Replace the stage bodies; keep the declarations. A shipped artifact needs its manifest entry and a card region set
 (`tests/test_artifact_manifest.py`, `tests/test_card_regions.py`).
 
 ## Gate
 
 `tests/scripts/test_compute_contract.py` asserts, per compliant member: a valid `PIPELINE` whose `module`
-is its own; a plan on its toy input; a parity test and a registry entry. `_LEGACY_UNMIGRATED` shrinks by
+is its own; a plan on its toy input; a parity test and a job entry (a trainer's `ADAPTER` spec or a driver's
+`DriverSpec`). `_LEGACY_UNMIGRATED` shrinks by
 migration; it grows only by a dated owner ruling.

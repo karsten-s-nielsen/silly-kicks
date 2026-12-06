@@ -23,8 +23,7 @@ import pandas as pd
 
 from silly_kicks.id_compat import canonical_id, ids_match, same_id
 from silly_kicks.spadl.config import actiontypes, results
-from silly_kicks.tracking import link_actions_to_frames
-from silly_kicks.tracking._receiver import NoReleaseDirectionError, geometric_proxy_receiver
+from silly_kicks.tracking import NoReleaseDirectionError, geometric_proxy_receiver, link_actions_to_frames
 
 _T = {n: i for i, n in enumerate(actiontypes)}
 _R = {n: i for i, n in enumerate(results)}
@@ -51,10 +50,10 @@ def classify_failure_mode(actions: pd.DataFrame) -> pd.Series:
     ``_resolve_next_touch_positions``' "next touch" notion, so an interspersed noise row cannot false-tag
     an interception, nor a period-end pass borrow the next period's kickoff.
     """
-    from silly_kicks.spadl.utils import _sort_actions_chronological_or_action_id
+    from silly_kicks.spadl.base import sort_actions_chronologically
 
     non_touch = {_T["non_action"], _T["foul"]}
-    a = _sort_actions_chronological_or_action_id(actions).reset_index(drop=True)
+    a = sort_actions_chronologically(actions, tiebreak=("action_id",))
     touch = a[~a["type_id"].isin(non_touch)]  # a failed pass is itself a touch, so it is retained
     g = touch.groupby(["game_id", "period_id"])
     next_type = g["type_id"].shift(-1).reindex(a.index)  # NaN on non-touch rows + period-last touches
@@ -93,10 +92,14 @@ def trajectory_weak_labels(
 def _failure_modes_by_row(actions: pd.DataFrame) -> np.ndarray:
     """``classify_failure_mode`` per ``actions`` ROW. Its values follow the chronological sort, and its index is
     ``action_id``, which repeats across games, so the values go back to the rows through the sort permutation."""
-    from silly_kicks.spadl.utils import _chronological_order
+    from silly_kicks.spadl.base import sort_actions_chronologically
 
+    # the public sort resets the index, so the permutation is read from a row-position column
+    order = sort_actions_chronologically(actions.assign(_row=np.arange(len(actions))), tiebreak=("action_id",))[
+        "_row"
+    ].to_numpy()
     by_row = np.empty(len(actions), dtype=object)
-    by_row[_chronological_order(actions)] = classify_failure_mode(actions).to_numpy(dtype=object)
+    by_row[order] = classify_failure_mode(actions).to_numpy(dtype=object)
     return by_row
 
 
@@ -108,7 +111,7 @@ def _weak_labels_by_row(
 
     ``pointers`` are the linker's output for ``actions``; the public callers link first."""
     from scripts._rq_corpus import _acting_attacks_rtl, to_frame_coords
-    from silly_kicks.tracking._link_identity import linked_frame_rows
+    from silly_kicks.tracking import linked_frame_rows
 
     fmode = _failure_modes_by_row(actions)
     frames_of = linked_frame_rows(actions, frames, pointers)
@@ -149,7 +152,7 @@ def _weak_labels_by_row(
 
 def receiver_failed_pass_accuracy(model, actions: pd.DataFrame, frames: pd.DataFrame, *, links=None) -> dict:
     """Model vs geometric-proxy top-1 on the trajectory-validated failed subset (H1) -- an UPPER BOUND (R1)."""
-    from silly_kicks.tracking._link_identity import linked_frame_rows
+    from silly_kicks.tracking import linked_frame_rows
 
     if links is None:
         links, _ = link_actions_to_frames(actions, frames)

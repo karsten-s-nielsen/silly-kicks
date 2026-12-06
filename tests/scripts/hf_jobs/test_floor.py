@@ -37,7 +37,7 @@ def test_nan_is_fail_closed():
 def test_read_pair_and_evaluate_spec():
     from scripts.hf_jobs import registry as reg
 
-    spec = reg.REGISTRY["win_probability"]  # primary_metric="ece", lower_better
+    spec = reg.get("win_probability")  # primary_metric="ece", lower_better
     run = {"committed_ece": 0.02, "fresh_ece": 0.05}
     assert read_pair(run, "ece") == (0.02, 0.05)
     ok, _ = evaluate_spec(spec, run)
@@ -47,7 +47,7 @@ def test_read_pair_and_evaluate_spec():
 def test_missing_pair_key_blocks():
     from scripts.hf_jobs import registry as reg
 
-    spec = reg.REGISTRY["win_probability"]
+    spec = reg.get("win_probability")
     with pytest.raises(KeyError):
         evaluate_spec(spec, {"fresh_ece": 0.02})  # committed_ece absent -> cannot silently pass
 
@@ -57,7 +57,7 @@ def test_direction_polarity_per_trainer():
     # The same-model feasibility test (committed == fresh) cannot catch an inverted direction; this does.
     from scripts.hf_jobs import registry as reg
 
-    for spec in reg.REGISTRY.values():
+    for spec in reg.trainer_specs().values():
         base, m, d = 0.5, spec.primary_metric, spec.delta
         worse = base + 2 * d if spec.metric_direction == "lower_better" else base - 2 * d
         better = base - 2 * d if spec.metric_direction == "lower_better" else base + 2 * d
@@ -67,7 +67,7 @@ def test_direction_polarity_per_trainer():
 
 
 def test_owner_certification_is_cv_parity():
-    spec = reg.REGISTRY["ghost_gk"]
+    spec = reg.get("ghost_gk")
     ok, d = certify(
         spec, "owner", fresh_metrics={"cv_mae_euclidean_mean": 1.15}, committed_metrics={"cv_mae_euclidean_mean": 1.13}
     )
@@ -79,7 +79,7 @@ def test_owner_certification_is_cv_parity():
 
 
 def test_public_certification_needs_the_headtohead_pair():
-    spec = reg.REGISTRY["win_probability"]
+    spec = reg.get("win_probability")
     with pytest.raises(KeyError):
         certify(spec, "public", fresh_metrics={}, committed_metrics={}, headtohead={})
 
@@ -87,7 +87,7 @@ def test_public_certification_needs_the_headtohead_pair():
 def test_owner_cv_metric_reads_the_shipped_candidate_from_each_file():
     """xshot/xcross sc_extended: the dotted path resolves ``{shipped_variant}`` per file, and a
     worsened fresh PR-AUC beyond the delta BLOCKS (higher_better)."""
-    spec = reg.REGISTRY["xshot_occurrence"]
+    spec = reg.get("xshot_occurrence")
 
     def metrics(variant, pr_auc):
         return {"shipped_variant": variant, "candidates": {variant: {"metrics": {"pr_auc": pr_auc}}}}
@@ -106,7 +106,7 @@ def test_owner_cv_metric_reads_the_shipped_candidate_from_each_file():
 
 
 def test_every_owner_certified_trainer_names_a_cv_metric():
-    for spec in reg.REGISTRY.values():
+    for spec in reg.trainer_specs().values():
         tiers = spec.tier_certification or {"-": spec.certification}
         if "owner" in tiers.values():
             assert spec.cv_metric, f"{spec.name}: owner-certified without a cv_metric"
@@ -115,7 +115,7 @@ def test_every_owner_certified_trainer_names_a_cv_metric():
 def test_an_unknown_basis_is_refused():
     import dataclasses
 
-    spec = dataclasses.replace(reg.REGISTRY["ghost_gk"], certification="rebaseline")
+    spec = dataclasses.replace(reg.get("ghost_gk"), certification="rebaseline")
     with pytest.raises(ValueError, match="identity"):
         certify(spec, "owner", fresh_metrics={}, committed_metrics={})
 
@@ -131,7 +131,7 @@ def _h2h(spec, *, ok: bool = True) -> dict:
 
 @pytest.mark.parametrize(("fresh", "ok"), [(0.0068, True), (0.0065, True), (0.0069, False), (0.0061, False)])
 def test_public_cv_parity_relative_5pct(fresh, ok):
-    spec = reg.REGISTRY["win_probability"]
+    spec = reg.get("win_probability")
     got, d = certify(
         spec, "public", fresh_metrics={"ece": fresh}, committed_metrics={"ece": 0.0065}, headtohead=_h2h(spec)
     )
@@ -141,7 +141,7 @@ def test_public_cv_parity_relative_5pct(fresh, ok):
 
 
 def test_public_needs_both_parities():
-    spec = reg.REGISTRY["pass_completion"]
+    spec = reg.get("pass_completion")
     good, bad = {"ece": 0.0065}, {"ece": 0.0100}
     assert certify(spec, "public", fresh_metrics=good, committed_metrics=good, headtohead=_h2h(spec))[0]
     assert not certify(spec, "public", fresh_metrics=bad, committed_metrics=good, headtohead=_h2h(spec))[0]
@@ -150,7 +150,7 @@ def test_public_needs_both_parities():
 
 @pytest.mark.parametrize(("offset", "ok"), [(5e-7, True), (-5e-7, True), (2e-6, False), (-2e-6, False)])
 def test_rho_parity_two_sided(offset, ok):
-    spec = reg.REGISTRY["match_outcome_dependence"]
+    spec = reg.get("match_outcome_dependence")
     rho = 0.021614208683848977
     got, d = certify(
         spec, "public", fresh_metrics={"rho": rho + offset}, committed_metrics={"rho": rho}, headtohead=_h2h(spec)
@@ -159,7 +159,7 @@ def test_rho_parity_two_sided(offset, ok):
 
 
 def test_public_cv_parity_nan_is_fail_closed():
-    spec = reg.REGISTRY["xsuccess"]
+    spec = reg.get("xsuccess")
     got, _ = certify(
         spec, "public", fresh_metrics={"brier": float("nan")}, committed_metrics={"brier": 0.084}, headtohead=_h2h(spec)
     )
@@ -177,7 +177,7 @@ def test_every_public_certified_trainer_names_a_cv_metric():
     }
     public = {
         s.name: s.cv_metric
-        for s in reg.REGISTRY.values()
+        for s in reg.trainer_specs().values()
         if "public" in (s.tier_certification or {"-": s.certification}).values()
     }
     assert public == want
@@ -191,7 +191,7 @@ _XC_H2H = {"committed_pr_auc": 0.1753334038608238, "fresh_pr_auc": 0.15699130250
 def test_public_certification_without_the_in_sample_gate():
     """HFU spec 17.3 (F31): with ``in_sample_gate=False`` a public run passes on CV parity alone; the head-to-head is
     recorded, not gated. The launch-6 xCross figures fail with the gate and pass without it."""
-    spec = reg.REGISTRY["xcross_attempt"]
+    spec = reg.get("xcross_attempt")
     kw = {"fresh_metrics": _XC_FRESH, "committed_metrics": _XC_COMMITTED, "headtohead": _XC_H2H}
     assert not certify(spec, "public", **kw)[0]
     ok, d = certify(spec, "public", **kw, in_sample_gate=False)
@@ -201,7 +201,7 @@ def test_public_certification_without_the_in_sample_gate():
 def test_only_the_xcross_default_build_drops_the_in_sample_gate():
     off = {
         (name, b.variant)
-        for name, spec in reg.REGISTRY.items()
+        for name, spec in reg.trainer_specs().items()
         if isinstance(spec, reg.TrainerSpec)
         for b in spec.builds
         if not b.in_sample_gate

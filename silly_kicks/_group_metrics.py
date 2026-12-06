@@ -9,7 +9,7 @@ computes no ICC). The real reason is that these statistics previously lived in a
 not ship -- ``scripts/`` is outside the ``silly_kicks/`` package. The shipped consumers are
 ``scripts/xtgk_v2_keeper_discrimination.py`` and the ``tests/gkdv/`` + ``tests/xtgk/``
 suites, so the ``scripts/`` dependency is now inverted and the statistics are under test.
-Mirrors the ``silly_kicks/_calibration_metrics.py`` precedent, whose docstring likewise
+Mirrors the ``silly_kicks/calibration_metrics.py`` precedent, whose docstring likewise
 records an internal-consumers-only lift.
 
 PRIVATE (decision D1). It carries no stability promise and **has no downstream consumer**:

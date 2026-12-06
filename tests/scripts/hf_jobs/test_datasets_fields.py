@@ -101,8 +101,10 @@ def test_receiver_mapping():
     recv = next(i for i in insts if i.job == "receiver_model")
     args = list(recv.args)
     assert args[args.index("--corpus-visibility") + 1] == "restricted"  # sb360
-    assert C.corpus_visibility_arg(D.declared()["sb360"]) == "restricted"
-    assert C.corpus_visibility_arg(D.declared()["sb_open"]) == "public"
+    from scripts.train_receiver_model import corpus_visibility_arg  # the receiver's adapter owns it (cycle 3a)
+
+    assert corpus_visibility_arg(D.declared()["sb360"]) == "restricted"
+    assert corpus_visibility_arg(D.declared()["sb_open"]) == "public"
 
 
 def test_provenance_checked_at_record(tmp_path, monkeypatch):

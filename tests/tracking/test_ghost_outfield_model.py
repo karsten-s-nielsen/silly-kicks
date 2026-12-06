@@ -25,7 +25,6 @@ from silly_kicks.tracking._ghost_outfield import (
     GhostOutfieldFeatureSet,
     GhostOutfieldModel,
     IntegrityError,
-    _canonical_frame_sha,
     _extract_all_ghost_outfield_features,
     _outfield_probe_actions,
     _outfield_probe_frame,
@@ -33,6 +32,7 @@ from silly_kicks.tracking._ghost_outfield import (
     ghost_rearguard_coherence,
     serve_ghost_outfield_positions,
 )
+from silly_kicks.tracking._probe_hash import canonical_frame_sha
 
 # --------------------------------------------------------------------------- #
 # Toy fixtures
@@ -401,18 +401,18 @@ def test_canonical_frame_sha_is_cross_major_invariant():
     # (1) PRIMARY cross-major gate: the REAL probe hashes to the bundled artifact's stored digest on
     #     WHATEVER major runs this. A major-fragile hash fails here on the pandas-3 legs (the r4 red).
     stored = json.loads((_WEIGHTS_ROOT / "default" / "metadata.json").read_text())["chirality"]["frame_sha256"]
-    assert _canonical_frame_sha(_outfield_probe_frame()) == stored
+    assert canonical_frame_sha(_outfield_probe_frame()) == stored
 
     # (2) A None cell and a NaN cell canonicalize to the SAME digest (the None<->NaN gap .item() does
     #     not bridge). Minimal frames, so it is major-agnostic.
     f_none = pd.DataFrame({"k": ["A", None], "v": [1.0, 2.0]})
     f_nan = pd.DataFrame({"k": ["A", np.nan], "v": [1.0, 2.0]})
-    assert _canonical_frame_sha(f_none) == _canonical_frame_sha(f_nan)
+    assert canonical_frame_sha(f_none) == canonical_frame_sha(f_nan)
 
     # (3) Red-green: the NA-normalization is load-bearing -- a hash WITHOUT it serializes a NaN cell as
     #     the JSON token ``NaN`` (vs the canonical ``null``), the very skew that differs across majors.
     naive = hashlib.sha256(json.dumps(f_nan.to_dict("records"), sort_keys=True, default=str).encode()).hexdigest()
-    assert naive != _canonical_frame_sha(f_nan)
+    assert naive != canonical_frame_sha(f_nan)
 
 
 # --------------------------------------------------------------------------- #

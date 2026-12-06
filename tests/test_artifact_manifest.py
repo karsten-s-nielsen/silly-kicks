@@ -93,11 +93,11 @@ def test_hub_class_names_the_loader_and_its_round_trip():
     job loader and have ``from_hub``; an artifact without one must have a loader with ``load``."""
     import importlib
 
-    from scripts.hf_jobs.adopt import LOADERS
+    from scripts.hf_jobs.adopt import loader_for
 
     with_class, without = [], []
     for a in sorted((x for x in MAN.artifacts.values() if x.kind == "hub"), key=lambda x: x.id):
-        mod, _, cls = LOADERS[a.job].partition(":")
+        mod, _, cls = loader_for(a.job).partition(":")
         klass = getattr(importlib.import_module(mod), cls)
         if a.hub_class:
             assert cls == a.hub_class, f"{a.id}: hub_class {a.hub_class!r} is not the job loader {cls!r}"

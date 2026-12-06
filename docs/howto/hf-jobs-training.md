@@ -70,7 +70,11 @@ driver, its tier, its dataset (plus
 `probe_dataset` for xcross and `pool_dataset` for the receiver's Gradient Sports pool) and its variants. A
 visibility-gated job (xShot/xCross) declares `arms` (ADR-132): `["public", "sc_extended"]` runs the two-arm rule (the
 wheel jobs), one arm runs the non-paired branch and must cover every staged unit (the Hub jobs: `["sc_extended"]`). The
-registry pins each instance's corpus-scope and search-size args (`base_args`). Run keys are derived: `{campaign}-{commit7}-{job}-{tier}`;
+registry pins each instance's corpus-scope and search-size args (`base_args`). A trainer's registry fields come from
+its trainer's `ADAPTER` (`scripts/hf_jobs/registry.TrainerAdapter`; ADR-140): the registry finds each trainer by its
+file name, and `registry.py`, `headtohead.py`, `adopt.py`, `campaign.py` and `manifest.py` read the model through the
+adapter only. A job whose spec has `databricks_blocked=True` is refused by name before any launch. Run keys are
+derived: `{campaign}-{commit7}-{job}-{tier}`;
 `--replica N` adds `-rN`, a FRESH store for the same-commit re-run (INV-1 gate, decision P18).
 
 ## The command sequence

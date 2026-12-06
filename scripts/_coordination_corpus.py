@@ -41,8 +41,9 @@ from silly_kicks.coordination import (
     period_windows,
     possession_windows_from_actions,
     possession_windows_from_frames,
+    rsi_switch_times,
 )
-from silly_kicks.coordination._compute import _result_from_signals, rsi_switch_times
+from silly_kicks.coordination._compute import _result_from_signals  # declared pair: D1's internals (re-derived in 3b)
 
 #: The TF-58 tracking corpus: SkillCorner (909), GradientSports (64), IDSSE (7) ~= 980 matches (spec 8.3).
 TF58_PROVIDERS = ("skillcorner", "gradientsports", "idsse")
@@ -280,17 +281,13 @@ def visibility_preflight(refs, load, *, attempts: int = 3) -> None:
     of that provider is tried (up to ``attempts``). The per-match ``detected_mask`` trap still refuses a single
     match's hole during the pass, and every combine refuses the failed key.
     """
-    from silly_kicks.tracking._provider_visibility import (
-        _DETECTION_AWARE_PROVIDERS,
-        _detection_discarded_message,
-        assert_detection_aware_visibility,
-    )
+    from silly_kicks.tracking import DETECTION_AWARE_PROVIDERS, assert_detection_aware_visibility
 
     tried: dict[str, int] = {}
     checked: set[str] = set()
     for ref in refs:
         provider = ref.provider
-        if provider not in _DETECTION_AWARE_PROVIDERS or provider in checked or tried.get(provider, 0) >= attempts:
+        if provider not in DETECTION_AWARE_PROVIDERS or provider in checked or tried.get(provider, 0) >= attempts:
             continue
         tried[provider] = tried.get(provider, 0) + 1
         try:
@@ -300,8 +297,8 @@ def visibility_preflight(refs, load, *, attempts: int = 3) -> None:
             continue
         if frames is None:
             continue
-        if "visibility" not in frames.columns:
-            raise ValueError(_detection_discarded_message(provider))
+        if "visibility" not in frames.columns:  # a dropped flag: the detection-aware provider's all-null case
+            assert_detection_aware_visibility(pd.Series([], dtype=object), provider=provider)
         players = frames.loc[~frames["is_ball"].to_numpy(dtype=bool), "visibility"]
         assert_detection_aware_visibility(players, provider=provider)
         checked.add(provider)

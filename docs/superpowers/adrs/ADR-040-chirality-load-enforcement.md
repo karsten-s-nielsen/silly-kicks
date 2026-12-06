@@ -221,3 +221,13 @@ kind of train/serve divergence to look for.
   (the HF-only `sc_extended`/`full` variants this PR's weights include).
 - **External references:** xgboost `model.json` serialization format changes between the
   2.x and 3.x major series (`learner.learner_model_param.base_score`).
+
+## Amendment (cycle 3a, PR-S219) — the chirality frame hash uses the shared canonical form
+
+`chirality_fingerprint` hashed its probe frame with `json.dumps(frame.to_dict("records"), sort_keys=True,
+default=str)`, the form that depends on the pandas major (ADR-057; the ADR-050 amendment of cycle 3a). Its canonical
+frame has no missing value, and it measured the stored digest `60ac605a…` on pandas 2.3.3 and on pandas 3.1.2, so no
+chirality check failed. A change of the probe frame could have split it per major, though. It now hashes through
+`tracking._probe_hash.canonical_frame_sha`, the one form that all three probe-hash sites share. That form gives the
+stored digest, so no artifact is saved again. `tests/tracking/test_probe_hash_invariance.py` pins `60ac605a…` in
+full on every CI leg.

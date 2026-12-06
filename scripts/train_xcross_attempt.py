@@ -23,6 +23,7 @@ Mirror of scripts/train_xshot_occurrence.py. Requires: silly-kicks[train,xgboost
 
 from __future__ import annotations
 
+import functools
 import json
 import sys
 from pathlib import Path
@@ -34,6 +35,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
 from scripts import _two_arm_trainer as _tat
+from scripts._driver_sources import home_map_or_none
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, join_key, main
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
@@ -45,6 +47,8 @@ from scripts._two_arm_trainer import (
     _public_folds,
     _source_key,
 )
+from scripts.hf_jobs.headtohead import _fold_frame, _synthetic_feature_frame, pr_auc
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.tracking import XCROSS_TRAINING
 
 sys.stdout.reconfigure(line_buffering=True)  # type: ignore[union-attr]
@@ -292,12 +296,6 @@ def _probe_refs(ctx) -> list[_PergameRef]:
     return [_PergameRef(r.source_provider, r.stem, r.stem, r.files, "probe_dataset") for r in refs]
 
 
-def _home_map(ctx) -> dict | None:
-    from scripts._driver_sources import home_teams
-
-    return home_teams(ctx.data_root, ctx.params["dataset"]) or None
-
-
 def _load_match(ref: _PergameRef, ctx):
     """``(prov, mid, actions, frames, home)`` exactly as the legacy `_iter_matches_from_dir` built it.
 
@@ -311,7 +309,7 @@ def _load_match(ref: _PergameRef, ctx):
     XCROSS_TRAINING.require_stoppage_state(frames, ref.prov)
     actions = read_dataset_parquet(root / ref.files[1])
     home = None
-    home_map = _home_map(ctx) if ref.dataset_param == "dataset" else None
+    home_map = home_map_or_none(ctx) if ref.dataset_param == "dataset" else None
     if home_map is not None:
         gids = frames["game_id"].dropna()
         if len(gids):
@@ -359,15 +357,6 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
         _match_id=str(mid),  # per-row match id (the arm key)
         **side,  # ADR-130: the match's stoppage counts
     )
-
-
-def _extract_counters(item, _frame) -> dict:
-    """The ADR-126 integrity inputs of one match (crosses by the label's own ``type_id`` set, frames,
-    duration): counters only, never in a token or the artifact (ADR-128 plan Task 20)."""
-    from scripts._integrity_counters import integrity_counters
-
-    _prov, _mid, actions, frames, _home = item
-    return integrity_counters(frames, actions, XCROSS_TRAINING.default_action_types)
 
 
 def _capture_record(prov, mid, groups) -> pd.DataFrame:
@@ -659,7 +648,7 @@ PIPELINE = Pipeline(
             key=_source_key,
             load=_load_match,
             work=_extract_work,
-            counters=_extract_counters,
+            counters=functools.partial(_tat.extract_counters, training=XCROSS_TRAINING),
             reduce=_extract_reduce,
             reduce_order=_mid_of,
             declare=_extract_declare,
@@ -741,6 +730,77 @@ PIPELINE = Pipeline(
         ),
     ),
     output="assemble",
+)
+
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_xcross(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    from silly_kicks.tracking import XCrossAttemptModel
+
+    te = _fold_frame(bundle)
+    feats, y = bundle["features"].iloc[te], np.asarray(bundle["y"])[te]
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        out[f"{tag}_pr_auc"] = pr_auc(y, np.asarray(XCrossAttemptModel.load(d).predict_proba(feats), dtype=float))
+    return out
+
+
+def _owner_eval_xcross(shards, home, actions_dir, feature_set: str = "faithful") -> dict:
+    from silly_kicks.tracking import prepare_xcross_training_data
+
+    return _tat._owner_eval_classifier(shards, home, actions_dir, prepare_xcross_training_data, feature_set)
+
+
+def _synthetic_bundle_xcross_attempt(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    from silly_kicks.tracking import XCrossAttemptModel
+
+    feats = _synthetic_feature_frame(committed_dir, 16, XCrossAttemptModel.load)
+    return {"features": feats, "y": np.arange(16) % 2, "groups": np.arange(16) % 4}
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="xcross_attempt",
+        module="scripts.train_xcross_attempt",
+        extras=(),
+        base_args=("--n-trials", "50"),
+        probe=True,  # held-out TF-19 probe from a staged per-game probe dataset (ADR-123: --probe-data-dir, no pining)
+        visibility_gated=True,  # ships public/sc_extended/full; --arms policy computed off-HF (ADR-123 Amd B)
+        # ADR-128: `--run-all --out` writes the bundle files directly (no xcross_attempt_v1/ subdir); the
+        # controller adds `--dataset`, `--probe-dataset` and `--arms-json` (the off-HF arm policy).
+        builds=(
+            # No parameter match (ADR-128 item 17; owner 2026-11-09): CV parity certifies, in-sample is recorded.
+            VariantBuild(
+                "default", ("--feature-set", "faithful"), "tracking/_xcross_weights/default", "", in_sample_gate=False
+            ),
+            VariantBuild(
+                "position_only",
+                ("--feature-set", "position_only"),
+                "tracking/_xcross_weights/position_only",
+                "",
+                feature_set="position_only",
+            ),
+        ),
+        pipeline="scripts.train_xcross_attempt",
+        cv_metric="candidates.{shipped_variant}.metrics.pr_auc",
+        primary_metric="pr_auc",
+        metric_direction="higher_better",
+        delta=0.01,
+        tier_certification={"public": "public", "sc_extended": "owner"},
+    ),
+    scorer=_score_xcross,
+    synthetic_bundle=_synthetic_bundle_xcross_attempt,
+    public_eval=None,
+    owner_eval=_owner_eval_xcross,
+    rows_eval=_feature_names,
+    feature_set_eval=True,
+    model_class="silly_kicks.tracking:XCrossAttemptModel",
+    integrity_family=True,
+    campaign_params=None,
+    card_rows=None,
 )
 
 if __name__ == "__main__":

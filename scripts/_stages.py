@@ -1012,6 +1012,7 @@ def _read_fileset(store: Store, rel: str, label: str) -> FileSet:
 
 
 def _write_fileset_files(res: FileSet, dest: pathlib.Path) -> None:
+    dest.mkdir(parents=True, exist_ok=True)  # an empty FileSet is an empty directory, never a missing one
     for name, data in res.files.items():
         p = dest / pathlib.PurePosixPath(name)
         p.parent.mkdir(parents=True, exist_ok=True)

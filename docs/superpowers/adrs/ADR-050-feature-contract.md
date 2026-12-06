@@ -349,3 +349,28 @@ artifact that lacks a revision key that the model declares was fitted on the old
 (`IntegrityError`); `legacy_override=True` loads it with `PredatesDeclaredConstantWarning`, which names the key and
 what it means. Any other key that the library declares and an artifact lacks stays additive: the artifact loads with
 that warning. The refusal lands in the commit that holds the refit bundles, so no commit holds a bundle that refuses.
+
+## Amendment (cycle 3a, PR-S219) — the probe hash is the same on both pandas majors
+
+The contract's probe hash (`probe_sha256`) was `sha256(json.dumps(frame.to_dict("records"), sort_keys=True,
+default=str))`. That digest depends on the pandas major (ADR-057): on pandas 3 a missing id in the probe frame comes out
+of `to_dict("records")` as a float NaN, not `None`, and a numpy scalar goes through `default=str` as a JSON string.
+Measured on `cd0e2bbe`: on pandas 3.1.2 the contract probe hashes to `d86fc4ab…`, not the `9f17a54c…` that 10 bundled
+artifacts store (4 ghost-GK, the receiver, 2 xCross, 2 xShot and the corners run-zone model). So each of those 10 loads
+skipped its fingerprint comparison with `UnverifiableFeatureContractWarning` on every pandas-3 leg; the declared
+constants were still compared.
+
+The three probe-hash sites (`feature_contract`, `chirality_fingerprint` of ADR-040, and the ghost-outfield blocks) now
+hash through one function, `tracking._probe_hash.canonical_frame_sha`: the form that the ghost-outfield blocks already
+had. It turns every value into a native scalar and every missing value into `None` before `json.dumps`. On pandas 2 it
+gives the digests that the artifacts store, so no artifact is saved again.
+
+The other direction: an artifact that an earlier release fitted on pandas 3 stores `d86fc4ab…`. Before this change it
+verified its fingerprint on pandas 3 and skipped that check on pandas 2. Now it skips the fingerprint comparison with
+`UnverifiableFeatureContractWarning` on both majors; its declared constants are still compared. The remedy is the one
+that the warning names: save the artifact again. No bundled artifact is one. The cycle-3a no-flip proof measured the
+change: on pandas 3.1.2, the trainers of `cd0e2bbe` stamp `d86fc4ab…` and the trainers of cycle 3a stamp `9f17a54c…`.
+`tests/tracking/test_probe_hash_invariance.py` pins the three stored digests in full, and loads every bundled artifact
+that stores a probe hash with no `UnverifiableFeatureContractWarning`. It derives that set from the JSON files of the
+weight folders and asserts its count (12), so a new artifact cannot skip it, and it runs on every CI leg (no `slow`
+marker, no pandas-major skip).

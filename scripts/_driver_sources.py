@@ -190,3 +190,9 @@ def staged_pergame_refs(data_root, dataset: str | None) -> list[StagedRef]:
 def home_teams(data_root, dataset: str | None) -> dict:
     p = dataset_dir(data_root, dataset) / "home_teams.json"
     return read_dataset_json(p) if p.is_file() else {}
+
+
+def home_map_or_none(ctx) -> dict | None:
+    """The run's ``--dataset`` home-team map (its ``home_teams.json``), or None when it has none (cycle 3a: the one
+    copy that ghost_outfield and xCross share)."""
+    return home_teams(ctx.data_root, ctx.params["dataset"]) or None

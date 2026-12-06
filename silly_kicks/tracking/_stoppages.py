@@ -30,6 +30,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
+from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
 #: The rule set of this module; recorded in a trained model's metadata and ``metrics.json``.
@@ -60,6 +61,16 @@ class StoppageSpans:
     the periods) or ``"time_seconds"`` (Gradient Sports; period-relative, so both tables carry ``period_id``).
     ``spans``: ``start``, ``end`` (half-open ``[start, end)``), ``state`` (``"dead"``/``"unknown"``).
     ``anchors``: ``start``, ``end`` of each on-ball event in time order (``end`` = the end of its own span).
+
+    Examples
+    --------
+    The spans of a Gradient Sports match, then each frame's stoppage state::
+
+        from silly_kicks.tracking import event_stoppage_spans, with_stoppage_state
+
+        spans = event_stoppage_spans(actions)  # a StoppageSpans keyed on "time_seconds"
+        dead = spans.spans[spans.spans["state"] == "dead"]
+        labelled = with_stoppage_state(frames, spans=spans)
     """
 
     key: Literal["frame_id", "time_seconds"]
@@ -173,15 +184,16 @@ def with_stoppage_state(
         out["stoppage_state"] = np.where(dead, "dead", "live")
         out["stoppage_source"] = "ball_state"
         return out
-    if out["game_id"].nunique(dropna=True) > 1:
+    keyed = out.assign(_game_key=canonical_id_series(out["game_id"]))  # one game spelled 7 and "7" (ADR-019)
+    if keyed["_game_key"].nunique(dropna=True) > 1:
         raise ValueError("with_stoppage_state takes the frames of ONE match with that match's spans")
-    keys = ["game_id", "period_id", "frame_id"]
-    uniq = out[[*keys, "time_seconds"]].drop_duplicates(keys).sort_values(keys, kind="mergesort")
-    ball = out[_flag(out["is_ball"])].drop_duplicates(keys)[[*keys, "x", "y"]]
+    keys = ["_game_key", "period_id", "frame_id"]
+    uniq = keyed[[*keys, "time_seconds"]].drop_duplicates(keys).sort_values(keys, kind="mergesort")
+    ball = keyed[_flag(keyed["is_ball"])].drop_duplicates(keys)[[*keys, "x", "y"]]
     uniq = uniq.merge(ball, on=keys, how="left")
     code = np.full(len(uniq), _LIVE, dtype=np.int8)
     src = np.zeros(len(uniq), dtype=np.int8)  # index into STOPPAGE_SOURCES
-    for key, idx in uniq.groupby(["game_id", "period_id"], sort=True).indices.items():
+    for key, idx in uniq.groupby(["_game_key", "period_id"], sort=True).indices.items():
         per = cast("tuple", key)[1]
         idx = np.asarray(idx)
         pos = uniq[spans.key].to_numpy(dtype="float64")[idx]
@@ -229,7 +241,8 @@ def with_stoppage_state(
             _mark(code, src, idx[out_], _DEAD, 1)
     uniq["stoppage_state"] = np.asarray(STOPPAGE_STATES)[code]
     uniq["stoppage_source"] = np.asarray(STOPPAGE_SOURCES)[src]
-    merged = out.merge(uniq[[*keys, "stoppage_state", "stoppage_source"]], on=keys, how="left", validate="many_to_one")
+    states = uniq[[*keys, "stoppage_state", "stoppage_source"]]
+    merged = keyed.merge(states, on=keys, how="left", validate="many_to_one").drop(columns="_game_key")
     merged.index = out.index  # a left merge keeps the row order; keep the caller's index too
     return merged
 

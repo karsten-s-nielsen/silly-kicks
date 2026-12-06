@@ -2,7 +2,7 @@
 
 No corpus, no I/O. Consumed by ``validate_cover_shadow_rq1`` / ``validate_pass_risk_calibration``.
 The calibration primitives (``ece``, ``reliability_slope``) are wrapped over the library's extra-free
-``silly_kicks._calibration_metrics`` so the drivers import them from one place.
+``silly_kicks.calibration_metrics`` so the drivers import them from one place.
 
 **Every score-consuming metric is NaN-safe on the score axis.** Real GS data carries a small number of
 non-finite lane / pitch-control values (degenerate geometry, unlinked actions -- measured ~0.8% of
@@ -16,8 +16,8 @@ from __future__ import annotations
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from silly_kicks._calibration_metrics import ece as _lib_ece
-from silly_kicks._calibration_metrics import reliability_slope as _lib_reliability_slope
+from silly_kicks.calibration_metrics import ece as _lib_ece
+from silly_kicks.calibration_metrics import reliability_slope as _lib_reliability_slope
 
 __all__ = [
     "auc",

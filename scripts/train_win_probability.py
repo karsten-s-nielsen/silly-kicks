@@ -33,12 +33,15 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
 
 from scripts import _open_data_stages as od
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
+from scripts.hf_jobs.headtohead import _final_winner, ece
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
 
 #: Columns one match's shard carries -- exactly what WinProbabilityModel.fit reads (via games +
@@ -262,6 +265,98 @@ PIPELINE = Pipeline(
         ),
     ),
     output="fit",
+)
+
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_win_probability(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    from silly_kicks.win_probability import WinProbabilityModel, compute_win_probability
+
+    actions, games = bundle["actions"], bundle.get("games")
+    strength_column = bundle.get("strength_column")
+    winner = _final_winner(actions)
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        model = WinProbabilityModel.load(d)
+        samples, _ = compute_win_probability(actions, model=model, games=games, strength_column=strength_column)
+        res = samples[samples["p_win"].notna()]
+        if len(res) == 0:
+            out[f"{tag}_ece"] = float("nan")
+            continue
+        y = np.array(
+            [1.0 if winner.get(str(g)) == t else 0.0 for g, t in zip(res["game_id"], res["team_id"], strict=False)]
+        )
+        out[f"{tag}_ece"] = ece(y, res["p_win"].to_numpy())
+    return out
+
+
+def _public_eval_win_probability() -> dict:  # pragma: no cover - needs statsbombpy + scripts/ (P1 on HF)
+    """Real open-data eval: a few StatsBomb open matches -> the trainer's own win-prob action rows +
+    leakage-free strength + games frame (reuses scripts._sb_open_data and this trainer's shard and strength code)."""
+    import scripts._sb_open_data as sbod
+
+    refs, load = sbod.open_data_source([(43, 106)], max_matches=3, cache_dir=None)
+    rows = []
+    for ref in refs:
+        _provider, _mid, actions, _frames, home, *_ = load(ref)
+        rows.append(match_shard(actions, cast("int | str", home), ""))
+    pooled = pd.concat(rows, ignore_index=True)
+    pooled = _attach_strength(pooled, chronological_strength(pooled))
+    return {"actions": pooled, "games": _games_frame(pooled), "strength_column": "base_strength"}
+
+
+def _synthetic_bundle_win_probability(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    import silly_kicks.spadl.config as spadlconfig
+
+    n = 12
+    team = np.where(np.arange(n) % 2 == 0, 1, 2)  # two teams, alternating
+    typ = np.full(n, spadlconfig.actiontype_id["pass"])
+    typ[4] = spadlconfig.actiontype_id["shot"]  # one scored shot by team 1 -> 1-0
+    actions = pd.DataFrame(
+        {
+            "game_id": ["g1"] * n,
+            "action_id": np.arange(n),
+            "team_id": team,
+            "period_id": np.ones(n, dtype=int),
+            "time_seconds": np.linspace(0.0, 2700.0, n),
+            "type_id": typ,
+            "result_id": np.full(n, spadlconfig.result_id["success"]),
+            "player_id": np.arange(n),
+            "xg": np.full(n, np.nan),
+        }
+    )
+    games = pd.DataFrame({"game_id": ["g1"], "home_team_id": [1]})
+    return {"actions": actions, "games": games}
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="win_probability",
+        module="scripts.train_win_probability",
+        extras=("statsbombpy",),
+        base_args=(),
+        # ADR-128: `--run-all --out` writes the bundle files directly (no weights/ subdir).
+        builds=(VariantBuild("default", ("--all-competitions",), "win_probability/weights", ""),),
+        primary_metric="ece",
+        metric_direction="lower_better",
+        delta=0.01,
+        certification="public",
+        pipeline="scripts.train_win_probability",
+        cv_metric="ece",
+    ),
+    scorer=_score_win_probability,
+    synthetic_bundle=_synthetic_bundle_win_probability,
+    public_eval=_public_eval_win_probability,
+    owner_eval=None,
+    rows_eval=None,
+    feature_set_eval=False,
+    model_class="silly_kicks.win_probability:WinProbabilityModel",
+    integrity_family=False,
+    campaign_params=None,
+    card_rows=None,
 )
 
 if __name__ == "__main__":

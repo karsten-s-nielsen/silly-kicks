@@ -1,5 +1,6 @@
 """The scaffolder (ADR-128 spec 5.8): a scaffolded trainer or driver passes the born-ready gate's
-predicates on day one, is registered between the markers, and its generated parity test passes."""
+predicates on day one, and its generated parity test passes. A trainer declares its ``ADAPTER`` and the registry
+finds it by its file name (cycle 3a, spec 4.2); a driver is registered between the markers."""
 
 from __future__ import annotations
 
@@ -55,7 +56,7 @@ def _py(root: Path, code: str) -> subprocess.CompletedProcess:
 def test_the_real_tree_carries_every_scaffold_marker_once():
     reg = (REPO / "scripts/hf_jobs/registry.py").read_text(encoding="utf-8")
     toys = (REPO / "scripts/_toy_corpora.py").read_text(encoding="utf-8")
-    assert reg.count(S.MARKERS["trainer"]) == 1 and reg.count(S.MARKERS["driver"]) == 1
+    assert "trainer" not in S.MARKERS and reg.count(S.MARKERS["driver"]) == 1
     assert toys.count(S.MARKERS["toy_params"]) == 1 and toys.count(S.MARKERS["toy_builders"]) == 1
 
 
@@ -63,6 +64,7 @@ def test_the_real_tree_carries_every_scaffold_marker_once():
 def test_scaffold_writes_a_born_ready_module_and_registers_it(tmp_path, kind):
     root = _copy(tmp_path)
     manifest_before = (root / "docs/artifacts/manifest.toml").read_text(encoding="utf-8")
+    registry_before = (root / "scripts/hf_jobs/registry.py").read_bytes()
     assert S.main([kind, "toy_born_ready", "--root", str(root)]) == 0
     module = "train_toy_born_ready" if kind == "trainer" else "build_toy_born_ready"
     tree = ast.parse((root / "scripts" / f"{module}.py").read_text(encoding="utf-8"))
@@ -73,16 +75,21 @@ def test_scaffold_writes_a_born_ready_module_and_registers_it(tmp_path, kind):
     assert p.returncode == 0, p.stderr
     p = _py(
         root,
-        "from scripts.hf_jobs.registry import DRIVERS, REGISTRY;"
+        "from scripts.hf_jobs.registry import DRIVERS, trainer_specs;"
         " from scripts._toy_corpora import TOY_PARAMS, TOY_BUILDERS;"
         f" m = 'scripts.{module}'; assert m in TOY_PARAMS and m in TOY_BUILDERS;"
-        " assert any(s.pipeline == m for s in REGISTRY.values()) or any(d.module == m for d in DRIVERS.values())",
+        " assert any(s.pipeline == m for s in trainer_specs().values())"
+        " or any(d.module == m for d in DRIVERS.values())",
     )
     assert p.returncode == 0, p.stderr
     parity = (root / "tests/scripts/test_parity_toy_born_ready.py").read_text(encoding="utf-8")
     assert f'"scripts.{module}"' in parity
     manifest_after = (root / "docs/artifacts/manifest.toml").read_text(encoding="utf-8")
     if kind == "trainer":
+        assert (root / "scripts/hf_jobs/registry.py").read_bytes() == registry_before
+        p = _py(root, f"import scripts.{module} as m; from scripts.hf_jobs.registry import TrainerAdapter as A;"
+                      " assert isinstance(m.ADAPTER, A)")  # fmt: skip
+        assert p.returncode == 0, p.stderr
         assert (
             manifest_after.startswith(manifest_before) and "# [[artifacts]]" in manifest_after[len(manifest_before) :]
         )
@@ -99,7 +106,7 @@ def test_scaffold_refuses_an_existing_name(tmp_path):
         S.main(["trainer", "toy_born_ready", "--root", str(root)])
     with pytest.raises(SystemExit, match=r"exists|registered"):  # train_ghost_gk.py exists AND is registered
         S.main(["trainer", "ghost_gk", "--root", str(root)])
-    (root / "scripts" / "train_xsuccess.py").unlink()  # the module is gone; its registry entry still names it
+    (root / "scripts" / "train_xsuccess.py").unlink()  # the module is gone; its toy input still names it
     with pytest.raises(SystemExit, match="already registered"):
         S.main(["trainer", "xsuccess", "--root", str(root)])
 

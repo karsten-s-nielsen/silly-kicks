@@ -125,7 +125,7 @@ def _calibration_metrics(pooled: pd.DataFrame, games: pd.DataFrame, params, *, o
     """
     from sklearn.model_selection import GroupKFold
 
-    from silly_kicks._calibration_metrics import ece
+    from silly_kicks.calibration_metrics import ece
     from silly_kicks.win_probability import WinProbabilityModel, compute_win_probability
 
     win = _actual_win(pooled)

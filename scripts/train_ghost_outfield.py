@@ -20,15 +20,25 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `from scripts._X` resolves
 
+from scripts._driver_sources import home_map_or_none
+from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
 from scripts.hf_jobs.floor import PUBLIC_CV_REL_TOL
+from scripts.hf_jobs.headtohead import (
+    EvalDataUnavailableError,
+    _fold_frame,
+    _home_for,
+    _synthetic_feature_frame,
+    mae_euclidean,
+)
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 
 _FeatureSet = Literal["faithful", "position_only"]
 
@@ -101,8 +111,7 @@ def extract_match(
     team --- consulted only when ``actions`` carry a goal, and only for the sign of ``score_diff``
     (never orientation).
     """
-    from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS, infer_ball_carrier
-    from silly_kicks.tracking._ghost_outfield import _extract_all_ghost_outfield_features
+    from silly_kicks.tracking import DEFAULT_CARRIER_PARAMS, infer_ball_carrier, prepare_ghost_outfield_training_data
 
     frames = _subsample_frames(frames, subsample_fps)
     non_ball = frames[~frames["is_ball"].astype(bool)]
@@ -115,7 +124,7 @@ def extract_match(
         carrier_params: dict = dict(DEFAULT_CARRIER_PARAMS)
         c = infer_ball_carrier(frames, **carrier_params)
         carrier = c[["game_id", "period_id", "frame_id", "ball_carrier_team_id"]]
-    feats = _extract_all_ghost_outfield_features(
+    feats = prepare_ghost_outfield_training_data(
         frames,
         actions,
         home_team_id=home,
@@ -236,7 +245,7 @@ def _cv_splits(data: pd.DataFrame, cv_folds: int):
 def _run_one_fold_of(data, providers, tr, te, *, feature_set, n_estimators, max_depth) -> dict:
     """One CV fold's euclidean-MAE partials (overall + per-slot/provider/possession), as plain floats so a
     ``cv`` unit can persist them to JSON and the reduce can aggregate byte-identically."""
-    from silly_kicks.tracking._ghost_outfield import GhostOutfieldModel
+    from silly_kicks.tracking import GhostOutfieldModel
 
     train, test = data.iloc[tr], data.iloc[te]
     m = GhostOutfieldModel(n_estimators=n_estimators, max_depth=max_depth, feature_set=feature_set)._fit_extracted(
@@ -290,10 +299,13 @@ def _acceptance(cv_mae: float, cv_mae_by_provider: dict[str, float], ref: dict) 
 
 
 def _shipped_metrics(variant: str) -> dict:
-    """The ``metrics.json`` of the bundled model a refit of ``variant`` replaces (the acceptance reference)."""
-    from silly_kicks.tracking._ghost_outfield import _WEIGHTS_ROOT
+    """The ``metrics.json`` of the bundled model a refit of ``variant`` replaces (the acceptance reference): the file at
+    the variant's committed path in the job registry, under the installed library."""
+    import silly_kicks
+    from scripts.hf_jobs.registry import get
 
-    return json.loads((_WEIGHTS_ROOT / variant / "metrics.json").read_text())
+    build = next(b for b in get("ghost_outfield").builds if b.variant == variant)
+    return json.loads((Path(silly_kicks.__file__).resolve().parent / build.committed_path / "metrics.json").read_text())
 
 
 # ---- ADR-128 stage contract --------------------------------------------------------------------------
@@ -330,12 +342,6 @@ _PARAMS = (
 )
 
 
-def _home_map(ctx) -> dict | None:
-    from scripts._driver_sources import home_teams
-
-    return home_teams(ctx.data_root, ctx.params["dataset"]) or None
-
-
 def _extract_refs(ctx):
     from scripts._driver_sources import staged_flat_refs
 
@@ -365,7 +371,7 @@ def _extract_work(item, ctx):
         _actions_for(p, ns),
         feature_set_for_variant(ctx.params["variant"]),
         n_rearguard=ctx.params["n_rearguard"],
-        home_team_id=_home_team_for(p, frames, _home_map(ctx)),
+        home_team_id=_home_team_for(p, frames, home_map_or_none(ctx)),
         subsample_fps=ctx.params["subsample_fps"],
     )
 
@@ -441,7 +447,7 @@ def _fit_work(key, ctx):
 
     from scripts._stages import FileSet
     from scripts._train_guard import require_training_sklearn
-    from silly_kicks.tracking._ghost_outfield import GhostOutfieldModel, ghost_rearguard_coherence
+    from silly_kicks.tracking import GhostOutfieldModel, ghost_rearguard_coherence
 
     require_training_sklearn()
     p = ctx.params
@@ -557,6 +563,104 @@ PIPELINE = Pipeline(
         ),
     ),
     output="assemble",
+)
+
+
+# --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and evals,
+# and the public class that loads its artifact. Moved from scripts/hf_jobs/registry.py, headtohead.py and adopt.py.
+def _score_ghost_outfield(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    from silly_kicks.tracking import GhostOutfieldModel
+
+    te = _fold_frame(bundle)
+    feats = bundle["features"].iloc[te]
+    true = np.asarray(bundle["true"], dtype=float)[te]
+    out = {}
+    for tag, d in (("committed", committed_dir), ("fresh", fresh_dir)):
+        pred = np.asarray(GhostOutfieldModel.load(d).predict_mean(feats), dtype=float)
+        out[f"{tag}_cv_mae"] = mae_euclidean(pred, true)  # (x, y) target -> euclidean, matches the trainer
+    return out
+
+
+def _owner_eval_ghost_outfield(shards, home, actions_dir) -> dict:
+    parts, true_list, groups = [], [], []
+    for f in shards:
+        frames = read_parquet_file(f)
+        gid = str(frames["game_id"].iloc[0])
+        hid = _home_for(gid, home)
+        if hid is None:
+            continue
+        apath = actions_dir / f.name
+        actions = read_parquet_file(apath) if apath.exists() else None
+        data = extract_match(frames, actions, "faithful", home_team_id=hid, subsample_fps=1.0)
+        if data is None or len(data) == 0:
+            continue
+        parts.append(data.reset_index(drop=True))
+        true_list.append(data[["target_x", "target_y"]].to_numpy(dtype=float))
+        groups.append(np.asarray(data["game_id"]).astype(str))
+    if not parts:
+        raise EvalDataUnavailableError("ghost_outfield: no shards with a resolvable home_team_id + rows")
+    return {
+        "features": pd.concat(parts, ignore_index=True),  # predict_mean reindexes to its own feature names
+        "true": np.concatenate(true_list),
+        "groups": np.concatenate(groups),
+    }
+
+
+def _synthetic_bundle_ghost_outfield(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    rng = np.random.default_rng(0)
+    from silly_kicks.tracking import GhostOutfieldModel
+
+    feats = _synthetic_feature_frame(committed_dir, 16, GhostOutfieldModel.load)
+    return {"features": feats, "true": rng.random((16, 2)) * 10.0, "groups": np.arange(16) % 4}
+
+
+#: The mirror card's table rows: label -> [(metrics key, format)] (moved from scripts/hf_jobs/manifest.py).
+_OUTFIELD_ROWS: dict[str, list[tuple[Any, str]]] = {
+    "Held-out CV euclidean MAE": [
+        ("cv_mae", ".2f"),
+        *[(("cv_mae_by_provider", p), ".2f") for p in ("gradientsports", "skillcorner", "sportec")],
+    ],
+    "Per-possession CV MAE": [(("cv_mae_by_possession", p), ".2f") for p in ("in_possession", "out_of_possession")],
+    "Per-slot CV MAE (slots 1&ndash;4)": [(("cv_mae_by_slot", s), ".2f") for s in ("1", "2", "3", "4")],
+    "Training corpus": [("n_games", "d"), ("n_rows", "d")],
+}
+
+
+ADAPTER = TrainerAdapter(
+    spec=TrainerSpec(
+        name="ghost_outfield",
+        module="scripts.train_ghost_outfield",
+        extras=(),
+        base_args=(),
+        builds=(
+            # ADR-128: `--run-all --out` writes the bundle files directly (no <variant>/ subdir).
+            VariantBuild("default", ("--variant", "default"), "tracking/_ghost_outfield_weights/default", ""),
+            VariantBuild(
+                "position_only",
+                ("--variant", "position_only"),
+                "tracking/_ghost_outfield_weights/position_only",
+                "",
+                feature_set="position_only",
+            ),
+        ),
+        pipeline="scripts.train_ghost_outfield",
+        cv_metric="cv_mae",
+        primary_metric="cv_mae",
+        metric_direction="lower_better",
+        delta=0.10,
+    ),  # metres; committed default ~6.0 m
+    scorer=_score_ghost_outfield,
+    synthetic_bundle=_synthetic_bundle_ghost_outfield,
+    public_eval=None,
+    owner_eval=_owner_eval_ghost_outfield,
+    rows_eval=None,
+    feature_set_eval=False,
+    model_class="silly_kicks.tracking:GhostOutfieldModel",
+    integrity_family=False,
+    campaign_params=None,
+    card_rows=_OUTFIELD_ROWS,
 )
 
 if __name__ == "__main__":
