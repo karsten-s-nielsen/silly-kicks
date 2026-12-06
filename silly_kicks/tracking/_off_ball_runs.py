@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import (
     align_join_keys,
@@ -85,7 +86,7 @@ def _prepare_run_candidates(sliced: pd.DataFrame) -> pd.DataFrame:
     teammates = sliced[
         ids_equal(sliced["team_id"], sliced["action_team_id"]).to_numpy()
         & ids_differ(sliced["player_id"], sliced["actor_player_id"]).to_numpy()
-        & (~sliced["is_goalkeeper"].astype(bool)).to_numpy()
+        & (~_flag(sliced["is_goalkeeper"])).to_numpy()
     ].copy()
     teammates = teammates.dropna(subset=["x", "y"])
     if "ball_state" in teammates.columns:
@@ -142,7 +143,7 @@ def _off_ball_runs_kernel(
         # Extract dead-ball state from sliced BEFORE removing ball rows
         action_end_ball_state: dict = {}
         if "ball_state" in game_frames.columns:
-            ball_in_window = sliced[sliced["is_ball"].astype(bool)]
+            ball_in_window = sliced[_flag(sliced["is_ball"])]
             if not ball_in_window.empty:
                 abs_offset = ball_in_window["time_offset_seconds"].abs()
                 closest_idx = abs_offset.groupby(ball_in_window["action_id"]).idxmin()
@@ -151,7 +152,7 @@ def _off_ball_runs_kernel(
                 action_end_ball_state = {aid: "dead" for aid in dead_actions}
 
         # NOW remove ball rows
-        sliced = sliced[~sliced["is_ball"].astype(bool)].copy()
+        sliced = sliced[~_flag(sliced["is_ball"])].copy()
 
         # Build per-action teammate displacements
         actor_id_per_action = game_actions[["action_id", "player_id", "team_id"]].rename(
@@ -371,7 +372,7 @@ def _line_break_kernel(
     # Pre-build grouped dict for O(1) frame-player lookups. Canonicalize the id-valued group
     # keys (game_id, team_id) so the lookup matches the action-side key regardless of caller
     # dtype (ADR-019; replaces the prior game_id-only isinstance/astype workaround).
-    non_ball_non_gk = frames[(~frames["is_ball"].astype(bool)) & (~frames["is_goalkeeper"].astype(bool))].copy()
+    non_ball_non_gk = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"]))].copy()
     non_ball_non_gk["_gid_key"] = canonical_id_series(non_ball_non_gk["game_id"])
     non_ball_non_gk["_team_key"] = canonical_id_series(non_ball_non_gk["team_id"])
     frame_groups: dict = dict(

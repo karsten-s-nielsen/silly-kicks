@@ -18,6 +18,10 @@ its idiom, not the whole defect class (the AGENTS.md completeness-by-enumeration
 import ast
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _COORD_LITERALS = {"x", "y", "z", "x_smoothed", "y_smoothed"}
 _KERNEL_DIRS = (
     Path("silly_kicks/tracking"),

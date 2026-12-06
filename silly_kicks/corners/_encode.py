@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.spadl import config as spadlconfig
 
@@ -46,7 +47,7 @@ class FrameSnapshots:
     """
 
     def __init__(self, frames: pd.DataFrame) -> None:
-        players = frames[~frames["is_ball"].astype(bool).to_numpy()] if "is_ball" in frames.columns else frames
+        players = frames[~_flag(frames["is_ball"]).to_numpy()] if "is_ball" in frames.columns else frames
         self._players = players
         self._groups = group_rows(players, ("period_id", "team_id"))
         self._time = players["time_seconds"].to_numpy()

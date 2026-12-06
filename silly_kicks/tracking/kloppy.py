@@ -20,6 +20,7 @@ from kloppy.domain import (  # type: ignore[reportMissingImports]
     TrackingDataset,
 )
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import same_id
 from silly_kicks.spadl._kloppy_coordinates import socceraction_coordinate_system
 
@@ -195,9 +196,9 @@ def convert_to_frames(
 
     # Capture kloppy's native picks per (game_id, team_id) before overwriting
     native_gk_picks: dict[tuple[str, str], set[str]] = {}
-    player_mask = ~df["is_ball"]
+    player_mask = ~_flag(df["is_ball"])
     for (gid, tid), grp in df[player_mask].groupby(["game_id", "team_id"], sort=False):
-        native_gks = set(grp.loc[grp["is_goalkeeper"], "player_id"].dropna().astype(str))
+        native_gks = set(grp.loc[_flag(grp["is_goalkeeper"]), "player_id"].dropna().astype(str))
         native_gk_picks[(str(gid), str(tid))] = native_gks
 
     # Run algorithm (overwrites is_goalkeeper column)
@@ -213,7 +214,7 @@ def convert_to_frames(
         source = "native" if algo_set == native_set else "derived"
         if source == "derived":
             n_teams_gk_derived += 1
-        team_mask = (df["game_id"] == gid) & (df["team_id"] == tid) & ~df["is_ball"]
+        team_mask = (df["game_id"] == gid) & (df["team_id"] == tid) & ~_flag(df["is_ball"])
         df.loc[team_mask, "is_goalkeeper_source"] = source
 
     df["z_source"] = z_source_for(provider_name, df)  # ADR-125: by underlying provider; fail-safe absent
@@ -236,7 +237,7 @@ def convert_to_frames(
     cov: dict[int, float] = {}
     ball_out: dict[int, float] = {}
     for p, g in final.groupby("period_id", sort=True):
-        ball_g = g[g["is_ball"]]
+        ball_g = g[_flag(g["is_ball"])]
         cov[int(p)] = 1.0  # type: ignore[arg-type]
         if len(ball_g):
             dt = 1.0 / float(ball_g["frame_rate"].iloc[0])

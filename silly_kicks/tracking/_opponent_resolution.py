@@ -12,6 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
 _FIELD_LENGTH = 105.0
@@ -21,9 +22,9 @@ _FIELD_WIDTH = 68.0
 def _opponent_mask(fr: pd.DataFrame, acting_team_id, *, exclude_goalkeeper: bool) -> np.ndarray:
     """The opponent rows of ``fr`` as a numpy boolean mask: ADR-019 dtype-safe team mask, ADR-027 NaN-team exclusion,
     no ball row, and no keeper row when ``exclude_goalkeeper``."""
-    is_opp = ~ids_match(fr["team_id"], acting_team_id) & fr["team_id"].notna() & ~fr["is_ball"].astype(bool)
+    is_opp = ~ids_match(fr["team_id"], acting_team_id) & fr["team_id"].notna() & ~_flag(fr["is_ball"])
     if exclude_goalkeeper:
-        is_opp = is_opp & ~fr["is_goalkeeper"].astype(bool)
+        is_opp = is_opp & ~_flag(fr["is_goalkeeper"])
     return np.asarray(is_opp.to_numpy(), dtype=bool)
 
 

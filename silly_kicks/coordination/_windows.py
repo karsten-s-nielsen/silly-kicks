@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._flags import _flag
 from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS, COORD_WINDOW_KINDS, COORD_WINDOW_SOURCES
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
@@ -467,7 +468,7 @@ def _runs_longer_than(intervals: list[tuple[float, float]], threshold: float) ->
 
 
 def _ball_state_intervals(frames: pd.DataFrame, max_stoppage_s: float) -> dict[tuple[object, object], np.ndarray]:
-    ball = frames[frames["is_ball"]].sort_values(["game_id", "period_id", "time_seconds"])
+    ball = frames[_flag(frames["is_ball"])].sort_values(["game_id", "period_id", "time_seconds"])
     out: dict[tuple[object, object], np.ndarray] = {}
     for (game, period), grp in ball.groupby(["game_id", "period_id"], sort=True, observed=True):
         t = grp["time_seconds"].to_numpy(dtype=np.float64)

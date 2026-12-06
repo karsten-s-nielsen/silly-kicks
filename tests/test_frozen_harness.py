@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 HARNESS = Path("docs/research/ghost_gk_spread_aggregates/harness")
 
 FROZEN = {

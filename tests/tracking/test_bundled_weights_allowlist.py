@@ -14,6 +14,9 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
+
+pytestmark = pytest.mark.repo_guard
 
 _ROOT = Path(__file__).resolve().parents[2] / "silly_kicks"
 _GHOST_NPZ = _ROOT / "tracking" / "_ghost_gk_weights" / "default" / "rfcde_weights.npz"

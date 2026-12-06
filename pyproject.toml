@@ -375,6 +375,7 @@ markers = [
     "e2e: end-to-end tests requiring downloaded datasets",
     "slow: tests that take significant wall-clock time (e.g., model fits)",
     "golden: a moved entry point's pipeline against a stored output of its old main; valid only on the exact uv.lock, run once in the CI goldens job",
+    "repo_guard: reads the repository (files, CI, docs), not library behaviour; run once by path at the end of a build (docs/context/ci.md)",
 ]
 # A NEW call site that silently serves the synthetic placeholder EPV surface must fail
 # CI, not merely warn (ADR-041). The nine modules that legitimately exercise the

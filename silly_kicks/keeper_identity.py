@@ -19,6 +19,7 @@ from typing import Any, Literal, NamedTuple, TypeAlias
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import canonical_id, ids_match, same_id
 
@@ -678,8 +679,8 @@ def apply_keeper_identities_to_frames(
 
     # `astype("boolean").fillna(False)` guards a string/object qualifier (ADR-019 astype-bool trap)
     # before negating; a bare `astype(bool)` renders the string "false" as True.
-    is_gk = out["is_goalkeeper"].astype("boolean").fillna(False)
-    is_ball = out["is_ball"].astype("boolean").fillna(False)
+    is_gk = _flag(out["is_goalkeeper"])
+    is_ball = _flag(out["is_ball"])
     target = (is_gk & ~is_ball).to_numpy(dtype=bool)
     if not target.any():
         return out
@@ -843,7 +844,7 @@ def _resolve_from_roster(
         # The match's teams come from the frames' non-ball rows (ADR-062 numbers SB360 rows, so a
         # real team_id is what an applicable roster is keyed on). `.astype("boolean").fillna(False)`
         # guards a string/object `is_ball` qualifier (ADR-019 astype-bool trap) before negating.
-        non_ball = ~frames["is_ball"].astype("boolean").fillna(False)
+        non_ball = ~_flag(frames["is_ball"])
         frame_team_values = frames.loc[non_ball, "team_id"].dropna().unique()
         seed_df = frames.loc[non_ball, ["game_id", "period_id", "team_id"]].dropna(subset=["team_id"]).drop_duplicates()
 
@@ -974,7 +975,7 @@ def _resolve_from_native(
 
     # Non-ball frame rows carry the match's real team ids. `.astype("boolean").fillna(False)` guards a
     # string/object `is_ball` qualifier (ADR-019 astype-bool trap) before negating.
-    non_ball = ~frames["is_ball"].astype("boolean").fillna(False)
+    non_ball = ~_flag(frames["is_ball"])
 
     # {canonical game_id -> set of canonical team_ids}: the opponent of an acting team is the match's
     # OTHER team (2-team match; derived per action from this map).
@@ -996,7 +997,7 @@ def _resolve_from_native(
     # {(canonical game_id, canonical team_id, canonical player_id) -> is_goalkeeper_source}. First
     # non-null wins per keeper (a keeper's source is constant across the frames it appears in). Absent
     # column -> empty map -> every resolved keeper defaults to "native" (a real provider player_id).
-    is_gk = frames["is_goalkeeper"].astype("boolean").fillna(False)
+    is_gk = _flag(frames["is_goalkeeper"])
     gk_frames = frames[non_ball & is_gk]
     source_by_gtp: dict[tuple[object, object, object], str] = {}
     if "is_goalkeeper_source" in gk_frames.columns:

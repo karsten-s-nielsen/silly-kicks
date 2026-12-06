@@ -1,10 +1,9 @@
-"""CI guard: every job that collects the ``not e2e`` tests installs statsbombpy at uv.lock's version (owner ruling 142).
+"""CI guard: every job that collects the ``not e2e`` tests installs statsbombpy at uv.lock's version.
 
-The open-data parity runs and the open-data isolation test skip at import without statsbombpy, which lives in the
+Owner rulings 2026-12-01 and 2026-12-04. The open-data tests skip at import without statsbombpy, which lives in the
 ``hfjobs`` group. Without it in a job, those tests never run in CI (a silent skip), and the reconcile job's collections
-would differ between the jobs that feed it. The ``goldens`` job installs the group from the exact lock; the two
-jobs below take the same version through their ``uv pip install`` line, and the test job's lock leg (``uv sync
---locked``) through ``--group hfjobs``.
+would differ between the jobs that feed it. The two jobs below take the version through their ``uv pip install``
+line, and the test job's lock leg (``uv sync --locked``) through ``--group hfjobs``.
 """
 
 from __future__ import annotations
@@ -12,7 +11,10 @@ from __future__ import annotations
 import pathlib
 import re
 
+import pytest
 import yaml
+
+pytestmark = pytest.mark.repo_guard
 
 _REPO = pathlib.Path(__file__).resolve().parents[1]
 _CI = yaml.safe_load((_REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))

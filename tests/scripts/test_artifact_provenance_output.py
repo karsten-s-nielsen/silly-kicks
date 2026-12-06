@@ -31,6 +31,8 @@ import pathlib
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 _RESEARCH = _ROOT / "docs" / "research"
 

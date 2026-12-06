@@ -188,7 +188,7 @@ def frames(
     df["game_id"], df["period_id"], df["frame_rate"] = 1, period, fps
     df["is_goalkeeper"], df["z"], df["speed"] = False, 0.1, 0.0
     df["speed_source"], df["ball_state"], df["team_attacking_direction"] = "derived", "alive", "ltr"
-    df["visibility"], df["source_provider"], df["is_goalkeeper_source"] = "visible", provider, "provider"
+    df["visibility"], df["source_provider"], df["is_goalkeeper_source"] = True, provider, "provider"
     df["z_source"], df["detection_confidence"] = "measured", "high"
     df = df.sort_values(["frame_id", "is_ball"], kind="mergesort").reset_index(drop=True)
     return df[list(TRACKING_FRAMES_COLUMNS)].astype(TRACKING_FRAMES_COLUMNS)

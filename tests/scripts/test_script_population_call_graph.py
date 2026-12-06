@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import ast
 
+import pytest
+
 from tests._scale_guarded import group_rows_callers
 from tests.scripts._script_population import call_graph, iter_package_modules, iter_script_modules
+
+pytestmark = pytest.mark.repo_guard
 
 #: ``group_rows_callers()`` at 0552f58 (its package .py files equal BASE_SHA bb0c601), captured before it moved onto the
 #: shared walkers. A later task that

@@ -1,6 +1,10 @@
 import ast
 import pathlib
 
+import pytest
+
+pytestmark = pytest.mark.repo_guard
+
 _ALLOWED_PREFIXES = (
     "silly_kicks.spadl",
     "silly_kicks.id_compat",

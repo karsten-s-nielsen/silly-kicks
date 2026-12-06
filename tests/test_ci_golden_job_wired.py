@@ -17,7 +17,10 @@ import json
 import pathlib
 import re
 
+import pytest
 import yaml
+
+pytestmark = pytest.mark.repo_guard
 
 _REPO = pathlib.Path(__file__).resolve().parent.parent
 _CI = yaml.safe_load((_REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))

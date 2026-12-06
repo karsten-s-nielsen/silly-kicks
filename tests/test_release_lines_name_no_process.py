@@ -19,12 +19,15 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.repo_guard
+
 _ROOT = Path(__file__).resolve().parents[1]
 
-#: The ``main`` this release stands on: 4.149.0 (PR-S215), merged into the branch (owner rulings 126 and 128). Its own
-#: lines are not this release's (owner ruling 92); the branch first stood on 6eee84ce (4.143.0), then on 2ab4d474
-#: (4.145.0), then on 57d0bdee (4.148.0).
-RELEASE_BASE = "a65f102f"
+#: The ``main`` this release stands on: 4.152.0 (PR-S218), merged into the branch on 2026-12-05. Its own lines are not
+#: this release's (owner ruling 92); the branch first stood on 6eee84ce (4.143.0), then on 2ab4d474 (4.145.0), on
+#: 57d0bdee (4.148.0), on a65f102f (4.149.0, owner rulings 126 and 128), on eed73ced (4.150.0) and on a2b3c5d5
+#: (4.151.0).
+RELEASE_BASE = "cd0e2bbe"
 
 #: Where the process records live. CHANGELOG.md is exempt until the release commit removes its process lines.
 _EXEMPT = (

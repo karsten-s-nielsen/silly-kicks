@@ -9,6 +9,8 @@ from typing import Any
 
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
 #: The ONE storage dtype of every float frame column in ``FRAME_FLOAT_STORAGE_COLUMNS`` (ADR-106: float32 STORAGE,
 #: float64 COMPUTE; owner ruling 17, refit 4.144.0). Every storage cast reads it AT CALL TIME through
 #: ``_frame_storage_dtype``: the five adapter casts, the snapshot port's cast and the preprocess casts. So a
@@ -148,7 +150,7 @@ def z_source_for(provider: str, frames: pd.DataFrame) -> pd.Series:
     rule = Z_PROVENANCE.get(provider, "absent")
     if rule != Z_SOURCE_BY_VISIBILITY:
         return pd.Series(rule, index=frames.index, dtype=object)
-    seen = frames["visibility"].astype(bool).to_numpy()
+    seen = _flag(frames["visibility"]).to_numpy()
     return pd.Series(["measured" if s else "estimated" for s in seen.tolist()], index=frames.index, dtype=object)
 
 

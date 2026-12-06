@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.spadl import config as spadlconfig
 
 _MODEL_VERSION = "run-zone-1"
@@ -338,7 +339,7 @@ class RunZoneModel:
 
 def _probe_xy(frame: pd.DataFrame) -> np.ndarray:
     """Non-ball player (x, y) from a probe frame."""
-    sub = frame[~frame["is_ball"].astype(bool)] if "is_ball" in frame.columns else frame
+    sub = frame[~_flag(frame["is_ball"])] if "is_ball" in frame.columns else frame
     return sub[["x", "y"]].to_numpy(dtype=np.float64)
 
 

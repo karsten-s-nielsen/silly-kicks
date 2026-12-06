@@ -161,7 +161,7 @@ def test_a_restart_with_no_period_has_no_gap_and_does_not_raise() -> None:
 
 
 def test_frames_with_a_game_id_spelled_two_ways_are_one_game() -> None:
-    """One frame game id spelled two ways is one game (ADR-019; Reviewer B, B-PD-MERGE-C1): the period bounds and the
+    """One frame game id spelled two ways is one game (ADR-019): the period bounds and the
     ball path read every frame of the game, not the last spelling's frames only."""
     from silly_kicks.tracking._action_time import _ball_by_period, _period_bounds
 

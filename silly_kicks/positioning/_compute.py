@@ -19,6 +19,7 @@ from collections.abc import Collection
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl import config as spadlconfig
 
@@ -223,7 +224,7 @@ def compute_positioning_gap(
 
 def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, objective) -> dict:
     g, p, f = key
-    nonball = grp[~grp["is_ball"].astype(bool)]
+    nonball = grp[~_flag(grp["is_ball"])]
 
     # 1) two-team frame (structural precondition, distinct from out-of-domain)
     teams = _distinct_teams(nonball)
@@ -252,7 +253,7 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
         return _drop_row(key, "unresolved_geometry", defending)
 
     # 5) alive ball within the danger domain of the defended goal
-    ball = grp[grp["is_ball"].astype(bool)]
+    ball = grp[_flag(grp["is_ball"])]
     if len(ball) == 0:
         return _drop_row(key, "excluded_out_of_domain", defending)
     br = ball.iloc[0]
@@ -268,7 +269,7 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
     if movable is None:
         mov = list(
             nonball.loc[
-                (~nonball["is_goalkeeper"].astype(bool)) & nonball["team_id"].map(lambda t: same_id(t, defending)),
+                (~_flag(nonball["is_goalkeeper"])) & nonball["team_id"].map(lambda t: same_id(t, defending)),
                 "player_id",
             ].dropna()
         )
