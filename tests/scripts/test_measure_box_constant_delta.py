@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from scripts.measure_box_constant_delta import classify_flips, frame_parquets
 
@@ -111,6 +112,7 @@ def test_the_tc3_tree_layout_still_wins_when_present(tmp_path):
     assert [p.name for p in frame_parquets(tmp_path)] == ["frames.parquet"]
 
 
+@pytest.mark.repo_guard
 def test_main_emits_the_training_flip_decision_inputs(tmp_path, monkeypatch):
     """End-to-end `main()`: builds a tc3-shaped cache and asserts the Phase-B fields land in
     metrics.json. Nothing else exercises `main()`, which is exactly how the last defect there

@@ -37,6 +37,7 @@ def _fresh_xsuccess(d: Path, identity: dict) -> Path:
     return d
 
 
+@pytest.mark.repo_guard
 def test_pinned_competitions_equal_committed():
     pinned = [tuple(p) for p in locked("sb_open")["competitions"]]
     assert pinned == sorted(set(pinned)) and len(pinned) == 80

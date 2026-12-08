@@ -427,6 +427,7 @@ def test_exemptions_name_scripts_that_exist(bucket_name):
     assert not stale, f"{bucket_name} names scripts that no longer exist: {stale}"
 
 
+@pytest.mark.repo_guard
 def test_both_population_gates_consume_the_SHARED_universe():
     """The reconciliation is structural, not a set relation.
 
@@ -487,6 +488,7 @@ def _cli_source(name: str) -> str:
     return _source(name)
 
 
+@pytest.mark.repo_guard
 def test_the_stage_cli_carries_the_provenance_contract():
     """ADR-128: every stage-contract module inherits its CLI from `scripts._stages.main`, so THAT entry
     point must import the shared helper, offer the dirty hatch and run the clean-tree guard -- once."""
@@ -528,6 +530,7 @@ def _shells_out_to_rev_parse(src: str) -> bool:
     return False
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", ARTIFACT_DRIVERS)
 def test_driver_never_shells_out_to_rev_parse_directly(name):
     """The whole point of the shared helper. A local `git rev-parse HEAD` bypasses the dirty check

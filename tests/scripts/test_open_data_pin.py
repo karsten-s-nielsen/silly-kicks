@@ -83,6 +83,7 @@ def test_an_earlier_base_pin_does_not_stay(monkeypatch, config):
     assert all(f"/open-data/{REV}/data/" in u for u in config.OPEN_DATA_PATHS.values())  # not touched
 
 
+@pytest.mark.repo_guard
 def test_every_statsbombpy_reader_pins_the_open_data_first():
     """ADR-128 decision P6 (owner ruling 2026-12-04): a function in scripts/ that imports statsbombpy's ``sb`` calls
     ``assert_statsbomb_open_data_mode()`` before its first ``sb`` read, so it reads the pinned commit, never the private

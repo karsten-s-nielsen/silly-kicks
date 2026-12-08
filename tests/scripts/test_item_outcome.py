@@ -50,6 +50,7 @@ def test_single_identity_across_import_paths():
     assert pkg_path is _item_outcome
 
 
+@pytest.mark.repo_guard
 def test_imports_nothing_from_scripts():
     """It is the leaf both `_driver` and the loaders import; importing the orchestration seam here
     would create the dependency cycle the module exists to avoid (spec §4.1, CDLS-SPEC-12)."""

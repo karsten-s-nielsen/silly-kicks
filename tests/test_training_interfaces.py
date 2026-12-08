@@ -112,6 +112,7 @@ def test_the_six_record_trainers_import_no_private_library_path():
     assert {rel: sorted(lines) for rel, lines in found.items() if lines} == {}
 
 
+@pytest.mark.repo_guard
 def test_no_library_module_imports_scripts():
     found = [
         f"{p.relative_to(_ROOT).as_posix()}:{ln}"

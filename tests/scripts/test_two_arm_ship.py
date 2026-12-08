@@ -41,6 +41,7 @@ def test_fixed_sequence_ship_is_gone():
     assert not hasattr(paired_mod, "fixed_sequence_ship")
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("module", TRAINERS)
 def test_run_paired_needs_public_and_sc_extended(module):
     assert is_paired(["public", "sc_extended"]) and is_paired({"sc_extended": 1, "public": 2})

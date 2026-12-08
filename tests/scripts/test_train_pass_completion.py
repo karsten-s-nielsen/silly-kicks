@@ -76,6 +76,7 @@ def _run(tmp_path, args):
     return ctx, export(ctx, tmp_path / "out")
 
 
+@pytest.mark.repo_guard
 def test_all_competitions_trains_full_corpus_bundle(tmp_path, monkeypatch):
     """``--all-competitions`` walks every release and records ``n_competitions`` + the competition list; the
     bundle loads through the ADR-011 integrity path and the card notes the full public open-data corpus."""
@@ -92,6 +93,7 @@ def test_all_competitions_trains_full_corpus_bundle(tmp_path, monkeypatch):
     PassCompletionModel.load(out)
 
 
+@pytest.mark.repo_guard
 def test_metrics_records_the_open_data_identity(tmp_path, monkeypatch):
     """HFU spec 14.3: metrics.json records the corpus identity of the refs, which verify compares with the lock."""
     from scripts._corpus_identity import open_data_identity
@@ -103,6 +105,7 @@ def test_metrics_records_the_open_data_identity(tmp_path, monkeypatch):
     assert {k: metrics[k] for k in want} == want
 
 
+@pytest.mark.repo_guard
 def test_metrics_records_the_corpus_pass_fields(tmp_path, monkeypatch):
     """Decision P4 (ADR-128), as win_probability and the legacy fit: metrics.json records the extract pass."""
     _patch_open_data(monkeypatch, [(43, 106), (11, 90)])
@@ -112,6 +115,7 @@ def test_metrics_records_the_corpus_pass_fields(tmp_path, monkeypatch):
     assert {k: metrics[k] for k in (*want, "n_excluded")} == {**want, "n_excluded": 0}
 
 
+@pytest.mark.repo_guard
 def test_the_public_only_guard_runs_before_any_load(tmp_path, monkeypatch):
     order: list[str] = []
     _patch_open_data(monkeypatch, [(43, 106)], order)
@@ -119,6 +123,7 @@ def test_the_public_only_guard_runs_before_any_load(tmp_path, monkeypatch):
     assert order[0] == "guard" and order.index("guard") < order.index("load")
 
 
+@pytest.mark.repo_guard
 def test_all_competitions_token_differs_from_single_competition(tmp_path, monkeypatch):
     """A different corpus resolves to a different `refs` token, so its generation can never be reused."""
     from scripts._stages import LocalStore, make_context

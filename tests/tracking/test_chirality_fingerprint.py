@@ -7,6 +7,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.tracking._chirality import canonical_probe_frame, chirality_fingerprint
 from tests.tracking._probe_fixtures import planted_model
@@ -129,6 +130,7 @@ def test_chirality_block_roundtrips_for_ghost_gk(tmp_path):
 # --- Step 4: probe-sample provenance schema (trainer code already landed in Task 6b). ---
 
 
+@pytest.mark.repo_guard
 def test_write_probe_sample_persists_match_provenance(tmp_path):
     """The TF-19 probe cohort writer records ``probe_matches`` provenance (M5) into
     meta.json. Unit-testable without Databricks (the write is extracted for exactly this)."""

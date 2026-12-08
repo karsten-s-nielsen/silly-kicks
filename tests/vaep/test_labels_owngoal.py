@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from silly_kicks.spadl import config as spadl
 from silly_kicks.vaep import labels
@@ -35,6 +36,7 @@ def test_cross_fail_then_shot_success_credits_goal():
     assert bool(scored["scores"].iloc[0]) is True
 
 
+@pytest.mark.repo_guard
 def test_no_shot_gated_owngoal_predicate_survives():
     # The bug being fixed IS a copy-pasted shot-gated owngoal predicate. Prove no copy survives:
     # zero lines combine str.contains("shot") with the owngoal result. Meta-test — catches a missed

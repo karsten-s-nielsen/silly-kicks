@@ -1534,3 +1534,85 @@ def test__end_terminations_is_subquadratic():
         return boundary.reads
 
     assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_end_terminations")
+
+
+# ============================ ghost-GK feature build (L1a, H7) ============================
+def test__extract_all_ghost_gk_features_is_subquadratic(monkeypatch):
+    """Fails when the batch goes back to a per-frame frame build (4.153.0: a groupby frame and an ``ids_match`` per
+    frame and keeper). One array build: the rows scanned by masks, groupbys and takes grow with the frames, and the
+    team split is ONE ``ids_match`` per keeper team, not one per frame and keeper."""
+    from silly_kicks.tracking import _ghost_gk
+    from tests.tracking.test_ghost_gk import _make_multi_frame_fixture
+
+    def measure(n):
+        frames = _make_multi_frame_fixture(n_frames=n)
+        with rows_scanned_counter() as c:
+            _ghost_gk._extract_all_ghost_gk_features(frames, home_team_id=1)
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_extract_all_ghost_gk_features")
+    compares = call_counter(monkeypatch, _ghost_gk, "ids_match")
+    _ghost_gk._extract_all_ghost_gk_features(_make_multi_frame_fixture(n_frames=64), home_team_id=1)
+    assert compares["n"] == 2  # two keeper teams, whatever the frame count
+
+
+# ============================ corner frame snapshots (L1a, H14) ============================
+def _corner_frames(n):
+    """``n`` frames 0.1 s apart in period 1, eleven players of team ``h`` and eleven of ``a`` per frame."""
+    pids = np.arange(22)
+    frame_id = np.repeat(np.arange(n), 22)
+    return pd.DataFrame(
+        {
+            "period_id": 1,
+            "frame_id": frame_id,
+            "time_seconds": frame_id * 0.1,
+            "team_id": np.tile(np.where(pids < 11, "h", "a"), n),
+            "player_id": np.tile(pids, n),
+            "x": np.tile(pids * 4.0, n),
+            "y": np.tile(pids * 2.0, n),
+            "is_ball": False,
+        }
+    )
+
+
+def test_frame_snapshots_is_subquadratic():
+    """Fails when a lookup rescans the frame table (4.153.0's ``_nearest_frame_xy`` masked the whole table per call).
+
+    ``FrameSnapshots`` indexes a match's player rows ONCE (``group_rows`` by period and team) and every lookup takes
+    only its frame's rows of its group; frames and lookups scale together, so a per-lookup rescan of the frame table
+    would be O(lookups * frames). Not counted: each lookup's nearest-time argmin reads its group's time array, numpy
+    work of O(group) per corner, immaterial at the ~10 corners of a match.
+    """
+    from silly_kicks.corners import FrameSnapshots
+
+    def measure(n):
+        frames = _corner_frames(n)
+        with rows_scanned_counter() as c:
+            snaps = FrameSnapshots(frames)
+            for i in range(n):
+                got = snaps.nearest(1, i * 0.1 + 0.03, "h")
+                assert got is not None and len(got) == 11  # one frame of team h: the guard measures real lookups
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="FrameSnapshots")
+
+
+def test_frame_snapshots_copies_no_frame_table():
+    """Fails when the build copies the frame table (L1A-IMPL-08: the form before kept two copies of the player rows,
+    about twice the table). The build keeps a reference to the frames and its own arrays: a key frame of period and
+    team, the group positions, the times and the frame codes."""
+    import tracemalloc
+
+    from silly_kicks.corners import FrameSnapshots
+
+    frames = _corner_frames(20_000)  # 440,000 player rows, then a ball row per frame and 7 more columns (15)
+    ball = frames.drop_duplicates("frame_id").assign(is_ball=True, team_id=None, player_id=-1)
+    frames = pd.concat([frames, ball], ignore_index=True).assign(
+        game_id=1, frame_rate=10.0, z=0.0, vx=0.0, vy=0.0, speed=0.0, source_provider="t"
+    )
+    tracemalloc.start()
+    FrameSnapshots(frames)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    # Measured over the table: 0.38 (pandas 2) and 0.60 (pandas 3); the form with the copies 1.64 and 1.15.
+    assert peak < 0.9 * frames.memory_usage(deep=True).sum()

@@ -99,7 +99,8 @@ ADR-045 D5, which settled pitch-absolute lateral labels by default when no consu
 
 - W5.1: the shape-graph core keeps an incremental face index and caches the opposite angles. It is bit-identical.
 - W7: `smooth_frames` and `derive_velocities` memoise the Kalman covariance per call (W7.1) and walk contiguous sorted
-  slices (W7.3). Both are bit-identical. The numba Kalman (W7.2) was conditional on the W0 measurement.
+  slices (W7.3). Both are bit-identical. The numba Kalman (W7.2) was conditional on the W0 measurement. The
+  2026-12-07 amendment below (PR-S220) replaces W7.1.
 - The new `_influence_rows` numba kernel lives in its own module (`pitch_control/_batch_numba_kernels.py`) in the
   `PITCH_CONTROL` family, with its own parity tests.
 
@@ -229,6 +230,18 @@ Each class below changes values only for the named inputs. Every other input sta
 - The HF leg and the W0 driver left this cycle (owner rulings 2026-11-18, C2). The two defects that the work found on
   `main` (orphaned executor workers; the `datasets fetch` argument) went to the HF tooling's owner session as
   findings. ADR-128 is not amended.
+
+## Amendment (2026-12-07, data-repairs L1a, PR-S220): the batched Kalman pass replaces W7.1
+
+The data-repairs L1a cycle (H10) replaces the per-call covariance memo of W7.1 with a batched numpy pass.
+
+- `kalman_ca_many` runs the Kalman/RTS recursion of many series in one numpy stack (`KALMAN_STACK` = 16 series per
+  stack). `smooth_frames(method="kalman")` and `derive_velocities` send 8 groups per pass, shortest dense grid first.
+- `kalman_ca` loses its `cov_cache` keyword; the module is private, and no consumer reads it.
+- The output is unchanged: the L1a two-tree proof, row 2 (189 units), compares 4.153.0 and the batched pass equal,
+  float bits and NaN places included, and the x86_64 run agrees.
+  `tests/tracking/preprocess/test_kalman_batch.py` holds the stack against the single-series recursion.
+- W7.3 (the contiguous sorted slices) stays.
 
 ## Related
 

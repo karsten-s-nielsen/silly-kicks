@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import CORNER_IDENTIFY_COLUMNS
@@ -78,6 +79,8 @@ def identify_corners(
         return _empty()
 
     c = actions.loc[is_corner, list(_REQUIRED)].copy()
+    if not np.isfinite(float_values(c["period_id"])).all():  # every missing spelling, one refusal (ADR-141)
+        raise ValueError("identify_corners: a corner action has no period_id")
     c = c.sort_values(["game_id", "period_id", "time_seconds"], kind="stable")
 
     out = pd.DataFrame(index=c.index)

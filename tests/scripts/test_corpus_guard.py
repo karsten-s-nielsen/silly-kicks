@@ -118,6 +118,7 @@ def test_rehydrate_public_corpus_ids_refuses_a_non_pinned_corpus():
         rehydrate_public_corpus_ids({"corpus_n_matches": 17, "providers": ["idsse", "skillcorner", "statsbomb"]})
 
 
+@pytest.mark.repo_guard
 def test_committed_xshot_bundles_carry_the_canonical_public_corpus_ids():
     # The adopted wheel bundles must carry the explicit canonical public ids (the output of the seam) --
     # the corpus-policy gate's value, asserted here co-located with the seam that produces it.
@@ -135,6 +136,7 @@ def test_reproducibility_public_and_restricted():
     assert len(r["reproducibility_note"]) > 20  # the ADR-067 M4 test's floor
 
 
+@pytest.mark.repo_guard
 def test_in_job_trainers_record_the_corpus_digest():
     """HFU spec 17.2 (owner 2026-11-09: digest only): every `corpus_identity` call of an in-job trainer (scripts/train_*
     and scripts/_two_arm_trainer.py) passes the literal `all_public=False`; `adopt` rehydrates the public ids."""

@@ -82,21 +82,28 @@ def test_velocity_break_frame_rate_invariant():
 # --------------------------------------------------------------------------- #
 # Task 3: attribution + merge/representative
 # --------------------------------------------------------------------------- #
+def _attribute(bz: float, players: pd.DataFrame):
+    """``_attribute_xy`` for a ball at (10, 10) of height ``bz``: the nearest player's id (NA for none) and distance."""
+    ball, px, py = np.array([10.0]), players["x"].to_numpy(float), players["y"].to_numpy(float)
+    best, dist = bc._attribute_xy(0, ball, ball, np.array([bz]), px, py, bc.BallContactParams())
+    return (pd.NA if best is None else players["player_id"].iloc[best]), dist
+
+
 def test_attribution_rejects_overhead_ball():
     players = pd.DataFrame({"player_id": [7], "x": [10.0], "y": [10.0]})
-    pid, _dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([4.0]), players, bc.BallContactParams())
+    pid, _dist = _attribute(4.0, players)
     assert pd.isna(pid)
 
 
 def test_attribution_nearest_playable():
     players = pd.DataFrame({"player_id": [7, 9], "x": [10.5, 20.0], "y": [10.0, 10.0]})
-    pid, dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([0.1]), players, bc.BallContactParams())
+    pid, dist = _attribute(0.1, players)
     assert pid == 7 and dist < 1.0
 
 
 def test_attribution_no_player_in_range_is_unresolved():
     players = pd.DataFrame({"player_id": [7], "x": [50.0], "y": [50.0]})
-    pid, _dist = bc._attribute(0, np.array([10.0]), np.array([10.0]), np.array([0.1]), players, bc.BallContactParams())
+    pid, _dist = _attribute(0.1, players)
     assert pd.isna(pid)
 
 

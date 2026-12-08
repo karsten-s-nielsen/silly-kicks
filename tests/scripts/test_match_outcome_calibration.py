@@ -110,6 +110,7 @@ def test_reduce_calibration_per_config():
     assert set(summary.columns) >= {"brier", "calibration_slope", "mean_xpoints", "mean_points", "xpoints_bias"}
 
 
+@pytest.mark.repo_guard
 @pytest.mark.slow
 def test_calibration_main_writes_metrics(tmp_path, monkeypatch):
     """Does-it-run smoke for main() end-to-end on a synthetic corpus (no network; --allow-dirty)."""

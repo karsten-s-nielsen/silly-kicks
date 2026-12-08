@@ -1,5 +1,7 @@
 import ast
 
+import pytest
+
 from scripts.hf_jobs.arms import ArmSpec
 from scripts.train_xshot_occurrence import _build_candidate_masks
 
@@ -15,6 +17,7 @@ def test_candidate_masks_from_arms_not_providers():
     assert masks["sc_extended"].tolist() == [True, True, True]
 
 
+@pytest.mark.repo_guard
 def test_trainer_source_has_no_visibility_imports():
     paths = ("scripts/train_xshot_occurrence.py", "scripts/_two_arm_trainer.py")  # the trainer and its shared stages
     src = "\n".join(open(p, encoding="utf-8").read() for p in paths)

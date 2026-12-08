@@ -23,6 +23,8 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 import silly_kicks
 
 _PKG = pathlib.Path(silly_kicks.__file__).parent
@@ -89,6 +91,7 @@ def _action_id_primary_sorts() -> set[str]:
     return flagged
 
 
+@pytest.mark.repo_guard
 def test_no_unexempted_action_id_primary_sort():
     flagged = _action_id_primary_sorts()
     assert flagged, "scanner found NO action_id sort_values at all -- broken scan (non-vacuity guard)"
@@ -100,12 +103,14 @@ def test_no_unexempted_action_id_primary_sort():
     )
 
 
+@pytest.mark.repo_guard
 def test_no_stale_exemptions():
     flagged = _action_id_primary_sorts()
     stale = sorted(set(_EXEMPT) - flagged)
     assert not stale, f"_EXEMPT names a site that no longer sorts action_id-primary -- remove it: {stale}"
 
 
+@pytest.mark.repo_guard
 def test_fixed_consumers_are_not_action_id_primary():
     """The 4.119.1 fix + its anchor establish order time-primary, so neither is flagged -- and the
     gate WOULD have caught the original secured_reception miss (which sorted action_id-alone)."""

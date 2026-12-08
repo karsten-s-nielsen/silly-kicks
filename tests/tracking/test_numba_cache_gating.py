@@ -41,6 +41,7 @@ MODULES = [
     "silly_kicks.coordination._kernels._numba",
     "silly_kicks.tracking._das_numba",
     "silly_kicks.tracking._ghost_gk_numba",
+    "silly_kicks.tracking._elastic_sync_numba",  # the ELASTIC_SYNC fill (L1a, H15)
     # xT-GK turnover scan: a lazy `_njit(cache=True)` inside `except Exception` did not crash the import -- it
     # silently fell back to the ~100x slower pure-Python scan on a read-only install (fixed 2026-10-02).
     "silly_kicks.xtgk._turnover",
@@ -65,6 +66,7 @@ KERNELS = [
     ("silly_kicks.tracking._ghost_gk_numba", "_kde_numba_loop"),
     ("silly_kicks.tracking._ghost_gk_numba", "_leaf_values_numba"),
     ("silly_kicks.tracking._ghost_gk_numba", "_leaf_indices_numba"),
+    ("silly_kicks.tracking._elastic_sync_numba", "_nw_fill_numba"),
     ("silly_kicks.xtgk._turnover", "_turnover_scan()"),  # compiled lazily on first use (HFU spec 13.2)
 ]
 
@@ -202,6 +204,7 @@ def _njit_modules(root: pathlib.Path, package: str) -> dict[str, ast.AST]:
     return out
 
 
+@pytest.mark.repo_guard
 def test_every_numba_module_is_enrolled():
     """The population is DERIVED from the source, never hand-kept: a new ``@njit`` module joins the gate or fails
     here (the coordination kernels and the xT-GK turnover scan were both missing from the hand-kept list)."""
@@ -211,6 +214,7 @@ def test_every_numba_module_is_enrolled():
     assert {m for m, _a in KERNELS} == set(MODULES)  # every enrolled module has its kernels checked
 
 
+@pytest.mark.repo_guard
 def test_no_literal_cache_true_anywhere():
     root = pathlib.Path(silly_kicks.__file__).parent
     offenders = {
@@ -219,6 +223,7 @@ def test_no_literal_cache_true_anywhere():
     assert not offenders, f"cache must be the env-gated _NUMBA_CACHE flag, never a literal True: {offenders}"
 
 
+@pytest.mark.repo_guard
 def test_population_scan_catches_a_planted_module(tmp_path):
     """Planted violations: an unenrolled ``@njit`` module is found, and a literal ``cache=True`` is flagged."""
     planted = "from numba import njit\n\n@njit(cache=True)\ndef f(x):\n    return x\n"

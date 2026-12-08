@@ -10,6 +10,8 @@ from __future__ import annotations
 import ast
 import inspect
 
+import pytest
+
 import scripts._sb_battery as B
 from tests.sb360 import _fixture as F
 from tests.sb360 import _registry as R
@@ -85,6 +87,7 @@ def test_every_aggregator_resolves_without_a_swallowed_adapter_typeerror():
             assert "positional argument" not in res, f"{name}: adapter mis-call, not a real refusal: {res}"
 
 
+@pytest.mark.repo_guard
 def test_sb_battery_is_a_leaf_imports_no_tests_module():
     """The invariant that keeps layering one-directional: scripts/_sb_battery imports no tests."""
     tree = ast.parse(inspect.getsource(B))

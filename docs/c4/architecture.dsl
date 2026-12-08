@@ -22,7 +22,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
 
             spadl = container "silly_kicks.spadl" "SPADL event conversion (23 action types) from 7 providers + a kloppy gateway; enrichments (possessions, game state, GK analytics), block-detection columns, canonical pitch/penalty-area constants." "Python" "Library"
             vaep = container "silly_kicks.vaep" "VAEP action valuation: features, action/possession/time-windowed labels, and gradient-boosted models. HybridVAEP removes result leakage; optional Expected-Threat feature factory." "Python" "Library"
-            tracking = container "silly_kicks.tracking" "Per-frame schema, adapters, linkage, spatial/GKDV models, 32 action-coupled aggregators, run_tracking_features, native GK/DAS engines (ADR-107/108), feature-contract guard, root _flags seam (ADR-139)." "Python" "Library"
+            tracking = container "silly_kicks.tracking" "Per-frame schema, adapters, linkage, spatial/GKDV, 32 action-coupled aggregators, run_tracking_features, native GK/DAS (ADR-107/108), feature-contract guard, root _flags/_missing seams (ADR-139/141)." "Python" "Library"
             atomic = container "silly_kicks.atomic" "Atomic SPADL/VAEP: continuous 32-type action representation with full enrichment parity. Calls the standard SPADL, tracking and VAEP implementations through one endpoint adapter." "Python" "Library"
             xthreat = container "silly_kicks.xthreat" "Expected Threat (xT): pluggable transition family (Singh counts / KDE-smoothed) + value iteration on a variable-resolution grid; held-out transition-NLL evaluator; physical_grid resampling. ADR-041." "Python" "Library"
             xtgk = container "silly_kicks.xtgk" "xT-GK v2: possession value V(z,p) (Markov surface + deep-zone gate), metric compute_xt_gk_v2 over 3 injected ports, resolved-GK-geometry edge (apply_resolved_gk_geometry), bundled rho weights." "Python" "Library"
@@ -153,7 +153,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         // --- Relationships: TF-46 Arm 1 corner offence (Shaw) ---
         analyst -> corners "Infers corner routines + per-routine chance quality (raw primitives; naming/ranking consumer-side) via" "compute_corner_run_encoding() / cluster_corner_routines()"
         corners -> spadl "Reads SPADL corner action types + shot results from" "Python import"
-        corners -> tracking "Reads tracking frames + the TF-79 first ball contact from" "first_contact_in_window()"
+        corners -> tracking "Reads tracking frames (a missing period or time read one way via the root _missing seam, ADR-141; the library follows in L1b) + the TF-79 first ball contact from" "FrameSnapshots / first_contact_in_window()"
         analyst -> territory "Computes territorial dominance (threat conceded/prevented through a defender's hull) from an injected fitted xT via" "compute_territorial_dominance()"
         territory -> spadl "Reads SPADL config + action-type / result ids from" "Python import"
         territory -> xthreat "Values opponent passes at their destination with an injected fitted model via" "values_at_points"

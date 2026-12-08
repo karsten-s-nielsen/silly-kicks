@@ -5,6 +5,97 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.154.0] — 2026-12-08 — the data repairs, part L1a: nine speed-ups with no value change; one reading of a missing period or time at the corner lookup (PR-S220)
+
+> **The behaviour notice:** the nine speed-ups give the outcomes of 4.153.0 on every unit of the two-tree proof (179
+> staged matches; 189 for the Kalman pass; 7 IDSSE matches for the DFL parse and the ELASTIC alignment): the same
+> values, or, for a unit whose run raises on 4.153.0, the same raise (the xT fit path: 75 of 179 units). The answers
+> for a missing or malformed value change at the places listed below (the corner lookup and its frames, the ghost-GK
+> coordinates, the ball contacts); the proof's record is `docs/research/data_repairs_l1_proof/README.md`.
+
+### Added
+
+- **`silly_kicks.corners.FrameSnapshots`** (public): a match's player snapshots by (period, team), indexed once
+  (ADR-068), with `nearest(period, t, team_id)`. `compute_corner_run_encoding` builds one per call, and only when a
+  corner needs it (one that is neither short nor unclear; the owner's ruling of 2026-12-08), so short or unclear
+  corners alone read no frames and keep 4.153.0's NaN rows. The corner scripts build one per match. `_nearest_frame_xy` is gone (it had no other caller). A consumer that enumerates
+  `silly_kicks.corners.__all__` sees one more name. It keeps no copy of the frame table: the index holds a few
+  numbers per frame row, and the encoding's peak memory above its inputs is about 0.7 of the frames table on a
+  15-column table of 2.76 million rows (about 0.5 on 4.153.0), by the supervisor's probe and the builder's guard
+  measure (`tests/test_scale_guards.py::test_frame_snapshots_copies_no_frame_table`).
+- **The `ELASTIC_SYNC` numba kernel family** (ADR-076 amendment): `silly_kicks.backends.FAMILIES` and
+  `backend_report()` gain `ELASTIC_SYNC`. `SILLY_KICKS_ELASTIC_SYNC_FORCE_NUMPY=1` selects the numpy fill. A consumer
+  that enumerates the families sees one more name. `align_events_to_frames` (and `add_elastic_sync`) now raises
+  `NumbaUnavailableError` when numba cannot be imported, unless the switch selects the numpy fill; 4.153.0 ran the
+  fill in plain Python there.
+
+### Changed
+
+- **The corner lookup reads a missing period or time one way in every spelling** (ADR-141; float NaN, `object` None
+  or NaN, `pd.NA` in an extension dtype or in `object`):
+  - a frame row with a missing period is in no snapshot (4.153.0 raised for `Int64` `NA`);
+  - a frame row with a missing time stays in its frame's snapshot, but the search by time never uses it (4.153.0's
+    answer depended on the row's position);
+  - a frame whose rows all miss their time is never the nearest frame (4.153.0 picked it for float NaN and `Float64`
+    `NA`, and raised for `object` `pd.NA`);
+  - a corner with a missing `t_init`, `t_target`, or `t_kick` on an SB360 corner gets an encoding row of NaN (4.153.0
+    used the team's first frame for float NaN and `object` NaN, and raised for the other spellings);
+  - `FrameSnapshots.nearest` returns None for a missing query time;
+  - `compute_corner_run_encoding` reads `period_id`, `t_init` and `t_target` of every corner row, short and unclear
+    corners included: such a row with a missing period or a non-numeric time now raises `ValueError` (4.153.0 gave it
+    a NaN row), and a table with no `t_target` column raises `KeyError`;
+  - numeric text in a frames `period_id` or `time_seconds` column reads as its number, so such frames now encode
+    (4.153.0 gave a NaN row or raised `TypeError`).
+- **A corner with a missing period is refused by name:** `identify_corners` raises
+  `ValueError("identify_corners: a corner action has no period_id")` before its sort, and
+  `compute_corner_run_encoding` raises `ValueError("compute_corner_run_encoding: a corner row has no period_id")`.
+  4.153.0 raised `IntCastingNaNError`, `ValueError` or `TypeError` by spelling.
+- **`FrameSnapshots` reads the frames' flags once, at build, through the flag seam** (ADR-139): an unreadable
+  `is_ball` value in any row of the frames, not only in the attacking team's rows, is refused.
+- **`FrameSnapshots` reads the period and the time of every player row once, at build** (ADR-141): a text with no
+  number in it (for example `"x"`) in a frames `period_id` or `time_seconds` is refused with `ValueError`, also in a
+  row that the encoding never uses (the other team's rows, a far frame), where 4.153.0 encoded the corner; such a
+  text in the rows that the encoding uses raised `TypeError` on 4.153.0 and raises `ValueError` now.
+- **The ghost-GK build reads `x`, `y`, `vx` and `vy` once as float64, through the missing-value reader** (ADR-141,
+  ADR-106; the owner's ruling of 2026-12-08), in `extract_ghost_gk_features` and in its batch build, the keeper's meta
+  row included. A column that the tracking schema does not hold (`object`, or nullable `Float64`) now answers by one
+  rule:
+  - a missing value gives NaN features in every spelling (`object` None or NaN, `pd.NA`, a nullable `NA`), where
+    4.153.0 raised `TypeError` at the ball's position and velocity and at the keepers' positions;
+  - numeric text (for example `"30.0"`) reads as its number, where 4.153.0 raised `TypeError` at a defender's or an
+    attacker's position;
+  - a text with no number in it is refused with `ValueError`, also in a row that 4.153.0 never read (the other team's
+    keeper, the keeper's `y`, any player's velocity), where 4.153.0 gave features;
+  - a missing defender position gives the defenders' hull `ValueError` in every spelling, as 4.153.0 gave for float
+    NaN.
+  The schema's float32 columns give 4.153.0's values, the defensive line's width included (it subtracts in the stored
+  float32). A `Float64` time with `NA` still raises 4.153.0's `TypeError` in the batch build (L1b decides the time).
+- **`detect_ball_contacts` reads the players' coordinates once, over all player rows:** an `object` coordinate column
+  with a non-numeric text value in a frame that is never a contact candidate is now refused with `ValueError` (4.153.0
+  never read that row).
+- **The repository guard set** (`docs/context/ci.md`): a test function that reads source text, in a file without
+  the module marker, carries `@pytest.mark.repo_guard` (162 functions in 87 files); the guards run with
+  `-m "repo_guard and not e2e"` over 134 files. `tests/test_repo_guard_marker_wired.py` holds the function rule.
+
+### Performance (the same values, by the two-tree proof)
+
+- **Ghost-GK features** (`extract_ghost_gk_features`, `_extract_all_ghost_gk_features`): one array build per call,
+  not one frame per frame and keeper.
+- **The Kalman pass** (`smooth_frames(method="kalman")`, `derive_velocities`): a batched numpy stack of series
+  (`kalman_ca_many`, 8 groups per pass) replaces the covariance cache; `kalman_ca` loses `cov_cache`.
+- **The DFL position parse** (`parse_dfl_tracking`): the attributes as columns, each distinct string parsed once.
+- **The ELASTIC alignment** (`align_events_to_frames`, `add_elastic_sync`): the player ids canonicalized once per
+  call, the frame lookups in one pass, and the Needleman-Wunsch fill as a numba kernel.
+- **Ball contacts** (`detect_ball_contacts`): each candidate slices the frame's player arrays; no frame per candidate.
+- **The corner nearest frame**: one (period, team) index per match (`FrameSnapshots`).
+- **The player influence** (`compute_player_influence`): the player ids from one array, not one Series per row.
+- **The player lookup** (`PitchControlSurface.player_surface`, `player_share`): a map of the player ids, built once
+  per surface, in place of an `ids_match` per lookup (the same ADR-019 identity: the first position wins).
+- **The xT cell index** (`values_at_points`, and through `_get_cell_indexes` the xT fit, `rate`, `zones_of` and
+  `flat_indexes_of`): one array rule (divide, multiply, int64 truncation, clip), with no Series per call.
+- **The OBSO reuse** (`run_tracking_features`): in one pass with `add_obso` and `add_pausa`, `add_pausa` receives the
+  OBSO columns that `add_obso` added and does not compute them again; a column the caller supplied is not reused.
+
 ## [4.153.0] — 2026-12-06 — one trainer base and public training ports (PR-S219)
 
 > **The behaviour notice:** the stage-contract record (the stage tokens' inputs and the stage attributes) of each of

@@ -112,6 +112,7 @@ def test_dirty_files_does_not_CHOP_the_first_filename(monkeypatch):
     assert got["tree_state"] == "dirty"
 
 
+@pytest.mark.repo_guard
 def test_the_porcelain_test_actually_EXERCISES_the_rstrip(monkeypatch):
     """Non-vacuity for the test above, stated as its own property: the leading status column must
     survive into the parse. If `_git` ever goes back to `.strip()`, the first filename loses a

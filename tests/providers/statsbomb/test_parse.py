@@ -174,6 +174,7 @@ def test_the_keeper_predicates_answer_different_questions():
     assert acting_side_gk_visible(only_own) is True
 
 
+@pytest.mark.repo_guard
 def test_the_port_does_not_import_statsbombpy_or_any_fetcher():
     """Shape, never fetch -- the caller owns I/O (providers/sportec/parse.py fetches nothing).
 
@@ -198,6 +199,7 @@ def test_the_port_does_not_import_statsbombpy_or_any_fetcher():
     assert not (imported & forbidden), f"the port must not fetch; it imports {sorted(imported & forbidden)}"
 
 
+@pytest.mark.repo_guard
 def test_the_prose_scan_would_have_been_fooled():
     """Non-vacuity for the choice of AST over grep: the docstring DOES contain the token, so a
     substring scan passes only by accident of wording and fails on a correct module."""

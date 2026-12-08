@@ -545,6 +545,7 @@ class TestAtomicFramesKwargWithTracking:
 
 
 class TestAtomicFramesKwargNoModuleImportCycle:
+    @pytest.mark.repo_guard
     def test_no_top_level_atomic_tracking_import_in_atomic_spadl_utils(self):
         """Lazy-import contract per ADR-005 § 5 (atomic mirror): static AST inspection."""
         import ast

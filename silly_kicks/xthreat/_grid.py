@@ -17,12 +17,24 @@ M: int = 12
 N: int = 16
 
 
+def _cell_indexes_array(x: np.ndarray, y: np.ndarray, l: int, w: int) -> tuple[np.ndarray, np.ndarray]:
+    """The one cell-index rule on finite float64 coordinates: divide by the pitch size, multiply by the cell count,
+    truncate to int64, clip into the grid. ``values_at_points`` and the float64 path of ``_get_cell_indexes`` call it;
+    any other input of ``_get_cell_indexes`` takes 4.153.0's Series arithmetic: the same rule in the column's dtype."""
+    xi = (x / spadlconfig.field_length * l).astype(np.int64)
+    yj = (y / spadlconfig.field_width * w).astype(np.int64)
+    return np.clip(xi, 0, l - 1), np.clip(yj, 0, w - 1)
+
+
 def _get_cell_indexes(x: pd.Series, y: pd.Series, l: int = N, w: int = M) -> tuple[pd.Series, pd.Series]:
-    xi = x.divide(spadlconfig.field_length).multiply(l)
-    yj = y.divide(spadlconfig.field_width).multiply(w)
-    xi = xi.astype("int64").clip(0, l - 1)
-    yj = yj.astype("int64").clip(0, w - 1)
-    return xi, yj
+    if x.dtype == np.float64 and y.dtype == np.float64:  # the fast path: finite float64 in one numpy pass
+        xa, ya = x.to_numpy(), y.to_numpy()
+        if np.isfinite(xa).all() and np.isfinite(ya).all():
+            xi, yj = _cell_indexes_array(xa, ya, l, w)
+            return pd.Series(xi, index=x.index, name=x.name), pd.Series(yj, index=y.index, name=y.name)
+    # any other dtype or value: 4.153.0's Series arithmetic, with its dtype, its outcome and its error
+    xi, yj = x.divide(spadlconfig.field_length).multiply(l), y.divide(spadlconfig.field_width).multiply(w)
+    return xi.astype("int64").clip(0, l - 1), yj.astype("int64").clip(0, w - 1)
 
 
 def _get_flat_indexes(x: pd.Series, y: pd.Series, l: int = N, w: int = M) -> pd.Series:

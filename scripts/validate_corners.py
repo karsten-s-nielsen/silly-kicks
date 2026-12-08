@@ -313,8 +313,8 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     Mirrors ``build_corner_routines._snapshot_rows`` but the SECOND snapshot is the kick frame (t_kick),
     not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve) mismatch.
     """
-    from silly_kicks.corners import add_corner_windows, identify_corners
-    from silly_kicks.corners._encode import _nearest_frame_xy, _reflect_y
+    from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
+    from silly_kicks.corners._encode import _reflect_y
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     cols = ["init_x", "init_y", "kick_x", "kick_y"]
@@ -326,10 +326,11 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
         return pd.DataFrame(columns=cols)
     windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
     rows: list[dict] = []
+    snapshots = FrameSnapshots(item.frames)  # one index per match (ADR-068)
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        init = _nearest_frame_xy(item.frames, period, float(c["t_init"]), team)
-        kick = _nearest_frame_xy(item.frames, period, float(c["t_kick"]), team)
+        init = snapshots.nearest(period, float(c["t_init"]), team)
+        kick = snapshots.nearest(period, float(c["t_kick"]), team)
         if init is None or kick is None:
             continue
         init, kick = _reflect_y(init, side), _reflect_y(kick, side)

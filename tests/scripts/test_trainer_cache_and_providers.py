@@ -57,6 +57,7 @@ def test_corpus_fingerprint_distinguishes_corpora():
     assert a == c
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize(
     ("name", "argv"),
     [
@@ -236,6 +237,7 @@ def test_validate_corpus_visibility_catches_a_mixed_corpus(tmp_path):
         t.validate_corpus_visibility({good: "skillcorner", bad: "skillcorner"})
 
 
+@pytest.mark.repo_guard
 def test_main_calls_validate_corpus_visibility_before_extraction():
     """Wiring + ordering: the trainer must call validate_corpus_visibility, and BEFORE the per-frame
     keeper_detection_mask extraction / the model fit -- else 'fires before extraction' is not

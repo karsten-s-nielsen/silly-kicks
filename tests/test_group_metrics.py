@@ -7,6 +7,7 @@ assertions and add the cases the script's own tests did not carry.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from silly_kicks._group_metrics import DEFAULT_MIN_N, group_spread, icc_one_way
 
@@ -74,6 +75,7 @@ def test_default_min_n_is_the_single_source_of_the_registered_floor():
     assert _MIN_N is DEFAULT_MIN_N
 
 
+@pytest.mark.repo_guard
 def test_the_lift_left_no_duplicate_definition_behind():
     """Delete-and-depend: a copy left in scripts/ would drift from the library body."""
     import pathlib

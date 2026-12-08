@@ -83,7 +83,6 @@ scripts/_loader_databricks.py LEGACY
     silly_kicks._frame_index.group_rows
     silly_kicks.xtgk._retention.variant_key_for_provider
 scripts/build_corner_routines.py RESEARCH
-    silly_kicks.corners._encode._nearest_frame_xy
     silly_kicks.corners._encode._reflect_y
     silly_kicks.corners._encode._run_column_names
     silly_kicks.tracking._ball_contact.detect_ball_contacts
@@ -281,7 +280,6 @@ scripts/validate_coordination_numerics.py VALIDATION
     silly_kicks.coordination._compute.REFERENCE_NUMERICS_ENV
     silly_kicks.tracking._geometry.GEOMETRY_VERSION
 scripts/validate_corners.py VALIDATION
-    silly_kicks.corners._encode._nearest_frame_xy
     silly_kicks.corners._encode._reflect_y
     silly_kicks.corners._zones._gaussian_responsibilities
     silly_kicks.tracking._ball_contact.detect_ball_contacts
@@ -415,7 +413,7 @@ def _parse(table: str) -> dict[tuple[str, str], str]:
 
 DECLARED: dict[tuple[str, str], str] = _parse(_DECLARED_TABLE)
 #: The size of ``DECLARED``. A change that removes a pair lowers it in the same diff, so a pair can never come back.
-DECLARED_CEILING = 268
+DECLARED_CEILING = 266
 
 
 # --------------------------------------------------------------------------- the reader

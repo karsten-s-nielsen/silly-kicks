@@ -1,6 +1,9 @@
 import ast
 
+import pytest
 
+
+@pytest.mark.repo_guard
 def test_corpus_identity_has_no_visibility_symbols():
     src = open("scripts/_corpus_identity.py", encoding="utf-8").read()
     for banned in (
@@ -16,6 +19,7 @@ def test_corpus_identity_has_no_visibility_symbols():
         assert banned not in src, banned
 
 
+@pytest.mark.repo_guard
 def test_corpus_identity_imports_no_corpus():
     # the relocation is pointless if _corpus_identity re-pulls _corpus into the closure
     tree = ast.parse(open("scripts/_corpus_identity.py", encoding="utf-8").read())

@@ -181,6 +181,7 @@ def test_member_plans_on_its_toy_input(name, tmp_path):
     assert [s["name"] for s in out["stages"]] == [s.name for s in mod.PIPELINE.stages]
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _compliant())
 def test_member_registers_a_parity_fixture_and_a_job_entry(name):
     from scripts.hf_jobs.registry import DRIVERS, trainer_specs

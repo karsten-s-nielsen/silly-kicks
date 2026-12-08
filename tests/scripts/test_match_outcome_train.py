@@ -125,6 +125,7 @@ def _with_one_sided_game(corpus: list) -> list:
     return [*corpus, ("statsbomb", "g99", one_sided, pd.DataFrame(), 10)]
 
 
+@pytest.mark.repo_guard
 @pytest.mark.slow
 def test_train_main_writes_loadable_artifact(tmp_path, monkeypatch):
     """Does-it-run smoke for the PIPELINE end-to-end on a synthetic corpus (no network)."""

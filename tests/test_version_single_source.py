@@ -14,6 +14,8 @@ from __future__ import annotations
 import pathlib
 import re
 
+import pytest
+
 import silly_kicks
 
 _REPO = pathlib.Path(__file__).resolve().parent.parent
@@ -43,6 +45,7 @@ def test_project_declares_version_dynamic_and_carries_no_static_literal() -> Non
     )
 
 
+@pytest.mark.repo_guard
 def test_hatch_version_source_points_at_the_version_module() -> None:
     text = _PYPROJECT.read_text(encoding="utf-8")
     tbl = re.search(r"^\[tool\.hatch\.version\]\s*$(.*?)(?=^\[|\Z)", text, re.MULTILINE | re.DOTALL)
@@ -53,6 +56,7 @@ def test_hatch_version_source_points_at_the_version_module() -> None:
     )
 
 
+@pytest.mark.repo_guard
 def test_version_module_literal_is_what_the_runtime_exposes() -> None:
     # The literal in _version.py IS silly_kicks.__version__ (guards __init__ hard-coding a divergent
     # value instead of re-exporting). Reads the module text; does not import install metadata.

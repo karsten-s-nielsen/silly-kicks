@@ -112,6 +112,31 @@ class TrackingFeaturesReport:
     keeper_report: KeeperIdentityReport | None
 
 
+#: A family that reads another family's output columns (the L1a OBSO reuse): when the producer added those columns
+#: earlier in the same pass, the consumer receives them and does not compute them a second time. ``add_pausa`` calls
+#: ``add_obso`` with the same ``links``, ``xt`` and ``pitch_control_cache`` the producer passes ``add_obso``, so the
+#: values are the same. Columns the caller supplied are not reused here (``add_pausa`` keeps its own path and warning).
+_REUSED_COLUMNS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "add_pausa": ("add_obso", ("obso_actual", "obso_peak", "obso_optimal")),
+}
+
+
+def _reuse_inputs(
+    name: str, work_actions: pd.DataFrame, enriched: pd.DataFrame, family_status: dict[str, str], xt: object
+) -> tuple[pd.DataFrame, object]:
+    """The actions and ``xt`` to hand family ``name``: with a producer's reused columns, and then without ``xt``
+    (the columns already carry it; ``add_pausa`` warns when a supplied ``xt`` goes unused)."""
+    reuse = _REUSED_COLUMNS.get(name)
+    if reuse is None:
+        return work_actions, xt
+    producer, cols = reuse
+    if family_status.get(producer) != "ran" or any(c in work_actions.columns for c in cols):
+        return work_actions, xt
+    if not all(c in enriched.columns for c in cols):
+        return work_actions, xt
+    return work_actions.assign(**{c: enriched[c] for c in cols}), None
+
+
 def _default_families() -> tuple[str, ...]:
     """The frame-consuming ``add_*`` family the producer runs by default (sorted).
 
@@ -308,13 +333,14 @@ def run_tracking_features(
             family_status[name] = f"skipped: {missing}"
             continue
         try:
+            call_actions, call_xt = _reuse_inputs(name, work_actions, enriched, family_status, xt)
             result = _call_family(
                 name,
                 fn,
-                work_actions,
+                call_actions,
                 work_frames,
                 links=links,
-                xt=xt,
+                xt=call_xt,
                 xg_column=xg_column,
                 visible_area=visible_area,
                 home_team_id=home_team_id,

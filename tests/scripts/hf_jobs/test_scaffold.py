@@ -53,6 +53,7 @@ def _py(root: Path, code: str) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False)  # noqa: S603
 
 
+@pytest.mark.repo_guard
 def test_the_real_tree_carries_every_scaffold_marker_once():
     reg = (REPO / "scripts/hf_jobs/registry.py").read_text(encoding="utf-8")
     toys = (REPO / "scripts/_toy_corpora.py").read_text(encoding="utf-8")
@@ -60,6 +61,7 @@ def test_the_real_tree_carries_every_scaffold_marker_once():
     assert toys.count(S.MARKERS["toy_params"]) == 1 and toys.count(S.MARKERS["toy_builders"]) == 1
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("kind", ["trainer", "driver"])
 def test_scaffold_writes_a_born_ready_module_and_registers_it(tmp_path, kind):
     root = _copy(tmp_path)

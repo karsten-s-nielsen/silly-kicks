@@ -118,6 +118,7 @@ def _serve_fn_calls_guard(module: str, fn_name: str) -> bool:
     return _fn_calls_guard(ast.parse(inspect.getsource(importlib.import_module(module))), fn_name)
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("module,fn,model,const", FRAME_SCORING_ENTRIES, ids=[e[1] for e in FRAME_SCORING_ENTRIES])
 def test_velocity_feature_entry_references_guard(module, fn, model, const):
     """A frame-served entry with a velocity feature MUST call the guard; a velocity-free one is
@@ -221,6 +222,7 @@ def _registry_pairs() -> set[tuple[str, str]]:
     return {(module.rsplit(".", 1)[-1], fn) for module, fn, _model, _const in FRAME_SCORING_ENTRIES}
 
 
+@pytest.mark.repo_guard
 def test_population_is_exact():
     """The AST-derived frame-scoring set == the registry serve entries UNION the reasoned
     non-scoring bucket. A new frame-served model is caught here even if it invents a feature-decl
@@ -237,6 +239,7 @@ def test_population_is_exact():
     assert not stale, f"registry entries the AST walk no longer finds: {sorted(stale)}"
 
 
+@pytest.mark.repo_guard
 def test_guard_exempt_entries_still_exist():
     """Self-burning-down (ADR-056 idiom): an exemption that the AST walk no longer sees is stale --
     the function was renamed/removed, so its reason is dead and must be pruned, not left to rot."""

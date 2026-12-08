@@ -367,6 +367,7 @@ def _worker_manifest_aggregators() -> set[str]:
     return found
 
 
+@pytest.mark.repo_guard
 def test_every_worker_manifest_aggregator_records_its_partition_keys():
     """A producer whose worker manifests omit ``partition_keys`` is silently outside the overlap guard."""
     import pathlib
