@@ -133,6 +133,7 @@ def test_a_label_value_over_the_hf_limit_refuses_before_any_spend():
     assert api.calls == []
 
 
+@pytest.mark.repo_guard
 def test_no_other_flavor_is_reachable():
     """INV-4: the only flavor literal in the launcher package is the constant."""
     for path in pathlib.Path("scripts/hf_jobs").glob("*.py"):

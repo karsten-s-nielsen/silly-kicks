@@ -16,8 +16,11 @@ its idiom, not the whole defect class (the AGENTS.md completeness-by-enumeration
 """
 
 import ast
+import importlib
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
 pytestmark = pytest.mark.repo_guard
@@ -34,6 +37,10 @@ _KERNEL_DIRS = (
 # (module_path, reason). A coord read that legitimately need not upcast (e.g. it is immediately
 # astype'd, or the values are non-numeric). Empty today; grows only with a stated reason.
 _UPCAST_EXEMPT: dict[str, str] = {}
+
+# (reader, the test that holds its float64 return). A coord read through a listed reader is an upcast read: the
+# scan above sees only the `.to_numpy()` / `.values` idiom, so this list names the other accepted read, never a gap.
+_FLOAT64_READERS: dict[str, str] = {"silly_kicks._missing.float_values": "tests/test_missing.py"}
 
 
 def _kernel_files() -> list[Path]:
@@ -105,3 +112,12 @@ def test_upcast_exempt_paths_exist():
     # anti-rot: an exemption for a deleted/renamed file is a silent hole.
     for rel in _UPCAST_EXEMPT:
         assert Path(rel).is_file(), rel
+
+
+def test_each_float64_reader_returns_float64_for_float32_storage():
+    # anti-rot: a listed reader that moved, or that stopped upcasting the float32 storage, is a silent hole.
+    for path, test in _FLOAT64_READERS.items():
+        module, name = path.rsplit(".", 1)
+        got = getattr(importlib.import_module(module), name)(pd.Series([1.5, np.nan], dtype="float32"))
+        assert got.dtype == np.float64, path
+        assert Path(test).is_file(), test

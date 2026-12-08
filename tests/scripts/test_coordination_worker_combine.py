@@ -219,6 +219,7 @@ def test_the_run_params_token_does_not_depend_on_a_workers_provider_subset():
     assert one != run_params_token(argparse.Namespace(providers=("idsse", "sportec")))  # a non-corpus provider joins
 
 
+@pytest.mark.repo_guard
 def test_no_driver_tokens_only_its_own_providers():
     # the regression guard: a driver that digests `params_token(args.providers ...)` directly re-splits a run into
     # per-worker generations; every corpus driver goes through run_params_token
@@ -278,6 +279,7 @@ def test_shares_adding_a_key_beyond_the_corpus_are_refused(tmp_path):
         combine_workers(tmp_path, "unit", expected=_all_keys())
 
 
+@pytest.mark.repo_guard
 def test_every_corpus_pass_tokens_the_params_it_consumes():
     # review R2-3: the guard above forbids a bare params_token; this one requires PRESENCE -- every for_each token of
     # every TF-58 driver carries a "params" digest of the values it computes with, and the artifact consumers (D3,

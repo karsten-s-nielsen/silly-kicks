@@ -50,6 +50,7 @@ def test_build_eval_is_fail_loud_without_data(monkeypatch):
         build_eval("ghost_gk", None, certification="owner")
 
 
+@pytest.mark.repo_guard
 def test_cli_e2e_writes_pair_plus_stamp_and_floor_admits(tmp_path, monkeypatch):
     # End-to-end of the IN-JOB step: main() -> build_eval -> scorer -> merge pair + stamp into metrics.json
     # -> floor ADMITS (committed == fresh). build_eval is monkeypatched to inject a synthetic bundle so the

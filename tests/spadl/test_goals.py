@@ -7,6 +7,7 @@ result is ``owngoal`` (converters emit own goals as ``bad_touch``). The masks re
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
@@ -237,6 +238,7 @@ def _shootout_copies(root) -> list[tuple[str, int, str, str]]:
     return out
 
 
+@pytest.mark.repo_guard
 def test_the_shootout_rule_has_one_home():
     """A shoot-out row (period 5) is no part of the match in ONE place: `spadl._goals.in_match_mask` and its
     `SHOOTOUT_PERIOD` (ADR-138). A private copy can drift (``!= 5`` keeps a missing period in the match, the mask does
@@ -253,6 +255,7 @@ def test_the_shootout_rule_has_one_home():
     assert stale == [], f"stated exceptions no longer found (drop them): {stale}"
 
 
+@pytest.mark.repo_guard
 def test_the_shootout_gate_sees_a_copy(tmp_path):
     """Both directions of the gate: each form of a copy is found (lines 1-7), the shared names and other period
     tests are not (lines 8-11)."""
@@ -415,6 +418,7 @@ def _goal_copies(root, dirs=("silly_kicks", "scripts")) -> list[tuple[str, str, 
     return sorted(found)
 
 
+@pytest.mark.repo_guard
 def test_the_goal_rule_has_one_home():
     """A goal and an own goal are decided in ONE place, `spadl._goals` (cycle 6, H6). The population is derived from
     the library and the scripts; each stated exception must still be found."""
@@ -429,6 +433,7 @@ def test_the_goal_rule_has_one_home():
     assert stale == [], f"stated exceptions no longer found (drop them): {stale}"
 
 
+@pytest.mark.repo_guard
 def test_the_goal_gate_sees_a_copy(tmp_path):
     """Both directions: each form of a copy is found (a string, an imported name, a tuple binding, ``.startswith`` and
     an imported shot tuple); the home's names and the other result tests are not."""

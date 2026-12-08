@@ -86,6 +86,7 @@ def test_no_hpo_stack_at_package_import():
     assert out.strip() == "[]"
 
 
+@pytest.mark.repo_guard
 def test_the_new_module_has_no_module_level_heavy_import():
     tree = ast.parse(pathlib.Path(tat_lib.__file__).read_text(encoding="utf-8"))
     top = {a.name.split(".")[0] for n in tree.body if isinstance(n, ast.Import) for a in n.names}
@@ -95,6 +96,7 @@ def test_the_new_module_has_no_module_level_heavy_import():
     assert not {m for m in models if m.startswith("silly_kicks.tracking._x")}, "the neutral module imports a model"
 
 
+@pytest.mark.repo_guard
 def test_the_neutral_module_imports_no_model_module_anywhere():
     # B3 (C's ruling 4): the home of the twins imports no model module, function-local imports included.
     paths = []

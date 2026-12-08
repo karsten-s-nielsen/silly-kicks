@@ -550,6 +550,7 @@ def test_xcross_from_variant_default_in_bounds():
     assert np.all((p >= 0) & (p <= 1))
 
 
+@pytest.mark.repo_guard
 @pytest.mark.skipif(_NO_XCROSS_WEIGHTS, reason="bundled xcross default weights land in Task 13")
 def test_xcross_bundled_metadata_matches_training_intent():
     import json

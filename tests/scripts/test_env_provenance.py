@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import pathlib
 
+import pytest
+
 import scripts._provenance as prov_mod
 
 _KEYS = {"image", "python", "uv_lock_sha256", "packages", "platform", "machine", "commit", "tree_state", "run_key"}
@@ -21,6 +23,7 @@ def test_env_provenance_has_exactly_the_declared_keys(monkeypatch):
     assert set(out["packages"]) == set(prov_mod._ENV_PACKAGES)
 
 
+@pytest.mark.repo_guard
 def test_env_provenance_hashes_the_committed_lock():
     root = pathlib.Path(prov_mod.__file__).resolve().parents[1]
     want = hashlib.sha256((root / "uv.lock").read_bytes()).hexdigest()

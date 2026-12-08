@@ -11,8 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
+import pandas as pd
 
-from silly_kicks.id_compat import ids_match
+from silly_kicks.id_compat import canonical_id, canonical_id_series
 
 
 @dataclass(frozen=True)
@@ -161,17 +162,17 @@ class PitchControlSurface:
         if self.per_player_influence is None or self.player_ids is None:
             raise ValueError("player_share() requires decompose=True when computing the pitch control surface.")
         # ADR-019: caller-supplied id scalar vs the player_ids array is a cross-source compare
-        # (Int64 frame ids vs a str/int query silently match nothing under a raw ==), so route
-        # it through ids_match. Byte-identical on matched dtypes.
-        idx = np.where(ids_match(self.player_ids, player_id).to_numpy())[0]
-        if len(idx) == 0:
+        # (Int64 frame ids vs a str/int query silently match nothing under a raw ==), so it goes
+        # through the canonical id key of ids_match (`_player_index`). Byte-identical on matched dtypes.
+        i = self._player_index(player_id)
+        if i is None:
             raise ValueError(f"player_id={player_id!r} not found in player_ids {self.player_ids.tolist()}")
-        player_total = float(self.per_player_influence[idx[0]].sum())
+        player_total = float(self.per_player_influence[i].sum())
         # Denominator: sum over teammates only (same team_id). team_id is drawn from
         # player_team_ids itself -- a same-source compare, so a raw == is correct here (ADR-019
         # governs cross-source id comparisons; this one cannot mismatch by construction).
         if self.player_team_ids is not None:
-            team_id = self.player_team_ids[idx[0]]
+            team_id = self.player_team_ids[i]
             team_mask = self.player_team_ids == team_id
             team_total = float(self.per_player_influence[team_mask].sum())
         else:
@@ -195,10 +196,25 @@ class PitchControlSurface:
             raise ValueError("player_surface() requires decompose=True when computing the pitch control surface.")
         # ADR-019: cross-source id compare -- see player_share() above. Byte-identical on
         # matched dtypes; resolves a value-equal id of a different dtype instead of raising.
-        idx = np.where(ids_match(self.player_ids, player_id).to_numpy())[0]
-        if len(idx) == 0:
+        i = self._player_index(player_id)
+        if i is None:
             raise ValueError(f"player_id={player_id!r} not found in player_ids {self.player_ids.tolist()}")
-        return np.array(self.per_player_influence[idx[0]])
+        return np.array(self.per_player_influence[i])
+
+    def _player_index(self, player_id: int | str) -> int | None:
+        """The first position of ``player_id`` in ``player_ids`` under the ADR-019 identity (``ids_match``: the
+        canonical id key, a missing id matches nothing), from a map built ONCE per surface: a family that looks up
+        many players on one shared surface no longer runs ``ids_match`` per call (the L1a player lookup). Cached on the
+        instance like ``_interp_cache`` (not a field: ``eq`` / ``hash`` / ``repr`` are unaffected)."""
+        index = self.__dict__.get("_player_index_cache")
+        if index is None:
+            index = {}
+            for i, key in enumerate(canonical_id_series(pd.Series(self.player_ids)).tolist()):
+                if key is not pd.NA:
+                    index.setdefault(key, i)
+            object.__setattr__(self, "_player_index_cache", index)
+        key = canonical_id(player_id)
+        return None if key is pd.NA else index.get(key)
 
     def to_xarray(self) -> object:
         """Convert to labelled xarray DataArray (requires xarray installed).

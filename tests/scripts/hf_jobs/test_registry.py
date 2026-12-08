@@ -1,5 +1,7 @@
 import pathlib
 
+import pytest
+
 from scripts.hf_jobs import registry as reg
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
@@ -10,6 +12,7 @@ def _population() -> set[str]:
     return {p.stem[len("train_") :] for p in (REPO / "scripts").glob("train_*.py")}
 
 
+@pytest.mark.repo_guard
 def test_registry_covers_population_exactly():
     covered = set(reg.trainer_specs()) | set(reg.trainer_specs(blocked=True))
     assert covered == _population(), covered.symmetric_difference(_population())

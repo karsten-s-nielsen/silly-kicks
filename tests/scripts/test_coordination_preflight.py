@@ -98,6 +98,7 @@ def _calls(fn: ast.FunctionDef, name: str) -> list[int]:
     )
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("driver", _DRIVERS)
 def test_every_corpus_pass_runs_the_preflight_before_its_for_each(driver):
     # Registry gate (ADR-056 style, the population DERIVED): every function that opens the corpus (corpus_source) and

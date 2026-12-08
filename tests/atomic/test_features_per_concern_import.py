@@ -11,9 +11,12 @@ from __future__ import annotations
 
 import inspect
 
+import pytest
+
 import silly_kicks.atomic.vaep.features as atomic_features
 
 
+@pytest.mark.repo_guard
 def test_atomic_imports_framework_and_per_concern() -> None:
     """Atomic VAEP features imports framework from feature_framework + per-concern features."""
     source = inspect.getsource(atomic_features)

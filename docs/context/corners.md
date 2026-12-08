@@ -20,7 +20,14 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    (initial zone × target zone) via Gaussian responsibilities → the per-corner run vector (the NMF term
    matrix). Occupancy rule: only players whose target lands in the goal-centre-radius region
    (`goal_radius_m = 25.0`: box + top-of-box + second-ball edge) contribute (spec §16; a stationary
-   second-ball holder counts, no displacement threshold).
+   second-ball holder counts, no displacement threshold). The snapshots come from the public `FrameSnapshots`: one
+   (period, team) index per match, built once per call and only when a corner needs it (ADR-068; short or unclear
+   corners alone read no frames), and `nearest(period, t, team_id)` per lookup; its answers for a
+   missing period or time are ADR-141's; it reads the period and time of every player row once, so a text with no
+   number in any of them is refused (`ValueError`). The corner scripts build one index per match the same way. The
+   index keeps no copy of the frame table (a few numbers per frame row): the encoding's peak memory above its inputs
+   is about 0.7 of the frames table on a 15-column table of 2.76 million rows (about 0.5 on 4.153.0), by the
+   supervisor's probe and the guard `test_frame_snapshots_copies_no_frame_table`.
 5. `compute_corner_routine_features(encoding, model=CornerRoutineModel)` — NMF routine-feature
    coefficients; `cluster_corner_routines` groups corners (agglomerative, raw assignments only).
 6. `compute_corner_chance_quality(windowed, actions, xg_column=)` — descriptive per-corner `n_shots` /

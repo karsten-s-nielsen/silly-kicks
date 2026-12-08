@@ -35,6 +35,7 @@ def test_backpressure_blocks_when_headroom_gone():
     assert pl.should_launch(mem_available_bytes=13 * GiB, peak_rss_bytes=11 * GiB, margin_bytes=1 * GiB) is True
 
 
+@pytest.mark.repo_guard
 def test_relaunches_a_worker_that_exits_nonzero_until_shards_complete(tmp_path):
     # fake driver: writes a .done marker per item; first run of subset containing "b" exits 137.
     driver = tmp_path / "fake_driver.py"
@@ -68,6 +69,7 @@ def test_relaunches_a_worker_that_exits_nonzero_until_shards_complete(tmp_path):
     assert res.completed == 3
 
 
+@pytest.mark.repo_guard
 def test_run_parallel_uses_explicit_budget_without_reading_host_ram(tmp_path, monkeypatch):
     # A host with neither /proc/meminfo nor psutil: available_ram_bytes() raises. The explicit
     # mem_available_bytes budget must let the launcher run without ever calling it (DPL-IMPL-01).
@@ -101,6 +103,7 @@ def test_run_parallel_uses_explicit_budget_without_reading_host_ram(tmp_path, mo
     assert res.completed == 2
 
 
+@pytest.mark.repo_guard
 def test_workers_run_concurrently(tmp_path, monkeypatch):
     root = tmp_path / "s"
     root.mkdir()
@@ -141,6 +144,7 @@ def test_workers_run_concurrently(tmp_path, monkeypatch):
     assert peak[0] >= 2  # >=2 workers alive at once -> real parallelism
 
 
+@pytest.mark.repo_guard
 def test_backpressure_serializes_when_ram_is_tight(tmp_path, monkeypatch):
     root = tmp_path / "s"
     root.mkdir()
@@ -212,6 +216,7 @@ def test_parser_accepts_the_documented_flags():
     assert args.mode == "das" and args.peak_rss_gib == 10.0
 
 
+@pytest.mark.repo_guard
 def test_worker_token_is_substituted(tmp_path):
     driver = tmp_path / "d.py"
     driver.write_text(
@@ -257,6 +262,7 @@ def test_das_mode_requires_the_generation(tmp_path):
         pl._done_marker_for("das", tmp_path)
 
 
+@pytest.mark.repo_guard
 def test_das_subset_file_is_written_in_list_matches_shape(tmp_path):
     driver = tmp_path / "d.py"
     driver.write_text(

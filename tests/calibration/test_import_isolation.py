@@ -2,6 +2,8 @@ import importlib
 import subprocess
 import sys
 
+import pytest
+
 
 def test_top_level_import_does_not_pull_calibration_or_heavy_deps():
     # Fresh subprocess: `import silly_kicks` must NOT import the optional subpackage or its heavy
@@ -16,6 +18,7 @@ def test_top_level_import_does_not_pull_calibration_or_heavy_deps():
     assert proc.returncode == 0, f"top-level import leaked: {proc.stdout.strip()}"
 
 
+@pytest.mark.repo_guard
 def test_top_level_init_has_no_calibration_import():
     src = importlib.import_module("silly_kicks").__file__
     with open(src, encoding="utf-8") as fh:  # type: ignore[arg-type]

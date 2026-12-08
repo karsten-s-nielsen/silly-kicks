@@ -398,6 +398,7 @@ def test_producer_recomputes_and_never_consults_verdicts_json(tmp_path, monkeypa
 # --- Step 6: provenance / driver hygiene ---------------------------------------------------
 
 
+@pytest.mark.repo_guard
 def test_driver_source_is_ascii():
     """--help executes main() on parserless scripts elsewhere, and a non-ASCII byte in a driver
     breaks --help on a non-UTF-8 Windows console (the driver ASCII gate)."""

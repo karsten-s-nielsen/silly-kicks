@@ -25,6 +25,7 @@ FROZEN_GROUP_ROWS_CALLERS = frozenset(
         "silly_kicks.causal._confounders._pressure_at_entry",
         "silly_kicks.causal.opportunities.build_opportunities",
         "silly_kicks.coordination._signals._build_coordination_signals",
+        "silly_kicks.corners._encode.__init__",
         "silly_kicks.gkdv._probe.paired_vector_controls",
         "silly_kicks.match_outcome._compute.compute_match_outcome",
         "silly_kicks.restdefense._compute._score_samples",

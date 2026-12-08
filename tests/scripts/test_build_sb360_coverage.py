@@ -146,6 +146,7 @@ def test_default_shard_root_is_covered_by_the_anchored_gitignore_glob():
     )
 
 
+@pytest.mark.repo_guard
 def test_driver_offers_allow_dirty_and_calls_require_clean_tree_from_main():
     """ADR-037. Enforcement belongs in main(), not in the work function."""
     src = inspect.getsource(mod)
@@ -156,6 +157,7 @@ def test_driver_offers_allow_dirty_and_calls_require_clean_tree_from_main():
     assert "--allow-dirty" in src
 
 
+@pytest.mark.repo_guard
 def test_driver_never_shells_out_to_rev_parse():
     """Matched on CALLS, so prose describing the defect is not mistaken for committing it."""
     tree = ast.parse(inspect.getsource(mod))
@@ -165,6 +167,7 @@ def test_driver_never_shells_out_to_rev_parse():
             assert "rev-parse" not in flat, "driver shells out to git rev-parse"
 
 
+@pytest.mark.repo_guard
 def test_statsbombpy_is_imported_lazily():
     """`--help` and these unit tests must not need the optional dependency."""
     tree = ast.parse(inspect.getsource(mod))
@@ -275,6 +278,7 @@ def test_shard_schema_and_generation_token_move_together():
     )
 
 
+@pytest.mark.repo_guard
 def test_the_token_is_what_actually_reaches_for_each():
     """Pinning a constant proves nothing if `token_inputs` hard-codes a different literal."""
     src = inspect.getsource(mod.main)
@@ -294,6 +298,7 @@ def test_the_token_is_what_actually_reaches_for_each():
         )
 
 
+@pytest.mark.repo_guard
 def test_emitted_columns_are_what_measure_match_actually_builds():
     """Non-vacuity: the declaration must track the real dict, not a stale copy of it."""
     tree = ast.parse(inspect.getsource(mod.measure_match).lstrip())

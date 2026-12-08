@@ -434,6 +434,7 @@ def test_gate_c_catches_an_aggregator_that_ignores_the_map():
     assert delta == 0.0, "the plant moved -- this witness is not discriminating"
 
 
+@pytest.mark.repo_guard
 def test_no_module_infers_direction_from_team_identity():
     """D12: NO module in the direction family computes ``same_id(..., home_team_id)``.
 

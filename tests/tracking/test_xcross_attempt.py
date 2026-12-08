@@ -139,6 +139,7 @@ def test_gk_post_distances_goal_relative():
     assert feats["gk_dist_near_post"].iloc[0] < 10.0  # would be ~104 under the inverted convention
 
 
+@pytest.mark.repo_guard
 def test_faithful_module_never_imports_pitch_control():
     """L-4 (PA-M2): the _xcross_attempt module must NEVER import the pitch_control package -- the
     faithful #3 proxy is pure numpy, locking the TF-19 counterfactual guarantee (a cached canonical

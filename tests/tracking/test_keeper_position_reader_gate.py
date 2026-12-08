@@ -21,6 +21,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
 import silly_kicks
 
 _PKG_ROOT = Path(silly_kicks.__file__).parent
@@ -148,6 +150,7 @@ def _is_gated(text: str) -> bool:
     return any(sym in text for sym in _GATE_SYMBOLS)
 
 
+@pytest.mark.repo_guard
 def test_every_keeper_position_reader_is_gated_or_allowlisted():
     """The gate: each derived keeper-token module is detection-gated OR reasoned-allowlisted."""
     population = _keeper_token_modules()
@@ -158,6 +161,7 @@ def test_every_keeper_position_reader_is_gated_or_allowlisted():
     )
 
 
+@pytest.mark.repo_guard
 def test_allowlist_has_no_stale_entries():
     """Both-directions (ADR-056): every _OUT_OF_SCOPE entry is still in the derived population, and
     is still ungated (a gated module must not sit in the exemption list)."""
@@ -180,6 +184,7 @@ def test_the_gate_catches_an_ungated_reader_plant():
     assert any(tok in plant for tok in _KEEPER_TOKENS)
 
 
+@pytest.mark.repo_guard
 def test_the_named_gated_sites_are_actually_gated():
     """Guards the derivation itself: the wired choke-point modules MUST classify as gated (if one
     silently lost its gate symbol, the offender test would still pass by allowlisting -- this

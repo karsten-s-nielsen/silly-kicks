@@ -288,6 +288,7 @@ def test_adopt_refuses_a_staging_dir_inside_the_repo(tmp_path):
         A.adopt(_Campaign(), C, staging=root / "staging", git=_clean, root=root, gate=False)  # type: ignore[arg-type]
 
 
+@pytest.mark.repo_guard
 def test_adopt_writes_only_allowlisted_paths_and_is_idempotent(tmp_path):
     root, staging = _toy_repo(tmp_path)
     out = A.adopt(_Campaign(), C, staging=staging, git=_clean, root=root, gate=False, now="2026-10-18T00:00:00+00:00")  # type: ignore[arg-type]
@@ -375,6 +376,7 @@ def _failing_bundle(exc: BaseException):
     return bundle
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("exc", [RuntimeError("boom"), KeyboardInterrupt()], ids=["error", "keyboard interrupt"])
 def test_a_failure_in_the_write_phase_restores_the_tree(tmp_path, monkeypatch, exc):
     root, staging = _toy_repo(tmp_path)
@@ -482,6 +484,7 @@ def _bootstrap_world(tmp_path: Path, monkeypatch, *, hub_commit: str = "a" * 40)
     return root, _FakeHub(tmp_path, files)
 
 
+@pytest.mark.repo_guard
 def test_bootstrap_observed_records_every_shipped_artifact(tmp_path, monkeypatch):
     root, hub = _bootstrap_world(tmp_path, monkeypatch)
     out = A.bootstrap_observed(api=hub, now="2026-10-19T00:00:00+00:00")
@@ -541,6 +544,7 @@ def test_cv_reference_bare_path_and_key(tmp_path, monkeypatch):
     assert A._committed_metrics(dataclasses.replace(base, cv_reference="ref.json"), {}) == {"ece": 0.25}
 
 
+@pytest.mark.repo_guard
 def test_a_bundle_metrics_is_its_committed_cv_record():
     """HFU spec 18.7: the three artifacts that once named a ``cv_reference`` ship their own ``metrics.json``, which is
     their committed CV record; the shipped prose still matches it."""
@@ -562,6 +566,7 @@ def test_a_bundle_metrics_is_its_committed_cv_record():
     assert A._committed_metrics(MAN.artifacts["match_outcome"], {})["rho"] == model["rho"]
 
 
+@pytest.mark.repo_guard
 def test_bootstrap_observed_unchanged(tmp_path, monkeypatch):
     """bootstrap_observed never reads a ``cv_reference``: a wheel without metrics.json records ``{}``."""
     root, hub = _bootstrap_world(tmp_path, monkeypatch)
@@ -903,6 +908,7 @@ def test_retrieve_keeps_instance_order_when_instances_end_in_reverse(tmp_path, m
     assert list(out) == chain and out[chain[0]] == staging / chain[0]
 
 
+@pytest.mark.repo_guard
 def test_verify_keeps_instance_order_when_instances_end_in_reverse(tmp_path, monkeypatch):
     from scripts.hf_jobs import campaign as Camp
 
@@ -935,6 +941,7 @@ def test_each_open_data_head_to_head_gets_its_own_cache_folder(tmp_path):
     assert dirs[0] != dirs[1]
 
 
+@pytest.mark.repo_guard
 def test_adopt_finalizes_the_probe_ids_for_the_wheel_and_the_hub_entry(tmp_path):
     """HFU spec 18.6: ONE finalized copy (<staging>/_final/<instance>) feeds the wheel bundle and the Hub observed
     entry, so both carry canonical probe ids and the observed metrics.json hash is the finalized file's."""

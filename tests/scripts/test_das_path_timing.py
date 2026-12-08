@@ -33,6 +33,7 @@ def test_time_add_das_and_xfns_uses_precomputed_links_and_warms_up(monkeypatch):
     assert set(out) == {"add_das_s", "das_xfns_s"} and min(out.values()) >= 0.0
 
 
+@pytest.mark.repo_guard
 def test_main_writes_timing_json_with_version_and_engine_marker(tmp_path, monkeypatch):
     monkeypatch.setattr(
         pt, "time_add_das_and_xfns", lambda f, a, *, repeat, warmup, state: {"add_das_s": 1.0, "das_xfns_s": 2.0}
@@ -63,6 +64,7 @@ def test_add_das_time_is_kept_before_the_xfns_phase_starts(monkeypatch):
     assert set(state) >= {"add_das_s", "das_xfns_s"}
 
 
+@pytest.mark.repo_guard
 def test_the_ceiling_trips_writes_what_completed_and_exits_clean(tmp_path):
     exits: list = []
     state = {"phase": "das_xfns", "add_das_s": 9.5, "silly_kicks": "4.127.0", "native": False}

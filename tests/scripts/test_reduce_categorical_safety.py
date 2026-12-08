@@ -16,6 +16,7 @@ import pathlib
 import sys
 
 import pandas as pd
+import pytest
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[2] / "scripts"
 if str(_SCRIPTS) not in sys.path:
@@ -54,6 +55,7 @@ def _observed_is_true(node: ast.Call) -> bool:
     return False
 
 
+@pytest.mark.repo_guard
 def test_every_coordination_groupby_pivot_sets_observed_true():
     mods = _coordination_scripts()
     assert len(mods) >= 5, f"derived coordination-script set looks wrong: {[p.name for p in mods]}"

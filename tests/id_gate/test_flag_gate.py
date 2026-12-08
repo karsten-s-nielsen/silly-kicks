@@ -21,7 +21,7 @@ FLAGS = ("is_ball", "is_goalkeeper")
 CLASSES = ("object-none", "object-nan", "boolean-na", "float-nan", "object-text", "object-mixed")
 #: The picked entries on the committed tree (the rule: a top-level DataFrame argument with a flag column). A change of
 #: the gate's population changes this number; update it with the diff that changes the population (ADR-056).
-PICKED_COUNT = 166
+PICKED_COUNT = 167
 #: The picked entries that read no flag: each runs with the flag columns dropped and gives its output. Every other
 #: picked entry reads a flag, so it must refuse text that is no true word and no false word, by name (owner ruling
 #: 2026-12-04). A change that makes one of these read a flag fails

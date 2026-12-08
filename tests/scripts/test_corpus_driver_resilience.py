@@ -304,6 +304,7 @@ def test_detection_catches_a_planted_ITEMSTAGE_driver():
     assert _is_corpus_driver(tree) and _adopts(tree) and _uses_for_each(tree)
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("factory", ["staged_flat_refs", "staged_pergame_refs"])
 def test_detection_catches_a_planted_STAGED_DATASET_driver(factory):
     """ADR-128 (decision P17): a migrated trainer reads a STAGED dataset through `_driver_sources`, with no

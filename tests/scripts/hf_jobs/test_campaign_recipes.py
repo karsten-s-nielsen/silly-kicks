@@ -60,6 +60,7 @@ def test_all_competitions_is_exclusive(other):
         od.competitions({"all_competitions": True, "competition_id": None, "season_id": None, **other})
 
 
+@pytest.mark.repo_guard
 def test_pool_refs_keep_pool_provider(monkeypatch):
     import scripts._driver_sources as src
     import scripts.train_receiver_model as R

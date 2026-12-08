@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import pathlib
 
+import pytest
+
 from scripts import _driver_sources as S
 from scripts._toy_corpora import build_flat_corpus, build_pergame_corpus
 
@@ -27,6 +29,7 @@ def test_pergame_refs_skip_dot_directories(tmp_path):
     assert len(refs) == 2 and all(not r.stem.startswith(".") for r in refs)
 
 
+@pytest.mark.repo_guard
 def test_driver_sources_carries_no_visibility_concept():
     src = pathlib.Path(S.__file__).read_text(encoding="utf-8")
     tree = ast.parse(src)

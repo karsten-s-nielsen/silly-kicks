@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import inspect
 
+import pytest
+
 
 def test_action_ltr_goal_map_is_public_and_action_ltr():
     from silly_kicks.tracking import action_ltr_goal_map
@@ -14,6 +16,7 @@ def test_action_ltr_goal_map_is_public_and_action_ltr():
     assert gm.attacked_goal(7, 1, 2, allow_guess=True) == 0.0  # opponent attacks acting team's end
 
 
+@pytest.mark.repo_guard
 def test_territorial_defense_uses_the_promoted_public_seam():
     import silly_kicks.territorial_defense._engine as eng
     from silly_kicks.tracking import action_ltr_goal_map as public

@@ -31,7 +31,7 @@ from ._config import (
     RunEncodingParams,
 )
 from ._effectiveness import aggregate_chance_quality_by_feature, compute_corner_chance_quality
-from ._encode import compute_corner_run_encoding
+from ._encode import FrameSnapshots, compute_corner_run_encoding
 from ._identify import identify_corners
 from ._reflect import reflect_corners_to_canonical_side
 from ._report import CornersReport
@@ -53,6 +53,7 @@ __all__ = [
     "CornerRoutineModel",
     "CornerWindowParams",
     "CornersReport",
+    "FrameSnapshots",
     "RoutineParams",
     "RunEncodingParams",
     "RunZoneModel",

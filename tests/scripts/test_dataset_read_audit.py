@@ -165,6 +165,7 @@ def _run_dataset_stages(pipeline, ctx, audit: _Audit) -> dict[str | None, list[s
     return declared
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _compliant())
 def test_every_dataset_read_is_gated_and_declared(name, tmp_path, monkeypatch):
     from scripts import _driver_sources
@@ -229,6 +230,7 @@ def _fixture_ctx(tmp_path, data, stages):
     )
 
 
+@pytest.mark.repo_guard
 def test_the_audit_flags_a_direct_read(tmp_path, monkeypatch):
     import pandas as pd
 
@@ -254,6 +256,7 @@ def test_the_audit_flags_a_direct_read(tmp_path, monkeypatch):
     assert any("DIRECT pandas.read_parquet of toyflat/shards/" in f for f in found), found
 
 
+@pytest.mark.repo_guard
 def test_the_audit_flags_an_undeclared_read(tmp_path, monkeypatch):
     from scripts._driver_sources import dataset_dir, read_dataset_json
     from scripts._stages import Stage
@@ -274,6 +277,7 @@ def test_the_audit_flags_an_undeclared_read(tmp_path, monkeypatch):
     assert _findings(audit, declared) == ["meta: UNDECLARED read of toyflat/home_teams.json"]
 
 
+@pytest.mark.repo_guard
 def test_ghost_gk_validate_declares_every_detection_aware_shard_it_reads(monkeypatch):
     """`validate_corpus_visibility` reads the footer of EVERY detection-aware shard, not one: a download
     job must fetch them all (the toy corpus may hold one provider, so this pins the rule directly)."""

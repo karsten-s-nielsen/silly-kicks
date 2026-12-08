@@ -580,6 +580,7 @@ class TestFramesKwargWithTracking:
 
 
 class TestFramesKwargNoModuleImportCycle:
+    @pytest.mark.repo_guard
     def test_no_top_level_tracking_import_in_spadl_utils(self):
         """Lazy-import contract per ADR-005 § 5: silly_kicks.spadl.utils must NOT import
         silly_kicks.tracking.* at module top-level. Static AST inspection — runtime

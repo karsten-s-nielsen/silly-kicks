@@ -58,6 +58,7 @@ def test_tier_b_defaults_come_from_generated_base():
     assert dict(p.min_shift_s) == gen.BASE_COORDINATION_PARAMS["min_shift_s"]
 
 
+@pytest.mark.repo_guard
 def test_no_tier_b_numeric_literal_in_config_source():
     src = (pathlib.Path(__file__).resolve().parents[2] / "silly_kicks/coordination/_config.py").read_text("utf-8")
     tree = ast.parse(src)

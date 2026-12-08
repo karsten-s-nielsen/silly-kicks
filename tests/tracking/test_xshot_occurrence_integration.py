@@ -77,6 +77,7 @@ def test_objective_optuna_smoke_3_trials():
     assert "logloss" in result.best.metrics
 
 
+@pytest.mark.repo_guard
 def test_objective_search_excludes_scale_pos_weight_and_uses_stratified_cv():
     """M2: no scale_pos_weight (xS is a calibrated P(shot)); M1: label-stratified CV."""
     import inspect
@@ -242,6 +243,7 @@ def test_from_variant_default_loads_and_predicts_in_bounds():
     assert np.all((p >= 0) & (p <= 1))
 
 
+@pytest.mark.repo_guard
 def test_bundled_metadata_matches_training_intent():
     """L6: intent-named. carrier params == shared constant; coordinate/platform/provenance present."""
     import json
@@ -457,6 +459,7 @@ def _bundled_params():
     return json.loads(Path("silly_kicks/tracking/_xshot_weights/default/metadata.json").read_text())["params"]
 
 
+@pytest.mark.repo_guard
 @pytest.mark.e2e
 def test_xshot_gradientsports_e2e():
     """On real multi-provider data, the bundled-hyperparameter model passes all nine forecast-skill gates: the seven
@@ -482,6 +485,7 @@ def test_xshot_gradientsports_e2e():
     assert all(g.values()), (g, m["skill"])
 
 
+@pytest.mark.repo_guard
 @pytest.mark.e2e
 def test_xshot_cross_provider():
     """Trained on >=2 providers; no single provider's held-out PR-AUC falls below its base rate."""

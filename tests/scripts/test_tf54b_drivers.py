@@ -60,16 +60,19 @@ def _shells_out_to_rev_parse(src: str) -> bool:
 # ----------------------------------------------------------------------------- provenance wiring
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _DRIVERS)
 def test_driver_imports_the_shared_provenance_helper(name):
     assert "_provenance" in _source(name), f"{name}.py must import scripts._provenance (rev-parse is not provenance)"
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _DRIVERS)
 def test_driver_offers_an_allow_dirty_escape_hatch(name):
     assert "--allow-dirty" in _source(name), f"{name}.py has no --allow-dirty flag"
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _DRIVERS)
 def test_driver_never_shells_out_to_rev_parse_directly(name):
     assert not _shells_out_to_rev_parse(_source(name)), (
@@ -77,6 +80,7 @@ def test_driver_never_shells_out_to_rev_parse_directly(name):
     )
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _DRIVERS)
 def test_the_entry_point_enforces_the_clean_tree(name):
     """require_clean_tree must be called from the CLI entry point."""
@@ -87,6 +91,7 @@ def test_the_entry_point_enforces_the_clean_tree(name):
     )
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", _DRIVERS)
 def test_the_guard_precedes_the_corpus_walk_within_main(name):
     main_fn = _function(_source(name), _ENTRY[name])
@@ -195,6 +200,7 @@ def test_the_four_numeric_floors_are_module_level_float_constants():
         assert isinstance(getattr(v, name), float), f"{name} must be a module-level float constant"
 
 
+@pytest.mark.repo_guard
 def test_decide_promotion_reads_the_constants_never_inline_literals():
     """AST: decide_promotion references the locked module constants and carries NO bare float literal
     for any threshold (the TF-19 / ADR-056 pre-registration idiom: the gate cannot be moved by editing
@@ -212,6 +218,7 @@ def test_decide_promotion_reads_the_constants_never_inline_literals():
     } <= names, "decide_promotion must reference every locked threshold constant by name"
 
 
+@pytest.mark.repo_guard
 def test_decide_promotion_gate_reads_ONLY_the_locked_constants_no_other_module_global():
     """REVIVAL extension: the gate's every threshold traces to a LOCKED pre-registered constant, and it
     references NO other module-level global (a runtime-derived value must never leak into the gate --

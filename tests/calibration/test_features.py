@@ -194,6 +194,7 @@ def test_compute_das_emits_the_public_provenance_instead_of_a_private_flag(synth
     assert set(out["das_source"]) <= set(DAS_SOURCE_VALUES)
 
 
+@pytest.mark.repo_guard
 def test_das_ok_workaround_is_deleted():
     """The private flag must not come back: no `das_ok` IDENTIFIER in the calibration package.
 

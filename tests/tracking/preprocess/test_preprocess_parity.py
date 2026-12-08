@@ -3,8 +3,9 @@
 The bit identity to the pre-change code was proven against a frozen oracle (``preprocess_v4139``) and on the whole
 gradientsports 10517 in the C1 record (``docs/research/tracking-compute-perf/``); the oracle ended with ruling C5
 (spec section 7). The other tests in this folder pin the behaviour of each method; none pins the output bits. The
-covariance reuse guard is the structural proof of W7.1: the Kalman covariance recursion depends only on (dt, the
-detection mask, the Kalman parameters), so it runs once per distinct key.
+covariance cache of W7.1 and its reuse guard left with H10 (owner ruling 69; decision 4 of the data-repairs L1a spec):
+the batched Kalman pass (``kalman_ca_many``) is the one implementation, and the batched-pass guard below is its
+structural proof (``tests/tracking/preprocess/test_kalman_batch.py`` holds its bits against the one-series pass).
 """
 
 from __future__ import annotations
@@ -45,16 +46,19 @@ def _shared_mask_frames(n_players: int = 12, n_frames: int = 200) -> pd.DataFram
     return pd.concat(rows, ignore_index=True)
 
 
-def test_kalman_cov_reuse_guard(monkeypatch):
+def test_kalman_batched_pass_guard(monkeypatch):
+    """Fails when a call site goes back to one Kalman call per group (4.153.0: ``kalman_ca`` per series with a
+    covariance cache). For N groups each call site makes ceil(N / 8) calls of ``kalman_ca_many``: the block form
+    (``_KALMAN_GROUPS_PER_PASS = 8``), two series (x and y) per group."""
     from silly_kicks.tracking.preprocess import _kalman, _velocity
 
-    frames = _shared_mask_frames()
+    frames = _shared_mask_frames()  # 12 players: 12 groups
+    smooth = call_counter(monkeypatch, _kalman, "kalman_ca_many")  # smooth_frames imports it from _kalman per call
     smoothed = smooth_frames(frames, method="kalman")
-    calls = call_counter(monkeypatch, _kalman, "_kalman_covariance")
-    filters = call_counter(monkeypatch, _velocity, "kalman_ca")  # as _velocity resolves it
+    derive = call_counter(monkeypatch, _velocity, "kalman_ca_many")  # as _velocity resolves it
     derive_velocities(smoothed)
-    assert filters["n"] >= 2 * 12  # x and y of every player
-    assert calls["n"] == 1  # one (dt, mask) key: one recursion
+    assert smooth["n"] == 2  # ceil(12 / 8)
+    assert derive["n"] == 2
 
 
 def test_two_games_per_game_results():

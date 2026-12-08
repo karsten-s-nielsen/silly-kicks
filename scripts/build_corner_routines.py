@@ -25,8 +25,8 @@ _EMITTED_SHARD_COLUMNS = ("game_id", "corner_id", "player_id", "init_x", "init_y
 
 def _snapshot_rows(item) -> pd.DataFrame:
     """Per-(corner, attacking player) reflected initial + target positions for one match."""
-    from silly_kicks.corners import add_corner_windows, identify_corners
-    from silly_kicks.corners._encode import _nearest_frame_xy, _reflect_y
+    from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
+    from silly_kicks.corners._encode import _reflect_y
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     actions, frames = item.actions, item.frames
@@ -40,13 +40,14 @@ def _snapshot_rows(item) -> pd.DataFrame:
     windowed = add_corner_windows(corners, frames, contacts)
 
     rows: list[dict] = []
+    snapshots = FrameSnapshots(frames)  # one index per match (ADR-068)
     # SB360 (statsbomb) is freeze-frame only: its initial snapshot is the KICK freeze frame (t_kick),
     # not the -2s continuous snapshot (spec section 7; the -2s-vs-kick divergence is measured in section 12.7).
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
         init_t = float(c["t_kick"]) if item.provider == "statsbomb" else float(c["t_init"])
-        init = _nearest_frame_xy(frames, period, init_t, team)
-        target = _nearest_frame_xy(frames, period, float(c["t_target"]), team)
+        init = snapshots.nearest(period, init_t, team)
+        target = snapshots.nearest(period, float(c["t_target"]), team)
         if init is None or target is None:
             continue
         init, target = _reflect_y(init, side), _reflect_y(target, side)

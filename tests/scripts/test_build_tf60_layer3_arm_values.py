@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import inspect
 
+import pytest
+
 import scripts.build_tf60_layer3_arm_values as mod  # bare import: tests/scripts/ has NO __init__.py
 from tests.restdefense._fixtures import make_fitted_xt, make_rest_defense_fixture
 from tests.tracking.test_ghost_gk import _fitted_model
@@ -98,6 +100,7 @@ def test_shard_schema_and_generation_token_move_together():
     assert mod._SHARD_SCHEMA_VERSION == token
 
 
+@pytest.mark.repo_guard
 def test_the_token_is_what_actually_reaches_for_each():
     """Pinning a constant proves nothing if token_inputs hard-codes a different literal."""
     tree = ast.parse(inspect.getsource(mod.main).lstrip())
@@ -118,6 +121,7 @@ def test_the_token_is_what_actually_reaches_for_each():
 # --- provenance / ASCII wiring (mirrors build_gkdv / build_sb360 gates) ---------------------------
 
 
+@pytest.mark.repo_guard
 def test_driver_offers_allow_dirty_and_calls_require_clean_tree_from_main():
     tree = ast.parse(inspect.getsource(mod))
     main_fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "main")
@@ -126,6 +130,7 @@ def test_driver_offers_allow_dirty_and_calls_require_clean_tree_from_main():
     assert any("--allow-dirty" in s for s in _string_consts(main_fn))
 
 
+@pytest.mark.repo_guard
 def test_driver_never_shells_out_to_rev_parse():
     tree = ast.parse(inspect.getsource(mod))
     for node in ast.walk(tree):
@@ -133,12 +138,14 @@ def test_driver_never_shells_out_to_rev_parse():
             assert "rev-parse" not in ast.dump(node)
 
 
+@pytest.mark.repo_guard
 def test_driver_source_is_ascii():
     src = inspect.getsource(mod)
     non_ascii = {c for c in src if ord(c) > 127}
     assert not non_ascii, f"non-ASCII in driver source (breaks --help on Windows): {non_ascii}"
 
 
+@pytest.mark.repo_guard
 def test_driver_fits_xt_via_the_events_only_count_pass():
     # The established convention for a reported-not-gated corpus measurement driver that needs xt is a
     # corpus fit; the load-seam form (ADR-102) is a resumable EVENTS-ONLY count pass reduced by
@@ -153,6 +160,7 @@ def test_driver_fits_xt_via_the_events_only_count_pass():
     assert "load_matches(" not in src
 
 
+@pytest.mark.repo_guard
 def test_driver_uses_no_pickle():
     """The repo is pickle-free (ADR-011). The parallel --xt-out/--xt-in surface serializes via npz, so the
     driver must import neither pickle nor call pickle.* (AST, not substring: 'pickle-free' in a comment is
