@@ -49,6 +49,7 @@ def test_study_tags_appends_gate_fold_tags():
     assert study_tags([], 0, {"single": 5}, run_paired=False) == ["single"] + [f"single_gf{k}" for k in range(5)]
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("module", TRAINERS)
 def test_prep_builds_its_tags_with_study_tags(module):
     """Both trainers' prep stage builds `study_tags` through the shared helper (one source for the tag set)."""

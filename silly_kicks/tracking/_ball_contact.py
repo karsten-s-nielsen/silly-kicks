@@ -175,33 +175,30 @@ class _Candidate:
     magnitude: float
 
 
-def _attribute(cand_pos, bx, by, bz, players, params: BallContactParams):
-    """Attribute a candidate frame to the nearest playable player.
+def _attribute_xy(cand_pos, bx, by, bz, px, py, params: BallContactParams) -> tuple[int | None, float]:
+    """Attribute a candidate frame to the nearest playable player, on the frame's player arrays.
 
-    ``bx``/``by``/``bz`` are the ball coordinate arrays for the segment and
-    ``cand_pos`` indexes the candidate frame. ``players`` is a DataFrame with
-    ``player_id``/``x``/``y`` columns for that frame. Returns
-    ``(player_id, distance)`` for the nearest player within the attribution
-    radius, else ``(pd.NA, nan)``. A ball above ``contact_max_z_m`` (and not NaN)
-    is overhead -- not a contact (returns NA).
+    ``bx``/``by``/``bz`` are the ball coordinate arrays for the segment and ``cand_pos`` indexes the candidate frame.
+    ``px``/``py`` are the frame's player coordinates, sliced by position (``RowGroups.positions``), so no frame is built
+    per candidate. Returns ``(position, distance)``: the position in ``px``/``py`` of the nearest player within the
+    attribution radius (or, with none there, within the existence radius), else ``(None, nan)``. A ball above
+    ``contact_max_z_m`` (and not NaN) is overhead -- not a contact (returns None).
     """
     z = bz[cand_pos]
     playable = bool(np.isnan(z) or z <= params.contact_max_z_m)
-    if not playable or players is None or len(players) == 0:
-        return pd.NA, float("nan")
-    px = players["x"].to_numpy(dtype=np.float64, copy=True)
-    py = players["y"].to_numpy(dtype=np.float64, copy=True)
+    if not playable or len(px) == 0:
+        return None, float("nan")
     d = np.hypot(px - float(bx[cand_pos]), py - float(by[cand_pos]))
     finite = np.isfinite(d)
     if not finite.any():
-        return pd.NA, float("nan")
+        return None, float("nan")
     near = finite & (d <= params.contact_radius_m)
     pool = near if near.any() else (finite & (d <= params.contact_exist_radius_m))
     if not pool.any():
-        return pd.NA, float("nan")
+        return None, float("nan")
     cand_idx = np.where(pool)[0]
-    best = cand_idx[int(np.argmin(d[cand_idx]))]
-    return players["player_id"].iloc[int(best)], float(d[best])
+    best = int(cand_idx[int(np.argmin(d[cand_idx]))])
+    return best, float(d[best])
 
 
 def _merge_clusters(cands, mag, source, t, params: BallContactParams, *, frame_period: float = 0.0) -> list[_Candidate]:
@@ -384,6 +381,10 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
 
     ball_by_period = group_rows(ball, "period_id")
     players_by_frame = group_rows(players, ("period_id", "frame_id"))
+    # the player columns the attribution reads, as arrays once; each candidate slices them by position
+    players_x = players["x"].to_numpy(dtype=np.float64, copy=True)
+    players_y = players["y"].to_numpy(dtype=np.float64, copy=True)
+    players_id = players["player_id"]
 
     rows: list[dict] = []
     for pid in ball_by_period.keys():
@@ -446,8 +447,9 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
                 # OPT-IN hard floor (default 0.0 -> never drops; preserves every candidate).
                 if np.isfinite(dv) and dv < params.min_velocity_change_ms:
                     continue
-                players_here = players_by_frame.get(pid, int(fid[gp]))
-                attr_id, dist = _attribute(gp, bx, by, bz, players_here, params)
+                here = players_by_frame.positions(pid, int(fid[gp]))
+                best, dist = _attribute_xy(gp, bx, by, bz, players_x[here], players_y[here], params)
+                attr_id = pd.NA if best is None else players_id.iloc[int(here[best])]
                 z_here = bz[gp]
                 # ADR-125: is_aerial is honest-NaN unless z is a trustworthy MEASUREMENT (z_source
                 # "measured"); "estimated" (SkillCorner) and "absent" (SB360) -> <NA>.

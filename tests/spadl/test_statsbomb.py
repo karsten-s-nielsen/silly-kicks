@@ -54,6 +54,7 @@ def _make_statsbomb_events() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.repo_guard
 def test_statsbomb_no_inplace_fillna() -> None:
     """Bug #946: fillna must not use inplace=True (pandas 3.0 compat)."""
     source = inspect.getsource(statsbomb.convert_to_actions)

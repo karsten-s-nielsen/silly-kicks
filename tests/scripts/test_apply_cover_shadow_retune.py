@@ -62,6 +62,7 @@ def test_nan_inputs_route_to_null_not_spurious_apply():
     assert decide_apply(**{**_OK, "candidate_lambda": nan}).outcome == "null:unvalidatable"
 
 
+@pytest.mark.repo_guard
 def test_gate_references_pinned_thresholds_and_has_no_inline_literals():
     """R5 (strengthened): the gate reads the named constants AND contains no inline numeric threshold
     literal that could shadow the pinned bar, so the bar cannot be moved silently."""

@@ -20,14 +20,16 @@ def _fresh_probe(monkeypatch):
 
 
 def test_families_are_the_census():
-    assert nd.FAMILIES == ("GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK")
+    assert nd.FAMILIES == ("GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK", "ELASTIC_SYNC")
 
 
 def test_numba_installed_means_numba():
     assert nd.use_numba("GHOST") is True
 
 
-@pytest.mark.parametrize("family", ["GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK"])
+@pytest.mark.parametrize(
+    "family", ["GHOST", "DAS", "COORDINATION", "PITCH_CONTROL", "BALL_CARRIER", "XTGK", "ELASTIC_SYNC"]
+)
 def test_force_switch_skips_numba(monkeypatch, family):
     monkeypatch.setenv(f"SILLY_KICKS_{family}_FORCE_NUMPY", "1")
     monkeypatch.setitem(sys.modules, "numba", None)  # an import would raise: the switch must not touch numba

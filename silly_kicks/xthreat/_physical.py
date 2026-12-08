@@ -23,7 +23,7 @@ from scipy.interpolate import RectBivariateSpline
 from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks.xthreat._grid import _get_cell_indexes
+from silly_kicks.xthreat._grid import _cell_indexes_array
 
 if TYPE_CHECKING:  # duck-typed at runtime (reads only model.xT)
     from silly_kicks.xthreat._model import ExpectedThreat
@@ -167,7 +167,7 @@ def values_at_points(
 
     Nearest-cell lookup through the frozen cell indexer with the ``(n_rows-1)-yj`` row
     inversion. NaN coordinates map to NaN rather than raising (real provider data carries
-    NaN coords; ``_get_cell_indexes`` casts to int64 and would raise).
+    NaN coords; the cell-index rule's int64 cast would raise).
 
     Parameters
     ----------
@@ -210,6 +210,6 @@ def values_at_points(
     result = np.full(xa.shape, np.nan, dtype=float)
     valid = np.isfinite(xa) & np.isfinite(ya)
     if valid.any():
-        xi, yj = _get_cell_indexes(pd.Series(xa[valid]), pd.Series(ya[valid]), n_cols, n_rows)
-        result[valid] = grid[(n_rows - 1) - yj.to_numpy(), xi.to_numpy()]
+        xi, yj = _cell_indexes_array(xa[valid], ya[valid], n_cols, n_rows)  # the one cell-index rule
+        result[valid] = grid[(n_rows - 1) - yj, xi]
     return result

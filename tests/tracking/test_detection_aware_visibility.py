@@ -104,6 +104,7 @@ def test_guard_provider_frames_noop_for_fully_observed():
     assert m._guard_provider_frames(frames, "gradientsports") is None
 
 
+@pytest.mark.repo_guard
 def test_work_calls_guard_provider_frames():
     # Wiring: a module-level guard nobody calls is dead. AST-parse the materializer and require the
     # nested `_work` closure to call `_guard_provider_frames`.

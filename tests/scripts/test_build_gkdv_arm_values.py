@@ -72,6 +72,7 @@ def test_threat_arm_is_refused_not_silently_defaulted(monkeypatch, capsys):
         assert "fitted ExpectedThreat" in str(excinfo.value)
 
 
+@pytest.mark.repo_guard
 def test_serialization_exists_and_the_refusal_is_now_a_driver_policy():
     """REVISIT of the old ``test_expected_threat_really_has_no_loader`` pin (its docstring told us to
     revisit rather than leave folklore once serialization was added). ADR-100 (4.121.0) added
@@ -189,6 +190,7 @@ def _non_ascii(path) -> list[str]:
 _KNOWN_NON_ASCII_DRIVERS: frozenset[str] = frozenset()
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("src", _driver_sources(), ids=lambda p: p.stem)
 def test_driver_source_is_ascii_so_help_works_on_windows(src):
     """A driver whose `--help` prints its module docstring dies with UnicodeEncodeError the moment
@@ -204,6 +206,7 @@ def test_driver_source_is_ascii_so_help_works_on_windows(src):
     assert not _non_ascii(src), f"non-ASCII in {src.name} can break --help on a non-UTF-8 console: {_non_ascii(src)}"
 
 
+@pytest.mark.repo_guard
 def test_the_known_offender_list_is_EXACT():
     """Fails in BOTH directions, which is the only thing that stops a debt list from becoming a
     dumping ground: a NEW offender cannot join silently, and a FIXED one must be removed from the
@@ -215,6 +218,7 @@ def test_the_known_offender_list_is_EXACT():
     )
 
 
+@pytest.mark.repo_guard
 def test_the_ascii_gate_actually_covers_the_drivers_it_claims_to():
     """Meta-assertion: a derived list that silently resolved to nothing would make every
     parametrised case above vacuous -- and the drivers THIS cycle ships must be actively checked,

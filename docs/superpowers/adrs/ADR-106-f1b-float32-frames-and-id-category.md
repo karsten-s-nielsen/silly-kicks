@@ -131,6 +131,18 @@ weights (the version + CHANGELOG are claimed at the weights commit, not the sche
     The 30 -> 327 widening ships only if it passes the pre-registered gate (point estimate >= 0 AND 95%
     bootstrap lower bound > -0.01, D8). The gate outcome is recorded here at commit 2.
 
+## Amendment (2026-12-07, data-repairs L1a, PR-S220): the ghost-GK build reads at the boundary
+
+The ghost-GK feature build (`tracking/_ghost_gk.py`, H7) reads `x`, `y`, `vx` and `vy` once as float64 through the
+missing-value reader `silly_kicks._missing.float_values` (ADR-141). The read gate (`test_frame_coord_upcast_gate.py`)
+names that reader in `_FLOAT64_READERS`, with the test that holds its float64 return (`tests/test_missing.py`).
+One float32 computation stays in L1a: the defensive line's width subtracts the defenders' `y` range in the column's
+stored float32 (`_value_range(values, stored)`), as 4.153.0's `Series.max() - Series.min()` did, because a change of
+it changes the model's inputs. The refit cycle (3b) moves the width to float64 with the refit (the owner's word,
+2026-12-08), and it changes
+`tests/tracking/test_ghost_gk_array_form.py::test_the_width_subtracts_in_the_stored_float32`, which holds the float32
+subtraction, on purpose.
+
 ## References
 
 Spec: `docs/superpowers/specs/2026-09-25-f1b-float32-frames-id-category-design.md`. Plan:

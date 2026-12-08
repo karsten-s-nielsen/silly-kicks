@@ -106,11 +106,25 @@ this leaf walk in its numpy body until the 2 h timeout (HFU spec §13.1 F1). It 
 extra hid the slowdown. The "bare `import _ghost_gk` is dependency-light" contract stays: the import is still lazy.
 
 - `numba>=0.59.0` is in `[project] dependencies`; `[numba]` stays as an empty alias.
-- `silly_kicks/_numba_dispatch.py` is the one dispatch point for all six kernel families (GHOST, DAS,
-  COORDINATION, PITCH_CONTROL, BALL_CARRIER, XTGK). `use_numba(family)` returns False only under
+- `silly_kicks/_numba_dispatch.py` is the one dispatch point for all seven kernel families (GHOST, DAS,
+  COORDINATION, PITCH_CONTROL, BALL_CARRIER, XTGK, ELASTIC_SYNC; the last one since the 2026-12-07 amendment below).
+  `use_numba(family)` returns False only under
   `SILLY_KICKS_<FAMILY>_FORCE_NUMPY=1`; a missing numba raises `NumbaUnavailableError` (an `ImportError`), never a
   silent fallback. An explicit `kde_backend="cpu-numba"` or DAS `engine="numba"` requires numba
   (`require_numba`); an explicit numpy backend never imports it.
 - The numpy bodies stay as the parity references (bit-identical, as measured above).
 - Consequence for consumers: each numba release caps numpy (0.65.1: `numpy<2.5`), so a consumer's numpy upgrade
   waits for a numba release that supports it.
+
+## Amendment (2026-12-07, data-repairs L1a, PR-S220): the seventh family, ELASTIC_SYNC
+
+The data-repairs L1a cycle adds the `ELASTIC_SYNC` family (H15): the Needleman-Wunsch fill of the ELASTIC alignment
+(TF-43, `tracking/_elastic_sync.py`).
+
+- `_nw_fill` dispatches through `use_numba("ELASTIC_SYNC")`. `SILLY_KICKS_ELASTIC_SYNC_FORCE_NUMPY=1` selects
+  `_nw_fill_numpy`, the 4.153.0 loop moved unchanged; otherwise `_elastic_sync_numba._nw_fill_numba` runs.
+- The parity rule: the numba kernel mirrors the numpy loop statement for statement (the same additions in the same
+  order and the same strict comparisons; no reduction, no BLAS), so the DP table and the back-pointers are
+  bit-identical. `tests/tracking/test_elastic_nw_fill.py` holds the two fills bit for bit on score matrices with ties
+  and with an empty side, and the switch; `tests/test_numba_dispatch_registry.py` holds the family's entry.
+- Public effect: `silly_kicks.backends.FAMILIES` and `backend_report()` gain `ELASTIC_SYNC`.

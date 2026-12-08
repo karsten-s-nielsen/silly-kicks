@@ -25,6 +25,7 @@ def test_calibration_gate_passes_on_calibrated_predictions():
     assert metrics["ece"] <= 0.10
 
 
+@pytest.mark.repo_guard
 def test_a_failed_calibration_gate_refuses_the_fit_unit_and_writes_no_bundle(tmp_path, monkeypatch):
     """A failed gate raises ``CalibrationGateFailedError`` in the ``fit`` unit: the unit records the failure, writes
     no output (so no bundle exists to export), and the stage does not reduce. The CLI maps that to exit code 3 for

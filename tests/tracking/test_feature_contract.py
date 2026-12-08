@@ -420,6 +420,7 @@ def test_ghost_records_pitch_dims_and_a_contract(tmp_path, monkeypatch):
 # --------------------------------------------------------------------------------------------
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize(
     ("cls_path", "weights_dir", "n_constants"),
     [

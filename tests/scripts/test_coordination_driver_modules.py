@@ -810,6 +810,7 @@ def test_h7_share_is_the_share_of_switches_pooled_over_every_switch():
     assert surro.size == 9
 
 
+@pytest.mark.repo_guard
 def test_h7_uses_one_preregistered_seed_and_k_in_both_drivers():
     # review A-41 / A-53: D2's gate and D3's report ran H7 with different seeds (0 vs 20260926) and K = 200 against the
     # spec's 199 convention -- one pre-registered seed and K now, and no driver passes its own

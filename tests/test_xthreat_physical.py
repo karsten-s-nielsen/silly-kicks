@@ -137,6 +137,7 @@ class TestNoSecondImplementation:
 
     _FRAGMENT = "bundled xT grid variants are not shipped yet"
 
+    @pytest.mark.repo_guard
     def test_only_physical_module_contains_the_guard_text(self):
         root = _REPO_ROOT / "silly_kicks"
         owners = sorted(
@@ -146,6 +147,7 @@ class TestNoSecondImplementation:
         )
         assert owners == ["xthreat/_physical.py"], f"guard duplicated into: {owners}"
 
+    @pytest.mark.repo_guard
     @pytest.mark.parametrize(
         "mod",
         [

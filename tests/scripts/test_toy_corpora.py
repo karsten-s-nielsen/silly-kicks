@@ -81,6 +81,7 @@ def _staged_modules() -> list[str]:
     return sorted(m for m, ds in _campaign_datasets_by_module().items() if m in TOY_BUILDERS and ds & flat)
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("module", _staged_modules())
 def test_every_toy_writes_the_locked_id_kinds_and_mixes_them_where_the_campaign_does(module, tmp_path):
     from scripts._toy_corpora import PROVIDER_ID_KIND, build_toy_for

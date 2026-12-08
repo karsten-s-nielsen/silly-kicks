@@ -4,6 +4,8 @@ publish-seam checks that gate doesn't."""
 
 import pathlib
 
+import pytest
+
 _SCRIPTS = pathlib.Path(__file__).parents[2] / "scripts"
 
 
@@ -11,6 +13,7 @@ def _src(name: str) -> str:
     return (_SCRIPTS / f"{name}.py").read_text(encoding="utf-8")
 
 
+@pytest.mark.repo_guard
 def test_train_is_a_pipeline_and_evolve_has_a_parser_and_provenance():
     # train_xsuccess is an ADR-128 pipeline (HFU spec 15.5a): its CLI and clean-tree guard are `_stages.main`'s.
     t = _src("train_xsuccess")
@@ -24,6 +27,7 @@ def test_train_is_a_pipeline_and_evolve_has_a_parser_and_provenance():
         assert "rev-parse" not in s, f"{name}: shells out to git rev-parse"
 
 
+@pytest.mark.repo_guard
 def test_train_and_evolve_are_public_corpus_gated_by_the_open_data_loader():
     # TF61-IMPL-01: the redistributability gate for these open-data-only trainers IS the open-data
     # source (`open_data_source`, the Task 8.5 refs+load factory over `list_open_data_refs` /
@@ -38,6 +42,7 @@ def test_train_and_evolve_are_public_corpus_gated_by_the_open_data_loader():
         assert "_loader_pining" not in s, f"{name}: imports the pining loader (non-redistributable)"
 
 
+@pytest.mark.repo_guard
 def test_publish_uses_card_required_seam():
     s = _src("publish_xsuccess")
     assert "add_argument" in s
@@ -46,6 +51,7 @@ def test_publish_uses_card_required_seam():
     assert "--model-card" in s and "REQUIRED" in s, "publish must require a model card"
 
 
+@pytest.mark.repo_guard
 def test_train_shard_schema_has_no_end_columns():
     # END-BLIND: the fit shard must not carry the realized end (target leakage, spec §5.2).
     s = _src("train_xsuccess")
@@ -90,6 +96,7 @@ def _patch_open_data(monkeypatch, comps):
     )
 
 
+@pytest.mark.repo_guard
 def test_xsuccess_metrics_records_the_open_data_identity(tmp_path, monkeypatch):
     """HFU spec 14.3: metrics.json records the corpus identity of the refs the run trained on (the lock's
     ``sb_open.identity.open`` function) and ``hpo_trials``; verify compares the identity with the lock."""

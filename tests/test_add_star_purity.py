@@ -429,6 +429,7 @@ def _branches_on_column_presence(fn) -> bool:
     return False
 
 
+@pytest.mark.repo_guard
 def test_meta_column_branching_helpers_have_multiple_variants():
     """BEST-EFFORT nudge (review #6), NOT a guarantee. The AST heuristic only recognizes the ONE shape
     the motivating bug took (``if <col> [not] in <df>.columns:``); a helper that branches a different

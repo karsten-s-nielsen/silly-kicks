@@ -40,11 +40,13 @@ def _shard(*, n: int, gap_fn, conceded_fn, feasible: int, n_units: int = 3) -> p
     return pd.DataFrame(rows, columns=drv._SHARD_COLUMNS)
 
 
+@pytest.mark.repo_guard
 def test_source_is_ascii():
     src = Path(drv.__file__).read_text(encoding="utf-8")
     assert src.isascii(), "driver source must be ASCII (Windows --help)"
 
 
+@pytest.mark.repo_guard
 def test_shard_schema_declaration_matches_the_built_shard():
     """The declared _SHARD_COLUMNS must equal the keys _measure_match actually builds (4.77.1 trap)."""
     # AST: the dict literal built inside _measure_match's row loop must carry exactly _SHARD_COLUMNS.
@@ -326,6 +328,7 @@ def test_input_contract_declares_the_driver_and_symbols():
     assert contract["driver"] == "build_tf56_positioning_validity"
 
 
+@pytest.mark.repo_guard
 def test_driver_fits_xt_via_events_only_count_pass_not_in_memory_pool():
     """The xT fit is the shipped resumable events-only count pass (ADR-102), never the retired
     whole-corpus in-memory pool that OOM'd on the full owner corpus.

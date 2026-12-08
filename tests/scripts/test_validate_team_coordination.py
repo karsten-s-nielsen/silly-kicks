@@ -262,6 +262,7 @@ def test_reduce_reports_every_hypothesis(tmp_path):
     assert (tmp_path / "report.md").is_file()
 
 
+@pytest.mark.repo_guard
 def test_driver_inlines_no_hypothesis_threshold_literal():
     """Plan Task 23: the driver has NO numeric literal equal to a threshold constant -- every threshold is
     referenced via ``thr.<NAME>`` (TF58-IMPL-08: guard ints too, not only floats).

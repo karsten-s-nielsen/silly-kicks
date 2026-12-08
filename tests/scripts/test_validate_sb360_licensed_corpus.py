@@ -10,6 +10,8 @@ from __future__ import annotations
 import inspect
 import json
 
+import pytest
+
 import scripts.validate_sb360_licensed_corpus as drv
 
 
@@ -27,6 +29,7 @@ def test_shards_go_to_gitignored_root_not_docs_research(tmp_path):
     assert (out / "manifest_all.json").exists(), "manifest not written"
 
 
+@pytest.mark.repo_guard
 def test_manifest_carries_provenance(tmp_path, monkeypatch):
     # Force a DIRTY provenance so the "--allow-dirty records the fact, never launders it" property is
     # tested DETERMINISTICALLY -- independent of the ambient checkout, which is clean on CI (where a
@@ -77,6 +80,7 @@ def test_honest_degradation_vocabulary_is_exercised_on_real_data():
     assert {"no_polygon", "unlinked"} & exercised, f"no degradation tokens on real data: {exercised}"
 
 
+@pytest.mark.repo_guard
 def test_driver_has_argparse_so_help_is_safe():
     """The parserless-scripts trap: 16 scripts run main() on --help. This one has argparse."""
     src = inspect.getsource(drv)

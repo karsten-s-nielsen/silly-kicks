@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from scripts import build_rq_pass_scores as B
 
 
@@ -38,6 +40,7 @@ def test_lane_scoring_non_degenerate(mini_actions, mini_frames):
     assert a0["p_blocked_max"] > 0.0
 
 
+@pytest.mark.repo_guard
 def test_main_writes_pass_scores_and_stamps_provenance(tmp_path, monkeypatch, mini_actions, mini_frames):
     import json
     import sys
@@ -74,6 +77,7 @@ def test_main_writes_pass_scores_and_stamps_provenance(tmp_path, monkeypatch, mi
     assert isinstance(man["run_tree_dirty"], bool) and man["run_commit"]
 
 
+@pytest.mark.repo_guard
 def test_main_deleak_wiring_runs_with_receiver_model(tmp_path, monkeypatch, mini_actions, mini_frames):
     """L1: exercise the --receiver-model wiring end-to-end (from_variant -> threaded into score_match ->
     the receiver_model generation token). The de-leak SEMANTICS are unit-tested in test_rq_corpus_deleak;

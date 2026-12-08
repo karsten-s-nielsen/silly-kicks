@@ -1,6 +1,7 @@
 """xtgk touches NO xthreat source; importing it must not change any classic xthreat output."""
 
 import numpy as np
+import pytest
 
 import silly_kicks.xtgk  # noqa: F401
 from silly_kicks.xthreat import GridSpec, singh_transition_matrix
@@ -20,6 +21,7 @@ def test_classic_xt_unaffected_by_xtgk_import():
     assert np.isfinite(s).all() and np.isfinite(m).all()
 
 
+@pytest.mark.repo_guard
 def test_v2_metric_does_not_import_v1_xt_gk():
     import inspect
 

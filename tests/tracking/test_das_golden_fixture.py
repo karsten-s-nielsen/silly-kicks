@@ -33,6 +33,7 @@ def _asp_2_0_15_available() -> bool:
         return False
 
 
+@pytest.mark.repo_guard
 @pytest.mark.skipif(not _asp_2_0_15_available(), reason="requires the das-reference extra (accessible-space==2.0.15)")
 def test_golden_regenerates_byte_for_byte(tmp_path):
     subprocess.run(  # noqa: S603 -- fixed argv, sys.executable

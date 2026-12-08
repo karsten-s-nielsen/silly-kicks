@@ -195,6 +195,7 @@ def test_load_statsbomb_matches_wrapper_is_byte_identical_to_4ac26d0(monkeypatch
 # ---- Step 7: import direction -------------------------------------------------------------------
 
 
+@pytest.mark.repo_guard
 def test_loader_does_not_import_the_orchestration_seam():
     """The loader raises `MatchExcluded` ⊂ `ItemExcluded`, so it imports the leaf `_item_outcome` -- but
     NEVER `_driver` (spec §4.1: an adapter must not reach for the orchestration seam)."""

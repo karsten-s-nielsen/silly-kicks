@@ -138,6 +138,7 @@ def test_predict_density_still_works_on_default_grid():
     assert out is not None
 
 
+@pytest.mark.repo_guard
 def test_no_density_guard_leaked_into_the_mean_path_primitive():
     import inspect
 

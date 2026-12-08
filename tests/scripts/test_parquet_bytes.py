@@ -119,6 +119,7 @@ def test_a_local_file_and_a_shard_read_decode_from_arrow_memory(tmp_path, decode
     assert [shard["v"].tolist() for shard in shards] == [[2, 3], [1]]
 
 
+@pytest.mark.repo_guard
 def test_the_dataset_read_gate_decodes_from_arrow_memory(tmp_path, decode_calls):
     from scripts._driver_sources import read_dataset_parquet
 
@@ -193,6 +194,7 @@ def _in_memory_parquet_reads(path: pathlib.Path) -> list[int]:
     ]
 
 
+@pytest.mark.repo_guard
 def test_parquet_reads_go_only_through_the_helper():
     """An in-memory parquet read outside the helper brings the exit abort back, and pandas opens a path as a Python file
     object too: no script but the helper names `read_parquet` (a call, `map(pd.read_parquet, ...)`, an alias, a code

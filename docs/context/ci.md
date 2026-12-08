@@ -49,15 +49,20 @@ structural guards** (call-count spies; `tests/_perf_structural.py` + the `*_perf
 
 **The repository guards run once, by path, at the end of a build (owner ruling 2026-12-05).** A repository guard
 reads the repository (its files, its CI, its docs), not the library's behaviour, so a change can turn one red that the
-changed test files do not show. Each carries `pytestmark = pytest.mark.repo_guard` (46 files at 4.152.0; 47 with the guard of cycle 3a below).
-`tests/test_repo_guard_marker_wired.py` holds the marked set equal to its rule in both directions: a name pattern
-(case-exact), or a repository-scan token with no import of repository code, or its declared list. At the end of a
-build, before the reviews, the builder lists the marked files and runs them by path (`-m repo_guard` would collect the
-whole tree). `--untracked` finds a new guard before its commit:
+changed test files do not show. A guard file carries `pytestmark = pytest.mark.repo_guard` (47 files). A test function
+or method that reads source text, in a file without that module marker, carries `@pytest.mark.repo_guard` at the
+function (the data-repairs L1a guard set: 162 functions in 87 files; 134 files in all).
+`tests/test_repo_guard_marker_wired.py` holds both marker sets equal to their rules in both directions. The module rule:
+a name pattern (case-exact), or a repository-scan token with no import of repository code, or its declared list. The
+function rule: a source-text read (`inspect.getsource(`, a `*.py` glob, `_driver_sources`, or a file read with
+source-path evidence) in the test or a helper that it calls, or its declared list. At the end of a build, before the
+reviews, the builder lists the marked files and runs them by path (`-m repo_guard` alone would collect the whole tree;
+with the file list it runs the marked tests of a function-marked file only). `--untracked` finds a new guard before its
+commit:
 
 ```bash
-git grep -l --untracked -E "^pytestmark = .*\brepo_guard\b" -- ":(glob)tests/**/test_*.py" > D:/Temp/<task>/repo_guards.txt
-python -m pytest $(cat D:/Temp/<task>/repo_guards.txt) -m "not e2e" -p no:randomly --tb=short
+git grep -l --untracked -E "^(pytestmark = .*\b| *@pytest\.mark\.)repo_guard\b" -- ":(glob)tests/**/test_*.py" > D:/Temp/<task>/repo_guards.txt
+python -m pytest $(cat D:/Temp/<task>/repo_guards.txt) -m "repo_guard and not e2e" -p no:randomly --tb=short
 ```
 
 **No script imports a private library name, except a declared pair (cycle 3a, PR-S219; ADR-140).**

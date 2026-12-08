@@ -28,24 +28,12 @@ class KalmanOut:
     acc_var: np.ndarray
 
 
-@dataclass(frozen=True)
-class _KalmanCov:
-    """The data-independent half of :func:`kalman_ca`: every covariance and gain of the forward pass and the RTS
-    smoother. It depends only on the detection mask, ``dt`` and the two Kalman parameters, never on the values."""
-
-    f_mat: np.ndarray  # (3, 3) the constant-acceleration transition
-    gain: np.ndarray  # (n, 3) the Kalman gain on a detected frame (unused on a missed one)
-    rts: np.ndarray  # (n - 1, 3, 3) the RTS gain c[k] = P_f[k] F^T inv(P_p[k+1])
-    ps_s: np.ndarray  # (n, 3, 3) the smoothed state covariances
+#: Series stacked per batched pass: bounds the (series x frames x 3 x 3) state arrays (16 x 75k frames ~ 260 MB).
+KALMAN_STACK = 16
 
 
-def _kalman_covariance(valid: np.ndarray, dt: float, cfg: PreprocessConfig) -> _KalmanCov:
-    """The covariance recursion of :func:`kalman_ca` for one detection mask (spec 2026-11-08 tracking-batch W7.1).
-
-    The same operations in the same order as the historical interleaved loop, so a filter that reuses the result
-    is bit-identical to one that recomputes it.
-    """
-    n = len(valid)
+def _model(dt: float, cfg: PreprocessConfig) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, np.ndarray]:
+    """The constant-acceleration model: transition F, measurement h, process noise Q, measurement variance r, I."""
     f_mat = np.array([[1.0, dt, 0.5 * dt * dt], [0.0, 1.0, dt], [0.0, 0.0, 1.0]])
     h_vec = np.array([1.0, 0.0, 0.0])
     sj = cfg.kalman_jerk_std
@@ -60,81 +48,107 @@ def _kalman_covariance(valid: np.ndarray, dt: float, cfg: PreprocessConfig) -> _
             ]
         )
     )
-    r_scalar = cfg.kalman_meas_noise_m**2
-    eye3 = np.eye(3)
+    return f_mat, h_vec, q_mat, cfg.kalman_meas_noise_m**2, np.eye(3)
 
-    ps_f = np.zeros((n, 3, 3))
-    pp_a = np.zeros((n, 3, 3))
-    gains = np.zeros((n, 3))
-    p = np.diag([1.0, 10.0, 10.0])
+
+def _nan_out(n: int) -> KalmanOut:
+    nan = np.full(n, np.nan)
+    return KalmanOut(nan.copy(), nan.copy(), nan.copy(), nan.copy(), nan.copy(), nan.copy())
+
+
+def _kalman_ca_stack(zs: list[np.ndarray], dt: float, cfg: PreprocessConfig) -> list[KalmanOut]:
+    """The forward Kalman pass and the RTS smoother over a STACK of series at once (each with >= 3 valid samples).
+
+    The series are left-aligned on one step axis: series ``i`` occupies steps ``0 .. n_i - 1`` (NaN after, never
+    read back). Each step runs every series' predict and update as one ``np.matmul`` over the stack, the update kept
+    where the measurement is valid (``np.where``) -- per series the same operations, in the same order, as the
+    one-series pass, so the output is bit-identical (H10). The backward pass updates a series only
+    at its own steps ``k <= n_i - 2`` (its last step keeps the filtered state, as in the one-series pass).
+    """
+    m = len(zs)
+    lengths = np.array([len(z) for z in zs])
+    n = int(lengths.max())
+    z_mat = np.full((m, n), np.nan)
+    for i, z in enumerate(zs):
+        z_mat[i, : len(z)] = z
+    valid = ~np.isnan(z_mat)
+    f_mat, h_vec, q_mat, r_scalar, eye3 = _model(dt, cfg)
+
+    xs_f = np.zeros((m, n, 3))
+    ps_f = np.zeros((m, n, 3, 3))
+    xp_a = np.zeros((m, n, 3))
+    pp_a = np.zeros((m, n, 3, 3))
+    x = np.zeros((m, 3))
+    x[:, 0] = z_mat[np.arange(m), np.argmax(valid, axis=1)]
+    p = np.broadcast_to(np.diag([1.0, 10.0, 10.0]), (m, 3, 3)).copy()
     for k in range(n):
+        xp = (f_mat @ x[:, :, None])[:, :, 0]
         pp = f_mat @ p @ f_mat.T + q_mat
-        pp_a[k] = pp
-        if valid[k]:
-            s = pp[0, 0] + r_scalar
-            gain = pp[:, 0] / s
-            gains[k] = gain
-            p = (eye3 - np.outer(gain, h_vec)) @ pp
-        else:
-            p = pp
-        ps_f[k] = p
+        xp_a[:, k], pp_a[:, k] = xp, pp
+        s = pp[:, 0, 0] + r_scalar
+        gain = pp[:, :, 0] / s[:, None]
+        x_upd = xp + gain * (z_mat[:, k] - xp[:, 0])[:, None]
+        p_upd = (eye3 - gain[:, :, None] * h_vec[None, None, :]) @ pp
+        v = valid[:, k]
+        x = np.where(v[:, None], x_upd, xp)
+        p = np.where(v[:, None, None], p_upd, pp)
+        xs_f[:, k], ps_f[:, k] = x, p
 
+    xs_s = xs_f.copy()
     ps_s = ps_f.copy()
-    rts = np.zeros((max(n - 1, 0), 3, 3))
     for k in range(n - 2, -1, -1):
-        c_mat = ps_f[k] @ f_mat.T @ np.linalg.inv(pp_a[k + 1])
-        rts[k] = c_mat
-        ps_s[k] = ps_f[k] + c_mat @ (ps_s[k + 1] - pp_a[k + 1]) @ c_mat.T
-    return _KalmanCov(f_mat=f_mat, gain=gains, rts=rts, ps_s=ps_s)
+        active = k <= lengths - 2
+        c_mat = ps_f[:, k] @ f_mat.T @ np.linalg.inv(pp_a[:, k + 1])
+        x_new = xs_f[:, k] + (c_mat @ (xs_s[:, k + 1] - xp_a[:, k + 1])[:, :, None])[:, :, 0]
+        p_new = ps_f[:, k] + c_mat @ (ps_s[:, k + 1] - pp_a[:, k + 1]) @ c_mat.transpose(0, 2, 1)
+        xs_s[:, k] = np.where(active[:, None], x_new, xs_s[:, k])
+        ps_s[:, k] = np.where(active[:, None, None], p_new, ps_s[:, k])
+
+    return [
+        KalmanOut(
+            pos=xs_s[i, :ni, 0].copy(),
+            vel=xs_s[i, :ni, 1].copy(),
+            acc=xs_s[i, :ni, 2].copy(),
+            pos_var=ps_s[i, :ni, 0, 0].copy(),
+            vel_var=ps_s[i, :ni, 1, 1].copy(),
+            acc_var=ps_s[i, :ni, 2, 2].copy(),
+        )
+        for i, ni in enumerate(lengths.tolist())
+    ]
 
 
-def kalman_ca(
-    values: np.ndarray, dt: float, config: PreprocessConfig | None = None, *, cov_cache: dict | None = None
-) -> KalmanOut:
+def kalman_ca_many(
+    series: list[np.ndarray], dt: float, config: PreprocessConfig | None = None, *, chunk: int | None = None
+) -> list[KalmanOut]:
+    """:func:`kalman_ca` of every series of ``series`` (any lengths), run ``chunk`` series per batched pass.
+
+    A series with fewer than 3 valid samples gets the all-NaN output, as in :func:`kalman_ca`; the others are
+    stacked shortest first, so a pass holds series of similar length. The outputs are in the input order. ``chunk``
+    None means :data:`KALMAN_STACK`.
+    """
+    cfg = config or PreprocessConfig.default()
+    chunk = KALMAN_STACK if chunk is None else chunk
+    zs = [np.asarray(s, dtype=np.float64) for s in series]
+    out: list[KalmanOut | None] = [None] * len(zs)
+    enough = []
+    for i, z in enumerate(zs):
+        if int((~np.isnan(z)).sum()) < 3:
+            out[i] = _nan_out(len(z))
+        else:
+            enough.append(i)
+    order = sorted(enough, key=lambda i: len(zs[i]))
+    for start in range(0, len(order), chunk):
+        part = order[start : start + chunk]
+        for i, res in zip(part, _kalman_ca_stack([zs[i] for i in part], dt, cfg), strict=True):
+            out[i] = res
+    return [o for o in out if o is not None]
+
+
+def kalman_ca(values: np.ndarray, dt: float, config: PreprocessConfig | None = None) -> KalmanOut:
     """Constant-acceleration Kalman + RTS smoother over a 1-D measurement series.
 
     ``values`` is one coordinate on a (dense) frame grid; NaN entries are treated as non-detections
-    (predict-only). Returns position / velocity / acceleration and the position-variance trace.
+    (predict-only). Returns position / velocity / acceleration and the position-variance trace. One series through
+    the batched pass of :func:`kalman_ca_many` (one implementation).
     """
-    cfg = config or PreprocessConfig.default()
-    z = np.asarray(values, dtype=np.float64)
-    n = len(z)
-    nan = np.full(n, np.nan)
-    valid = ~np.isnan(z)
-    if int(valid.sum()) < 3:
-        return KalmanOut(nan.copy(), nan.copy(), nan.copy(), nan.copy(), nan.copy(), nan.copy())
-
-    # W7.1: the covariance recursion depends only on (dt, the Kalman parameters, the mask); a caller that filters
-    # many series passes one ``cov_cache`` per call, so series that share a mask share one recursion.
-    if cov_cache is None:
-        cov = _kalman_covariance(valid, dt, cfg)
-    else:
-        key = (dt, cfg.kalman_jerk_std, cfg.kalman_meas_noise_m, valid.tobytes())
-        cov = cov_cache.get(key)
-        if cov is None:
-            cov = _kalman_covariance(valid, dt, cfg)
-            cov_cache[key] = cov
-    f_mat = cov.f_mat
-
-    xs_f = np.zeros((n, 3))
-    xp_a = np.zeros((n, 3))
-    x = np.array([z[int(np.argmax(valid))], 0.0, 0.0])
-    for k in range(n):
-        xp = f_mat @ x
-        xp_a[k] = xp
-        x = xp + cov.gain[k] * (z[k] - xp[0]) if valid[k] else xp
-        xs_f[k] = x
-
-    xs_s = xs_f.copy()
-    for k in range(n - 2, -1, -1):
-        xs_s[k] = xs_f[k] + cov.rts[k] @ (xs_s[k + 1] - xp_a[k + 1])
-    ps_s = cov.ps_s
-
-    return KalmanOut(
-        pos=xs_s[:, 0],
-        vel=xs_s[:, 1],
-        acc=xs_s[:, 2],
-        pos_var=ps_s[:, 0, 0].copy(),  # copies: the covariance may be shared through cov_cache
-        vel_var=ps_s[:, 1, 1].copy(),
-        acc_var=ps_s[:, 2, 2].copy(),
-    )
+    return kalman_ca_many([values], dt, config)[0]

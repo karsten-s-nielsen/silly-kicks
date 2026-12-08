@@ -343,6 +343,7 @@ def _keeper_pass_actions(game_id: str, t0: float) -> pd.DataFrame:
     return actions
 
 
+@pytest.mark.repo_guard
 def test_main_writes_provenance_stamped_metrics(tmp_path, monkeypatch):
     """End-to-end main() on a tc3-shaped cache: metrics.json carries models + provenance +
     the selection_instability block.

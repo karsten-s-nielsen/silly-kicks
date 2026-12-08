@@ -323,6 +323,7 @@ def test_input_contract_declares_driver_and_digest():
     assert ic["quantile"] == "weighted inverted_cdf, stable sort"  # a change of the definition marks the artifact
 
 
+@pytest.mark.repo_guard
 def test_d1_computes_from_the_interim_base_and_an_adoption_moves_no_digest(monkeypatch):
     # D1 derives Tier B, so it computes from the pinned R4 interim base, never from CoordinationParams(), which holds
     # Tier B once D1's own output is adopted. An adoption therefore moves no input-contract digest; a true input does.

@@ -99,6 +99,7 @@ def test_ghost_gk_cache_token_is_unchanged() -> None:
     assert cache_token() == "v3-box13.8400-54.1600-16.5000"
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("variant", ["default", "position_only"])
 def test_ghost_outfield_shipped_metrics_are_unchanged(variant: str) -> None:
     # train_ghost_outfield read the bundled model's metrics under ``tracking._ghost_outfield._WEIGHTS_ROOT``; it reads

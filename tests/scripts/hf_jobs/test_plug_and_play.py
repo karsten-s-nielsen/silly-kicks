@@ -39,6 +39,7 @@ def _model(name: str) -> tuple[str, str] | None:
 
 
 # --------------------------------------------------------------------------- spec 4.2, the 4 assertions
+@pytest.mark.repo_guard
 def test_no_hf_job_module_names_a_model() -> None:
     names = set(reg.trainer_names())
     models = {model for name in names if (model := _model(name)) is not None}
@@ -73,12 +74,14 @@ def test_a_model_reads_only_its_own_card_rows() -> None:
         manifest.table_rows(dataclasses.replace(next(iter(man.artifacts.values())), job=bare))
 
 
+@pytest.mark.repo_guard
 def test_the_registry_finds_every_trainer_and_its_adapter() -> None:
     assert set(reg.trainer_names()) == _trainer_files()
     for name in reg.trainer_names():
         assert isinstance(reg.adapter_for(name), reg.TrainerAdapter), name
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize("name", sorted(_trainer_files()))
 def test_each_adapter_declares_every_field(name: str) -> None:
     tree = ast.parse((REPO / "scripts" / f"train_{name}.py").read_text(encoding="utf-8"))
@@ -101,6 +104,7 @@ def test_each_adapter_declares_every_field(name: str) -> None:
         assert hasattr(importlib.import_module(module), cls), name
 
 
+@pytest.mark.repo_guard
 def test_a_scaffolded_trainer_plugs_in_with_no_hf_job_module_edit(tmp_path: pathlib.Path) -> None:
     root = _copy(tmp_path)
     before = {p.name: p.read_bytes() for p in sorted((root / "scripts" / "hf_jobs").glob("*.py"))}
