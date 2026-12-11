@@ -18,6 +18,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number, float_value, float_values, missing_rows, warn_left_out, with_values
 from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS, COORD_WINDOW_KINDS, COORD_WINDOW_SOURCES
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
@@ -47,12 +48,12 @@ _NA_TERMINALS = {"attacking_team_id": pd.NA, "terminal_action": pd.NA, "terminal
 
 def _f(v) -> float:
     """pandas Scalar (itertuples/iloc) -> float; the untyped arg sidesteps the Scalar->float stub friction."""
-    return float(v)
+    return float_value(v)
 
 
 def _i(v) -> int:
     """pandas Scalar -> int (see :func:`_f`)."""
-    return int(v)
+    return int(float_value(v))
 
 
 #: The fewest phases a subdivision may have: n = 1 would only duplicate the window's own row (owner ruling
@@ -141,13 +142,15 @@ def _row(game, period, kind, source, start, end, **extra) -> dict[str, Any]:
 
 
 def _assign_window_ids(df: pd.DataFrame) -> pd.DataFrame:
+    df = df[df["start_time_s"].notna() & df["end_time_s"].notna()].copy()  # no edge: no window (ADR-141)
     order = df.groupby(["game_id", "period_id", "window_kind"], observed=True)["start_time_s"].rank(method="first")
     df["window_id"] = pd.array((order - 1).to_numpy(), dtype="Int64")
     return df
 
 
 def _period_bounds(frames: pd.DataFrame) -> pd.DataFrame:
-    g = frames.groupby(["game_id", "period_id"], sort=True, observed=True)
+    timed = frames.assign(time_seconds=float_values(frames["time_seconds"]))  # numeric text is its number
+    g = timed.groupby(["game_id", "period_id"], sort=True, observed=True)
     out = g.agg(start=("time_seconds", "min"), last=("time_seconds", "max"), fr=("frame_rate", "first")).reset_index()
     out["end"] = out["last"] + 1.0 / out["fr"]
     return out
@@ -163,6 +166,10 @@ def period_windows(frames: pd.DataFrame, *, length_s: float | None = None, step_
         windows = period_windows(frames)                                # one "period" window per (game, period)
         sliding = period_windows(frames, length_s=120.0, step_s=60.0)   # 2-min windows, 1-min hop
     """
+    # a frame row with no period or no time bounds no window, and the coverage warning counts it (ADR-141)
+    frames = with_values(
+        frames, "period_id", "time_seconds", where="period_windows", category=CoordinationCoverageWarning
+    )
     bounds = _period_bounds(frames)
     rows: list[dict[str, Any]] = []
     for b in bounds.itertuples(index=False):
@@ -187,16 +194,17 @@ def _frame_key(game: object, period: object, frame: object) -> tuple[str, int, s
 
 
 def _frame_time_lookup(frames: pd.DataFrame) -> dict[tuple[str, int, str], float]:
-    uniq = frames.drop_duplicates(["game_id", "period_id", "frame_id"])
+    uniq = frames.dropna(subset=["period_id"]).drop_duplicates(["game_id", "period_id", "frame_id"])
     keys = [_frame_key(g, p, f) for g, p, f in zip(uniq["game_id"], uniq["period_id"], uniq["frame_id"], strict=True)]
     vals = uniq["time_seconds"].to_numpy(dtype=np.float64)
     return {k: float(v) for k, v in zip(keys, vals, strict=True)}
 
 
-def _period_key(game: object, period: object) -> tuple[str, int]:
+def _period_key(game: object, period: object) -> tuple[str, int | None]:
     """A (game, period) key that survives dtype drift: a row pulled out of a mixed-dtype frame upcasts an int
     ``game_id`` to float, which a raw-value dict key would then miss (ADR-019)."""
-    return str(canonical_id(game)), _i(period)
+    p = float_value(period)
+    return str(canonical_id(game)), int(p) if p == p else None  # no period: the key of no tracked period (ADR-141)
 
 
 def _actions_with_tracking(actions: pd.DataFrame, frames: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
@@ -206,12 +214,13 @@ def _actions_with_tracking(actions: pd.DataFrame, frames: pd.DataFrame) -> tuple
     tracking stops after period 2 while the events run through extra time -- has no samples to score and no period
     end to close it, so it gets no window; the caller warns, never a silent drop.
     """
-    tracked = {_period_key(g, p) for g, p in frames[["game_id", "period_id"]].drop_duplicates().itertuples(index=False)}
+    periods = frames[["game_id", "period_id"]].dropna().drop_duplicates()  # a frame row with no period: in no frame
+    tracked = {_period_key(g, p) for g, p in periods.itertuples(index=False)}
     keys = [_period_key(g, p) for g, p in zip(actions["game_id"], actions["period_id"], strict=True)]
     keep = np.fromiter((k in tracked for k in keys), dtype=bool, count=len(keys))
     if keep.all():
         return actions, {}
-    missing = sorted({k for k, ok in zip(keys, keep, strict=True) if not ok})
+    missing = sorted({k for k, ok in zip(keys, keep, strict=True) if not ok}, key=lambda k: (k[0], k[1] or 0))
     where = ", ".join(f"game {g} period {p}" for g, p in missing)
     return actions.loc[keep], {"n_actions": int((~keep).sum()), "where": where}
 
@@ -250,12 +259,19 @@ def possession_windows_from_actions(
             CoordinationCoverageWarning,
             stacklevel=2,
         )
+    # an action with no time is in no possession window (ADR-141): the caller is told how many
+    warn_left_out(
+        missing_rows(actions, "time_seconds"),
+        "time_seconds",
+        where="possession_windows_from_actions",
+        category=CoordinationCoverageWarning,
+    )
     # ADR-065 §3d: the robust (game, period, time_seconds, action_id) order, never action_id alone -- a persisted mart
     # may carry a non-chronological action_id (a no-op on converter output, whose ids are chronological)
     ctx = sort_actions_chronologically(
         add_possessions(actions, **(possession_kwargs or {})), tiebreak=("action_id",)
     ).reset_index(drop=True)
-    times = ctx["time_seconds"].to_numpy(dtype=np.float64).copy()
+    times = float_values(ctx["time_seconds"]).copy()
     if links is not None:
         time_of = _frame_time_lookup(frames)
         # each action reads its pointer BY POSITION (spec 2026-11-08 tracking-batch section 4.9 W9.4), never by
@@ -273,8 +289,9 @@ def possession_windows_from_actions(
                     times[pos] = time_of[key]
     ctx = ctx.assign(_t=times)
 
-    bounds = _period_bounds(frames).itertuples(index=False)
+    bounds = list(_period_bounds(frames).itertuples(index=False))
     period_end = {_period_key(b.game_id, b.period_id): _f(b.end) for b in bounds}
+    period_last = {_period_key(b.game_id, b.period_id): _f(b.last) for b in bounds}
     types = spadlconfig.actiontypes
     # per-possession summary in possession order (first-action time)
     summary = []
@@ -295,7 +312,15 @@ def possession_windows_from_actions(
         )
     summary.sort(key=lambda s: (*_period_key(s["game_id"], s["period_id"]), s["start"]))
     rows: list[dict[str, Any]] = []
+    late: list[tuple[str, int | None]] = []  # the (game, period) of each possession that starts after its last frame
     for idx, s in enumerate(summary):
+        last_frame = period_last.get(_period_key(s["game_id"], s["period_id"]))
+        if last_frame is not None and s["start"] > last_frame:
+            # no frame of the period is at or after the possession's start: no samples to score it on, as in a
+            # period with no tracking, so it gets no window (never one that ends before it starts); the
+            # coverage warning counts it
+            late.append(_period_key(s["game_id"], s["period_id"]))
+            continue
         nxt = summary[idx + 1] if idx + 1 < len(summary) else None
         if s["last_type"] in SHOT_TYPES:
             end, term_action, term_team = s["last_t"], s["last_type"], s["att_team"]
@@ -317,6 +342,14 @@ def possession_windows_from_actions(
                 terminal_team_id=term_team,
                 n_phases=int(n_phases),
             )
+        )
+    if late:
+        where = ", ".join(f"game {g} period {p}" for g, p in sorted(set(late), key=lambda k: (k[0], k[1] or 0)))
+        warnings.warn(
+            f"possession_windows_from_actions: {len(late)} possession(s) that start after their period's last frame "
+            f"({where}) get no possession window -- there are no samples to score them on",
+            CoordinationCoverageWarning,
+            stacklevel=2,
         )
     return _assign_window_ids(_window_df(rows))
 
@@ -340,17 +373,28 @@ def possession_windows_from_frames(
     from silly_kicks.tracking import derive_team_in_possession, infer_ball_carrier
 
     check_n_phases(n_phases, where="possession_windows_from_frames")
+    # a frame row with no period or no time is the edge of no spell, and the coverage warning counts it (ADR-141)
+    frames = with_values(
+        frames,
+        "period_id",
+        "time_seconds",
+        where="possession_windows_from_frames",
+        category=CoordinationCoverageWarning,
+    )
+    if frames.empty:
+        return _assign_window_ids(_window_df([]))
     gap_s = (params or CoordinationParams()).possession_gap_s
     car = carrier if carrier is not None else infer_ball_carrier(frames)
     pos = derive_team_in_possession(frames, car)
     per = (
         pos.drop_duplicates(["game_id", "period_id", "frame_id"])
-        .sort_values(["game_id", "period_id", "time_seconds"])
+        .sort_values(["game_id", "period_id", "time_seconds"], key=by_number)
         .reset_index(drop=True)
     )
     rows: list[dict[str, Any]] = []
+    times = float_values(per["time_seconds"])  # read once (ADR-141); each group takes its rows (per has a RangeIndex)
     for (game, period), grp in per.groupby(["game_id", "period_id"], sort=True, observed=True):
-        t = grp["time_seconds"].to_numpy(dtype=np.float64)
+        t = times[grp.index.to_numpy()]
         team = grp["team_in_possession"].to_numpy(dtype=object)
         fr = _f(grp["frame_rate"].iloc[0])
         rows.extend(_spells(game, _i(period), t, team, gap_s, fr, n_phases))
@@ -460,7 +504,7 @@ def _runs_longer_than(intervals: list[tuple[float, float]], threshold: float) ->
 
 
 def _ball_state_intervals(frames: pd.DataFrame, max_stoppage_s: float) -> dict[tuple[object, object], np.ndarray]:
-    ball = frames[_flag(frames["is_ball"])].sort_values(["game_id", "period_id", "time_seconds"])
+    ball = frames[_flag(frames["is_ball"])].sort_values(["game_id", "period_id", "time_seconds"], key=by_number)
     out: dict[tuple[object, object], np.ndarray] = {}
     for (game, period), grp in ball.groupby(["game_id", "period_id"], sort=True, observed=True):
         t = grp["time_seconds"].to_numpy(dtype=np.float64)
@@ -492,11 +536,13 @@ def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> dict[tuple
     out: dict[tuple[object, object], np.ndarray] = {}
     from silly_kicks.spadl.base import sort_actions_chronologically
 
+    # The time read once (ADR-141): each group takes its rows of it, in its chronological order.
+    actions = actions.assign(_time_value=float_values(actions["time_seconds"]))
     for (game, period), grp in actions.groupby(["game_id", "period_id"], sort=True, observed=True):
         # ADR-065: the robust chronological order (time then action_id), never an unstable sort on time alone -- a
         # persisted mart may carry tied times whose action_id breaks the tie (review A-49).
         grp = sort_actions_chronologically(grp, tiebreak=("action_id",)).reset_index(drop=True)
-        t = grp["time_seconds"].to_numpy(dtype=np.float64)
+        t = grp["_time_value"].to_numpy()
         name = [types[_i(x)] for x in grp["type_id"]]
         scored = (goal_mask(grp) | owngoal_mask(grp)).to_numpy(dtype=bool)
         raw: list[tuple[float, float]] = []

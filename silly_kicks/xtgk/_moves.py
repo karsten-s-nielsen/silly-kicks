@@ -19,7 +19,7 @@ import numpy.typing as npt
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks.xthreat._grid import _count, _get_flat_indexes, _safe_divide
+from silly_kicks.xthreat._grid import _count, _get_flat_indexes, _rows_in_cells, _safe_divide
 from silly_kicks.xthreat._params import GridSpec, KDEParams
 from silly_kicks.xthreat._transitions import _kde_transition_from_grouped, _zone_centres
 
@@ -67,7 +67,7 @@ def _singh_transition(actions: pd.DataFrame, grid: GridSpec) -> npt.NDArray[np.f
     """Byte-identical to xthreat.singh_transition_matrix but over the extended move-set."""
     l, w = grid.n_zones_x, grid.n_zones_y
     n = w * l
-    move = extended_move_actions(actions).dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+    move = _rows_in_cells(extended_move_actions(actions), "start_x", "start_y", "end_x", "end_y")
     start_cell = _get_flat_indexes(move.start_x, move.start_y, l, w).to_numpy()
     end_cell = _get_flat_indexes(move.end_x, move.end_y, l, w).to_numpy()
     is_success = (move.result_id == _SUCCESS).to_numpy()
@@ -86,7 +86,7 @@ def _bin_extended_successful(actions: pd.DataFrame, grid: GridSpec):
     _bin_destinations_by_source, defaults: keep every row)."""
     l, w = grid.n_zones_x, grid.n_zones_y
     centres = _zone_centres(grid)
-    move = _successful(extended_move_actions(actions)).dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+    move = _rows_in_cells(_successful(extended_move_actions(actions)), "start_x", "start_y", "end_x", "end_y")
     if len(move) == 0:
         return {}, centres
     start_cell = _get_flat_indexes(move.start_x, move.start_y, l, w).to_numpy()

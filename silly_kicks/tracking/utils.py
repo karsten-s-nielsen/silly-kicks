@@ -9,6 +9,7 @@ Includes:
 
 from __future__ import annotations
 
+import dataclasses
 import warnings
 from typing import Literal, cast
 
@@ -17,6 +18,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import by_number, float_values, frame_times, missing_rows, warn_left_out, with_values
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import (
     _as_bool,
@@ -37,7 +39,7 @@ from ._link_identity import (
     frame_join_keys,
     game_keys,
     has_game_key,
-    iter_games,
+    iter_game_positions,
     pointers_with_action_columns,
     require_unambiguous_action_ids,
 )
@@ -47,7 +49,7 @@ from ._link_identity import remap_links as remap_links  # public re-export (W9.5
 from ._link_identity import resolve_link_positions as resolve_link_positions  # public re-export (W9.5)
 from ._provider_visibility import detected_mask, detection_aware_provider
 from ._visibility import VISIBLE_AREA_OBSERVED
-from ._warnings import GoalkeeperClampWarning, ZProvenanceWarning
+from ._warnings import GoalkeeperClampWarning, OrientationUnresolvedWarning, ZProvenanceWarning
 from .schema import (
     EMPTY,
     FOV_REGIME_ABSENT,
@@ -169,6 +171,11 @@ def play_left_to_right(frames: pd.DataFrame, home_team_id) -> pd.DataFrame:
     per period, preserving ball-player distances. After the call, the home team
     attacks toward high x in every period; the away team attacks toward low x.
 
+    A row with no ``period_id`` is in no period (ADR-141): it puts no period
+    into the set to flip, and no period's flip reaches it. A player row with no
+    period is oriented by its own label; a ball row with no period keeps its
+    coordinates, and an ``OrientationUnresolvedWarning`` counts it.
+
     .. versionchanged:: 3.15.3
        Changed from per-team flip (broke ball-player spatial relationships) to
        per-period flip. See CHANGELOG for migration notes.
@@ -205,17 +212,31 @@ def play_left_to_right(frames: pd.DataFrame, home_team_id) -> pd.DataFrame:
     if len(out) == 0 or "is_ball" not in out.columns or "team_id" not in out.columns:
         return out
 
-    # Identify periods where the home team has "rtl" direction → need flipping
-    is_ball = _flag(out["is_ball"])
-    home_player_mask = (~is_ball) & ids_match(out["team_id"], home_team_id)
-    home_rtl_mask = home_player_mask & (out["team_attacking_direction"] == "rtl")
-    home_rtl_idx = np.flatnonzero(home_rtl_mask.to_numpy())
-    rtl_periods = set(out["period_id"].iloc[home_rtl_idx].unique())
+    # Identify periods where the home team has "rtl" direction → need flipping. The periods are read as
+    # numbers, and a row with no period is in no period (ADR-141): it adds no period to the set, and the set's flip
+    # misses it.
+    is_ball = _flag(out["is_ball"]).to_numpy()
+    period = float_values(out["period_id"])
+    timed = ~np.isnan(period)
+    is_home = ids_match(out["team_id"], home_team_id).fillna(False).to_numpy(dtype=bool)
+    says = out["team_attacking_direction"]
+    says_rtl = (says == "rtl").fillna(False).to_numpy(dtype=bool)
+    says_ltr = (says == "ltr").fillna(False).to_numpy(dtype=bool)
+    rtl_periods = np.unique(period[timed & ~is_ball & is_home & says_rtl])
+    # A player row with no period is oriented by its own label (a home row that says "rtl", an away row that says
+    # "ltr"); a ball row with no period has no label, so it keeps its coordinates and is counted.
+    own_flip = ~timed & ~is_ball & np.where(is_home, says_rtl, says_ltr)
+    warn_left_out(
+        ~timed & is_ball,
+        "period_id",
+        where="play_left_to_right's flip",
+        category=OrientationUnresolvedWarning,
+        what="ball row(s)",
+    )
+    period_flip = (timed & np.isin(period, rtl_periods)) | own_flip
 
-    if not rtl_periods:
+    if not period_flip.any():
         return out  # Already period-normalized; no-op
-
-    period_flip = out["period_id"].isin(rtl_periods).to_numpy()
 
     # ADR-045: reflect by DECLARED KIND. Previously this transformed x/y only, so vx/vy
     # (a vector), x_smoothed/y_smoothed (a point pair) and the direction label rode through
@@ -339,6 +360,23 @@ def orient_frames_to_ltr(
     return play_left_to_right(out, home_team_id)
 
 
+def _require_a_timed_frame(frames: pd.DataFrame, where: str) -> None:
+    """Refuse by name when no frames row has a time (ADR-141, refusal i): then no action can link to a frame."""
+    if len(frames) and "time_seconds" in frames.columns and frames["time_seconds"].isna().all():
+        raise ValueError(f"{where}: no frames row has a time_seconds, so no action can be linked to a frame.")
+
+
+def _frame_rows_left_out(frames: pd.DataFrame) -> int:
+    """``LinkReport.n_frame_rows_left_out``: the frame rows with no ``period_id`` or no ``time_seconds`` (ADR-141).
+
+    One count on every path of both linkers, the return for no action too. A table without one of the two columns
+    has no value of it in any row.
+    """
+    if not {"period_id", "time_seconds"} <= set(frames.columns):
+        return len(frames)
+    return int(missing_rows(frames, "period_id", "time_seconds").sum())
+
+
 def link_actions_to_frames(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -439,17 +477,25 @@ def link_actions_to_frames(
         assert report.link_rate >= 0.95
     """
     if len(actions) == 0:
-        return _empty_pointers(), LinkReport(0, 0, 0, 0, {}, 0.0, tolerance_seconds)
+        return _empty_pointers(), LinkReport(
+            0, 0, 0, 0, {}, 0.0, tolerance_seconds, n_frame_rows_left_out=_frame_rows_left_out(frames)
+        )
 
     action_games, frame_games = _link_game_keys(actions, frames)
     multi_game = len(set(action_games)) > 1
 
-    # One row per (game, period, frame): the index never folds one game's frames into another's (W9.1).
+    # One row per (game, period, frame): the index never folds one game's frames into another's (W9.1). A frame row
+    # with no time is no candidate. The period is its number, so one frame whose rows spell it two ways is one row.
     frame_index = (
         frames[["period_id", "frame_id", "time_seconds", "source_provider"]]
-        .assign(_gk=frame_games)
+        .assign(
+            _gk=frame_games,
+            period_id=float_values(frames["period_id"]),
+            time_seconds=float_values(frames["time_seconds"]),
+        )
+        .dropna(subset=["time_seconds"])
         .drop_duplicates(["_gk", "period_id", "frame_id"])
-        .sort_values(["_gk", "period_id", "time_seconds"], kind="mergesort")
+        .sort_values(["_gk", "period_id", "time_seconds"], kind="mergesort", key=by_number)
         .reset_index(drop=True)
     )
     frame_groups = group_rows(frame_index, ("_gk", "period_id"))
@@ -460,25 +506,30 @@ def link_actions_to_frames(
         actions[["action_id", "period_id", "time_seconds"]]
         .assign(
             _gk=action_games,
+            period_id=float_values(actions["period_id"]),
+            time_seconds=float_values(actions["time_seconds"]),
             _grank=pd.factorize(action_games)[0],
             _row=np.arange(len(actions), dtype=np.int64),
         )
-        .sort_values(["period_id", "time_seconds", "_grank"], kind="mergesort")
+        .sort_values(["period_id", "time_seconds", "_grank"], kind="mergesort", key=by_number)
         .reset_index(drop=True)
     )
 
     parts: list[pd.DataFrame] = []
-    for (_period, _grank), a_group in actions_sorted.groupby(["period_id", "_grank"], sort=False):
+    # dropna=False: the actions with no period are one group, which has no frames
+    for (_period, _grank), a_group in actions_sorted.groupby(["period_id", "_grank"], sort=False, dropna=False):
         f_group = frame_groups.get(a_group["_gk"].iloc[0], _period)
-        if len(f_group) == 0:
-            unlinked = a_group.copy()
-            unlinked["frame_id"] = pd.array([pd.NA] * len(a_group), dtype="Int64")
-            unlinked["frame_time"] = float("nan")
-            unlinked["source_provider"] = None
+        # The rows that can link come first: the group is in time order, with the missing times last.
+        n_timed = int(a_group["time_seconds"].notna().sum()) if len(f_group) else 0
+        unlinked = a_group.iloc[n_timed:].copy()  # no frame in this game and period, or no time
+        unlinked["frame_id"] = pd.array([pd.NA] * len(unlinked), dtype="Int64")
+        unlinked["frame_time"] = float("nan")
+        unlinked["source_provider"] = None
+        if n_timed == 0:
             parts.append(unlinked)
             continue
         merged = pd.merge_asof(
-            a_group.sort_values("time_seconds"),
+            a_group.iloc[:n_timed].sort_values("time_seconds", key=by_number),
             f_group[["frame_id", "time_seconds", "source_provider"]]
             .rename(columns={"time_seconds": "frame_time"})
             .sort_values("frame_time"),
@@ -487,11 +538,12 @@ def link_actions_to_frames(
             direction="nearest",
             tolerance=tolerance_seconds,  # type: ignore[arg-type]  # numeric-on-column accepts float; pandas-stubs limitation
         )
-        parts.append(merged)
+        merged["frame_id"] = merged["frame_id"].astype("Int64")  # one dtype in every part
+        parts += [merged, unlinked] if len(unlinked) else [merged]
 
     merged_all = pd.concat(parts, ignore_index=True)
     if multi_game:  # interleave the games by time; a single game is already in this order
-        merged_all = merged_all.sort_values(["period_id", "time_seconds", "_grank"], kind="mergesort")
+        merged_all = merged_all.sort_values(["period_id", "time_seconds", "_grank"], kind="mergesort", key=by_number)
         merged_all = merged_all.reset_index(drop=True)
 
     time_offset = merged_all["time_seconds"] - merged_all["frame_time"]
@@ -548,6 +600,7 @@ def link_actions_to_frames(
         tolerance_seconds=tolerance_seconds,
         per_period_link_rate=per_period_link_rate,
         per_game_period_link_rate=per_game_period_link_rate,
+        n_frame_rows_left_out=_frame_rows_left_out(frames),
     )
     _enforce_link_coverage(
         actions,
@@ -658,7 +711,9 @@ def link_actions_to_frames_elastic(
         params = ElasticSyncParams()
 
     if len(actions) == 0:
-        return _empty_pointers(), LinkReport(0, 0, 0, 0, {}, 0.0, float("nan"))
+        return _empty_pointers(), LinkReport(
+            0, 0, 0, 0, {}, 0.0, float("nan"), n_frame_rows_left_out=_frame_rows_left_out(frames)
+        )
 
     # Detect candidates ONCE and thread them into the aligner (which would otherwise re-detect
     # internally) -- we need them here anyway for n_candidate_frames. Byte-identical, one fewer pass.
@@ -689,9 +744,8 @@ def link_actions_to_frames_elastic(
     }
 
     a_ids = actions["action_id"].to_numpy()
-    a_games = actions["game_id"].to_numpy()
-    a_periods = actions["period_id"].to_numpy()
-    a_times = actions["time_seconds"].to_numpy(dtype=float)
+    a_periods = float_values(actions["period_id"])
+    a_times = float_values(actions["time_seconds"])
     a_players = canonical_id_series(actions["player_id"]).to_numpy()
     a_games_canon = canonical_id_series(actions["game_id"]).to_numpy()
 
@@ -699,9 +753,10 @@ def link_actions_to_frames_elastic(
     for i in range(len(actions)):
         a_id = int(a_ids[i])
         t = float(a_times[i])
-        gp = (a_games_canon[i], int(a_periods[i]))
+        # An action with no period has no candidate list: it stays unlinked.
+        gp = (a_games_canon[i], int(a_periods[i])) if a_periods[i] == a_periods[i] else None
         actor = a_players[i]
-        fit = fits.get((a_games[i], a_periods[i]))
+        fit = fits.get(gp) if gp is not None else None  # the candidates' key (ADR-019)
         slope = fit[0] if fit is not None else float(params.frame_rate)
         intercept = fit[1] if fit is not None else 0.0
 
@@ -718,7 +773,7 @@ def link_actions_to_frames_elastic(
                 offset = t - aligned
 
         n_cand = 0
-        gp_data = cand_by_gp.get(gp)
+        gp_data = cand_by_gp.get(gp) if gp is not None else None
         if gp_data is not None and pd.notna(actor):  # no player, no candidate frame (owner ruling 140)
             cf, cplayers = gp_data
             nominal = slope * t + intercept
@@ -764,6 +819,7 @@ def link_actions_to_frames_elastic(
         tolerance_seconds=float("nan"),
         per_period_link_rate=per_period,
         per_game_period_link_rate=per_game_period,
+        n_frame_rows_left_out=_frame_rows_left_out(frames),
     )
     _enforce_link_coverage(
         actions,
@@ -822,8 +878,10 @@ def _enforce_link_coverage(
         suspected = set(diag.suspected_mismatch_periods)
     worst_first = sorted(offending, key=lambda p: offending[p])
 
+    a_periods = float_values(actions["period_id"])  # read once for every message (ADR-141)
+
     def _line(p: int) -> str:
-        n_total = int((actions["period_id"] == p).sum())
+        n_total = int((a_periods == p).sum())
         n_unlinked = round((1.0 - offending[p]) * n_total)
         msg = (
             f"link_actions_to_frames: period {p} link_rate {offending[p]:.2f} "
@@ -873,9 +931,11 @@ def _enforce_multigame_coverage(
             diags[game] = _diagnose_time_base(actions[action_games == game], frames[frame_games == game])
         return diags[game]
 
+    a_periods = float_values(actions["period_id"])  # read once for every message (ADR-141)
+
     def _line(gp: tuple[str, int]) -> str:
         game, p = gp
-        n_total = int(((action_games == game) & (actions["period_id"] == p).to_numpy()).sum())
+        n_total = int(((action_games == game) & (a_periods == p)).sum())
         n_unlinked = round((1.0 - offending[gp]) * n_total)
         msg = (
             f"link_actions_to_frames: game {game} period {p} link_rate {offending[gp]:.2f} "
@@ -904,24 +964,38 @@ def _enforce_multigame_coverage(
         warnings.warn(_line(gp), UserWarning, stacklevel=4)
 
 
-def _diagnose_time_base(actions: pd.DataFrame, frames: pd.DataFrame) -> TimeBaseDiagnosis:
+def _diagnose_time_base(
+    actions: pd.DataFrame, frames: pd.DataFrame, untimed: pd.DataFrame | None = None
+) -> TimeBaseDiagnosis:
     """Pure per-period action-vs-frame time-range diagnosis. No warn/raise/I/O.
 
     Game-aware (W9.1): each game's actions are compared with that game's frames only. For a
     multi-game input each period reports the game with the lowest overlap, so one game's
     disjoint clock is never masked by another game's frames. A single-game input is diagnosed
-    exactly as before.
+    exactly as before. ``untimed`` holds the actions with a period and no time (``validate_time_base`` passes
+    them): a period that holds one is unchecked, or suspected when it has no frames. More than one game: suspected
+    when one game's period is certainly suspected, else unchecked when one game's period is unchecked.
     """
+    untimed = actions.iloc[:0] if untimed is None else untimed
     action_games, frame_games = _link_game_keys(actions, frames)
-    games = list(dict.fromkeys(action_games.tolist()))
+    untimed_games = _link_game_keys(untimed, frames)[0]
+    games = list(dict.fromkeys([*action_games.tolist(), *untimed_games.tolist()]))
     if len(games) <= 1 and set(frame_games.tolist()) <= set(games):
-        return _diagnose_one_game(actions, frames)
-    per_game = [_diagnose_one_game(actions[action_games == g], frames[frame_games == g]) for g in games]
+        return _diagnose_one_game(actions, frames, untimed)
+    per_game = [
+        _diagnose_one_game(actions[action_games == g], frames[frame_games == g], untimed[untimed_games == g])
+        for g in games
+    ]
     per_action: dict[int, tuple[float, float]] = {}
     per_frame: dict[int, tuple[float, float]] = {}
     overlap_frac: dict[int, float] = {}
+    unchecked: set[int] = set()
     for diag in per_game:
+        unchecked |= set(diag.unchecked_periods)
         for p, frac in diag.per_period_overlap_fraction.items():
+            if p in diag.unchecked_periods:  # no fraction to compare; its frames' range stands until another's
+                per_frame.setdefault(p, diag.per_period_frame_range[p])
+                continue
             if p not in overlap_frac or frac < overlap_frac[p]:
                 overlap_frac[p] = frac
                 per_action[p] = diag.per_period_action_range[p]
@@ -932,19 +1006,29 @@ def _diagnose_time_base(actions: pd.DataFrame, frames: pd.DataFrame) -> TimeBase
     suspected = sorted(
         (p for p, f in overlap_frac.items() if f < MISMATCH_OVERLAP_FLOOR), key=lambda p: overlap_frac[p]
     )
-    message = _format_diagnosis(per_action, per_frame, overlap_frac, tuple(suspected))
-    return TimeBaseDiagnosis(per_action, per_frame, overlap_frac, tuple(suspected), message)
+    left = tuple(sorted(unchecked - set(suspected)))  # a certainly suspected period stays suspected
+    for p in left:
+        per_action[p], overlap_frac[p] = (float("nan"), float("nan")), float("nan")
+    message = _format_diagnosis(per_action, per_frame, overlap_frac, tuple(suspected), left)
+    return TimeBaseDiagnosis(per_action, per_frame, overlap_frac, tuple(suspected), message, unchecked_periods=left)
 
 
-def _diagnose_one_game(actions: pd.DataFrame, frames: pd.DataFrame) -> TimeBaseDiagnosis:
+def _diagnose_one_game(
+    actions: pd.DataFrame, frames: pd.DataFrame, untimed: pd.DataFrame | None = None
+) -> TimeBaseDiagnosis:
     """The per-period action-vs-frame time-range diagnosis of one game's actions and frames.
 
     Vectorized: per-period ranges via a single groupby().agg on each side
     (NOT the iterrows pattern in _count_candidates_within_tolerance). NaN
     time_seconds rows are dropped before computing ranges.
     """
-    a = actions[["period_id", "time_seconds"]].dropna(subset=["time_seconds"])
-    f = frames[["period_id", "time_seconds"]].dropna(subset=["time_seconds"])
+    # The period and the time through the reader (ADR-141): numeric text is a spelling of its number.
+    a = pd.DataFrame({c: float_values(actions[c]) for c in ("period_id", "time_seconds")}).dropna(
+        subset=["time_seconds"]
+    )
+    f = pd.DataFrame({c: float_values(frames[c]) for c in ("period_id", "time_seconds")}).dropna(
+        subset=["time_seconds"]
+    )
     a_rng = a.groupby("period_id")["time_seconds"].agg(["min", "max"])
     f_rng = f.groupby("period_id")["time_seconds"].agg(["min", "max"])
 
@@ -972,9 +1056,27 @@ def _diagnose_one_game(actions: pd.DataFrame, frames: pd.DataFrame) -> TimeBaseD
         if frac < MISMATCH_OVERLAP_FLOOR:
             suspected.append(int(p))
 
+    # An action with a period and no time is in no range, so its period's range is not known (ADR-141): the
+    # period is unchecked (NaN range and fraction), or suspected when it has no frames (its 0.0 is certain).
+    unchecked: list[int] = []
+    for p in sorted({int(v) for v in float_values(untimed["period_id"])} if untimed is not None else set()):
+        per_action[p] = (float("nan"), float("nan"))
+        if p in f_rng.index:
+            f_min, f_max = float(f_rng.loc[p, "min"]), float(f_rng.loc[p, "max"])  # type: ignore[arg-type]
+            per_frame[p], overlap_frac[p] = (f_min, f_max), float("nan")
+            unchecked.append(p)
+            if p in suspected:
+                suspected.remove(p)
+        else:
+            overlap_frac[p] = 0.0
+            if p not in suspected:
+                suspected.append(p)
+
     suspected.sort(key=lambda p: overlap_frac[p])  # worst (lowest overlap) first
-    message = _format_diagnosis(per_action, per_frame, overlap_frac, tuple(suspected))
-    return TimeBaseDiagnosis(per_action, per_frame, overlap_frac, tuple(suspected), message)
+    message = _format_diagnosis(per_action, per_frame, overlap_frac, tuple(suspected), tuple(unchecked))
+    return TimeBaseDiagnosis(
+        per_action, per_frame, overlap_frac, tuple(suspected), message, unchecked_periods=tuple(unchecked)
+    )
 
 
 def _format_diagnosis(
@@ -982,9 +1084,10 @@ def _format_diagnosis(
     per_frame: dict[int, tuple[float, float]],
     overlap_frac: dict[int, float],
     suspected: tuple[int, ...],
+    unchecked: tuple[int, ...] = (),
 ) -> str:
-    """Human-readable summary; enumerates suspected periods worst-first."""
-    if not suspected:
+    """Human-readable summary; enumerates suspected periods worst-first, then the unchecked periods."""
+    if not suspected and not unchecked:
         return "no time-base mismatch detected (all periods overlap)"
     parts = []
     for p in suspected:
@@ -998,10 +1101,18 @@ def _format_diagnosis(
             f"period {p}: actions [{a_min:g}, {a_max:g}] vs {frames_desc} "
             f"— near-disjoint (overlap {overlap_frac[p]:.2f})"
         )
-    return (
-        "; ".join(parts) + "; suspected period-relative/absolute time-base mismatch "
+    parts += [
+        f"period {p}: unchecked -- an action has a period_id and no time_seconds, so the period's action range is "
+        "not known"
+        for p in unchecked
+    ]
+    tail = (
+        "; suspected period-relative/absolute time-base mismatch "
         "(time_seconds must be period-relative; see the time-base contract)"
+        if suspected
+        else ""
     )
+    return "; ".join(parts) + tail
 
 
 def validate_velocity_regime(
@@ -1371,7 +1482,15 @@ def validate_time_base(
     Raises
     ------
     ValueError
-        If ``on_mismatch="raise"`` and a suspected mismatch is found.
+        If ``on_mismatch="raise"`` and a suspected mismatch or an unchecked period (an action with a
+        ``period_id`` and no ``time_seconds`` in a period with frames) is found; and in every policy when each row of
+        ``actions`` or of ``frames`` misses its ``period_id`` or ``time_seconds``: no row is left to compare.
+
+    Warns
+    -----
+    UserWarning
+        A row with no ``period_id`` or no ``time_seconds`` is in no period's range: it is left out, and one
+        warning per table counts it (ADR-141).
 
     Examples
     --------
@@ -1379,8 +1498,22 @@ def validate_time_base(
     >>> diag = validate_time_base(actions, frames, on_mismatch="warn")  # doctest: +SKIP
     >>> diag.has_suspected_mismatch  # doctest: +SKIP
     """
-    diag = _diagnose_time_base(actions, frames)
-    if diag.has_suspected_mismatch:
+    used_actions = with_values(actions, "period_id", "time_seconds", where="validate_time_base (actions)")
+    used_frames = with_values(frames, "period_id", "time_seconds", where="validate_time_base (frames)")
+    for side, table, used in (("actions", actions, used_actions), ("frames", frames, used_frames)):
+        if len(table) and used.empty:  # no row to compare: the check cannot run (ADR-141, refusal i)
+            raise ValueError(
+                f"validate_time_base: no {side} row has a period_id and a time_seconds, so the time base cannot be "
+                "checked."
+            )
+    # an action with a period and no time: its period cannot be checked (ADR-141)
+    untimed = actions[~np.isnan(float_values(actions["period_id"])) & np.isnan(float_values(actions["time_seconds"]))]
+    diag = dataclasses.replace(
+        _diagnose_time_base(used_actions, used_frames, untimed),
+        n_actions_left_out=len(actions) - len(used_actions),
+        n_frame_rows_left_out=len(frames) - len(used_frames),
+    )
+    if diag.has_suspected_mismatch or diag.has_unchecked_periods:
         if on_mismatch == "raise":
             raise ValueError(f"validate_time_base: {diag.message}")
         if on_mismatch == "warn":
@@ -1760,9 +1893,27 @@ def slice_around_event(
         cols = [*frames.columns, "action_id", "time_offset_seconds"]
         return pd.DataFrame(columns=cols)
 
+    # The period and the time read once for the call (ADR-141; numeric text is a spelling of its number): each game
+    # and period takes its rows of them by position.
+    action_ids = actions["action_id"].to_numpy()
+    a_periods, a_times = float_values(actions["period_id"]), float_values(actions["time_seconds"])
+    f_periods, f_times = float_values(frames["period_id"]), float_values(frames["time_seconds"])
     parts: list[pd.DataFrame] = []
-    for _rows, game_actions, game_frames in iter_games(actions, frames):
-        parts.extend(_slice_periods(game_actions, game_frames, pre_seconds, post_seconds))
+    for rows, frame_rows in iter_game_positions(actions, frames):
+        game_frames = frames if frame_rows is None else frames.iloc[frame_rows]
+        f_sel = slice(None) if frame_rows is None else frame_rows
+        parts.extend(
+            _slice_periods(
+                action_ids[rows],
+                a_periods[rows],
+                a_times[rows],
+                game_frames,
+                f_periods[f_sel],
+                f_times[f_sel],
+                pre_seconds,
+                post_seconds,
+            )
+        )
 
     if not parts:
         cols = [*frames.columns, "action_id", "time_offset_seconds"]
@@ -1772,34 +1923,56 @@ def slice_around_event(
 
 
 def _slice_periods(
-    actions: pd.DataFrame, frames: pd.DataFrame, pre_seconds: float, post_seconds: float
+    action_ids: np.ndarray,
+    a_periods: np.ndarray,
+    a_times: np.ndarray,
+    frames: pd.DataFrame,
+    f_periods: np.ndarray,
+    f_times: np.ndarray,
+    pre_seconds: float,
+    post_seconds: float,
+    keep_time_read: bool = False,
 ) -> list[pd.DataFrame]:
-    """The window rows of :func:`slice_around_event` for the actions and frames of one game, per period."""
-    parts: list[pd.DataFrame] = []
-    a_proj = actions[["action_id", "period_id", "time_seconds"]]
+    """The window rows of :func:`slice_around_event` for the actions and frames of one game, per period.
 
-    for period_id, a_grp in a_proj.groupby("period_id", sort=False):
-        f_period = frames[frames["period_id"] == period_id]
+    The actions' ids, periods and times, and the frames' periods and times, come read once by the caller (ADR-141), in
+    the row order of the game's actions and of ``frames``. Each frame's time comes from any of its rows
+    (``frame_times``), so a frame whose first row has no time keeps its place in the time order. With
+    ``keep_time_read`` each row keeps its frame's time, in the column ``_slice_frame_time``.
+    """
+    parts: list[pd.DataFrame] = []
+    a_pos = pd.Series(np.arange(len(a_periods)))
+
+    for period_id, a_grp in a_pos.groupby(a_periods, sort=False):
+        in_period = f_periods == period_id
+        f_period = frames[in_period]
         if len(f_period) == 0:
             continue
+        # the frame's time from any of its rows (ADR-141): the first row may have none
+        f_period.insert(
+            len(f_period.columns), "_slice_frame_time", frame_times(f_period, ["frame_id"], f_times[in_period])
+        )
 
         # One row per unique frame, sorted by time for searchsorted
         frame_index = (
-            f_period[["frame_id", "time_seconds"]]
+            f_period[["frame_id", "time_seconds", "_slice_frame_time"]]
             .drop_duplicates("frame_id")
-            .sort_values("time_seconds", kind="mergesort")
+            .sort_values("_slice_frame_time", kind="mergesort")  # the time as read: numeric text is its number
             .reset_index(drop=True)
         )
-        ft = frame_index["time_seconds"].to_numpy()
+        ft = frame_index["_slice_frame_time"].to_numpy()
         fids = frame_index["frame_id"].to_numpy()
 
-        action_times = a_grp["time_seconds"].to_numpy()
-        action_ids = a_grp["action_id"].to_numpy()
+        at = a_grp.to_numpy()
+        action_times = a_times[at]
+        period_action_ids = action_ids[at]
 
         # O(A * log F) instead of O(A * F) cartesian merge
         lo = np.searchsorted(ft, action_times - pre_seconds, side="left")
         hi = np.searchsorted(ft, action_times + post_seconds, side="right")
-        counts = hi - lo
+        # An action with no time has no place in the time order (ADR-141, 2b): no window. A NaN query would
+        # otherwise reach the frames with no time, which sort last.
+        counts = np.where(np.isnan(action_times), 0, hi - lo)
         total = counts.sum()
         if total == 0:
             continue
@@ -1814,7 +1987,7 @@ def _slice_periods(
 
         pair_df = pd.DataFrame(
             {
-                "action_id": action_ids[a_idx],
+                "action_id": period_action_ids[a_idx],
                 "_frame_id_key": fids[frame_offsets],
                 "_action_time": action_times[a_idx],
             }
@@ -1826,8 +1999,10 @@ def _slice_periods(
             right_on="frame_id",
             how="inner",
         )
-        merged["time_offset_seconds"] = (merged["time_seconds"] - merged["_action_time"]).astype("float64")
-        merged = merged.drop(columns=["_action_time", "_frame_id_key"])
+        merged["time_offset_seconds"] = merged["_slice_frame_time"].to_numpy() - merged["_action_time"].to_numpy()
+        merged = merged.drop(
+            columns=["_action_time", "_frame_id_key", *([] if keep_time_read else ["_slice_frame_time"])]
+        )
         parts.append(merged)
     return parts
 
@@ -1887,6 +2062,15 @@ def sync_score(
     return out
 
 
+def _no_fraction_without_place(actions: pd.DataFrame, out: pd.DataFrame) -> pd.DataFrame:
+    """An action with no period or no time links to no frame (ADR-141, Part 2), so its share of good links is
+    missing, as its ``sync_score_min`` and ``sync_score_mean`` are (line B)."""
+    unplaced = missing_rows(actions, *[c for c in ("period_id", "time_seconds") if c in actions.columns])
+    if unplaced.any():
+        out = out.assign(sync_score_high_quality_frac=out["sync_score_high_quality_frac"].mask(unplaced))
+    return out
+
+
 @nan_safe_enrichment
 def add_sync_score(
     actions: pd.DataFrame,
@@ -1899,7 +2083,8 @@ def add_sync_score(
     Each action reads the score of its own links by position (``action_row``; spec 2026-11-08
     tracking-batch section 4.9 W9.4). ``links`` must be built from exactly this ``actions`` frame,
     in this row order. Legacy links without ``action_row`` merge on ``action_id``, and only when
-    that join is unambiguous: one game, and ``action_id`` unique in ``actions``.
+    that join is unambiguous: one game, and ``action_id`` unique in ``actions``. An action with no
+    period or no time links to no frame: its three ``sync_score_*`` values are missing (ADR-141).
 
     Examples
     --------
@@ -1912,8 +2097,10 @@ def add_sync_score(
     scores = sync_score(links, high_quality_threshold=high_quality_threshold)
     if "action_row" not in links.columns:
         require_unambiguous_action_ids(actions)  # W9.5: refuse an ambiguous action_id join
-        return actions.merge(scores, left_on="action_id", right_index=True, how="left")
+        return _no_fraction_without_place(
+            actions, actions.merge(scores, left_on="action_id", right_index=True, how="left")
+        )
     # one identity row per action, in the row order of `scores` (action_row ascending)
     per_action = links.drop_duplicates("action_row").sort_values("action_row", kind="stable")
     scored = pd.concat([per_action.reset_index(drop=True), scores.reset_index(drop=True)], axis=1)
-    return append_pointer_columns(actions, actions, scored, list(scores.columns))
+    return _no_fraction_without_place(actions, append_pointer_columns(actions, actions, scored, list(scores.columns)))

@@ -17,9 +17,10 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import frame_key
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
+from silly_kicks.tracking._gk_resolve import GoalMap, unresolved_goal_end
 
 from ._defensive_line import select_back_line_players
 from ._velocity_availability import velocity_unavailable_by_design, zero_velocity_if_unavailable
@@ -356,16 +357,13 @@ def compute_gk_influence(
 
     # --- Goal-end resolution ---
     defending_team_id = gk_row["team_id"]
-    _gid, _pid = frame["game_id"].iloc[0], frame["period_id"].iloc[0]
+    _gid, _pid = frame_key(frame, "compute_gk_influence")
     goal_x = goal_map.get(_gid, _pid, defending_team_id, allow_guess=True)
     if goal_x is None:
         # PRECONDITION. The add_* edge catches this by name and emits a NaN row; reaching
         # here from a direct caller is a programming error, the same shape as the
         # "gk_player_id not found in frame" raise above.
-        raise GoalEndUnresolvedError(
-            f"compute_gk_influence: goal_map does not resolve team {defending_team_id!r} in "
-            f"(game={_gid}, period={_pid})."
-        )
+        raise unresolved_goal_end("compute_gk_influence", f"the end of team {defending_team_id!r}", _gid, _pid)
 
     # --- Default zones ---
     if zones is None:
@@ -421,10 +419,7 @@ def compute_gk_influence(
     if _attacked is None:
         # Explicit: `if _attacked == 0.0` alone would fail OPEN, silently choosing
         # 'attacking rightward' for an unresolved direction.
-        raise GoalEndUnresolvedError(
-            f"compute_gk_influence: goal_map does not resolve the goal attacked by "
-            f"{attacking_team_id!r} in (game={_gid}, period={_pid})."
-        )
+        raise unresolved_goal_end("compute_gk_influence", f"the goal attacked by {attacking_team_id!r}", _gid, _pid)
     if _attacked == 0.0:
         threat_grid = threat_grid[::-1, ::-1]
 

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import ids_differ
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask
@@ -180,7 +181,8 @@ def _credit_rows_one_game(
         fid = None if pd.isna(fid) else int(fid)
         ctx = RuleContext(
             actions=act,
-            frames=frames,
+            # an action with no linked frame has no defenders: the frames of the rest of its game are not its own
+            frames=frames if fid is not None else frames.iloc[:0],
             idx=idx,
             xg_column=xg_column,
             xt=xt,
@@ -295,6 +297,14 @@ def _rollup_defending_aggregate(
     out["defensive_credit_plus"] = aid.map(plus).fillna(0.0).astype("float64")
     out["defensive_credit_minus"] = aid.map(minus).fillna(0.0).astype("float64")
     out["n_defensive_credits"] = aid.map(cnt).fillna(0).astype("Int64")
+    place = [c for c in ("period_id", "time_seconds") if c in out.columns]
+    if place:
+        # An action with no period or no time links to no frame, so the rules that read its defenders cannot run:
+        # its credit is missing, not the 0 of an action that no defender credits (line B, ADR-141).
+        unplaced = missing_rows(out, *place)
+        if unplaced.any():
+            out.loc[unplaced, ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]] = np.nan
+            out.loc[unplaced, "n_defensive_credits"] = pd.NA
 
     if visible_area is not None:  # ADR-077/Task 6: the opt-in mode-aware credit-region rollup.
         fractions, sources = _defensive_credit_observation_rollup(

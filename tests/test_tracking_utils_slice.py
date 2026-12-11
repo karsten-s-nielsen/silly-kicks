@@ -1,5 +1,6 @@
 """Unit tests for silly_kicks.tracking.utils.slice_around_event."""
 
+import numpy as np
 import pandas as pd
 
 from silly_kicks.tracking.utils import link_actions_to_frames, slice_around_event
@@ -212,3 +213,18 @@ def test_multi_period_scale():
         action_rows = out[out["action_id"] == row["action_id"]]
         if len(action_rows) > 0:
             assert (action_rows["period_id"] == row["period_id"]).all()
+
+
+def test_an_action_with_no_time_has_no_window_beside_a_frame_with_no_time():
+    """ADR-141 (2b): an action with no time has no window. Fails when it takes the rows of a frame whose rows all
+    have no time (a NaN query reaches the frames that sort last). The timed action keeps its window."""
+    rows = [
+        {"game_id": 1, "period_id": 1, "frame_id": fid, "time_seconds": t, "player_id": pid, "is_ball": pid is None,
+         "x": 50.0, "y": 34.0}
+        for fid, t in [(1, 0.0), (2, 0.1), (3, 0.2), (4, 0.3), (5, 0.4), (6, np.nan)]
+        for pid in (None, 11, 12)
+    ]  # fmt: skip
+    actions = pd.DataFrame({"game_id": [1, 1], "action_id": [0, 1], "period_id": [1, 1], "time_seconds": [0.2, np.nan]})
+    out = slice_around_event(actions, pd.DataFrame(rows), pre_seconds=0.1, post_seconds=0.1)
+    assert sorted(set(out.loc[out["action_id"] == 0, "frame_id"])) == [2, 3, 4]  # non-vacuity: the timed window
+    assert not (out["action_id"] == 1).any()

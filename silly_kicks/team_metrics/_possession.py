@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import canonical_id_series, ids_differ
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl import config as spadlconfig
@@ -72,8 +73,9 @@ def _owner_team_by_possession(actions_ctx: pd.DataFrame) -> pd.Series:
 
 def build_spells(actions_ctx: pd.DataFrame) -> pd.DataFrame:
     """One row per ``(game_id, possession_id)`` with the derived spell fields (see module docstring)."""
+    timed = actions_ctx.assign(time_seconds=float_values(actions_ctx["time_seconds"]))  # one reading (ADR-141)
     agg = (
-        actions_ctx.groupby(["game_id", "possession_id"], sort=True)
+        timed.groupby(["game_id", "possession_id"], sort=True)
         .agg(
             team_id=("team_in_possession", "first"),
             period_id=("period_id", "first"),

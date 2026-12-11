@@ -10,6 +10,7 @@ from .base import (
     _add_dribbles,
     _derive_end_coordinates,
     _native_cross_flag,
+    _run_ordered,
     classify_deliveries,
     sort_actions_chronologically,
 )
@@ -321,6 +322,7 @@ def convert_to_actions(
 
     events = _fix_wyscout_events(events)
     actions = _create_df_actions(events, preserve_native=preserve_native)
+
     # Order-insensitivity (chronological-action_id invariant): sort actions chronologically
     # BEFORE the shift-based fixes below. _fix_actions (_remove_keeper_goal_actions .shift(1),
     # _adjust_goalkick_result .shift(-1)) and _derive_end_coordinates (.shift) all depend on
@@ -328,24 +330,26 @@ def convert_to_actions(
     # _fix_wyscout_events inserts interception/touch rows after its internal (period_id,
     # milliseconds) sort, so the actions arrive here out of order -- this is the single
     # guarantee point. mergesort keeps co-timestamped rows in native order (§3a scope).
-    actions = sort_actions_chronologically(actions, by=("game_id", "period_id", "time_seconds"))
-    actions = _fix_actions(actions)
-    # SPADL canonical convention is "all teams attack left-to-right". Wyscout
-    # input is possession-perspective (already per-team LTR after rescale to
-    # 105x68 in _wyscout_mappings); explicit no-op call kept as the audit hook
-    # for tests/invariants/test_direction_of_play.py. See ADR-006.
-    actions = to_spadl_ltr(
-        actions,
-        input_convention=POSSESSION_PERSPECTIVE,
-        home_team_id=home_team_id,
-    )
-    # One delivery rule for every provider (ADR-133): the native subtype 80 / free-kick-cross typing moves to
-    # cross_native; the SPADL type comes from the geometry.
-    actions["cross_native"] = _native_cross_flag(actions["type_id"])
-    actions = classify_deliveries(actions)
-    actions = _derive_end_coordinates(actions)
-    actions["action_id"] = range(len(actions))
-    actions = _add_dribbles(actions)
+    def ordered(actions: pd.DataFrame) -> pd.DataFrame:
+        actions = _fix_actions(actions)
+        # SPADL canonical convention is "all teams attack left-to-right". Wyscout
+        # input is possession-perspective (already per-team LTR after rescale to
+        # 105x68 in _wyscout_mappings); explicit no-op call kept as the audit hook
+        # for tests/invariants/test_direction_of_play.py. See ADR-006.
+        actions = to_spadl_ltr(
+            actions,
+            input_convention=POSSESSION_PERSPECTIVE,
+            home_team_id=home_team_id,
+        )
+        # One delivery rule for every provider (ADR-133): the native subtype 80 / free-kick-cross typing moves to
+        # cross_native; the SPADL type comes from the geometry.
+        actions["cross_native"] = _native_cross_flag(actions["type_id"])
+        actions = classify_deliveries(actions)
+        actions = _derive_end_coordinates(actions)
+        actions["action_id"] = range(len(actions))
+        return _add_dribbles(actions)
+
+    actions = _run_ordered(sort_actions_chronologically(actions, by=("game_id", "period_id", "time_seconds")), ordered)
 
     actions = _finalize_output(actions, extra_columns=preserve_native)
 

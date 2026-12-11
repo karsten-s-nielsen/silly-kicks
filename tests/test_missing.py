@@ -1,4 +1,4 @@
-"""The missing-value reader (``silly_kicks._missing.float_values``): one reading of a period or time column (ADR-141).
+"""The missing-value reader (``silly_kicks._missing``): one reading of a period or time value (ADR-141).
 
 The library's private modules are outside CI's doctest step (``--ignore-glob="*/_[!_]*.py"``), so these cases hold the
 reader's semantics here. Each test names, in its docstring, the production change that makes it fail.
@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_columns, float_value, float_values, frame_key, frame_time
 
 SPELLINGS = {
     "float-nan": pd.Series([1.0, np.nan, 3.0], dtype="float64"),
@@ -93,3 +93,137 @@ def test_a_numeric_column_takes_no_object_path(column, monkeypatch):
     got = float_values(column)
     assert got.dtype == np.float64
     assert got[0] == 1.0
+
+
+@pytest.mark.parametrize("column", list(SPELLINGS.values()), ids=list(SPELLINGS))
+def test_the_scalar_form_reads_each_value_as_the_column_form(column):
+    """Fails when the scalar form reads a value otherwise than the column form (a second rule beside the reader)."""
+    np.testing.assert_array_equal(np.array([float_value(v) for v in column]), float_values(column))
+
+
+@pytest.mark.parametrize("value", [2, np.int64(2), np.float32(2.0), "2"], ids=["int", "int64", "float32", "text"])
+def test_the_scalar_form_gives_a_python_float(value):
+    """Fails when a present value, or numeric text, comes back as another type or value than the float 2.0."""
+    got = float_value(value)
+    assert type(got) is float
+    assert got == 2.0
+
+
+def test_the_scalar_form_raises_for_a_text_value():
+    """Fails when the scalar form reads a present value that is not numeric as NaN (the column form raises)."""
+    with pytest.raises(ValueError):
+        float_value("x")
+
+
+#: The shortest text of a float64 (``repr``), each read back as that float64 by Python's ``float``. Under pandas 2.3.3
+#: ``pd.to_numeric`` reads the first one as 28.627, one unit off in the last place.
+REPR_TEXTS = ["28.627000000000002", "0.30000000000000004", "2700.0000000000005", "1e-07", "45.0"]
+
+
+@pytest.mark.parametrize("text", REPR_TEXTS)
+def test_numeric_text_reads_as_the_float_that_it_spells(text):
+    """Fails when the reader reads numeric text other than as Python's ``float`` reads it, on either pandas major
+    (a reader through ``pd.to_numeric``, which under pandas 2 can miss the last place): one text, one float."""
+    assert float_values(pd.Series([text, None], dtype=object))[0] == float(text)
+    assert float_value(text) == float(text)
+
+
+def test_the_text_minus_zero_reads_as_negative_zero():
+    """Fails when the text ``"-0"`` reads as +0.0, as ``pd.to_numeric`` reads it. Python's ``float`` reads -0.0: a
+    visible change of the exact read (ADR-141), whose sign shows in ``repr`` and in ``np.signbit``."""
+    assert np.signbit(float_values(pd.Series(["-0", None], dtype=object))[0])
+    assert np.signbit(float_value("-0"))
+
+
+@pytest.mark.parametrize(("text", "number"), [("", np.nan), (" 1 ", 1.0), ("+1", 1.0), ("1e3", 1000.0)])
+def test_the_exact_read_keeps_the_text_that_pandas_reads(text, number):
+    """Fails when the exact read changes which text is numeric: ``pd.to_numeric`` reads each of these (the empty text
+    as missing), and a reader through ``astype`` alone refuses the empty text."""
+    np.testing.assert_array_equal(float_values(pd.Series([text], dtype=object)), np.array([number]))
+    np.testing.assert_array_equal(np.array([float_value(text)]), np.array([number]))
+
+
+@pytest.mark.parametrize("text", ["1_000", "\u0661", "nan"])
+def test_the_exact_read_refuses_the_text_that_pandas_refuses(text):
+    """Fails when the exact read accepts text that ``pd.to_numeric`` refuses (Python's ``float`` reads each)."""
+    with pytest.raises(ValueError):
+        float_values(pd.Series([text], dtype=object))
+    with pytest.raises(ValueError):
+        float_value(text)
+
+
+@pytest.mark.parametrize("column", list(SPELLINGS.values()), ids=list(SPELLINGS))
+def test_the_table_form_reads_each_column_that_holds_a_missing_value(column):
+    """Fails when the table form leaves a missing spelling in a named column, reads a column that it was not asked
+    to read, or writes into the caller's table (the result is a new table)."""
+    table = pd.DataFrame({"period_id": column, "other": column})
+    before = table.copy()
+    got = float_columns(table, "period_id", "time_seconds")  # the table holds no time column: that is no error
+    assert got is not table
+    assert got["period_id"].dtype == np.float64
+    np.testing.assert_array_equal(got["period_id"].to_numpy(), float_values(column))
+    assert got["other"].dtype == column.dtype
+    pd.testing.assert_frame_equal(table, before)
+
+
+def test_the_table_form_returns_a_complete_table_as_it_is():
+    """Fails when the table form changes a column that holds no missing value (a complete input must not change)."""
+    table = pd.DataFrame({"period_id": pd.Series([1, 2], dtype="int64"), "time_seconds": pd.Series(["1", "2.5"])})
+    assert float_columns(table, "period_id", "time_seconds") is table
+
+
+@pytest.mark.parametrize(
+    "period", [s.iloc[[1, 0, 0]].reset_index(drop=True) for s in SPELLINGS.values()], ids=list(SPELLINGS)
+)
+def test_the_frame_key_reads_the_period_from_any_row_that_holds_it(period):
+    """Fails when the frame key reads the frame's first row: a row with no period takes the frame's period away."""
+    assert pd.isna(period.iloc[0])  # non-vacuity: the first row misses the period
+    assert frame_key(pd.DataFrame({"game_id": ["g1"] * 3, "period_id": period}), "f") == ("g1", 1.0)
+
+
+def test_the_frame_key_gives_none_for_a_value_that_no_row_holds():
+    """Fails when a frame with no period gets one (a guessed or a default period)."""
+    frame = pd.DataFrame({"game_id": ["g1", "g1"], "period_id": [np.nan, np.nan]})
+    assert frame_key(frame, "f") == ("g1", None)
+    assert frame_key(frame.iloc[:0], "f") == (None, None)
+
+
+def test_the_frame_key_reads_one_game_spelled_two_ways_as_one_game():
+    """Fails when the frame key compares raw game ids: ``366`` and ``"366"`` are one game (ADR-019), not two."""
+    frame = pd.DataFrame({"game_id": pd.Series([366, "366", 366], dtype=object), "period_id": [1, 1, 1]})
+    assert frame_key(frame, "f") == (366, 1)
+    with pytest.raises(ValueError, match=r"^f expects ONE frame; got game_ids=\['366', '367'\]"):
+        frame_key(frame.assign(game_id=pd.Series([366, "367", 366], dtype=object)), "f")
+
+
+def test_the_frame_key_reads_one_period_spelled_two_ways_as_one_period():
+    """Fails when the frame key compares raw periods: ``1``, ``"1"`` and ``1.0`` are one period (numeric text is a
+    spelling of its number, ADR-141), so the frame is no slice of two periods."""
+    frame = pd.DataFrame({"game_id": ["g1"] * 3, "period_id": pd.Series([1, "1", 1.0], dtype=object)})
+    assert frame_key(frame, "f") == ("g1", 1)
+
+
+def test_the_frame_key_refuses_a_slice_of_two_periods():
+    """Fails when the frame key answers for one period of a slice that holds two."""
+    frame = pd.DataFrame({"game_id": ["g1", "g1"], "period_id": [1, 2]})
+    refused = r"^lane_control expects ONE frame; got game_ids=\['g1'\] period_ids=\['1', '2'\]"
+    with pytest.raises(ValueError, match=refused):
+        frame_key(frame, "lane_control")
+
+
+def test_the_frame_time_is_the_first_time_that_a_row_holds():
+    """Fails when the frame time reads the first row: NaN for a frame whose first row misses its time."""
+    assert frame_time(np.array([np.nan, 98.0, 98.0])) == 98.0
+    assert np.isnan(frame_time(np.array([np.nan, np.nan])))
+
+
+def _feed() -> pd.DataFrame:
+    """Two games of five actions; the third action of game 1 and the last of game 2 have no time."""
+    return pd.DataFrame(
+        {
+            "game_id": [1] * 5 + [2] * 5,
+            "period_id": [1] * 10,
+            "time_seconds": [0.0, 10.0, np.nan, 30.0, 40.0, 0.0, 10.0, 20.0, 30.0, np.nan],
+            "action_id": list(range(5)) * 2,
+        }
+    )

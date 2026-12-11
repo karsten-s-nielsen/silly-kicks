@@ -67,6 +67,9 @@ from collections.abc import Mapping
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+from silly_kicks.id_compat import ids_match
+
 from ..tracking import direction
 from . import config as spadlconfig
 from .base import (
@@ -75,6 +78,7 @@ from .base import (
     _add_dribbles,
     _derive_end_coordinates,
     _native_cross_flag,
+    _run_ordered,
     _synthesized_rows,
     classify_deliveries,
     sort_actions_chronologically,
@@ -231,6 +235,8 @@ def convert_to_actions(
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).
     Metrica's own label (the ``CROSS`` subtype) is kept in ``cross_native``; set pieces (positional) and
     synthesized GK passes carry no label (``<NA>``).
+    An event with no period stays, last in its game, with ``period_id`` ``<NA>`` (ADR-141, Part 3). The pass
+    synthesized after a keeper's ``PASS`` keeps the same missing period or time.
 
     Examples
     --------
@@ -296,22 +302,26 @@ def convert_to_actions(
     raw_actions = sort_actions_chronologically(raw_actions)
 
     if len(raw_actions) > 0:
-        actions = _derive_end_coordinates(raw_actions)
-        actions = to_spadl_ltr(
-            actions,
-            input_convention=PER_PERIOD_ABSOLUTE,
-            home_team_id=home_team_id,
-            home_attacks_right_per_period=flips,
-        )
-        # One delivery rule for every provider (ADR-133): the native CROSS subtype moves to cross_native.
-        actions["cross_native"] = _native_cross_flag(actions["type_id"])
-        # Metrica labels only the open-play CROSS subtype: its set pieces are positional (no crossed/short
-        # split) and a synthesized GK pass has no provider event, so both carry no native label.
-        no_label = actions["type_id"].isin([*_CORNER_IDS, *_FREEKICK_IDS]).to_numpy() | _synthesized_rows(actions)
-        actions.loc[no_label, "cross_native"] = pd.NA
-        actions = classify_deliveries(actions)
-        actions["action_id"] = range(len(actions))
-        actions = _add_dribbles(actions)
+
+        def ordered(actions: pd.DataFrame) -> pd.DataFrame:
+            actions = _derive_end_coordinates(actions)
+            actions = to_spadl_ltr(
+                actions,
+                input_convention=PER_PERIOD_ABSOLUTE,
+                home_team_id=home_team_id,
+                home_attacks_right_per_period=flips,
+            )
+            # One delivery rule for every provider (ADR-133): the native CROSS subtype moves to cross_native.
+            actions["cross_native"] = _native_cross_flag(actions["type_id"])
+            # Metrica labels only the open-play CROSS subtype: its set pieces are positional (no crossed/short
+            # split) and a synthesized GK pass has no provider event, so both carry no native label.
+            no_label = actions["type_id"].isin([*_CORNER_IDS, *_FREEKICK_IDS]).to_numpy() | _synthesized_rows(actions)
+            actions.loc[no_label, "cross_native"] = pd.NA
+            actions = classify_deliveries(actions)
+            actions["action_id"] = range(len(actions))
+            return _add_dribbles(actions)
+
+        actions = _run_ordered(raw_actions, ordered)
 
         actions["start_x"] = actions["start_x"].clip(0, spadlconfig.field_length)
         actions["start_y"] = actions["start_y"].clip(0, spadlconfig.field_width)
@@ -368,12 +378,18 @@ def _apply_card_pairs(actions: pd.DataFrame, events: pd.DataFrame) -> pd.DataFra
 
     foul_id = spadlconfig.actiontype_id["foul"]
     foul_actions = actions[actions["type_id"] == foul_id]
-    for idx, foul_row in foul_actions.iterrows():
+    # The period and the time are numbers (ADR-141): numeric text pairs as its number; a missing value pairs with none.
+    card_period = float_values(cards["period"])
+    card_time = float_values(cards["start_time_s"])
+    foul_period = float_values(foul_actions["period_id"])
+    foul_time = float_values(foul_actions["time_seconds"])
+    for pos, (idx, foul_row) in enumerate(foul_actions.iterrows()):
+        period, time = foul_period[pos], foul_time[pos]
         candidates = cards[
-            (cards["period"] == foul_row["period_id"])
-            & (cards["player"] == foul_row["player_id"])
-            & (cards["start_time_s"] >= foul_row["time_seconds"])
-            & (cards["start_time_s"] <= foul_row["time_seconds"] + 3.0)
+            (card_period == period)
+            & ids_match(cards["player"], foul_row["player_id"]).to_numpy()  # a missing player pairs with none
+            & (card_time >= time)
+            & (card_time <= time + 3.0)
         ]
         if candidates.empty:
             continue
@@ -550,8 +566,8 @@ def _build_raw_actions(
         {
             "game_id": rows["match_id"].astype("object"),
             "original_event_id": rows["event_id"].astype("object"),
-            "period_id": rows["period"].astype(np.int64),
-            "time_seconds": rows["start_time_s"].astype(np.float64),
+            "period_id": float_values(rows["period"]),
+            "time_seconds": float_values(rows["start_time_s"]),
             "team_id": rows["team"].astype("object"),
             "player_id": rows["player"].astype("object"),
             "start_x": start_x_arr,
@@ -624,7 +640,9 @@ def _synthesize_metrica_gk_pass(
     after, mirroring the sportec throwOut shape.
 
     Returned DataFrame includes a ``_row_order`` column for interleaving.
-    Empty DataFrame returned when no qualifying rows exist.
+    Empty DataFrame returned when no qualifying rows exist. A source with
+    no period or no time, in any spelling (NaN, None, ``pd.NA``), gives a
+    synthetic pass with the same missing value (ADR-141, Part 3).
     """
     if not is_pass_gk_distribution.any():
         return pd.DataFrame()
@@ -637,8 +655,8 @@ def _synthesize_metrica_gk_pass(
         {
             "game_id": src["match_id"].astype("object"),
             "original_event_id": (src["event_id"].astype(str) + "_synth_pass").astype("object"),
-            "period_id": src["period"].astype(np.int64),
-            "time_seconds": src["start_time_s"].astype(np.float64),
+            "period_id": float_values(src["period"]),  # a missing period stays missing (ADR-141)
+            "time_seconds": float_values(src["start_time_s"]),
             "team_id": src["team"].astype("object"),
             "player_id": src["player"].astype("object"),
             "start_x": src["start_x"].astype(np.float64),

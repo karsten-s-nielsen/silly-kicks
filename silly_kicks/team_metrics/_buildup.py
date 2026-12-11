@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import by_number
 from silly_kicks.id_compat import ids_differ, ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -156,7 +157,7 @@ def _post_regain_summary(a: pd.DataFrame, sf: pd.DataFrame) -> pd.DataFrame:
             columns=["game_id", "team_id", "forward_first", "first_pass_failed", "second_pass_completed"]
         )
     rp = a.merge(recov[["game_id", "possession_id"]], on=["game_id", "possession_id"], how="inner")
-    rp = rp.sort_values(["game_id", "possession_id", "time_seconds", "action_id"])
+    rp = rp.sort_values(["game_id", "possession_id", "time_seconds", "action_id"], key=by_number)
     g = rp.groupby(["game_id", "possession_id"], sort=False)
     forward = (g["end_x"].first() > g["start_x"].first()).rename("forward_first")
 

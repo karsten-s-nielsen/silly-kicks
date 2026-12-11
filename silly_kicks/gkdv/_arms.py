@@ -27,6 +27,9 @@ if TYPE_CHECKING:
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+from silly_kicks.id_compat import canonical_id_series
+
 from ._engine import _DEFAULT_PARAMS, GkdvParams
 
 _FRAME_KEY = ["game_id", "period_id", "frame_id"]
@@ -197,25 +200,37 @@ def delta_das(
     )
 
 
-def _assert_legs_aligned(actual_frames: pd.DataFrame, ghost_frames: pd.DataFrame, *, fn: str) -> None:
+def _same_key(actual: pd.Series, ghost: pd.Series, col: str) -> bool:
+    """One key column of the two legs, by value: the period by its number (ADR-141), an id by its canonical value."""
+    if col == "period_id":
+        return bool(np.array_equal(float_values(actual), float_values(ghost), equal_nan=True))
+    return canonical_id_series(actual).equals(canonical_id_series(ghost))
+
+
+def _assert_legs_aligned(actual_frames: pd.DataFrame, ghost_frames: pd.DataFrame, *, fn: str) -> pd.DataFrame:
     """Raise unless the factual and ghost stacks are row-for-row identical on
-    ``(game_id, period_id, frame_id, player_id)`` order.
+    ``(game_id, period_id, frame_id, player_id)`` order; return the ghost stack in the factual's key spelling.
 
     Both batch arms apply the pinned direction / iterate the two legs POSITIONALLY, so a reordered
     or filtered ghost would be scored against another row's state -- a per-row error invisible in the
     returned scalars. ``build_ghost_frames`` preserves the input order (only the keeper's coordinates
-    are rewritten), so a correct caller passes.
+    are rewritten), so a correct caller passes. The ids compare by canonical value (ADR-019) and the period by its
+    number (ADR-141): a key spelled differently on the two legs (``7``, ``7.0``, ``"7"``; a period ``1`` and
+    ``"1.0"``) is the same key, and the ghost stack takes the factual's key columns, so both legs group and pair alike.
     """
     cols = [*_FRAME_KEY, "player_id"]
     a = actual_frames[cols].reset_index(drop=True)
     g = ghost_frames[cols].reset_index(drop=True)
-    if not a.equals(g):
-        raise ValueError(
-            f"{fn}: the factual and ghost frames are not aligned on {cols} order. The pinned "
-            "direction is applied positionally, so a misaligned ghost would be scored against "
-            "another row's attacking direction. Pass the frames as build_ghost_frames returned "
-            "them, restricted identically on both legs."
-        )
+    if a.equals(g):
+        return ghost_frames
+    if len(a) == len(g) and all(_same_key(a[c], g[c], c) for c in cols):
+        return ghost_frames.assign(**{c: actual_frames[c].array for c in cols})
+    raise ValueError(
+        f"{fn}: the factual and ghost frames are not aligned on {cols} order. The pinned "
+        "direction is applied positionally, so a misaligned ghost would be scored against "
+        "another row's attacking direction. Pass the frames as build_ghost_frames returned "
+        "them, restricted identically on both legs."
+    )
 
 
 def _frame_key_index(frames: pd.DataFrame) -> pd.MultiIndex:
@@ -245,9 +260,10 @@ def delta_das_batch(actual_frames, ghost_frames, *, attacking_team_id_by_frame, 
         from silly_kicks.gkdv import build_ghost_frames, delta_das_batch
 
         ghost_frames, provenance, report = build_ghost_frames(frames, home_team_id=1)
-        scored = provenance.loc[provenance["drop_reason"].isna(), ["game_id", "period_id", "frame_id"]]
-        actual = frames.merge(scored, on=["game_id", "period_id", "frame_id"])
-        ghost = ghost_frames.merge(scored, on=["game_id", "period_id", "frame_id"])
+        keys = ["game_id", "period_id", "frame_id"]
+        scored = provenance.loc[provenance["drop_reason"].isna(), keys].drop_duplicates()  # one row per keeper team
+        actual = frames.merge(scored, on=keys)
+        ghost = ghost_frames.merge(scored, on=keys)
 
         deltas = delta_das_batch(actual, ghost, attacking_team_id_by_frame=2)
     """
@@ -255,7 +271,7 @@ def delta_das_batch(actual_frames, ghost_frames, *, attacking_team_id_by_frame, 
 
     from . import _das_port
 
-    _assert_legs_aligned(actual_frames, ghost_frames, fn="delta_das_batch")
+    ghost_frames = _assert_legs_aligned(actual_frames, ghost_frames, fn="delta_das_batch")
     keys = _frame_key_index(actual_frames)
     try:
         goal_map = _das_port.pin_direction(actual_frames)  # ONE GoalMap over the unit, fed to both legs
@@ -305,7 +321,7 @@ def delta_threat_suppression_batch(
 
     from . import _das_port
 
-    _assert_legs_aligned(actual_frames, ghost_frames, fn="delta_threat_suppression_batch")
+    ghost_frames = _assert_legs_aligned(actual_frames, ghost_frames, fn="delta_threat_suppression_batch")
     att_per_frame = _das_port._attacking_team_by_frame(actual_frames, attacking_team_id_by_frame)  # shared resolver
     base = {
         "xt": xt,

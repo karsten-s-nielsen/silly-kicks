@@ -24,7 +24,7 @@ from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.xtgk._possession_value import PressureLevel
-from silly_kicks.xthreat._grid import M, N, _get_flat_indexes
+from silly_kicks.xthreat._grid import M, N, _get_flat_indexes, _rows_in_cells
 
 Aggregation = Literal["first_shot", "noisy_or", "sum"]
 _LEVELS: tuple[PressureLevel, ...] = (1, 2, 3)
@@ -84,7 +84,7 @@ class EmpiricalPossessionValue:
         a["_p_level"] = pl.apply(a[pressure_column], zones=zones)
         a["_outcome"] = _possession_outcomes(a, xg_column, aggregation)
         for p in _LEVELS:
-            sub = a[a["_p_level"] == p].dropna(subset=["start_x", "start_y"])
+            sub = _rows_in_cells(a[a["_p_level"] == p], "start_x", "start_y")
             flat = _get_flat_indexes(sub.start_x, sub.start_y, self.l, self.w).to_numpy()
             num = np.zeros(self.w * self.l)
             den = np.zeros(self.w * self.l)

@@ -1315,3 +1315,33 @@ def test_surrogate_disabled_when_zero():
     pair, _phase, _rep = compute_relative_phase(sig)
     scored = pair[pair.coord_rp_source == "scored"]
     assert (scored.coord_rp_surrogate_source == "disabled").all()
+
+
+def test_a_period_whose_frame_rows_hold_one_team_is_left_out_and_counted():
+    # A complete input can hold a period whose frame rows hold one team only (here one outfield row of the
+    # match in a period of its own, with its time). That period has no team pair to read, so it is left out and
+    # counted (never a raw IndexError); its windows have no row, the windows still balance, and the other period keeps
+    # its values.
+    f = make_coordination_match(seconds=120.0, hz=10.0, provider="sportec")
+    lone = f[~f["is_ball"].astype(bool)].iloc[[0]].assign(period_id=int(f["period_id"].max()) + 1)
+    want = compute_team_coordination(f)
+    with pytest.warns(CoordinationCoverageWarning, match=r": 1 period\(s\) whose frame rows hold one team \(game "):
+        got = compute_team_coordination(pd.concat([f, lone], ignore_index=True))
+    assert (got.report.n_periods_one_team, want.report.n_periods_one_team) == (1, 0)
+    assert got.report.windows_dropped.get("no_row", 0) > want.report.windows_dropped.get("no_row", 0)  # non-vacuity
+    assert not got.report.conservation_errors()
+    for name in ("pair", "spectral", "cluster_team", "rsi"):
+        pd.testing.assert_frame_equal(getattr(got, name), getattr(want, name))
+
+
+def test_the_count_warnings_of_the_coordination_name_the_callers_line():
+    # 4.3: compute_team_coordination reaches the counts of period_windows and of the signals through two public
+    # functions; each count warning names the caller's own line
+    f = make_coordination_match(seconds=120.0, hz=10.0, provider="sportec")
+    one = f["period_id"].to_numpy(dtype=np.float64, copy=True)
+    one[len(f) // 3] = np.nan
+    with pytest.warns(CoordinationCoverageWarning) as record:
+        compute_team_coordination(f.assign(period_id=one), params=_FAST)
+    counted = [w for w in record if "row(s) have no" in str(w.message)]
+    assert len(counted) >= 2  # non-vacuity: the windows and the signals each count the row
+    assert {w.filename for w in counted} == {__file__}

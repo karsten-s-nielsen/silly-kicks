@@ -9,8 +9,10 @@ import numpy as np
 import pandas as pd  # type: ignore
 
 import silly_kicks.spadl.config as spadlcfg
-from silly_kicks.id_compat import _id_keys
+from silly_kicks._missing import numeric_key
+from silly_kicks.id_compat import _id_keys, ids_equal
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.vaep.feature_framework import _without_previous_state
 
 from .core import Actions, Features, GameStates, simple
 
@@ -49,8 +51,16 @@ def player_possession_time(actions: Actions) -> Features:
     same_period = df.period_id == df.period_id_prev
     prev_dribble = df.type_id_prev == spadlcfg.actiontype_id["dribble"]
     mask = same_period & same_player & prev_dribble
-    df.loc[mask, "player_possession_time"] = df.loc[mask, "time_seconds"] - df.loc[mask, "time_seconds_prev"]
-    return df[["player_possession_time"]].fillna(0.0)
+    # A row after its player's dribble with no period on either side needs that period: is the dribble in its
+    # period? Its value is missing (line B, ADR-141).
+    unknown = same_player & prev_dribble & (df.period_id.isna() | df.period_id_prev.isna())
+    df.loc[mask, "player_possession_time"] = numeric_key(df.loc[mask, "time_seconds"]) - numeric_key(
+        df.loc[mask, "time_seconds_prev"]
+    )
+    # Only a row with no dribble of its player before it gets 0.0. A row that follows such a dribble needs both
+    # times, so with one of them missing its value is missing (line B, ADR-141).
+    out = df[["player_possession_time"]].mask(~mask.to_numpy(dtype=bool, na_value=False)[:, None], 0.0)
+    return out.mask(unknown.to_numpy(dtype=bool, na_value=False)[:, None])
 
 
 def team(gamestates: GameStates) -> Features:
@@ -82,7 +92,8 @@ def team(gamestates: GameStates) -> Features:
     a0 = gamestates[0]
     teamdf = pd.DataFrame(index=a0.index)
     for i, a in enumerate(gamestates[1:]):
-        teamdf["team_" + (str(i + 1))] = a.team_id == a0.team_id
+        same = pd.DataFrame({"team": ids_equal(a.team_id, a0.team_id).to_numpy()}, index=a0.index)  # ADR-019
+        teamdf["team_" + (str(i + 1))] = _without_previous_state(same, a0)["team"]
     return teamdf
 
 

@@ -1,0 +1,129 @@
+"""Win probability with a goal whose time is missing, by its place in the row order (ADR-141).
+
+A goal between two timed rows of its period keeps its place: every other state equals the complete input's, and the
+fit leaves out only the intervals that the gap between its neighbours straddles. A goal at the end of its period, where
+a converter of 4.154.0 or a sort by time puts it, can stand anywhere in the period: no state of the period is resolved,
+and no kept state or training row is wrong.
+"""
+
+import warnings
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from silly_kicks.spadl import config as C
+from silly_kicks.win_probability import WinProbabilityParams
+from silly_kicks.win_probability._model import _build_interval_training
+from silly_kicks.win_probability._state import derive_match_states
+
+_GAMES = pd.DataFrame({"game_id": ["g1"], "home_team_id": ["A"]})
+_P = WinProbabilityParams.default()
+_STATE = ["own_score", "opp_score", "score_diff", "man_advantage"]
+_GOAL = 15  # A scores at 15:00 of the first half
+
+
+def _actions() -> pd.DataFrame:
+    """One game, two halves of 45 actions a minute apart; teams A (home) and B take turns; A's goal is row 15."""
+    n = 90
+    period = np.repeat([1, 2], 45)
+    return pd.DataFrame(
+        {
+            "game_id": ["g1"] * n,
+            "action_id": range(n),
+            "period_id": period,
+            "team_id": ["A" if i % 2 else "B" for i in range(n)],
+            "time_seconds": np.tile(np.arange(45) * 60.0 + 30.0, 2),
+            "type_id": [C.actiontype_id["shot"] if i == _GOAL else C.actiontype_id["pass"] for i in range(n)],
+            "result_id": C.result_id["success"],
+        }
+    )
+
+
+def _untimed(actions: pd.DataFrame) -> pd.DataFrame:
+    return actions.assign(time_seconds=actions["time_seconds"].mask(actions["action_id"] == _GOAL))
+
+
+_ORIGIN = [i for i in range(90) if i != _GOAL]
+_ORIGIN.insert(44, _GOAL)  # the goal after the last row of the first half
+
+
+def _at_period_end(actions: pd.DataFrame) -> pd.DataFrame:
+    """The goal where a converter of 4.154.0 puts it, and numbers it: its action_id follows that place (ADR-065)."""
+    return actions.iloc[_ORIGIN].reset_index(drop=True).assign(action_id=range(len(actions)))
+
+
+def _by_origin(states: pd.DataFrame) -> pd.DataFrame:
+    """States of ``_at_period_end``'s table, keyed by the action_id of the complete input."""
+    return states.set_axis(pd.Index(np.asarray(_ORIGIN)[states.index.to_numpy()], name="action_id"))
+
+
+def _states(actions: pd.DataFrame) -> pd.DataFrame:
+    return derive_match_states(actions, games=_GAMES, params=_P).set_index("action_id")
+
+
+def _training(actions: pd.DataFrame) -> tuple[dict, list[str]]:
+    """The training rows of the game, keyed by (minutes remaining, home); and the warnings of the call."""
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        x, y, _ = _build_interval_training(actions, _GAMES, None, _P)
+    rows = {(round(float(r[1]), 6), float(r[3])): (tuple(r), int(v)) for r, v in zip(x, y, strict=True)}
+    return rows, [str(w.message) for w in seen]
+
+
+_ORDERS = {
+    "by team": lambda a: a.sort_values("team_id", kind="mergesort"),
+    "reversed": lambda a: a.iloc[::-1],
+    "shuffled": lambda a: a.sample(frac=1.0, random_state=3),
+}
+
+
+@pytest.mark.parametrize("order", list(_ORDERS))
+def test_the_fit_does_not_depend_on_the_row_order(order):
+    base, _ = _training(_untimed(_actions()))
+    got, _ = _training(_ORDERS[order](_untimed(_actions())).reset_index(drop=True))
+    assert got == base
+
+
+_OTHER_GOAL = 60  # B scores at 15:30 of the second half
+
+
+def _two_goals() -> pd.DataFrame:
+    actions = _actions()
+    return actions.assign(type_id=actions["type_id"].mask(actions["action_id"] == _OTHER_GOAL, C.actiontype_id["shot"]))
+
+
+@pytest.mark.parametrize("column", ["time_seconds", "period_id"])
+def test_a_goal_with_no_minute_has_an_unresolved_own_state(column):
+    """Line B (ADR-141): the state of a goal whose time or period is missing is unresolved: its minute is unknown."""
+    actions = _actions()
+    table = actions.assign(**{column: actions[column].astype("float64").mask(actions["action_id"] == _GOAL)})
+    assert _states(table).at[_GOAL, "state_source"] == "unresolved"
+
+
+@pytest.mark.parametrize("order", list(_ORDERS))
+def test_the_states_with_a_goal_with_no_time_do_not_depend_on_the_row_order(order):
+    """The function sorts its input: the same rows in another row order give the same states, with a goal whose time
+    is missing too."""
+    untimed = _untimed(_actions())
+    got = _states(_ORDERS[order](untimed).reset_index(drop=True))
+    pd.testing.assert_frame_equal(got.sort_index(), _states(untimed).sort_index())
+    assert (got["state_source"] != "resolved").sum() == 1  # only the goal's own state: its minute is unknown
+
+
+def test_a_goal_with_its_time_read_at_the_end_of_its_period_keeps_every_state():
+    """A complete input: the goal's row stands after the last row of its period, with its time. The function orders by
+    time, so every state equals the complete input's in time order."""
+    complete = _states(_actions())
+    read_there = _by_origin(_states(_at_period_end(_actions())))
+    assert (read_there[_STATE] == complete.loc[read_there.index, _STATE]).all(axis=None)
+
+
+@pytest.mark.parametrize("column", ["time_seconds", "period_id"])
+def test_the_fit_keeps_training_rows_with_a_goal_with_no_minute(column):
+    """The fit answers a game with a goal whose time or period is missing: it keeps training rows."""
+    actions = _actions()
+    rows, _ = _training(
+        actions.assign(**{column: actions[column].astype("float64").mask(actions["action_id"] == _GOAL)})
+    )
+    assert rows

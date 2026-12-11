@@ -40,3 +40,23 @@ def test_aggregate_is_pure(fitted_xt):
     before = a.copy()
     add_defensive_credit(a, f, xg_column="xg", xt=fitted_xt)
     pd.testing.assert_frame_equal(a, before)  # input unmutated
+
+
+@pytest.mark.parametrize("column", ["time_seconds", "period_id"])
+def test_an_action_with_no_time_or_period_has_a_missing_credit(fitted_xt, column):
+    """An action with no time or no period links to no frame, so the rules that read its defenders cannot run: its
+    four credit values are missing, not the 0 of an action that no defender credits (line B, ADR-141). Fails when
+    the action with no time or no period gets 0.0 or 0. The other action, at the same place with its time and its
+    period, keeps its credit."""
+    a, f = _pass_scene(fitted_xt)
+    two = pd.concat([a, a.assign(action_id=2)], ignore_index=True)
+    cols = ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]
+    complete = add_defensive_credit(two, f, xg_column="xg", xt=fitted_xt)
+    assert (complete["defensive_credit_plus"] > 0).all()  # non-vacuity: with its time, each action has a credit
+    place = two[column].astype("float64")
+    place.iloc[1] = np.nan
+    out = add_defensive_credit(two.assign(**{column: place}), f, xg_column="xg", xt=fitted_xt)
+    assert out[cols].iloc[[1]].isna().to_numpy().all()
+    assert out["n_defensive_credits"].isna().tolist() == [False, True]
+    keep = [*cols, "n_defensive_credits"]
+    pd.testing.assert_frame_equal(out[keep].iloc[[0]], complete[keep].iloc[[0]])

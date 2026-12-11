@@ -16,8 +16,9 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import frame_key
 from silly_kicks.id_compat import ids_match
-from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
+from silly_kicks.tracking._gk_resolve import GoalMap, unresolved_goal_end
 
 from ._velocity_availability import zero_velocity_if_unavailable
 from .pitch_control import PitchControlCache, PitchControlParams, compute_pitch_control
@@ -574,6 +575,7 @@ def _lane_control_setup(
     *,
     goal_map: GoalMap,
     params: CoverShadowParams,
+    fn: str = "lane_control",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     """Frame-level setup for :func:`lane_control` -- the lane-blocker defender arrays + all-attacker
     arrays, INVARIANT across receivers (ADR-068). Hoisted so the cover-shadow baseline classifies
@@ -590,13 +592,11 @@ def _lane_control_setup(
     # Man-marking filter. The DEFENDERS' own goal = the end the attacking team ATTACKS. `attacked_goal`
     # is a real lookup of the opponent's entry; `105.0 - get(...)` would be a second implementation of
     # the rule, wrong on a degenerate map.
-    goal_x_own = goal_map.attacked_goal(
-        frame["game_id"].iloc[0], frame["period_id"].iloc[0], attacking_team_id, allow_guess=True
-    )
+    game_key, period_key = frame_key(frame, fn)
+    goal_x_own = goal_map.attacked_goal(game_key, period_key, attacking_team_id, allow_guess=True)
     if goal_x_own is None:
-        raise GoalEndUnresolvedError(  # the add_* edge catches this and emits a NaN row
-            f"cover shadows: goal_map does not resolve the goal attacked by {attacking_team_id!r}."
-        )
+        # the add_* edge catches this and emits a NaN row
+        raise unresolved_goal_end(fn, f"the goal attacked by {attacking_team_id!r}", game_key, period_key)
     man_markers = _classify_man_markers(defenders_outfield, attackers_all, goal_x_own=goal_x_own, params=params)
     lane_blockers = defenders_outfield[~defenders_outfield["player_id"].isin(man_markers)]
 
@@ -735,6 +735,7 @@ def _voronoi_threat(
     attacking_team_id: int | str,
     goal_map: GoalMap,
     field_weight: Callable[[np.ndarray, np.ndarray], np.ndarray] | None = None,
+    fn: str = "compute_threat_pc",
 ) -> tuple[float, dict]:
     """Compute threat via Voronoi-partitioned grid sum.
 
@@ -764,14 +765,11 @@ def _voronoi_threat(
 
     # Dangerous receivers: ahead of ball toward defending goal
     # After play_left_to_right, home team attacks toward high x.
-    _attacked = goal_map.attacked_goal(
-        frame["game_id"].iloc[0], frame["period_id"].iloc[0], attacking_team_id, allow_guess=True
-    )
+    game_key, period_key = frame_key(frame, fn)
+    _attacked = goal_map.attacked_goal(game_key, period_key, attacking_team_id, allow_guess=True)
     if _attacked is None:
         # Explicit: `== 105.0` alone would fail OPEN, silently choosing 'rightward'.
-        raise GoalEndUnresolvedError(
-            f"cover shadows: goal_map does not resolve the goal attacked by {attacking_team_id!r}."
-        )
+        raise unresolved_goal_end(fn, f"the goal attacked by {attacking_team_id!r}", game_key, period_key)
     attacking_toward_high_x = _attacked == 105.0
     if attacking_toward_high_x:
         dangerous = attackers_outfield[attackers_outfield["x"] > ball_x]
@@ -956,7 +954,9 @@ def compute_threat_pc_batch(
 
     out: list[float] = []
     for (f, team, goal_map, w), surface in zip(prepared, surfaces, strict=True):
-        threat, _ = _voronoi_threat(surface, xt, f, attacking_team_id=team, goal_map=goal_map, field_weight=w)
+        threat, _ = _voronoi_threat(
+            surface, xt, f, attacking_team_id=team, goal_map=goal_map, field_weight=w, fn="compute_threat_pc_batch"
+        )
         out.append(float(threat))
     return out
 
@@ -1036,6 +1036,7 @@ def compute_blocking_score(
         frame,
         attacking_team_id=attacking_team_id,
         goal_map=goal_map,
+        fn="compute_blocking_score",
     )
 
     # No short-circuit on threat_orig == 0.0: removing defenders could
@@ -1054,12 +1055,12 @@ def compute_blocking_score(
         # The DEFENDERS' own goal = the end the attacking team ATTACKS. `attacked_goal` is a
         # real lookup of the opponent's entry; `105.0 - get(...)` would be a second
         # implementation of the rule, and it is wrong on a degenerate map.
-        goal_x_own = goal_map.attacked_goal(
-            frame["game_id"].iloc[0], frame["period_id"].iloc[0], attacking_team_id, allow_guess=True
-        )
+        game_key, period_key = frame_key(frame, "compute_blocking_score")
+        goal_x_own = goal_map.attacked_goal(game_key, period_key, attacking_team_id, allow_guess=True)
         if goal_x_own is None:
-            raise GoalEndUnresolvedError(  # the add_* edge catches this and emits a NaN row
-                f"cover shadows: goal_map does not resolve the goal attacked by {attacking_team_id!r}."
+            # the add_* edge catches this and emits a NaN row
+            raise unresolved_goal_end(
+                "compute_blocking_score", f"the goal attacked by {attacking_team_id!r}", game_key, period_key
             )
         man_markers = _classify_man_markers(
             defenders_outfield,
@@ -1088,6 +1089,7 @@ def compute_blocking_score(
         frame_reduced,
         attacking_team_id=attacking_team_id,
         goal_map=goal_map,
+        fn="compute_blocking_score",
     )
 
     score = max(threat_unblocked - threat_orig, 0.0)
@@ -1184,13 +1186,12 @@ def _compute_cover_shadow_dict(
     ball_x = float(ball_rows.iloc[0]["x"])
 
     # After play_left_to_right, home team attacks toward high x.
-    _attacked = goal_map.attacked_goal(
-        frame_data["game_id"].iloc[0], frame_data["period_id"].iloc[0], attacking_team_id, allow_guess=True
-    )
+    game_key, period_key = frame_key(frame_data, "add_cover_shadows")
+    _attacked = goal_map.attacked_goal(game_key, period_key, attacking_team_id, allow_guess=True)
     if _attacked is None:
         # Explicit: `== 105.0` alone would fail OPEN, silently choosing 'rightward'.
-        raise GoalEndUnresolvedError(
-            f"cover shadows: goal_map does not resolve the goal attacked by {attacking_team_id!r}."
+        raise unresolved_goal_end(
+            "add_cover_shadows", f"the goal attacked by {attacking_team_id!r}", game_key, period_key
         )
     attacking_toward_high_x = _attacked == 105.0
     if attacking_toward_high_x:
@@ -1222,7 +1223,9 @@ def _compute_cover_shadow_dict(
     decision_attr = f"is_blocked_{decision_rule}"
     n_blocked = 0
     _validate_ltr(frame_data, caller="cover_shadows")
-    lane_setup = _lane_control_setup(frame_data, attacking_team_id, goal_map=goal_map, params=cs_params)
+    lane_setup = _lane_control_setup(
+        frame_data, attacking_team_id, goal_map=goal_map, params=cs_params, fn="add_cover_shadows"
+    )
     for _, recv_row in dangerous.iterrows():
         recv_xy = (float(recv_row["x"]), float(recv_row["y"]))
         lc = _lane_control_core(lane_setup, passer_xy, recv_xy, params=cs_params)
@@ -1236,12 +1239,12 @@ def _compute_cover_shadow_dict(
     # The DEFENDERS' own goal = the end the attacking team ATTACKS. `attacked_goal` is a
     # real lookup of the opponent's entry; `105.0 - get(...)` would be a second
     # implementation of the rule, and it is wrong on a degenerate map.
-    goal_x_own = goal_map.attacked_goal(
-        frame_data["game_id"].iloc[0], frame_data["period_id"].iloc[0], attacking_team_id, allow_guess=True
-    )
+    game_key, period_key = frame_key(frame_data, "add_cover_shadows")
+    goal_x_own = goal_map.attacked_goal(game_key, period_key, attacking_team_id, allow_guess=True)
     if goal_x_own is None:
-        raise GoalEndUnresolvedError(  # the add_* edge catches this and emits a NaN row
-            f"cover shadows: goal_map does not resolve the goal attacked by {attacking_team_id!r}."
+        # the add_* edge catches this and emits a NaN row
+        raise unresolved_goal_end(
+            "add_cover_shadows", f"the goal attacked by {attacking_team_id!r}", game_key, period_key
         )
     man_markers = _classify_man_markers(
         defenders_outfield,

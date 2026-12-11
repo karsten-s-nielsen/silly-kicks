@@ -14,6 +14,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask
 
@@ -51,26 +53,34 @@ def compute_corner_chance_quality(
             "column (port pattern; cf. xg_column in vaep/labels.py), or omit xg_column for n_shots/n_goals only."
         )
     xg = pd.to_numeric(actions[xg_column], errors="coerce") if xg_column is not None else None
-    is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS)
-    is_goal = goal_mask(actions)
+    is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS).to_numpy()
+    is_goal = goal_mask(actions).to_numpy(dtype=bool)
+    # the actions' period and time, read once: a shot counts for a corner of its game and period (ADR-019, ADR-141)
+    a_period, a_time = float_values(actions["period_id"]), float_values(actions["time_seconds"])
+
+    # the game ids, read once: each action and each corner gets the code of its canonical game id; a missing id gets
+    # no code, so it matches no game (ADR-003, ADR-019)
+    a_code, games = pd.factorize(canonical_id_series(actions["game_id"]))
+    code_of = {g: i for i, g in enumerate(games)}
+    c_code = [code_of.get(g, -2) for g in canonical_id_series(corners["game_id"]).tolist()]
 
     rows: list[dict] = []
-    for _, c in corners.iterrows():
-        period = int(c["period_id"])
+    periods = float_values(corners["period_id"])  # a corner with no period: its counts are unknown (ADR-141)
+    for (_, c), period, code in zip(corners.iterrows(), periods, c_code, strict=True):
         t0 = float(c["t_kick"])
         t1 = float(c["t_outcome"]) if "t_outcome" in corners.columns and pd.notna(c["t_outcome"]) else t0 + 6.0
-        in_win = (actions["period_id"] == period) & (actions["time_seconds"] >= t0) & (actions["time_seconds"] <= t1)
+        in_win = (a_code == code) & (a_period == period) & (a_time >= t0) & (a_time <= t1)
         shot_win = in_win & is_shot
-        if xg is None:
-            sum_xg = float("nan")  # no xG injected -> honest-NaN, never a fabricated 0.0
+        if xg is None or period != period:
+            sum_xg = float("nan")  # no xG injected, or no period -> honest-NaN, never a fabricated 0.0
         else:
-            sum_xg = float(np.nansum(xg[shot_win].to_numpy(dtype=float))) if shot_win.any() else 0.0
+            sum_xg = float(np.nansum(xg.to_numpy(dtype=float)[shot_win])) if shot_win.any() else 0.0
         rows.append(
             {
                 "game_id": c["game_id"],
                 "corner_id": int(c["corner_id"]),
-                CC_N_SHOTS: int(shot_win.sum()),
-                CC_N_GOALS: int((in_win & is_goal).sum()),
+                CC_N_SHOTS: int(shot_win.sum()) if period == period else pd.NA,
+                CC_N_GOALS: int((in_win & is_goal).sum()) if period == period else pd.NA,
                 CC_SUM_XG: sum_xg,
                 CC_SOURCE: xg_column,
             }

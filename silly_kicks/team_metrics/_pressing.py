@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -153,11 +154,11 @@ def _counterpress(recov_spells: pd.DataFrame, opp_actions: pd.DataFrame, window)
 def _time_to_def_action(team_actions: pd.DataFrame, team_spells: pd.DataFrame, def_ids) -> float:
     """Mean seconds from a loss (a spell's end) to the team's first defensive action after it."""
     def_actions = team_actions[team_actions["type_id"].isin(def_ids)]
+    # The time read once (ADR-141): each period takes its rows of it.
+    def_times = pd.Series(float_values(def_actions["time_seconds"]), index=def_actions.index)
     parts: list[np.ndarray] = []
     for period_id, sp in team_spells.groupby("period_id", sort=False):
-        d_times = np.sort(
-            def_actions.loc[def_actions["period_id"] == period_id, "time_seconds"].to_numpy(dtype="float64")
-        )
+        d_times = np.sort(def_times.loc[def_actions["period_id"] == period_id].to_numpy())
         losses = sp["end_time"].to_numpy(dtype="float64")
         idx = np.searchsorted(d_times, losses, side="right")  # first def action strictly after the loss
         has = idx < len(d_times)

@@ -477,3 +477,16 @@ def test_preprocess_config_butterworth_fields():
     with pytest.raises(ValueError, match="butterworth_order"):
         PreprocessConfig(butterworth_order=0)
     PreprocessConfig(smoothing_method="butterworth", derive_velocity=True)  # accepted
+
+
+@pytest.mark.parametrize("column", ["period_id", "time_seconds"])
+def test_a_frame_row_with_no_period_or_time_is_no_sample_and_is_counted(column):
+    # ADR-141: a frame row with no period or no time is no sample of the resample, and the count rule's one
+    # warning counts it; the grid is the grid of the input without that row.
+    frames = _tiny_frames()
+    values = frames[column].to_numpy(dtype=np.float64, copy=True)
+    values[2] = np.nan  # player 1 at t = 0.2
+    with pytest.warns(UserWarning, match=r"resample_frames: 1 row\(s\) have no period_id or no time_seconds"):
+        out = resample_frames(frames.assign(**{column: values}), 10.0, max_gap_seconds=0.5)
+    absent = resample_frames(frames.drop(index=2), 10.0, max_gap_seconds=0.5)
+    pd.testing.assert_frame_equal(out.reset_index(drop=True), absent.reset_index(drop=True), check_dtype=False)

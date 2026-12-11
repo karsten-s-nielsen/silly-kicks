@@ -5,6 +5,116 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.155.0] — 2026-12-11 — the data repairs, part L1b: one reading of a missing period or time across the library (PR-S221)
+
+> **The behaviour notice:** a missing period or time (float NaN, `None`, `pd.NA`, in any dtype) now gets one answer
+> at each public function that reads it (ADR-141, amended): the row stays, the outputs that need the missing value
+> are missing, and a report or one warning counts each row that a function leaves out. Calls that 4.154.0 refused or
+> crashed on now return a result, and some calls that returned a value now return a missing one. Numeric text
+> (`"1"`, `"98.0"`) reads as its number. A present period outside 1 to 5 or a present time outside ±86,400 s is
+> refused with a named `ValueError`. Read the lists below before you upgrade a pipeline that holds such rows.
+
+### Added
+
+- **Report counts of the rows left out** (ADR-141, the mark), each `0` on a complete input:
+  `n_frame_rows_left_out` on `LinkReport`, `TimeBaseDiagnosis`, `CoordinationReport`, `GkDecisionReport`,
+  `GkdvReport`, `KeeperIdentityReport`, `RestDefenseReport` and `RestDefenseGhostReport`; `n_actions_left_out` on
+  `TimeBaseDiagnosis`, `KeeperIdentityReport`, `DuelExtractReport` and `DuelRatingReport`;
+  `CoordinationReport.n_periods_one_team`. A consumer that compares these dataclasses field by field, or writes them
+  as rows, sees the new fields.
+- **`TimeBaseDiagnosis.unchecked_periods`** and `has_unchecked_periods`: `validate_time_base` names a period that it
+  cannot check (it holds an action with a period and no time), and the call's policy applies to it as to a suspected
+  period. With more than one game, a period is suspected when one game's period is certainly suspected, else
+  unchecked.
+- **`first_contact_in_window(..., *, game_id=None)`**: the keyword-only game reads one game's contacts. A contacts
+  table of more than one game with no `game_id` is refused with a named `ValueError`.
+
+### Changed
+
+- **One answer for a missing period or time** (ADR-141 amendment): a row stays in each result that holds one row per
+  input row; its own outputs that need the value are missing; it has no place in a time order and is in no period
+  group; a frame row with no period is in no frame; a frame row with no time stays in its frame, but no search by
+  time uses it; a frame whose rows all have no time is no link candidate; an action with no time links to no frame
+  and has no window. 4.154.0 raised an exception (for example `TypeError` or `MergeError`) at many of these places,
+  or gave a value that depended on the row's position or the spelling.
+- **An event or action with no period stays** at the 14 places that build a table from actions: the seven
+  converters, `convert_to_atomic`, `compute_win_probability`, `goal_leverage`, `identify_corners`,
+  `add_corner_windows`, `compute_corner_run_encoding` and `compute_corner_chance_quality`. Its period is missing and
+  each value that needs it is missing; the result's `period_id` is `Int64` only for an input with a missing period.
+  **The corner refusal of 4.154.0 is gone** (its two `ValueError` texts): a corner with no period stays last in its
+  game, with no window, `<NA>` counts and NaN xG.
+- **Three calls refuse a frames table in which no row has a time**, with a named `ValueError`:
+  `run_tracking_features`, `add_defensive_credit` and `add_off_ball_run_values` (until the rule for the values of
+  other rows lands).
+- **`extract_duels` and `EmpiricalTurnoverValue.fit`** leave out a row with no period or no time, with one warning
+  that counts them. The fit of `compute_win_probability` leaves out a game with no timed row and counts it in one
+  warning.
+- **`play_left_to_right`**: a row with no period adds no period to the set to flip, and no period's flip reaches it.
+  A player row with no period is oriented by its own label; a ball row with no period keeps its coordinates and is
+  counted.
+- **`detect_ball_contacts` keeps two games apart**: when the frames hold `game_id`, the ball rows form one track for
+  each game and period, the players are looked up by game, and the result holds a `game_id` column first (in the
+  frames' dtype), sorted by game, period and frame. `add_corner_windows` reads the corner's own game. 4.154.0 mixed
+  the contacts of two games in one track.
+- **The reader's domain**: a present `time_seconds` outside ±86,400 s is refused with a `ValueError` that names
+  the column, the value and its row. A period is not checked.
+
+### Fixed
+
+- A possession that starts after its period's last tracking frame gets no window, and the coverage warning counts
+  it (4.154.0 gave a window that ended before it started).
+- `compute_team_coordination`: a period whose frame rows hold one team is left out and counted in
+  `n_periods_one_team`; its windows are `no_row`.
+- The ghost-GK build: a frame whose rows hold no time serves no frame (4.153.0 and 4.154.0 raised `TypeError`), and a
+  frame takes its game, period and time from any of its rows.
+- `add_defensive_credit`: an action with no time or no period gets a missing credit (`defensive_credit_*` NaN,
+  `n_defensive_credits` `<NA>`). 4.154.0 read every frame of its game and credited it with a missing
+  `frame_id`. A complete action that links to no frame keeps credit 0.0 and count 0, as released.
+- `acting_gk_from_frames`: the keeper of an action is chosen within the action's period. 4.154.0 could take
+  the keeper of another period at the same period-relative time (a keeper change at half time).
+- The VAEP features of an action with no period: each feature of its previous states is missing, standard and
+  atomic (4.154.0 gave a one-hot 0, an angle 0.0 and a possession time 0.0). `player_possession_time` is
+  missing for a row after its player's dribble when either period is missing.
+- The VAEP labels: a window of one action labels each row (4.154.0 gave `concedes` no row), and the time-window
+  labels read positions, not index labels (4.154.0 raised for an index that is not 0 to n−1).
+- Numeric text: Metrica's card pairing reads the period and the time as numbers; `add_corner_windows` reads a
+  token's period `"1.0"` as 1 (4.154.0 raised `ValueError`); SkillCorner's converter takes a time column that holds
+  no text (4.154.0 raised `AttributeError`). The xT cell index puts a non-finite coordinate in no cell.
+- `vaep.features.context.team` compares team ids with `ids_equal` (ADR-019).
+- A row that a converter derives or synthesizes from an event keeps that event's missing period or time, in each
+  spelling: SkillCorner's interception from a `recovery` or interception start, Sportec's pass or goal kick from a
+  keeper's throw-out, punt or other distribution, and Metrica's pass after a keeper's `PASS`. 4.154.0 raised
+  `ValueError` or `TypeError` for these events, with no column named. SkillCorner's keeper save comes from two
+  possessions next to each other in time order; a possession with no period or no time is in no such pair.
+- A frame whose first row has no time keeps the time that its other rows hold, at `slice_around_event`, the actor
+  pre-window features (standard and atomic), `add_off_ball_runs`, `add_off_ball_context`, `add_off_ball_run_values`,
+  `detect_off_ball_runs`, `run_tracking_features`, `compute_positioning_gap`, `with_stoppage_state` and
+  `TwoArmTraining.stoppage_side_columns`. 4.154.0 read the frame's time from its first row: `add_actor_pre_window`
+  (standard and atomic), `add_off_ball_context`, `add_off_ball_run_values` and `run_tracking_features` raised
+  `ValueError` ("Merge keys contain null values on right side"), and the others gave values without that frame's time.
+  A row with no time in a frame that holds one takes its frame's time at these functions. The off-ball runs leave out,
+  and count by one warning, only the rows of a frame that holds no time. `detect_ball_contacts` leaves out, and
+  counts, each row with no time.
+
+### Performance (the same values)
+
+- Twelve loops read the period and the time once per call, not once per game, period, window or pair (the scale guard
+  `test_the_reader_reads_each_column_once_whatever_the_loop_size`, ADR-073), and `detect_off_ball_runs` reads the time
+  once per game. The timed run against 4.154.0: [the result lines].
+
+### Known limits (the rule for the values of other rows lands later)
+
+- A value of another row that a missing value can change (a label whose window can hold the row, a score, a team
+  figure, a fitted model) keeps the value that 4.154.0's reads give, with no mark. The score keeps 4.154.0's order (a
+  goal with no time sorts last in its period).
+- The exceptions to line B that stay are named in ADR-141 ("The exceptions to line B that stay in this cycle"):
+  the declared cases of the gate, `gk_distribution_mask` and `add_pre_shot_gk_context` for an action with no
+  time, the rating of an action with no period, `with_stoppage_state` and `smooth_frames` for a frame row with
+  no period, and the SkillCorner tracking adapter for a bronze row with no period (`IntCastingNaNError`, as
+  released). The rule is shown at the 310 entries that the missing-value gate calls.
+- The missing-value gate declares each case that does not hold the rule yet, with its reason, in
+  `tests/id_gate/missing_value_line_b.txt`.
+
 ## [4.154.0] — 2026-12-08 — the data repairs, part L1a: nine speed-ups with no value change; one reading of a missing period or time at the corner lookup (PR-S220)
 
 > **The behaviour notice:** the nine speed-ups give the outcomes of 4.153.0 on every unit of the two-tree proof (179

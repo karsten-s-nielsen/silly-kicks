@@ -31,6 +31,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import by_number, float_value, float_values, frame_time, numeric_key
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
 from silly_kicks.spadl._goals import _SHOT_TYPE_NAMES
@@ -43,6 +44,9 @@ from silly_kicks.tracking._xcross_attempt import (
     _has_results,
     _in_wide_area,
 )
+
+#: The time column as the reader reads it, once for the table (ADR-141). The spell walk keeps the raw times.
+_TIME_READ = "_time_seconds_read"
 
 # X split (M3 + R2-M2): the 7 paper confounders are the SINGLE-SOURCE _CONFOUNDERS (not re-literal'd);
 # ball_r/theta/speed are surface-model inputs, NOT paper confounders, and are excluded from the causal X.
@@ -202,18 +206,20 @@ def layer2_config(model_metadata: dict) -> OpportunityConfig:
     )
 
 
-def _extract_row(cfg, grp, *, gk_team_id, goal_x, carrier_pid, sd):
+def _extract_row(cfg, grp, *, gk_team_id, goal_x, carrier_pid, sd, time_s):
     """Per-extractor ADAPTER closure (P2): the two real signatures differ -- xcross takes
     ``carrier_player_id`` + ``score_differential``, xS does not."""
     if cfg.extractor == "xs":
         from silly_kicks.tracking._xshot_occurrence import extract_xshot_features
 
         return extract_xshot_features(grp, gk_team_id=gk_team_id, goal_x=goal_x).iloc[0]
-    from silly_kicks.tracking._xcross_attempt import extract_xcross_features
+    from silly_kicks.tracking._xcross_attempt import _extract_xcross_features
 
-    return extract_xcross_features(
-        grp, gk_team_id=gk_team_id, goal_x=goal_x, carrier_player_id=carrier_pid, score_differential=sd
-    ).iloc[0]
+    # the frame's time as the caller read it once for its table (ADR-141)
+    features, _ = _extract_xcross_features(
+        grp, time_s, gk_team_id=gk_team_id, goal_x=goal_x, carrier_player_id=carrier_pid, score_differential=sd
+    )
+    return features.iloc[0]
 
 
 def build_opportunities(
@@ -251,6 +257,7 @@ def build_opportunities(
     carrier_params = dict(model_metadata.get("carrier_params", {}))
     carrier = infer_ball_carrier(frames, **carrier_params)
     poss = derive_team_in_possession(frames, carrier)
+    poss = poss.assign(**{_TIME_READ: float_values(poss["time_seconds"])})  # one read of the column (ADR-141)
     goal_map = resolve_defended_goals(frames)
     score_fn = None
     if _has_results(actions) and home_team_id is not None:
@@ -260,7 +267,8 @@ def build_opportunities(
 
     spells: list[dict] = []
     for (gid, per), g in poss.groupby(["game_id", "period_id"], sort=False):
-        g = g.sort_values(["time_seconds", "frame_id"])
+        per_n = float_value(per)  # the group's period as a number: its spells select the actions by it (ADR-141)
+        g = g.sort_values(["time_seconds", "frame_id"], key=by_number)
         # ADR-068: build the per-frame lookup ONCE per (game, period) instead of re-filtering the
         # whole period slice `g[g["frame_id"] == fid]` on every frame (was O(n_frames^2) per period).
         frame_groups = group_rows(g, "frame_id")
@@ -284,6 +292,7 @@ def build_opportunities(
                 spell = dict(
                     gid=gid,
                     per=per,
+                    per_n=per_n,
                     team=team,
                     goal_x=goal_x,
                     grp=grp,
@@ -295,6 +304,8 @@ def build_opportunities(
         if spell is not None:
             spells.append(spell)
 
+    # The actions' period is read once, as its number (ADR-141); each spell selects its actions by that number.
+    actions = actions.assign(period_id=numeric_key(actions["period_id"]))
     rows = [_row(sp, actions, cfg, score_fn, home_team_id) for sp in spells]
     cols = list(cfg.confounders) + list(cfg.gk_block) + _PROV_COLS + ["Z", "Y"]
     # The column list is EXPLICIT (it fixes ordering and drops anything unregistered), so a config
@@ -339,7 +350,10 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
         # R2-L1: _build_score_lookup scores 0.0 for a game with no goal rows -> raw is never None/NaN.
         raw = score_fn(gid, int(per), sp["entry_time"])  # home - away; the spell's period
         sd = float(raw) if same_id(team, home_team_id) else -float(raw)
-    feats = _extract_row(cfg, grp, gk_team_id=defending[0], goal_x=goal_x, carrier_pid=carrier_pid, sd=sd)
+    time_s = frame_time(grp[_TIME_READ].to_numpy(dtype=np.float64))  # the slice of the one read (ADR-141)
+    feats = _extract_row(
+        cfg, grp, gk_team_id=defending[0], goal_x=goal_x, carrier_pid=carrier_pid, sd=sd, time_s=time_s
+    )
     row = {c: float(feats[c]) for c in list(cfg.confounders) + list(cfg.gk_block)}
     entry = sp["entry_time"]
     if cfg.treatment_covariate is not None:
@@ -347,7 +361,7 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
         # inherit -- `_resolve_anchor` puts BOTH arms on the spell entry.
         z, t_anchor = _label_treatment_covariate(feats, cfg.treatment_covariate, cfg.treatment_threshold_m), None
     else:
-        z, t_anchor = _label_treatment(actions, gid, per, team, cfg, entry, sp["end_time"])
+        z, t_anchor = _label_treatment(actions, gid, sp["per_n"], team, cfg, entry, sp["end_time"])
     anchor = _resolve_anchor(z=z, t_anchor=t_anchor, entry=entry)
     row.update(
         game_id=gid,
@@ -359,10 +373,10 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
         possessing_team=team,
         carrier_resolved=carrier_pid is not None,
         Z=z,
-        Y=_label_outcome(actions, gid, per, team, anchor, cfg),
+        Y=_label_outcome(actions, gid, sp["per_n"], team, anchor, cfg),
     )
     if cfg.emit_outcome_partition:
-        d = _outcome_distances(actions, gid, per, team, anchor, cfg)
+        d = _outcome_distances(actions, gid, sp["per_n"], team, anchor, cfg)
         y_att, y_close, y_far = _partition_from_distances(d, float(cfg.outcome_max_distance_m or 16.5))
         row.update(Y_attempt=y_att, Y_close_attempt=y_close, Y_far_attempt=y_far)
         # `sd` is ALREADY computed above and available for every config -- `score_fn` is built
@@ -379,7 +393,7 @@ def _team_period_action_times(actions, gid, per, team, type_names) -> np.ndarray
     type_ids = {_spc.actiontype_id[n] for n in type_names}
     sel = (  # ids_match: dtype-safe action<->frame team/game id seam (ADR-019)
         ids_match(actions["game_id"], gid)
-        & (actions["period_id"] == per)
+        & (actions["period_id"] == per)  # both are numbers here (build_opportunities, ADR-141)
         & ids_match(actions["team_id"], team)
         & actions["type_id"].isin(type_ids)
     )
@@ -462,7 +476,7 @@ def _outcome_distances(actions, gid, per, team, anchor, cfg) -> np.ndarray:
     type_ids = {_spc.actiontype_id[n] for n in cfg.outcome_type_names}
     sel = (
         ids_match(actions["game_id"], gid)
-        & (actions["period_id"] == per)
+        & (actions["period_id"] == per)  # both are numbers here (build_opportunities, ADR-141)
         & ids_match(actions["team_id"], team)
         & actions["type_id"].isin(type_ids)
     )

@@ -30,6 +30,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 # It replaced an AST lint that was incomplete by construction: safe and unsafe uses are the
 # IDENTICAL AST, separable only by the scalar's provenance, which no syntactic rule can see.
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number, float_columns, missing_rows
 from silly_kicks.id_compat import align_join_keys, canonical_id, ids_equal, same_id
 from silly_kicks.spadl import config as spadlconfig
 
@@ -149,6 +150,8 @@ class GkdvReport:
     drop_reasons: dict
     n_clamped: int
     n_out_of_box: int
+    n_frame_rows_left_out: int = 0
+    """The frame rows with no ``period_id``: each is in no frame, so ``n_frames_in`` does not count it (ADR-141)."""
 
 
 #: Module-level default so callers get the frozen params without a call in the signature
@@ -230,10 +233,13 @@ def _apply_domain(
     trustworthy. ``eligible`` carries the pinned per-frame context (possession team,
     defending team, both goal ends) so nothing downstream re-derives it.
     """
+    frames, carrier = float_columns(frames, "period_id"), float_columns(carrier, "period_id")
     players = frames[~_flag(frames["is_ball"])]
     ball = frames[_flag(frames["is_ball"])]
 
-    keys = frames[_FRAME_KEYS].drop_duplicates().sort_values(_FRAME_KEYS).reset_index(drop=True)
+    keys = frames[_FRAME_KEYS].dropna(subset=["period_id"])  # a frame row with no period is in no frame (ADR-141)
+    keys = keys.drop_duplicates()
+    keys = keys.sort_values(["game_id", "period_id", "frame_id"], key=by_number).reset_index(drop=True)
 
     # --- ball facts -------------------------------------------------------------------
     ball_slim = ball.drop_duplicates(subset=_FRAME_KEYS, keep="first")[[*_FRAME_KEYS, "x", "y", "ball_state"]].rename(
@@ -244,7 +250,10 @@ def _apply_domain(
     # --- possession (caller-suppliable => a cross-source join; ADR-019) -----------------
     carrier_slim = carrier[[*_FRAME_KEYS, "ball_carrier_team_id"]].drop_duplicates(subset=_FRAME_KEYS, keep="first")
     left, right = align_join_keys(work, carrier_slim, list(_FRAME_KEYS))
-    work = left.merge(right, on=_FRAME_KEYS, how="left").rename(columns={"ball_carrier_team_id": "possession_team_id"})
+    # The work table keeps its own keys: the aligned copy may spell them as text, and the next join is with the
+    # frames' own teams.
+    found = left.merge(right, on=_FRAME_KEYS, how="left", validate="m:1")["ball_carrier_team_id"]
+    work = work.assign(possession_team_id=found)
 
     # --- the defending team = the OTHER team on the pitch this (game, period) ----------
     team_keys = players[["game_id", "period_id", "team_id"]].dropna(subset=["team_id"]).drop_duplicates()
@@ -498,7 +507,9 @@ def _build_provenance(
     # Nullable "boolean" keeps DROPPED rows honestly NA while scored rows stay real booleans.
     for col in ("ghost_clamped", "ghost_out_of_box"):
         out[col] = out[col].astype("boolean")
-    return out[_PROVENANCE_COLUMNS].sort_values([*_FRAME_KEYS, "gk_team_id"], na_position="last").reset_index(drop=True)
+    prov = out[_PROVENANCE_COLUMNS]
+    prov = prov.sort_values(["game_id", "period_id", "frame_id", "gk_team_id"], na_position="last", key=by_number)
+    return prov.reset_index(drop=True)
 
 
 def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame, params: GkdvParams) -> pd.DataFrame:
@@ -684,7 +695,7 @@ def build_ghost_frames(
     """
     from silly_kicks.tracking import infer_ball_carrier, serve_ghost_gk_positions
 
-    src = frames  # never mutated
+    src = float_columns(frames, "period_id")  # never mutated; a missing period is read once, here (ADR-141)
 
     if carrier is None:
         carrier_params = getattr(model, "carrier_params", None)
@@ -705,17 +716,19 @@ def build_ghost_frames(
         goal_map=goal_map,
     )
     prov = _build_provenance(src, served=served, eligible=eligible, dropped=dropped)
-    cf = _write_back(src, provenance=prov, params=params)
+    cf = _write_back(frames, provenance=prov, params=params)  # the caller's own table, in its own dtypes
 
     scored_rows = prov[prov["drop_reason"].isna()]
     drop_reasons = {str(k): int(v) for k, v in prov["drop_reason"].dropna().value_counts().to_dict().items()}
+    no_period = missing_rows(src, "period_id")  # a frame row with no period is in no frame (ADR-141)
     report = GkdvReport(
         params=params,
-        n_frames_in=len(src[_FRAME_KEYS].drop_duplicates()),
+        n_frames_in=len(src.loc[~no_period, _FRAME_KEYS].drop_duplicates()),
         n_frames_scored=len(scored_rows[_FRAME_KEYS].drop_duplicates()),
         drop_reasons=drop_reasons,
         n_clamped=int(scored_rows["ghost_clamped"].fillna(False).astype(bool).sum()),
         n_out_of_box=int(scored_rows["ghost_out_of_box"].fillna(False).astype(bool).sum()),
+        n_frame_rows_left_out=int(no_period.sum()),
     )
     if len(scored_rows) and not np.isfinite(scored_rows[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all():
         raise ValueError(
