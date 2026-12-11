@@ -61,7 +61,11 @@ def _num(v: float) -> Any:
 
 def _col(s: pd.Series) -> tuple:
     try:
-        return tuple(_num(float(v)) if not pd.isna(v) else "nan" for v in pd.to_numeric(s, errors="raise"))
+        numbers = pd.to_numeric(s, errors="raise")
+        if numbers.dtype.kind == "c":
+            raise TypeError("a complex column keeps its text form")
+        cells = numbers.to_numpy(dtype="float64", na_value=np.nan).tolist()  # one conversion for the column
+        return tuple("nan" if v != v else v if v.is_integer() else round(v, 9) for v in cells)
     except (ValueError, TypeError):
         return tuple("nan" if (not isinstance(v, (list, np.ndarray)) and pd.isna(v)) else str(v) for v in s)
 

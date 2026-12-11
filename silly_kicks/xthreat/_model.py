@@ -23,6 +23,7 @@ from silly_kicks.xthreat._grid import (
     _get_cell_indexes,
     _get_flat_indexes,
     _get_successful_move_actions,
+    _rows_in_cells,
     _scoring_prob,
     _scoring_prob_from_counts,
 )
@@ -302,8 +303,8 @@ class ExpectedThreat:
         ratings[:] = np.nan
 
         move_actions = _get_successful_move_actions(actions.reset_index())  # type: ignore[reportArgumentType]
-        # Drop actions with NaN coordinates — they cannot be assigned to grid cells.
-        move_actions = move_actions.dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+        # Leave out the actions whose start or end has no cell (a missing or infinite coordinate, ADR-141).
+        move_actions = _rows_in_cells(move_actions, "start_x", "start_y", "end_x", "end_y")
 
         startxc, startyc = _get_cell_indexes(move_actions.start_x, move_actions.start_y, l, w)
         endxc, endyc = _get_cell_indexes(move_actions.end_x, move_actions.end_y, l, w)

@@ -67,7 +67,7 @@ class GkRetentionModel:
         self._mean, self._std = mean, std
         X = np.where(np.isfinite(X_raw), X_raw, mean[None, :])
         Xs = (X - mean) / std
-        clf = LogisticRegression(C=1.0, max_iter=1000, solver="lbfgs").fit(Xs, y)
+        clf = LogisticRegression(max_iter=1000, solver="lbfgs").fit(Xs, y)  # the default strength (C=1, alpha=1)
         self._coef = clf.coef_[0].astype(float)
         self._intercept = float(clf.intercept_[0])
         return self

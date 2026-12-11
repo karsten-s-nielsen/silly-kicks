@@ -9,6 +9,8 @@ the REAL calibrated rho with frames-derived retention_features.
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 import pandas as pd
 
@@ -56,7 +58,7 @@ def _auc(y, s) -> float:
     ok = np.isfinite(s)
     if ok.sum() < 2 or len(np.unique(y[ok])) < 2:
         return float("nan")
-    return float(roc_auc_score(y[ok], s[ok]))
+    return float(cast(float, roc_auc_score(y[ok], s[ok])))
 
 
 def _destination_only_v(

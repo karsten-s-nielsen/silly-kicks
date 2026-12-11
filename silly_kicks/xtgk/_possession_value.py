@@ -43,7 +43,7 @@ COORD_COLUMNS = ("start_x", "start_y", "end_x", "end_y")
 
 
 def flat_zones(x, y, l: int = N, w: int = M) -> np.ndarray:
-    """Vectorized flat grid indices for coordinate Series. NaN coords map to ``(0, 0)`` -> zone **176**.
+    """Vectorized flat grid indices for coordinate Series. NaN or infinite coords map to ``(0, 0)`` -> zone **176**.
 
     .. warning::
        The NaN -> ``(0.0, 0.0)`` fallback is a **FIT-PATH contract, NOT a general one.** It is safe
@@ -58,8 +58,8 @@ def flat_zones(x, y, l: int = N, w: int = M) -> np.ndarray:
        GK-distribution domain. See ADR-036 and
        ``docs/superpowers/specs/2026-07-12-xtgk-v2-resolved-origin-design.md``.
     """
-    xs = pd.to_numeric(pd.Series(x), errors="coerce").fillna(0.0)
-    ys = pd.to_numeric(pd.Series(y), errors="coerce").fillna(0.0)
+    xs = pd.to_numeric(pd.Series(x), errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    ys = pd.to_numeric(pd.Series(y), errors="coerce").replace([np.inf, -np.inf], np.nan).fillna(0.0)
     return _get_flat_indexes(xs, ys, l, w).to_numpy()
 
 

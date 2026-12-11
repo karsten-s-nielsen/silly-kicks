@@ -17,7 +17,8 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import restore_id_dtype
+from silly_kicks._missing import by_number, float_values, missing_rows, warn_left_out
+from silly_kicks.id_compat import align_join_keys, restore_id_dtype
 
 
 def _carrier_kernel():
@@ -83,16 +84,18 @@ def _pre_index_frames(
         .reset_index()
     )
 
-    # Unique frames sorted for stable ordering
+    # Unique frames sorted for stable ordering, the frame by its number (numeric text is a spelling of it)
     unique_frames = (
         frames[["game_id", "period_id", "frame_id"]]
+        .dropna(subset=["period_id"])  # a frame row with no period is in no frame (ADR-141)
         .drop_duplicates()
-        .sort_values(["game_id", "period_id", "frame_id"], kind="mergesort")
-        .reset_index(drop=True)
     )
+    unique_frames = unique_frames.sort_values(
+        ["game_id", "period_id", "frame_id"], kind="mergesort", key=by_number
+    ).reset_index(drop=True)
     n_frames = len(unique_frames)
 
-    frame_ball = unique_frames.merge(ball_pos, on=["game_id", "period_id", "frame_id"], how="left")
+    frame_ball = _merge_on_frame_keys(unique_frames, ball_pos)
 
     # Per-frame ball arrays
     bx_arr = frame_ball["bx"].to_numpy(dtype=np.float64)
@@ -445,6 +448,9 @@ def infer_ball_carrier(
             stacklevel=2,
         )
 
+    # a frame row with no period is in no frame (ADR-141): the caller is told how many
+    warn_left_out(missing_rows(frames, "period_id"), "period_id", where="infer_ball_carrier")
+
     # Phase 1: pre-index (pure function of `frames`; a caller may supply a cached
     # `pre` to skip this dominant cost when re-inferring on the same frames with
     # different params — bit-identical to recomputing).
@@ -473,6 +479,20 @@ def infer_ball_carrier(
 
     # Phase 3: post-process
     return _post_process(winner_slot, winner_dist, pre)
+
+
+def _merge_on_frame_keys(left: pd.DataFrame, right: pd.DataFrame) -> pd.DataFrame:
+    """``left`` left-merged with ``right`` on (game_id, period_id, frame_id): the period through ONE float key
+    (ADR-141: every spelling of a missing period is one value), the game and the frame by canonical value where the
+    two sides spell them differently (ADR-019, ``align_join_keys``). Each side keeps its own key columns and dtypes:
+    the left's reach the result, the merge keys do not."""
+    ids = ["game_id", "frame_id"]
+    lk, rk = align_join_keys(left[ids], right[ids], ids)
+    left = left.assign(_g=lk["game_id"].to_numpy(), _p=float_values(left["period_id"]), _f=lk["frame_id"].to_numpy())
+    right = right.drop(columns=["game_id", "period_id", "frame_id"]).assign(
+        _g=rk["game_id"].to_numpy(), _p=float_values(right["period_id"]), _f=rk["frame_id"].to_numpy()
+    )
+    return left.merge(right, on=["_g", "_p", "_f"], how="left").drop(columns=["_g", "_p", "_f"])
 
 
 def derive_team_in_possession(
@@ -528,4 +548,4 @@ def derive_team_in_possession(
     stale = [c for c in ("team_in_possession", "ball_carrier_player_id") if c in frames.columns]
     if stale:
         frames = frames.drop(columns=stale)
-    return frames.merge(carrier_slim, on=merge_cols, how="left")
+    return _merge_on_frame_keys(frames, carrier_slim)

@@ -8,7 +8,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
-from silly_kicks.xthreat._grid import _get_flat_indexes, _get_successful_move_actions
+from silly_kicks.xthreat._grid import _get_flat_indexes, _get_successful_move_actions, _rows_in_cells
 from silly_kicks.xthreat._params import GridSpec
 
 
@@ -93,7 +93,7 @@ def compute_holdout_nll(
     # could silently disagree. Fail loud instead.
     if transition_matrix.shape != (grid.n_zones, grid.n_zones):
         raise ValueError(f"transition_matrix {transition_matrix.shape} does not match grid {grid.n_zones} zones")
-    move = _get_successful_move_actions(holdout).dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+    move = _rows_in_cells(_get_successful_move_actions(holdout), "start_x", "start_y", "end_x", "end_y")
     if len(move) == 0:
         return float("nan")
     l, w = grid.n_zones_x, grid.n_zones_y

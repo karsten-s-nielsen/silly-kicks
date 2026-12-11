@@ -5,7 +5,13 @@ import numpy.typing as npt
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks.xthreat._grid import _count, _get_flat_indexes, _get_move_actions, _get_successful_move_actions
+from silly_kicks.xthreat._grid import (
+    _count,
+    _get_flat_indexes,
+    _get_move_actions,
+    _get_successful_move_actions,
+    _rows_in_cells,
+)
 from silly_kicks.xthreat._params import GridSpec, KDEParams
 
 
@@ -40,12 +46,12 @@ def _transition_zone_counts(
     Returns ``(transition_counts (w*l, w*l), transition_start_counts (w, l))``: the SUCCESSFUL
     from->to numerator, and the valid-START-and-END move count per start zone (the Singh row
     denominator -- a DIFFERENT population from ``_move_start_zone_counts``'s valid-start-only). Both
-    are computed over ``_get_move_actions`` dropped of NaN start/end, so ``start_counts.ravel()``
+    are computed over the ``_get_move_actions`` rows whose start and end have cells, so ``start_counts.ravel()``
     equals the legacy flat ``np.add.at`` denominator by construction (``_count`` bins via the same
     ``_get_flat_indexes``); ``fit()`` is byte-identical.
     """
     n = w * l
-    move_actions = _get_move_actions(actions).dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+    move_actions = _rows_in_cells(_get_move_actions(actions), "start_x", "start_y", "end_x", "end_y")
     start_cell = _get_flat_indexes(move_actions.start_x, move_actions.start_y, l, w).to_numpy()
     end_cell = _get_flat_indexes(move_actions.end_x, move_actions.end_y, l, w).to_numpy()
     is_success = (move_actions.result_id == spadlconfig.result_id["success"]).to_numpy()
@@ -131,7 +137,7 @@ def _bin_destinations_by_source(
     """
     l, w = grid.n_zones_x, grid.n_zones_y
     centres = _zone_centres(grid)
-    move = _get_successful_move_actions(actions).dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+    move = _rows_in_cells(_get_successful_move_actions(actions), "start_x", "start_y", "end_x", "end_y")
     if len(move) == 0:
         return {}, centres
     start_cell = _get_flat_indexes(move.start_x, move.start_y, l, w).to_numpy()

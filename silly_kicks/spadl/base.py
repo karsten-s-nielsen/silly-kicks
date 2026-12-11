@@ -5,9 +5,12 @@ SPADL format.
 
 """
 
+from collections.abc import Callable
+
 import numpy as np
 import pandas as pd  # type: ignore
 
+from silly_kicks._missing import float_values, numeric_key
 from silly_kicks.id_compat import _id_keys, _same_as_next, ids_differ, ids_equal
 
 from . import config as spadlconfig
@@ -78,6 +81,29 @@ def sort_actions_chronologically(
             f"must fail loud, not degrade to a partial sort."
         )
     return frame.sort_values(keys, kind="mergesort").reset_index(drop=True)
+
+
+def _run_ordered(
+    actions: pd.DataFrame,
+    steps: Callable[[pd.DataFrame], pd.DataFrame],
+    by: tuple[str, str] = ("period_id", "time_seconds"),
+) -> pd.DataFrame:
+    """Run a converter's order-dependent steps on its chronologically sorted actions.
+
+    An action with no time or no period has no place in the order (ADR-141). The steps run on the other actions as
+    if it were absent, and on each such action alone: it is the neighbour of no action. It then comes last in its
+    period, or last in its game when it has no period.
+    ``by`` names the period column and the time column of the order (SkillCorner orders its possessions by
+    their reception time before it orders its actions).
+    """
+    timed = ~np.isnan(float_values(actions[by[1]])) & ~np.isnan(float_values(actions[by[0]]))
+    if timed.all():
+        return steps(actions)
+    alone = [actions.iloc[[int(i)]].copy() for i in np.flatnonzero(~timed)]
+    parts = [steps(part) for part in ([actions[timed].copy()] if timed.any() else []) + alone]
+    out = sort_actions_chronologically(pd.concat(parts, ignore_index=True))
+    out["action_id"] = range(len(out))
+    return out
 
 
 def _derive_end_coordinates(actions: pd.DataFrame, *, extra_type_ids: frozenset[int] = frozenset()) -> pd.DataFrame:
@@ -186,7 +212,7 @@ def _delivered(actions: pd.DataFrame) -> np.ndarray:
     has_next = nxt >= 0
     nidx = np.where(has_next, nxt, 0)
 
-    period = actions["period_id"].to_numpy()
+    period = float_values(actions["period_id"])
     team = actions["team_id"].reset_index(drop=True)
     next_team = team.iloc[nidx].reset_index(drop=True)
     same = ids_equal(team, next_team).to_numpy()
@@ -279,7 +305,7 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     far_enough = dx**2 + dy**2 >= min_dribble_length**2
     not_too_far = dx**2 + dy**2 <= max_dribble_length**2
 
-    dt = next_actions.time_seconds - actions.time_seconds
+    dt = numeric_key(next_actions.time_seconds) - numeric_key(actions.time_seconds)
     same_phase = dt < max_dribble_duration
     same_period = actions.period_id == next_actions.period_id
 
@@ -300,7 +326,7 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     dribbles["game_id"] = nex.game_id
     dribbles["period_id"] = nex.period_id
     dribbles["action_id"] = prev.action_id + 0.1
-    dribbles["time_seconds"] = (prev.time_seconds + nex.time_seconds) / 2
+    dribbles["time_seconds"] = (numeric_key(prev.time_seconds) + numeric_key(nex.time_seconds)) / 2
     if "timestamp" in actions.columns:
         dribbles["timestamp"] = nex.timestamp
     dribbles["team_id"] = nex.team_id
@@ -319,7 +345,7 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     # The dribbles follow every input row and always have a period, so the fill reads the input's own order.
     # infer_objects: an object period column with a value fills with no pandas-2 downcasting FutureWarning; a column
     # with no value at all has nothing to fill from, so it is not filled.
-    sort_period = actions["period_id"].infer_objects()
+    sort_period = pd.Series(float_values(actions["period_id"]), index=actions.index)
     if sort_period.isna().any() and sort_period.notna().any():
         by_game = sort_period.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False, dropna=False)
         sort_period = by_game.ffill().fillna(by_game.bfill())

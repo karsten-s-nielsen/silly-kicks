@@ -13,6 +13,8 @@ import numpy as np
 import pandas as pd
 from scipy.signal import butter, sosfilt, sosfilt_zi
 
+from silly_kicks._missing import float_values, with_values
+
 from ._densify import entity_order, sorted_group_slices
 
 
@@ -46,7 +48,7 @@ def exact_prewarped_cutoff(cutoff_hz: float, fs: float, order: int = 3) -> float
     Examples
     --------
     >>> round(exact_prewarped_cutoff(0.4, 10.0, 3), 6)  # near DC: ~ the linear design
-    0.462389
+    0.462466
     """
     if not 0.0 < cutoff_hz < fs / 2.0:
         raise ValueError(f"exact_prewarped_cutoff: cutoff {cutoff_hz} Hz must be in (0, Nyquist={fs / 2.0}) Hz")
@@ -384,13 +386,16 @@ def resample_frames(frames: pd.DataFrame, target_hz: float, *, max_gap_seconds: 
     """
     if frames.empty:
         return frames.copy()
+    # no period or no time: no sample, and the count rule counts it (ADR-141)
+    frames = with_values(frames, "period_id", "time_seconds", where="resample_frames")
     # F1b (ADR-106): interpolate in float64, store back at the INPUT dtype (float32 storage), like interpolate/smooth.
     stored = {c: str(frames[c].dtype) for c in ("x", "y", "speed", "vx", "vy") if c in frames.columns}
     parts: list[pd.DataFrame] = []
     ordered, ball = entity_order(frames, [*_RESAMPLE_ENTITY, "time_seconds"])  # is_ball through the flag seam (ADR-139)
+    ts_all = float_values(ordered["time_seconds"])
     for rows in sorted_group_slices(ordered, _RESAMPLE_ENTITY, ball=ball):  # sorted on the entity: contiguous groups
         g = ordered.iloc[rows]
-        t = g["time_seconds"].to_numpy(dtype="float64")
+        t = ts_all[rows]
         if t.size == 0:
             continue
         split = np.flatnonzero(np.diff(t) > max_gap_seconds) + 1

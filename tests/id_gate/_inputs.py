@@ -349,13 +349,16 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
     raise NeedInput(f"no builder for {pname!r}")
 
 
-#: Keyword arguments that a callable takes through ``**kwargs`` (G3: the orientation pair's detector arguments).
+#: Keyword arguments that a callable takes through ``**kwargs`` (G3: the orientation pair's detector arguments), and
+#: keyword arguments with a default that the fixtures need: the contacts of the tracking fixture hold two games, and
+#: ``first_contact_in_window`` reads one game (ADR-019, a table of two games with no game id is refused).
 CALL_EXTRAS: dict[str, dict[str, Any]] = {
     "silly_kicks.spadl.orientation.validate_input_convention": {
         "match_col": "game_id",
         "x_max": 105.0,
         "on_mismatch": "silent",
     },
+    "silly_kicks.tracking._ball_contact.first_contact_in_window": {"game_id": 1},
 }
 
 

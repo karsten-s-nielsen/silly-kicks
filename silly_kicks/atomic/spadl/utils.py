@@ -6,6 +6,7 @@ from typing import Final
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _raw_ids
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
@@ -17,6 +18,7 @@ from silly_kicks.spadl.utils import (
     _add_pre_shot_gk_context,
     _canonical_game_sort,
     _coverage_metrics,
+    _no_possession_without_place,
 )
 
 from . import config as spadlconfig
@@ -297,6 +299,8 @@ def add_possessions(
         A copy of ``actions`` with an additional ``possession_id: int64``
         column, in the sort order above; a game spelled two ways sorts by its
         canonical key (ADR-019), so such a frame's games come in that key's order.
+        A row with no period or no time has no possession: its ``possession_id``
+        is ``<NA>``, and the column is ``Int64`` for such a table only (ADR-141).
 
     Raises
     ------
@@ -364,7 +368,7 @@ def add_possessions(
             brief_window_seconds=brief_window_seconds,
             defensive_transition_types=defensive_transition_types,
         )
-        return own_spelling(sorted_actions)
+        return own_spelling(_no_possession_without_place(sorted_actions))
 
     # Slow path: drop cards, compute boundaries on the reduced subset,
     # then forward-fill card rows within game.
@@ -387,7 +391,7 @@ def add_possessions(
     pids_series = pids_series.fillna(0).astype(np.int64)
 
     sorted_actions["possession_id"] = pids_series.to_numpy()
-    return own_spelling(sorted_actions)
+    return own_spelling(_no_possession_without_place(sorted_actions))
 
 
 def _compute_possessions(
@@ -409,9 +413,9 @@ def _compute_possessions(
 
     n = len(sorted_actions)
     game_id = _raw_ids(sorted_actions["game_id"])
-    period_id = sorted_actions["period_id"].to_numpy()
+    period_id = float_values(sorted_actions["period_id"])
     team_id = _raw_ids(sorted_actions["team_id"])
-    time_seconds = sorted_actions["time_seconds"].to_numpy()
+    time_seconds = float_values(sorted_actions["time_seconds"])
     type_id = sorted_actions["type_id"].to_numpy()
 
     prev_period = np.empty(n, dtype=period_id.dtype)

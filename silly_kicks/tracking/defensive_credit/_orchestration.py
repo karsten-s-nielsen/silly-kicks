@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
-from silly_kicks.id_compat import ids_differ
+from silly_kicks._missing import missing_rows
+from silly_kicks.id_compat import ids_differ, ids_isin
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask
 from silly_kicks.spadl.utils import _chronological_order
@@ -52,7 +53,8 @@ _SHOT_TYPE = spadlconfig.actiontype_id["shot"]
 def _ensure_on_target(
     act: pd.DataFrame, frames: pd.DataFrame, pointers: pd.DataFrame, on_target_column: str
 ) -> pd.DataFrame:
-    """Attach a nullable-boolean ``_on_target`` per action (P-1). Shots only; others NA.
+    """Attach a nullable-boolean ``_on_target`` per action (P-1). The rules read it for open-play shots only: the
+    narrowing is ``_rules._on_target_state``'s.
 
     Goal (result success) -> True. Else the injected ``on_target_column`` if present, else the
     frame-based TF-48 ``shot_on_target_derived`` fallback (reuses the ONE link via ``links=pointers``).
@@ -71,9 +73,8 @@ def _ensure_on_target(
             else pd.Series(pd.NA, index=act.index)
         )
         base = pd.array(col, dtype="boolean")  # type: ignore[reportCallIssue, reportArgumentType]
-    is_open_play_shot = act["type_id"].eq(_SHOT_TYPE).to_numpy()  # the reference narrowing: open-play shots only
+    is_open_play_shot = act["type_id"].eq(_SHOT_TYPE).to_numpy()
     is_goal = goal_mask(act).to_numpy(dtype=bool) & is_open_play_shot
-    base[~is_open_play_shot] = pd.NA  # only meaningful for shots
     base[is_goal] = True  # a scored shot is on-target
     act["_on_target"] = base
     return act
@@ -104,28 +105,54 @@ def compute_defensive_credits(
     4.9 W9.4), and the rows are in game order: an ``action_id`` or a ``frame_id`` that two games share
     cannot cross over. ``links`` must be built from exactly this ``actions`` frame, in this row order.
     """
+    return _compute_credit_rows(
+        actions,
+        frames,
+        xg_column=xg_column,
+        xt=xt,
+        blocked_column=blocked_column,
+        on_target_column=on_target_column,
+        links=links,
+        params=params,
+    )[0]
+
+
+def _compute_credit_rows(
+    actions: pd.DataFrame,
+    frames: pd.DataFrame,
+    *,
+    xg_column: str,
+    xt,
+    blocked_column: str = "shot_blocked",
+    on_target_column: str = "shot_on_target_derived",
+    links: pd.DataFrame | None = None,
+    params: DefensiveCreditParams | None = None,
+) -> tuple[pd.DataFrame, list]:
+    """``compute_defensive_credits``' long form, and the ids of the actions that a rule could credit and cannot decide
+    (an input that it reads after its event gates is missing; ADR-141, line B). The aggregate reads both."""
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     params = params or DefensiveCreditParams()
     parts: list[pd.DataFrame] = []
+    undetermined: list = []
     for rows, game_actions, game_frames in iter_games(actions, frames):
         # W9.5: the caller's links follow the game subset, and then the possession re-sort below
         order = _chronological_order(game_actions)
         act = with_possessions(game_actions).reset_index(drop=True)
         game_links = remap_links(remap_links(links, rows, game_actions), order, act)
         pointers = game_links if game_links is not None else link_actions_to_frames(act, game_frames)[0]
-        parts.append(
-            _credit_rows_one_game(
-                act,
-                game_frames,
-                pointers,
-                xg_column=xg_column,
-                xt=xt,
-                blocked_column=blocked_column,
-                on_target_column=on_target_column,
-                params=params,
-            )
+        long, game_undetermined = _credit_rows_one_game(
+            act,
+            game_frames,
+            pointers,
+            xg_column=xg_column,
+            xt=xt,
+            blocked_column=blocked_column,
+            on_target_column=on_target_column,
+            params=params,
         )
-    return parts[0] if len(parts) == 1 else pd.concat(parts, ignore_index=True)
+        parts.append(long)
+        undetermined.extend(game_undetermined)
+    return (parts[0] if len(parts) == 1 else pd.concat(parts, ignore_index=True)), undetermined
 
 
 def _credit_rows_one_game(
@@ -138,9 +165,10 @@ def _credit_rows_one_game(
     blocked_column: str,
     on_target_column: str,
     params: DefensiveCreditParams,
-) -> pd.DataFrame:
-    """The long-form credit rows of ONE game. ``act`` is that game's actions with ``possession_id``, in the
-    possession sort order with a fresh index, and ``pointers`` are its pointers, built on ``act``."""
+) -> tuple[pd.DataFrame, list]:
+    """The long-form credit rows of ONE game, and the ids of its actions that a rule could credit and cannot decide.
+    ``act`` is that game's actions with ``possession_id``, in the possession sort order with a fresh index, and
+    ``pointers`` are its pointers, built on ``act``."""
     act = _ensure_on_target(act, frames, pointers, on_target_column)  # P-1: attach _on_target (tri-state)
     fid_by_pos = pointers_by_action_row(act, pointers)["frame_id"].to_numpy()  # by action ROW (W9.4)
     # spec W9.4: a frame is (period_id, frame_id) inside one game; a provider can repeat frame_id across periods
@@ -168,6 +196,7 @@ def _credit_rows_one_game(
     # resolve_responsible_defenders' filter exactly) instead of re-scanning `frames` per action x per rule.
     frame_groups = group_rows(frames, ("period_id", "frame_id"))
     rows: list[CreditRow] = []
+    undetermined: list = []
     for idx in range(len(act)):
         if pd.isna(flip_series.iloc[idx]):
             # Unresolved direction -> this action assigns NO credit. Every geometric rule below
@@ -180,7 +209,8 @@ def _credit_rows_one_game(
         fid = None if pd.isna(fid) else int(fid)
         ctx = RuleContext(
             actions=act,
-            frames=frames,
+            # an action with no linked frame has no defenders: the frames of the rest of its game are not its own
+            frames=frames if fid is not None else frames.iloc[:0],
             idx=idx,
             xg_column=xg_column,
             xt=xt,
@@ -192,11 +222,14 @@ def _credit_rows_one_game(
             line_break_between_lines=line_break_between_lines,
             frame_groups=frame_groups,
             period_id=pid_by_pos[idx],
+            linked=fid is not None,
         )
         for rule_name in enabled:
             rows.extend(RULE_REGISTRY[rule_name](ctx))
+        if ctx.undetermined:
+            undetermined.append(act["action_id"].iloc[idx])
 
-    return _to_long_form(rows, act)
+    return _to_long_form(rows, act), undetermined
 
 
 def _to_long_form(rows: list[CreditRow], act: pd.DataFrame) -> pd.DataFrame:
@@ -218,11 +251,12 @@ def _aggregate_defensive_credit(
     links=None,
     params=None,
     visible_area=None,
-    long_form=compute_defensive_credits,
+    credit_rows=_compute_credit_rows,
 ) -> pd.DataFrame:
     """actions + per-action aggregate columns (defending-team-scoped). Pure -- returns a NEW frame.
-    ``long_form`` makes the long-form rows of one game; the atomic twin passes its own ``compute_defensive_credits``
-    and so shares this body, which assembles on the caller's frame (ADR-096).
+    ``credit_rows`` makes the long-form rows of one game and the ids of its undetermined actions; the atomic twin
+    passes its own ``_compute_credit_rows_atomic`` and so shares this body, which assembles on the caller's frame
+    (ADR-096).
 
     No ``home_team_id`` (P-2): the defending/attacking split derives from ``team_id != acting-team``
     and reprojection uses ``acting_team_attacks_rtl``, so a home_team_id would be a dead required param.
@@ -238,7 +272,7 @@ def _aggregate_defensive_credit(
     parts: list[tuple[np.ndarray, pd.DataFrame]] = []
     for rows, game_actions, game_frames in iter_games(actions, frames):
         game_links = remap_links(links, rows, game_actions)
-        long = long_form(
+        long, undetermined = credit_rows(
             game_actions,
             game_frames,
             xg_column=xg_column,
@@ -249,7 +283,7 @@ def _aggregate_defensive_credit(
             params=params,
         )
         rolled = _rollup_defending_aggregate(
-            game_actions, long, params=params, visible_area=visible_area, links=game_links
+            game_actions, long, params=params, visible_area=visible_area, links=game_links, undetermined=undetermined
         )
         parts.append((rows, rolled))
     return assemble_by_game(parts)
@@ -262,6 +296,7 @@ def _rollup_defending_aggregate(
     params,
     visible_area=None,
     links=None,
+    undetermined=(),
 ) -> pd.DataFrame:
     """Assemble the per-action defending-team aggregate from a PRE-COMPUTED long-form. Pure.
 
@@ -270,6 +305,7 @@ def _rollup_defending_aggregate(
     when ``visible_area`` is given. Shared verbatim by the standard ``_aggregate_defensive_credit`` and
     the atomic-SPADL mirror (TF-51 Item 4) -- the ONE rollup, so the two representations cannot drift.
     ``params`` is consumed only by the ``visible_area`` companion rollup (unused when it is ``None``).
+    ``undetermined`` holds the ids of the actions that a rule could credit and cannot decide: their credit is missing.
     """
     out = actions.copy()
     act_team = actions.set_index("action_id")["team_id"]
@@ -295,6 +331,20 @@ def _rollup_defending_aggregate(
     out["defensive_credit_plus"] = aid.map(plus).fillna(0.0).astype("float64")
     out["defensive_credit_minus"] = aid.map(minus).fillna(0.0).astype("float64")
     out["n_defensive_credits"] = aid.map(cnt).fillna(0).astype("Int64")
+    place = [c for c in ("period_id", "time_seconds") if c in out.columns]
+    if place:
+        # An action with no period or no time has no place in its game: its credit is missing whether or not a
+        # rule can credit it, not the 0 of an action that no defender credits (line B, ADR-141).
+        unplaced = missing_rows(out, *place)
+        if unplaced.any():
+            out.loc[unplaced, ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]] = np.nan
+            out.loc[unplaced, "n_defensive_credits"] = pd.NA
+    if len(undetermined):
+        # A rule could credit the action and an input that it reads after its event gates is missing (the linked
+        # frame, or a signal derived from it): the sum over the rules is not known (line B, ADR-141).
+        open_rows = ids_isin(aid, list(undetermined)).to_numpy(dtype=bool)
+        out.loc[open_rows, ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]] = np.nan
+        out.loc[open_rows, "n_defensive_credits"] = pd.NA
 
     if visible_area is not None:  # ADR-077/Task 6: the opt-in mode-aware credit-region rollup.
         fractions, sources = _defensive_credit_observation_rollup(

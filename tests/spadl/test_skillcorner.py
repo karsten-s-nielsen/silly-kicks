@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -453,3 +454,17 @@ class TestDerivedActions:
         dribbles = actions[actions["type_id"] == spadlconfig.actiontype_id["dribble"]]
         if len(dribbles) > 0:
             assert (dribbles["action_provenance"] == "derived").all()
+
+
+def test_a_time_column_with_no_text_converts_as_every_time_missing():
+    """Fails when a time column that holds no text raises: float64 NaN is the dtype of an empty column read from a
+    file, so every time is missing, and the conversion equals that of the same column spelled as text (ADR-141). 4.154.0
+    raised an unnamed AttributeError in _parse_time_start."""
+    from tests.spadl._converter_cases import CONVERTER_CASES
+
+    cc = CONVERTER_CASES["skillcorner"]
+    native = cc.build_input().reset_index(drop=True)
+    no_text = pd.Series([np.nan] * len(native), dtype=object)
+    want = cc.run(native.assign(time_start=no_text, time_end=no_text))
+    got = cc.run(native.assign(time_start=np.nan, time_end=np.nan))
+    pd.testing.assert_frame_equal(got, want)

@@ -13,8 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from silly_kicks.tracking import compute_packing_metrics, compute_packing_metrics_batch
-from silly_kicks.tracking._packing import GoalEndUnresolvedError
+from silly_kicks.tracking import GoalEndUnresolvedError, compute_packing_metrics, compute_packing_metrics_batch
 from tests.tracking._goal_map_helpers import goal_map_like_home_team_id
 from tests.tracking.test_defensive_line import _make_frame_rows
 

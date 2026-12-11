@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import float_values
 
 from . import config as spadlconfig
 
@@ -49,7 +50,9 @@ def infer_defensive_actions(
     Returns
     -------
     pd.DataFrame
-        Derived defensive actions with partial SPADL columns.
+        Derived defensive actions with partial SPADL columns. A possession with no period or no time, in
+        any spelling (NaN, None, ``pd.NA``), gives an interception with the same missing value; with no
+        period it pairs with no ``direct_regain`` engagement (ADR-141, Part 3).
     """
     defensive_mask = _is_defensive_start_type(pp["start_type"])
     if not defensive_mask.any():
@@ -63,7 +66,11 @@ def infer_defensive_actions(
     # (|dt|, time_seconds, player_id) sort/pick below is unchanged -> byte-identical.
     obe_groups = group_rows(obe_regains, ("period", "team_id")) if len(obe_regains) > 0 else None
 
-    for idx in pp.index[defensive_mask]:
+    # One read of each column (ADR-141): a missing value in any spelling as NaN, numeric text as its number.
+    periods = float_values(pp["period"])
+    times = float_values(pp["time_seconds"])
+    positions = np.flatnonzero(defensive_mask.to_numpy(dtype=bool))
+    for pos, idx in zip(positions, pp.index[defensive_mask], strict=True):
         row = pp.loc[idx]
         period = row["period"]
         t = row["time_seconds"]
@@ -75,8 +82,9 @@ def infer_defensive_actions(
         x = row["x_start"]
         y = row["y_start"]
 
-        # OBE upgrade: check for direct_regain within temporal window + same team
-        if obe_groups is not None:
+        # OBE upgrade: check for direct_regain within temporal window + same team. A row with no period pairs
+        # with no engagement (ADR-141): it stays an interception.
+        if obe_groups is not None and not pd.isna(period):
             same_period_team = obe_groups.get(period, row["team_id"])  # O(1): same (period, team_id)
             candidates = same_period_team[(same_period_team["time_seconds"] - t).abs() <= _OBE_TEMPORAL_WINDOW]
             if len(candidates) > 0:
@@ -100,8 +108,8 @@ def infer_defensive_actions(
         rows.append(
             {
                 "event_id": row["event_id"],
-                "period_id": int(period),
-                "time_seconds": float(t) - 0.01,  # just before the native action
+                "period_id": periods[pos],
+                "time_seconds": times[pos] - 0.01,  # just before the native action
                 "team_id": team,
                 "player_id": player,
                 "start_x": float(x),
@@ -143,6 +151,7 @@ def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
     rows: list[dict] = []
     end_types = pp["end_type"].to_numpy()
     team_ids = pp["team_id"].to_numpy()
+    periods = float_values(pp["period"])  # one read of the column (ADR-141)
     gia = (
         pp["game_interruption_after"].to_numpy() if "game_interruption_after" in pp.columns else np.full(len(pp), None)
     )
@@ -164,7 +173,7 @@ def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:
         next_row = pp.iloc[i + 1]
         rows.append(
             {
-                "period_id": int(next_row["period"]),
+                "period_id": periods[i + 1],
                 "time_seconds": float(next_row["time_seconds"]) - 0.01,
                 "team_id": next_row["team_id"],
                 "player_id": next_row["player_id"],

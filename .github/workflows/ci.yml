@@ -41,7 +41,9 @@ jobs:
       # consumer and a floating producer are one dependency). The floating TEST legs deliberately stay
       # unpinned -- there, floating is COVERAGE, and it is what caught the pandas-3 copy-on-write
       # defect in this same release. The floor leg and the uv.lock leg are declared sets (ADR-057).
-      - run: pip install -e ".[test]" "numpy==2.5.2"
+      # scikit-learn is a typing input too: pyright reads its types from its source. 1.10.0 is pinned, the release whose
+      # types (roc_auc_score's inferred return, LogisticRegression's C) the code is written against.
+      - run: pip install -e ".[test]" "numpy==2.5.2" "scikit-learn==1.10.0"
       # config-driven include: silly_kicks + tests + scripts (pyproject [tool.pyright])
       - run: pyright
 

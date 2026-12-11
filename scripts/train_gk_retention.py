@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import tempfile
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -143,7 +144,7 @@ def _fit_work(key, ctx) -> FileSet:
     X, y, groups = _rows(ctx)
     oof = ctx.upstream("cv")["oof"].to_numpy(dtype=float)
     ok, metrics = calibration_gate(y, oof)
-    auc = float(roc_auc_score(y, oof)) if len(np.unique(y)) > 1 else float("nan")
+    auc = float(cast(float, roc_auc_score(y, oof))) if len(np.unique(y)) > 1 else float("nan")
     print(
         f"OOF AUC={auc:.3f} ECE={metrics['ece']:.3f} "
         f"slope={metrics['reliability_slope']:.2f} GATE={'PASS' if ok else 'FAIL'}"
