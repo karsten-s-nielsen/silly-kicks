@@ -105,8 +105,134 @@ no frames and gives their NaN rows, as 4.153.0 did.
   answered right); the 3 direct calls and the 10 refusals are red; the 5 cases of a missing `frame_id` and the 3 of an
   absent `t_init` column hold 4.153.0's answers and are green there.
 
+## Amendment (4.155.0, PR-S221) — the rule across the library (data repairs, part L1b)
+
+**Deciders of the amendment.** The owner's rulings: 2026-12-08, an action with no period stays, for the whole corner
+chain ("Keep, whole corner chain"), which replaces his answer of 2026-12-07 (the corner refusal); 2026-12-09, "1+2 as
+recommended" (no rule for a value of another row in this cycle: L2 brings it); 2026-12-09, "Option 2" (the duel form
+and the turnover form land now; the score, the phase and the two labels stay as released until L2); 2026-12-09, "As
+released until L2 is fine" (the default label mode); 2026-12-10, "option 1" (every built item of this cycle ships).
+
+**Scope.** From 4.155.0 the rule is shown at each public entry that the missing-value gate calls: 310 of the 457
+entries of its population. The 147 entries that the gate does not call as built are not shown; they are listed in
+`tests/id_gate/missing_value_not_called.txt`. The known exceptions are named below ("The exceptions to line B that
+stay in this cycle"). The paragraph "Scope" above described L1a; its sentence "From L1b on, the rule holds across
+the library" holds at this reach only. The ghost-GK build's
+time read follows the rule: a `Float64` `NA` time is a missing time, so a frame whose rows hold no time serves no
+frame (4.153.0 and 4.154.0 raised `TypeError`), and a frame takes its time from any of its rows.
+
+**The reader's forms** (`silly_kicks._missing`). Each reads every spelling of a missing value as NaN and numeric text
+as its number, exactly on both pandas majors:
+- `float_values(values)`: a column as a read-only `float64` array. A present `time_seconds` outside −86,400 to
+  86,400 s is refused with a `ValueError` that names the column, the value and its row: a caller builds no grid,
+  window or index from it. A period is not checked.
+- `float_columns(table, *columns)`: the table with those columns read once. A batch function reads a column once at
+  its entry, and a loop over games, periods, windows or pairs takes its rows of the values read there
+  (`tests/test_scale_guards.py::test_the_reader_reads_each_column_once_whatever_the_loop_size`, ADR-073); the scalar
+  form `float_value(value)` is for one frame or one value, at named places only.
+- `numeric_key(values)` and `by_number`: the key of a sort, a grid or a join by a numbered column. Numeric text sorts
+  and compares as its number.
+- `missing_rows`, `with_values` and `warn_left_out`: the rows with a missing value; the rows with values; and one
+  warning that counts the rows that a function leaves out. The warning names the first line outside the library.
+- `frame_key`, `frame_time` and its table form `frame_times`: a frame's game, period and time from any of its rows.
+
+**One answer.** Let R be a row whose period or time is missing.
+- **A. R stays** in each result that holds one row per input row.
+- **B. R's own outputs** that need the missing value are missing; its other outputs are computed as for every other
+  row. R's own rows are the row for R, a row that the function derives from R, and a row that it derives from rows of
+  R's table (a duel, a span, a corner row, an anchor). A window or a span whose edge is R has no such edge: no edge,
+  no window. A frame row and a training sample are other rows.
+- **C1. A place that orders rows by time, or groups rows by period:** R has no place in the order and is in no group.
+  The one exception until L2: the score (`_build_score_lookup`) stays as released, so a goal with no time sorts last
+  in its period.
+- **C2. A place that reads the caller's row order:** R keeps its row in the caller's table.
+- **D. A value over many rows** (a team figure, a fitted model) is a value of other rows; a report of the function
+  counts R.
+- **E. A value of another row** that R's missing value can change: L2's line (see "The limit until L2" below).
+- **Part 1, a frame row.** (1a) A frame row with no period is in no frame. (1b) A frame row with no time stays in its
+  frame, and its frame keeps the time that its other rows hold, wherever the row sits in the frame (`frame_times`).
+  A function that reads a window or a track by the frame's time gives the row its frame's time: the window of
+  `slice_around_event`, the off-ball runs, `detect_off_ball_runs`, the positioning sample and the stoppage state. A
+  function that reads the time of each row uses the row in no search by time and as no sample of a series over time:
+  it leaves the row out and counts it (`detect_ball_contacts`; `link_actions_to_frames` in its report). (1c) A frame
+  whose rows all have no time is no link candidate and no sample of a signal. (1d) A function that returns the frame
+  rows keeps R (A), with each output that needs the missing value missing (B).
+- **Part 2, an action with no time.** (2a) Its row stays. (2b) It links to no frame and has no window. (2c) It has no
+  place in a time order: it is not the previous or the next action of another row, and it is the edge of no interval.
+  (2d) A report counts it.
+- **Part 3, an action with no period.** (3a) Its row stays; each output that needs its period is missing; it counts
+  in no period. Where a function reads the caller's row order, the row is a boundary on both sides: the game-state
+  builder holds this now (the action has no previous state, so each feature of its previous states is missing,
+  standard and atomic; a row after it keeps its own previous states), and the other readers of the row order hold
+  it from L2 (below). (3b) It stays, in every
+  spelling, at the 14 places that build a table from actions (the seven
+  converters, `convert_to_atomic`, `compute_win_probability`, `goal_leverage`, `identify_corners`,
+  `add_corner_windows`, `compute_corner_run_encoding`, `compute_corner_chance_quality`). Its period is missing; each
+  value that needs the period is missing; every other row equals the result without that row. A row that a
+  converter derives or synthesizes from the event itself (an interception from its start, a keeper's distribution)
+  keeps the event's missing period or time; a row read from two events next to each other in time order (a
+  SkillCorner keeper save) is not formed with an event that has no place in that order. The result's
+  `period_id` is `Int64` only for an input with a missing period. No error tells the caller: the missing period is
+  the mark. This replaces the corner refusal of the Decision above (its two `ValueError` texts are gone):
+  `identify_corners` keeps the corner last in its game with `period_id` `<NA>`; `compute_corner_run_encoding` gives
+  it a NaN row; `add_corner_windows` gives it no window; `compute_corner_chance_quality` gives it `<NA>` counts and
+  NaN xG.
+- **The mark.** The missing output marks R's own row. A function with a source column gives R its "not computed"
+  token. A function that returns a report counts R, a frame row in no frame included; a function with no report
+  counts the rows that it leaves out in one warning.
+- **The sound refusal.** A call refuses its input in two cases only, with one named exception class in every
+  spelling: the result is one object that needs a usable row (a fitted model, one number) and no row holds the
+  value; or the call's tables are not one input. Until L2 one more refusal stays: `run_tracking_features`,
+  `add_defensive_credit` and `add_off_ball_run_values` refuse a frames table in which no row has a time, with a
+  named `ValueError`.
+
+**The exceptions to line B that stay in this cycle.**
+- Each case that `tests/id_gate/missing_value_line_b.txt` declares, with its reason. The gate fails when a
+  declared case holds line B, so a row leaves the list when its case is repaired.
+- Two outputs that the gate does not reach, held at their values by `tests/id_gate/test_line_b_exceptions.py`: for
+  an action with no time, `gk_distribution_mask` gives False (a `bool` mask holds no missing value), and
+  `add_pre_shot_gk_context` gives `gk_was_distributing` False, `gk_was_engaged` False and
+  `gk_actions_in_possession` 0. Each needs the keeper at the action's time.
+- `VAEP.rate` and `AtomicVAEP.rate` give an action with no period a rating, made from its own features and the
+  missing features of its previous states, as released.
+- `with_stoppage_state` and `smooth_frames` give a frame row with no period a stoppage state and a smoothed
+  position. No ruling covers these two yet.
+- `silly_kicks.tracking.skillcorner.convert_to_frames` raises `IntCastingNaNError` for a bronze row with no
+  period (the `int64` cast of `period_id`), as released. The gate does not call it.
+
+**The limit until L2** (the owner's word of 2026-12-09, "1+2 as recommended"). No rule for a value of another row
+lands in this cycle. A value of another row that R's missing value can change (a label whose window can hold R, a
+state that counts R's goal, a team figure, a fitted model) keeps the value that the released reads give, with no mark.
+In particular:
+- at a place that reads the caller's row order, R is read at its row, so a row with no period is not yet a boundary
+  on both sides there;
+- R's own action-window label is computed at the row where the table holds R;
+- in the default label mode R stays a training example ("As released until L2 is fine"); in the time-window mode the
+  fit leaves R out and counts it;
+- `extract_duels` and `EmpiricalTurnoverValue.fit` leave a row with no period or no time out, with one warning
+  ("Option 2").
+
+L2 brings line E: a value of another row is certain (equal for every value that R's missing field can take, bounded
+where the table's order places R) or missing with the function's mark; a fit leaves out each training row that line E
+sets missing, and counts it.
+
+**The gates.**
+- `tests/id_gate/test_missing_value_gate.py`: each public entry that reads a period or a time, called with the five
+  spellings of a missing value, gives one result (equal values, index, dtypes and warning classes, or one exception
+  class). Its row control and its line-B check test the answer above for every case, with each case that does not
+  hold line B declared, with its reason, in `tests/id_gate/missing_value_line_b.txt`. Its reach is the calls that it
+  makes; a read that no gate call executes is outside it.
+- `tests/id_gate/test_numeric_text_gate.py` and `tests/id_gate/test_key_spelling_gate.py`: numeric text, and a key
+  spelled two ways across two tables, give the `float64` result.
+- `tests/test_missing.py`, `tests/test_missing_contract.py`, `tests/test_reader_domain.py`: the reader's forms and its
+  domain. `tests/test_missing_scalar_places.py`: the scalar form at its named places only.
+- `tests/test_report_counts.py`, `tests/tracking/test_count_left_out.py`, `tests/test_missing_places_part1.py`: the
+  reports and the warnings count each row that a function leaves out.
+- `tests/id_gate/test_line_b_exceptions.py`: the named exceptions that the gate does not reach, at their values.
+
 ## Related
 
-- ADR-139 (one reading of a flag column), ADR-003 (a missing value is no raise), ADR-019 (one id, two spellings),
-  ADR-068 (index once, no rescan in a loop).
+- ADR-139 (one reading of a flag column), ADR-003 (a missing value is no raise; its amendment of 4.152.0 keeps a
+  row with no period), ADR-019 (one id, two spellings), ADR-068 (index once, no rescan in a loop), ADR-138 (one goal
+  rule: a row with no period is out of the match).
 - `docs/context/conventions-core.md` (the reader), `docs/context/corners.md` (`FrameSnapshots`).

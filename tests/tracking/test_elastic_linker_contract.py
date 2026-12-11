@@ -196,3 +196,21 @@ def test_an_action_with_no_player_gets_no_candidate_frame():
     counts = ptr["n_candidate_frames"].tolist()
     assert counts[3] == 0
     assert any(n > 0 for n in counts[:3])  # non-vacuous: the actions with a player count candidates
+
+
+def test_an_action_with_no_time_links_to_no_frame():
+    """ADR-141, line 2b: an action with no time links to no frame (4.154.0 kept the frame of its alignment, a link with
+    no source). It is no event of the alignment, so the other actions get the links of the table without it."""
+    frames, actions = _alignable()
+    r = 1
+    untimed = actions.assign(time_seconds=actions["time_seconds"].astype("float64").where(actions.index != r))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the low-coverage warning is not the subject here
+        complete, _ = link_actions_to_frames_elastic(actions, frames)
+        got, _ = link_actions_to_frames_elastic(untimed, frames)
+        absent, _ = link_actions_to_frames_elastic(actions.drop(index=r), frames)
+    assert pd.notna(complete["frame_id"].iloc[r])  # non-vacuous: the timed action links
+    assert pd.isna(got["frame_id"].iloc[r]) and np.isnan(got["link_quality_score"].iloc[r])
+    assert got["n_candidate_frames"].iloc[r] == 0
+    keep = ["action_id", "frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
+    pd.testing.assert_frame_equal(got.drop(index=r)[keep].reset_index(drop=True), absent[keep].reset_index(drop=True))

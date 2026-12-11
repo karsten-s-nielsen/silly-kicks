@@ -72,6 +72,7 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.tracking import direction
 
 from . import config as spadlconfig
@@ -390,7 +391,7 @@ def _period_anchors(events: pd.DataFrame) -> dict[int, float]:
     the first ``start_time`` of its rows. Read on the full input, before the exclusion filter drops the kickoffs.
     """
     ge = events["game_event_type"].fillna("").to_numpy()
-    period = events["period_id"].to_numpy()
+    period = float_values(events["period_id"])
     start = events["start_time"].to_numpy(dtype="float64")
     anchors: dict[int, float] = {}
     for p, kickoff in _KICKOFF_GAME_EVENT.items():
@@ -410,8 +411,8 @@ def _event_clock_time_seconds(events: pd.DataFrame, anchors: dict[int, float]) -
     its period's kickoff (``time_seconds`` is non-negative, ``spadl/schema.py``; none occurs in the 64 cached
     WC2022 matches, so one is a data defect).
     """
-    period = events["period_id"].to_numpy()
-    missing = sorted({int(p) for p in period if int(p) not in anchors})
+    period = float_values(events["period_id"])  # an event with no period has no kickoff and no time (ADR-141)
+    missing = sorted({int(p) for p in period if p == p and int(p) not in anchors})
     if missing:
         raise ValueError(
             f"gradientsports: no kickoff event for period {', '.join(map(str, missing))}; time_seconds is the "
@@ -423,7 +424,7 @@ def _event_clock_time_seconds(events: pd.DataFrame, anchors: dict[int, float]) -
     if np.isnan(event_time).any():
         bad = events.loc[np.isnan(event_time), "event_id"].tolist()[:5]
         raise ValueError(f"gradientsports: converted event(s) {bad} have no event_time (raw GS eventTime).")
-    t = event_time - np.array([anchors[int(p)] for p in period], dtype="float64")
+    t = event_time - np.array([anchors[int(p)] if p == p else np.nan for p in period], dtype="float64")
     if (t < 0).any():
         i = int(np.flatnonzero(t < 0)[0])
         raise ValueError(
@@ -691,7 +692,7 @@ def convert_to_actions(
             "game_id": events["game_id"].astype("int64").values,
             "original_event_id": events["event_id"].astype("object").values,
             "action_id": np.arange(len(events), dtype="int64"),
-            "period_id": events["period_id"].astype("int64").values,
+            "period_id": float_values(events["period_id"]),
             "time_seconds": events["time_seconds"].astype("float64").values,
             # team_id / player_id mirror the canonical gameEvents actor as nullable
             # Int64 (NaN where the actor is absent — the null-actor duel/foul events).

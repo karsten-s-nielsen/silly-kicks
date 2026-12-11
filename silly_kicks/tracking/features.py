@@ -51,12 +51,14 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number, float_columns, float_values, frame_key, frame_time, numeric_key
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
     canonical_id_series,
     ids_differ,
+    ids_isin,
     ids_match,
     restore_id_dtype,
     same_id,
@@ -117,7 +119,7 @@ from .pressure import (
     PressureParams,
     validate_params_for_method,
 )
-from .utils import _resolve_action_frame_context, link_actions_to_frames
+from .utils import _require_a_timed_frame, _resolve_action_frame_context, link_actions_to_frames
 
 _STANDARD_SHOT_TYPE_IDS = frozenset(spadlconfig.actiontype_id[n] for n in ("shot", "shot_freekick", "shot_penalty"))
 
@@ -308,13 +310,11 @@ def ball_carrier_at_action(
 
     linked["frame_id_int"] = linked["frame_id"].astype("int64")
 
-    # Align game_id dtype between linked (from actions) and carriers (from frames)
-    # before the merge — pandas rejects merge on object vs int64 keys.
+    # Align the id-valued join keys (the frame_id_int<->frame_id pair included) by canonical value, so a key spelled
+    # one way in the actions and another in the frames meets its row (ADR-019; replaces the astype(str) re-key).
     carriers_proj = carriers[["game_id", "period_id", "frame_id", "ball_carrier_player_id"]].copy()
-    if len(linked) > 0 and len(carriers_proj) > 0:
-        if linked["game_id"].dtype != carriers_proj["game_id"].dtype:
-            linked["game_id"] = linked["game_id"].astype(str)
-            carriers_proj["game_id"] = carriers_proj["game_id"].astype(str)
+    keys = ["game_id", "period_id", ("frame_id_int", "frame_id")]
+    linked, carriers_proj = align_join_keys(linked, carriers_proj, keys)
 
     # Join with carriers on (game_id, period_id, frame_id)
     merged = linked.merge(
@@ -2271,6 +2271,7 @@ def add_off_ball_run_values(
         out[["run_value_target", "n_disruptive_runs"]].head()
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    _require_a_timed_frame(frames, "add_off_ball_run_values")
     batch = _run_values_at_actions(
         actions,
         frames,
@@ -2471,6 +2472,7 @@ def add_team_shape(
     for tid in teams:
         s = compute_team_shape(frames, team_id=tid)
         shape_indexed[tid] = s.set_index(["game_id", "period_id", "frame_id"])
+    shape_indexed = _canonical_key_index(shape_indexed)
 
     # Link actions to frames
     if links is not None:
@@ -2504,22 +2506,16 @@ def add_team_shape(
     # each pointer reads its action's team, period, and game BY POSITION (W9.4)
     linked = pointers_with_action_columns(actions, linked, ["team_id", "period_id", "game_id"])
 
-    # Align game_id dtype between linked (from actions) and shape_indexed keys
-    # (from frames) — int64 vs object mismatch causes silent dict-key miss.
-    if len(linked) > 0 and shape_indexed:
-        sample_sdf = next(iter(shape_indexed.values()))
-        if len(sample_sdf) > 0:
-            sample_key_gid = sample_sdf.index[0][0]
-            linked_gid_sample = linked["game_id"].iloc[0]
-            if not isinstance(linked_gid_sample, type(sample_key_gid)):
-                linked["game_id"] = linked["game_id"].astype(str)
-
+    # The game, the period and the frame by canonical value on both sides (ADR-019): a key spelled one way in the
+    # actions and another in the frames is one key (replaces the astype(str) re-key of the game).
     for _, row in linked.iterrows():
         idx = actions.index[int(row["action_row"])]
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
-        key = (row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        key = _canonical_key(row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        if key is None:
+            continue  # a missing key names no frame
 
         for tid, sdf in shape_indexed.items():
             if key not in sdf.index:
@@ -2596,6 +2592,7 @@ def team_shape_xfns() -> list:
         for tid in teams:
             s = compute_team_shape(frames, team_id=tid)
             shape_indexed[tid] = s.set_index(["game_id", "period_id", "frame_id"])
+        shape_indexed = _canonical_key_index(shape_indexed)
 
         for i, slot in enumerate(states[:3]):
             slot_result = _team_shape_at_actions(slot, frames, shape_indexed)
@@ -2650,16 +2647,8 @@ def _team_shape_at_actions(
     linked = pointers_with_action_columns(actions, linked, ["team_id", "period_id", "game_id"])
     linked = linked.drop_duplicates("action_row", keep="first")
 
-    # Align game_id dtype between linked (from actions) and shape_indexed keys
-    # (from frames) — int64 vs object mismatch causes silent dict-key miss.
-    if len(linked) > 0 and shape_indexed:
-        sample_sdf = next(iter(shape_indexed.values()))
-        if len(sample_sdf) > 0:
-            sample_key_gid = sample_sdf.index[0][0]
-            linked_gid_sample = linked["game_id"].iloc[0]
-            if not isinstance(linked_gid_sample, type(sample_key_gid)):
-                linked["game_id"] = linked["game_id"].astype(str)
-
+    # The game, the period and the frame by canonical value on both sides (ADR-019): a key spelled one way in the
+    # actions and another in the frames is one key (replaces the astype(str) re-key of the game).
     out = empty.copy()
 
     for _, row in linked.iterrows():
@@ -2668,7 +2657,9 @@ def _team_shape_at_actions(
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
-        key = (row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        key = _canonical_key(row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        if key is None:
+            continue  # a missing key names no frame
 
         for tid, sdf in shape_indexed.items():
             if key not in sdf.index:
@@ -2976,7 +2967,7 @@ def _validate_per_frame_attacking_direction(
 
     scope = frames
     if link_frame_ids is not None and "frame_id" in frames.columns:
-        scope = frames[frames["frame_id"].isin(link_frame_ids)]
+        scope = frames[ids_isin(frames["frame_id"], link_frame_ids).to_numpy()]  # by canonical value (ADR-019)
     if scope.empty:
         return
 
@@ -3052,7 +3043,7 @@ def _precompute_das_lookup(
         # Caller supplied a per-frame numeric direction; restrict to the linked frames (per-frame DAS is
         # a snapshot), validate, and thread it straight to the engine (no GoalMap needed).
         if link_frame_ids is not None:
-            frames = frames[frames["frame_id"].isin(link_frame_ids)]
+            frames = frames[ids_isin(frames["frame_id"], link_frame_ids).to_numpy()]  # by canonical value (ADR-019)
         _validate_per_frame_attacking_direction(frames, attacking_direction_col)
         kwargs["attacking_direction_col"] = attacking_direction_col
     else:
@@ -3061,7 +3052,7 @@ def _precompute_das_lookup(
         if goal_map is None:
             goal_map = resolve_defended_goals(frames)
         if link_frame_ids is not None:
-            frames = frames[frames["frame_id"].isin(link_frame_ids)]
+            frames = frames[ids_isin(frames["frame_id"], link_frame_ids).to_numpy()]  # by canonical value (ADR-019)
         kwargs["goal_map"] = goal_map
 
     # Genuine dead-ball: the link-restricted subset is all-NaN possession even after any consumer-side
@@ -3129,12 +3120,14 @@ def _map_das_to_actions(
     game_keyed = has_game_key(actions, frames)
     if not game_keyed:
         das_lookup = {k[1:]: v for k, v in das_lookup.items()}
+    # Each key by canonical value (ADR-019): a frame spelled one way in the frames and another in the links is one key.
+    das_lookup = {tuple(canonical_id(p) for p in k): v for k, v in das_lookup.items()}
 
     for i, (_idx, row) in enumerate(actions.iterrows()):
         fid_raw = frame_ids[i]
         if np.isnan(fid_raw):
             continue
-        key = (row["period_id"], int(fid_raw))
+        key = (canonical_id(row["period_id"]), canonical_id(int(fid_raw)))
         if game_keyed:
             key = (canonical_id(row["game_id"]), *key)
         if key not in das_lookup:
@@ -3547,9 +3540,7 @@ def _gk_influence_at_actions(
                 cache[cache_key] = None
                 continue
             gk_team = gk_rows.iloc[0]["team_id"]
-            goal_x = _goal_map.get(
-                frame_data["game_id"].iloc[0], frame_data["period_id"].iloc[0], gk_team, allow_guess=True
-            )
+            goal_x = _goal_map.get(*frame_key(frame_data, "_gk_influence_at_actions"), gk_team, allow_guess=True)
             if goal_x is None:
                 # No usable end: NaN row, never a fabricated one. Cached as None so the next
                 # action on this frame does not re-derive the same miss -- a bare `continue`
@@ -3818,9 +3809,7 @@ def _closing_time_per_series(
             # row), never a closing time off an ~80%-extrapolated keeper position (E7, ADR-109).
             continue
         gk_team = gk_rows.iloc[0]["team_id"]
-        goal_x = _goal_map.get(
-            frame_data["game_id"].iloc[0], frame_data["period_id"].iloc[0], gk_team, allow_guess=True
-        )
+        goal_x = _goal_map.get(*frame_key(frame_data, "_closing_time_per_series"), gk_team, allow_guess=True)
         if goal_x is None:
             continue  # no usable end for this frame; the row is skipped, never fabricated
 
@@ -4044,9 +4033,7 @@ def gk_influence_xfns(
                 cache[key] = None
                 return None
             gk_team = gk_rows.iloc[0]["team_id"]
-            goal_x = _goal_map.get(
-                frame_data["game_id"].iloc[0], frame_data["period_id"].iloc[0], gk_team, allow_guess=True
-            )
+            goal_x = _goal_map.get(*frame_key(frame_data, "_gk_influence_transformer"), gk_team, allow_guess=True)
             if goal_x is None:
                 # `_get_gi` RETURNS a cached value, it does not loop -- and a cached None is
                 # exactly how this function already reports "no influence for this key".
@@ -5463,15 +5450,21 @@ def ghost_gk_xfns(
 _SHAPE_GRAPH_METRICS = ("density", "n_edges", "mean_stability")
 
 
-def _canonical_game_index(sg_indexed: dict) -> dict:
-    """``sg_indexed`` with the game level of each (game_id, period_id, frame_id) index as the canonical id
-    string (ADR-019), so a lookup keyed on ``canonical_id(game_id)`` finds the game whatever its dtype."""
+def _canonical_key_index(indexed: dict) -> dict:
+    """``indexed`` with each level of each (game_id, period_id, frame_id) index as the canonical id string (ADR-019),
+    so a lookup keyed by :func:`_canonical_key` finds the frame whatever the spelling of each key."""
     out = {}
-    for tid, sdf in sg_indexed.items():
+    for tid, sdf in indexed.items():
         levels = [sdf.index.get_level_values(i) for i in range(sdf.index.nlevels)]
-        levels[0] = pd.Index(canonical_id_series(pd.Series(levels[0])).to_numpy(), name=levels[0].name)
+        levels = [pd.Index(canonical_id_series(pd.Series(lv)).to_numpy(), name=lv.name) for lv in levels]
         out[tid] = sdf.set_axis(pd.MultiIndex.from_arrays(levels), axis=0)
     return out
+
+
+def _canonical_key(*parts: object) -> tuple | None:
+    """A frame key by canonical value (ADR-019), or None when a part is missing: a missing key names no frame."""
+    key = tuple(canonical_id(p) for p in parts)
+    return None if any(k is pd.NA for k in key) else key
 
 
 def _shape_graph_metrics_by_team(frames: pd.DataFrame) -> dict:
@@ -5541,7 +5534,7 @@ def add_shape_graph(
     graph_frames = frames
     if links is not None and "frame_id" in links.columns:
         restrict_frame_ids = set(links["frame_id"].dropna().astype("int64").tolist())
-        graph_frames = frames[frames["frame_id"].isin(restrict_frame_ids)]
+        graph_frames = frames[ids_isin(frames["frame_id"], restrict_frame_ids).to_numpy()]  # by canonical value
 
     # Shape graph metrics indexed by (game_id, period_id, frame_id), per team (the compute_shape_graphs core)
     sg_indexed = _shape_graph_metrics_by_team(graph_frames)
@@ -5564,7 +5557,7 @@ def add_shape_graph(
 
     # The game key is canonical on BOTH sides (ADR-019; spec 2026-11-08 tracking-batch section 4.9, R2): an
     # int game_id on one side and a str on the other is the same game. Never an astype(str) re-key.
-    sg_indexed = _canonical_game_index(sg_indexed)
+    sg_indexed = _canonical_key_index(sg_indexed)
     linked["game_id"] = canonical_id_series(linked["game_id"]).to_numpy()
 
     for _, row in linked.iterrows():
@@ -5572,7 +5565,9 @@ def add_shape_graph(
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
-        key = (row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        key = _canonical_key(row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        if key is None:
+            continue  # a missing key names no frame
 
         for tid, sdf in sg_indexed.items():
             if key not in sdf.index:
@@ -5666,7 +5661,7 @@ def _shape_graph_at_actions(
 
     # The game key is canonical on BOTH sides (ADR-019; spec 2026-11-08 tracking-batch section 4.9, R2): an
     # int game_id on one side and a str on the other is the same game. Never an astype(str) re-key.
-    sg_indexed = _canonical_game_index(sg_indexed)
+    sg_indexed = _canonical_key_index(sg_indexed)
     linked["game_id"] = canonical_id_series(linked["game_id"]).to_numpy()
 
     out = empty.copy()
@@ -5677,7 +5672,9 @@ def _shape_graph_at_actions(
         action_team = row["team_id"]
         if pd.isna(action_team):
             continue
-        key = (row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        key = _canonical_key(row["game_id"], row["period_id"], int(row["frame_id_int"]))
+        if key is None:
+            continue  # a missing key names no frame
 
         for tid, sdf in sg_indexed.items():
             if key not in sdf.index:
@@ -5931,6 +5928,7 @@ def _precompute_obso_lookup(
     # REPLACES that loose block. compute_pass_obso's per-window `_ensure_velocity_columns` is then a
     # no-op on this path (windows are sliced from the already-prepared frames).
     frames = zero_velocity_if_unavailable(frames, method=pitch_control_method)
+    frames = float_columns(frames, "time_seconds")  # one read of the column (ADR-141); a frame's time is its slice
 
     # Dup-action_id-safe frame-id resolution by position (ADR: frame-aware xfns resolve
     # frame_id by position, never .at on a non-unique action_id). Here it gates "is this
@@ -5975,16 +5973,18 @@ def _precompute_obso_lookup(
     # Loop-invariant hoist: precompute one sorted (frame_id, time_seconds) table
     # per period once, instead of rebuilding it for every pass action (was
     # O(passes x frames)). Identical output.
-    # One table per (game, period): a period_id alone names a period of every game in `frames`.
+    # One table per (game, period): a period_id alone names a period of every game in `frames`. A frame's time is the
+    # time of a row that holds one (ADR-141): a row with no time does not take its frame's time away.
     _window_cols = [*frame_join_keys(actions, frames)[:-1]]
     period_frame_times: dict = {
-        frame_rows.group_key(wkey[0] if len(wkey) == 2 else None, wkey[-1]): grp.drop_duplicates("frame_id")[
-            ["frame_id", "time_seconds"]
-        ].sort_values("time_seconds")
+        frame_rows.group_key(wkey[0] if len(wkey) == 2 else None, wkey[-1]): grp.dropna(subset=["time_seconds"])
+        .drop_duplicates("frame_id")[["frame_id", "time_seconds"]]
+        .sort_values("time_seconds", key=by_number)
         for wkey, grp in frames.groupby(_window_cols, dropna=False)
     }
 
     lookup: dict[int, dict[str, float]] = {}
+    action_times = float_values(actions["time_seconds"])  # read once, as numbers (ADR-141)
 
     for i, (_idx, action_row) in enumerate(actions.iterrows()):
         if not pass_mask.iloc[i]:
@@ -5994,7 +5994,7 @@ def _precompute_obso_lookup(
             continue
 
         period_id = int(action_row["period_id"])
-        action_time = action_row["time_seconds"]
+        action_time = action_times[i]
         team_id = action_row["team_id"]
         target_x = action_row["end_x"]
         target_y = action_row["end_y"]
@@ -6020,7 +6020,8 @@ def _precompute_obso_lookup(
         t_min = action_time - pre_seconds
         t_max = action_time + post_seconds
         window_fids = unique_frame_times[
-            (unique_frame_times["time_seconds"] >= t_min) & (unique_frame_times["time_seconds"] <= t_max)
+            (numeric_key(unique_frame_times["time_seconds"]) >= t_min)
+            & (numeric_key(unique_frame_times["time_seconds"]) <= t_max)
         ]["frame_id"].values
 
         if len(window_fids) == 0:
@@ -6038,7 +6039,7 @@ def _precompute_obso_lookup(
             window_frames.append(wf)
 
             # Find closest frame to action time
-            wf_time = wf["time_seconds"].iloc[0] if len(wf) > 0 else float("inf")
+            wf_time = frame_time(wf["time_seconds"].to_numpy(dtype=np.float64))  # any row that holds it (ADR-141)
             dist = abs(wf_time - action_time)
             if dist < closest_dist:
                 closest_dist = dist
@@ -7134,6 +7135,7 @@ def add_defensive_credit(
         out[["defensive_credit_net", "defensive_credit_plus", "n_defensive_credits"]].head()
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    _require_a_timed_frame(frames, "add_defensive_credit")
     pointers = links if links is not None else link_actions_to_frames(actions, frames)[0]  # the ONE link
     out = _aggregate_defensive_credit(
         actions,

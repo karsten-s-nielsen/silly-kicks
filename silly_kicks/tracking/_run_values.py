@@ -29,6 +29,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import float_values, frame_times, numeric_key
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_equal, ids_match
 
 from ..spadl import config as spadlconfig
@@ -269,6 +270,11 @@ def detect_off_ball_runs(
                 closest = ball_in_window.loc[closest_idx]
                 dead_actions = set(closest.loc[closest["ball_state"] == "dead", "action_id"])
 
+        # each row's frame time, from any row of its frame, read once for the game (ADR-141): a frame whose
+        # first row has no time keeps its place in each run, and each group below sorts with no key
+        sliced = sliced.assign(
+            time_seconds=frame_times(sliced, ["action_id", "frame_id"], float_values(sliced["time_seconds"]))
+        )
         sliced = sliced[~_flag(sliced["is_ball"])].copy()
         actor = game_actions[["action_id", "player_id", "team_id"]].rename(
             columns={"player_id": "actor_player_id", "team_id": "action_team_id"}
@@ -299,7 +305,8 @@ def detect_off_ball_runs(
             if displacement < params.min_displacement_m:
                 continue
 
-            duration = float(ordered["time_seconds"].iloc[-1] - ordered["time_seconds"].iloc[0])
+            run_t = ordered["time_seconds"].to_numpy(dtype="float64")
+            duration = float(run_t[-1] - run_t[0])
             mean_speed = displacement / duration if duration > 0 else np.nan
 
             speeds = pd.to_numeric(ordered.get("speed", pd.Series(dtype="float64")), errors="coerce")
@@ -534,13 +541,16 @@ def value_off_ball_runs(
     # dtype-safe on this same column via ids_equal, so detection succeeded and only the
     # valuation failed. Same idiom as _off_ball_runs.py::_line_break_kernel.
     has_game = "game_id" in frames.columns
+    # The period and the frame by their numbers, as the lookups' int keys read them (numeric text is a spelling of
+    # the number): a frame spelled one way here and another in the links is one frame.
+    frames = frames.assign(_pid_key=numeric_key(frames["period_id"]), _fid_key=numeric_key(frames["frame_id"]))
     if has_game:
-        frames = frames.copy()
         frames["_gid_key"] = canonical_id_series(frames["game_id"])
-    frame_group_cols = (["_gid_key"] if has_game else []) + ["period_id", "frame_id"]
+    frame_group_cols = (["_gid_key"] if has_game else []) + ["_pid_key", "_fid_key"]
     frame_groups = frames.groupby(frame_group_cols)
 
-    run_keys = list(zip(out["game_id"].to_numpy(), out["action_id"].to_numpy(), strict=True))
+    # The runs and the actions by canonical value: a key spelled one way in each table is one key (ADR-019).
+    run_keys = list(zip(canonical_id_series(out["game_id"]), canonical_id_series(out["action_id"]), strict=True))
     runs_by_action: dict = {}
     for pos, key in enumerate(run_keys):
         runs_by_action.setdefault(key, []).append(out.index[pos])
@@ -559,7 +569,8 @@ def value_off_ball_runs(
         warm_reqs: list = []
         for i in chunk:
             _idx, action_row = action_rows[i]
-            if runs_by_action.get((action_row["game_id"], action_row["action_id"])) is None or not on_domain[i]:
+            key = (canonical_id(action_row["game_id"]), canonical_id(action_row["action_id"]))
+            if runs_by_action.get(key) is None or not on_domain[i]:
                 continue
             if np.isnan(fid_by_pos[i]) or pd.isna(flip_rtl.iloc[i]):
                 continue
@@ -626,7 +637,7 @@ def _value_off_ball_action(
     Returns the updated ``n_unvalued`` running total."""
     from ..xthreat import physical_grid
 
-    row_idx = runs_by_action.get((action_row["game_id"], action_row["action_id"]))
+    row_idx = runs_by_action.get((canonical_id(action_row["game_id"]), canonical_id(action_row["action_id"])))
     if row_idx is None or not on_domain[i]:
         return n_unvalued
     row_idx = pd.Index(row_idx)

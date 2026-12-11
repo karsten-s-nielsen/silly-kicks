@@ -663,6 +663,54 @@ def test_infer_defensive_actions_is_subquadratic():
     assert_subquadratic_growth(measure, sizes=(128, 256, 512), label="infer_defensive_actions")
 
 
+# ============================ the converters' order seam (ADR-141) ============================
+def _untimed_actions(n):
+    # n timed and n untimed actions of one game: _run_ordered's loop runs once for each untimed action.
+    t = np.arange(2 * n, dtype="float64") * 0.5
+    t[1::2] = np.nan
+    return pd.DataFrame(
+        {
+            "game_id": 1,
+            "original_event_id": [f"e{i}" for i in range(2 * n)],
+            "action_id": np.arange(2 * n),
+            "period_id": 1,
+            "time_seconds": t,
+            "type_id": 0,
+        }
+    )
+
+
+def _order_steps(part):
+    # A converter's order steps in little: one read of its own part.
+    return part[part["type_id"] >= 0]
+
+
+def test__run_ordered_is_subquadratic():
+    from silly_kicks.spadl.base import _run_ordered
+
+    def measure(n):
+        actions = _untimed_actions(n)
+        with rows_scanned_counter() as c:
+            _run_ordered(actions, _order_steps)
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_run_ordered")
+
+
+def test__run_ordered_guard_discriminates():
+    # The companion: steps that read the whole table once for each untimed action go quadratic, and the guard fails.
+    from silly_kicks.spadl.base import _run_ordered
+
+    def measure(n):
+        actions = _untimed_actions(n)
+        with rows_scanned_counter() as c:
+            _run_ordered(actions, lambda part: (actions[actions["type_id"] >= 0], part)[1])
+        return c["n"]
+
+    with pytest.raises(AssertionError, match="super-linear"):
+        assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="_run_ordered_rescan")
+
+
 # ============================ #12 atomic add_possessions (n10) ============================
 def test_atomic_add_possessions_is_subquadratic():
     import silly_kicks.atomic.spadl.utils as atomic_spu
@@ -1616,3 +1664,284 @@ def test_frame_snapshots_copies_no_frame_table():
     tracemalloc.stop()
     # Measured over the table: 0.38 (pandas 2) and 0.60 (pandas 3); the form with the copies 1.64 and 1.15.
     assert peak < 0.9 * frames.memory_usage(deep=True).sum()
+
+
+# ============================ the missing-value reader: each column once per call (ADR-141) =========================
+def _column_reads(monkeypatch) -> dict[str, int]:
+    """A pass-through counter on the reader's column form (``float_values``) in every library module that binds it.
+    The scalar form (``float_value``) is not counted."""
+    import sys
+
+    from silly_kicks import _missing
+
+    calls, real = {"n": 0}, _missing.float_values
+
+    def _spy(values):
+        calls["n"] += 1
+        return real(values)
+
+    for module in [m for name, m in sys.modules.items() if name.startswith("silly_kicks")]:
+        if getattr(module, "float_values", None) is real:
+            monkeypatch.setattr(module, "float_values", _spy)
+    return calls
+
+
+def _reader_loops():
+    """Per loop function: a call on an input of ``n`` loop units, which returns the size of the loop that it ran."""
+    import silly_kicks.tracking as T
+    from silly_kicks.causal.opportunities import build_opportunities
+    from silly_kicks.coordination._windows import _event_intervals, period_windows, possession_windows_from_frames
+    from silly_kicks.duels import extract_duels
+    from silly_kicks.spadl import config as spadlconfig
+    from silly_kicks.team_metrics._pressing import _time_to_def_action
+    from silly_kicks.tracking._ball_contact import detect_ball_contacts
+    from silly_kicks.tracking._elastic_sync import ElasticSyncParams, _inplay_episode_ids, _inplay_segments
+    from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1, _extract_all_ghost_gk_features
+    from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
+    from silly_kicks.tracking._off_ball_runs import _off_ball_runs_kernel
+    from silly_kicks.tracking._press_commitment import compute_press_commitment
+    from silly_kicks.tracking.features import add_obso
+    from silly_kicks.tracking.utils import slice_around_event
+    from silly_kicks.win_probability._config import WinProbabilityParams
+    from silly_kicks.win_probability._model import _build_interval_training
+    from silly_kicks.win_probability._state import derive_match_states
+    from tests.causal import _fixtures as CF
+    from tests.duels.test_extract import _FAIL, _SUCCESS, _TACKLE, _TAKE_ON, _actions
+    from tests.invariants.conftest_id_scalar import HOME, frames_attacking_wide, tracking_actions, tracking_frames
+    from tests.tracking._defensive_credit_fixtures import one_action
+    from tests.tracking.test_ghost_gk import _make_multi_frame_fixture
+    from tests.tracking.test_obso import _make_pass_actions_and_frames
+    from tests.tracking.test_press_commitment import _pc_frames
+    from tests.tracking.test_stoppages import _acts, _frames
+
+    def first(frames, n):  # the fixture's first n pre-windows (five frames each)
+        return frames[frames["time_seconds"] <= 10.0 * n].reset_index(drop=True)
+
+    duel = [
+        {"type_id": _TACKLE, "team_id": 10, "result_id": _SUCCESS},
+        {"type_id": _TAKE_ON, "team_id": 20, "player_id": 200, "result_id": _FAIL},
+    ]
+
+    def stoppage_periods(n):
+        frames = pd.concat([_frames(range(100 * p, 100 * p + 10), period=p) for p in range(1, n + 1)])
+        spans = T.event_stoppage_spans(_acts([(p, t, "pass", "success") for p in range(1, n + 1) for t in (0.2, 0.6)]))
+        out = T.with_stoppage_state(frames.reset_index(drop=True), spans=spans)
+        return out.loc[out["stoppage_state"] == "live", "period_id"].nunique()
+
+    def pressed_actions(n):  # n pressed actions, 20 s apart, each with its own run-up frames
+        times = [10.0 + 20.0 * k for k in range(n)]
+        frames = _pc_frames([(t + dt, vx) for t in times for dt, vx in ((-0.4, 1.0), (-0.2, 2.0), (0.0, 3.0))])
+        actions = pd.concat(
+            [
+                one_action(
+                    type_name="pass",
+                    result_name="success",
+                    team_id=10,
+                    player_id=5,
+                    start_x=95.0,
+                    start_y=34.0,
+                    time_seconds=t,
+                    action_id=k + 1,
+                )
+                for k, t in enumerate(times)
+            ],
+            ignore_index=True,
+        )
+        return int((compute_press_commitment(actions, frames)["press_commitment_source"] == "computed").sum())
+
+    def obso_passes(n):  # the fixture's first n passes on its one set of frames (no xT: the placeholder EPV)
+        actions, frames = _make_pass_actions_and_frames()
+        with pytest.warns(T.SyntheticEPVWarning):
+            out = add_obso(actions.iloc[:n].reset_index(drop=True), frames)
+        return int(out["obso_actual"].notna().sum())
+
+    def unlinked_periods(n, games=(1,)):  # n periods in each game, all actions 50,000 s after the frames
+        import warnings
+
+        frames0, actions0 = tracking_frames(), tracking_actions()
+        units = [(g, p) for g in games for p in range(1, n + 1)]
+        frames = pd.concat(
+            [
+                frames0.assign(game_id=g, period_id=p, frame_id=frames0["frame_id"] + 1_000_000 * (10 * g + p))
+                for g, p in units
+            ],
+            ignore_index=True,
+        )
+        actions = pd.concat(
+            [
+                actions0.assign(game_id=g, period_id=p, time_seconds=actions0["time_seconds"] + 50_000.0)
+                for g, p in units
+            ],
+            ignore_index=True,
+        )
+        actions["action_id"] = range(len(actions))
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            T.link_actions_to_frames(actions, frames, on_low_coverage="warn")
+        return sum("period" in str(w.message) for w in caught)  # one message for each unlinked (game, period)
+
+    def causal_spells(n):  # n wide-area spells of team 5, each ended by a central ball (out of the domain)
+        poss, xy = {}, {}
+        for k in range(n):
+            for dt, ball in ((0.0, CF.WIDE), (0.2, CF.WIDE), (0.4, CF.CENTRAL)):
+                t = round(10.0 + 5.0 * k + dt, 3)
+                poss[t], xy[t] = 5, ball
+        return len(build_opportunities(CF.frames(poss, xy), CF.actions([]), home_team_id=5, model_metadata=CF.META))
+
+    def restart_periods(n):  # n periods of one game, each with a 30 s dead span before a throw-in
+        rows = [(p, t, ty, "success") for p in range(1, n + 1) for t, ty in ((10.0, "pass"), (40.0, "throw_in"))]
+        acts = _acts(rows)
+        return len(_event_intervals(acts.assign(game_id=1, action_id=range(len(acts))), 5.0))
+
+    def loss_periods(n):  # n periods, each with a loss at 10 s and the team's defensive action at 15 s
+        acts = pd.DataFrame({"type_id": 1, "period_id": range(1, n + 1), "time_seconds": 15.0})
+        spells = pd.DataFrame({"period_id": range(1, n + 1), "end_time": 10.0})
+        assert _time_to_def_action(acts, spells, [1]) == 5.0
+        return spells["period_id"].nunique()
+
+    def contact_periods(n):  # the zigzag ball path once in each of n periods
+        frames = pd.concat([_ball_zigzag_frames(30).assign(period_id=p) for p in range(1, n + 1)], ignore_index=True)
+        return detect_ball_contacts(frames)["period_id"].nunique()
+
+    def alive_runs(n):  # n periods of five frames, each split into two alive runs by a dead frame
+        frames = pd.concat([_frames(range(10 * p, 10 * p + 5), period=p) for p in range(1, n + 1)], ignore_index=True)
+        return frames.assign(ball_state=np.where(frames["frame_id"] % 10 == 2, "dead", "alive"))
+
+    def second_runs(n):  # one action in the second alive run of each of n periods: episode 1 each
+        acts = pd.DataFrame({"game_id": 7, "period_id": range(1, n + 1), "time_seconds": 0.35})
+        return int(_inplay_episode_ids(acts, alive_runs(n), params=ElasticSyncParams()).sum())
+
+    def goal_games(n):  # n games, one home goal each
+        shot, success = spadlconfig.actiontype_id["shot"], spadlconfig.result_id["success"]
+        acts = pd.DataFrame(
+            {"game_id": range(n), "period_id": 1, "time_seconds": 30.0, "team_id": 10, "type_id": shot,
+             "result_id": success}
+        )  # fmt: skip
+        score = _build_score_lookup_v1(acts, home_team_id=10)
+        return sum(score(g, 60.0) == 1.0 for g in range(n))
+
+    def event_groups(n):  # n periods, each with a frame at 0 s and the team's event at 1 s
+        frames_index = pd.DataFrame({"game_id": 1, "period_id": range(1, n + 1), "team": 10, "time_seconds": 0.0})
+        events = pd.DataFrame({"game_id": 1, "period_id": range(1, n + 1), "team_id": 10, "time_seconds": 1.0})
+        return int(_build_occurrence_labels(frames_index, events, horizon=2.0, frame_team_col="team").sum())
+
+    def sliced_periods(n):  # n periods of five frames, one action in each
+        frames = pd.concat([_frames(range(10 * p, 10 * p + 5), period=p) for p in range(1, n + 1)], ignore_index=True)
+        acts = pd.DataFrame({"action_id": range(n), "period_id": range(1, n + 1), "time_seconds": 0.2})
+        return len(slice_around_event(acts, frames, 0.1, 0.1))  # its loop over periods (_slice_periods)
+
+    def possession_games(n):  # n copies of one 20 s game: each has its possession spells
+        from tests.coordination._fixtures import make_coordination_match
+
+        one = make_coordination_match(seconds=20.0, hz=10.0)
+        frames = pd.concat(
+            [one.assign(game_id=g + 1, frame_id=one["frame_id"] + g * 100_000) for g in range(n)], ignore_index=True
+        )
+        return len(possession_windows_from_frames(frames))
+
+    def match_games(n):  # n games of two teams, with a goal of team 10 (the home team) in each
+        pass_id, shot = spadlconfig.actiontype_id["pass"], spadlconfig.actiontype_id["shot"]
+        success = spadlconfig.result_id["success"]
+        plays = ((10, pass_id, 10.0), (20, pass_id, 600.0), (10, shot, 1200.0), (20, pass_id, 2700.0))
+        rows = [
+            {"game_id": g, "period_id": 1, "time_seconds": t, "team_id": team, "player_id": 1, "type_id": ty,
+             "result_id": success, "action_id": k, "home_team_id": 10}
+            for g in range(n)
+            for k, (team, ty, t) in enumerate(plays)
+        ]  # fmt: skip
+        return pd.DataFrame(rows)
+
+    # The bundled xCross model is memoized: its load checks call the extractor once per process. Load it before the
+    # count, so that the count of compute_xcross_attempt does not depend on the order of the tests.
+    T.XCrossAttemptModel.from_variant()
+    return {
+        "_extract_all_ghost_gk_features": lambda n: len(
+            _extract_all_ghost_gk_features(_make_multi_frame_fixture(n_frames=4 * n), home_team_id=1)[0]
+        ),
+        "period_windows": lambda n: len(period_windows(_coord_multi_game_frames(n))),
+        "prepare_ghost_outfield_training_data": lambda n: len(
+            T.prepare_ghost_outfield_training_data(
+                first(tracking_frames(), n).assign(team_in_possession=HOME),
+                tracking_actions(),
+                home_team_id=HOME,
+                both_teams=True,
+            )
+        ),
+        "prepare_xcross_training_data": lambda n: len(
+            T.prepare_xcross_training_data(first(frames_attacking_wide(), n), tracking_actions(), home_team_id=HOME)[0]
+        ),
+        "extract_duels": lambda n: len(
+            extract_duels(_actions([{**row, "time_seconds": 60.0 * k} for k in range(n) for row in duel]))[0]
+        ),
+        "with_stoppage_state": stoppage_periods,
+        "compute_xcross_attempt": lambda n: len(
+            T.compute_xcross_attempt(first(frames_attacking_wide(), n), home_team_id=HOME, actions=tracking_actions())
+        ),
+        "prepare_xshot_training_data": lambda n: len(
+            T.prepare_xshot_training_data(first(frames_attacking_wide(), n), tracking_actions(), home_team_id=HOME)[0]
+        ),
+        "compute_press_commitment": pressed_actions,
+        "add_obso": obso_passes,
+        "build_opportunities": causal_spells,
+        "_enforce_link_coverage": unlinked_periods,
+        "_enforce_multigame_coverage": lambda n: unlinked_periods(n, games=(1, 2)),
+        "possession_windows_from_frames": possession_games,
+        "_event_intervals": restart_periods,
+        "_time_to_def_action": loss_periods,
+        "detect_ball_contacts": contact_periods,
+        "_inplay_segments": lambda n: len(_inplay_segments(alive_runs(n))),
+        "_inplay_episode_ids": second_runs,
+        "_build_score_lookup_v1": goal_games,
+        "_build_occurrence_labels": event_groups,
+        "_off_ball_runs_kernel": lambda n: len(_off_ball_runs_kernel(*_multi_game_off_ball(n), home_team_id=1)),
+        "_slice_periods": sliced_periods,
+        "_build_interval_training": lambda n: len(
+            set(_build_interval_training(match_games(n), None, None, WinProbabilityParams.default())[2])
+        ),
+        "derive_match_states": lambda n: derive_match_states(match_games(n), params=WinProbabilityParams.default())[
+            "game_id"
+        ].nunique(),
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "_extract_all_ghost_gk_features",
+        "period_windows",
+        "prepare_ghost_outfield_training_data",
+        "prepare_xcross_training_data",
+        "extract_duels",
+        "with_stoppage_state",
+        "compute_xcross_attempt",
+        "prepare_xshot_training_data",
+        "compute_press_commitment",
+        "add_obso",
+        "build_opportunities",
+        "_enforce_link_coverage",
+        "_enforce_multigame_coverage",
+        "possession_windows_from_frames",
+        "_event_intervals",
+        "_time_to_def_action",
+        "detect_ball_contacts",
+        "_inplay_segments",
+        "_inplay_episode_ids",
+        "_build_score_lookup_v1",
+        "_build_occurrence_labels",
+        "_off_ball_runs_kernel",
+        "_slice_periods",
+        "_build_interval_training",
+        "derive_match_states",
+    ],
+)
+def test_the_reader_reads_each_column_once_whatever_the_loop_size(name, monkeypatch):
+    """Fails when a loop place reads a column through the missing-value reader once per frame, window, action pair or
+    period (ADR-141): two inputs that differ in the size of the function's own loop give one count of column reads."""
+    run = _reader_loops()[name]
+    reads = _column_reads(monkeypatch)
+    small = run(1)
+    reads_small = reads["n"]
+    assert reads_small > 0  # non-vacuity: the function reads its columns through the reader
+    big = run(2)
+    assert small < big  # the second input ran the loop more often
+    assert reads["n"] - reads_small == reads_small

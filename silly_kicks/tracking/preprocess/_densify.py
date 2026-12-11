@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import _NUMBERED, by_number
 
 
 def densify_group(g: pd.DataFrame) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
@@ -95,12 +96,15 @@ def entity_order(frames: pd.DataFrame, sort_cols: list[str]) -> tuple[pd.DataFra
     """``frames`` sorted on ``sort_cols`` (a stable sort; the index kept), and ``is_ball`` read through the flag seam
     (``silly_kicks._flags``) in that order. Two spellings of one flag key one entity, and a flag the seam cannot read
     is refused (ADR-139). A plain ``bool`` column is the seam's reading already, so the frame sorts as before; any
-    other class sorts on its reading. The caller's columns are not touched."""
-    if frames["is_ball"].dtype == np.bool_:
+    other class sorts on its reading. A ``frame_id`` of numeric text sorts on its number, a numeric one as before. The
+    caller's columns are not touched."""
+    numbered = all(pd.api.types.is_numeric_dtype(frames[c]) for c in sort_cols if c in _NUMBERED)
+    if frames["is_ball"].dtype == np.bool_ and numbered:
         ordered = frames.sort_values(sort_cols, kind="mergesort")
         return ordered, ordered["is_ball"].to_numpy()
     ball = _flag(frames["is_ball"]).to_numpy()
-    keys = pd.DataFrame({c: (ball if c == "is_ball" else frames[c].reset_index(drop=True)) for c in sort_cols})
+    read = {c: by_number(frames[c]) for c in sort_cols if c != "is_ball"}
+    keys = pd.DataFrame({c: (ball if c == "is_ball" else read[c].reset_index(drop=True)) for c in sort_cols})
     pos = keys.sort_values(sort_cols, kind="mergesort").index.to_numpy()
     return frames.iloc[pos], ball[pos]
 

@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number, float_value, float_values, missing_rows, numeric_key, warn_left_out
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.tracking.schema import Z_SOURCE_VALUES
 
@@ -321,8 +322,10 @@ def _confidence(
 
 def _empty_contacts(frames: pd.DataFrame) -> pd.DataFrame:
     pid_dtype = frames["player_id"].dtype if "player_id" in frames else "Int64"
+    game = {"game_id": pd.Series([], dtype=frames["game_id"].dtype)} if "game_id" in frames else {}
     return pd.DataFrame(
         {
+            **game,
             "period_id": pd.Series([], dtype="int64"),
             "frame_id": pd.Series([], dtype="int64"),
             "time_seconds": pd.Series([], dtype="float64"),
@@ -364,6 +367,9 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
     break with no playable player in range, or an undetected ball) are KEPT as
     rows with ``player_id=<NA>``, ``confidence=NaN``, ``contact_source="unresolved"``
     (E7 -- never a guess). ``is_aerial`` is ``<NA>`` where ``z`` is NaN.
+
+    Frames that hold ``game_id`` give one ball track for each game and period, and the result then holds a
+    ``game_id`` column first, in the frames' dtype: a table of two games never pools their ball rows.
     """
     from silly_kicks._frame_index import group_rows
     from silly_kicks.id_compat import restore_id_dtype
@@ -376,21 +382,43 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
 
     ball = frames.loc[_flag(frames["is_ball"]).to_numpy()]
     players = frames.loc[~_flag(frames["is_ball"]).to_numpy()]
+    # a ball row with no period or no time is no sample of the track, and a player row with no period is in no frame
+    # (ADR-141): the caller is told how many
+    ball_lost = missing_rows(ball, "period_id") | np.isnan(float_values(ball["time_seconds"]))
+    warn_left_out(
+        np.concatenate([ball_lost, missing_rows(players, "period_id")]),
+        "period_id",
+        "time_seconds",
+        where="detect_ball_contacts",
+    )
     if len(ball) == 0:
         return _empty_contacts(frames)
 
-    ball_by_period = group_rows(ball, "period_id")
-    players_by_frame = group_rows(players, ("period_id", "frame_id"))
+    # The time read once (ADR-141): each period's track takes its rows of it.
+    ball = ball.assign(_time_value=float_values(ball["time_seconds"]))
+    has_game = "game_id" in frames.columns  # one track for each game and period: two games never pool
+    # A table of one game (one present raw value) groups by period as 4.154.0 did: the game key adds id work and no
+    # split.
+    by_game = has_game and (frames["game_id"].nunique(dropna=False) > 1 or bool(frames["game_id"].isna().any()))
+    one_game = frames["game_id"].iloc[0] if has_game and not by_game else None
+    ball_by_period = group_rows(ball, ("game_id", "period_id") if by_game else "period_id")
+    players_by_frame = group_rows(
+        players, ("game_id", "period_id", "frame_id") if by_game else ("period_id", "frame_id")
+    )
     # the player columns the attribution reads, as arrays once; each candidate slices them by position
     players_x = players["x"].to_numpy(dtype=np.float64, copy=True)
     players_y = players["y"].to_numpy(dtype=np.float64, copy=True)
     players_id = players["player_id"]
 
     rows: list[dict] = []
-    for pid in ball_by_period.keys():
-        seg_df = ball_by_period.get(pid).sort_values("frame_id")
+    for key in ball_by_period.keys():
+        game, pid = key if by_game else (one_game, key)
+        seg = ball_by_period.get(*key) if by_game else ball_by_period.get(key)
+        in_game = (game,) if by_game else ()
+        seg_df = seg.sort_values("frame_id", key=by_number)
+        tt = seg_df["_time_value"].to_numpy(dtype=np.float64, copy=True)
+        seg_df, tt = seg_df[~np.isnan(tt)], tt[~np.isnan(tt)]  # a ball row with no time is no sample of the track
         fid = seg_df["frame_id"].to_numpy(dtype=np.int64, copy=True)
-        tt = seg_df["time_seconds"].to_numpy(dtype=np.float64, copy=True)
         bx = seg_df["x"].to_numpy(dtype=np.float64, copy=True)
         by = seg_df["y"].to_numpy(dtype=np.float64, copy=True)
         bz = seg_df["z"].to_numpy(dtype=np.float64, copy=True) if "z" in seg_df else np.full(len(seg_df), np.nan)
@@ -447,7 +475,7 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
                 # OPT-IN hard floor (default 0.0 -> never drops; preserves every candidate).
                 if np.isfinite(dv) and dv < params.min_velocity_change_ms:
                     continue
-                here = players_by_frame.positions(pid, int(fid[gp]))
+                here = players_by_frame.positions(*in_game, pid, int(fid[gp]))
                 best, dist = _attribute_xy(gp, bx, by, bz, players_x[here], players_y[here], params)
                 attr_id = pd.NA if best is None else players_id.iloc[int(here[best])]
                 z_here = bz[gp]
@@ -473,6 +501,7 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
                     src = cand.source
                 rows.append(
                     {
+                        "game_id": game,
                         "period_id": int(pid),
                         "frame_id": int(fid[gp]),
                         "time_seconds": float(tt[gp]),
@@ -490,8 +519,12 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
     if not rows:
         return _empty_contacts(frames)
 
-    out = pd.DataFrame(rows, columns=list(_CONTACT_COLUMNS))
-    out = out.sort_values(["period_id", "frame_id"], kind="stable").reset_index(drop=True)
+    out = pd.DataFrame(rows, columns=[*(("game_id",) if has_game else ()), *_CONTACT_COLUMNS])
+    order = ["period_id", "frame_id"]
+    if has_game:
+        out["game_id"] = restore_id_dtype(out["game_id"].to_numpy(dtype=object), frames["game_id"].dtype).array
+        order = ["game_id", *order]
+    out = out.sort_values(order, kind="stable").reset_index(drop=True)
     out["player_id"] = restore_id_dtype(out["player_id"].to_numpy(dtype=object), frames["player_id"].dtype)
     out["is_aerial"] = out["is_aerial"].astype("boolean")
     out["aerial_source"] = pd.Categorical(out["aerial_source"], categories=Z_SOURCE_VALUES)
@@ -512,26 +545,44 @@ _FIRST_CONTACT_COLUMNS: tuple[str, ...] = (
 )
 
 
-def first_contact_in_window(contacts: pd.DataFrame, period_id: int, t0: float, t1: float) -> pd.Series | None:
+def first_contact_in_window(
+    contacts: pd.DataFrame, period_id: int, t0: float, t1: float, *, game_id: object = None
+) -> pd.Series | None:
     """The earliest RESOLVED contact in ``period_id`` with ``t0 <= time_seconds < t1``.
 
     Returns the contact row (a Series) or ``None`` when no resolved contact falls in
-    the window. The low-level query the TF-46 corner logic calls directly.
+    the window. The low-level query the TF-46 corner logic calls directly. A table in
+    which no contact has a period and a time is refused by name (ADR-141).
+
+    ``game_id`` (keyword-only) names the game whose contacts are read when ``contacts`` holds a ``game_id``
+    column. Such a table of more than one game with no ``game_id`` is refused by a named ``ValueError``: the
+    earliest contact of another game is not this game's.
     """
+    from silly_kicks.id_compat import canonical_id_series, ids_match
+
     if contacts is None or len(contacts) == 0:
         return None
+    if missing_rows(contacts, "period_id", "time_seconds").all():
+        raise ValueError("first_contact_in_window: no contact has a period_id and a time_seconds (ADR-141)")
+    in_game = np.ones(len(contacts), dtype=bool)
+    if "game_id" in contacts.columns:
+        if game_id is not None:
+            in_game = ids_match(contacts["game_id"], game_id).to_numpy(dtype=bool)
+        elif canonical_id_series(contacts["game_id"]).nunique(dropna=False) > 1:  # one game in any spelling
+            raise ValueError("first_contact_in_window: the contacts hold more than one game; pass game_id")
     src = contacts["contact_source"].astype(object)
     mask = (
-        (contacts["period_id"] == period_id)
+        (numeric_key(contacts["period_id"]) == float_value(period_id))
+        & in_game
         & (src != "unresolved")
         & contacts["player_id"].notna()
-        & (contacts["time_seconds"] >= t0)
-        & (contacts["time_seconds"] < t1)
+        & (numeric_key(contacts["time_seconds"]) >= t0)
+        & (numeric_key(contacts["time_seconds"]) < t1)
     )
     sub = contacts.loc[mask]
     if len(sub) == 0:
         return None
-    return sub.sort_values("time_seconds", kind="stable").iloc[0]
+    return sub.sort_values("time_seconds", kind="stable", key=by_number).iloc[0]
 
 
 @nan_safe_enrichment
@@ -608,16 +659,18 @@ def _add_ball_contacts_one_game(
     if n and len(contacts):
         src = contacts["contact_source"].astype(object)
         res = contacts.loc[(src != "unresolved") & contacts["player_id"].notna()]
-        tvals = out[tcol].to_numpy(dtype=np.float64)
-        pvals = out["period_id"].to_numpy()
+        tvals = float_values(out[tcol])
+        pvals = float_values(out["period_id"])
         for period in pd.unique(pvals):
-            a_idx = np.where(pvals == period)[0]
+            a_idx = np.where((pvals == period) & ~np.isnan(tvals))[0]  # no time: the edge of no window (ADR-141)
             if len(a_idx) == 0:
                 continue
             a_sorted = a_idx[np.argsort(tvals[a_idx], kind="stable")]
             a_t = tvals[a_sorted]
             a_end = np.append(a_t[1:], np.inf)
-            cper = res.loc[res["period_id"] == period].sort_values("time_seconds", kind="stable")
+            cper = res.loc[numeric_key(res["period_id"]) == period].sort_values(
+                "time_seconds", kind="stable", key=by_number
+            )
             if len(cper) == 0:
                 continue
             c_t = cper["time_seconds"].to_numpy(dtype=np.float64)

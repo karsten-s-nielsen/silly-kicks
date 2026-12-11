@@ -165,12 +165,10 @@ _SHOOTOUT_SHARED = {"SHOOTOUT_PERIOD", "in_match_mask"}
 #: Readers that keep their own shoot-out period on purpose, each with its reason. Keyed by (path, the whole
 #: expression as `ast.unparse` writes it), so an exception covers that one expression only.
 _SHOOTOUT_EXCEPTIONS: dict[tuple[str, str], str] = {
-    ("silly_kicks/shot_stopping/_compute.py", "actions['period_id'].ne(params.shootout_period_id)"): (
+    ("silly_kicks/shot_stopping/_compute.py", "numeric_key(actions['period_id']).ne(params.shootout_period_id)"): (
         "main's public, configurable ShotStoppingParams.shootout_period_id; its default reads SHOOTOUT_PERIOD"
     ),
-    ("silly_kicks/spadl/opta.py", "events.period_id > 4"): (
-        "the Opta clock's offsets per period start, not a test of the match"
-    ),
+    ("silly_kicks/spadl/opta.py", "period > 4"): ("the Opta clock's offsets per period start, not a test of the match"),
 }
 
 

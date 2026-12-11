@@ -120,3 +120,17 @@ def test_unlinked_action_is_nan():
 def test_params_validate_positive():
     with pytest.raises(ValueError):
         PressCommitmentParams(press_max_distance_m=-1.0)
+
+
+def test_a_frames_game_id_spelled_two_ways_is_one_game():
+    """Fails when the pressing window compares raw game ids: ``366`` and ``"366"`` are one game (ADR-019). On 4.154.0
+    the window kept only the defender's rows spelled like the frame's key, so a computed action lost its value."""
+    from tests.id_gate._variants import two_ways
+    from tests.id_gate.test_missing_value_gate import _call_of
+
+    fn, kw = _call_of("silly_kicks.tracking.features.add_press_commitment")
+    two = two_ways(kw["frames"], "game_id")
+    assert two is not None
+    want = fn(**kw)
+    assert want["press_commitment_source"].eq("computed").any()  # non-vacuous: a press is computed
+    pd.testing.assert_frame_equal(fn(**(kw | {"frames": two})), want)

@@ -17,7 +17,8 @@ object NaN, a nullable extension NA, object ``pd.NA``), through ``compute_corner
   all miss their time is never the nearest frame;
 - a corner with a missing time (``t_init``, ``t_target``, or ``t_kick`` on an SB360 corner) gives an encoding row of
   NaN, and ``FrameSnapshots.nearest`` gives None for a missing query time;
-- a corner with a missing period is refused with one named ``ValueError``, in ``identify_corners`` and in the encoding.
+- a corner with a missing period stays (Part 3, the owner's ruling of 2026-12-08): ``identify_corners`` keeps it
+  with its period missing, and the encoding gives it a row of NaN, as for a missing time.
 """
 
 from __future__ import annotations
@@ -29,9 +30,11 @@ import pytest
 from silly_kicks.corners import (
     RunZoneModel,
     add_corner_windows,
+    compute_corner_chance_quality,
     compute_corner_run_encoding,
     identify_corners,
 )
+from silly_kicks.spadl import config as spadlconfig
 
 _CORNER_CROSSED = 5
 
@@ -245,18 +248,21 @@ _ACTION_COLUMNS = ["game_id", "period_id", "time_seconds", "team_id", "start_x",
 
 
 @pytest.mark.parametrize("how", SPELLINGS)
-def test_identify_refuses_a_corner_action_without_period(how):
-    """Fails when identify_corners passes a period-less corner on, or refuses it with another class or message."""
+def test_identify_keeps_a_corner_action_without_period(how):
+    """Fails when identify_corners refuses or drops a period-less corner, or changes another value of it."""
     actions = pd.DataFrame([("g1", 1, 100.0, "tA", 104.5, 1.0, _CORNER_CROSSED)], columns=_ACTION_COLUMNS)
-    with pytest.raises(ValueError, match="identify_corners: a corner action has no period_id"):
-        identify_corners(_spell(actions, "period_id", [0], how), provider="skillcorner")
+    want = identify_corners(actions, provider="skillcorner")
+    got = identify_corners(_spell(actions, "period_id", [0], how), provider="skillcorner")
+    assert len(want) == 1 and got["period_id"].isna().all()  # non-vacuity: the complete input gives the corner
+    pd.testing.assert_frame_equal(got.drop(columns="period_id"), want.drop(columns="period_id"))
 
 
 @pytest.mark.parametrize("how", SPELLINGS)
-def test_the_encoding_refuses_a_corner_row_without_period(how):
-    """Fails when the encoding encodes a period-less corner, or refuses it with another class or message."""
-    with pytest.raises(ValueError, match="compute_corner_run_encoding: a corner row has no period_id"):
-        _enc(_spell(_CORNERS, "period_id", [0], how), _FRAMES)
+def test_the_encoding_gives_a_corner_row_without_period_no_encoding(how):
+    """Fails when the encoding refuses or encodes a period-less corner: no frame of a period is its frame."""
+    assert _enc(_CORNERS, _FRAMES).filter(like="run_").notna().any(axis=None)  # non-vacuity: the corner encodes
+    got = _enc(_spell(_CORNERS, "period_id", [0], how), _FRAMES)
+    assert len(got) == 1 and got.filter(like="run_").isna().all(axis=None)
 
 
 def _text(frames: pd.DataFrame, col: str, row: int, text: str) -> pd.DataFrame:
@@ -297,3 +303,98 @@ def test_short_or_unclear_corners_alone_read_no_frames(frames, kind):
     the NaN rows, as on 4.153.0 (the owner's ruling, 2026-12-08: the index is built on need)."""
     got = _enc(_CORNERS.assign(corner_kind=kind), frames)
     assert got.drop(columns=["game_id", "corner_id"]).isna().all().all()
+
+
+@pytest.mark.parametrize("how", SPELLINGS)
+@pytest.mark.parametrize("col", ["period_id", "time_seconds"])
+def test_a_token_with_no_period_or_time_refines_no_corner(col, how):
+    """Fails when the SkillCorner refinement pairs the missing key of a kept corner with the missing key of a token,
+    so that the corner takes the token's kind (ADR-141: such a token matches no corner)."""
+    actions = pd.DataFrame(
+        [("g1", 1, t, "tA", 104.5, 1.0, _CORNER_CROSSED) for t in (100.0, 200.0, 300.0)], columns=_ACTION_COLUMNS
+    )
+    gi = actions[["game_id", "period_id", "time_seconds"]].assign(
+        game_interruption_before="corner_for", start_type="pass"
+    )
+    acts, tokens = _spell(actions, col, [1], how), _spell(gi, col, [1], how)
+    expected = identify_corners(acts, provider="skillcorner", gi=tokens.drop(index=[1]))
+    assert (expected["corner_kind"] == "unclear").sum() == 2, "the two complete tokens must refine their corners"
+    pd.testing.assert_frame_equal(identify_corners(acts, provider="skillcorner", gi=tokens), expected)
+
+
+@pytest.mark.parametrize("how", SPELLINGS)
+def test_corners_with_no_period_keep_the_callers_order(how):
+    """Fails when identify_corners orders corners that have no period by their time: the time restarts in each period,
+    so the corners of two periods mix. With no period, the caller's order stands; every other value is kept."""
+    rows = ((1, 100.0), (1, 2000.0), (2, 50.0), (2, 900.0))
+    actions = pd.DataFrame([("g1", p, t, "tA", 104.5, 1.0, _CORNER_CROSSED) for p, t in rows], columns=_ACTION_COLUMNS)
+    want = identify_corners(actions, provider="skillcorner")
+    got = identify_corners(_spell(actions, "period_id", [0, 1, 2, 3], how), provider="skillcorner")
+    assert list(want["period_id"]) == [1, 1, 2, 2]  # non-vacuity: the order by period is not the order by time
+    assert got["period_id"].isna().all()
+    pd.testing.assert_frame_equal(got.drop(columns="period_id"), want.drop(columns="period_id"))
+
+
+#: Three corners of one game and period; each has one contact and one shot in its window (6.5, Part 3).
+_THREE = pd.DataFrame(
+    {
+        "game_id": ["g1"] * 3,
+        "corner_id": [0, 1, 2],
+        "period_id": [1, 1, 1],
+        "t_kick": [100.0, 200.0, 300.0],
+        "t_outcome": [106.0, 206.0, 306.0],
+        "corner_source": ["skillcorner"] * 3,
+    }
+)
+_CONTACTS = pd.DataFrame(
+    {
+        "period_id": [1, 1, 1],
+        "time_seconds": [101.0, 201.0, 301.0],
+        "player_id": ["pa", "pb", "pa"],
+        "frame_id": [10, 110, 210],
+        "contact_source": ["tracking"] * 3,
+    }
+)
+_CONTACT_FRAMES = pd.DataFrame(
+    [(f, 1, f + 91.0, "tA", pid, 100.0, 30.0, False) for f in (10, 110, 210) for pid in ("pa", "pb")],
+    columns=_FRAME_COLUMNS,
+)
+_FAIL, _GOAL = spadlconfig.result_id["fail"], spadlconfig.result_id["success"]
+_SHOTS = pd.DataFrame(
+    {
+        "game_id": ["g1"] * 3,
+        "period_id": [1, 1, 1],
+        "time_seconds": [101.0, 201.0, 301.0],
+        "type_id": [spadlconfig.actiontype_id["shot"]] * 3,
+        "result_id": [_FAIL, _GOAL, _FAIL],
+        "xg": [0.1, 0.4, 0.2],
+    }
+)
+_CORNER_CALLS = {
+    "add_corner_windows": lambda corners: add_corner_windows(corners, _CONTACT_FRAMES, _CONTACTS),
+    "compute_corner_chance_quality": lambda corners: compute_corner_chance_quality(corners, _SHOTS, xg_column="xg"),
+}
+
+
+def _plain(df: pd.DataFrame) -> pd.DataFrame:
+    """The table with each categorical column as ``object``: a corner fewer may hold fewer categories."""
+    return df.astype({c: object for c in df.columns if isinstance(df[c].dtype, pd.CategoricalDtype)})
+
+
+@pytest.mark.parametrize("function", list(_CORNER_CALLS))
+def test_a_corner_with_no_period_keeps_its_row(function):
+    """Fails when a corner with no period is not kept, or when another corner's values differ from the result with
+    that corner absent (6.5, Part 3; ADR-141), in any of the five spellings."""
+    call = _CORNER_CALLS[function]
+    complete = call(_THREE)
+    absent = call(_THREE.drop(index=1)).reset_index(drop=True)
+    assert len(complete) == 3 and len(absent) == 2  # non-vacuity: each corner gives a row
+    for how in SPELLINGS:
+        got = call(_spell(_THREE, "period_id", [1], how)).reset_index(drop=True)
+        assert len(got) == 3 and got.loc[1, "corner_id"] == 1, how  # the corner keeps its row, in its place
+        others = got.drop(index=1).reset_index(drop=True)
+        want = absent
+        if "period_id" in others.columns:
+            assert others["period_id"].astype("float64").tolist() == [1.0, 1.0], how
+            others, want = others.drop(columns="period_id"), absent.drop(columns="period_id")
+        pd.testing.assert_frame_equal(_plain(others), _plain(want), check_exact=True, obj=how)

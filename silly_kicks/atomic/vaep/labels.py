@@ -56,7 +56,7 @@ def scores(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None = 
         other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
         result = result | (shifted_goal & same_team) | (shifted_owngoal & other_team)
 
-    return pd.DataFrame(result, columns=["scores"])
+    return pd.DataFrame({"scores": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
 
 
 def concedes(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None = None) -> pd.DataFrame:
@@ -106,7 +106,7 @@ def concedes(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None 
         other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
         result = result | (shifted_goal & other_team) | (shifted_owngoal & same_team)
 
-    return pd.DataFrame(result, columns=["concedes"])
+    return pd.DataFrame({"concedes": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
 
 
 def goal_from_shot(actions: pd.DataFrame) -> pd.DataFrame:

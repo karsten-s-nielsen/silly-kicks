@@ -18,6 +18,7 @@ from silly_kicks.tracking._link_identity import require_links_bound
 if TYPE_CHECKING:
     from silly_kicks.tracking.pitch_control import PitchControlCache
 
+from silly_kicks._missing import float_values
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.atomic.spadl import config as atomicconfig
 from silly_kicks.atomic.spadl.utils import _as_standard, _strip_standard
@@ -237,7 +238,7 @@ def _packing_atomic_adapter(actions: pd.DataFrame, params: PackingParams) -> pd.
     same_gp = np.zeros(n, dtype=bool)
     if n > 1:
         next_type[:-1] = type_id[1:]
-        period = actions["period_id"].to_numpy()
+        period = float_values(actions["period_id"])
         # ADR-019/003: one game spelled two ways is one game; a missing game is never the same game
         same_gp[:-1] = _same_as_next(actions["game_id"])[:-1] & (period[1:] == period[:-1])
     is_dribble = type_id == atomicconfig.actiontype_id["dribble"]

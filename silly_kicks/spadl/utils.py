@@ -9,6 +9,7 @@ from typing import Final, TypedDict
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import by_number, float_values, missing_rows
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
@@ -734,9 +735,9 @@ def _add_pre_shot_gk_context(
     type_id = sorted_actions["type_id"].to_numpy()
     team_id = _raw_ids(sorted_actions["team_id"])
     player_id = _raw_ids(sorted_actions["player_id"])
-    time_seconds_arr = sorted_actions["time_seconds"].to_numpy(dtype=np.float64)
+    time_seconds_arr = float_values(sorted_actions["time_seconds"])
     game_id = _raw_ids(sorted_actions["game_id"])
-    period_id = sorted_actions["period_id"].to_numpy()
+    period_id = float_values(sorted_actions["period_id"])
 
     is_shot = np.isin(type_id, list(shot_type_ids))
     is_keeper = np.isin(type_id, list(keeper_type_ids))
@@ -967,9 +968,9 @@ def _compute_possession_boundaries(
         return np.zeros(0, dtype=bool)
 
     game_id = _raw_ids(sorted_actions["game_id"])
-    period_id = sorted_actions["period_id"].to_numpy()
+    period_id = float_values(sorted_actions["period_id"])
     team_id = _raw_ids(sorted_actions["team_id"])
-    time_seconds = sorted_actions["time_seconds"].to_numpy()
+    time_seconds = float_values(sorted_actions["time_seconds"])
     type_id = sorted_actions["type_id"].to_numpy()
 
     prev_period = np.empty(n, dtype=period_id.dtype)
@@ -1177,6 +1178,8 @@ def add_possessions(
         A copy of ``actions`` with an additional ``possession_id: int64``
         column, in the sort order above; a game spelled two ways sorts by its
         canonical key (ADR-019), so such a frame's games come in that key's order.
+        A row with no period or no time has no possession: its ``possession_id``
+        is ``<NA>``, and the column is ``Int64`` for such a table only (ADR-141).
 
     Raises
     ------
@@ -1254,7 +1257,16 @@ def add_possessions(
     ).astype(np.int64)
     sorted_actions = sorted_actions.drop(columns=["_new_possession"])
 
-    return own_spelling(sorted_actions)
+    return own_spelling(_no_possession_without_place(sorted_actions))
+
+
+def _no_possession_without_place(actions: pd.DataFrame) -> pd.DataFrame:
+    """ADR-141, line B: a row with no period or no time has no possession (``<NA>``, so the column becomes ``Int64``).
+    A table with no such row keeps ``int64``. ``actions`` is the caller's own sorted copy."""
+    lost = missing_rows(actions, "period_id", "time_seconds")
+    if lost.any():
+        actions["possession_id"] = actions["possession_id"].astype("Int64").mask(lost)
+    return actions
 
 
 class BoundaryMetrics(TypedDict):
@@ -1386,8 +1398,10 @@ def _resolve_next_touch_positions(actions: pd.DataFrame) -> pd.Series:
     if "time_seconds" in a.columns:
         _sort_cols.append("time_seconds")
     _sort_cols.append("action_id")
-    s = a.sort_values(_sort_cols, kind="stable")
+    s = a.sort_values(_sort_cols, kind="stable", key=by_number)
     s_touch = s[~np.isin(s["type_id"].to_numpy(), non_touch_ids)]
+    if "time_seconds" in s.columns:
+        s_touch = s_touch[s_touch["time_seconds"].notna()]  # no time: the next touch of no action (ADR-141)
     grp = [s_touch["game_id"].to_numpy(), s_touch["period_id"].to_numpy()]
 
     pos = pd.Series(s_touch.index.to_numpy(), index=s_touch.index)  # labels == positions
@@ -1749,7 +1763,7 @@ def _chronological_order(actions: pd.DataFrame) -> np.ndarray:
     if "time_seconds" in actions.columns:
         cols.append("time_seconds")
     cols.append("action_id")
-    return actions[cols].reset_index(drop=True).sort_values(cols, kind="mergesort").index.to_numpy()
+    return actions[cols].reset_index(drop=True).sort_values(cols, kind="mergesort", key=by_number).index.to_numpy()
 
 
 def _chronological_rows(actions: pd.DataFrame) -> pd.DataFrame:
@@ -1778,7 +1792,7 @@ def _chronological_rows(actions: pd.DataFrame) -> pd.DataFrame:
     has_time = "time_seconds" in keyed.columns and keyed["time_seconds"].notna().any()
     if has_time and "action_id" in keyed.columns and keyed["time_seconds"].isna().any():
         # infer_objects: an object time column with a value fills with no pandas-2 downcasting FutureWarning
-        keyed["time_seconds"] = keyed["time_seconds"].infer_objects()
+        keyed["time_seconds"] = float_values(keyed["time_seconds"])
         by_id = keyed.sort_values(["game_id", "period_id", "action_id"], kind="mergesort")
         times = by_id.groupby(["game_id", "period_id"], sort=False, dropna=False)["time_seconds"]
         keyed["time_seconds"] = keyed["time_seconds"].fillna(times.ffill().fillna(times.bfill()))
@@ -1808,7 +1822,7 @@ def _assert_chronological_action_id(actions: pd.DataFrame) -> None:
     required = ("game_id", "period_id", "action_id", "time_seconds")
     if len(actions) == 0 or any(c not in actions.columns for c in required):
         return
-    ts = actions["time_seconds"].to_numpy(dtype="float64")
+    ts = float_values(actions["time_seconds"])
     # a row with no time, or no period (its time is relative to a period it does not name), cannot be ordered
     finite = np.isfinite(ts) & actions["period_id"].notna().to_numpy()
     if not finite.any():
@@ -1823,6 +1837,12 @@ def _assert_chronological_action_id(actions: pd.DataFrame) -> None:
                 f"sort chronologically at the top of the frame (chronological-action_id invariant, "
                 f"spec 2026-08-20; use spadl.base.sort_actions_chronologically)."
             )
+
+
+def _event_periods(values: pd.Series) -> np.ndarray | pd.api.extensions.ExtensionArray:
+    """The converted events' periods: ``int64``, or nullable ``Int64`` when an event has no period (ADR-141)."""
+    periods = float_values(values)
+    return pd.array(periods, dtype="Int64") if np.isnan(periods).any() else periods.astype(np.int64)
 
 
 def _finalize_output(
@@ -1892,6 +1912,10 @@ def _finalize_output(
             # strings (e.g. ``"Int64"``); the runtime accepts them via dispatch
             # to ``ExtensionDtype.construct_from_string``.
             result[col] = result[col].astype(dtype)  # type: ignore[reportCallIssue]
+        elif col == "time_seconds":
+            result[col] = float_values(result[col])
+        elif col == "period_id":
+            result[col] = _event_periods(result[col])
         else:
             result[col] = result[col].astype(np.dtype(dtype))
 
@@ -2078,6 +2102,8 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
         Input actions with an additional ``game_state`` column containing
         one of ``"winning"``, ``"losing"``, or ``"drawing"``. A row with no
         team has no side: its ``game_state`` is missing (ruling 143; ADR-003).
+        A row with no period or no time has no place in the score: its
+        ``game_state`` is missing (ADR-141).
 
     Notes
     -----
@@ -2112,7 +2138,7 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     sort_cols = ["period_id", "time_seconds"]
     if "action_id" in df.columns:
         sort_cols.append("action_id")
-    df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
+    df = df.sort_values(sort_cols, kind="mergesort", key=by_number).reset_index(drop=True)
 
     # The library goal rule (spadl/_goals.py): a successful shot, penalty or direct free kick, and an own goal of
     # any type, counted for the other team. A shoot-out row (period 5) changes no state.
@@ -2133,5 +2159,8 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     df.loc[(diff < 0) & known_team, "game_state"] = "losing"
     if (missing := key.isna().to_numpy()).any():
         df.loc[missing, "game_state"] = None
+    # The state is the score at the row's place: a row with no period or no time has no place (ADR-141).
+    if (unplaced := missing_rows(df, "period_id", "time_seconds")).any():
+        df.loc[unplaced, "game_state"] = None
 
     return df

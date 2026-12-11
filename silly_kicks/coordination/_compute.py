@@ -20,6 +20,7 @@ from typing import Any, Literal, Protocol, cast
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.coordination._catalog import METHODS_BY_LEVEL, PairSpec, resolve_pairs
 from silly_kicks.coordination._columns import (
     COORD_SIGNALS,
@@ -231,17 +232,20 @@ def _report_from(
     # A window that emitted NO row at all (e.g. a possession window under `levels=("dyad",)`, which dyads skip) is in
     # neither `scored` nor `dropped`; it must be counted under a reason, never silently as scored (review A-30).
     w = signals.windows
+    periods = float_values(w["period_id"])
     all_keys = {
         (str(_cid(g)), int(p), k, int(wid))
         for g, p, k, wid in zip(
             w["game_id"].tolist(),
-            w["period_id"].tolist(),
+            periods.tolist(),
             w["window_kind"].tolist(),
             w["window_id"].tolist(),
             strict=True,
         )
+        if not np.isnan(p)
     }
-    no_row = len(all_keys - scored - set(dropped))
+    # A window with no period has no scored row, so the report counts it here (ADR-141).
+    no_row = len(all_keys - scored - set(dropped)) + int(np.isnan(periods).sum())
     if no_row:
         windows_dropped["no_row"] = windows_dropped.get("no_row", 0) + no_row
     n_scored = len(scored)
@@ -268,6 +272,8 @@ def _report_from(
         dead_seconds=float(signals.stoppage.dead_seconds),
         n_stoppage_splits=int(signals.stoppage.n_splits),
         iaaft_nonconverged=iaaft_nonconverged,
+        n_frame_rows_left_out=int(signals.counters.get("n_frame_rows_left_out", 0)),
+        n_periods_one_team=int(signals.counters.get("n_periods_one_team", 0)),
     )
 
 

@@ -9,6 +9,7 @@ import numpy as np  # type: ignore
 import pandas as pd  # type: ignore
 
 import silly_kicks.spadl.config as spadlcfg
+from silly_kicks.vaep.feature_framework import _without_previous_state
 
 from .actiontype import actiontype_onehot
 from .core import Actions, Features, GameStates, simple
@@ -142,7 +143,7 @@ def result_onehot_prev_only(gamestates: GameStates) -> Features:
             continue
         result_df = result_onehot.__wrapped__(actions)  # type: ignore
         result_df.columns = [c + "_a" + str(i) for c in result_df.columns]
-        dfs.append(result_df)
+        dfs.append(_without_previous_state(result_df, gamestates[0]))
     return pd.concat(dfs, axis=1)  # type: ignore[reportReturnType]
 
 
@@ -175,5 +176,5 @@ def actiontype_result_onehot_prev_only(gamestates: GameStates) -> Features:
             continue
         cross_df = actiontype_result_onehot.__wrapped__(actions)  # type: ignore
         cross_df.columns = [c + "_a" + str(i) for c in cross_df.columns]
-        dfs.append(cross_df)
+        dfs.append(_without_previous_state(cross_df, gamestates[0]))
     return pd.concat(dfs, axis=1)  # type: ignore[reportReturnType]

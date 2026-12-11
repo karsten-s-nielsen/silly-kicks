@@ -17,6 +17,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
+from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series
 from silly_kicks.tracking import (
     GoalEndUnresolvedError,
@@ -312,6 +313,7 @@ def compute_rest_defense(
             n_frames_in=len(windows),
             n_frames_scored=0,
             drop_reasons={str(k): int(v) for k, v in reason.dropna().value_counts().items()},
+            n_frame_rows_left_out=int(missing_rows(frames, "period_id").sum()),
         )
         return pd.DataFrame(columns=_OUTPUT_COLS), report
 
@@ -357,6 +359,7 @@ def compute_rest_defense(
         n_frames_in=len(windows),
         n_frames_scored=int(scored_mask.sum()),
         drop_reasons={str(k): int(v) for k, v in reason.dropna().value_counts().items()},
+        n_frame_rows_left_out=int(missing_rows(frames, "period_id").sum()),
     )
     return samples, report
 

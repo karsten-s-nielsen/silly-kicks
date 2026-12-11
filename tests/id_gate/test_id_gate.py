@@ -30,7 +30,7 @@ from tests.id_gate import _variants as V
 
 HERE = pathlib.Path(__file__).parent
 #: Rule 3's ceilings: a list longer than its ceiling fails, and raising one shows in the diff of this file.
-STILL_RED_CEILING = 85
+STILL_RED_CEILING = 68
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
 NOT_YET_CEILING = 145

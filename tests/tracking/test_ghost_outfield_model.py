@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.id_compat import ids_match
-from silly_kicks.tracking import resolve_defended_goals
+from silly_kicks.id_compat import canonical_id, ids_match
+from silly_kicks.tracking import infer_ball_carrier, resolve_defended_goals
 from silly_kicks.tracking._ghost_outfield import (
     _GHOST_OUTFIELD_VELOCITY_FEATURES,
     _WEIGHTS_ROOT,
@@ -33,6 +33,7 @@ from silly_kicks.tracking._ghost_outfield import (
     serve_ghost_outfield_positions,
 )
 from silly_kicks.tracking._probe_hash import canonical_frame_sha
+from tests.tracking import _add_star_catalogue as cat
 
 # --------------------------------------------------------------------------- #
 # Toy fixtures
@@ -595,3 +596,21 @@ def test_both_teams_makes_team_in_possession_a_live_feature():
     only = _extract_all_ghost_outfield_features(frame, _toy_actions(), home_team_id=1)
     assert set(only["team_id"]) == {1}
     assert (only["team_in_possession"] == 1.0).all()
+
+
+@pytest.mark.parametrize("key", ["game_id", "period_id", "frame_id"])
+def test_a_carrier_key_spelled_as_text_names_the_same_frame(key):
+    """A caller's carrier that spells a frame key as text, while the frames spell it as a number, gives the same
+    served rearguard (ADR-019).
+
+    The serve path keyed its carrier index on the raw keys. A text key missed, so every frame lost its carrier and
+    the serve returned no row, with no warning.
+    """
+    frames = cat.make_frames()
+    carrier = infer_ball_carrier(frames)
+    assert carrier["ball_carrier_team_id"].notna().any(), "the carrier must name teams"
+    expected = serve_ghost_outfield_positions(frames, home_team_id=cat._HOME, carrier=carrier)
+    assert len(expected) > 0, "the serve must give rows to compare"
+    as_text = carrier.assign(**{key: [str(canonical_id(v)) for v in carrier[key]]})
+    got = serve_ghost_outfield_positions(frames, home_team_id=cat._HOME, carrier=as_text)
+    pd.testing.assert_frame_equal(got, expected)

@@ -8,6 +8,7 @@ goal-relative frame (C24); Task 17 applies per-window reference-team sign flips 
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -17,11 +18,13 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import by_number, float_values, with_values
 from silly_kicks.coordination._catalog import PairSpec  # noqa: F401  (re-exported convenience for consumers)
 from silly_kicks.coordination._columns import TEAM_SIGNALS
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._detection import DetectionCounts
 from silly_kicks.coordination._kernels._phase import analytic_phase, pad_length, phase_advance_indicator, phasor
+from silly_kicks.coordination._report import CoordinationCoverageWarning
 from silly_kicks.coordination._windows import resolve_stoppages, validate_windows
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.tracking import GoalMap, collective_from_positions, resolve_defended_goals
@@ -331,7 +334,7 @@ def _prepare_period(
     period = int(gp["period_id"].iloc[0])
     fs_native = float(gp["frame_rate"].iloc[0])
     cutoff, order = params.butterworth_cutoff_hz, params.butterworth_order
-    t_max = float(gp["time_seconds"].max())
+    t_max = float(pd.Series(float_values(gp["time_seconds"])).max())  # the largest number, not the largest text
     grid_n = grid_span(0.0, t_max, fs)[1]  # the grid covers t_max under the same float-tolerant edge rule (F7)
     t = np.arange(grid_n) / fs
 
@@ -490,11 +493,11 @@ def _player_xy(
     ``max_detection_gap_s``, so it ends one run and starts the next -- before the filter, which therefore never
     smooths across it. ``on_pitch`` reads every row (a stoppage is not an absence); ``observed`` the detected rows.
     """
-    pg = pg.sort_values("time_seconds")
-    present_t = pg["time_seconds"].to_numpy(dtype=np.float64)
+    pg = pg.sort_values("time_seconds", key=by_number)
+    present_t = float_values(pg["time_seconds"])
     det = _detected_rows(pg)
     src = pg if best_estimate else det
-    tp = src["time_seconds"].to_numpy(dtype=np.float64)
+    tp = float_values(src["time_seconds"])
     live = ~_in_intervals(tp, dead)
     xr = src["x"].to_numpy(dtype=np.float64)[live]
     yr = src["y"].to_numpy(dtype=np.float64)[live]
@@ -799,15 +802,32 @@ def _build_coordination_signals(
     regime = validate_windows(windows)
     gmap = goal_map if goal_map is not None else resolve_defended_goals(frames)
 
-    counters = {"n_segments": 0, "n_runs_too_short": 0, "samples_unobserved": 0}
+    counters = {
+        "n_segments": 0,
+        "n_runs_too_short": 0,
+        "samples_unobserved": 0,
+        "n_frame_rows_left_out": 0,
+        "n_periods_one_team": 0,
+    }
     periods: list[PeriodSignals] = []
     # the period build reads only these columns: every per-period / per-player slice then moves 11 columns, not all
     work = frames[list(_PREP_COLUMNS)].assign(_detected=detected)
+    # a frame row with no period is in no frame, and one with no time is no sample (ADR-141)
+    n_rows = len(work)
+    work = with_values(
+        work, "period_id", "time_seconds", where="build_coordination_signals", category=CoordinationCoverageWarning
+    )
+    counters["n_frame_rows_left_out"] = n_rows - len(work)
     groups = group_rows(work, ("game_id", "period_id"))
     win_groups = group_rows(windows, ("game_id", "period_id"))  # ADR-068: group once, .get in the loop (no rescan)
     key_df = work[["game_id", "period_id"]].drop_duplicates().sort_values(["game_id", "period_id"])
+    one_team: list[str] = []  # each (game, period) whose frame rows hold one team: no team pair to read
     for gp_key in key_df.itertuples(index=False):
         gp = groups.get(gp_key.game_id, gp_key.period_id)
+        if len(pd.unique(gp.loc[~_flag(gp["is_ball"]).to_numpy(), "team_id"].dropna())) < 2:
+            period = int(float_values(gp["period_id"])[0])  # the number, also of a numeric text
+            one_team.append(f"game {gp_key.game_id} period {period}")
+            continue  # left out and counted; its windows have no row, and the report counts them (no_row)
         windows_gp = win_groups.get(gp_key.game_id, gp_key.period_id)
         ps = _prepare_period(
             gp,
@@ -822,6 +842,14 @@ def _build_coordination_signals(
         )
         counters["n_segments"] += sum(len(seg) for seg in ps.segments.values())
         periods.append(ps)
+    counters["n_periods_one_team"] = len(one_team)
+    if one_team:
+        warnings.warn(
+            f"build_coordination_signals: {len(one_team)} period(s) whose frame rows hold one team "
+            f"({', '.join(one_team)}) are left out -- there is no team pair to read",
+            CoordinationCoverageWarning,
+            stacklevel=3,
+        )
     return CoordinationSignals(
         provider=provider,
         params=params,

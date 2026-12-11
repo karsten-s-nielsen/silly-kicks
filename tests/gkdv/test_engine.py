@@ -7,8 +7,10 @@ import pandas as pd
 import pytest
 
 from silly_kicks.gkdv import GkdvParams, build_ghost_frames
+from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking import infer_ball_carrier
 from tests.gkdv._fixtures import in_domain_frames, multi_frame_in_domain
+from tests.tracking import _add_star_catalogue as cat
 from tests.tracking.test_ghost_gk import _fitted_model
 
 
@@ -292,3 +294,41 @@ def test_object_boxed_carrier_team_id_still_resolves_the_defending_keeper():
     _cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1, carrier=boxed)
     assert report.n_frames_scored == 1, report.drop_reasons
     assert float(_scored(prov)["defending_team_id"].iloc[0]) == 1.0
+
+
+@pytest.mark.parametrize("key", ["game_id", "period_id", "frame_id"])
+def test_a_carrier_key_spelled_as_text_names_the_same_frame(key):
+    """A caller's carrier that spells a frame key as text, while the frames spell it as a number, gives the same
+    ghost frames (ADR-019).
+
+    The serve path keyed its carrier map on the raw keys. A text key missed, and the frame got no carrier, with no
+    warning: one of the 26 provenance rows of this fixture got another ghost position. On 4.154.0 the game key
+    raised earlier, in the domain join; the repair of that join in this release made the miss silent.
+    """
+    frames = cat.make_frames()
+    carrier = infer_ball_carrier(frames)
+    assert carrier["ball_carrier_team_id"].notna().any(), "the map must hold teams to find"
+    as_text = carrier.assign(**{key: [str(canonical_id(v)) for v in carrier[key]]})
+    _cf, expected, _report = build_ghost_frames(frames, home_team_id=cat._HOME, carrier=carrier)
+    _cf, got, _report = build_ghost_frames(frames, home_team_id=cat._HOME, carrier=as_text)
+    pd.testing.assert_frame_equal(got, expected)
+
+
+def test_a_complete_object_period_scores_the_frames_of_the_int_period():
+    """A complete ``period_id`` column in ``object`` dtype gives, frame by frame, the provenance of an ``int64``
+    column: the reader reads it as its numbers (ADR-141). On 4.154.0 no frame found its goal-map entry, so every
+    provenance row had the reason ``no_goal_map_entry`` and both arms came back empty, with no warning."""
+    frames = cat.make_frames()
+    as_object = frames.assign(period_id=frames["period_id"].astype(object))
+    keys = ["game_id", "period_id", "frame_id"]
+
+    def reasons(prov: pd.DataFrame) -> pd.DataFrame:  # one row per frame key, in the key's order
+        out = prov.assign(
+            period_id=prov["period_id"].astype("float64"), drop_reason=prov["drop_reason"].fillna("scored")
+        )
+        return out[[*keys, "drop_reason"]].sort_values(keys).reset_index(drop=True)
+
+    _cf, want, _report = build_ghost_frames(frames, home_team_id=cat._HOME)
+    _cf, got, _report = build_ghost_frames(as_object, home_team_id=cat._HOME)
+    assert want["drop_reason"].isna().any()  # non-vacuous: the int64 period scores frames
+    pd.testing.assert_frame_equal(reasons(got), reasons(want))

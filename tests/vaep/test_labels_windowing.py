@@ -2,6 +2,7 @@
 
 import warnings
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -262,3 +263,43 @@ class TestGoalscoreFreeXfns:
             hybrid_xfns_default_no_goalscore,
             xfns_default_no_goalscore,
         )
+
+
+_SPELLINGS = ("float_nan", "obj_none", "obj_nan", "ext_na", "obj_pdna")
+
+
+def _spell(df: pd.DataFrame, col: str, row: int, how: str) -> pd.DataFrame:
+    s = df[col].astype("float64" if how == "float_nan" else object)
+    if how == "ext_na":
+        s = df[col].astype("Int64" if col == "period_id" else "Float64")
+    s.iloc[row] = {"float_nan": np.nan, "obj_none": None, "obj_nan": np.nan, "ext_na": pd.NA, "obj_pdna": pd.NA}[how]
+    return df.assign(**{col: s})
+
+
+@pytest.mark.parametrize("how", _SPELLINGS)
+@pytest.mark.parametrize("col", ["period_id", "time_seconds"])
+@pytest.mark.parametrize("fn", [lab.scores, lab.concedes])
+def test_a_time_window_label_of_an_action_with_no_period_or_time_is_missing(fn, col, how) -> None:
+    """Fails when the time window gives an action with no period or time a label, or lets it change the label of
+    another action (4.154.0: a missing time raises a ValueError that names the row order, or a TypeError; a missing
+    period labels the action False). ADR-141: such an action has no label and is in no window."""
+    actions = _make_actions(8, goal_at=5)
+    full = fn(actions, window="time", window_seconds=15.0)
+    got = fn(_spell(actions, col, 5, how), window="time", window_seconds=15.0)
+    without = fn(actions.drop(index=[5]), window="time", window_seconds=15.0)
+    name = without.columns[0]
+    assert full[name].drop(index=[5]).tolist() != without[name].tolist(), "the goal must change another label"
+    assert pd.isna(got[name].iloc[5]), "the goal with no period or time has no label"
+    assert got[name].drop(index=[5]).astype(bool).tolist() == without[name].astype(bool).tolist()
+
+
+@pytest.mark.parametrize("fn", [lab.scores, lab.concedes])
+def test_a_time_window_label_reads_positions_not_index_labels(fn) -> None:
+    """Fails when the time window reads index labels as positions (4.154.0: an index that is not 0..n-1 raises an
+    IndexError, or a ValueError that names the row order). The labels come back on the caller's index."""
+    actions = _make_actions(8, goal_at=5)
+    for a in (actions.set_axis(actions.index + 100), actions.drop(index=[1])):
+        got = fn(a, window="time", window_seconds=15.0)
+        expected = fn(a.reset_index(drop=True), window="time", window_seconds=15.0)
+        assert got.index.equals(a.index)
+        assert got.iloc[:, 0].tolist() == expected.iloc[:, 0].tolist()

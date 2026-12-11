@@ -447,10 +447,10 @@ def test_compute_actions_populate_score_differential(monkeypatch):
     import silly_kicks.tracking._xcross_attempt as mod
 
     seen_scores: list = []
-    real = mod.extract_xcross_features
+    real = mod._extract_xcross_features  # the loop's extractor: the core that takes the frame's time (ADR-141)
     monkeypatch.setattr(
         mod,
-        "extract_xcross_features",
+        "_extract_xcross_features",
         lambda *a, **k: seen_scores.append(k.get("score_differential")) or real(*a, **k),
     )
     xc.compute_xcross_attempt(frames, model=model, home_team_id="A", actions=actions2)

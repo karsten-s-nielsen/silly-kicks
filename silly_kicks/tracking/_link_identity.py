@@ -136,6 +136,34 @@ def frame_join_keys(actions: pd.DataFrame, frames: pd.DataFrame) -> list[str]:
     return [*shared, "frame_id"]
 
 
+def iter_game_positions(actions: pd.DataFrame, frames: pd.DataFrame) -> Iterator[tuple[np.ndarray, np.ndarray | None]]:
+    """The positions behind :func:`iter_games`: ``(rows, frame_rows)`` for each game of ``actions``, in its order.
+
+    ``rows`` are the positions of the game's actions in ``actions`` and ``frame_rows`` those of its frames in
+    ``frames``, both ascending. ``frame_rows`` is ``None`` when the call is one game: all of ``frames``. A caller that
+    reads a column once for the call takes each game's values with these positions (ADR-141).
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking._link_identity import iter_game_positions
+    >>> actions = pd.DataFrame({"game_id": [1, 2, 1]})
+    >>> frames = pd.DataFrame({"game_id": [2, 1], "frame_id": [20, 10]})
+    >>> [(rows.tolist(), frame_rows.tolist()) for rows, frame_rows in iter_game_positions(actions, frames)]
+    [([0, 2], [1]), ([1], [0])]
+    """
+    if not has_game_key(actions, frames):
+        yield np.arange(len(actions)), None
+        return
+    action_games, frame_games = game_keys(actions["game_id"]), game_keys(frames["game_id"])
+    order = list(dict.fromkeys(action_games.tolist()))
+    if not order or (len(order) == 1 and bool((frame_games == order[0]).all())):
+        yield np.arange(len(actions)), None
+        return
+    for game in order:
+        yield np.flatnonzero(action_games == game), np.flatnonzero(frame_games == game)
+
+
 def iter_games(actions: pd.DataFrame, frames: pd.DataFrame) -> Iterator[tuple[np.ndarray, pd.DataFrame, pd.DataFrame]]:
     """Yield ``(rows, game_actions, game_frames)`` for each game of ``actions``, in first-appearance order.
 
@@ -160,17 +188,11 @@ def iter_games(actions: pd.DataFrame, frames: pd.DataFrame) -> Iterator[tuple[np
     ...  for rows, game_actions, game_frames in iter_games(actions, frames)]
     [([0, 2], 2, [10]), ([1], 1, [20])]
     """
-    if not has_game_key(actions, frames):
-        yield np.arange(len(actions)), actions, frames
-        return
-    action_games, frame_games = game_keys(actions["game_id"]), game_keys(frames["game_id"])
-    order = list(dict.fromkeys(action_games.tolist()))
-    if not order or (len(order) == 1 and bool((frame_games == order[0]).all())):
-        yield np.arange(len(actions)), actions, frames
-        return
-    for game in order:
-        rows = np.flatnonzero(action_games == game)
-        yield rows, actions.iloc[rows], frames[frame_games == game]
+    for rows, frame_rows in iter_game_positions(actions, frames):
+        if frame_rows is None:
+            yield rows, actions, frames
+        else:
+            yield rows, actions.iloc[rows], frames.iloc[frame_rows]
 
 
 def assemble_by_game(parts: list[tuple[np.ndarray, pd.DataFrame]]) -> pd.DataFrame:

@@ -45,7 +45,7 @@ from silly_kicks.keeper_identity import (
 
 from ._link_identity import require_links_bound
 from .pitch_control import PitchControlCache
-from .utils import link_actions_to_frames
+from .utils import _require_a_timed_frame, link_actions_to_frames
 
 #: Per-family model-injection routing, SINGLE-SOURCED so the audit (``scripts/_sb_battery.py``) and the
 #: producer can never disagree about which family needs which injected model. The value is a
@@ -302,6 +302,7 @@ def run_tracking_features(
     #    bridge is applied ONLY on the roster path -- native frames already carry real keeper ids and
     #    stamping the per-period consensus would clobber a mid-period substitution.
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
+    _require_a_timed_frame(frames, "run_tracking_features")
     keeper_map, keeper_report = resolve_keeper_identities(actions, frames, identity=identity, roster=roster)
     work_actions = add_defending_gk_player_id(actions, keeper_map)
     work_frames = apply_keeper_identities_to_frames(frames, keeper_map) if identity == "roster" else frames
