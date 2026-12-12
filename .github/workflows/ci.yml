@@ -114,7 +114,7 @@ jobs:
       # (tests/tracking/_fixtures/das_golden/, checksummed with no library needed). The dev-only
       # `das-reference` extra (pinned accessible-space==2.0.15) is installed only where the oracle is
       # regenerated, where the corpus parity driver runs, and in the `das-reference-contract` job -- not here.
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       # statsbombpy at uv.lock's version (owner rulings 2026-12-01 and 2026-12-04): the open-data tests skip at import
@@ -227,7 +227,7 @@ jobs:
         with:
           path: ${{ github.workspace }}/.numba_cache
           key: numba-ubuntu-latest-3.12-${{ hashFiles('silly_kicks/tracking/**/*_numba*.py', 'silly_kicks/xtgk/_turnover.py', 'silly_kicks/coordination/**/*_numba*.py') }}
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       # statsbombpy at uv.lock's version (owner rulings 2026-12-01 and 2026-12-04): the open-data tests skip at import
@@ -317,7 +317,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - run: uv pip install -e ".[kloppy,xgboost,test]"
@@ -338,7 +338,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - run: uv pip install -e ".[test,das-reference]"
