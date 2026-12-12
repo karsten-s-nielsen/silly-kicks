@@ -212,3 +212,51 @@ def test_elastic_two_games_equal_per_game_calls():
         got = whole.set_index("action_row").loc[rows, _POINTER_COLUMNS].reset_index(drop=True)
         assert_bits_equal(got, part[_POINTER_COLUMNS])
     assert {g for g, _ in rep.per_game_period_link_rate} == {"7", "8"}
+
+
+_FIVE_SPELLINGS = ("float_nan", "obj_none", "obj_nan", "ext_na", "obj_pdna")
+
+
+def _spelled(actions: pd.DataFrame, column: str, row: int, how: str) -> pd.DataFrame:
+    """``actions`` with the value of ``column`` missing at position ``row``, in one of the five spellings."""
+    s = actions[column].astype("float64" if how == "float_nan" else object)
+    if how == "ext_na":
+        s = actions[column].astype("Int64" if column == "period_id" else "Float64")
+    s.iloc[row] = {"float_nan": np.nan, "obj_none": None, "obj_nan": np.nan, "ext_na": pd.NA, "obj_pdna": pd.NA}[how]
+    return actions.assign(**{column: s})
+
+
+@pytest.mark.parametrize("how", _FIVE_SPELLINGS)
+@pytest.mark.parametrize("column", ["time_seconds", "period_id"])
+def test_an_action_with_no_time_or_period_links_to_no_frame(column, how):
+    """ADR-141, Part 2: an action with no time or no period keeps its pointer row with a missing frame,
+    ``LinkReport`` counts it as unlinked, and every other action keeps the pointer of the complete input."""
+    actions, frames = make_single_game_inputs()
+    full, full_report = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
+    r = len(actions) // 3
+    assert pd.notna(full.set_index("action_row").loc[r, "frame_id"])  # non-vacuous: R links in the complete input
+    ptr, report = link_actions_to_frames(_spelled(actions, column, r, how), frames, on_low_coverage="ignore")
+    own = ptr[ptr["action_row"] == r]
+    assert len(own) == 1
+    assert pd.isna(own["frame_id"].iloc[0])
+    assert report.n_actions_in == full_report.n_actions_in
+    assert report.n_actions_unlinked == full_report.n_actions_unlinked + 1
+    others = ptr[ptr["action_row"] != r].sort_values("action_row")[_POINTER_COLUMNS].reset_index(drop=True)
+    want = full[full["action_row"] != r].sort_values("action_row")[_POINTER_COLUMNS].reset_index(drop=True)
+    assert_bits_equal(others, want)
+
+
+def test_a_frame_row_with_no_time_is_no_candidate():
+    """ADR-141, Part 1: a frame whose rows have no time is linked by no action; every other action keeps
+    its frame and its offset."""
+    actions, frames = make_single_game_inputs()
+    full, _ = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
+    target = full["frame_id"].dropna().iloc[len(full) // 3]
+    untimed = frames.assign(time_seconds=frames["time_seconds"].where(frames["frame_id"] != target))
+    ptr, _ = link_actions_to_frames(actions, untimed, on_low_coverage="ignore")
+    assert not (ptr["frame_id"] == target).any()
+    got, was = ptr.set_index("action_row").sort_index(), full.set_index("action_row").sort_index()
+    moved = was["frame_id"].eq(target).fillna(False).to_numpy(dtype=bool)  # frame_id is Int64: NA is no frame
+    assert moved.any()  # non-vacuous: an action linked to that frame in the complete input
+    cols = ["frame_id", "time_offset_seconds"]  # the count of candidates of a near action may drop by that frame
+    assert_bits_equal(got.loc[~moved, cols], was.loc[~moved, cols])

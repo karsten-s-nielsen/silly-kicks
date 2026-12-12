@@ -11,6 +11,7 @@ import pathlib
 import pickle
 import subprocess
 import sys
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -117,6 +118,29 @@ def test_xcross_gate_combine_takes_the_positive_rate_in_the_trainer_key_order():
     keys = ["pr_auc", "brier", "log_loss", "pr_auc_std", "n_usable_folds", "positive_rate", "base_rate_brier"]
     assert list(got) == keys
     assert got == {**ev._cv_score_combine(folds), "positive_rate": 0.25, "base_rate_brier": 0.25 * 0.75}
+
+
+def test_the_fold_pr_auc_is_the_average_precision_of_float64_scores():
+    # scikit-learn 1.10 computes the average precision in the scores' own float32 (XGBoost's): both fold functions read
+    # them as float64, as earlier releases did, so the fold PR-AUC does not move with the release
+    pytest.importorskip("xgboost")
+    import xgboost as xgb
+    from sklearn.metrics import average_precision_score
+
+    rng = np.random.default_rng(5)
+    a = rng.normal(size=240)
+    X, y = pd.DataFrame({"a": a, "b": rng.normal(size=240)}), (a + 0.8 * rng.normal(size=240) > 0.4).astype(int)
+    tr, te = np.arange(160), np.arange(160, 240)
+    out = tat_lib._gate_fold(X, y, 0, tr, te, {}, pinned_params=XSHOT_TRAINING.pinned_params, return_oof=True)
+    assert out is not None
+    res, p, _ = cast("tuple[tuple[float, float, float | None], np.ndarray, float]", out)  # the return_oof shape
+    assert p.dtype == np.float32  # the precondition: XGBoost's scores are float32 (and the fold returns them so)
+    assert res[2] == float(average_precision_score(y[te], p.astype(np.float64)))
+    clf = xgb.XGBClassifier(**tat_lib._pinned_params({})).fit(X.iloc[tr].to_numpy(dtype=float), y[tr])
+    q = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
+    fold = tat_lib._eval_fold(X, y, 0, tr, te, {})
+    assert fold is not None
+    assert fold[1] == float(average_precision_score(y[te], q.astype(np.float64)))
 
 
 def test_public_folds_gives_fixed_fold_rows():

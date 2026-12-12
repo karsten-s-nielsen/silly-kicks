@@ -41,7 +41,9 @@ jobs:
       # consumer and a floating producer are one dependency). The floating TEST legs deliberately stay
       # unpinned -- there, floating is COVERAGE, and it is what caught the pandas-3 copy-on-write
       # defect in this same release. The floor leg and the uv.lock leg are declared sets (ADR-057).
-      - run: pip install -e ".[test]" "numpy==2.5.2"
+      # scikit-learn is a typing input too: pyright reads its types from its source. 1.10.0 is pinned, the release whose
+      # types (roc_auc_score's inferred return, LogisticRegression's C) the code is written against.
+      - run: pip install -e ".[test]" "numpy==2.5.2" "scikit-learn==1.10.0"
       # config-driven include: silly_kicks + tests + scripts (pyproject [tool.pyright])
       - run: pyright
 
@@ -139,7 +141,25 @@ jobs:
       # on all legs (OS + interpreter axes). Guarded by tests/test_ci_slow_gating_wired.py +
       # tests/test_ci_slow_reconcile_wired.py; pytest-split re-computes the split WITHIN the marker
       # selection, so the 3 shards always cover exactly that set.
-      - run: pytest tests/ -m "not e2e and not slow" --splits 12 --group ${{ matrix.shard }} -p no:randomly --benchmark-skip --tb=short --durations=25
+      - run: pytest tests/ -m "not e2e and not slow" --splits 12 --group ${{ matrix.shard }} -p no:randomly --benchmark-skip --tb=short --durations=25 --store-durations --clean-durations
+      # Duration slice for the `durations-merge` job (ADR-074). `--store-durations --clean-durations` makes
+      # pytest-split write the durations of ONLY this shard's tests into .test_durations at session end,
+      # after it read the committed file to split. The next step moves that slice aside and restores the
+      # committed file: each later step that passes `--splits` (the node-ID lists for shard-reconcile) reads
+      # .test_durations again and must split from the same file as the run above. `!cancelled()`: a red shard
+      # uploads too, because a stale .test_durations is what reddens a shard (test_ci_durations_coverage_wired).
+      # `shell: bash` for windows. A dotfile needs `include-hidden-files`. Gated by
+      # tests/test_ci_durations_merge_wired.py.
+      - if: ${{ !cancelled() }}
+        name: Move the duration slice aside and restore the committed .test_durations
+        shell: bash
+        run: mkdir -p durations-slice && mv .test_durations durations-slice/ && git checkout -- .test_durations
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: durations-${{ matrix.os }}-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: durations-slice/.test_durations
+          include-hidden-files: true
       # Public-API doctest enforcement (PR-S124). Initial scope: the PUBLIC surface only --
       # `--ignore-glob="*/_[!_]*.py"` skips single-underscore private modules while KEEPING dunder
       # `__init__.py`, so runnable examples on non-underscore modules are executed and stay honest.
@@ -213,7 +233,19 @@ jobs:
       # statsbombpy at uv.lock's version (owner rulings 2026-12-01 and 2026-12-04): the open-data tests skip at import
       # without it; tests/test_ci_statsbombpy_wired.py pins the version to the lock.
       - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
-      - run: pytest tests/ -m "slow and not e2e" --splits 6 --group ${{ matrix.slow-shard }} -p no:randomly --benchmark-skip --tb=short --durations=25
+      - run: pytest tests/ -m "slow and not e2e" --splits 6 --group ${{ matrix.slow-shard }} -p no:randomly --benchmark-skip --tb=short --durations=25 --store-durations --clean-durations
+      # Duration slice of this slow shard for `durations-merge`; the slice moves aside and the committed file
+      # comes back before the `--splits` node-ID step below (see the same steps in the `test` job).
+      - if: ${{ !cancelled() }}
+        name: Move the duration slice aside and restore the committed .test_durations
+        shell: bash
+        run: mkdir -p durations-slice && mv .test_durations durations-slice/ && git checkout -- .test_durations
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: slow-durations-${{ matrix.slow-shard }}
+          path: durations-slice/.test_durations
+          include-hidden-files: true
       # reconcile artifacts (proofs #2/#3): each slow-shard uploads its node-ID set; slow-shard 1 also
       # uploads the slow FULL set and the combined `not e2e` (incl slow) set for the conservation check.
       - shell: bash
@@ -431,3 +463,43 @@ jobs:
               f"non-slow U slow == not-e2e (conservation held)"
           )
           PY
+
+  # ADR-074: the leg-aware .test_durations of THIS run, blended from the shards' own slices, so that no
+  # serial capture job is needed (a full serial run took 2 h on ubuntu and over 3.5 h on windows).
+  # `!cancelled()`: it runs when a shard is red too -- a stale .test_durations reddens a shard through
+  # test_ci_durations_coverage_wired, and this artifact is the refresh. The script refuses a missing slice
+  # (a cancelled shard uploads nothing) and a slice equal to the committed file (a shard killed before
+  # pytest's session end writes nothing), so either turns this job red and produces no artifact.
+  # Commit `test-durations-blended` as .test_durations when the coverage gate asks for a refresh.
+  # Gated by tests/test_ci_durations_merge_wired.py.
+  durations-merge:
+    needs: [test, slow]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      # `durations-*` does not match `slow-durations-*`: the two slice sets stay apart.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: durations-*
+          path: durations-matrix/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: slow-durations-*
+          path: durations-slow/
+      - name: Blend the slices leg-aware (max over the matrix legs; the slow job's value for slow tests)
+        env:
+          EXPECTED_MATRIX: "48"   # matrix legs x shards; test_ci_durations_merge_wired.py derives it from the matrix
+          EXPECTED_SLOW: "6"      # slow shards; derived the same way
+        run: >-
+          python scripts/merge_test_durations.py --matrix-dir durations-matrix --slow-dir durations-slow
+          --expect-matrix "$EXPECTED_MATRIX" --expect-slow "$EXPECTED_SLOW"
+          --committed .test_durations --out .test_durations
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-durations-blended
+          path: .test_durations
+          include-hidden-files: true

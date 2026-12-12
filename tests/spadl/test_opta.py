@@ -268,3 +268,38 @@ class TestOptaGoalkeeperIdsNoOp:
         a_empty, _ = opta.convert_to_actions(self._events(), home_team_id=100, goalkeeper_ids=set())
         a_none, _ = opta.convert_to_actions(self._events(), home_team_id=100, goalkeeper_ids=None)
         pd.testing.assert_frame_equal(a_empty, a_none, check_dtype=True)
+
+
+def _pass_event(**fields: object) -> dict:
+    base = {
+        "game_id": 318175,
+        "event_id": 2,
+        "type_id": 1,
+        "period_id": 1,
+        "minute": 2,
+        "second": 14,
+        "player_id": 8786,
+        "team_id": 157,
+        "outcome": True,
+        "start_x": 50.0,
+        "start_y": 50.0,
+        "end_x": 60.0,
+        "end_y": 50.0,
+        "qualifiers": {1: True},
+        "type_name": "pass",
+    }
+    return {**base, **fields}
+
+
+def test_a_non_play_event_in_a_period_outside_1_to_5_is_left_out() -> None:
+    """Opta codes the phases outside play as periods outside 1 to 5: a "team set up" event before the match
+    (period 16) and an "end" event after it (period 14). Such an event maps to no action and is left out, as
+    4.154.0 left it out. Fails when a feed with such events raises, or gives other actions than the feed
+    without them."""
+    plays = [_pass_event(), _pass_event(event_id=3, second=20)]
+    set_up = _pass_event(event_id=1, period_id=16, minute=0, second=0, type_id=34, type_name="team set up")
+    end = _pass_event(event_id=4, period_id=14, minute=95, second=0, type_id=30, type_name="end")
+    want, _ = opta.convert_to_actions(pd.DataFrame(plays), home_team_id=157)
+    assert len(want) > 0  # non-vacuity: the play events give actions
+    got, _ = opta.convert_to_actions(pd.DataFrame([set_up, *plays, end]), home_team_id=157)
+    pd.testing.assert_frame_equal(got, want)

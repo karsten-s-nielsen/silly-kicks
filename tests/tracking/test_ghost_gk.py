@@ -1338,3 +1338,32 @@ class TestServePositionClamp:
         assert (gk["ghost_gk_x"] == 0.0).all()
         assert (gk["ghost_gk_y"] == 68.0).all()
         assert not [w for w in caught if "clamped" in str(w.message)]
+
+
+def test_a_frame_with_no_time_is_no_sample_and_sets_no_velocity_state():
+    """ADR-141: a frame with no time is no feature row (the model reads the time, and the score and the phase
+    at it: rule B). A frame that misses the time in one row takes it from its other rows. The next frame's velocity
+    state comes from its last timed predecessor, as if the frame were absent."""
+    from silly_kicks.tracking._ghost_gk import _build_phase_lookup, _build_score_lookup, _extract_all_ghost_gk_features
+
+    frames = _make_multi_frame_fixture(n_frames=5)
+    defenders = ((frames["team_id"] == 1) & ~frames["is_goalkeeper"]).to_numpy(dtype=bool)
+    frames.loc[defenders, "x"] += 0.4 * frames.loc[defenders, "frame_id"]  # the home line steps up: it has a speed
+    actions = _make_spadl_actions(goals=[(0.15, 1)])  # between frame 3 (0.12 s) and frame 4 (0.16 s)
+    lookups = {"score_at_time": _build_score_lookup(actions, 1), "phase_at_time": _build_phase_lookup(actions)}
+    target = (frames["frame_id"] == 3).to_numpy()
+
+    def rows(f: pd.DataFrame) -> pd.DataFrame:
+        features, meta = _extract_all_ghost_gk_features(f, home_team_id=1, **lookups)
+        features.index = pd.MultiIndex.from_frame(meta[["frame_id", "gk_team_id"]])
+        return features
+
+    full, absent = rows(frames), rows(frames[~target])
+    every = rows(frames.assign(time_seconds=frames["time_seconds"].where(~target)))
+    one = frames["time_seconds"].to_numpy(dtype=np.float64, copy=True)
+    one[np.flatnonzero(target)[0]] = np.nan
+    assert 3 in full.index.get_level_values(0)
+    assert not full.loc[[4]].equals(absent.loc[[4]])  # non-vacuity: the frame's state reaches the next frame
+    assert 3 not in every.index.get_level_values(0)  # the frame is no sample
+    pd.testing.assert_frame_equal(every, absent)  # every other frame as if the frame were absent
+    pd.testing.assert_frame_equal(rows(frames.assign(time_seconds=one)), full)  # its time from its other rows

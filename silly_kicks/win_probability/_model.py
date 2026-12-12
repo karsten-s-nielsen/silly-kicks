@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values, missing_rows, warn_left_out
 from silly_kicks.id_compat import _id_keys, canonical_id, same_id
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
@@ -49,14 +50,15 @@ class WinProbabilityIntegrityError(RuntimeError):
     """
 
 
-def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
-    """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result)."""
+def _team_goal_minutes(g: pd.DataFrame, teams: list, periods: np.ndarray, times: np.ndarray) -> dict:
+    """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result).
+
+    ``periods`` and ``times`` are ``g``'s period and time, read once by the caller (ADR-141).
+    """
     out: dict = {t: [] for t in teams}
     is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-138)
     is_og = owngoal_mask(g).to_numpy(dtype=bool)
     team_col = _id_keys(g["team_id"]).to_numpy()
-    periods = g["period_id"].to_numpy()
-    times = g["time_seconds"].to_numpy()
     for i in range(len(g)):
         minute = _PERIOD_OFFSET_MIN.get(int(periods[i]), 0) + float(times[i]) / 60.0
         t = team_col[i]
@@ -69,12 +71,11 @@ def _team_goal_minutes(g: pd.DataFrame, teams: list) -> dict:
     return out
 
 
-def _team_red_minutes(g: pd.DataFrame, teams: list) -> dict:
+def _team_red_minutes(g: pd.DataFrame, teams: list, periods: np.ndarray, times: np.ndarray) -> dict:
+    """Absolute-minute red-card timeline per team key; ``periods`` and ``times`` as :func:`_team_goal_minutes`."""
     out: dict = {t: [] for t in teams}
     reds = ((g["type_id"] == _FOUL) & (g["result_id"] == _RED)).to_numpy()
     team_col = _id_keys(g["team_id"]).to_numpy()
-    periods = g["period_id"].to_numpy()
-    times = g["time_seconds"].to_numpy()
     for i in range(len(g)):
         if bool(reds[i]):
             minute = _PERIOD_OFFSET_MIN.get(int(periods[i]), 0) + float(times[i]) / 60.0
@@ -90,17 +91,28 @@ def _build_interval_training(actions, games, strength_column, params):
     rows_x: list[list[float]] = []
     rows_y: list[int] = []
     groups: list = []
+    no_end = 0  # the games left out for want of a time at their end, or of any period (ADR-141)
+    # The period and the time read once (ADR-141): each game takes its rows of them.
+    actions = actions.assign(
+        _period_value=float_values(actions["period_id"]), _time_value=float_values(actions["time_seconds"])
+    )
     for game_key, g_all in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
         game_id = canonical_id(game_key)  # one match per canonical game id (ADR-019), whichever spelling comes first
         g = g_all[in_match_mask(g_all)]  # a shoot-out row is no part of the match (its goals, its clock)
         home_id = home_map.get(game_id)
         teams = list(pd.unique(_id_keys(g["team_id"]).dropna()))
         if len(teams) != 2:
+            no_end += int(bool(len(g_all)) and bool(missing_rows(g_all, "period_id").all()))  # no row has a period
             continue
-        goal_min = _team_goal_minutes(g, teams)
-        red_min = _team_red_minutes(g, teams)
-        last_period = int(g["period_id"].max())
-        last_time = float(g.loc[g["period_id"] == last_period, "time_seconds"].max())
+        periods, times = g["_period_value"].to_numpy(), g["_time_value"].to_numpy()
+        goal_min = _team_goal_minutes(g, teams, periods, times)
+        red_min = _team_red_minutes(g, teams, periods, times)
+        g_period = g["_period_value"]  # read once above: numeric text is its number (ADR-141)
+        last_period = int(g_period.max())
+        last_time = float(pd.Series(g.loc[g_period == last_period, "_time_value"].to_numpy()).max())
+        if last_time != last_time:  # no action of the last period has a time: the game has no known end (ADR-141)
+            no_end += 1
+            continue
         final_min = max(_PERIOD_OFFSET_MIN.get(last_period, 90) + last_time / 60.0, params.regulation_minutes)
         strength = {t: 0.0 for t in teams}
         if strength_column is not None and strength_column in g.columns:
@@ -129,6 +141,7 @@ def _build_interval_training(actions, games, strength_column, params):
                 )
                 rows_y.append(1 if scored else 0)
                 groups.append(game_id)
+    warn_left_out(no_end, "period_id or no time_seconds at their end", where="WinProbabilityModel.fit", what="game(s)")
     return np.asarray(rows_x, dtype="float64"), np.asarray(rows_y, dtype="int64"), np.asarray(groups, dtype=object)
 
 
@@ -267,6 +280,8 @@ class WinProbabilityModel:
         """
         from sklearn.linear_model import LogisticRegression
 
+        if len(actions) and missing_rows(actions, "period_id", "time_seconds").all():
+            raise ValueError("fit: no row has a period_id and a time_seconds (ADR-141): no interval can be built")
         X, y, groups = _build_interval_training(actions, games, strength_column, self.params)
         if X.shape[0] == 0 or len(np.unique(y)) < 2:
             raise ValueError("fit: training data has < 2 label classes (need scored and unscored intervals)")

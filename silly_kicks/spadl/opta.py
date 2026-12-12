@@ -7,11 +7,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+
 from . import config as spadlconfig
 from .base import (
     _add_dribbles,
     _derive_end_coordinates,
     _native_cross_flag,
+    _run_ordered,
     classify_deliveries,
     min_dribble_length,
     sort_actions_chronologically,
@@ -182,14 +185,15 @@ def convert_to_actions(
     actions["original_event_id"] = events.event_id.astype(object)
     actions["period_id"] = events.period_id
 
+    period = pd.Series(float_values(events.period_id), index=events.index)
     actions["time_seconds"] = (
         60 * events.minute
         + events.second
-        - ((events.period_id > 1) * 45 * 60)
-        - ((events.period_id > 2) * 45 * 60)
-        - ((events.period_id > 3) * 15 * 60)
-        - ((events.period_id > 4) * 15 * 60)
-    )
+        - ((period > 1) * 45 * 60)
+        - ((period > 2) * 45 * 60)
+        - ((period > 3) * 15 * 60)
+        - ((period > 4) * 15 * 60)
+    ).where(period.notna())  # an event with no period has no period-relative time (ADR-141)
     actions["team_id"] = events.team_id
     actions["player_id"] = events.player_id
 
@@ -217,24 +221,29 @@ def convert_to_actions(
     actions["result_id"] = _vectorized_result_id(events)
     actions["bodypart_id"] = _vectorized_bodypart_id(events)
 
-    actions = _fix_recoveries(actions, events.type_name)
-    actions = _fix_unintentional_ball_touches(actions, events.type_name, events.outcome)
-    # Already sorted chronologically at the top (events sort above); here only drop the
-    # non_action rows the fixes marked. mergesort-stable reset keeps the sorted order.
-    actions = actions[actions.type_id != spadlconfig.actiontype_id["non_action"]].reset_index(drop=True)
-    actions = _fix_owngoals(actions)
-    actions = to_spadl_ltr(
-        actions,
-        input_convention=ABSOLUTE_FRAME_HOME_RIGHT,
-        home_team_id=home_team_id,
-    )
-    # One delivery rule for every provider (ADR-133): the native q_2 typing moves to cross_native.
-    actions["cross_native"] = _native_cross_flag(actions["type_id"])
-    actions = classify_deliveries(actions)
-    actions = _derive_end_coordinates(actions)
-    actions = _fix_interceptions(actions)
-    actions["action_id"] = range(len(actions))
-    actions = _add_dribbles(actions)
+    def ordered(actions: pd.DataFrame) -> pd.DataFrame:
+        actions = _fix_recoveries(actions, events.type_name[actions.index])
+        actions = _fix_unintentional_ball_touches(
+            actions, events.type_name[actions.index], events.outcome[actions.index]
+        )
+        # Already sorted chronologically at the top (events sort above); here only drop the
+        # non_action rows the fixes marked. mergesort-stable reset keeps the sorted order.
+        actions = actions[actions.type_id != spadlconfig.actiontype_id["non_action"]].reset_index(drop=True)
+        actions = _fix_owngoals(actions)
+        actions = to_spadl_ltr(
+            actions,
+            input_convention=ABSOLUTE_FRAME_HOME_RIGHT,
+            home_team_id=home_team_id,
+        )
+        # One delivery rule for every provider (ADR-133): the native q_2 typing moves to cross_native.
+        actions["cross_native"] = _native_cross_flag(actions["type_id"])
+        actions = classify_deliveries(actions)
+        actions = _derive_end_coordinates(actions)
+        actions = _fix_interceptions(actions)
+        actions["action_id"] = range(len(actions))
+        return _add_dribbles(actions)
+
+    actions = _run_ordered(actions, ordered)
 
     # Block-detection: Opta's blocked-shot qualifier is unverified in-repo -> all pd.NA (deferred).
     actions["shot_blocked"] = _blocked_flag(len(actions))

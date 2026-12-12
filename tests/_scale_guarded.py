@@ -33,6 +33,9 @@ SCALE_GUARDED: dict[str, str] = {
     # The ball-carrier pre-index places every player row in ONE stable sort and one scatter (no group_rows;
     # HFU fit-units spec 4.5): the guard scales the frame dimension of one match.
     "silly_kicks.tracking._ball_carrier._pre_index_frames": "test__pre_index_frames_is_subquadratic",
+    # The converters' order seam runs the order steps once for each untimed action (no group_rows;
+    # ADR-141): the guard scales the untimed actions.
+    "silly_kicks.spadl.base._run_ordered": "test__run_ordered_is_subquadratic",
     "silly_kicks.restdefense._counting.count_goalside_by_sample": ("test_count_goalside_by_sample_is_subquadratic"),
     "silly_kicks.restdefense._compute._score_samples": "test_score_samples_is_subquadratic",
     "silly_kicks.gkdv._probe.paired_vector_controls": "test_paired_vector_controls_is_subquadratic",

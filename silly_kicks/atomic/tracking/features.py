@@ -18,6 +18,7 @@ from silly_kicks.tracking._link_identity import require_links_bound
 if TYPE_CHECKING:
     from silly_kicks.tracking.pitch_control import PitchControlCache
 
+from silly_kicks._missing import float_values
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.atomic.spadl import config as atomicconfig
 from silly_kicks.atomic.spadl.utils import _as_standard, _strip_standard
@@ -35,7 +36,7 @@ from silly_kicks.tracking._structural_pass import (
 from silly_kicks.tracking._xcross_attempt import add_xcross_attempt, xcross_attempt_xfns
 from silly_kicks.tracking._xshot_occurrence import add_xshot_occurrence, xshot_occurrence_xfns
 from silly_kicks.tracking.defensive_credit import DefensiveCreditParams
-from silly_kicks.tracking.defensive_credit._orchestration import _aggregate_defensive_credit
+from silly_kicks.tracking.defensive_credit._orchestration import _aggregate_defensive_credit, _compute_credit_rows
 from silly_kicks.tracking.feature_framework import lift_to_states
 from silly_kicks.tracking.features import (
     actor_reachable_area_m2,
@@ -237,7 +238,7 @@ def _packing_atomic_adapter(actions: pd.DataFrame, params: PackingParams) -> pd.
     same_gp = np.zeros(n, dtype=bool)
     if n > 1:
         next_type[:-1] = type_id[1:]
-        period = actions["period_id"].to_numpy()
+        period = float_values(actions["period_id"])
         # ADR-019/003: one game spelled two ways is one game; a missing game is never the same game
         same_gp[:-1] = _same_as_next(actions["game_id"])[:-1] & (period[1:] == period[:-1])
     is_dribble = type_id == atomicconfig.actiontype_id["dribble"]
@@ -351,13 +352,36 @@ def compute_defensive_credits(
         credits = compute_defensive_credits(atomic, frames, xg_column="xg", xt=xt)
         credits.groupby("player_id")["signed_value"].sum()  # per-player rollup
     """
-    require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
-    from silly_kicks.tracking.defensive_credit import compute_defensive_credits as _std
+    return _compute_credit_rows_atomic(
+        actions,
+        frames,
+        xg_column=xg_column,
+        xt=xt,
+        blocked_column=blocked_column,
+        on_target_column=on_target_column,
+        links=links,
+        params=params,
+    )[0]
 
+
+def _compute_credit_rows_atomic(
+    actions,
+    frames,
+    *,
+    xg_column,
+    xt,
+    blocked_column="shot_blocked",
+    on_target_column="shot_on_target_derived",
+    links=None,
+    params=None,
+):
+    """The atomic ``compute_defensive_credits``' long form, and the ids of the atoms that a rule could credit and
+    cannot decide (the standard ``_compute_credit_rows`` on the adapted stream). The atomic aggregate reads both."""
+    require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     params = params or DefensiveCreditParams()
     _require_columns(actions, [xg_column, blocked_column], fn="compute_defensive_credits")
     adapted = _defensive_credit_atomic_adapter(actions, params)
-    return _std(
+    return _compute_credit_rows(
         adapted,
         frames,
         xg_column=xg_column,
@@ -389,6 +413,9 @@ def add_defensive_credit(
     (``defensive_credit_observed_fraction`` / ``_observed_source``); the primary net/plus/minus/n
     columns are byte-identical with and without it.
 
+    An atom gets a missing credit (``defensive_credit_*`` NaN, ``n_defensive_credits`` ``<NA>``) in the same cases as
+    an action of the standard ``add_defensive_credit``, and the same cases give a number with no mark.
+
     Examples
     --------
     Per-action defending-team aggregate on atomic actions::
@@ -411,7 +438,7 @@ def add_defensive_credit(
         links=pointers,
         params=params,
         visible_area=visible_area,
-        long_form=compute_defensive_credits,
+        credit_rows=_compute_credit_rows_atomic,
     )
     provenance_cols = ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
     if not any(c in out.columns for c in provenance_cols) and len(pointers) > 0:

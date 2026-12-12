@@ -11,6 +11,7 @@ import pytest
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS
 from silly_kicks.coordination._report import CoordinationCoverageWarning
+from silly_kicks.coordination._signals import build_coordination_signals
 from silly_kicks.coordination._windows import (
     RESTART_TYPES,
     period_windows,
@@ -158,6 +159,27 @@ def test_possession_windows_skip_a_period_without_tracking_and_say_so():
         got = possession_windows_from_actions(pd.DataFrame(tracked + extra_time), frames)
     assert set(got["period_id"]) == {1}
     pd.testing.assert_frame_equal(got, want)
+
+
+def test_a_possession_that_starts_after_its_last_frame_gets_no_window_and_is_counted():
+    # The events of a period can run on after its tracking stops (a complete input). A possession that
+    # starts after the period's last frame has no samples to score it on, so it gets no window -- never a window that
+    # ends before it starts -- and the coverage warning counts it, as for a period with no tracking.
+    frames = make_coordination_match(seconds=60.0, hz=10.0)
+    last = float(frames["time_seconds"].max())
+    plays = [_action(1, 1, 0, 20.0, 1, "pass"), _action(1, 1, 1, 25.0, 2, "tackle")]
+    with pytest.warns(
+        CoordinationCoverageWarning, match=r": 1 possession\(s\) that start after .* \(game 1 period 1\)"
+    ):
+        got = possession_windows_from_actions(pd.DataFrame([*plays, _action(1, 1, 2, last + 0.1, 1, "pass")]), frames)
+    assert (got["start_time_s"] <= got["end_time_s"]).all()
+    assert sorted(got["start_time_s"]) == [20.0, 25.0]  # the late possession only; the others keep their windows
+    # the band's other side: a possession that starts AT the last frame keeps its window, and nothing is counted
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", CoordinationCoverageWarning)
+        kept = possession_windows_from_actions(pd.DataFrame([*plays, _action(1, 1, 2, last, 1, "pass")]), frames)
+    assert sorted(kept["start_time_s"]) == [20.0, 25.0, last]
+    assert (kept["start_time_s"] <= kept["end_time_s"]).all()
 
 
 def test_possession_windows_keep_games_apart():
@@ -420,3 +442,57 @@ def test_coordination_event_windows_use_goal_mask(monkeypatch):
     assert _windows._event_intervals(acts, 0.0)[(1, 1)].tolist() == [[10.0, 70.0]]
     monkeypatch.setattr(_windows, "owngoal_mask", _probe_ignoring_bad_touch(_windows.owngoal_mask))
     assert (1, 1) not in _windows._event_intervals(acts, 0.0)
+
+
+@pytest.mark.parametrize("column", ["period_id", "time_seconds"])
+@pytest.mark.parametrize("build", [period_windows, possession_windows_from_frames])
+def test_a_frame_row_with_no_period_or_time_bounds_no_window_and_is_counted(build, column):
+    # ADR-141: a frame row with no period or no time is in no window, and the coverage warning counts it. One
+    # such row: the windows of the input without it. Every row: no window, and the warning counts every row.
+    frames = make_coordination_match(seconds=30.0, hz=10.0)
+    r = len(frames) // 3
+    one = frames[column].to_numpy(dtype=np.float64, copy=True)
+    one[r] = np.nan
+    with pytest.warns(CoordinationCoverageWarning, match=r": 1 row\(s\) have no period_id or no time_seconds"):
+        got = build(frames.assign(**{column: one}))
+    pd.testing.assert_frame_equal(got, build(frames.drop(index=frames.index[r])))
+    with pytest.warns(CoordinationCoverageWarning, match=rf": {len(frames)} row\(s\) have no"):
+        none = build(frames.assign(**{column: np.nan}))
+    assert none.empty
+    assert {c: str(d) for c, d in none.dtypes.items()} == dict(COORD_WINDOW_COLUMNS)
+
+
+def test_possession_windows_count_an_action_with_no_time():
+    """ADR-141: an action with no time is in no possession window, and one warning counts it. The other
+    side of the band: the complete actions warn nothing of the kind."""
+    frames = make_coordination_match(seconds=60.0, hz=10.0)
+    actions = pd.DataFrame(
+        [
+            _action(1, 1, 0, 0.0, 1, "pass"),
+            _action(1, 1, 1, 3.0, 1, "shot"),
+            _action(1, 1, 2, 20.0, 1, "pass"),
+            _action(1, 1, 3, 25.0, 2, "tackle"),
+        ]
+    )
+    with warnings.catch_warnings(record=True) as got:
+        warnings.simplefilter("always")
+        complete = possession_windows_from_actions(actions, frames)
+    assert not [w for w in got if "left out" in str(w.message)]
+    actions["time_seconds"] = actions["time_seconds"].astype("float64")
+    actions.loc[2, "time_seconds"] = np.nan
+    count = r"^possession_windows_from_actions: 1 row\(s\) have no time_seconds, so they are left out\.$"
+    with pytest.warns(CoordinationCoverageWarning, match=count):
+        windows = possession_windows_from_actions(actions, frames)
+    assert (len(complete), len(windows)) == (3, 2)  # as without the action (probe W)
+
+
+def test_the_count_warning_of_the_signals_names_the_callers_line():
+    # 4.3: build_coordination_signals reaches the count through a private function; the warning names the caller's
+    # own line, not a line of the library
+    frames = make_coordination_match(seconds=30.0, hz=10.0)
+    windows = period_windows(frames)
+    one = frames["period_id"].to_numpy(dtype=np.float64, copy=True)
+    one[len(frames) // 3] = np.nan
+    with pytest.warns(CoordinationCoverageWarning, match=r"build_coordination_signals: 1 row\(s\)") as record:
+        build_coordination_signals(frames.assign(period_id=one), windows=windows)
+    assert {w.filename for w in record if "row(s) have no" in str(w.message)} == {__file__}

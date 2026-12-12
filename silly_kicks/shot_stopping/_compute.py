@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks._missing import numeric_key
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask
@@ -76,7 +77,7 @@ def compute_shot_stopping(
     is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS)
     on_target = psxg.notna()  # PSxG presence IS the on-target gate
     not_blocked = ~actions["shot_blocked"].eq(True).fillna(False)  # NA -> not blocked (ADR-046)
-    not_shootout = actions["period_id"].ne(params.shootout_period_id)
+    not_shootout = numeric_key(actions["period_id"]).ne(params.shootout_period_id)
     # Own goals are bad_touch+owngoal (ADR-018), so is_shot ALREADY excludes them -- no separate mask.
     faced_mask = is_shot & on_target & not_blocked & not_shootout
 

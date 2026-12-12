@@ -163,6 +163,9 @@ module.
   place, and it pairs with nothing. `period_id` stays `int64` for every input that has all its periods, and is `Int64`
   only for an input with a missing period. The shared chronology check leaves out a row with no period, as it leaves
   out a row with no time.
+- **4.155.0 (PR-S221):** ADR-141's amendment carries this rule to the 14 places that build a table from actions (the
+  seven converters, `convert_to_atomic`, win probability and the four corner functions) and states the one answer
+  for a missing period or time across the library.
 
 ## Related
 

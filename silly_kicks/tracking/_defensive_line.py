@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import with_values
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._collective import back_line_batch, pack_groups
 from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
@@ -210,6 +211,8 @@ def compute_defensive_line(
 
     # Delegate the six back-line columns to the vectorised kernel (ADR D13, byte-identical). Group order
     # (sort=True) matches the legacy iteration order. observed=True is deterministic across pandas majors.
+    # a frame row with no period is in no frame (ADR-141): the caller is told how many
+    outfield = with_values(outfield, "period_id", where="compute_defensive_line")
     gb = outfield.groupby(["game_id", "period_id", "frame_id", "team_id"], dropna=False, sort=True, observed=True)
     codes = gb.ngroup().to_numpy()
     key_tuples = gb.size().index.tolist()

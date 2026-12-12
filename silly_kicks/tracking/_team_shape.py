@@ -15,6 +15,7 @@ import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import with_values
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._collective import collective_from_positions, pack_groups
 
@@ -85,7 +86,8 @@ def compute_team_shape(
         & frames["x"].notna()
         & frames["y"].notna()
     )
-    outfield = frames[mask]
+    # a frame row with no period is in no frame (ADR-141): the caller is told how many
+    outfield = with_values(frames[mask], "period_id", where="compute_team_shape")
     if outfield.empty:
         return pd.DataFrame(columns=_RESULT_COLS)
 

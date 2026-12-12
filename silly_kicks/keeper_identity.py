@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import dataclasses
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Hashable, Iterable, Sequence
 from typing import Any, Literal, NamedTuple, TypeAlias
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number, missing_rows
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import canonical_id, ids_match, same_id
 
@@ -325,6 +326,12 @@ class KeeperIdentityReport:
     n_unresolved: int
     n_conflict: int
     source_counts: dict[str, int]
+    n_actions_left_out: int = 0
+    """The actions that the resolution reads and leaves out (ADR-141): each action with no ``period_id`` (it keys no
+    side of a period), and on the roster path each goal kick with no time (it is never the latest goal kick)."""
+    n_frame_rows_left_out: int = 0
+    """The frame rows with no ``period_id`` that the resolution reads and leaves out (ADR-141): on the roster
+    path a seed row of a team; on the native path the rows that the link leaves out."""
 
 
 def resolve_keeper_identities(
@@ -464,9 +471,9 @@ def add_defending_gk_player_id(
         zip(actions["game_id"], actions["period_id"], actions["team_id"], actions["time_seconds"], strict=True)
     ):
         opp = _defending_team_for(game, period, team, by_gp)
-        # ``period`` (raw) matches the raw period ``_index_appearances`` keys on; ``opp`` is already a
+        # The period by canonical value, as ``_index_appearances`` keys it (ADR-019); ``opp`` is already a
         # canonical key (``canonical_id`` is idempotent). ``None`` opponent -> no interval lookup.
-        key = (canonical_id(game), period, canonical_id(opp)) if opp is not None else None
+        key = (canonical_id(game), canonical_id(period), canonical_id(opp)) if opp is not None else None
         gk = _keeper_covering(intervals.get(key, ()), t) if key is not None else pd.NA
         coarse = fallback.iloc[i]
         if gk is not pd.NA:
@@ -593,9 +600,10 @@ def _index_appearances(
     """Group a validated ``KeeperAppearances`` table into ``{(canonical game, period, canonical team)
     -> [(start, end, gk), ...] sorted by start}``.
 
-    Game and team keys are canonical (ADR-055 rule 2 / ADR-019), so an ``Int64`` appearances id
-    matches a python-int action id; ``period_id`` is used AS-IS (the ``KeeperIdentityMap`` "period
-    used as-is" contract), matching the raw action period the lookup keys on. ``gk`` is stored RAW
+    Game, period and team keys are canonical (ADR-055 rule 2 / ADR-019), so an ``Int64`` appearances id
+    matches a python-int action id, and a period spelled as numeric text in the actions meets the
+    appearances' number (ADR-141). This index is private: the public ``KeeperIdentityMap`` keeps its
+    period as-is. A row with no period names no keeper interval (ADR-141, C1). ``gk`` is stored RAW
     (its provider representation) like the roster/native paths -- canonicalization is for keys and
     comparisons, never the stored value. A NA-team appearance names no keeper interval and is skipped.
     """
@@ -609,10 +617,10 @@ def _index_appearances(
         appearances["end_time_seconds"],
         strict=True,
     ):
-        ct = canonical_id(team)
-        if ct is pd.NA:
+        ct, cp = canonical_id(team), canonical_id(p)
+        if ct is pd.NA or cp is pd.NA:
             continue
-        index.setdefault((canonical_id(g), p, ct), []).append((float(start), float(end), gk))
+        index.setdefault((canonical_id(g), cp, ct), []).append((float(start), float(end), gk))
     for rows in index.values():
         rows.sort(key=lambda r: r[0])
     return index
@@ -772,7 +780,9 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
     return out
 
 
-def _build_report(result_map: KeeperIdentityMap) -> KeeperIdentityReport:
+def _build_report(
+    result_map: KeeperIdentityMap, *, n_actions_left_out: int = 0, n_frame_rows_left_out: int = 0
+) -> KeeperIdentityReport:
     """Assemble the conserving run-level audit from the resolved map.
 
     ``source_counts`` is initialised over the FULL ``KEEPER_ID_SOURCE_VALUES`` vocabulary so an
@@ -797,6 +807,8 @@ def _build_report(result_map: KeeperIdentityMap) -> KeeperIdentityReport:
         n_unresolved=n_unresolved,
         n_conflict=n_conflict,
         source_counts=source_counts,
+        n_actions_left_out=n_actions_left_out,
+        n_frame_rows_left_out=n_frame_rows_left_out,
     )
 
 
@@ -858,6 +870,7 @@ def _resolve_from_roster(
     # stays NA + "unresolved" (counted, never fabricated). `seed_df` was built source-agnostically
     # above (frames' non-ball rows, or actions' team rows on the event-only path).
     result_map: KeeperIdentityMap = {}
+    seed_df = seed_df.dropna(subset=["period_id"])  # a row with no period names no side of a period
     for gid_raw, pid, tid_raw in zip(seed_df["game_id"], seed_df["period_id"], seed_df["team_id"], strict=True):
         tid = canonical_id(tid_raw)
         key = (canonical_id(gid_raw), pid, tid)
@@ -877,21 +890,28 @@ def _resolve_from_roster(
     # so it beats a stale roster after a substitution. Restricted to (game, period, team) tuples the
     # frames already witnessed -- an event cannot introduce a team the match's frames never showed.
     is_goalkick = (actions["type_name"] == _GOALKICK_TYPE_NAME) & actions["player_id"].notna()
-    goalkicks = actions.loc[is_goalkick, ["game_id", "period_id", "team_id", "player_id", "time_seconds"]].copy()
+    # A goal kick with no time has no place in the time order, so it is never the latest (ADR-141): it is left out
+    # of the override and counted. (Sorted, its NaN would come last and win.)
+    no_kick_time = is_goalkick.to_numpy(dtype=bool) & missing_rows(actions, "time_seconds")
+    goalkicks = actions.loc[
+        is_goalkick & ~no_kick_time, ["game_id", "period_id", "team_id", "player_id", "time_seconds"]
+    ].copy()
     if not goalkicks.empty:
         # Sort ascending so the LATEST goal kick per group is last (a mid-period sub: the later
-        # taker wins). game/team group keys are canonical (ADR-055 rule 2) to MIRROR the seed keys;
-        # period is compared RAW on BOTH sides (seed period from frames, override period from actions).
-        # INVARIANT (why raw is safe): a match's frames and actions share one numeric period
-        # representation (SB360 frames derive period from `actions`; native providers use a single
-        # converter), and numeric periods hash-consistently -- so the raw seed/override periods key-match.
-        # This is the one place period stays raw, matching the map's public "period_id used as-is" contract.
-        goalkicks = goalkicks.sort_values("time_seconds", kind="stable")
+        # taker wins). The group keys are canonical (ADR-055 rule 2) and meet the seed keys by canonical
+        # value (ADR-019): the seed's period comes from the frames and the override's from the actions,
+        # and numeric text in one of them is a spelling of the other's number (ADR-141). The map keeps
+        # the seed's period as-is, its public "period_id used as-is" contract.
+        goalkicks = goalkicks.sort_values("time_seconds", kind="stable", key=by_number)
         goalkicks["_gid"] = goalkicks["game_id"].map(canonical_id)
+        goalkicks["_pid"] = goalkicks["period_id"].map(canonical_id)
         goalkicks["_tid"] = goalkicks["team_id"].map(canonical_id)
-        for (gid, pid, tid), grp in goalkicks.groupby(["_gid", "period_id", "_tid"], sort=False):
-            key = (gid, pid, tid)
-            if key not in result_map:
+        seeded: dict[Hashable, tuple[object, object, object]] = {
+            (g, canonical_id(p), t): (g, p, t) for g, p, t in result_map
+        }
+        for (gid, pid, tid), grp in goalkicks.groupby(["_gid", "_pid", "_tid"], sort=False):
+            key = seeded.get((gid, pid, tid))
+            if key is None:
                 continue
             winner_gk = grp["player_id"].iloc[-1]
             distinct_takers = {canonical_id(v) for v in grp["player_id"]}
@@ -909,7 +929,20 @@ def _resolve_from_roster(
                 gk_id=winner_gk, source=KEEPER_ID_SOURCE_EVENT, conflict=conflict, team_id=prior.team_id
             )
 
-    return result_map, _build_report(result_map)
+    # The rows that the path reads and leaves out for a missing value (ADR-141): a goal kick with no period keys no
+    # override, and one with no time has no place in the order (above); on the event-only path an action with no
+    # period seeds no team; else a non-ball frame row of a team with no period seeds none.
+    no_period = missing_rows(actions, "period_id")
+    kicks_out = (is_goalkick.to_numpy(dtype=bool) & no_period) | no_kick_time
+    if frames is None:
+        n_actions_out = int(((actions["team_id"].notna().to_numpy(dtype=bool) & no_period) | kicks_out).sum())
+        n_frame_rows_out = 0
+    else:
+        seeds = (~_flag(frames["is_ball"])).to_numpy(dtype=bool) & frames["team_id"].notna().to_numpy(dtype=bool)
+        n_actions_out, n_frame_rows_out = int(kicks_out.sum()), int((seeds & missing_rows(frames, "period_id")).sum())
+    return result_map, _build_report(
+        result_map, n_actions_left_out=n_actions_out, n_frame_rows_left_out=n_frame_rows_out
+    )
 
 
 def _resolve_from_native(
@@ -957,7 +990,7 @@ def _resolve_from_native(
     # thread-through pattern) so delegating to both does not link the same actions to the same frames
     # twice. Byte-identical to letting each resolver link internally: `link_actions_to_frames` is
     # deterministic and both resolvers use the same default tolerance.
-    links, _link_report = link_actions_to_frames(actions, linkable_frames)
+    links, link_report = link_actions_to_frames(actions, linkable_frames)
     def_keeper = defending_gk_from_frames(actions, linkable_frames, links=links)
     act_keeper = acting_gk_from_frames(actions, linkable_frames, links=links)
 
@@ -1021,8 +1054,8 @@ def _resolve_from_native(
     time_vals = actions["time_seconds"] if has_time else None
     for pos, (gid_raw, pid, acting_raw) in enumerate(zip(game_ids, period_ids, team_ids, strict=True)):
         acting = canonical_id(acting_raw)
-        if acting is pd.NA:
-            continue  # acting team unknown -> cannot key any witness for this action
+        if acting is pd.NA or pd.isna(pid):
+            continue  # acting team or period unknown -> cannot key any witness for this action
         gid = canonical_id(gid_raw)
         t_raw = time_vals.iloc[pos] if time_vals is not None else 0.0
         t = float(t_raw) if not pd.isna(t_raw) else 0.0
@@ -1061,4 +1094,8 @@ def _resolve_from_native(
         source = KEEPER_ID_SOURCE_DERIVED if src == KEEPER_ID_SOURCE_DERIVED else KEEPER_ID_SOURCE_NATIVE
         result_map[key] = KeeperIdentity(gk_id=winner_raw, source=source, conflict=conflict, team_id=raw_team)
 
-    return result_map, _build_report(result_map)
+    return result_map, _build_report(
+        result_map,
+        n_actions_left_out=int(missing_rows(actions, "period_id").sum()),  # each keys no witness (above)
+        n_frame_rows_left_out=link_report.n_frame_rows_left_out,
+    )

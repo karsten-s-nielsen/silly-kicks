@@ -20,6 +20,7 @@ from typing import Any, no_type_check
 import numpy as np
 import pandas as pd  # type: ignore
 
+from silly_kicks._missing import float_columns, missing_rows
 from silly_kicks.id_compat import _id_keys
 from silly_kicks.reflection import ReflectionKind, reflect
 
@@ -124,13 +125,16 @@ def gamestates(actions: Actions, nb_prev_actions: int = 3) -> GameStates:
     """
     if nb_prev_actions < 1:
         raise ValueError("The game state should include at least one preceding action.")
+    actions = float_columns(actions, "period_id", "time_seconds")  # a missing value is read once, here (ADR-141)
     states = [actions]
     group_keys = ["game_id", "period_id"]
     # One game per canonical id (ADR-019): a one-type game column keeps its raw ids.
     game = actions["game_id"]
     game_key = _id_keys(game)
     # Precompute group-first values once for boundary filling (excludes groupby keys)
-    if game_key is game:  # one type: the raw groups, whose frame layout keeps the fills below fast
+    if not actions["period_id"].notna().any():  # no row has a period: no row has a group-first value (ADR-141)
+        first_in_group = actions.drop(columns=group_keys).iloc[:0].reindex(actions.index)
+    elif game_key is game:  # one type: the raw groups, whose frame layout keeps the fills below fast
         first_in_group = actions.groupby(group_keys, sort=False).transform("first")
     else:
         first_in_group = (
@@ -151,6 +155,26 @@ def gamestates(actions: Actions, nb_prev_actions: int = 3) -> GameStates:
         prev.index = actions.index.copy()
         states.append(prev)
     return states
+
+
+def _without_previous_state(features: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
+    """``features`` of a previous state, missing at each row whose action holds no period.
+
+    An action with no period has no previous action (ADR-141, 3a), so each feature of its previous states is
+    missing, not the value that a missing input gives (a one-hot 0, an angle 0.0). A row after it keeps the
+    features of its own previous states. ``actions`` is state 0. A bool or integer column is ``float64`` (1.0 and
+    0.0, NaN where the action has no period) in every table, with or without such a row: the dtype of a column
+    does not depend on the rows, so the features of two games join (``pd.concat``) with one dtype in either order.
+    """
+    numeric = pd.api.types.is_bool_dtype, pd.api.types.is_integer_dtype
+    out = features.astype({c: "float64" for c in features.columns if any(f(features[c].dtype) for f in numeric)})
+    if "period_id" not in actions.columns:
+        return out
+    rows = missing_rows(actions, "period_id")
+    if rows.any():
+        for c in out.columns:
+            out[c] = out[c].mask(rows)
+    return out
 
 
 @no_type_check
@@ -188,7 +212,7 @@ def simple(actionfn: Callable) -> FeatureTransfomer:
         for i, a in enumerate(gamestates):
             Xi = actionfn(a)
             Xi.columns = [c + "_a" + str(i) for c in Xi.columns]
-            X.append(Xi)
+            X.append(Xi if i == 0 else _without_previous_state(Xi, gamestates[0]))
         return pd.concat(X, axis=1)  # type: ignore[reportReturnType]
 
     return _wrapper

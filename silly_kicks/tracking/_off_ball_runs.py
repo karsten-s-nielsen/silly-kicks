@@ -14,6 +14,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import float_values, frame_times, numeric_key, warn_left_out
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
@@ -22,7 +23,12 @@ from silly_kicks.id_compat import (
     ids_equal,
 )
 
-from ._action_orientation import acting_team_attacks_rtl, validate_period_directions
+from ._action_orientation import (
+    _acting_team_attacks_rtl,
+    _shootout_only_periods,
+    acting_team_attacks_rtl,
+    validate_period_directions,
+)
 from ._gk_resolve import GoalMap
 from ._link_identity import pointers_with_action_columns
 
@@ -106,9 +112,18 @@ def _off_ball_runs_kernel(
 
     Returns DataFrame aligned with actions.index, columns: _OFF_BALL_RUNS_COLS.
     """
-    from .utils import slice_around_event
+    from .utils import _slice_periods
 
     n_actions = len(actions)
+    # a frame row whose frame holds no time is no sample of a run (ADR-141): the caller is told how many. A row
+    # with no time in a frame whose other rows hold one takes the frame's time.
+    frame_keys = [c for c in ("game_id", "period_id", "frame_id") if c in frames.columns]
+    warn_left_out(
+        ~_flag(frames["is_ball"]).to_numpy()
+        & np.isnan(frame_times(frames, frame_keys, float_values(frames["time_seconds"]))),
+        "time_seconds",
+        where="the off-ball runs",
+    )
     empty = pd.DataFrame(
         {
             "n_off_ball_runners_pre_window": pd.array([pd.NA] * n_actions, dtype="Int64"),
@@ -128,14 +143,33 @@ def _off_ball_runs_kernel(
     # ADR-068: build the per-game lookup ONCE instead of re-filtering `frames` per game (replaces a
     # raw `==` mask -> group_rows canonicalizes the key per ADR-019; byte-identical on aligned dtypes).
     frame_groups = group_rows(frames, "game_id")
+    # The period and the time read once for the call (ADR-141): each game takes its rows of them by position, for its
+    # window slice (slice_around_event's rows), its rows with no time and its orientation's shoot-out test.
+    by_game = actions.groupby("game_id", sort=False)
+    game_rows = by_game.indices
+    action_ids = actions["action_id"].to_numpy()
+    a_periods, a_times = float_values(actions["period_id"]), float_values(actions["time_seconds"])
+    f_periods, f_times = float_values(frames["period_id"]), float_values(frames["time_seconds"])
     results = []
-    for game_id, game_actions in actions.groupby("game_id", sort=False):
+    for game_id, game_actions in by_game:
         game_frames = frame_groups.get(game_id)
         if game_frames.empty:
             results.append(empty.reindex(game_actions.index))
             continue
 
-        sliced = slice_around_event(game_actions, game_frames, pre_seconds=pre_seconds, post_seconds=0.0)
+        rows, f_rows = game_rows[game_id], frame_groups.positions(game_id)
+        parts = _slice_periods(
+            action_ids[rows],
+            a_periods[rows],
+            a_times[rows],
+            game_frames,
+            f_periods[f_rows],
+            f_times[f_rows],
+            pre_seconds,
+            0.0,
+            keep_time_read=True,
+        )
+        sliced = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
         if sliced.empty:
             results.append(empty.reindex(game_actions.index))
             continue
@@ -151,8 +185,9 @@ def _off_ball_runs_kernel(
                 dead_actions = closest.loc[closest["ball_state"] == "dead", "action_id"]
                 action_end_ball_state = {aid: "dead" for aid in dead_actions}
 
-        # NOW remove ball rows
-        sliced = sliced[~_flag(sliced["is_ball"])].copy()
+        # NOW remove ball rows, and each row whose frame holds no time: it is no sample of a run (ADR-141). The
+        # other rows keep their frame's time in `_slice_frame_time`, the order of each player's run below.
+        sliced = sliced[~_flag(sliced["is_ball"]) & ~np.isnan(sliced["_slice_frame_time"].to_numpy())].copy()
 
         # Build per-action teammate displacements
         actor_id_per_action = game_actions[["action_id", "player_id", "team_id"]].rename(
@@ -179,7 +214,7 @@ def _off_ball_runs_kernel(
         flip_by_action = dict(
             zip(
                 game_actions["action_id"].to_numpy(),
-                acting_team_attacks_rtl(game_actions, game_frames),
+                _acting_team_attacks_rtl(game_actions, game_frames, quiet=_shootout_only_periods(a_periods[rows])),
                 strict=False,
             )
         )
@@ -225,7 +260,7 @@ def _off_ball_runs_kernel(
             _direction_resolved = not pd.isna(_flip)
             attacks_rtl = bool(_flip) if _direction_resolved else False
 
-            per_player = action_group.sort_values("time_seconds").groupby("player_id", sort=False)
+            per_player = action_group.sort_values("_slice_frame_time").groupby("player_id", sort=False)
 
             runners = 0
             toward_goal = 0
@@ -339,19 +374,11 @@ def _line_break_kernel(
     # spec 2026-11-08 tracking-batch section 4.9 W9.4), never by action_id
     linked = pointers_with_action_columns(actions, linked, ["team_id", "end_x", "period_id", "game_id"])
 
-    # Align game_id dtype between linked (from actions) and dl (from frames)
-    # before the merge — pandas rejects merge on object vs int64 keys.
-    if len(linked) > 0 and len(dl) > 0:
-        linked_gid_dtype = linked["game_id"].dtype
-        dl_gid_dtype = dl["game_id"].dtype
-        if linked_gid_dtype != dl_gid_dtype:
-            linked["game_id"] = linked["game_id"].astype(str)
-            dl = dl.copy()
-            dl["game_id"] = dl["game_id"].astype(str)
-
     # Join with defensive-line data: match on (game_id, period_id, frame_id)
     # Align id-valued join keys (incl. the frame_id_int<->frame_id pair) so a string-id caller
     # does not raise on the merge (ADR-019).
+    linked["period_id"] = float_values(linked["period_id"])
+    dl = dl.assign(period_id=float_values(dl["period_id"]))
     linked, dl = align_join_keys(linked, dl, ["game_id", "period_id", ("frame_id_int", "frame_id")])
     merged = linked.merge(
         dl,
@@ -375,8 +402,10 @@ def _line_break_kernel(
     non_ball_non_gk = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"]))].copy()
     non_ball_non_gk["_gid_key"] = canonical_id_series(non_ball_non_gk["game_id"])
     non_ball_non_gk["_team_key"] = canonical_id_series(non_ball_non_gk["team_id"])
+    non_ball_non_gk["_period_key"] = float_values(non_ball_non_gk["period_id"])  # as the join reads the period
+    non_ball_non_gk["_frame_key"] = numeric_key(non_ball_non_gk["frame_id"])  # as the lookup's int frame reads it
     frame_groups: dict = dict(
-        iter(non_ball_non_gk.groupby(["_gid_key", "period_id", "frame_id", "_team_key"], sort=False))
+        iter(non_ball_non_gk.groupby(["_gid_key", "_period_key", "_frame_key", "_team_key"], sort=False))
     )
 
     for _, row in opposing.iterrows():

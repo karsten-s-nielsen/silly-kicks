@@ -88,6 +88,14 @@ B-Windows) is the recorded next lever if latency/cost later warrant it.
   `non-slow ⊎ slow == not-e2e` conservation cross-check. See
   [ADR-023 Amendment](ADR-023-ci-slow-test-gating.md#amendment--2026-09-25-slow-runs-in-a-dedicated-job)
   and `docs/superpowers/specs/2026-09-25-ci-runtime-slow-decouple-design.md`.
+- **Amended 2026-12-12 (the shards measure themselves):** the refresh came from a temporary serial
+  `durations-capture` job that ran the whole `not e2e` suite on one runner. It ran 2 h on ubuntu and over
+  3.5 h on windows, not the ~20 min that this record assumed. Now every sharded step (`test` and `slow`)
+  runs with `--store-durations --clean-durations` and uploads its own slice. The `durations-merge` job
+  blends the slices leg-aware with `scripts/merge_test_durations.py` into the `test-durations-blended`
+  artifact. It refuses a missing or unwritten slice and runs when a shard is red, so a refresh costs no extra
+  wall-clock time. Ships in 4.155.0, with a `.test_durations` from the ubuntu capture alone (owner's word,
+  2026-12-12). Wiring: `tests/test_ci_durations_merge_wired.py`.
 
 ### Known limits (stated, not discovered)
 - **Windows runs ~2.4x ubuntu and is EXEC-bound** (pip install ~1:49 is the minor part); sharding plus the

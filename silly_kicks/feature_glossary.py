@@ -335,7 +335,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="team_1",
         definition=(
             "1 if the team that performed previous action a1 is the same as the current action's team (possession "
-            "kept), else 0."
+            "kept), else 0 (float64). Missing (NaN) where one of the two team ids is missing."
         ),
         unit="dimensionless",
         emitting_module=_M_CONTEXT,
@@ -344,7 +344,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="team_2",
         definition=(
             "1 if the team that performed previous action a2 is the same as the current action's team (possession "
-            "kept), else 0."
+            "kept), else 0 (float64). Missing (NaN) where one of the two team ids is missing."
         ),
         unit="dimensionless",
         emitting_module=_M_CONTEXT,
@@ -1656,7 +1656,12 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     # -- Per-event defensive credit (TF-51) -----------------------------------------------------
     FeatureColumn(
         name="defensive_credit_net",
-        definition="Net signed defensive credit for the defending team on this action (credit minus debit).",
+        definition=(
+            "Net signed defensive credit for the defending team on this action (credit minus debit). Missing (NaN) "
+            "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
+            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "number with no mark (listed in ADR-141)."
+        ),
         unit="xT",
         emitting_module=_M_DEFENSIVE_CREDIT,
         attribution=_A_DEFENSIVE_CREDIT,
@@ -1664,7 +1669,12 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="defensive_credit_plus",
-        definition="Sum of positive defensive credit awarded to the defending team on this action.",
+        definition=(
+            "Sum of positive defensive credit awarded to the defending team on this action. Missing (NaN) "
+            "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
+            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "number with no mark (listed in ADR-141)."
+        ),
         unit="xT",
         emitting_module=_M_DEFENSIVE_CREDIT,
         attribution=_A_DEFENSIVE_CREDIT,
@@ -1672,14 +1682,24 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="defensive_credit_minus",
-        definition="Sum of negative defensive credit (debit) charged to the defending team on this action.",
+        definition=(
+            "Sum of negative defensive credit (debit) charged to the defending team on this action. Missing (NaN) "
+            "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
+            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "number with no mark (listed in ADR-141)."
+        ),
         unit="xT",
         emitting_module=_M_DEFENSIVE_CREDIT,
         attribution=_A_DEFENSIVE_CREDIT,
     ),
     FeatureColumn(
         name="n_defensive_credits",
-        definition="Number of defensive credit/debit rows attributed on this action.",
+        definition=(
+            "Number of defensive credit/debit rows attributed on this action. Missing (<NA>) "
+            "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
+            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "number with no mark (listed in ADR-141)."
+        ),
         unit="count",
         emitting_module=_M_DEFENSIVE_CREDIT,
         attribution=_A_DEFENSIVE_CREDIT,

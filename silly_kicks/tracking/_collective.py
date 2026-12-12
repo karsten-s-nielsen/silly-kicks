@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import with_values
 from silly_kicks.id_compat import restore_id_dtype
 
 COLLECTIVE_VARIABLES: tuple[str, ...] = (
@@ -310,7 +311,8 @@ def compute_collective_variables(frames: pd.DataFrame, *, include_goalkeeper: bo
     mask = (~_flag(frames["is_ball"])) & frames["x"].notna() & frames["y"].notna()
     if not include_goalkeeper:
         mask = mask & (~_flag(frames["is_goalkeeper"]))
-    outfield = frames[mask]
+    # a frame row with no period is in no frame (ADR-141): the caller is told how many
+    outfield = with_values(frames[mask], "period_id", where="compute_collective_variables")
     if outfield.empty:
         return pd.DataFrame(columns=cols)
     gb = outfield.groupby(["game_id", "period_id", "frame_id", "team_id"], dropna=False, sort=True, observed=True)

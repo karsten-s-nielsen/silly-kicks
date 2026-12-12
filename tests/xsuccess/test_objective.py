@@ -99,6 +99,25 @@ def test_fold_map_keeps_a_skipped_fold(monkeypatch):
     assert obj.evaluate_patch(inv, c, fold_map=fold_map) == skipped != unskipped
 
 
+def test_the_fold_pr_auc_is_the_average_precision_of_float64_scores():
+    # scikit-learn 1.10 computes the average precision in the scores' own float32 (XGBoost's): the fold reads them as
+    # float64, as earlier releases did, so its PR-AUC does not move with the release
+    import xgboost as xgb
+    from sklearn.metrics import average_precision_score
+
+    from silly_kicks.xsuccess import _objective as O
+
+    rng = np.random.default_rng(5)
+    X = rng.normal(size=(240, 3))
+    y = (X[:, 0] + 0.8 * rng.normal(size=240) > 0.4).astype(int)
+    tr, te = np.arange(160), np.arange(160, 240)
+    p = xgb.XGBClassifier(**O._pinned(_PARAMS)).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+    assert p.dtype == np.float32  # the precondition: XGBoost's scores are float32
+    fold = O._fold_score(X, y, tr, te, _PARAMS)
+    assert fold is not None
+    assert fold[1] == float(average_precision_score(y[te], p.astype(np.float64)))
+
+
 def test_combine_keeps_the_skip_rules():
     """A skipped fold (one training class) adds nothing; a fold with one test class adds no PR-AUC; no fold
     scoring gives ``inf`` (the ``_cv_logloss`` rules)."""

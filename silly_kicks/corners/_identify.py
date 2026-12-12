@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_columns, float_values, numeric_key
 from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import CORNER_IDENTIFY_COLUMNS
@@ -79,15 +79,17 @@ def identify_corners(
         return _empty()
 
     c = actions.loc[is_corner, list(_REQUIRED)].copy()
-    if not np.isfinite(float_values(c["period_id"])).all():  # every missing spelling, one refusal (ADR-141)
-        raise ValueError("identify_corners: a corner action has no period_id")
-    c = c.sort_values(["game_id", "period_id", "time_seconds"], kind="stable")
+    # A corner with no period stays (ADR-003, ADR-141): it sorts last in its game, and `period_id` is then nullable.
+    c["period_id"] = float_values(c["period_id"])
+    # the time restarts in each period, so it does not order corners that have no period: they keep the caller's order
+    c = c.assign(_t=numeric_key(c["time_seconds"]).where(c["period_id"].notna()))
+    c = c.sort_values(["game_id", "period_id", "_t"], kind="stable").drop(columns="_t")
 
     out = pd.DataFrame(index=c.index)
     out["game_id"] = c["game_id"].to_numpy()
     out["corner_id"] = c.groupby("game_id", sort=False).cumcount().to_numpy()
     out["period_id"] = c["period_id"].to_numpy()
-    out["t_kick"] = c["time_seconds"].astype("float64").to_numpy()
+    out["t_kick"] = float_values(c["time_seconds"])
     out["attacking_team_id"] = c["team_id"].to_numpy()
 
     midline = float(spadlconfig.field_width) / 2.0
@@ -103,13 +105,17 @@ def identify_corners(
         out = _apply_gi_refinement(out, gi)
 
     out = out.reset_index(drop=True)
-    return out.reindex(columns=list(CORNER_IDENTIFY_COLUMNS)).astype(CORNER_IDENTIFY_COLUMNS)
+    dtypes = CORNER_IDENTIFY_COLUMNS | ({"period_id": "Int64"} if out["period_id"].isna().any() else {})
+    return out.reindex(columns=list(CORNER_IDENTIFY_COLUMNS)).astype(dtypes)
 
 
 def _apply_gi_refinement(out: pd.DataFrame, gi: pd.DataFrame) -> pd.DataFrame:
     """Mark a corner ``unclear`` when its GI first-possession start type does not confirm a reception."""
     cols = ["game_id", "period_id", "time_seconds", "game_interruption_before", "start_type"]
-    g = gi.loc[:, cols].rename(columns={"time_seconds": "t_kick"})
+    g = float_columns(gi.loc[:, cols], "period_id", "time_seconds").rename(columns={"time_seconds": "t_kick"})
+    g = g.assign(period_id=numeric_key(g["period_id"]), t_kick=numeric_key(g["t_kick"]))  # numeric text: its number
+    # A token with no period or time matches no corner (ADR-141); a merge pairs a missing key with a missing key.
+    g = g[g["period_id"].notna() & g["t_kick"].notna()]
     merged = out.merge(g, on=["game_id", "period_id", "t_kick"], how="left")
     unclear = (
         (merged["game_interruption_before"] == "corner_for")

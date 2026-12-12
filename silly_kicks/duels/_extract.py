@@ -7,11 +7,12 @@ duels (no clear winner) are EXCLUDED and counted (owner ruling; ADR-042). ids vi
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NamedTuple, cast
 
 import pandas as pd
 
+from silly_kicks._missing import by_number, float_values, with_values
 from silly_kicks.id_compat import same_id
 from silly_kicks.spadl import config as spadlconfig
 
@@ -61,12 +62,15 @@ class DuelExtractReport:
     n_native: int
     n_derived: int
     n_excluded: int
+    n_actions_left_out: int = 0
+    """The actions with no ``period_id`` or no ``time_seconds``: each has no place in the time order, so it is
+    in no candidate duel (ADR-141)."""
 
 
 def _sorted(actions: pd.DataFrame) -> pd.DataFrame:
-    return actions.sort_values(["game_id", "period_id", "time_seconds", "action_id"], kind="stable").reset_index(
-        drop=True
-    )
+    return actions.sort_values(
+        ["game_id", "period_id", "time_seconds", "action_id"], kind="stable", key=by_number
+    ).reset_index(drop=True)
 
 
 def _has_native(actions: pd.DataFrame) -> bool:
@@ -79,6 +83,9 @@ def extract_duels(actions: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractRep
     The strategy is chosen at frame-set granularity: native (sportec ``tackle_winner/loser``) if a
     populated winner column is present, else derived from the ``tackle`` / ``take_on`` adjacency.
 
+    An action with no period or no time has no place in the time order, so it is no neighbour of another row and
+    forms no duel: it is left out, with one warning (line C1, ADR-141).
+
     Examples
     --------
     Extract duels and read the census (``tests/duels/test_extract.py`` has the worked cases)::
@@ -88,10 +95,10 @@ def extract_duels(actions: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractRep
         games, report = extract_duels(actions)
         # report.labeling_strategy is "native" or "derived"; games is a list of DuelGame
     """
-    a = _sorted(actions)
-    if _has_native(a):
-        return _extract_native(a)
-    return _extract_derived(a)
+    kept = with_values(actions, "period_id", "time_seconds", where="extract_duels")
+    a = _sorted(kept)
+    games, report = _extract_native(a) if _has_native(a) else _extract_derived(a)
+    return games, replace(report, n_actions_left_out=len(actions) - len(kept))
 
 
 def _extract_native(a: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractReport]:
@@ -142,6 +149,7 @@ def _extract_derived(a: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractReport
     games: list[DuelGame] = []
     n_candidate = n_excluded = 0
     tid = a["type_id"].to_numpy()
+    ts = float_values(a["time_seconds"])
     for i in range(len(a) - 1):
         pair = {int(tid[i]), int(tid[i + 1])}
         if pair != {_TACKLE, _TAKE_ON}:
@@ -151,7 +159,7 @@ def _extract_derived(a: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractReport
             continue  # a duel is cross-team within one game
         if pd.isna(r1["player_id"]) or pd.isna(r2["player_id"]):
             continue  # a duel needs both participants identified
-        if abs(float(r1["time_seconds"]) - float(r2["time_seconds"])) > _ADJACENCY_WINDOW_S:
+        if abs(ts[i] - ts[i + 1]) > _ADJACENCY_WINDOW_S:
             continue
         n_candidate += 1
         tackle, takeon = (r1, r2) if r1["type_id"] == _TACKLE else (r2, r1)
@@ -168,7 +176,7 @@ def _extract_derived(a: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractReport
             DuelGame(
                 r1["game_id"],
                 r1["period_id"],
-                float(min(r1["time_seconds"], r2["time_seconds"])),
+                float(min(ts[i], ts[i + 1])),
                 winner["player_id"],
                 winner["team_id"],
                 loser["player_id"],

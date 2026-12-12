@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -93,7 +94,7 @@ def _oof_metrics(pooled: pd.DataFrame, y: np.ndarray, oof: np.ndarray) -> dict:
 
     keep = np.isfinite(oof)
     yk, ok = y[keep], oof[keep]
-    auc = float(roc_auc_score(yk, ok)) if len(np.unique(yk)) > 1 else float("nan")
+    auc = float(cast(float, roc_auc_score(yk, ok))) if len(np.unique(yk)) > 1 else float("nan")
     brier = float(np.mean((ok - yk) ** 2)) if len(ok) else float("nan")
     # per-type reliability (predicted vs observed) + calibration-in-the-large
     per_type = {}

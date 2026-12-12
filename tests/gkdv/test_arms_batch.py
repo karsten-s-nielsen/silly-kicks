@@ -345,3 +345,25 @@ def test_delta_das_batch_scores_both_legs_in_ONE_paired_pass_regardless_of_frame
             calls["n"] = 0
             delta_das_batch(_unit(n), _unit(n), attacking_team_id_by_frame="2")
             assert calls["n"] == 1, f"expected 1 paired pass (both legs) for n={n}, got {calls['n']}"
+
+
+def test_the_documented_recipe_passes_each_frame_row_once():
+    """The recipe of ``delta_das_batch``'s docstring: the provenance holds one row per keeper team, so a scored frame
+    key repeats in it; the recipe takes each key once, so each frame row reaches the arm once, and the arm scores."""
+    from silly_kicks.gkdv import build_ghost_frames, delta_das_batch
+    from silly_kicks.tracking import derive_team_in_possession, infer_ball_carrier
+    from tests.tracking import _add_star_catalogue as cat
+
+    recipe = 'scored = provenance.loc[provenance["drop_reason"].isna(), keys].drop_duplicates()'
+    assert recipe in (delta_das_batch.__doc__ or "")
+    frames = cat.make_frames()
+    possession = derive_team_in_possession(frames, infer_ball_carrier(frames))
+    frames = frames.assign(team_in_possession=possession["team_in_possession"].to_numpy())
+    ghost_frames, provenance, _report = build_ghost_frames(frames, home_team_id=cat._HOME)
+    keys = ["game_id", "period_id", "frame_id"]
+    assert provenance.loc[provenance["drop_reason"].isna(), keys].duplicated().any()  # precondition: a key repeats
+    scored = provenance.loc[provenance["drop_reason"].isna(), keys].drop_duplicates()
+    actual, ghost = frames.merge(scored, on=keys), ghost_frames.merge(scored, on=keys)
+    assert not actual.duplicated([*keys, "player_id"]).any()
+    attacker = actual["team_in_possession"].dropna().iloc[0]
+    assert delta_das_batch(actual, ghost, attacking_team_id_by_frame=attacker).notna().any()

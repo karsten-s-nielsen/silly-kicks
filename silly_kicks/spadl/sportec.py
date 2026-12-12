@@ -115,12 +115,15 @@ from collections.abc import Mapping
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+
 from ..tracking import direction
 from . import config as spadlconfig
 from .base import (
     _add_dribbles,
     _derive_end_coordinates,
     _native_cross_flag,
+    _run_ordered,
     _synthesized_rows,
     classify_deliveries,
     sort_actions_chronologically,
@@ -588,6 +591,9 @@ def convert_to_actions(
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).
     The DFL label (``play_height``, ``play_flat_cross``, the free-kick execution mode and the ADR-127 corner
     discriminator) is kept in ``cross_native``.
+    An event with no period stays, last in its game, with ``period_id`` ``<NA>`` (ADR-141, Part 3). The pass
+    or goal kick synthesized from a keeper's throw-out, punt or other distribution keeps the same missing
+    period or time as its ``Play``.
 
     Examples
     --------
@@ -669,20 +675,24 @@ def convert_to_actions(
     raw_actions = sort_actions_chronologically(raw_actions)
 
     if len(raw_actions) > 0:
-        actions = _derive_end_coordinates(raw_actions)
-        actions = to_spadl_ltr(
-            actions,
-            input_convention=PER_PERIOD_ABSOLUTE,
-            home_team_id=home_team_id,
-            home_attacks_right_per_period=flips,
-        )
-        # One delivery rule for every provider (ADR-133): play_height / play_flat_cross and the ADR-127 corner
-        # discriminator move to cross_native; the SPADL type comes from the geometry.
-        actions["cross_native"] = _native_cross_flag(actions["type_id"])
-        actions.loc[_synthesized_rows(actions), "cross_native"] = pd.NA  # a synthesized GK row has no DFL label
-        actions = classify_deliveries(actions)
-        actions["action_id"] = range(len(actions))
-        actions = _add_dribbles(actions)
+
+        def ordered(actions: pd.DataFrame) -> pd.DataFrame:
+            actions = _derive_end_coordinates(actions)
+            actions = to_spadl_ltr(
+                actions,
+                input_convention=PER_PERIOD_ABSOLUTE,
+                home_team_id=home_team_id,
+                home_attacks_right_per_period=flips,
+            )
+            # One delivery rule for every provider (ADR-133): play_height / play_flat_cross and the ADR-127 corner
+            # discriminator move to cross_native; the SPADL type comes from the geometry.
+            actions["cross_native"] = _native_cross_flag(actions["type_id"])
+            actions.loc[_synthesized_rows(actions), "cross_native"] = pd.NA  # a synthesized GK row has no DFL label
+            actions = classify_deliveries(actions)
+            actions["action_id"] = range(len(actions))
+            return _add_dribbles(actions)
+
+        actions = _run_ordered(raw_actions, ordered)
 
         # Clamp coords to SPADL pitch frame (consistent with 1.6.0 kloppy converter).
         actions["start_x"] = actions["start_x"].clip(0, spadlconfig.field_length)
@@ -1056,8 +1066,8 @@ def _build_raw_actions(
         {
             "game_id": rows["match_id"].astype("object"),
             "original_event_id": rows["event_id"].astype("object"),
-            "period_id": rows["period"].astype(np.int64),
-            "time_seconds": rows["timestamp_seconds"].astype(np.float64),
+            "period_id": float_values(rows["period"]),
+            "time_seconds": float_values(rows["timestamp_seconds"]),
             "team_id": rows["team"].astype("object"),
             "player_id": rows["player_id"].astype("object"),
             "start_x": rows["x"].astype(np.float64),
@@ -1136,7 +1146,9 @@ def _synthesize_gk_distribution_actions(
     All synthetic rows inherit the source row's ``(match_id, event_id,
     period, timestamp_seconds, player_id, team, x, y)``. ``original_event_id``
     is the source's ``event_id`` suffixed with ``"_synth_pass"`` /
-    ``"_synth_goalkick"`` to keep IDs unique.
+    ``"_synth_goalkick"`` to keep IDs unique. A source with no period or no
+    time, in any spelling (NaN, None, ``pd.NA``), gives a synthetic row with
+    the same missing value (ADR-141, Part 3).
 
     Returns an empty DataFrame when no distribution / supplementary rows
     exist; otherwise returns a synthetic-rows DataFrame with a ``_row_order``
@@ -1178,8 +1190,8 @@ def _synthesize_gk_distribution_actions(
             "original_event_id": (
                 src["event_id"].astype(str) + pd.Series(suffix, index=src.index, dtype="object")
             ).astype("object"),
-            "period_id": src["period"].astype(np.int64),
-            "time_seconds": src["timestamp_seconds"].astype(np.float64),
+            "period_id": float_values(src["period"]),  # a missing period stays missing (ADR-141)
+            "time_seconds": float_values(src["timestamp_seconds"]),
             "team_id": src["team"].astype("object"),
             "player_id": src["player_id"].astype("object"),
             "start_x": src["x"].astype(np.float64),

@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadl
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import ids_differ, ids_equal, ids_match, same_id
 from silly_kicks.spadl._goals import goal_mask as _is_goal
 from silly_kicks.spadl._goals import owngoal_mask as _is_owngoal
@@ -147,7 +148,7 @@ def _scores_action(actions: pd.DataFrame, nr_actions: int) -> pd.DataFrame:
         other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
         result = result | (shifted_goal & same_team) | (shifted_owngoal & other_team)
 
-    return pd.DataFrame(result, columns=["scores"])
+    return pd.DataFrame({"scores": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
 
 
 def concedes(
@@ -225,7 +226,7 @@ def _concedes_action(actions: pd.DataFrame, nr_actions: int) -> pd.DataFrame:
         other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
         result = result | (shifted_goal & other_team) | (shifted_owngoal & same_team)
 
-    return pd.DataFrame(result, columns=["concedes"])
+    return pd.DataFrame({"concedes": result})  # by name: with no shift step (nr_actions=1) the mask keeps its own name
 
 
 def _scores_xg(
@@ -244,7 +245,8 @@ def _scores_xg(
     xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0)  # type: ignore[reportOptionalMemberAccess]
     team_id = actions["team_id"]
 
-    result = pd.Series(0.0, index=actions.index)
+    # i = 0 is the row itself, whatever its team id: its own goal is in its window, as in the boolean label
+    result = xg.where(goal, 0.0)
     for i in range(1, nr_actions):
         shifted_goal = goal.shift(-i, fill_value=False)
         shifted_owngoal = owngoal.shift(-i, fill_value=False)
@@ -274,7 +276,8 @@ def _concedes_xg(
     xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0)  # type: ignore[reportOptionalMemberAccess]
     team_id = actions["team_id"]
 
-    result = pd.Series(0.0, index=actions.index)
+    # i = 0 is the row itself, whatever its team id: its own own goal is in its window, as in the boolean label
+    result = xg.where(owngoal, 0.0)
     for i in range(1, nr_actions):
         shifted_goal = goal.shift(-i, fill_value=False)
         shifted_owngoal = owngoal.shift(-i, fill_value=False)
@@ -377,6 +380,20 @@ def _concedes_possession(actions: pd.DataFrame, xg_column: str | None) -> pd.Dat
     )
 
 
+def _no_place(actions: pd.DataFrame, time_s: np.ndarray) -> np.ndarray:
+    """The rows with no period or no time: such a row has no time-window label and is in no window (ADR-141)."""
+    period = float_values(actions["period_id"]) if "period_id" in actions.columns else np.zeros(len(actions))
+    return np.isnan(time_s) | np.isnan(period)
+
+
+def _time_labels(name: str, result: np.ndarray, no_place: np.ndarray, index: pd.Index) -> pd.DataFrame:
+    """The labels on the caller's index. A row with no place has a missing label: ``<NA>``, or ``NaN`` for xG."""
+    labels = pd.Series(result, index=index, name=name)
+    if no_place.any():
+        labels = labels.astype("boolean" if result.dtype == bool else "float64").mask(no_place)
+    return labels.to_frame()
+
+
 def _scores_time(
     actions: pd.DataFrame,
     window_seconds: float,
@@ -386,7 +403,8 @@ def _scores_time(
     goal = _is_goal(actions)
     owngoal = _is_owngoal(actions)
     team_id = np.asarray(actions["team_id"].values)
-    time_s = np.asarray(actions["time_seconds"].values, dtype=np.float64)
+    time_s = float_values(actions["time_seconds"])
+    no_place = _no_place(actions, time_s)
 
     if xg_column is not None:
         xg = np.asarray(
@@ -402,13 +420,13 @@ def _scores_time(
     if "period_id" in actions.columns:
         group_keys.append("period_id")
 
-    if group_keys:
-        groups = actions.groupby(group_keys)
-    else:
-        groups = [(None, actions)]  # type: ignore[assignment]
+    # The scan reads positions in the caller's row order (ADR-141): a row with no period is in no group, and a row
+    # with no period or no time is in no window.
+    groups = actions.groupby(group_keys).indices.values() if group_keys else [np.arange(len(actions))]
 
-    for _key, grp in groups:
-        idx = np.asarray(grp.index)
+    for pos in groups:
+        rows = np.asarray(pos, dtype=np.intp)
+        idx = rows[~no_place[rows]]
         t = time_s[idx]
         g = goal.values[idx]
         og = owngoal.values[idx]
@@ -451,7 +469,7 @@ def _scores_time(
                 else:
                     result[global_i] = True
 
-    return pd.DataFrame({"scores": result})
+    return _time_labels("scores", result, no_place, actions.index)
 
 
 def _concedes_time(
@@ -463,7 +481,8 @@ def _concedes_time(
     goal = _is_goal(actions)
     owngoal = _is_owngoal(actions)
     team_id = np.asarray(actions["team_id"].values)
-    time_s = np.asarray(actions["time_seconds"].values, dtype=np.float64)
+    time_s = float_values(actions["time_seconds"])
+    no_place = _no_place(actions, time_s)
 
     if xg_column is not None:
         xg = np.asarray(
@@ -478,13 +497,13 @@ def _concedes_time(
     if "period_id" in actions.columns:
         group_keys.append("period_id")
 
-    if group_keys:
-        groups = actions.groupby(group_keys)
-    else:
-        groups = [(None, actions)]  # type: ignore[assignment]
+    # The scan reads positions in the caller's row order (ADR-141): a row with no period is in no group, and a row
+    # with no period or no time is in no window.
+    groups = actions.groupby(group_keys).indices.values() if group_keys else [np.arange(len(actions))]
 
-    for _key, grp in groups:
-        idx = np.asarray(grp.index)
+    for pos in groups:
+        rows = np.asarray(pos, dtype=np.intp)
+        idx = rows[~no_place[rows]]
         t = time_s[idx]
         g = goal.values[idx]
         og = owngoal.values[idx]
@@ -524,7 +543,7 @@ def _concedes_time(
                 else:
                     result[global_i] = True
 
-    return pd.DataFrame({"concedes": result})
+    return _time_labels("concedes", result, no_place, actions.index)
 
 
 def goal_from_shot(actions: pd.DataFrame) -> pd.DataFrame:

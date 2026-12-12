@@ -152,7 +152,9 @@ def _eval_fold(
     clf = xgb.XGBClassifier(**_pinned_params(params))
     clf.fit(Xtr.to_numpy(dtype=float), ytr)
     p = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
+    # PR-AUC from float64 scores: scikit-learn 1.10 computes it in the scores' float32 (XGBoost's), earlier releases
+    # in float64, so the value moved with the release (the scores are exact in float64)
+    pr = float(average_precision_score(y[te], p.astype(np.float64))) if len(np.unique(y[te])) == 2 else None
     return (float(log_loss(y[te], p, labels=[0, 1])), pr, float(brier_score_loss(y[te], p)))
 
 
@@ -241,7 +243,7 @@ def _gate_fold(
     clf = xgb.XGBClassifier(**p_)
     clf.fit(Xtr.to_numpy(float), ytr)
     p = clf.predict_proba(X.iloc[te].to_numpy(float))[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
+    pr = float(average_precision_score(y[te], p.astype(np.float64))) if len(np.unique(y[te])) == 2 else None
     res = (float(log_loss(y[te], p, labels=[0, 1])), float(brier_score_loss(y[te], p)), pr)
     return (res, p, float(y[tr].mean())) if return_oof else res
 
@@ -312,7 +314,7 @@ class TwoArmTraining:
         p_["base_score"] = float(y_tr.mean())  # XGBoost's default base_score is wrong for this balance
         clf = xgb.XGBClassifier(**p_)
         clf.fit(X_tr.to_numpy(float), y_tr)
-        proba = clf.predict_proba(X_te.to_numpy(float))[:, 1]
+        proba = clf.predict_proba(X_te.to_numpy(float))[:, 1].astype(np.float64)  # PR-AUC in float64 (_eval_fold)
         y_te = np.asarray(y_te)
         by = {
             name: float(average_precision_score(y_te[sel], proba[sel])) if len(np.unique(y_te[sel])) == 2 else nan

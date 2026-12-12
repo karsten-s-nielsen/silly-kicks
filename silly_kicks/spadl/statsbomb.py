@@ -13,6 +13,7 @@ from .base import (
     _add_dribbles,
     _derive_end_coordinates,
     _native_cross_flag,
+    _run_ordered,
     classify_deliveries,
     sort_actions_chronologically,
 )
@@ -296,24 +297,28 @@ def convert_to_actions(
     actions["cross_blocked"] = _cross_blocked_flag(events)
 
     # Chronological via the shared seam (ADR-065); drop non_action rows first.
-    actions = sort_actions_chronologically(actions[actions.type_id != spadlconfig.actiontype_id["non_action"]])
-    # SPADL canonical convention is "all teams attack left-to-right". StatsBomb
-    # input is possession-perspective (already per-team LTR after rescale to
-    # 105x68), so this is an explicit no-op kept here as the audit hook for
-    # tests/invariants/test_direction_of_play.py. See ADR-006.
-    actions = to_spadl_ltr(
-        actions,
-        input_convention=POSSESSION_PERSPECTIVE,
-        home_team_id=home_team_id,
-    )
-    # One delivery rule for every provider (ADR-133): the native pass.cross / pass.height typing moves to
-    # cross_native, and the SPADL type comes from the geometry. Canonical LTR, before _add_dribbles.
-    actions["cross_native"] = _native_cross_flag(actions["type_id"])
-    actions = classify_deliveries(actions)
-    actions = _derive_end_coordinates(actions)
+    def ordered(actions: pd.DataFrame) -> pd.DataFrame:
+        # SPADL canonical convention is "all teams attack left-to-right". StatsBomb
+        # input is possession-perspective (already per-team LTR after rescale to
+        # 105x68), so this is an explicit no-op kept here as the audit hook for
+        # tests/invariants/test_direction_of_play.py. See ADR-006.
+        actions = to_spadl_ltr(
+            actions,
+            input_convention=POSSESSION_PERSPECTIVE,
+            home_team_id=home_team_id,
+        )
+        # One delivery rule for every provider (ADR-133): the native pass.cross / pass.height typing moves to
+        # cross_native, and the SPADL type comes from the geometry. Canonical LTR, before _add_dribbles.
+        actions["cross_native"] = _native_cross_flag(actions["type_id"])
+        actions = classify_deliveries(actions)
+        actions = _derive_end_coordinates(actions)
 
-    actions["action_id"] = range(len(actions))
-    actions = _add_dribbles(actions)
+        actions["action_id"] = range(len(actions))
+        return _add_dribbles(actions)
+
+    actions = _run_ordered(
+        sort_actions_chronologically(actions[actions.type_id != spadlconfig.actiontype_id["non_action"]]), ordered
+    )
 
     actions = _finalize_output(actions, extra_columns=preserve_native)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import warnings
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -59,3 +60,17 @@ def test_estimate_das_cost_uses_the_engine_that_will_run(monkeypatch):
     assert estimate_das_cost(frames) == pytest.approx(10 * das_mod._DAS_SECONDS_PER_FRAME)
     monkeypatch.setattr(eng, "_numba_available", lambda: False)
     assert estimate_das_cost(frames) == pytest.approx(10 * das_mod._DAS_SECONDS_PER_FRAME_NUMPY)
+
+
+@pytest.mark.parametrize("missing", [np.nan, None, pd.NA])
+def test_a_frame_with_no_period_counts_once(missing):
+    """Fails when estimate_das_cost counts no frame for rows that have no period (DAS packs those frames), or
+    counts a row with no period of a frame that has one as a frame of its own (Part 1)."""
+    frames = pd.DataFrame({"game_id": 1, "period_id": [1] * 50 + [2] * 50, "frame_id": range(100)})
+    want = estimate_das_cost(frames)
+    assert want > 0  # non-vacuity
+    every = frames.astype({"period_id": object}).assign(period_id=missing)
+    half = frames.astype({"period_id": object})
+    half.loc[::2, "period_id"] = missing
+    extra = pd.concat([frames.astype({"period_id": object}), every.iloc[:10]], ignore_index=True)
+    assert [estimate_das_cost(t) for t in (every, half, extra)] == [want] * 3

@@ -146,3 +146,22 @@ def test_nonfinite_computed_ghost_on_scored_frame_raises(monkeypatch):
     monkeypatch.setattr(tracking, "serve_ghost_outfield_positions", _bad_serve)
     with pytest.raises(ValueError, match="non-finite"):
         build_restdefense_ghost_frames(frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier())
+
+
+@pytest.mark.parametrize("which", ["keeper", "rearguard"])
+@pytest.mark.parametrize("key", ["game_id", "period_id", "frame_id"])
+def test_a_carrier_key_in_another_spelling_keeps_the_frames_key_dtypes(which, key):
+    # The provenance is joined back to the frames on its keys, so it keeps the frames' spelling (ADR-019).
+    model = _fitted_model()[0] if which == "keeper" else _fit_toy()[0]
+    frames, carrier = _committed_frame().assign(game_id=7), _carrier().assign(game_id=7)
+    text = carrier.assign(**{key: carrier[key].map(str)})
+    assert frames[key].dtype == np.int64 and not pd.api.types.is_numeric_dtype(text[key])  # two spellings
+
+    def run(c):
+        return build_restdefense_ghost_frames(frames, which=which, model=model, home_team_id=1, carrier=c)
+
+    want, got = run(carrier), run(text)
+    assert want[2].n_frames_scored == 1  # non-vacuity: the frame is scored
+    pd.testing.assert_frame_equal(got[0], want[0])
+    pd.testing.assert_frame_equal(got[1], want[1])
+    assert got[2] == want[2]

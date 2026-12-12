@@ -39,6 +39,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import numeric_key
 from silly_kicks.id_compat import ids_equal, ids_match
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 
@@ -211,7 +212,7 @@ def _shootout_by_role(actions: pd.DataFrame, mirror_idx: np.ndarray) -> np.ndarr
 
     if not {"period_id", "type_id", "start_x"}.issubset(actions.columns):
         return mirror_idx
-    so = actions["period_id"].eq(SHOOTOUT_PERIOD).to_numpy(dtype=bool, na_value=False)
+    so = numeric_key(actions["period_id"]).eq(SHOOTOUT_PERIOD).to_numpy(dtype=bool, na_value=False)
     if not so.any():
         return mirror_idx
     kick = so & actions["type_id"].isin(_SHOT_TYPE_IDS).to_numpy()
@@ -276,7 +277,9 @@ def _mirror_per_period(
     # was also False → treated as away). Non-nullable id columns are unaffected.
     is_home = ids_match(out["team_id"], home_team_id).to_numpy()
 
-    periods = out["period_id"].unique()
+    period = numeric_key(out["period_id"])  # numeric text is its number (ADR-141)
+    known = period.notna().to_numpy()  # an action with no period has no known direction (ADR-141)
+    periods = period[known].unique()
     missing = [p for p in periods if p not in home_attacks_right_per_period]
     if missing:
         raise ValueError(
@@ -285,15 +288,18 @@ def _mirror_per_period(
         )
 
     # Build per-row mirror mask vectorized via period -> bool lookup
-    period_attacks_right = out["period_id"].map(home_attacks_right_per_period).to_numpy()
+    period_attacks_right = period.map(home_attacks_right_per_period).where(known, False).to_numpy(dtype=bool)
     # mirror = (home AND home-attacks-left) OR (away AND home-attacks-right)
     mirror_idx = _shootout_by_role(out, (is_home & ~period_attacks_right) | (~is_home & period_attacks_right))
 
-    if not mirror_idx.any():
-        return out
     # ADR-045 D8: reflect by declared kind (enrichment coordinates included). Same seam as
     # _mirror_absolute_frame; mirror_idx is computed as before, period-5 rows then by role.
-    return reflect(out, mirror_idx, kinds=SPADL_REFLECTION_KINDS)
+    if mirror_idx.any():
+        out = reflect(out, mirror_idx, kinds=SPADL_REFLECTION_KINDS)
+    if not known.all():  # no period: no known direction, so the coordinates are missing (ADR-051)
+        moved = [c for c, kind in SPADL_REFLECTION_KINDS.items() if kind != "invariant" and c in out.columns]
+        out.loc[~known, moved] = np.nan
+    return out
 
 
 # ---------------------------------------------------------------------------
