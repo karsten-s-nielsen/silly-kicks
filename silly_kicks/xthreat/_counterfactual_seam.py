@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from silly_kicks.xthreat._grid import _get_flat_indexes
+from silly_kicks.xthreat._grid import _get_flat_indexes, _in_cell
 from silly_kicks.xthreat._physical import require_fitted_xt, values_at_points
 from silly_kicks.xthreat._transitions import _zone_centres
 
@@ -91,6 +91,8 @@ def destination_profiles(model, origin_x, origin_y) -> DestinationProfile:
     values = values_at_points(model, centres[:, 0], centres[:, 1])
     ox = pd.Series(np.asarray(origin_x, dtype=float))
     oy = pd.Series(np.asarray(origin_y, dtype=float))
-    cells = _get_flat_indexes(ox, oy, model.l, model.w).to_numpy()
-    probabilities = np.asarray(model.transition_matrix, dtype=float)[cells]
+    matrix = np.asarray(model.transition_matrix, dtype=float)
+    has_cell = _in_cell(ox, oy)  # an origin with no cell (a missing or infinite coordinate) has no profile (ADR-141)
+    probabilities = np.full((len(ox), matrix.shape[1]), np.nan)
+    probabilities[has_cell] = matrix[_get_flat_indexes(ox[has_cell], oy[has_cell], model.l, model.w).to_numpy()]
     return DestinationProfile(zone_centres=centres, zone_values=values, probabilities=probabilities)

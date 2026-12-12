@@ -21,7 +21,7 @@ import hashlib
 import json
 import os
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, overload
 
@@ -31,7 +31,7 @@ from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_values
+from silly_kicks._missing import by_number, float_value, float_values, frame_key, frame_time, id_set, numeric_key
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import scoring_team_keys
@@ -559,6 +559,7 @@ def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreCha
     if not hit.any():
         return [], []
     goals = match.loc[hit, ["period_id", "time_seconds"]].assign(_by=scorer[hit].to_numpy())
+    goals = goals.assign(time_seconds=float_values(goals["time_seconds"]))
     goals = goals.sort_values(["period_id", "time_seconds"], kind="mergesort")
     is_home = ids_match(goals["_by"], home_team_id).to_numpy(dtype=bool)
     diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
@@ -640,19 +641,20 @@ def _build_score_lookup_v1(
             flip_map = {team_a: team_b, team_b: team_a}
             goals.loc[is_own, "_scoring_team"] = goals.loc[is_own, "team_id"].map(flip_map)
 
-    goals = goals.sort_values(["game_id", "time_seconds"]).reset_index(drop=True)
+    goals = goals.sort_values(["game_id", "time_seconds"], key=by_number).reset_index(drop=True)
+    goal_times = float_values(goals["time_seconds"])  # read once (ADR-141); each game takes its rows by position
 
-    _lookup: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    _lookup: dict[Hashable, tuple[np.ndarray, np.ndarray]] = {}  # canonical game id: text, or NA for no id
     for gid, grp in goals.groupby("game_id"):
-        times = np.asarray(grp["time_seconds"].values, dtype=np.float64)
+        times = goal_times[grp.index.to_numpy()]
         is_home = ids_match(grp["_scoring_team"], home_team_id).to_numpy()
         home_cum = np.cumsum(is_home.astype(np.float64))
         away_cum = np.cumsum((~is_home).astype(np.float64))
         diffs = home_cum - away_cum
-        _lookup[str(gid)] = (times, diffs)
+        _lookup[canonical_id(gid)] = (times, diffs)
 
     def _score(game_id: Any, time_s: float) -> float:
-        key = str(game_id)
+        key = canonical_id(game_id)  # any spelling of a game id meets its game (ADR-019)
         if key not in _lookup:
             return 0.0
         times, diffs = _lookup[key]
@@ -696,7 +698,7 @@ def _build_phase_lookup(
         is_sp = np.isin(type_ids, [spadlconfig.actiontype_id[t] for t in _PHASE_SET_PIECES])
     codes = np.where(is_gk, 2, np.where(is_sp, 1, 0))
     sp = kept.loc[codes > 0, ["game_id", "period_id", "time_seconds"]].assign(_code=codes[codes > 0])
-    sp = sp.assign(_game=canonical_id_series(sp["game_id"]).to_numpy())
+    sp = sp.assign(_game=canonical_id_series(sp["game_id"]).to_numpy(), time_seconds=float_values(sp["time_seconds"]))
     sp = sp.sort_values(["_game", "period_id", "time_seconds"], kind="mergesort")
     lookup: dict[tuple[str, int], tuple[np.ndarray, np.ndarray]] = {}
     for (gid, pid), grp in sp.groupby(["_game", "period_id"], sort=False):
@@ -975,8 +977,8 @@ def extract_ghost_gk_features(
         is_ball=is_ball,
         is_gk=is_gk,
         is_gk_team=is_gk_team,
-        period0=frame_data["period_id"].iloc[0],
-        time0=frame_data["time_seconds"].iloc[0] if "time_seconds" in frame_data.columns else None,
+        period0=float_value(frame_key(frame_data, "extract_ghost_gk_features")[1]),  # any row (ADR-141)
+        time0=frame_time(float_values(frame_data["time_seconds"])) if "time_seconds" in frame_data.columns else None,
         goal_x=goal_x,
         score_diff=score_diff,
         phase=phase,
@@ -1069,15 +1071,20 @@ def _extract_all_ghost_gk_features(
                 f"home_team_id={home_team_id!r} cannot be coerced to frames['team_id'] dtype {frame_team_dtype}"
             ) from exc
 
-    # --- Carrier: one map built once (the MultiIndex lookup stays only for duplicate frame keys) ---
+    # --- Carrier: one map built once (the MultiIndex lookup stays only for duplicate frame keys). The keys are
+    # canonical (ADR-019): a key that one table spells as text and the other as a number names the same frame,
+    # and a key with a missing part names no frame. ---
     carrier_map: dict | None = None
     carrier_idx: pd.Series | None = None
     if carrier is not None and "ball_carrier_team_id" in carrier.columns:
-        c_keys = list(zip(carrier["game_id"], carrier["period_id"], carrier["frame_id"], strict=True))
+        c_canon = [canonical_id_series(carrier[k]).to_numpy() for k in ("game_id", "period_id", "frame_id")]
+        known = np.logical_and.reduce([pd.notna(c) for c in c_canon])
+        c_keys = list(zip(*(c[known] for c in c_canon), strict=True))
+        c_team = carrier["ball_carrier_team_id"].to_numpy()[known]
         if len(set(c_keys)) == len(c_keys):
-            carrier_map = dict(zip(c_keys, carrier["ball_carrier_team_id"].to_numpy(), strict=True))
+            carrier_map = dict(zip(c_keys, c_team, strict=True))
         else:
-            carrier_idx = carrier.set_index(["game_id", "period_id", "frame_id"])["ball_carrier_team_id"]
+            carrier_idx = pd.Series(c_team, index=pd.MultiIndex.from_tuples(c_keys))
 
     # --- Subsample ---
     work = frames
@@ -1086,11 +1093,8 @@ def _extract_all_ghost_gk_features(
         if fr > 0 and subsample_fps > 0:
             step = max(1, round(fr / subsample_fps))
             # Keep every step-th unique frame_id per (game_id, period_id)
-            unique_frames = (
-                frames[["game_id", "period_id", "frame_id"]]
-                .drop_duplicates()
-                .sort_values(["game_id", "period_id", "frame_id"])
-            )
+            unique_frames = frames[["game_id", "period_id", "frame_id"]].drop_duplicates()
+            unique_frames = unique_frames.sort_values(["game_id", "period_id", "frame_id"], key=by_number)
             keep_mask = unique_frames.groupby(["game_id", "period_id"]).cumcount() % step == 0
             keep_keys = unique_frames[keep_mask.values]
             work = frames.merge(keep_keys, on=["game_id", "period_id", "frame_id"])
@@ -1115,10 +1119,7 @@ def _extract_all_ghost_gk_features(
     ys_all = float_values(work["y"])
     vxs_all = float_values(work["vx"]) if "vx" in work.columns else None
     vys_all = float_values(work["vy"]) if "vy" in work.columns else None
-    # L1A-IMPL-10: a nullable time column keeps its scalars, so float(pd.NA) raises TypeError as on 4.153.0
-    tcol = work["time_seconds"] if "time_seconds" in work.columns else None
-    nullable = tcol is not None and isinstance(tcol.dtype, pd.api.extensions.ExtensionDtype)
-    time_all = None if tcol is None else tcol.to_numpy(object if nullable else None)
+    time_all = float_values(work["time_seconds"]) if "time_seconds" in work.columns else None
     period_all = work["period_id"].to_numpy()
     keeper_sel = is_gk_all & ~is_ball_all
     keeper_rows = dict(
@@ -1141,14 +1142,28 @@ def _extract_all_ghost_gk_features(
     _names = GHOST_GK_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else GHOST_GK_FEATURE_NAMES
     _take = [GHOST_GK_FEATURE_NAMES.index(c) for c in _names]
 
-    for gid, pid, fid in grouped.size().index:
+    frame_keys = grouped.size().index
+    if not pd.api.types.is_numeric_dtype(work["frame_id"]):
+        # The walk follows the frame numbers (numeric text is a spelling of the number): the velocity state reads each
+        # frame's predecessor. A numeric frame_id keeps the groupby's sorted order.
+        levels = [pd.Series(frame_keys.get_level_values(i)) for i in range(3)]
+        walk = pd.DataFrame({"g": levels[0], "p": levels[1], "f": numeric_key(levels[2])})
+        frame_keys = frame_keys[walk.sort_values(["g", "p", "f"], kind="mergesort").index.to_numpy()]
+    canon_keys = zip(*(canonical_id_series(pd.Series(frame_keys.get_level_values(i))) for i in range(3)), strict=True)
+    # The links and the frames compare by canonical value: any spelling of a frame id meets its frame (ADR-019).
+    linked = None if link_frame_ids is None else id_set(link_frame_ids)
+    for (gid, pid, fid), canon_key in zip(frame_keys, canon_keys, strict=True):
         pos = np.asarray(positions[(gid, pid, fid)], dtype=np.intp)
-        time_s = float(time_all[pos[0]]) if time_all is not None else 0.0
+        # The frame's one time, from any of its rows (ADR-141). A frame with no time is not served: the model reads the
+        # time, and the score and the phase at it (rule B). It has no place in time order, so it sets no velocity state.
+        time_s = frame_time(time_all[pos]) if time_all is not None else 0.0
+        if np.isnan(time_s):
+            continue
 
         # PR-S66 §5: when link_frame_ids is set, build a feature row only for linked frames, but ALWAYS walk
         # every frame below to update the velocity state so a linked frame's predecessor is its true
         # (cross-period) neighbour rather than the previous *linked* frame.
-        fid_linked = link_frame_ids is None or fid in link_frame_ids
+        fid_linked = linked is None or canon_key[2] in linked
         f_is_ball, f_is_gk = is_ball_all[pos], is_gk_all[pos]
         f_xs, f_ys = xs_all[pos], ys_all[pos]
         f_vxs = vxs_all[pos] if vxs_all is not None else None
@@ -1200,9 +1215,9 @@ def _extract_all_ghost_gk_features(
 
                 carrier_team = None
                 if carrier_map is not None:
-                    carrier_team = carrier_map.get((gid, pid, fid))
-                elif carrier_idx is not None and (gid, pid, fid) in carrier_idx.index:
-                    carrier_team = carrier_idx[(gid, pid, fid)]  # type: ignore[call-overload]
+                    carrier_team = carrier_map.get(canon_key)
+                elif carrier_idx is not None and canon_key in carrier_idx.index:
+                    carrier_team = carrier_idx[canon_key]  # type: ignore[call-overload]
 
                 values = _ghost_feature_row(
                     xs=f_xs,
@@ -1214,7 +1229,7 @@ def _extract_all_ghost_gk_features(
                     is_gk=f_is_gk,
                     is_gk_team=f_is_gk_team,
                     period0=period_all[pos[0]],
-                    time0=time_all[pos[0]] if time_all is not None else None,
+                    time0=time_s if time_all is not None else None,
                     goal_x=goal_x,
                     score_diff=sd,
                     phase=ph,

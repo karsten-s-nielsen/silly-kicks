@@ -20,6 +20,8 @@ import numpy as np
 import pandas as pd
 from scipy.signal import savgol_filter
 
+from silly_kicks._missing import numeric_key
+
 from ._config_dataclass import PreprocessConfig
 from ._densify import bridge_small, densify_group, entity_order, segments, sorted_group_slices
 
@@ -226,7 +228,7 @@ def smooth_frames(
     # W7.3 (spec 2026-11-08 tracking-batch): the frames are sorted on the group keys, so each group is one
     # contiguous slice -- no groupby, no per-group index list.
     groups = list(sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball))
-    fid_all = sorted_frames["frame_id"].to_numpy()
+    fid_all = numeric_key(sorted_frames["frame_id"]).to_numpy()  # the frame's number: the grid reads it
     x_all = sorted_frames["x"].to_numpy(dtype=float)
     y_all = sorted_frames["y"].to_numpy(dtype=float)
     if method_used == "kalman":

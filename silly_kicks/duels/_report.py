@@ -36,3 +36,5 @@ class DuelRatingReport:
     n_duels_excluded: int
     n_player_match_rows: int
     final_ratings: dict[Any, GlickoState] = field(default_factory=dict)
+    n_actions_left_out: int = 0
+    """The actions with no ``period_id`` or no ``time_seconds`` that the extraction leaves out (ADR-141)."""

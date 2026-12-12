@@ -66,7 +66,9 @@ def _fold_score(X, y, tr, te, params) -> tuple[float, float | None, float] | Non
     clf = xgb.XGBClassifier(**_pinned(params))
     clf.fit(X[tr], y[tr])
     p = clf.predict_proba(X[te])[:, 1]
-    pr = float(average_precision_score(y[te], p)) if len(np.unique(y[te])) == 2 else None
+    # PR-AUC from float64 scores: scikit-learn 1.10 computes it in the scores' float32 (XGBoost's), earlier releases
+    # in float64, so the value moved with the release (the scores are exact in float64)
+    pr = float(average_precision_score(y[te], p.astype(np.float64))) if len(np.unique(y[te])) == 2 else None
     return float(log_loss(y[te], p, labels=[0, 1])), pr, float(brier_score_loss(y[te], p))
 
 

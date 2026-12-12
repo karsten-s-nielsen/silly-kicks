@@ -13,6 +13,8 @@ binning clips into the last bin rather than assuming a [0, 1] probability.
 
 from __future__ import annotations
 
+from typing import cast
+
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
@@ -61,7 +63,7 @@ def auc(y, score) -> float:
     y, score = _finite(y, score)
     if len(score) == 0 or len(np.unique(y)) < 2:
         return float("nan")
-    return float(roc_auc_score(y, score))
+    return float(cast(float, roc_auc_score(y, score)))
 
 
 def ece(y, p, n_bins: int = 10) -> float:

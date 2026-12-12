@@ -20,6 +20,7 @@ See NOTICE for full bibliographic citations (Cascioli et al. 2025).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -91,7 +92,7 @@ class CoverShadowDiscriminationObjective:
             fp = float(is_blocked[is_completed].mean())  # predicted-blocked among completed passes
             if fp > self._incumbent_fp:
                 return float("nan")  # reject: bought AUC by over-blocking
-        return float(roc_auc_score(is_fail, margin))
+        return float(cast(float, roc_auc_score(is_fail, margin)))
 
     def argmax(self, sigma_grid, lambda_grid) -> tuple[float, float, float]:
         """Grid argmax over (sigma, lambda); NaN scores (single-class / FP-violated) are skipped.

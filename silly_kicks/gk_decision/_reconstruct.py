@@ -27,6 +27,7 @@ import pandas as pd
 
 from silly_kicks import reflection
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import ids_isin, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import (
@@ -104,14 +105,15 @@ class ReconstructedOptionSet:
         # once (pinned over the whole unit) so windowed scoring does not re-estimate it per window;
         # None -> resolved from frames in option_rows() (byte-identical for a whole-unit caller).
         self._goal_map = goal_map
-        self._drops = {"no_frame": 0, "fov_cropped": 0, "keeper_undetected": 0}
+        self._drops = {"no_frame": 0, "fov_cropped": 0, "keeper_undetected": 0, "frame_rows_left_out": 0}
         # Per option_rows() call: the linked frame_id of each keeper decision BY ROW, and the positions of
         # the keeper decisions in `actions` (spec 2026-11-08 tracking-batch section 4.9 W9.4).
         self._link_cache: np.ndarray | None = None
         self._gk_rows: np.ndarray = np.empty(0, dtype=np.intp)
 
     def drop_counts(self) -> dict[str, int]:
-        """The adapter's own dropped-and-counted decisions (``no_frame`` / ``fov_cropped``).
+        """The adapter's own dropped-and-counted decisions (``no_frame`` / ``fov_cropped``), and the frame rows
+        with no ``period_id`` (``frame_rows_left_out``): each is in no decision's frame (ADR-141).
 
         Examples
         --------
@@ -297,7 +299,9 @@ class ReconstructedOptionSet:
         """
         is_keeper = ids_isin(self._actions["player_id"], self._keeper_ids).to_numpy()
         acts = self._actions[is_keeper]
-        self._drops = {"no_frame": 0, "fov_cropped": 0, "keeper_undetected": 0}
+        self._drops = {"no_frame": 0, "fov_cropped": 0, "keeper_undetected": 0, "frame_rows_left_out": 0}
+        if "period_id" in self._actions.columns and "period_id" in self._frames.columns:  # the frame's key
+            self._drops["frame_rows_left_out"] = int(missing_rows(self._frames, "period_id").sum())
         self._link_cache = None
         self._gk_rows = np.flatnonzero(is_keeper)
         match_map = None

@@ -27,7 +27,7 @@ from ruthless.result import Candidate, Metrics
 from silly_kicks.calibration._cv import cv_standard_error, match_cv_splits
 from silly_kicks.calibration._spaces import grid_from_str
 from silly_kicks.xthreat._eval import compute_holdout_nll
-from silly_kicks.xthreat._grid import _get_flat_indexes, _get_successful_move_actions
+from silly_kicks.xthreat._grid import _get_flat_indexes, _get_successful_move_actions, _rows_in_cells
 from silly_kicks.xthreat._params import KDEParams
 from silly_kicks.xthreat._transitions import (
     _bin_destinations_by_source,
@@ -81,7 +81,7 @@ class XtBandwidthObjective:
         train = self._actions.iloc[train_idx]
         test = self._actions.iloc[test_idx]
         grouped, centres = _bin_destinations_by_source(train, grid, max_points_per_zone=self._cap, rng_seed=self._seed)
-        move = _get_successful_move_actions(test).dropna(subset=["start_x", "start_y", "end_x", "end_y"])
+        move = _rows_in_cells(_get_successful_move_actions(test), "start_x", "start_y", "end_x", "end_y")
         nx, ny = grid.n_zones_x, grid.n_zones_y
         src = _get_flat_indexes(move.start_x, move.start_y, nx, ny).to_numpy()
         dst = _get_flat_indexes(move.end_x, move.end_y, nx, ny).to_numpy()

@@ -11,6 +11,7 @@ from silly_kicks.tracking._action_orientation import (
     FIELD_WIDTH,
     acting_team_attacks_rtl,
     reproject_to_action_ltr,
+    validate_period_directions,
 )
 
 
@@ -77,3 +78,13 @@ def test_reproject_preserves_nan():
     df = pd.DataFrame({"x": [np.nan], "y": [np.nan]})
     out = reproject_to_action_ltr(df, pd.Series([True]), x_cols=["x"], y_cols=["y"])
     assert out["x"].isna().all() and out["y"].isna().all()
+
+
+@pytest.mark.parametrize("period", [1, "1"])
+def test_the_direction_guard_reads_a_text_period_as_its_number(period):
+    # A team that attacks both ways in one period contradicts itself, whatever the period's spelling (ADR-141).
+    frames = pd.DataFrame(
+        {"game_id": 1, "period_id": [period] * 2, "frame_id": [1, 2], "team_id": [5, 5], "player_id": [9, 9]}
+    ).assign(is_ball=False, team_attacking_direction=["ltr", "rtl"])
+    with pytest.raises(ValueError, match="carry BOTH 'ltr' and 'rtl'"):
+        validate_period_directions(frames, caller="test")

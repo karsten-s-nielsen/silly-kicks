@@ -19,6 +19,7 @@ import numpy.typing as npt
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_values, frame_times, missing_rows, numeric_key
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
@@ -259,6 +260,14 @@ def defending_gk_from_frames(
     return _gk_from_frames_linked(actions, frames, same_team=False, tolerance_seconds=tolerance_seconds, links=links)
 
 
+def _nearest_keeper(pid: np.ndarray, time: np.ndarray, at: float) -> object | None:
+    """The keeper whose row is nearest in time to ``at``, over the rows with a time; ``None`` when no row has one."""
+    timed = ~np.isnan(time)
+    if not timed.any():
+        return None
+    return pid[timed][np.abs(time[timed] - at).argmin()]
+
+
 def acting_gk_from_frames(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -275,7 +284,8 @@ def acting_gk_from_frames(
     that ``(game_id, team_id)`` even when the keeper is undetected at the linked frame — essential for
     goal-kicks on broadcast tracking, where the keeper is missing at ~40% of event frames. When a
     ``(game, team)`` has more than one ``is_goalkeeper`` identity (a keeper substitution), the one whose
-    frames are **nearest-in-time** to the action is chosen.
+    frames are **nearest-in-time** to the action within the action's period is chosen (times count from
+    each period's start); with no keeper row of the team in that period, the nearest of all its rows.
 
     Parameters
     ----------
@@ -290,7 +300,9 @@ def acting_gk_from_frames(
     -------
     pd.Series
         Aligned with actions.index; dtype matches frames' player_id dtype. NaN only where the acting
-        team has no ``is_goalkeeper`` identity anywhere in the frames, or ``team_id`` is NaN.
+        team has no ``is_goalkeeper`` identity anywhere in the frames, or ``team_id`` is NaN, or the team
+        has two keeper identities and the action's time is missing (or its period, when two period values
+        give two keepers; line B, ADR-141).
 
     Notes
     -----
@@ -305,7 +317,8 @@ def acting_gk_from_frames(
     if not need.any() or len(frames) == 0:
         return out
 
-    gk_rows = frames[(_flag(frames["is_goalkeeper"])) & (~_flag(frames["is_ball"]))]
+    is_gk_row = (_flag(frames["is_goalkeeper"]) & ~_flag(frames["is_ball"])).to_numpy(dtype=bool)
+    gk_rows = frames[is_gk_row]
     if gk_rows.empty:
         return out
 
@@ -314,12 +327,22 @@ def acting_gk_from_frames(
     # but kept as ndarrays (not None) so the game filter stays statically subscriptable.
     gk_team = gk_rows["team_id"].to_numpy()
     gk_game = gk_rows["game_id"].to_numpy() if use_game else np.zeros(len(gk_rows))
-    gk_time = gk_rows["time_seconds"].to_numpy(float)
+    # A keeper row with no time takes its frame's time when another row of the frame holds one; a row whose frame
+    # holds no time takes no part in the nearest-in-time search below (ADR-141, as at the window reads).
+    frame_keys = [c for c in ("game_id", "period_id", "frame_id") if c in frames.columns]
+    gk_time = frame_times(frames, frame_keys, float_values(frames["time_seconds"]))[is_gk_row]
     gk_pid = gk_rows["player_id"].to_numpy()
 
     act_team = actions["team_id"].to_numpy()
     act_game = actions["game_id"].to_numpy() if use_game else np.zeros(len(actions))
-    act_time = actions["time_seconds"].to_numpy(float)
+    act_time = float_values(actions["time_seconds"])
+    # Which of two keepers acted needs the action's time, and its period when two period values give two keepers
+    # (times count from each period's start). With that value missing the keeper is missing, not the first keeper
+    # of the team (line B, ADR-141).
+    act_no_time = missing_rows(actions, "time_seconds")
+    act_no_period = missing_rows(actions, "period_id")
+    gk_period = numeric_key(gk_rows["period_id"]).to_numpy(dtype=np.float64, na_value=np.nan)
+    act_period = numeric_key(actions["period_id"]).to_numpy(dtype=np.float64, na_value=np.nan)
 
     # Series views for ids_match, built ONCE (not per loop iteration).
     gk_team_s = pd.Series(gk_team)
@@ -340,8 +363,24 @@ def acting_gk_from_frames(
         if len(distinct) == 1:
             out.iloc[i] = distinct[0]
         else:  # GK sub: nearest-in-time identity
-            cand_time = gk_time[sel]
-            out.iloc[i] = cand_pid[np.abs(cand_time - act_time[i]).argmin()]
+            if act_no_time[i]:
+                continue  # which keeper acted needs the missing time (stays missing)
+            cand_period, cand_time = gk_period[sel], gk_time[sel]
+            if act_no_period[i]:
+                # The period is not needed only when each period value gives one keeper: each period that holds a
+                # keeper row, and a period that holds none (all rows; a keeper row with no period is in no period).
+                options = [cand_period == p for p in np.unique(cand_period[~np.isnan(cand_period)])]
+                picks = [_nearest_keeper(cand_pid[m], cand_time[m], act_time[i]) for m in options]
+                picks.append(_nearest_keeper(cand_pid, cand_time, act_time[i]))
+                if all(p is not None for p in picks) and len(pd.unique(np.asarray(picks, dtype=object))) == 1:
+                    out.iloc[i] = picks[0]
+                continue  # otherwise which keeper acted needs the missing period (stays missing)
+            same = cand_period == act_period[i]  # times count from each period's start
+            if same.any():
+                cand_pid, cand_time = cand_pid[same], cand_time[same]
+            pick = _nearest_keeper(cand_pid, cand_time, act_time[i])
+            if pick is not None:  # else no keeper row with a usable time: not known (stays missing)
+                out.iloc[i] = pick
 
     return out
 
@@ -368,6 +407,26 @@ class GoalEndUnresolvedError(ValueError):
     ...     print(type(exc).__name__)
     GoalEndUnresolvedError
     """
+
+
+def unresolved_goal_end(fn: str, end: str, game_id: object, period_id: object) -> GoalEndUnresolvedError:
+    """The one message of a goal end that the map does not resolve for one frame: the function, the end it asks for
+    and the frame's key, and the column when the frame has no period (ADR-141).
+
+    Examples
+    --------
+    A frame of game 366 in which no row holds a period. The per-frame function raises the error that it gets back:
+
+    >>> err = unresolved_goal_end("lane_control", "the attacked goal", 366, None)
+    >>> type(err).__name__
+    'GoalEndUnresolvedError'
+    >>> print(err)
+    lane_control: goal_map does not resolve the attacked goal in (game=366, period=None); the frame has no period_id.
+    """
+    cause = "; the frame has no period_id" if period_id is None else ""
+    return GoalEndUnresolvedError(
+        f"{fn}: goal_map does not resolve {end} in (game={game_id!r}, period={period_id!r}){cause}."
+    )
 
 
 @dataclass(frozen=True)
@@ -681,7 +740,7 @@ def resolve_defended_goals(frames: pd.DataFrame) -> GoalMap:
         # `Series.items()` is typed `Hashable`, but a groupby over THREE keys always yields a
         # 3-tuple; the cast states that rather than restructuring the loop around the type stub.
         key = tuple(canonical_id(part) for part in cast("tuple", raw_key))
-        if key[2] is pd.NA:
+        if key[1] is pd.NA or key[2] is pd.NA:  # no period or no team: the rows name no side of a period
             unresolved.add(key)
             continue
         gk_x = gk_mean.get(raw_key, np.nan)

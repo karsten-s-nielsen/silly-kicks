@@ -35,3 +35,4 @@ class GkDecisionReport:
     n_chosen_unvalued: int  # the (unique) chosen option had a non-finite EV -> cannot score
     n_no_frame: int = 0  # reconstruction: no linked freeze-frame / unresolvable frame (PR2)
     n_fov_cropped: int = 0  # reconstruction: keeper neighbourhood under-observed (PR2; ADR-077)
+    n_frame_rows_left_out: int = 0  # reconstruction: frame rows with no period, in no frame (ADR-141)

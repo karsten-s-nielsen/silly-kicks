@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -33,6 +35,14 @@ def test_fit_serve_roundtrip_pure_numpy(tmp_path):
     m.save(tmp_path / "ret")
     reloaded = GkRetentionModel.load(tmp_path / "ret")
     assert np.allclose(reloaded.predict_proba(X), p)
+
+
+def test_fit_gives_no_future_warning():
+    # scikit-learn 1.10 deprecates LogisticRegression's C: the fit keeps the default strength, so it names none
+    X, y = _fake_training()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        GkRetentionModel().fit(X, pd.Series(y))
 
 
 def test_load_detects_tamper(tmp_path):

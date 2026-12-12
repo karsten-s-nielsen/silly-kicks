@@ -304,6 +304,11 @@ class LinkReport:
     laundered behind another game's good one (spec 2026-11-08 tracking-batch W9.1). Empty for an
     empty-actions call."""
 
+    n_frame_rows_left_out: int = 0
+    """The frame rows with no ``period_id`` or no ``time_seconds``: each is no candidate frame of any action
+    (ADR-141). Their frame can still be a candidate through its other rows. Counted on every path, a call with no
+    action too."""
+
     @property
     def link_rate(self) -> float:
         return self.n_actions_linked / max(self.n_actions_in, 1)
@@ -525,10 +530,32 @@ class TimeBaseDiagnosis:
     per_period_overlap_fraction: dict[int, float]
     suspected_mismatch_periods: tuple[int, ...]
     message: str
+    n_actions_left_out: int = 0
+    """The actions with no ``period_id`` or no ``time_seconds``: in no period's range (ADR-141)."""
+    n_frame_rows_left_out: int = 0
+    """The frame rows with no ``period_id`` or no ``time_seconds``: in no period's range (ADR-141)."""
+    unchecked_periods: tuple[int, ...] = ()
+    """The periods with frames that hold an action with a ``period_id`` and no ``time_seconds``: the guard cannot
+    check them, so their action range and overlap fraction are NaN, and they follow ``on_mismatch`` as a suspected
+    period does. A period with such an action and no frames stays suspected: its 0.0 is certain (ADR-141)."""
 
     @property
     def has_suspected_mismatch(self) -> bool:
         return len(self.suspected_mismatch_periods) > 0
+
+    @property
+    def has_unchecked_periods(self) -> bool:
+        """True when a period holds an action that the guard cannot check (``unchecked_periods``, ADR-141).
+
+        Examples
+        --------
+        >>> from silly_kicks.tracking.schema import TimeBaseDiagnosis
+        >>> TimeBaseDiagnosis({}, {}, {}, (), "", unchecked_periods=(2,)).has_unchecked_periods
+        True
+        >>> TimeBaseDiagnosis({}, {}, {}, (), "").has_unchecked_periods
+        False
+        """
+        return len(self.unchecked_periods) > 0
 
 
 @dataclasses.dataclass(frozen=True)

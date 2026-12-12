@@ -41,7 +41,9 @@ jobs:
       # consumer and a floating producer are one dependency). The floating TEST legs deliberately stay
       # unpinned -- there, floating is COVERAGE, and it is what caught the pandas-3 copy-on-write
       # defect in this same release. The floor leg and the uv.lock leg are declared sets (ADR-057).
-      - run: pip install -e ".[test]" "numpy==2.5.2"
+      # scikit-learn is a typing input too: pyright reads its types from its source. 1.10.0 is pinned, the release whose
+      # types (roc_auc_score's inferred return, LogisticRegression's C) the code is written against.
+      - run: pip install -e ".[test]" "numpy==2.5.2" "scikit-learn==1.10.0"
       # config-driven include: silly_kicks + tests + scripts (pyproject [tool.pyright])
       - run: pyright
 
@@ -431,3 +433,39 @@ jobs:
               f"non-slow U slow == not-e2e (conservation held)"
           )
           PY
+
+  # TEMPORARY (L1b CI run 2 only; removed before the commit): the CI-measured `.test_durations` capture of
+  # docs/context/ci.md (ADR-074). The full `not e2e` suite, unsharded, on ubuntu and on windows, under the warm
+  # numba cache; each leg uploads its own file, and the two are blended leg-aware off CI.
+  durations-capture:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      SILLY_KICKS_ASSERT_INVARIANTS: "1"
+      NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba_cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.numba_cache
+          key: numba-${{ matrix.os }}-3.12-${{ hashFiles('silly_kicks/tracking/**/*_numba*.py', 'silly_kicks/xtgk/_turnover.py', 'silly_kicks/coordination/**/*_numba*.py') }}
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - run: uv pip install -e ".[kloppy,xgboost,test]" "statsbombpy==1.22.0"
+      - run: pytest tests/ -m "not e2e" -p no:randomly --benchmark-skip --tb=line -q --store-durations --durations-path=.test_durations
+        continue-on-error: true
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-durations-${{ matrix.os }}
+          path: .test_durations
+          include-hidden-files: true

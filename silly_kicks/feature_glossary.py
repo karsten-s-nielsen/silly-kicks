@@ -335,7 +335,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="team_1",
         definition=(
             "1 if the team that performed previous action a1 is the same as the current action's team (possession "
-            "kept), else 0."
+            "kept), else 0 (float64). Missing (NaN) where one of the two team ids is missing."
         ),
         unit="dimensionless",
         emitting_module=_M_CONTEXT,
@@ -344,7 +344,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="team_2",
         definition=(
             "1 if the team that performed previous action a2 is the same as the current action's team (possession "
-            "kept), else 0."
+            "kept), else 0 (float64). Missing (NaN) where one of the two team ids is missing."
         ),
         unit="dimensionless",
         emitting_module=_M_CONTEXT,

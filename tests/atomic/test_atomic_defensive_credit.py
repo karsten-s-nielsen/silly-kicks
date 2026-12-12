@@ -190,6 +190,21 @@ def test_aggregate_columns_and_no_synth_leak(fitted_xt):
     pd.testing.assert_frame_equal(a, before)
 
 
+def test_an_unlinked_atom_at_a_rule_that_reads_its_defenders_has_a_missing_credit(fitted_xt):
+    """The atomic aggregate shares the standard rule (line B, ADR-141): the failed pass passes the event gates of
+    `pressure_pass_fail`, and with no linked frame that rule cannot decide it, so its four values are missing. Fails
+    when the pass gets the sum of its `recovery_double_credit` rows alone or 0.0 and 0. Linked, the same pass
+    is credited (`test_aggregate_columns_and_no_synth_leak`)."""
+    a, f = _pressured_failed_pass_atomic()
+    late = a.assign(time_seconds=a["time_seconds"] + 400.0)
+    with pytest.warns(UserWarning, match="link_rate 0.00"):
+        out = atf.add_defensive_credit(late, f, xg_column="xg", xt=fitted_xt)
+    row = (out["action_id"] == 0).to_numpy()
+    cols = ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]
+    assert out.loc[row, cols].isna().to_numpy().all()
+    assert out.loc[row, "n_defensive_credits"].isna().all()
+
+
 def test_visible_area_companion_additive(fitted_xt):
     a, f = _pressured_failed_pass_atomic()
     polygons = _full_pitch_visible(a)

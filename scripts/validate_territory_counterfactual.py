@@ -41,6 +41,7 @@ import argparse
 import json
 import unicodedata
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -208,7 +209,7 @@ def completion_metrics(y: np.ndarray, oof: np.ndarray) -> dict:
     ok = oof[keep].astype(float)
     if not len(ok):
         return {"auc": float("nan"), "ece": float("nan"), "brier": float("nan"), "base_rate": float("nan"), "n": 0}
-    auc = float(roc_auc_score(yk, ok)) if len(np.unique(yk)) > 1 else float("nan")
+    auc = float(cast(float, roc_auc_score(yk, ok))) if len(np.unique(yk)) > 1 else float("nan")
     return {
         "auc": auc,
         "ece": float(ece(yk, ok)),

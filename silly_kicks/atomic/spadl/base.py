@@ -3,6 +3,7 @@
 import pandas as pd
 
 import silly_kicks.spadl.config as _spadl
+from silly_kicks._missing import float_values, numeric_key
 from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _same_as_next
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.spadl.base import _add_dribbles
@@ -75,7 +76,7 @@ def convert_to_atomic(
     # holds a missing period; then it is nullable ``Int64``.
     missing_period = bool(atomic_actions["period_id"].isna().any())
     if missing_period:
-        atomic_actions["period_id"] = atomic_actions["period_id"].astype("float64")
+        atomic_actions["period_id"] = float_values(atomic_actions["period_id"])
     for col in ("game_id", "team_id", "player_id"):
         if col in atomic_actions.columns:
             atomic_actions[col] = _nullable_int_ids(atomic_actions[col])
@@ -167,7 +168,7 @@ def _compute_pass_extras(actions: pd.DataFrame) -> pd.DataFrame:
     extra["original_event_id"] = prev.original_event_id
     extra["period_id"] = prev.period_id
     extra["action_id"] = prev.action_id + 0.1
-    extra["time_seconds"] = (prev.time_seconds + nex.time_seconds) / 2
+    extra["time_seconds"] = (numeric_key(prev.time_seconds) + numeric_key(nex.time_seconds)) / 2
     extra["start_x"] = prev.end_x
     extra["start_y"] = prev.end_y
     extra["end_x"] = prev.end_x

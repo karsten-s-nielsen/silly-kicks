@@ -283,6 +283,14 @@ def gk_substitution_probe(
     }
 
 
+def _average_precision_float64(estimator, X, y) -> float:
+    """scikit-learn's ``"average_precision"`` scorer from float64 scores: scikit-learn 1.10 computes it in the scores'
+    float32 (XGBoost's), earlier releases in float64, so the value moved with the release."""
+    from sklearn.metrics import average_precision_score
+
+    return float(average_precision_score(y, estimator.predict_proba(X)[:, 1].astype(np.float64)))
+
+
 def permutation_importance_report(
     X: pd.DataFrame, y, groups, params: dict, *, n_repeats: int = 10, seed: int = 42
 ) -> dict:
@@ -312,9 +320,14 @@ def permutation_importance_report(
         clf = xgb.XGBClassifier(**p_)
         clf.fit(X.iloc[tr].to_numpy(float), y[tr])
         r = permutation_importance(
-            clf, X.iloc[te].to_numpy(float), y[te], scoring="average_precision", n_repeats=n_repeats, random_state=seed
+            clf,
+            X.iloc[te].to_numpy(float),
+            y[te],
+            scoring=_average_precision_float64,
+            n_repeats=n_repeats,
+            random_state=seed,
         )
-        # A single scoring string returns one Bunch; sklearn returns a dict[str, Bunch] only for
+        # A single scorer returns one Bunch; sklearn returns a dict[str, Bunch] only for
         # multi-metric scoring. Narrow without an `assert` (S101) -- handle both for safety.
         bunch = r if isinstance(r, Bunch) else next(iter(r.values()))
         per_fold.append(bunch.importances_mean)

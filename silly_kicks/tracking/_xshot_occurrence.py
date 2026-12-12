@@ -22,8 +22,9 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_columns, frame_time, id_set
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import align_join_keys, ids_match
+from silly_kicks.id_compat import align_join_keys, canonical_id, ids_match
 from silly_kicks.spadl import config as _spc
 from silly_kicks.tracking import _geometry as _geo
 from silly_kicks.tracking._artifact_integrity import skill_gates
@@ -875,6 +876,7 @@ def prepare_xshot_training_data(
 
     carrier = infer_ball_carrier(work, **cp)
     poss = derive_team_in_possession(work, carrier)
+    poss = float_columns(poss, "time_seconds")  # one read of the column (ADR-141); a frame's time is its slice
     goal_map = resolve_defended_goals(work)
 
     feat_rows: list[pd.DataFrame] = []
@@ -902,7 +904,7 @@ def prepare_xshot_training_data(
             {
                 "game_id": gid,
                 "period_id": pid,
-                "time_seconds": float(grp["time_seconds"].iloc[0]),
+                "time_seconds": frame_time(grp["time_seconds"].to_numpy(dtype=np.float64)),
                 "team_in_possession": tip,
             }
         )
@@ -1012,8 +1014,10 @@ def compute_xshot_occurrence(
     keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
     n_groups = 0
     n_skipped_goal = 0  # N1: count frames dropped for a missing goal map entry
+    # The links and the frames compare by canonical value: any spelling of a frame id meets its frame (ADR-019).
+    linked = None if link_frame_ids is None else id_set(link_frame_ids)
     for (gid, pid, frame_id), grp in poss.groupby(["game_id", "period_id", "frame_id"], dropna=False):
-        if link_frame_ids is not None and int(str(frame_id)) not in link_frame_ids:
+        if linked is not None and canonical_id(frame_id) not in linked:
             continue
         n_groups += 1
         tip = grp["team_in_possession"].iloc[0]

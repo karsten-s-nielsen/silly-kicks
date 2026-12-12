@@ -100,3 +100,26 @@ def test_pure_does_not_mutate():
     compute_corner_chance_quality(corners, actions, xg_column="xg")
     pd.testing.assert_frame_equal(corners, cb)
     pd.testing.assert_frame_equal(actions, ab)
+
+
+def test_a_shot_of_another_game_counts_for_no_corner():
+    # a corner counts the shots of its own game: in a two-game table each corner keeps the counts of its game alone;
+    # the ids compare by canonical value (ADR-019): game 7 as a number in one table and as text in the other is one game
+    one = compute_corner_chance_quality(_corners(), _actions(), xg_column="xg")
+    both = pd.concat([_actions(), _actions().assign(game_id="g2")], ignore_index=True)
+    pd.testing.assert_frame_equal(compute_corner_chance_quality(_corners(), both, xg_column="xg"), one)
+    mixed = compute_corner_chance_quality(_corners().assign(game_id=7), _actions().assign(game_id="7"), xg_column="xg")
+    pd.testing.assert_frame_equal(mixed.drop(columns="game_id"), one.drop(columns="game_id"))
+
+
+def test_a_missing_game_id_matches_no_game():
+    """Guards the game ids read once: a missing game id matches no game (ADR-003), for a corner and for an
+    action."""
+    corners = _corners().astype({"game_id": object})
+    corners.loc[0, "game_id"] = None
+    out = compute_corner_chance_quality(corners, _actions(), xg_column="xg")
+    assert (out.loc[0, "n_shots"], out.loc[0, "n_goals"]) == (0, 0)  # corner 0 has no game: no shot is of its game
+    actions = _actions().astype({"game_id": object})
+    actions.loc[0, "game_id"] = None  # the goal at 101 s has no game
+    out = compute_corner_chance_quality(_corners(), actions, xg_column="xg")
+    assert (out.loc[0, "n_shots"], out.loc[0, "n_goals"]) == (1, 0)  # the shot at 103 s alone

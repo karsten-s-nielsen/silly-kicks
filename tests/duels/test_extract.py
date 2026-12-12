@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
+import pytest
 
+from silly_kicks.duels import compute_duel_ratings
 from silly_kicks.duels._extract import extract_duels
 
 _TACKLE, _TAKE_ON = 9, 7
@@ -83,6 +86,30 @@ def test_derived_tackle_wins():
     assert g.winner_player == 100 and g.loser_player == 200 and g.source == "derived"
 
 
+@pytest.mark.parametrize("column", ["period_id", "time_seconds"])
+@pytest.mark.parametrize("spelling", [np.nan, None, pd.NA], ids=["nan", "none", "pd_na"])
+def test_an_action_with_no_period_or_no_time_forms_no_duel(column, spelling):
+    """Line C1 (ADR-141): an action with no period or no time has no place in the time order, so it is no neighbour
+    of another row. The duels are those of the input without it, with one warning."""
+    complete = _actions(
+        [
+            {"type_id": _TACKLE, "player_id": 100, "team_id": 10, "result_id": _SUCCESS, "time_seconds": 5.0},
+            {"type_id": _TAKE_ON, "player_id": 200, "team_id": 20, "result_id": _FAIL, "time_seconds": 5.1},
+            {"type_id": _TACKLE, "player_id": 300, "team_id": 10, "result_id": _SUCCESS, "time_seconds": 59.0},
+            {"type_id": _TAKE_ON, "player_id": 400, "team_id": 20, "result_id": _FAIL, "time_seconds": 60.0},
+        ]
+    )
+    r = 2  # the tackle at 59 s; the take-on at 60 s is the last row of the period
+    without = complete.drop(index=r).reset_index(drop=True)
+    want = extract_duels(without)[0]
+    assert extract_duels(complete)[0] != want  # non-vacuity: R's duel is a duel of the complete input
+    acts = complete.astype({column: object})
+    acts.loc[r, column] = spelling
+    with pytest.warns(UserWarning, match="extract_duels: 1 row"):
+        got = extract_duels(acts)[0]
+    assert got == want
+
+
 def test_derived_takeon_wins():
     a = _actions(
         [
@@ -127,3 +154,18 @@ def test_derived_outside_window_is_not_a_duel():
     )
     games, report = extract_duels(a)
     assert len(games) == 0 and report.n_candidate == 0
+
+
+def test_the_count_warning_of_the_duel_ratings_names_the_callers_line():
+    """4.3: compute_duel_ratings reaches the count of extract_duels through another public function; the warning
+    names the caller's own line."""
+    acts = _actions(
+        [
+            {"type_id": _TACKLE, "player_id": 100, "team_id": 10, "result_id": _SUCCESS, "time_seconds": 5.0},
+            {"type_id": _TAKE_ON, "player_id": 200, "team_id": 20, "result_id": _FAIL, "time_seconds": 5.1},
+            {"type_id": _TACKLE, "player_id": 300, "team_id": 10, "result_id": _SUCCESS, "time_seconds": np.nan},
+        ]
+    )
+    with pytest.warns(UserWarning, match="extract_duels: 1 row") as record:
+        compute_duel_ratings(acts)
+    assert {w.filename for w in record if "extract_duels: " in str(w.message)} == {__file__}

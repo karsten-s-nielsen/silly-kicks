@@ -246,6 +246,7 @@ def compute_duel_ratings(
         n_duels_excluded=extract_report.n_excluded,
         n_player_match_rows=n_player_match_rows,
         final_ratings=ratings,
+        n_actions_left_out=extract_report.n_actions_left_out,
     )
     return samples, report
 

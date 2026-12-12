@@ -22,6 +22,7 @@ byte-identical to the whole-unit scoring.
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
 from silly_kicks.gkdv import build_ghost_frames, select_gkdv_scored_frames
 from silly_kicks.tracking import infer_ball_carrier, resolve_defended_goals
@@ -133,3 +134,31 @@ def test_windowed_union_is_byte_identical_to_whole_unit():
     # Non-vacuity: the union actually scored the whole-unit survivors (frames 0 and 5).
     assert sorted(union["frame_id"].unique().tolist()) == [0, 5]
     pd.testing.assert_frame_equal(union, whole, check_like=False)
+
+
+_MIXES = [
+    ("int64", "object"),
+    ("object", "int64"),
+    ("float64", "object"),
+    ("object", "float64"),
+    ("Int64", "object"),
+    ("object", "Int64"),
+    ("int64", "float64"),
+    ("object", "object"),
+]
+
+
+@pytest.mark.parametrize(("frames_dtype", "carrier_dtype"), _MIXES)
+def test_a_complete_input_with_mixed_period_dtypes_selects_the_same_frames(frames_dtype, carrier_dtype):
+    """A complete input whose frames and carrier spell the period in two dtypes selects the frames of one dtype
+    (ADR-019). On 4.154.0 an ``object`` carrier with numeric frames raised a merge error, and ``object``
+    frames gave no row."""
+    frames = multi_frame_in_domain(n_frames=6)
+    carrier = infer_ball_carrier(frames)
+    want = select_gkdv_scored_frames(frames, carrier=carrier)
+    assert want["frame_id"].tolist() == [0, 5]  # non-vacuous: the stride keeps two frames
+    got = select_gkdv_scored_frames(
+        frames.assign(period_id=frames["period_id"].astype(frames_dtype)),
+        carrier=carrier.assign(period_id=carrier["period_id"].astype(carrier_dtype)),
+    )
+    assert got["frame_id"].tolist() == want["frame_id"].tolist()

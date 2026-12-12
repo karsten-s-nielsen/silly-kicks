@@ -160,11 +160,10 @@ def compute_corner_run_encoding(
     cols = [*CORNER_KEYS, *run_cols]
     if corners.empty:
         return pd.DataFrame({c: pd.Series(dtype="float64" if c in run_cols else "object") for c in cols})
-    needs = ~corners["corner_kind"].astype(str).isin(("short", "unclear")).to_numpy()  # a corner that needs frames
-    snapshots = FrameSnapshots(frames) if needs.any() else None  # one index per call (ADR-068), only when needed
     periods = float_values(corners["period_id"])  # each time and period read once (ADR-141)
-    if not np.isfinite(periods).all():
-        raise ValueError("compute_corner_run_encoding: a corner row has no period_id")
+    # a corner that needs frames; a corner with no period is in no frame, so its row is NaN
+    needs = ~corners["corner_kind"].astype(str).isin(("short", "unclear")).to_numpy() & np.isfinite(periods)
+    snapshots = FrameSnapshots(frames) if needs.any() else None  # one index per call (ADR-068), only when needed
     # SB360 (freeze-frame only): the initial snapshot is the KICK freeze frame (t_kick), not the -2s
     # continuous snapshot -- consistent with the fit driver (spec §7; divergence measured in §12.7).
     has_t_init = "t_init" in corners.columns  # an absent column is no missing value: 4.153.0's KeyError below

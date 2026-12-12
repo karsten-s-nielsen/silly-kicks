@@ -122,3 +122,33 @@ def test_atomic_aggregator_includes_provenance() -> None:
     assert "actor_arc_length_pre_window" in out.columns
     assert "actor_displacement_pre_window" in out.columns
     assert "frame_id" in out.columns
+
+
+def _pre_window_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
+    actions = pd.DataFrame(
+        {"action_id": [1], "period_id": [1], "time_seconds": [100.0], "player_id": [10], "x": [50.0], "y": [34.0]}
+    ).assign(dx=0.0, dy=0.0)
+    frames = pd.DataFrame(
+        [
+            {"frame_id": i, "period_id": 1, "time_seconds": 100.0 + dt, "player_id": 10, "is_ball": False}
+            | {"x": 50.0 + 5.0 * (dt + 0.5), "y": 34.0, "source_provider": "test"}
+            for i, dt in enumerate(np.linspace(-0.5, 0.0, 13))
+        ]
+    )
+    return actions, frames
+
+
+@pytest.mark.parametrize("where", ["actions", "frames"])
+def test_atomic_pre_window_reads_a_text_period_as_its_number(where: str) -> None:
+    """Numeric text is a spelling of the period (ADR-141): the window finds the same frames."""
+    actions, frames = _pre_window_inputs()
+    want = add_actor_pre_window(actions, frames)
+    assert want["actor_arc_length_pre_window"].iloc[0] == pytest.approx(2.5, rel=1e-6)  # non-vacuity
+    actions, frames = (
+        (actions.assign(period_id="1"), frames) if where == "actions" else (actions, frames.assign(period_id="1"))
+    )
+    got = add_actor_pre_window(actions, frames)
+    pd.testing.assert_frame_equal(got.drop(columns="period_id"), want.drop(columns="period_id"))
+    pd.testing.assert_series_equal(
+        actor_displacement_pre_window(actions, frames), want["actor_displacement_pre_window"]
+    )

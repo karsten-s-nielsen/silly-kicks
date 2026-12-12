@@ -8,6 +8,7 @@ xfns_default : list(callable)
 """
 
 import math
+import warnings
 from collections.abc import Callable
 from typing import Any, Literal
 
@@ -25,6 +26,16 @@ from .learners import _LEARNER_REGISTRY
 
 # Type alias for the frames_convention kwarg on compute_features (ADR-006).
 _FramesConvention = Literal["absolute_frame", "ltr"]
+
+
+def _labelled(x: pd.DataFrame, y: pd.Series) -> tuple[pd.DataFrame, pd.Series]:
+    """The rows of ``x`` and ``y`` that have a label, with ``y`` in the dtype that a learner reads (``boolean`` becomes
+    ``bool``). When each row has a label, ``x`` is the caller's table: no copy (ADR-141)."""
+    has = y.notna().to_numpy()
+    if not has.all():
+        x, y = x[has], y[has]
+    return x, (y.astype(bool) if isinstance(y.dtype, pd.BooleanDtype) else y)
+
 
 xfns_default = [
     fs.actiontype_onehot,
@@ -277,6 +288,12 @@ class VAEP:
         ValueError
             If one of the features is missing in the provided dataframe.
 
+        Warns
+        -----
+        UserWarning
+            If a label is missing for a row (a row with no time or no period, ADR-141). The row is no training
+            example: the fit leaves it out of that label's model and counts it in ``n_rows_without_label_``.
+
         Returns
         -------
         self
@@ -311,9 +328,19 @@ class VAEP:
         fit_fn = _LEARNER_REGISTRY.get(learner)
         if fit_fn is None:
             raise ValueError(f"Unsupported learner: {learner!r}. Available: {list(_LEARNER_REGISTRY)}")
+        self.n_rows_without_label_: dict[str, int] = {}  # by label column (ADR-141)
         for col in list(y.columns):
-            eval_set = [(X_val, y_val[col])] if val_size > 0 else None
-            self.__models[col] = fit_fn(X_train, y_train[col], eval_set, tree_params, fit_params)
+            # ADR-141: a row with a missing label is no training example; leave it out of both parts and count it
+            self.n_rows_without_label_[col] = n = int(y[col].isna().sum())
+            if n:
+                warnings.warn(
+                    f"VAEP.fit: label {col!r} is missing for {n} row(s); they are left out of its model. One known "
+                    "cause: the label of a row with no time or no period (ADR-141).",
+                    stacklevel=2,
+                )
+            x_train, y_label = _labelled(X_train, y_train[col])
+            eval_set = [_labelled(X_val, y_val[col])] if val_size > 0 else None
+            self.__models[col] = fit_fn(x_train, y_label, eval_set, tree_params, fit_params)
         return self
 
     def _estimate_probabilities(self, X: pd.DataFrame) -> pd.DataFrame:

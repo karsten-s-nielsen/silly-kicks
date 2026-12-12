@@ -18,8 +18,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import ids_match
+from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.tracking._ball_contact import first_contact_in_window
 
 from ._columns import CORNER_WINDOW_COLUMNS
@@ -28,11 +29,15 @@ from ._config import CornerWindowParams
 _DEFAULT_WINDOW_PARAMS = CornerWindowParams()
 
 
-def _team_of(frames: pd.DataFrame, frame_id, player_id) -> object:
-    """Team of ``player_id`` at ``frame_id`` in ``frames`` (``<NA>`` if unresolved)."""
+def _team_of(frames: pd.DataFrame, frame_id, player_id, game_id=None) -> object:
+    """Team of ``player_id`` at ``frame_id`` in ``frames`` (``<NA>`` if unresolved), in the game ``game_id`` when it
+    is given and the frames hold ``game_id``: two games can share a frame id and a player id."""
     if player_id is None or pd.isna(player_id) or frame_id is None or pd.isna(frame_id):
         return pd.NA
-    sub = frames.loc[frames["frame_id"] == frame_id, ["player_id", "team_id"]].reset_index(drop=True)
+    rows = frames["frame_id"] == frame_id
+    if game_id is not None and "game_id" in frames.columns:
+        rows = rows & ids_match(frames["game_id"], game_id)
+    sub = frames.loc[rows, ["player_id", "team_id"]].reset_index(drop=True)
     if sub.empty:
         return pd.NA
     # NA-safe id compare (ADR-019): the ball row carries a <NA> player_id, so a raw ``==`` yields an
@@ -73,17 +78,25 @@ def add_corner_windows(
 
     gi_lookup: dict[tuple, float] = {}
     if gi is not None and len(gi) > 0 and "start_time" not in gi.columns:
-        for _, g in gi.iterrows():
-            gi_lookup[(g["game_id"], int(g["period_id"]), float(g["time_seconds"]))] = float(g["time_seconds"])
+        # the tokens' period and time read once: numeric text is its number (ADR-141)
+        gi_period, gi_time = float_values(gi["period_id"]), float_values(gi["time_seconds"])
+        for pos, (_, g) in enumerate(gi.iterrows()):
+            if np.isnan(gi_period[pos]) or np.isnan(gi_time[pos]):
+                continue  # a token with no period or time matches no corner (ADR-141)
+            # the game compares by canonical value: a game spelled one way here and another in the corners is one game
+            key = (canonical_id(g["game_id"]), gi_period[pos], gi_time[pos])  # ADR-019
+            gi_lookup[key] = float(gi_time[pos])
 
     src_col = out["corner_source"].astype(object)
+    periods = float_values(out["period_id"])  # a corner with no period stays: no contact and no winner (ADR-141)
+    games = canonical_id_series(out["game_id"]).to_numpy()
     for i in range(n):
         t_kick = float(out["t_kick"].iloc[i])
-        period = int(out["period_id"].iloc[i])
+        period = periods[i]
         t_init[i] = t_kick - params.init_lead_s
         t_outcome[i] = t_kick + params.outcome_window_s
         if gi_lookup:
-            key = (out["game_id"].iloc[i], period, t_kick)
+            key = (games[i], period, t_kick)
             if key in gi_lookup:
                 first_possession_time[i] = gi_lookup[key]
 
@@ -93,14 +106,15 @@ def add_corner_windows(
             t_target[i] = t_kick + params.target_cap_s
             continue
 
-        contact = first_contact_in_window(contacts, period, t_kick, t_kick + params.outcome_window_s)
+        game = out["game_id"].iloc[i] if "game_id" in out.columns else None  # the corner's own game's contacts
+        contact = first_contact_in_window(contacts, period, t_kick, t_kick + params.outcome_window_s, game_id=game)
         if contact is not None:
             t_fc = float(contact["time_seconds"])
             first_contact_time[i] = t_fc
             t_target[i] = min(t_fc + params.target_contact_lead_s, t_kick + params.target_cap_s)
             source[i] = "first_contact"
             winner_player[i] = contact["player_id"]
-            winner_team[i] = _team_of(frames, contact["frame_id"], contact["player_id"])
+            winner_team[i] = _team_of(frames, contact["frame_id"], contact["player_id"], game)
         else:
             t_target[i] = t_kick + params.target_cap_s
             source[i] = "kick_plus_2s"

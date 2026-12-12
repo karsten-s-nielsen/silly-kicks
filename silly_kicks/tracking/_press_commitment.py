@@ -22,7 +22,8 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import ids_match
+from silly_kicks._missing import float_columns, frame_key
+from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 
 from ._link_identity import LinkedFrameRows, pointers_by_action_row, require_links_bound
 from ._opponent_resolution import opponents_action_ltr
@@ -116,8 +117,10 @@ def compute_press_commitment(
     # frame_id per action ROW, and the frame of the action's own game and period (spec 2026-11-08
     # tracking-batch section 4.9 W9.4): never an action_id join, never a frame_id-only lookup
     fid_by_pos = pointers_by_action_row(actions, pointers)["frame_id"].to_numpy()
+    frames = float_columns(frames, "time_seconds")  # one read of the column (ADR-141): each presser's is a slice
     frame_rows = LinkedFrameRows(act, frames)
     frames_by_player = dict(iter(frames.groupby("player_id", sort=False)))
+    keys_by_player: dict = {}  # a presser's game and period as canonical ids, read once (ADR-019)
 
     w = params.commitment_window_seconds
     for i in range(n):
@@ -160,16 +163,19 @@ def compute_press_commitment(
         if g is None:
             src[i] = PRESS_COMMITMENT_WINDOW_TOO_SHORT
             continue
-        game_id = fr["game_id"].iloc[0]
-        period_id = fr["period_id"].iloc[0]
+        game_id, period_id = frame_key(fr, "compute_press_commitment")  # any row that holds it (ADR-141)
+        keys = keys_by_player.get(def_id)
+        if keys is None:
+            keys = keys_by_player[def_id] = tuple(
+                canonical_id_series(g[c]).to_numpy(dtype=object, na_value=np.nan) for c in ("game_id", "period_id")
+            )
+        gk, pk = canonical_id(game_id), canonical_id(period_id)
         t0 = float(a["time_seconds"])
-        wmask = (
-            (g["game_id"] == game_id)
-            & (g["period_id"] == period_id)
-            & (g["time_seconds"] >= t0 - w)
-            & (g["time_seconds"] <= t0)
+        times = g["time_seconds"].to_numpy(dtype=np.float64)  # read once above: NaN is in no window (ADR-141)
+        same = (  # one key in two spellings is one key (ADR-019); a missing key matches no row (ADR-003)
+            np.zeros(len(g), dtype=bool) if gk is pd.NA or pk is pd.NA else (keys[0] == gk) & (keys[1] == pk)
         )
-        win = g[wmask.to_numpy()]
+        win = g[same & (times >= t0 - w) & (times <= t0)]
         wt = win["time_seconds"].to_numpy(dtype="float64")
         vcx = win["vx"].to_numpy(dtype="float64")
         vcy = win["vy"].to_numpy(dtype="float64")

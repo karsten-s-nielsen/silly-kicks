@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import ids_match
 from silly_kicks.reflection import reflect_columns
 from silly_kicks.spadl import config as _spadlconfig
@@ -265,7 +266,7 @@ def orient_frames_to_ltr_by_geometry(
         return out
 
     x_arr = out["x"].to_numpy(dtype="float64")
-    period_arr = out["period_id"].to_numpy()
+    period_arr = float_values(out["period_id"])
     home_arr = is_home.to_numpy(dtype=bool)
     player_arr = is_player.to_numpy(dtype=bool)
     gk_arr = is_gk.to_numpy(dtype=bool)
@@ -307,7 +308,7 @@ def orient_frames_to_ltr_by_geometry(
                 out.loc[fmask, "vy"] = (-out["vy"].to_numpy(dtype="float64")[fmask]).astype(str(out["vy"].dtype))
 
     if "team_attacking_direction" in out.columns and out["team_attacking_direction"].isna().all():
-        known = is_player & out["period_id"].isin(_LTR_KNOWN_PERIODS)
+        known = is_player & np.isin(float_values(out["period_id"]), _LTR_KNOWN_PERIODS)
         out.loc[known & is_home, "team_attacking_direction"] = "ltr"
         out.loc[known & ~is_home, "team_attacking_direction"] = "rtl"
     return out
@@ -373,7 +374,7 @@ def finalize_orientation(
 
     flips = home_attacks_right_per_period(home_team_start_left, home_team_start_left_extratime)
     home_rtl_periods = {p for p, attacks_right in flips.items() if not attacks_right}
-    flip_mask = out["period_id"].isin(home_rtl_periods).to_numpy()
+    flip_mask = np.isin(float_values(out["period_id"]), list(home_rtl_periods))  # numeric text reads as its number
     out = _flip_frames_by_flag(out, flip_mask)
 
     out["team_attacking_direction"] = None
@@ -382,7 +383,7 @@ def finalize_orientation(
     # int and team_id object-string -> every player mislabeled -> play_left_to_right double-flip
     # -> mis-oriented frames (2026-06-09 fix). Do NOT "simplify" back to ==.
     is_home = ids_match(out["team_id"], home_team_id).fillna(False).to_numpy(dtype=bool)
-    is_known = out["period_id"].isin(_LTR_KNOWN_PERIODS).to_numpy(dtype=bool)
+    is_known = np.isin(float_values(out["period_id"]), _LTR_KNOWN_PERIODS)
     out.loc[is_player & is_home & is_known, "team_attacking_direction"] = "ltr"
     out.loc[is_player & ~is_home & is_known, "team_attacking_direction"] = "rtl"
 

@@ -264,3 +264,22 @@ class TestEmptyInputs:
 
     def test_no_frames_returns_empty(self):
         assert len(detect_off_ball_runs(_actions(), _frames().iloc[:0])) == 0
+
+
+class TestNumericTextTimes:
+    def test_a_time_spelled_as_numeric_text_gives_the_float_result(self):
+        """ADR-141: a time spelled as numeric text is its number. Shifted by -20 s, action 10 is at 10.0 s and its
+        window starts at 8.5 s, so the text "10.0" sorts before "8.5" by its characters. The runs equal the float64
+        result, row for row."""
+        frames, actions = _frames(), _actions()
+        frames["time_seconds"] = frames["time_seconds"] - 20.0
+        actions["time_seconds"] = actions["time_seconds"] - 20.0
+        expected = detect_off_ball_runs(actions, frames)
+        assert len(expected) > 0  # the case has runs to compare
+        assert sorted(["8.5", "10.0"]) == ["10.0", "8.5"]  # the text order is not the number order
+
+        def as_text(table: pd.DataFrame) -> pd.DataFrame:
+            return table.assign(time_seconds=table["time_seconds"].map(repr).astype(object))
+
+        got = detect_off_ball_runs(as_text(actions), as_text(frames))
+        pd.testing.assert_frame_equal(got, expected)

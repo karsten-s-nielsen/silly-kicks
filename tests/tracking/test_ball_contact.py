@@ -210,6 +210,7 @@ def _synthetic_match_frames(*, gap_period2: bool = True) -> pd.DataFrame:
 def test_detect_contacts_recovers_planted_touches():
     out = bc.detect_ball_contacts(_synthetic_match_frames())
     assert set(out.columns) == {
+        "game_id",
         "period_id",
         "frame_id",
         "time_seconds",
@@ -226,6 +227,19 @@ def test_detect_contacts_recovers_planted_touches():
     assert resolved["player_id"].notna().all()
     assert out["contact_source"].nunique() >= 2  # non-vacuity: >1 source
     assert resolved["player_id"].nunique() >= 2  # non-vacuity: >1 player
+
+
+def test_two_games_give_each_game_its_own_ball_track():
+    """Fails when the ball rows of two games pool into one track for each period: a table of two games must give
+    each game's own result, marked with its game (here two copies of one game, which share their frame ids)."""
+    one = _synthetic_match_frames()
+    each = bc.detect_ball_contacts(one)
+    out = bc.detect_ball_contacts(pd.concat([one, one.assign(game_id=2)], ignore_index=True))
+    assert len(each) > 0  # non-vacuity: the one-game result holds contacts
+    assert len(out) == 2 * len(each)
+    for game in (1, 2):
+        got = out[out["game_id"] == game].reset_index(drop=True)
+        pd.testing.assert_frame_equal(got.drop(columns="game_id"), each.drop(columns="game_id"))
 
 
 def test_detect_contacts_is_aerial_boolean_and_marks_high_ball():
@@ -317,6 +331,25 @@ def test_first_contact_in_window_picks_earliest():
         }
     )
     s = bc.first_contact_in_window(contacts, 1, 0.5, 1.5)
+    assert s is not None and s["player_id"] == 7
+
+
+def test_first_contact_in_window_reads_one_game():
+    """Fails when the earliest contact of another game answers for this game, or when a table of two games with no
+    game named gives an answer: game 2's contact comes first, and game 1's is the answer for game 1."""
+    contacts = pd.DataFrame(
+        {
+            "game_id": [1, 2],
+            "period_id": [1, 1],
+            "frame_id": [10, 5],
+            "time_seconds": [1.0, 0.6],
+            "player_id": pd.array([7, 9], dtype="Int64"),
+            "contact_source": pd.Categorical(["both", "both"], categories=bc.CONTACT_SOURCE_VALUES),
+        }
+    )
+    with pytest.raises(ValueError, match="more than one game"):  # 4.154.0 answers with game 2's contact
+        bc.first_contact_in_window(contacts, 1, 0.5, 1.5)
+    s = bc.first_contact_in_window(contacts, 1, 0.5, 1.5, game_id=1)
     assert s is not None and s["player_id"] == 7
 
 

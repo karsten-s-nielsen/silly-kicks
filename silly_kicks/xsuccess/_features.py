@@ -14,6 +14,7 @@ from __future__ import annotations
 import numpy as np
 
 import silly_kicks.spadl.config as cfg
+from silly_kicks._missing import float_values
 
 _GOAL = (float(cfg.field_length), float(cfg.field_width) / 2.0)
 _TYPES = list(cfg.actiontypes)
@@ -43,8 +44,8 @@ def xsuccess_features(actions) -> np.ndarray:
     """
     sx = np.asarray(actions["start_x"], dtype=float)
     sy = np.asarray(actions["start_y"], dtype=float)
-    secs = np.asarray(actions["time_seconds"], dtype=float)
-    period = np.asarray(actions["period_id"], dtype=float)
+    secs = float_values(actions["time_seconds"])
+    period = float_values(actions["period_id"])
     tid = np.asarray(actions["type_id"])
     bid = np.asarray(actions["bodypart_id"])
 

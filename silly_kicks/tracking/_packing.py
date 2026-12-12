@@ -24,10 +24,11 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_values, frame_key
 from silly_kicks.id_compat import ids_match, same_id
 
 from ._defensive_line import select_back_line_players
-from ._gk_resolve import GoalEndUnresolvedError, GoalMap
+from ._gk_resolve import GoalMap, unresolved_goal_end
 
 _DEFAULT_ACTION_TYPES: tuple[str, ...] = (
     "pass",
@@ -87,28 +88,6 @@ class PackingParams:
             raise ValueError(f"unknown action_types: {sorted(unknown)!r}")
 
 
-def _frame_ids(frame: pd.DataFrame) -> tuple:
-    """``(game_id, period_id)`` for a single linked frame, for the goal-map lookup.
-
-    The map is keyed per (game, period, team), so a per-frame consumer has to say WHICH
-    game and period it is looking at. Taking the first row is safe here because the caller
-    contract is ONE linked frame; a multi-frame slice would be a caller error and the
-    lookup would silently answer for whichever period sorted first, so this asserts rather
-    than trusting it.
-    """
-    if not len(frame):
-        return (None, None)
-    gids = frame["game_id"].dropna().unique()
-    pids = frame["period_id"].dropna().unique()
-    if len(gids) > 1 or len(pids) > 1:
-        raise ValueError(
-            f"compute_packing_metrics expects ONE frame; got game_ids={list(gids)} "
-            f"period_ids={list(pids)}. A goal-map lookup on a mixed slice would answer for "
-            f"whichever sorted first."
-        )
-    return (gids[0] if len(gids) else None, pids[0] if len(pids) else None)
-
-
 def _direction_multiplier(dx: float, dy: float, params: PackingParams) -> float:
     theta = float(np.degrees(np.arctan2(abs(dy), dx)))
     if theta <= params.forward_max_deg:
@@ -124,6 +103,7 @@ def _packing_setup(
     attacking_team_id: int | str,
     goal_map: GoalMap,
     params: PackingParams,
+    fn: str,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """The loop-INVARIANT packing setup: the defender x-array ``dx_`` and back-line x-array ``bx``,
     both mirrored into attack-positive x, computed ONCE per (frame, attacking_team, goal_map).
@@ -154,14 +134,11 @@ def _packing_setup(
     # exactly when the ACTING team attacks x=0, which is what `attacked_goal` answers -- and it
     # is a REAL lookup of the opponent's entry, never `105.0 - get(...)`, which would be wrong
     # on a degenerate map.
-    _gid, _pid = _frame_ids(frame)
+    _gid, _pid = frame_key(frame, fn)
     _attacked = goal_map.attacked_goal(_gid, _pid, attacking_team_id, allow_guess=True)
     if _attacked is None:
         # Explicit: `== 0.0` alone would fail OPEN, silently choosing 'no mirror'.
-        raise GoalEndUnresolvedError(
-            f"packing: goal_map does not resolve the goal attacked by {attacking_team_id!r} "
-            f"in (game={_gid!r}, period={_pid!r})."
-        )
+        raise unresolved_goal_end(fn, f"the goal attacked by {attacking_team_id!r}", _gid, _pid)
     mirror = _attacked == 0.0
     if mirror:
         dx_ = 105.0 - dx_
@@ -179,10 +156,7 @@ def _packing_setup(
     # witnesses this site, which is why it is named in the entry's gate_c_must_move.
     _def_end = goal_map.get(_gid, _pid, def_team_vals[0], allow_guess=True)
     if _def_end is None:
-        raise GoalEndUnresolvedError(
-            f"packing: goal_map does not resolve the end defended by {def_team_vals[0]!r} "
-            f"in (game={_gid!r}, period={_pid!r})."
-        )
+        raise unresolved_goal_end(fn, f"the end defended by {def_team_vals[0]!r}", _gid, _pid)
     back = select_back_line_players(frame, def_team_vals[0], _def_end == 0.0, n=params.back_line_n)
     if len(back) == 0:
         return dx_, None
@@ -224,6 +198,29 @@ def compute_packing_metrics_batch(
         )
         out["packing_made"]  # length-2 array
     """
+    return _packing_batch(
+        frame,
+        attacking_team_id=attacking_team_id,
+        goal_map=goal_map,
+        passer_xy=passer_xy,
+        receivers=receivers,
+        params=params,
+        fn="compute_packing_metrics_batch",
+    )
+
+
+def _packing_batch(
+    frame: pd.DataFrame,
+    *,
+    attacking_team_id: int | str,
+    goal_map: GoalMap,
+    passer_xy: tuple[float, float],
+    receivers: npt.ArrayLike,
+    params: PackingParams | None,
+    fn: str,
+) -> dict[str, np.ndarray]:
+    """The batched kernel of :func:`compute_packing_metrics_batch` and :func:`compute_packing_metrics`. ``fn`` is the
+    public function that the caller called: a refusal names it (ADR-141)."""
     if params is None:
         params = PackingParams()
     receivers = np.asarray(receivers, dtype=float).reshape(-1, 2)
@@ -236,7 +233,7 @@ def compute_packing_metrics_batch(
         return _all_nan()
     if not all(np.isfinite(v) for v in passer_xy):
         return _all_nan()
-    dx_, bx = _packing_setup(frame, attacking_team_id=attacking_team_id, goal_map=goal_map, params=params)
+    dx_, bx = _packing_setup(frame, attacking_team_id=attacking_team_id, goal_map=goal_map, params=params, fn=fn)
     if dx_ is None:
         return _all_nan()
 
@@ -275,7 +272,7 @@ def compute_packing_metrics(
 
     Returns packing_made / packing_net / packing_goal_threat / line_x. NaN when the
     frame is empty, endpoints are non-finite, or no eligible defender exists. Thin scalar wrapper
-    over :func:`compute_packing_metrics_batch` (n=1); the receiver-finiteness guard is retained HERE
+    over the kernel of :func:`compute_packing_metrics_batch` (n=1); the receiver-finiteness guard is retained HERE
     so a non-finite receiver returns NaN WITHOUT triggering the batch's goal_map raise (the scalar
     checked receiver finiteness before the invariant work). Defender extraction + away-mirror
     duplicated from _structural_pass.py by design.
@@ -293,13 +290,14 @@ def compute_packing_metrics(
     """
     if not all(np.isfinite(v) for v in (*passer_xy, *receiver_xy)):
         return dict(_NAN_METRICS)
-    out = compute_packing_metrics_batch(
+    out = _packing_batch(
         frame,
         attacking_team_id=attacking_team_id,
         goal_map=goal_map,
         passer_xy=passer_xy,
         receivers=np.asarray([receiver_xy], dtype=float),
         params=params,
+        fn="compute_packing_metrics",
     )
     return {k: float(out[k][0]) for k in ("packing_made", "packing_net", "packing_goal_threat", "line_x")}
 
@@ -386,7 +384,7 @@ def secured_reception(
 
     team = np.asarray(a["team_id"].values)
     typ = a["type_id"].to_numpy()
-    time_s = np.asarray(a["time_seconds"].values, dtype=np.float64)
+    time_s = float_values(a["time_seconds"])
     start_x = np.asarray(a["start_x"].values, dtype=np.float64)
     lx_arr = lx.to_numpy(dtype="float64")
     rp_arr = rp.to_numpy(dtype="object")
