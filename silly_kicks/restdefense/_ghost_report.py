@@ -31,3 +31,6 @@ class RestDefenseGhostReport:
     n_frames_in: int
     n_frames_scored: int
     drop_reasons: dict = field(default_factory=dict)
+    n_frame_rows_left_out: int = 0
+    """The frame rows with no ``period_id``: each is in no frame, so ``n_frames_in`` does not count it, and the
+    counterfactual keeps it unchanged (ADR-141)."""

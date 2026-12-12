@@ -53,7 +53,8 @@ def _legacy_cv_logloss(pinned, X, y, groups, params, *, negative_subsample=None,
         p = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
         lls.append(log_loss(y[te], p, labels=[0, 1]))
         if len(np.unique(y[te])) == 2:
-            prs.append(average_precision_score(y[te], p))
+            # PR-AUC from float64 scores, as the library computes it (scikit-learn 1.10 computes it in float32)
+            prs.append(average_precision_score(y[te], p.astype(np.float64)))
         brs.append(brier_score_loss(y[te], p))
     if not lls:
         return float("inf"), float("nan"), float("nan")
@@ -85,7 +86,7 @@ def _legacy_cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42
         lls.append(log_loss(y[te], p, labels=[0, 1]))
         brs.append(brier_score_loss(y[te], p))
         if len(np.unique(y[te])) == 2:
-            prs.append(average_precision_score(y[te], p))
+            prs.append(average_precision_score(y[te], p.astype(np.float64)))
     base = float(y.mean())
     return {
         "pr_auc": float(np.mean(prs)) if prs else float("nan"),
@@ -216,7 +217,7 @@ def _legacy_xcross_cv_score(X, y, groups, params, *, seed=42, negative_subsample
         lls.append(log_loss(y[te], p, labels=[0, 1]))
         brs.append(brier_score_loss(y[te], p))
         if len(np.unique(y[te])) == 2:
-            prs.append(average_precision_score(y[te], p))
+            prs.append(average_precision_score(y[te], p.astype(np.float64)))
     return {
         "pr_auc": float(np.mean(prs)) if prs else float("nan"),
         "brier": float(np.mean(brs)) if brs else float("nan"),

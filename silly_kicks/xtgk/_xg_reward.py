@@ -12,13 +12,13 @@ import numpy.typing as npt
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks.xthreat._grid import M, N, _count, _get_flat_indexes, _safe_divide
+from silly_kicks.xthreat._grid import M, N, _count, _get_flat_indexes, _in_cell, _safe_divide
 
 
 def _weighted_cell_sum(x: pd.Series, y: pd.Series, w: pd.Series, l: int, ww: int) -> npt.NDArray[np.float64]:
     # Layout MUST match xthreat._grid._count exactly: reshape the flat-indexed vector to
     # (ww, l) with NO extra flip (the y-flip already lives in _get_flat_indexes).
-    mask = (~np.isnan(x)) & (~np.isnan(y)) & (~np.isnan(w))
+    mask = _in_cell(x, y) & (~np.isnan(w))
     x, y, w = x[mask], y[mask], w[mask]
     flat = _get_flat_indexes(x, y, l, ww).to_numpy()
     out = np.zeros(ww * l, dtype=np.float64)

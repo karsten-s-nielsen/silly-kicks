@@ -251,3 +251,47 @@ def test_a_scored_shot_of_the_shot_class_still_fires_the_on_target_rule(fitted_x
     out = compute_defensive_credits(actions, frames, xg_column="xg", xt=fitted_xt)
     assert out["rule"].tolist() == ["failed_pressure_shot_on_target"]
     assert out["signed_value"].iloc[0] == pytest.approx(-0.3)
+
+
+def test_an_action_with_no_linked_frame_gets_no_credit(fitted_xt):
+    """An action with no frame within the link tolerance gets no credit that needs a frame (line B, ADR-141): the
+    defenders of another frame of its game are not its defenders. On 4.154.0 the action read every frame of its
+    game and was credited with a missing frame_id."""
+    actions, _ = _shot_scene(fitted_xt)
+    far = frame_with_defender(action_time=300.0, frame_id=900, defender_x=96.0, defender_y=34.0)
+    with pytest.warns(UserWarning, match="link_rate 0.00"):  # the action links to no frame
+        out = compute_defensive_credits(actions, far, xg_column="xg", xt=fitted_xt)
+    assert out.empty
+    # non-vacuity: the same defender in the action's own frame is credited
+    near = frame_with_defender(defender_x=96.0, defender_y=34.0)
+    out = compute_defensive_credits(actions, near, xg_column="xg", xt=fitted_xt)
+    assert (out["rule"] == "pressure_on_missed_shot").any()
+
+
+def test_a_rule_that_reads_no_frame_keeps_its_rows_for_an_action_with_no_linked_frame(fitted_xt):
+    """`rule_recovery_double_credit` is sized from the events and reads no frame, so a failed pass with no linked frame
+    keeps its two rows, with the link's mark (`frame_id` missing): the route of 4.80.0 keeps the action and lets each
+    rule decide. The rules that read defenders give it no row: the frame of another time is not its frame."""
+    passing = one_action(
+        action_id=1, type_name="pass", result_name="fail", start_x=60.0, end_x=70.0, time_seconds=300.0
+    )
+    regain = one_action(
+        action_id=2,
+        type_name="interception",
+        result_name="success",
+        team_id=20,
+        player_id=200,
+        start_x=70.0,
+        end_x=70.0,
+        time_seconds=302.0,
+    )
+    actions = pd.concat([passing, regain], ignore_index=True)
+    actions["shot_blocked"] = pd.array([pd.NA, pd.NA], dtype="boolean")
+    actions["cross_blocked"] = pd.array([pd.NA, pd.NA], dtype="boolean")
+    actions["shot_on_target_derived"] = pd.array([pd.NA, pd.NA], dtype="boolean")
+    actions["xg"] = [np.nan, np.nan]
+    frames = frame_with_defender(defender_x=61.0, defender_y=34.0)  # one frame at 50 s: no action links to it
+    with pytest.warns(UserWarning, match="link_rate 0.00"):
+        out = compute_defensive_credits(actions, frames, xg_column="xg", xt=fitted_xt)
+    assert out["rule"].tolist() == ["recovery_double_credit", "recovery_double_credit"]
+    assert out["frame_id"].isna().all()

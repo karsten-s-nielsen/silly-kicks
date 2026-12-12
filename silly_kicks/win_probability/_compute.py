@@ -12,6 +12,7 @@ import math
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import canonical_id_series
 
 from ._columns import WIN_PROBABILITY_COLUMNS
@@ -45,8 +46,9 @@ def _score_states(states: pd.DataFrame, model: WinProbabilityModel, strength: di
     pd_ = np.full(n, np.nan)
     pl = np.full(n, np.nan)
     lev = np.full(n, np.nan)
-    cg, ct = (canonical_id_series(states[c]).to_numpy() for c in ("game_id", "team_id"))
-    grp = states.assign(_cg=cg, _ct=ct).groupby(["_cg", "_ct", "man_advantage"], sort=False)
+    clock = states[states["minutes_remaining"].notna()]  # a state with no time has no probability (ADR-141)
+    cg, ct = (canonical_id_series(clock[c]).to_numpy() for c in ("game_id", "team_id"))
+    grp = clock.assign(_cg=cg, _ct=ct).groupby(["_cg", "_ct", "man_advantage"], sort=False)
     for (g, t, _man_adv_key), sub in grp:
         home = bool(sub["home"].iloc[0])
         bs = strength.get((g, t), 0.0)
@@ -96,6 +98,7 @@ def compute_win_probability(
         empty = pd.DataFrame({c: pd.Series([], dtype=d) for c, d in WIN_PROBABILITY_COLUMNS.items()})
         return empty, WinProbabilityReport(params, 0, 0, 0, 0, 0)
 
+    periods = float_values(actions["period_id"])
     cg = canonical_id_series(actions["game_id"])
     nteams = (
         pd.DataFrame({"_cg": cg.to_numpy(), "team_id": canonical_id_series(actions["team_id"]).to_numpy()})
@@ -114,7 +117,7 @@ def compute_win_probability(
             "game_id": actions["game_id"].to_numpy(),
             "action_id": actions["action_id"].to_numpy().astype("int64"),
             "team_id": actions["team_id"].to_numpy(),
-            "period_id": actions["period_id"].to_numpy().astype("int64"),
+            "period_id": pd.array(periods, dtype="Int64"),
             "p_win": np.nan,
             "p_draw": np.nan,
             "p_loss": np.nan,
@@ -161,7 +164,9 @@ def compute_win_probability(
         rows["win_prob_leverage"] = lev_col
         rows["win_prob_source"] = src_col
 
-    samples = rows.astype(WIN_PROBABILITY_COLUMNS).reset_index(drop=True)
+    # `period_id` is int64 for an input that has all its periods, and nullable only for one with a missing period
+    dtypes = WIN_PROBABILITY_COLUMNS | ({"period_id": "Int64"} if np.isnan(periods).any() else {})
+    samples = rows.astype(dtypes).reset_index(drop=True)
     report = WinProbabilityReport(
         params=params,
         n_matches_in=n_matches_in,

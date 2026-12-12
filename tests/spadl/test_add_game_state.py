@@ -193,7 +193,10 @@ class TestAddGameState:
             actions["period_id"] = actions["period_id"].astype("Int64" if missing is pd.NA else "float64")
             actions.loc[1, "period_id"] = missing
             result = add_game_state(actions)
-            assert (result["game_state"] == "drawing").all(), missing
+            own = result["period_id"].isna().to_numpy()  # the result sorts the row with no period last
+            assert own.sum() == 1, missing
+            assert (result.loc[~own, "game_state"] == "drawing").all(), missing  # the goal moves no score
+            assert result.loc[own, "game_state"].isna().all(), missing  # no place in the match: no state (ADR-141)
 
     def test_importable_from_spadl(self):
         """add_game_state is importable from silly_kicks.spadl."""

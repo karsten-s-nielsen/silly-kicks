@@ -20,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_values, frame_times
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl import config as spadlconfig
 
@@ -78,8 +79,10 @@ def _downsample(frames: pd.DataFrame, sample_fps: float) -> pd.DataFrame:
     """
     if sample_fps is None or sample_fps <= 0 or "time_seconds" not in frames.columns:
         return frames
-    keyframes = frames[[*_FRAME_KEYS, "time_seconds"]].drop_duplicates(subset=_FRAME_KEYS)
-    keyframes = keyframes.assign(_bucket=np.floor(keyframes["time_seconds"].astype(float) * float(sample_fps)))
+    # the frame's time from any of its rows (ADR-141): the first row may have none
+    times = frame_times(frames, _FRAME_KEYS, float_values(frames["time_seconds"]))
+    keyframes = frames[_FRAME_KEYS].assign(_bucket=np.floor(times * float(sample_fps)))
+    keyframes = keyframes.drop_duplicates(subset=_FRAME_KEYS)
     kept = keyframes.sort_values([*_FRAME_KEYS]).drop_duplicates(
         subset=["game_id", "period_id", "_bucket"], keep="first"
     )

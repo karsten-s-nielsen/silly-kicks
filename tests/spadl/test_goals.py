@@ -165,12 +165,10 @@ _SHOOTOUT_SHARED = {"SHOOTOUT_PERIOD", "in_match_mask"}
 #: Readers that keep their own shoot-out period on purpose, each with its reason. Keyed by (path, the whole
 #: expression as `ast.unparse` writes it), so an exception covers that one expression only.
 _SHOOTOUT_EXCEPTIONS: dict[tuple[str, str], str] = {
-    ("silly_kicks/shot_stopping/_compute.py", "actions['period_id'].ne(params.shootout_period_id)"): (
+    ("silly_kicks/shot_stopping/_compute.py", "numeric_key(actions['period_id']).ne(params.shootout_period_id)"): (
         "main's public, configurable ShotStoppingParams.shootout_period_id; its default reads SHOOTOUT_PERIOD"
     ),
-    ("silly_kicks/spadl/opta.py", "events.period_id > 4"): (
-        "the Opta clock's offsets per period start, not a test of the match"
-    ),
+    ("silly_kicks/spadl/opta.py", "period > 4"): ("the Opta clock's offsets per period start, not a test of the match"),
 }
 
 
@@ -301,6 +299,10 @@ _CONVERTER = "a converter makes the own-goal rows from provider data (ADR-001)"
 _ATOMIC = "the atomic encoding: it reads the goal and owngoal atoms that atomic/spadl/base.py makes from the home"
 _GHOST = "xCross's copy of the old lookup (its confounder #1): it moves to the home with its own refit (ADR-138)"
 _V1 = (_SK + "tracking/_ghost_gk.py", "_build_score_lookup_v1")
+_ON_TARGET = (
+    "a defensive-credit rule holds one shot row and reads that row's result for its on-target state (a scored shot"
+    " is on target); it counts no goal, and the check is the same as released"
+)
 
 #: Places that keep their own test of a goal or an own goal on purpose, each with its reason. Keyed by (path,
 #: function, the whole expression as `ast.unparse` writes it), so an exception covers that one expression only.
@@ -320,6 +322,7 @@ _GOAL_EXCEPTIONS: dict[tuple[str, str, str], str] = {
     (*_V1, "shots['result_id'].isin([success_id, owngoal_id])"): _GHOST,
     (*_V1, "goals['result_name'] == 'owngoal'"): _GHOST,
     (*_V1, "goals['result_id'] == spadlconfig.result_id['owngoal']"): _GHOST,
+    (_SK + "tracking/defensive_credit/_rules.py", "_on_target_state", "a['result_id'] == _GOAL_RESULT"): _ON_TARGET,
 }
 
 

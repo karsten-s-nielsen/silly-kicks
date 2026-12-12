@@ -97,8 +97,10 @@ weights (the model is fit by the consumer), so this obligation lands on the lake
 The row "Reuse std `_aggregate_defensive_credit` verbatim on atomic -- Infeasible" no longer holds. Its reason was
 that the standard aggregate called the standard long-form compute and assembled on the adapted stream. Since the
 rollup extraction it assembles on the caller's frame (`iter_games` + `_rollup_defending_aggregate`), and the only
-difference left was which long-form compute it called. That is now its keyword `long_form=`, and the atomic copy is
-gone. The same rule now covers every atomic twin that the standard code can serve:
+difference left was which long-form compute it called. That is now its keyword `credit_rows=`, and the atomic copy
+is gone. (4.155.0 renamed the keyword from `long_form=`: the function that it takes returns the long form and the
+ids of the actions that a rule cannot decide, ADR-141.) The same rule now covers every atomic twin that the
+standard code can serve:
 
 - The atomic public function keeps its name, signature, docstring and `__module__`, and calls the standard code.
   It is not a re-export: six test gates discover functions by `__module__`.
@@ -107,7 +109,7 @@ gone. The same rule now covers every atomic twin that the standard code can serv
   `x + dx` arrays to its kernel. A start-only feature passes `end=False`. A caller's own endpoint column
   travels under a `_caller_` prefix and comes back unchanged.
 - What differs is a keyword-only parameter of a private standard function: shot and keeper type ids, the config, the
-  goal masks, `long_form`, the reflection kinds, or the dummy columns.
+  goal masks, `credit_rows`, the reflection kinds, or the dummy columns.
 
 ## References
 

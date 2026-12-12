@@ -25,6 +25,9 @@ FAIL = spadlconfig.result_id["fail"]
 # three pressure bands -> terciles {1,2,3}; xg decreases with pressure (a real gradient)
 BANDS = ((0.1, 0.5), (0.5, 0.25), (0.9, 0.05))  # (pressure, shot_xg)
 DEEP_YS = (12.0, 24.0, 34.0, 44.0, 56.0)  # spread deep goal-kick origins across cells
+# a possession's actions are 1 s apart and possession k starts at k x 500 s: 120 possessions stay inside the declared
+# time domain of -86,400 to 86,400 s (ADR-141), and each gap of 496 s or more is longer than every window the tests use
+POSSESSION_SPACING_S = 500.0
 
 
 def _row(
@@ -94,6 +97,7 @@ def build_up_to_shot_possession(
     cell 6 (not the symmetric 5/6 boundary), so a y-reflection golden needs off-midline data.
     """
     a = base_action_id
+    t = POSSESSION_SPACING_S * possession_id
     return [
         _row(
             a + 0,
@@ -106,7 +110,7 @@ def build_up_to_shot_possession(
             game_id=game_id,
             possession_id=possession_id,
             pressure=pressure,
-            time_seconds=a + 0.0,
+            time_seconds=t + 0.0,
         ),
         _row(
             a + 1,
@@ -119,7 +123,7 @@ def build_up_to_shot_possession(
             game_id=game_id,
             possession_id=possession_id,
             pressure=pressure,
-            time_seconds=a + 1.0,
+            time_seconds=t + 1.0,
         ),
         _row(
             a + 2,
@@ -132,7 +136,7 @@ def build_up_to_shot_possession(
             game_id=game_id,
             possession_id=possession_id,
             pressure=pressure,
-            time_seconds=a + 2.0,
+            time_seconds=t + 2.0,
         ),
         _row(
             a + 3,
@@ -145,7 +149,7 @@ def build_up_to_shot_possession(
             game_id=game_id,
             possession_id=possession_id,
             pressure=pressure,
-            time_seconds=a + 3.0,
+            time_seconds=t + 3.0,
         ),
         _row(
             a + 4,
@@ -159,7 +163,7 @@ def build_up_to_shot_possession(
             possession_id=possession_id,
             pressure=pressure,
             xg=xg,
-            time_seconds=a + 4.0,
+            time_seconds=t + 4.0,
         ),
     ]
 

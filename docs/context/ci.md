@@ -29,15 +29,24 @@ balanced by the committed **`.test_durations`**; **without it pytest-split's cou
 NON-DETERMINISTIC (measured: shard sizes drift run-to-run and can under-cover), so `.test_durations`
 is committed.** The committed file is **CI-MEASURED** (a local `--store-durations` mis-balances — CI
 is ~2× local and per-py-version relative timings differ; measured: a local-durations shard ran 11:26
-vs 5:50 on CI, whereas the CI-measured file balances the shards evenly). **To
-regenerate:** temporarily re-add a `durations-capture` job (full `pytest -m "not e2e"
---store-durations` under the warm numba cache, `include-hidden-files: true` on the upload since
-`.test_durations` is a dotfile) on BOTH an ubuntu and a windows capture, blend LEG-AWARE -- `max(ubuntu, windows)` for matrix tests (windows binds, ~2.4x ubuntu), ubuntu weight for `@slow` tests (the slow job runs on ubuntu) -- commit, and remove the
-job (a permanent ~20-min serial capture would become the wall-clock bottleneck). Regenerate when the
-suite shifts materially or a shard drifts toward budget; the balance is LEG-AWARE -- `max(ubuntu, windows)` for matrix tests
-(windows binds, ~2.4x ubuntu) and ubuntu weight for `@slow` tests (the slow job runs ubuntu). Each job's
-leg is flattened; ubuntu matrix shards run uneven but far under budget — acceptable, the runtime
-`shard-reconcile` job still proves completeness). `-p no:randomly` pins collection order (a shuffle plugin would break the partition;
+vs 5:50 on CI, whereas the CI-measured file balances the shards evenly).
+**To regenerate:** download the `test-durations-blended` artifact of a CI run of the tree and commit it
+as `.test_durations`. Every sharded step (`test` and `slow`) runs with `--store-durations
+--clean-durations` and uploads its own slice (pytest-split reads the committed file to split, then writes
+only that shard's tests at session end). The next step moves the slice aside and restores the committed
+file with `git checkout`: each later `--splits` step (the `--co` node-ID lists of `shard-reconcile`) reads
+`.test_durations` again and must split as the run did. The `durations-merge` job (`scripts/merge_test_durations.py`)
+blends the slices LEG-AWARE -- the maximum over the matrix legs for a matrix test (windows binds, ~2.4x
+ubuntu), the slow job's value for a `@slow` test (the slow job runs ubuntu) -- and refuses a missing
+slice (a cancelled shard) or one equal to the committed file (a shard killed before its session end),
+with no artifact. It runs when a shard is red too, because a stale `.test_durations` is what reddens one.
+No serial capture job is necessary: the last one ran 2 h on ubuntu and over 3.5 h on windows. Regenerate
+when `test_ci_durations_coverage_wired` asks or a shard drifts toward budget. The file of 4.155.0 is the
+ubuntu capture alone (owner's word, 2026-12-12); the next refresh from `durations-merge` brings back the
+leg-aware blend. Each job's leg is flattened; ubuntu matrix shards run uneven but far under budget --
+acceptable, the runtime `shard-reconcile` job still proves completeness. Wiring:
+`test_ci_durations_merge_wired`.
+`-p no:randomly` pins collection order (a shuffle plugin would break the partition;
 `tests/test_ci_shard_wiring.py` bans it). Coverage is proved two ways: the static
 `tests/test_ci_shard_wiring.py` (contiguous `1..N`, `--splits == N`, `-p no:randomly`, numba-cache
 key covers all `@njit` files) and the runtime `shard-reconcile` job (node-ID `union == full ∧

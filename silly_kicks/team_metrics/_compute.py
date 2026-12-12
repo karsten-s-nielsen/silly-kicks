@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -133,7 +134,7 @@ def _post_recovery_mask(ctx: pd.DataFrame, spells: pd.DataFrame, window: float) 
         for key, grp in recov.groupby(["game_id", "period_id", "team_id"], sort=False)
     }
     ctx_reset = ctx.reset_index(drop=True)
-    times = ctx_reset["time_seconds"].to_numpy(dtype="float64")
+    times = float_values(ctx_reset["time_seconds"])
     for key, idx in ctx_reset.groupby(["game_id", "period_id", "team_id"], sort=False).indices.items():
         starts = rstarts.get(_ck(key))
         if starts is None:

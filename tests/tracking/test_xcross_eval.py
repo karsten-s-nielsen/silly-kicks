@@ -103,15 +103,37 @@ def test_probe_report_carries_report_only_diagnostics():
     # the FROZEN verdict fields are untouched -- golden still green
 
 
-def test_permutation_importance_cv_held_out_and_reports_coverage():
+def _importance_report() -> tuple[dict, int]:
     X, y, groups = _synth()
     X = X.copy()
     X["score_differential"] = 0.0  # fully covered -> coverage 1.0
     X.loc[:9, "score_differential"] = np.nan  # a few missing -> coverage < 1.0
     params = {"n_estimators": 40, "max_depth": 3, "learning_rate": 0.1, "min_child_weight": 1, "reg_lambda": 1.0}
-    out = ev.permutation_importance_report(X, y, groups, params, n_repeats=5, seed=42)
+    return ev.permutation_importance_report(X, y, groups, params, n_repeats=5, seed=42), len(X)
+
+
+def test_permutation_importance_cv_held_out_and_reports_coverage():
+    out, n = _importance_report()
     assert "importances" in out and "score_differential" in out["importances"]
     assert "score_differential_importance" in out
-    assert out["score_differential_coverage"] == pytest.approx(1 - 10 / len(X), abs=1e-9)
+    assert out["score_differential_coverage"] == pytest.approx(1 - 10 / n, abs=1e-9)
     assert out["held_out"] is True
     assert set(out["importances"]) == set(XCROSS_FEATURE_NAMES_FAITHFUL)
+
+
+def test_permutation_importance_scores_float64_average_precision(monkeypatch):
+    # scikit-learn 1.10 computes the average precision in the scores' own dtype (XGBoost's float32), earlier releases in
+    # float64: the importance scorer gives it float64 scores, so the importances do not move with the release
+    import sklearn.metrics
+
+    seen: list[np.dtype] = []
+    average_precision = sklearn.metrics.average_precision_score
+
+    def spy(y_true, y_score, **kwargs):
+        seen.append(np.asarray(y_score).dtype)
+        return average_precision(y_true, y_score, **kwargs)
+
+    monkeypatch.setattr(sklearn.metrics, "average_precision_score", spy)
+    _importance_report()
+    assert seen  # non-vacuity: the importance scorer reads sklearn.metrics.average_precision_score
+    assert set(seen) == {np.dtype(np.float64)}

@@ -25,12 +25,15 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+
 from . import config as spadlconfig
 from ._skillcorner_inference import infer_defensive_actions, infer_keeper_saves
 from .base import (
     _DERIVE_END_TYPE_IDS,
     _add_dribbles,
     _derive_end_coordinates,
+    _run_ordered,
     classify_deliveries,
     sort_actions_chronologically,
 )
@@ -113,9 +116,10 @@ def _parse_time_start(time_start: pd.Series) -> pd.Series:
     pd.Series
         Float64 seconds since match start (continuous broadcast clock).
     """
-    parts = time_start.str.split(":", expand=True)
-    minutes = parts[0].astype("float64")
-    seconds = parts[1].astype("float64")
+    # read as text first (a column with no text is float64 NaN); every value missing gives one part
+    parts = time_start.astype("string").str.split(":", expand=True).reindex(columns=[0, 1])
+    minutes = pd.Series(float_values(parts[0]), index=parts.index)
+    seconds = pd.Series(float_values(parts[1]), index=parts.index)
     return minutes * 60 + seconds
 
 
@@ -241,6 +245,8 @@ def convert_to_actions(
     -----
     A native row (pass, shot, clearance, set-piece delivery, foul, loss) sits at the kick: ``time_end`` and
     ``x_end``/``y_end``. Start-type interceptions/recoveries and keeper saves stay at the possession start.
+    A possession with no period stays, last in its game, with ``period_id`` ``<NA>`` (ADR-141, Part 3); the
+    interception derived from its ``start_type`` keeps the same missing period and pairs with no engagement.
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).
     SkillCorner has no native cross label (``cross_native`` is ``<NA>``), and its events miss defenders'
     touches in the box, so a cross whose first touch is a defender's reads as a pass in events alone.
@@ -319,286 +325,295 @@ def convert_to_actions(
 
     total_pp = len(pp)
 
-    # --- Coordinate transform (start = the kick point, x_end / y_end) ---
-    sx, sy = _transform_coords(
-        pp["x_end"].astype("float64"),
-        pp["y_end"].astype("float64"),
-        pitch_length,
-        pitch_width,
-    )
+    def by_reception(pp: pd.DataFrame) -> pd.DataFrame:
+        # --- Coordinate transform (start = the kick point, x_end / y_end) ---
+        sx, sy = _transform_coords(
+            pp["x_end"].astype("float64"),
+            pp["y_end"].astype("float64"),
+            pitch_length,
+            pitch_width,
+        )
 
-    # --- End coordinates: per-action-type strategy ---
-    # Default: use x_end/y_end (carrier's end position)
-    raw_end_x = pp["x_end"].astype("float64")
-    raw_end_y = pp["y_end"].astype("float64")
+        # --- End coordinates: per-action-type strategy ---
+        # Default: use x_end/y_end (carrier's end position)
+        raw_end_x = pp["x_end"].astype("float64")
+        raw_end_y = pp["y_end"].astype("float64")
 
-    # For passes: prefer player_targeted_x_reception
-    has_targeted = pp["player_targeted_x_reception"].notna()
-    use_targeted = has_targeted & (pp["end_type"] == "pass")
+        # For passes: prefer player_targeted_x_reception
+        has_targeted = pp["player_targeted_x_reception"].notna()
+        use_targeted = has_targeted & (pp["end_type"] == "pass")
 
-    end_x_raw = raw_end_x.copy()
-    end_y_raw = raw_end_y.copy()
-    end_x_raw[use_targeted] = pp.loc[use_targeted, "player_targeted_x_reception"].astype("float64")
-    end_y_raw[use_targeted] = pp.loc[use_targeted, "player_targeted_y_reception"].astype("float64")
+        end_x_raw = raw_end_x.copy()
+        end_y_raw = raw_end_y.copy()
+        end_x_raw[use_targeted] = pp.loc[use_targeted, "player_targeted_x_reception"].astype("float64")
+        end_y_raw[use_targeted] = pp.loc[use_targeted, "player_targeted_y_reception"].astype("float64")
 
-    # --- Body part dispatch ---
-    bodypart_arr = _dispatch_bodypart(
-        pp["is_header"] if "is_header" in pp.columns else pd.Series(False, index=pp.index),
-        pp["hand_pass"] if "hand_pass" in pp.columns else pd.Series(False, index=pp.index),
-    )
+        # --- Body part dispatch ---
+        bodypart_arr = _dispatch_bodypart(
+            pp["is_header"] if "is_header" in pp.columns else pd.Series(False, index=pp.index),
+            pp["hand_pass"] if "hand_pass" in pp.columns else pd.Series(False, index=pp.index),
+        )
 
-    # --- Action type + result dispatch ---
-    gi_before = (
-        pp["game_interruption_before"].fillna("")
-        if "game_interruption_before" in pp.columns
-        else pd.Series("", index=pp.index)
-    )
-    gi_after = (
-        pp["game_interruption_after"].fillna("")
-        if "game_interruption_after" in pp.columns
-        else pd.Series("", index=pp.index)
-    )
-    end_type = pp["end_type"].fillna("") if "end_type" in pp.columns else pd.Series("", index=pp.index)
+        # --- Action type + result dispatch ---
+        gi_before = (
+            pp["game_interruption_before"].fillna("")
+            if "game_interruption_before" in pp.columns
+            else pd.Series("", index=pp.index)
+        )
+        gi_after = (
+            pp["game_interruption_after"].fillna("")
+            if "game_interruption_after" in pp.columns
+            else pd.Series("", index=pp.index)
+        )
+        end_type = pp["end_type"].fillna("") if "end_type" in pp.columns else pd.Series("", index=pp.index)
 
-    # Crosses: no zone rule here. Every pass is typed `pass`, and the one geometric delivery rule
-    # (classify_deliveries, ADR-133) re-types it after LTR normalization below.
+        # Crosses: no zone rule here. Every pass is typed `pass`, and the one geometric delivery rule
+        # (classify_deliveries, ADR-133) re-types it after LTR normalization below.
 
-    # Next-possession lookups for result logic
-    next_team = pp["team_id"].shift(-1)
-    same_team_next = (pp["team_id"] == next_team).fillna(False)
+        # Next-possession lookups for result logic
+        next_team = pp["team_id"].shift(-1)
+        same_team_next = (pp["team_id"] == next_team).fillna(False)
 
-    # Short corner/freekick detection: next action same team within 15m
-    next_sx = sx.shift(-1)
-    next_sy = sy.shift(-1)
-    dist_to_next = np.sqrt((sx - next_sx) ** 2 + (sy - next_sy) ** 2)
-    is_short = same_team_next & (dist_to_next < 15.0)
+        # Short corner/freekick detection: next action same team within 15m
+        next_sx = sx.shift(-1)
+        next_sy = sy.shift(-1)
+        dist_to_next = np.sqrt((sx - next_sx) ** 2 + (sy - next_sy) ** 2)
+        is_short = same_team_next & (dist_to_next < 15.0)
 
-    # --- Vectorized dispatch ---
-    # Priority 1: set pieces from game_interruption_before
-    # Exclude shots -- a free kick or corner that ends with a shot is a shot, not a set piece pass
-    is_goalkick = gi_before == "goal_kick_for"
-    is_corner = (gi_before == "corner_for") & (end_type != "shot")
-    is_throw_in = gi_before == "throw_in_for"
-    is_freekick = (gi_before == "free_kick_for") & (end_type != "shot")
+        # --- Vectorized dispatch ---
+        # Priority 1: set pieces from game_interruption_before
+        # Exclude shots -- a free kick or corner that ends with a shot is a shot, not a set piece pass
+        is_goalkick = gi_before == "goal_kick_for"
+        is_corner = (gi_before == "corner_for") & (end_type != "shot")
+        is_throw_in = gi_before == "throw_in_for"
+        is_freekick = (gi_before == "free_kick_for") & (end_type != "shot")
 
-    # Priority 2: end_type
-    is_shot = end_type == "shot"
-    is_pass = end_type == "pass"
-    is_clearance = end_type == "clearance"
-    # NOTE: foul is attributed to the fouled player (possession holder), not the
-    # fouler. Other providers (StatsBomb, Wyscout, Gradient Sports) attribute to the
-    # fouler. SkillCorner's foul_suffered is from the victim's perspective and OBE
-    # foul_committed cross-referencing is not implemented. This affects per-player
-    # VAEP foul credit in cross-provider analyses.
-    is_foul = end_type == "foul_suffered"
+        # Priority 2: end_type
+        is_shot = end_type == "shot"
+        is_pass = end_type == "pass"
+        is_clearance = end_type == "clearance"
+        # NOTE: foul is attributed to the fouled player (possession holder), not the
+        # fouler. Other providers (StatsBomb, Wyscout, Gradient Sports) attribute to the
+        # fouler. SkillCorner's foul_suffered is from the victim's perspective and OBE
+        # foul_committed cross-referencing is not implemented. This affects per-player
+        # VAEP foul credit in cross-provider analyses.
+        is_foul = end_type == "foul_suffered"
 
-    # Priority 3: residuals
-    is_possession_loss = end_type == "possession_loss"
-    is_unknown = end_type == "unknown"
+        # Priority 3: residuals
+        is_possession_loss = end_type == "possession_loss"
+        is_unknown = end_type == "unknown"
 
-    type_id_arr = np.select(
-        [
-            is_goalkick,
-            is_corner & is_short,
-            is_corner & ~is_short,
-            is_throw_in,
-            is_freekick & is_short,
-            is_freekick & ~is_short,
-            is_shot,
-            is_pass,
-            is_clearance,
-            is_foul,
-            is_possession_loss,
-            is_unknown,
-        ],
-        [
-            spadlconfig.actiontype_id["goalkick"],
-            spadlconfig.actiontype_id["corner_short"],
-            spadlconfig.actiontype_id["corner_crossed"],
-            spadlconfig.actiontype_id["throw_in"],
-            spadlconfig.actiontype_id["freekick_short"],
-            spadlconfig.actiontype_id["freekick_crossed"],
-            spadlconfig.actiontype_id["shot"],
-            spadlconfig.actiontype_id["pass"],
-            spadlconfig.actiontype_id["clearance"],
-            spadlconfig.actiontype_id["foul"],
-            spadlconfig.actiontype_id["non_action"],
-            spadlconfig.actiontype_id["non_action"],
-        ],
-        default=spadlconfig.actiontype_id["non_action"],
-    )
-
-    # A pass-class row with no targeted reception ends at the NEXT possession's reception (its x_start/y_start; pp is
-    # in reception order), the ball's destination (ADR-133). The next action's start is the
-    # next KICK, so _derive_end_coordinates would end the pass at the receiver's kick and drop the receiver's
-    # carry. The last possession of a period has no next reception: its end stays the start, and
-    # _derive_end_coordinates applies as before.
-    by_period = pp.groupby("period", sort=False)
-    next_rx = by_period["x_start"].shift(-1).astype("float64")
-    next_ry = by_period["y_start"].shift(-1).astype("float64")
-    to_next_reception = np.isin(type_id_arr, list(_DERIVE_END_TYPE_IDS)) & ~use_targeted & next_rx.notna()
-    end_x_raw[to_next_reception] = next_rx[to_next_reception]
-    end_y_raw[to_next_reception] = next_ry[to_next_reception]
-
-    ex, ey = _transform_coords(end_x_raw, end_y_raw, pitch_length, pitch_width)
-
-    # Result dispatch
-    # D-S8 (2026-06-09): pass/set-piece result_id comes from the NATIVE pass outcome
-    # (`pass_outcome` -> `received` -> residual `same_team_next`) via `_native_completion_result`,
-    # NOT the bare `same_team_next` possession proxy (which overstated goal-kick success ~16pp and
-    # agreed with the native outcome only ~0.72-0.79). Clearance/foul/shot keep their explicit,
-    # deterministic results. `result_source` records the per-row completion-label tier
-    # (native/inferred/stopgap) -- only `native` trains the GK-completion model (G1).
-    is_goal = gi_after == "goal_for"
-    pass_outcome_col = pp["pass_outcome"] if "pass_outcome" in pp.columns else pd.Series(np.nan, index=pp.index)
-    received_col = pp["received"] if "received" in pp.columns else pd.Series(np.nan, index=pp.index)
-    is_passlike = pd.Series(
-        np.isin(
-            type_id_arr,
+        type_id_arr = np.select(
             [
-                spadlconfig.actiontype_id["pass"],
-                spadlconfig.actiontype_id["cross"],
+                is_goalkick,
+                is_corner & is_short,
+                is_corner & ~is_short,
+                is_throw_in,
+                is_freekick & is_short,
+                is_freekick & ~is_short,
+                is_shot,
+                is_pass,
+                is_clearance,
+                is_foul,
+                is_possession_loss,
+                is_unknown,
+            ],
+            [
                 spadlconfig.actiontype_id["goalkick"],
-                spadlconfig.actiontype_id["throw_in"],
                 spadlconfig.actiontype_id["corner_short"],
                 spadlconfig.actiontype_id["corner_crossed"],
+                spadlconfig.actiontype_id["throw_in"],
                 spadlconfig.actiontype_id["freekick_short"],
                 spadlconfig.actiontype_id["freekick_crossed"],
+                spadlconfig.actiontype_id["shot"],
+                spadlconfig.actiontype_id["pass"],
+                spadlconfig.actiontype_id["clearance"],
+                spadlconfig.actiontype_id["foul"],
+                spadlconfig.actiontype_id["non_action"],
+                spadlconfig.actiontype_id["non_action"],
             ],
-        ),
-        index=pp.index,
-    )
-    passlike_rid, passlike_src = _native_completion_result(pass_outcome_col, received_col, same_team_next, is_passlike)
-    result_id_arr = np.select(
-        [
-            is_clearance,
-            is_foul,
-            is_shot & is_goal,
-            is_shot & ~is_goal,
-            is_passlike.to_numpy(),
-        ],
-        [
-            spadlconfig.result_id["success"],
-            spadlconfig.result_id["success"],
-            spadlconfig.result_id["success"],
-            spadlconfig.result_id["fail"],
-            passlike_rid,
-        ],
-        default=spadlconfig.result_id["fail"],
-    )
-    # result_source: native/inferred/stopgap for passlike rows; "native" for the explicit
-    # deterministic branches (clearance/foul/shot) -- their result is not a completion estimate.
-    result_source_arr = np.where(is_passlike.to_numpy(), passlike_src, "native")
-
-    # --- Build native actions DataFrame ---
-    game_id = str(match_metadata.get("id", "unknown"))
-    actions = pd.DataFrame(
-        {
-            "game_id": game_id,
-            "original_event_id": pp["event_id"].astype("object").values,
-            "action_id": np.arange(len(pp), dtype="int64"),
-            "period_id": pp["period"].astype("int64").values,
-            "time_seconds": pp["time_seconds"].values,
-            "team_id": pp["team_id"].values,
-            "player_id": pp["player_id"].values,
-            "start_x": sx.values,
-            "start_y": sy.values,
-            "end_x": ex.values,
-            "end_y": ey.values,
-            "type_id": type_id_arr,
-            "result_id": result_id_arr,
-            "result_source": result_source_arr,
-            "bodypart_id": bodypart_arr,
-            "action_provenance": "native",
-        }
-    )
-
-    # --- Derived actions ---
-    # Prepare OBE for inference
-    if len(obe) > 0:
-        obe_for_inference = obe.copy()
-    else:
-        obe_for_inference = pd.DataFrame(
-            columns=["period", "time_seconds", "team_id", "player_id", "end_type", "x_start", "y_start"]
+            default=spadlconfig.actiontype_id["non_action"],
         )
 
-    # The derived rows happen at the possession START (ADR-133), so the inference reads the reception time.
-    pp_for_inference = pp[
-        ["event_id", "period", "start_seconds", "team_id", "player_id", "start_type", "x_start", "y_start"]
-    ].rename(columns={"start_seconds": "time_seconds"})
+        # A pass-class row with no targeted reception ends at the NEXT possession's reception (its x_start/y_start; pp
+        # is in reception order), the ball's destination (ADR-133). The next action's start is the
+        # next KICK, so _derive_end_coordinates would end the pass at the receiver's kick and drop the receiver's
+        # carry. The last possession of a period has no next reception: its end stays the start, and
+        # _derive_end_coordinates applies as before.
+        by_period = pp.groupby("period", sort=False)
+        next_rx = by_period["x_start"].shift(-1).astype("float64")
+        next_ry = by_period["y_start"].shift(-1).astype("float64")
+        to_next_reception = np.isin(type_id_arr, list(_DERIVE_END_TYPE_IDS)) & ~use_targeted & next_rx.notna()
+        end_x_raw[to_next_reception] = next_rx[to_next_reception]
+        end_y_raw[to_next_reception] = next_ry[to_next_reception]
 
-    defensive = infer_defensive_actions(pp_for_inference, obe_for_inference)
-    if len(defensive) > 0:
-        # Transform defensive action coordinates
-        d_sx, d_sy = _transform_coords(
-            pd.Series(defensive["start_x"].values, dtype="float64"),
-            pd.Series(defensive["start_y"].values, dtype="float64"),
-            pitch_length,
-            pitch_width,
+        ex, ey = _transform_coords(end_x_raw, end_y_raw, pitch_length, pitch_width)
+
+        # Result dispatch
+        # D-S8 (2026-06-09): pass/set-piece result_id comes from the NATIVE pass outcome
+        # (`pass_outcome` -> `received` -> residual `same_team_next`) via `_native_completion_result`,
+        # NOT the bare `same_team_next` possession proxy (which overstated goal-kick success ~16pp and
+        # agreed with the native outcome only ~0.72-0.79). Clearance/foul/shot keep their explicit,
+        # deterministic results. `result_source` records the per-row completion-label tier
+        # (native/inferred/stopgap) -- only `native` trains the GK-completion model (G1).
+        is_goal = gi_after == "goal_for"
+        pass_outcome_col = pp["pass_outcome"] if "pass_outcome" in pp.columns else pd.Series(np.nan, index=pp.index)
+        received_col = pp["received"] if "received" in pp.columns else pd.Series(np.nan, index=pp.index)
+        is_passlike = pd.Series(
+            np.isin(
+                type_id_arr,
+                [
+                    spadlconfig.actiontype_id["pass"],
+                    spadlconfig.actiontype_id["cross"],
+                    spadlconfig.actiontype_id["goalkick"],
+                    spadlconfig.actiontype_id["throw_in"],
+                    spadlconfig.actiontype_id["corner_short"],
+                    spadlconfig.actiontype_id["corner_crossed"],
+                    spadlconfig.actiontype_id["freekick_short"],
+                    spadlconfig.actiontype_id["freekick_crossed"],
+                ],
+            ),
+            index=pp.index,
         )
-        defensive["start_x"] = d_sx.values
-        defensive["start_y"] = d_sy.values
-        defensive["end_x"] = d_sx.values
-        defensive["end_y"] = d_sy.values
-        defensive["game_id"] = game_id
-        defensive["original_event_id"] = defensive["event_id"]
-        defensive["action_id"] = 0  # will be re-indexed
-
-    keeper_saves_pp = pp[
-        ["event_id", "period", "start_seconds", "team_id", "player_id", "end_type", "x_start", "y_start"]
-    ].rename(columns={"start_seconds": "time_seconds"})
-    if "game_interruption_after" in pp.columns:
-        keeper_saves_pp["game_interruption_after"] = pp["game_interruption_after"].values
-
-    ks = infer_keeper_saves(keeper_saves_pp)
-    if len(ks) > 0:
-        ks_sx, ks_sy = _transform_coords(
-            pd.Series(ks["start_x"].values, dtype="float64"),
-            pd.Series(ks["start_y"].values, dtype="float64"),
-            pitch_length,
-            pitch_width,
+        passlike_rid, passlike_src = _native_completion_result(
+            pass_outcome_col, received_col, same_team_next, is_passlike
         )
-        ks["start_x"] = ks_sx.values
-        ks["start_y"] = ks_sy.values
-        ks["end_x"] = ks_sx.values
-        ks["end_y"] = ks_sy.values
-        ks["game_id"] = game_id
-        ks["original_event_id"] = pd.NA
-        ks["action_id"] = 0
+        result_id_arr = np.select(
+            [
+                is_clearance,
+                is_foul,
+                is_shot & is_goal,
+                is_shot & ~is_goal,
+                is_passlike.to_numpy(),
+            ],
+            [
+                spadlconfig.result_id["success"],
+                spadlconfig.result_id["success"],
+                spadlconfig.result_id["success"],
+                spadlconfig.result_id["fail"],
+                passlike_rid,
+            ],
+            default=spadlconfig.result_id["fail"],
+        )
+        # result_source: native/inferred/stopgap for passlike rows; "native" for the explicit
+        # deterministic branches (clearance/foul/shot) -- their result is not a completion estimate.
+        result_source_arr = np.where(is_passlike.to_numpy(), passlike_src, "native")
 
-    # Derived defensive / keeper-save actions have deterministic (non-completion) results -> tag
-    # their result_source "native" so the `[actions.columns]` reindex below finds the column.
-    for _derived in (defensive, ks):
-        if len(_derived) > 0 and "result_source" not in _derived.columns:
-            _derived["result_source"] = "native"
+        # --- Build native actions DataFrame ---
+        game_id = str(match_metadata.get("id", "unknown"))
+        actions = pd.DataFrame(
+            {
+                "game_id": game_id,
+                "original_event_id": pp["event_id"].astype("object").values,
+                "action_id": np.arange(len(pp), dtype="int64"),
+                "period_id": float_values(pp["period"]),
+                "time_seconds": pp["time_seconds"].values,
+                "team_id": pp["team_id"].values,
+                "player_id": pp["player_id"].values,
+                "start_x": sx.values,
+                "start_y": sy.values,
+                "end_x": ex.values,
+                "end_y": ey.values,
+                "type_id": type_id_arr,
+                "result_id": result_id_arr,
+                "result_source": result_source_arr,
+                "bodypart_id": bodypart_arr,
+                "action_provenance": "native",
+            }
+        )
 
-    # Merge all actions
-    parts = [actions]
-    if len(defensive) > 0:
-        parts.append(defensive[actions.columns])
-    if len(ks) > 0:
-        parts.append(ks[actions.columns])
+        # --- Derived actions ---
+        # Prepare OBE for inference
+        if len(obe) > 0:
+            obe_for_inference = obe.copy()
+        else:
+            obe_for_inference = pd.DataFrame(
+                columns=["period", "time_seconds", "team_id", "player_id", "end_type", "x_start", "y_start"]
+            )
 
-    actions = pd.concat(parts, ignore_index=True)
-    actions = actions.sort_values(["period_id", "time_seconds"]).reset_index(drop=True)
-    actions["action_id"] = np.arange(len(actions), dtype="int64")
+        # The derived rows happen at the possession START (ADR-133), so the inference reads the reception time.
+        pp_for_inference = pp[
+            ["event_id", "period", "start_seconds", "team_id", "player_id", "start_type", "x_start", "y_start"]
+        ].rename(columns={"start_seconds": "time_seconds"})
 
-    # --- Post-processors ---
-    actions = _derive_end_coordinates(actions)
+        defensive = infer_defensive_actions(pp_for_inference, obe_for_inference)
+        if len(defensive) > 0:
+            # Transform defensive action coordinates
+            d_sx, d_sy = _transform_coords(
+                pd.Series(defensive["start_x"].values, dtype="float64"),
+                pd.Series(defensive["start_y"].values, dtype="float64"),
+                pitch_length,
+                pitch_width,
+            )
+            defensive["start_x"] = d_sx.values
+            defensive["start_y"] = d_sy.values
+            defensive["end_x"] = d_sx.values
+            defensive["end_y"] = d_sy.values
+            defensive["game_id"] = game_id
+            defensive["original_event_id"] = defensive["event_id"]
+            defensive["action_id"] = 0  # will be re-indexed
 
-    # --- LTR normalization (no-op for possession perspective) ---
-    # Runs BEFORE _add_dribbles (ADR-133): the delivery rule needs canonical LTR rows with no
-    # synthetic dribbles.
-    actions = to_spadl_ltr(
-        actions,
-        input_convention=POSSESSION_PERSPECTIVE,
-        home_team_id=home_team_id,
-    )
-    # One delivery rule for every provider (ADR-133). SkillCorner has no native cross label, so cross_native
-    # stays <NA> (set below). Event-only limit: SkillCorner events miss defenders' in-box touches, so a cross
-    # cleared by a defender reads as a pass here.
-    actions = classify_deliveries(actions)
-    actions = _add_dribbles(actions)
+        keeper_saves_pp = pp[
+            ["event_id", "period", "start_seconds", "team_id", "player_id", "end_type", "x_start", "y_start"]
+        ].rename(columns={"start_seconds": "time_seconds"})
+        if "game_interruption_after" in pp.columns:
+            keeper_saves_pp["game_interruption_after"] = pp["game_interruption_after"].values
+
+        ks = infer_keeper_saves(keeper_saves_pp)
+        if len(ks) > 0:
+            ks_sx, ks_sy = _transform_coords(
+                pd.Series(ks["start_x"].values, dtype="float64"),
+                pd.Series(ks["start_y"].values, dtype="float64"),
+                pitch_length,
+                pitch_width,
+            )
+            ks["start_x"] = ks_sx.values
+            ks["start_y"] = ks_sy.values
+            ks["end_x"] = ks_sx.values
+            ks["end_y"] = ks_sy.values
+            ks["game_id"] = game_id
+            ks["original_event_id"] = pd.NA
+            ks["action_id"] = 0
+
+        # Derived defensive / keeper-save actions have deterministic (non-completion) results -> tag
+        # their result_source "native" so the `[actions.columns]` reindex below finds the column.
+        for _derived in (defensive, ks):
+            if len(_derived) > 0 and "result_source" not in _derived.columns:
+                _derived["result_source"] = "native"
+
+        # Merge all actions
+        parts = [actions]
+        if len(defensive) > 0:
+            parts.append(defensive[actions.columns])
+        if len(ks) > 0:
+            parts.append(ks[actions.columns])
+
+        return pd.concat(parts, ignore_index=True)
+
+    actions = _run_ordered(pp, by_reception, by=("period", "start_seconds"))
+
+    def ordered(actions: pd.DataFrame) -> pd.DataFrame:
+        actions = actions.sort_values(["period_id", "time_seconds"]).reset_index(drop=True)
+        actions["action_id"] = np.arange(len(actions), dtype="int64")
+
+        # --- Post-processors ---
+        actions = _derive_end_coordinates(actions)
+
+        # --- LTR normalization (no-op for possession perspective) ---
+        # Runs BEFORE _add_dribbles (ADR-133): the delivery rule needs canonical LTR rows with no
+        # synthetic dribbles.
+        actions = to_spadl_ltr(
+            actions,
+            input_convention=POSSESSION_PERSPECTIVE,
+            home_team_id=home_team_id,
+        )
+        # One delivery rule for every provider (ADR-133). SkillCorner has no native cross label, so cross_native
+        # stays <NA> (set below). Event-only limit: SkillCorner events miss defenders' in-box touches, so a cross
+        # cleared by a defender reads as a pass here.
+        actions = classify_deliveries(actions)
+        return _add_dribbles(actions)
+
+    actions = _run_ordered(actions, ordered)
 
     # Mark dribbles as derived
     dribble_mask = actions["type_id"] == spadlconfig.actiontype_id["dribble"]

@@ -73,3 +73,24 @@ def test_finalize_wrong_et_flag_self_corrects():
         source="test",
     )
     assert out[(out.period_id == 3) & (out.player_id == "hgk")].iloc[0].x == pytest.approx(20.0)
+
+
+def test_a_text_period_is_oriented_as_its_number():
+    # The flip, the label and the geometric label read the period as its number (ADR-141).
+    df = pd.DataFrame([_raw(1, "H", "hgk", True, False, 85.0, 34.0), _raw(1, "A", "agk", True, False, 20.0, 34.0)])
+
+    def orient(frames: pd.DataFrame) -> pd.DataFrame:
+        return direction.finalize_orientation(
+            frames, home_team_id="H", home_team_start_left=False, home_team_start_left_extratime=None, source="test"
+        )
+
+    want = orient(df)
+    assert want.loc[want.player_id == "hgk", "x"].iloc[0] == pytest.approx(20.0)  # non-vacuity: period 1 flips
+    got = orient(df.assign(period_id="1"))
+    pd.testing.assert_frame_equal(got.drop(columns="period_id"), want.drop(columns="period_id"))
+
+    geo = df.assign(team_attacking_direction=None)
+    want = direction.orient_frames_to_ltr_by_geometry(geo, home_team_id="H")
+    assert want["team_attacking_direction"].notna().all()  # non-vacuity: the labels are set
+    got = direction.orient_frames_to_ltr_by_geometry(geo.assign(period_id="1"), home_team_id="H")
+    pd.testing.assert_frame_equal(got.drop(columns="period_id"), want.drop(columns="period_id"))

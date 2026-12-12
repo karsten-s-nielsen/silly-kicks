@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number
 from silly_kicks.id_compat import align_join_keys, ids_differ, ids_equal
 
 from ._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
@@ -772,7 +773,7 @@ def _actor_pre_window_one_game(
         return out
 
     # Sort by (action_id, time_seconds ASC) per kernel requirement
-    valid = valid.sort_values(["action_id", "time_seconds"], kind="mergesort")
+    valid = valid.sort_values(["action_id", "time_seconds"], kind="mergesort", key=by_number)
 
     action_to_idx = pd.Series(actions.index.values, index=actions["action_id"].values)
     grouped = valid.groupby("action_id", sort=False)

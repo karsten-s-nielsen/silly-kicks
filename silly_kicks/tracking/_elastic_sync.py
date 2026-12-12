@@ -35,6 +35,7 @@ from scipy.signal import argrelextrema, find_peaks
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import by_number, float_columns, float_values, numeric_key
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
@@ -119,7 +120,7 @@ def _ball_kinematics(
     b = frames.loc[ball_mask, sel].copy()
     b = b.dropna(subset=["x", "y"])
     b = b.drop_duplicates(subset=["game_id", "period_id", "frame_id"])
-    b = b.sort_values(["game_id", "period_id", "frame_id"]).reset_index(drop=True)
+    b = b.sort_values(["game_id", "period_id", "frame_id"], key=by_number).reset_index(drop=True)
     if b.empty:
         return pd.DataFrame(columns=out_cols)
 
@@ -127,7 +128,7 @@ def _ball_kinematics(
     bx = _col_f64(b, "x")
     by = _col_f64(b, "y")
     game_ids = np.asarray(b["game_id"].values)
-    period_ids = np.asarray(b["period_id"].values)
+    period_ids = float_values(b["period_id"])
 
     vx = np.zeros_like(bx)
     vy = np.zeros_like(by)
@@ -253,8 +254,8 @@ def _detect_candidate_frames(
 
     out: dict[tuple, list[Candidate]] = {}
     for (gid, pid), bgrp in ball.groupby(["game_id", "period_id"], sort=False):
-        bgrp = bgrp.sort_values("frame_id")
-        fids = bgrp["frame_id"].to_numpy()
+        bgrp = bgrp.sort_values("frame_id", key=by_number)
+        fids = numeric_key(bgrp["frame_id"]).to_numpy()
         accel = bgrp["ball_accel"].to_numpy(dtype=float)
         boundary = bgrp["boundary_dist"].to_numpy(dtype=float)
         gcanon = canonical_id(gid)
@@ -445,6 +446,8 @@ def _enrich_events(actions_period: pd.DataFrame, *, params: ElasticSyncParams | 
     Excluded types (``_map_category`` None) are dropped. ``params`` is accepted for call-site uniformity (unused here).
     """
     del params  # accepted for a uniform engine call signature; enrichment has no thresholds
+    # One read of the column (ADR-141): the casts below then work on floats.
+    actions_period = float_columns(actions_period, "time_seconds")
     reals = [r for r in actions_period.itertuples() if _map_category(getattr(r, "type_name", None)) is not None]
     events: list[Event] = []
     for k, r in enumerate(reals):
@@ -563,7 +566,7 @@ def _fit_frame_time_relationship(
     Returns
     -------
     dict
-        Maps ``(game_id, period_id)`` to ``(slope, intercept)``.
+        Maps ``(canonical game id, period number)``, the key of the candidate frames, to ``(slope, intercept)``.
     """
     fits: dict[tuple, tuple[float, float]] = {}
     if "time_seconds" not in frames.columns:
@@ -580,7 +583,8 @@ def _fit_frame_time_relationship(
         slope, intercept = np.polyfit(t, f, 1)
         if abs(slope) < 1e-9:
             continue
-        fits[(gid, pid)] = (float(slope), float(intercept))
+        # the candidates' key: a game or period spelled one way here and another in the actions is one key (ADR-019)
+        fits[(canonical_id(gid), int(pid))] = (float(slope), float(intercept))  # type: ignore[arg-type]
 
     return fits
 
@@ -715,7 +719,7 @@ def _end_terminations(agrp: pd.DataFrame, start: dict, receive: dict, boundary, 
     end frame. The rule in full (the terminations, the window, the outcomes, the scale): ADR-093."""
     reals = agrp[[_map_category(t) is not None for t in agrp["type_name"]]]
     ids, types = reals["action_id"].astype(int).tolist(), reals["type_name"].tolist()
-    times, scored = reals["time_seconds"].to_numpy(dtype=float), (goal_mask(reals) | owngoal_mask(reals)).to_numpy()
+    times, scored = float_values(reals["time_seconds"]), (goal_mask(reals) | owngoal_mask(reals)).to_numpy()
     next_start: list = [None] * (len(ids) + 1)  # the start frame of the first real event at or after i that has one
     for i in range(len(ids) - 1, -1, -1):
         next_start[i] = start[ids[i]][0] if ids[i] in start else next_start[i + 1]
@@ -747,12 +751,17 @@ def _inplay_segments(frames: pd.DataFrame) -> dict[tuple, np.ndarray]:
     out: dict[tuple, np.ndarray] = {}
     if frames.empty or "ball_state" not in frames.columns:
         return out
-    for (gid, pid), grp in frames.groupby(["game_id", "period_id"], sort=False):
-        per_frame = grp.drop_duplicates("frame_id").sort_values("frame_id")
+    # The columns that the runs read, with the time read once (ADR-141): each group takes its rows of them.
+    work = frames[["game_id", "period_id", "frame_id", "ball_state"]].assign(
+        time_seconds=float_values(frames["time_seconds"])
+    )
+    for (gid, pid), grp in work.groupby(["game_id", "period_id"], sort=False):
+        per_frame = grp.drop_duplicates("frame_id")
+        per_frame = per_frame.iloc[np.argsort(numeric_key(per_frame["frame_id"]).to_numpy(), kind="stable")]
         alive = (per_frame["ball_state"] == "alive").to_numpy()
         if not alive.any():
             continue
-        times = np.asarray(per_frame["time_seconds"].values, dtype=np.float64)
+        times = per_frame["time_seconds"].to_numpy()
         pos = np.flatnonzero(alive)
         # split the alive positions into maximal runs of consecutive frames (a dead frame, which is
         # absent from ``pos``, leaves a gap > 1 between adjacent alive positions).
@@ -801,12 +810,13 @@ def _inplay_episode_ids(actions: pd.DataFrame, frames: pd.DataFrame, *, params: 
         # index; iterate the groupby directly (the file's idiom -- ``.indices`` types its key as a
         # bare Hashable, which does not unpack).
         a = actions.reset_index(drop=True)
+        a_times = float_values(a["time_seconds"])  # read once (ADR-141); each group takes its rows by position
         for (gid, pid), grp in a.groupby(["game_id", "period_id"], sort=False):
             s = segs.get((canonical_id(gid), int(pid)))  # type: ignore[arg-type]  # groupby key Hashable
             if s is None or len(s) == 0:
                 continue
             pos = np.asarray(grp.index, dtype=np.intp)
-            ids[pos] = _assign_segments(np.asarray(grp["time_seconds"].values, dtype=np.float64), s)
+            ids[pos] = _assign_segments(a_times[pos], s)
     return pd.Series(ids, index=actions.index, dtype="int64")
 
 
@@ -888,7 +898,9 @@ def align_events_to_frames(
     # _inplay_episode_ids and carried on ``possession_id`` so both the episode partition
     # (_partition_episodes) and the same-episode reception rule (_virtual_between) key on it. The
     # copy guards the caller's DataFrame (ADR-033); _ensure_type_name may return the input unchanged.
-    work = _ensure_type_name(actions).copy()
+    work = _ensure_type_name(actions)
+    # An action with no time is no event of the alignment (ADR-141): it gets no frame, and it is no neighbour.
+    work = work[~np.isnan(float_values(work["time_seconds"]))].copy()
     work["possession_id"] = _inplay_episode_ids(work, frames, params=params)
     start: dict[int, tuple] = {}
     receive: dict[int, tuple] = {}
@@ -900,11 +912,11 @@ def align_events_to_frames(
         lk = lookups.get(gp)
         if not cand_list or lk is None:
             continue
-        fit = fits.get((gid, pid))
+        fit = fits.get(gp)
         slope = fit[0] if fit is not None else float(params.frame_rate)
         intercept = fit[1] if fit is not None else 0.0
 
-        agrp = agrp.sort_values(["time_seconds", "action_id"])
+        agrp = agrp.sort_values(["time_seconds", "action_id"], key=by_number)
         events = _enrich_events(agrp, params=params)
         real_poss = [
             getattr(r, "possession_id", 0)

@@ -25,10 +25,11 @@ import pandas as pd
 from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._missing import float_values, with_values
 from silly_kicks.spadl.utils import _sort_actions_chronological_or_action_id, add_possessions
 from silly_kicks.xtgk._moves import _is_turnover
 from silly_kicks.xtgk._possession_value import M, N, PossessionValue, PressureLevel, mirror_zone
-from silly_kicks.xthreat._grid import _get_flat_indexes
+from silly_kicks.xthreat._grid import _get_flat_indexes, _rows_in_cells
 
 _SHOT = spadlconfig.actiontype_id["shot"]
 
@@ -188,7 +189,10 @@ class EmpiricalTurnoverValue:
     def fit(self, actions: pd.DataFrame, *, xg_column: str, pressure_column: str, pressure_levels=None):
         from silly_kicks.xtgk._pressure_levels import PressureLevels
 
-        a = actions.reset_index(drop=True).copy()
+        # A row with no period or no time has no place in the time order that the scan reads: it is no turnover
+        # and no next action of one.
+        a = with_values(actions, "period_id", "time_seconds", where="EmpiricalTurnoverValue.fit")
+        a = a.reset_index(drop=True).copy()
         if "game_id" not in a.columns or a["game_id"].isna().any():
             raise ValueError(
                 "EmpiricalTurnoverValue.fit requires a non-null game_id (or match_key) on every row: the "
@@ -205,15 +209,13 @@ class EmpiricalTurnoverValue:
         if "possession_id" not in a.columns:
             a = add_possessions(a)
         pl = pressure_levels or PressureLevels().fit(a[pressure_column])
-        zones = (
-            _get_flat_indexes(a.start_x, a.start_y, self.l, self.w).to_numpy()
-            if pl.mode == "zone_conditional"
-            else None
-        )
+        from silly_kicks.xtgk._possession_value import flat_zones  # the fit path's zones (ADR-036), as _empirical
+
+        zones = flat_zones(a.start_x, a.start_y, self.l, self.w) if pl.mode == "zone_conditional" else None
         a["_p_level"] = pl.apply(a[pressure_column], zones=zones)
         a["_turnover"] = _is_turnover(a)
         a["_opp_shot_xg"] = self._opp_first_shot_after_turnover(a, xg_column, window_seconds=self.window_seconds)
-        turnovers = a[a["_turnover"]].dropna(subset=["start_x", "start_y"])
+        turnovers = _rows_in_cells(a[a["_turnover"]], "start_x", "start_y")
         ncell, cf = self.w * self.l, self.coarsen
         lb, wb = (self.l + cf - 1) // cf, (self.w + cf - 1) // cf  # coarse cols, rows
         xi = np.arange(ncell) % self.l
@@ -257,7 +259,7 @@ class EmpiricalTurnoverValue:
         ``SILLY_KICKS_XTGK_FORCE_NUMPY=1``). ``a`` is
         pre-sorted chronologically by ``fit`` (item A), which the scan relies on."""
         xg = a[xg_column].fillna(0.0).to_numpy(dtype=float)
-        t = a["time_seconds"].to_numpy(dtype=float)
+        t = float_values(a["time_seconds"])
         turn = a["_turnover"].to_numpy(dtype=bool)
         typ = a["type_id"].to_numpy(dtype=np.int64)
         # window_seconds=None => inf, so `(t[j]-t[i]) > inf` is always False (== the None branch).

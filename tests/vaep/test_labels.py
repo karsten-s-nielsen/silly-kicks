@@ -79,3 +79,71 @@ def test_scores_backward_compat(spadl_actions: pd.DataFrame) -> None:
     spadl_actions = spu.add_names(spadl_actions)
     scores = lab.scores(spadl_actions, 10)
     assert scores["scores"].dtype == bool
+
+
+def test_the_action_window_xg_label_holds_the_action_itself() -> None:
+    """Fails when the action window's xG label leaves out the action itself: the scoring row's boolean label is True,
+    and its xG label must hold its own xG (one window per mode, as the docstring of `scores` states)."""
+    import pytest
+
+    import silly_kicks.spadl.config as spadlconfig
+
+    pass_id, shot_id = spadlconfig.actiontype_id["pass"], spadlconfig.actiontype_id["shot"]
+    ok, own = spadlconfig.result_id["success"], spadlconfig.result_id["owngoal"]
+    actions = pd.DataFrame(
+        {
+            "game_id": [1] * 5,
+            "period_id": [1] * 5,
+            "action_id": list(range(5)),
+            "time_seconds": [10.0, 20.0, 30.0, 40.0, 50.0],
+            "team_id": [1, 1, 1, 2, 2],
+            "player_id": [11, 12, 13, 21, 22],
+            "type_id": [pass_id, pass_id, shot_id, pass_id, pass_id],
+            "result_id": [ok] * 5,
+            "bodypart_id": [0] * 5,
+            "start_x": [50.0] * 5,
+            "start_y": [34.0] * 5,
+            "end_x": [60.0] * 5,
+            "end_y": [34.0] * 5,
+            "xg": [0.0, 0.0, 0.40, 0.0, 0.0],
+        }
+    )
+    assert lab.scores(actions, 3)["scores"].tolist() == [True, True, True, False, False]
+    assert lab.scores(actions, 3, xg_column="xg")["scores"].tolist() == pytest.approx([0.40, 0.40, 0.40, 0.0, 0.0])
+    owngoal = actions.assign(type_id=pass_id, result_id=[ok, ok, own, ok, ok])
+    assert lab.concedes(owngoal, 3)["concedes"].tolist() == [True, True, True, False, False]
+    got = lab.concedes(owngoal, 3, xg_column="xg")["concedes"].tolist()
+    assert got == pytest.approx([0.40, 0.40, 0.40, 0.0, 0.0])
+
+
+def test_the_action_window_xg_label_holds_an_action_with_no_team_id() -> None:
+    """Fails when the xG label of a goal row, or of an own-goal row, with no team id leaves out the row itself: its
+    boolean label holds the row whatever its team id, so its xG label must hold its own xG."""
+    import pytest
+
+    import silly_kicks.spadl.config as spadlconfig
+
+    pass_id, shot_id = spadlconfig.actiontype_id["pass"], spadlconfig.actiontype_id["shot"]
+    ok, own = spadlconfig.result_id["success"], spadlconfig.result_id["owngoal"]
+    actions = pd.DataFrame(
+        {
+            "game_id": [1] * 5,
+            "period_id": [1] * 5,
+            "action_id": list(range(5)),
+            "time_seconds": [10.0, 20.0, 30.0, 40.0, 50.0],
+            "team_id": pd.Series([1, 1, None, 2, None], dtype=object),
+            "player_id": [11, 12, 13, 21, 22],
+            "type_id": [pass_id, pass_id, shot_id, pass_id, pass_id],
+            "result_id": [ok, ok, ok, ok, own],
+            "bodypart_id": [0] * 5,
+            "start_x": [50.0] * 5,
+            "start_y": [34.0] * 5,
+            "end_x": [60.0] * 5,
+            "end_y": [34.0] * 5,
+            "xg": [0.0, 0.0, 0.40, 0.0, 0.25],
+        }
+    )
+    assert bool(lab.scores(actions, 3)["scores"].iloc[2])
+    assert lab.scores(actions, 3, xg_column="xg")["scores"].iloc[2] == pytest.approx(0.40)
+    assert bool(lab.concedes(actions, 3)["concedes"].iloc[4])
+    assert lab.concedes(actions, 3, xg_column="xg")["concedes"].iloc[4] == pytest.approx(0.25)

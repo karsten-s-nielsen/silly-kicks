@@ -18,8 +18,10 @@ coordinates"), so the helper is robust to ANY frame orientation and needs no
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import align_join_keys
 
 FIELD_LENGTH = 105.0
@@ -106,7 +108,7 @@ def validate_period_directions(frames: pd.DataFrame, *, caller: str) -> None:
     # (an all-null period cannot self-contradict). Kept as an explicit, documented
     # invariant so that a future widening of this guard cannot silently re-break shootout
     # frames -- which is precisely how the earlier draft went wrong.
-    players = players[players["period_id"].isin(_ORIENTED_PERIODS)]
+    players = players[np.isin(float_values(players["period_id"]), list(_ORIENTED_PERIODS))]  # text reads as its number
     if players.empty:
         return
 
@@ -139,9 +141,14 @@ def _is_shootout_only(actions: pd.DataFrame) -> bool:
     """
     if "period_id" not in actions.columns or len(actions) == 0:
         return False
+    return _shootout_only_periods(float_values(actions["period_id"]))
+
+
+def _shootout_only_periods(periods: np.ndarray) -> bool:
+    """:func:`_is_shootout_only` on a non-empty period column read once (ADR-141)."""
     from silly_kicks.spadl._goals import SHOOTOUT_PERIOD
 
-    return bool((actions["period_id"] == SHOOTOUT_PERIOD).all())
+    return bool((periods == SHOOTOUT_PERIOD).all())
 
 
 def _warn_unresolved(reason: str) -> None:
@@ -210,6 +217,14 @@ def acting_team_attacks_rtl(
         Nullable boolean (``dtype="boolean"``) index-aligned to ``actions``. ``<NA>`` marks an
         action whose acting team has no resolvable attacking direction in ``frames``.
     """
+    return _acting_team_attacks_rtl(actions, frames, quiet=_is_shootout_only(actions))
+
+
+def _acting_team_attacks_rtl(actions: pd.DataFrame, frames: pd.DataFrame, *, quiet: bool) -> pd.Series:
+    """:func:`acting_team_attacks_rtl` with its shoot-out test given: ``quiet`` is ``_is_shootout_only(actions)``.
+
+    A caller that reads the period once for many calls (one per game) passes it (ADR-141).
+    """
     # <NA>, not False: every early exit below is an UNRESOLVED case, and the whole contract
     # is that unresolved is distinguishable from "resolved, does not flip".
     flip = pd.Series(pd.NA, index=actions.index, dtype="boolean")
@@ -218,7 +233,7 @@ def acting_team_attacks_rtl(
     # Period-5 (PSO) orientation is undefined by design, so an unresolved direction there is
     # expected rather than a defect. Suppresses the WARNING only; the all-<NA> return below is
     # unchanged, so no behaviour moves.
-    _quiet = _is_shootout_only(actions)
+    _quiet = quiet
     if len(frames) == 0:
         if not _quiet:
             _warn_unresolved("frames is empty")

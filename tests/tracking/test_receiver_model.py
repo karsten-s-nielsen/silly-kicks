@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -140,3 +141,10 @@ def test_from_variant_degrades_unbundled_provider_keys_to_default():
     _receiver._VARIANT_CACHE.clear()
     with pytest.raises(FileNotFoundError):
         ReceiverModel.from_variant("bogus_typo")
+
+
+def test_fit_gives_no_future_warning():
+    # scikit-learn 1.10 deprecates LogisticRegression's C: the fit keeps the default strength, so it names none
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        _fitted_public()

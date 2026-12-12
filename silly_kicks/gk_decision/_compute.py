@@ -94,6 +94,10 @@ def compute_gk_decision_value(
     _extra = extra_drops or {}
     n_no_frame = int(_extra.get("no_frame", 0))
     n_fov_cropped = int(_extra.get("fov_cropped", 0))
+    # The frame rows with no period come from the option set on every path: a caller's extra_drops names its
+    # adapter drops, and it cannot know the rows that the reconstruction left out (ADR-141).
+    _own = _dc() if _dc is not None else _extra
+    n_frame_rows_left_out = int(_own.get("frame_rows_left_out", 0))  # frame rows, not decisions: no census
     samples = pd.DataFrame(out, columns=list(GK_DECISION_SAMPLE_COLUMNS))
     report = GkDecisionReport(
         params,
@@ -104,6 +108,7 @@ def compute_gk_decision_value(
         n_chosen_unvalued=n_unvalued,
         n_no_frame=n_no_frame,
         n_fov_cropped=n_fov_cropped,
+        n_frame_rows_left_out=n_frame_rows_left_out,
     )
     return samples, report
 

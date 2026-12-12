@@ -37,8 +37,12 @@ _REPO = pathlib.Path(__file__).resolve().parent.parent
 _CI = _REPO / ".github" / "workflows" / "ci.yml"
 
 #: Every package whose version can change what pyright REPORTS. numpy belongs here for the same
-#: reason pandas-stubs does: it is where the types come from.
-_TYPING_INPUTS = ("ruff", "pyright", "pandas-stubs", "numpy")
+#: reason pandas-stubs does: it is where the types come from. scikit-learn too: pyright infers its types from its
+#: source, and a new release can move the verdict in files that no diff touched.
+_TYPING_INPUTS = ("ruff", "pyright", "pandas-stubs", "numpy", "scikit-learn")
+
+#: The typing inputs that the last install re-resolves (dependencies of the package itself): each must be pinned THERE.
+_RESOLVED_BY_THE_LAST_INSTALL = ("numpy", "scikit-learn")
 
 
 def _lint_steps() -> list[dict]:
@@ -78,13 +82,14 @@ def test_every_typing_input_is_exact_pinned() -> None:
     )
 
 
-def test_numpy_is_pinned_in_the_LAST_install_that_can_move_it() -> None:
+@pytest.mark.parametrize("package", _RESOLVED_BY_THE_LAST_INSTALL)
+def test_each_resolved_typing_input_is_pinned_in_the_LAST_install(package: str) -> None:
     """Presence is not enough -- an earlier pin is overridden by the later re-resolve."""
     installs = _install_steps(_lint_steps())
     last_index, last_cmd = installs[-1]
 
-    assert "numpy" in _pins_in(last_cmd), (
-        "numpy is not pinned in the LAST pip install of the lint job "
+    assert package in _pins_in(last_cmd), (
+        f"{package} is not pinned in the LAST pip install of the lint job "
         f"(step {last_index}: {last_cmd!r}). An earlier pin does not bind: that final install "
         "re-resolves the dependency graph and is exactly what moved numpy 2.5.2 -> 2.4.6 on main. "
         "The pin must sit on the last install, or it is decorative."
@@ -94,12 +99,15 @@ def test_numpy_is_pinned_in_the_LAST_install_that_can_move_it() -> None:
 def test_the_guard_would_CATCH_a_pin_that_only_sits_on_the_first_install() -> None:
     """Non-vacuity, against the specific broken arrangement this guard exists to reject.
 
-    Without this, `test_numpy_is_pinned_in_the_LAST_install...` could pass for the wrong reason --
+    Without this, `test_each_resolved_typing_input_is_pinned_in_the_LAST_install` could pass for the wrong reason --
     e.g. if the job ever collapsed to a single install step, the "last" step would trivially be the
     only step and the ordering property would stop being tested at all.
     """
     broken = [
-        {"run": "pip install ruff==0.15.7 pyright==1.1.409 pandas-stubs==2.3.3.260113 numpy==2.5.2"},
+        {
+            "run": "pip install ruff==0.15.7 pyright==1.1.409 pandas-stubs==2.3.3.260113 numpy==2.5.2 "
+            "scikit-learn==1.9.1"
+        },
         {"run": "ruff check silly_kicks/"},
         {"run": 'pip install -e ".[test]"'},  # re-resolves, silently undoing the pin above
         {"run": "pyright"},
@@ -107,7 +115,7 @@ def test_the_guard_would_CATCH_a_pin_that_only_sits_on_the_first_install() -> No
     installs = _install_steps(broken)
     assert len(installs) == 2, "the planted case must have two installs, or it is not the shape under test"
     _, last_cmd = installs[-1]
-    assert "numpy" not in _pins_in(last_cmd), (
+    assert not set(_RESOLVED_BY_THE_LAST_INSTALL) & _pins_in(last_cmd), (
         "the planted broken arrangement is not actually broken -- this non-vacuity check is asserting nothing"
     )
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -65,7 +66,7 @@ def _cross_val_metrics(pooled: pd.DataFrame, *, on_fold=None) -> dict:
     keep = np.isfinite(oof)
     yk = y[keep]
     ok = oof[keep]
-    auc = float(roc_auc_score(yk, ok)) if len(np.unique(yk)) > 1 else float("nan")
+    auc = float(cast(float, roc_auc_score(yk, ok))) if len(np.unique(yk)) > 1 else float("nan")
     brier = float(np.mean((ok - yk) ** 2)) if len(ok) else float("nan")
     base_rate = float(yk.mean()) if len(yk) else float("nan")
     return {

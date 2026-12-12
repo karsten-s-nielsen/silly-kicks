@@ -24,7 +24,10 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    (period, team) index per match, built once per call and only when a corner needs it (ADR-068; short or unclear
    corners alone read no frames), and `nearest(period, t, team_id)` per lookup; its answers for a
    missing period or time are ADR-141's; it reads the period and time of every player row once, so a text with no
-   number in any of them is refused (`ValueError`). The corner scripts build one index per match the same way. The
+   number in any of them is refused (`ValueError`). A corner with no period stays in the whole chain (ADR-141's
+   amendment of 4.155.0): `identify_corners` keeps it last in its game with `period_id` `<NA>`, the encoding gives it a
+   NaN row, `add_corner_windows` gives it no window, and `compute_corner_chance_quality` gives it `<NA>` counts and NaN
+   xG; every other corner keeps its values. The corner scripts build one index per match the same way. The
    index keeps no copy of the frame table (a few numbers per frame row): the encoding's peak memory above its inputs
    is about 0.7 of the frames table on a 15-column table of 2.76 million rows (about 0.5 on 4.153.0), by the
    supervisor's probe and the guard `test_frame_snapshots_copies_no_frame_table`.

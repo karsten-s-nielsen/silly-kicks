@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_columns, float_value, float_values, frame_key, frame_time, id_set
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spc
@@ -218,6 +219,33 @@ def extract_xcross_features(
     is the contiguous tail (``XCROSS_GK_BLOCK``). ``score_differential`` is supplied by the caller
     (prepare/compute build it from match-context actions; NaN when unavailable). NaN-tolerant.
     """
+    features, box_detail = _extract_xcross_features(
+        frame_data,
+        None,
+        gk_team_id=gk_team_id,
+        goal_x=goal_x,
+        carrier_player_id=carrier_player_id,
+        feature_set=feature_set,
+        score_differential=score_differential,
+        return_box_detail=return_box_detail,
+    )
+    return (features, box_detail) if return_box_detail else features
+
+
+def _extract_xcross_features(
+    frame_data: pd.DataFrame,
+    time_s: float | None,
+    *,
+    gk_team_id,
+    goal_x: float,
+    carrier_player_id,
+    feature_set: XCrossFeatureSet = "faithful",
+    score_differential: float = np.nan,
+    return_box_detail: bool = False,
+) -> tuple[pd.DataFrame, dict]:
+    """:func:`extract_xcross_features` with the frame's time as its caller read it. A loop reads the time column
+    once for its table and passes each frame's time (ADR-141); ``None`` reads it from the frame. It returns the
+    features and the box detail, which only ``return_box_detail`` fills."""
     if feature_set == "extended":
         raise NotImplementedError(
             "xCrossAttempt feature_set='extended' is a deferred extension point; "
@@ -345,15 +373,16 @@ def extract_xcross_features(
     # time_seconds = frame.timestamp.total_seconds() and kloppy timestamps are period-relative
     # (sportec native expects the same contract). ET periods (3/4/5) get 0 by design (the paper's
     # feature is "final 10 min of a half"). Locked by test_ten_minute_warning_period2_early_is_zero.
-    t = float(f["time_seconds"].iloc[0])
-    period = int(f["period_id"].iloc[0])
+    # the frame's time and period: any row (ADR-141); a loop passes the time that it read once for its table
+    t = frame_time(float_values(f["time_seconds"])) if time_s is None else time_s
+    period = int(float_value(frame_key(f, "extract_xcross_features")[1]))
     out["ten_minute_warning"] = 1 if period in (1, 2) and t >= 35 * 60 else 0
 
     # Feature-set-driven final assembly of ONE computation (DRY): position_only selects `out` minus
     # `ball_speed`; a velocity-less frame leaves `ball_speed` NaN but it is simply not selected.
     _names = XCROSS_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else XCROSS_FEATURE_NAMES_FAITHFUL
     features = pd.DataFrame([out], columns=_names)
-    return (features, box_detail) if return_box_detail else features
+    return features, box_detail
 
 
 def build_xcross_labels(
@@ -448,6 +477,7 @@ def prepare_xcross_training_data(
     from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
 
     cp: dict = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
+    frames = frames.assign(time_seconds=float_values(frames["time_seconds"]))
     carrier = infer_ball_carrier(frames, **cp)
     poss = derive_team_in_possession(frames, carrier)
     goal_map = resolve_defended_goals(frames)  # H1: precompute once, from FULL frames
@@ -499,15 +529,17 @@ def prepare_xcross_training_data(
         carrier_pid = carrier_pid_s.iloc[0] if not carrier_pid_s.empty else None
         if carrier_pid is not None:
             coverage["carrier_resolved"] += 1
+        time_s = frame_time(grp["time_seconds"].to_numpy(dtype=np.float64))  # read once above (ADR-141)
         sd = np.nan  # PA-H1: score differential from the POSSESSING team's perspective
         if score_fn is not None:
-            raw = score_fn(gid, float(grp["time_seconds"].iloc[0]))  # home_score - away_score
+            raw = score_fn(gid, time_s)  # home_score - away_score
             # ADR-019: a naive str()==str() renders a float-backed id as "5.0" against a
             # scalar "5", so the compare is ALWAYS False and every row's sign flips.
             sd = raw if same_id(poss_team, home_team_id) else -raw
         if return_meta:
-            _feat, _detail = extract_xcross_features(
+            _feat, _detail = _extract_xcross_features(
                 grp,
+                time_s,
                 gk_team_id=defending[0],
                 goal_x=goal_x,
                 carrier_player_id=carrier_pid,
@@ -519,21 +551,22 @@ def prepare_xcross_training_data(
             meta_details.append(_detail)
         else:
             feat_rows.append(
-                extract_xcross_features(
+                _extract_xcross_features(
                     grp,
+                    time_s,
                     gk_team_id=defending[0],
                     goal_x=goal_x,
                     carrier_player_id=carrier_pid,
                     feature_set=feature_set,
                     score_differential=sd,
-                )
+                )[0]
             )
         frame_index_rows.append(
             dict(
                 game_id=gid,
                 period_id=pid,
                 frame_id=fid,
-                time_seconds=grp["time_seconds"].iloc[0],
+                time_seconds=time_s,
                 team_in_possession=poss_team,
             )
         )
@@ -934,6 +967,7 @@ def compute_xcross_attempt(
     # hysteresis); restrict ONLY the per-frame extract + batched predict to link_frame_ids.
     carrier = infer_ball_carrier(frames, **m.carrier_params)
     poss = derive_team_in_possession(frames, carrier)
+    poss = float_columns(poss, "time_seconds")  # one read of the column (ADR-141); a frame's time is its slice
     goal_map = resolve_defended_goals(frames)  # H1: once, from FULL frames
     score_fn = None
     if actions is not None and _has_results(actions) and home_team_id is not None:
@@ -943,8 +977,10 @@ def compute_xcross_attempt(
 
     feat_rows: list[pd.DataFrame] = []
     keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
+    # The links and the frames compare by canonical value: any spelling of a frame id meets its frame (ADR-019).
+    linked = None if link_frame_ids is None else id_set(link_frame_ids)
     for (gid, pid, frame_id), grp in poss.groupby(["game_id", "period_id", "frame_id"], dropna=False):
-        if link_frame_ids is not None and int(str(frame_id)) not in link_frame_ids:
+        if linked is not None and canonical_id(frame_id) not in linked:
             continue
         tip = grp["team_in_possession"].iloc[0]
         if pd.isna(tip):
@@ -959,20 +995,22 @@ def compute_xcross_attempt(
             continue
         carrier_pid_s = grp["ball_carrier_player_id"].dropna()
         carrier_pid = carrier_pid_s.iloc[0] if not carrier_pid_s.empty else None
+        time_s = frame_time(grp["time_seconds"].to_numpy(dtype=np.float64))  # read once above (ADR-141)
         sd = np.nan
         if score_fn is not None:
-            raw = score_fn(gid, float(grp["time_seconds"].iloc[0]))
+            raw = score_fn(gid, time_s)
             # ADR-019: see the sibling site above -- a naive str compare flips every sign.
             sd = raw if same_id(tip, home_team_id) else -raw
         feat_rows.append(
-            extract_xcross_features(
+            _extract_xcross_features(
                 grp,
+                time_s,
                 gk_team_id=def_team,
                 goal_x=goal_x,
                 carrier_player_id=carrier_pid,
                 score_differential=sd,
                 feature_set=m.feature_set,
-            )
+            )[0]
         )
         keys.append((gid, pid, frame_id, tip))
 

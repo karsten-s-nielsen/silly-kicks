@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.xtgk._retention_labels import retains
@@ -198,3 +199,43 @@ def test_mart_shaped_stream_labels_unchanged():
     )
     out = retains(a, window_seconds=5.0)
     assert out.iloc[0] == 0.0
+
+
+def _two_games() -> pd.DataFrame:
+    """Two games in canonical order on a 0..n-1 index. Their labels differ, so a label on the wrong row shows."""
+    teams = {1: (10, 10, 20, 20, 10, 10), 2: (10, 20, 20, 20, 10, 10)}
+    rows = [
+        dict(_row(aid, float(aid), team, PASS, SUCCESS, 0), game_id=game)
+        for game, by_action in teams.items()
+        for aid, team in enumerate(by_action)
+    ]
+    actions = pd.DataFrame(rows)
+    possession = (
+        (actions["team_id"] != actions.groupby("game_id")["team_id"].shift()).groupby(actions["game_id"]).cumsum()
+    )
+    return actions.assign(possession_id=possession - 1)
+
+
+#: Complete inputs (every time and period present) that are not a 0..n-1 table in canonical order.
+SHAPES = {
+    "canonical": lambda a: a,
+    "shuffled": lambda a: a.drop(columns="possession_id").sample(frac=1.0, random_state=0).reset_index(drop=True),
+    "filtered": lambda a: a.drop(columns="possession_id").drop(index=a.index[::3]),
+    "filtered, with possession_id": lambda a: a.drop(index=a.index[::3]),
+    "shuffled, with possession_id": lambda a: a.sample(frac=1.0, random_state=0),
+}
+
+
+@pytest.mark.parametrize("shape", list(SHAPES))
+def test_a_complete_input_gets_each_label_on_its_own_row(shape):
+    """Fails when ``retains`` reads an index label as a row position, or returns its labels in another order than
+    the caller's rows (a table that is filtered, shuffled, or sorted with no reset of its index)."""
+    table = SHAPES[shape](_two_games())
+    canonical = table.sort_values(["game_id", "period_id", "time_seconds", "action_id"]).reset_index(drop=True)
+    labels = retains(canonical, window_seconds=1.5)
+    truth = dict(zip(zip(canonical["game_id"], canonical["action_id"], strict=True), labels, strict=True))
+    want = np.array([truth[key] for key in zip(table["game_id"], table["action_id"], strict=True)])
+    assert {0.0, 1.0} <= set(want.tolist())  # the fixture's precondition: both labels are in it
+    got = retains(table, window_seconds=1.5)
+    assert got.index.equals(table.index)  # each label is on the caller's index label ...
+    np.testing.assert_array_equal(got.to_numpy(), want)  # ... and at the caller's row position
