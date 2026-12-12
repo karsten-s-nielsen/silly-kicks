@@ -153,7 +153,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         // --- Relationships: TF-46 Arm 1 corner offence (Shaw) ---
         analyst -> corners "Infers corner routines + per-routine chance quality (raw primitives; naming/ranking consumer-side) via" "compute_corner_run_encoding() / cluster_corner_routines()"
         corners -> spadl "Reads SPADL corner action types + shot results from" "Python import"
-        corners -> tracking "Reads tracking frames (a missing period or time read one way via the root _missing seam, ADR-141; the library follows in L1b) + the TF-79 first ball contact from" "FrameSnapshots / first_contact_in_window()"
+        corners -> tracking "Reads tracking frames (a missing period or time read one way via the root _missing seam, ADR-141) + the TF-79 first ball contact from" "FrameSnapshots / first_contact_in_window()"
         analyst -> territory "Computes territorial dominance (threat conceded/prevented through a defender's hull) from an injected fitted xT via" "compute_territorial_dominance()"
         territory -> spadl "Reads SPADL config + action-type / result ids from" "Python import"
         territory -> xthreat "Values opponent passes at their destination with an injected fitted model via" "values_at_points"

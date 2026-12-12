@@ -11,6 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import numeric_key
+
 from . import config as spadlconfig
 
 _SHOT_TYPE_NAMES: tuple[str, ...] = ("shot", "shot_penalty", "shot_freekick")
@@ -74,7 +76,7 @@ def in_match_mask(actions: pd.DataFrame) -> np.ndarray:
     """
     if "period_id" not in actions.columns:
         return np.ones(len(actions), dtype=bool)
-    period = actions["period_id"]
+    period = numeric_key(actions["period_id"])  # numeric text is its number (ADR-141)
     return (period.notna() & period.ne(SHOOTOUT_PERIOD)).to_numpy(dtype=bool)
 
 

@@ -22,6 +22,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from silly_kicks.tracking import GoalMap
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import align_join_keys, canonical_id, ids_equal
 from silly_kicks.spadl import config as spadlconfig
 
@@ -93,9 +94,10 @@ def _apply_domain(
     work = keys.merge(ball_slim, on=RD_FRAME_KEYS, how="left")
 
     left, right = align_join_keys(work, carrier, list(RD_FRAME_KEYS))
-    work = left.merge(right, on=RD_FRAME_KEYS, how="left").rename(
-        columns={"ball_carrier_team_id": "possession_team_id"}
-    )
+    # The work table keeps its own keys: the aligned copy may spell them as text (ADR-019), and the provenance is
+    # joined back to the frames on them.
+    found = left.merge(right, on=RD_FRAME_KEYS, how="left", validate="m:1")["ball_carrier_team_id"]
+    work = work.assign(possession_team_id=found.to_numpy())
 
     # A's own defended goal (the end A keeps its rearguard in front of).
     work["own_goal_x"] = [
@@ -201,7 +203,10 @@ def build_restdefense_ghost_frames(
     if which not in ("keeper", "rearguard"):
         raise ValueError(f"which must be 'keeper' or 'rearguard', got {which!r}")
 
-    src = frames  # never mutated
+    # A frame row with no period is in no frame (ADR-141): the frame-keyed steps read only the rows with a period,
+    # the write-back passes the row unchanged, and the report counts it.
+    no_period = missing_rows(frames, "period_id")
+    src = frames[~no_period] if no_period.any() else frames  # never mutated
     car = _pin_carrier(src, carrier)
     # ONE goal-map instance threaded into the domain filter AND whichever ghost serve runs -- both
     # re-resolve it from the frames otherwise, so a windowed caller must inject the whole-unit map to
@@ -248,7 +253,7 @@ def build_restdefense_ghost_frames(
 
     _raise_on_bug_ghost(served, eligible)
     prov = _build_provenance(src, served=served, eligible=eligible, dropped=dropped)
-    cf = _write_back(src, provenance=prov)
+    cf = _write_back(frames, provenance=prov)
 
     scored_rows = prov[prov["drop_reason"].isna()]
     n_scored_frames = len(scored_rows[RD_FRAME_KEYS].drop_duplicates())
@@ -258,6 +263,7 @@ def build_restdefense_ghost_frames(
         n_frames_in=len(src[RD_FRAME_KEYS].drop_duplicates()),
         n_frames_scored=n_scored_frames,
         drop_reasons=drop_reasons,
+        n_frame_rows_left_out=int(no_period.sum()),
     )
     return cf, prov, report
 

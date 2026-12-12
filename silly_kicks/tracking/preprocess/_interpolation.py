@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import float_values
+
 from ._config_dataclass import PreprocessConfig
 from ._densify import entity_order, sorted_group_slices
 
@@ -94,7 +96,7 @@ def interpolate_frames(
     x_dtype, y_dtype = str(sorted_frames["x"].dtype), str(sorted_frames["y"].dtype)
     x = sorted_frames["x"].to_numpy(dtype=float, copy=True)
     y = sorted_frames["y"].to_numpy(dtype=float, copy=True)
-    t = sorted_frames["time_seconds"].to_numpy(dtype=float)
+    t = float_values(sorted_frames["time_seconds"])
 
     for rows in sorted_group_slices(sorted_frames, _GROUP_KEYS, ball=ball):  # sorted on the keys: contiguous groups
         idx_arr = np.arange(rows.start, rows.stop)

@@ -16,6 +16,7 @@ from __future__ import annotations
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number
 from silly_kicks.id_compat import align_join_keys, canonical_id_series, ids_equal
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl.utils import _chronological_order
@@ -95,14 +96,16 @@ def select_rest_defense_samples(
     # the W9.6 game-split property). The game key is the canonical id (ADR-019).
     poss_key = acts[["possession_id"]].assign(_game=canonical_id_series(acts["game_id"]).to_numpy())
     poss_cols = ["_game", "possession_id"]
-    owner = acts.groupby([poss_key["_game"], poss_key["possession_id"]], sort=False)["team_id"].transform(
-        _possession_owner
+    owner = (
+        acts.groupby([poss_key["_game"], poss_key["possession_id"]], sort=False)["team_id"]
+        .transform(_possession_owner)
+        .reindex(acts.index)  # a row with no possession has no owner, and a table with none gives no group (ADR-141)
     )
     in_possession = ids_equal(acts["team_id"], owner)
 
     is_loss = pd.Series(False, index=acts.index)
     inposs_order = acts.assign(_game=poss_key["_game"])[in_possession.to_numpy()].sort_values(
-        [*poss_cols, "time_seconds", "action_id"]
+        [*poss_cols, "time_seconds", "action_id"], key=by_number
     )
     if not inposs_order.empty:
         terminal_idx = inposs_order.groupby(poss_cols, sort=False).tail(1).index

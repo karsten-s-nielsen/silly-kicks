@@ -1,5 +1,8 @@
+import warnings
+
 import numpy as np
 import pandas as pd
+import pytest
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.xtgk import MarkovPossessionValue, PressureLevels
@@ -183,3 +186,47 @@ def test_deep_loss_has_higher_cost_than_final_third_loss():
     z_deep = zone_of(3.0, 34.0)
     z_final = zone_of(100.0, 34.0)
     assert tc.value(z_deep, 1) >= tc.value(z_final, 1)
+
+
+@pytest.mark.parametrize("spelling", ["float NaN", "object None", "Float64 NA"])
+@pytest.mark.parametrize("column", ["period_id", "time_seconds"])
+def test_an_action_with_no_period_or_no_time_is_no_next_action_of_a_turnover(column, spelling):
+    """The shot R has no period or no time, so it has no place in the fit's time order. It is not the next action of
+    the later turnover, so the fit equals the fit without R, and one warning counts R."""
+    from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
+
+    pass_, shot = spadlconfig.actiontype_id["pass"], spadlconfig.actiontype_id["shot"]
+    common = dict(game_id=1, period_id=1, player_id=1, result_id=spadlconfig.result_id["fail"], bodypart_id=0)
+    common |= dict(start_y=34.0, end_y=34.0, pressure=0.1)
+    actions = pd.DataFrame(
+        [
+            common
+            | dict(action_id=0, time_seconds=0.0, team_id=10, type_id=pass_, start_x=5.0, end_x=20.0, possession_id=0),
+            common
+            | dict(
+                action_id=1, time_seconds=1.0, team_id=20, type_id=shot, start_x=100.0, end_x=105.0, possession_id=1
+            ),
+            common
+            | dict(
+                action_id=2, time_seconds=10.0, team_id=10, type_id=pass_, start_x=50.0, end_x=60.0, possession_id=2
+            ),
+        ]
+    ).assign(xg=[np.nan, 0.4, np.nan])
+    values = actions[column].tolist()
+    values[1] = None
+    spelled = {"float NaN": "float64", "object None": object, "Float64 NA": "Float64"}[spelling]
+
+    def fit(table: pd.DataFrame) -> EmpiricalTurnoverValue:
+        return EmpiricalTurnoverValue(min_support=1).fit(table, xg_column="xg", pressure_column="pressure")
+
+    without = fit(actions.drop(index=1))
+    assert fit(actions).value(zone_of(5.0, 34.0), 1) != without.value(zone_of(5.0, 34.0), 1)  # R's shot counts
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        got = fit(actions.assign(**{column: pd.Series(values, dtype=spelled)}))
+    for p in (1, 2, 3):
+        assert np.array_equal(got.surface(p), without.surface(p))
+        assert np.array_equal(got.support(p), without.support(p))
+    assert [str(w.message) for w in caught if "left out" in str(w.message)] == [
+        "EmpiricalTurnoverValue.fit: 1 row(s) have no period_id or no time_seconds, so they are left out."
+    ]

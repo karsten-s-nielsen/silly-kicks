@@ -45,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_columns, frame_time
 from silly_kicks._polygon import as_polygon
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
@@ -249,7 +250,8 @@ def _rows_for_team(
         opp_deepest_x = opp_cx = opp_cy = opp_fwd_vx = ball_to_deepest = np.nan
 
     # --- context ---
-    time_s = float(frame["time_seconds"].iloc[0]) if "time_seconds" in frame.columns else 0.0
+    # The caller read the column once (float_columns, ADR-141): the frame's time is its slice of that read.
+    time_s = frame_time(frame["time_seconds"].to_numpy(dtype=np.float64)) if "time_seconds" in frame.columns else 0.0
     period = int(frame["period_id"].iloc[0])  # the lookups never cross a period end
     phase_v = float(phase_at(gid, period, time_s)) if phase_at is not None else 0.0
     if score_at is not None:
@@ -340,6 +342,8 @@ def _extract_all_ghost_outfield_features(
     names = _feature_names_for(feature_set)
     if len(frames) == 0:
         return pd.DataFrame(columns=out_cols)
+    # One read of the column (ADR-141): the per-frame cast of `_rows_for_team` then works on floats.
+    frames = float_columns(frames, "time_seconds")
 
     gmap: GoalMap = goal_map if goal_map is not None else resolve_defended_goals(frames)
     score_at: Callable[[Any, int, float], float] | None = (
@@ -350,17 +354,26 @@ def _extract_all_ghost_outfield_features(
     )
     has_vel = "vx" in frames.columns and "vy" in frames.columns
 
+    # The carrier's keys and the frames' keys are canonical (ADR-019): a key that one table spells as text and the
+    # other as a number names the same frame, and a key with a missing part names no frame.
+    keys = ["game_id", "period_id", "frame_id"]
     carrier_idx: pd.Series | None = None
     if carrier is not None and "ball_carrier_team_id" in carrier.columns:
-        carrier_idx = carrier.set_index(["game_id", "period_id", "frame_id"])["ball_carrier_team_id"]
+        c_canon = [canonical_id_series(carrier[k]).to_numpy() for k in keys]
+        known = np.logical_and.reduce([pd.notna(c) for c in c_canon])
+        index = pd.MultiIndex.from_arrays([c[known] for c in c_canon])
+        carrier_idx = pd.Series(carrier["ball_carrier_team_id"].to_numpy()[known], index=index)
 
     rows: list[dict] = []
-    for (gid, pid, fid), frame in frames.groupby(["game_id", "period_id", "frame_id"], sort=True):
+    grouped = frames.groupby(keys, sort=True)
+    frame_keys = grouped.size().index
+    canon_keys = zip(*(canonical_id_series(pd.Series(frame_keys.get_level_values(i))) for i in range(3)), strict=True)
+    for ((gid, pid, fid), frame), canon_key in zip(grouped, canon_keys, strict=True):
         # --- resolve the ball-carrier (in-possession) team ---
         carrier_team: Any = None
         if carrier_idx is not None:
             try:
-                carrier_team = carrier_idx.get((gid, pid, fid))
+                carrier_team = carrier_idx.get(canon_key)
             except (KeyError, TypeError):
                 carrier_team = None
         if (carrier_team is None or pd.isna(carrier_team)) and "team_in_possession" in frame.columns:

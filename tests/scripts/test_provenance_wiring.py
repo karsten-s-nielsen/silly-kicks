@@ -266,6 +266,12 @@ ARTIFACT_DRIVERS = (
 #: regenerated exactly when the code consuming it is being changed. That second prong is
 #: `render_sb360_matrix`'s recorded reason, and it generalises to this whole class.
 _NOT_A_DRIVER: dict[str, str] = {
+    "merge_test_durations": (
+        "runs in the CI `durations-merge` job on the duration slices that the shards of the same run "
+        "wrote (ADR-074). It reads no corpus and no external data, and its output is a balance weight "
+        "for pytest-split, not a cited number: the CI run that writes it, and its commit, are the "
+        "provenance."
+    ),
     "render_sb360_matrix": (
         "reads a COMMITTED registry and writes a document. It does no corpus work and consumes no "
         "external data, so the guard would add nothing and would make the report unrenderable "

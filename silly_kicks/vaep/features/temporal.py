@@ -7,6 +7,8 @@ Three transformers: ``time`` (period + clock), ``time_delta``
 import numpy as np  # type: ignore
 import pandas as pd  # type: ignore
 
+from silly_kicks._missing import numeric_key
+
 from .core import Actions, Features, GameStates, simple
 
 __all__ = ["speed", "time", "time_delta"]
@@ -46,7 +48,9 @@ def time(actions: Actions) -> Features:
     """
     match_time_at_period_start = {1: 0, 2: 45, 3: 90, 4: 105, 5: 120}
     timedf = actions[["period_id", "time_seconds"]].copy()
-    timedf["time_seconds_overall"] = (timedf.period_id.map(match_time_at_period_start) * 60) + timedf.time_seconds
+    timedf["time_seconds_overall"] = (numeric_key(timedf.period_id).map(match_time_at_period_start) * 60) + numeric_key(
+        timedf.time_seconds
+    )
     return timedf
 
 
@@ -75,7 +79,7 @@ def time_delta(gamestates: GameStates) -> Features:
     a0 = gamestates[0]
     dt = pd.DataFrame(index=a0.index)
     for i, a in enumerate(gamestates[1:]):
-        dt["time_delta_" + (str(i + 1))] = a0.time_seconds - a.time_seconds
+        dt["time_delta_" + (str(i + 1))] = numeric_key(a0.time_seconds) - numeric_key(a.time_seconds)
     return dt
 
 
@@ -107,7 +111,7 @@ def speed(gamestates: GameStates) -> Features:
     for i, a in enumerate(gamestates[1:]):
         dx = a.end_x - a0.start_x
         dy = a.end_y - a0.start_y
-        dt = a0.time_seconds - a.time_seconds
+        dt = numeric_key(a0.time_seconds) - numeric_key(a.time_seconds)
         dt[dt <= 0] = 1e-6
         speed["speedx_a0" + (str(i + 1))] = dx.abs() / dt
         speed["speedy_a0" + (str(i + 1))] = dy.abs() / dt

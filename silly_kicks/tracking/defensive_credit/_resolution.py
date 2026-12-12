@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from silly_kicks._frame_index import RowGroups
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import float_value, numeric_key
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
 from silly_kicks.tracking._opponent_resolution import opponents_action_ltr, opponents_within
 
@@ -65,7 +66,7 @@ def resolve_responsible_defenders(
     elif frame_id is not None:
         mask = frames["frame_id"] == frame_id
         if period_id is not None:
-            mask &= frames["period_id"] == period_id
+            mask &= numeric_key(frames["period_id"]) == float_value(period_id)
         fr = frames[mask]
     else:
         fr = frames

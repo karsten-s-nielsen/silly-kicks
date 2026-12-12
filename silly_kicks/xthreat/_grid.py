@@ -11,6 +11,7 @@ import numpy.typing as npt
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._missing import float_values
 from silly_kicks.spadl._goals import goal_mask
 
 M: int = 12
@@ -19,22 +20,39 @@ N: int = 16
 
 def _cell_indexes_array(x: np.ndarray, y: np.ndarray, l: int, w: int) -> tuple[np.ndarray, np.ndarray]:
     """The one cell-index rule on finite float64 coordinates: divide by the pitch size, multiply by the cell count,
-    truncate to int64, clip into the grid. ``values_at_points`` and the float64 path of ``_get_cell_indexes`` call it;
-    any other input of ``_get_cell_indexes`` takes 4.153.0's Series arithmetic: the same rule in the column's dtype."""
+    truncate to int64, clip into the grid. ``values_at_points`` and ``_get_cell_indexes`` call it, each on the points
+    that have a cell (ADR-141: a missing or infinite coordinate has none)."""
     xi = (x / spadlconfig.field_length * l).astype(np.int64)
     yj = (y / spadlconfig.field_width * w).astype(np.int64)
     return np.clip(xi, 0, l - 1), np.clip(yj, 0, w - 1)
 
 
+def _in_cell(x: pd.Series, y: pd.Series) -> np.ndarray:
+    """True where both coordinates are finite numbers, as the one reader reads them: that point has a cell."""
+    return np.isfinite(float_values(x)) & np.isfinite(float_values(y))
+
+
+def _rows_in_cells(table: pd.DataFrame, *columns: str) -> pd.DataFrame:
+    """The rows of ``table`` whose coordinates in ``columns`` are all finite: the rows whose points have cells."""
+    keep = np.ones(len(table), dtype=bool)
+    for column in columns:
+        keep &= np.isfinite(float_values(table[column]))
+    return table[keep]
+
+
 def _get_cell_indexes(x: pd.Series, y: pd.Series, l: int = N, w: int = M) -> tuple[pd.Series, pd.Series]:
-    if x.dtype == np.float64 and y.dtype == np.float64:  # the fast path: finite float64 in one numpy pass
-        xa, ya = x.to_numpy(), y.to_numpy()
-        if np.isfinite(xa).all() and np.isfinite(ya).all():
-            xi, yj = _cell_indexes_array(xa, ya, l, w)
-            return pd.Series(xi, index=x.index, name=x.name), pd.Series(yj, index=y.index, name=y.name)
-    # any other dtype or value: 4.153.0's Series arithmetic, with its dtype, its outcome and its error
-    xi, yj = x.divide(spadlconfig.field_length).multiply(l), y.divide(spadlconfig.field_width).multiply(w)
-    return xi.astype("int64").clip(0, l - 1), yj.astype("int64").clip(0, w - 1)
+    """The cell of each point by the one rule, on the coordinates as the reader reads them (every dtype as float64).
+    A point with a missing or infinite coordinate has no cell, and it is refused by name: the caller selects the points
+    that have one first (``_in_cell``, ``_rows_in_cells``)."""
+    xa, ya = float_values(x), float_values(y)
+    no_cell = ~(np.isfinite(xa) & np.isfinite(ya))
+    if no_cell.any():
+        raise pd.errors.IntCastingNaNError(
+            f"{int(no_cell.sum())} point(s) have a missing or infinite coordinate, so they have no cell (ADR-141): "
+            "select the points that have one first"
+        )
+    xi, yj = _cell_indexes_array(xa, ya, l, w)
+    return pd.Series(xi, index=x.index, name=x.name), pd.Series(yj, index=y.index, name=y.name)
 
 
 def _get_flat_indexes(x: pd.Series, y: pd.Series, l: int = N, w: int = M) -> pd.Series:
@@ -62,7 +80,7 @@ def _count(x: pd.Series, y: pd.Series, l: int = N, w: int = M) -> npt.NDArray[np
         A matrix, denoting the amount of actions occurring in each cell. The
         top-left corner is the origin.
     """
-    mask = ~np.isnan(x) & ~np.isnan(y)
+    mask = _in_cell(x, y)
     x, y = x[mask], y[mask]  # type: ignore[reportAssignmentType]
 
     flat_indexes = _get_flat_indexes(x, y, l, w)

@@ -19,6 +19,7 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import missing_rows, warn_left_out
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking._das_engine import compute_das, compute_das_paired, compute_xc
 from silly_kicks.tracking._das_pack import pack_frames, pack_paired
@@ -105,7 +106,15 @@ def _n_distinct_frames(frames: pd.DataFrame) -> int:
     keys = [c for c in ("game_id", "period_id", "frame_id") if c in frames.columns]
     if not keys:
         return len(frames)
-    return int(frames[keys].drop_duplicates().shape[0])
+    k = frames[keys].drop_duplicates()
+    known = k.dropna()  # a row with a missing game or frame key is in no frame
+    on = [c for c in keys if c != "period_id"]
+    if "period_id" not in keys or not on:
+        return len(known)
+    # a frame whose rows have no period is still a frame that DAS packs: it counts once; a row with no period of a
+    # frame that has one is that frame's row (ADR-141, Part 1)
+    alone = pd.MultiIndex.from_frame(k.loc[k["period_id"].isna(), on].dropna().drop_duplicates())
+    return len(known) + int((~alone.isin(pd.MultiIndex.from_frame(known[on]))).sum())
 
 
 def estimate_das_cost(frames: pd.DataFrame, *, n_threads: int | None = None) -> float:
@@ -125,6 +134,12 @@ def estimate_das_cost(frames: pd.DataFrame, *, n_threads: int | None = None) -> 
     >>> estimate_das_cost(pd.DataFrame({"game_id": 1, "period_id": 1, "frame_id": range(100)})) > 0
     True
     """
+    # a frame row with no period is in no frame (ADR-141): the caller is told how many
+    warn_left_out(missing_rows(frames, "period_id"), "period_id", where="estimate_das_cost")
+    return _estimate_das_cost(frames, n_threads=n_threads)
+
+
+def _estimate_das_cost(frames: pd.DataFrame, *, n_threads: int | None = None) -> float:
     from silly_kicks.tracking import _das_engine
 
     if not _das_engine._numba_available():
@@ -138,7 +153,7 @@ def estimate_das_cost(frames: pd.DataFrame, *, n_threads: int | None = None) -> 
 def _maybe_warn_das_cost(frames: pd.DataFrame, *, warn_cost: bool, n_threads: int | None = None) -> None:
     if not warn_cost:
         return
-    est = estimate_das_cost(frames, n_threads=n_threads)
+    est = _estimate_das_cost(frames, n_threads=n_threads)
     if est > _DAS_COST_WARN_SECONDS:
         n = _n_distinct_frames(frames)
         warnings.warn(

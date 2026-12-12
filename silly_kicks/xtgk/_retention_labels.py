@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
+from silly_kicks._missing import by_number, float_values
 from silly_kicks.spadl.utils import add_possessions
 
 _SHOT = spadlconfig.actiontype_id["shot"]
@@ -41,15 +42,16 @@ def _same(a, b) -> bool:
 
 
 def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series:
-    a = actions
+    a = actions.reset_index(drop=True)  # the scan reads positions: one RangeIndex in the caller's row order
     if "possession_id" not in a.columns:
-        a = add_possessions(a)
+        # add_possessions returns its own sort order: each row carries its position back
+        a = add_possessions(a.assign(_row=a.index)).sort_values("_row").reset_index(drop=True)
     team = np.asarray(a["team_id"].values)
     team_na = pd.isna(team)
     typ = a["type_id"].to_numpy()
     poss = a["possession_id"].to_numpy()
     poss_na = pd.isna(poss)
-    time_s = np.asarray(a["time_seconds"].values, dtype=np.float64)
+    time_s = float_values(a["time_seconds"])
     result = np.full(len(a), np.nan, dtype=float)
 
     group_keys = [k for k in ("game_id", "period_id") if k in a.columns]
@@ -62,12 +64,9 @@ def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series
         # NOTE: sorting by bare action_id instead would RAISE on the live GS cohort --
         # the mart's action_id order genuinely disagrees with time_seconds there.
         sort_keys = ["time_seconds"] + (["action_id"] if "action_id" in grp.columns else [])
-        idx = np.asarray(grp.sort_values(sort_keys, kind="stable").index)
+        idx = np.asarray(grp.sort_values(sort_keys, kind="stable", key=by_number).index)
+        idx = idx[~np.isnan(time_s[idx])]  # an action with no time has no label and is no neighbour (ADR-141)
         t = time_s[idx]
-        # Post-sort, the guard is a NaN-time catcher (NaN sorts last -> diff is NaN ->
-        # raises); mis-ORDERED input is now canonicalized rather than rejected.
-        if len(t) > 1 and not (np.diff(t) >= -1e-9).all():
-            raise ValueError("time_seconds must be non-decreasing within each (game_id, period_id) group")
         boundaries = np.searchsorted(t, t + window_seconds, side="left")
         t_last = t[-1] if len(t) else 0.0
         for li in range(len(idx)):
@@ -92,4 +91,4 @@ def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series
                 # of the (game, period) data, retention was NOT observed -> NaN.
                 label = 1.0 if (t_last - t[li]) >= window_seconds - 1e-9 else np.nan
             result[gi] = label
-    return pd.Series(result, index=a.index, name="retains")
+    return pd.Series(result, index=actions.index, name="retains")

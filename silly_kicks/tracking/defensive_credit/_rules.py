@@ -7,7 +7,7 @@ arXiv:2606.19931 for the xT(origin) turnover sizing).
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ from ._params import (
     SIZING_XT_PRESSING,
     DefensiveCreditParams,
 )
-from ._resolution import resolve_responsible_defenders
+from ._resolution import _empty, resolve_responsible_defenders
 from ._sizing import sized_xt, xg_of_shot
 
 _SHOT_TYPE = spadlconfig.actiontype_id["shot"]
@@ -105,12 +105,23 @@ class RuleContext:
     # the action's period: with frame_id it names the linked frame (spec W9.4). None on the single-frame
     # unit-test path (build_single), where the one frame is read by frame_id alone.
     period_id: object = None
+    # False when the action links to no frame (frame_id None on the batch path). True on the unit-test path
+    # (build_single), where every action reads the one frame.
+    linked: bool = True
+    # The inputs that a rule needs after its event gates and that are missing (ADR-141, line B): a rule that could give
+    # the action a row and cannot decide it records one entry here, and the action's aggregate credit is missing.
+    undetermined: list[str] = field(default_factory=list)
 
     @property
     def action(self) -> pd.Series:
         return self.actions.iloc[self.idx]
 
     def defenders(self, *, anchor_x, anchor_y, mode):
+        """The responsible defenders at the anchor point. With no frame to read or no anchor point, the rule that
+        asks cannot decide: the call records it in ``undetermined`` and gives no defender."""
+        if not self.linked or pd.isna(anchor_x) or pd.isna(anchor_y):
+            self.undetermined.append(f"defenders: {mode}")
+            return _empty()
         return resolve_responsible_defenders(
             self.actions,
             self.frames,
@@ -176,10 +187,16 @@ def _is_blocked(ctx: RuleContext) -> bool:
     return _is_true(ctx.action.get(ctx.blocked_column, pd.NA))
 
 
-def _on_target_state(ctx: RuleContext):
-    """Tri-state on-target: True / False / None (unknown).
+#: The on-target state of a shot that is not a goal and not an open-play shot: the pressure rules read no state for it.
+_NOT_OPEN_PLAY = object()
 
-    A goal (result success) is on-target. Otherwise read the precomputed nullable-boolean
+
+def _on_target_state(ctx: RuleContext):
+    """Tri-state on-target: True / False / None (unknown), or ``_NOT_OPEN_PLAY``.
+
+    A goal (result success) is on-target. The reference narrowing: the state of any other shot is read for an
+    open-play ``shot`` only; a penalty or a free-kick shot that is not a goal gets ``_NOT_OPEN_PLAY``, and the
+    pressure rules give it no row. Otherwise read the precomputed nullable-boolean
     ``_on_target`` column the ORCHESTRATOR attaches: provider outcome -> TF-48
     ``shot_on_target_derived`` fallback. Unknown (NA) -> None: the pressure rules DO NOT fire
     (we never fabricate a sign; a saved shot must not be mistaken for a miss -- P-1).
@@ -187,6 +204,8 @@ def _on_target_state(ctx: RuleContext):
     a = ctx.action
     if a["result_id"] == _GOAL_RESULT:
         return True
+    if a["type_id"] != _SHOT_TYPE:
+        return _NOT_OPEN_PLAY
     val = a.get("_on_target", pd.NA)
     if pd.isna(val):
         return None
@@ -239,7 +258,11 @@ def _shot_credit(ctx: RuleContext, *, rule: str, sign: float, mode: str) -> list
 def rule_pressure_on_missed_shot(ctx: RuleContext) -> list[CreditRow]:
     if not _is_shot(ctx) or _is_blocked(ctx):
         return []
-    if _on_target_state(ctx) is not False:  # fires ONLY when definitively OFF-target
+    state = _on_target_state(ctx)
+    if state is None:  # on-target unknown: one of the two pressure rules applies, and it cannot be decided
+        ctx.undetermined.append(RULE_PRESSURE_ON_MISSED_SHOT)
+        return []
+    if state is not False:  # fires ONLY when definitively OFF-target
         return []
     return _shot_credit(ctx, rule=RULE_PRESSURE_ON_MISSED_SHOT, sign=+1.0, mode="nearest")
 
@@ -247,7 +270,11 @@ def rule_pressure_on_missed_shot(ctx: RuleContext) -> list[CreditRow]:
 def rule_failed_pressure_shot_on_target(ctx: RuleContext) -> list[CreditRow]:
     if not _is_shot(ctx) or _is_blocked(ctx):
         return []
-    if _on_target_state(ctx) is not True:  # fires ONLY when definitively ON-target
+    state = _on_target_state(ctx)
+    if state is None:  # on-target unknown: one of the two pressure rules applies, and it cannot be decided
+        ctx.undetermined.append(RULE_FAILED_PRESSURE_SHOT_ON_TARGET)
+        return []
+    if state is not True:  # fires ONLY when definitively ON-target
         return []
     return _shot_credit(ctx, rule=RULE_FAILED_PRESSURE_SHOT_ON_TARGET, sign=-1.0, mode="nearest")
 
@@ -506,9 +533,17 @@ def rule_failed_marking_through_ball(ctx: RuleContext) -> list[CreditRow]:
     # Item 3 (spec section 5): fire on a genuine TF-32 ward line-break, precomputed on the ctx.
     # "between_lines" = the pass straddled two adjacent SAME-line defenders (threaded THROUGH the
     # line), NOT "received in the gap between two lines". _is_true collapses the four detector states
-    # -- True fires; False / short-circuit-0 / <NA> (unlinked) do NOT (do NOT write `is True`:
+    # -- True fires; False / short-circuit-0 do NOT (do NOT write `is True`:
     # np.bool_(True) is True and pd.NA is True are both False, which would make the rule fire never).
-    if not _is_true(ctx.line_break_between_lines[ctx.idx]):
+    signal = ctx.line_break_between_lines[ctx.idx]
+    if not ctx.linked or pd.isna(signal):
+        # The signal is read from the linked frame, and here it is missing (<NA>, or no linked frame). The rule can
+        # credit the pass only when a shot follows in its possession (the event gate): then it cannot decide it
+        # (ADR-141, line B); with no such shot it gives no row.
+        if _resulting_shot(ctx) is not None:
+            ctx.undetermined.append(RULE_FAILED_MARKING_THROUGH_BALL)
+        return []
+    if not _is_true(signal):
         return []
     shot = _resulting_shot(ctx)
     if shot is None:

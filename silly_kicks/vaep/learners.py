@@ -147,21 +147,30 @@ def _fit_lightgbm(
     tree_params : dict, optional
         Constructor parameters. Uses :data:`_LIGHTGBM_DEFAULTS` when *None*.
     fit_params : dict, optional
-        Parameters passed to ``model.fit()``.
+        Parameters passed to ``model.fit()``. When *None*: the AUC as the
+        evaluation metric and a log of each evaluation round.
 
     Returns
     -------
     lightgbm.LGBMClassifier
         The fitted model.
+
+    Notes
+    -----
+    ``LGBMClassifier.fit`` of lightgbm 4 (the versions that the ``lightgbm``
+    extra allows) takes no ``verbose`` and no ``early_stopping_rounds``: the
+    evaluation log and the early stop (10 rounds, with ``eval_set``) are the
+    callbacks ``lightgbm.log_evaluation`` and ``lightgbm.early_stopping``.
     """
     if lightgbm is None:
         raise ImportError("lightgbm is not installed.")
     if tree_params is None:
         tree_params = dict(_LIGHTGBM_DEFAULTS)
     if fit_params is None:
-        fit_params = {"eval_metric": "auc", "verbose": True}
+        fit_params = {"eval_metric": "auc", "callbacks": [lightgbm.log_evaluation(period=1)]}
     if eval_set is not None:
-        fit_params = {**fit_params, "early_stopping_rounds": 10, "eval_set": eval_set}
+        callbacks = [*(fit_params.get("callbacks") or []), lightgbm.early_stopping(stopping_rounds=10)]
+        fit_params = {**fit_params, "eval_set": eval_set, "callbacks": callbacks}
     model = lightgbm.LGBMClassifier(**tree_params)
     return model.fit(X, y, **fit_params)
 

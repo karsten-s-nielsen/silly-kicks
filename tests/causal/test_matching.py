@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 
 from silly_kicks.causal import matching as M
@@ -32,6 +34,14 @@ def test_fit_propensity_deterministic():
     a, _ = M.fit_propensity(x, z, seed=42)
     b, _ = M.fit_propensity(x, z, seed=42)
     np.testing.assert_array_equal(a, b)
+
+
+def test_fit_propensity_gives_no_future_warning():
+    # scikit-learn 1.10 deprecates LogisticRegression's C: the fit names the strength the release reads (alpha there)
+    x, z, _ = _toy()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", FutureWarning)
+        M.fit_propensity(x, z, seed=42)
 
 
 def test_propensity_match_with_replacement_reuses_controls():

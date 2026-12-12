@@ -51,15 +51,18 @@ def test_values_at_points_reads_the_hand_cell_and_nan_for_a_nan_point():
     assert got[0] == 81.0 and np.isnan(got[1])
 
 
-def test_a_float32_column_keeps_its_float32_cell():
-    """Fails when float32 coordinates widen before the divide and multiply: 4.153.0's Series arithmetic stays in
-    float32, so a value at a cell edge (y = 11 * 68 / 12 in float32) keeps its float32 cell 11 (float64 gives 10)."""
+def test_a_float32_column_takes_the_float64_cell():
+    """Fails when float32 coordinates take a path of their own: the one rule reads every dtype as float64 (ADR-141;
+    ADR-106, float32 storage and float64 compute), as ``values_at_points`` does. A value at a cell edge (y = 11 * 68 /
+    12 in float32) gets the float64 cell 10; 4.153.0's float32 Series arithmetic gave 11."""
     y = pd.Series([11 * 68 / 12], dtype="float32")
-    assert _get_cell_indexes(pd.Series([50.0], dtype="float32"), y, 16, 12)[1].iloc[0] == 11
-    assert int(float(y.iloc[0]) / 68.0 * 12) == 10  # the case tells the two widths apart
+    assert _get_cell_indexes(pd.Series([50.0], dtype="float32"), y, 16, 12)[1].iloc[0] == 10
+    assert int((y / 68.0 * 12).astype("int64").iloc[0]) == 11  # the case tells the two widths apart
 
 
-def test_a_numeric_text_column_is_refused_as_on_4_153_0():
-    """Fails when an object column of numeric text gets a cell: 4.153.0's Series arithmetic raises TypeError."""
-    with pytest.raises(TypeError, match="unsupported operand"):
-        _get_cell_indexes(pd.Series(["50.0"], dtype=object), pd.Series(["30.0"], dtype=object), 16, 12)
+def test_a_numeric_text_column_takes_the_cell_of_its_number():
+    """Fails when an object column of numeric text takes a path of its own: the one reader reads numeric text as the
+    float that it spells (ADR-141), so it gets the float64 cell. 4.153.0's Series arithmetic raised
+    TypeError ("unsupported operand")."""
+    cells = _get_cell_indexes(pd.Series(["50.0"], dtype=object), pd.Series(["30.0"], dtype=object), 16, 12)
+    assert (cells[0].iloc[0], cells[1].iloc[0]) == (7, 5)  # 50 * 16 / 105 = 7.6; 30 * 12 / 68 = 5.3

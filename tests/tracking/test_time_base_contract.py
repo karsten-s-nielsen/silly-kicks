@@ -1,6 +1,9 @@
 """Tests for the time-base contract + low-coverage guard (spec 2026-06-04)."""
 
+import dataclasses
+import math
 import warnings
+from typing import Literal
 
 import pandas as pd
 import pytest
@@ -330,3 +333,103 @@ def test_guard_integration_fidelity_realistic_two_period_match():
     assert report.per_period_link_rate[2] < 0.2
     with pytest.warns(UserWarning, match="time-base mismatch"):
         link_actions_to_frames(actions, frames)
+
+
+@pytest.mark.parametrize("where", ["actions", "frames"])
+def test_a_text_period_reads_as_its_number_in_the_coverage_warning(where):
+    # The warning counts the period's actions and diagnoses its time ranges by the period's number (ADR-141).
+    frames = pd.DataFrame([_frame_row(1, i, float(i)) for i in range(0, 100, 10)])
+    actions = pd.DataFrame([_action_row(i, 1, float(i)) for i in range(100)])
+
+    def messages(a, f):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            link_actions_to_frames(a, f, min_link_rate=0.8, tolerance_seconds=0.2)
+        return [str(w.message) for w in caught]
+
+    want = messages(actions, frames)
+    assert any("(100 actions, 90 unlinked)" in m for m in want)  # non-vacuity: the warning fires with its count
+    actions, frames = (
+        (actions.assign(period_id="1"), frames) if where == "actions" else (actions, frames.assign(period_id="1"))
+    )
+    assert messages(actions, frames) == want
+
+
+@pytest.mark.parametrize("column", ["period_id", "time_seconds"])
+@pytest.mark.parametrize("side", ["actions", "frames"])
+def test_a_row_with_no_period_or_time_is_counted_and_a_table_with_none_refuses(side, column):
+    # ADR-141: a row with no period or no time is in no period's range. It is left out, one warning counts it,
+    # and the diagnosis is the diagnosis without the row, with the count of the row. A table whose every row misses
+    # the value leaves no row to compare: the check refuses in every policy, and its message names the function and
+    # the columns.
+    tables = {
+        "actions": pd.DataFrame([_action_row(i, 1, float(i)) for i in range(5, 95, 10)]),
+        "frames": pd.DataFrame([_frame_row(1, i, float(i)) for i in range(0, 100, 10)]),
+    }
+
+    def check(table: pd.DataFrame, policy: Literal["warn", "raise", "ignore"] = "raise") -> TimeBaseDiagnosis:
+        actions, frames = (table, tables["frames"]) if side == "actions" else (tables["actions"], table)
+        return validate_time_base(actions, frames, on_mismatch=policy)
+
+    full = tables[side]
+    one = full.assign(**{column: [float("nan") if i == 3 else v for i, v in enumerate(full[column])]})
+    want = check(full.drop(index=3))
+    counted = rf"validate_time_base \({side}\): 1 row\(s\) have no period_id or no time_seconds"
+    if side == "actions" and column == "time_seconds":  # the action keeps its period: unchecked
+        with pytest.warns(UserWarning, match=counted), pytest.raises(ValueError, match=r"period 1: unchecked"):
+            check(one)
+        with pytest.warns(UserWarning, match=counted):
+            got = check(one, "ignore")
+        assert (got.unchecked_periods, got.suspected_mismatch_periods, got.n_actions_left_out) == ((1,), (), 1)
+        assert all(map(math.isnan, (*got.per_period_action_range[1], got.per_period_overlap_fraction[1])))
+        assert got.per_period_frame_range == want.per_period_frame_range
+    else:
+        with pytest.warns(UserWarning, match=counted):
+            got = check(one)
+        assert got == dataclasses.replace(want, **{f"n_{'actions' if side == 'actions' else 'frame_rows'}_left_out": 1})
+    every = full.assign(**{column: float("nan")})
+    for policy in ("raise", "warn", "ignore"):
+        with (
+            pytest.warns(UserWarning, match=rf"\): {len(full)} row\(s\) have no"),
+            pytest.raises(ValueError, match=f"validate_time_base: no {side} row has a period_id and a time_seconds"),
+        ):
+            check(every, policy)
+
+
+def test_a_period_with_an_untimed_action_is_unchecked_and_follows_the_policy():
+    # An action with a period and no time is in no range, so its period's range and overlap fraction would
+    # come from the other actions, and the guard would pass a period that it cannot check. The period is unchecked
+    # (NaN range and fraction) and follows on_mismatch as a suspected period does. With no frames it stays suspected:
+    # its 0.0 is certain.
+    frames = pd.DataFrame(
+        [_frame_row(1, i, float(i)) for i in range(0, 100, 10)] + [_frame_row(2, 0, 0.0), _frame_row(2, 1, 100.0)]
+    )
+    actions = pd.DataFrame([_action_row(0, 1, 10.0), _action_row(1, 1, float("nan")), _action_row(2, 2, 50.0)])
+    with pytest.warns(UserWarning, match="1 row"), pytest.raises(ValueError, match=r"period 1: unchecked"):
+        validate_time_base(actions, frames)
+    with pytest.warns(UserWarning) as caught:
+        diag = validate_time_base(actions, frames, on_mismatch="warn")
+    assert any("period 1: unchecked" in str(w.message) for w in caught)
+    assert (diag.unchecked_periods, diag.has_unchecked_periods, diag.has_suspected_mismatch) == ((1,), True, False)
+    assert math.isnan(diag.per_period_overlap_fraction[1]) and diag.per_period_overlap_fraction[2] == 1.0
+    with pytest.warns(UserWarning, match="1 row"):
+        no_frames = validate_time_base(actions, frames[frames["period_id"] == 2], on_mismatch="ignore")
+    assert (no_frames.suspected_mismatch_periods, no_frames.unchecked_periods) == ((1,), ())
+    assert no_frames.per_period_overlap_fraction[1] == 0.0
+    # the band's other side: every action timed, nothing unchecked and nothing raised
+    assert validate_time_base(actions.assign(time_seconds=[10.0, 20.0, 50.0]), frames).unchecked_periods == ()
+
+
+def test_more_than_one_game_a_suspected_period_outranks_an_unchecked_one():
+    # Suspected when one game's period is certainly suspected, else unchecked when one game's period is.
+    one = pd.DataFrame([_frame_row(1, i, float(i)) for i in range(0, 100, 10)])
+    frames = pd.concat([one, one.assign(game_id=2)], ignore_index=True)
+    untimed = pd.DataFrame([_action_row(0, 1, 10.0), _action_row(1, 1, float("nan"))])
+    near = pd.DataFrame([_action_row(2, 1, 20.0)]).assign(game_id=2)
+    far = pd.DataFrame([_action_row(2, 1, 5000.0), _action_row(3, 1, 6000.0)]).assign(game_id=2)
+    with pytest.warns(UserWarning, match="1 row"):
+        both_near = validate_time_base(pd.concat([untimed, near], ignore_index=True), frames, on_mismatch="ignore")
+    with pytest.warns(UserWarning, match="1 row"):
+        one_far = validate_time_base(pd.concat([untimed, far], ignore_index=True), frames, on_mismatch="ignore")
+    assert (both_near.unchecked_periods, both_near.suspected_mismatch_periods) == ((1,), ())
+    assert (one_far.unchecked_periods, one_far.suspected_mismatch_periods) == ((), (1,))

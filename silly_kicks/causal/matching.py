@@ -56,9 +56,11 @@ def fit_propensity(X: np.ndarray, Z: np.ndarray, *, seed: int) -> tuple[np.ndarr
     sd = X.std(axis=0)
     sd = np.where(sd > 0, sd, 1.0)
     Xs = (X - mu) / sd
-    # Default penalty is l2; pass C only (an explicit penalty="l2" is deprecated in sklearn 1.8+ and
-    # floods FutureWarnings -- behaviour is identical to the default l2 path). Near-unregularized (C=1e6).
-    clf = LogisticRegression(C=1e6, solver="lbfgs", max_iter=1000, random_state=seed)
+    # Default penalty is l2; set the strength only (an explicit penalty="l2" is deprecated in sklearn 1.8+ and
+    # floods FutureWarnings -- behaviour is identical to the default l2 path). Near-unregularized: alpha=1e-6 from
+    # scikit-learn 1.10, which deprecates C for alpha = 1/C; C=1e6 before it.
+    clf = LogisticRegression(solver="lbfgs", max_iter=1000, random_state=seed)
+    clf.set_params(**({"alpha": 1e-6} if "alpha" in clf.get_params() else {"C": 1e6}))
     clf.fit(Xs, Z)
     ps = np.clip(clf.predict_proba(Xs)[:, 1], 1e-6, 1 - 1e-6)
     return ps, clf.coef_.ravel()

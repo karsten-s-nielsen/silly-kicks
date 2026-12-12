@@ -22,18 +22,18 @@ CONFOUNDER_SOURCE = "frames_computed"
 
 def _defending_team_id(spells: pd.DataFrame, frames: pd.DataFrame) -> pd.Series:
     """The team NOT in possession, per spell -- ADR-019 dtype-safe (never a raw ``!=``)."""
-    from silly_kicks.id_compat import same_id
+    from silly_kicks.id_compat import canonical_id, same_id
 
     non_ball = frames.loc[~_flag(frames["is_ball"]), ["game_id", "team_id"]].dropna()
     # Precomputed once per game rather than rescanned per spell: the per-row form was
     # O(n_spells x n_frames) on a frames table, and pandas-stubs types `.loc[mask, col]` as a
     # scalar union that no amount of casting reads cleanly.
     teams_by_game: dict[object, list] = {
-        gid: list(grp["team_id"].unique()) for gid, grp in non_ball.groupby("game_id", sort=False)
+        canonical_id(gid): list(grp["team_id"].unique()) for gid, grp in non_ball.groupby("game_id", sort=False)
     }
     out: list[object] = []
     for gid, poss in zip(spells["game_id"], spells["possessing_team"], strict=True):
-        other = [t for t in teams_by_game.get(gid, []) if not same_id(t, poss)]
+        other = [t for t in teams_by_game.get(canonical_id(gid), []) if not same_id(t, poss)]  # one game key (ADR-019)
         out.append(other[0] if other else np.nan)
     return pd.Series(out, index=spells.index)
 
@@ -145,6 +145,7 @@ def join_layer2_confounders(
             f"computed fresh ({CONFOUNDER_SOURCE}), so there is nothing to compute them from."
         )
 
+    from silly_kicks.id_compat import canonical_id_series
     from silly_kicks.tracking import add_pressure_on_actor, compute_defensive_line, resolve_defended_goals
 
     out = spells.copy()
@@ -161,10 +162,11 @@ def join_layer2_confounders(
     # The key has FOUR levels and the function computes for BOTH teams, so the DEFENDING team must
     # be selected -- Layer 2's confounder is the line the attacking spell FACES. Joining on three
     # levels would silently pick an arbitrary team's row.
-    keyed = line.set_index(["game_id", "period_id", "frame_id", "team_id"])
-    idx = pd.MultiIndex.from_arrays(
-        [out["game_id"], out["period_id"], out["entry_frame_id"], _defending_team_id(out, frames)]
-    )
+    # Both sides by canonical value: a key spelled one way in the spells and another in the frames is one key (ADR-019).
+    keys = ["game_id", "period_id", "frame_id", "team_id"]
+    keyed = line.assign(**{k: canonical_id_series(line[k]) for k in keys}).set_index(keys)
+    spell_keys = (out["game_id"], out["period_id"], out["entry_frame_id"], _defending_team_id(out, frames))
+    idx = pd.MultiIndex.from_arrays([canonical_id_series(pd.Series(k)).to_numpy() for k in spell_keys])
     out["defensive_line_height"] = keyed["defensive_line_x"].reindex(idx).to_numpy()
     out["defensive_line_compactness"] = keyed["compactness_x"].reindex(idx).to_numpy()
 

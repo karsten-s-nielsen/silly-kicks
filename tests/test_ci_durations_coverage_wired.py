@@ -95,7 +95,8 @@ def test_test_durations_covers_every_sharded_subdirectory() -> None:
         d: (by_dir_hit[d], by_dir_total[d]) for d in by_dir_total if by_dir_hit[d] / by_dir_total[d] < _MIN_COVERAGE
     }
     assert not under, (
-        "`.test_durations` under-covers sharded test dirs (regen overdue -- re-run the CI-measured "
-        "`durations-capture` per ADR-074 / docs/context/ci.md, download the artifact, commit it): "
+        "`.test_durations` under-covers sharded test dirs (regen overdue -- download the "
+        "`test-durations-blended` artifact of a CI run of this tree (the `durations-merge` job, ADR-074 / "
+        "docs/context/ci.md) and commit it as `.test_durations`): "
         + ", ".join(f"{d} {h}/{t}" for d, (h, t) in sorted(under.items()))
     )

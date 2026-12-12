@@ -30,6 +30,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
+from silly_kicks._missing import by_number, float_value, float_values, frame_times, numeric_key
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
@@ -127,6 +128,7 @@ def event_stoppage_spans(actions: pd.DataFrame) -> StoppageSpans:
 
     A restart action ``r`` makes ``[previous action time, r.time)`` ``dead``; a goal (a shot type with result
     ``success``, or result ``owngoal``) makes ``[goal time, next action time)`` ``dead``. Times are period-relative.
+    An anchor with no period has no end: its ``end`` is NaN (ADR-141).
 
     Examples
     --------
@@ -137,27 +139,34 @@ def event_stoppage_spans(actions: pd.DataFrame) -> StoppageSpans:
     >>> event_stoppage_spans(acts).spans.to_dict("records")
     [{'period_id': 1, 'start': 10.0, 'end': 20.0, 'state': 'dead'}]
     """
-    a = actions.sort_values(["period_id", "time_seconds"], kind="mergesort")
-    per = a["period_id"].to_numpy()
-    t = a["time_seconds"].to_numpy(dtype="float64")
+    a = actions.sort_values(["period_id", "time_seconds"], kind="mergesort", key=by_number)
+    raw = a["period_id"].to_numpy()  # the result carries the period in the caller's own dtype
+    per = float_values(a["period_id"])
+    t = float_values(a["time_seconds"])
     type_id = a["type_id"].to_numpy()
     same_prev = np.r_[False, per[1:] == per[:-1]]
     same_next = np.r_[per[:-1] == per[1:], False]
     t_prev, t_next = np.r_[np.nan, t[:-1]], np.r_[t[1:], np.nan]
+    # An action with no time has no place in the order (ADR-141): it is the next action of no other one, and it
+    # restarts nothing.
+    same_next &= ~np.isnan(t_next)
+    same_prev &= ~np.isnan(t)
     restart = np.isin(type_id, [spadlconfig.actiontype_id[n] for n in _RESTART_TYPES]) & same_prev
     goal = (goal_mask(a).to_numpy(dtype=bool) | owngoal_mask(a).to_numpy(dtype=bool)) & same_next  # the library rule
     spans = (
         pd.concat(
             [
-                pd.DataFrame({"period_id": per[restart], "start": t_prev[restart], "end": t[restart], "state": "dead"}),
-                pd.DataFrame({"period_id": per[goal], "start": t[goal], "end": t_next[goal], "state": "dead"}),
+                pd.DataFrame({"period_id": raw[restart], "start": t_prev[restart], "end": t[restart], "state": "dead"}),
+                pd.DataFrame({"period_id": raw[goal], "start": t[goal], "end": t_next[goal], "state": "dead"}),
             ],
             ignore_index=True,
         )
-        .sort_values(["period_id", "start"], kind="mergesort")
+        .sort_values(["period_id", "start"], kind="mergesort", key=by_number)
         .reset_index(drop=True)
     )
-    anchors = pd.DataFrame({"period_id": per, "start": t, "end": np.where(same_next, t_next, t)})
+    end = np.where(same_next, t_next, t)
+    end[np.isnan(per)] = np.nan  # the end is the next action's time in the row's period (ADR-141, line B)
+    anchors = pd.DataFrame({"period_id": raw, "start": t, "end": end})
     return StoppageSpans("time_seconds", spans, anchors)
 
 
@@ -188,19 +197,28 @@ def with_stoppage_state(
     if keyed["_game_key"].nunique(dropna=True) > 1:
         raise ValueError("with_stoppage_state takes the frames of ONE match with that match's spans")
     keys = ["_game_key", "period_id", "frame_id"]
-    uniq = keyed[[*keys, "time_seconds"]].drop_duplicates(keys).sort_values(keys, kind="mergesort")
+    uniq = keyed[[*keys, "time_seconds"]]
+    if spans.key == "time_seconds":  # the frame's time from any of its rows (ADR-141)
+        uniq = uniq.assign(time_seconds=frame_times(uniq, keys, float_values(uniq["time_seconds"])))
+    uniq = uniq.drop_duplicates(keys).sort_values(keys, kind="mergesort", key=by_number)
     ball = keyed[_flag(keyed["is_ball"])].drop_duplicates(keys)[[*keys, "x", "y"]]
     uniq = uniq.merge(ball, on=keys, how="left")
     code = np.full(len(uniq), _LIVE, dtype=np.int8)
     src = np.zeros(len(uniq), dtype=np.int8)  # index into STOPPAGE_SOURCES
+    pos_all = float_values(uniq[spans.key])
     for key, idx in uniq.groupby(["_game_key", "period_id"], sort=True).indices.items():
         per = cast("tuple", key)[1]
         idx = np.asarray(idx)
-        pos = uniq[spans.key].to_numpy(dtype="float64")[idx]
+        pos = pos_all[idx]
         order = np.argsort(pos, kind="mergesort")
         idx, pos = idx[order], pos[order]
-        sp = spans.spans if spans.key == "frame_id" else spans.spans[spans.spans["period_id"] == per]
-        an = spans.anchors if spans.key == "frame_id" else spans.anchors[spans.anchors["period_id"] == per]
+        per_n = float_value(per)  # the frames and the spans may spell the period two ways (ADR-141)
+        sp = spans.spans if spans.key == "frame_id" else spans.spans[numeric_key(spans.spans["period_id"]) == per_n]
+        an = (
+            spans.anchors
+            if spans.key == "frame_id"
+            else spans.anchors[numeric_key(spans.anchors["period_id"]) == per_n]
+        )
         if spans.key == "frame_id":  # anchors that fall inside this period's frames
             an = an[(an["start"] >= pos[0]) & (an["start"] <= pos[-1])]
         if an.empty:
@@ -359,7 +377,14 @@ def stoppage_summary(frames: pd.DataFrame, *, horizon_seconds: float, label_time
     if "stoppage_state" not in frames.columns:
         return out
     keys = ["game_id", "period_id", "frame_id"]
-    one = frames.drop_duplicates(keys).sort_values(["period_id", "time_seconds"], kind="mergesort")
+    # the first row of each frame, with the frame's time from any of its rows (ADR-141): the first row may have
+    # none. Only those rows are copied, never the caller's whole table.
+    times = float_values(frames["time_seconds"])
+    if np.isnan(times).any():
+        times = frame_times(frames, keys, times)
+    first = ~frames.duplicated(keys).to_numpy()
+    one = frames[first].assign(time_seconds=times[first])
+    one = one.sort_values(["period_id", "time_seconds"], kind="mergesort", key=by_number)
     state = one["stoppage_state"].to_numpy()
     keep = training_frame_mask(one, horizon_seconds=horizon_seconds)
     out["frames_dead"] = int((state == "dead").sum())
@@ -369,12 +394,14 @@ def stoppage_summary(frames: pd.DataFrame, *, horizon_seconds: float, label_time
         if f"source_{s}" in out:
             out[f"source_{s}"] = int(n)
     dropped = 0
+    one_per = numeric_key(one["period_id"]).to_numpy(dtype="float64")  # read once, as numbers (ADR-141)
     for per, lt in label_times.groupby("period_id", sort=False):
-        fr = one[one["period_id"] == per]
+        rows = one_per == float_value(per)  # the label group's period, as its number
+        fr = one[rows]
         if fr.empty:
             continue
         t = fr["time_seconds"].to_numpy(dtype="float64")
         j = np.clip(np.searchsorted(t, lt["time_seconds"].to_numpy(dtype="float64"), "right") - 1, 0, len(t) - 1)
-        dropped += int((~keep[np.flatnonzero(one["period_id"].to_numpy() == per)][j]).sum())
+        dropped += int((~keep[np.flatnonzero(rows)][j]).sum())
     out["labels_in_dropped"] = dropped
     return out

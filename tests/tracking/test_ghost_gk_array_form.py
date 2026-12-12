@@ -87,17 +87,17 @@ def test_the_width_subtracts_in_the_stored_float32():
     assert float(ys.astype(np.float64).max() - ys.astype(np.float64).min()) != 50.0  # the case tells the two apart
 
 
-def test_a_masked_missing_time_raises_as_on_4_153_0():
-    """Holds 4.153.0's answer (L1A-IMPL-10): a ``Float64`` time with ``NA`` in every row raises ``TypeError`` in the
-    batch build, as 4.153.0's per-frame ``float(frame_data["time_seconds"].iloc[0])`` did. L1b decides this place
-    (the missing-value rule across the library). Fails when the array build reads the time as float64 NaN."""
+def test_a_masked_missing_time_in_every_row_serves_no_frame():
+    """ADR-141, line B (4.153.0 raised ``TypeError``): a frame whose rows hold no time is no sample, so a
+    ``Float64`` time with ``NA`` in every row serves no frame in the batch build."""
     from silly_kicks.tracking._ghost_gk import _extract_all_ghost_gk_features
     from tests.tracking.test_ghost_gk import _make_multi_frame_fixture
 
     frames = _make_multi_frame_fixture(n_frames=3)
+    assert len(_extract_all_ghost_gk_features(frames, home_team_id=1)[0])  # non-vacuity: timed frames are served
     frames["time_seconds"] = pd.Series(pd.NA, index=frames.index, dtype="Float64")
-    with pytest.raises(TypeError, match="NAType"):
-        _extract_all_ghost_gk_features(frames, home_team_id=1)
+    features, meta = _extract_all_ghost_gk_features(frames, home_team_id=1)
+    assert features.empty and meta.empty
 
 
 _MISSING = {"object None": None, "object pd.NA": pd.NA, "object NaN": np.nan, "Float64 NA": pd.NA}
@@ -151,3 +151,10 @@ def test_a_coordinate_text_reads_as_its_number_or_is_refused(place):
     _same(run(_with(frame, col, row, str(float(frame[col].iloc[row])))), run(frame))
     with pytest.raises(ValueError, match="abc"):
         run(_with(frame, col, row, "abc"))
+
+
+@pytest.mark.parametrize("how", ["float NaN", *_MISSING])
+def test_the_single_frame_reads_its_time_from_any_row(how):
+    """One rule for both entries (H7, ADR-141): the frame's time is the first time that one of its rows holds."""
+    pd.testing.assert_frame_equal(_SINGLE(_with(_FRAME, "time_seconds", 0, how)), _SINGLE(_FRAME))
+    assert _SINGLE(_FRAME.assign(time_seconds=np.nan))["time_seconds"].isna().all()  # no row holds one: missing

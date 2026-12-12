@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks._missing import by_number, float_values
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spadl
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
@@ -54,8 +55,10 @@ def derive_match_states(
     # otherwise the raw sort keeps today's order. Each state row keeps its own spelling.
     cg = canonical_id_series(actions["game_id"])
     by = "_cg" if cg.nunique() != actions["game_id"].nunique() else "game_id"
-    a = actions.assign(_cg=cg.to_numpy()).sort_values([by, "period_id", "time_seconds", "action_id"])
+    a = actions.assign(_cg=cg.to_numpy()).sort_values([by, "period_id", "time_seconds", "action_id"], key=by_number)
     a = a.reset_index(drop=True)
+    # The period and the time read once (ADR-141): each game takes its rows of them by position.
+    period_all, time_all = float_values(a["period_id"]), float_values(a["time_seconds"])
 
     rows: list[dict] = []
     for game_key, g in a.groupby("_cg", sort=False):
@@ -67,12 +70,14 @@ def derive_match_states(
         yellows: dict = {t: {} for t in teams}
         scored_np = goal_mask(g).to_numpy(dtype=bool)
         og_np = owngoal_mask(g).to_numpy(dtype=bool)
-        period_np = g["period_id"].to_numpy()
-        time_np = g["time_seconds"].to_numpy()
+        g_pos = g.index.to_numpy()
+        period_np = period_all[g_pos]
+        time_np = time_all[g_pos]
         in_match = in_match_mask(g)
-        if in_match.any():
-            last_period = int(period_np[in_match].max())
-            last_time = float(time_np[in_match & (period_np == last_period)].max())
+        timed = in_match & (time_np == time_np)  # a row with no time sets no clock (ADR-141)
+        if timed.any():
+            last_period = int(period_np[timed].max())
+            last_time = float(time_np[timed & (period_np == last_period)].max())
             final_min = _PERIOD_OFFSET_MIN.get(last_period, 90) + last_time / 60.0
         else:
             final_min = 0.0
@@ -83,19 +88,17 @@ def derive_match_states(
             opp_candidates = [x for x in teams if not same_id(x, t)]
             opp = opp_candidates[0] if len(opp_candidates) == 1 else None
             shootout = not bool(in_match[j])
-            abs_min = (
-                final_min
-                if shootout
-                else _PERIOD_OFFSET_MIN.get(int(r["period_id"]), 0) + float(r["time_seconds"]) / 60.0
-            )
+            abs_min = final_min if shootout else _PERIOD_OFFSET_MIN.get(int(period_np[j]), 0) + float(time_np[j]) / 60.0
             own_s = goals.get(key, 0)
             opp_s = goals.get(opp, 0) if opp is not None else 0
             man = (reds.get(opp, 0) - reds.get(key, 0)) if opp is not None else 0
+            # no time or no period: no minute, so the state is not resolved (ADR-141)
+            resolved = home_id is not None and opp is not None and abs_min == abs_min and period_np[j] == period_np[j]
             rows.append(
                 {
                     "game_id": game_ids[j],
                     "action_id": int(r["action_id"]),
-                    "period_id": int(r["period_id"]),
+                    "period_id": int(period_np[j]) if period_np[j] == period_np[j] else pd.NA,
                     "team_id": t,
                     "absolute_minute": abs_min,
                     "minutes_remaining": max(final_min - abs_min, 0.0),
@@ -104,7 +107,7 @@ def derive_match_states(
                     "score_diff": own_s - opp_s,
                     "home": (home_id is not None and same_id(t, home_id)),
                     "man_advantage": int(man),
-                    "state_source": "resolved" if (home_id is not None and opp is not None) else "unresolved",
+                    "state_source": "resolved" if resolved else "unresolved",
                 }
             )
             # advance running tallies AFTER recording the pre-action state; a shoot-out row advances none
