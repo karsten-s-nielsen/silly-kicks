@@ -616,3 +616,86 @@ def test_no_input_mutation():
     before = f.copy(deep=True)
     build_coordination_signals(f, windows=w)
     pd.testing.assert_frame_equal(f, before)
+
+
+# --- ADR-143 point 7 (H2-F3): a run splits at a blank sample (a row with no position) and is never bridged across it
+
+
+def _blank_run(idx):
+    t, v, _keep = _weaving_run(0)
+    blank = np.zeros(t.size, dtype=bool)
+    if idx is not None:
+        blank[idx] = True
+    return t, np.where(blank, np.nan, v), blank
+
+
+def _resample_with_blank(t, v, blank):
+    counters = {"n_runs_too_short": 0}
+    (out,), runs = _signals._resample_runs(t, (v,), 10.0, _FS_NATIVE, _CUTOFF, _ORDER, 600, 0.5, counters, blank=blank)
+    mask = _signals._blank_grid(t, blank, _FS_NATIVE, 0.5, 10.0, 600, out)
+    return out, runs, counters, mask
+
+
+def test_a_run_with_no_blank_sample_is_byte_identical_to_the_released_split():
+    """Fails when an all-False blank mask changes a complete run: the runs and every value equal the released path
+    (``blank=None``) byte for byte. The released path itself is pinned by
+    ``test_a_gap_free_run_is_filtered_exactly_as_before``."""
+    t, v, blank = _blank_run(None)
+    released, runs_released, _ = _resample_filtered(t, v)
+    out, runs, counters, mask = _resample_with_blank(t, v, blank)
+    assert runs == runs_released == [(0, 600)]
+    assert out.tobytes() == released.tobytes()
+    assert counters["n_runs_too_short"] == 0
+    assert not mask.any()
+
+
+@pytest.mark.parametrize(
+    ("where", "idx", "missing_grid", "runs", "too_short"),
+    [
+        # the blank at t = 0.0 s: the run starts at the next sample, so grid point 0 is the blank's
+        ("first", 0, [0], [(1, 600)], 0),
+        # the blank at t = 28.0 s: two runs, grid point 280 is the blank's, 279 and 281 keep values
+        ("middle", 700, [280], [(0, 280), (281, 600)], 0),
+        # the blank at t = 59.92 s: the part after it is one sample, too short to filter, so it is missing too
+        ("last", 1498, [599], [(0, 599)], 1),
+    ],
+)
+def test_a_blank_sample_splits_the_run_and_only_its_grid_points_are_missing(where, idx, missing_grid, runs, too_short):
+    """Fails when one blank sample voids the whole run (the released filter saw the NaN, so all 600 grid points were
+    NaN), or when the run is bridged across the blank (a value at the blank's grid point). Only the grid points the
+    blank takes away are missing, and ``_blank_grid`` marks exactly those."""
+    t, v, blank = _blank_run(idx)
+    out, got_runs, counters, mask = _resample_with_blank(t, v, blank)
+    assert got_runs == runs
+    assert counters["n_runs_too_short"] == too_short
+    assert np.flatnonzero(~np.isfinite(out)).tolist() == missing_grid
+    assert np.flatnonzero(mask).tolist() == missing_grid
+    # non-vacuity: the released path (no split) voids the whole run on the same samples
+    released, _runs, _ = _resample_filtered(t, v)
+    assert not np.isfinite(released).any()
+
+
+def test_a_split_part_is_filtered_on_its_own_and_its_edge_differs_from_the_unsplit_run():
+    """States the edge behaviour: each part is filtered on its own, so its values near the blank differ from the
+    unsplit run's (the zero-phase filter pads each part at its own edge); far from the blank they agree. The measured
+    edge error on clean tracks is in the part-2 handover."""
+    t, v_full, _ = _blank_run(None)
+    complete, _runs, _ = _resample_filtered(t, v_full)
+    t, v, blank = _blank_run(700)
+    out, _runs, _c, _m = _resample_with_blank(t, v, blank)
+    near = np.abs(out[[279, 281]] - complete[[279, 281]])
+    far = np.abs(out[[100, 500]] - complete[[100, 500]])
+    assert np.all(near > 0.0)
+    assert np.all(far < 1e-6)
+
+
+def test_a_grid_point_outside_every_run_is_not_blank():
+    """Fails when "no row" reads as "a row with no position": a detection gap longer than max_detection_gap_s splits
+    the run with no blank sample, and its grid points are missing but not blank."""
+    t, v, keep = _weaving_run(0)
+    keep[300:400] = False  # a 4-s gap with no row: a split, not a blank
+    blank = np.zeros(int(keep.sum()), dtype=bool)
+    out, runs, _c, mask = _resample_with_blank(t[keep], v[keep], blank)
+    assert len(runs) == 2
+    assert (~np.isfinite(out)).any()
+    assert not mask.any()

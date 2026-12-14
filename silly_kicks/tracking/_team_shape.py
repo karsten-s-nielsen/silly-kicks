@@ -1,8 +1,9 @@
 """Per-frame team shape envelope (TF-31, TF-44).
 
 Computes centroid, convex hull area, length, width, stretch index,
-defensive line height, inter-line gaps, and visible outfield player count
-for a specified team per frame.
+defensive line height, inter-line gaps, and outfield player count
+for a specified team per frame. A frame where an outfield row of the team
+has no position gives NaN geometry and an NA count (ADR-143 point 7).
 
 See spec: docs/superpowers/specs/2026-05-09-tf31-tf32-team-shape-line-breaking-design.md s1.
 See NOTICE for full bibliographic citations.
@@ -15,7 +16,7 @@ import pandas as pd
 from scipy.cluster.hierarchy import fcluster, linkage
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import with_values
+from silly_kicks._missing import in_incomplete_group, with_values
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._collective import collective_from_positions, pack_groups
 
@@ -59,9 +60,12 @@ def compute_team_shape(
     -------
     pd.DataFrame
         One row per (game_id, period_id, frame_id) where the team has at
-        least one visible outfield player. Frames with zero visible
-        outfield players are omitted from output (consumers should LEFT
-        JOIN and fill NaN). Columns: game_id, period_id, frame_id,
+        least one outfield row of the team. Frames with no outfield row of
+        the team are omitted from output (consumers should LEFT JOIN and fill
+        NaN). NaN in every geometry column and ``n_outfield_players`` NA: a
+        needed player row of the frame has no position (an outfield row of
+        the team with no ``x`` or no ``y``); such a frame is never measured
+        from its other rows. Columns: game_id, period_id, frame_id,
         team_id, n_outfield_players, centroid_x, centroid_y,
         convex_hull_area, team_length, team_width, stretch_index,
         defensive_line_height, inter_line_gap_1, inter_line_gap_2.
@@ -78,14 +82,10 @@ def compute_team_shape(
     if len(frames) == 0:
         return pd.DataFrame(columns=_RESULT_COLS)
 
-    # Filter to outfield players with valid coordinates
-    mask = (
-        ids_match(frames["team_id"], team_id)
-        & (~_flag(frames["is_ball"]))
-        & (~_flag(frames["is_goalkeeper"]))
-        & frames["x"].notna()
-        & frames["y"].notna()
-    )
+    # The team's outfield rows. A frame with an outfield row of the team that has no x or no y is incomplete: it keeps
+    # its row, with NaN in every geometry column and n_outfield_players NA, and is never measured from its other rows
+    # (ADR-143 point 7).
+    mask = ids_match(frames["team_id"], team_id) & (~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"]))
     # a frame row with no period is in no frame (ADR-141): the caller is told how many
     outfield = with_values(frames[mask], "period_id", where="compute_team_shape")
     if outfield.empty:
@@ -98,18 +98,19 @@ def compute_team_shape(
     gb = outfield.groupby(["game_id", "period_id", "frame_id"], dropna=False, sort=True, observed=True)
     codes = gb.ngroup().to_numpy()
     key_tuples = gb.size().index.tolist()
+    complete = ~in_incomplete_group(outfield, ["game_id", "period_id", "frame_id"], "x", "y")
+    # an incomplete frame packs no row: its count is 0, and every geometry column stays NaN
     pos, counts, first_row = pack_groups(
-        codes,
-        outfield["x"].to_numpy(dtype="float64"),
-        outfield["y"].to_numpy(dtype="float64"),
+        codes[complete],
+        outfield["x"].to_numpy(dtype="float64")[complete],
+        outfield["y"].to_numpy(dtype="float64")[complete],
         len(key_tuples),
     )
     cv = collective_from_positions(pos, counts)
-    directions = (
-        outfield["team_attacking_direction"].to_numpy()[first_row]
-        if "team_attacking_direction" in outfield.columns
-        else np.full(len(key_tuples), None)
-    )
+    directions = np.full(len(key_tuples), None, dtype=object)
+    if "team_attacking_direction" in outfield.columns:
+        filled = first_row >= 0  # an incomplete frame has no packed row, so no direction (and no Ward lines)
+        directions[filled] = outfield["team_attacking_direction"].to_numpy()[complete][first_row[filled]]
     def_line, gap_1, gap_2 = _ward_lines(pos, counts, directions, n_defensive_lines)
 
     result = pd.DataFrame(key_tuples, columns=["game_id", "period_id", "frame_id"])
@@ -126,6 +127,7 @@ def compute_team_shape(
     result["inter_line_gap_2"] = gap_2
     result = result[_RESULT_COLS]
     result["n_outfield_players"] = result["n_outfield_players"].astype("Int64")
+    result.loc[counts == 0, "n_outfield_players"] = pd.NA  # an incomplete frame: no count of placed players
     return result
 
 
@@ -144,6 +146,8 @@ def _ward_lines(
     gap_2 = np.full(g, np.nan)
     for i in range(g):
         n = int(counts[i])
+        if n == 0:  # an incomplete frame (no packed row): NaN
+            continue
         xs = pos[i, :n, 0]
         defends_high_x = directions[i] == "rtl"
         n_eff = min(n_defensive_lines, n)

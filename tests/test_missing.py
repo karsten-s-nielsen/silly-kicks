@@ -10,7 +10,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks._missing import float_columns, float_value, float_values, frame_key, frame_time
+from silly_kicks._missing import (
+    float_columns,
+    float_value,
+    float_values,
+    frame_key,
+    frame_time,
+    in_incomplete_group,
+)
 
 SPELLINGS = {
     "float-nan": pd.Series([1.0, np.nan, 3.0], dtype="float64"),
@@ -227,3 +234,31 @@ def _feed() -> pd.DataFrame:
             "action_id": list(range(5)) * 2,
         }
     )
+
+
+def test_an_incomplete_group_marks_each_of_its_rows():
+    """Fails when the mask marks only the row with no position, or a group that holds none."""
+    table = pd.DataFrame(
+        {
+            "frame_id": [1, 1, 1, 2, 2],
+            "team_id": ["a", "a", "b", "a", "a"],
+            "x": [1.0, np.nan, 3.0, 4.0, 5.0],
+            "y": [1.0, 2.0, 3.0, 4.0, 5.0],
+        }
+    )
+    assert in_incomplete_group(table, ["frame_id", "team_id"], "x").tolist() == [True, True, False, False, False]
+    assert in_incomplete_group(table, ["frame_id"], "x").tolist() == [True, True, True, False, False]
+
+
+@pytest.mark.parametrize("missing", [np.nan, None, pd.NA])
+def test_each_missing_spelling_makes_a_group_incomplete(missing):
+    """Fails when one spelling of a missing value is read as a position."""
+    table = pd.DataFrame({"frame_id": [1, 1, 2], "x": pd.Series([1.0, missing, 3.0], dtype=object)})
+    assert in_incomplete_group(table, ["frame_id"], "x").tolist() == [True, True, False]
+
+
+def test_a_complete_table_and_an_empty_table_have_no_incomplete_group():
+    """Fails when a complete table marks a row, or an empty table raises."""
+    table = pd.DataFrame({"frame_id": [1, 2], "x": [1.0, 2.0]})
+    assert not in_incomplete_group(table, ["frame_id"], "x").any()
+    assert in_incomplete_group(table.iloc[:0], ["frame_id"], "x").tolist() == []

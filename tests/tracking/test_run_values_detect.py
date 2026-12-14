@@ -266,6 +266,76 @@ class TestEmptyInputs:
         assert len(detect_off_ball_runs(_actions(), _frames().iloc[:0])) == 0
 
 
+def _blank_sample(frames: pd.DataFrame, player_id: int, t: float) -> pd.DataFrame:
+    """The frames with one sample of ``player_id`` at time ``t`` holding no position (the row stays)."""
+    out = frames.copy()
+    rows = (out["player_id"] == player_id).fillna(False).to_numpy() & (out["time_seconds"] == t).to_numpy()
+    assert rows.sum() == 1, "the blank must hit exactly one sample"
+    out.loc[rows, ["x", "y"]] = np.nan
+    return out
+
+
+class TestIncompleteFrame:
+    """ADR-143 point 7: a candidate with a sample that has no position can neither pass nor fail its gates. It stays
+    as a record with the peak missing and ``peak_speed_source == "incomplete_frame"``; it is never dropped (that reads
+    "no run") and never gated on its other samples (that reads "run" or "no run")."""
+
+    @pytest.mark.parametrize(
+        ("offset", "displacement_known"),
+        [(-1.5, False), (-1.0, True), (0.0, False)],
+        ids=["first", "middle", "last"],
+    )
+    def test_a_blank_sample_keeps_the_candidate_as_an_incomplete_record(self, offset, displacement_known):
+        complete = _run_row(detect_off_ball_runs(_actions(), _frames()), 10, 101)
+        assert complete["peak_speed_source"] == "measured"  # the same candidate is a run without the blank
+        runs = detect_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 30.0 + offset))
+        a = _run_row(runs, 10, 101)
+        assert a["peak_speed_source"] == "incomplete_frame"
+        assert np.isnan(a["peak_speed_ms"])
+        if displacement_known:  # a middle blank keeps the first and last sample, so the displacement and endpoints
+            assert float(a["displacement_m"]) == pytest.approx(6.0)
+            assert float(a["run_end_x"]) == pytest.approx(46.0)
+            assert bool(a["toward_goal"]) is True
+        else:  # a first or last blank: the displacement, an endpoint and the direction are unknown, never a value
+            assert np.isnan(a["displacement_m"])
+            assert pd.isna(a["toward_goal"])
+        # the other runs of the match are untouched
+        assert _pairs(runs) == EXPECTED_SPRINT_ON
+
+    def test_a_blank_on_a_candidate_whose_known_displacement_fails_the_gate_gives_no_record(self):
+        """C covers 2.0 m (below the 3.0 m gate) whatever its middle sample says: a known no-run stays a no-run."""
+        runs = detect_off_ball_runs(
+            _actions(), _blank_sample(_frames(), 103, 29.0), params=RunValuationParams(min_peak_speed_ms=0.0)
+        )
+        assert _pairs(runs) == EXPECTED_SPRINT_OFF
+
+    def test_a_missing_speed_sample_makes_a_measured_peak_incomplete(self):
+        frames = _frames()
+        rows = (frames["player_id"] == 101).fillna(False).to_numpy() & (frames["time_seconds"] == 30.0).to_numpy()
+        frames.loc[rows, "speed"] = np.nan
+        a = _run_row(detect_off_ball_runs(_actions(), frames), 10, 101)
+        assert a["peak_speed_source"] == "incomplete_frame"
+        assert np.isnan(a["peak_speed_ms"])
+        assert float(a["displacement_m"]) == pytest.approx(6.0)
+
+    @pytest.mark.parametrize("offset", [-1.5, 0.0], ids=["first", "last"])
+    def test_tf4_a_blank_end_sample_makes_the_four_columns_missing(self, offset):
+        out = F.add_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 30.0 + offset), home_team_id=_HOME)
+        row = out.iloc[0]  # action 10
+        for col in (
+            "n_off_ball_runners_pre_window",
+            "max_off_ball_run_displacement_pre_window",
+            "mean_off_ball_run_speed_pre_window",
+            "n_off_ball_runners_toward_goal_pre_window",
+        ):
+            assert pd.isna(row[col]), col
+        assert out.iloc[2]["n_off_ball_runners_pre_window"] == EXPECTED_TF4_COUNTS[12]  # action 12 is untouched
+
+    def test_tf4_a_blank_middle_sample_keeps_the_displacement_count(self):
+        out = F.add_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 29.0), home_team_id=_HOME)
+        assert out.iloc[0]["n_off_ball_runners_pre_window"] == EXPECTED_TF4_COUNTS[10]
+
+
 class TestNumericTextTimes:
     def test_a_time_spelled_as_numeric_text_gives_the_float_result(self):
         """ADR-141: a time spelled as numeric text is its number. Shifted by -20 s, action 10 is at 10.0 s and its

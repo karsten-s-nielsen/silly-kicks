@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_columns, frame_time, id_set
+from silly_kicks._missing import _outside_stacklevel, float_columns, frame_time, id_set
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import align_join_keys, canonical_id, ids_match
 from silly_kicks.spadl import config as _spc
@@ -177,6 +177,58 @@ def _nearest_k(ball_xy: tuple[float, float], pts: np.ndarray, k: int = 5):
         dist[i] = d[j]
         ang[i] = math.atan2(pts[j, 1] - by, pts[j, 0] - bx)
     return dist, ang
+
+
+def _needed_row_missing(frame_data: pd.DataFrame, *, gk_team_id: object, needs_ball_velocity: bool) -> bool:
+    """True when a row that the frame-level xShot/xCross features read is missing (ADR-143, decision 26).
+
+    The features read the ball, every player (nearest defenders and attackers, the open-goal shadows, the box
+    counts) and the defending keeper. So the frame is incomplete when any row has no position, when there is no
+    ball row, or when there is no defending keeper row. An incomplete frame is skipped, so its probability is NaN:
+    the booster's missing-value branch would give a number made without the row (pass 3: a blank keeper changed 7
+    of 33 xShot and 33 of 33 xCross values), and for the keeper features that branch was learned from no fit row.
+
+    A velocity model reads the ball's velocity (xShot ``speed``, xCross ``ball_speed``), so with
+    ``needs_ball_velocity`` a ball row with a position and no velocity also makes the frame incomplete (decision 32
+    part 2: a result that needs a velocity is missing when it is missing). The ``position_only`` variant reads no
+    velocity, so its caller passes False. A frame whose rows are all present but whose feature is NaN for another
+    reason (for example a ball on or behind the goal line, where ``openGoal`` is not defined) is not incomplete
+    and keeps the booster's value.
+
+    It runs once per frame-group, so it reads column arrays and builds no sub-frame.
+    """
+    if not (
+        np.isfinite(frame_data["x"].to_numpy(dtype=float)).all()
+        and np.isfinite(frame_data["y"].to_numpy(dtype=float)).all()
+    ):
+        return True
+    is_ball = _flag(frame_data["is_ball"]).to_numpy(dtype=bool)
+    if not is_ball.any():
+        return True
+    if needs_ball_velocity:
+        if "vx" not in frame_data.columns or "vy" not in frame_data.columns:
+            return True
+        if not (
+            np.isfinite(frame_data["vx"].to_numpy(dtype=float)[is_ball]).all()
+            and np.isfinite(frame_data["vy"].to_numpy(dtype=float)[is_ball]).all()
+        ):
+            return True
+    keeper_rows = np.flatnonzero(_flag(frame_data["is_goalkeeper"]).to_numpy(dtype=bool) & ~is_ball)
+    return not bool(ids_match(frame_data["team_id"].iloc[keeper_rows], gk_team_id).any())
+
+
+def _warn_incomplete_frames(model_name: str, n_skipped: int, n_groups: int) -> None:
+    """One warning line for the frames skipped by :func:`_needed_row_missing` (their probability is NaN).
+
+    It names the caller's first line outside the library, from ``compute_*`` and from ``add_*`` alike.
+    """
+    if n_skipped:
+        warnings.warn(
+            f"{model_name}: {n_skipped}/{n_groups} frame-groups not scored (NaN): a row the features need has no "
+            "position, the ball has no velocity (velocity model), or the frame has no ball row or no defending "
+            "keeper row (ADR-143).",
+            stacklevel=_outside_stacklevel(),
+        )
 
 
 def extract_xshot_features(
@@ -950,7 +1002,9 @@ def compute_xshot_occurrence(
 
     Possession + defended goal are resolved with the carrier params stored in the
     model's metadata (R3), so serve-time selection matches training. Rows whose
-    state is undefined get NaN. ``pitch_control_cache`` is accepted for forward
+    state is undefined get NaN. A frame whose features need a row that is missing (a row
+    with no position, no ball row, no defending keeper row, or, for the velocity model, a
+    ball with no velocity) gets NaN, counted in one warning (ADR-143). ``pitch_control_cache`` is accepted for forward
     compat with the (deferred) 'extended' variant but is valid only for canonical
     frames --- counterfactual callers must omit it. See NOTICE / spec §7.
 
@@ -1014,6 +1068,7 @@ def compute_xshot_occurrence(
     keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
     n_groups = 0
     n_skipped_goal = 0  # N1: count frames dropped for a missing goal map entry
+    n_skipped_incomplete = 0  # ADR-143: frames with a needed row missing
     # The links and the frames compare by canonical value: any spelling of a frame id meets its frame (ADR-019).
     linked = None if link_frame_ids is None else id_set(link_frame_ids)
     for (gid, pid, frame_id), grp in poss.groupby(["game_id", "period_id", "frame_id"], dropna=False):
@@ -1034,6 +1089,9 @@ def compute_xshot_occurrence(
         if goal_x is None:
             n_skipped_goal += 1
             continue
+        if _needed_row_missing(grp, gk_team_id=def_team, needs_ball_velocity=m.feature_set != "position_only"):
+            n_skipped_incomplete += 1  # NaN probability, never the booster's missing branch (ADR-143)
+            continue
         feat_rows.append(extract_xshot_features(grp, gk_team_id=def_team, goal_x=goal_x, feature_set=m.feature_set))
         keys.append((gid, pid, frame_id, tip))
 
@@ -1044,6 +1102,7 @@ def compute_xshot_occurrence(
             f"(no defended-goal resolution); possible GK-identification gap.",
             stacklevel=2,
         )
+    _warn_incomplete_frames("xshot_occurrence", n_skipped_incomplete, n_groups)
 
     if not feat_rows:
         return out

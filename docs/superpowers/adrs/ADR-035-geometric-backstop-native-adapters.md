@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-06-19 |
-| **Status** | Accepted |
+| **Status** | Accepted; amended 2026-12-13 by ADR-142 for the Gradient Sports adapter: there the check detects and does not correct (`on_disagreement="blank"`). The sportec adapter and every direct caller keep the reflection. |
 | **Deciders** | Karsten Nielsen, Claude (TF-23b; cross-session spec+plan review) |
 | **References** | ADR-034 (parent, TF-23), ADR-031 (Gate D), ADR-029 (supersedes its no-refactor fence for the native adapters), ADR-019 (id-dtype), ADR-010 (ET guard) |
 

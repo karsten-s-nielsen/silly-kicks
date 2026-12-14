@@ -340,7 +340,9 @@ def compute_pass_obso(
     -------
     dict[str, float]
         ``actual_obso`` -- OBSO at target position at event frame.
-        ``peak_obso`` -- Maximum OBSO at target position across all frames.
+        ``peak_obso`` -- Maximum OBSO at target position across all frames;
+        NaN when a frame of the window has a needed row with no position or no
+        velocity (its pitch control is NaN, ADR-143 point 7).
         ``optimal_obso`` -- Maximum OBSO across all teammate positions at
         event frame.
 
@@ -350,7 +352,7 @@ def compute_pass_obso(
         legitimate (the target spot got better later in the window than any
         teammate's spot was at the event frame). Both are seeded from
         ``actual_obso``, so ``actual_obso <= peak_obso`` and
-        ``actual_obso <= optimal_obso`` always hold.
+        ``actual_obso <= optimal_obso`` hold whenever both values are present.
 
     Examples
     --------
@@ -446,6 +448,11 @@ def compute_pass_obso(
         frame_df = _ensure_velocity_columns(frame_df, method=pitch_control_method)
         ppcf_val = cache.surface(frame_df, attacking_team_id, method=pitch_control_method).at_points(target_arr)
         frame_obso = float(np.clip(float(ppcf_val[0]) * trans_at_target * epv_at_target, 0.0, 1.0))
+        if np.isnan(frame_obso):
+            # an incomplete frame (NaN pitch control, ADR-143 point 7): a peak needs each frame of the window, so the
+            # peak is missing, never the peak of the other frames (a `>` with NaN is False and would skip it)
+            peak_obso = np.nan
+            break
         if frame_obso > peak_obso:
             peak_obso = frame_obso
 

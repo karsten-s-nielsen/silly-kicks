@@ -62,3 +62,47 @@ def test_lane_pressure_shift_share_clamps_over_wide_delta():
     understate the bias below MAX_BIAS_SHARE by wrapping past 1.0 -- the result is CLAMPED to [0, 1]."""
     v = lane_pressure_shift_share((0.2, 4.3), (2.2, 14.3), sigma_range=1.0, lambda_range=5.0)
     assert v == 1.0  # ds=2, dl=2 -> hypot(2,2)/sqrt(2)=2.0, clamped to 1.0
+
+
+def test_an_incomplete_frame_gives_a_nan_margin_and_is_dropped():
+    """ADR-143 point 7: `lane_control` raises IncompleteFrameError on a frame with an incomplete lane row; the sweep
+    catches that error only, appends a NaN margin, and `score` drops the pair as it drops a non-finite one."""
+    fr = _make_lane_control_frame(passer_pos=(50.0, 34.0), receiver_pos=(75.0, 34.0), defender_pos=(62.5, 34.0))
+    fr.loc[fr["player_id"] == 11, "x"] = np.nan  # an outfield defender with no position
+    incomplete = PreparedPass(fr, (50.0, 34.0), (75.0, 34.0), 2, HOME_GOAL_MAP, True, False)
+    obj = CoverShadowDiscriminationObjective([*_passes(), incomplete])
+    margin, *_ = obj._measure(0.20, 4.3)
+    assert np.isnan(margin[-1]) and np.isfinite(margin[:-1]).all()
+    v = obj.score(0.20, 4.3)
+    assert np.isfinite(v) and v >= 0.8  # the complete passes still discriminate
+
+
+def test_an_incomplete_completed_pass_stays_out_of_the_false_positive_share():
+    """ADR-143 point 7: a completed pass with no lane result never enters the incumbent guard's
+    false-positive share. Its `is_blocked` placeholder is False, so a share that read it would fall from 1/4 to 1/5 and
+    pass the guard at 0.22. Both sides: the share without the incomplete pass is 1/4 (rejected at 0.22, admitted at
+    0.25), and the incomplete pass leaves both verdicts unchanged."""
+    fr = _make_lane_control_frame(passer_pos=(50.0, 34.0), receiver_pos=(75.0, 34.0), defender_pos=(62.5, 34.0))
+    fr.loc[fr["player_id"] == 11, "x"] = np.nan  # an outfield defender with no position
+    incomplete = PreparedPass(fr, (50.0, 34.0), (75.0, 34.0), 2, HOME_GOAL_MAP, False, True)  # a completed pass
+    base = [*_passes(), _pass((62.5, 34.0), is_fail=False)]  # 4 completed passes, 1 of them blocked
+    _m, _f, is_completed, is_blocked = CoverShadowDiscriminationObjective(base)._measure(0.20, 4.3)
+    assert float(is_blocked[is_completed].mean()) == 0.25  # precondition: the share is 1/4
+    for passes in (base, [*base, incomplete]):
+        assert np.isnan(CoverShadowDiscriminationObjective(passes, incumbent_fp=0.22).score(0.20, 4.3))
+        assert np.isfinite(CoverShadowDiscriminationObjective(passes, incumbent_fp=0.25).score(0.20, 4.3))
+
+
+def test_a_goal_end_unresolved_error_still_stops_the_sweep(monkeypatch):
+    """The sweep catches IncompleteFrameError only: a GoalEndUnresolvedError (also a ValueError) stops it."""
+    import pytest
+
+    import silly_kicks.calibration._cover_shadow_objective as objective
+    from silly_kicks.tracking import GoalEndUnresolvedError
+
+    def unresolved(*_args, **_kwargs):
+        raise GoalEndUnresolvedError("lane_control: the attacked goal is unresolved")
+
+    monkeypatch.setattr(objective, "lane_control", unresolved)
+    with pytest.raises(GoalEndUnresolvedError):
+        CoverShadowDiscriminationObjective(_passes()).score(0.20, 4.3)

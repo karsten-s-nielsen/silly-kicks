@@ -28,6 +28,7 @@ _PREPROCESS_VALUES = [
     "pos_var",
     "vel_var",
     "accel_var",
+    "velocity_source",  # ADR-143: how each velocity was derived
 ]
 
 

@@ -15,6 +15,7 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks.id_compat import ids_match
 
+from ._complete import as_missing, frame_is_incomplete
 from ._grids import pitch_grid
 from ._params import FernandezBornnParams
 from ._surface import PitchControlSurface
@@ -100,10 +101,29 @@ def compute_fernandez_bornn(
         surface = compute_fernandez_bornn(frame, 1, FernandezBornnParams())
         surface.at_point(52.5, 34.0)  # -> 0.55
     """
+    surface = _compute_fernandez_bornn(
+        frame, attacking_team_id, params, decompose=decompose, ball_position=ball_position
+    )
+    # ADR-143 point 7: a needed row with no position or no velocity gives a NaN surface, never a value from
+    # the other rows and never the uniform 0.5 of a frame with no player row
+    if frame_is_incomplete(frame, reads_velocity=True, reads_ball=True, ball_position=ball_position):
+        return as_missing(surface)
+    return surface
+
+
+def _compute_fernandez_bornn(
+    frame: pd.DataFrame,
+    attacking_team_id: int | str,
+    params: FernandezBornnParams,
+    *,
+    decompose: bool = False,
+    ball_position: tuple[float, float] | None = None,
+) -> PitchControlSurface:
+    """The surface of :func:`compute_fernandez_bornn` before the completeness rule."""
     # ADR-068: cached, read-only grid + targets (built once per (grid_cells_x, grid_cells_y)).
     grid_x, grid_y, targets = pitch_grid(params.grid_cells_x, params.grid_cells_y)
 
-    # Filter players (no ball rows, no NaN positions)
+    # Filter players (no ball rows, no NaN positions; a frame with a NaN position is made NaN by the caller)
     players = frame[~_flag(frame["is_ball"])].copy()
     players = players.dropna(subset=["x", "y"])
 

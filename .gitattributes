@@ -45,3 +45,8 @@ silly_kicks/win_probability/weights/SHA256SUMS binary
 # the digest was computed on a CRLF working copy and ubuntu read LF. Same reason as the three
 # model-artifact pins above; recorded because this is now the fourth time.
 tests/datasets/statsbomb/three-sixty/*.json binary
+# SkillCorner Open Data match 1886347 (MIT): committed as published, so byte-exact (the tests read the
+# published bytes; a CRLF checkout would change the cut's lines).
+tests/datasets/skillcorner/open_1886347/*.json binary
+tests/datasets/skillcorner/open_1886347/*.jsonl binary
+tests/datasets/skillcorner/open_1886347/*.csv binary

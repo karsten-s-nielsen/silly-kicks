@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+from pandas.api.typing import NAType
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import RowGroups, group_rows
@@ -37,20 +38,23 @@ def count_goalside(
     ball_x: float,
     goal_x: float,
     include_gk: bool = True,
-) -> int:
+) -> int | NAType:
     """Players of ``team_id`` between the ball and the REFERENCE goal ``goal_x`` (goal-side).
 
     ``goal_x`` is the goal to count TOWARD, NOT necessarily the team's own goal -- rest-defense's
     numerical-superiority counts BOTH teams toward team A's defended goal G_A (spec §7.1), so the
     caller passes the SAME ``goal_x`` for A's rearguard and B's already-advanced players. Counting
     is inclusive of both band endpoints. An empty frame (unobserved) yields 0; the FOV companion
-    (ADR-077) is what tells a consumer whether a 0 is "none there" or "none visible".
+    (ADR-077) is what tells a consumer whether a 0 is "none there" or "none visible". A counted row with no ``x``,
+    or a ball with no ``x``, makes the count ``pd.NA``, never the count of the other rows (ADR-143 point 7). A NaN
+    ``goal_x`` also makes it ``pd.NA``.
     """
     own = frame_rows[ids_match(frame_rows["team_id"], team_id)]  # NA-team ball rows excluded (ADR-058)
     if not include_gk and "is_goalkeeper" in own.columns:
         own = own.loc[~bool_flag(own["is_goalkeeper"])]
     xs = own["x"].to_numpy(dtype=float)
-    xs = xs[np.isfinite(xs)]
+    if np.isnan(xs).any() or np.isnan(ball_x) or np.isnan(goal_x):
+        return pd.NA
     lo, hi = (goal_x, ball_x) if goal_x <= ball_x else (ball_x, goal_x)
     return int(np.count_nonzero((xs >= lo) & (xs <= hi)))
 
@@ -75,7 +79,7 @@ def count_goalside_by_sample(
     """
     if groups is None:
         groups = group_rows(frames, tuple(RD_FRAME_KEYS))
-    counts: list[int] = []
+    counts: list[int | NAType] = []
     for row in samples.itertuples(index=False):
         key = tuple(getattr(row, k) for k in RD_FRAME_KEYS)
         frame_rows = groups.get(*key)

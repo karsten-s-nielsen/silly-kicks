@@ -31,8 +31,19 @@ def _load_sportec():
 
 
 def _load_gradientsports():
+    # medium_halftime.parquet keeps each keeper at one end in both periods on purpose (ADR-028 spec D5). One flag
+    # cannot agree with both periods, and since ADR-142 the adapter gives no position to a period whose keepers
+    # disagree with the flag. So each period is converted with the flag its keepers need, and both periods stay
+    # under check: the result equals the one-call output of 4.155.0, which reflected period 2.
     raw = pd.read_parquet(_FIX / "gradientsports" / "medium_halftime.parquet")
-    return gradientsports.convert_to_frames(raw, home_team_id=100, home_team_start_left=True)
+    parts = [
+        gradientsports.convert_to_frames(raw[raw["period_id"] == period], home_team_id=100, home_team_start_left=left)
+        for period, left in ((1, True), (2, False))
+    ]
+    frames = pd.concat([f for f, _ in parts], ignore_index=True)
+    frames["ball_state"] = frames["ball_state"].astype(parts[0][0]["ball_state"].dtype)
+    assert frames.groupby("period_id")["x"].apply(lambda x: x.notna().any()).to_dict() == {1: True, 2: True}
+    return frames, [report for _, report in parts]
 
 
 def _load_metrica():

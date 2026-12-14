@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import with_values
+from silly_kicks._missing import in_incomplete_group, missing_rows, with_values
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking._collective import back_line_batch, pack_groups
 from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
@@ -62,6 +62,12 @@ def select_back_line_players(
     pd.DataFrame
         Player rows with all original columns preserved, sorted by
         proximity to own goal. Length = min(n_effective, available_outfield).
+        No rows means the back line cannot be selected, for one of two causes:
+        the frame holds no outfield row of ``team_id``, or a needed row has no
+        position (an outfield row of ``team_id`` with no ``x``). A caller tells
+        the two apart from the frame that it passed. A frame with a needed row
+        that has no position is never selected from its other rows
+        (ADR-143 point 7).
 
     Examples
     --------
@@ -82,15 +88,32 @@ def select_back_line_players(
 
     See NOTICE for full bibliographic citations.
     """
-    outfield = frames[
-        (~_flag(frames["is_ball"]))
-        & (~_flag(frames["is_goalkeeper"]))
-        & ids_match(frames["team_id"], team_id)
-        & frames["x"].notna()
+    return _back_line_selection(frames, team_id, defends_x0, n=n, adaptive_max_n=adaptive_max_n)[0]
+
+
+def _back_line_selection(
+    frames: pd.DataFrame,
+    team_id: int | str,
+    defends_x0: bool,
+    *,
+    n: int | Literal["adaptive"] = 4,
+    adaptive_max_n: int = 5,
+) -> tuple[pd.DataFrame, bool]:
+    """:func:`select_back_line_players` and whether the frame is complete (ADR-143 point 7).
+
+    ``complete`` is False when an outfield row of ``team_id`` has no ``x``; the rows are then empty. The package's
+    own callers read the flag, so that an incomplete frame takes their not-resolved path and is told apart from a frame
+    with no outfield row of the team. The public selector keeps its signature and return type (Hyrum).
+    """
+    team_rows = frames[
+        (~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"])) & ids_match(frames["team_id"], team_id)
     ]
+    if missing_rows(team_rows, "x").any():
+        return team_rows.iloc[:0], False
+    outfield = team_rows
 
     if len(outfield) < 3:
-        return outfield
+        return outfield, True
 
     xs = outfield["x"].to_numpy(dtype="float64")
 
@@ -105,7 +128,7 @@ def select_back_line_players(
     p = len(outfield)
     n_effective = _select_n(xs_sorted, n, adaptive_max_n, p)
 
-    return outfield.iloc[order[:n_effective]]
+    return outfield.iloc[order[:n_effective]], True
 
 
 def compute_defensive_line(
@@ -142,7 +165,10 @@ def compute_defensive_line(
     pd.DataFrame
         Columns: game_id, period_id, frame_id, team_id, defensive_line_x,
         back_line_high_x, compactness_x, lateral_width, max_lateral_gap,
-        back_n_count.
+        back_n_count. One row per frame and team that holds an outfield row.
+        NaN geometry (``back_n_count`` NA): fewer than 3 outfield players, or a
+        needed player row of the frame has no position (an outfield row of the
+        team with no ``x``); such a frame is never measured from its other rows.
 
     Raises
     ------
@@ -206,8 +232,10 @@ def compute_defensive_line(
         return pd.DataFrame(columns=result_cols)
 
     # --- Core computation ---
-    # Filter to outfield players with valid coordinates (x-valid only; NaN y propagates as before).
-    outfield = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"])) & frames["x"].notna()].copy()
+    # The outfield rows of each team. A frame and team that holds an outfield row with no x is incomplete: it keeps
+    # its row, with NaN geometry, and is never measured from its other rows (ADR-143 point 7). The
+    # check reads x, as the selection does; a NaN y propagates as before.
+    outfield = frames[(~_flag(frames["is_ball"])) & (~_flag(frames["is_goalkeeper"]))].copy()
 
     # Delegate the six back-line columns to the vectorised kernel (ADR D13, byte-identical). Group order
     # (sort=True) matches the legacy iteration order. observed=True is deterministic across pandas majors.
@@ -216,10 +244,12 @@ def compute_defensive_line(
     gb = outfield.groupby(["game_id", "period_id", "frame_id", "team_id"], dropna=False, sort=True, observed=True)
     codes = gb.ngroup().to_numpy()
     key_tuples = gb.size().index.tolist()
+    complete = ~in_incomplete_group(outfield, ["game_id", "period_id", "frame_id", "team_id"], "x")
+    # an incomplete group packs no row: its count is 0, so the kernel leaves it invalid (NaN, back_n_count NA)
     pos, counts, _first = pack_groups(
-        codes,
-        outfield["x"].to_numpy(dtype="float64"),
-        outfield["y"].to_numpy(dtype="float64"),
+        codes[complete],
+        outfield["x"].to_numpy(dtype="float64")[complete],
+        outfield["y"].to_numpy(dtype="float64")[complete],
         len(key_tuples),
     )
     # Resolve the defended end ONCE per (game, period, team) with >= 3 players -- never per frame-team, never

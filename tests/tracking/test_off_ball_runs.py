@@ -573,6 +573,71 @@ class TestLineBreakKernel:
         # One home player (x=75) is behind away defensive line (73)
         assert result["n_attackers_behind_line"].iloc[0] == 1
 
+    @pytest.mark.parametrize("blank", [False, True])
+    def test_an_attacker_with_no_position_makes_the_count_missing(self, blank):
+        """ADR-143 point 7 (the zone-density rule): an attacker with no position is not "not behind",
+        so ``n_attackers_behind_line`` is missing; ``line_break`` reads only the line and the action and keeps its
+        value. The complete frame keeps the count (both sides)."""
+        from silly_kicks.tracking._off_ball_runs import _line_break_kernel
+        from tests.tracking.test_defensive_line import _make_frame_rows
+
+        frames = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, 14.0, 16.0, 75.0],
+            home_outfield_ys=[20.0, 30.0, 40.0, 50.0, 34.0],
+            away_outfield_xs=[70.0, 72.0, 74.0, 76.0, 50.0],
+            away_outfield_ys=[20.0, 30.0, 40.0, 50.0, 34.0],
+        )
+        home_outfield = frames[(~frames["is_ball"]) & (frames["team_id"] == 1) & (~frames["is_goalkeeper"])]
+        if blank:
+            frames.loc[home_outfield.index[1], ["x", "y"]] = np.nan
+        actions = _make_action_at(
+            time_seconds=1.0,
+            player_id=int(home_outfield["player_id"].iloc[0]),
+            team_id=1,
+            end_x=80.0,
+            end_y=34.0,
+        )
+        result = _line_break_kernel(actions, frames, goal_map=resolve_defended_goals(frames))
+        assert bool(result["line_break"].iloc[0]) is True
+        if blank:
+            assert pd.isna(result["n_attackers_behind_line"].iloc[0])
+        else:
+            assert result["n_attackers_behind_line"].iloc[0] == 1
+
+    @pytest.mark.parametrize("blank", [False, True])
+    def test_a_defender_with_no_position_makes_the_line_break_missing(self, blank):
+        """ADR-143 point 7 (the line-break kernel): a defending outfield row with no position makes the
+        defending team-frame incomplete, so the line is NaN. Fails when the NaN line is read as a compare: ``end_x >
+        NaN`` is False, which would give ``line_break`` False and a count of 0 attackers behind. Both stay missing.
+        The complete frame keeps ``line_break`` True and the count 1 (both sides)."""
+        from silly_kicks.tracking._off_ball_runs import _line_break_kernel
+        from tests.tracking.test_defensive_line import _make_frame_rows
+
+        frames = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, 14.0, 16.0, 75.0],
+            home_outfield_ys=[20.0, 30.0, 40.0, 50.0, 34.0],
+            away_outfield_xs=[70.0, 72.0, 74.0, 76.0, 50.0],
+            away_outfield_ys=[20.0, 30.0, 40.0, 50.0, 34.0],
+        )
+        home_outfield = frames[(~frames["is_ball"]) & (frames["team_id"] == 1) & (~frames["is_goalkeeper"])]
+        away_outfield = frames[(~frames["is_ball"]) & (frames["team_id"] == 2) & (~frames["is_goalkeeper"])]
+        if blank:
+            frames.loc[away_outfield.index[4], ["x", "y"]] = np.nan  # not a back-four row: the team-frame is incomplete
+        actions = _make_action_at(
+            time_seconds=1.0,
+            player_id=int(home_outfield["player_id"].iloc[0]),
+            team_id=1,
+            end_x=80.0,
+            end_y=34.0,
+        )
+        result = _line_break_kernel(actions, frames, goal_map=resolve_defended_goals(frames))
+        if blank:
+            assert pd.isna(result["line_break"].iloc[0])
+            assert pd.isna(result["n_attackers_behind_line"].iloc[0])
+        else:
+            assert bool(result["line_break"].iloc[0]) is True
+            assert result["n_attackers_behind_line"].iloc[0] == 1
+
     def test_n_attackers_behind_line_away(self):
         """Away-team action: count attackers with tracking x < defensive_line_x."""
         from silly_kicks.tracking._off_ball_runs import _line_break_kernel

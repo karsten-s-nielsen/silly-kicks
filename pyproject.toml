@@ -45,6 +45,9 @@ dependencies = [
     # ~12x slower numpy reference. As an optional extra it was absent from [train] and hid that slowdown in HF
     # training jobs twice. The numpy references run only under SILLY_KICKS_<FAMILY>_FORCE_NUMPY=1.
     "numba>=0.59.0",
+    # pyarrow is CORE (ADR-142): silly_kicks.ingest declares one pyarrow.Schema per table and writes each
+    # provider's files to those typed tables at ingestion.
+    "pyarrow>=14.0.0",
 ]
 
 [project.optional-dependencies]

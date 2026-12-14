@@ -36,6 +36,38 @@ def test_headline_fp_rate_is_pass_only_completed():
     assert set(m["optimistic"]["auc"]) == {"n_blocked", "margin_mean", "abs_p_blocked"}
 
 
+def _completed_passes(p_blocked: list[float]) -> pd.DataFrame:
+    """Completed passes, one per intensity, the same intensity in each of the three aggregates."""
+    return pd.DataFrame(
+        {
+            "is_blocked_majority": pd.array([p > 0.5 for p in p_blocked], dtype="boolean"),
+            "is_completed": [True] * len(p_blocked),
+            "p_blocked_center": p_blocked,
+            "p_blocked_mean": p_blocked,
+            "p_blocked_max": p_blocked,
+        }
+    )
+
+
+def test_a_nan_intensity_is_a_missing_prediction_never_not_blocked():
+    """ADR-143 point 7: a NaN ``p_blocked`` leaves the pass out of the false-positive share. Read as "not blocked"
+    (``NaN > 0.5`` is False) it would sit in the denominator and give 1/4 here, not 1/3."""
+    from scripts.validate_cover_shadow_rq1 import _fp_rates
+
+    rates = _fp_rates(_completed_passes([0.9, 0.1, float("nan"), 0.2]))
+    for agg in ("center", "mean", "max"):
+        assert rates[agg] == pytest.approx(1 / 3)
+
+
+def test_a_known_low_intensity_still_counts_as_not_blocked():
+    """The other side: a finite intensity at or below 0.5 is a known "not blocked" and stays in the share."""
+    from scripts.validate_cover_shadow_rq1 import _fp_rates
+
+    rates = _fp_rates(_completed_passes([0.9, 0.1, 0.3, 0.2]))
+    for agg in ("center", "mean", "max"):
+        assert rates[agg] == pytest.approx(1 / 4)
+
+
 def test_margin_score_discriminates_where_absolute_p_blocked_does_not():
     """The enhancement: the discriminating continuous score is `n_blocked` / the margin the majority
     rule counts, NOT the absolute `p_blocked` magnitude. Here `n_blocked` perfectly separates fail

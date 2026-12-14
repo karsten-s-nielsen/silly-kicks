@@ -133,13 +133,20 @@ class TestPythonKernelBasic:
         assert winner_slot[0] == 0  # seg 0
         assert winner_slot[2] == 1  # seg 1 — no incumbent
 
-    def test_nan_velocity_treated_as_zero(self):
-        """NaN velocity → 0.0 velocity-toward-ball, not NaN propagation."""
+    def test_nan_velocity_of_a_candidate_voids_the_frame_when_velocity_counts(self):
+        """A candidate with NaN velocity voids its frame when beta > 0 (ADR-143 point 7): the score
+        compares every candidate, so a velocity read as 0.0 would pick a carrier from the rest. With beta = 0 the
+        velocity does not enter the score, and the frame keeps its carrier."""
         from silly_kicks.tracking._ball_carrier import _carrier_loop_numpy
 
         arrays = _build_dense_fixture(n_frames=5, include_nan_velocity=True, has_velocity=True)
+        assert arrays["beta"] > 0
         winner_slot, winner_dist = _carrier_loop_numpy(**arrays)
-        # Frame 3 has NaN velocity on player 0 — should still produce a valid winner
+        # Frame 3 has NaN velocity on player 0, a candidate
+        assert winner_slot[3] == -1
+        assert np.isnan(winner_dist[3])
+        assert (winner_slot[[0, 1, 2, 4]] >= 0).all()  # non-vacuity: the complete frames keep their carrier
+        winner_slot, winner_dist = _carrier_loop_numpy(**{**arrays, "beta": 0.0})
         assert winner_slot[3] >= 0
         assert not np.isnan(winner_dist[3])
 

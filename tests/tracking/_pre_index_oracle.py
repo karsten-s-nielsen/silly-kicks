@@ -176,6 +176,9 @@ def _same_seq(a: Any, b: Any) -> bool:
     return len(a) == len(b) and all(_same(x, y) for x, y in zip(a, b, strict=True))
 
 
+_ADDED_KEYS = ("incomplete",)
+
+
 def assert_pre_index_equal(old: dict, new: dict) -> None:
     """The spec 4.3 equality rule over two `_pre_index_frames` results; raises ``AssertionError`` on a difference.
 
@@ -184,7 +187,10 @@ def assert_pre_index_equal(old: dict, new: dict) -> None:
     element with the scalar rule; every other array element by element. Lists and dicts (keys and values):
     equal in order with the same rule. Every other value (dtypes, the velocity flag): ``type`` and ``==``.
     """
-    assert list(old) == list(new), f"keys differ: {list(old)} != {list(new)}"
+    # `incomplete` is the one key the rewrite adds after the oracle (ADR-143 point 7: a frame with a
+    # player row that has no position gets no carrier). It is new information, not a placement, so the oracle has no
+    # value for it; its own tests are in test_ball_carrier.py (TestIncompleteFrame). Every other key is compared.
+    assert [k for k in new if k not in _ADDED_KEYS] == list(old), f"keys differ: {list(old)} != {list(new)}"
     for key in old:
         a, b = old[key], new[key]
         if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):

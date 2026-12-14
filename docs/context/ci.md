@@ -185,6 +185,13 @@ carrier scene really exercises offside and the out-of-order scene really mispair
 `tests/test_ci_das_reference_contract_wired.py` pins the job, the flag, and the oracle's absence from
 every other job. It runs in parallel, off the critical path.
 
+**T7 of the ingest format has its own job** (`spark-types`, ADR-142). T7 checks that Spark SQL reads each
+declared table's types exactly. Spark is no dependency of the library, so the job installs Java 17 (temurin) and
+`pyspark==4.0.1`, the version of the S1 measure, in THIS job only. It runs `tests/ingest/test_spark_types.py`,
+which skips everywhere else. The job's `SK_REQUIRE_SPARK=1` turns a missing `pyspark` or Java into a failure, and
+`tests/test_ci_spark_types_wired.py` pins the job, the flag, the pin, and the absence of `pyspark` from every other
+job.
+
 **Claims about a gate's behaviour must quote the assertion body, not its registration.**
 A gate's registry (`ENTRIES`, `PURITY_ENTRIES`, `AGGREGATORS` -- computed from `tests/tracking/_add_star_catalogue.py`
 -- `_PUBLIC_MODULE_FILES`, `_EXHAUSTIVE_EMITTED`) tells you *whether* a helper is exercised — never *what is asserted

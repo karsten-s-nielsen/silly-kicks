@@ -61,6 +61,8 @@ _DROP_NO_DEFENDING_GK = "no_defending_gk"
 # _DROP_NO_DEFENDING_GK (keeper absent / NaN coords).
 _DROP_KEEPER_UNDETECTED = "keeper_undetected"
 _DROP_STRIDE = "stride_skipped"
+# The serving seam returned no ghost for the frame, or (ADR-143) it served the DEFENDING keeper a ghost with no
+# position. The token means both.
 _DROP_NO_GHOST = "no_ghost_served"
 
 #: The probe's ghost-target contract, DECLARED HERE rather than imported from
@@ -473,6 +475,19 @@ def _build_provenance(
         for col in ("ghost_x", "ghost_y", "displacement_m"):
             scored[col] = pd.Series(dtype=float)
     scored["drop_reason"] = pd.Series(pd.NA, index=scored.index, dtype="object")
+    # A served ghost with no position is no ghost (ADR-143). A frame whose DEFENDING keeper has one leaves the
+    # scored set, so the unserved path below drops and counts it once (``no_ghost_served``): never scored
+    # with the actual keeper in the ghost's place (a made Delta of 0), and never a raise.
+    if len(scored):
+        defending_row = np.asarray(_same_team(scored["gk_team_id"], scored["defending_team_id"]), dtype=bool)
+        ghost_ok = np.isfinite(scored[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all(axis=1)
+        bad = defending_row & ~ghost_ok
+        if bad.any():
+            frame_key = list(
+                zip(_id_key(scored["game_id"]), _id_key(scored["period_id"]), _id_key(scored["frame_id"]), strict=True)
+            )
+            bad_keys = {k for k, b in zip(frame_key, bad, strict=True) if b}
+            scored = scored.loc[[k not in bad_keys for k in frame_key]].reset_index(drop=True)
 
     # Eligible frames the serving seam returned nothing for are DROPS, not silent absences.
     served_keys = set(
@@ -530,6 +545,9 @@ def _write_back(frames: pd.DataFrame, *, provenance: pd.DataFrame, params: GkdvP
     joined = left.merge(right, on=[*_FRAME_KEYS, "gk_team_id"], how="left")
     joined.index = gk_side.index
 
+    # Every scored DEFENDING ghost is finite (``_build_provenance`` drops a frame whose defending keeper is served a
+    # ghost with no position), so a keeper row with no ghost here is a keeper of a frame that is not scored, or the
+    # attacking keeper, and it keeps its actual position.
     hit_mask = joined["ghost_x"].notna().to_numpy() & joined["ghost_y"].notna().to_numpy()
     hits = joined.index[hit_mask]
     if len(hits):
@@ -629,7 +647,10 @@ def build_ghost_frames(
     ``tests/gkdv/test_engine.py::test_writeback_moves_the_DEFENDING_keeper_and_ONLY_that_keeper``.
 
     ``provenance`` keys per ``(game_id, period_id, frame_id, gk_team_id)`` and carries BOTH
-    teams' served keepers on a scored frame, plus exactly ONE row per dropped frame.
+    teams' served keepers on a scored frame, plus exactly ONE row per dropped frame. A frame
+    whose DEFENDING keeper is served a ghost with no position is dropped as ``no_ghost_served``,
+    the same token as a frame with no served ghost (ADR-143). The attacking keeper's ghost is
+    carried as served (NaN = no ghost) and is never written back.
     ``report`` counts FRAMES (not provenance rows), so
     ``n_frames_scored + sum(drop_reasons.values()) == n_frames_in`` holds exactly.
 
@@ -730,8 +751,12 @@ def build_ghost_frames(
         n_out_of_box=int(scored_rows["ghost_out_of_box"].fillna(False).astype(bool).sum()),
         n_frame_rows_left_out=int(no_period.sum()),
     )
-    if len(scored_rows) and not np.isfinite(scored_rows[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all():
-        raise ValueError(
+    # The invariant guards the ghost that is written back: the DEFENDING keeper's (``_write_back``). The attacking
+    # keeper's served ghost is carried in the provenance as served (NaN = no ghost for that keeper) and is never
+    # written back or read for a value, so its NaN neither drops the frame nor raises (ADR-143).
+    defending_scored = scored_rows[_same_team(scored_rows["gk_team_id"], scored_rows["defending_team_id"])]
+    if len(defending_scored) and not np.isfinite(defending_scored[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all():
+        raise ValueError(  # an invariant: _build_provenance drops a defending ghost with no position (ADR-143)
             "build_ghost_frames produced a non-finite ghost coordinate on a SCORED frame. "
             "Pitch control silently DROPS NaN-coordinate rows (_spearman.py dropna), so a "
             "NaN ghost would make the keeper vanish rather than error."

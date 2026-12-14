@@ -218,7 +218,7 @@ def test_model_traveling_parity(default_model_features):
 def test_kernel_singular_covariance_raises_linalgerror():
     """Collinear/identical points -> singular cov -> LinAlgError (BOTH scipy & vectorized).
 
-    This is the path predict_density catches and degrades to the uniform grid; if scipy
+    This is the path predict_density catches and makes a missing density; if scipy
     raised but the vectorized kernel did not (or vice-versa) they would diverge silently.
     """
     from silly_kicks.tracking._ghost_gk import _GRID_X, _GRID_Y, _kde_density_vectorized
@@ -239,9 +239,9 @@ def _small_dispatch_model():
 
     Shallow/large-leaf trees mean every query leaf-matches many training points, so this
     does NOT exercise the len(w)<2 branch — that branch is tested directly in
-    test_predict_density_lt2_weight_returns_uniform (it is backend-agnostic: it returns the
-    uniform grid before the kde_backend dispatch). The singular-covariance fallback is covered
-    by test_kernel_singular_covariance_raises_linalgerror.
+    test_predict_density_lt2_weight_is_missing (it is backend-agnostic: it gives the missing
+    density before the kde_backend dispatch). The singular-covariance path is covered by
+    test_kernel_singular_covariance_raises_linalgerror and test_predict_density_singular_covariance_is_missing.
     """
     rng = np.random.default_rng(123)
     X = pd.DataFrame(rng.standard_normal((60, 26)), columns=GHOST_GK_FEATURE_NAMES)
@@ -342,13 +342,21 @@ def test_leaf_match_weights_matches_loop():
         np.testing.assert_array_equal(got[i], ref)
 
 
-def test_predict_density_lt2_weight_returns_uniform(monkeypatch, small_model):
-    """The len(w)<2 branch returns the uniform grid, identically for both backends.
+def _assert_missing_density(d) -> None:
+    """A missing density: every output NaN, the grid shape kept (decision 34)."""
+    assert d.probabilities.shape == (60, 64)
+    assert bool(np.isnan(d.probabilities).all())
+    for value in (d.mode_x, d.mode_y, d.mean_x, d.mean_y, d.spread):
+        assert np.isnan(value)
+
+
+def test_predict_density_lt2_weight_is_missing(monkeypatch, small_model):
+    """Fewer than two training samples share a leaf with the query: the density is missing, never uniform.
 
     Deterministically force a single nonzero-weight sample by patching _leaf_match_weights
     (the seam predict_density uses) — large-leaf models never naturally yield <2. The branch
-    is BEFORE the kde_backend dispatch, so scipy and vectorized both return the exact uniform
-    grid 1/(GRID_NX*GRID_NY).
+    is BEFORE the kde_backend dispatch, so every backend gives the same missing density. The
+    second query row keeps its fitted density.
     """
     from silly_kicks.tracking import _ghost_gk as g
 
@@ -362,10 +370,42 @@ def test_predict_density_lt2_weight_returns_uniform(monkeypatch, small_model):
         return wts
 
     monkeypatch.setattr(g, "_leaf_match_weights", _fake)
-    uniform = 1.0 / (60 * 64)
     for backend in ("scipy", "vectorized", "cpu-numba", "fft"):
-        d = model.predict_density(X.iloc[:1], kde_backend=backend)[0]
-        np.testing.assert_allclose(d.probabilities, uniform, rtol=0, atol=1e-15)
+        missing, fitted = model.predict_density(X.iloc[:2], kde_backend=backend)
+        _assert_missing_density(missing)
+        np.testing.assert_allclose(fitted.probabilities.sum(), 1.0, atol=1e-9)
+
+
+@pytest.mark.parametrize("total", [0.0, np.nan])
+def test_predict_density_zero_or_nan_total_is_missing(monkeypatch, small_model, total):
+    """A KDE grid whose total is 0 or NaN gives a missing density, never the uniform grid."""
+    from silly_kicks.tracking import _ghost_gk as g
+
+    model, X = small_model
+    monkeypatch.setattr(g, "_kde_density_vectorized", lambda *a: np.full((60, 64), total))
+    _assert_missing_density(model.predict_density(X.iloc[:1], kde_backend="vectorized")[0])
+
+
+def test_predict_density_singular_covariance_is_missing(monkeypatch, small_model):
+    """A singular covariance (``LinAlgError`` from the kernel) gives a missing density, never the uniform grid."""
+    from silly_kicks.tracking import _ghost_gk as g
+
+    def _singular(*a):
+        raise np.linalg.LinAlgError("singular")
+
+    model, X = small_model
+    monkeypatch.setattr(g, "_kde_density_vectorized", _singular)
+    _assert_missing_density(model.predict_density(X.iloc[:1], kde_backend="vectorized")[0])
+
+
+def test_predict_density_a_fitting_path_keeps_a_finite_density(small_model):
+    """The other direction: a query with a fitted KDE gives a finite density that sums to 1, with finite outputs."""
+    model, X = small_model
+    d = model.predict_density(X.iloc[:1], kde_backend="vectorized")[0]
+    assert bool(np.isfinite(d.probabilities).all())
+    np.testing.assert_allclose(d.probabilities.sum(), 1.0, atol=1e-9)
+    for value in (d.mode_x, d.mode_y, d.mean_x, d.mean_y, d.spread):
+        assert np.isfinite(value)
 
 
 # ---------------------------------------------------------------------------

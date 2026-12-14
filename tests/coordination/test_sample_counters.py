@@ -41,6 +41,56 @@ def test_samples_below_min_players_is_populated_under_occlusion_and_zero_when_cl
     assert clean.samples_below_min_players == 0  # every team sample has the full roster
 
 
+def test_a_sample_voided_by_a_player_with_no_position_is_not_below_min_players():
+    """ADR-143 point 7 (H2-F4): a cluster sample where an on-pitch player has no position is incomplete, not "the team
+    present with fewer than min_players phasors"; ``samples_below_min_players`` leaves it out. Non-vacuity: the 10-s
+    windows over the blank stretch are named ``incomplete_frame``, so samples were voided."""
+    from silly_kicks.coordination._windows import period_windows
+
+    f = make_coordination_match(seconds=300.0, hz=10.0, provider="sportec", phase_offset_deg=40.0)
+    outfield = f[~f["is_ball"] & ~f["is_goalkeeper"]]
+    rows = (f["player_id"] == outfield["player_id"].iloc[0]).fillna(False).to_numpy()
+    stretch = (f["time_seconds"] > 100.0).to_numpy() & (f["time_seconds"] < 150.0).to_numpy()
+    f.loc[rows & stretch, ["x", "y"]] = np.nan
+    result = compute_team_coordination(f, windows=period_windows(f, length_s=10.0, step_s=10.0), params=_clean())
+    assert "incomplete_frame" in set(result.cluster_team["coord_cluster_source"].dropna())  # samples were voided
+    assert result.report.samples_below_min_players == 0
+    assert result.report.conservation_errors() == []
+
+
+def test_a_blank_player_counts_as_present_when_min_players_is_the_whole_roster():
+    """ADR-143 point 7: the blank player is present in the incomplete test. With ``min_players`` equal to the
+    cluster roster, the other players alone are one short, so a test that leaves the blank player out reads each voided
+    sample as below min_players and its window as ``insufficient_players`` / ``too_short``. Both sides: without the
+    blank no sample is below min_players and every window is scored; with it the voided windows are ``incomplete_frame``
+    and no sample is below min_players."""
+    from silly_kicks.coordination._windows import period_windows
+
+    f = make_coordination_match(seconds=300.0, hz=10.0, provider="sportec", phase_offset_deg=40.0)
+    outfield = f[~f["is_ball"] & ~f["is_goalkeeper"]]
+    pid, tm = outfield["player_id"].iloc[0], outfield["team_id"].iloc[0]
+    team = f[~f["is_ball"] & (f["team_id"] == tm).fillna(False).to_numpy()]
+    if not CoordinationParams().include_goalkeeper["cluster"]:
+        team = team[~team["is_goalkeeper"]]
+    params = _clean(min_players=int(team["player_id"].nunique()))  # the whole cluster roster
+    windows = period_windows(f, length_s=10.0, step_s=10.0)
+
+    clean = compute_team_coordination(f, windows=windows, params=params)
+    assert clean.report.samples_below_min_players == 0  # non-vacuity: the roster reaches min_players when complete
+    assert not set(clean.cluster_team["coord_cluster_source"].dropna()) & {"insufficient_players", "too_short"}
+
+    rows = (f["player_id"] == pid).fillna(False).to_numpy()
+    stretch = (f["time_seconds"] > 100.0).to_numpy() & (f["time_seconds"] < 150.0).to_numpy()
+    blank = f.copy()
+    blank.loc[rows & stretch, ["x", "y"]] = np.nan
+    result = compute_team_coordination(blank, windows=windows, params=params)
+    sources = set(result.cluster_team["coord_cluster_source"].dropna())
+    assert "incomplete_frame" in sources
+    assert not sources & {"insufficient_players", "too_short"}
+    assert result.report.samples_below_min_players == 0
+    assert result.report.conservation_errors() == []
+
+
 def test_samples_stationary_is_populated_when_vector_coding_omits_stationary_diffs():
     # Vector coding omits a consecutive-diff sample when BOTH signals are within their epsilon. A huge vc_epsilon makes
     # every diff stationary (deterministic); the default epsilon on the same moving signals omits none.
@@ -61,7 +111,7 @@ def _player(x, y, grid_n, *, nan_slice=None, gk=False):
         xa[nan_slice] = np.nan
         ya[nan_slice] = np.nan
     on_pitch = np.ones(grid_n, dtype=bool)
-    return _signals._PlayerXY(xa, ya, [(0, grid_n)], on_pitch, on_pitch.copy(), gk)
+    return _signals._PlayerXY(xa, ya, [(0, grid_n)], on_pitch, on_pitch.copy(), gk, np.zeros(grid_n, dtype=bool))
 
 
 def test_samples_unobserved_counts_on_pitch_players_with_no_valid_position():

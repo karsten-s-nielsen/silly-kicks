@@ -49,6 +49,14 @@ class Reason(IntEnum):
     BALL_NAN = 4
     POSSESSION_TEAM_ABSENT = 5
     DIRECTION_UNRESOLVED = 6
+    #: A player row that the kernel places has no position (``x`` or ``y`` missing). Set by
+    #: :func:`~silly_kicks.tracking._das_engine.placed_player_reasons`, before either engine runs.
+    PLAYER_POSITION_MISSING = 7
+    #: A player row that the kernel places has a position and no velocity (``vx`` or ``vy`` missing).
+    PLAYER_VELOCITY_MISSING = 8
+    #: The backstop: the per-angle normalisation maximum is not a positive number, so the densities are undefined.
+    #: Set by the engines on a frame that passed every other reason.
+    NORMALISATION_UNDEFINED = 9
 
 
 @dataclass(frozen=True)
@@ -68,6 +76,8 @@ class PackedFrames:
     direction: np.ndarray  # float64 (n_frames,), +1 / -1 / NaN
     reason: np.ndarray  # uint8 (n_frames,), Reason codes
     ball_input_pos: np.ndarray  # int64 (n_frames,), -1 when no ball row
+    #: The frame source declares velocity unavailable (ADR-063): the velocity reason is not applied.
+    velocity_unavailable_by_design: bool = False
 
     @property
     def n_frames(self) -> int:
@@ -235,6 +245,7 @@ def pack_frames(
         direction=direction,
         reason=reason,
         ball_input_pos=ball_input_pos,
+        velocity_unavailable_by_design=bool(velocity_unavailable_by_design(frames)),
     )
 
 

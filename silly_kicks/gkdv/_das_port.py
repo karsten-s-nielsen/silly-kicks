@@ -92,6 +92,9 @@ def _reduce_team_das_by_frame(out: pd.DataFrame, attacking_team_id_by_frame) -> 
 def team_das(frames: pd.DataFrame, *, attacking_team_id: int | str, goal_map: GoalMap) -> float:
     """Sum per-player DAS for the attacking team under a PINNED ``goal_map`` (ADR-055).
 
+    NaN when no attacking player has a DAS value, i.e. when the frame cannot be scored (ADR-143: a placed
+    player row with no position, or with a position and no velocity). Never the ``0.0`` of an empty sum.
+
     Examples
     --------
     >>> team_das(frames, attacking_team_id=2, goal_map=gm)  # doctest: +SKIP
@@ -104,7 +107,7 @@ def team_das(frames: pd.DataFrame, *, attacking_team_id: int | str, goal_map: Go
     # object column `pd.NA != True` yields pd.NA. ids_match (ADR-019) handles the id column vs the
     # caller-supplied scalar -- a raw `==` there mis-resolves silently across dtypes.
     rows = out[~_flag(out["is_ball"]) & ids_match(out["team_id"], attacking_team_id)]
-    return float(rows["DAS"].dropna().sum())
+    return float(rows["DAS"].sum(min_count=1))
 
 
 def team_das_by_frame(frames: pd.DataFrame, attacking_team_id_by_frame, *, goal_map: GoalMap) -> pd.Series:

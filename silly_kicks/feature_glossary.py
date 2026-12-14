@@ -603,7 +603,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="n_disruptive_runs",
-        definition="Number of off-ball runs classified as disruptive (not the pass target) on this action.",
+        definition="Number of off-ball runs classified as disruptive (not the pass target) on this action; "
+        "missing when a disruptive candidate has a window sample with no position.",
         unit="count",
         emitting_module=_M_RUN_VALUES,
     ),
@@ -1647,7 +1648,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
             "Provenance of the ghost-GK position: computed / velocity_unavailable (the frame source "
             "structurally cannot carry kinematics, so the model is refused rather than served "
             "imputed features) / no_keeper (the action reached a frame carrying no defending "
-            "goalkeeper) / unlinked (the action reached no frame)."
+            "goalkeeper) / unlinked (the action reached no frame) / incomplete_frame (a row the model "
+            "reads has no position, or the ball has no velocity, so the position is missing)."
         ),
         unit="dimensionless",
         emitting_module=_M_GHOST_GK,

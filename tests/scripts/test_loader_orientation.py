@@ -80,8 +80,9 @@ _REASONS = {
     "_build_gradientsports": (
         "Omits the kwarg. NOTE the gradientsports converter resolves None to 'absolute_frame' (via "
         "sportec._resolve_output_convention, ADR-006) — NOT 'ltr'; only skillcorner defaults to ltr. "
-        "Benign anyway, for the same reason as IDSSE: gradientsports.py:129 calls finalize_orientation "
-        "UNCONDITIONALLY before its convention branch at :187, so the frames are labelled either way. "
+        "Benign anyway, for the same reason as IDSSE: gradientsports.py calls finalize_orientation "
+        "UNCONDITIONALLY before its convention branch, so the frames are labelled either way (a period whose "
+        "keepers disagree with the flag has a null label in both, ADR-142). "
         "A keyword-matching guard is BLIND to this call, which is why this gate resolves the "
         "call-site ARGUMENT (including its absence) rather than matching a keyword."
     ),

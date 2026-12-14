@@ -16,6 +16,7 @@ __all__ = [
     "GoalkeeperClampWarning",
     "IgnoredSurfaceInputsWarning",
     "MissingFeatureContractWarning",
+    "OrientationDisagreementWarning",
     "OrientationUnresolvedWarning",
     "PredatesDeclaredConstantWarning",
     "RunValueCoverageWarning",
@@ -157,6 +158,30 @@ class UnverifiableFeatureContractWarning(UserWarning):
     """
 
 
+class OrientationDisagreementWarning(UserWarning):
+    """A period's goalkeepers disagree with the frames' orientation, so its positions are missing (ADR-142).
+
+    Emitted by :func:`~silly_kicks.tracking.direction.orient_frames_to_ltr_by_geometry` with
+    ``on_disagreement="blank"`` (the Gradient Sports tracking adapter): one warning per period whose home
+    goalkeeper (or, with no home keeper, away goalkeeper) has its median ``x`` on the half that the home team
+    attacks. The period keeps every row, but ``x``, ``y``, ``vx``, ``vy`` and ``team_attacking_direction`` are
+    missing. The check cannot tell a wrong direction flag from player lists given under the wrong teams, and
+    a reflection is wrong for the second, so the adapter detects and does not correct.
+
+    A separate category, never a subclass of another: a consumer who must not lose positions without notice
+    can make this one an error without changing how the others are handled.
+
+    Examples
+    --------
+    Treat a period with missing positions as fatal in a production pipeline::
+
+        import warnings
+        from silly_kicks.tracking import OrientationDisagreementWarning
+
+        warnings.filterwarnings("error", category=OrientationDisagreementWarning)
+    """
+
+
 class OrientationUnresolvedWarning(UserWarning):
     """``acting_team_attacks_rtl`` could not resolve a direction for ANY action.
 
@@ -192,8 +217,9 @@ class RunValueCoverageWarning(UserWarning):
     """Some detected off-ball runs could not be valued.
 
     Emitted once per call with the count of runs whose runner was absent from the linked
-    event frame (a tracking-visibility gap, common on broadcast providers). Those runs
-    survive with a NaN value rather than a fabricated zero.
+    event frame (a tracking-visibility gap, common on broadcast providers), or whose linked
+    frame has a needed row with no position or no velocity (a NaN pitch control, decision 32).
+    Those runs survive with a NaN value rather than a fabricated zero.
 
     Examples
     --------

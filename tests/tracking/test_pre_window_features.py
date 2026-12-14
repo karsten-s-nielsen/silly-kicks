@@ -1,4 +1,4 @@
-"""TF-3 pre-window kernel: arc-length + displacement with NaN-bridge rule.
+"""TF-3 pre-window kernel: arc-length + displacement; a sample with no position is missing (class T).
 
 References (see NOTICE):
 - Pure geometric formulation; NOT Bauer & Anzer 2021 covered-distance feature
@@ -116,23 +116,30 @@ def test_pre_window_circular_path() -> None:
     assert arc > disp  # circular path: arc > displacement always
 
 
-def test_pre_window_bridge_rule_one_nan() -> None:
-    """Frames at -0.4, -0.3, NaN, -0.1, 0.0 with positions (0,0)/(1,0)/NaN/(3,0)/(4,0):
-    arc-length = 1 + 2 + 1 = 4 (bridges across NaN); displacement = 4 (first valid 0,0 to last valid 4,0)."""
-    actions, frames = _build_pre_window_input(
-        pre_seconds=0.5,
-        actor_player_id=10,
-        frame_xys=[
-            (0.0, 0.0, -0.4),
-            (1.0, 0.0, -0.3),
-            (float("nan"), float("nan"), -0.2),
-            (3.0, 0.0, -0.1),
-            (4.0, 0.0, 0.0),
-        ],
-    )
+_NAN = float("nan")
+
+
+@pytest.mark.parametrize(
+    ("blank_at", "arc", "disp"),
+    [
+        (None, 4.0, 4.0),  # complete window: both released values
+        (2, _NAN, 4.0),  # middle blank: the arc is missing, the displacement (first and last sample) is kept
+        (0, _NAN, _NAN),  # blank first sample: both missing
+        (4, _NAN, _NAN),  # blank last sample: both missing
+    ],
+)
+def test_pre_window_a_sample_with_no_position_is_missing_never_bridged(blank_at, arc, disp) -> None:
+    """ADR-143 point 7: positions (0,0)/(1,0)/(2,0)/(3,0)/(4,0) at -0.4..0.0 s.
+    4.155.0 bridged a blank sample (the arc over the other samples, the displacement from the first and last valid
+    sample)."""
+    xys = [(float(i), 0.0, -0.4 + 0.1 * i) for i in range(5)]
+    if blank_at is not None:
+        xys[blank_at] = (_NAN, _NAN, xys[blank_at][2])
+    actions, frames = _build_pre_window_input(pre_seconds=0.5, actor_player_id=10, frame_xys=xys)
     out = _actor_pre_window_kernel(actions, frames, pre_seconds=0.5)
-    assert out.iloc[0]["actor_arc_length_pre_window"] == pytest.approx(4.0, rel=1e-6)
-    assert out.iloc[0]["actor_displacement_pre_window"] == pytest.approx(4.0, rel=1e-6)
+    for column, want in (("actor_arc_length_pre_window", arc), ("actor_displacement_pre_window", disp)):
+        got = out.iloc[0][column]
+        assert pd.isna(got) if math.isnan(want) else got == pytest.approx(want, rel=1e-6)
 
 
 def test_pre_window_one_valid_frame_returns_nan() -> None:

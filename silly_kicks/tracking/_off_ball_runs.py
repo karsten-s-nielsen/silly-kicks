@@ -77,9 +77,10 @@ def _validate_ltr(frames: pd.DataFrame) -> None:
 def _prepare_run_candidates(sliced: pd.DataFrame) -> pd.DataFrame:
     """Shared TF-4 / TF-35 off-ball-run CANDIDACY (ADR-042; 3rd-consumer extraction).
 
-    Keeps same-team-as-actor, non-actor, non-goalkeeper rows; drops NaN positions and
-    dead-ball frames. Expects ``sliced`` to already carry ``action_team_id`` /
-    ``actor_player_id`` (the actor merge) and to have had ball rows removed.
+    Keeps same-team-as-actor, non-actor, non-goalkeeper rows and drops dead-ball frames. A row with no
+    position (no ``x`` or no ``y``) STAYS and is marked ``_blank``: it is a missing sample of the candidate's
+    run, never a run of the other samples (ADR-143 point 7). Expects ``sliced`` to already carry
+    ``action_team_id`` / ``actor_player_id`` (the actor merge) and to have had ball rows removed.
 
     Action-level dead-ball tagging and the ``<2 frames`` skip stay loop-local in each
     consumer -- only this leaf predicate is shared, which is what the identity gate
@@ -94,9 +95,9 @@ def _prepare_run_candidates(sliced: pd.DataFrame) -> pd.DataFrame:
         & ids_differ(sliced["player_id"], sliced["actor_player_id"]).to_numpy()
         & (~_flag(sliced["is_goalkeeper"])).to_numpy()
     ].copy()
-    teammates = teammates.dropna(subset=["x", "y"])
     if "ball_state" in teammates.columns:
         teammates = teammates[teammates["ball_state"] != "dead"]
+    teammates["_blank"] = (teammates["x"].isna() | teammates["y"].isna()).to_numpy()
     return teammates
 
 
@@ -265,10 +266,18 @@ def _off_ball_runs_kernel(
             runners = 0
             toward_goal = 0
             displacements: list[float] = []
+            incomplete = False
 
             for _pid, player_frames in per_player:
                 if len(player_frames) < 2:
                     continue
+                blank = player_frames["_blank"].to_numpy()
+                if blank[0] or blank[-1]:
+                    # a first or last sample with no position: the displacement is unknown, so this teammate can
+                    # neither be a runner nor not be one, and the action's four columns are missing (ADR-143
+                    # point 7). A middle blank keeps the displacement, which reads the first and last sample only.
+                    incomplete = True
+                    break
                 x_start = float(player_frames["x"].iloc[0])
                 y_start = float(player_frames["y"].iloc[0])
                 x_end = float(player_frames["x"].iloc[-1])
@@ -282,6 +291,9 @@ def _off_ball_runs_kernel(
                     if dx > 0:
                         toward_goal += 1
 
+            if incomplete:
+                n_runners_arr[pos] = toward_goal_arr[pos] = np.nan  # the pre-set 0 of a linked action goes too
+                continue
             n_runners_arr[pos] = runners
             # NaN -> pd.NA in the Int64 pack below: "direction unknown", never a confident 0.
             toward_goal_arr[pos] = toward_goal if _direction_resolved else np.nan
@@ -445,6 +457,10 @@ def _line_break_kernel(
 
         if frame_players.empty:
             n_behind_arr[pos] = 0
+            continue
+        if frame_players["x"].isna().any():
+            # an attacker with no position is not "not behind": the count is missing (ADR-143 point 7;
+            # the zone-density rule); `line_break` reads only the line and the action, so it stays
             continue
 
         # In tracking coords, keyed on DIRECTION not identity (ADR-051 D3):

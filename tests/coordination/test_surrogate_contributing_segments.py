@@ -215,6 +215,7 @@ def _cluster_ctx_for(valid_cols: list[np.ndarray], min_players: int) -> CC._Clus
         parts=phasor_parts(z),
         valid=valid,
         usable=usable,
+        incomplete=np.zeros(grid_n, dtype=bool),  # on_pitch == valid: no on-pitch blank player (ADR-143 point 7)
         rel=np.zeros_like(z),
         pids=list(range(k)),
         runs=runs,

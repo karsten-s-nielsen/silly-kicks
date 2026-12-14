@@ -588,3 +588,188 @@ def test_bekkers_raises_on_missing_velocity_cols() -> None:
     )  # no vx/vy columns
     with pytest.raises(ValueError, match="velocity columns"):
         pressure_on_actor(actions, frames, method="bekkers_pi")
+
+
+@pytest.mark.parametrize(("ball_change", "nan"), [({}, False), ({"x": np.nan}, True), ({"vx": np.nan}, True)])
+def test_bekkers_a_present_ball_row_with_no_position_or_velocity_is_nan(ball_change, nan) -> None:
+    """ADR-143 point 7: a ball row that is PRESENT with no position or no velocity is a
+    missing value, so the action is NaN, never the base model; an absent ball row keeps the base model (the test
+    above), and a complete ball row keeps its value."""
+    from silly_kicks.tracking.features import pressure_on_actor
+
+    actions = pd.DataFrame(
+        {
+            "action_id": [1],
+            "period_id": [1],
+            "time_seconds": [0.0],
+            "team_id": ["home"],
+            "player_id": [10],
+            "start_x": [50.0],
+            "start_y": [34.0],
+            "type_id": [0],
+        }
+    )
+    base = {"frame_id": 1, "period_id": 1, "time_seconds": 0.0, "source_provider": "synthetic"}
+    ball = {"team_id": None, "team_attacking_direction": None, "player_id": None, "is_ball": True}
+    ball.update({"x": 51.0, "y": 34.0, "vx": 1.0, "vy": 0.0, "speed": 1.0}, **ball_change)
+    frames = pd.DataFrame(
+        [
+            {
+                **base,
+                "team_id": "home",
+                "team_attacking_direction": "ltr",
+                "player_id": 10,
+                "is_ball": False,
+                "x": 50.0,
+                "y": 34.0,
+                "vx": 0.0,
+                "vy": 0.0,
+                "speed": 0.0,
+            },
+            {**base, **ball},
+            {
+                **base,
+                "team_id": "away",
+                "team_attacking_direction": "rtl",
+                "player_id": 100,
+                "is_ball": False,
+                "x": 52.0,
+                "y": 34.0,
+                "vx": -3.0,
+                "vy": 0.0,
+                "speed": 3.0,
+            },
+        ]
+    )
+    result = pressure_on_actor(actions, frames, method="bekkers_pi")
+    assert bool(pd.isna(result.iloc[0])) == nan
+
+
+def test_bekkers_a_frame_with_no_ball_row_keeps_the_base_model_beside_a_frame_with_one() -> None:
+    """ADR-143 point 7 (F6): the ball rows join the actions INNER. An action whose linked frame has NO ball row takes
+    the base model (3.30.0), while another frame of the same call has a ball row. Fails on a left join: that join gives
+    the action a ball row of NaN, which reads as "present with no position" and gives NaN. The action at the frame
+    with the ball row keeps its ball-carrier value (both sides)."""
+    from silly_kicks.tracking.features import pressure_on_actor
+
+    actions = pd.DataFrame(
+        {
+            "action_id": [1, 2],
+            "period_id": [1, 1],
+            "time_seconds": [0.0, 1.0],
+            "team_id": ["home", "home"],
+            "player_id": [10, 10],
+            "start_x": [50.0, 50.0],
+            "start_y": [34.0, 34.0],
+            "type_id": [0, 0],
+        }
+    )
+    rows = []
+    for frame_id, t in ((1, 0.0), (2, 1.0)):
+        base = {"frame_id": frame_id, "period_id": 1, "time_seconds": t, "source_provider": "synthetic"}
+        rows.append(
+            {
+                **base,
+                "team_id": "home",
+                "team_attacking_direction": "ltr",
+                "player_id": 10,
+                "is_ball": False,
+                "x": 50.0,
+                "y": 34.0,
+                "vx": 0.0,
+                "vy": 0.0,
+                "speed": 0.0,
+            }
+        )
+        rows.append(
+            {
+                **base,
+                "team_id": "away",
+                "team_attacking_direction": "rtl",
+                "player_id": 100,
+                "is_ball": False,
+                "x": 52.0,
+                "y": 34.0,
+                "vx": -3.0,
+                "vy": 0.0,
+                "speed": 3.0,
+            }
+        )
+    rows.append(
+        {
+            "frame_id": 1,
+            "period_id": 1,
+            "time_seconds": 0.0,
+            "source_provider": "synthetic",
+            "team_id": None,
+            "team_attacking_direction": None,
+            "player_id": None,
+            "is_ball": True,
+            "x": 51.0,
+            "y": 34.0,
+            "vx": 1.0,
+            "vy": 0.0,
+            "speed": 1.0,
+        }
+    )  # frame 1 only: frame 2 has no ball row
+    frames = pd.DataFrame(rows)
+
+    result = pressure_on_actor(actions, frames, method="bekkers_pi")
+    base_model = pressure_on_actor(
+        actions, frames, method="bekkers_pi", params=BekkersParams(use_ball_carrier_max=False)
+    )
+    assert np.isfinite(result.iloc[0])
+    assert np.isfinite(result.iloc[1])
+    assert result.iloc[1] == pytest.approx(base_model.iloc[1])
+
+
+@pytest.mark.parametrize(("defender_change", "nan"), [({}, False), ({"x": np.nan}, True), ({"speed": np.nan}, True)])
+def test_bekkers_a_defender_with_no_position_or_no_speed_is_nan(defender_change, nan) -> None:
+    """ADR-143 point 7: a defender row with no position or no speed makes the action NaN. A NaN position reaches NaN
+    by the arithmetic; a NaN speed does not: ``NaN < threshold`` is False, so the defender would keep his pressing
+    probability as if he were pressing. The kernel's guard catches it. A complete defender keeps a finite value."""
+    from silly_kicks.tracking.features import pressure_on_actor
+
+    actions = pd.DataFrame(
+        {
+            "action_id": [1],
+            "period_id": [1],
+            "time_seconds": [0.0],
+            "team_id": ["home"],
+            "player_id": [10],
+            "start_x": [50.0],
+            "start_y": [34.0],
+            "type_id": [0],
+        }
+    )
+    base = {"frame_id": 1, "period_id": 1, "time_seconds": 0.0, "source_provider": "synthetic"}
+    actor = {
+        **base,
+        "team_id": "home",
+        "team_attacking_direction": "ltr",
+        "player_id": 10,
+        "is_ball": False,
+        "x": 50.0,
+        "y": 34.0,
+        "vx": 0.0,
+        "vy": 0.0,
+        "speed": 0.0,
+    }
+    defender = {
+        **base,
+        "team_id": "away",
+        "team_attacking_direction": "rtl",
+        "player_id": 100,
+        "is_ball": False,
+        "x": 52.0,
+        "y": 34.0,
+        "vx": -3.0,
+        "vy": 0.0,
+        "speed": 3.0,
+    }
+    other = {**defender, "player_id": 101, "x": 60.0, "y": 40.0}
+    frames = pd.DataFrame([actor, {**defender, **defender_change}, other])
+    result = pressure_on_actor(actions, frames, method="bekkers_pi")
+    assert bool(pd.isna(result.iloc[0])) == nan
+    if not nan:
+        assert np.isfinite(float(result.iloc[0]))

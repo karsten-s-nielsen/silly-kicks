@@ -1,0 +1,314 @@
+[
+  {
+    "player": {
+      "id": "1001",
+      "nickname": "Home 1"
+    },
+    "positionGroupType": "GK",
+    "shirtNumber": "1",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1002",
+      "nickname": "Home 2"
+    },
+    "positionGroupType": "CB",
+    "shirtNumber": "2",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1003",
+      "nickname": "Home 3"
+    },
+    "positionGroupType": "CB",
+    "shirtNumber": "3",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1004",
+      "nickname": "Home 4"
+    },
+    "positionGroupType": "CB",
+    "shirtNumber": "4",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1005",
+      "nickname": "Home 5"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "5",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1006",
+      "nickname": "Home 6"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "6",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1007",
+      "nickname": "Home 7"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "7",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1008",
+      "nickname": "Home 8"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "8",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1009",
+      "nickname": "Home 9"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "9",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1010",
+      "nickname": "Home 10"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "10",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1011",
+      "nickname": "Home 11"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "11",
+    "started": true,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "1012",
+      "nickname": "Home 12"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "12",
+    "started": false,
+    "team": {
+      "id": "100",
+      "name": "Synthetic FC"
+    }
+  },
+  {
+    "player": {
+      "id": "2001",
+      "nickname": "Away 1"
+    },
+    "positionGroupType": "GK",
+    "shirtNumber": "1",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2002",
+      "nickname": "Away 2"
+    },
+    "positionGroupType": "CB",
+    "shirtNumber": "2",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2003",
+      "nickname": "Away 3"
+    },
+    "positionGroupType": "CB",
+    "shirtNumber": "3",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2004",
+      "nickname": "Away 4"
+    },
+    "positionGroupType": "CB",
+    "shirtNumber": "4",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2005",
+      "nickname": "Away 5"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "5",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2006",
+      "nickname": "Away 6"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "6",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2007",
+      "nickname": "Away 7"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "7",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2008",
+      "nickname": "Away 8"
+    },
+    "positionGroupType": "CM",
+    "shirtNumber": "8",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2009",
+      "nickname": "Away 9"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "9",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2010",
+      "nickname": "Away 10"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "10",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2011",
+      "nickname": "Away 11"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "11",
+    "started": true,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  },
+  {
+    "player": {
+      "id": "2012",
+      "nickname": "Away 12"
+    },
+    "positionGroupType": "CF",
+    "shirtNumber": "12",
+    "started": false,
+    "team": {
+      "id": "200",
+      "name": "Test United"
+    }
+  }
+]

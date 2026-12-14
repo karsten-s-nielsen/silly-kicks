@@ -35,9 +35,10 @@ from ._config import get_provider_defaults
 from ._config_dataclass import PreprocessConfig
 from ._interpolation import interpolate_frames
 from ._smoothing import smooth_frames
-from ._velocity import derive_velocities
+from ._velocity import VELOCITY_SOURCE_VALUES, derive_velocities
 
 __all__ = [
+    "VELOCITY_SOURCE_VALUES",
     "PreprocessConfig",
     "butterworth_lowpass",
     "derive_velocities",

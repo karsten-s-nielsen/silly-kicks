@@ -234,6 +234,11 @@ def test_serve_ghost_gk_positions_returns_NO_ROW_for_an_unresolvable_end():
 #    every row read as the ball) while `add_cover_shadows` and `add_shot_goalmouth` stayed live. The
 #    seam reads the text "true"/"false" by its word, so all six are LIVE and the split is gone.
 #
+# `add_xshot_occurrence` and `add_xcross_attempt` moved LIVE -> ALL_NAN on the three keeper-degenerate shapes
+# (ADR-143 point 6): with no keeper row, a keeper whose team is missing, or a keeper with no position, the frame has
+# no usable row of the defending keeper, so it is not scored. The released booster made a value there from its
+# missing branch, which no fit row taught (owner decision 29 answer 1).
+#
 # `add_cover_shadows` staying LIVE on the three keeper-degenerate shapes is NOT in tension with
 # the SB360 `gk_absent` collapse: there both teams' outfield means landed past the midline and the
 # guessed map was DEGENERATE, while `canonical_scene`'s outfield means straddle it and resolve to
@@ -255,8 +260,8 @@ for _fn, _row in {
     "add_gk_influence": ("live", "all_nan", "all_nan", "all_nan", "live", "live"),
     "add_cover_shadows": ("live", "live", "live", "live", "live", "live"),
     "add_ghost_gk": ("live", "all_nan", "all_nan", "live", "live", "live"),
-    "add_xcross_attempt": ("live", "live", "live", "live", "live", "live"),
-    "add_xshot_occurrence": ("live", "live", "live", "live", "live", "live"),
+    "add_xcross_attempt": ("live", "all_nan", "all_nan", "all_nan", "live", "live"),
+    "add_xshot_occurrence": ("live", "all_nan", "all_nan", "all_nan", "live", "live"),
     "add_shot_goalmouth": ("live", "live", "live", "live", "live", "live"),
 }.items():
     for _shape, _outcome in zip(_SHAPES, _row, strict=True):

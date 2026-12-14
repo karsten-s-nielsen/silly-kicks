@@ -11,7 +11,7 @@ bit-identical to reducing the full array).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, cast
 
 import numpy as np
@@ -22,6 +22,7 @@ from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.tracking._das_pack import PackedFrames, Reason
 from silly_kicks.tracking._das_params import XC_PARAMS, PassSimParams, SimGrids, simulation_grids
+from silly_kicks.tracking._velocity_availability import velocity_unavailable_by_design
 
 _X_OFFSET = 52.5
 _Y_OFFSET = 34.0
@@ -184,13 +185,15 @@ def _simulate_chunk(packed: PackedFrames, params: PassSimParams, grids: SimGrids
 
     # v0 grid is non-empty (n_v0 >= 1, validated in PassSimParams), so the loop ran and this is set.
     player_poss_density = cast(np.ndarray, player_poss_density)
+    dead = np.zeros(fc, dtype=bool)
     if params.normalize:
         num_max = np.max(player_poss_density * dx, axis=(1, 3))  # (fc,PHI)
-        with np.errstate(invalid="ignore"):
+        dead = _normaliser_undefined(num_max)
+        with np.errstate(invalid="ignore", divide="ignore"):
             player_poss_density = player_poss_density / num_max[:, None, :, None]
 
     attack_poss_density = np.nanmax(np.where(att[:, :, None, None], player_poss_density, 0), axis=1)  # (fc,PHI,T)
-    return attack_poss_density, player_poss_density, x_grid, y_grid, counts
+    return attack_poss_density, player_poss_density, x_grid, y_grid, counts, dead
 
 
 def _apply_offside(px, py, pvx, pvy, att, passer, ball, direction) -> None:
@@ -237,11 +240,13 @@ def _numpy_integrand(packed: PackedFrames, params: PassSimParams) -> tuple[np.nd
     g_as = np.zeros((n, phi, t))
     g_das = np.zeros((n, phi, t))
     if len(ok):
-        apd, _ppd, x_grid, y_grid, _c = _simulate_chunk(packed, params, grids, ok)
+        apd, _ppd, x_grid, y_grid, _c, dead = _simulate_chunk(packed, params, grids, ok)
         danger = _danger(x_grid, y_grid, packed.direction[ok])
         on = (x_grid >= -_X_GOAL) & (x_grid <= _X_GOAL) & (y_grid >= -34.0) & (y_grid <= 34.0)
         g_as[ok] = np.where(on, apd, 0)
         g_das[ok] = np.where(on, danger ** (1.0 / params.danger_weight) * apd, 0)
+        g_as[ok[dead]] = np.nan
+        g_das[ok[dead]] = np.nan
     return g_as, g_das
 
 
@@ -261,6 +266,7 @@ def compute_das(
     """
     from silly_kicks import _numba_dispatch
 
+    packed = placed_player_reasons(packed, params)
     if engine == "numba":
         _numba_dispatch.require_numba()
     if engine == "numba" or (engine == "auto" and _numba_available()):
@@ -269,6 +275,79 @@ def compute_das(
             raise _numba_dispatch.NumbaUnavailableError("silly_kicks.tracking._das_numba could not import numba")
         return das_numba.compute_das_numba(packed, params, chunk_size=chunk_size, n_threads=n_threads)
     return _compute_das_numpy(packed, params, chunk_size=chunk_size)
+
+
+def _normaliser_undefined(num_max: np.ndarray) -> np.ndarray:
+    """The backstop (ADR-143): per frame, True when an angle's maximum is not a positive finite number.
+
+    Such an angle has no defined density, so the whole frame cannot be scored. A value from the other
+    angles is not kept. ``num_max`` is ``(frames, angles)``.
+    """
+    return ~np.all((num_max > 0.0) & np.isfinite(num_max), axis=1)
+
+
+def _position_missing(packed: PackedFrames) -> np.ndarray:
+    """Per packed player row: no position (``x`` or ``y`` missing)."""
+    return ~(np.isfinite(packed.px) & np.isfinite(packed.py))
+
+
+def _velocity_missing(packed: PackedFrames) -> np.ndarray:
+    """Per packed player row: a position and no velocity (``vx`` or ``vy`` missing)."""
+    return ~_position_missing(packed) & ~(np.isfinite(packed.pvx) & np.isfinite(packed.pvy))
+
+
+def _offside_rows(packed: PackedFrames, f_of_row: np.ndarray) -> np.ndarray:
+    """The rows the numpy engine treats as offside (``_apply_offside``), for every frame at once.
+
+    A frame with fewer than two finite defenders has no offside line, so no row of it is offside. The numba
+    kernel draws the line at the ball in that case, so its offside set can be larger; the set here is the
+    smaller one, so a row is "placed" when either engine can place it.
+    """
+    n = packed.n_frames
+    norm_x = packed.px * packed.direction[f_of_row]
+    finite = np.isfinite(norm_x)
+    is_def = ~packed.p_attacking & finite
+    key = np.where(is_def, norm_x, -np.inf)
+    sorted_key = key[np.lexsort((key, f_of_row))]  # by frame, then ascending; non-defenders first
+    n_def = np.bincount(f_of_row[is_def], minlength=n)
+    second = np.full(n, np.nan)
+    has2 = n_def >= 2
+    second[has2] = sorted_key[packed.offsets[1:][has2] - 2]
+    line = np.maximum(second, packed.ball_xy[:, 0] * packed.direction)  # NaN: no line
+    with np.errstate(invalid="ignore"):
+        return packed.p_attacking & finite & (norm_x > line[f_of_row]) & (norm_x > 0.0) & ~packed.p_is_passer
+
+
+def placed_player_reasons(packed: PackedFrames, params: PassSimParams) -> PackedFrames:
+    """Name the frames where a placed player has no position, or a position and no velocity (ADR-143).
+
+    A frame-level DAS needs the position and the velocity of each player that the kernel places. A row is
+    placed unless it is the excluded passer (``exclude_passer``) or offside (``respect_offside``). Only
+    frames still ``OK`` are tested: an earlier reason is kept. A frame source that declares velocity
+    unavailable by design (ADR-063) keeps its released path: the velocity reason is not applied.
+    """
+    ok = packed.reason == Reason.OK
+    if not ok.any():
+        return packed
+    n = packed.n_frames
+    f_of_row = np.repeat(np.arange(n, dtype=np.int64), np.diff(packed.offsets))
+    placed = np.ones(len(packed.px), dtype=bool)
+    if params.exclude_passer:
+        placed &= ~packed.p_is_passer
+    if params.respect_offside:
+        placed &= ~_offside_rows(packed, f_of_row)
+    pos_missing = _position_missing(packed)
+    vel_missing = _velocity_missing(packed)
+    if packed.velocity_unavailable_by_design:
+        vel_missing[:] = False
+    pos_bad = np.bincount(f_of_row[placed & pos_missing], minlength=n) > 0
+    vel_bad = np.bincount(f_of_row[placed & vel_missing], minlength=n) > 0
+    reason = packed.reason.copy()
+    reason[ok & pos_bad] = Reason.PLAYER_POSITION_MISSING
+    reason[ok & ~pos_bad & vel_bad] = Reason.PLAYER_VELOCITY_MISSING
+    if np.array_equal(reason, packed.reason):
+        return packed
+    return replace(packed, reason=reason)
 
 
 def compute_das_paired(
@@ -304,14 +383,15 @@ def _compute_das_numpy(packed: PackedFrames, params: PassSimParams, *, chunk_siz
     player_as = np.full(n_rows, np.nan)
     player_das = np.full(n_rows, np.nan)
 
-    ok = np.flatnonzero(packed.reason == Reason.OK)
+    reason = packed.reason.copy()
+    ok = np.flatnonzero(reason == Reason.OK)
     if len(ok) == 0:
-        return DasResult(team_as, team_das, player_as, player_das, packed.reason.copy())
+        return DasResult(team_as, team_das, player_as, player_das, reason)
 
     cs = chunk_size if (chunk_size is not None and chunk_size > 0) else _DEFAULT_NUMPY_CHUNK
     for start in range(0, len(ok), cs):
         f_idx = ok[start : start + cs]
-        apd, ppd, x_grid, y_grid, _counts = _simulate_chunk(packed, params, grids, f_idx)
+        apd, ppd, x_grid, y_grid, _counts, dead = _simulate_chunk(packed, params, grids, f_idx)
         danger = _danger(x_grid, y_grid, packed.direction[f_idx])
         dang_apd = danger ** (1.0 / params.danger_weight) * apd
         dang_ppd = danger[:, None, :, :] ** (1.0 / params.danger_weight) * ppd
@@ -325,8 +405,14 @@ def _compute_das_numpy(packed: PackedFrames, params: PassSimParams, *, chunk_siz
             m = hi - lo
             player_as[lo:hi] = pl_as[i, :m]
             player_das[lo:hi] = pl_das[i, :m]
+        for f in f_idx[dead]:  # the backstop: no value from the live angles is kept
+            team_as[f] = np.nan
+            team_das[f] = np.nan
+            player_as[packed.offsets[f] : packed.offsets[f + 1]] = np.nan
+            player_das[packed.offsets[f] : packed.offsets[f + 1]] = np.nan
+            reason[f] = Reason.NORMALISATION_UNDEFINED
 
-    return DasResult(team_as, team_das, player_as, player_das, packed.reason.copy())
+    return DasResult(team_as, team_das, player_as, player_das, reason)
 
 
 # --------------------------------------------------------------------------------------------------
@@ -377,6 +463,7 @@ def compute_xc(
     py_all = np.asarray(frames["y"], dtype=np.float64) - _Y_OFFSET
     pvx_all = np.asarray(frames["vx"], dtype=np.float64)
     pvy_all = np.asarray(frames["vy"], dtype=np.float64)
+    velocity_by_design = velocity_unavailable_by_design(frames)
 
     for pi in range(n):
         row = passes.iloc[pi]
@@ -404,6 +491,13 @@ def compute_xc(
         att = np.array([fteam[p] == ev_team for p in player_pos], dtype=bool)
         ev_player = canonical_id(row["player_id"])
         passer = np.array([fpid[p] == ev_player for p in player_pos], dtype=bool)
+        # The pack reasons for the pass's frame (ADR-143): a placed player (xC has no offside) with no
+        # position, or with a position and no velocity, makes the frame non-scoreable (D-XC-FRAME: NaN).
+        placed = ~passer if params.exclude_passer else np.ones(len(player_pos), dtype=bool)
+        pos_missing = ~(np.isfinite(px) & np.isfinite(py))
+        vel_missing = ~pos_missing & ~(np.isfinite(pvx) & np.isfinite(pvy)) & (not velocity_by_design)
+        if (placed & (pos_missing | vel_missing)).any():
+            continue
 
         start_x = float(row["start_x"]) - _X_OFFSET
         start_y = float(row["start_y"]) - _Y_OFFSET

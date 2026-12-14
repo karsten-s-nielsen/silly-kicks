@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_columns, frame_time
+from silly_kicks._missing import float_columns, frame_time, missing_rows
 from silly_kicks._polygon import as_polygon
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
@@ -218,13 +218,28 @@ def _rows_for_team(
     ball_speed = float(np.hypot(bvx, bvy)) if (has_vel and not np.isnan(bvx)) else np.nan
     ball_dist = float(np.hypot(ball_x, ball_y - _GOAL_Y)) if not np.isnan(ball_x) else np.nan
     ball_angle = float(np.arctan2(ball_y - _GOAL_Y, ball_x)) if not np.isnan(ball_x) else np.nan
-    ball_own_half = 1.0 if (not np.isnan(ball_x) and ball_x < _FIELD_LENGTH / 2.0) else 0.0
+    # ADR-143 point 7: a ball row with no position, or (for a model that reads it) no velocity, makes the sample
+    # incomplete; a frame with no ball row keeps its released handling.
+    vel_used = has_vel and "ball_vx" in names
+    ball_blank = len(ball) > 0 and bool(np.isnan(bx) or np.isnan(by))
+    incomplete = ball_blank or (len(ball) > 0 and vel_used and bool(np.isnan(bvx) or np.isnan(bvy)))
+    if ball_blank:
+        ball_own_half = np.nan
+    else:
+        ball_own_half = 1.0 if (not np.isnan(ball_x) and ball_x < _FIELD_LENGTH / 2.0) else 0.0
 
     # --- opponent (the OTHER team) counter-threat geometry (leakage-safe: not t_team's rearguard) ---
     t_mask = ids_match(non_ball["team_id"], t_team)
     gk_mask = _flag(non_ball["is_goalkeeper"])
     opp = non_ball[~t_mask & ~gk_mask]
-    if len(opp) > 0:
+    # An opponent with no position (or, for a model that reads it, no velocity) makes the sample incomplete, and the
+    # opponent geometry is missing, never read from the other opponents (ADR-143 point 7).
+    opp_blank = bool(missing_rows(opp, "x", "y").any()) if len(opp) > 0 else False
+    incomplete = incomplete or opp_blank or (len(opp) > 0 and vel_used and bool(missing_rows(opp, "vx").any()))
+    if opp_blank:
+        opp_in_third = np.nan
+        opp_deepest_x = opp_cx = opp_cy = opp_fwd_vx = ball_to_deepest = np.nan
+    elif len(opp) > 0:
         ox = opp["x"].to_numpy(dtype="float64")
         oy = opp["y"].to_numpy(dtype="float64")
         opp_grx = (_FIELD_LENGTH - ox) if flip else ox
@@ -290,6 +305,9 @@ def _rows_for_team(
     rearguard = select_back_line_players(frame, t_team, goal_x < 50.0, n=n_rearguard)
     if len(rearguard) == 0:
         return []
+    # A position is the pair (ADR-143 point 7, H3P1-C-03): the selector reads x only, and a rearguard row with no y
+    # would take its slot rank from the other rows, so the sample is incomplete.
+    incomplete = incomplete or bool(missing_rows(rearguard, "y").any())
     rg = rearguard.copy()
     rg["_gry"] = (_FIELD_WIDTH - rg["y"]) if flip else rg["y"]
     rg = rg.sort_values("_gry", kind="stable").reset_index(drop=True)
@@ -305,6 +323,7 @@ def _rows_for_team(
         rowd["player_id"] = prow["player_id"]
         rowd["target_x"] = _gr_x(float(prow["x"]), flip)
         rowd["target_y"] = _gr_y(float(prow["y"]), flip)
+        rowd["incomplete"] = incomplete
         out_rows.append(rowd)
     return out_rows
 
@@ -319,6 +338,7 @@ def _extract_all_ghost_outfield_features(
     goal_map: GoalMap | None = None,
     n_rearguard: int = 4,
     both_teams: bool = False,
+    with_incomplete: bool = False,
 ) -> pd.DataFrame:
     """Batch-extract per-(frame, team, rearguard-slot) leakage-safe features + goal-relative targets.
 
@@ -337,11 +357,16 @@ def _extract_all_ghost_outfield_features(
     Returns one row per ``(game_id, period_id, frame_id, team_id, slot_index)`` carrying the feature
     columns, the bookkeeping key ``player_id`` (the actual player in the slot --- NOT a model feature),
     and the goal-relative label ``(target_x, target_y)``.
+
+    A sample with a needed row that has no position or no velocity (ADR-143 point 7: the ball, or an opponent) is
+    dropped, so a model never trains on it. ``with_incomplete=True`` (the serve) keeps it and adds the boolean column
+    ``incomplete``.
     """
     out_cols = _extract_output_columns(feature_set)
     names = _feature_names_for(feature_set)
+    cols = [*out_cols, "incomplete"] if with_incomplete else out_cols
     if len(frames) == 0:
-        return pd.DataFrame(columns=out_cols)
+        return pd.DataFrame(columns=cols)
     # One read of the column (ADR-141): the per-frame cast of `_rows_for_team` then works on floats.
     frames = float_columns(frames, "time_seconds")
 
@@ -408,8 +433,11 @@ def _extract_all_ghost_outfield_features(
             )
 
     if not rows:
-        return pd.DataFrame(columns=out_cols)
-    return pd.DataFrame(rows)[out_cols]
+        return pd.DataFrame(columns=cols)
+    data = pd.DataFrame(rows)
+    if with_incomplete:
+        return data[cols]
+    return data.loc[~data["incomplete"].to_numpy(dtype=bool), out_cols].reset_index(drop=True)
 
 
 def prepare_ghost_outfield_training_data(
@@ -973,7 +1001,11 @@ class GhostOutfieldModel:
 #: Closed provenance vocabulary for the serve output's ``ghost_outfield_source`` column.
 #: ``fov_cropped`` = the rearguard region was not sufficiently observed on an SB360 freeze frame, so
 #: the deepest-n VISIBLE players would be a promoted (fabricated) rearguard -> honest-NaN (spec 8).
-GHOST_OUTFIELD_SOURCE_VALUES: frozenset[str] = frozenset({"computed", "variant_unavailable", "fov_cropped"})
+#: ``incomplete_frame`` = a row the model reads (the ball, an opponent) has no position, or no velocity for a model
+#: that reads it, so the ghost is NaN, never the model's learned missing branch (ADR-143 point 7).
+GHOST_OUTFIELD_SOURCE_VALUES: frozenset[str] = frozenset(
+    {"computed", "variant_unavailable", "fov_cropped", "incomplete_frame"}
+)
 
 #: The rearguard region (A's defensive third) must be at least this fraction observed for the visible
 #: deepest-n selection to be trustworthy; below it a deeper defender could be cropped out of the FOV and
@@ -1154,6 +1186,7 @@ def serve_ghost_outfield_positions(
         carrier=carrier,
         feature_set=feature_set,
         n_rearguard=n_rearguard,
+        with_incomplete=True,
     )
     key_cols = ["game_id", "period_id", "frame_id", "team_id", "slot_index", "player_id"]
     out = data[key_cols].copy() if len(data) else pd.DataFrame(columns=key_cols)
@@ -1171,6 +1204,10 @@ def serve_ghost_outfield_positions(
             out["ghost_gr_x"] = pd.Series(dtype=float)
             out["ghost_gr_y"] = pd.Series(dtype=float)
         out["ghost_outfield_source"] = "computed"
+        if len(data):
+            incomplete = data["incomplete"].to_numpy(dtype=bool)
+            out.loc[incomplete, ["ghost_gr_x", "ghost_gr_y"]] = np.nan
+            out.loc[incomplete, "ghost_outfield_source"] = "incomplete_frame"
         # FOV honest-NaN (spec 8): only meaningful on computed rows -- a cropped rearguard region
         # means the deepest-n VISIBLE selection is untrustworthy, so override those ghosts to NaN.
         if visible_area is not None and len(out):

@@ -344,6 +344,30 @@ jobs:
       - run: uv pip install -e ".[test,das-reference]"
       - run: python -m pytest tests/scripts/test_das_reference_contract.py -p no:randomly --tb=short -q -rs
 
+  # T7 of the ingest format (ADR-142): Spark SQL reads each declared table's types exactly. Spark is no dependency
+  # of the library, so Java 17 and the pinned pyspark are installed in THIS job only. pyspark==4.0.1 is the version
+  # of the S1 box measure. SK_REQUIRE_SPARK=1 turns a missing pyspark or Java into a failure, never a
+  # silent skip. Pinned by tests/test_ci_spark_types_wired.py.
+  spark-types:
+    runs-on: ubuntu-latest
+    env:
+      SK_REQUIRE_SPARK: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - run: uv pip install -e ".[test]" "pyspark==4.0.1"
+      - run: python -m pytest tests/ingest/test_spark_types.py -p no:randomly --tb=short -q -rs
+
   # Runtime PARTITION proof (the enumerate-and-conserve guard this repo wants): the shards must cover
   # each leg's suite EXACTLY -- union(shard node-ID sets) == full set AND pairwise-disjoint, per leg.
   # Strictly stronger than a count sum (which cancels a dup against a drop) and the only guard that can

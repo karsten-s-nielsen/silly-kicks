@@ -370,7 +370,9 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
     Every numeric Layer-1 metric is MEANED over the group's RESOLVED samples (matching how the source
     KPIs are reported -- e.g. Forcher's mean numerical superiority; a summed count would scale with
     sample count and be uninterpretable). ``n_samples`` counts the resolved samples; a group with no
-    resolved sample is honest-NaN (``min_count=1``), never a fabricated 0. The moment-of-loss snapshot
+    resolved sample is honest-NaN (``min_count=1``), never a fabricated 0. The mean of a count column leaves
+    out a resolved sample whose count is ``pd.NA`` (a counted row with no position, ADR-143 point 7), so
+    ``n_samples`` is not the denominator of that mean. The moment-of-loss snapshot
     is not duplicated here -- it is a row in the samples table (``is_possession_loss``), which keeps the
     rollup a pure reduction the consumer can re-aggregate with its own policy.
 

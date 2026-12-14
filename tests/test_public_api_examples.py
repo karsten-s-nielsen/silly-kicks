@@ -273,6 +273,20 @@ _PUBLIC_MODULE_FILES = (
     # W1 public backend query (spec 2026-11-08 tracking-batch section 4.1): a new public module, documented on
     # creation (both functions carry runnable doctests).
     "silly_kicks/backends.py",
+    # ADR-142 typed ingestion: new public modules, documented on creation (no debt entry).
+    "silly_kicks/ingest/schema.py",
+    "silly_kicks/ingest/ids.py",
+    "silly_kicks/ingest/report.py",
+    "silly_kicks/ingest/dfl/__init__.py",
+    "silly_kicks/ingest/dfl/_errors.py",
+    "silly_kicks/ingest/errors.py",
+    "silly_kicks/ingest/gradientsports/__init__.py",
+    "silly_kicks/ingest/gradientsports/_errors.py",
+    "silly_kicks/ingest/skillcorner/__init__.py",
+    "silly_kicks/ingest/skillcorner/_errors.py",
+    "silly_kicks/ingest/statsbomb/__init__.py",
+    "silly_kicks/ingest/statsbomb/_errors.py",
+    "silly_kicks/ingest/checks.py",
     # W8 DFL event derivation (spec 2026-11-08 tracking-batch section 4.8): a new public surface of
     # silly_kicks.providers.sportec, documented on creation.
     "silly_kicks/providers/sportec/_event_derivation.py",
@@ -303,6 +317,7 @@ _PUBLIC_MODULE_FILES = (
     # zone/return-type helpers are deferred one at a time in `_EXAMPLES_DEBT`.
     "silly_kicks/tracking/_gk_influence.py",
     "silly_kicks/tracking/_gk_resolve.py",
+    "silly_kicks/tracking/_incomplete.py",
     "silly_kicks/tracking/_restart_report.py",
     "silly_kicks/tracking/_shape_graph.py",
     "silly_kicks/tracking/_shot_goalmouth.py",

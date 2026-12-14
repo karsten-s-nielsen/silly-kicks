@@ -957,7 +957,7 @@ class TestExtractAllFeatures:
         # 5 frames x 2 GKs = 10 rows
         assert features.shape[0] == 10
         assert features.shape[1] == len(GHOST_GK_FEATURE_NAMES)
-        assert meta.shape == (10, 8)
+        assert meta.shape == (10, 9)  # ADR-143 point 7 adds the per-sample "incomplete" flag
         assert list(meta.columns) == [
             "game_id",
             "period_id",
@@ -967,6 +967,7 @@ class TestExtractAllFeatures:
             "gk_y_gr",
             "gk_player_id",
             "gk_visibility",
+            "incomplete",
         ]
 
     def test_velocity_state_non_nan_after_first(self):
@@ -1064,6 +1065,30 @@ class TestPrepareTrainingData:
         assert features.shape[0] > 0
         assert list(labels.columns) == ["gk_x", "gk_y"]
         assert not labels.isna().any().any()
+
+    def test_training_drops_a_sample_whose_frame_is_incomplete(self):
+        """ADR-143 point 7 (A-H3P1-01, B H3P1-1): a sample whose ghost reads a row with no position is left out."""
+        from silly_kicks.tracking import prepare_ghost_gk_training_data
+
+        frames = _make_multi_frame_fixture(n_frames=5)
+        _f, _l, complete = prepare_ghost_gk_training_data(frames, home_team_id=1, subsample_fps=None, return_meta=True)
+        blank_frame = sorted(frames["frame_id"].unique())[2]
+        home_outfield = (
+            frames["frame_id"].eq(blank_frame)
+            & frames["team_id"].eq(1)
+            & ~frames["is_goalkeeper"].astype(bool)
+            & ~frames["is_ball"].astype(bool)
+        ).to_numpy()
+        blanked = frames.copy()
+        blanked.loc[home_outfield & (np.cumsum(home_outfield) == 1), "x"] = np.nan  # the first one, by position
+        features, labels, meta = prepare_ghost_gk_training_data(
+            blanked, home_team_id=1, subsample_fps=None, return_meta=True
+        )
+        # a home defender is a needed row of both keepers' samples of its frame; every other sample stays
+        assert int(complete["frame_id"].eq(blank_frame).sum()) == 2
+        assert len(features) == len(labels) == len(meta) == len(complete) - 2
+        assert blank_frame not in set(meta["frame_id"])
+        assert not features[list(_DEFENDING_SITES)].isna().any().any()
 
     def test_with_actions_score_nonzero(self):
         from silly_kicks.tracking import prepare_ghost_gk_training_data
@@ -1367,3 +1392,203 @@ def test_a_frame_with_no_time_is_no_sample_and_sets_no_velocity_state():
     assert 3 not in every.index.get_level_values(0)  # the frame is no sample
     pd.testing.assert_frame_equal(every, absent)  # every other frame as if the frame were absent
     pd.testing.assert_frame_equal(rows(frames.assign(time_seconds=one)), full)  # its time from its other rows
+
+
+# ---------------------------------------------------------------------------
+# ADR-143 point 7 (root rows 12, 12a and velocity root 15): a needed row with no position or no velocity
+# ---------------------------------------------------------------------------
+
+
+def _home_defender(frames: pd.DataFrame) -> int:
+    """The index of the first home outfield row (a defender of the home keeper's team)."""
+    mask = (frames["team_id"] == 1) & ~frames["is_goalkeeper"].astype(bool) & ~frames["is_ball"].astype(bool)
+    return int(frames.index[mask][0])
+
+
+def _keeper(frames: pd.DataFrame, team: int) -> int:
+    mask = (frames["team_id"] == team) & frames["is_goalkeeper"].astype(bool) & ~frames["is_ball"].astype(bool)
+    return int(frames.index[mask][0])
+
+
+# H3P1-C-02: the line, its depth and the deepest defender read every defender too (a NaN sorts last, so a value from the
+# other rows would be made).
+_DEFENDING_SITES = (
+    "defending_team_compactness",
+    "defenders_behind_ball",
+    "defensive_line_width",
+    "defensive_line_x",
+    "deepest_defender_x",
+    "defensive_line_depth",
+)
+
+
+class TestGhostGkIncompleteFrame:
+    """A row the ghost needs with no position (or the ball with no velocity) gives missing, never a made value."""
+
+    @pytest.mark.parametrize("column", ["x", "y"])
+    def test_a_defender_with_no_position_makes_the_defending_features_missing(self, column):
+        from silly_kicks.tracking._ghost_gk import extract_ghost_gk_features
+
+        frames = _make_ghost_gk_frames()
+        frames.loc[_home_defender(frames), column] = np.nan
+        features = extract_ghost_gk_features(frames, gk_team_id=1, goal_x=0.0)
+        for site in _DEFENDING_SITES:
+            assert np.isnan(features[site].iloc[0]), site
+
+    def test_a_ball_with_no_position_makes_defenders_behind_ball_missing(self):
+        from silly_kicks.tracking._ghost_gk import extract_ghost_gk_features
+
+        frames = _make_ghost_gk_frames()
+        frames.loc[frames["is_ball"].astype(bool), ["x", "y"]] = np.nan
+        features = extract_ghost_gk_features(frames, gk_team_id=1, goal_x=0.0)
+        assert np.isnan(features["defenders_behind_ball"].iloc[0])
+
+    def test_a_complete_frame_keeps_the_defending_features(self):
+        """The other direction: with every needed position known, the defending sites keep finite values."""
+        from silly_kicks.tracking._ghost_gk import extract_ghost_gk_features
+
+        features = extract_ghost_gk_features(_make_ghost_gk_frames(), gk_team_id=1, goal_x=0.0)
+        for site in _DEFENDING_SITES:
+            assert np.isfinite(features[site].iloc[0]), site
+
+    def test_the_token_is_in_the_closed_vocabulary(self):
+        from silly_kicks.tracking import GHOST_GK_INCOMPLETE_FRAME, GHOST_GK_SOURCE_VALUES
+
+        assert GHOST_GK_INCOMPLETE_FRAME == "incomplete_frame"
+        assert GHOST_GK_INCOMPLETE_FRAME in GHOST_GK_SOURCE_VALUES
+
+    @pytest.mark.parametrize(
+        ("blank", "home_incomplete", "away_incomplete"),
+        [
+            ("home_defender", True, True),  # a defender of one side is an attacker of the other
+            ("away_keeper", False, True),  # the attacking keeper is not read; the defending keeper is
+            ("ball_velocity", True, True),  # velocity root 15
+            ("none", False, False),  # the other direction
+        ],
+    )
+    def test_compute_ghost_gk_gives_nan_and_the_token_for_an_incomplete_frame(
+        self, blank, home_incomplete, away_incomplete
+    ):
+        from silly_kicks.tracking._ghost_gk import compute_ghost_gk
+
+        model, _, _ = _fitted_model()
+        frames = _make_ghost_gk_frames()
+        if blank == "home_defender":
+            frames.loc[_home_defender(frames), "x"] = np.nan
+        elif blank == "away_keeper":
+            frames.loc[_keeper(frames, 2), "y"] = np.nan
+        elif blank == "ball_velocity":
+            frames.loc[frames["is_ball"].astype(bool), ["vx", "vy"]] = np.nan
+        out = compute_ghost_gk(frames, model=model, home_team_id=1)
+        for team, incomplete in ((1, home_incomplete), (2, away_incomplete)):
+            at = _keeper(out, team)
+            assert bool(np.isnan(out.at[at, "ghost_gk_x"])) == incomplete
+            assert bool(np.isnan(out.at[at, "ghost_gk_y"])) == incomplete
+            assert out.at[at, "ghost_gk_source"] == ("incomplete_frame" if incomplete else "computed")
+
+    def test_serve_ghost_gk_positions_gives_nan_for_an_incomplete_frame(self):
+        from silly_kicks.tracking._ghost_gk import serve_ghost_gk_positions
+
+        model, _, _ = _fitted_model()
+        frames = _make_ghost_gk_frames()
+        frames.loc[_keeper(frames, 2), "y"] = np.nan
+        out = serve_ghost_gk_positions(frames, model=model, home_team_id=1)
+        cols = ["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]
+        home, away = out[out["gk_team_id"] == 1], out[out["gk_team_id"] == 2]
+        assert len(home) == 1 and len(away) == 1
+        assert np.isfinite(home[cols].to_numpy(dtype=float)).all()
+        assert np.isnan(away[cols].to_numpy(dtype=float)).all()
+        assert not bool(away["ghost_clamped"].iloc[0])
+
+    def test_add_ghost_gk_gives_the_token_for_an_action_whose_keeper_frame_is_incomplete(self):
+        from silly_kicks.tracking.features import add_ghost_gk
+
+        model, _, _ = _fitted_model()
+        actions = TestAggregatorAndXfns()._make_actions()  # away actions: the home keeper defends
+        frames = pd.concat(
+            [_make_ghost_gk_frames(frame_id=1, timestamp=1.0), _make_ghost_gk_frames(frame_id=2, timestamp=2.0)],
+            ignore_index=True,
+        )
+        frames.loc[_home_defender(frames[frames["frame_id"] == 2]), "x"] = np.nan
+        out = add_ghost_gk(actions, frames, model=model, home_team_id=1)
+        assert out["ghost_gk_source"].tolist() == ["computed", "incomplete_frame"]
+        xy = out[["ghost_gk_x", "ghost_gk_y"]].to_numpy(dtype=float)
+        assert np.isfinite(xy[0]).all()
+        assert np.isnan(xy[1]).all()
+
+    def test_compute_ghost_gk_marks_only_its_own_keeper_on_a_repeated_index(self):
+        """H3P1-C-01: pd.concat of two matches repeats the index; only the incomplete match's keepers are marked."""
+        from silly_kicks.tracking._ghost_gk import compute_ghost_gk
+
+        model, _, _ = _fitted_model()
+        one, two = _make_ghost_gk_frames(game_id="100"), _make_ghost_gk_frames(game_id="200")
+        two.loc[_home_defender(two), "x"] = np.nan
+        frames = pd.concat([one, two])  # no ignore_index: the labels repeat
+        assert frames.index.has_duplicates
+        out = compute_ghost_gk(frames, model=model, home_team_id=1)
+        keeper = (out["is_goalkeeper"].astype(bool) & ~out["is_ball"].astype(bool)).to_numpy()
+        rows = out[keeper]
+        marked = rows["ghost_gk_source"].eq("incomplete_frame").to_numpy()
+        # a home defender with no position is a needed row of both keepers' ghosts of its frame (match "200")
+        assert rows.loc[marked, "game_id"].tolist() == ["200", "200"]
+        assert rows.loc[~marked, "ghost_gk_source"].eq("computed").all()
+        assert np.isnan(rows.loc[marked, "ghost_gk_x"].to_numpy(dtype=float)).all()
+        assert np.isfinite(rows.loc[~marked, "ghost_gk_x"].to_numpy(dtype=float)).all()
+
+    def test_add_ghost_gk_on_a_repeated_frame_index(self):
+        """H3P1-C-01: frames whose index repeats give the same tokens as the same frames with a fresh index."""
+        from silly_kicks.tracking.features import add_ghost_gk
+
+        model, _, _ = _fitted_model()
+        actions = TestAggregatorAndXfns()._make_actions()  # away actions: the home keeper defends
+        frames = pd.concat(
+            [_make_ghost_gk_frames(frame_id=1, timestamp=1.0), _make_ghost_gk_frames(frame_id=2, timestamp=2.0)]
+        )  # no ignore_index: the labels repeat
+        assert frames.index.has_duplicates
+        home_outfield = (
+            frames["frame_id"].eq(2)
+            & frames["team_id"].eq(1)
+            & ~frames["is_goalkeeper"].astype(bool)
+            & ~frames["is_ball"].astype(bool)
+        ).to_numpy()
+        frames.loc[home_outfield & (np.cumsum(home_outfield) == 1), "x"] = np.nan  # the first one, by position
+        out = add_ghost_gk(actions, frames, model=model, home_team_id=1)
+        assert out["ghost_gk_source"].tolist() == ["computed", "incomplete_frame"]
+        xy = out[["ghost_gk_x", "ghost_gk_y"]].to_numpy(dtype=float)
+        assert np.isfinite(xy[0]).all()
+        assert np.isnan(xy[1]).all()
+
+
+def _five_defender_frames(n_frames: int = 3) -> pd.DataFrame:
+    """The multi-frame scene with a fifth home defender, so the line (the median of the deepest four) can skip a row."""
+    frames = _make_multi_frame_fixture(n_frames=n_frames)
+    extra = frames[frames["player_id"].eq("p10")].copy()
+    extra["player_id"] = "p14"
+    extra["x"] = 30.0
+    extra["y"] = 50.0
+    return pd.concat([frames, extra], ignore_index=True)
+
+
+class TestGhostGkVelocityStateAcrossAnIncompleteFrame:
+    """C-619 ruling (b): an incomplete defending team leaves no velocity state; the next frame has no predecessor."""
+
+    @staticmethod
+    def _home_speeds(frames):
+        from silly_kicks.tracking._ghost_gk import _extract_all_ghost_gk_features
+
+        features, meta = _extract_all_ghost_gk_features(frames, home_team_id=1)
+        home = features[(meta["gk_team_id"] == 1).to_numpy()].reset_index(drop=True)
+        return home["defensive_line_speed"].to_numpy(), home["defending_centroid_vx"].to_numpy()
+
+    @pytest.mark.parametrize("column", ["x", "y"])
+    def test_the_frame_after_an_incomplete_frame_has_no_speed(self, column):
+        frames = _five_defender_frames()
+        frames.loc[frames["player_id"].eq("p10") & frames["frame_id"].eq(2), column] = np.nan
+        line_speed, centroid_vx = self._home_speeds(frames)
+        assert np.isnan(line_speed[2]) and np.isnan(centroid_vx[2])
+
+    def test_a_complete_series_keeps_its_speeds(self):
+        """The other direction: with every defender known, frames 2 and 3 keep finite speeds."""
+        line_speed, centroid_vx = self._home_speeds(_five_defender_frames())
+        assert np.isnan(line_speed[0]) and np.isfinite(line_speed[1:]).all()
+        assert np.isfinite(centroid_vx[1:]).all()

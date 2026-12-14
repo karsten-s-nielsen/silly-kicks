@@ -148,6 +148,24 @@ def missing_rows(table: pd.DataFrame, *columns: str) -> np.ndarray:
     return table[list(columns)].isna().any(axis=1).to_numpy()
 
 
+def in_incomplete_group(table: pd.DataFrame, keys: list[str], *columns: str) -> np.ndarray:
+    """Whether each row's group is incomplete: a row of the same group (equal values in ``keys``) has a missing value,
+    in any spelling, in one of ``columns``. A boolean array in row order.
+
+    The selectors of a frame (the back line, the team shape, the collective variables, the outfield of a frame) read
+    this mask: a frame (or frame and team) that holds a needed row with no position is incomplete, and a selector gives
+    no value for it, never a value from the other rows (ADR-143 point 7). A missing key value forms its
+    own group, as a ``groupby(dropna=False)`` reads it. A table with no missing value in ``columns`` gives all False.
+    """
+    lost = missing_rows(table, *columns) if len(table) else np.zeros(0, dtype=bool)
+    if not lost.any():
+        return np.zeros(len(table), dtype=bool)
+    group = table.groupby(keys, sort=False, dropna=False, observed=True).ngroup().to_numpy()
+    bad = np.zeros(int(group.max()) + 1, dtype=bool)
+    bad[group[lost]] = True
+    return bad[group]
+
+
 _LIBRARY = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 
