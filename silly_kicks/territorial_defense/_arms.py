@@ -124,7 +124,11 @@ def arm_a_threat_suppressed_batch(
 
 
 def nearest_defender_pos(frame: pd.DataFrame, target_xy, *, defending_team_id) -> int:
-    """Positional index of the defending-team (non-ball) row nearest ``target_xy``; -1 if none."""
+    """Positional index of the defending-team (non-ball) row nearest ``target_xy``; -1 if none.
+
+    Also -1 when a defending-team row has no position: the nearest defender is then unknown (ADR-143 point 7).
+    ``argmin`` would otherwise pick the row with no position, as the first NaN.
+    """
     is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
     on_def = ids_match(frame["team_id"], defending_team_id).to_numpy(dtype=bool)
     mask = on_def & ~is_ball
@@ -132,6 +136,8 @@ def nearest_defender_pos(frame: pd.DataFrame, target_xy, *, defending_team_id) -
         return -1
     xs = frame["x"].to_numpy(dtype=float)
     ys = frame["y"].to_numpy(dtype=float)
+    if not (np.isfinite(xs[mask]).all() and np.isfinite(ys[mask]).all()):
+        return -1
     d2 = (xs - float(target_xy[0])) ** 2 + (ys - float(target_xy[1])) ** 2
     d2 = np.where(mask, d2, np.inf)
     return int(np.argmin(d2))
@@ -153,7 +159,8 @@ def arm_b_threat_suppressed(
 
     ``target_xy`` is in FRAME coordinates (the caller reflects the opponent pass end into the frame's
     convention). Positive delta = the contesting defender suppressed the attacking team's threat. No
-    ``pitch_control_cache`` (ADR-043). ``removed_pos = -1`` (delta NaN) when no defender is present.
+    ``pitch_control_cache`` (ADR-043). ``removed_pos = -1`` (delta NaN) when no defender is present or a defender has
+    no position; the delta is also NaN when the frame is incomplete (its threat is NaN, ADR-143 point 7).
     """
     from silly_kicks import tracking
     from silly_kicks.tracking import SpearmanParams

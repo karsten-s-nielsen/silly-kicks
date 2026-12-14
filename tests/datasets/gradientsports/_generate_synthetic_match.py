@@ -22,6 +22,7 @@ re-run it.**
 
 from __future__ import annotations
 
+import bz2
 import json
 from pathlib import Path
 
@@ -869,6 +870,260 @@ def build_match():
     return events
 
 
+# ------------------------------------------------------------------------------ the delivered form (ADR-142)
+#
+# The tracking delivery of one synthetic match in the form that Gradient Sports delivers it: the metadata JSON, the
+# roster JSON, the tracking JSON lines (bz2) and the events JSON. The typed-ingestion tests read it
+# (``tests/ingest/gradientsports/``). It holds each held field of each file and the held cases that the adapter
+# maps: the four delivery facts on the first record only, a record with no ball, a repeated ``(period, frameNum)``
+# record, a jersey held twice in one smoothed list, a raw player absent from the smoothed list, ``speed`` on some
+# players only, ESTIMATED visibility, each confidence, the game and possession events that frames carry, and four
+# periods: the home team starts left (periods 1, 2) and starts extra time right (periods 3, 4), so the recorded
+# positions of periods 2 and 3 are reflected and the adapter must reflect them back. Every value is synthetic.
+
+DELIVERED_DIR = Path(__file__).parent / "delivered"
+DELIVERED_GAME_ID = 99998
+DELIVERED_FPS = 29.97
+#: (period, first frameNum, frames, video time of the first frame in s)
+DELIVERED_PERIODS = ((1, 1000, 120, 100.0), (2, 5000, 120, 2900.0), (3, 9000, 100, 6000.0), (4, 9500, 100, 7000.0))
+DELIVERED_EVENT_STEP = 2  # one possession event every 2 frames: 60 per half, 50 per extra-time half
+DELIVERED_REPEATED_FRAME = (1, 1050)  # written twice; the second copy is moved
+_HOME_STARTS_LEFT = True
+_HOME_STARTS_LEFT_EXTRA_TIME = False
+
+
+def _home_attacks_right(period: int) -> bool:
+    start_left = _HOME_STARTS_LEFT if period in (1, 2) else _HOME_STARTS_LEFT_EXTRA_TIME
+    return start_left if period in (1, 3) else not start_left
+
+
+def delivered_position(period: int, k: int, side: str, jersey: int) -> tuple[float, float]:
+    """The canonical position (home attacks to +x) of a player in the k-th frame of a period."""
+    base = -45.0 + 8.0 * jersey if side == "home" else 45.0 - 8.0 * jersey
+    return round(base + 0.05 * k + 0.5 * period, 3), round(-30.0 + 5.5 * jersey + (2.0 if side == "away" else 0.0), 3)
+
+
+def delivered_ball(period: int, k: int) -> tuple[float, float, float]:
+    """The canonical ball position in the k-th frame of a period."""
+    return round(-20.0 + 0.3 * k, 3), round(10.0 - 0.1 * k, 3), round(0.25 * (k % 4), 3)
+
+
+def _recorded(xy: tuple[float, float], period: int) -> tuple[float, float]:
+    x, y = xy
+    return (x, y) if _home_attacks_right(period) else (round(0.0 - x, 3), round(0.0 - y, 3))
+
+
+def _delivered_metadata() -> list[dict]:
+    kit = {"name": "Home", "primaryColor": "#112233", "primaryTextColor": "#ffffff"}
+    kit |= {"secondaryColor": "#445566", "secondaryTextColor": "#000000"}
+    return [
+        {
+            "awayTeam": {"id": str(AWAY_TEAM_ID), "name": AWAY_TEAM_NAME, "shortName": "TUN"},
+            "awayTeamKit": {**kit, "name": "Away"},
+            "competition": {"id": "77", "name": "Synthetic Cup"},
+            "date": "2030-06-01T18:00:00",
+            "endPeriod1": 104.0,
+            "endPeriod2": 2904.0,
+            "fps": DELIVERED_FPS,
+            "halfPeriod": 900.5,
+            "homeTeam": {"id": str(HOME_TEAM_ID), "name": HOME_TEAM_NAME, "shortName": "SFC"},
+            "homeTeamKit": kit,
+            "homeTeamStartLeft": _HOME_STARTS_LEFT,
+            "homeTeamStartLeftExtraTime": _HOME_STARTS_LEFT_EXTRA_TIME,
+            "id": str(DELIVERED_GAME_ID),
+            "period1": 0.0666666667,
+            "period2": 0.0666666667,
+            "season": "2030",
+            "stadium": {
+                "id": "501",
+                "name": "Synthetic Park",
+                "pitches": [{"endDate": None, "id": "601", "length": 105.0, "startDate": "2000-01-01", "width": 68.0}],
+            },
+            "startPeriod1": 100.0,
+            "startPeriod2": 2900.0,
+            "videoUrl": "https://example.invalid/film_room/synthetic",
+            "week": 3,
+        }
+    ]
+
+
+def delivered_player_id(side: str, jersey: int) -> int:
+    """The roster ``player.id`` of a jersey: 1001-1012 home, 2001-2012 away."""
+    return (1000 if side == "home" else 2000) + jersey
+
+
+def _delivered_roster() -> list[dict]:
+    roster = []
+    for side, team_id, name in (("home", HOME_TEAM_ID, HOME_TEAM_NAME), ("away", AWAY_TEAM_ID, AWAY_TEAM_NAME)):
+        for jersey in range(1, 13):
+            roster.append(
+                {
+                    "player": {"id": str(delivered_player_id(side, jersey)), "nickname": f"{side.title()} {jersey}"},
+                    "positionGroupType": "GK"
+                    if jersey == 1
+                    else ("CB" if jersey < 5 else "CM" if jersey < 9 else "CF"),
+                    "shirtNumber": str(jersey),
+                    "started": jersey <= 11,
+                    "team": {"id": str(team_id), "name": name},
+                }
+            )
+    return roster
+
+
+def _delivered_event_ids(period: int, n: int) -> tuple[int, int]:
+    """The game and possession event ids of the n-th possession event of a period."""
+    return 7_000_000 + 1000 * period + n, 8_000_000 + 1000 * period + n
+
+
+def _delivered_frame(period: int, first: int, k: int, video_s: float, *, copy: int = 0) -> dict:
+    frame = first + k
+    elapsed = round(k / DELIVERED_FPS, 6)
+    players = {}
+    for side in ("home", "away"):
+        raw, smoothed = [], []
+        for jersey in range(1, 12):
+            x, y = _recorded(delivered_position(period, k, side, jersey), period)
+            x = round(x + 0.75 * copy, 3)
+            player = {
+                "jerseyNum": str(jersey),
+                "confidence": ("LOW", "MEDIUM", "HIGH")[(jersey + k) % 3],
+                "visibility": "ESTIMATED" if jersey == 11 and k % 10 == 0 else "VISIBLE",
+                "x": x,
+                "y": y,
+            }
+            if side == "home" and period == 1 and jersey <= 6:
+                player["speed"] = round(1.0 + 0.1 * jersey, 3)
+            raw.append(player)
+            if not (side == "away" and jersey == 11 and k % 30 == 0):
+                smoothed.append(
+                    {key: player[key] for key in ("jerseyNum", "confidence", "visibility")}
+                    | {"x": round(x + 0.1, 3), "y": y}
+                )
+            if side == "home" and jersey == 5 and k % 20 == 0:
+                smoothed.append({**smoothed[-1], "x": round(x + 0.4, 3)})  # one jersey twice, at another position
+        players[side] = (raw, smoothed)
+    has_ball = k % 15 != 7
+    bx, by, bz = delivered_ball(period, k)
+    bx, by = _recorded((bx, by), period)
+    ball = {"visibility": "VISIBLE" if k % 9 else "ESTIMATED", "x": bx, "y": by, "z": bz}
+    n, offset = divmod(k, DELIVERED_EVENT_STEP)
+    game_event_id, possession_event_id = _delivered_event_ids(period, n)
+    start_s = round(video_s + n * DELIVERED_EVENT_STEP / DELIVERED_FPS, 3)
+    game_event = {
+        "game_id": DELIVERED_GAME_ID,
+        "game_event_type": "FIRSTKICKOFF" if (period, n) == (1, 0) else "OTB",
+        "formatted_game_clock": f"{n // 60:02d}:{n % 60:02d}",
+        "player_id": str(delivered_player_id("home" if n % 2 == 0 else "away", 2 + n % 9)),
+        "player_name": f"Player {n}",
+        "shirt_number": str(2 + n % 9),
+        "position_group_type": "CM",
+        "team_id": str(HOME_TEAM_ID if n % 2 == 0 else AWAY_TEAM_ID),
+        "team_name": HOME_TEAM_NAME if n % 2 == 0 else AWAY_TEAM_NAME,
+        "start_time": start_s,
+        "end_time": round(start_s + 1 / DELIVERED_FPS, 3),
+        "duration": round(1 / DELIVERED_FPS, 3),
+        "inserted_at": "2030-06-01T20:00:00",
+        "updated_at": "2030-06-01T21:00:00",
+        "video_url": f"example.invalid/film_room/synthetic/{start_s}",
+        "home_team": 1 if n % 2 == 0 else 0,
+        "sequence": n + 1,
+        "home_ball": n % 2 == 0,
+        "start_frame": first + n * DELIVERED_EVENT_STEP,
+        "end_frame": first + n * DELIVERED_EVENT_STEP + 1,
+    }
+    record = {
+        "version": "9.9.9" if (period, k, copy) == (1, 0, 0) else None,
+        "gameRefId": float(DELIVERED_GAME_ID) if (period, k, copy) == (1, 0, 0) else None,
+        "generatedTime": "2030-06-02T07:00:00.123456Z" if (period, k, copy) == (1, 0, 0) else None,
+        "smoothedTime": "2030-06-03T07:00:00.654321Z" if (period, k, copy) == (1, 0, 0) else None,
+        "videoTimeMs": round((video_s + elapsed) * 1000, 3),
+        "frameNum": frame,
+        "period": period,
+        "periodElapsedTime": elapsed,
+        "periodGameClockTime": round(elapsed + {1: 0, 2: 2700, 3: 5400, 4: 6300}[period], 6),
+        "homePlayers": players["home"][0],
+        "homePlayersSmoothed": players["home"][1],
+        "awayPlayers": players["away"][0],
+        "awayPlayersSmoothed": players["away"][1],
+        "balls": [ball] if has_ball else [],
+        "ballsSmoothed": {**ball, "x": round(bx + 0.05, 3)} if has_ball else None,
+        "game_event_id": float(game_event_id),
+        "possession_event_id": float(possession_event_id) if offset == 0 else None,
+        "game_event": game_event,
+        "possession_event": {
+            "game_id": DELIVERED_GAME_ID,
+            "game_event_id": game_event_id,
+            "possession_event_type": "PA",
+            "formatted_game_clock": game_event["formatted_game_clock"],
+            "start_time": start_s,
+            "inserted_at": "2030-06-01T20:00:01",
+            "updated_at": "2030-06-01T21:00:01",
+            "start_frame": first + n * DELIVERED_EVENT_STEP,
+        }
+        if offset == 0
+        else None,
+    }
+    return record
+
+
+def _delivered_tracking() -> list[dict]:
+    records = []
+    for period, first, n_frames, video_s in DELIVERED_PERIODS:
+        for k in range(n_frames):
+            records.append(_delivered_frame(period, first, k, video_s))
+            if (period, first + k) == DELIVERED_REPEATED_FRAME:
+                records.append(_delivered_frame(period, first, k, video_s, copy=1))
+    return records
+
+
+def _delivered_events() -> list[dict]:
+    """The events JSON: one possession event per linked frame, its ball at the frame's ball, as recorded; each
+    period opens with its kickoff game event (the period's clock anchor)."""
+    kickoffs = ("FIRSTKICKOFF", "SECONDKICKOFF", "THIRDKICKOFF", "FOURTHKICKOFF")
+    events = []
+    for period, _first, n_frames, video_s in DELIVERED_PERIODS:
+        for n in range(n_frames // DELIVERED_EVENT_STEP):
+            k = n * DELIVERED_EVENT_STEP
+            game_event_id, possession_event_id = _delivered_event_ids(period, n)
+            bx, by, _ = delivered_ball(period, k)
+            bx, by = _recorded((bx, by), period)
+            home = n % 2 == 0
+            event = make_event(
+                game_event_id,
+                ge_type=kickoffs[period - 1] if n == 0 else "OTB",
+                pe_type="PA",
+                period=period,
+                time_s=k / DELIVERED_FPS,
+                team_id=HOME_TEAM_ID if home else AWAY_TEAM_ID,
+                player_id=delivered_player_id("home" if home else "away", 2 + n % 9),
+                home_team=home,
+                ball_x=bx,
+                ball_y=by,
+            )
+            event_time = round(video_s + k / DELIVERED_FPS, 3)
+            event.update(
+                gameId=DELIVERED_GAME_ID,
+                possessionEventId=possession_event_id,
+                startTime=event_time,
+                endTime=event_time,
+                eventTime=event_time,
+            )
+            events.append(event)
+    return events
+
+
+def build_delivered() -> dict[str, bytes]:
+    """The delivered files of the synthetic match, by file name; each is deterministic, byte for byte."""
+    stem = f"gradientsports_{DELIVERED_GAME_ID}"
+    lines = "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in _delivered_tracking())
+    return {
+        f"{stem}_metadata.json": (json.dumps(_delivered_metadata(), indent=2) + "\n").encode("utf-8"),
+        f"{stem}_roster.json": (json.dumps(_delivered_roster(), indent=2) + "\n").encode("utf-8"),
+        f"{stem}_tracking.jsonl.bz2": bz2.compress(lines.encode("utf-8"), compresslevel=9),
+        f"{stem}_events.json": (json.dumps(_delivered_events(), separators=(",", ":")) + "\n").encode("utf-8"),
+    }
+
+
 def main():
     events = build_match()
     with OUTPUT_PATH.open("w", encoding="utf-8") as f:
@@ -877,6 +1132,10 @@ def main():
         # this the generator's own output differs from its committed file by one byte.
         f.write("\n")
     print(f"Wrote {len(events)} events to {OUTPUT_PATH}")
+    DELIVERED_DIR.mkdir(exist_ok=True)
+    for name, data in build_delivered().items():
+        (DELIVERED_DIR / name).write_bytes(data)
+    print(f"Wrote the delivered form to {DELIVERED_DIR}")
 
 
 if __name__ == "__main__":

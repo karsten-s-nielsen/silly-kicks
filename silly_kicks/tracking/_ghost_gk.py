@@ -233,6 +233,9 @@ class GhostGkDensity:
         Shape (60, 64) — probability mass per cell, sums to ~1.0.
         Read-only (writeable=False).
 
+    A sample with no fitted KDE (fewer than two training samples share its leaves, a grid total of 0 or NaN,
+    or a singular covariance) has a missing density: ``probabilities`` is all NaN and every scalar is NaN.
+
     Examples
     --------
     Inspect the joint 2D mode and total mass of a predicted density::
@@ -259,6 +262,20 @@ class GhostGkDensity:
         self.grid_x.flags.writeable = False
         self.grid_y.flags.writeable = False
         self.probabilities.flags.writeable = False
+
+
+def _missing_density() -> GhostGkDensity:
+    """The density of a sample with no fitted KDE: every output NaN, the grid shape kept."""
+    return GhostGkDensity(
+        mode_x=np.nan,
+        mode_y=np.nan,
+        mean_x=np.nan,
+        mean_y=np.nan,
+        spread=np.nan,
+        grid_x=_GRID_X,
+        grid_y=_GRID_Y,
+        probabilities=np.full((GRID_NX, GRID_NY), np.nan),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -480,6 +497,11 @@ GHOST_GK_GOAL_END_UNRESOLVED = "goal_end_unresolved"
 #: frames' own ``team_attacking_direction`` labels -- so either can resolve while the other does
 #: not, and collapsing them would point a reader at the wrong remedy.
 GHOST_GK_DIRECTION_UNRESOLVED = "direction_unresolved"
+#: A row the ghost needs has no position (an outfield player, the defending keeper, the ball) or the ball has no
+#: velocity, so the model is not served: the ghost is NaN, never the booster's learned missing branch (ADR-143
+#: point 7). The frame shows which: a null ``x``/``y``, or a null ball ``vx``/``vy``. Distinct from
+#: ``velocity_unavailable``, which names a provider or call with no velocity at all.
+GHOST_GK_INCOMPLETE_FRAME = "incomplete_frame"
 GHOST_GK_SOURCE_VALUES: tuple[str, ...] = (
     GHOST_GK_COMPUTED,
     GHOST_GK_VELOCITY_UNAVAILABLE,
@@ -487,6 +509,7 @@ GHOST_GK_SOURCE_VALUES: tuple[str, ...] = (
     GHOST_GK_UNLINKED,
     GHOST_GK_GOAL_END_UNRESOLVED,
     GHOST_GK_DIRECTION_UNRESOLVED,
+    GHOST_GK_INCOMPLETE_FRAME,
 )
 
 
@@ -495,8 +518,10 @@ class _GhostVelocityUnavailableError(Exception):
 
     Never escapes the module. Each public seam catches it and degrades in the shape its own output
     allows -- NaN rows with provenance for the two column-emitting seams, NO rows for
-    ``serve_ghost_gk_positions`` (``gkdv/_engine.py`` RAISES on a non-finite ghost on a scored
-    frame, so NaN rows there would break TF-19 rather than degrade it).
+    ``serve_ghost_gk_positions``, its released shape. Its consumers read a frame with no served row as
+    unserved: ``gkdv/_engine.py`` drops and counts it as ``no_ghost_served``. A NaN row from that seam
+    means one other thing only: an incomplete frame (ADR-143 point 7), which ``gkdv/_engine.py`` drops
+    the same way, never a raise.
     """
 
 
@@ -725,14 +750,14 @@ def _build_phase_lookup(
 
 
 def _value_range(values: np.ndarray, stored: Any) -> float:
-    """``max - min`` of the float64 ``values`` skipping NaN, in the column's ``stored`` dtype as pandas'
+    """``max - min`` of the float64 ``values``, in the column's ``stored`` dtype as pandas'
     ``Series.max() - Series.min()``: a numpy float column subtracts in its own width (float32 storage rounds, as in
-    4.153.0); the cast back is exact, since the values were upcast from it. Any other column subtracts in float64."""
+    4.153.0); the cast back is exact, since the values were upcast from it. Any other column subtracts in float64.
+    The caller passes complete values: a defending team with a row that has no position has no range (ADR-143
+    point 7)."""
     if isinstance(stored, np.dtype) and stored.kind == "f":
         values = values.astype(stored)
-    if np.isnan(values).all():
-        return np.nan
-    return float(np.nanmax(values) - np.nanmin(values))
+    return float(np.max(values) - np.min(values))
 
 
 def _ghost_feature_row(
@@ -788,11 +813,15 @@ def _ghost_feature_row(
     attacking = players & ~is_gk_team & ~is_gk
     gk_rows = players & is_gk_team & is_gk
     n_def, n_atk = int(defending.sum()), int(attacking.sum())
+    # ADR-143 point 7: a defender with no position makes the defending team incomplete; the width, the compactness
+    # and the count behind the ball are then missing.
+    def_incomplete = False
     if n_def > 0:
         def_x64 = xs[defending]
         def_xs = (_FIELD_LENGTH - def_x64) if flip else def_x64
         def_y64 = ys[defending]
         def_ys = (_FIELD_WIDTH - def_y64) if flip else def_y64
+        def_incomplete = bool(np.isnan(def_x64).any() or np.isnan(def_y64).any())
     if n_atk > 0:
         atk_x64 = xs[attacking]
         atk_y64 = ys[attacking]
@@ -800,7 +829,9 @@ def _ghost_feature_row(
         atk_ys = (_FIELD_WIDTH - atk_y64) if flip else atk_y64
 
     # --- Defensive line ---
-    if n_def > 0:
+    # An incomplete defending team has no line, no deepest defender and no width: a NaN sorts last, so
+    # the line would be made from the other rows.
+    if n_def > 0 and not def_incomplete:
         sorted_xs = np.sort(def_xs)
         n_back = min(4, len(sorted_xs))
         defensive_line_x = float(np.median(sorted_xs[:n_back]))
@@ -827,8 +858,13 @@ def _ghost_feature_row(
         nearest_atk_x = atk_cx = atk_cy = np.nan
         attackers_in_box = 0
 
-    # --- Defenders behind ball ---
-    defenders_behind_ball = int(np.sum(def_xs < ball_x)) if n_def > 0 and not np.isnan(ball_x) else 0
+    # --- Defenders behind ball: a defender or a ball with no position makes the count missing (ADR-143 point 7) ---
+    if n_def == 0:
+        defenders_behind_ball = 0
+    elif def_incomplete or np.isnan(ball_x):
+        defenders_behind_ball = np.nan
+    else:
+        defenders_behind_ball = int(np.sum(def_xs < ball_x))
 
     # --- Spatial geometry ---
     ball_to_goal_angle = float(np.arctan2(ball_y - _GOAL_Y, ball_x)) if not np.isnan(ball_x) else np.nan
@@ -839,7 +875,7 @@ def _ghost_feature_row(
     else:
         ball_to_nearest_atk = np.nan
 
-    if n_def >= 3:
+    if n_def >= 3 and not def_incomplete:
         coords = np.column_stack([def_xs, def_ys])
         try:
             hull = ConvexHull(coords)
@@ -1046,11 +1082,12 @@ def _extract_all_ghost_gk_features(
     features : pd.DataFrame
         (n_samples, len(GHOST_GK_FEATURE_NAMES)).
     meta : pd.DataFrame
-        (n_samples, 8): game_id, period_id, frame_id, gk_team_id,
-        gk_x_gr, gk_y_gr, gk_player_id, gk_visibility. The last two carry
-        the keeper's identity and per-frame detection flag off the SAME
+        (n_samples, 9): game_id, period_id, frame_id, gk_team_id,
+        gk_x_gr, gk_y_gr, gk_player_id, gk_visibility, incomplete. gk_player_id and
+        gk_visibility carry the keeper's identity and per-frame detection flag off the SAME
         frames row the label came from (spec 4.3: keeper-grouped CV +
-        detected-only targets).
+        detected-only targets). ``incomplete`` marks a sample with a needed row that has
+        no position or no velocity (ADR-143 point 7); the empty result has the first 8 only.
 
     Examples
     --------
@@ -1184,7 +1221,9 @@ def _extract_all_ghost_gk_features(
             # Cheap defensive-line-x + centroid in goal-relative coords, for EVERY frame, to drive the velocity
             # state: the same split and arithmetic as the feature row (TestExtractionRestriction golden).
             defending = f_is_gk_team & ~f_is_gk & ~f_is_ball
-            if defending.any():
+            # ADR-143 point 7: a defending team with a row that has no position leaves no state, so
+            # the next frame reads NaN, as a frame with no predecessor. A line or centroid from the other rows is made.
+            if defending.any() and not (np.isnan(f_xs[defending]).any() or np.isnan(f_ys[defending]).any()):
                 _dxs = f_xs[defending]
                 _gr = (_FIELD_LENGTH - _dxs) if flip else _dxs
                 _sorted_xs = np.sort(_gr)
@@ -1240,6 +1279,19 @@ def _extract_all_ghost_gk_features(
                     dt=actual_dt,
                 )
                 feature_values.append([values[i] for i in _take])
+                # ADR-143 point 7: the sample is incomplete when a row it reads has no position (each outfield
+                # player, the defending keeper, the ball; the attacking keeper is not read) or, for a model that
+                # reads it, the ball has no velocity. A frame with no ball row keeps its released handling.
+                needed = ~f_is_ball & (~f_is_gk | f_is_gk_team)
+                ball_at = np.flatnonzero(f_is_ball)[:1]
+                ball_cols = [f_xs, f_ys]
+                if feature_set != "position_only" and f_vxs is not None and f_vys is not None:
+                    ball_cols += [f_vxs, f_vys]
+                incomplete = bool(
+                    np.isnan(f_xs[needed]).any()
+                    or np.isnan(f_ys[needed]).any()
+                    or any(np.isnan(c[ball_at]).any() for c in ball_cols)
+                )
 
                 # GK position in goal-relative coords for labels (ADR-089: both axes flip, so the target matches
                 # the both-axes features and serve_ghost_gk_positions' inverse).
@@ -1253,6 +1305,7 @@ def _extract_all_ghost_gk_features(
                         "gk_y_gr": _to_gr_y(float(ys_all[p]), flip),
                         "gk_player_id": gk_row["player_id"],
                         "gk_visibility": gk_row.get("visibility"),
+                        "incomplete": incomplete,
                     }
                 )
 
@@ -1401,6 +1454,14 @@ def prepare_ghost_gk_training_data(
         subsample_fps=subsample_fps,
         feature_set=feature_set,
     )
+    # ADR-143 point 7: a sample whose ghost reads a row with no position (or, for a model that reads it, a ball with no
+    # velocity) is left out of training, so the booster never learns a missing branch from it. The flag
+    # is then dropped: it is not part of the training meta (its 8 released columns).
+    if "incomplete" in meta.columns:
+        complete = ~meta["incomplete"].to_numpy(dtype=bool)
+        features = features[complete].reset_index(drop=True)
+        meta = meta[complete].reset_index(drop=True)
+    meta = meta.drop(columns="incomplete", errors="ignore")
 
     if len(meta) == 0:
         empty_features = pd.DataFrame(
@@ -1690,8 +1751,8 @@ def _kde_setup(
 
     Weighted Scott-bandwidth covariance + Cholesky PD-branch + self-consistent det/norm.
     cho_factor raises np.linalg.LinAlgError on a non-PD covariance (collinear/identical points)
-    -- same as scipy's cholesky -- so predict_density's ``except np.linalg.LinAlgError`` degrades
-    to the uniform grid (the singular boundary is byte-identical to 4.2.0). ``norm`` is DERIVED
+    -- same as scipy's cholesky -- so predict_density's ``except np.linalg.LinAlgError`` gives
+    a missing density (the singular boundary is the one of 4.2.0). ``norm`` is DERIVED
     from scipy's normalization 1/((2*pi)^(d/2) * sqrt(det(H))): sqrt(det(H)) = exp(0.5*log_det),
     so norm = exp(-0.5*(log_det + d*log(2*pi))). ``det`` is derived from the SAME factor as
     log_det/norm (det(H) = det(L)^2 = (L00*L11)^2, chol[0] holding L on its diagonal for
@@ -1859,7 +1920,7 @@ def _kde_density_fft(
     ``"vectorized"``. See ADR-014 (amended).
 
     ``_kde_setup`` raises ``np.linalg.LinAlgError`` on a singular covariance exactly as the other
-    backends, so predict_density's uniform-fallback applies unchanged. Returns the UNnormalized
+    backends, so predict_density's missing density applies unchanged. Returns the UNnormalized
     density grid (GRID_NX, GRID_NY); predict_density divides by ``.sum()`` so ``norm`` cancels.
 
     Shares ``_kde_setup`` + ``_fft_convolve_field`` verbatim with ``fft-cic``; the two differ only
@@ -2282,9 +2343,10 @@ class GhostGkModel:
             gk_x_w = training_gk_x[nonzero]
             gk_y_w = training_gk_y[nonzero]
 
-            if len(w) < 2:
-                probs = np.ones((GRID_NX, GRID_NY)) / (GRID_NX * GRID_NY)
-            else:
+            # The owner's decision of 2026-12-13: with no fitted KDE (fewer than 2 weighted samples, a total of 0 or
+            # NaN, a singular covariance) the density is missing, never the uniform grid.
+            probs: np.ndarray | None = None
+            if len(w) >= 2:
                 try:
                     if kde_backend == "scipy":
                         probs = _kde_density_scipy(gk_x_w, gk_y_w, w, grid_points)
@@ -2300,12 +2362,12 @@ class GhostGkModel:
                         msg = f"Unknown kde_backend: {kde_backend!r}"
                         raise ValueError(msg)
                     total = probs.sum()
-                    if total > 0:
-                        probs = probs / total
-                    else:
-                        probs = np.ones((GRID_NX, GRID_NY)) / (GRID_NX * GRID_NY)
+                    probs = probs / total if total > 0 else None
                 except np.linalg.LinAlgError:
-                    probs = np.ones((GRID_NX, GRID_NY)) / (GRID_NX * GRID_NY)
+                    probs = None
+            if probs is None:
+                results.append(_missing_density())
+                continue
 
             # Joint 2D mode
             flat_idx = int(np.argmax(probs))
@@ -2791,6 +2853,7 @@ def compute_ghost_gk(
             "team_id": meta["gk_team_id"].values,
             "ghost_gk_x": positions[:, 0],
             "ghost_gk_y": positions[:, 1],
+            "incomplete": meta["incomplete"].to_numpy(dtype=bool),
         }
     )
 
@@ -2804,6 +2867,12 @@ def compute_ghost_gk(
     )
     out.loc[gk_mask, "ghost_gk_x"] = gk_rows_df["ghost_gk_x"].values
     out.loc[gk_mask, "ghost_gk_y"] = gk_rows_df["ghost_gk_y"].values
+    incomplete = gk_rows_df["incomplete"].eq(True).to_numpy()
+    # By position, never by label: frames joined with pd.concat repeat their labels. A numpy boolean
+    # mask in .loc selects by position.
+    mark = np.zeros(len(out), dtype=bool)
+    mark[np.flatnonzero(gk_mask.to_numpy(dtype=bool))[incomplete]] = True
+    out.loc[mark, "ghost_gk_source"] = GHOST_GK_INCOMPLETE_FRAME
 
     return out
 
@@ -2912,8 +2981,10 @@ def _serve_positions_core(
         meta = meta[keep_mask].reset_index(drop=True)
         batch_features = batch_features[keep_mask].reset_index(drop=True)
 
-    # Batch predict: position = served boosted mean (cheap leaf-value traversal).
+    # Batch predict: position = served boosted mean (cheap leaf-value traversal). An incomplete sample is NaN, never
+    # the booster's learned missing branch (ADR-143 point 7); NaN compares False, so the clamp below never marks it.
     positions = resolved.predict_mean(batch_features)
+    positions[meta["incomplete"].to_numpy(dtype=bool)] = np.nan
 
     # 4.22.1 (lakehouse report 2026-06-11 item 2): clamp the served position to the
     # PHYSICAL pitch in goal-relative coords (x = distance from the defended goal

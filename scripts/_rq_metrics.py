@@ -7,8 +7,10 @@ The calibration primitives (``ece``, ``reliability_slope``) are wrapped over the
 **Every score-consuming metric is NaN-safe on the score axis.** Real GS data carries a small number of
 non-finite lane / pitch-control values (degenerate geometry, unlinked actions -- measured ~0.8% of
 `control`), and the library ``ece``/``reliability_slope`` (``np.polyfit``) blow up on NaN. Each helper
-drops non-finite scores first; `p_blocked` is an unbounded blocking INTENSITY (can exceed 1), so the
-binning clips into the last bin rather than assuming a [0, 1] probability.
+drops non-finite scores first. Each prediction-consuming helper drops a missing prediction (a pass with no
+lane result, ADR-143 point 7: ``pd.NA`` in the nullable shard columns), never reading it as False.
+`p_blocked` is an unbounded blocking INTENSITY (can exceed 1), so the binning clips into the last bin rather
+than assuming a [0, 1] probability.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ from __future__ import annotations
 from typing import cast
 
 import numpy as np
+import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from silly_kicks.calibration_metrics import ece as _lib_ece
@@ -33,18 +36,32 @@ __all__ = [
 ]
 
 
+def _as_float(values) -> np.ndarray:
+    """A column as float64 with every missing value (NaN, ``pd.NA`` of a nullable ``Int64``/``boolean`` shard
+    column) as NaN. ``np.asarray(values, float)`` raises on ``pd.NA``."""
+    return pd.Series(values).astype("float64").to_numpy()
+
+
 def _finite(y, score) -> tuple[np.ndarray, np.ndarray]:
-    """Drop rows whose SCORE is non-finite (NaN/inf), keeping ``y`` paired with the survivors."""
-    y = np.asarray(y, float)
-    score = np.asarray(score, float)
+    """Drop rows whose SCORE is non-finite (NaN/inf/missing), keeping ``y`` paired with the survivors."""
+    y = _as_float(y)
+    score = _as_float(score)
     mask = np.isfinite(score)
     return y[mask], score[mask]
 
 
+def _known(pred, *others) -> tuple[np.ndarray, ...]:
+    """Drop rows whose PREDICTION is missing (``pd.NA`` or NaN: a pass with no lane result, ADR-143 point 7), so
+    a missing prediction is never read as False. Returns the prediction and each other column as bool arrays."""
+    pred_f = _as_float(pred)
+    keep = ~np.isnan(pred_f)
+    return (pred_f[keep] == 1.0, *(np.asarray(o, bool)[keep] for o in others))
+
+
 def false_positive_rate(is_blocked, is_completed) -> float:
-    """``P(predicted-blocked | completed)`` -- the leakage-free over-prediction rate (Driver A headline)."""
-    is_blocked = np.asarray(is_blocked, bool)
-    is_completed = np.asarray(is_completed, bool)
+    """``P(predicted-blocked | completed)`` -- the leakage-free over-prediction rate (Driver A headline), over the
+    passes with a known prediction."""
+    is_blocked, is_completed = _known(is_blocked, is_completed)
     denom = int(is_completed.sum())
     return float(is_blocked[is_completed].mean()) if denom else float("nan")
 
@@ -95,9 +112,9 @@ def reliability_curve(y, score, n_bins: int = 10) -> dict:
 
 
 def confusion(pred, actual_pos) -> dict:
-    """Binary confusion + precision/recall/specificity/balanced-accuracy (paper-comparable secondary)."""
-    pred = np.asarray(pred, bool)
-    actual_pos = np.asarray(actual_pos, bool)
+    """Binary confusion + precision/recall/specificity/balanced-accuracy (paper-comparable secondary), over the
+    rows with a known prediction."""
+    pred, actual_pos = _known(pred, actual_pos)
     tp = int((pred & actual_pos).sum())
     fp = int((pred & ~actual_pos).sum())
     tn = int((~pred & ~actual_pos).sum())

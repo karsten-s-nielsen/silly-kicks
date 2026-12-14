@@ -281,6 +281,37 @@ class TestLoopInvariantCorrectness:
 # ---------------------------------------------------------------------------
 
 
+class TestSpaceCreatedIncompleteFrame:
+    """A frame with a needed row that has no position or no velocity has a NaN pitch control (ADR-143 point 7): every
+    attacking player's value is missing, the blank player's too (never the old 0.0 "not in the pitch control" row)."""
+
+    @pytest.mark.parametrize("method", ["spearman", "fernandez_bornn", "voronoi"])
+    @pytest.mark.parametrize("blank_team", [1, 2])
+    def test_an_incomplete_frame_gives_nan_for_every_player(self, method, blank_team):
+        frame = _make_frame()
+        row = frame.index[(frame["team_id"] == blank_team) & ~frame["is_ball"].astype(bool)][2]
+        frame.loc[row, "x"] = np.nan
+        result = compute_space_created(frame, attacking_team_id=1, pitch_control_method=method)
+        assert len(result) == 5, "one row per attacking player, the blank one too"
+        assert result["space_created_m2"].isna().all()
+
+    @pytest.mark.parametrize("method", ["spearman", "fernandez_bornn", "voronoi"])
+    def test_the_complete_frame_keeps_its_values(self, method):
+        result = compute_space_created(_make_frame(), attacking_team_id=1, pitch_control_method=method)
+        assert np.isfinite(result["space_created_m2"].astype(float)).all()
+
+    def test_a_missing_velocity_voids_a_velocity_method_only(self):
+        frame = _make_frame()
+        frame.loc[frame.index[(frame["team_id"] == 2) & ~frame["is_ball"].astype(bool)][1], ["vx", "vy"]] = np.nan
+        assert (
+            compute_space_created(frame, attacking_team_id=1, pitch_control_method="spearman")["space_created_m2"]
+            .isna()
+            .all()
+        )
+        voronoi = compute_space_created(frame, attacking_team_id=1, pitch_control_method="voronoi")
+        assert np.isfinite(voronoi["space_created_m2"].astype(float)).all()
+
+
 def _make_actions_and_frames():
     """Minimal actions + frames for aggregator tests."""
     rng = np.random.RandomState(99)

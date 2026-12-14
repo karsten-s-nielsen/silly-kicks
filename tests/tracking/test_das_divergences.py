@@ -20,9 +20,10 @@ import dataclasses
 import numpy as np
 import pytest
 
-from silly_kicks.tracking._das_pack import pack_frames
+from silly_kicks.tracking._das_engine import compute_das
+from silly_kicks.tracking._das_pack import Reason, pack_frames
 from silly_kicks.tracking._das_params import DAS_PARAMS
-from tests.tracking._das_golden import load_golden
+from tests.tracking._das_golden import PLAYER_REASON_SCENES, load_golden
 from tests.tracking._das_helpers import engine_arrays, golden_frames, run_engine
 
 REF = dataclasses.replace(DAS_PARAMS, quadrature="reference")
@@ -77,6 +78,24 @@ def test_d_possabsent_native_nan_reference_zero():
     got = engine_arrays("V-POSSABSENT", DAS_PARAMS)
     assert np.isnan(got["team_das"]).all(), "native: possession team absent -> unscoreable (NaN)"
     assert (_team_das("V-POSSABSENT") == 0.0).all(), "the reference recorded AS=0 (zero attackers)"
+
+
+# --- frame-reason divergences (ADR-143): the reference scored a frame with a placed player that has no -----
+# --- position (S08) or a position and no velocity (S09); native names the frame non-scoreable, on both engines.
+
+
+@pytest.mark.parametrize("engine", ["numpy", "numba"])
+@pytest.mark.parametrize(
+    ("scene", "reason"), [("S08", Reason.PLAYER_POSITION_MISSING), ("S09", Reason.PLAYER_VELOCITY_MISSING)]
+)
+def test_d_player_reason_native_nan_reference_value(scene, reason, engine):
+    assert scene in PLAYER_REASON_SCENES
+    res = compute_das(pack_frames(golden_frames(scene), attacking_direction_col="dir"), DAS_PARAMS, engine=engine)
+    assert (res.reason == reason).all()
+    assert np.isnan(res.team_as).all() and np.isnan(res.team_das).all()
+    assert np.isnan(res.player_as).all() and np.isnan(res.player_das).all()
+    ref = _team_das(scene)
+    assert len(ref) == 2 and np.isfinite(ref).all(), "the reference scored both frames (the recorded value)"
 
 
 # --- key divergence: the reference conflated frames across periods/games -----------------------

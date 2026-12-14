@@ -8,6 +8,7 @@ from silly_kicks.territorial_defense._engine import (
     action_ltr_goal_map,
     build_report,
     classify_arm_a_domain,
+    frame_is_incomplete,
     local_completeness_ok,
     removal_leaves_enough_defenders,
     remove_player_row,
@@ -181,3 +182,59 @@ def test_action_ltr_goal_map_is_a_goalmap():
     from silly_kicks.tracking import GoalMap
 
     assert isinstance(action_ltr_goal_map(1, 1, acting_team_id=1, opponent_team_id=2), GoalMap)
+
+
+# --- ADR-143 point 7: an incomplete frame -------------------------------------------
+
+
+def _blank(frame: pd.DataFrame, pid: int | None, **values) -> pd.DataFrame:
+    out = frame.copy()
+    rows = out["is_ball"].astype(bool) if pid is None else (out["player_id"] == pid)
+    assert rows.sum() == 1
+    for col, value in values.items():
+        out.loc[rows, col] = value
+    return out
+
+
+def _classify_one_frame(frame: pd.DataFrame) -> str:
+    frames = _stamp(frame, 0)
+    actions = pd.DataFrame(
+        {
+            "game_id": [1, 1],
+            "period_id": [1, 1],
+            "action_id": [0, 1],
+            "team_id": pd.array([1, 2], dtype="Int64"),
+            "player_id": pd.array([102, 201], dtype="Int64"),
+            "type_id": [10, 0],
+        }
+    )
+    dom = select_arm_a_domain(actions)
+    complete = _stamp(make_rich_frame(), 0)  # the goal map reads a complete frame of the same match
+    classified = classify_arm_a_domain(dom, frames, goal_map_for=lambda *a: resolve_defended_goals(complete))
+    return str(classified["td_source"].iloc[0])
+
+
+def test_the_complete_rich_frame_is_scored():
+    assert _classify_one_frame(make_rich_frame()) == "scored"
+
+
+def test_a_frame_with_a_blank_row_is_incomplete_frame_before_any_count():
+    """C11: the defender counts read rows, not positions; a blank row is ``incomplete_frame``, never scored."""
+    for pid, values in [(103, {"x": np.nan}), (202, {"y": np.nan}), (None, {"x": np.nan, "y": np.nan})]:
+        assert _classify_one_frame(_blank(make_rich_frame(), pid, **values)) == "incomplete_frame", pid
+
+
+def test_frame_is_incomplete_reads_velocity_only_where_the_frame_carries_it():
+    rich = make_rich_frame()
+    assert not frame_is_incomplete(rich, method="spearman")
+    with_velocity = rich.assign(vx=0.0, vy=0.0)
+    assert not frame_is_incomplete(with_velocity, method="spearman")
+    no_velocity = _blank(with_velocity, 204, vx=np.nan)
+    assert frame_is_incomplete(no_velocity, method="spearman")
+    assert not frame_is_incomplete(no_velocity, method="voronoi")
+
+
+def test_the_token_is_in_the_closed_vocabulary():
+    from silly_kicks.territorial_defense._columns import TD_SOURCE_VALUES
+
+    assert "incomplete_frame" in TD_SOURCE_VALUES

@@ -99,6 +99,7 @@ def _carrier_loop_numba(
             best_dist = np.nan
             best_slot = -1
             n_within = 0
+            missing_velocity = False
 
             for i in range(nv):
                 dx = px[f, i] - bx[f]
@@ -118,6 +119,10 @@ def _carrier_loop_numba(
                     vx_val = pvx[f, i]
                     vy_val = pvy[f, i]
                     if np.isnan(vx_val) or np.isnan(vy_val):
+                        if beta != 0.0:
+                            # the score compares every candidate: one with no velocity voids the frame (ADR-143 point 7)
+                            missing_velocity = True
+                            break
                         v_toward = 0.0
                     else:
                         v_toward = vx_val * ux + vy_val * uy
@@ -146,7 +151,7 @@ def _carrier_loop_numba(
 
                 n_within += 1
 
-            if n_within == 0:
+            if n_within == 0 or missing_velocity:
                 winner_slot[f] = -1
                 winner_dist[f] = np.nan
                 incumbent = -1

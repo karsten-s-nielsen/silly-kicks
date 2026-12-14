@@ -38,7 +38,10 @@ _SCOPE_NOTE = (
 def _fp_rates(sub: pd.DataFrame) -> dict:
     out = {"majority": rqm.false_positive_rate(sub["is_blocked_majority"], sub["is_completed"])}
     for agg in ("center", "mean", "max"):
-        out[agg] = rqm.false_positive_rate(sub[f"p_blocked_{agg}"] > 0.5, sub["is_completed"])
+        p_blocked = sub[f"p_blocked_{agg}"]
+        # a NaN intensity is a missing prediction, never "not blocked" (ADR-143 point 7)
+        predicted = (p_blocked > 0.5).astype("boolean").mask(p_blocked.isna())
+        out[agg] = rqm.false_positive_rate(predicted, sub["is_completed"])
     return out
 
 

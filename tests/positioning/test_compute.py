@@ -41,7 +41,30 @@ def test_source_tokens_are_closed_and_per_condition(mixed_domain_frames, fitted_
     assert by_frame[(1, 1, 3)] == "excluded_not_two_teams"  # NOT folded into out_of_domain
     assert by_frame[(1, 1, 4)] == "velocity_unavailable"
     assert by_frame[(2, 1, 1)] == "unresolved_geometry"
+    # A frame with a player row that has no position has no carrier (ADR-143 point 7), so no possession and no
+    # known defending team: the row's team is missing, never a guess.
+    nogeom = samples[(samples["game_id"] == 2) & (samples["frame_id"] == 1)]
+    assert len(nogeom) == 1 and pd.isna(nogeom["team_id"].iloc[0])
     assert by_frame[(1, 1, 6)] == "degenerate_no_movable"
+
+
+def test_an_incomplete_in_domain_frame_is_unresolved_geometry_not_out_of_domain(
+    one_frame, fitted_xt, attacking_team_id
+):
+    """ADR-143 point 7: one attacker with no position, the defending team complete, the ball in domain.
+
+    The blank row gives the frame no carrier, so no possession. That is missing geometry, not a football fact:
+    ``unresolved_geometry`` with no defending team, never ``excluded_out_of_domain``.
+    """
+    complete, _ = compute_positioning_gap(one_frame, xt=fitted_xt)
+    assert complete["positioning_gap_source"].tolist() == ["scored"]  # non-vacuity: the complete frame scores
+    frame = one_frame.copy()
+    attackers = frame.index[(frame["team_id"] == attacking_team_id) & ~frame["is_goalkeeper"].astype(bool)]
+    frame.loc[attackers[-1], "x"] = np.nan  # one attacker, not the ball carrier's whole team
+    samples, report = compute_positioning_gap(frame, xt=fitted_xt)
+    assert samples["positioning_gap_source"].tolist() == ["unresolved_geometry"]
+    assert pd.isna(samples["team_id"].iloc[0])
+    assert report.drop_reasons == {"unresolved_geometry": 1}
 
 
 def test_gap_ge_zero_and_honest_nan(mixed_domain_frames, fitted_xt):

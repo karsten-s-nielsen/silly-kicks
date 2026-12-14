@@ -99,6 +99,14 @@ _OUT_OF_SCOPE: dict[str, str] = {
     "tracking/_model_eval.py": "ghost-GK substitution-delta validation harness, not a production metric",
     # -- orientation primitive --
     "tracking/direction.py": "orientation primitive: keeper median x fixes whole-frame orientation (ADR-029)",
+    "ingest/_anchor.py": "ingestion orientation check: the home keepers' median x per period (ADR-142)",
+    # -- ingestion format (ADR-142): the native keeper flag set at build time, and its schema declaration --
+    "ingest/dfl/_map.py": "build-time flag from the provider's playing position",
+    "ingest/gradientsports/_map.py": "build-time flag from the provider's roster position",
+    "ingest/skillcorner/_map.py": "build-time flag from the provider's role acronym",
+    "ingest/statsbomb/_map.py": "build-time flag from the provider's lineup positions",
+    "ingest/wyscout/_map.py": "build-time flag from the provider's main role",
+    "ingest/schema.py": "schema declaration of the is_goalkeeper flag columns",
     # -- published-faithful feature sets (GK block is part of the paper's established contract) --
     "tracking/_xshot_occurrence.py": "xShot (Anzer & Bauer) faithful 27-feature set; GK is published contract",
     "tracking/_xcross_attempt.py": "xCross faithful feature set; GK block is the published contract",

@@ -340,23 +340,37 @@ def test_all_players_same_position(xt_grid):
         assert pi.reachable_area_m2 == 0.0, f"Player {pid} area={pi.reachable_area_m2} (expected 0)"
 
 
-def test_nan_velocity_defaults_to_zero(xt_grid):
-    """NaN vx/vy should not produce NaN results."""
+@pytest.mark.parametrize("method", ["spearman", "voronoi"])
+def test_a_nan_velocity_voids_the_teams_reach_never_reads_zero(xt_grid, method):
+    """ADR-143 point 7 replaces the old "NaN velocity defaults to zero": a player's
+    uniquely reachable area compares his time with each teammate's, so a teammate with no velocity makes the area
+    missing for his whole team; the other team keeps its areas. The off-ball xT reads the pitch-control surface: NaN
+    for a method that reads velocity (spearman), kept for one that does not (voronoi)."""
     from silly_kicks.tracking._player_influence import compute_player_influence
 
     frame = _make_frame(n_home_outfield=3, n_away_outfield=3)
-    # Set some velocities to NaN
-    frame.loc[frame["player_id"] == 10, "vx"] = np.nan
-    frame.loc[frame["player_id"] == 10, "vy"] = np.nan
-    result = compute_player_influence(
-        frame,
-        xt_grid,
-        attacking_team_id=1,
-        attacks_rtl=False,
-    )
-    pi = result[10]
-    assert not np.isnan(pi.reachable_area_m2), "NaN velocity should not produce NaN area"
-    assert not np.isnan(pi.off_ball_xt), "NaN velocity should not produce NaN off_ball_xt"
+    frame.loc[frame["player_id"] == 10, ["vx", "vy"]] = np.nan
+    result = compute_player_influence(frame, xt_grid, attacking_team_id=1, attacks_rtl=False, method=method)
+    home = [pid for pid in result if 10 <= int(pid) < 50]
+    away = [pid for pid in result if int(pid) >= 60]
+    assert home and away, "both teams must be present for the assertions to mean something"
+    assert all(np.isnan(result[pid].reachable_area_m2) for pid in home)
+    assert all(np.isfinite(result[pid].reachable_area_m2) for pid in away)
+    assert all(np.isnan(result[pid].off_ball_xt) == (method == "spearman") for pid in result)
+
+
+def test_a_player_with_no_position_makes_every_value_missing(xt_grid):
+    """ADR-143 point 7: a player row with no position makes the frame incomplete; every
+    player's value is missing, the blank player's too (the old code dropped the row and scored the rest)."""
+    from silly_kicks.tracking._player_influence import compute_player_influence
+
+    frame = _make_frame(n_home_outfield=3, n_away_outfield=3)
+    complete = compute_player_influence(frame, xt_grid, attacking_team_id=1, attacks_rtl=False)
+    assert all(np.isfinite(pi.reachable_area_m2) and np.isfinite(pi.off_ball_xt) for pi in complete.values())
+    frame.loc[frame["player_id"] == 61, "x"] = np.nan
+    result = compute_player_influence(frame, xt_grid, attacking_team_id=1, attacks_rtl=False)
+    assert set(result) == set(complete), "the blank player keeps his row"
+    assert all(np.isnan(pi.reachable_area_m2) and np.isnan(pi.off_ball_xt) for pi in result.values())
 
 
 @pytest.mark.parametrize("method", ["voronoi", "fernandez_bornn"])

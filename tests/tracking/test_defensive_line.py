@@ -269,7 +269,10 @@ class TestEdgeCases:
         # Back 4 should be 10,12,14,16 -- NOT include GK at x=2
         assert home["defensive_line_x"] == pytest.approx(13.0)
 
-    def test_nan_coordinates_excluded(self):
+    def test_an_outfield_row_with_no_position_makes_the_frame_incomplete(self):
+        """Fails when a frame and team with an outfield row that has no position is measured from its other rows
+        (ADR-143 point 7): it keeps its row, with NaN geometry and NA back_n_count. The other team of
+        the same frame is complete and keeps its values."""
         from silly_kicks.tracking._defensive_line import compute_defensive_line
 
         frames = _make_frame_rows(
@@ -279,9 +282,59 @@ class TestEdgeCases:
             away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
         )
         result = compute_defensive_line(frames, goal_map=resolve_defended_goals(frames), n=4)
-        home = result[result["team_id"] == 1].iloc[0]
-        # Only 4 valid outfield (NaN excluded); n=4 takes all 4: 10,12,14,50
-        assert home["back_n_count"] == 4
+        home = result[result["team_id"] == 1]
+        assert len(home) == 1
+        geometry = ["defensive_line_x", "back_line_high_x", "compactness_x", "lateral_width", "max_lateral_gap"]
+        assert home[geometry].isna().all(axis=None)
+        assert pd.isna(home["back_n_count"].iloc[0])
+        away = result[result["team_id"] == 2].iloc[0]
+        assert away["back_n_count"] == 4
+        assert away["defensive_line_x"] == pytest.approx((95.0 + 93.0 + 91.0 + 89.0) / 4)
+
+    def test_a_complete_frame_keeps_its_values_beside_an_incomplete_frame(self):
+        """Fails when the incomplete frame changes the value of a complete frame of the same team."""
+        from silly_kicks.tracking._defensive_line import compute_defensive_line
+
+        complete = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, 13.0, 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, 30.0, 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+            frame_id=1,
+        )
+        incomplete = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, float("nan"), 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, 30.0, 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+            frame_id=2,
+            time_seconds=1.04,
+        )
+        frames = pd.concat([complete, incomplete], ignore_index=True)
+        result = compute_defensive_line(frames, goal_map=resolve_defended_goals(frames), n=4)
+        home = result[result["team_id"] == 1].set_index("frame_id")
+        alone = compute_defensive_line(complete, goal_map=resolve_defended_goals(complete), n=4)
+        assert home.loc[1, "defensive_line_x"] == pytest.approx(
+            alone.loc[alone["team_id"] == 1, "defensive_line_x"].iloc[0]
+        )
+        assert home.loc[1, "back_n_count"] == 4
+        assert np.isnan(home.loc[2, "defensive_line_x"])
+
+    def test_a_team_whose_every_outfield_row_has_no_position_keeps_a_nan_row(self):
+        """Fails when a frame and team whose outfield rows all lack a position drops out of the result."""
+        from silly_kicks.tracking._defensive_line import compute_defensive_line
+
+        nan5 = [float("nan")] * 5
+        frames = _make_frame_rows(
+            home_outfield_xs=nan5,
+            home_outfield_ys=nan5,
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        result = compute_defensive_line(frames, goal_map=resolve_defended_goals(frames), n=4)
+        home = result[result["team_id"] == 1]
+        assert len(home) == 1
+        assert np.isnan(home["defensive_line_x"].iloc[0])
 
     def test_empty_frames(self):
         from silly_kicks.tracking._defensive_line import compute_defensive_line
@@ -534,3 +587,52 @@ class TestMultiPeriod:
         # Period 2 home line (different positions)
         p2_home = result[(result["period_id"] == 2) & (result["team_id"] == 1)].iloc[0]
         assert p2_home["defensive_line_x"] == pytest.approx(23.0)
+
+
+class TestBackLineSelectionOfAnIncompleteFrame:
+    """The back-line selector on a frame with a needed row that has no position (ADR-143 point 7)."""
+
+    def test_an_incomplete_frame_selects_no_rows_and_says_so(self):
+        """Fails when the selector picks a back line from the other rows of a frame with an outfield row of the team
+        that has no position, or when its private twin does not flag the frame incomplete."""
+        from silly_kicks.tracking._defensive_line import _back_line_selection, select_back_line_players
+
+        frames = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, float("nan"), 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, 30.0, 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        assert select_back_line_players(frames, 1, True, n=4).empty
+        rows, complete = _back_line_selection(frames, 1, True, n=4)
+        assert rows.empty and complete is False
+        # the other team of the frame is complete: its back line is selected as before
+        rows2, complete2 = _back_line_selection(frames, 2, False, n=4)
+        assert complete2 is True
+        assert sorted(rows2["x"].tolist()) == [89.0, 91.0, 93.0, 95.0]
+
+    def test_a_frame_with_no_outfield_row_of_the_team_is_complete_and_empty(self):
+        """Fails when the private twin calls a frame with no outfield row of the team incomplete: the two empty
+        returns have different causes, and a caller tells them apart by the flag."""
+        from silly_kicks.tracking._defensive_line import _back_line_selection
+
+        frames = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, 13.0, 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, 30.0, 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        rows, complete = _back_line_selection(frames, 3, True, n=4)
+        assert rows.empty and complete is True
+
+    def test_a_complete_frame_selects_as_before(self):
+        """Fails when the repair changes the back line of a complete frame."""
+        from silly_kicks.tracking._defensive_line import select_back_line_players
+
+        frames = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, 13.0, 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, 30.0, 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        assert select_back_line_players(frames, 1, True, n=4)["x"].tolist() == [10.0, 12.0, 13.0, 14.0]

@@ -66,7 +66,9 @@ def test_emits_only_velocity_columns():
     new_cols = set(out.columns) - pre_cols
     # TF-65 §7: derive_velocities now also emits acceleration + the always-on Kalman/RTS uncertainty
     # columns (speed is overwritten in place). It still does NOT re-add x_smoothed/_preprocessed_with (S4).
-    assert new_cols == {"vx", "vy", "accel_x", "accel_y", "accel", "pos_var", "vel_var", "accel_var"}, (
+    # ADR-143 adds the provenance mark ``velocity_source``.
+    expected = {"vx", "vy", "accel_x", "accel_y", "accel", "pos_var", "vel_var", "accel_var", "velocity_source"}
+    assert new_cols == expected, (
         f"derive_velocities must add vx/vy + accel + uncertainty as new columns; speed overwritten in place. "
         f"Got new_cols={new_cols}"
     )

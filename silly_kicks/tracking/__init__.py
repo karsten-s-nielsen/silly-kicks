@@ -35,6 +35,7 @@ __all__ = [
     "GHOST_GK_DIRECTION_UNRESOLVED",
     "GHOST_GK_FEATURE_NAMES",
     "GHOST_GK_GOAL_END_UNRESOLVED",
+    "GHOST_GK_INCOMPLETE_FRAME",
     "GHOST_GK_NO_KEEPER",
     "GHOST_GK_SOURCE_VALUES",
     "GHOST_GK_UNLINKED",
@@ -87,6 +88,7 @@ __all__ = [
     "GradientsportsRosterReport",
     "IdDtypeDiagnosis",
     "IgnoredSurfaceInputsWarning",
+    "IncompleteFrameError",
     "LaneControlResult",
     "LineBreakingParams",
     "LinkParams",
@@ -96,6 +98,7 @@ __all__ = [
     "NoReleaseDirectionError",
     "ObsoParams",
     "ObsoSurface",
+    "OrientationDisagreementWarning",
     "OrientationUnresolvedWarning",
     "PackingParams",
     "PitchControlSurface",
@@ -403,6 +406,7 @@ from ._ghost_gk import (
     GHOST_GK_DIRECTION_UNRESOLVED,
     GHOST_GK_FEATURE_NAMES,
     GHOST_GK_GOAL_END_UNRESOLVED,
+    GHOST_GK_INCOMPLETE_FRAME,
     GHOST_GK_NO_KEEPER,
     GHOST_GK_SOURCE_VALUES,
     GHOST_GK_UNLINKED,
@@ -427,6 +431,7 @@ from ._ghost_outfield import (
 )
 from ._gk_geometry import resolve_restart_geometry
 from ._gk_influence import compute_gk_influence
+from ._incomplete import IncompleteFrameError
 from ._line_breaking import LineBreakingParams, detect_line_breaking
 from ._link_identity import linked_frame_rows, pointers_by_action_row
 from ._obso import ObsoParams, ObsoSurface, compute_obso_surface, compute_pass_obso
@@ -498,6 +503,7 @@ from ._warnings import (
     GoalkeeperClampWarning,
     IgnoredSurfaceInputsWarning,
     MissingFeatureContractWarning,
+    OrientationDisagreementWarning,
     OrientationUnresolvedWarning,
     PredatesDeclaredConstantWarning,
     RunValueCoverageWarning,

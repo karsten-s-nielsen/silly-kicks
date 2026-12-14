@@ -362,6 +362,43 @@ class TestComputePassObso:
 # ---------------------------------------------------------------------------
 
 
+class TestPassObsoIncompleteFrame:
+    """A window frame with a needed row that has no position has a NaN pitch control (ADR-143 point 7): the peak over
+    the window is missing, never the peak of the other frames; the event-frame value stays."""
+
+    @staticmethod
+    def _window(blank_frame: int | None) -> list[pd.DataFrame]:
+        frames = []
+        for fid in range(3):
+            frame = _make_tracking_frame()
+            frame["frame_id"] = fid
+            frame["time_seconds"] = float(fid) * 0.04
+            if fid == blank_frame:
+                frame.loc[frame.index[3], "x"] = np.nan  # an outfield player of team 1 with no position
+            frames.append(frame)
+        return frames
+
+    def test_an_incomplete_non_event_frame_makes_the_peak_missing(self):
+        result = compute_pass_obso(
+            self._window(2), event_frame_idx=1, target_position=(80.0, 30.0), attacking_team_id=1
+        )
+        assert np.isfinite(result["actual_obso"])
+        assert np.isnan(result["peak_obso"])
+
+    def test_a_complete_window_keeps_its_peak(self):
+        result = compute_pass_obso(
+            self._window(None), event_frame_idx=1, target_position=(80.0, 30.0), attacking_team_id=1
+        )
+        assert np.isfinite(result["peak_obso"])
+        assert result["peak_obso"] >= result["actual_obso"]
+
+    def test_an_incomplete_event_frame_makes_every_value_missing(self):
+        result = compute_pass_obso(
+            self._window(1), event_frame_idx=1, target_position=(80.0, 30.0), attacking_team_id=1
+        )
+        assert np.isnan(result["actual_obso"]) and np.isnan(result["peak_obso"]) and np.isnan(result["optimal_obso"])
+
+
 def _make_pass_actions_and_frames():
     """Build minimal pass actions + multi-frame tracking data for OBSO aggregator."""
     actions = pd.DataFrame(

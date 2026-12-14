@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number
+from silly_kicks._missing import by_number, missing_rows
 from silly_kicks.id_compat import align_join_keys, ids_differ, ids_equal
 
 from ._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
@@ -73,6 +73,21 @@ def _write_positional(out: pd.Series, rows, anchor_finite: np.ndarray, value: fl
         out.iloc[keep] = value
 
 
+def _void_incomplete_actions(out: pd.Series, rows: pd.DataFrame) -> pd.Series:
+    """Set NaN for each action whose defending rows hold one with no position (ADR-143 point 7).
+
+    The kernel contract of ``_pressure_bekkers``: any defender with a NaN position gives NaN. Each other kernel of the
+    family takes it here, once, after it has written its value: ``min`` would skip the row (nearest defender), a NaN
+    distance would count as outside the radius (zone density) or inside the triangle (a NaN sign test), and a NaN
+    pressure term would read 0 (andrienko, link). An action with an unresolved direction has every geometry column
+    nulled by the context, so it is NaN here too.
+    """
+    lost = missing_rows(rows, "x", "y")
+    if lost.any():
+        out.iloc[np.unique(rows["action_row"].to_numpy()[lost].astype(np.int64))] = np.nan
+    return out
+
+
 def _nearest_defender_distance(
     anchor_x: pd.Series,
     anchor_y: pd.Series,
@@ -101,7 +116,7 @@ def _nearest_defender_distance(
     dist = np.sqrt(dx * dx + dy * dy)
     merged["_dist"] = dist
     min_per_action = merged.groupby("action_row")["_dist"].min()
-    return _write_rows(out, min_per_action)
+    return _void_incomplete_actions(_write_rows(out, min_per_action), merged)
 
 
 def _actor_speed_from_ctx(ctx: ActionFrameContext) -> pd.Series:
@@ -152,7 +167,7 @@ def _receiver_zone_density(
     in_radius = dist <= radius
     merged["_in"] = in_radius.astype("int64")
     counts = merged.groupby("action_row")["_in"].sum()
-    return _write_rows(out, counts)
+    return _void_incomplete_actions(_write_rows(out, counts), merged)
 
 
 def _defenders_in_triangle_to_goal(
@@ -204,7 +219,7 @@ def _defenders_in_triangle_to_goal(
 
     merged["_in"] = in_triangle.astype("int64")
     counts = merged.groupby("action_row")["_in"].sum()
-    return _write_rows(out, counts)
+    return _void_incomplete_actions(_write_rows(out, counts), merged)
 
 
 def _pre_shot_gk_position(
@@ -421,7 +436,7 @@ def _pressure_andrienko(
     sums = merged.groupby("action_row")["_pr"].sum()
     for row, pr_total in sums.items():
         _write_positional(out, (row,), anchor_finite, float(pr_total))
-    return out
+    return _void_incomplete_actions(out, merged)
 
 
 def _pressure_link(
@@ -497,7 +512,7 @@ def _pressure_link(
     for row, x_total in sums.items():
         agg = 1.0 - math.exp(-params.k3 * float(x_total))
         _write_positional(out, (row,), anchor_finite, agg)
-    return out
+    return _void_incomplete_actions(out, merged)
 
 
 def _bekkers_tti(
@@ -632,7 +647,8 @@ def _pressure_bekkers(
         defender_vel = defender_group[["vx", "vy"]].to_numpy(dtype="float64")
         defender_speed = defender_group["speed"].to_numpy(dtype="float64")
 
-        if np.isnan(defender_pos).any() or np.isnan(defender_vel).any():
+        if np.isnan(defender_pos).any() or np.isnan(defender_vel).any() or np.isnan(defender_speed).any():
+            # a missing speed would read "not pressing" below (`NaN < threshold` is False keeps p; ADR-143 point 7)
             _write_positional(out, (row,), anchor_finite, float("nan"))
             continue
 
@@ -654,30 +670,32 @@ def _pressure_bekkers(
 
         # ball-carrier-max (Bekkers 2025 section 2.4): per defender, take
         # max(p_to_actor, p_to_ball) when this action's linked frame has a finite ball
-        # position. When the ball is missing or NaN at the linked frame (e.g. Metrica
-        # windows where kloppy returned no ball_coordinates), fall back PER ACTION to
-        # the Bekkers base model (pressure-on-player only) -- a documented variant, not
-        # NaN and not a raise. ball-carrier-max is an improvement, not a requirement. (3.30.0)
+        # position. When the linked frame has NO ball row, fall back PER ACTION to the
+        # Bekkers base model (pressure-on-player only) -- a documented variant (3.30.0).
+        # A ball row that is PRESENT with no position or no velocity is a missing value,
+        # not an absent ball: the action is NaN (ADR-143 point 7),
+        # never the base model, which would answer a different question with no mark.
         if params.use_ball_carrier_max and row in ball_per_action_indexed.index:
             ball_row = ball_per_action_indexed.loc[row]
             ball_pos = np.array([[ball_row["x"], ball_row["y"]]], dtype="float64")
             ball_vel = np.array([[ball_row["vx"], ball_row["vy"]]], dtype="float64")
-            if not (np.isnan(ball_pos).any() or np.isnan(ball_vel).any()):
-                tti_to_ball = _bekkers_tti(
-                    p1=defender_pos,
-                    p2=ball_pos,
-                    v1=defender_vel,
-                    v2=ball_vel,
-                    reaction_time=params.reaction_time,
-                    max_object_speed=params.max_player_speed,
-                )
-                p_to_ball = _bekkers_p_intercept(
-                    tti=tti_to_ball,
-                    sigma=params.sigma,
-                    time_threshold=params.time_threshold,
-                )[0, :]
-                p_per_defender = np.maximum(p_to_actor, p_to_ball)
-            # else: NaN ball at this frame -> keep p_per_defender = p_to_actor (base model).
+            if np.isnan(ball_pos).any() or np.isnan(ball_vel).any():
+                _write_positional(out, (row,), anchor_finite, float("nan"))
+                continue
+            tti_to_ball = _bekkers_tti(
+                p1=defender_pos,
+                p2=ball_pos,
+                v1=defender_vel,
+                v2=ball_vel,
+                reaction_time=params.reaction_time,
+                max_object_speed=params.max_player_speed,
+            )
+            p_to_ball = _bekkers_p_intercept(
+                tti=tti_to_ball,
+                sigma=params.sigma,
+                time_threshold=params.time_threshold,
+            )[0, :]
+            p_per_defender = np.maximum(p_to_actor, p_to_ball)
         # else: no ball row for this action (or use_ball_carrier_max=False) ->
         # keep p_per_defender = p_to_actor (base model).
 
@@ -734,7 +752,11 @@ def _actor_pre_window_one_game(
 
     REQUIREMENT per spec section 3.3: sort frames by (action_id, time_seconds ASC)
     inside each (action, actor_player_id) group BEFORE computing segments or
-    selecting first/last. Drops NaN-position rows entirely (bridge rule).
+    selecting first/last.
+
+    A sample with no position is a missing value, never bridged (ADR-143 point 7):
+    the arc sums each step, so one blank sample makes it NaN; the displacement reads the first and last sample only,
+    so it is NaN when one of them is blank and a middle blank keeps it.
 
     Returns DataFrame with columns:
         - actor_arc_length_pre_window (float64, m)
@@ -767,25 +789,22 @@ def _actor_pre_window_one_game(
     if len(sliced) == 0:
         return out
 
-    # Drop NaN-position rows (bridge rule per spec section 3.2)
-    valid = sliced.dropna(subset=["x", "y"]).copy()
-    if len(valid) == 0:
-        return out
-
-    # Sort by (action_id, time_seconds ASC) per kernel requirement
-    valid = valid.sort_values(["action_id", "time_seconds"], kind="mergesort", key=by_number)
+    # Sort by (action_id, time_seconds ASC) per kernel requirement. Rows with no position stay (the pre-window is a
+    # track).
+    samples = sliced.sort_values(["action_id", "time_seconds"], kind="mergesort", key=by_number)
 
     action_to_idx = pd.Series(actions.index.values, index=actions["action_id"].values)
-    grouped = valid.groupby("action_id", sort=False)
+    grouped = samples.groupby("action_id", sort=False)
     for aid, group in grouped:
         if len(group) < 2:
             continue
         xs = group["x"].to_numpy(dtype="float64")
         ys = group["y"].to_numpy(dtype="float64")
+        blank = np.isnan(xs) | np.isnan(ys)
         dx = np.diff(xs)
         dy = np.diff(ys)
-        arc = float(np.sqrt(dx * dx + dy * dy).sum())
-        disp = float(math.hypot(xs[-1] - xs[0], ys[-1] - ys[0]))
+        arc = float("nan") if blank.any() else float(np.sqrt(dx * dx + dy * dy).sum())
+        disp = float("nan") if blank[0] or blank[-1] else float(math.hypot(xs[-1] - xs[0], ys[-1] - ys[0]))
         if aid in action_to_idx.index:
             row_idx = action_to_idx.loc[aid]
             out.loc[row_idx, "actor_arc_length_pre_window"] = arc

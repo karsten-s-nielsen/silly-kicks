@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import with_values
+from silly_kicks._missing import in_incomplete_group, with_values
 from silly_kicks.id_compat import restore_id_dtype
 
 COLLECTIVE_VARIABLES: tuple[str, ...] = (
@@ -51,7 +51,8 @@ def pack_groups(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Scatter long-form rows into ``(n_groups, P, 2)`` NaN-padded arrays, valid values LEFT-ALIGNED in
     input row order. Returns ``(pos, counts, first_row)`` where ``first_row[g]`` is the positional index
-    of group ``g``'s first input row.
+    of group ``g``'s first input row, or -1 for a group with no row (an incomplete frame that a selector
+    packs no row for, ADR-143 point 7).
 
     Examples
     --------
@@ -73,7 +74,9 @@ def pack_groups(
     pos = np.full((n_groups, width, 2), np.nan)
     pos[sc, rank, 0] = x[order]
     pos[sc, rank, 1] = y[order]
-    first_row = order[starts].astype(np.int64) if n_groups else np.empty(0, dtype=np.int64)
+    first_row = np.full(n_groups, -1, dtype=np.int64)
+    filled = counts > 0
+    first_row[filled] = order[starts[filled]]
     return pos, counts, first_row
 
 
@@ -280,7 +283,9 @@ _CV_REQUIRED = ("game_id", "period_id", "frame_id", "team_id", "is_ball", "is_go
 def compute_collective_variables(frames: pd.DataFrame, *, include_goalkeeper: bool = False) -> pd.DataFrame:
     """Per-(game, period, frame, team) collective variables for every team, from tracking frames.
 
-    Outfield players unless ``include_goalkeeper``. One row per group with at least one valid player.
+    Outfield players unless ``include_goalkeeper``. One row per group with at least one player row. NaN in every
+    variable and ``n_players`` NA: a needed player row of the group has no position (a player row that the selection
+    reads with no ``x`` or no ``y``); such a group is never measured from its other rows (ADR-143 point 7).
 
     Examples
     --------
@@ -308,7 +313,7 @@ def compute_collective_variables(frames: pd.DataFrame, *, include_goalkeeper: bo
     if missing:
         raise ValueError(f"compute_collective_variables: frames missing columns {missing}")
     cols = ["game_id", "period_id", "frame_id", "team_id", "n_players", *COLLECTIVE_VARIABLES]
-    mask = (~_flag(frames["is_ball"])) & frames["x"].notna() & frames["y"].notna()
+    mask = ~_flag(frames["is_ball"])
     if not include_goalkeeper:
         mask = mask & (~_flag(frames["is_goalkeeper"]))
     # a frame row with no period is in no frame (ADR-141): the caller is told how many
@@ -318,12 +323,19 @@ def compute_collective_variables(frames: pd.DataFrame, *, include_goalkeeper: bo
     gb = outfield.groupby(["game_id", "period_id", "frame_id", "team_id"], dropna=False, sort=True, observed=True)
     codes = gb.ngroup().to_numpy()
     key_tuples = gb.size().index.tolist()
+    complete = ~in_incomplete_group(outfield, ["game_id", "period_id", "frame_id", "team_id"], "x", "y")
+    # an incomplete group packs no row: its count is 0, and every variable stays NaN
     pos, counts, _first = pack_groups(
-        codes, outfield["x"].to_numpy(dtype="float64"), outfield["y"].to_numpy(dtype="float64"), len(key_tuples)
+        codes[complete],
+        outfield["x"].to_numpy(dtype="float64")[complete],
+        outfield["y"].to_numpy(dtype="float64")[complete],
+        len(key_tuples),
     )
     cv = collective_from_positions(pos, counts)
     result = pd.DataFrame(key_tuples, columns=["game_id", "period_id", "frame_id", "team_id"])
-    result["n_players"] = pd.array(counts, dtype="Int64")
+    n_players = pd.array(counts, dtype="Int64")
+    n_players[counts == 0] = pd.NA  # an incomplete group: no count of placed players
+    result["n_players"] = n_players
     for name in COLLECTIVE_VARIABLES:
         result[name] = cv[name]
     for idc in ("game_id", "team_id"):

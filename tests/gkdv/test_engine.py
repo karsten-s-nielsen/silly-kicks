@@ -161,18 +161,55 @@ def test_scored_ghost_coordinates_are_finite():
     assert np.isfinite(scored["ghost_y"]).all()
 
 
-def test_a_non_finite_ghost_RAISES_rather_than_making_the_keeper_vanish(monkeypatch):
-    """The engine must fail loud. `_spearman.py` does `.dropna(subset=["x","y"])`, so a NaN
-    ghost removes the keeper from the pitch-control surface instead of erroring -- the delta
-    would then measure 'no keeper at all', not 'a league-average keeper'."""
+def test_a_non_finite_ghost_is_a_counted_drop_never_a_made_delta(monkeypatch):
+    """ADR-143 point 5: a served ghost with no position is no ghost. The frame is dropped with
+    ``no_ghost_served`` and counted; it is never scored with the actual keeper left in the ghost's place
+    (a made Delta of 0), never a keeper that vanishes (`_spearman.py` drops NaN rows), and never a raise.
+    No real input gave a NaN ghost before the ghost GK read missing as missing, so the ghost is planted."""
+    frames = in_domain_frames()
+    _cf0, prov0, r0 = _build(frames)
+    assert r0.n_frames_scored > 0 and len(_scored(prov0)) > 0  # non-vacuity: scored with a finite ghost
     model = _fitted_model()[0]
     monkeypatch.setattr(
         type(model),
         "predict_mean",
         lambda self, feats: np.column_stack([np.full(len(feats), np.nan), np.full(len(feats), 34.0)]),
     )
-    with pytest.raises(ValueError, match="non-finite ghost coordinate"):
-        build_ghost_frames(in_domain_frames(), model=model, home_team_id=1)
+    cf, prov, report = build_ghost_frames(frames, model=model, home_team_id=1)
+    assert len(_scored(prov)) == 0
+    assert report.n_frames_scored == 0
+    assert report.drop_reasons.get("no_ghost_served", 0) == r0.n_frames_scored  # one drop per frame
+    assert report.n_frames_scored + sum(report.drop_reasons.values()) == report.n_frames_in
+    pd.testing.assert_frame_equal(cf, frames)  # no keeper moved, none blanked
+
+
+def test_a_non_finite_ATTACKING_keeper_ghost_is_not_read_and_does_not_drop_or_raise(monkeypatch):
+    """B G-1 (ADR-143): only the DEFENDING keeper's ghost is written back. A served attacking-keeper ghost with no
+    position is carried in the provenance as served (NaN), the frame stays scored with the defending ghost, the
+    attacking keeper keeps its actual position, and the call does not raise."""
+    import silly_kicks.tracking as tracking
+
+    frames = in_domain_frames()
+    cf0, prov0, r0 = _build(frames)
+    scored0 = _scored(prov0)
+    defending_team = scored0["defending_team_id"].iloc[0]
+    assert (scored0["gk_team_id"] != defending_team).any()  # non-vacuity: an attacking keeper row is served
+    real = tracking.serve_ghost_gk_positions
+
+    def _attacking_nan(*args, **kwargs):
+        served = real(*args, **kwargs).copy()
+        attacking = (served["gk_team_id"] != defending_team).to_numpy()
+        served.loc[attacking, ["ghost_x", "ghost_y"]] = np.nan
+        return served
+
+    monkeypatch.setattr(tracking, "serve_ghost_gk_positions", _attacking_nan)
+    cf, prov, report = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    assert report.n_frames_scored == r0.n_frames_scored
+    assert report.drop_reasons == r0.drop_reasons
+    scored = _scored(prov)
+    att = scored[scored["gk_team_id"] != defending_team]
+    assert len(att) and att[["ghost_x", "ghost_y"]].isna().all().all()  # carried as served: no ghost
+    pd.testing.assert_frame_equal(cf, cf0)  # same counterfactual: the attacking ghost is not read
 
 
 # ---------------------------------------------------------------------------

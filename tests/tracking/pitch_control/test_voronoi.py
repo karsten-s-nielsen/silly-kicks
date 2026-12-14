@@ -112,11 +112,14 @@ class TestVoronoiEdgeCases:
         s = compute_voronoi(frame, attacking_team_id=1, params=VoronoiParams())
         assert (s.surface == 0.5).all()
 
-    def test_nan_positions_filtered(self):
+    def test_a_nan_position_makes_the_frame_nan(self):
+        """A player row with no position makes the frame incomplete: NaN, not a tessellation of the other rows
+        (ADR-143 point 7). The same frame without that row keeps its values."""
         frame = _make_frame([(50, 34), (np.nan, np.nan)], [(80, 34)])
         s = compute_voronoi(frame, attacking_team_id=1, params=VoronoiParams())
-        # Should not crash; NaN player ignored
-        assert not np.isnan(s.surface).any()
+        assert np.isnan(s.surface).all()
+        complete = _make_frame([(50, 34)], [(80, 34)])
+        assert not np.isnan(compute_voronoi(complete, attacking_team_id=1, params=VoronoiParams()).surface).any()
 
     def test_ball_position_ignored(self):
         frame = _make_frame([(50, 34)], [(60, 34)])

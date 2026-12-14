@@ -28,6 +28,8 @@ TD_SOURCE_VALUES = frozenset(
         "removal_undersupported",  # also an Arm-B census reason
         "unresolved_geometry",  # also an Arm-B census reason
         "fov_cropped_local",
+        # a needed row of the frame has no position or no velocity (ADR-143 point 7); also an Arm-B census reason
+        "incomplete_frame",
         # Arm-B census-only reasons (report.arm_b_drop_reasons):
         "missing_frame",
         "non_finite_delta",

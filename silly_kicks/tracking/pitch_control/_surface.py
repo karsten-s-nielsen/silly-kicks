@@ -39,13 +39,15 @@ class PitchControlSurface:
     grid_y: np.ndarray
     """(ny,) cell centers in meters [0, 68]."""
     surface: np.ndarray
-    """(ny, nx) control values in [0, 1]."""
+    """(ny, nx) control values in [0, 1]. NaN in every cell: the frame has a needed row with no position (or, for a
+    method that reads velocity, no velocity), so ``at_point``, ``at_points``, ``control_in_region`` and every value
+    read from the surface give NaN (ADR-143 point 7)."""
     method: str
     """Model that produced this surface: 'spearman' | 'fernandez_bornn' | 'voronoi'."""
     attacking_team_id: int | str
     """Team whose control maps to 1.0."""
     per_player_influence: np.ndarray | None = None
-    """(n_players, ny, nx) when decompose=True; None otherwise."""
+    """(n_players, ny, nx) when decompose=True; None otherwise. NaN in every cell when ``surface`` is NaN."""
     player_ids: np.ndarray | None = None
     """(n_players,) aligning per_player_influence axis 0."""
     player_team_ids: np.ndarray | None = None

@@ -67,11 +67,6 @@ def test_ball_row_with_na_team_is_excluded():  # ADR-058: ball rows carry NA tea
     assert count_goalside(with_ball, team_id=3, ball_x=40.0, goal_x=0.0) == 2
 
 
-def test_nonfinite_x_is_ignored():
-    rows = _rows(3, [5.0, float("nan"), 20.0])
-    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0) == 2
-
-
 def test_empty_frame_is_zero():
     rows = _rows(3, [])
     assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0) == 0
@@ -124,3 +119,20 @@ def _scaling_like():
     from tests.restdefense._fixtures import make_scaling_fixture
 
     return make_scaling_fixture(6)
+
+
+def test_a_counted_row_with_no_position_makes_the_count_missing():
+    """ADR-143 point 7: the count of the other rows is never given; the other direction is the complete count."""
+    rows = _rows(3, [5.0, float("nan"), 20.0])
+    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0) is pd.NA
+    assert count_goalside(_rows(3, [5.0, 20.0]), team_id=3, ball_x=40.0, goal_x=0.0) == 2
+
+
+def test_a_ball_with_no_position_makes_the_count_missing():
+    assert count_goalside(_rows(3, [5.0, 20.0]), team_id=3, ball_x=float("nan"), goal_x=0.0) is pd.NA
+
+
+def test_a_keeper_with_no_position_is_not_read_when_excluded():
+    rows = _rows(3, [5.0, float("nan")], gk_flags=[False, True])
+    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0, include_gk=False) == 1
+    assert count_goalside(rows, team_id=3, ball_x=40.0, goal_x=0.0, include_gk=True) is pd.NA

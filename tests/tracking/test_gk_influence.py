@@ -534,6 +534,76 @@ class TestXtOrientation:
         assert threat_grid.shape == (p.grid_cells_y, p.grid_cells_x)
 
 
+class TestGkInfluenceIncompleteFrame:
+    """ADR-143 point 7: a primitive that needs a row with no
+    position or no velocity is missing, never a value from velocity 0 or from fewer rows. Each case also shows what
+    stays: a primitive that does not need the blank row keeps its value. Keeper 1 and outfield 10-19 defend x = 0;
+    10-13 are the back line; 50 and 60-69 attack."""
+
+    @staticmethod
+    def _gi(frame, fitted_xt):
+        from silly_kicks.tracking._gk_influence import compute_gk_influence
+
+        return compute_gk_influence(frame, attacking_team_id=2, gk_player_id=1, xt=fitted_xt, goal_map=HOME_GOAL_MAP)
+
+    @staticmethod
+    def _blank(frame, pid, **values):
+        frame = frame.copy()
+        row = frame["player_id"] == pid
+        assert row.sum() == 1
+        for col, value in values.items():
+            frame.loc[row, col] = value
+        return frame
+
+    @staticmethod
+    def _closing(gi):
+        return [v for zt in gi.closing_times.values() for v in (zt.min_s, zt.mean_s)]
+
+    def test_the_complete_frame_has_every_value(self, standard_frame, fitted_xt):
+        gi = self._gi(standard_frame, fitted_xt)
+        assert np.isfinite(gi.pitch_control_share_weighted) and np.isfinite(gi.reachable_area_m2)
+        assert np.isfinite(self._closing(gi)).all()
+
+    def test_a_keeper_with_no_position_gives_missing_not_a_raise(self, standard_frame, fitted_xt):
+        gi = self._gi(self._blank(standard_frame, 1, x=np.nan, y=np.nan), fitted_xt)
+        assert np.isnan(gi.pitch_control_share_weighted) and np.isnan(gi.reachable_area_m2)
+        assert gi.closing_times and np.isnan(self._closing(gi)).all()
+
+    def test_a_keeper_with_no_velocity_voids_reach_and_closing(self, standard_frame, fitted_xt):
+        gi = self._gi(self._blank(standard_frame, 1, vx=np.nan, vy=np.nan), fitted_xt)
+        assert np.isnan(gi.reachable_area_m2)
+        assert np.isnan(self._closing(gi)).all()
+        assert np.isnan(gi.pitch_control_share_weighted)  # the spearman surface reads each player's velocity
+
+    def test_a_back_line_defender_with_no_velocity_voids_reach_only(self, standard_frame, fitted_xt):
+        gi = self._gi(self._blank(standard_frame, 10, vx=np.nan, vy=np.nan), fitted_xt)
+        assert np.isnan(gi.reachable_area_m2)
+        assert np.isfinite(self._closing(gi)).all()  # the closing times need the keeper only
+
+    def test_a_defender_with_no_position_makes_the_back_line_incomplete(self, standard_frame, fitted_xt):
+        gi = self._gi(self._blank(standard_frame, 18, x=np.nan), fitted_xt)
+        assert np.isnan(gi.reachable_area_m2), "an incomplete defending team has no back line, so no reach"
+        assert np.isnan(gi.pitch_control_share_weighted)
+        assert np.isfinite(self._closing(gi)).all()
+
+    def test_an_attacker_with_no_velocity_leaves_reach_and_closing(self, standard_frame, fitted_xt):
+        gi = self._gi(self._blank(standard_frame, 65, vx=np.nan, vy=np.nan), fitted_xt)
+        assert np.isnan(gi.pitch_control_share_weighted)
+        assert np.isfinite(gi.reachable_area_m2)
+        assert np.isfinite(self._closing(gi)).all()
+
+    @pytest.mark.parametrize("blank", [{"x": np.nan, "y": np.nan}, {"vx": np.nan}])
+    def test_zone_closing_times_need_the_keepers_position_and_velocity(self, standard_frame, blank):
+        """4.155.0 raised "not found" for a keeper row with no position; a NaN velocity must never read as 0.0."""
+        from silly_kicks.tracking._gk_influence import Zone, compute_zone_closing_times
+
+        zones = [Zone.six_yard_box(goal_x=0.0)]
+        ok = compute_zone_closing_times(standard_frame, gk_player_id=1, zones=zones)
+        assert np.isfinite([v for z in ok.values() for v in (z.min_s, z.mean_s)]).all()
+        out = compute_zone_closing_times(self._blank(standard_frame, 1, **blank), gk_player_id=1, zones=zones)
+        assert np.isnan([v for z in out.values() for v in (z.min_s, z.mean_s)]).all()
+
+
 class TestGkInfluenceEdgeCases:
     """T-6: Edge cases for compute_gk_influence."""
 

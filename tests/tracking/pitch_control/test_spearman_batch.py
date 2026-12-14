@@ -82,7 +82,8 @@ def test_batch_byte_identical_ragged_padded_unsorted():
 
 
 def test_batch_byte_identical_empty_and_one_sided_frames():
-    # A frame with ONLY defenders (att empty -> 0.5 where both zero) + a NaN-position player (filtered).
+    # A frame with ONLY defenders (att empty -> 0.5 where both zero) + a frame with a NaN-position player: that frame
+    # is incomplete, so its surface is NaN on both paths (ADR-143 point 7).
     only_def = _frame(20, [(1, 2, True, 8, 34, 0, 0), (2, 2, False, 60, 34, 0, 0)])
     nan_player = _frame(
         21, [(1, 1, False, np.nan, np.nan, 0, 0), (2, 2, False, 60, 34, 0, 0), (3, 1, True, 8, 34, 0, 0)]
@@ -92,7 +93,9 @@ def test_batch_byte_identical_empty_and_one_sided_frames():
     got = compute_pitch_control_batch(frames, reqs, method="spearman")
     for (fk, team, dec), g in zip(reqs, got, strict=True):
         ref = _ref(frames, fk, team, "spearman", dec)
-        assert np.array_equal(g.surface, ref.surface), fk
+        assert np.array_equal(g.surface, ref.surface, equal_nan=True), fk
+    assert np.isfinite(got[0].surface).all()
+    assert np.isnan(got[1].surface).all()
 
 
 def test_batch_byte_identical_larger_but_subthreshold_playercount():

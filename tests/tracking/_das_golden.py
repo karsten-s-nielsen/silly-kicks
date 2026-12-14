@@ -36,8 +36,6 @@ NORMAL_SCENES: tuple[str, ...] = (
     "S05",
     "S06",
     "S07",
-    "S08",
-    "S09",
     "S10",
     "S11",
     "S12a",
@@ -47,6 +45,11 @@ NORMAL_SCENES: tuple[str, ...] = (
     "M02",
     "M03",
 )
+
+#: Scenes where the reference scored a frame with a placed player that has no position (S08) or a
+#: position and no velocity (S09). Native names those frames non-scoreable (ADR-143): a documented
+#: divergence, asserted in ``test_das_divergences.py``.
+PLAYER_REASON_SCENES: tuple[str, ...] = ("S08", "S09")
 
 #: Per-scene identifier dtype (the id-axis scenes S12a/b/c exercise Int64 / object / category).
 _ID_DTYPE = {"S12b": "object", "S12c": "category"}

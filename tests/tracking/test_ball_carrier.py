@@ -543,6 +543,89 @@ class TestEdgeCases:
         assert out["ball_carrier_team_id"].isna().tolist() == [True, False]  # no slot, no team
 
 
+class TestIncompleteFrame:
+    """A frame with a needed row that has no position or no velocity gets no carrier (ADR-143 point 7),
+    on both kernels."""
+
+    @pytest.fixture(params=["numba", "numpy"])
+    def engine(self, request, monkeypatch):
+        if request.param == "numpy":
+            monkeypatch.setenv("SILLY_KICKS_BALL_CARRIER_FORCE_NUMPY", "1")
+        else:
+            monkeypatch.delenv("SILLY_KICKS_BALL_CARRIER_FORCE_NUMPY", raising=False)
+        return request.param
+
+    @pytest.mark.parametrize("blank", [{"x": np.nan}, {"y": np.nan}])
+    def test_a_player_row_with_no_position_voids_the_frame(self, engine, blank):
+        """Fails when a frame with a player row that has no x (or no y) gets its carrier from the other rows. A
+        complete frame of the same call keeps its carrier. The hysteresis reset after the incomplete frame has its own
+        test below."""
+        from silly_kicks.tracking._ball_carrier import infer_ball_carrier
+
+        near = dict(pid=10, tid=1, x=50.5, y=34.0, vx=0.0, vy=0.0)
+        other = dict(pid=20, tid=2, x=60.0, y=34.0, vx=0.0, vy=0.0)
+        f1 = _make_carrier_frame(frame_id=1, players=[near, other])
+        f2 = _make_carrier_frame(frame_id=2, players=[near, {**other, **blank}])
+        out = infer_ball_carrier(_concat_frames(f1, f2))
+        assert out["ball_carrier_player_id"].tolist()[0] == 10
+        assert pd.isna(out["ball_carrier_player_id"].iloc[1])
+        assert np.isnan(out["ball_carrier_distance_m"].iloc[1])
+
+    def test_a_candidate_with_no_velocity_voids_the_frame_when_velocity_counts(self, engine):
+        """Fails when, with beta > 0, a candidate near the ball with no velocity is scored with velocity 0 (the old
+        `v_toward = 0.0`): the score compares every candidate, so the frame gets no carrier. With beta = 0 the
+        velocity does not enter the score, and the frame keeps its carrier."""
+        from silly_kicks.tracking._ball_carrier import infer_ball_carrier
+
+        frames = _make_carrier_frame(
+            players=[
+                dict(pid=10, tid=1, x=51.5, y=34.0, vx=0.0, vy=0.0),
+                dict(pid=20, tid=1, x=52.5, y=34.0, vx=np.nan, vy=np.nan),
+            ]
+        )
+        assert pd.isna(infer_ball_carrier(frames, beta=0.5)["ball_carrier_player_id"].iloc[0])
+        assert infer_ball_carrier(frames, beta=0.0)["ball_carrier_player_id"].iloc[0] == 10
+
+    @pytest.mark.parametrize("cause", ["no_position", "no_velocity"])
+    def test_the_incomplete_frame_resets_the_hysteresis(self, engine, cause):
+        """Fails when the incumbent carrier survives an incomplete frame (ADR-143 point 7, both causes, both engines).
+
+        Frame 1 gives player 10 the ball. On frame 3 player 20 is nearer (1.0 m against 1.1 m), but the incumbent
+        bonus (gamma 0.25) keeps player 10 when frame 3 follows frame 1 directly: the control proves the bonus would
+        decide frame 3. With the incomplete frame 2 between them, frame 2 has no carrier and no incumbent, so frame 3
+        goes to player 20."""
+        from silly_kicks.tracking._ball_carrier import infer_ball_carrier
+
+        a = dict(pid=10, tid=1, y=34.0, vx=0.0, vy=0.0)
+        b = dict(pid=20, tid=2, y=34.0, vx=0.0, vy=0.0)
+        f1 = _make_carrier_frame(frame_id=1, players=[{**a, "x": 51.0}, {**b, "x": 51.5}])
+        blank = {"x": np.nan} if cause == "no_position" else {"x": 51.5, "vx": np.nan, "vy": np.nan}
+        f2 = _make_carrier_frame(frame_id=2, players=[{**a, "x": 51.0}, {**b, **blank}])
+        f3 = _make_carrier_frame(frame_id=3, players=[{**a, "x": 51.1}, {**b, "x": 51.0}])
+        beta = 0.0 if cause == "no_position" else 0.5  # a missing velocity counts only when velocity enters the score
+
+        control = infer_ball_carrier(_concat_frames(f1, f3), beta=beta, gamma=0.25)
+        assert control["ball_carrier_player_id"].tolist() == [10, 10]  # non-vacuity: the bonus decides frame 3
+
+        out = infer_ball_carrier(_concat_frames(f1, f2, f3), beta=beta, gamma=0.25)
+        carriers = out["ball_carrier_player_id"]
+        assert carriers.iloc[0] == 10
+        assert pd.isna(carriers.iloc[1])
+        assert carriers.iloc[2] == 20
+
+    def test_a_candidate_outside_the_tolerance_with_no_velocity_does_not_void_the_frame(self, engine):
+        """Fails when a player far from the ball, who is no candidate, voids the frame by a missing velocity."""
+        from silly_kicks.tracking._ball_carrier import infer_ball_carrier
+
+        frames = _make_carrier_frame(
+            players=[
+                dict(pid=10, tid=1, x=51.5, y=34.0, vx=0.0, vy=0.0),
+                dict(pid=20, tid=2, x=80.0, y=34.0, vx=np.nan, vy=np.nan),
+            ]
+        )
+        assert infer_ball_carrier(frames, beta=0.5)["ball_carrier_player_id"].iloc[0] == 10
+
+
 class TestReturnSchema:
     def test_output_columns(self):
         from silly_kicks.tracking._ball_carrier import infer_ball_carrier

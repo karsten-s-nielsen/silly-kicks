@@ -14,6 +14,7 @@ from scripts._bitwise import assert_bits_equal
 from scripts._frame_reflection import reflect_frames
 from silly_kicks.tracking import (
     SHAPE_GRAPH_SOURCE_VALUES,
+    IncompleteFrameError,
     ShapeGraphBatch,
     add_shape_graph,
     compute_shape_graph,
@@ -34,18 +35,27 @@ def _frames(n_frames: int = 12) -> pd.DataFrame:
 
 
 def _outfield(frames: pd.DataFrame) -> pd.DataFrame:
-    keep = (
-        ~frames["is_ball"].to_numpy(dtype=bool)
-        & ~frames["is_goalkeeper"].to_numpy(dtype=bool)
-        & frames["x"].notna().to_numpy()
-        & frames["y"].notna().to_numpy()
-    )
+    """Not the ball, not a goalkeeper; a row with no position stays (ADR-143 point 7: it makes its team-frame
+    ``incomplete_frame``)."""
+    keep = ~frames["is_ball"].to_numpy(dtype=bool) & ~frames["is_goalkeeper"].to_numpy(dtype=bool)
     return frames[keep]
 
 
 def _team_frames(frames: pd.DataFrame):
     """The reference selection, in first-appearance order: (key, rows) per team-frame."""
     return list(_outfield(frames).groupby(_KEYS, sort=False, observed=True))
+
+
+def _is_complete(rows: pd.DataFrame) -> bool:
+    return bool(rows[["x", "y"]].notna().all().all())
+
+
+def _complete_team_frames(frames: pd.DataFrame):
+    """The team-frames with every outfield position; the fixture also holds incomplete ones (precondition)."""
+    groups = _team_frames(frames)
+    complete = [(key, rows) for key, rows in groups if _is_complete(rows)]
+    assert 0 < len(complete) < len(groups)  # precondition: both kinds are present
+    return complete
 
 
 def _missing_key_warnings(frames: pd.DataFrame) -> tuple[ShapeGraphBatch, list[str]]:
@@ -97,12 +107,23 @@ def test_batch_equals_per_frame_public_calls():
     groups = _team_frames(frames)
     assert len(batch.frames_summary) == len(groups) > 0
     player_row = 0
+    n_incomplete = 0
     for i, (key, rows) in enumerate(groups):
         xy = rows[["x", "y"]].to_numpy(dtype=np.float64)
         summary = batch.frames_summary.iloc[i]
         assert tuple(summary[_KEYS]) == key
-        sg = compute_shape_graph(xy)
         n = len(xy)
+        if not _is_complete(rows):  # ADR-143 point 7: no graph, no metric, no label
+            n_incomplete += 1
+            assert summary["shape_graph_source"] == "incomplete_frame"
+            assert summary["n_players"] == n and summary["n_edges"] is pd.NA  # no graph, so no edge count
+            assert np.isnan(summary["density"]) and np.isnan(summary["mean_stability"])
+            got = batch.players.iloc[player_row : player_row + n]
+            assert got["player_id"].tolist() == rows["player_id"].tolist()
+            assert got[_LABELS].isna().all().all()
+            player_row += n
+            continue
+        sg = compute_shape_graph(xy)
         assert summary["n_players"] == n and summary["n_edges"] == len(sg.edges)
         assert summary["density"] == len(sg.edges) / (n * (n - 1) / 2)
         assert summary["mean_stability"] == float(np.mean(sg.stabilities))
@@ -117,6 +138,7 @@ def test_batch_equals_per_frame_public_calls():
         assert got["position_label"].tolist() == [lb.label for lb in labels]
         player_row += n
     assert player_row == len(batch.players)
+    assert 0 < n_incomplete < len(groups)  # precondition: both branches ran
 
 
 def test_row_order_first_appearance_no_id_sort():
@@ -136,7 +158,7 @@ def test_direction_from_frame_label():
     batch = compute_shape_graphs(frames)
     rtl = frames["team_attacking_direction"].eq("rtl").to_numpy()
     assert rtl.any()  # precondition: an rtl team exists
-    key, rows = next(g for g in _team_frames(frames) if g[1]["team_attacking_direction"].iloc[0] == "rtl")
+    key, rows = next(g for g in _complete_team_frames(frames) if g[1]["team_attacking_direction"].iloc[0] == "rtl")
     xy = rows[["x", "y"]].to_numpy(dtype=np.float64)
     want = infer_positions(compute_shape_graph(xy), xy, -1.0)
     got = batch.players[batch.players[_KEYS].apply(tuple, axis=1) == key]
@@ -147,8 +169,9 @@ def test_direction_from_frame_label():
     unknown.loc[team.to_numpy(), "team_attacking_direction"] = "sideways"
     out = compute_shape_graphs(unknown)
     summary = out.frames_summary[out.frames_summary["team_id"].astype(object) == key[3]]
-    assert set(summary["shape_graph_source"]) == {"direction_unresolved"}
-    assert summary["n_edges"].gt(0).all()  # the graph metrics are still emitted
+    complete = summary["shape_graph_source"] != "incomplete_frame"
+    assert set(summary.loc[complete, "shape_graph_source"]) == {"direction_unresolved"}
+    assert summary.loc[complete, "n_edges"].gt(0).all()  # the graph metrics are still emitted
     labels = out.players[out.players["team_id"].astype(object) == key[3]][_LABELS]
     assert labels.isna().all().all()
 
@@ -156,7 +179,7 @@ def test_direction_from_frame_label():
 def test_graph_accessor_equals_retained():
     frames = _frames(4)
     lean, kept = compute_shape_graphs(frames), compute_shape_graphs(frames, retain_graphs=True)
-    for key, rows in _team_frames(frames):
+    for key, rows in _complete_team_frames(frames):
         recomputed = lean.graph(*key)
         assert_bits_equal(recomputed, kept.graph(*key))
         assert_bits_equal(recomputed, compute_shape_graph(rows[["x", "y"]].to_numpy(dtype=np.float64)))
@@ -259,7 +282,8 @@ def test_batch_mirror_invariance():
     assert set(frames["team_attacking_direction"].dropna()) == {"ltr", "rtl"}  # both directions
     plain = compute_shape_graphs(frames).players
     mirrored = compute_shape_graphs(reflect_frames(frames)).players
-    assert plain["shape_graph_source"].eq("ok").mean() > 0.9
+    complete = plain["shape_graph_source"] != "incomplete_frame"
+    assert plain.loc[complete, "shape_graph_source"].eq("ok").mean() > 0.9
     assert plain[_LABELS].equals(mirrored[_LABELS])
 
 
@@ -267,7 +291,7 @@ def test_coordinates_read_as_float64():
     frames = _frames(3).astype({"x": "float64", "y": "float64"})
     frames["x"] = frames["x"] + 1e-9  # not representable in float32
     batch = compute_shape_graphs(frames)
-    for key, rows in _team_frames(frames):
+    for key, rows in _complete_team_frames(frames):
         assert_bits_equal(batch.graph(*key).points, rows[["x", "y"]].to_numpy(dtype=np.float64))
 
 
@@ -301,3 +325,52 @@ def test_categorical_team_id():
     assert isinstance(categorical.frames_summary["team_id"].dtype, pd.CategoricalDtype)
     assert categorical.players[_LABELS].equals(plain.players[_LABELS])
     assert categorical.frames_summary["n_edges"].equals(plain.frames_summary["n_edges"])
+
+
+def test_the_source_domain_holds_incomplete_frame():
+    """The released domain plus ``incomplete_frame`` (a needed row of the frame has no position or no
+    velocity), and nothing else."""
+    assert SHAPE_GRAPH_SOURCE_VALUES == frozenset(
+        {"ok", "too_few_players", "degenerate", "direction_unresolved", "incomplete_frame"}
+    )
+
+
+@pytest.mark.parametrize("column", ["x", "y"])
+def test_an_outfield_row_with_no_position_makes_the_team_frame_incomplete(column):
+    """ADR-143 point 7: a team-frame with an outfield row that has no position has no graph and no metric, never the
+    graph of the other players. The other team-frames keep the values of the complete input (both sides)."""
+    frames = _frames(3)
+    key, rows = _complete_team_frames(frames)[0]
+    blank = frames.copy()
+    blank.loc[rows.index[0], column] = np.nan
+    whole, batch = compute_shape_graphs(frames), compute_shape_graphs(blank)
+    first = batch.frames_summary.iloc[0]
+    assert tuple(first[_KEYS]) == key and first["shape_graph_source"] == "incomplete_frame"
+    assert first["n_players"] == len(rows) and first["n_edges"] is pd.NA  # no graph, so no edge count, never 0
+    assert batch.frames_summary["n_edges"].dtype == "Int64"
+    assert np.isnan(first["density"]) and np.isnan(first["mean_stability"])
+    team = batch.players.iloc[: len(rows)]
+    assert (team["shape_graph_source"] == "incomplete_frame").all() and team[_LABELS].isna().all().all()
+    pd.testing.assert_frame_equal(batch.frames_summary.iloc[1:], whole.frames_summary.iloc[1:])
+    with pytest.raises(IncompleteFrameError, match="incomplete_frame"):
+        batch.graph(*key)
+    retained = compute_shape_graphs(blank, retain_graphs=True)
+    with pytest.raises(IncompleteFrameError, match="incomplete_frame"):
+        retained.graph(*key)
+
+
+def test_an_incomplete_team_frame_gives_nan_shape_graph_metrics_to_the_action():
+    """ADR-143 point 7: ``add_shape_graph`` reads an incomplete team-frame as NaN for all three metrics, ``n_edges``
+    included (never the summary's 0)."""
+    from silly_kicks.tracking.features import _shape_graph_metrics_by_team
+
+    frames = _frames(3)
+    key, rows = _complete_team_frames(frames)[0]
+    blank = frames.copy()
+    blank.loc[rows.index[0], "x"] = np.nan
+    by_team = _shape_graph_metrics_by_team(blank)
+    game_id, period_id, frame_id, team_id = key
+    row = by_team[team_id].loc[(game_id, period_id, frame_id)]
+    assert np.isnan(row["density"]) and np.isnan(row["n_edges"]) and np.isnan(row["mean_stability"])
+    complete = _shape_graph_metrics_by_team(frames)[team_id].loc[(game_id, period_id, frame_id)]
+    assert np.isfinite(complete["density"]) and complete["n_edges"] > 0

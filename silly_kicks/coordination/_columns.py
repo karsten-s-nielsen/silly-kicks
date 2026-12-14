@@ -39,6 +39,7 @@ COORD_SOURCE_VALUES = (
     "no_possession_role",
     "degenerate_constant",
     "entropy_undefined",
+    "incomplete_frame",  # a blank on-pitch player left the window without enough usable samples (ADR-143 point 7)
 )
 COORD_SURROGATE_SOURCE_VALUES = (
     "computed",

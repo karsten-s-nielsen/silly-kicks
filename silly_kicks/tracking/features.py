@@ -1070,8 +1070,11 @@ def _build_ball_xy_v_per_action(
     pointers_with_period = pointers_with_action_columns(actions, ctx.pointers, frame_keys[:-1])
     ball_rows = frames.loc[_flag(frames["is_ball"]), [*frame_keys, "x", "y", "vx", "vy"]]
     pointers_with_period, ball_rows = align_join_keys(pointers_with_period, ball_rows, frame_keys)
-    merged = pointers_with_period.merge(ball_rows, on=frame_keys, how="left")
-    out = merged[["action_row", "x", "y", "vx", "vy"]]
+    # An inner join: an action whose linked frame has NO ball row gets no row here, so the kernel takes the
+    # documented base model (3.30.0); a ball row that is present with no position or no velocity keeps its NaN row,
+    # and the kernel gives NaN (ADR-143 point 7). The left join gave both the same NaN row.
+    merged = pointers_with_period.merge(ball_rows, on=frame_keys, how="inner")
+    out = merged[["action_row", "x", "y", "vx", "vy"]].reset_index(drop=True)
 
     # ADR-045 D2: the ball never entered ActionFrameContext, so _reproject_rows never
     # saw it -- it reached _pressure_bekkers in FRAME coordinates while the defenders
@@ -2188,6 +2191,11 @@ def _run_values_at_actions(
         is_target = (grp["role"] == "target").fillna(False).to_numpy(dtype=bool)
         tgt_vals = grp.loc[is_target, "run_value"].to_numpy(dtype="float64")
         dis_vals = grp.loc[has_role & ~is_target, "run_value"].to_numpy(dtype="float64")
+        # a disruptive candidate that can neither pass nor fail its gates (a sample with no position) makes the run
+        # count unknown: <NA>, never a run and never "no run" (ADR-143 point 7). The sum keeps the ADR-042 form.
+        dis_incomplete = bool(
+            (grp.loc[has_role & ~is_target, "peak_speed_source"] == "incomplete_frame").to_numpy(dtype=bool).any()
+        )
         n_dis = len(dis_vals)
         n_dis_valued = int(np.isfinite(dis_vals).sum())
         for pos in positions:
@@ -2196,7 +2204,7 @@ def _run_values_at_actions(
             if len(tgt_vals):
                 # A detected-but-unvalued target run is NaN, never a fabricated 0.
                 target[pos] = float(tgt_vals[0])
-            n_disruptive[pos] = n_dis
+            n_disruptive[pos] = np.nan if dis_incomplete else n_dis
             n_valued[pos] = n_dis_valued
             disruptive_sum[pos] = float(np.nansum(dis_vals)) if n_dis else 0.0
 
@@ -2231,8 +2239,12 @@ def add_off_ball_run_values(
       ``0.0`` when the receiver made no qualifying run; NaN when they made one that
       could not be valued (a tracking-visibility gap).
     - ``n_disruptive_runs`` (Int64) -- qualifying runs by non-receiving teammates.
+      ``<NA>`` when a non-receiving teammate's candidate is incomplete (a window sample
+      with no position, ``peak_speed_source == "incomplete_frame"``): that candidate can
+      neither pass nor fail the gates, so the count is not known (ADR-143 point 7).
     - ``run_value_disruptive_sum`` (float64) -- sum of those runs' values, skipping
-      unvalued ones.
+      unvalued ones. An incomplete candidate has no value, so the sum does not hold it;
+      ``n_valued_disruptive_runs`` stays its denominator (the ADR-042 form).
     - ``n_valued_disruptive_runs`` (Int64) -- how many of them actually carried a
       value.
     - ``run_value_enabled_pass`` (float64) -- the pass's own floored xT gain, once
@@ -4468,6 +4480,42 @@ def cover_shadow_xfns(
 # ---------------------------------------------------------------------------
 
 
+def _aggregate_player_influence(pi_dict: dict, player_team_lookup: dict, actor_team, actor_pid) -> dict[str, float]:
+    """The 7 player-influence columns of one action from the per-player values of its frame.
+
+    The one aggregation of ``add_player_influence`` and ``player_influence_xfns`` (the two
+    copies became one). A plain ``+=`` keeps a missing per-player value (ADR-143 point 7): one NaN player makes the sums
+    that read it NaN, never a sum over the other players. A player with no team in the lookup is skipped, as before.
+    """
+    team_xt = 0.0
+    opp_xt = 0.0
+    actor_area = 0.0
+    team_area = 0.0
+    opp_area = 0.0
+    for p_id, pi in pi_dict.items():
+        p_team = player_team_lookup.get(p_id)
+        if p_team is None:
+            continue
+        if same_id(p_team, actor_team):
+            team_area += pi.reachable_area_m2
+            if same_id(p_id, actor_pid):
+                actor_area = pi.reachable_area_m2
+            else:
+                team_xt += pi.off_ball_xt
+        else:
+            opp_xt += pi.off_ball_xt
+            opp_area += pi.reachable_area_m2
+    return {
+        "actor_reachable_area_m2": actor_area,
+        "off_ball_xt_team": team_xt,
+        "off_ball_xt_opponent": opp_xt,
+        "off_ball_xt_diff": team_xt - opp_xt,
+        "reachable_area_team": team_area,
+        "reachable_area_opponent": opp_area,
+        "reachable_area_diff": team_area - opp_area,
+    }
+
+
 def _player_influence_at_actions(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -4609,38 +4657,15 @@ def _player_influence_at_actions(
         if pi_dict is None:
             continue
 
-        # Aggregate per-team
-        actor_team = tid
-        team_xt = 0.0
-        opponent_xt = 0.0
-        actor_area = 0.0
-        team_area = 0.0
-        opponent_area = 0.0
-
-        for p_id, pi in pi_dict.items():
-            p_team = player_team_lookup.get(p_id)
-            if p_team is None:
-                continue
-            is_same_team = same_id(p_team, actor_team)
-            is_actor = same_id(p_id, actor_pid)
-
-            if is_same_team:
-                team_area += pi.reachable_area_m2
-                if is_actor:
-                    actor_area = pi.reachable_area_m2
-                else:
-                    team_xt += pi.off_ball_xt
-            else:
-                opponent_xt += pi.off_ball_xt
-                opponent_area += pi.reachable_area_m2
-
-        result.iat[i, _ci_actor] = actor_area
-        result.iat[i, _ci_xt_team] = team_xt
-        result.iat[i, _ci_xt_opp] = opponent_xt
-        result.iat[i, _ci_xt_diff] = team_xt - opponent_xt
-        result.iat[i, _ci_area_team] = team_area
-        result.iat[i, _ci_area_opp] = opponent_area
-        result.iat[i, _ci_area_diff] = team_area - opponent_area
+        # Aggregate per-team (one helper for both readers)
+        agg = _aggregate_player_influence(pi_dict, player_team_lookup, tid, actor_pid)
+        result.iat[i, _ci_actor] = agg["actor_reachable_area_m2"]
+        result.iat[i, _ci_xt_team] = agg["off_ball_xt_team"]
+        result.iat[i, _ci_xt_opp] = agg["off_ball_xt_opponent"]
+        result.iat[i, _ci_xt_diff] = agg["off_ball_xt_diff"]
+        result.iat[i, _ci_area_team] = agg["reachable_area_team"]
+        result.iat[i, _ci_area_opp] = agg["reachable_area_opponent"]
+        result.iat[i, _ci_area_diff] = agg["reachable_area_diff"]
 
         # P0.4 REFUSAL, per row, keyed on the SINGLE orientation authority's own <NA>.
         #
@@ -5032,41 +5057,9 @@ def player_influence_xfns(
 
         def _aggregate(pi_dict, actor_team, actor_pid):
             """Aggregate per-player values into 7-column dict."""
-            vals = {col: np.nan for col in col_names}
             if pi_dict is None:
-                return vals
-
-            team_xt = 0.0
-            opp_xt = 0.0
-            actor_area = 0.0
-            team_area = 0.0
-            opp_area = 0.0
-
-            for p_id, pi in pi_dict.items():
-                p_team = player_team_lookup.get(p_id)
-                if p_team is None:
-                    continue
-                is_same = same_id(p_team, actor_team)
-                is_actor = same_id(p_id, actor_pid)
-
-                if is_same:
-                    team_area += pi.reachable_area_m2
-                    if is_actor:
-                        actor_area = pi.reachable_area_m2
-                    else:
-                        team_xt += pi.off_ball_xt
-                else:
-                    opp_xt += pi.off_ball_xt
-                    opp_area += pi.reachable_area_m2
-
-            vals["actor_reachable_area_m2"] = actor_area
-            vals["off_ball_xt_team"] = team_xt
-            vals["off_ball_xt_opponent"] = opp_xt
-            vals["off_ball_xt_diff"] = team_xt - opp_xt
-            vals["reachable_area_team"] = team_area
-            vals["reachable_area_opponent"] = opp_area
-            vals["reachable_area_diff"] = team_area - opp_area
-            return vals
+                return {col: np.nan for col in col_names}
+            return _aggregate_player_influence(pi_dict, player_team_lookup, actor_team, actor_pid)
 
         for i, slot in enumerate(states[:3]):
             slot_results = {col: np.full(len(slot), np.nan) for col in col_names}
@@ -5173,6 +5166,7 @@ def add_ghost_gk(
         GHOST_GK_COMPUTED,
         GHOST_GK_DIRECTION_UNRESOLVED,
         GHOST_GK_GOAL_END_UNRESOLVED,
+        GHOST_GK_INCOMPLETE_FRAME,
         GHOST_GK_NO_KEEPER,
         GHOST_GK_SOURCE_VALUES,
         GHOST_GK_UNLINKED,
@@ -5242,10 +5236,22 @@ def add_ghost_gk(
             link_frame_ids=link_frame_ids,
         )
 
-    # Extract ghost predictions from GK rows
-    gk_ghost = ghost_frames[
-        _flag(ghost_frames["is_goalkeeper"]) & ~_flag(ghost_frames["is_ball"]) & ghost_frames["ghost_gk_x"].notna()
-    ][["game_id", "period_id", "frame_id", "team_id", "ghost_gk_x", "ghost_gk_y"]].copy()
+    # Extract ghost predictions from GK rows; a keeper row of an incomplete frame (ADR-143 point 7) is kept with NaN
+    # coordinates, so its action reads `incomplete_frame` below, not `no_keeper`.
+    # Positional masks, never a label-aligned Series: frames joined with pd.concat repeat their labels.
+    incomplete_gk = (
+        ghost_frames["ghost_gk_source"].eq(GHOST_GK_INCOMPLETE_FRAME).to_numpy(dtype=bool)
+        if "ghost_gk_source" in ghost_frames.columns
+        else np.zeros(len(ghost_frames), dtype=bool)
+    )
+    keep_gk = (
+        _flag(ghost_frames["is_goalkeeper"]).to_numpy(dtype=bool)
+        & ~_flag(ghost_frames["is_ball"]).to_numpy(dtype=bool)
+        & (ghost_frames["ghost_gk_x"].notna().to_numpy(dtype=bool) | incomplete_gk)
+    )
+    gk_ghost = ghost_frames.loc[
+        keep_gk, ["game_id", "period_id", "frame_id", "team_id", "ghost_gk_x", "ghost_gk_y"]
+    ].assign(incomplete=incomplete_gk[keep_gk])
 
     # Build linked lookup: each pointer reads its action's game, period, and team BY POSITION (W9.4)
     linked = pointers_with_action_columns(actions, pointers, ["game_id", "period_id", "team_id"])
@@ -5268,6 +5274,8 @@ def add_ghost_gk(
 
     # Join back to the action rows by position
     out = append_columns_by_action_row(out, deduped.set_index("action_row")[["ghost_gk_x", "ghost_gk_y"]])
+    incomplete_frame = np.zeros(len(out), dtype=bool)
+    incomplete_frame[deduped.loc[deduped["incomplete"].eq(True), "action_row"].to_numpy(dtype=np.int64)] = True
 
     # ADR-028 + ADR-089: emit in action-LTR. The model now serves BOTH-AXES goal-relative coords
     # (defended goal at x=0, AND y point-reflected for a high-x defended goal per ADR-089 -- gr_y is
@@ -5337,12 +5345,17 @@ def add_ghost_gk(
             declared,
             GHOST_GK_VELOCITY_UNAVAILABLE,
             np.where(
-                direction_unresolved,
-                GHOST_GK_DIRECTION_UNRESOLVED,
+                # The ghost was not served: a needed row of the keeper's frame has no position or no velocity.
+                incomplete_frame,
+                GHOST_GK_INCOMPLETE_FRAME,
                 np.where(
-                    goal_end_unresolved,
-                    GHOST_GK_GOAL_END_UNRESOLVED,
-                    np.where(has_frame, GHOST_GK_NO_KEEPER, GHOST_GK_UNLINKED),
+                    direction_unresolved,
+                    GHOST_GK_DIRECTION_UNRESOLVED,
+                    np.where(
+                        goal_end_unresolved,
+                        GHOST_GK_GOAL_END_UNRESOLVED,
+                        np.where(has_frame, GHOST_GK_NO_KEEPER, GHOST_GK_UNLINKED),
+                    ),
                 ),
             ),
         ),
@@ -5484,7 +5497,8 @@ def _shape_graph_metrics_by_team(frames: pd.DataFrame) -> dict:
                 "period_id": pid,
                 "frame_id": fid,
                 "density": tf.density,
-                "n_edges": tf.n_edges,
+                # an incomplete team-frame has no graph, so no edge count (ADR-143 point 7)
+                "n_edges": np.nan if tf.n_edges is None else tf.n_edges,
                 "mean_stability": tf.mean_stability,
             }
         )
@@ -5504,6 +5518,9 @@ def add_shape_graph(
     - ``shape_graph_density``: n_edges / max_possible_edges (float 0-1)
     - ``shape_graph_n_edges``: number of stable edges (int)
     - ``shape_graph_mean_stability``: mean angular stability in degrees
+
+    A team-frame with an outfield row that has no ``x`` or ``y`` gives NaN in all three of its metrics,
+    ``shape_graph_n_edges`` included (``"incomplete_frame"`` in :func:`compute_shape_graphs`; ADR-143 point 7).
 
     See NOTICE for full bibliographic citations.
 

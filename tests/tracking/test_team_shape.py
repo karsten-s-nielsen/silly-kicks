@@ -244,6 +244,51 @@ class TestComputeTeamShape:
         assert result.iloc[1]["centroid_x"] == pytest.approx(35.0)
 
 
+class TestTeamShapeOfAnIncompleteFrame:
+    """compute_team_shape on a frame with an outfield row that has no position (ADR-143 point 7)."""
+
+    _GEOMETRY = (
+        "centroid_x",
+        "centroid_y",
+        "convex_hull_area",
+        "team_length",
+        "team_width",
+        "stretch_index",
+        "defensive_line_height",
+        "inter_line_gap_1",
+        "inter_line_gap_2",
+    )
+    _FULL = ((10.0, 10.0), (20.0, 20.0), (30.0, 40.0), (40.0, 30.0), (50.0, 50.0))
+
+    @pytest.mark.parametrize("blank", [(float("nan"), 20.0), (20.0, float("nan"))])
+    def test_an_incomplete_frame_keeps_a_nan_row(self, blank):
+        """Fails when a frame with an outfield row that has no x (or no y) is measured from its other rows: it
+        keeps its row, every geometry column NaN and n_outfield_players NA."""
+        from silly_kicks.tracking._team_shape import compute_team_shape
+
+        frames = _make_team_frames(outfield_positions=[self._FULL[0], blank, *self._FULL[2:]])
+        result = compute_team_shape(frames, team_id=1)
+        assert len(result) == 1
+        assert bool(result[list(self._GEOMETRY)].isna().all().all())
+        assert pd.isna(result["n_outfield_players"].iloc[0])
+
+    def test_a_complete_frame_keeps_its_values_beside_an_incomplete_frame(self):
+        """Fails when an incomplete frame changes a complete frame, or when a trailing incomplete frame raises."""
+        from silly_kicks.tracking._team_shape import compute_team_shape
+
+        complete = _make_team_frames(outfield_positions=list(self._FULL), frame_id=1)
+        incomplete = _make_team_frames(
+            outfield_positions=[self._FULL[0], (float("nan"), 20.0), *self._FULL[2:]], frame_id=2, time_seconds=1.04
+        )
+        result = compute_team_shape(pd.concat([complete, incomplete], ignore_index=True), team_id=1)
+        alone = compute_team_shape(complete, team_id=1)
+        got = result.set_index("frame_id")
+        for col in self._GEOMETRY:
+            assert got.loc[1, col] == pytest.approx(alone[col].iloc[0], nan_ok=True)
+        assert got.loc[1, "n_outfield_players"] == 5
+        assert bool(got.loc[[2], list(self._GEOMETRY)].isna().all().all())
+
+
 class TestWardInterLineGaps:
     """TF-44: Ward clustering defensive_line_height + inter-line gaps."""
 

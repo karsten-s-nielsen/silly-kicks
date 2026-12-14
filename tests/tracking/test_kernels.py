@@ -330,3 +330,57 @@ def test_pre_shot_gk_position_off_pitch_gk_passes_through_no_clamping():
     out = _pre_shot_gk_position(actions["start_x"], actions["start_y"], ctx, shot_type_ids=_STANDARD_SHOT_TYPE_IDS)
     assert float(out["pre_shot_gk_x"].iloc[0]) == pytest.approx(107.0)
     assert float(out["pre_shot_gk_y"].iloc[0]) == pytest.approx(-1.0)
+
+
+def _two_action_ctx():
+    """Action 0 and action 1 at (50, 34), each with defenders at x = 52, 55, 60; action 1's second defender has no x."""
+    actions = pd.DataFrame(
+        {
+            "action_id": [1, 2],
+            "start_x": [50.0, 50.0],
+            "start_y": [34.0, 34.0],
+            "end_x": [60.0, 60.0],
+            "end_y": [34.0, 34.0],
+            "team_id": [1, 1],
+            "player_id": [11, 11],
+        }
+    )
+    pointers = pd.DataFrame({"action_id": [1, 2], "frame_id": [1000, 1001]})
+    actor_rows = pd.DataFrame({"action_row": [0, 1], "x": [50.0, 50.0], "y": [34.0, 34.0], "speed": [1.5, 1.5]})
+    opposite = pd.DataFrame(
+        {
+            "action_row": [0, 0, 0, 1, 1, 1],
+            "x": [52.0, 55.0, 60.0, 52.0, float("nan"), 60.0],
+            "y": [34.0] * 6,
+            "team_id_frame": [2] * 6,
+        }
+    )
+    return ActionFrameContext(
+        actions=actions,
+        pointers=pointers,
+        actor_rows=actor_rows,
+        opposite_rows_per_action=opposite,
+        flip_by_action=pd.Series(dtype=bool),
+    )
+
+
+@pytest.mark.parametrize("kernel", ["nearest", "density", "triangle", "andrienko", "link"])
+def test_a_defender_with_no_position_makes_the_action_nan(kernel):
+    """ADR-143 point 7: the bekkers contract (any defender with a NaN position gives NaN) holds for
+    every kernel of the family. Before: ``min`` skipped the row, the density counted it outside, the triangle counted
+    it inside, the pressure terms read it as 0. The complete action keeps a finite value."""
+    from silly_kicks.tracking import _kernels as k
+    from silly_kicks.tracking.pressure import AndrienkoParams, LinkParams
+
+    ctx = _two_action_ctx()
+    ax, ay = ctx.actions["start_x"], ctx.actions["start_y"]
+    calls = {
+        "nearest": lambda: k._nearest_defender_distance(ax, ay, ctx),
+        "density": lambda: k._receiver_zone_density(ax, ay, ctx, radius=5.0),
+        "triangle": lambda: k._defenders_in_triangle_to_goal(ax, ay, ctx),
+        "andrienko": lambda: k._pressure_andrienko(ax, ay, ctx, params=AndrienkoParams()),
+        "link": lambda: k._pressure_link(ax, ay, ctx, params=LinkParams()),
+    }
+    result = calls[kernel]()
+    assert pd.notna(result.iloc[0]) and math.isfinite(float(result.iloc[0]))
+    assert pd.isna(result.iloc[1])

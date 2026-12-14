@@ -72,10 +72,29 @@ def test_events_et_orientation_reflects_with_flag(case):
     )
 
 
-@pytest.mark.parametrize("case", _TRACKING)
+def test_gs_tracking_et_flag_the_keepers_disagree_with_gives_missing_positions():
+    # The owner's decision of 2026-12-13 03:23 EST (ADR-142; ADR-035's status line): in the Gradient Sports
+    # adapter the geometric check detects and does not correct. The ET flag that agrees with the keepers
+    # keeps the positions; the other one gives missing positions in the ET rows and one warning. No row is
+    # dropped.
+    agrees = run_converter("gs_tracking", et=True, flag=True)
+    with pytest.warns(UserWarning, match=r"period=3: .*the goalkeeper check disagrees"):
+        disagrees = run_converter("gs_tracking", et=True, flag=False)
+    et_a = agrees[agrees["period_id"] == 3]
+    et_d = disagrees[disagrees["period_id"] == 3]
+    assert len(et_a) > 0 and len(et_a) == len(et_d)
+    assert et_a["x"].notna().all()
+    assert et_d["x"].isna().all() and et_d["y"].isna().all()
+    rt_a = agrees[agrees["period_id"] == 1]["x"].to_numpy(dtype="float64")
+    rt_d = disagrees[disagrees["period_id"] == 1]["x"].to_numpy(dtype="float64")
+    assert np.allclose(rt_a, rt_d, atol=1e-6)
+
+
+@pytest.mark.parametrize("case", [c for c in _TRACKING if c != "gs_tracking"])
 def test_tracking_et_self_corrects_regardless_of_flag(case):
     # TF-23b: the geometric backstop self-corrects a wrong ET flag, so flag=True and
     # flag=False converge to the SAME orientation (NOT reflected) -- net is tracking-only.
+    # Sportec only: the Gradient Sports adapter detects and does not correct (the test above).
     out_left = run_converter(case, et=True, flag=True)
     out_right = run_converter(case, et=True, flag=False)
     et_l = out_left[out_left["period_id"].isin([3, 4])].reset_index(drop=True)
