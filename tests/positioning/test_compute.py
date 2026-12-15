@@ -162,3 +162,17 @@ def test_positioning_gap_is_pure_no_mutation(mixed_domain_frames, fitted_xt):
     before = mixed_domain_frames.copy(deep=True)
     compute_positioning_gap(mixed_domain_frames, xt=fitted_xt)
     pd.testing.assert_frame_equal(mixed_domain_frames, before)
+
+
+def test_a_category_team_id_gives_the_same_result_as_the_fixture_form(mixed_domain_frames, fitted_xt):
+    # The library's frame schema holds ``team_id`` as ``category``; the fixture builds it as a float column.
+    assert mixed_domain_frames["team_id"].dtype != "category"  # non-vacuity: the fixture is the hiding form
+    plain, plain_report = compute_positioning_gap(mixed_domain_frames, xt=fitted_xt)
+    schema = mixed_domain_frames.copy()
+    schema["team_id"] = schema["team_id"].astype("category")
+    samples, report = compute_positioning_gap(schema, xt=fitted_xt)
+    assert (plain["positioning_gap_source"] == "scored").any()  # non-vacuity: a frame reaches the scoring path
+    pd.testing.assert_frame_equal(
+        samples.reset_index(drop=True), plain.reset_index(drop=True), check_dtype=False, check_categorical=False
+    )
+    assert report == plain_report

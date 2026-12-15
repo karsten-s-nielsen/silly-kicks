@@ -15,14 +15,29 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    `t_target` (`min(first_contact + lead, t_kick + cap)`), the first-contact winner from the shipped
    TF-79 `first_contact_in_window` (NaN when unresolved — NO GI fallback); SB360 freeze corners take the
    kick frame. `first_possession_time` is a GI diagnostic.
-3. Reflect every corner to the canonical side (Y-flip for right-flag corners), so one orientation.
+3. Put every corner in the canonical corner frame, so one orientation: the corner's team attacks toward x = 105
+   (ADR-028), and the corner is on the canonical side (Y-flip for right-flag corners). The frames of a match show
+   each team in one direction for a period, so one of the two teams attacks toward x = 0 in them. The direction comes
+   from the frames' `team_attacking_direction`, through the library's seam `acting_team_attacks_rtl`; the positions
+   of a team that attacks right to left are turned by 180 degrees (x to 105 - x, y to 68 - y). A team with no
+   direction in the frames gets no snapshot, so its corner gets a NaN run vector, and the seam warns
+   (`OrientationUnresolvedWarning`) when no direction resolves at all. A direction is never guessed. Where both teams
+   of a period carry one direction, the label does not say where one team attacks: each corner of the period gets a
+   NaN run vector, with the same warning. StatsBomb freeze frames are this case (`snapshot_to_tracking_frames`: each
+   frame is in the direction of its own event's team). On 20 StatsBomb matches, 43 of 148 direct corners had a vector
+   in 4.156.0 (18 from the right end, 25 all 0 from an opponent's frame), and now none has. A turn by the team of the
+   frame's event is planned (`TODO.md`).
 4. `compute_corner_run_encoding(windowed, frames, model=RunZoneModel)` — each attacker's run encoded as
    (initial zone × target zone) via Gaussian responsibilities → the per-corner run vector (the NMF term
    matrix). Occupancy rule: only players whose target lands in the goal-centre-radius region
    (`goal_radius_m = 25.0`: box + top-of-box + second-ball edge) contribute (spec §16; a stationary
    second-ball holder counts, no displacement threshold). The snapshots come from the public `FrameSnapshots`: one
    (period, team) index per match, built once per call and only when a corner needs it (ADR-068; short or unclear
-   corners alone read no frames), and `nearest(period, t, team_id)` per lookup; its answers for a
+   corners alone read no frames). `canonical_pair(period, team_id, side, t_first, t_second)` gives the team's
+   players at two times in the canonical corner frame (step 3). It is the one snapshot path: the encoder, the fit
+   script (`scripts/build_corner_routines.py`) and the validity script (`scripts/validate_corners.py`) all call it,
+   so a fit reads a corner as the encoder does (`test_the_encoder_and_the_corner_scripts_read_one_snapshot_path`).
+   It reads `nearest(period, t, team_id)` per lookup; its answers for a
    missing period or time are ADR-141's; it reads the period and time of every player row once, so a text with no
    number in any of them is refused (`ValueError`). A corner with no period stays in the whole chain (ADR-141's
    amendment of 4.155.0): `identify_corners` keeps it last in its game with `period_id` `<NA>`, the encoding gives it a
@@ -48,6 +63,14 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   wheel `MODEL_CARD.md` (receiver pattern — wheel-bundled, not HF-published; the xy-encoder modality
   does not fit the frame-scorer Hub harness). Classified `frame_geometry` in `WEIGHTS_CLASSIFICATION`
   (ADR-106 float32 policy) and carried by the corner-scoped `tests/corners/test_bundled_weights.py`.
+- **Both bundles are the fit of 2026-10-18, made before the direction repair of the encoder.** That fit read a
+  team's positions as the frames showed them. Three of the six initial zones are images of the other three under a
+  turn by 180 degrees (0.47 of the initial weight). On the repaired encoder the 21 run columns of the image zones
+  hold at most 0.0001 of a corner's vector (178 direct corners of 47 Gradient Sports, Sportec and SkillCorner
+  matches); no vector sum changed for a corner whose team attacks toward x = 105 in the frames (0 of 95). The two
+  model cards say the same. No new fit is made yet. 787 of the 2,702 corners of the fit are StatsBomb corners (438
+  from the wrong end); a fit through the repaired path takes none of them. The fit script and the validity script
+  read the repaired path, and their shard versions changed, so a run never resumes from a shard of the old path.
 
 ## sportec `corner_crossed` (ADR-127)
 
