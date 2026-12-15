@@ -25,6 +25,8 @@ from silly_kicks.id_compat import ids_match
 from silly_kicks.reflection import reflect_columns
 from silly_kicks.spadl import config as _spadlconfig
 
+from ._warnings import OrientationDisagreementWarning
+
 _PITCH_LENGTH_M: float = _spadlconfig.field_length  # 105.0
 _PITCH_WIDTH_M: float = _spadlconfig.field_width  # 68.0
 _PITCH_MID_X: float = _PITCH_LENGTH_M / 2.0  # 52.5
@@ -183,6 +185,7 @@ def orient_frames_to_ltr_by_geometry(
     game_id: Any = None,
     on_missing_home: Literal["raise", "warn"] = "raise",
     copy: bool = True,
+    on_disagreement: Literal["reflect", "blank"] = "reflect",
 ) -> pd.DataFrame:
     """Flag-free geometric frame-LTR orientation: ensure home attacks +x every period.
 
@@ -224,6 +227,16 @@ def orient_frames_to_ltr_by_geometry(
         When True, operate on a defensive copy (input never mutated). Callers that already own
         a fresh frame (e.g. :func:`finalize_orientation`) pass ``False`` to avoid a redundant
         full-frame copy on tracking-scale data.
+    on_disagreement : {"reflect", "blank"}, default "reflect"
+        What a period whose goalkeeper sits on the wrong half gets. ``"reflect"`` (the default,
+        ADR-035) point-reflects it. ``"blank"`` (the Gradient Sports adapter, the owner's decision of
+        2026-12-13 03:23 EST) corrects nothing: the check is a detector only. Each ``x``, ``y``, ``vx``,
+        ``vy`` of the period is missing, its ``team_attacking_direction`` is null, and one
+        :class:`~silly_kicks.tracking.OrientationDisagreementWarning` (a ``UserWarning``) names the match,
+        the period, the orientation of the frames as given and the goalkeeper's median ``x``. No row is
+        dropped. ``z`` and ``speed`` do not depend on the direction and stay. The reason: with no event records this
+        function cannot tell a wrong direction flag from player lists that the provider gives under the
+        wrong teams, and a reflection is wrong for the second.
 
     Returns
     -------
@@ -277,6 +290,7 @@ def orient_frames_to_ltr_by_geometry(
         return float(np.median(vals)) if vals.size else float("nan")
 
     has_vx, has_vy = "vx" in out.columns, "vy" in out.columns
+    blanked: list[float] = []
     for period in pd.Series(period_arr[player_arr]).dropna().unique():
         if period not in _LTR_KNOWN_PERIODS:  # period 5 (PSO): orientation undefined --- never flip
             continue
@@ -294,6 +308,22 @@ def orient_frames_to_ltr_by_geometry(
                 )
                 continue
             needs_flip = away_gk_x < _PITCH_MID_X
+        if needs_flip and on_disagreement == "blank":
+            anchor = (
+                f"the home goalkeeper's median x is {home_gk_x:.1f}"
+                if not np.isnan(home_gk_x)
+                else f"the away goalkeeper's median x is {away_gk_x:.1f}"
+            )
+            warnings.warn(
+                f"orient_frames_to_ltr_by_geometry: {source} game={game_id} period={int(period)}: the frames as "
+                "given (with the direction flag applied, where an adapter applies one) put the home team "
+                f"attacking +x, but {anchor} (the goalkeeper check disagrees) --- the positions of the period "
+                "are missing.",
+                OrientationDisagreementWarning,
+                stacklevel=2,
+            )
+            blanked.append(period)
+            continue
         if needs_flip:
             fmask = period_arr == period
             # F1b (ADR-106): coords are float32; store the flipped float64 result back at the column's
@@ -311,6 +341,13 @@ def orient_frames_to_ltr_by_geometry(
         known = is_player & np.isin(float_values(out["period_id"]), _LTR_KNOWN_PERIODS)
         out.loc[known & is_home, "team_attacking_direction"] = "ltr"
         out.loc[known & ~is_home, "team_attacking_direction"] = "rtl"
+    if blanked:
+        bmask = np.isin(period_arr, blanked)
+        for col in ("x", "y", "vx", "vy"):
+            if col in out.columns:
+                out.loc[bmask, col] = np.nan
+        if "team_attacking_direction" in out.columns:
+            out.loc[bmask, "team_attacking_direction"] = None
     return out
 
 
@@ -323,6 +360,7 @@ def finalize_orientation(
     source: str,
     game_id: Any = None,
     on_missing_home: Literal["raise", "warn"] = "warn",
+    on_disagreement: Literal["reflect", "blank"] = "reflect",
 ) -> pd.DataFrame:
     """Shared orientation tail for the sportec + gradientsports native tracking adapters.
 
@@ -333,9 +371,12 @@ def finalize_orientation(
     the input** (copy-at-entry). The output is in home-attacks-right (absolute) convention;
     the caller applies :func:`play_left_to_right` afterward for ``output_convention="ltr"``.
 
-    The geometric backstop (:func:`orient_frames_to_ltr_by_geometry`) self-corrects any period
-    whose home GK sits on the attacking half --- e.g. a wrong ``home_team_start_left_extratime``
-    placeholder. It is idempotent, so on a correct-flag match it is a byte-identical no-op.
+    The geometric backstop (:func:`orient_frames_to_ltr_by_geometry`) checks each period whose home GK
+    sits on the attacking half --- e.g. a wrong ``home_team_start_left_extratime`` placeholder. With
+    ``on_disagreement="reflect"`` (sportec) it corrects the period; with ``"blank"`` (Gradient Sports,
+    ADR-142) it keeps the rows, makes the positions missing and warns
+    (:class:`~silly_kicks.tracking.OrientationDisagreementWarning`). On a correct-flag match it is a
+    byte-identical no-op.
     ``on_missing_home="warn"`` (the adapter default) preserves the adapters' warn-don't-raise
     contract without re-implementing the net's zero-home condition.
 
@@ -353,6 +394,10 @@ def finalize_orientation(
         Diagnostic context for the backstop's warnings.
     on_missing_home : {"raise", "warn"}, default "warn"
         Backstop zero-home policy (see :func:`orient_frames_to_ltr_by_geometry`).
+    on_disagreement : {"reflect", "blank"}, default "reflect"
+        Backstop policy for a period whose goalkeeper disagrees with the flag (see
+        :func:`orient_frames_to_ltr_by_geometry`): the sportec adapter reflects it, the Gradient
+        Sports adapter blanks it.
 
     Returns
     -------
@@ -397,5 +442,6 @@ def finalize_orientation(
             game_id=game_id,
             on_missing_home=on_missing_home,
             copy=False,
+            on_disagreement=on_disagreement,
         )
     return out

@@ -12,6 +12,8 @@ is parked in its own defensive third so home control saturates around the runner
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -432,6 +434,148 @@ class TestAtomicXfnsIsNotSilentlyDead:
         assert float(atomic["run_value_target_a0"].iloc[0]) == pytest.approx(
             float(std["run_value_target_a0"].iloc[0]), rel=1e-6
         )
+
+
+class TestIncompleteFrame:
+    """A linked frame with a needed row that has no position or no velocity has a NaN pitch control (ADR-143 point 7):
+    its runs stay NaN and count in the coverage warning, never a 0.0 from an empty `>= floor` region."""
+
+    @pytest.mark.parametrize("blank", [{"x": np.nan}, {"vx": np.nan, "vy": np.nan}])
+    def test_runs_at_an_incomplete_frame_stay_nan(self, blank):
+        actions, frames = _actions(), _frames()
+        runs = detect_off_ball_runs(actions, frames)
+        assert len(runs) == 2, "the NaN assertion would be vacuous without both runs"
+        at_action = (frames["frame_id"] == round(_T * 10)) & (frames["player_id"] == 202)
+        assert at_action.sum() == 1
+        for col, value in blank.items():
+            frames.loc[at_action, col] = value
+        with pytest.warns(RunValueCoverageWarning, match="no position or no velocity"):
+            valued = value_off_ball_runs(runs, actions, frames, _const_xt())
+        assert valued["run_value"].isna().all()
+        assert valued["role"].notna().all(), "the role is event-derived and stays assigned"
+
+    def test_the_complete_frame_is_valued(self):
+        """The other side: the same runs on the complete frame get finite values and no warning."""
+        actions, frames = _actions(), _frames()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RunValueCoverageWarning)
+            valued = value_off_ball_runs(detect_off_ball_runs(actions, frames), actions, frames, _const_xt())
+        assert np.isfinite(valued["run_value"].astype(float)).all()
+
+
+def _blank_window_sample(player_id: int, *, gate_decided: bool = False) -> pd.DataFrame:
+    """The frames with the middle window sample (t = _T - 1.0) of ``player_id`` holding no position. The frame at the
+    action stays complete, so its pitch control is finite: only the candidate can make a value missing.
+
+    With ``gate_decided=False`` the player's other samples run at 3.0 m/s, below the 5.56 m/s peak gate, so only the
+    blank sample could lift the peak over it: the gate is not decided (``incomplete_frame``). With
+    ``gate_decided=True`` the other samples keep their 7.0 m/s, so the known samples decide both gates: a certain run
+    (``run_by_known_samples``)."""
+    frames = _frames()
+    is_player = (frames["player_id"] == player_id).fillna(False).to_numpy()
+    rows = is_player & (frames["time_seconds"] == _T - 1.0).to_numpy()
+    assert rows.sum() == 1
+    frames.loc[rows, ["x", "y"]] = np.nan
+    if not gate_decided:
+        frames.loc[is_player & ~rows, "speed"] = 3.0
+    return frames
+
+
+class TestIncompleteCandidate:
+    """ADR-143 point 7 on the run itself: a candidate with a window sample that has no position can neither
+    pass nor fail its gates. Its run value is NaN and it counts as unvalued; the disruptive run count of its action is
+    <NA>; the disruptive sum and its denominator keep the ADR-042 form."""
+
+    def test_an_incomplete_candidate_is_unvalued_and_counted_in_the_warning(self):
+        actions, frames = _actions(), _blank_window_sample(_RUNNER_DISRUPTIVE)
+        runs = detect_off_ball_runs(actions, frames)
+        by_player = {int(p): s for p, s in zip(runs["player_id"], runs["peak_speed_source"], strict=True)}
+        assert by_player == {_RUNNER_TARGET: "measured", _RUNNER_DISRUPTIVE: "incomplete_frame"}
+        with pytest.warns(RunValueCoverageWarning, match="1 detected run"):
+            valued = _by_player(value_off_ball_runs(runs, actions, frames, _const_xt()))
+        assert np.isnan(valued[_RUNNER_DISRUPTIVE]["run_value"])
+        assert valued[_RUNNER_DISRUPTIVE]["role"] == "disruptive"  # the role is event-derived and stays assigned
+        assert valued[_RUNNER_TARGET]["run_value"] == pytest.approx(_XT_CONST, rel=1e-3)  # the complete run is valued
+
+    def test_an_incomplete_disruptive_candidate_makes_the_count_missing_and_keeps_the_sum_form(self):
+        import silly_kicks.tracking.features as tf
+
+        complete = tf.add_off_ball_run_values(_actions(), _frames(), _const_xt()).iloc[0]
+        assert complete["n_disruptive_runs"] == 1 and complete["n_valued_disruptive_runs"] == 1  # the other side
+        with pytest.warns(RunValueCoverageWarning):
+            out = tf.add_off_ball_run_values(_actions(), _blank_window_sample(_RUNNER_DISRUPTIVE), _const_xt())
+        assert out["n_disruptive_runs"].dtype == "Int64"
+        row = out.iloc[0]
+        assert pd.isna(row["n_disruptive_runs"])  # neither a run nor "no run"
+        assert row["n_valued_disruptive_runs"] == 0  # the ADR-042 denominator: no disruptive run has a value
+        assert row["run_value_disruptive_sum"] == 0.0  # the sum over the valued runs (none)
+        assert row["run_value_target"] == pytest.approx(_XT_CONST, rel=1e-3)  # the target's run is complete
+
+    def test_an_incomplete_target_candidate_makes_the_target_value_missing(self):
+        import silly_kicks.tracking.features as tf
+
+        with pytest.warns(RunValueCoverageWarning):
+            row = tf.add_off_ball_run_values(_actions(), _blank_window_sample(_RUNNER_TARGET), _const_xt()).iloc[0]
+        assert np.isnan(row["run_value_target"])
+        assert row["n_disruptive_runs"] == 1  # the disruptive run is complete, so its count is known
+
+    def test_the_vaep_factory_carries_the_missing_count(self):
+        import silly_kicks.tracking.features as tf
+
+        actions = _actions()
+        with pytest.warns(RunValueCoverageWarning):
+            out = tf.off_ball_run_value_xfns(_const_xt())[0](
+                [actions, actions, actions], _blank_window_sample(_RUNNER_DISRUPTIVE)
+            )
+        assert pd.isna(out["n_disruptive_runs_a0"].iloc[0])
+        assert out["run_value_target_a0"].iloc[0] == pytest.approx(_XT_CONST, rel=1e-3)
+
+
+class TestCertainRun:
+    """ADR-143 point 7, the other side: a candidate whose known samples decide both gates is a run
+    (``peak_speed_source == "run_by_known_samples"``). Its value reads the pitch control of the linked frame, not of
+    its window, so it is valued and counted as a complete run when that frame is complete, and NaN when it is not."""
+
+    def test_a_certain_run_is_valued_as_the_complete_run(self):
+        actions = _actions()
+        whole = _frames()
+        complete = _by_player(value_off_ball_runs(detect_off_ball_runs(actions, whole), actions, whole, _const_xt()))
+        frames = _blank_window_sample(_RUNNER_DISRUPTIVE, gate_decided=True)
+        runs = detect_off_ball_runs(actions, frames)
+        by_player = {int(p): s for p, s in zip(runs["player_id"], runs["peak_speed_source"], strict=True)}
+        assert by_player == {_RUNNER_TARGET: "measured", _RUNNER_DISRUPTIVE: "run_by_known_samples"}
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RunValueCoverageWarning)
+            valued = _by_player(value_off_ball_runs(runs, actions, frames, _const_xt()))
+        assert np.isfinite(complete[_RUNNER_DISRUPTIVE]["run_value"])  # non-vacuity: the complete run has a value
+        assert valued[_RUNNER_DISRUPTIVE]["run_value"] == pytest.approx(complete[_RUNNER_DISRUPTIVE]["run_value"])
+
+    def test_a_certain_disruptive_run_counts_and_is_valued(self):
+        import silly_kicks.tracking.features as tf
+
+        complete = tf.add_off_ball_run_values(_actions(), _frames(), _const_xt()).iloc[0]
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RunValueCoverageWarning)
+            frames = _blank_window_sample(_RUNNER_DISRUPTIVE, gate_decided=True)
+            row = tf.add_off_ball_run_values(_actions(), frames, _const_xt()).iloc[0]
+        assert row["n_disruptive_runs"] == 1  # a run, never <NA>
+        assert row["n_valued_disruptive_runs"] == 1
+        assert row["run_value_disruptive_sum"] == pytest.approx(complete["run_value_disruptive_sum"])
+
+    def test_a_certain_run_at_an_incomplete_linked_frame_counts_but_has_no_value(self):
+        """The value side from the other side: a row of the linked frame with no position makes its pitch control
+        NaN, so the certain run keeps ``run_value`` NaN; its count stays known."""
+        import silly_kicks.tracking.features as tf
+
+        frames = _blank_window_sample(_RUNNER_DISRUPTIVE, gate_decided=True)
+        at_action = (frames["frame_id"] == round(_T * 10)) & (frames["player_id"] == 202)
+        assert at_action.sum() == 1
+        frames.loc[at_action, "x"] = np.nan
+        with pytest.warns(RunValueCoverageWarning):
+            row = tf.add_off_ball_run_values(_actions(), frames, _const_xt()).iloc[0]
+        assert row["n_disruptive_runs"] == 1
+        assert row["n_valued_disruptive_runs"] == 0
+        assert np.isnan(row["run_value_target"])
 
 
 class TestGameIdDtypeMismatch:

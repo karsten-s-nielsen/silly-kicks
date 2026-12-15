@@ -3,7 +3,12 @@
 import pandas as pd
 import pytest
 
-from silly_kicks.tracking import direction
+from silly_kicks.tracking import (
+    GoalkeeperClampWarning,
+    OrientationDisagreementWarning,
+    OrientationUnresolvedWarning,
+    direction,
+)
 
 
 def _raw(period, team, player, isgk, isball, x, y):
@@ -73,6 +78,40 @@ def test_finalize_wrong_et_flag_self_corrects():
         source="test",
     )
     assert out[(out.period_id == 3) & (out.player_id == "hgk")].iloc[0].x == pytest.approx(20.0)
+
+
+def test_finalize_wrong_et_flag_with_blank_policy_gives_missing_positions():
+    # on_disagreement="blank" (the Gradient Sports adapter, ADR-142) reaches the geometric check: the period
+    # that the flag mis-orients keeps its rows with missing positions, and the warning names it.
+    df = pd.DataFrame(
+        [
+            _raw(3, "H", "hgk", True, False, 20.0, 34.0),
+            _raw(3, "A", "agk", True, False, 85.0, 34.0),
+            _raw(3, None, None, False, True, 50.0, 34.0),
+        ]
+    )
+    message = r"test game=None period=3: .*the goalkeeper check disagrees"
+    with pytest.warns(OrientationDisagreementWarning, match=message):
+        out = direction.finalize_orientation(
+            df,
+            home_team_id="H",
+            home_team_start_left=True,
+            home_team_start_left_extratime=False,
+            source="test",
+            on_disagreement="blank",
+        )
+    assert len(out) == 3
+    assert out["x"].isna().all() and out["y"].isna().all()
+    assert out["team_attacking_direction"].isna().all()
+
+
+def test_the_disagreement_warning_is_its_own_category():
+    # B's review of R: the message text is an interface, so the warning has a named category a consumer can
+    # filter (tracking/_warnings.py); it is a UserWarning and never a subclass of another category, either way.
+    assert issubclass(OrientationDisagreementWarning, UserWarning)
+    for other in (OrientationUnresolvedWarning, GoalkeeperClampWarning):
+        assert not issubclass(OrientationDisagreementWarning, other)
+        assert not issubclass(other, OrientationDisagreementWarning)
 
 
 def test_a_text_period_is_oriented_as_its_number():

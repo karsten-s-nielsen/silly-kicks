@@ -108,6 +108,9 @@ class PlayerSeries:
     observed: np.ndarray
     on_pitch: np.ndarray
     detection: DetectionCounts  # raw-detected / on-pitch prefix counts: the player side's detection share (A-08)
+    # the grid points a present row with no position takes away (ADR-143 point 7): "a row with no position", never
+    # "no row"; a cluster sample with an on-pitch blank player is not usable
+    blank: np.ndarray
 
 
 @dataclass(frozen=True)
@@ -200,6 +203,57 @@ def _split_indices(present_t: np.ndarray, fs_native: float, gap_s: float) -> lis
     return [(int(s), int(e)) for s, e in zip(starts, ends, strict=False)]
 
 
+def _split_at_blanks(
+    present_t: np.ndarray, blank: np.ndarray | None, fs_native: float, gap_s: float
+) -> list[tuple[int, int]]:
+    """The runs of :func:`_split_indices`, each split again at every blank sample (a row with no position).
+
+    A blank sample belongs to no run, so no run bridges across it: each part before and after it is its own run
+    (ADR-143 point 7). With no blank sample this is :func:`_split_indices` itself."""
+    runs = _split_indices(present_t, fs_native, gap_s)
+    if blank is None or not blank.any():
+        return runs
+    out: list[tuple[int, int]] = []
+    for s, e in runs:
+        keep = ~blank[s:e]
+        if keep.all():
+            out.append((s, e))
+            continue
+        edges = np.diff(np.concatenate(([False], keep, [False])).astype(np.int8))
+        out.extend(
+            (s + int(a), s + int(b))
+            for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True)
+        )
+    return out
+
+
+def _blank_grid(
+    present_t: np.ndarray,
+    blank: np.ndarray | None,
+    fs_native: float,
+    gap_s: float,
+    fs: float,
+    grid_n: int,
+    resampled: np.ndarray,
+) -> np.ndarray:
+    """The grid points that a blank sample takes away (ADR-143 point 7): inside a run of :func:`_split_indices` that
+    holds a blank sample, every grid point that no part of the split run covers.
+
+    That is the blank's own span, plus a part that the split left too short to filter (it is missing too, by the same
+    blank). It tells "a row with no position" from "no row": a grid point outside every run is not blank."""
+    mask = np.zeros(grid_n, dtype=bool)
+    if blank is None or not blank.any():
+        return mask
+    for s, e in _split_indices(present_t, fs_native, gap_s):
+        if not blank[s:e].any():
+            continue
+        lo, hi = grid_span(float(present_t[s]), float(present_t[e - 1]), fs)
+        lo, hi = max(lo, 0), min(hi, grid_n)
+        if hi > lo:
+            mask[lo:hi] = True
+    return mask & ~np.isfinite(resampled)
+
+
 def _bridge_detection_gaps(seg_t: np.ndarray, seg_v: np.ndarray, fs_native: float) -> tuple[np.ndarray, np.ndarray]:
     """A run's detection gaps bridged by linear interpolation at the native rate (spec 7.4 step 2), so the filter that
     follows (step 3) sees evenly spaced samples -- filtering the detected samples as if they were evenly spaced
@@ -232,6 +286,7 @@ def _resample_runs(
     counters: dict[str, int],
     *,
     apply_filter: bool = True,
+    blank: np.ndarray | None = None,
 ) -> tuple[tuple[np.ndarray, ...], list[tuple[int, int]]]:
     """Bridge each present-run's detection gaps at the native rate (:func:`_bridge_detection_gaps`, spec 7.4 step 2),
     filter it (step 3; x, y share the run split) and resample it onto the ``arange(grid_n)/fs`` grid; NaN outside runs.
@@ -248,11 +303,16 @@ def _resample_runs(
     SAME run split and ``butterworth_min_length`` admission so the raw and filtered builds align element-wise
     on the grid (the D1 Tier-B ``vc_epsilon`` seam, §8.2). The default preserves the filtered behaviour bit
     for bit.
+
+    ``blank`` marks the present samples with no position (one bool per sample). Each run splits at a blank sample and
+    is never bridged across it (:func:`_split_at_blanks`, ADR-143 point 7): only the grid points the blank covers are
+    missing, and each part is filtered on its own (a part shorter than the pad length is dropped and counted, as any
+    short run). With no blank sample the runs, and so every value, are those of the released split.
     """
     outs = tuple(np.full(grid_n, np.nan) for _ in columns)
     run_bounds_grid: list[tuple[int, int]] = []
     min_len = butterworth_min_length(fs_native, cutoff, order)
-    for s, e in _split_indices(t_present, fs_native, gap_s):
+    for s, e in _split_at_blanks(t_present, blank, fs_native, gap_s):
         seg_t, seg_v = _bridge_detection_gaps(t_present[s:e], np.stack([values[s:e] for values in columns]), fs_native)
         if seg_t.size < min_len:
             counters["n_runs_too_short"] += 1
@@ -465,6 +525,7 @@ class _PlayerXY:
     on_pitch: np.ndarray
     observed: np.ndarray
     is_goalkeeper: bool  # the earliest row's flag
+    blank: np.ndarray  # (grid_n,) the grid points a row with no position takes away (:func:`_blank_grid`)
 
 
 def _player_xy(
@@ -504,6 +565,8 @@ def _player_xy(
     if ref_goal is not None:
         xr = to_goal_relative_x_array(xr, goal_x=ref_goal)
         yr = to_goal_relative_y_array(yr, goal_x=ref_goal)
+    # a present row with no x or no y: the run splits there (ADR-143 point 7); with none, the released split
+    blank = ~(np.isfinite(xr) & np.isfinite(yr))
     (x, y), runs = _resample_runs(
         tp[live],
         (xr, yr),
@@ -515,10 +578,12 @@ def _player_xy(
         params.max_detection_gap_s,
         counters,
         apply_filter=apply_filter,
+        blank=blank,
     )
     on_pitch = _on_pitch_grid(present_t, grid_n, fs)
     observed = _detected_grid(det["time_seconds"].to_numpy(dtype=np.float64), grid_n, fs) & on_pitch
-    return _PlayerXY(x, y, runs, on_pitch, observed, bool(_flag(pg["is_goalkeeper"]).iloc[0]))
+    blank_grid = _blank_grid(tp[live], blank, fs_native, params.max_detection_gap_s, fs, grid_n, x) & on_pitch
+    return _PlayerXY(x, y, runs, on_pitch, observed, bool(_flag(pg["is_goalkeeper"]).iloc[0]), blank_grid)
 
 
 def _player_series(xy: _PlayerXY, tm, pid, fs: float, params: CoordinationParams) -> PlayerSeries:
@@ -538,6 +603,7 @@ def _player_series(xy: _PlayerXY, tm, pid, fs: float, params: CoordinationParams
         observed=xy.observed,
         on_pitch=xy.on_pitch,
         detection=DetectionCounts.from_masks(xy.on_pitch, xy.observed),
+        blank=xy.blank,
     )
 
 

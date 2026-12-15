@@ -75,3 +75,17 @@ def test_reliability_metrics_handle_p_blocked_above_one():
     score = np.array([0.2, 2.29, 1.8, 0.1])  # two scores > 1
     curve = M.reliability_curve(y, score)
     assert sum(curve["n"]) == 4  # all four kept (>1 clipped into the last bin)
+
+
+def test_a_missing_prediction_is_dropped_never_read_as_false():
+    """ADR-143 point 7: a pass with no lane result has <NA> in the nullable `is_blocked_majority` / `n_blocked`
+    shard columns; each reader drops it. Read as False, the FP rate here would be 1/3, not 1/2."""
+    import pandas as pd
+
+    is_blocked = pd.array([True, False, pd.NA], dtype="boolean")
+    completed = np.array([True, True, True])
+    assert M.false_positive_rate(is_blocked, completed) == 0.5
+    c = M.confusion(is_blocked, np.array([True, False, True]))
+    assert (c["tp"], c["fp"], c["tn"], c["fn"]) == (1, 0, 1, 0)  # the <NA> pass is in no cell
+    n_blocked = pd.array([3, 0, pd.NA, 2], dtype="Int64")
+    assert M.auc(np.array([1, 0, 0, 1]), n_blocked) == 1.0  # <NA> dropped, not read as 0

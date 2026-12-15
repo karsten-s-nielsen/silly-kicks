@@ -266,6 +266,119 @@ class TestEmptyInputs:
         assert len(detect_off_ball_runs(_actions(), _frames().iloc[:0])) == 0
 
 
+def _blank_sample(frames: pd.DataFrame, player_id: int, t: float) -> pd.DataFrame:
+    """The frames with one sample of ``player_id`` at time ``t`` holding no position (the row stays)."""
+    out = frames.copy()
+    rows = (out["player_id"] == player_id).fillna(False).to_numpy() & (out["time_seconds"] == t).to_numpy()
+    assert rows.sum() == 1, "the blank must hit exactly one sample"
+    out.loc[rows, ["x", "y"]] = np.nan
+    return out
+
+
+class TestIncompleteFrame:
+    """ADR-143 point 7: a candidate with a sample that has no position, or a measured peak with a missing speed
+    sample, has its peak unknown. When its known samples decide both gates (a known displacement at or above the gate,
+    and a known peak at or above it: a missing sample can only raise the peak) it is a run, with
+    ``peak_speed_source == "run_by_known_samples"`` and ``peak_speed_ms`` NaN. Else it can neither pass nor fail its
+    gates and stays as a record with ``peak_speed_source == "incomplete_frame"``; it is never dropped (that reads
+    "no run") and never gated on its other samples (that reads "run" or "no run")."""
+
+    @pytest.mark.parametrize("offset", [-1.5, 0.0], ids=["first", "last"])
+    def test_a_blank_end_sample_keeps_the_candidate_as_an_incomplete_record(self, offset):
+        complete = _run_row(detect_off_ball_runs(_actions(), _frames()), 10, 101)
+        assert complete["peak_speed_source"] == "measured"  # the same candidate is a run without the blank
+        runs = detect_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 30.0 + offset))
+        a = _run_row(runs, 10, 101)
+        assert a["peak_speed_source"] == "incomplete_frame"
+        assert np.isnan(a["peak_speed_ms"])
+        # a first or last blank: the displacement, an endpoint and the direction are unknown, never a value
+        assert np.isnan(a["displacement_m"])
+        assert pd.isna(a["toward_goal"])
+        # the other runs of the match are untouched
+        assert _pairs(runs) == EXPECTED_SPRINT_ON
+
+    def test_a_middle_blank_off_the_peak_sample_keeps_a_certain_run(self):
+        """A's known samples hold its 7.0 m/s peak (at -0.5 s) and both ends: both gates are decided, so A is a run;
+        only its peak value is unknown, because the blank sample could hold a higher speed."""
+        runs = detect_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 29.0))
+        a = _run_row(runs, 10, 101)
+        assert a["peak_speed_source"] == "run_by_known_samples"
+        assert np.isnan(a["peak_speed_ms"])  # no lower bound stands as a measure
+        assert float(a["displacement_m"]) == pytest.approx(6.0)
+        assert float(a["run_end_x"]) == pytest.approx(46.0)
+        assert bool(a["toward_goal"]) is True
+        assert _pairs(runs) == EXPECTED_SPRINT_ON
+
+    def test_a_middle_blank_on_the_peak_sample_leaves_the_gate_undecided(self):
+        """The other side: the blank is A's 7.0 m/s sample, so the known samples peak at 3.5 m/s, below the
+        5.56 m/s gate. The missing sample could lift A over it or not: the gate is not decided."""
+        runs = detect_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 30.0 + _PEAK_AT_OFFSET))
+        a = _run_row(runs, 10, 101)
+        assert a["peak_speed_source"] == "incomplete_frame"
+        assert np.isnan(a["peak_speed_ms"])
+        assert float(a["displacement_m"]) == pytest.approx(6.0)
+        assert _pairs(runs) == EXPECTED_SPRINT_ON  # kept as a record, never dropped
+
+    @pytest.mark.parametrize("min_peak", [3.9, 4.1], ids=["rate-at-or-above-the-gate", "rate-below-the-gate"])
+    def test_with_no_speed_a_middle_blank_leaves_the_record_complete(self, min_peak):
+        """With no speed sample, both gates read only the first and last sample: the displacement, and the fallback
+        peak ``displacement / duration`` (6.0 m / 1.5 s = 4.0 m/s). A middle blank leaves nothing they read missing,
+        so the result is the complete one: at or above the gate the run with ``"displacement_rate"`` and the rate as
+        its peak; below it, no record."""
+        no_speed = _frames()
+        no_speed["speed"] = np.nan
+        params = RunValuationParams(min_peak_speed_ms=min_peak)
+        complete = detect_off_ball_runs(_actions(), no_speed, params=params)
+        blanked = detect_off_ball_runs(_actions(), _blank_sample(no_speed, 101, 29.0), params=params)
+        assert ((10, 101) in _pairs(complete)) is (min_peak < 4.0)  # non-vacuity: the gate sits on each side
+        assert _pairs(blanked) == _pairs(complete)
+        if min_peak < 4.0:
+            a = _run_row(blanked, 10, 101)
+            assert a["peak_speed_source"] == "displacement_rate"
+            assert float(a["peak_speed_ms"]) == pytest.approx(4.0)
+            assert float(a["peak_speed_ms"]) == float(_run_row(complete, 10, 101)["peak_speed_ms"])
+
+    def test_a_blank_on_a_candidate_whose_known_displacement_fails_the_gate_gives_no_record(self):
+        """C covers 2.0 m (below the 3.0 m gate) whatever its middle sample says: a known no-run stays a no-run."""
+        runs = detect_off_ball_runs(
+            _actions(), _blank_sample(_frames(), 103, 29.0), params=RunValuationParams(min_peak_speed_ms=0.0)
+        )
+        assert _pairs(runs) == EXPECTED_SPRINT_OFF
+
+    @pytest.mark.parametrize(
+        ("t", "expected"),
+        [(30.0, "run_by_known_samples"), (30.0 + _PEAK_AT_OFFSET, "incomplete_frame")],
+        ids=["off-the-peak", "on-the-peak"],
+    )
+    def test_a_missing_speed_sample_leaves_the_peak_unknown(self, t, expected):
+        """A missing speed sample off the peak: the known 7.0 m/s decides the gate, so A is a certain run. On the
+        peak sample: the known samples peak at 3.5 m/s, so the gate is not decided."""
+        frames = _frames()
+        rows = (frames["player_id"] == 101).fillna(False).to_numpy() & (frames["time_seconds"] == t).to_numpy()
+        frames.loc[rows, "speed"] = np.nan
+        a = _run_row(detect_off_ball_runs(_actions(), frames), 10, 101)
+        assert a["peak_speed_source"] == expected
+        assert np.isnan(a["peak_speed_ms"])
+        assert float(a["displacement_m"]) == pytest.approx(6.0)
+
+    @pytest.mark.parametrize("offset", [-1.5, 0.0], ids=["first", "last"])
+    def test_tf4_a_blank_end_sample_makes_the_four_columns_missing(self, offset):
+        out = F.add_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 30.0 + offset), home_team_id=_HOME)
+        row = out.iloc[0]  # action 10
+        for col in (
+            "n_off_ball_runners_pre_window",
+            "max_off_ball_run_displacement_pre_window",
+            "mean_off_ball_run_speed_pre_window",
+            "n_off_ball_runners_toward_goal_pre_window",
+        ):
+            assert pd.isna(row[col]), col
+        assert out.iloc[2]["n_off_ball_runners_pre_window"] == EXPECTED_TF4_COUNTS[12]  # action 12 is untouched
+
+    def test_tf4_a_blank_middle_sample_keeps_the_displacement_count(self):
+        out = F.add_off_ball_runs(_actions(), _blank_sample(_frames(), 101, 29.0), home_team_id=_HOME)
+        assert out.iloc[0]["n_off_ball_runners_pre_window"] == EXPECTED_TF4_COUNTS[10]
+
+
 class TestNumericTextTimes:
     def test_a_time_spelled_as_numeric_text_gives_the_float_result(self):
         """ADR-141: a time spelled as numeric text is its number. Shifted by -20 s, action 10 is at 10.0 s and its

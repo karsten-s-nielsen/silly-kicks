@@ -21,6 +21,7 @@ from scripts._loader_pining import pining_source, resolve_cache_dir
 from scripts._provenance import git_provenance, require_clean_tree
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking import (
+    IncompleteFrameError,
     link_actions_to_frames,
     pitch_control_at_target,
     resolve_defended_goals,
@@ -29,7 +30,10 @@ from silly_kicks.tracking._cover_shadows import CoverShadowParams, lane_control
 from silly_kicks.tracking._geometry import GEOMETRY_VERSION
 from silly_kicks.tracking._link_identity import LinkedFrameRows
 
-_SHARD_SCHEMA_VERSION = "rq-scores-2"  # +p_received_{center,left,right}, +n_blocked (margin-based score)
+# 4: lane values missing on an incomplete frame; nullable n_blocked / majority. Not 3: the 2026-08-20 cover-shadow
+# spec gave "rq-scores-3" to a schema with other columns that was never built, and one token has one meaning.
+_SHARD_SCHEMA_VERSION = "rq-scores-4"
+# 2: +p_received_{center,left,right}, +n_blocked (margin-based score)
 _EMITTED_SHARD_COLUMNS = [
     "game_id",
     "period_id",
@@ -71,6 +75,24 @@ def _assert_emitted_schema(df: pd.DataFrame, declared: list[str]) -> None:
         raise AssertionError(f"shard schema drift: missing {sorted(want - got)}, extra {sorted(got - want)}")
 
 
+# The lane values of a pass whose frame has an incomplete lane row (IncompleteFrameError): all missing.
+_NO_LANE_RESULT = {
+    "p_blocked_center": np.nan,
+    "p_blocked_mean": np.nan,
+    "p_blocked_max": np.nan,
+    "p_received_center": np.nan,
+    "p_received_left": np.nan,
+    "p_received_right": np.nan,
+    "n_blocked": pd.NA,
+    "is_blocked_majority": pd.NA,
+}
+
+
+def _control(ctrl_by_key: dict, p: pd.Series) -> float:
+    """The pass's pitch control at its target, read on the pass's own (game, action_id)."""
+    return float(ctrl_by_key.get((canonical_id(p["game_id"]), canonical_id(p["action_id"])), np.nan))
+
+
 def score_match(actions: pd.DataFrame, frames: pd.DataFrame, *, receiver_model=None) -> pd.DataFrame:
     """One tidy shard per match: per played pass, the cover-shadow lane probs + pitch control.
 
@@ -95,22 +117,27 @@ def score_match(actions: pd.DataFrame, frames: pd.DataFrame, *, receiver_model=N
         fr = frame_rows.get(i, p["frame_id"])
         if fr.empty:  # symmetry with extract_played_passes
             continue
-        r = lane_control(
-            fr,
-            (p["passer_x"], p["passer_y"]),
-            (p["target_x"], p["target_y"]),
-            goal_map=gm,
-            attacking_team_id=p["attacking_team_id"],
-        )
+        try:
+            r = lane_control(
+                fr,
+                (p["passer_x"], p["passer_y"]),
+                (p["target_x"], p["target_y"]),
+                goal_map=gm,
+                attacking_team_id=p["attacking_team_id"],
+            )
+        except IncompleteFrameError:
+            # ADR-143 point 7: a lane row with no position or no velocity gives no lane result. The pass keeps its
+            # row with every lane value missing. Only this error: a GoalEndUnresolvedError stops the match.
+            recs.append({**p.to_dict(), **_NO_LANE_RESULT, "control": _control(ctrl_by_key, p)})
+            continue
         lanes = (r.p_blocked_center, r.p_blocked_left, r.p_blocked_right)
+        received = (r.p_received_center, r.p_received_left, r.p_received_right)
         # n_blocked = the per-lane p_blocked > p_received count (the `blocked_flags` sum the
         # majority rule thresholds); the MARGIN it counts is the discriminating quantity, not
         # the absolute p_blocked intensity -- so the shard carries p_received per lane too.
-        n_blocked = (
-            int(r.p_blocked_center > r.p_received_center)
-            + int(r.p_blocked_left > r.p_received_left)
-            + int(r.p_blocked_right > r.p_received_right)
-        )
+        # A NaN probability gives a missing count and a missing majority, never a False compare (ADR-143 point 7).
+        complete = bool(np.isfinite(lanes).all() and np.isfinite(received).all())
+        n_blocked = sum(int(b > q) for b, q in zip(lanes, received, strict=True)) if complete else pd.NA
         recs.append(
             {
                 **p.to_dict(),
@@ -121,14 +148,17 @@ def score_match(actions: pd.DataFrame, frames: pd.DataFrame, *, receiver_model=N
                 "p_received_left": r.p_received_left,
                 "p_received_right": r.p_received_right,
                 "n_blocked": n_blocked,
-                "is_blocked_majority": bool(r.is_blocked_majority),
-                "control": float(ctrl_by_key.get((canonical_id(p["game_id"]), canonical_id(p["action_id"])), np.nan)),
+                "is_blocked_majority": bool(r.is_blocked_majority) if complete else pd.NA,
+                "control": _control(ctrl_by_key, p),
             }
         )
     if not recs:  # passes non-empty but every frame missing -> an empty shard with the declared columns
         return pd.DataFrame(columns=_EMITTED_SHARD_COLUMNS)
     df = pd.DataFrame(recs)
     _assert_emitted_schema(df, _EMITTED_SHARD_COLUMNS)  # keys rows ACTUALLY carry vs the declaration
+    # nullable dtypes in every shard, so a missing count or majority stays missing in the concatenated table
+    df["n_blocked"] = df["n_blocked"].astype("Int64")
+    df["is_blocked_majority"] = df["is_blocked_majority"].astype("boolean")
     return df[_EMITTED_SHARD_COLUMNS]  # deterministic column order, AFTER the schema assertion
 
 

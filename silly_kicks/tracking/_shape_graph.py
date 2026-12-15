@@ -30,6 +30,7 @@ from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking._geometry import FIELD_LENGTH, to_goal_relative_x_array, to_goal_relative_y_array
+from silly_kicks.tracking._incomplete import IncompleteFrameError
 
 # ---------------------------------------------------------------------------
 # Data types
@@ -1041,8 +1042,12 @@ def infer_positions(
 # ---------------------------------------------------------------------------
 
 #: The ``shape_graph_source`` domain of :func:`compute_shape_graphs` (the ``DAS_SOURCE_VALUES`` precedent).
-#: ``"degenerate"`` covers a Delaunay ``QhullError`` and a graph with no edges.
-SHAPE_GRAPH_SOURCE_VALUES: frozenset[str] = frozenset({"ok", "too_few_players", "degenerate", "direction_unresolved"})
+#: ``"degenerate"`` covers a Delaunay ``QhullError`` and a graph with no edges. ``"incomplete_frame"``: a needed row
+#: of the frame has no position or no velocity (ADR-143 point 7); here an outfield row of the team-frame has no ``x`` or
+#: ``y``, so the team-frame has no graph and no metric, never a graph of the other players.
+SHAPE_GRAPH_SOURCE_VALUES: frozenset[str] = frozenset(
+    {"ok", "too_few_players", "degenerate", "direction_unresolved", "incomplete_frame"}
+)
 
 _TEAM_FRAME_KEYS = ("game_id", "period_id", "frame_id", "team_id")
 _SUMMARY_METRICS = ("n_players", "n_edges", "density", "mean_stability", "shape_graph_source")
@@ -1057,21 +1062,19 @@ class _TeamFrame:
     rows: np.ndarray
     positions: np.ndarray
     graph: ShapeGraph | None
-    n_edges: int
+    n_edges: int | None  # None for an incomplete_frame team-frame: no graph, so no edge count
     density: float
     mean_stability: float
-    source: str  # "ok", "too_few_players", or "degenerate": the graph does not depend on the direction
+    source: str  # "ok", "too_few_players", "degenerate" or "incomplete_frame": the graph does not read the direction
 
 
 def _outfield_selection(frames: pd.DataFrame) -> pd.DataFrame:
-    """The rows a shape graph is built from: not the ball, not a goalkeeper, ``x`` and ``y`` not NaN, in frame-row
-    order."""
-    keep = (
-        ~_flag(frames["is_ball"]).to_numpy()
-        & ~_flag(frames["is_goalkeeper"]).to_numpy()
-        & frames["x"].notna().to_numpy()
-        & frames["y"].notna().to_numpy()
-    )
+    """The rows a shape graph is built from: not the ball, not a goalkeeper, in frame-row order.
+
+    A row with no ``x`` or ``y`` stays in the selection (ADR-143 point 7): it makes its team-frame ``incomplete_frame``
+    (see :func:`_team_frame_graphs`) instead of leaving it out and building the graph of the other players.
+    """
+    keep = ~_flag(frames["is_ball"]).to_numpy() & ~_flag(frames["is_goalkeeper"]).to_numpy()
     return frames[keep]
 
 
@@ -1104,7 +1107,11 @@ def _team_frame_graphs(
     out: list[tuple[tuple, _TeamFrame]] = []
     for key in groups.keys():
         rows = groups.positions(*key)
-        out.append((key, _graph_metrics(rows, xy[rows], stability_threshold)))
+        positions = xy[rows]
+        if np.isnan(positions).any():
+            out.append((key, _TeamFrame(rows, positions, None, None, np.nan, np.nan, "incomplete_frame")))
+            continue
+        out.append((key, _graph_metrics(rows, positions, stability_threshold)))
     return sel, out
 
 
@@ -1160,7 +1167,8 @@ class ShapeGraphBatch:
     def graph(self, game_id, period_id, frame_id, team_id) -> ShapeGraph:
         """The shape graph of one team-frame (ids matched dtype-safely, ADR-019). Without ``retain_graphs`` it is
         recomputed from the retained positions, bit-identical to the batch's own graph. ``KeyError`` for a key
-        that names no team-frame.
+        that names no team-frame; :class:`~silly_kicks.tracking.IncompleteFrameError` (a ``ValueError``) for an
+        ``"incomplete_frame"`` team-frame, which has no graph.
 
         Examples
         --------
@@ -1170,9 +1178,15 @@ class ShapeGraphBatch:
             print(sg.edges.shape)
         """
         key = tuple(canonical_id(k) for k in (game_id, period_id, frame_id, team_id))
+        positions = self._positions[key]
+        if np.isnan(positions).any():
+            raise IncompleteFrameError(
+                f"compute_shape_graphs: team-frame {key} is incomplete_frame (an outfield row has no position), "
+                "so it has no shape graph"
+            )
         if self._graphs is not None:
             return self._graphs[key]
-        return compute_shape_graph(self._positions[key], self._stability_threshold)
+        return compute_shape_graph(positions, self._stability_threshold)
 
 
 def compute_shape_graphs(
@@ -1186,8 +1200,9 @@ def compute_shape_graphs(
     tracking-batch W5.2).
 
     **Selection** is the one ``add_shape_graph`` uses: per (game_id, period_id, frame_id, team_id), the outfield
-    rows (not the ball, not a goalkeeper, ``x`` / ``y`` not NaN) in frame-row order, with the teams from the frames'
-    own ``team_id`` values. ``x`` and ``y`` are read as float64, never cast. A row with a missing key value is in no
+    rows (not the ball, not a goalkeeper; a row with no ``x`` or ``y`` stays in the selection and makes its
+    team-frame ``"incomplete_frame"``, below) in frame-row order, with the teams from the frames' own ``team_id``
+    values. ``x`` and ``y`` are read as float64, never cast. A row with a missing key value is in no
     team-frame; the call counts such outfield rows in one ``UserWarning`` (spec AG4).
 
     **Direction** for the labels comes from ``team_attacking_direction``: ``"ltr"`` -> +1.0, ``"rtl"`` -> -1.0.
@@ -1197,8 +1212,11 @@ def compute_shape_graphs(
     ``with_positions=True``. The labels are team-relative (``infer_positions``).
 
     **Sources**: ``"ok"``; ``"too_few_players"`` (fewer than 3 selected players); ``"degenerate"`` (a Delaunay
-    ``QhullError`` or a graph with no edges); ``"direction_unresolved"``. A team-frame's labels are all set or all
-    ``<NA>``.
+    ``QhullError`` or a graph with no edges); ``"direction_unresolved"``; ``"incomplete_frame"`` (an outfield row of
+    the team-frame has no ``x`` or ``y``: no graph, NaN ``density`` and ``mean_stability``, ``<NA>`` ``n_edges``
+    (a nullable ``Int64`` column), ``<NA>`` labels, and :meth:`ShapeGraphBatch.graph` raises
+    :class:`~silly_kicks.tracking.IncompleteFrameError` for it; ADR-143 point 7). ``n_players`` counts the
+    team-frame's outfield rows, the rows with no position included. A team-frame's labels are all set or all ``<NA>``.
 
     **Row order**: team-frames in the order of their first appearance in ``frames``, players in frame-row order. No
     id is sorted, so a mixed-dtype ``game_id`` cannot raise.
@@ -1289,12 +1307,12 @@ def compute_shape_graphs(
         labels["horizontal"].extend([lb.horizontal for lb in team_labels] if team_labels else [pd.NA] * n)
         labels["position_label"].extend([lb.label for lb in team_labels] if team_labels else [pd.NA] * n)
         positions[key] = tf.positions
-        if graphs is not None:
+        if graphs is not None and source != "incomplete_frame":
             graphs[key] = tf.graph if tf.graph is not None else compute_shape_graph(tf.positions, stability_threshold)
 
     summary = keys.take(np.asarray(first_rows, dtype=np.intp)).reset_index(drop=True)
     summary["n_players"] = np.asarray(metrics["n_players"], dtype=np.int64)
-    summary["n_edges"] = np.asarray(metrics["n_edges"], dtype=np.int64)
+    summary["n_edges"] = pd.array(metrics["n_edges"], dtype="Int64")  # <NA> for an incomplete_frame team-frame
     summary["density"] = np.asarray(metrics["density"], dtype=np.float64)
     summary["mean_stability"] = np.asarray(metrics["mean_stability"], dtype=np.float64)
     summary["shape_graph_source"] = pd.Series(metrics["shape_graph_source"], index=summary.index, dtype=object)

@@ -5,6 +5,7 @@
 | **Date** | 2026-10-09 |
 | **Status** | Accepted — A/B ran; **floor (SG + dense-grid) ships** (no point-smoother swap); accel + uncertainty ship regardless |
 | **Deciders** | Karsten; Claude (Opus 4.8) |
+| **Amended by** | ADR-143: a gap edge of a fitted (savgol) segment gets a one-sided velocity, and `velocity_source` marks how each velocity was derived. Decision point 1 "gap-adjacent edge-NaN only" and the Negative "edge-NaN near gaps" now hold for acceleration, and for velocity only on unfitted segments |
 
 ## Context
 

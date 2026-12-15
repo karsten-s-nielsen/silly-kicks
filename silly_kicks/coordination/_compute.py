@@ -1651,19 +1651,27 @@ def _cluster_roster(ps: PeriodSignals, tm: object, params: CoordinationParams) -
 
 
 def _cluster_inputs(ps: PeriodSignals, tm: object, axis: str, params: CoordinationParams):
+    """The cluster's phasors ``z``, ``valid`` mask, roster ids and on-pitch mask, each (T, K).
+
+    ``valid`` is the finite-phasor mask, with every sample cleared where an on-pitch roster player is blank (a row with
+    no position, ``PlayerSeries.blank``): that sample is not usable, never a group phase of the other players
+    (ADR-143 point 7). ``np.isfinite(z)`` stays the mask of the samples whose phase was computed."""
     players = _cluster_roster(ps, tm, params)
     grid_n = ps.t.size
     k = len(players)
     z = np.full((grid_n, k), np.nan + 1j * np.nan, dtype=np.complex128)
     valid = np.zeros((grid_n, k), dtype=bool)
     on_pitch = np.zeros((grid_n, k), dtype=bool)
+    blank = np.zeros((grid_n, k), dtype=bool)
     pids = []
     for j, (pid, pl) in enumerate(players):
         ph = pl.phasor_x if axis == "x" else pl.phasor_y
         z[:, j] = ph
         valid[:, j] = np.isfinite(ph)
         on_pitch[:, j] = pl.on_pitch
+        blank[:, j] = pl.blank
         pids.append(pid)
+    valid &= ~(blank & on_pitch).any(axis=1)[:, None]
     return z, valid, pids, on_pitch
 
 
@@ -1710,8 +1718,9 @@ class _ClusterCtx:
 
     z: np.ndarray  # (T, K) player phasors
     parts: tuple[np.ndarray, np.ndarray]  # (real, imag) of z, split ONCE for the numba null (never per window)
-    valid: np.ndarray  # (T, K) finite-phasor mask
+    valid: np.ndarray  # (T, K) finite-phasor mask, cleared where an on-pitch roster player is blank
     usable: np.ndarray  # (T,) at least min_players valid
+    incomplete: np.ndarray  # (T,) usable but for an on-pitch blank player (ADR-143 point 7)
     rel: np.ndarray  # (T, K) relative phasors z * conj(q)
     pids: list
     runs: list[list[tuple[int, int]]]
@@ -1733,15 +1742,22 @@ def _cluster_ctx(
     if z.shape[1] == 0:
         return None
     _q, rel, usable = kern.cluster_phase(z, valid, params.min_players)
+    computed = np.isfinite(z)  # the phase was computed there (a blank sample clears `valid`, not the runs)
+    roster = _cluster_roster(ps, tm, params)  # the column order of `z` (`_cluster_inputs` reads the same roster)
+    # A sample is incomplete when the players present there reach min_players but it is not usable: an on-pitch blank
+    # player (a row with no position) counts as present, because without the blank his phasor would be there. A sample
+    # that has fewer than min_players present, blank players included, stays below min_players (ADR-143 point 7).
+    blank_on = np.column_stack([pl.blank & pl.on_pitch for _pid, pl in roster])
+    incomplete = ((computed | blank_on).sum(axis=1) >= params.min_players) & ~usable
     amp = _amplitude_series(rel, valid, usable, ps.segments[tm], kern.window_cluster_stats)
-    roster = _cluster_roster(ps, tm, params)
-    runs = [_phase_runs(pl.runs, valid[:, j]) for j, (_pid, pl) in enumerate(roster)]
+    runs = [_phase_runs(pl.runs, computed[:, j]) for j, (_pid, pl) in enumerate(roster)]
     z_re, z_im = phasor_parts(z)
     return _ClusterCtx(
         z=_read_only(z),
         parts=(_read_only(z_re), _read_only(z_im)),
         valid=_read_only(valid),
         usable=_read_only(usable),
+        incomplete=_read_only(incomplete),
         rel=_read_only(rel),
         pids=pids,
         runs=runs,
@@ -1944,13 +1960,15 @@ def _cluster_team_and_players(
     if insufficient_detection(team_share, threshold):
         reason = "insufficient_detection"
     elif c is None or not c.usable[s:e].any():
-        reason = "insufficient_players"
+        # a window left with no usable sample only by blank players is incomplete, not short of players
+        reason = "incomplete_frame" if c is not None and c.incomplete[s:e].any() else "insufficient_players"
     if c is not None:
         n_usable = int(c.usable[s:e].sum())
         t_row["coord_duration_s"] = n_usable / fs
         t_row["coord_n_samples"] = n_usable
         if reason is None and n_usable < MIN_CLUSTER_SAMPLES:
-            reason = "too_short"
+            n_with_blank = n_usable + int(c.incomplete[s:e].sum())
+            reason = "incomplete_frame" if n_with_blank >= MIN_CLUSTER_SAMPLES else "too_short"
     if reason is not None:
         t_row["coord_cluster_source"] = reason
         t_row["coord_cluster_sampen_source"] = reason
@@ -2104,7 +2122,8 @@ def compute_cluster_phase(
                 ctx = _cluster_ctx(ps, tm, axis, params, kern)
                 cache[(str(canonical_id(tm)), axis)] = ctx
                 if ctx is not None:
-                    n_below_min += int((ctx.on_pitch.any(axis=1) & ~ctx.usable).sum())
+                    # a sample voided by a blank player is incomplete, not below min_players (ADR-143 point 7)
+                    n_below_min += int((ctx.on_pitch.any(axis=1) & ~ctx.usable & ~ctx.incomplete).sum())
         for row_idx, s, e in ps.window_ranges:
             wrow = signals.windows.loc[row_idx]
             for tm in ps.team_ids:

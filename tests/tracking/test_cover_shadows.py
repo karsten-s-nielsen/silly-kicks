@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 import numpy as np
 import pandas as pd
@@ -337,6 +337,65 @@ class TestLaneControl:
                 goal_map=HOME_GOAL_MAP,
                 attacking_team_id=2,
             )
+
+    @pytest.mark.parametrize(
+        ("player_id", "columns", "cause"),
+        [
+            (62, ("x",), "no position"),  # an attacker
+            (62, ("vy",), "no velocity"),
+            (11, ("y",), "no position"),  # an outfield defender
+            (11, ("vx", "vy"), "no velocity"),
+        ],
+    )
+    def test_an_incomplete_lane_row_raises_and_names_the_row_and_its_cause(self, player_id, columns, cause):
+        """A needed row with no position or no velocity has no lane result: the three bools cannot be missing, and
+        4.155.0 read the frame as "not blocked" (ADR-143 point 7)."""
+        from silly_kicks.tracking import IncompleteFrameError
+        from silly_kicks.tracking._cover_shadows import lane_control
+
+        frame = _make_lane_control_frame(defender_pos=(62.5, 34.0))
+        row = frame["player_id"] == player_id
+        assert row.sum() == 1  # precondition: the row exists once
+        frame.loc[row, list(columns)] = np.nan
+        # the subclass, because the callers catch IncompleteFrameError only (a plain ValueError would escape them)
+        with pytest.raises(IncompleteFrameError, match=rf"player_id {player_id}: {cause}"):
+            lane_control(
+                frame,
+                passer_xy=(50.0, 34.0),
+                receiver_xy=(75.0, 34.0),
+                goal_map=HOME_GOAL_MAP,
+                attacking_team_id=2,
+            )
+
+    def test_a_complete_frame_gives_the_released_result(self):
+        """The raise reads only incomplete rows: the same frame with every row complete keeps its result."""
+        from silly_kicks.tracking._cover_shadows import lane_control
+
+        frame = _make_lane_control_frame(defender_pos=(62.5, 34.0))
+        assert not frame[["x", "y", "vx", "vy"]].isna().to_numpy().any()  # precondition: complete
+        result = lane_control(
+            frame, passer_xy=(50.0, 34.0), receiver_xy=(75.0, 34.0), goal_map=HOME_GOAL_MAP, attacking_team_id=2
+        )
+        assert result.is_blocked_all
+
+    def test_a_frame_with_no_outfield_defender_keeps_the_zero_result_with_an_incomplete_attacker(self):
+        """ADR-143 point 7: with no outfield defender there is no lane-blocker whatever the attackers' rows hold, so a
+        blank attacker row leaves the zero result (as 4.155.0). Both sides: the same blank row raises when an outfield
+        defender is in the frame (the man-marker filter reads the attackers)."""
+        from silly_kicks.tracking import IncompleteFrameError
+        from silly_kicks.tracking._cover_shadows import LaneControlResult, lane_control
+
+        frame = _make_lane_control_frame(defender_pos=(62.5, 34.0))
+        frame.loc[frame["player_id"] == 62, "x"] = np.nan  # an attacker with no position
+        kwargs = {"passer_xy": (50.0, 34.0), "receiver_xy": (75.0, 34.0), "goal_map": HOME_GOAL_MAP}
+        with pytest.raises(IncompleteFrameError, match="player_id 62: no position"):
+            lane_control(frame, attacking_team_id=2, **kwargs)
+        home_outfield = (frame["team_id"] == 1).fillna(False) & ~frame["is_goalkeeper"].fillna(False).astype(bool)
+        assert home_outfield.sum() == 10  # precondition: the 10 home outfield rows go
+        no_defender = frame[~home_outfield.to_numpy(dtype=bool)]
+        assert (no_defender["team_id"] == 1).fillna(False).sum() == 1  # precondition: the home keeper stays
+        result = lane_control(no_defender, attacking_team_id=2, **kwargs)
+        assert result == LaneControlResult(0, 0, 0, 0, 0, 0, False, False, False)
 
 
 # === Task 3: Man-marking filter ===
@@ -1261,6 +1320,117 @@ class TestLeaveOneOutExactness:
             if r is not None:
                 values.append(r["max_single_defender_blocking_score"])
         assert any(v > 0.0 for v in values), "all fixtures produced max_single=0 — exactness test is vacuous"
+
+
+class TestCoverShadowIncompleteFrame:
+    """ADR-143 point 7: a lane blocker or an attacker with no
+    position or no velocity makes the frame a NaN row (the per-frame None), never "not blocked" from a NaN compare.
+    Away (2) attacks: attackers 50 (keeper) and 60-69, lane blockers 10-19, defending keeper 1."""
+
+    @staticmethod
+    def _dict(
+        frame, fitted_xt, *, detailed=False, method: Literal["spearman", "fernandez_bornn", "voronoi"] = "spearman"
+    ):
+        from silly_kicks.tracking._cover_shadows import _compute_cover_shadow_dict
+
+        return _compute_cover_shadow_dict(
+            frame, (50.0, 34.0), 2, fitted_xt, goal_map=HOME_GOAL_MAP, detailed=detailed, method=method
+        )
+
+    @staticmethod
+    def _frame(pid=None, **values):
+        frame = _make_two_team_frame(
+            home_positions=TestLeaveOneOutExactness._DENSE_HOME, away_positions=TestLeaveOneOutExactness._DENSE_AWAY
+        )
+        if pid is not None:
+            row = frame["player_id"] == pid
+            assert row.sum() == 1
+            for col, value in values.items():
+                frame.loc[row, col] = value
+        return frame
+
+    @pytest.mark.parametrize("detailed", [False, True])
+    def test_the_complete_frame_has_a_value(self, fitted_xt, detailed):
+        cs = self._dict(self._frame(), fitted_xt, detailed=detailed)
+        assert cs is not None and cs["n_potential_receivers"] > 0
+
+    @pytest.mark.parametrize("detailed", [False, True])
+    @pytest.mark.parametrize(
+        ("pid", "values"),
+        [
+            (61, {"vx": np.nan, "vy": np.nan}),  # an attacker with no velocity
+            (12, {"vx": np.nan}),  # a lane blocker with no velocity
+            (12, {"x": np.nan}),  # a lane blocker with no position
+            (65, {"y": np.nan}),  # an attacker with no position
+        ],
+    )
+    def test_a_lane_row_with_a_missing_value_gives_no_value(self, fitted_xt, detailed, pid, values):
+        assert self._dict(self._frame(pid, **values), fitted_xt, detailed=detailed) is None
+
+    @pytest.mark.parametrize(("method", "voided"), [("spearman", True), ("voronoi", False)])
+    def test_the_defending_keepers_velocity_counts_only_where_pitch_control_reads_it(self, fitted_xt, method, voided):
+        cs = self._dict(self._frame(1, vx=np.nan, vy=np.nan), fitted_xt, detailed=True, method=method)
+        assert (cs is None) == voided
+
+
+class TestThreatIncompleteFrame:
+    """ADR-143 point 7: the threat and the blocking score read the pitch-control surface and the ball,
+    so an incomplete frame or a ball row with no position gives NaN, never the structural 0.0 of a complete frame."""
+
+    @staticmethod
+    def _frame(pid=None, **values):
+        return TestCoverShadowIncompleteFrame._frame(pid, **values)
+
+    @staticmethod
+    def _ball_blank():
+        frame = TestCoverShadowIncompleteFrame._frame()
+        frame.loc[frame["is_ball"].astype(bool), ["x", "y"]] = np.nan
+        return frame
+
+    @pytest.mark.parametrize("method", ["spearman", "voronoi"])
+    def test_threat_is_finite_on_the_complete_frame(self, fitted_xt, method):
+        from silly_kicks.tracking._cover_shadows import compute_threat_pc
+
+        value = compute_threat_pc(
+            self._frame(), attacking_team_id=2, xt=fitted_xt, goal_map=HOME_GOAL_MAP, method=method
+        )
+        assert np.isfinite(value) and value > 0.0
+
+    @pytest.mark.parametrize("method", ["spearman", "voronoi"])
+    @pytest.mark.parametrize("case", ["player_x", "ball"])
+    def test_threat_is_nan_on_an_incomplete_frame_or_a_blank_ball(self, fitted_xt, method, case):
+        from silly_kicks.tracking._cover_shadows import compute_threat_pc
+
+        frame = self._frame(14, x=np.nan) if case == "player_x" else self._ball_blank()
+        value = compute_threat_pc(frame, attacking_team_id=2, xt=fitted_xt, goal_map=HOME_GOAL_MAP, method=method)
+        assert np.isnan(value)
+
+    def test_a_missing_velocity_voids_the_spearman_threat_only(self, fitted_xt):
+        from silly_kicks.tracking._cover_shadows import compute_threat_pc
+
+        frame = self._frame(63, vx=np.nan, vy=np.nan)
+        kw = {"attacking_team_id": 2, "xt": fitted_xt, "goal_map": HOME_GOAL_MAP}
+        assert np.isnan(compute_threat_pc(frame, method="spearman", **kw))
+        assert np.isfinite(compute_threat_pc(frame, method="voronoi", **kw))
+
+    def test_the_batch_scores_each_slice_on_its_own(self, fitted_xt):
+        from silly_kicks.tracking._cover_shadows import compute_threat_pc, compute_threat_pc_batch
+
+        complete, blank = self._frame(), self._frame(14, x=np.nan)
+        got = compute_threat_pc_batch(
+            [(complete, 2, HOME_GOAL_MAP, None), (blank, 2, HOME_GOAL_MAP, None)], xt=fitted_xt
+        )
+        assert got[0] == compute_threat_pc(complete, attacking_team_id=2, xt=fitted_xt, goal_map=HOME_GOAL_MAP)
+        assert np.isnan(got[1])
+
+    @pytest.mark.parametrize(("pid", "values", "nan"), [(None, {}, False), (12, {"x": np.nan}, True)])
+    def test_blocking_score_is_nan_on_an_incomplete_frame(self, fitted_xt, pid, values, nan):
+        from silly_kicks.tracking._cover_shadows import compute_blocking_score
+
+        r = compute_blocking_score(self._frame(pid, **values), 2, fitted_xt, goal_map=HOME_GOAL_MAP)
+        fields = [r.blocking_score, r.threat_original, r.threat_unblocked, r.blocked_threat_fraction]
+        assert bool(np.isnan(fields).all()) == nan
+        assert bool(np.isfinite(fields).all()) == (not nan)
 
 
 class TestCoverShadowComplexityGuard:

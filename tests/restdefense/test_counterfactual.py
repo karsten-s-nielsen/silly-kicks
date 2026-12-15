@@ -165,3 +165,101 @@ def test_a_carrier_key_in_another_spelling_keeps_the_frames_key_dtypes(which, ke
     pd.testing.assert_frame_equal(got[0], want[0])
     pd.testing.assert_frame_equal(got[1], want[1])
     assert got[2] == want[2]
+
+
+# --------------------------------------------------------------------------- #
+# ADR-143 point 7: a needed row with no position
+# --------------------------------------------------------------------------- #
+
+
+def _blank_player(frames: pd.DataFrame, pid: str, column: str = "x") -> pd.DataFrame:
+    out = frames.copy()
+    out.loc[out["player_id"].eq(pid).fillna(False), column] = np.nan
+    return out
+
+
+@pytest.mark.parametrize(
+    ("which", "pid", "reason"),
+    [
+        ("rearguard", "h1", "incomplete_frame"),  # A's field defender: never counted as absent
+        ("rearguard", "h6", "incomplete_frame"),  # A's forward is a candidate of the deepest-n too
+        ("keeper", "h_gk", "incomplete_frame"),  # A's keeper: never "no_keeper"
+    ],
+)
+def test_a_needed_row_with_no_position_is_dropped_as_incomplete(which, pid, reason):
+    model = _fit_toy()[0] if which == "rearguard" else _fitted_model()[0]
+    frames = _blank_player(_committed_frame(), pid)
+    cf, _prov, rep = build_restdefense_ghost_frames(
+        frames, which=which, model=model, home_team_id=1, carrier=_carrier()
+    )
+    assert rep.n_frames_scored == 0
+    assert rep.drop_reasons == {reason: 1}
+    pd.testing.assert_frame_equal(cf, frames)  # nothing substituted
+
+
+def test_a_keeper_path_frame_with_a_blank_field_row_has_no_ghost():
+    """The keeper path's domain reads A's keeper only; A's field player with no position reaches the ghost-GK model,
+    which reads A's defenders, so the frame has no served ghost (``no_ghost_served``), not ``incomplete_frame``."""
+    frames = _blank_player(_committed_frame(), "h1")
+    cf, _prov, rep = build_restdefense_ghost_frames(
+        frames, which="keeper", model=_fitted_model()[0], home_team_id=1, carrier=_carrier()
+    )
+    assert rep.drop_reasons == {"no_ghost_served": 1}
+    pd.testing.assert_frame_equal(cf, frames)
+
+
+@pytest.mark.parametrize("which", ["rearguard", "keeper"])
+def test_a_ghost_with_no_position_drops_the_frame_never_raises(which):
+    """A ghost the serve leaves NaN (an incomplete frame: here the ball has no velocity) drops the whole frame as
+    ``no_ghost_served``; the actual player is never kept in the ghost's place (a made Delta of 0)."""
+    model = _fit_toy()[0] if which == "rearguard" else _fitted_model()[0]
+    frames = _committed_frame()
+    frames.loc[frames["is_ball"], ["vx", "vy"]] = np.nan
+    cf, _prov, rep = build_restdefense_ghost_frames(
+        frames, which=which, model=model, home_team_id=1, carrier=_carrier()
+    )
+    assert rep.n_frames_scored == 0
+    assert rep.drop_reasons == {"no_ghost_served": 1}
+    pd.testing.assert_frame_equal(cf, frames)
+
+
+def test_a_partly_served_rearguard_drops_the_whole_frame(monkeypatch):
+    """One slot served NaN beside finite slots: the frame is not scored with the actual player in that slot."""
+    import silly_kicks.tracking as tracking
+
+    model, _ = _fit_toy()
+    frames = _committed_frame()
+    real = tracking.serve_ghost_outfield_positions
+
+    def _partial(fr, **kwargs):
+        out = real(fr, **kwargs)
+        out.loc[out.index[0], ["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]] = np.nan
+        out.loc[out.index[0], "ghost_outfield_source"] = "incomplete_frame"
+        return out
+
+    monkeypatch.setattr(tracking, "serve_ghost_outfield_positions", _partial)
+    cf, _prov, rep = build_restdefense_ghost_frames(
+        frames, which="rearguard", model=model, home_team_id=1, carrier=_carrier()
+    )
+    assert rep.drop_reasons == {"no_ghost_served": 1}
+    pd.testing.assert_frame_equal(cf, frames)
+
+
+@pytest.mark.parametrize(
+    ("which", "remove", "reason"),
+    [
+        ("rearguard", {"h1", "h2", "h3", "h4", "h5", "h6"}, "insufficient_rearguard"),
+        ("keeper", {"h_gk"}, "no_keeper"),
+    ],
+)
+def test_a_frame_with_no_row_of_a_keeps_its_released_reason(which, remove, reason):
+    """``_count_present``'s ``fillna(0)`` is a frame with no row of A at all: absent, not unknown (no row has no
+    position to lose). The other side of ``test_a_needed_row_with_no_position_is_dropped_as_incomplete``."""
+    model = _fit_toy()[0] if which == "rearguard" else _fitted_model()[0]
+    frames = _committed_frame()
+    frames = frames[~frames["player_id"].isin(remove)].reset_index(drop=True)
+    cf, _prov, rep = build_restdefense_ghost_frames(
+        frames, which=which, model=model, home_team_id=1, carrier=_carrier()
+    )
+    assert rep.drop_reasons == {reason: 1}
+    pd.testing.assert_frame_equal(cf, frames)

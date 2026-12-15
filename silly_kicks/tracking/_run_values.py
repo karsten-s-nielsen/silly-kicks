@@ -186,6 +186,16 @@ def _empty_runs() -> pd.DataFrame:
     )
 
 
+def _known_peak(speeds: pd.Series, blank: np.ndarray) -> float:
+    """The largest finite speed of the samples of an incomplete candidate that have a position (NaN when there is
+    none). A missing sample can only raise a peak, so this is a lower bound: it decides the gate when it clears it,
+    and never stands as the peak value."""
+    values = speeds.to_numpy(dtype="float64")
+    known = values[~blank]
+    known = known[np.isfinite(known)]
+    return float(known.max()) if len(known) else np.nan
+
+
 def detect_off_ball_runs(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -226,7 +236,16 @@ def detect_off_ball_runs(
     -----
     ``peak_speed_source`` records HOW the peak was obtained: ``"measured"`` from the
     frames' ``speed`` column, or ``"displacement_rate"`` when every window sample
-    for that runner is NaN and the gate falls back to ``displacement / duration``.
+    for that runner is NaN and the gate falls back to ``displacement / duration``, or
+    ``"incomplete_frame"`` when a sample of the candidate has no position (or a measured
+    peak has a missing speed sample): the candidate can neither pass nor fail its gates,
+    so it stays as a record with ``peak_speed_ms`` NaN (and the displacement NaN when the
+    first or last sample is the blank one), and its run value is NaN (ADR-143 point 7).
+    ``"run_by_known_samples"`` marks a run whose known samples decide both gates although a
+    sample is missing: its peak value is unknown, so ``peak_speed_ms`` is NaN, and every
+    other field, its run value included, is read as for a complete run (ADR-143 point 7).
+    A runner with no speed sample at all gates on ``"displacement_rate"``, which reads only
+    the first and last sample, so a blank middle sample leaves its record complete.
     The fallback systematically UNDER-states peak speed (an average cannot exceed a
     maximum), so a provider with sparse speeds loses runs rather than gaining
     them -- the bias is emitted as data, not buried in a docstring.
@@ -299,11 +318,13 @@ def detect_off_ball_runs(
             if aid in dead_actions or len(grp) < 2:
                 continue
             ordered = grp.sort_values("time_seconds")
+            blank = ordered["_blank"].to_numpy()
             x0, y0 = float(ordered["x"].iloc[0]), float(ordered["y"].iloc[0])
             x1, y1 = float(ordered["x"].iloc[-1]), float(ordered["y"].iloc[-1])
+            # NaN when the first or last sample has no position: the displacement is unknown (ADR-143 point 7)
             displacement = float(np.hypot(x1 - x0, y1 - y0))
             if displacement < params.min_displacement_m:
-                continue
+                continue  # a known displacement below the gate: no run, whatever the other samples say
 
             run_t = ordered["time_seconds"].to_numpy(dtype="float64")
             duration = float(run_t[-1] - run_t[0])
@@ -311,13 +332,28 @@ def detect_off_ball_runs(
 
             speeds = pd.to_numeric(ordered.get("speed", pd.Series(dtype="float64")), errors="coerce")
             finite = speeds[np.isfinite(speeds)] if len(speeds) else speeds
-            if len(finite):
+            # An incomplete candidate can neither pass nor fail its gates (ADR-143 point 7): a first or last sample
+            # with no position (unknown displacement), a middle one (the peak reads every sample), or a measured
+            # peak with a missing speed sample. It is kept as a record with NaN measures, never dropped (that
+            # would read "no run") and never gated on the other samples (that would read "run" or "no run").
+            # A runner with no speed sample at all gates on `displacement / duration`, which reads only the first and
+            # last sample: a middle blank then leaves nothing the gates read missing, so the record is complete.
+            incomplete = bool(np.isnan(displacement) or (len(finite) and (blank.any() or len(finite) < len(speeds))))
+            if incomplete:
+                peak_speed = np.nan
+                peak_source = "incomplete_frame"
+                if not np.isnan(displacement) and _known_peak(speeds, blank) >= params.min_peak_speed_ms:
+                    # The known samples decide both gates: the displacement reads the first and last sample, and a
+                    # missing sample can only raise the peak. A certain run stays a run; its peak value stays
+                    # unknown, so no lower bound stands as a measure (ADR-143 point 7).
+                    peak_source = "run_by_known_samples"
+            elif len(finite):
                 peak_speed = float(finite.max())
                 peak_source = "measured"
             else:
                 peak_speed = float(mean_speed)
                 peak_source = "displacement_rate"
-            if not (peak_speed >= params.min_peak_speed_ms):
+            if not incomplete and not (peak_speed >= params.min_peak_speed_ms):
                 continue
 
             # ADR-028: emit in the ACTING team's LTR frame, never the frame convention.
@@ -339,6 +375,8 @@ def detect_off_ball_runs(
             else:
                 sx, sy, ex, ey = x0, y0, x1, y1
                 toward_goal = bool(ex > sx)
+            if np.isnan(sx) or np.isnan(ex):
+                toward_goal = None  # an endpoint with no position: `NaN > x` is False, never "not toward goal"
 
             records.append(
                 {
@@ -492,8 +530,9 @@ def value_off_ball_runs(
     -----
     RunValueCoverageWarning
         Once per call, when some runner was absent from the linked frame's pitch
-        control (a tracking-visibility gap). Those rows SURVIVE with ``run_value``
-        NaN and their role still assigned -- a visibility gap is not a zero.
+        control (a tracking-visibility gap), or the linked frame has a needed row with
+        no position or no velocity, so its pitch control is NaN (ADR-143 point 7). Those rows
+        SURVIVE with ``run_value`` NaN and their role still assigned -- a gap is not a zero.
 
     Examples
     --------
@@ -608,7 +647,8 @@ def value_off_ball_runs(
         warnings.warn(
             f"value_off_ball_runs: {n_unvalued} detected run(s) could not be valued -- the "
             "runner was absent from the linked frame's pitch control (a tracking-visibility "
-            "gap). Those rows keep run_value=NaN rather than a fabricated 0.",
+            "gap), or the linked frame has a needed row with no position or no velocity (its "
+            "pitch control is NaN). Those rows keep run_value=NaN rather than a fabricated 0.",
             RunValueCoverageWarning,
             stacklevel=2,
         )
@@ -646,6 +686,13 @@ def _value_off_ball_action(
     out.loc[row_idx, "is_receiver"] = pd.array(is_recv, dtype="boolean")
     out.loc[row_idx, "role"] = pd.array(np.where(is_recv, "target", "disruptive"), dtype="string")
     out.loc[row_idx, "enabled_pass_credit"] = np.where(is_recv, np.nan, enabled_credit[i])
+    incomplete = (out.loc[row_idx, "peak_speed_source"] == "incomplete_frame").to_numpy()
+    if incomplete.any():
+        # a run that can neither pass nor fail its gates keeps run_value NaN and counts as unvalued (ADR-143 point 7)
+        n_unvalued += int(incomplete.sum())
+        row_idx = row_idx[~incomplete]
+        if row_idx.empty:
+            return n_unvalued
 
     if np.isnan(fid_by_pos[i]) or pd.isna(flip_rtl.iloc[i]):
         # Unresolved direction joins the unlinked-frame route: the run keeps its row with
@@ -667,6 +714,10 @@ def _value_off_ball_action(
         method=params.pitch_control_method,  # type: ignore[arg-type]
         decompose=True,
     )
+    if not np.isfinite(pc.surface).all():
+        # an incomplete frame (a needed row with no position or no velocity) has a NaN surface: its runs stay NaN and
+        # count as unvalued, never a 0.0 from an empty `>= floor` region (ADR-143 point 7)
+        return n_unvalued + len(row_idx)
     # Pitch control lives in FRAME coordinates; the threat grid is built in action-LTR,
     # so it is POINT-reflected (both axes, ADR-028) for an RTL-attacking acting team.
     threat = physical_grid(xt, pc.grid_x, pc.grid_y)

@@ -12,7 +12,14 @@ home_team_start_left_extratime placeholder), NOT a silly_kicks bug. This locks t
 positive ET path; the wrong-flag control reproduces the live reversal so the guard
 discriminates. sportec team_id/player_id are object strings; gradientsports are
 nullable Int64 -> id values are parametrized per provider.
+
+On a wrong flag the sportec adapter reflects the period (ADR-035). The gradientsports
+adapter detects and does not correct (the owner's decision of 2026-12-13 03:23 EST;
+ADR-142): the period's positions are missing and one warning names it.
 """
+
+import re
+import warnings
 
 import pandas as pd
 import pytest
@@ -78,6 +85,8 @@ _ADAPTERS = [
     pytest.param(sportec, "H", "A", "HOME-GK", "AWAY-GK", id="sportec"),
     pytest.param(gradientsports, 57, 99, 1, 2, id="gradientsports"),
 ]
+#: The adapters whose geometric check corrects a wrong flag (ADR-035). gradientsports detects only (ADR-142).
+_CORRECTING = [a for a in _ADAPTERS if a.id == "sportec"]
 
 
 @pytest.mark.parametrize("adapter, home_id, away_id, home_gk, away_gk", _ADAPTERS)
@@ -98,7 +107,7 @@ def test_positive_extra_time_orientation(adapter, home_id, away_id, home_gk, awa
         assert abs(ag["x"] - 100.0) < 0.01, f"{adapter.__name__} P{p} away GK x={ag['x']}"
 
 
-@pytest.mark.parametrize("adapter, home_id, away_id, home_gk, away_gk", _ADAPTERS)
+@pytest.mark.parametrize("adapter, home_id, away_id, home_gk, away_gk", _CORRECTING)
 def test_wrong_extra_time_flag_self_corrects_via_geometry(adapter, home_id, away_id, home_gk, away_gk):
     """TF-23b: a WRONG ET flag is self-corrected by the geometric backstop ->
     home GK at x=5 (away GK x=100) in ALL FOUR periods (ltr convention)."""
@@ -117,7 +126,7 @@ def test_wrong_extra_time_flag_self_corrects_via_geometry(adapter, home_id, away
         assert abs(ag["x"] - 100.0) < 0.01, f"{adapter.__name__} P{p} away GK x={ag['x']}"
 
 
-@pytest.mark.parametrize("adapter, home_id, away_id, home_gk, away_gk", _ADAPTERS)
+@pytest.mark.parametrize("adapter, home_id, away_id, home_gk, away_gk", _CORRECTING)
 def test_wrong_extra_time_flag_self_corrects_absolute_frame(adapter, home_id, away_id, home_gk, away_gk):
     """The backstop runs before the convention branch, so absolute_frame is corrected too:
     home GK at low x=5 in all periods despite the wrong ET flag."""
@@ -145,26 +154,62 @@ def _outfield_backline_centroid_x(out, team_id, period):
     return sub.nsmallest(3, "x")["x"].mean()
 
 
-def test_wrong_et_flag_self_corrects_outfield_feature():
-    """The geometry-derived back-line centroid (non-GK, multi-player) matches the correct-flag
-    conversion on the ET periods after the backstop self-corrects a wrong ET flag (gradientsports
-    fixture carries multiple outfielders per team)."""
+@pytest.mark.parametrize("convention", ["ltr", "absolute_frame"])
+def test_gradientsports_wrong_extra_time_flag_gives_missing_et_positions_and_a_warning(convention):
+    """A wrong ET flag: periods 1 and 2 keep their positions; each row of periods 3 and 4 is kept with
+    missing x, y and direction label, and one warning names each of the two periods."""
     raw = _raw_4period_outfield(home_id=57, away_id=99, home_gk=1, away_gk=2)
     correct, _ = gradientsports.convert_to_frames(
         raw,
         home_team_id=57,
         home_team_start_left=True,
         home_team_start_left_extratime=False,
+        output_convention=convention,
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        wrong, _ = gradientsports.convert_to_frames(
+            raw,
+            home_team_id=57,
+            home_team_start_left=True,
+            home_team_start_left_extratime=True,  # WRONG
+            output_convention=convention,
+        )
+    messages = [str(w.message) for w in caught if "the goalkeeper check disagrees" in str(w.message)]
+    assert [period for m in messages for period in re.findall(r" (period=\d+): ", m)] == ["period=3", "period=4"]
+    assert len(wrong) == len(correct)
+    for p in (1, 2):
+        pd.testing.assert_frame_equal(
+            wrong[wrong["period_id"] == p].reset_index(drop=True),
+            correct[correct["period_id"] == p].reset_index(drop=True),
+        )
+    et = wrong[wrong["period_id"].isin([3, 4])]
+    assert len(et) == len(correct[correct["period_id"].isin([3, 4])])
+    assert et["x"].isna().all() and et["y"].isna().all()
+    assert et["team_attacking_direction"].isna().all()
+
+
+def test_wrong_et_flag_self_corrects_outfield_feature():
+    """The geometry-derived back-line centroid (non-GK, multi-player) matches the correct-flag
+    conversion on the ET periods after the backstop self-corrects a wrong ET flag (sportec; the
+    gradientsports adapter detects and does not correct, the test above)."""
+    raw = _raw_4period_outfield(home_id="H", away_id="A", home_gk="HOME-GK", away_gk="AWAY-GK")
+    raw["player_id"] = raw["player_id"].map(lambda v: None if v is None else str(v))
+    correct, _ = sportec.convert_to_frames(
+        raw,
+        home_team_id="H",
+        home_team_start_left=True,
+        home_team_start_left_extratime=False,
         output_convention="absolute_frame",
     )
-    wrong, _ = gradientsports.convert_to_frames(
+    wrong, _ = sportec.convert_to_frames(
         raw,
-        home_team_id=57,
+        home_team_id="H",
         home_team_start_left=True,
         home_team_start_left_extratime=True,
         output_convention="absolute_frame",  # WRONG
     )
     for p in (3, 4):
-        c = _outfield_backline_centroid_x(correct, 57, p)
-        w = _outfield_backline_centroid_x(wrong, 57, p)
+        c = _outfield_backline_centroid_x(correct, "H", p)
+        w = _outfield_backline_centroid_x(wrong, "H", p)
         assert abs(c - w) < 0.5, f"P{p} outfield centroid mismatch: correct={c} wrong={w}"

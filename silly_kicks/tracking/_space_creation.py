@@ -321,7 +321,21 @@ def compute_space_created(
     cell_area = dx * dy
 
     # 4. Leave-one-out: analytical delta (Spearman/F&B) or naive (Voronoi)
-    if use_analytical:
+    if not np.isfinite(np.asarray(baseline_surface.surface)).all():
+        # An incomplete frame (a needed row with no position or no velocity) has a NaN baseline surface: every
+        # player's value is missing, the player with no position too, never a 0.0 "not in the pitch control" row
+        # (ADR-143 point 7). Removing that player would make the counterfactual complete and
+        # compare it with nothing.
+        results = [
+            {
+                "player_id": pid,
+                "team_id": attacking_team_id,
+                "space_created_m2": np.nan,
+                **({"space_denied_m2_opponent": np.nan} if opponent_resolved else {}),
+            }
+            for pid in atk_players["player_id"]
+        ]
+    elif use_analytical:
         results = _analytical_leave_one_out(
             baseline_surface,
             baseline_obso,
@@ -414,7 +428,8 @@ def _analytical_leave_one_out(
         # Find this player in the decomposed arrays
         pid_matches = np.flatnonzero(p_ids == pid)
         if len(pid_matches) == 0:
-            # Player not in PC (dropped by NaN filter) → zero contribution
+            # Player not in the decomposed arrays → zero contribution (an incomplete frame never reaches here: its
+            # NaN baseline returns NaN for every player before the leave-one-out)
             row = {
                 "player_id": pid,
                 "team_id": attacking_team_id,

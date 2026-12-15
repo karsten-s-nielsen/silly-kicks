@@ -44,6 +44,7 @@ def _pre_index_frames(
 
     Returns a dict with keys:
         bx, by, ball_dead: (n_frames,) arrays
+        incomplete: (n_frames,) bool -- a player row of the frame has no position (no carrier for the frame)
         px, py, pvx, pvy: (n_frames, max_players) arrays, NaN-padded
         player_slots: (n_frames, max_players) int64, -1 for empty
         n_valid: (n_frames,) int64
@@ -118,6 +119,23 @@ def _pre_index_frames(
         .to_numpy(dtype=np.float64)
     )
     known = ~np.isnan(frame_of_row)  # a key absent from the frame table places nothing
+
+    # A frame with a player row that has no position (no x or no y) is incomplete: the carrier compares every player
+    # near the ball, so the frame gets no carrier, as a dead-ball frame (ADR-143 point 7).
+    # One mask on arrays and only the key columns taken: a boolean selection of the whole table copies every column of
+    # every row, and only the keys of the blank rows are read.
+    keyed = (~ball_mask & frames[keys].notna().all(axis=1)).to_numpy(dtype=bool)
+    blank = frames.loc[keyed & missing_rows(frames, "x", "y"), keys]
+    incomplete = np.zeros(n_frames, dtype=np.bool_)
+    if len(blank):
+        blank_idx = (
+            blank[keys]
+            .merge(unique_frames.assign(_frame_idx=np.arange(n_frames, dtype=np.int64)), on=keys, how="left")[
+                "_frame_idx"
+            ]
+            .to_numpy(dtype=np.float64)
+        )
+        incomplete[blank_idx[~np.isnan(blank_idx)].astype(np.int64)] = True
     order = np.flatnonzero(known)
     order = order[np.argsort(frame_of_row[order], kind="stable")]
     f_idx = frame_of_row[order].astype(np.int64)
@@ -169,6 +187,7 @@ def _pre_index_frames(
         bx=bx_arr,
         by=by_arr,
         ball_dead=ball_dead,
+        incomplete=incomplete,
         px=px,
         py=py,
         pvx=pvx,
@@ -248,6 +267,7 @@ def _carrier_loop_numpy(
             cand_dists = dists[cand_indices]
             scores = cand_dists.copy()
 
+            missing_velocity = False
             if has_velocity:
                 for ci, i in enumerate(cand_indices):
                     dx = px[f, i] - bx[f]
@@ -262,12 +282,21 @@ def _carrier_loop_numpy(
                     vx_val = pvx[f, i]
                     vy_val = pvy[f, i]
                     if np.isnan(vx_val) or np.isnan(vy_val):
+                        if beta != 0.0:
+                            # the score compares every candidate: one with no velocity voids the frame (ADR-143 point 7)
+                            missing_velocity = True
+                            break
                         v_toward = 0.0
                     else:
                         v_toward = vx_val * ux + vy_val * uy
                         if v_toward < 0:
                             v_toward = 0.0
                     scores[ci] = cand_dists[ci] - beta * v_toward
+            if missing_velocity:
+                winner_slot[f] = -1
+                winner_dist[f] = np.nan
+                incumbent = -1
+                continue
 
             # Hysteresis
             if incumbent >= 0 and gamma > 0:
@@ -409,7 +438,11 @@ def infer_ball_carrier(
     pd.DataFrame
         Columns: game_id, period_id, frame_id, ball_carrier_player_id,
         ball_carrier_distance_m, ball_carrier_team_id. One row per unique
-        (game_id, period_id, frame_id). Fresh RangeIndex.
+        (game_id, period_id, frame_id). Fresh RangeIndex. A frame with a
+        player row that has no position, or (when ``beta != 0``) a candidate
+        within ``tolerance_m`` with no velocity, has no carrier (NA, as a
+        dead-ball frame): the score compares every player, so it is never
+        chosen from the other rows (ADR-143 point 7).
 
     Examples
     --------
@@ -462,7 +495,7 @@ def infer_ball_carrier(
     winner_slot, winner_dist = _kernel(
         bx=pre["bx"],
         by=pre["by"],
-        ball_dead=pre["ball_dead"],
+        ball_dead=pre["ball_dead"] | pre["incomplete"],  # an incomplete frame takes the dead-frame path
         px=pre["px"],
         py=pre["py"],
         pvx=pre["pvx"],

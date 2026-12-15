@@ -28,6 +28,7 @@ import pandas as pd
 from ruthless.result import Candidate, Metrics
 
 from silly_kicks.calibration._gates import signal_sanity
+from silly_kicks.id_compat import ids_equal
 from silly_kicks.tracking._ball_carrier import DEFAULT_CARRIER_PARAMS
 
 _CARRIER_ACTION_TYPES = {"pass", "cross", "shot", "dribble"}
@@ -56,7 +57,7 @@ class _PreparedMatch:
     pre: dict | None = None
     links: pd.DataFrame | None = None
     linked_mask: np.ndarray | None = None
-    actor_str: np.ndarray | None = None
+    actor: pd.Series | None = None
 
 
 def _prepare_match(actions, frames) -> _PreparedMatch:
@@ -95,7 +96,7 @@ def _prepare_match(actions, frames) -> _PreparedMatch:
         pre=_pre_index_frames(frames),
         links=pointers,
         linked_mask=linked_mask,
-        actor_str=np.asarray(filtered["player_id"].astype(str).to_numpy()),
+        actor=filtered["player_id"].reset_index(drop=True),
     )
 
 
@@ -118,7 +119,7 @@ def _accuracy(prepared: _PreparedMatch, *, tolerance_m, beta, gamma) -> tuple[fl
 
     # n_linked == 0 marks a no-signal match; the populated-fields check both short-circuits
     # those and narrows the Optional fields for the type checker (n_linked > 0 ⇒ all set).
-    if prepared.n_linked == 0 or prepared.filtered is None or prepared.frames is None:
+    if prepared.n_linked == 0 or prepared.filtered is None or prepared.frames is None or prepared.actor is None:
         return float("nan"), 0
 
     inferred = ball_carrier_at_action(
@@ -131,11 +132,10 @@ def _accuracy(prepared: _PreparedMatch, *, tolerance_m, beta, gamma) -> tuple[fl
         pre=prepared.pre,
         links=prepared.links,
     )
-    # Compare as strings to avoid Int64/int64/object dtype mismatch (provider-asymmetric ids).
-    # A NaN inference stringifies to "nan", which never equals a real actor id, so a
-    # tolerance-induced miss correctly scores as not-matched. np.asarray-wrap the .values
-    # (ExtensionArray) so numpy ops + pyright are both happy.
-    matched = np.asarray(inferred.astype(str).to_numpy()) == prepared.actor_str
+    # Compare as ids, positionally (ADR-019): Int64/int64/object and a float column left by one action
+    # with no carrier ("10.0" against "10" as raw strings) all compare by value. A NaN inference
+    # never equals an actor id, so a tolerance-induced miss correctly scores as not-matched.
+    matched = np.asarray(ids_equal(inferred.reset_index(drop=True), prepared.actor).to_numpy(), dtype=bool)
     return float(matched[prepared.linked_mask].mean()), prepared.n_linked
 
 

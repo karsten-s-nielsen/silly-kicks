@@ -34,6 +34,7 @@ import pandas as pd
 
 from silly_kicks.id_compat import _ids_match_path_is_content_free, ids_match
 
+from ._complete import as_missing
 from ._grids import pitch_grid
 from ._index import _SpearmanFrameIndex
 from ._params import SpearmanParams
@@ -140,10 +141,17 @@ def _spearman_batch_core(
     n_targets = targets.shape[0]
     results: list[PitchControlSurface | None] = [None] * len(requests)
 
+    # ADR-143 point 7: a frame with a player row that has no position or no velocity, or whose
+    # ball row has no position when the request gives no ball, gets a NaN surface; the uniform 0.5 stays only for a
+    # complete frame with no player row
+    missing = [
+        bool(index.incomplete[f]) or (ball is None and bool(index.ball_blank[f])) for f, _t, _d, ball in requests
+    ]
     live = [r for r, (frame, *_rest) in enumerate(requests) if index.n_rows(frame) > 0]
     for r, (frame, team, _decompose, _ball) in enumerate(requests):
         if index.n_rows(frame) == 0:
-            results[r] = _empty_spearman_surface(grid_x, grid_y, params, team)
+            empty = _empty_spearman_surface(grid_x, grid_y, params, team)
+            results[r] = as_missing(empty) if missing[r] else empty
     if not live:
         return results  # type: ignore[return-value]
 
@@ -209,7 +217,7 @@ def _spearman_batch_core(
             per_player = per_player_flat.reshape(len(is_attacking), params.grid_cells_y, params.grid_cells_x)
             p_ids = index.player_ids(frame)
             p_team_ids = team_arrays[r]
-        results[r] = PitchControlSurface(
+        result = PitchControlSurface(
             grid_x=grid_x,
             grid_y=grid_y,
             surface=surface,
@@ -219,6 +227,7 @@ def _spearman_batch_core(
             player_ids=p_ids,
             player_team_ids=p_team_ids,
         )
+        results[r] = as_missing(result) if missing[r] else result
     return results  # type: ignore[return-value]
 
 

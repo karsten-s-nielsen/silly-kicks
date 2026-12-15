@@ -12,8 +12,12 @@ vectorised pass, and extraction, ball resolution, and TTI then run once per dist
 - :meth:`_SpearmanFrameIndex.select` cuts a chunk of frames (spec W3: memory-bounded chunks over one index).
 
 Element for element it equals the per-frame extraction of ``compute_spearman`` as at 4.139
-(``_extract_frame_players``): positions and velocities upcast to float64 once (ADR-106), a NaN velocity becomes 0.0,
-a frame without a ``vx`` column has zero velocity, and ``is_ball`` / ``is_goalkeeper`` go through ``astype(bool)``.
+(``_extract_frame_players``): positions and velocities upcast to float64 once (ADR-106), a NaN velocity is stored as
+0.0, a frame without a ``vx`` column has zero velocity, and ``is_ball`` / ``is_goalkeeper`` go through
+``astype(bool)``. Each frame also carries ``incomplete`` (a player row with no position, or a positioned player row
+with no velocity when the frame has a ``vx`` column) and ``ball_blank`` (its first ball row has no position): the
+core makes the surface of such a frame NaN (ADR-143 point 7), so the stored 0.0 of a NaN velocity never reaches a
+value. These two arrays are the batch form of :func:`silly_kicks._missing.frame_is_incomplete`, over a whole match.
 The team id of each frame is a pandas Series view in its source's own dtype, made on demand, because ``ids_match``
 chooses its raw or canonical path from the content it sees (spec W2.4).
 """
@@ -50,6 +54,8 @@ class _SpearmanFrameIndex:
     src_lo: np.ndarray  # (n_frames,) int64: the frame's first row in its source part
     team_parts: tuple[pd.Series, ...]  # per source part: the kept rows' team ids, in the part's own dtype
     pid_parts: tuple[np.ndarray, ...]  # per source part: the kept rows' player ids
+    incomplete: np.ndarray  # (n_frames,) bool: a player row has no position, or a positioned one has no velocity
+    ball_blank: np.ndarray  # (n_frames,) bool: the frame's first ball row has no position
 
     @property
     def n_frames(self) -> int:
@@ -127,6 +133,8 @@ class _SpearmanFrameIndex:
             src_lo=np.where(real, self.src_lo[safe], 0) if self.n_frames else np.zeros(len(sel), np.int64),
             team_parts=self.team_parts,
             pid_parts=self.pid_parts,
+            incomplete=np.where(real, self.incomplete[safe], False) if self.n_frames else np.zeros(len(sel), bool),
+            ball_blank=np.where(real, self.ball_blank[safe], False) if self.n_frames else np.zeros(len(sel), bool),
         )
 
     @classmethod
@@ -138,11 +146,19 @@ class _SpearmanFrameIndex:
         x = rows["x"].to_numpy(dtype=np.float64)
         y = rows["y"].to_numpy(dtype=np.float64)
         keep = ~is_ball & ~np.isnan(x) & ~np.isnan(y)
+        blank = ~is_ball & ~keep  # a player row with no position
+        if "vx" in rows.columns:
+            vx_ = rows["vx"].to_numpy(dtype=np.float64)
+            vy_ = rows["vy"].to_numpy(dtype=np.float64)
+            blank |= keep & (np.isnan(vx_) | np.isnan(vy_))  # a positioned player row with no velocity
+        frame_of_row = np.repeat(np.arange(n_frames, dtype=np.int64), lengths)
+        incomplete = np.bincount(frame_of_row[blank], minlength=n_frames).astype(bool)
 
         # ball: the first ball row of each frame (NaN when the frame has none; a NaN position stays NaN)
         ball_x = np.full(n_frames, np.nan)
         ball_y = np.full(n_frames, np.nan)
         ball_rows = np.flatnonzero(is_ball)
+        ball_blank = np.zeros(n_frames, dtype=bool)
         if len(ball_rows) and n_frames:
             first = np.searchsorted(ball_rows, bounds[:-1], side="left")
             has = first < len(ball_rows)
@@ -150,6 +166,7 @@ class _SpearmanFrameIndex:
             pick = ball_rows[first[has]]
             ball_x[has] = x[pick]
             ball_y[has] = y[pick]
+            ball_blank[has] = np.isnan(ball_x[has]) | np.isnan(ball_y[has])
 
         kept_rows = np.flatnonzero(keep)
         offsets = np.searchsorted(kept_rows, bounds, side="left").astype(np.int64)
@@ -171,6 +188,8 @@ class _SpearmanFrameIndex:
             src_lo=offsets[:-1].copy(),
             team_parts=(players["team_id"],),
             pid_parts=(players["player_id"].to_numpy(),),
+            incomplete=incomplete,
+            ball_blank=ball_blank,
         )
 
     @classmethod
@@ -190,4 +209,6 @@ class _SpearmanFrameIndex:
             src_lo=np.concatenate([p.src_lo for p in parts]),
             team_parts=tuple(t for p in parts for t in p.team_parts),
             pid_parts=tuple(a for p in parts for a in p.pid_parts),
+            incomplete=np.concatenate([p.incomplete for p in parts]),
+            ball_blank=np.concatenate([p.ball_blank for p in parts]),
         )

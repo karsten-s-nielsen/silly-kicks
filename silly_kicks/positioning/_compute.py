@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_values, frame_times
+from silly_kicks._missing import float_values, frame_times, missing_rows
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl import config as spadlconfig
 
@@ -240,6 +240,10 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
 
     # 3) possession (opponent) + defending team
     poss = possession.get((canonical_id(g), canonical_id(p), canonical_id(f)))
+    if poss is None and bool(missing_rows(nonball, "x", "y").any()):
+        # A player row with no position gives the frame no carrier (ADR-143 point 7): its geometry is missing, not
+        # out of domain. No possession, so the defending team is not known (team_id NA).
+        return _drop_row(key, "unresolved_geometry", None)
     if poss is None or not any(same_id(t, poss) for t in teams):
         return _drop_row(key, "excluded_out_of_domain", None)
     defending_list = [t for t in teams if not same_id(t, poss)]

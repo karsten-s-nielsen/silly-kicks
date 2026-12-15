@@ -273,10 +273,19 @@ def _infer(frames: pd.DataFrame):
         return None, type(exc)
 
 
+def _oracle_with_incomplete(frames: pd.DataFrame) -> dict:
+    """The oracle, with the one key the rewrite adds (`incomplete`, ADR-143 point 7) taken from the rewrite. The oracle
+    has no value for it; its own tests are in test_ball_carrier.py (TestIncompleteFrame). Every placed key is the
+    oracle's."""
+    pre = pre_index_frames_oracle(frames)
+    pre["incomplete"] = _pre_index_frames(frames)["incomplete"]  # the name bound at import, not the patched one
+    return pre
+
+
 @pytest.mark.parametrize("build", CASES_OK)
 def test_infer_ball_carrier_is_unchanged(build, monkeypatch):
     got, got_exc = _infer(build())
-    monkeypatch.setattr(_ball_carrier, "_pre_index_frames", pre_index_frames_oracle)
+    monkeypatch.setattr(_ball_carrier, "_pre_index_frames", _oracle_with_incomplete)
     want, want_exc = _infer(build())
     assert got_exc is want_exc
     if want is not None:

@@ -52,6 +52,10 @@ MIT license with full attribution preserved.
 - **Providers** -- raw-data parse ports (bytes → bronze → converter input). **Two** so far:
   Sportec/DFL (behind the `[parse-dfl]` extra), and StatsBomb SB360 freeze-frames → tracking
   frames + `visible_area` polygons (no extra)
+- **Ingest** -- one typed format at ingestion: `read_<provider>_match` reads DFL, Gradient Sports,
+  SkillCorner, StatsBomb and Wyscout files into typed Arrow tables (Wyscout also has
+  `read_wyscout_matches`); each table passes four checks (schema, code domain, key and id form)
+  before it is returned (ADR-142). pyarrow is a core dependency
 - **Calibration** -- an Optuna harness that *recommends* tuned defaults and never
   changes library constants
 

@@ -35,6 +35,21 @@ def test_unreachable_actor_counts_as_miss(synth_unreachable_actor):
     assert metrics["n_compared__provA"] == 2.0  # both linked actions are in the denominator
 
 
+def test_an_int64_player_id_with_a_carrier_less_action_still_scores_its_hits(synth_unreachable_actor):
+    """ADR-019: the inferred carrier and the actor compare as ids, never as raw strings.
+
+    With an int64 ``player_id`` in the frames, one action with no carrier makes the inferred column float64
+    (``10.0``); a raw ``astype(str)`` compare reads ``"10.0" != "10"`` and scored the hit as a miss (0.0, not 0.5).
+    """
+    (actions, frames, home), *_ = synth_unreachable_actor["provA"]
+    frames = frames.assign(player_id=frames["player_id"].where(frames["player_id"] != "ball", -1).astype("int64"))
+    assert frames["player_id"].dtype == "int64"  # non-vacuity: the planted dtype
+    obj = CarrierAccuracyObjective({"provA": [(actions, frames, home)]})
+    metrics = obj.evaluate(Candidate(id="t0", params=_P))
+    assert metrics["carrier_accuracy"] == 0.5
+    assert metrics["n_compared__provA"] == 2.0
+
+
 def test_link_failure_excluded_not_penalized(synth_link_failure):
     """A genuine link failure (no frame near the action time) is excluded from the
     denominator, never penalized — link success is independent of the swept carrier

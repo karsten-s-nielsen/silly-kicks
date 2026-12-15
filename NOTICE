@@ -20,6 +20,24 @@ silly-kicks reads this data via silly_kicks.providers.statsbomb, which adds no
 runtime dependency: `statsbombpy` is used only by scripts/ and is not required to
 import or use the library.
 
+Wyscout v2 public data set --- soccer match events, matches, players, teams,
+competitions, coaches and referees, released under the CC BY 4.0 License
+(https://creativecommons.org/licenses/by/4.0/), as its data paper states in its
+"Data Records" section. Collection: Pappalardo, L. & Massucco, E. Soccer match
+event dataset. figshare (2019), https://doi.org/10.6084/m9.figshare.c.4415000.
+silly-kicks reads this data via silly_kicks.ingest.wyscout (read_wyscout_matches,
+read_wyscout_match); no file of the set is in this repository (the tests use made
+values in the source shape). The collection asks users to cite:
+  Pappalardo, L., Cintia, P., Rossi, A., Massucco, E., Ferragina, P., Pedreschi, D.,
+  & Giannotti, F. (2019). "A public data set of spatio-temporal match events in
+  soccer competitions." Scientific Data, 6, 236.
+  https://doi.org/10.1038/s41597-019-0247-7
+  Pappalardo, L., Cintia, P., Ferragina, P., Massucco, E., Pedreschi, D., &
+  Giannotti, F. (2019). "PlayeRank: Data-driven performance evaluation and player
+  ranking in soccer via a machine learning approach." ACM Transactions on
+  Intelligent Systems and Technology, 10(5), Article 59.
+  https://doi.org/10.1145/3343172
+
 pandas, numpy, scikit-learn --- core dependencies (BSD / standard licenses).
 
 Optional gradient-boosting backends (xgboost, lightgbm, catboost) --- listed
@@ -706,6 +724,22 @@ The committed ELASTIC-NW validation oracle
 - Kim et al. (2026), above -- the frame-level ground-truth re-annotation
   (frame_id / receive_frame_id) redistributed under CC BY 4.0 from the ELASTIC
   benchmark. See that fixture's README for the specific grant.
+
+The committed DFL orientation fixture of the typed ingestion format
+(tests/datasets/sportec/idsse_t10/: match DFL-MAT-J03WN1, its events and match
+information files, and a cut of its positions file) is derived, under CC BY
+4.0, from:
+
+- Bassek, M., Rein, R., Weber, H., & Memmert, D. (2025). "An integrated
+  dataset of spatiotemporal and event data in elite soccer." Scientific Data.
+  doi:10.1038/s41597-025-04505-y. (Sportec Open DFL dataset; CC BY 4.0.)
+  See that fixture's README for the cut.
+
+The committed SkillCorner fixture of the typed ingestion format
+(tests/datasets/skillcorner/open_1886347/: match 1886347's match file, its events
+file and a cut of its tracking file) is from SkillCorner Open Data
+(github.com/SkillCorner/opendata), Copyright (c) 2020 SkillCorner, under the MIT
+License; the licence text is that fixture's LICENSE file.
 
 The GK influence primitives in silly_kicks/tracking/_gk_influence.py
 (PR-S34, TF-15, GKDV Layer 1) implement threat-weighted pitch control

@@ -12,8 +12,10 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import frame_is_incomplete
 from silly_kicks.id_compat import ids_match
 
+from ._complete import as_missing
 from ._grids import pitch_grid
 from ._params import VoronoiParams
 from ._surface import PitchControlSurface
@@ -41,11 +43,28 @@ def compute_voronoi(
         surface = compute_voronoi(frame, attacking_team_id=1, params=VoronoiParams())
         surface.at_point(50, 34)  # -> 1.0
     """
+    surface = _compute_voronoi(frame, attacking_team_id, params, decompose=decompose, ball_position=ball_position)
+    # ADR-143 point 7: a needed row with no position gives a NaN surface, never a value from
+    # the other rows and never the uniform 0.5 of a frame with no player row
+    if frame_is_incomplete(frame, reads_velocity=False, reads_ball=False, ball_position=ball_position):
+        return as_missing(surface)
+    return surface
+
+
+def _compute_voronoi(
+    frame: pd.DataFrame,
+    attacking_team_id: int | str,
+    params: VoronoiParams,
+    *,
+    decompose: bool = False,
+    ball_position: tuple[float, float] | None = None,
+) -> PitchControlSurface:
+    """The surface of :func:`compute_voronoi` before the completeness rule."""
     # ADR-068: cached, read-only grid + targets (built once per (grid_cells_x, grid_cells_y)).
     grid_x, grid_y, targets = pitch_grid(params.grid_cells_x, params.grid_cells_y)
     n_cells = params.grid_cells_x * params.grid_cells_y
 
-    # Filter players (no ball rows, no NaN positions)
+    # Filter players (no ball rows, no NaN positions; a frame with a NaN position is made NaN by the caller)
     players = frame[~_flag(frame["is_ball"])].copy()
     players = players.dropna(subset=["x", "y"])
 

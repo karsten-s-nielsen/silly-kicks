@@ -33,10 +33,12 @@ from ._arms import arm_a_threat_suppressed, arm_b_threat_suppressed, contesting_
 from ._columns import TD_SAMPLE_COLUMNS
 from ._config import _DEFAULT_PARAMS, TerritorialDefenseParams
 from ._engine import (
+    INCOMPLETE_FRAME,
     UNRESOLVED_GEOMETRY,
     action_ltr_goal_map,
     build_report,
     classify_arm_a_domain,
+    frame_is_incomplete,
     removal_leaves_enough_defenders,
     remove_player_row,
     select_arm_a_domain,
@@ -239,6 +241,10 @@ def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=No
             fr = groups.get(opp_row.game_id, opp_row.period_id, opp_row.action_id)
             if len(fr) == 0:
                 _drop("missing_frame")
+                continue
+            if frame_is_incomplete(fr, method=params.pitch_control_method):
+                # ADR-143 point 7: before the defender count, which reads rows, not positions
+                _drop(INCOMPLETE_FRAME)
                 continue
             # PLAN-01 for Arm B: removing the nearest defender must leave >= min_defenders_after_removal,
             # else the counterfactual degrades to attacker-controls-all (an upward-biased outlier).

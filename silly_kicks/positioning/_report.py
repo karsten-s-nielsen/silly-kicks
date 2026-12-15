@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from ._config import PositioningParams
 
 # The closed set of per-frame outcomes. Every evaluated frame carries exactly one of these in its
-# ``positioning_gap_source`` column, and the report conserves over them.
+# ``positioning_gap_source`` column, and the report conserves over them. ``unresolved_geometry`` has two causes:
+# the defended goal end does not resolve (ADR-055), or a player row has no position, so the frame has no carrier
+# and no known defending team (ADR-143 point 7; its ``team_id`` is NA).
 POSITIONING_GAP_SOURCE_VALUES = (
     "scored",
     "excluded_out_of_domain",

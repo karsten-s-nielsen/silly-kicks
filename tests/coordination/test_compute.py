@@ -192,7 +192,7 @@ def _per_draw_cluster_surrogate(ps, tm, axis, s, e, params, fs, numerics="produc
     for j, pid in enumerate(pids):
         for lo, hi in series[str(canonical_id(pid))].runs:
             lo, hi = int(lo), int(hi)
-            if hi <= s or lo >= e or not valid[lo:hi, j].all():
+            if hi <= s or lo >= e or not np.isfinite(z[lo:hi, j]).all():
                 continue  # outside the window, or a run whose phase was never computed
             key = (str(canonical_id(ps.game_id)), int(ps.period_id), lo, team, axis, str(canonical_id(pid)), "cluster")
             sh = draw_shifts(surrogate_rng(params.surrogate_seed, key), hi - lo, tau, params.n_surrogates)
@@ -1345,3 +1345,43 @@ def test_the_count_warnings_of_the_coordination_name_the_callers_line():
     counted = [w for w in record if "row(s) have no" in str(w.message)]
     assert len(counted) >= 2  # non-vacuity: the windows and the signals each count the row
     assert {w.filename for w in counted} == {__file__}
+
+
+def _blank_row_signals(blank: bool):
+    """A 120-s match; with ``blank`` one outfield row of team A at t = 60.0 s has no x and no y."""
+    from silly_kicks.id_compat import same_id
+
+    f = make_coordination_match(seconds=120.0, hz=10.0)
+    outfield = f[~f["is_ball"] & ~f["is_goalkeeper"]]
+    pid = outfield["player_id"].iloc[0]
+    tm = outfield["team_id"].iloc[0]
+    if blank:
+        row = f.index[(f["player_id"] == pid).fillna(False).to_numpy() & np.isclose(f["time_seconds"], 60.0)]
+        assert len(row) == 1  # fixture precondition: one row of the player at that time
+        f.loc[row, ["x", "y"]] = np.nan
+    sig = build_coordination_signals(f, windows=period_windows(f), params=_FAST)
+    ps = sig.periods[0]
+    (pl,) = [s for (t2, p), s in ps.players.items() if same_id(p, pid) and same_id(t2, tm)]
+    return ps, tm, pl
+
+
+def test_a_blank_on_pitch_player_voids_the_cluster_sample_and_only_that_sample():
+    """ADR-143 point 7: a cluster sample where an on-pitch roster player is blank (a row with no position) is
+    not usable, never a group phase of the other players; it counts as incomplete, not as below min_players. Fails
+    when the blank sample stays usable. Both sides: without the blank the same samples are usable, and the samples
+    outside the blank's grid points keep their usability."""
+    ps, tm, pl = _blank_row_signals(blank=True)
+    blank_idx = np.flatnonzero(pl.blank)
+    assert 1 <= blank_idx.size <= 3  # the blank's own grid points, not the player's whole run
+    assert not np.isfinite(pl.x[blank_idx]).any()
+    ctx = _compute._cluster_ctx(ps, tm, "x", _FAST, _compute._cluster_kernels())
+    assert ctx is not None
+    assert not ctx.usable[blank_idx].any()
+    assert ctx.incomplete[blank_idx].all()
+    ps0, tm0, _pl0 = _blank_row_signals(blank=False)
+    ctx0 = _compute._cluster_ctx(ps0, tm0, "x", _FAST, _compute._cluster_kernels())
+    assert ctx0 is not None
+    assert ctx0.usable[blank_idx].all()  # non-vacuity: the blank is what voids them
+    assert not ctx0.incomplete.any()
+    others = np.setdiff1d(np.flatnonzero(ctx0.usable), blank_idx)
+    np.testing.assert_array_equal(ctx.usable[others], ctx0.usable[others])

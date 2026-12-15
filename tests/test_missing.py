@@ -10,7 +10,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks._missing import float_columns, float_value, float_values, frame_key, frame_time
+from silly_kicks._missing import (
+    float_columns,
+    float_value,
+    float_values,
+    frame_is_incomplete,
+    frame_key,
+    frame_time,
+    in_incomplete_group,
+    missing_rows,
+)
 
 SPELLINGS = {
     "float-nan": pd.Series([1.0, np.nan, 3.0], dtype="float64"),
@@ -227,3 +236,117 @@ def _feed() -> pd.DataFrame:
             "action_id": list(range(5)) * 2,
         }
     )
+
+
+def test_an_incomplete_group_marks_each_of_its_rows():
+    """Fails when the mask marks only the row with no position, or a group that holds none."""
+    table = pd.DataFrame(
+        {
+            "frame_id": [1, 1, 1, 2, 2],
+            "team_id": ["a", "a", "b", "a", "a"],
+            "x": [1.0, np.nan, 3.0, 4.0, 5.0],
+            "y": [1.0, 2.0, 3.0, 4.0, 5.0],
+        }
+    )
+    assert in_incomplete_group(table, ["frame_id", "team_id"], "x").tolist() == [True, True, False, False, False]
+    assert in_incomplete_group(table, ["frame_id"], "x").tolist() == [True, True, True, False, False]
+
+
+@pytest.mark.parametrize("missing", [np.nan, None, pd.NA])
+def test_each_missing_spelling_makes_a_group_incomplete(missing):
+    """Fails when one spelling of a missing value is read as a position."""
+    table = pd.DataFrame({"frame_id": [1, 1, 2], "x": pd.Series([1.0, missing, 3.0], dtype=object)})
+    assert in_incomplete_group(table, ["frame_id"], "x").tolist() == [True, True, False]
+
+
+def test_a_complete_table_and_an_empty_table_have_no_incomplete_group():
+    """Fails when a complete table marks a row, or an empty table raises."""
+    table = pd.DataFrame({"frame_id": [1, 2], "x": [1.0, 2.0]})
+    assert not in_incomplete_group(table, ["frame_id"], "x").any()
+    assert in_incomplete_group(table.iloc[:0], ["frame_id"], "x").tolist() == []
+
+
+MORE_SPELLINGS = {
+    **SPELLINGS,
+    "float32-nan": pd.Series([1.0, np.nan, 3.0], dtype="float32"),
+    "category-nan": pd.Series(pd.Categorical(["a", None, "c"])),
+    "datetime-nat": pd.Series([pd.Timestamp("2026-01-01"), pd.NaT, pd.Timestamp("2026-01-03")]),
+    "text-none": pd.Series(["a", None, "c"], dtype=object),
+    "string-na": pd.Series(["a", None, "c"], dtype="string"),
+}
+
+
+@pytest.mark.parametrize("name", list(MORE_SPELLINGS))
+def test_missing_rows_reads_each_spelling_as_the_frame_form(name):
+    """Fails when the column form reads a spelling or a dtype other than as ``isna().any(axis=1)`` of the columns."""
+    column = MORE_SPELLINGS[name]
+    other = pd.Series([np.nan, 2.0, 3.0], dtype="float64")
+    table = pd.DataFrame({"a": column, "b": other, "c": column.iloc[::-1].to_numpy()})
+    for columns in (("a",), ("b",), ("a", "b"), ("a", "b", "c")):
+        expected = table[list(columns)].isna().any(axis=1).to_numpy()
+        found = missing_rows(table, *columns)
+        assert found.dtype == bool
+        assert found.tolist() == expected.tolist(), columns
+    assert missing_rows(table, "a").tolist() == [False, True, False]  # non-vacuity: the spelling is read as missing
+
+
+def test_missing_rows_reads_a_masked_float_by_its_mask_only():
+    """Fails when a NaN that is not ``pd.NA`` in a ``Float64`` column reads as missing: the frame form read only the
+    mask there, and ``missing_rows`` keeps that reading (the column form must change no caller's rows).
+
+    The NaN is built with its mask by the ``FloatingArray`` constructor, which holds it on both pandas majors. A 0/0 in
+    a ``Float64`` column holds it on pandas 2 only (pandas 3 stores ``pd.NA``), so that column is checked only for
+    equality with the frame form, on each major."""
+    column = pd.Series(pd.arrays.FloatingArray(np.array([1.0, np.nan, np.nan]), np.array([False, False, True])))
+    middle = column.to_numpy(dtype=object)[1]
+    assert middle is not pd.NA and np.isnan(middle)  # non-vacuity: the middle value is a NaN, not pd.NA
+    table = pd.DataFrame({"a": column})
+    assert missing_rows(table, "a").tolist() == table[["a"]].isna().any(axis=1).tolist() == [False, False, True]
+    values = pd.Series(pd.array([1.0, 0.0, None], dtype="Float64"))
+    divided = pd.DataFrame({"a": values / values.where(values != 1.0, 1.0)})  # 1/1, 0/0, NA
+    assert missing_rows(divided, "a").tolist() == divided[["a"]].isna().any(axis=1).tolist()
+
+
+def test_missing_rows_reads_each_column_of_a_repeated_label():
+    """Fails when a label held by two columns raises or reads only one of them, as the frame form read both."""
+    table = pd.DataFrame([[1.0, np.nan], [np.nan, 2.0], [3.0, 4.0]], columns=["x", "x"])
+    assert missing_rows(table, "x").tolist() == [True, True, False]
+
+
+def _two_ball_frame(first_ball: tuple[float, float], second_ball: tuple[float, float]) -> pd.DataFrame:
+    """Two complete player rows, then two ball rows: the first ball row at ``first_ball``, the second at
+    ``second_ball``."""
+    return pd.DataFrame(
+        {
+            "is_ball": [False, False, True, True],
+            "x": [10.0, 20.0, first_ball[0], second_ball[0]],
+            "y": [30.0, 40.0, first_ball[1], second_ball[1]],
+            "vx": [0.0, 0.0, 0.0, 0.0],
+            "vy": [0.0, 0.0, 0.0, 0.0],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_ball", "second_ball", "incomplete"),
+    [
+        ((50.0, 34.0), (np.nan, np.nan), False),  # a blank second ball row: fails a last-row or any-row rule
+        ((np.nan, np.nan), (50.0, 34.0), True),  # a blank first ball row: fails a last-row or no-ball rule
+        ((50.0, np.nan), (50.0, 34.0), True),  # one coordinate is enough
+    ],
+)
+def test_frame_is_incomplete_reads_only_the_first_ball_row(first_ball, second_ball, incomplete):
+    """The ball the methods read is the first ball row, so only its position counts, and only for a method that
+    reads the ball when the caller gives no ball position (the territorial-defence call shape)."""
+    frame = _two_ball_frame(first_ball, second_ball)
+    assert frame_is_incomplete(frame, reads_velocity=True, reads_ball=True, ball_position=None) is incomplete
+    assert frame_is_incomplete(frame, reads_velocity=True, reads_ball=True, ball_position=(50.0, 34.0)) is False
+    assert frame_is_incomplete(frame, reads_velocity=True, reads_ball=False, ball_position=None) is False
+
+
+def test_missing_rows_of_an_empty_table_is_empty_and_a_lost_column_raises():
+    """Fails when an empty table raises, or a column the table does not hold reads as complete."""
+    table = pd.DataFrame({"x": pd.Series([], dtype="float64")})
+    assert missing_rows(table, "x").tolist() == []
+    with pytest.raises(KeyError):
+        missing_rows(table, "y")

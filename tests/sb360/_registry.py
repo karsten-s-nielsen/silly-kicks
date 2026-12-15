@@ -304,7 +304,16 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: are continuous-only / GI-only -> both-NaN -> no_signal -> not_exercised on the SB360 freeze-frame
 #: fixture, across all four legs (velocity + three visibility rosters) = 4 columns x 4 = 16. The four
 #: window-timing columns are frame-blind -> `identical`/`works`, not counted.
-NOT_EXERCISED_BUDGET = 75
+#:
+#: 75 -> 79 (+4): ADR-143 (H1b), the xShot/xCross model edge. A frame with no row of the defending
+#: keeper is now NaN, where the booster's learned missing branch made a value. On the fixture only
+#: action 2 (a home shot) is scored, and its defending (away) keeper is absent on `gk_absent` (both
+#: keepers removed) and on `gk_one_end` (home keeper kept). So `add_xshot_occurrence.xshot_occurrence`
+#: and `add_xcross_attempt.xcross_attempt` move to `no_signal` on both rosters (from `differs` on
+#: gk_absent and `all_nan` on gk_one_end) = 2 columns x 2 rosters. The values they lose were not
+#: evidence (no keeper row behind them). Both columns stay `all_nan` on `defender_absent` and
+#: `differs` on the velocity axis, so neither goes dark.
+NOT_EXERCISED_BUDGET = 79
 
 
 def _entry(

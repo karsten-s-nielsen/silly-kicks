@@ -16,10 +16,11 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import frame_key
-from silly_kicks.id_compat import ids_match
+from silly_kicks._missing import frame_key, missing_rows
+from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.tracking._gk_resolve import GoalMap, unresolved_goal_end
 
+from ._incomplete import IncompleteFrameError
 from ._velocity_availability import zero_velocity_if_unavailable
 from .pitch_control import PitchControlCache, PitchControlParams, compute_pitch_control
 from .pitch_control._surface import PitchControlSurface
@@ -697,6 +698,14 @@ def lane_control(
     -------
     LaneControlResult
 
+    Raises
+    ------
+    IncompleteFrameError
+        When an attacker or an outfield defender (the rows a lane race reads) has no position or no velocity; the
+        message names each such row and its cause. The three ``is_blocked_*`` fields are bools and cannot be missing,
+        so such a frame has no result (ADR-143 point 7); 4.155.0 read it as "not blocked". A subclass of
+        ``ValueError``.
+
     Examples
     --------
     >>> from silly_kicks.tracking._cover_shadows import lane_control
@@ -715,6 +724,28 @@ def lane_control(
     receiver = np.array(receiver_xy, dtype=np.float64)
     if np.linalg.norm(receiver - passer) < 1e-6:
         return LaneControlResult(0, 0, 0, 0, 0, 0, False, False, False)
+
+    # ADR-143 point 7: the lane race and the man-marker filter read each attacker's and each outfield defender's
+    # position and velocity; a NaN time reads "not blocked" in a bool. Refuse instead. A frame with no outfield
+    # defender has no lane-blocker whatever the attackers' rows hold, so it keeps the zero result. The test of a
+    # complete frame comes first and reads only arrays: it runs once per pass, and the row selection below (an id
+    # compare and two sub-frames) is needed only to name the rows of a frame that is not complete.
+    player = ~_flag(frame["is_ball"]).to_numpy()
+    if (player & (missing_rows(frame, "x", "y") | missing_rows(frame, "vx", "vy"))).any():
+        players = frame[player]
+        attacking = ids_match(players["team_id"], attacking_team_id)
+        lane_rows = players[attacking | ~_flag(players["is_goalkeeper"])]
+        no_position = missing_rows(lane_rows, "x", "y")
+        no_velocity = ~no_position & missing_rows(lane_rows, "vx", "vy")
+        has_outfield_defender = bool((~attacking & ~_flag(players["is_goalkeeper"])).any())
+        if has_outfield_defender and (no_position.any() or no_velocity.any()):
+            ids = lane_rows["player_id"].to_numpy()
+            causes = [f"player_id {canonical_id(pid)}: no position" for pid in ids[no_position]]
+            causes += [f"player_id {canonical_id(pid)}: no velocity" for pid in ids[no_velocity]]
+            raise IncompleteFrameError(
+                f"lane_control: a needed row (an attacker or an outfield defender) is incomplete "
+                f"({'; '.join(causes)}); a lane race cannot be read on this frame"
+            )
 
     # ADR-068: the frame-level setup (defender/attacker arrays + man-marker classification) is
     # factored out so the cover-shadow baseline can build it ONCE across receivers. Byte-identical.
@@ -748,6 +779,15 @@ def _voronoi_threat(
     """
     from scipy.spatial.distance import cdist
 
+    # ADR-143 point 7: an incomplete frame has a NaN surface, and a ball row with no position voids
+    # the threat, which reads the ball. Both are missing, checked before the structural zeros below, which state a
+    # fact of a complete frame (no receiver, no ball row) and must not hide a missing value.
+    ball_rows = frame[_flag(frame["is_ball"])]
+    if not np.isfinite(np.asarray(surface.surface)).all() or (
+        not ball_rows.empty and missing_rows(ball_rows.iloc[:1], "x", "y").any()
+    ):
+        return float("nan"), {}
+
     players = frame[~_flag(frame["is_ball"])].copy()
     attackers = players[ids_match(players["team_id"], attacking_team_id)].copy()
 
@@ -758,8 +798,7 @@ def _voronoi_threat(
         return 0.0, {}
 
     # Ball position
-    ball_rows = frame[_flag(frame["is_ball"])]
-    if ball_rows.empty or pd.isna(ball_rows.iloc[0]["x"]):
+    if ball_rows.empty:
         return 0.0, {}
     ball_x = float(ball_rows.iloc[0]["x"])
 
@@ -873,7 +912,9 @@ def compute_threat_pc(
     Returns
     -------
     float
-        Total xT-weighted threat summed over the dangerous receivers' Voronoi cells.
+        Total xT-weighted threat summed over the dangerous receivers' Voronoi cells. NaN when the frame is incomplete
+        (a needed row has no position or no velocity, so its pitch control is NaN) or its ball row has no position
+        (ADR-143 point 7).
 
     Examples
     --------
@@ -1038,6 +1079,10 @@ def compute_blocking_score(
         goal_map=goal_map,
         fn="compute_blocking_score",
     )
+    if np.isnan(threat_orig):
+        # ADR-143 point 7: an incomplete frame (or a ball row with no position) has no threat, so no score. Never
+        # compare it with a counterfactual that removed the blank row and so became complete.
+        return BlockingScoreResult(float("nan"), float("nan"), float("nan"))
 
     # No short-circuit on threat_orig == 0.0: removing defenders could
     # increase threat from 0 to >0 (defenders fully suppressing PC).
@@ -1152,7 +1197,7 @@ def _compute_cover_shadow_dict(
     """Compute 5 cover-shadow values for a single frame + passer position.
 
     Returns a dict keyed by _CS_COL_NAMES, or None on degenerate input
-    (no ball, NaN coordinates, no potential receivers, etc.). A frame that
+    (no ball, a player row with no position or no velocity, etc.). A frame that
     DECLARES velocity structurally unavailable gets the zero-velocity model
     (ADR-063); a frame merely MISSING velocity RAISES (a caller bug).
     Used by both ``add_cover_shadows`` and ``cover_shadow_xfns`` to avoid
@@ -1179,6 +1224,18 @@ def _compute_cover_shadow_dict(
     players = frame_data[~_flag(frame_data["is_ball"])]
     attackers = players[ids_match(players["team_id"], attacking_team_id)]
     attackers_outfield = attackers[~_flag(attackers["is_goalkeeper"])]
+
+    # ADR-143 point 7: a lane race reads each lane blocker's and
+    # each attacker's position and velocity, and the pitch control reads every player row. A NaN time gives NaN
+    # probabilities, and `p_blocked > p_received` is then False: the lane would read "not blocked". An incomplete frame
+    # is a NaN row instead (the callers' None). The defending keeper is no lane blocker, so its velocity is needed only
+    # where the pitch-control method reads velocity (not Voronoi).
+    lane_rows = players[ids_match(players["team_id"], attacking_team_id) | ~_flag(players["is_goalkeeper"])]
+    if (
+        missing_rows(players, "x", "y").any()
+        or missing_rows(lane_rows if method == "voronoi" else players, "vx", "vy").any()
+    ):
+        return None
 
     ball_rows = frame_data[_flag(frame_data["is_ball"])]
     if ball_rows.empty or pd.isna(ball_rows.iloc[0]["x"]):

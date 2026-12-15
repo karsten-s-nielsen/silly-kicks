@@ -27,6 +27,7 @@ import pandas as pd
 
 from silly_kicks.tracking._cover_shadows import CoverShadowParams, lane_control
 from silly_kicks.tracking._gk_resolve import GoalMap
+from silly_kicks.tracking._incomplete import IncompleteFrameError
 
 
 @dataclass
@@ -59,14 +60,23 @@ class CoverShadowDiscriminationObjective:
         params = CoverShadowParams(sigma=sigma, lambda_ctrl=lambda_ctrl)
         margin, is_fail, is_completed, is_blocked = [], [], [], []
         for p in self._passes:
-            r = lane_control(
-                p.frame,
-                p.passer_xy,
-                p.target_xy,
-                goal_map=p.goal_map,
-                attacking_team_id=p.attacking_team_id,
-                params=params,
-            )
+            try:
+                r = lane_control(
+                    p.frame,
+                    p.passer_xy,
+                    p.target_xy,
+                    goal_map=p.goal_map,
+                    attacking_team_id=p.attacking_team_id,
+                    params=params,
+                )
+            except IncompleteFrameError:
+                # ADR-143 point 7: a frame with an incomplete lane row has no lane result; its NaN margin is dropped
+                # with the other non-finite pairs in `score`. Only this error: a GoalEndUnresolvedError stops the sweep.
+                margin.append(float("nan"))
+                is_fail.append(bool(p.is_fail))
+                is_completed.append(bool(p.is_completed))
+                is_blocked.append(False)  # never read: `score` drops the pair by its NaN margin
+                continue
             pb = np.mean([r.p_blocked_center, r.p_blocked_left, r.p_blocked_right])
             pr = np.mean([r.p_received_center, r.p_received_left, r.p_received_right])
             margin.append(float(pb - pr))

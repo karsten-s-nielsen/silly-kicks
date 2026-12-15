@@ -18,6 +18,7 @@ import pytest
 from scipy.spatial import ConvexHull, QhullError
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import in_incomplete_group
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import compute_defensive_line, compute_team_shape, resolve_defended_goals
 from tests.tracking._legacy_collective_oracle import (
@@ -92,9 +93,37 @@ def _flags_as_read(frames: pd.DataFrame) -> pd.DataFrame:
     return frames.assign(is_ball=_flag(frames["is_ball"]), is_goalkeeper=_flag(frames["is_goalkeeper"]))
 
 
+def _incomplete_keys(rows: pd.DataFrame, keys: list[str], *columns: str) -> set[tuple]:
+    """The group keys (as the production groupby spells them) of the groups of ``rows`` that hold a row with no value
+    in one of ``columns``: the incomplete groups of ADR-143 point 7, which the frozen oracle measured from their
+    other rows and production leaves NaN."""
+    gb = rows.groupby(keys, dropna=False, sort=True, observed=True)
+    bad = pd.Series(in_incomplete_group(rows, keys, *columns), index=rows.index)
+    flagged = bad.groupby([rows[k] for k in keys], dropna=False, sort=True, observed=True).any()
+    return {_key(k) for k, v in zip(gb.size().index.tolist(), flagged.to_numpy(), strict=True) if v}
+
+
+def _key(values) -> tuple:
+    """A group key with each missing value as one token: NaN never equals NaN in a set lookup, and a group keyed by
+    a missing frame or team (rows with no frame_id) is a group too."""
+    values = values if isinstance(values, tuple) else (values,)
+    return tuple("<NA>" if pd.isna(v) else v for v in values)
+
+
+def _split(result: pd.DataFrame, keys: list[str], incomplete: set[tuple]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    inc = np.array([_key(k) in incomplete for k in zip(*(result[c] for c in keys), strict=True)], dtype=bool)
+    return result[~inc].reset_index(drop=True), result[inc].reset_index(drop=True)
+
+
+_DL_KEYS = ["game_id", "period_id", "frame_id", "team_id"]
+_DL_GEOMETRY = ["defensive_line_x", "back_line_high_x", "compactness_x", "lateral_width", "max_lateral_gap"]
+
+
 @pytest.mark.parametrize("rel", _FRAME_FIXTURES)
 @pytest.mark.parametrize(("n", "amn"), _DL_VARIANTS)
 def test_defensive_line_byte_identical_to_legacy(rel, n, amn):
+    """Byte-identical to the frozen oracle on every complete frame and team; an incomplete one (an outfield row with no
+    x, ADR-143 point 7) keeps its row with NaN geometry, where the oracle measured it from its other rows."""
     frames = _frames(rel)
     goal_map = resolve_defended_goals(frames)
     new, new_err = _outcome(compute_defensive_line, frames, goal_map=goal_map, n=n, adaptive_max_n=amn)
@@ -105,16 +134,38 @@ def test_defensive_line_byte_identical_to_legacy(rel, n, amn):
     assert new_err == old_err
     if old is not None:
         assert new is not None  # parity: same (result, err) shape, so new is not None when old is not
-        pd.testing.assert_frame_equal(new, old, check_exact=True, check_dtype=True)
+        read = _flags_as_read(frames)
+        outfield = read[~read["is_ball"] & ~read["is_goalkeeper"] & read["period_id"].notna()]
+        incomplete = _incomplete_keys(outfield, _DL_KEYS, "x")
+        new_c, new_i = _split(new, _DL_KEYS, incomplete)
+        old_c, _old_i = _split(old, _DL_KEYS, incomplete)
+        pd.testing.assert_frame_equal(new_c, old_c, check_exact=True, check_dtype=True)
+        assert len(new_i) == len(incomplete)  # each incomplete frame and team keeps its row
+        assert new_i[_DL_GEOMETRY].isna().all(axis=None)
+        assert new_i["back_n_count"].isna().all()
 
 
 @pytest.mark.parametrize("rel", _FRAME_FIXTURES)
 def test_team_shape_matches_legacy(rel):
     frames = _frames(rel)
     checked_ok = checked_zero = 0
+    read = _flags_as_read(frames)
     for tid in _team_ids(frames):
-        new = compute_team_shape(frames, team_id=tid)
-        old = legacy_compute_team_shape(frames, team_id=tid)
+        new_all = compute_team_shape(frames, team_id=tid)
+        old_all = legacy_compute_team_shape(frames, team_id=tid)
+        # ADR-143 point 7: a frame with an outfield row of the team that has no x or no y is incomplete; it keeps
+        # a NaN row, where the oracle measured it from its other rows. Parity holds on the complete frames.
+        team_rows = read[
+            ids_match(read["team_id"], tid) & ~read["is_ball"] & ~read["is_goalkeeper"] & read["period_id"].notna()
+        ]
+        incomplete = _incomplete_keys(team_rows, ["game_id", "period_id", "frame_id"], "x", "y")
+        new, new_i = _split(new_all, ["game_id", "period_id", "frame_id"], incomplete)
+        old, _old_i = _split(old_all, ["game_id", "period_id", "frame_id"], incomplete)
+        assert len(new_i) == len(incomplete)
+        geometry = [c for c in new_i.columns if c not in ("game_id", "period_id", "frame_id", "team_id")]
+        assert new_i[geometry].isna().all(axis=None)
+        if new.empty and old.empty:
+            continue  # every frame of the team is incomplete; the oracle's empty frame carries no column dtypes
         # every column except convex_hull_area is byte-identical
         cols = [c for c in old.columns if c != "convex_hull_area"]
         pd.testing.assert_frame_equal(new[cols], old[cols], check_exact=True, check_dtype=True)

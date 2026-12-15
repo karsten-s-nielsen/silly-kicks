@@ -24,6 +24,13 @@ from ._kalman import KalmanOut, kalman_ca, kalman_ca_many
 # mirrors the A-31 fix in _smoothing.py). Single-game frames are byte-identical (game_id is constant).
 _GROUP_KEYS = ["game_id", "period_id", "is_ball", "player_id"]
 
+#: How each served velocity was derived: the closed domain of the ``velocity_source`` column (ADR-143).
+#: ``savgol_centred`` a full centred Savitzky-Golay window; ``one_sided_fit`` the same polynomial fitted on one side
+#: (the first and last ``window // 2`` rows of a fitted segment: a track end or a gap edge); ``finite_difference``
+#: ``np.gradient`` of the positions as the smoother left them (a segment shorter than the window, or the
+#: butterworth / ema methods); ``kalman`` the Kalman/RTS state. A row with no velocity has no mark (``<NA>``).
+VELOCITY_SOURCE_VALUES: tuple[str, ...] = ("savgol_centred", "one_sided_fit", "finite_difference", "kalman")
+
 
 def _parse_method(frames: pd.DataFrame, cfg: PreprocessConfig) -> str:
     """Which smoother produced x_smoothed (from the _preprocessed_with tag), else the config default."""
@@ -77,10 +84,13 @@ def _derive_group_dense(
 
     Velocity/acceleration come from the active smoother (savgol derivative, or finite differences of
     a butterworth/ema-smoothed series, or the coherent Kalman state); the uncertainty always comes
-    from a constant-acceleration Kalman/RTS pass on the RAW positions. Edge-NaN is applied only at
-    gap-adjacent segment boundaries, so a contiguous group's natural start/end is byte-identical to
-    the row-order path. Returns arrays aligned to the input rows (duplicate-frame-safe keep-first). ``kalman`` is the
-    group's (x, y) Kalman output when the caller ran it batched (:func:`kalman_ca_many` on :func:`_raw_dense`).
+    from a constant-acceleration Kalman/RTS pass on the RAW positions. At a gap-adjacent segment boundary
+    (ADR-143), a fitted savgol segment keeps its one-sided velocity and loses only its acceleration; an
+    unfitted segment (finite difference) loses velocity and acceleration on the ``r`` rows next to the gap.
+    A contiguous group's natural start/end is byte-identical to the row-order path. Returns arrays aligned
+    to the input rows (duplicate-frame-safe keep-first), the last one the per-row ``velocity_source`` mark.
+    ``kalman`` is the group's (x, y) Kalman output when the caller ran it batched (:func:`kalman_ca_many` on
+    :func:`_raw_dense`).
     """
     fids, f0, n, first_idx, pos_unique = _grid(fids)
 
@@ -103,6 +113,7 @@ def _derive_group_dense(
     vy = np.full(n, np.nan)
     ax = np.full(n, np.nan)
     ay = np.full(n, np.nan)
+    src = np.full(n, "kalman" if method == "kalman" else "finite_difference", dtype=object)
     if method == "kalman":
         vx, vy, ax, ay = kx.vel.copy(), ky.vel.copy(), kx.acc.copy(), ky.acc.copy()
     else:
@@ -125,13 +136,22 @@ def _derive_group_dense(
                 asy = np.gradient(np.gradient(yb, dt), dt) if length >= 3 else np.full(length, np.nan)
             vsx, vsy = np.asarray(vsx, float).copy(), np.asarray(vsy, float).copy()
             asx, asy = np.asarray(asx, float).copy(), np.asarray(asy, float).copy()
-            # Edge-NaN ONLY at gap-adjacent boundaries (s>0 / e<n); the group's natural start/end is kept.
-            if r > 0 and s > 0:
-                for seg in (vsx, vsy, asx, asy):
-                    seg[: min(r, length)] = np.nan
-            if r > 0 and e < n:
-                for seg in (vsx, vsy, asx, asy):
-                    seg[max(0, length - r) :] = np.nan
+            # ADR-143 (amends ADR-120 Decision point 1): a gap-adjacent row of a FITTED (savgol) segment keeps its
+            # one-sided velocity, marked ``one_sided_fit``, as the segment's natural start and end always did. A
+            # finite-difference segment's gap-adjacent rows have no measured error and stay NaN. Acceleration at a
+            # gap edge stays NaN (ADR-143 names velocity only). The group's natural start/end is kept, as before.
+            fitted = method == "savgol" and length >= window
+            if fitted:
+                src[s:e] = "savgol_centred"
+                src[s : s + r] = "one_sided_fit"
+                src[e - r : e] = "one_sided_fit"
+            head = min(r, length) if s > 0 else 0
+            tail = min(r, length) if e < n else 0
+            for seg in (asx, asy) if fitted else (vsx, vsy, asx, asy):
+                if head:
+                    seg[:head] = np.nan
+                if tail:
+                    seg[length - tail :] = np.nan
             for seg in (vsx, vsy, asx, asy):
                 seg[~sv] = np.nan
             vx[s:e], vy[s:e], ax[s:e], ay[s:e] = vsx, vsy, asx, asy
@@ -145,6 +165,7 @@ def _derive_group_dense(
         pos_var[dense_idx],
         vel_var[dense_idx],
         acc_var[dense_idx],
+        src[dense_idx],
     )
 
 
@@ -167,6 +188,15 @@ def derive_velocities(
     ``pos_var``, ``vel_var``, ``accel_var`` (decoupled from the point smoother). Velocity/acceleration
     come from the smoother named in ``_preprocessed_with`` (savgol derivative; butterworth/ema finite
     differences; or the coherent Kalman state); a soft plausibility guard then NaNs implausible values.
+
+    ``velocity_source`` (ADR-143) says how each velocity was derived: a ``category`` over
+    :data:`VELOCITY_SOURCE_VALUES`. ``savgol_centred`` = a savgol fit with a full centred window;
+    ``one_sided_fit`` = the savgol fit on one side, on the first and last ``r`` rows of a fitted segment
+    (a track end or a gap edge); ``finite_difference`` = ``np.gradient`` of the positions as the smoother
+    left them (raw where the group was too short): a segment shorter than the window, or method
+    butterworth/ema; ``kalman`` = the Kalman/RTS state. It is ``<NA>`` on every row with no velocity (no
+    velocity, no mark). Under butterworth and ema a gap edge has no velocity; under kalman the smoother's
+    value is served, also on a row that is present with no position. Acceleration at a gap edge stays NaN.
 
     Examples
     --------
@@ -209,6 +239,7 @@ def derive_velocities(
     pos_var = np.full(n, np.nan)
     vel_var = np.full(n, np.nan)
     acc_var = np.full(n, np.nan)
+    mark = np.full(n, None, dtype=object)
 
     # W7.3 (spec 2026-11-08 tracking-batch): each group is one contiguous slice of the sorted frames. H10: the
     # Kalman of every group runs batched, shortest dense grid first, a block of _KALMAN_GROUPS_PER_PASS groups at a
@@ -222,7 +253,7 @@ def derive_velocities(
         kal = kalman_ca_many([s for pair in raw for s in pair], 1.0 / hz, cfg, chunk=2 * len(block))
         for j, g in enumerate(block):
             rows = groups[g]
-            gvx, gvy, gax, gay, gpv, gvv, gav = _derive_group_dense(
+            gvx, gvy, gax, gay, gpv, gvv, gav, gsrc = _derive_group_dense(
                 fid_all[rows],
                 x_sm[rows],
                 y_sm[rows],
@@ -238,6 +269,7 @@ def derive_velocities(
             vx[rows], vy[rows] = gvx, gvy
             ax[rows], ay[rows] = gax, gay
             pos_var[rows], vel_var[rows], acc_var[rows] = gpv, gvv, gav
+            mark[rows] = gsrc
 
     # F1b (ADR-106): kinematic STORAGE is float32 (compute upcasts at kernel boundaries). NaN preserved.
     sorted_frames["vx"] = np.asarray(vx, dtype=np.float32)
@@ -253,5 +285,9 @@ def derive_velocities(
     sorted_frames["accel_var"] = np.asarray(acc_var, dtype=np.float32)
     # Soft plausibility guard (TF-65 §4.3): NaN implausible velocity/accel + warn, never raise.
     sorted_frames = apply_plausibility_guard(sorted_frames, cfg)
+    # ADR-143: one mark on every row, written AFTER the guard; a row with no velocity (the guard, a missing
+    # position, a segment of one row, a finite-difference gap edge) has no mark.
+    sorted_frames["velocity_source"] = pd.Categorical(mark, categories=VELOCITY_SOURCE_VALUES)
+    sorted_frames.loc[sorted_frames["vx"].isna(), "velocity_source"] = pd.NA
     sorted_frames = sorted_frames.iloc[np.argsort(original_index)].reset_index(drop=True)
     return sorted_frames

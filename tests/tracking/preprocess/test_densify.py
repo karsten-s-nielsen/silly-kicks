@@ -57,7 +57,12 @@ def test_missing_row_gap_yields_nan_velocity_not_spike():
     cfg = PreprocessConfig.default()  # max_gap_seconds=0.5 -> ~12 frames; 180 >> 12
     v = derive_velocities(smooth_frames(f, config=cfg), config=cfg)
     boundary = v[(v["frame_id"] == 19) | (v["frame_id"] == 200)]
-    assert boundary["speed"].isna().all()  # no fabricated through-gap velocity
+    # No fabricated through-gap velocity: each side is fitted on its own run only (ADR-143). The gap-adjacent row
+    # keeps its one-sided value, which sees no part of the 90 m jump: it is a still ball, speed ~0, not a spike.
+    assert boundary["speed"].notna().all()
+    assert (boundary["speed"] < 0.01).all()
+    assert (boundary["velocity_source"] == "one_sided_fit").all()
+    assert boundary["accel"].isna().all()  # acceleration at a gap edge stays missing (ADR-143)
 
 
 def test_idempotent_and_single_run_byte_identical():
