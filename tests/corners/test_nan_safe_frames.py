@@ -92,6 +92,7 @@ def _frames_with_ball_row() -> pd.DataFrame:
     df = pd.DataFrame(rows)
     df["player_id"] = df["player_id"].astype("object")
     df["team_id"] = df["team_id"].astype("object")
+    df["team_attacking_direction"] = np.where(df["is_ball"], None, "ltr")  # the ball row has no direction
     return df
 
 
@@ -163,7 +164,7 @@ _FRAMES = pd.DataFrame(  # frame 0 far in time and place, frame 1 the initial fr
         (2, 1, 101.5, "tA", "pb", 100.0, 40.0, False),
     ],
     columns=_FRAME_COLUMNS,
-)
+).assign(team_attacking_direction="ltr")  # the frames show tA attacking toward x = 105
 _CORNER_COLUMNS = ["game_id", "corner_id", "period_id", "attacking_team_id", "corner_side", "corner_kind"]
 _CORNERS = pd.DataFrame([("g1", 0, 1, "tA", "left", "direct")], columns=_CORNER_COLUMNS).assign(
     t_init=98.0, t_target=101.5

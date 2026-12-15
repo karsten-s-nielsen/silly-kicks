@@ -105,3 +105,41 @@ are not in the buggy set and do **not** consume `ActionFrameContext`: `structura
   kernels and the tracking `add_ghost_gk`).
 
 Attribution: none (a coordinate-frame correctness fix, no new published methodology).
+
+## Amendment (2026-12-15): the corner run encoder
+
+`compute_corner_run_encoding` (`silly_kicks/corners`) samples the attacking team's positions from the frames and
+gives them to a zone model that is in the frame in which that team attacks toward x = 105. It reflected y by the
+corner's side and applied no re-projection, so it was a consumer that this decision did not reach: the corner package
+has its own orientation gate, outside the gates named above. Measured on 4.156.0, on 178 direct corners of 47
+matches (Gradient Sports, Sportec, SkillCorner): each of the 95 corners whose team attacks toward x = 105 in the
+frames had a run vector with a sum of 2 or more; of the 83 whose team attacks toward x = 0, 81 had a vector that was
+all 0, and 2 had a sum of 1.0 (the team's own goalkeeper).
+
+**Decision.** The encoder reads the direction through `acting_team_attacks_rtl` and turns a right-to-left team's
+snapshots with `reproject_to_action_ltr`, in one public method, `FrameSnapshots.canonical_pair`. The encoder, the fit
+script and the validity script call that one method. A team with no direction in the frames gets no snapshot, so its
+corner's run vector is NaN: the direction is never guessed. Frames with no `team_attacking_direction` at all give
+NaN for each corner, with the seam's `OrientationUnresolvedWarning`; before, such frames gave a vector for the team
+that attacked toward x = 105 and all 0 for the other.
+
+**One label for both teams is no direction for this consumer.** A snapshot frame is in its own event's action-LTR
+frame, so a consumer that reads an action on its own frame needs no turn. The encoder is not such a consumer: it
+reads the frame nearest the corner's time, and that frame can be of an opponent's event. Where both teams of a
+period carry one direction, the encoder gives NaN, with the same warning. The rule reads the labels and names no
+provider. Measured on 148 direct corners of 20 StatsBomb matches: in 4.156.0, 105 had no vector, 25 had a vector
+that was all 0 (each from an opponent's frame) and 18 had a vector from the right end; now none has a vector. A turn
+by the team of the frame's event would give the 43 back. It needs the actions as an input and is planned.
+
+**Measured after**, on the same corners: 83 of 83 corners of a team that attacks toward x = 0 have a vector (82 with
+a sum of 2 or more; the ball of the one other is at x = 48 at its kick time); no vector sum of the 95 others
+changed. The 7 direct corners in periods with no positions and no direction (4.156.0's behaviour notice) change from
+all 0 to NaN.
+
+**Guard.** `tests/corners/test_encode.py`: a frame and its turn by 180 degrees (positions turned, directions
+swapped) give one run vector, for a corner on each side; a right corner is the mirror of a left corner; the label
+decides the turn, for each period; no direction gives no vector; an id spelled two ways is one id; freeze
+frames built through `snapshot_to_tracking_frames` give no vector, for either team's event.
+
+**Not changed.** The two bundled corner models are the fit of 2026-10-18, made through the old path
+(`docs/context/corners.md`).

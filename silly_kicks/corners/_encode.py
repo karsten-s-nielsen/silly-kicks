@@ -1,12 +1,15 @@
 """compute_corner_run_encoding -- per-corner probabilistic run vector (TF-46 Arm 1, Shaw §3.1).
 
 For each DIRECT corner, slice the attacking team's player positions at ``t_init`` and ``t_target`` from
-the tracking frames, reflect them to the canonical side (Y-flip for right-flag corners), align the two
-snapshots by player, and encode via ``RunZoneModel`` into the ``n_initial x n_target`` run vector. Short
-and unclear corners are skipped (kept as NaN rows, ADR-042). The columns are the NMF term-matrix columns.
+the tracking frames, put them in the canonical corner frame (the team attacks toward x = 105, ADR-028; Y-flip
+for right-flag corners), align the two snapshots by player, and encode via ``RunZoneModel`` into the
+``n_initial x n_target`` run vector. Short and unclear corners are skipped (kept as NaN rows, ADR-042). The
+columns are the NMF term-matrix columns.
 """
 
 from __future__ import annotations
+
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -14,8 +17,10 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
+from silly_kicks.tracking._warnings import OrientationUnresolvedWarning
 
 from ._columns import CORNER_KEYS
 from ._config import RunEncodingParams
@@ -44,11 +49,15 @@ class FrameSnapshots:
     their time is never the nearest frame. A row with a missing ``frame_id`` is in no frame, and a nearest row without
     one gives no snapshot. A team spelled two ways (``7`` and ``"7"``) is one team (ADR-019).
 
+    :meth:`canonical_pair` gives a team's players at two times in the canonical corner frame. It is the one snapshot
+    path of the run encoder and of the two corner scripts. It reads the direction of each (period, team) from the
+    frames' ``team_attacking_direction`` once, at its first call, through the library's direction seam (ADR-028).
+
     Parameters
     ----------
     frames : pd.DataFrame
         Tracking frames with ``period_id``, ``frame_id``, ``time_seconds``, ``team_id``, ``player_id``, ``x``, ``y``
-        and, optionally, ``is_ball``.
+        and, optionally, ``is_ball``. :meth:`canonical_pair` also reads ``team_attacking_direction``.
 
     Examples
     --------
@@ -75,6 +84,9 @@ class FrameSnapshots:
         self._groups = group_rows(keys, ("period_id", "team_id"))  # a NaN period (a ball row, no period): no group
         self._frame = pd.factorize(frames["frame_id"])[0]  # every missing frame id spelling is code -1: no frame
         self._frames = frames
+        self._players = rows
+        # the resolved direction of each (period, team); read at the first canonical_pair call
+        self._rtl: dict[tuple[float, object], bool] | None = None
 
     def nearest(self, period: int, t: float, team_id: object) -> pd.DataFrame | None:
         """``team_id``'s players (``player_id``, ``x``, ``y``) at its frame nearest ``t`` in ``period``; None when
@@ -103,6 +115,93 @@ class FrameSnapshots:
         rows = pos[self._frame[pos] == self._frame[at]]  # the frame's rows, a timeless row included
         return self._frames.iloc[rows][["player_id", "x", "y"]].reset_index(drop=True)
 
+    def canonical_pair(
+        self, period: int, team_id: object, side: str, t_first: float, t_second: float
+    ) -> pd.DataFrame | None:
+        """``team_id``'s players at two times of ``period``, in the canonical corner frame: the team attacks toward
+        x = 105 and the corner is on the canonical side (a ``"right"`` corner is Y-flipped).
+
+        One row for each player who is in both snapshots: ``player_id``, ``x_i``, ``y_i`` (at ``t_first``), ``x_t``,
+        ``y_t`` (at ``t_second``). The frames may show the team in either direction: where the frames'
+        ``team_attacking_direction`` says that the team attacks right to left, both snapshots are turned by 180
+        degrees first (ADR-028). None when a snapshot is missing, when no player is in both, or when the frames do
+        not say in which direction the team attacks: no label, or one label for both teams of the period, as in
+        freeze frames. A direction is never guessed: a guess would give real numbers for the wrong end of the pitch.
+
+        Examples
+        --------
+        Team 7 attacks right to left in these frames, so its positions are turned to the canonical frame:
+
+        >>> import pandas as pd
+        >>> from silly_kicks.corners import FrameSnapshots
+        >>> frames = pd.DataFrame(
+        ...     {"period_id": [1, 1], "frame_id": [1, 2], "time_seconds": [0.0, 2.0], "team_id": [7, 7],
+        ...      "player_id": [3, 3], "x": [15.0, 5.0], "y": [40.0, 30.0], "team_attacking_direction": ["rtl", "rtl"]}
+        ... )
+        >>> FrameSnapshots(frames).canonical_pair(1, 7, "left", 0.0, 2.0)
+           player_id   x_i   y_i    x_t   y_t
+        0          3  90.0  28.0  100.0  38.0
+        """
+        first = self.nearest(period, t_first, team_id)
+        second = self.nearest(period, t_second, team_id)
+        if first is None or second is None:
+            return None
+        rtl = self._attacks_rtl(period, team_id)
+        if rtl is None:
+            return None
+        if rtl:
+            first, second = _turn_to_attack_frame(first), _turn_to_attack_frame(second)
+        first, second = _reflect_y(first, side), _reflect_y(second, side)
+        # align the two snapshots by player (a run is one player's first -> second position)
+        merged = first.merge(second, on="player_id", suffixes=("_i", "_t"))
+        return None if merged.empty else merged
+
+    def _attacks_rtl(self, period: int, team_id: object) -> bool | None:
+        """True where ``team_id`` attacks right to left in ``period`` of the frames, False where it attacks left to
+        right, None where the frames do not say (unresolved is its own answer, never a guess)."""
+        if self._rtl is None:
+            self._rtl = self._read_directions()
+        return self._rtl.get((float(period), canonical_id(team_id)))
+
+    def _read_directions(self) -> dict[tuple[float, object], bool]:
+        """The resolved direction of each (period, team) of the player rows, read once through
+        ``acting_team_attacks_rtl``. A (period, team) that the seam does not resolve has no entry, and a period in
+        which both teams carry one direction has none.
+
+        The seam gets one row for each (period, team, direction label) of the player rows, not the frames: it copies
+        the rows that it reads, and its answer for a (period, team) is the first label that is not null, which this
+        reduction keeps.
+        """
+        cols = [c for c in ("period_id", "team_id", "team_attacking_direction") if c in self._frames.columns]
+        labelled = self._frames[cols].iloc[self._players].drop_duplicates()
+        # the caller's row labels can repeat or carry a column's name: they take no part here
+        labelled = labelled.reset_index(drop=True).assign(is_ball=False)
+        # one spelling for each period and team, as in the index: two spellings would be two rows of one key
+        labelled["period_id"] = float_values(labelled["period_id"])
+        labelled["team_id"] = canonical_id_series(labelled["team_id"])
+        teams = labelled[["period_id", "team_id"]].drop_duplicates()
+        flip = acting_team_attacks_rtl(teams, labelled)
+        resolved = flip.notna().to_numpy()
+        directions = {
+            (float(p), canonical_id(t)): bool(f)
+            for p, t, f, known in zip(teams["period_id"], teams["team_id"], flip, resolved, strict=True)
+            if known and np.isfinite(p)
+        }
+        # Freeze frames (``snapshot_to_tracking_frames``): each frame is in the direction of its own event's team,
+        # and both teams carry one label. Such a label does not say where one team attacks.
+        by_period: dict[float, list[bool]] = {}
+        for (p, _), f in directions.items():
+            by_period.setdefault(p, []).append(f)
+        one_way = {p for p, fs in by_period.items() if len(fs) > 1 and len(set(fs)) == 1}
+        if one_way:
+            warnings.warn(
+                f"the frames give both teams one direction in period(s) {sorted(one_way)}, as freeze frames do: "
+                "where the corner's team attacks is not known, so its run vector is missing",
+                OrientationUnresolvedWarning,
+                stacklevel=2,
+            )
+        return {key: f for key, f in directions.items() if key[0] not in one_way}
+
 
 def _reflect_y(snap: pd.DataFrame, side: str) -> pd.DataFrame:
     """Canonical-side Y-reflection of a snapshot (x invariant; right-flag corners flip y)."""
@@ -111,6 +210,12 @@ def _reflect_y(snap: pd.DataFrame, side: str) -> pd.DataFrame:
     out = snap.copy()
     out["y"] = _FIELD_WIDTH - out["y"].to_numpy(dtype=np.float64)
     return out
+
+
+def _turn_to_attack_frame(snap: pd.DataFrame) -> pd.DataFrame:
+    """A snapshot of a team that attacks right to left, turned by 180 degrees (x -> 105 - x, y -> 68 - y)."""
+    out = snap.astype({"x": "float64", "y": "float64"})  # float32 storage, float64 compute (ADR-106)
+    return reproject_to_action_ltr(out, pd.Series(True, index=out.index), x_cols=["x"], y_cols=["y"])
 
 
 def _encode_one(
@@ -122,16 +227,8 @@ def _encode_one(
     init_t: float,
     target_t: float,
 ):
-    team = corner["attacking_team_id"]
-    init = snapshots.nearest(period, init_t, team)
-    target = snapshots.nearest(period, target_t, team)
-    if init is None or target is None:
-        return None
-    side = str(corner["corner_side"])
-    init, target = _reflect_y(init, side), _reflect_y(target, side)
-    # align the two snapshots by player (a run is one player's init -> target)
-    merged = init.merge(target, on="player_id", suffixes=("_i", "_t"))
-    if merged.empty:
+    merged = snapshots.canonical_pair(period, corner["attacking_team_id"], str(corner["corner_side"]), init_t, target_t)
+    if merged is None:
         return None
     init_xy = merged[["x_i", "y_i"]].to_numpy(dtype=np.float64)
     target_xy = merged[["x_t", "y_t"]].to_numpy(dtype=np.float64)
@@ -148,6 +245,17 @@ def compute_corner_run_encoding(
     params: RunEncodingParams = _DEFAULT_ENCODING_PARAMS,
 ) -> pd.DataFrame:
     """Per-corner run vector at grain ``(game_id, corner_id)``. Pure (new frame).
+
+    The run vector does not depend on the direction in which tracking frames show the corner's team. The run zones
+    are in the canonical corner frame (the team attacks toward x = 105). ``frames`` may hold either direction: their
+    ``team_attacking_direction`` says where each team attacks, and the positions of a team that attacks right to
+    left are turned by 180 degrees first (ADR-028). A corner whose team has no direction in ``frames`` gets a NaN
+    row, and the direction seam warns (``OrientationUnresolvedWarning``) when no direction resolves at all: orient
+    the frames first (``convert_to_frames(output_convention="ltr")`` or ``tracking.orient_frames_to_ltr``).
+
+    Freeze frames (``tracking.snapshot_to_tracking_frames``) give a NaN row for each corner, with the same warning.
+    Each freeze frame is in the direction of its own event's team, and both teams carry one label, so the frames do
+    not say where the corner's team attacks.
 
     Examples
     --------

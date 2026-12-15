@@ -143,6 +143,7 @@ def _encoding_frames():
                 "x": [xy[0][0], xy[1][0]],
                 "y": [xy[0][1], xy[1][1]],
                 "is_ball": [False, False],
+                "team_attacking_direction": ["ltr", "ltr"],
             }
         )
 

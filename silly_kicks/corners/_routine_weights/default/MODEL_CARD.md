@@ -61,6 +61,15 @@ coeffs = model.transform(term_matrix)   # (n_corners, rank), non-negative
 
 - Descriptive / unsupervised: the basis is a mechanism decomposition, carrying no accuracy claim.
 - Archetype naming / which-routine-beats-which ranking stay consumer-side (ADR-110).
+- **Fitted before the direction repair.** This basis is the fit of 2026-10-18, over run vectors that the encoder of
+  that time gave. That encoder gave a corner of a team that attacked toward x = 0 in the frames a vector that was all
+  0 (81 of 83 such corners of 47 Gradient Sports, Sportec and SkillCorner matches), so the basis rests on the corners
+  of the other direction. The 21 run columns of the three image zones of the bundled `RunZoneModel` are near 0 in
+  each vector that the repaired encoder gives for these matches (at most 0.0001 of the vector). This bundle was not
+  fitted again after the repair.
+- **StatsBomb corners are in the fit but get no run vector now.** 787 of the 2702 corners are StatsBomb freeze-frame
+  corners, and 438 of these entered from the wrong end. A freeze frame does not say where the corner's team attacks,
+  so the encoder now gives a NaN vector and a warning for each StatsBomb corner, and `transform` has no input for it.
 
 ## Model Files
 
