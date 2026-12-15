@@ -308,13 +308,14 @@ def gi_first_possession(pt: pd.DataFrame, period: int, t_kick: float) -> float:
 
 
 def _divergence_rows(item, zone_model) -> pd.DataFrame:
-    """Section 12.7: per-(corner, attacking player) reflected -2s + kick-frame positions for one IDSSE match.
+    """Section 12.7: per-(corner, attacking player) -2s + kick-frame positions for one IDSSE match, in the
+    canonical corner frame.
 
-    Mirrors ``build_corner_routines._snapshot_rows`` but the SECOND snapshot is the kick frame (t_kick),
-    not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve) mismatch.
+    Mirrors ``build_corner_routines._snapshot_rows`` (the library's one snapshot path) but the SECOND snapshot is
+    the kick frame (t_kick), not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve)
+    mismatch.
     """
     from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
-    from silly_kicks.corners._encode import _reflect_y
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     cols = ["init_x", "init_y", "kick_x", "kick_y"]
@@ -329,19 +330,16 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     snapshots = FrameSnapshots(item.frames)  # one index per match (ADR-068)
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        init = snapshots.nearest(period, float(c["t_init"]), team)
-        kick = snapshots.nearest(period, float(c["t_kick"]), team)
-        if init is None or kick is None:
+        merged = snapshots.canonical_pair(period, team, side, float(c["t_init"]), float(c["t_kick"]))
+        if merged is None:
             continue
-        init, kick = _reflect_y(init, side), _reflect_y(kick, side)
-        merged = init.merge(kick, on="player_id", suffixes=("_i", "_k"))
         for _, p in merged.iterrows():
             rows.append(
                 {
                     "init_x": float(p["x_i"]),
                     "init_y": float(p["y_i"]),
-                    "kick_x": float(p["x_k"]),
-                    "kick_y": float(p["y_k"]),
+                    "kick_x": float(p["x_t"]),  # ``_t`` is the pair's second time: here the kick frame
+                    "kick_y": float(p["y_t"]),
                 }
             )
     return pd.DataFrame(rows, columns=cols) if rows else pd.DataFrame(columns=cols)
@@ -471,7 +469,7 @@ def main() -> None:
         load=load,
         work=_match_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-3"},
+        token_inputs={"metric": "corner_validity", "schema": "corner-validity-4"},
         label="match",
     )
     parts = [f for f in read_shards(res) if not f.empty]
@@ -499,7 +497,7 @@ def main() -> None:
             load=d_load,
             work=lambda m: _divergence_rows(m, zone_model),
             shard_root=dest / "divergence_shards",
-            token_inputs={"metric": "corner_init_divergence", "schema": "corner-divergence-1"},
+            token_inputs={"metric": "corner_init_divergence", "schema": "corner-divergence-2"},
             label="match",
         )
         d_cols = ["init_x", "init_y", "kick_x", "kick_y"]

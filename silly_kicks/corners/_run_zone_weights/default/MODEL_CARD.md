@@ -65,6 +65,17 @@ run_vectors = model.encode_runs(init_xy, target_xy)
 
 - Descriptive / unsupervised: the zones are a mechanism encoding, carrying no accuracy claim.
 - Reflected to the canonical corner side; serve on the same reflection convention.
+- **Fitted before the direction repair.** This bundle is the fit of 2026-10-18. That fit read each team's positions
+  as the frames showed them, so the corners of a team that attacked toward x = 0 entered it unturned (about 47% of
+  the 2702 corners, by the stored snapshots). Three of the six initial zones are images of the other three under a
+  turn by 180 degrees (means at x = 6.6, 23.2 and 7.7; 0.47 of the initial weight). Since the direction repair,
+  `compute_corner_run_encoding` reads a corner of tracking frames with its team attacking toward x = 105. The 21
+  columns of the image zones (`run_2*`, `run_5*` and `run_6*`) then hold at most 0.0001 of a corner's vector
+  (measured on 178 direct corners of 47 Gradient Sports, Sportec and SkillCorner matches). The other 21 columns
+  are live. This bundle was not fitted again after the repair.
+- **StatsBomb corners are in the fit but get no run vector now.** 787 of the 2702 corners are StatsBomb freeze-frame
+  corners, and 438 of these entered from the wrong end. A freeze frame does not say where the corner's team attacks,
+  so `compute_corner_run_encoding` now gives a NaN vector and a warning for each StatsBomb corner.
 
 ## Model Files
 

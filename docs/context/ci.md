@@ -82,7 +82,7 @@ that starts with an underscore. A docstring or a comment is not a statement, so 
 - The found (file, name) pairs must equal `DECLARED` in both directions. A found pair that is not declared fails, so a
   declared file cannot add a private import. A declared pair that is not found fails (anti-rot), so the list only
   shrinks.
-- `DECLARED` is a table of 268 pairs in 59 files. Each file has a reason: D1's internals, the legacy Databricks
+- `DECLARED` is a table of 264 pairs in 59 files. Each file has a reason: D1's internals, the legacy Databricks
   loader, the frozen 4.139 shape-graph gate, an input-contract record, a module-existence probe, or a validation,
   research, publish or fixture script outside the training layer. The training layer declares none: a script that
   needs a library internal gets a public port in the library. `DECLARED_CEILING` equals the table's size (an `==`

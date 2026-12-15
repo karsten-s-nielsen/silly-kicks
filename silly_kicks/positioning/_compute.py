@@ -21,7 +21,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._missing import float_values, frame_times, missing_rows
-from silly_kicks.id_compat import canonical_id, same_id
+from silly_kicks.id_compat import canonical_id, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 
 # Public tracking seams.
@@ -276,7 +276,7 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
     if movable is None:
         mov = list(
             nonball.loc[
-                (~_flag(nonball["is_goalkeeper"])) & nonball["team_id"].map(lambda t: same_id(t, defending)),
+                (~_flag(nonball["is_goalkeeper"])) & ids_match(nonball["team_id"], defending),
                 "player_id",
             ].dropna()
         )

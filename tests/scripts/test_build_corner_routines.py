@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import ast
+import pathlib
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from scripts.build_corner_routines import _EMITTED_SHARD_COLUMNS, _SHARD_SCHEMA_VERSION, fit_models
+
+_REPO = pathlib.Path(__file__).resolve().parents[2]
 
 
 def _snapshots(n_corners=12, players=6, seed=0):
@@ -56,3 +62,37 @@ def test_fit_models_stamps_training_commit(tmp_path):
     for sub in ("run_zone", "routine"):
         meta = json.loads((tmp_path / sub / "metadata.json").read_text(encoding="utf-8"))
         assert meta["training_commit"] == "deadbeef"
+
+
+def _method_calls(source: str, function: str) -> set[str]:
+    """The names of the methods that ``function`` calls in ``source`` (``x.name(...)``)."""
+    tree = ast.parse(source)
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function)
+    return {n.func.attr for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
+
+
+@pytest.mark.repo_guard
+@pytest.mark.parametrize(
+    ("path", "function"),
+    [
+        ("silly_kicks/corners/_encode.py", "_encode_one"),
+        ("scripts/build_corner_routines.py", "_snapshot_rows"),
+        ("scripts/validate_corners.py", "_divergence_rows"),
+    ],
+)
+def test_the_encoder_and_the_corner_scripts_read_one_snapshot_path(path, function):
+    """Fails when a reader builds a corner's snapshots its own way. The fit and the validity run must read a corner
+    as the encoder does (the direction of the attack, then the corner side), or a fit does not match its encoder."""
+    calls = _method_calls((_REPO / path).read_text(encoding="utf-8"), function)
+    assert "canonical_pair" in calls
+    assert "nearest" not in calls  # no snapshot of its own beside the shared path
+
+
+def test_the_snapshot_path_check_sees_a_reader_with_its_own_snapshots():
+    planted = "def reader(snapshots):\n    return snapshots.nearest(1, 0.0, 7)\n"
+    assert _method_calls(planted, "reader") == {"nearest"}
+
+
+def test_a_shard_made_before_the_direction_repair_is_never_resumed():
+    # Version 1 holds a right-to-left team's positions as the frames show them. The version is in the shard token.
+    assert _SHARD_SCHEMA_VERSION != "corner-snapshots-1"

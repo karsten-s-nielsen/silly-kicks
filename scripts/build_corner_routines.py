@@ -1,7 +1,8 @@
 """Fit the TF-46 Arm 1 corner-offence models on the owner-tier corpus.
 
-Extracts, per corner, the attacking players' reflected initial (t_kick-2s) and target (min(first
-contact+1s, t_kick+2s)) positions from tracking frames (TF-79 for first contact), fits the RunZoneModel
+Extracts, per corner, the attacking players' initial (t_kick-2s) and target (min(first contact+1s,
+t_kick+2s)) positions from tracking frames (TF-79 for first contact), in the canonical corner frame through
+the library's one snapshot path (``FrameSnapshots.canonical_pair``), fits the RunZoneModel
 GMMs over the pooled snapshots, encodes each corner's run vector, then fits the CornerRoutineModel NMF
 basis. Writes the two params-only npz artifacts + a metrics.json fit summary.
 
@@ -19,14 +20,15 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-_SHARD_SCHEMA_VERSION = "corner-snapshots-1"
+# 2: the positions are in the canonical corner frame (a team that attacks right to left is turned by 180 degrees).
+# A shard of version 1 holds such a team's positions as the frames show them, so a run never resumes from one.
+_SHARD_SCHEMA_VERSION = "corner-snapshots-2"
 _EMITTED_SHARD_COLUMNS = ("game_id", "corner_id", "player_id", "init_x", "init_y", "target_x", "target_y")
 
 
 def _snapshot_rows(item) -> pd.DataFrame:
-    """Per-(corner, attacking player) reflected initial + target positions for one match."""
+    """Per-(corner, attacking player) initial + target positions for one match, in the canonical corner frame."""
     from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
-    from silly_kicks.corners._encode import _reflect_y
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     actions, frames = item.actions, item.frames
@@ -46,12 +48,10 @@ def _snapshot_rows(item) -> pd.DataFrame:
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
         init_t = float(c["t_kick"]) if item.provider == "statsbomb" else float(c["t_init"])
-        init = snapshots.nearest(period, init_t, team)
-        target = snapshots.nearest(period, float(c["t_target"]), team)
-        if init is None or target is None:
+        # the encoder's own snapshot path, so that a fit and the encoder read a corner the same way
+        merged = snapshots.canonical_pair(period, team, side, init_t, float(c["t_target"]))
+        if merged is None:
             continue
-        init, target = _reflect_y(init, side), _reflect_y(target, side)
-        merged = init.merge(target, on="player_id", suffixes=("_i", "_t"))
         for _, p in merged.iterrows():
             rows.append(
                 {

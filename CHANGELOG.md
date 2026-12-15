@@ -5,6 +5,82 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.157.0] — 2026-12-15 — two repairs: the corner run encoder reads the attack direction; `compute_positioning_gap` runs on frames in the library's schema (PR-S223)
+
+> **The behaviour notice:** `compute_corner_run_encoding` now gives a run vector to a corner whose team attacks
+> toward x = 0 in the frames. Until this release such a corner got a vector that was all 0. Tracking frames show
+> each team in one direction for a period, so this was about one corner in two on Gradient Sports, Sportec and
+> SkillCorner. Measured on 178 direct corners of 47 matches (10, 7 and 30 of these providers): of the 83
+> corners whose team attacks toward x = 0, 81 had a vector that was all 0 and 2 had a sum of 1.0 (the team's own
+> goalkeeper); now each of the 83 has a vector, 82 with a sum of 2 or more. The positions of the 95 corners whose
+> team attacks toward x = 105 are not turned, and no vector sum of theirs changed (0 of 95). Stored run vectors,
+> routine features and clusters of the changed corners are stale. Frames with no `team_attacking_direction` now give
+> a NaN run vector for each corner, with an `OrientationUnresolvedWarning`; before, they gave a vector for one
+> direction and all 0 for the other.
+>
+> **StatsBomb freeze frames now give a NaN run vector for each corner, with the same warning.** A freeze frame is in
+> the direction of its own event's team, and `snapshot_to_tracking_frames` gives both teams one label. So the label
+> does not say where the corner's team attacks. Measured on 148 direct corners of 20 StatsBomb matches: in 4.156.0,
+> 105 had no vector, 25 had a vector that was all 0 (the frame was of an opponent's event) and 18 had a vector from
+> the right end. Now all 148 have none. The 18 are a loss: each showed where the players stood in one freeze frame,
+> not a run between two frames. A turn by the team of the frame's event is planned (`TODO.md`).
+
+### Fixed
+
+- **The corner run encoder did not read the attack direction** (ADR-028, amended). `compute_corner_run_encoding` gave
+  the frames' positions to the zone model as they were and reflected y only, by the corner's side. The zone model is
+  in the frame in which the corner's team attacks toward x = 105. The encoder now reads the direction of the corner's
+  team from the frames' `team_attacking_direction`, through the library's direction seam (`acting_team_attacks_rtl`),
+  and turns the positions of a team that attacks right to left by 180 degrees (x to 105 - x, y to 68 - y) before the
+  side reflection. A corner whose team has no direction in the frames gets a NaN run vector: a direction is never
+  guessed. A corner in a period in which both teams carry one direction also gets a NaN run vector. The 7 direct
+  corners of the sample that lie in periods with no positions and no direction (the behaviour notice of 4.156.0)
+  change from a vector that is all 0 to NaN. Guard: `tests/corners/test_encode.py` (a frame and its turn by 180
+  degrees give one run vector, for a corner on each side; the frames' label decides the turn; no direction gives no
+  vector).
+- **`compute_positioning_gap` raised `TypeError` on frames in the library's frame schema**, for every provider,
+  since 4.128.0 (`Object with dtype category cannot perform the numpy op bitwise_and`). The schema holds `team_id`
+  as `category` (ADR-106), and the mask of the defending team's outfield players mapped that column. The mask now
+  comes from `ids_match`, the library's id compare. On the standing sample, 767 of the sampled frames reach that
+  line, in 45 of the 47 matches (a floor: the count reads the first 3,000 frames of each match). The result on a
+  `float64` or `object` `team_id` is unchanged. Guard: `tests/positioning/test_compute.py` (a `category` `team_id`
+  gives the samples and the report of the `float64` form).
+
+### Added
+
+- **`FrameSnapshots.canonical_pair(period, team_id, side, t_first, t_second)`**: a team's players at two times in
+  the canonical corner frame (the team attacks toward x = 105; the corner on the canonical side), one row for each
+  player in both snapshots. It is the one snapshot path of the encoder and of the two corner scripts.
+
+### Changed
+
+- **The corner scripts read the encoder's snapshot path.** `scripts/build_corner_routines.py` and
+  `scripts/validate_corners.py` call `FrameSnapshots.canonical_pair` in place of their own copies of the snapshot
+  steps, so a fit reads a corner as the encoder does. Their private import of `_reflect_y` is gone (the declared
+  private imports under `scripts/` go from 266 to 264). Their shard versions change (`corner-snapshots-2`,
+  `corner-validity-4`, `corner-divergence-2`), so a run never resumes from a shard of the old path.
+
+### Notes
+
+- **The two bundled corner models are the fit of 2026-10-18, made before the direction repair.** That fit read a
+  team's positions as the frames showed them (about 47% of its 2,702 corners were of a team that attacked toward
+  x = 0, by the stored snapshots). Three of the six initial zones of the bundled `RunZoneModel` are images of the
+  other three under a turn by 180 degrees (0.47 of the initial weight). On the repaired encoder the 21 run columns
+  of these zones (`run_2*`, `run_5*` and `run_6*`) hold at most 0.0001 of a corner's vector (the 178 direct
+  corners above), and the bundled `CornerRoutineModel` basis rests on the corners of the other
+  direction. No bundled weight changes in this release. The validity numbers of
+  `docs/research/corner_routines` came through the old path. This release makes no new fit.
+  787 of the 2,702 corners of that fit are StatsBomb corners, and 438 of these entered from the wrong end. A fit
+  through the repaired path takes no StatsBomb corner. StatsBomb runs need two steps first: the turn of freeze frames
+  by the team of their event, and the pairing of the players of two frames by position (`TODO.md`).
+- **The elastic alignment needs the frame rate of the frames from its caller.** `ElasticSyncParams.frame_rate` is 25
+  by default and is not read from the frames. Pass `ElasticSyncParams(frame_rate=10)` for SkillCorner frames
+  (10 per second). Measured on 4.156.0 with 25 against the frames' rate: the start link changes for 1,571 of 3,083
+  linked actions (51.0%) on 3 SkillCorner matches and for 395 of 3,133 (12.6%) on 3 Gradient Sports matches (29.97
+  per second), and for none on a Sportec match (25 per second); the median ball speed of a SkillCorner match is
+  10.5 to 10.8 m/s with 25 and 4.2 to 4.3 m/s with 10. Nothing changes in this release
+  (`docs/context/tracking-features.md`).
+
 ## [4.156.0] — 2026-12-15 — the format cycle: one typed format at ingestion; a missing position reads as missing in the tracking functions listed under Changed (PR-S222)
 
 > **The behaviour notice:** `silly_kicks.tracking.gradientsports.convert_to_frames` no longer reflects a period
