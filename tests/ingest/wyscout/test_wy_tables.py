@@ -417,9 +417,12 @@ def test_t4_an_escape_text_in_a_shared_file_reads_as_its_character(tmp_path):
         no_escape = chr(92) + "n" + chr(92) + "U00e9" + chr(92) + "u00"  # another backslash, a capital U, too short
         files["players"][4]["lastName"] = "Made" + no_escape  # no escape: as given
         files["players"][2]["birthArea"] = _area(name="Made Ar" + escape + "a")
+        files["players"][2].update(lastName="Mad" + escape, middleName="Mid" + escape, foot="l" + escape + "ft")
+        files["players"][2]["role"]["name"] = "Midfi" + escape + "lder"
         upper = chr(92) + "u00E9"  # the hex digits in either case
         files["teams"][1].update(name="Away Mad" + escape, officialName="Away Mad" + escape + " FC", city="C" + upper)
-        files["competitions"][0]["area"] = _area("0", "", name="Comp Ar" + escape + "a")
+        files["competitions"][0].update(area=_area("0", "", name="Comp Ar" + escape + "a"), format="Lig" + escape)
+        files["competitions"][0]["name"] = "Made Lig" + escape
         files["coaches"][0]["lastName"] = "Coach" + escape
         files["referees"][0]["shortName"] = "R. Mad" + escape
         files["matches"][0].update(groupName="Group " + escape, label="Home Mad" + escape, venue="Made Par" + escape)
@@ -427,12 +430,16 @@ def test_t4_an_escape_text_in_a_shared_file_reads_as_its_character(tmp_path):
     match = _read(tmp_path, change)[0]
     info = _rows(match, "match_information_wyscout")[0]
     assert (info["groupName"], info["label"], info["venue"]) == ("Group é", "Home Madé", "Made Paré")
+    assert (info["competition.name"], info["competition.format"]) == ("Made Ligé", "Ligé")
     persons = {(r["person_kind"], r["person_id"]): r for r in _rows(match, "persons")}
     assert (persons[("coach", "501")]["last_name"], persons[("referee", "601")]["short_name"]) == ("Coaché", "R. Madé")
     players = {r["player_id"]: r for r in _rows(match, "players")}
     assert (players["102"]["name"], players["101"]["first_name"]) == ("P. José", "Made\U0001f600")
     assert players["202"]["last_name"] == "Made" + chr(92) + "n" + chr(92) + "U00e9" + chr(92) + "u00"
-    assert {r["player_id"]: r for r in _rows(match, "players_wyscout")}["103"]["birthArea.name"] == "Made Aréa"
+    assert players["103"]["last_name"] == "Madé"
+    provider_103 = {r["player_id"]: r for r in _rows(match, "players_wyscout")}["103"]
+    assert (provider_103["birthArea.name"], provider_103["middleName"]) == ("Made Aréa", "Midé")
+    assert (provider_103["role.name"], provider_103["foot"]) == ("Midfiélder", "léft")
     meta = _rows(match, "metadata")[0]
     teams = {r["team_id"]: r for r in _rows(match, "teams")}
     assert meta["away_team"] == teams["20"]["name"] == "Away Madé"
@@ -447,6 +454,22 @@ def test_a_lone_surrogate_in_an_escape_text_is_a_damaged_file(tmp_path):
 
     with pytest.raises(WyscoutFileError, match="firstName"):
         _read(tmp_path, change)
+
+
+def test_an_escape_text_in_a_code_field_stays_as_given(tmp_path):
+    """A code field of the matches file and of each shared file reads as given: its escape text is not decoded."""
+    escape = chr(92) + "u00e9"  # the six characters of the text: a backslash, u, 00e9
+
+    def change(files):
+        files["matches"][0]["status"] = "Play" + escape + "d"
+        files["players"][2]["birthArea"] = _area(a2="M" + escape, a3="MA" + escape)
+        files["players"][2]["role"]["code3"] = "MI" + escape
+
+    match = _read(tmp_path, change)[0]
+    assert _rows(match, "match_information_wyscout")[0]["status"] == "Play" + escape + "d"
+    provider_103 = {r["player_id"]: r for r in _rows(match, "players_wyscout")}["103"]
+    assert (provider_103["birthArea.alpha2code"], provider_103["birthArea.alpha3code"]) == ("M" + escape, "MA" + escape)
+    assert provider_103["role.code3"] == "MI" + escape
 
 
 def test_t4_one_position_has_no_end_and_a_value_outside_0_100_is_kept(match):
@@ -471,6 +494,60 @@ def test_t4_time_is_the_exact_decimal_in_us_rounded_half_to_even(match):
         .to_pylist()
     }
     assert us == {"1": 2_025_700, "2": 10_500_000, "3": 20_000_000, "4": 0, "5": 1_000_002}
+
+
+def test_t4_time_reads_the_decimal_text_not_its_float(tmp_path):
+    """1.0000005 s is 1,000,000.5 µs exactly, so half to even gives 1,000,000; its float times 10**6 is just above
+    the half and would round to 1,000,001."""
+
+    def change(files):
+        files["events"][4]["eventSec"] = 1.0000005  # event 5; json writes its shortest text, "1.0000005"
+
+    events = _read(tmp_path, change)[0].tables["events"]
+    us = dict(zip(events["event_id"].to_pylist(), events["timestamp"].cast(pa.int64()).to_pylist(), strict=True))
+    assert round(1.0000005 * 1_000_000) == 1_000_001  # non-vacuity: the float reading gives another value
+    assert us["5"] == 1_000_000
+
+
+def test_t4_an_escape_in_an_event_label_stays_as_given(tmp_path):
+    """The event labels are a fixed list of English labels: six characters ``\\u00e9`` in one stay six characters,
+    where a text of the matches file or a shared file would read as ``é``."""
+
+    def change(files):
+        files["events"][0]["eventName"] = "Made \\u00e9vent"
+        files["events"][0]["subEventName"] = "Made \\u00e9 sub-event"
+
+    rows = {r["event_id"]: r for r in _rows(_read(tmp_path, change)[0], "events_wyscout")}
+    assert (rows["1"]["eventName"], rows["1"]["subEventName"]) == ("Made \\u00e9vent", "Made \\u00e9 sub-event")
+
+
+def test_t4_copy_index_and_sequence_follow_the_file_order(tmp_path):
+    """A record given a second time with its ``id`` is the next copy of that id; ``sequence`` is the place of each
+    record among its match's records, in file order."""
+
+    def change(files):
+        files["events"].insert(5, _event(1, M1, "1H", 3.0, HOME, 102, 8, 85))  # the last record of the first match
+
+    rows = _rows(_read(tmp_path, change)[0], "events")
+    assert [(r["event_id"], r["copy_index"], r["sequence"]) for r in rows] == [
+        ("1", 0, 0),
+        ("2", 0, 1),
+        ("3", 0, 2),
+        ("4", 0, 3),
+        ("5", 0, 4),
+        ("1", 1, 5),
+    ]
+
+
+def test_t4_a_row_with_no_team_has_no_position(tmp_path, match):
+    def change(files):
+        files["events"][0]["teamId"] = None  # event 1 gives two positions
+
+    with_team = {r["event_id"]: r for r in _rows(match, "events")}["1"]
+    assert None not in [with_team[c] for c in ("x", "y", "end_x", "end_y")]  # non-vacuity: with its team, positioned
+    rows = {r["event_id"]: r for r in _rows(_read(tmp_path, change)[0], "events")}
+    assert rows["1"]["team_id"] is None
+    assert [rows["1"][c] for c in ("x", "y", "end_x", "end_y")] == [None, None, None, None]
 
 
 def test_t4_periods_map_and_each_period_ends_at_its_last_event(match):
@@ -767,8 +844,34 @@ def test_a_team_with_no_record_in_the_teams_file_is_a_damaged_file(tmp_path):
     _damaged(tmp_path, lambda f: f["teams"].pop(1), r"field teamsData\.20\.teamId: is no team of the teams file")
 
 
+def test_an_event_with_no_id_is_a_damaged_file(tmp_path):
+    _damaged(tmp_path, lambda f: f["events"][0].update(id=None), r"events\.json: record 0, field id: has no value")
+
+
+def test_a_competition_with_no_record_in_the_competitions_file_is_a_damaged_file(tmp_path):
+    _damaged(
+        tmp_path,
+        lambda f: f["matches"][0].update(competitionId=901),
+        r"matches\.json: record 0, field competitionId: is no competition of the competitions file",
+    )
+
+
+@pytest.mark.parametrize("name", ["players", "teams", "competitions", "coaches", "referees"])
+def test_an_id_held_twice_in_a_shared_file_is_a_damaged_file(tmp_path, name):
+    def change(files):
+        files[name].append(dict(files[name][0]))
+
+    paths = _write(tmp_path, change)
+    with pytest.raises(WyscoutFileError, match=rf"{name}\.json: record \d+, field wyId: .* is held twice \(record 0\)"):
+        _read_all(paths)
+
+
 def test_an_eventsec_that_is_not_a_number_is_a_damaged_file(tmp_path):
-    _damaged(tmp_path, lambda f: f["events"][1].update(eventSec="10.5"), r"record 1, field eventSec")
+    _damaged(
+        tmp_path,
+        lambda f: f["events"][1].update(eventSec="10.5"),
+        r"record 1, field eventSec: '10\.5' does not read as its kind",
+    )
 
 
 def test_a_player_id_held_twice_in_a_match_fails_the_key_check(tmp_path):

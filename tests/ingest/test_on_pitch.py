@@ -6,6 +6,7 @@ Times are µs on the period clock of the ``tracking`` table.
 
 from __future__ import annotations
 
+import numpy as np
 import pyarrow as pa
 import pytest
 
@@ -20,6 +21,7 @@ from silly_kicks.ingest._on_pitch import (
     _rows_by_player,
     absent_rows,
     codes_from_changes,
+    first_rows,
     mark_rows,
     mark_tables,
     spans_from_changes,
@@ -34,7 +36,7 @@ FRAME = 40_000  # one frame at 25 Hz
 
 def _mark(rows: list[tuple[int, int, str]], codes: dict[str, PlayerCodes]) -> list[tuple[bool | None, str | None]]:
     marks, sources = mark_rows([r[0] for r in rows], [r[1] for r in rows], [r[2] for r in rows], codes)
-    return list(zip(marks, sources, strict=True))
+    return list(zip(marks.to_pylist(), sources.to_pylist(), strict=True))
 
 
 def _sub(t: int, *, starter: bool | None, after: bool | None, banded: bool = True) -> PlayerCodes:
@@ -212,6 +214,48 @@ def test_an_absent_row_needs_a_decided_on_and_not_a_band_or_an_own_action():
     assert absent_rows("3833", frames, ([], [], []), codes).num_rows == 0
 
 
+def test_absent_rows_are_in_period_frame_and_player_string_order_whatever_the_input_order():
+    """The order of the frames and of the players in the input does not set the order of the rows; ``player_id``
+    sorts as a string ("10" before "9"), not as a number."""
+    codes = {
+        "9": PlayerCodes(team_id="20", spans=spans_from_changes(True, [])),
+        "10": PlayerCodes(team_id="10", spans=spans_from_changes(True, [])),
+    }
+    frames = ([2, 1, 1], [7, 101, 100], [5 * S, 4 * S + FRAME, 4 * S])
+    table = absent_rows("3833", frames, ([], [], []), codes)
+    assert [(r["period_id"], r["frame_id"], r["player_id"], r["team_id"]) for r in table.to_pylist()] == [
+        (1, 100, "10", "10"),
+        (1, 100, "9", "20"),
+        (1, 101, "10", "10"),
+        (1, 101, "9", "20"),
+        (2, 7, "10", "10"),
+        (2, 7, "9", "20"),
+    ]
+
+
+def test_a_frame_given_twice_gives_two_equal_absent_rows():
+    """Two rows with one key are equal in every column, so the order between them cannot be seen."""
+    codes = {"7": PlayerCodes(team_id="10", spans=spans_from_changes(True, []))}
+    table = absent_rows("3833", ([1, 1], [100, 100], [4 * S, 4 * S]), ([], [], []), codes)
+    row = {"game_id": "3833", "period_id": 1, "frame_id": 100, "player_id": "7", "team_id": "10"}
+    assert table.to_pylist() == [row, row]
+
+
+def test_the_first_row_of_each_key_is_its_first_row_in_input_order():
+    """One row per distinct key, in key order, and of the rows of one key the first one (not the last)."""
+    assert first_rows(np.array([5, 3, 5, 3, 7], dtype=np.int64)).tolist() == [1, 0, 4]
+    assert first_rows(np.empty(0, dtype=np.int64)).tolist() == []
+
+
+def test_mark_rows_gives_typed_arrays_null_in_both_exactly_where_the_player_has_no_codes():
+    codes = {"7": PlayerCodes(team_id="10", spans=spans_from_changes(True, []))}
+    marks, sources = mark_rows([1, 1, 1], [S, S, S], ["7", "8", None], codes)
+    assert marks.type == pa.bool_()
+    assert sources.type == pa.string()
+    assert marks.to_pylist() == [True, None, None]
+    assert sources.to_pylist() == [PROVIDER_CODE, None, None]
+
+
 # --- the columns ---------------------------------------------------------------------------------------------------
 
 
@@ -300,6 +344,23 @@ def test_mark_tables_marks_the_three_tables_and_adds_one_absent_row_per_missing_
     assert_schema(out["tracking_absent"], TRACKING_ABSENT)
     assert out["tracking_absent"].to_pylist() == [  # a frame with only the ball row counts as a frame
         {"game_id": "3833", "period_id": 1, "frame_id": 101, "player_id": "7", "team_id": "10"}
+    ]
+
+
+def test_a_frame_is_read_at_the_time_of_its_first_tracking_row():
+    """``tracking_absent`` reads each frame at the time of its first ``tracking`` row: here before player 7's off,
+    so 7 is absent from the frame; at the time of the frame's last row (after the off) 7 would not be."""
+    off = Instant(1, 700 * S + S // 2, banded=False)
+    codes = {"7": PlayerCodes(team_id="10", spans=spans_from_changes(True, [(off, False)]), instants=(off,))}
+    ball = _tracking_rows(TRACKING, 2).slice(1, 1).to_pylist()[0]  # frame 100 at 700 s, the ball row
+    tracking = pa.Table.from_pylist([ball, ball | {"timestamp": 701 * S}], schema=unmarked(TRACKING))
+    tables = {
+        "tracking": tracking,
+        "tracking_repeats": _tracking_rows(TRACKING_REPEATS, 1),
+        "tracking_unidentified": _tracking_rows(TRACKING_UNIDENTIFIED, 1),
+    }
+    assert mark_tables(tables, "3833", codes)["tracking_absent"].to_pylist() == [
+        {"game_id": "3833", "period_id": 1, "frame_id": 100, "player_id": "7", "team_id": "10"}
     ]
 
 

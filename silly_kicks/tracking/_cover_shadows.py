@@ -727,21 +727,25 @@ def lane_control(
 
     # ADR-143 point 7: the lane race and the man-marker filter read each attacker's and each outfield defender's
     # position and velocity; a NaN time reads "not blocked" in a bool. Refuse instead. A frame with no outfield
-    # defender has no lane-blocker whatever the attackers' rows hold, so it keeps the zero result.
-    players = frame[~_flag(frame["is_ball"])]
-    attacking = ids_match(players["team_id"], attacking_team_id)
-    lane_rows = players[attacking | ~_flag(players["is_goalkeeper"])]
-    no_position = missing_rows(lane_rows, "x", "y")
-    no_velocity = ~no_position & missing_rows(lane_rows, "vx", "vy")
-    has_outfield_defender = bool((~attacking & ~_flag(players["is_goalkeeper"])).any())
-    if has_outfield_defender and (no_position.any() or no_velocity.any()):
-        ids = lane_rows["player_id"].to_numpy()
-        causes = [f"player_id {canonical_id(pid)}: no position" for pid in ids[no_position]]
-        causes += [f"player_id {canonical_id(pid)}: no velocity" for pid in ids[no_velocity]]
-        raise IncompleteFrameError(
-            f"lane_control: a needed row (an attacker or an outfield defender) is incomplete ({'; '.join(causes)}); "
-            "a lane race cannot be read on this frame"
-        )
+    # defender has no lane-blocker whatever the attackers' rows hold, so it keeps the zero result. The test of a
+    # complete frame comes first and reads only arrays: it runs once per pass, and the row selection below (an id
+    # compare and two sub-frames) is needed only to name the rows of a frame that is not complete.
+    player = ~_flag(frame["is_ball"]).to_numpy()
+    if (player & (missing_rows(frame, "x", "y") | missing_rows(frame, "vx", "vy"))).any():
+        players = frame[player]
+        attacking = ids_match(players["team_id"], attacking_team_id)
+        lane_rows = players[attacking | ~_flag(players["is_goalkeeper"])]
+        no_position = missing_rows(lane_rows, "x", "y")
+        no_velocity = ~no_position & missing_rows(lane_rows, "vx", "vy")
+        has_outfield_defender = bool((~attacking & ~_flag(players["is_goalkeeper"])).any())
+        if has_outfield_defender and (no_position.any() or no_velocity.any()):
+            ids = lane_rows["player_id"].to_numpy()
+            causes = [f"player_id {canonical_id(pid)}: no position" for pid in ids[no_position]]
+            causes += [f"player_id {canonical_id(pid)}: no velocity" for pid in ids[no_velocity]]
+            raise IncompleteFrameError(
+                f"lane_control: a needed row (an attacker or an outfield defender) is incomplete "
+                f"({'; '.join(causes)}); a lane race cannot be read on this frame"
+            )
 
     # ADR-068: the frame-level setup (defender/attacker arrays + man-marker classification) is
     # factored out so the cover-shadow baseline can build it ONCE across receivers. Byte-identical.

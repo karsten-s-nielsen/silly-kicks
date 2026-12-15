@@ -22,6 +22,7 @@ from silly_kicks.ingest import assert_domain, assert_key, assert_schema
 from silly_kicks.ingest._on_pitch import OWN_ACTION, PROVIDER_CODE, TOLERANCE_US
 from silly_kicks.ingest.gradientsports._map import map_match
 from silly_kicks.ingest.gradientsports._read import read_metadata, read_roster, read_tracking
+from silly_kicks.ingest.gradientsports._spans import _FrameMap
 from silly_kicks.ingest.schema import TRACKING, TRACKING_ABSENT
 
 from ._swap_records import HOME, template_of
@@ -263,3 +264,36 @@ def test_the_tail_before_an_off_is_null_even_after_an_own_action():
     _, inside, _ = _split(rows, 1, t_off)
     assert proven == {(True, OWN_ACTION)}  # non-vacuous: the action proves the rows before the tail
     assert inside == {(None, None)}
+
+
+def _times(rows: list[tuple[int, int, int | None]]) -> pa.Table:
+    """``(period_id, frame_id, timestamp µs)`` rows: the columns of a tracking table that the frame map reads."""
+    return pa.table(
+        {
+            "period_id": pa.array([r[0] for r in rows], type=pa.int64()),
+            "frame_id": pa.array([r[1] for r in rows], type=pa.int64()),
+            "timestamp": pa.array([r[2] for r in rows], type=pa.duration("us")),
+        }
+    )
+
+
+def test_the_frame_map_reads_copy_zero_frames_with_a_video_time_and_a_frame_time_first_row_first():
+    """A frame's time is its first row with a time, in ``tracking`` before ``tracking_unidentified``; only copy-0
+    rows of ``frames_gradientsports`` with a video time and a frame time are read, in video-time order."""
+    tables = {
+        "tracking": _times([(1, 10, None), (1, 10, 100), (1, 10, 110)]),  # first row with a time: 100
+        "tracking_unidentified": _times([(1, 10, 150), (1, 11, 200)]),  # 10: tracking first; 11: only here
+        "frames_gradientsports": pa.table(
+            {
+                "period_id": pa.array([1, 1, 1, 1, 1, 1], type=pa.int64()),
+                "frame_id": pa.array([11, 10, 10, 9, 13, 10], type=pa.int64()),
+                "copy_index": pa.array([0, 0, 1, 0, 0, None], type=pa.int64()),
+                "video_time": pa.array([6000, 5000, 1, 7000, None, 2], type=pa.duration("us")),
+            }
+        ),  # 10 copy 1 and copy null: not read; 9: no frame time; 13: no video time
+    }
+    frame_map = _FrameMap(tables)
+    assert frame_map.at(1) == ((1, 100), 4999, False)
+    assert frame_map.at(5000) == ((1, 100), 0, False)
+    assert frame_map.at(6900) == ((1, 200), 900, True)
+    assert frame_map.at(None) is None

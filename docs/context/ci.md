@@ -96,7 +96,8 @@ that starts with an underscore. A docstring or a comment is not a statement, so 
 
 **CI's pandas-major span is DECLARED, not inherited (ADR-057).** Since 4.151.0 two legs run a declared
 pandas-2 set (the owner's rulings of 2026-12-03): `ubuntu-3.10` pins the floor, exactly pandas 2.3.3 and
-numpy 1.26.4, the lakehouse's versions; `ubuntu-3.12.14` installs `uv.lock` with `uv sync --locked`, the lock
+numpy 1.26.4, the lakehouse's versions, and pyarrow 14.0.0, the declared floor of the core ingestion format
+(ADR-142; the owner's ruling of 2026-12-15); `ubuntu-3.12.14` installs `uv.lock` with `uv sync --locked`, the lock
 and extras of the training jobs (`scripts/hf_jobs/launch.py` installs with `--frozen` behind the preflight's
 `uv lock --check`), so it runs their set, and a stale lock fails the leg. The 3.12 legs float:
 `pyproject.toml` pins `pandas>=2.3.3,!=3.0.4` with **no upper bound**, so they resolve pandas 3. Python 3.11

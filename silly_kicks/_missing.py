@@ -26,6 +26,7 @@ from collections.abc import Iterable
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id_series
 
 
@@ -144,8 +145,25 @@ def float_columns(table: pd.DataFrame, *columns: str) -> pd.DataFrame:
 
 
 def missing_rows(table: pd.DataFrame, *columns: str) -> np.ndarray:
-    """The rows of ``table`` with a missing value, in any spelling, in one of ``columns``, as a boolean array."""
-    return table[list(columns)].isna().any(axis=1).to_numpy()
+    """The rows of ``table`` with a missing value, in any spelling, in one of ``columns``, as a boolean array.
+
+    Column by column, never a sub-frame: the per-frame callers (pitch control, the lane race) call it once per frame,
+    and the sub-frame ``table[list(columns)].isna().any(axis=1)`` form cost about 1 ms a call. Each column is read by
+    its own ``Series.isna``, which is what that form did column by column, so the reading of each dtype stays: a
+    masked float column (``Float64``) reads only its mask, so a NaN that is not ``pd.NA`` reads as present; a label
+    held by more than one column reads each of them. A numpy float column (the tracking coordinates) is read by
+    ``np.isnan``, which is what ``Series.isna`` gives for that dtype, at a fraction of the cost.
+    """
+    lost = np.zeros(len(table), dtype=bool)
+    for column in columns:
+        part: pd.Series | pd.DataFrame = table[column]
+        if isinstance(part, pd.DataFrame):  # a label held by more than one column
+            lost |= part.isna().to_numpy(dtype=bool).any(axis=1)
+        elif isinstance(part.dtype, np.dtype) and part.dtype.kind == "f":
+            lost |= np.isnan(part.to_numpy())
+        else:
+            lost |= part.isna().to_numpy(dtype=bool)
+    return lost
 
 
 def in_incomplete_group(table: pd.DataFrame, keys: list[str], *columns: str) -> np.ndarray:
@@ -164,6 +182,42 @@ def in_incomplete_group(table: pd.DataFrame, keys: list[str], *columns: str) -> 
     bad = np.zeros(int(group.max()) + 1, dtype=bool)
     bad[group[lost]] = True
     return bad[group]
+
+
+def frame_is_incomplete(
+    frame: pd.DataFrame,
+    *,
+    reads_velocity: bool,
+    reads_ball: bool,
+    ball_position: tuple[float, float] | None,
+) -> bool:
+    """Whether ``frame`` (one frame's rows) holds a needed row with no position or no velocity (ADR-143 point 7).
+
+    The per-frame form of the rule of a complete frame. The Fernandez-Bornn and Voronoi backends and the
+    territorial-defence threat read it; the Spearman batch reads its batch form, the ``incomplete`` and
+    ``ball_blank`` arrays of ``tracking/pitch_control/_index.py``.
+    A frame is complete when no player row lacks a position, and, for a method that reads velocity, no player row
+    lacks a velocity. A method that reads the ball also needs the first ball row's position when the frame has a ball
+    row and the caller gave no ball position.
+
+    ``reads_velocity``: the method reads each player's ``vx`` / ``vy`` (a frame with no ``vx`` column is outside this
+    rule: the dispatcher refuses it or the provider has zero velocity, ADR-063). ``reads_ball``: the method reads the
+    ball, so a ball row with no position counts when ``ball_position`` is ``None``.
+    """
+    # Masks over the whole frame, never a sub-frame: this runs once per frame (a sub-frame copy cost more than the
+    # Voronoi surface itself).
+    is_ball = _flag(frame["is_ball"]).to_numpy()
+    player = ~is_ball
+    position_lost = missing_rows(frame, "x", "y")
+    if (position_lost & player).any():
+        return True
+    if reads_velocity and "vx" in frame.columns and (missing_rows(frame, "vx", "vy") & player).any():
+        return True
+    if reads_ball and ball_position is None:
+        first_ball = np.flatnonzero(is_ball)[:1]
+        if position_lost[first_ball].any():
+            return True
+    return False
 
 
 _LIBRARY = os.path.dirname(os.path.abspath(__file__)) + os.sep

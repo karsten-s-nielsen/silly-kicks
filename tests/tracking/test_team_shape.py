@@ -499,3 +499,46 @@ class TestTeamShapeXfns:
         assert "team_shape_stretch_index_defending_a2" in result.columns
         assert "team_shape_defensive_line_height_attacking_a0" in result.columns
         assert "team_shape_inter_line_gap_2_defending_a2" in result.columns
+
+
+class TestActionLevelShapeOfAnIncompleteFrame:
+    """The action-level shape (`add_team_shape`) on a linked frame with a needed row that has no position."""
+
+    _METRICS = (
+        "centroid_x",
+        "centroid_y",
+        "convex_hull_area",
+        "team_length",
+        "team_width",
+        "stretch_index",
+        "defensive_line_height",
+        "inter_line_gap_1",
+        "inter_line_gap_2",
+    )
+
+    def test_the_side_of_the_incomplete_team_takes_the_nan(self):
+        """Fails when `add_team_shape` gives a value for the side (attacking or defending) of a team whose linked
+        frame has an outfield row with no position (ADR-143 point 7). The side of the complete team keeps its
+        values, so the NaN is not the fixture's."""
+        from silly_kicks.tracking.features import add_team_shape
+        from tests.tracking.test_defensive_line import _make_frame_rows
+
+        frames = _make_frame_rows(  # team 1 has an outfield row with no position; team 2 is complete
+            home_outfield_xs=[10.0, 12.0, float("nan"), 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, float("nan"), 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        action = dict(game_id=1, period_id=1, player_id=np.nan, type_id=0, result_id=1, time_seconds=1.0)
+        at = dict(start_x=60.0, start_y=34.0, end_x=70.0, end_y=34.0)
+        actions = pd.DataFrame(
+            [{**action, **at, "action_id": 0, "team_id": 2}, {**action, **at, "action_id": 1, "team_id": 1}]
+        )
+        out = add_team_shape(actions, frames)
+        blank = {0: "defending", 1: "attacking"}  # the side that team 1 takes for each action
+        for row, side in blank.items():
+            other = "attacking" if side == "defending" else "defending"
+            assert out[[f"team_shape_{m}_{side}" for m in self._METRICS]].iloc[row].isna().all()
+            assert pd.isna(out[f"team_shape_n_outfield_players_{side}"].iloc[row])
+            assert out[[f"team_shape_{m}_{other}" for m in self._METRICS]].iloc[row].notna().all()
+            assert out[f"team_shape_n_outfield_players_{other}"].iloc[row] == 5

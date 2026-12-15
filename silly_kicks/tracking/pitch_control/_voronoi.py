@@ -12,9 +12,10 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import frame_is_incomplete
 from silly_kicks.id_compat import ids_match
 
-from ._complete import as_missing, frame_is_incomplete
+from ._complete import as_missing
 from ._grids import pitch_grid
 from ._params import VoronoiParams
 from ._surface import PitchControlSurface

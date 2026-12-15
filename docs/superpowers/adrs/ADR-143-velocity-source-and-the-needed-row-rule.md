@@ -4,7 +4,7 @@
 |---|---|
 | **Date** | 2026-12-13 |
 | **Status** | Accepted |
-| **Deciders** | Per point. Points 1 and 2 (the mark; the one-sided value at a player gap edge): Karsten Nielsen, the owner's decision of 2026-12-13; the ball gap edge is a ruling of the supervisor under that decision. Acceleration at a gap edge stays NaN: a ruling of the supervisor, told to the owner as a fact. Point 3 (the needed-row rule): a ruling of the supervisor under the owner's decisions of 2026-12-13 (a result that needs a missing value is missing; the needed rows; the velocity of the ball), told to the owner as a fact, not objected, not approved by him. Point 4 (the offside set): the builder's choice, so that both engines name the same frames; its count is open. Point 5: the gkdv sum is the owner's decision of 2026-12-13; the two gkdv probe sites (the imposed keeper position, the nearest defender) and the ghost-drop form are the builder's design under the owner's decision of 2026-12-13, read by reviewers A and B. Point 6 (the xShot and xCross model edge): a frame with no defending keeper row is the owner's decision of 2026-12-13 ("Missing", xShot and xCross; "A" for the StatsBomb 360 frames); a row with no position is the design note that reviewers A and B read and the supervisor adopted, and a ball with no velocity is a ruling of the supervisor, each under the owner's decision of 2026-12-13. Point 7 (the frame features): a design read by reviewers A and B under the owner's decisions of 2026-12-13; the selector form and the token `incomplete_frame` are rulings of the supervisor. The supervisor; reviewers A and B |
+| **Deciders** | Per point. Points 1 and 2 (the mark; the one-sided value at a player gap edge): Karsten Nielsen, the owner's decision of 2026-12-13; the ball gap edge is a ruling of the supervisor under that decision. Acceleration at a gap edge stays NaN: a ruling of the supervisor, told to the owner as a fact. Point 3 (the needed-row rule): a ruling of the supervisor under the owner's decisions of 2026-12-13 (a result that needs a missing value is missing; the needed rows; the velocity of the ball), told to the owner as a fact, not objected, not approved by him. Point 4 (the offside set): the builder's choice, so that both engines name the same frames. Its count over every frame of the held matches (64 Gradient Sports, 11,849,815 frames; 7 Sportec, 1,002,644 frames), frames with fewer than two defenders that have a finite position: on 4.155.0, 0 and 0; on the cycle's library of 2026-12-14, 122,585 Gradient Sports frames (59,233 of match 10506 and 63,352 of match 10517, each with two or more defender rows) and 0 Sportec frames. On these frames a call of either engine raises `DasUnscoreableError` (the engine reads no team in possession), and each frame alone also raises in both engines, so the two engines differ on none. SkillCorner was not counted. Point 5: the gkdv sum is the owner's decision of 2026-12-13; the two gkdv probe sites (the imposed keeper position, the nearest defender) and the ghost-drop form are the builder's design under the owner's decision of 2026-12-13, read by reviewers A and B. Point 6 (the xShot and xCross model edge): a frame with no defending keeper row is the owner's decision of 2026-12-13 ("Missing", xShot and xCross; "A" for the StatsBomb 360 frames); a row with no position is the design note that reviewers A and B read and the supervisor adopted, and a ball with no velocity is a ruling of the supervisor, each under the owner's decision of 2026-12-13. Point 7 (the frame features): a design read by reviewers A and B under the owner's decisions of 2026-12-13; the selector form and the token `incomplete_frame` are rulings of the supervisor. The supervisor; reviewers A and B |
 | **Amends** | ADR-120 Decision point 1 (line 24 at 4.155.0, the clause "gap-adjacent edge-NaN only") and its Negative consequence "edge-NaN near gaps" |
 
 ## Context
@@ -89,7 +89,8 @@ NaN and 96 positive partial values at those frames.
    variant reads no velocity, so a ball with no velocity does not change it. A frame whose rows are all present
    but whose feature is NaN for a defined state keeps the booster's probability: `openGoal` is NaN when the ball
    is on or behind the goal line, which is the cause of all 1,352 `openGoal` NaN fit rows.
-7. **The frame features read missing as missing** (the owner's decision of 2026-12-13: a result that needs a missing value is missing).
+7. **The frame features read missing as missing** (the owner's decision of 2026-12-13: a result that needs a missing
+   value is missing).
    A needed row is a row the value reads; a needed row with no position, or (for a method that reads velocity) no
    velocity, makes the value missing. It is never a value from the other rows, a velocity of 0, or a NaN compare
    that reads "not blocked", "outside" or "inside".
@@ -112,6 +113,14 @@ NaN and 96 positive partial values at those frames.
      `use_ball_carrier_max`, a ball row that is present with no position or no velocity gives NaN; a linked frame
      with no ball row keeps the base model (3.30.0). The actor pre-window is a track:
      one blank sample makes the arc NaN; the displacement is NaN only when its first or last sample is blank.
+   - **The off-ball runs:** a candidate with a window sample that has no position, or a measured peak with a missing
+     speed sample, has an unknown peak. When its known samples decide both gates (a known displacement at or above
+     its gate, and a known peak at or above its gate, because a missing sample can only raise the peak), it is a run
+     with `peak_speed_source = "run_by_known_samples"` and `peak_speed_ms` NaN; its run value and its count are read
+     as for a complete run. Otherwise it is a record with `peak_speed_source = "incomplete_frame"`: no run value, and
+     the disruptive run count of its action is `pd.NA`. A known displacement below its gate is no run. A runner
+     with no speed sample at all gates on `displacement / duration` (`displacement_rate`), which reads only the first
+     and last sample, so a blank middle sample leaves its record complete.
    - **Player influence and keeper influence:** no position on a player row makes every value of the frame NaN; a
      NaN velocity no longer reads as 0.
    - **Shape graphs and territorial defence:** the frame takes the source value `incomplete_frame` (a needed

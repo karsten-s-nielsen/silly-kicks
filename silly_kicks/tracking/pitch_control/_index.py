@@ -16,8 +16,8 @@ Element for element it equals the per-frame extraction of ``compute_spearman`` a
 0.0, a frame without a ``vx`` column has zero velocity, and ``is_ball`` / ``is_goalkeeper`` go through
 ``astype(bool)``. Each frame also carries ``incomplete`` (a player row with no position, or a positioned player row
 with no velocity when the frame has a ``vx`` column) and ``ball_blank`` (its first ball row has no position): the
-core makes the surface of such a frame NaN (ADR-143 point 7; ``_complete.py``), so the stored 0.0 of
-a NaN velocity never reaches a value.
+core makes the surface of such a frame NaN (ADR-143 point 7), so the stored 0.0 of a NaN velocity never reaches a
+value. These two arrays are the batch form of :func:`silly_kicks._missing.frame_is_incomplete`, over a whole match.
 The team id of each frame is a pandas Series view in its source's own dtype, made on demand, because ``ids_match``
 chooses its raw or canonical path from the content it sees (spec W2.4).
 """

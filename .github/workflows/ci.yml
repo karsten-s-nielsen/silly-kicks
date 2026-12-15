@@ -71,7 +71,7 @@ jobs:
             python-version: "3.12.14"
         include:
           - python-version: "3.10"
-            floor: '"pandas==2.3.3" "numpy==1.26.4"'
+            floor: '"pandas==2.3.3" "numpy==1.26.4" "pyarrow==14.0.0"'
           - python-version: "3.12.14"
             lock: true
     env:

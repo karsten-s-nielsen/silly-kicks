@@ -636,3 +636,34 @@ class TestBackLineSelectionOfAnIncompleteFrame:
             away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
         )
         assert select_back_line_players(frames, 1, True, n=4)["x"].tolist() == [10.0, 12.0, 13.0, 14.0]
+
+
+class TestActionLevelLineOfAnIncompleteFrame:
+    """The action-level line (`add_defensive_line`) on a linked frame with a needed row that has no position."""
+
+    def test_an_action_facing_an_incomplete_line_takes_the_nan(self):
+        """Fails when `add_defensive_line` gives a value for an action whose linked frame has an outfield row of the
+        defending team with no position (ADR-143 point 7). The action of the other team faces a complete line and
+        keeps its value, so the NaN is not the fixture's."""
+        from silly_kicks.tracking.features import add_defensive_line
+
+        frames = _make_frame_rows(
+            home_outfield_xs=[10.0, 12.0, float("nan"), 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, float("nan"), 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        action = dict(game_id=1, period_id=1, player_id=np.nan, type_id=0, result_id=1, time_seconds=1.0)
+        at = dict(start_x=60.0, start_y=34.0, end_x=70.0, end_y=34.0)
+        actions = pd.DataFrame(
+            [{**action, **at, "action_id": 0, "team_id": 2}, {**action, **at, "action_id": 1, "team_id": 1}]
+        )
+        out = add_defensive_line(actions, frames, n=4)
+        geometry = ["defensive_line_x", "back_line_high_x", "compactness_x", "lateral_width", "max_lateral_gap"]
+        # team 2 acts: it faces team 1's line, which is incomplete; every one of the 6 columns is missing
+        assert out[geometry].iloc[0].isna().all()
+        assert pd.isna(out.loc[0, "back_n_count"])
+        # team 1 acts: it faces team 2's complete back 4 (x 95, 93, 91, 89; y 20, 25, 40, 48); team 1 attacks left
+        # to right, so its action frame is the frame of the fixture
+        assert out[geometry].iloc[1].tolist() == pytest.approx([92.0, 89.0, 6.0, 28.0, 15.0])
+        assert out.loc[1, "back_n_count"] == 4

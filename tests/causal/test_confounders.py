@@ -103,3 +103,19 @@ def test_the_join_does_not_mutate_the_input_spells(layer2_fixture):
     before = layer2_fixture["spells"].copy(deep=True)
     join_layer2_confounders(**layer2_fixture)
     pd.testing.assert_frame_equal(layer2_fixture["spells"], before)
+
+
+def test_the_line_confounders_take_the_nan_of_an_incomplete_line(layer2_fixture):
+    """Fails when the line confounders give a value for a spell whose entry frame has an outfield row of the
+    defending team with no position (ADR-143 point 7). On the same spells with every row placed they are finite, so
+    the NaN is not the fixture's."""
+    import numpy as np
+
+    line = ["defensive_line_height", "defensive_line_compactness"]
+    placed = join_layer2_confounders(**layer2_fixture)
+    assert np.isfinite(placed[line].to_numpy(dtype=float)).all()
+
+    frames = layer2_fixture["frames"].copy()
+    frames.loc[frames["player_id"] == 22, ["x", "y"]] = np.nan  # a team-6 (defending) outfielder, on every frame
+    blank = join_layer2_confounders(**{**layer2_fixture, "frames": frames})
+    assert blank[line].isna().all(axis=None)

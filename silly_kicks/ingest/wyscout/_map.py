@@ -24,7 +24,9 @@ The rules:
   provider escaped each non-ASCII character a second time, so the text holds ``\\uXXXX`` as six characters. Each
   such escape reads as its character, a surrogate pair as one character; a lone surrogate is a damaged file.
   A backslash in any other form stays as given. The two event labels (``eventName``,
-  ``subEventName``) are a fixed list of English labels and stay as given.
+  ``subEventName``) are a fixed list of English labels and stay as given. A code field of these files (``status``,
+  ``duration``, ``side``, ``ownGoals``, ``type``, the area ``alpha2code`` and ``alpha3code``, ``role.code2`` and
+  ``role.code3``, the referee ``role``) is read as given, with no decoding.
 - Periods: a Wyscout period has no direction of its own (each row is in its team's frame), as StatsBomb:
   ``home_attacks_right`` and ``direction_source`` are null, and the report counts no unoriented period.
 - People: a coach or referee that the match record names by an id with no record in the file read (or with no
@@ -41,9 +43,10 @@ The rules:
   (``type_outside_domain``), an id with no integer form (``id_not_integer``). New content (a field that the declared
   structure does not know): the record keeps its rows, and a ``left_out`` row (``undeclared_field``) holds it whole.
 - A damaged file stops the read with :class:`WyscoutFileError`: a value that does not read as its kind, a record with
-  no key value, a team of an event that is not a team of its match, a team, competition or shared record that the
-  files do not hold, a ``date`` whose instant is not ``dateutc``, a ``duration`` whose periods are not the periods of
-  the match's events, an id held twice in a shared file.
+  no key value, a team of an event that is not a team of its match, a team or a competition that the files do not
+  hold (a player, coach or referee with no record is no damage: see People), a ``date`` whose instant is not
+  ``dateutc``, a ``duration`` whose periods are not the periods of the match's events, an id held twice in a shared
+  file.
 """
 
 from __future__ import annotations

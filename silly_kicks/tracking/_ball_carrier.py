@@ -122,8 +122,10 @@ def _pre_index_frames(
 
     # A frame with a player row that has no position (no x or no y) is incomplete: the carrier compares every player
     # near the ball, so the frame gets no carrier, as a dead-ball frame (ADR-143 point 7).
-    keyed = frames[~ball_mask & frames[keys].notna().all(axis=1)]
-    blank = keyed[missing_rows(keyed, "x", "y")]
+    # One mask on arrays and only the key columns taken: a boolean selection of the whole table copies every column of
+    # every row, and only the keys of the blank rows are read.
+    keyed = (~ball_mask & frames[keys].notna().all(axis=1)).to_numpy(dtype=bool)
+    blank = frames.loc[keyed & missing_rows(frames, "x", "y"), keys]
     incomplete = np.zeros(n_frames, dtype=np.bool_)
     if len(blank):
         blank_idx = (

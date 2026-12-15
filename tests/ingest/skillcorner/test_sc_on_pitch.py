@@ -22,7 +22,7 @@ from silly_kicks.ingest._on_pitch import PROVIDER_CODE
 from silly_kicks.ingest.schema import TRACKING, TRACKING_ABSENT
 from silly_kicks.ingest.skillcorner._map import map_match
 from silly_kicks.ingest.skillcorner._read import read_match, read_tracking
-from silly_kicks.ingest.skillcorner._spans import HALF_TIME_BAND_US
+from silly_kicks.ingest.skillcorner._spans import HALF_TIME_BAND_US, _Frames
 
 OPEN = Path(__file__).resolve().parents[2] / "datasets" / "skillcorner" / "open_1886347"
 S = 1_000_000
@@ -287,3 +287,19 @@ def test_a_clock_time_in_no_period_gives_no_codes():
 def test_a_start_of_zero_is_on_from_the_start_of_the_data():
     tables = _read({ENTRY: ("00:00:00", None, [])}, {ENTRY: _all(1) | _all(2)})
     assert set(_marks(tables, ENTRY).values()) == {ON}
+
+
+def test_the_frames_take_each_raw_frames_first_row_in_raw_frame_order():
+    """Each raw frame is read at its first ``tracking`` row (its period and time), and the frames are in raw-frame
+    order, whatever the row order."""
+    tracking = pa.table(
+        {
+            "frame_id": pa.array([20, 10, 20, 10], type=pa.int64()),
+            "period_id": pa.array([2, 1, 2, 1], type=pa.int64()),
+            "timestamp": pa.array([5 * S, 1 * S, 6 * S, 2 * S], type=pa.duration("us")),
+        }
+    )
+    frames = _Frames(tracking, {1: 0, 2: 2700 * S})
+    assert frames.raw.tolist() == [10, 20]
+    assert frames.period.tolist() == [1, 2]
+    assert frames.time.tolist() == [1 * S, 5 * S]

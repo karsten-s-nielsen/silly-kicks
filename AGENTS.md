@@ -58,6 +58,7 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 - **Causal** (`causal/`): `att_power_curve`/`placebo_shift`/`OpportunityConfig`/`sensitivity_analysis` (ADR-015). **Atomic-SPADL** (`atomic/`): `convert_to_atomic`/`ATOMIC_SPADL_COLUMNS`. **Calibration** (`calibration/`): `CarrierAccuracyObjective`/`AugmentedVaepBrierObjective`/`FrozenXt`/`select_recommended_point` (ADR-009/060). **Providers** (`providers/`): parse ports `parse_dfl_events`/`shape_events_to_native`/`snapshot_to_tracking_frames` (ADR-031/054); DFL `complete_dfl_event_bronze` (ADR-137). → `docs/context/vaep.md`, `providers.md`.
 
 - **Corners** (`corners/`, TF-46): `identify_corners`/`add_corner_windows`; `RunZoneModel` (GMM) + `CornerRoutineModel` (NMF), ADR-011 params-only weights; `compute_corner_run_encoding`/`compute_corner_chance_quality` (ADR-110); sportec `corner_crossed` via `play_height` (ADR-127). → `docs/context/corners.md`.
+- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); no calculation reads it yet. → `docs/context/ingest.md`.
 
 ## Where the history lives
 
@@ -158,4 +159,4 @@ See [TODO.md](TODO.md).
 
 ## Dependencies
 
-Runtime: pandas, numpy, scipy, scikit-learn, numba (core, `_numba_dispatch.use_numba`, public query `backends.active_backend`/`backend_report`; missing raises; ADR-076/137) (no pandera). DAS native (ADR-107). Optional: kloppy (tracking parsers), xgboost, catboost, lightgbm, `ruthless-efficiency[optuna]>=0.7.0` + xgboost>=2.0,<4.0 (`[calibration]`/`[train]`), `statsbombpy` (importorskip-guarded e2e only). numpy>=2.0 compatible. → `docs/context/conventions-core.md`.
+Runtime: pandas, numpy, scipy, scikit-learn, pyarrow (ADR-142), numba (core; missing raises; ADR-076/137); no pandera. DAS native (ADR-107). Extras: kloppy, polars, xgboost, catboost, lightgbm, `ruthless-efficiency` (`[calibration]`/`[train]`); `statsbombpy` e2e only. Floors → `docs/context/conventions-core.md`.

@@ -42,9 +42,13 @@ from silly_kicks.ingest._on_pitch import (
     Instant,
     Key,
     PlayerCodes,
+    _ints,
     _key,
-    _micros,
+    _keys,
+    _micros_array,
     _nullable_micros,
+    _rows_by_player,
+    first_rows,
     spans_from_changes,
 )
 
@@ -59,18 +63,11 @@ class _Frames:
     """The tracking frames of one match in raw-frame order, with each period's bounds."""
 
     def __init__(self, tracking: pa.Table, period_zero_us: Mapping[int, int]) -> None:
-        first: dict[int, tuple[int, int]] = {}
-        for f, p, ts in zip(
-            tracking.column("frame_id").to_pylist(),
-            tracking.column("period_id").to_pylist(),
-            _micros(tracking.column("timestamp")),
-            strict=True,
-        ):
-            first.setdefault(f, (p, ts))
-        order = sorted(first)
-        self.raw = np.array(order, dtype=np.int64)
-        self.period = np.array([first[f][0] for f in order], dtype=np.int64)
-        self.time = np.array([first[f][1] for f in order], dtype=np.int64)
+        raw = _ints(tracking.column("frame_id"))
+        first = first_rows(raw)  # each raw frame's first row, in raw-frame order
+        self.raw = raw[first]
+        self.period = _ints(tracking.column("period_id"))[first]
+        self.time = _micros_array(tracking.column("timestamp"))[first]
         self.periods = sorted({int(p) for p in self.period.tolist()})
         self.t0 = {p: int(self.time[self.period == p].min()) for p in self.periods}
         self.t1 = {p: int(self.time[self.period == p].max()) for p in self.periods}
@@ -189,15 +186,6 @@ def on_pitch_codes(tables: Mapping[str, pa.Table], period_zero_us: Mapping[int, 
     ):
         if a is not None and b is not None:
             entries.setdefault(pid, []).append((a, b))
-    keys_of: dict[str, list[int]] = {}
-    for pid, p, ts in zip(
-        tracking.column("player_id").to_pylist(),
-        tracking.column("period_id").to_pylist(),
-        _micros(tracking.column("timestamp")),
-        strict=True,
-    ):
-        keys_of.setdefault(pid, []).append(_key((p, ts)))
-    rows_of = {pid: np.array(v, dtype=np.int64) for pid, v in keys_of.items()}
     codes: dict[str, PlayerCodes] = {}
     clock_players: list[_ClockPlayer] = []
     companion = tables["players_skillcorner"]
@@ -218,6 +206,11 @@ def on_pitch_codes(tables: Mapping[str, pa.Table], period_zero_us: Mapping[int, 
         if (st not in (None, 0) and start is None) or (en is not None and end is None):
             continue  # a clock time in no period's range: no codes, every row null
         clock_players.append(_ClockPlayer(pid, team_id, start, end, st, en))
+    rows_of: dict[str, np.ndarray] = {}
+    if clock_players:  # only the pair rule reads a player's row times
+        keys = _keys(_ints(tracking.column("period_id")), _micros_array(tracking.column("timestamp")))
+        groups = _rows_by_player(tracking.column("player_id"))
+        rows_of = {p.pid: keys[groups[p.pid]] for p in clock_players if p.pid in groups}
     _decide_clock_players(clock_players, rows_of, codes)
     return codes
 

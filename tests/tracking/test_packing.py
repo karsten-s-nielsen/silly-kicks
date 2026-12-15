@@ -219,3 +219,19 @@ def test_params_validation():
         PackingParams(forward_max_deg=140.0, back_min_deg=135.0)
     with pytest.raises(ValueError):
         PackingParams(action_types=("passe",))
+
+
+def test_goal_threat_of_an_incomplete_back_line_is_missing():
+    """Fails when the goal threat is counted from the other rows of a frame where a defending outfield row has no
+    position (ADR-143 point 7): the back line is not known, so the threat is NaN. The same pass on the complete frame
+    gives 2 (test_goal_threat_restricted_to_back_line), so the NaN is not the fixture's."""
+    blank = [(AWAY, float("nan"), 30.0, False), *DEFENDERS[1:]]  # the outfielder at x 40, with no position
+    m = compute_packing_metrics(
+        _frame(blank),
+        attacking_team_id=HOME,
+        goal_map=_GM_DEFENDERS,
+        passer_xy=(50.0, 34.0),
+        receiver_xy=(95.0, 34.0),
+        params=PackingParams(back_line_n=2),
+    )
+    assert np.isnan(m["packing_goal_threat"])

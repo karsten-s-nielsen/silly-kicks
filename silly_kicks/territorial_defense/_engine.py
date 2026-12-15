@@ -15,7 +15,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import missing_rows
+from silly_kicks._missing import frame_is_incomplete as tracking_frame_is_incomplete
 from silly_kicks._visible_area import polygons_by_action_row
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.tracking import action_ltr_goal_map as action_ltr_goal_map
@@ -61,13 +61,13 @@ def frame_is_incomplete(frame: pd.DataFrame, *, method: str) -> bool:
     velocity (not Voronoi; only when the frame carries ``vx``), and the ball. Such a frame has a NaN threat, so both
     arms drop it as ``incomplete_frame`` before any count of its rows, never as ``unresolved_geometry`` or
     ``non_finite_delta`` and never scored from the rows that have a position.
+
+    The rule is :func:`silly_kicks._missing.frame_is_incomplete`, the per-frame rule of the pitch-control backends:
+    it is called once per defender-action row, so it copies no sub-frame. The threat reads the ball whatever the
+    method, so the ball counts here for Voronoi too.
     """
-    is_ball = _flag(frame["is_ball"]).to_numpy(dtype=bool)
-    players, ball = frame[~is_ball], frame[is_ball]
-    columns = ("x", "y", "vx", "vy") if method != "voronoi" and {"vx", "vy"} <= set(frame.columns) else ("x", "y")
-    if missing_rows(players, *columns).any():
-        return True
-    return bool(len(ball)) and bool(missing_rows(ball.iloc[:1], "x", "y").any())
+    reads_velocity = method != "voronoi" and {"vx", "vy"} <= set(frame.columns)
+    return tracking_frame_is_incomplete(frame, reads_velocity=reads_velocity, reads_ball=True, ball_position=None)
 
 
 def _defender_count(frame: pd.DataFrame, defending_team_id) -> int:

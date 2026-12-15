@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import pyarrow as pa
@@ -47,6 +48,7 @@ __all__ = [
     "Span",
     "absent_rows",
     "codes_from_changes",
+    "first_rows",
     "mark_rows",
     "mark_tables",
     "spans_from_changes",
@@ -59,13 +61,49 @@ MARK_COLUMNS = ("on_pitch", "on_pitch_source")
 TOLERANCE_US = 1_000_000
 """The band around a coded instant: 1 s, the precision of the instant (not the time a player takes to walk off)."""
 
-_PERIOD_STRIDE = 10**13  # µs; a period clock never reaches 10**13 µs (115 days), so a key orders as (period, time)
+# A key orders as (period, value) for a value 0 or more and below 10**13: a time in µs from the period's start (a
+# period clock never reaches 10**13 µs, 115 days), or a frame id.
+_PERIOD_STRIDE = 10**13
 
 Key = tuple[int, int]
+Ints = Sequence[int] | np.ndarray
+"""Integer values of the rows: a list or an ``int64`` array."""
+Ids = Sequence[str | None] | pa.Array | pa.ChunkedArray
+"""The ``player_id`` of the rows: a list, or the Arrow column as it is."""
+
+_SOURCE_NAMES = pa.array([PROVIDER_CODE, OWN_ACTION], type=pa.string())  # by the source code: 0 code, 1 own action
 
 
 def _key(at: Key) -> int:
     return at[0] * _PERIOD_STRIDE + at[1]
+
+
+def _keys(period_id: np.ndarray, value: np.ndarray) -> np.ndarray:
+    """:func:`_key` for arrays: one ``int64`` that orders ``(period_id, value)``.
+
+    The value is 0 or more and below 10**13: a time in µs from the period's start, or a frame id.
+    """
+    return period_id * _PERIOD_STRIDE + value
+
+
+def _ints(column: pa.ChunkedArray) -> np.ndarray:
+    """An integer column with no null, as ``int64``."""
+    return np.asarray(column.to_numpy(), dtype=np.int64)
+
+
+def _micros_array(column: pa.ChunkedArray) -> np.ndarray:
+    """A time column (``duration[us]``) with no null, as ``int64`` µs."""
+    return np.asarray(column.cast(pa.int64()).to_numpy(), dtype=np.int64)
+
+
+def first_rows(key: np.ndarray) -> np.ndarray:
+    """The position of the first row of each distinct key, in key order: one row for each frame, read without a pass
+    for each row.
+
+    Args:
+        key: One value per row, for example the frame id, or :func:`_keys` of ``(period_id, frame_id)``.
+    """
+    return np.unique(key, return_index=True)[1]
 
 
 @dataclass(frozen=True)
@@ -160,9 +198,16 @@ def _player_marks(keys: np.ndarray, codes: PlayerCodes, tolerance_us: int) -> tu
     return mark, source
 
 
-def _rows_by_player(player_id: Sequence[str | None]) -> dict[str, np.ndarray]:
+def _rows_by_player(player_id: Ids) -> dict[str, np.ndarray]:
     """The row positions of each player, grouped once (no rescan per player); a null player id is in no group."""
-    encoded = pa.array(player_id, type=pa.string()).dictionary_encode()
+    # cast: the Arrow stubs do not narrow the union by isinstance
+    if isinstance(player_id, pa.ChunkedArray):
+        ids = cast("pa.ChunkedArray", player_id).combine_chunks()
+    elif isinstance(player_id, pa.Array):
+        ids = cast("pa.Array", player_id)
+    else:
+        ids = pa.array(player_id, type=pa.string())
+    encoded = ids.dictionary_encode()
     codes = encoded.indices.fill_null(-1).to_numpy(zero_copy_only=False).astype(np.int64)
     if codes.size == 0:
         return {}
@@ -175,14 +220,15 @@ def _rows_by_player(player_id: Sequence[str | None]) -> dict[str, np.ndarray]:
 
 
 def mark_rows(
-    period_id: Sequence[int],
-    timestamp: Sequence[int],
-    player_id: Sequence[str],
+    period_id: Ints,
+    timestamp: Ints,
+    player_id: Ids,
     codes: Mapping[str, PlayerCodes],
     tolerance_us: int = TOLERANCE_US,
-) -> tuple[list[bool | None], list[str | None]]:
-    """The mark and its source for each row (the module rule); a row of a player with no codes is null."""
-    keys = np.asarray(period_id, dtype=np.int64) * _PERIOD_STRIDE + np.asarray(timestamp, dtype=np.int64)
+) -> tuple[pa.Array, pa.Array]:
+    """The mark (``bool``) and its source (``string``) for each row (the module rule); a row of a player with no codes
+    is null in both."""
+    keys = _keys(np.asarray(period_id, dtype=np.int64), np.asarray(timestamp, dtype=np.int64))
     rows_of = _rows_by_player(player_id)
     mark = np.full(keys.size, -1, dtype=np.int8)
     source = np.zeros(keys.size, dtype=np.int8)
@@ -190,23 +236,25 @@ def mark_rows(
         rows = rows_of.get(pid)
         if rows is not None:
             mark[rows], source[rows] = _player_marks(keys[rows], player_codes, tolerance_us)
-    marks: list[bool | None] = [None if m < 0 else bool(m) for m in mark.tolist()]
-    sources: list[str | None] = [
-        None if m < 0 else (OWN_ACTION if s else PROVIDER_CODE)
-        for m, s in zip(mark.tolist(), source.tolist(), strict=True)
-    ]
+    null = mark < 0
+    marks = pa.array(mark == 1, type=pa.bool_(), mask=null)
+    sources = _SOURCE_NAMES.take(pa.array(source, type=pa.int8(), mask=null))  # a null index takes a null
     return marks, sources
 
 
 def absent_rows(
     game_id: str,
-    frames: tuple[Sequence[int], Sequence[int], Sequence[int]],
-    present: tuple[Sequence[int], Sequence[int], Sequence[str]],
+    frames: tuple[Ints, Ints, Ints],
+    present: tuple[Ints, Ints, Ids],
     codes: Mapping[str, PlayerCodes],
     tolerance_us: int = TOLERANCE_US,
 ) -> pa.Table:
     """The ``tracking_absent`` rows: per frame and player whom the codes put on the pitch (rule 2 true, outside every
     band) and who has no row in the frame.
+
+    The rows are in ``(period_id, frame_id, player_id)`` order, ``player_id`` in string order. Two rows with one key
+    cannot occur when each frame is given once (each player gives a frame at most one row). A frame given twice gives
+    two rows with one key; they are equal in every column, so their order cannot be seen.
 
     Args:
         game_id: The match.
@@ -216,16 +264,14 @@ def absent_rows(
         tolerance_us: The band around a coded instant.
     """
     period, frame, ts = (np.asarray(a, dtype=np.int64) for a in frames)
-    keys = period * _PERIOD_STRIDE + ts
-    frame_code = period * _PERIOD_STRIDE + frame
-    row_period, row_frame = (np.asarray(a, dtype=np.int64) for a in present[:2])
+    keys = _keys(period, ts)
+    frame_code = _keys(period, frame)
+    row_code = _keys(np.asarray(present[0], dtype=np.int64), np.asarray(present[1], dtype=np.int64))
     rows_of = _rows_by_player(present[2])
-    row_code = row_period * _PERIOD_STRIDE + row_frame
     empty = np.empty(0, dtype=np.int64)
-    out_period: list[int] = []
-    out_frame: list[int] = []
-    out_player: list[str] = []
-    out_team: list[str] = []
+    players: list[str] = []
+    teams: list[str] = []
+    picked: list[np.ndarray] = []
     for pid, player_codes in codes.items():
         decided = PlayerCodes(team_id=player_codes.team_id, spans=player_codes.spans, instants=player_codes.instants)
         mark, _ = _player_marks(keys, decided, tolerance_us)
@@ -233,25 +279,24 @@ def absent_rows(
         if not on.any():
             continue
         missing = on & ~np.isin(frame_code, row_code[rows_of.get(pid, empty)])
-        idx = np.flatnonzero(missing)
-        out_period.extend(period[idx].tolist())
-        out_frame.extend(frame[idx].tolist())
-        out_player.extend([pid] * idx.size)
-        out_team.extend([player_codes.team_id] * idx.size)
-    order = sorted(range(len(out_player)), key=lambda i: (out_period[i], out_frame[i], out_player[i]))
-    columns = {
-        "game_id": [game_id] * len(order),
-        "period_id": [out_period[i] for i in order],
-        "frame_id": [out_frame[i] for i in order],
-        "player_id": [out_player[i] for i in order],
-        "team_id": [out_team[i] for i in order],
-    }
-    return pa.table(columns, schema=TRACKING_ABSENT.schema)
-
-
-def _micros(column: pa.ChunkedArray) -> list[int]:
-    """A time column (``duration[us]``) with no null, as integer µs."""
-    return column.cast(pa.int64()).to_pylist()
+        players.append(pid)
+        teams.append(player_codes.team_id)
+        picked.append(np.flatnonzero(missing))
+    idx = np.concatenate(picked) if picked else empty
+    who = np.repeat(np.arange(len(players), dtype=np.int64), [a.size for a in picked])
+    rank = np.empty(len(players), dtype=np.int64)  # each player's place in player_id order (str order)
+    rank[sorted(range(len(players)), key=players.__getitem__)] = np.arange(len(players), dtype=np.int64)
+    order = np.lexsort((rank[who], frame[idx], period[idx]))  # stable: the last key sorts first
+    idx, who = idx[order], who[order]
+    schema = TRACKING_ABSENT.schema
+    columns = [
+        pa.repeat(pa.scalar(game_id, type=schema.field("game_id").type), idx.size),
+        pa.array(period[idx], type=schema.field("period_id").type),
+        pa.array(frame[idx], type=schema.field("frame_id").type),
+        pa.array(players, type=schema.field("player_id").type).take(pa.array(who, type=pa.int64())),
+        pa.array(teams, type=schema.field("team_id").type).take(pa.array(who, type=pa.int64())),
+    ]
+    return pa.Table.from_arrays(columns, schema=schema)
 
 
 def _nullable_micros(column: pa.ChunkedArray) -> list[int | None]:
@@ -272,22 +317,19 @@ def with_mark(
     A table with no ``player_id`` column (``tracking_unidentified``: no row has a certain player) is null throughout.
     """
     n = table.num_rows
+    schema = declared.schema
     if "player_id" in table.column_names:
         marks, sources = mark_rows(
-            table.column("period_id").to_pylist(),
-            _micros(table.column("timestamp")),
-            table.column("player_id").to_pylist(),
+            _ints(table.column("period_id")),
+            _micros_array(table.column("timestamp")),
+            table.column("player_id"),
             codes,
             tolerance_us,
         )
     else:
-        marks, sources = [None] * n, [None] * n
+        marks, sources = pa.nulls(n, type=pa.bool_()), pa.nulls(n, type=pa.string())
     added = {"on_pitch": marks, "on_pitch_source": sources}
-    schema = declared.schema
-    arrays = [
-        pa.array(added[f.name], type=f.type) if f.name in added else table.column(f.name).combine_chunks()
-        for f in schema
-    ]
+    arrays = [added[f.name].cast(f.type) if f.name in added else table.column(f.name).combine_chunks() for f in schema]
     return pa.Table.from_arrays(arrays, schema=schema)
 
 
@@ -329,13 +371,10 @@ def mark_tables(
     for declared in (TRACKING, TRACKING_REPEATS, TRACKING_UNIDENTIFIED):
         out[declared.name] = with_mark(tables[declared.name], declared, codes, tolerance_us)
     tracking = out[TRACKING.name]
-    period = tracking.column("period_id").to_pylist()
-    frame = tracking.column("frame_id").to_pylist()
-    player = tracking.column("player_id").to_pylist()
-    ts = _micros(tracking.column("timestamp"))
-    first: dict[tuple[int, int], int] = {}
-    for p, f, t in zip(period, frame, ts, strict=True):
-        first.setdefault((p, f), t)
-    frames = ([k[0] for k in first], [k[1] for k in first], list(first.values()))
-    out[TRACKING_ABSENT.name] = absent_rows(game_id, frames, (period, frame, player), codes, tolerance_us)
+    period = _ints(tracking.column("period_id"))
+    frame = _ints(tracking.column("frame_id"))
+    first = first_rows(_keys(period, frame))  # each frame's first row gives the frame's time
+    frames = (period[first], frame[first], _micros_array(tracking.column("timestamp"))[first])
+    present = (period, frame, tracking.column("player_id"))
+    out[TRACKING_ABSENT.name] = absent_rows(game_id, frames, present, codes, tolerance_us)
     return out

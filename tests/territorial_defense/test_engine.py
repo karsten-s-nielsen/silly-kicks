@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.territorial_defense._config import TerritorialDefenseParams
 from silly_kicks.territorial_defense._engine import (
@@ -232,6 +233,15 @@ def test_frame_is_incomplete_reads_velocity_only_where_the_frame_carries_it():
     no_velocity = _blank(with_velocity, 204, vx=np.nan)
     assert frame_is_incomplete(no_velocity, method="spearman")
     assert not frame_is_incomplete(no_velocity, method="voronoi")
+
+
+@pytest.mark.parametrize("method", ["spearman", "fernandez_bornn", "voronoi"])
+def test_frame_is_incomplete_reads_the_ball_for_every_method(method):
+    """Fails when a blank ball row is not missing for Voronoi: the threat reads the ball whatever the pitch-control
+    method, though Voronoi's own surface does not (the one rule, read with the ball)."""
+    rich = make_rich_frame()
+    assert not frame_is_incomplete(rich, method=method)
+    assert frame_is_incomplete(_blank(rich, None, x=np.nan, y=np.nan), method=method)
 
 
 def test_the_token_is_in_the_closed_vocabulary():

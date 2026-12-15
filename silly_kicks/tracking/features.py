@@ -2241,7 +2241,8 @@ def add_off_ball_run_values(
     - ``n_disruptive_runs`` (Int64) -- qualifying runs by non-receiving teammates.
       ``<NA>`` when a non-receiving teammate's candidate is incomplete (a window sample
       with no position, ``peak_speed_source == "incomplete_frame"``): that candidate can
-      neither pass nor fail the gates, so the count is not known (ADR-143 point 7).
+      neither pass nor fail the gates, so the count is not known (ADR-143 point 7). A run
+      whose known samples decide both gates (``"run_by_known_samples"``) counts as a run.
     - ``run_value_disruptive_sum`` (float64) -- sum of those runs' values, skipping
       unvalued ones. An incomplete candidate has no value, so the sum does not hold it;
       ``n_valued_disruptive_runs`` stays its denominator (the ADR-042 form).

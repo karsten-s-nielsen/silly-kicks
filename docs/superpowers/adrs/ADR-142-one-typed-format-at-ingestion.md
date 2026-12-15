@@ -48,7 +48,9 @@ His conditions on the form of the tables (2026-12-12, verbatim; the omission is 
 3. **Each column has a kind, and the kind gives its Arrow type** (his first condition above). Kinds: id, code, text,
    flag, count, frame number, period number, real number, time, instant, date and time with no zone, and date. The
    source's own type never gives a column's type. One width serves every number (the owner's answer of 2026-12-12 15:41
-   EST, "A"): each integer is `int64` and each real is `float64`, in every table.
+   EST, "A"): each integer is `int64` and each real is `float64`, in every table. A column may hold a list of values
+   of its kind; its type is then the list of the kind's type. One column does: `events_statsbomb.related_events`,
+   `list<string>`.
 4. **One text form per id.** An id column is `string`. Where the provider's form is an integer, the value is written in
    the one form `0|-?[1-9][0-9]*` (`silly_kicks.ingest.ids.integer_id_text`): `1`, `1.0` and `"1"` all give `"1"`. An id
    value with no integer form (`7.5`, `"007"`, an exponent) is never rounded (the owner's answer of 2026-12-12, "as
@@ -64,9 +66,10 @@ His conditions on the form of the tables (2026-12-12, verbatim; the omission is 
    `silly_kicks.ingest.errors.ProviderFileError`.
 6. **One time base, one coordinate system, one orientation rule** (W6). Times count from the zero of each period.
    Positions are CDF metres, centred on the pitch. The orientation rule is `static_home_away`: the home team attacks to
-   positive x in each period, and `periods.home_attacks_right` holds the direction that the source gives. Each adapter
-   with tracking checks a tracking period's source direction by the home keepers' median `x`
-   (`silly_kicks.ingest._anchor`).
+   positive x in each period. `periods.home_attacks_right` holds the direction that the adapter applied to the
+   period, and `periods.direction_source` names its source: `provider`, `keeper_anchor`, `provider_unchecked` or
+   `keeper_only`. Each adapter with tracking checks a tracking period's source direction by the home keepers' median
+   `x` (`silly_kicks.ingest._anchor`).
 7. **Four checks run on each table before an adapter returns it** (`silly_kicks.ingest.checks.check_tables`): the
    schema (names, types, nullability), the domain of each code, the key, and the id form. A failure raises
    `IngestCheckError`, which names the table and the check.

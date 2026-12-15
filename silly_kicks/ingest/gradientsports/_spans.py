@@ -33,8 +33,11 @@ from silly_kicks.ingest._on_pitch import (
     Instant,
     Key,
     PlayerCodes,
+    _ints,
+    _keys,
     _nullable_micros,
     codes_from_changes,
+    first_rows,
 )
 
 __all__ = ["CODE_TYPES", "on_pitch_codes"]
@@ -55,32 +58,27 @@ class _FrameMap:
     """The nearest frame by video time: its ``(period_id, timestamp)`` and the gap, µs."""
 
     def __init__(self, tables: Mapping[str, pa.Table]) -> None:
-        stamps: dict[tuple[int, int], int] = {}
-        for name in ("tracking", "tracking_unidentified"):
-            t = tables[name]
-            for p, f, ts in zip(
-                t.column("period_id").to_pylist(),
-                t.column("frame_id").to_pylist(),
-                _nullable_micros(t.column("timestamp")),
-                strict=True,
-            ):
-                if ts is not None:  # the column is not nullable; the check narrows the type
-                    stamps.setdefault((p, f), ts)
+        # Each frame's time: its first row with a time, in tracking, then in tracking_unidentified.
+        parts = [tables[name] for name in ("tracking", "tracking_unidentified")]
+        timed = np.concatenate([_valid(t.column("timestamp")) for t in parts])
+        period = np.concatenate([_ints(t.column("period_id")) for t in parts])[timed]
+        frame = np.concatenate([_ints(t.column("frame_id")) for t in parts])[timed]
+        stamp = np.concatenate([_filled_micros(t.column("timestamp")) for t in parts])[timed]
+        first = first_rows(_keys(period, frame))
+        stamp_code, stamp_time = _keys(period[first], frame[first]), stamp[first]  # in frame-code order
+        # The copy-0 rows of frames_gradientsports with a video time and a frame time, by (video time, period, frame).
         frames = tables["frames_gradientsports"]
-        rows = [
-            (vt, p, f)
-            for p, f, c, vt in zip(
-                frames.column("period_id").to_pylist(),
-                frames.column("frame_id").to_pylist(),
-                frames.column("copy_index").to_pylist(),
-                _nullable_micros(frames.column("video_time")),
-                strict=True,
-            )
-            if c == 0 and vt is not None and (p, f) in stamps
-        ]
-        rows.sort()
-        self._video = np.array([r[0] for r in rows], dtype=np.int64)
-        self._keys: list[Key] = [(r[1], stamps[(r[1], r[2])]) for r in rows]
+        f_period, f_frame = _ints(frames.column("period_id")), _ints(frames.column("frame_id"))
+        f_code = _keys(f_period, f_frame)
+        at = np.searchsorted(stamp_code, f_code)
+        stamped = at < stamp_code.size
+        stamped[stamped] = stamp_code[at[stamped]] == f_code[stamped]
+        copy = np.asarray(frames.column("copy_index").fill_null(-1).to_numpy(), dtype=np.int64)
+        video = _filled_micros(frames.column("video_time"))
+        keep = np.flatnonzero((copy == 0) & _valid(frames.column("video_time")) & stamped)
+        keep = keep[np.lexsort((f_frame[keep], f_period[keep], video[keep]))]
+        self._video = video[keep]
+        self._keys: list[Key] = list(zip(f_period[keep].tolist(), stamp_time[at[keep]].tolist(), strict=True))
 
     def at(self, video_us: int | None) -> tuple[Key, int, bool] | None:
         """The nearest frame's key, the gap to it, and whether the frame is before the time; ``None`` with no time or
@@ -92,6 +90,16 @@ class _FrameMap:
         best = min(candidates, key=lambda i: (abs(int(self._video[i]) - video_us), i))
         frame_video = int(self._video[best])
         return self._keys[best], abs(frame_video - video_us), frame_video < video_us
+
+
+def _valid(column: pa.ChunkedArray) -> np.ndarray:
+    """Where a column holds a value."""
+    return np.asarray(column.is_valid().to_numpy(zero_copy_only=False), dtype=bool)
+
+
+def _filled_micros(column: pa.ChunkedArray) -> np.ndarray:
+    """A time column (``duration[us]``) as ``int64`` µs, 0 where it is null (read only where :func:`_valid`)."""
+    return np.asarray(column.cast(pa.int64()).fill_null(0).to_numpy(), dtype=np.int64)
 
 
 def on_pitch_codes(tables: Mapping[str, pa.Table], *, events_read: bool) -> dict[str, PlayerCodes]:
