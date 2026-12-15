@@ -22,7 +22,7 @@ from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._gk_resolve import GoalMap, unresolved_goal_end
 
-from ._defensive_line import select_back_line_players
+from ._defensive_line import _back_line_selection
 from ._velocity_availability import velocity_unavailable_by_design, zero_velocity_if_unavailable
 from .pitch_control import PitchControlCache, PitchControlParams, SpearmanParams
 from .pitch_control._spearman import compute_tti
@@ -197,18 +197,9 @@ def compute_zone_closing_times(
         cts = compute_zone_closing_times(frame, gk_player_id=1,
             zones=[Zone.six_yard_box(goal_x=0.0)])
     """
-    players = frame[~_flag(frame["is_ball"])].dropna(subset=["x", "y"])
-    # ADR-019: caller-supplied gk_player_id vs the frame's player_id column is a cross-source
-    # compare -- route through ids_match (byte-identical on matched dtypes; resolves an Int64
-    # frame id against a str/int query instead of silently raising 'not found').
-    gk_mask = ids_match(players["player_id"], gk_player_id)
-    if not gk_mask.any():
-        raise ValueError(f"gk_player_id={gk_player_id!r} not found in frame")
-    gk_row = players[gk_mask].iloc[0]
-    gk_pos = np.array([[float(gk_row["x"]), float(gk_row["y"])]])
-    gk_vel_x = float(gk_row.get("vx", 0.0)) if pd.notna(gk_row.get("vx")) else 0.0
-    gk_vel_y = float(gk_row.get("vy", 0.0)) if pd.notna(gk_row.get("vy")) else 0.0
-    gk_vel = np.array([[gk_vel_x, gk_vel_y]])
+    # A keeper row with no position or no velocity gives NaN here (`_keeper_state` never reads a NaN as 0.0), and
+    # `compute_tti` carries the NaN into every closing time (ADR-143 point 7).
+    _gk_row, gk_pos, gk_vel = _keeper_state(frame, gk_player_id)
 
     result: dict[str, ZoneClosingTime] = {}
     for zone in zones:
@@ -224,6 +215,37 @@ def compute_zone_closing_times(
             mean_s=float(zone_tti.mean()),
         )
     return result
+
+
+def _scalar(value) -> float:
+    """One frame value as a float: NaN for a missing value of any spelling (``float(pd.NA)`` raises)."""
+    return float("nan") if pd.isna(value) else float(value)
+
+
+def _keeper_state(frame: pd.DataFrame, gk_player_id) -> tuple[pd.Series, np.ndarray, np.ndarray]:
+    """The keeper's row, its position (1, 2) and its velocity (1, 2), NaN where the row has none.
+
+    A keeper row with no position is still found (ADR-143 point 7: a row with no position is a missing value, not an
+    absent player); an absent keeper raises. Velocity: a frame with no ``vx`` column reads 0.0 (a velocity-less
+    frame is the caller's ``zero_velocity_if_unavailable`` case, ADR-063); a row with a NaN velocity reads NaN, never
+    0.0 (ADR-143 point 7).
+    """
+    players = frame[~_flag(frame["is_ball"])]
+    # ADR-019: caller-supplied gk_player_id vs the frame's player_id column is a cross-source
+    # compare -- route through ids_match (byte-identical on matched dtypes; resolves an Int64
+    # frame id against a str/int query instead of silently raising 'not found').
+    gk_mask = ids_match(players["player_id"], gk_player_id)
+    if not gk_mask.any():
+        raise ValueError(
+            f"gk_player_id={gk_player_id!r} not found in frame (available: {players['player_id'].tolist()})"
+        )
+    gk_row = players[gk_mask].iloc[0]
+    gk_pos = np.array([[_scalar(gk_row["x"]), _scalar(gk_row["y"])]], dtype=np.float64)
+    if "vx" in frame.columns and "vy" in frame.columns:
+        gk_vel = np.array([[_scalar(gk_row["vx"]), _scalar(gk_row["vy"])]], dtype=np.float64)
+    else:
+        gk_vel = np.zeros((1, 2), dtype=np.float64)
+    return gk_row, gk_pos, gk_vel
 
 
 # ---------------------------------------------------------------------------
@@ -338,22 +360,9 @@ def compute_gk_influence(
     _velocity_less = velocity_unavailable_by_design(frame)
 
     # --- Validate GK presence ---
-    players = frame[~_flag(frame["is_ball"])]
-    players = players.dropna(subset=["x", "y"])
-    # ADR-019: caller-supplied gk_player_id vs the frame's player_id column is a cross-source
-    # compare -- route through ids_match (byte-identical on matched dtypes; resolves an Int64
-    # frame id against a str/int query instead of silently raising 'not found').
-    gk_mask = ids_match(players["player_id"], gk_player_id)
-    if not gk_mask.any():
-        raise ValueError(
-            f"gk_player_id={gk_player_id!r} not found in frame (available: {players['player_id'].tolist()})"
-        )
-
-    gk_row = players[gk_mask].iloc[0]
-    gk_pos = np.array([[float(gk_row["x"]), float(gk_row["y"])]])
-    gk_vel_x = float(gk_row.get("vx", 0.0)) if pd.notna(gk_row.get("vx")) else 0.0
-    gk_vel_y = float(gk_row.get("vy", 0.0)) if pd.notna(gk_row.get("vy")) else 0.0
-    gk_vel = np.array([[gk_vel_x, gk_vel_y]])
+    gk_row, gk_pos, gk_vel = _keeper_state(frame, gk_player_id)
+    keeper_placed = bool(np.isfinite(gk_pos).all())
+    keeper_moving_known = bool(np.isfinite(gk_vel).all())
 
     # --- Goal-end resolution ---
     defending_team_id = gk_row["team_id"]
@@ -368,6 +377,16 @@ def compute_gk_influence(
     # --- Default zones ---
     if zones is None:
         zones = [Zone.six_yard_box(goal_x)]
+
+    if not keeper_placed:
+        # The keeper row has no position: the frame is incomplete, so every primitive is missing (ADR-143
+        # point 7). The zone columns still exist, as NaN.
+        nan_zone = ZoneClosingTime(min_s=float("nan"), mean_s=float("nan"))
+        return GkInfluence(
+            pitch_control_share_weighted=float("nan"),
+            reachable_area_m2=float("nan"),
+            closing_times={zone.name: nan_zone for zone in zones},
+        )
 
     # --- Primitive (a): threat-weighted pitch control share ---
     # Canonical-frame surface — route through the shared cache so other
@@ -451,17 +470,22 @@ def compute_gk_influence(
     # goal, looked up from the goal map above; `goal_x == 0.0` is therefore the same fact the
     # helper used to infer as `same_id(team_id, home_team_id)` -- minus the D3 assumption that
     # the frames are home-attacks-right.
-    back_line = select_back_line_players(
+    back_line, back_line_complete = _back_line_selection(
         frame,
         team_id=defending_team_id,
         defends_x0=goal_x == 0.0,
     )
+    # The reachable area needs the keeper's velocity and each back-line defender's position and velocity: a missing
+    # one makes it missing, never an area from velocity 0 or from fewer defenders (ADR-143 point 7).
+    # An incomplete defending team gives no back line (the selector's flag).
+    reach_known = keeper_moving_known and back_line_complete
 
     if len(back_line) > 0:
         def_pos = back_line[["x", "y"]].to_numpy(dtype="float64")
         vx_col = back_line["vx"].to_numpy(dtype="float64") if "vx" in back_line.columns else np.zeros(len(back_line))
         vy_col = back_line["vy"].to_numpy(dtype="float64") if "vy" in back_line.columns else np.zeros(len(back_line))
-        def_vel = np.column_stack([np.nan_to_num(vx_col), np.nan_to_num(vy_col)])
+        def_vel = np.column_stack([vx_col, vy_col])
+        reach_known = reach_known and bool(np.isfinite(def_pos).all() and np.isfinite(def_vel).all())
 
         tti_defenders = compute_tti(
             def_pos,
@@ -496,7 +520,7 @@ def compute_gk_influence(
 
     # Tier-2 SUPPRESSION (ADR-063 PREFERRED D1): on a declared-velocity-less frame the zero-
     # velocity reachable area is a systematically biased physical estimate, withheld as NaN.
-    reachable_area_m2 = float("nan") if _velocity_less else float(counted_cells.sum() * cell_area)
+    reachable_area_m2 = float("nan") if (_velocity_less or not reach_known) else float(counted_cells.sum() * cell_area)
 
     # --- Primitive (c): zone closing times ---
     # The zone loop still runs on the velocity-less branch so the zone-keyed COLUMNS exist (as NaN)
@@ -510,9 +534,10 @@ def compute_gk_influence(
             gk_reaction_time,
             gk_max_acceleration,
         )[0]  # (n_zone_points,)
+        closing_known = not _velocity_less and keeper_moving_known  # ADR-143 point 7: the keeper's velocity
         closing_times[zone.name] = ZoneClosingTime(
-            min_s=float("nan") if _velocity_less else float(zone_tti.min()),
-            mean_s=float("nan") if _velocity_less else float(zone_tti.mean()),
+            min_s=float(zone_tti.min()) if closing_known else float("nan"),
+            mean_s=float(zone_tti.mean()) if closing_known else float("nan"),
         )
 
     return GkInfluence(

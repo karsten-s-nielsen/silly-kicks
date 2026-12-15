@@ -131,6 +131,7 @@ _TRACKING_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "pos_var": "invariant",
     "vel_var": "invariant",
     "accel_var": "invariant",
+    "velocity_source": "invariant",  # a provenance mark of the velocity, unchanged under reflection (ADR-143)
     # --- labels / identity / provenance ---
     "team_attacking_direction": "direction_label",
     "game_id": "invariant",

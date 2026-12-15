@@ -115,3 +115,41 @@ def test_arm_b_attribution_is_three_valued_measurable_and_honest_nan():
         contesting_defender_is_d(sb, (5.0, 34.0), defending_team_id=DEFENDING_TEAM_ID, d_player_id=ACTOR_PLAYER_ID)
         == 1.0
     )
+
+
+def test_a_defender_with_no_position_leaves_the_nearest_unknown():
+    """ADR-143 point 7: ``argmin`` picked the defender with no position (the first NaN) as the nearest; now the
+    nearest is unknown (-1), Arm B is NaN and the attribution is NaN. The complete frame keeps D."""
+    from silly_kicks.tracking import resolve_defended_goals
+
+    frame = make_rich_frame()
+    gm = resolve_defended_goals(frame)
+    target = (5.0, 34.0)
+    assert nearest_defender_pos(frame, target, defending_team_id=DEFENDING_TEAM_ID) >= 0
+    blank = frame.copy()
+    blank.loc[blank["player_id"] == 105, "x"] = np.nan
+    assert nearest_defender_pos(blank, target, defending_team_id=DEFENDING_TEAM_ID) == -1
+    val, removed = arm_b_threat_suppressed(
+        blank,
+        target_xy=target,
+        defending_team_id=DEFENDING_TEAM_ID,
+        attacking_team_id=ATTACKING_TEAM_ID,
+        xt=make_fitted_xt(),
+        goal_map=gm,
+    )
+    assert removed == -1 and np.isnan(val)
+    assert np.isnan(
+        contesting_defender_is_d(blank, target, defending_team_id=DEFENDING_TEAM_ID, d_player_id=ACTOR_PLAYER_ID)
+    )
+    # an attacker with no position: the nearest defender is known, the threat (so the delta) is NaN
+    att_blank = frame.copy()
+    att_blank.loc[att_blank["player_id"] == 203, "x"] = np.nan
+    val, removed = arm_b_threat_suppressed(
+        att_blank,
+        target_xy=target,
+        defending_team_id=DEFENDING_TEAM_ID,
+        attacking_team_id=ATTACKING_TEAM_ID,
+        xt=make_fitted_xt(),
+        goal_map=gm,
+    )
+    assert removed >= 0 and np.isnan(val)

@@ -65,8 +65,9 @@ def _matrix() -> dict:
     return yaml.safe_load(_CI.read_text(encoding="utf-8"))["jobs"]["test"]["strategy"]["matrix"]
 
 
-#: The floor the owner ruled (ADR-057 amended): exact on purpose, so that a change of these pins is a red test.
-FLOOR_PINS = {"pandas": "2.3.3", "numpy": "1.26.4"}
+#: The floor the owner ruled (ADR-057 amended; pyarrow, the floor of the core ingestion format of ADR-142, by his
+#: ruling of 2026-12-15): exact on purpose, so that a change of these pins is a red test.
+FLOOR_PINS = {"pandas": "2.3.3", "numpy": "1.26.4", "pyarrow": "14.0.0"}
 
 
 def _pins(text: str) -> dict[str, str]:

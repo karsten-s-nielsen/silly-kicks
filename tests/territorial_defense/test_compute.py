@@ -158,3 +158,25 @@ def test_no_defensive_actions_returns_empty_typed_samples():
     # TB-PLAN-41: every column keeps the non-empty dtype, so a concat with a non-empty result stays typed
     assert samples.dtypes.astype(str).to_dict() == full.dtypes.astype(str).to_dict()
     assert report.n_frames_in == 0 and report.n_frames_scored == 0
+
+
+def test_an_incomplete_arm_b_frame_is_dropped_as_incomplete_frame():
+    """ADR-143 point 7: an Arm-B pass frame with a player row that has no position is dropped as
+    ``incomplete_frame`` before the defender count, never scored from the rows that have a position and never named
+    by a later reason. Both sides: on the complete fixture the one in-hull pass is scored; with the passer's x blank it
+    is dropped as incomplete_frame, and the census still conserves."""
+    import numpy as np
+
+    actions, frames = make_e2e_fixture()
+    xt = make_fitted_xt()
+    _s, base = compute_territorial_defense(actions, frames, xt=xt, frame_convention="match_ltr")
+    assert base.arm_b_n_in == 1 and base.arm_b_n_scored == 1  # non-vacuity: the pass is scored when complete
+
+    f = frames.copy()
+    row = ((f["frame_id"] == 3) & (f["player_id"] == 201)).fillna(False).to_numpy(dtype=bool)  # the pass frame, passer
+    assert row.sum() == 1  # precondition: one row
+    f.loc[row, "x"] = np.nan
+    _s, report = compute_territorial_defense(actions, f, xt=xt, frame_convention="match_ltr")
+    assert report.arm_b_n_in == 1 and report.arm_b_n_scored == 0
+    assert report.arm_b_drop_reasons.get("incomplete_frame") == 1
+    assert report.arm_b_n_scored + sum(report.arm_b_drop_reasons.values()) == report.arm_b_n_in

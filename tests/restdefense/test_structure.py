@@ -111,3 +111,45 @@ def test_zone_occupancy_na_when_line_unresolved():
     ctx = SampleContext(1, 2, 70.0, 0.0, 105.0, float("nan"), float("nan"), float("nan"), float("nan"))
     m = layer1_metrics(_frame_slice(frames, 100), ctx, params=_PARAMS)
     assert m["rd_zone_occupancy"] is pd.NA
+
+
+def test_shape_stagger_is_missing_for_an_outfield_player_with_no_position():
+    """ADR-143 point 7: one of A's outfield rows with no x leaves the unit unknown; the label is ``pd.NA``."""
+    from silly_kicks.restdefense._structure import rd_shape_stagger
+
+    _, frames = make_rest_defense_fixture()
+    one = _frame_slice(frames, 100)
+    assert rd_shape_stagger(one, _CTX_A0) == "4-1"  # the other direction (as in the hand-computed test)
+    a_outfield = (one["team_id"] == 1) & ~one["is_goalkeeper"].astype(bool)
+    one.loc[one.index[a_outfield][0], "x"] = float("nan")
+    assert rd_shape_stagger(one, _CTX_A0) is pd.NA
+
+
+def _blank_one(frames, fid, team, *, keeper=False):
+    one = _frame_slice(frames, fid)
+    rows = (one["team_id"] == team) & (one["is_goalkeeper"].astype(bool) == keeper)
+    one.loc[one.index[rows][0], "x"] = float("nan")
+    return one
+
+
+def test_each_count_reader_gives_na_for_a_counted_row_with_no_position():
+    """Each caller of count_goalside shows its own pd.NA; no caller reaches an ``if`` with it.
+
+    A's outfield blank: superiority (both), zone occupancy and stagger are pd.NA. B's outfield blank: the two
+    superiority counts are pd.NA; zone occupancy (A only) keeps its value."""
+    _, frames = make_rest_defense_fixture()
+    a_blank = layer1_metrics(_blank_one(frames, 100, 1), _CTX_A0, params=_PARAMS)
+    for col in ("rd_num_superiority", "rd_num_superiority_gk", "rd_zone_occupancy", "rd_shape_2_3_vs_3_2"):
+        assert a_blank[col] is pd.NA, col
+    b_blank = layer1_metrics(_blank_one(frames, 100, 2), _CTX_A0, params=_PARAMS)
+    assert b_blank["rd_num_superiority"] is pd.NA
+    assert b_blank["rd_num_superiority_gk"] is pd.NA
+    assert b_blank["rd_zone_occupancy"] == 3  # the other direction: A's count does not read B
+
+
+def test_a_keepers_row_with_no_x_makes_only_the_keeper_counts_missing():
+    _, frames = make_rest_defense_fixture()
+    m = layer1_metrics(_blank_one(frames, 100, 1, keeper=True), _CTX_A0, params=_PARAMS)
+    assert m["rd_num_superiority"] == 4  # keeper-free: kept
+    assert m["rd_num_superiority_gk"] is pd.NA
+    assert m["rd_zone_occupancy"] is pd.NA

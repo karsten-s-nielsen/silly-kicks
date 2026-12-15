@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.tracking.features import add_player_influence
 from tests.tracking._mirror_registry import canonical_scene, gate_xt
@@ -93,3 +94,29 @@ def test_player_influence_on_UNRESOLVABLE_direction_is_not_PARTIALLY_guessed():
         f"That is worse than either consistent answer -- some rows are computed on a guessed "
         f"direction and some are not, and no column distinguishes them downstream."
     )
+
+
+_FIVE_KERNELS = {
+    "nearest_defender_distance": lambda feat, a, f: feat.nearest_defender_distance(a, f),
+    "receiver_zone_density": lambda feat, a, f: feat.receiver_zone_density(a, f),
+    "defenders_in_triangle_to_goal": lambda feat, a, f: feat.defenders_in_triangle_to_goal(a, f),
+    "pressure_andrienko_oval": lambda feat, a, f: feat.pressure_on_actor(a, f, method="andrienko_oval"),
+    "pressure_link_zones": lambda feat, a, f: feat.pressure_on_actor(a, f, method="link_zones"),
+}
+
+
+@pytest.mark.filterwarnings("ignore::silly_kicks.tracking.OrientationUnresolvedWarning")
+@pytest.mark.parametrize("kernel", sorted(_FIVE_KERNELS))
+def test_an_unresolved_direction_gives_nan_in_each_kernel_of_the_family(kernel):
+    """ADR-143 point 7: the context nulls the defending rows of an action whose direction is
+    unresolved, so `_void_incomplete_actions` makes the action NaN in each of the five kernels. 4.155.0 read those
+    null rows as zero defenders: density 0, andrienko 0, link 0, and the triangle counted every defender (11); only
+    the nearest-defender distance was already NaN. Both sides: on the resolved scene each kernel gives a finite value
+    for every action."""
+    from silly_kicks.tracking import features
+
+    actions, frames = canonical_scene()
+    resolved = _FIVE_KERNELS[kernel](features, actions, frames).to_numpy(dtype=float)
+    assert np.isfinite(resolved).all()  # non-vacuity: the scene gives a value when the direction resolves
+    unresolved = _FIVE_KERNELS[kernel](features, actions, _strip_direction(frames)).to_numpy(dtype=float)
+    assert np.isnan(unresolved).all()

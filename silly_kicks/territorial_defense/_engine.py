@@ -15,6 +15,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import frame_is_incomplete as tracking_frame_is_incomplete
 from silly_kicks._visible_area import polygons_by_action_row
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.tracking import action_ltr_goal_map as action_ltr_goal_map
@@ -27,14 +28,16 @@ _FRAME_KEYS = ("game_id", "period_id", "frame_id")
 
 # Drop-reason tokens Arm A produces (the td_source COLUMN is a subset of TD_SOURCE_VALUES; the two
 # Arm-B-only reasons -- missing_frame / non_finite_delta -- live in report.arm_b_drop_reasons, not the
-# column). Velocity is never a drop reason: the threat integral is an ADR-063 Tier-1 lift valid at zero
-# velocity.
+# column). A provider with no velocity at all is never a drop reason: the threat integral is an ADR-063 Tier-1
+# lift valid at zero velocity. A frame that carries velocity but has a row with none is ``incomplete_frame``
+# (ADR-143 point 7), as is a row with no position.
 SCORED = "scored"
 NO_ACTOR = "no_actor"
 NO_DEFENDERS = "no_defenders"
 UNRESOLVED_GEOMETRY = "unresolved_geometry"
 FOV_CROPPED_LOCAL = "fov_cropped_local"
 REMOVAL_UNDERSUPPORTED = "removal_undersupported"
+INCOMPLETE_FRAME = "incomplete_frame"  # also an Arm-B census reason (ADR-143 point 7)
 
 
 def remove_player_row(frame: pd.DataFrame, *, player_pos: int) -> pd.DataFrame:
@@ -49,6 +52,22 @@ def remove_player_row(frame: pd.DataFrame, *, player_pos: int) -> pd.DataFrame:
     """
     keep = [i for i in range(len(frame)) if i != player_pos]
     return frame.iloc[keep].reset_index(drop=True)
+
+
+def frame_is_incomplete(frame: pd.DataFrame, *, method: str) -> bool:
+    """Whether ``frame`` has a needed row with no position or no velocity (ADR-143 point 7).
+
+    The threat reads every player's position, every player's velocity where the pitch-control ``method`` reads
+    velocity (not Voronoi; only when the frame carries ``vx``), and the ball. Such a frame has a NaN threat, so both
+    arms drop it as ``incomplete_frame`` before any count of its rows, never as ``unresolved_geometry`` or
+    ``non_finite_delta`` and never scored from the rows that have a position.
+
+    The rule is :func:`silly_kicks._missing.frame_is_incomplete`, the per-frame rule of the pitch-control backends:
+    it is called once per defender-action row, so it copies no sub-frame. The threat reads the ball whatever the
+    method, so the ball counts here for Voronoi too.
+    """
+    reads_velocity = method != "voronoi" and {"vx", "vy"} <= set(frame.columns)
+    return tracking_frame_is_incomplete(frame, reads_velocity=reads_velocity, reads_ball=True, ball_position=None)
 
 
 def _defender_count(frame: pd.DataFrame, defending_team_id) -> int:
@@ -127,6 +146,9 @@ def _classify_one(row, groups, polygon, params, goal_map_for) -> tuple[str, int]
     gm = goal_map_for(row.game_id, row.period_id, row.defending_team_id, row.attacking_team_id)
     if gm.attacked_goal(row.game_id, row.period_id, row.attacking_team_id, allow_guess=True) is None:
         return UNRESOLVED_GEOMETRY, -1
+    if frame_is_incomplete(fr, method=params.pitch_control_method):
+        # before the counts, which read rows, not positions (ADR-143 point 7)
+        return INCOMPLETE_FRAME, -1
     if _defender_count(fr, row.defending_team_id) == 0:
         return NO_DEFENDERS, -1
     if not removal_leaves_enough_defenders(
@@ -154,7 +176,7 @@ def classify_arm_a_domain(
 ) -> pd.DataFrame:
     """Assign ``td_source`` per Arm-A candidate via the first-failing cascade (no scoring).
 
-    Cascade order (deterministic): ``no_actor -> unresolved_geometry -> no_defenders ->
+    Cascade order (deterministic): ``no_actor -> unresolved_geometry -> incomplete_frame -> no_defenders ->
     removal_undersupported -> fov_cropped_local -> scored``. Adds ``td_source`` and ``defender_pos``
     (positional index of D in its frame; ``-1`` when not scored) so the arm can score without
     re-finding D. Convention-AGNOSTIC: ``goal_map_for(game_id, period_id, acting_team_id,

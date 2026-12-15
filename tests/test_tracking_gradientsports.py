@@ -1,5 +1,6 @@
 """Unit tests for silly_kicks.tracking.gradientsports.convert_to_frames."""
 
+import warnings
 from pathlib import Path
 
 import pandas as pd
@@ -42,21 +43,71 @@ def test_tiny_coordinate_bounds():
     assert frames["x"].between(lo_x, hi_x).all()
 
 
-def test_home_start_left_self_corrects_via_geometry():
-    # TF-23b (ADR-035): the geometric backstop makes orientation data-driven, so a correct vs
-    # flipped home_team_start_left converge to the SAME frames when a GK anchor is present (TINY
-    # carries a native home GK) -- the flag no longer drives the final orientation. (Pre-4.34.0
-    # this asserted x_t + x_f == 105, i.e. the flag flipped the output.)
-    f_t, _ = convert_to_frames(TINY, home_team_id=100, home_team_start_left=True)
-    f_f, _ = convert_to_frames(TINY, home_team_id=100, home_team_start_left=False)
-    j = f_t.merge(
-        f_f,
-        on=["period_id", "frame_id", "player_id", "team_id", "is_ball"],
-        suffixes=("_t", "_f"),
+def _convert_and_record(raw, **flags):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        frames, _ = convert_to_frames(raw, home_team_id=100, output_convention="absolute_frame", **flags)
+    disagreements = [str(w.message) for w in caught if "the goalkeeper check disagrees" in str(w.message)]
+    return frames, disagreements
+
+
+def test_a_flag_that_agrees_with_the_keepers_gives_positions_and_no_warning():
+    frames, disagreements = _convert_and_record(TINY, home_team_start_left=True)
+    assert disagreements == []
+    assert frames["x"].notna().all()
+    assert frames["y"].notna().all()
+
+
+def test_a_flag_that_the_keepers_disagree_with_gives_missing_positions_a_warning_and_every_row():
+    # The owner's decision of 2026-12-13 03:23 EST (ADR-142; ADR-035's status line): the goalkeeper check
+    # detects and does not correct. With no event records the adapter cannot tell a wrong flag from player
+    # lists given under the wrong teams, and a reflection is wrong for the second.
+    right, _ = _convert_and_record(TINY, home_team_start_left=True)
+    wrong, disagreements = _convert_and_record(TINY, home_team_start_left=False)
+    assert len(disagreements) == 1
+    assert "game=10501 period=1:" in disagreements[0]
+    assert "the home goalkeeper's median x is" in disagreements[0]
+    assert len(wrong) == len(right)
+    keys = ["period_id", "frame_id", "player_id", "team_id", "is_ball", "is_goalkeeper"]
+    pd.testing.assert_frame_equal(wrong[keys], right[keys])
+    assert wrong["x"].isna().all()
+    assert wrong["y"].isna().all()
+    assert wrong["team_attacking_direction"].isna().all()
+    pd.testing.assert_series_equal(wrong["z"], right["z"])
+    assert right["team_attacking_direction"].notna().any()
+
+
+def test_the_medium_fixture_keeps_the_ends_by_design_so_its_period_2_has_no_position():
+    # medium_halftime.parquet keeps each keeper at one end in both periods on purpose (ADR-028 spec D5;
+    # tests/tracking/_provider_inputs.py states it). Under home_team_start_left=True the flag says the teams switch
+    # ends, so the keeper check disagrees in period 2: until 4.155.0 the adapter reflected it without a word; now the
+    # period keeps its rows with no position and one warning (ADR-142). Period 1 agrees and keeps its positions.
+    frames, disagreements = _convert_and_record(MEDIUM, home_team_start_left=True)
+    assert len(frames) == len(MEDIUM)
+    assert len(disagreements) == 1 and "period=2:" in disagreements[0]
+    p1, p2 = frames[frames["period_id"] == 1], frames[frames["period_id"] == 2]
+    assert p1["x"].notna().all() and p1["y"].notna().all()
+    assert len(p2) == 20_700
+    assert p2["x"].isna().all() and p2["y"].isna().all() and p2["team_attacking_direction"].isna().all()
+
+
+def test_the_extra_time_flag_reaches_period_3():
+    # Period 3 is a copy of period 2's first rows, so one extra-time flag agrees with its keepers and the
+    # other does not: the flag decides which period-3 rows keep their positions.
+    medium_with_et = MEDIUM.copy()
+    et_rows = medium_with_et[medium_with_et["period_id"] == 2].head(60).copy()
+    et_rows["period_id"] = 3
+    medium_with_et = pd.concat([medium_with_et, et_rows], ignore_index=True)
+    agrees, _ = _convert_and_record(medium_with_et, home_team_start_left=True, home_team_start_left_extratime=True)
+    disagrees, messages = _convert_and_record(
+        medium_with_et, home_team_start_left=True, home_team_start_left_extratime=False
     )
-    assert len(j) > 0
-    assert (j["x_t"].round(6) == j["x_f"].round(6)).all()
-    assert (j["y_t"].round(6) == j["y_f"].round(6)).all()
+    p3_agrees = agrees[agrees["period_id"] == 3]
+    p3_disagrees = disagrees[disagrees["period_id"] == 3]
+    assert len(p3_agrees) == len(p3_disagrees) == 60
+    assert p3_agrees["x"].between(0, 105).all()
+    assert p3_disagrees["x"].isna().all()
+    assert any("period=3:" in m for m in messages)
 
 
 def test_extratime_flag_required_when_period3_present():
@@ -70,22 +121,6 @@ def test_extratime_flag_required_when_period3_present():
             home_team_id=100,
             home_team_start_left=True,
         )
-
-
-def test_extratime_parameter_propagates():
-    medium_with_et = MEDIUM.copy()
-    et_rows = medium_with_et[medium_with_et["period_id"] == 2].head(60).copy()
-    et_rows["period_id"] = 3
-    medium_with_et = pd.concat([medium_with_et, et_rows], ignore_index=True)
-    f, _ = convert_to_frames(
-        medium_with_et,
-        home_team_id=100,
-        home_team_start_left=True,
-        home_team_start_left_extratime=False,
-    )
-    p3 = f[f["period_id"] == 3]
-    assert len(p3) > 0
-    assert p3["x"].between(0, 105).all()
 
 
 def test_report_provider_is_gradientsports():

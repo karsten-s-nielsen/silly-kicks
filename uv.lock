@@ -3053,7 +3053,7 @@ name = "polars"
 version = "1.40.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "polars-runtime-32", marker = "python_full_version >= '3.11'" },
+    { name = "polars-runtime-32" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/b3/8c/bc9bc948058348ed43117cecc3007cd608f395915dae8a00974579a5dab1/polars-1.40.1.tar.gz", hash = "sha256:ab2694134b137596b5a59bfd7b4c54ebbc9b59f9403127f18e32d363777552e8", size = 733574, upload-time = "2026-04-22T19:15:55.507Z" }
 wheels = [
@@ -4349,6 +4349,7 @@ dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pandas" },
+    { name = "pyarrow" },
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scikit-learn", version = "1.9.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -4392,6 +4393,9 @@ lightgbm = [
 ]
 mcp = [
     { name = "mcp", extra = ["cli"] },
+]
+polars = [
+    { name = "polars" },
 ]
 test = [
     { name = "huggingface-hub" },
@@ -4467,6 +4471,8 @@ requires-dist = [
     { name = "pandas", specifier = ">=2.3.3,!=3.0.4" },
     { name = "pandas", marker = "extra == 'das-reference'", specifier = "<3" },
     { name = "pandas-stubs", marker = "extra == 'dev'", specifier = ">=2.2.0" },
+    { name = "polars", marker = "extra == 'polars'", specifier = ">=1.0.0" },
+    { name = "pyarrow", specifier = ">=14.0.0" },
     { name = "pyarrow", marker = "extra == 'test'", specifier = ">=14.0.0" },
     { name = "pyarrow", marker = "extra == 'train'", specifier = ">=14.0.0" },
     { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1.409" },
@@ -4493,7 +4499,7 @@ requires-dist = [
     { name = "xgboost", marker = "extra == 'train'", specifier = ">=2.0,<4.0" },
     { name = "xgboost", marker = "extra == 'xgboost'", specifier = ">=2.0.0" },
 ]
-provides-extras = ["calibration", "catboost", "das-reference", "dev", "ghost-gk", "ghost-gk-train", "golden-master", "kloppy", "lightgbm", "mcp", "numba", "parse-dfl", "test", "train", "xarray", "xcross", "xgboost", "xshot"]
+provides-extras = ["calibration", "catboost", "das-reference", "dev", "ghost-gk", "ghost-gk-train", "golden-master", "kloppy", "lightgbm", "mcp", "numba", "parse-dfl", "polars", "test", "train", "xarray", "xcross", "xgboost", "xshot"]
 
 [package.metadata.requires-dev]
 hfjobs = [

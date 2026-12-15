@@ -96,7 +96,8 @@ that starts with an underscore. A docstring or a comment is not a statement, so 
 
 **CI's pandas-major span is DECLARED, not inherited (ADR-057).** Since 4.151.0 two legs run a declared
 pandas-2 set (the owner's rulings of 2026-12-03): `ubuntu-3.10` pins the floor, exactly pandas 2.3.3 and
-numpy 1.26.4, the lakehouse's versions; `ubuntu-3.12.14` installs `uv.lock` with `uv sync --locked`, the lock
+numpy 1.26.4, the lakehouse's versions, and pyarrow 14.0.0, the declared floor of the core ingestion format
+(ADR-142; the owner's ruling of 2026-12-15); `ubuntu-3.12.14` installs `uv.lock` with `uv sync --locked`, the lock
 and extras of the training jobs (`scripts/hf_jobs/launch.py` installs with `--frozen` behind the preflight's
 `uv lock --check`), so it runs their set, and a stale lock fails the leg. The 3.12 legs float:
 `pyproject.toml` pins `pandas>=2.3.3,!=3.0.4` with **no upper bound**, so they resolve pandas 3. Python 3.11
@@ -184,6 +185,13 @@ carrier scene really exercises offside and the out-of-order scene really mispair
 `SK_REQUIRE_DAS_REFERENCE=1` turns a missing library into a failure, and
 `tests/test_ci_das_reference_contract_wired.py` pins the job, the flag, and the oracle's absence from
 every other job. It runs in parallel, off the critical path.
+
+**T7 of the ingest format has its own job** (`spark-types`, ADR-142). T7 checks that Spark SQL reads each
+declared table's types exactly. Spark is no dependency of the library, so the job installs Java 17 (temurin) and
+`pyspark==4.0.1`, the version that the format design measured, in THIS job only. It runs `tests/ingest/test_spark_types.py`,
+which skips everywhere else. The job's `SK_REQUIRE_SPARK=1` turns a missing `pyspark` or Java into a failure, and
+`tests/test_ci_spark_types_wired.py` pins the job, the flag, the pin, and the absence of `pyspark` from every other
+job.
 
 **Claims about a gate's behaviour must quote the assertion body, not its registration.**
 A gate's registry (`ENTRIES`, `PURITY_ENTRIES`, `AGGREGATORS` -- computed from `tests/tracking/_add_star_catalogue.py`

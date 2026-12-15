@@ -14,7 +14,7 @@ import sys
 import numpy as np
 import pytest
 
-from tests.tracking._das_golden import GOLDEN_DIR, GOLDEN_FILES, NORMAL_SCENES, load_golden
+from tests.tracking._das_golden import GOLDEN_DIR, GOLDEN_FILES, NORMAL_SCENES, PLAYER_REASON_SCENES, load_golden
 
 
 def test_golden_checksums_match():
@@ -62,7 +62,7 @@ def test_golden_is_non_vacuous():
 def test_every_normal_scene_has_reference_rows():
     g = load_golden()
     present = set(g.das_team["scene_id"]) | set(g.das_player["scene_id"])
-    missing = [s for s in NORMAL_SCENES if s not in present]
+    missing = [s for s in (*NORMAL_SCENES, *PLAYER_REASON_SCENES) if s not in present]
     assert not missing, f"normal scenes missing a reference: {missing}"
 
 

@@ -31,6 +31,15 @@ _SB360_F2_XSHOT_XCROSS_DIFFERS = (
     "[measured cause=velocity]"
 )
 
+_SB360_XSHOT_XCROSS_NO_KEEPER = (
+    "ADR-143 (H1b): a frame with no row of the defending keeper is not scored (NaN, counted in one "
+    "warning). Only fixture action 2 (a home shot) is scored on either leg. gk_absent removes both "
+    "keepers and gk_one_end keeps only the home keeper, so action 2's defending (away) keeper is absent "
+    "on both legs. Released, the booster's learned missing branch made a value for it (leg B: xShot "
+    "0.022 and 0.018, xCross 0.008 and 0.0104); now both legs are NaN: no_signal, not exercisable. "
+    "[measured cause=no_keeper_row]"
+)
+
 _entry(
     "add_ghost_gk",
     C.generic(T.add_ghost_gk),
@@ -625,17 +634,13 @@ _entry(
     },
     visibility={
         "gk_absent": {
-            "xcross_attempt": AxisVerdict(
-                "differs",
-                "differs_by_design",
-                rationale=_SB360_F2_XSHOT_XCROSS_DIFFERS,
-            ),
+            "xcross_attempt": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
         "defender_absent": {
             "xcross_attempt": AxisVerdict("all_nan", "honest_nan"),
         },
         "gk_one_end": {
-            "xcross_attempt": AxisVerdict("all_nan", "honest_nan"),
+            "xcross_attempt": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
     },
     applicability={
@@ -659,17 +664,13 @@ _entry(
     },
     visibility={
         "gk_absent": {
-            "xshot_occurrence": AxisVerdict(
-                "differs",
-                "differs_by_design",
-                rationale=_SB360_F2_XSHOT_XCROSS_DIFFERS,
-            ),
+            "xshot_occurrence": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
         "defender_absent": {
             "xshot_occurrence": AxisVerdict("all_nan", "honest_nan"),
         },
         "gk_one_end": {
-            "xshot_occurrence": AxisVerdict("all_nan", "honest_nan"),
+            "xshot_occurrence": AxisVerdict("no_signal", "not_exercised", rationale=_SB360_XSHOT_XCROSS_NO_KEEPER),
         },
     },
     applicability={

@@ -180,6 +180,7 @@ def kernel_args(dtype: type = np.float64):
         np.full(n, np.nan),
         np.full(n_rows, np.nan),
         np.full(n_rows, np.nan),
+        np.zeros(n, dtype=np.uint8),  # out_dead: the num_max backstop (ADR-143)
     )
 
 

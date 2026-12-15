@@ -42,6 +42,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
             causal = container "silly_kicks.causal" "Causal-validation toolkit: PS matching (ATT/ATNT, Abadie-Imbens SEs), spell-opportunity builder (action or covariate-threshold treatment), plasmode ATT power behind a firewall. ADR-015." "Python" "Library"
             calibration = container "silly_kicks.calibration + scripts/" "Optuna calibration harness (objectives/CV/gates + frozen exogenous xT) + scripts/: CLI, loaders, trainers (each with an ADAPTER, ADR-140), corpus-driver seam (resumable shards, provenance; ADR-052)." "Python (optional [calibration] extra)" "Library"
             providers = container "silly_kicks.providers" "Raw-data parse ports (bytes -> bronze): Sportec/DFL + SB360 freeze-frames -> frames + visible_area; keeper-appearance extractors (4 providers) -> KeeperAppearances port. ADR-031/054/084." "Python" "Library"
+            ingest = container "silly_kicks.ingest" "One typed format at ingestion: provider files (DFL, Gradient Sports, SkillCorner, StatsBomb, Wyscout) to typed Arrow tables, checked on schema, domain, key and id form. ADR-142." "Python, pyarrow" "Library"
             glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 541 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
             keeper_identity = container "silly_kicks.keeper_identity" "Public keeper-identity resolver (event-only or frame-native) + injected KeeperAppearances interval port + per-period builder + defending-GK attribution at the sub minute. ADR-078/084." "Python" "Library"
             positioning = container "silly_kicks.positioning" "TF-56 prescriptive positioning optimiser: SA solver (optimise_positions) for the best REACHABLE shape + measured positioning_gap = threat(actual) - threat(optimum). compute_*; xt injected." "Python" "Library"
@@ -145,6 +146,9 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         tracking -> keeper_identity "run_tracking_features resolves keeper identity + bridges it onto anonymous frames via" "resolve_keeper_identities / apply_keeper_identities_to_frames"
         keeper_identity -> tracking "Lazy-delegates the native frame-based GK derivation to, adding no import-time edge, via" "tracking._gk_resolve"
         providers -> keeper_identity "Emit the normalized KeeperAppearances interval port from native appearance/substitution encodings via" "build_keeper_appearances_from_segments"
+        analyst -> ingest "Reads provider files into typed tables via" "read_<provider>_match(es)"
+        ingest -> providers "Reuses the DFL section map and event derivation of" "Python import"
+        ingest -> spadl "Reads the SkillCorner period start offsets of" "Python import"
 
         // --- Relationships: TF-59 GK shot-stopping (ADR-085) ---
         analyst -> shot_stopping "Computes Goals Prevented / GSAA from an injected per-shot Post-Shot xG via" "compute_shot_stopping()"

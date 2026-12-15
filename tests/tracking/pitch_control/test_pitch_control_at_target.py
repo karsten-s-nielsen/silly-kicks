@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.tracking.features import pitch_control_at_target
 
@@ -191,3 +192,22 @@ def test_atomic_mirror_parity_matches_standard():
     )
     atom = atomic_pc(atomic_actions, fr, method="spearman").iloc[0]
     assert abs(std - atom) < 1e-9, f"atomic at_target must match standard: std={std} atom={atom}"
+
+
+@pytest.mark.parametrize("method", ["spearman", "fernandez_bornn", "voronoi"])
+@pytest.mark.parametrize("blank", [False, True])
+def test_an_incomplete_frame_reads_nan_at_the_target(method, blank):
+    """ADR-143 point 7: the value at the target reads the surface, so a frame with a player row that
+    has no position gives NaN, never a value from the other players; the complete frame keeps its value."""
+    fr = _frame(
+        100,
+        controllers_xy=[(80, 20), (79, 21), (81, 19)],
+        opponents_xy=[(25, 48), (26, 47), (24, 49)],
+        controller_team=_HOME,
+        opp_team=_AWAY,
+    )
+    if blank:
+        opponent = fr.index[(fr["team_id"] == _AWAY) & ~fr["is_ball"].astype(bool)][1]
+        fr.loc[opponent, "x"] = np.nan
+    value = pitch_control_at_target(_action(_HOME, 80.0, 20.0), fr, method=method).iloc[0]
+    assert bool(np.isnan(value)) == blank

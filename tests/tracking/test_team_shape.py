@@ -244,6 +244,51 @@ class TestComputeTeamShape:
         assert result.iloc[1]["centroid_x"] == pytest.approx(35.0)
 
 
+class TestTeamShapeOfAnIncompleteFrame:
+    """compute_team_shape on a frame with an outfield row that has no position (ADR-143 point 7)."""
+
+    _GEOMETRY = (
+        "centroid_x",
+        "centroid_y",
+        "convex_hull_area",
+        "team_length",
+        "team_width",
+        "stretch_index",
+        "defensive_line_height",
+        "inter_line_gap_1",
+        "inter_line_gap_2",
+    )
+    _FULL = ((10.0, 10.0), (20.0, 20.0), (30.0, 40.0), (40.0, 30.0), (50.0, 50.0))
+
+    @pytest.mark.parametrize("blank", [(float("nan"), 20.0), (20.0, float("nan"))])
+    def test_an_incomplete_frame_keeps_a_nan_row(self, blank):
+        """Fails when a frame with an outfield row that has no x (or no y) is measured from its other rows: it
+        keeps its row, every geometry column NaN and n_outfield_players NA."""
+        from silly_kicks.tracking._team_shape import compute_team_shape
+
+        frames = _make_team_frames(outfield_positions=[self._FULL[0], blank, *self._FULL[2:]])
+        result = compute_team_shape(frames, team_id=1)
+        assert len(result) == 1
+        assert bool(result[list(self._GEOMETRY)].isna().all().all())
+        assert pd.isna(result["n_outfield_players"].iloc[0])
+
+    def test_a_complete_frame_keeps_its_values_beside_an_incomplete_frame(self):
+        """Fails when an incomplete frame changes a complete frame, or when a trailing incomplete frame raises."""
+        from silly_kicks.tracking._team_shape import compute_team_shape
+
+        complete = _make_team_frames(outfield_positions=list(self._FULL), frame_id=1)
+        incomplete = _make_team_frames(
+            outfield_positions=[self._FULL[0], (float("nan"), 20.0), *self._FULL[2:]], frame_id=2, time_seconds=1.04
+        )
+        result = compute_team_shape(pd.concat([complete, incomplete], ignore_index=True), team_id=1)
+        alone = compute_team_shape(complete, team_id=1)
+        got = result.set_index("frame_id")
+        for col in self._GEOMETRY:
+            assert got.loc[1, col] == pytest.approx(alone[col].iloc[0], nan_ok=True)
+        assert got.loc[1, "n_outfield_players"] == 5
+        assert bool(got.loc[[2], list(self._GEOMETRY)].isna().all().all())
+
+
 class TestWardInterLineGaps:
     """TF-44: Ward clustering defensive_line_height + inter-line gaps."""
 
@@ -454,3 +499,46 @@ class TestTeamShapeXfns:
         assert "team_shape_stretch_index_defending_a2" in result.columns
         assert "team_shape_defensive_line_height_attacking_a0" in result.columns
         assert "team_shape_inter_line_gap_2_defending_a2" in result.columns
+
+
+class TestActionLevelShapeOfAnIncompleteFrame:
+    """The action-level shape (`add_team_shape`) on a linked frame with a needed row that has no position."""
+
+    _METRICS = (
+        "centroid_x",
+        "centroid_y",
+        "convex_hull_area",
+        "team_length",
+        "team_width",
+        "stretch_index",
+        "defensive_line_height",
+        "inter_line_gap_1",
+        "inter_line_gap_2",
+    )
+
+    def test_the_side_of_the_incomplete_team_takes_the_nan(self):
+        """Fails when `add_team_shape` gives a value for the side (attacking or defending) of a team whose linked
+        frame has an outfield row with no position (ADR-143 point 7). The side of the complete team keeps its
+        values, so the NaN is not the fixture's."""
+        from silly_kicks.tracking.features import add_team_shape
+        from tests.tracking.test_defensive_line import _make_frame_rows
+
+        frames = _make_frame_rows(  # team 1 has an outfield row with no position; team 2 is complete
+            home_outfield_xs=[10.0, 12.0, float("nan"), 14.0, 50.0],
+            home_outfield_ys=[20.0, 25.0, float("nan"), 48.0, 34.0],
+            away_outfield_xs=[95.0, 93.0, 91.0, 89.0, 50.0],
+            away_outfield_ys=[20.0, 25.0, 40.0, 48.0, 34.0],
+        )
+        action = dict(game_id=1, period_id=1, player_id=np.nan, type_id=0, result_id=1, time_seconds=1.0)
+        at = dict(start_x=60.0, start_y=34.0, end_x=70.0, end_y=34.0)
+        actions = pd.DataFrame(
+            [{**action, **at, "action_id": 0, "team_id": 2}, {**action, **at, "action_id": 1, "team_id": 1}]
+        )
+        out = add_team_shape(actions, frames)
+        blank = {0: "defending", 1: "attacking"}  # the side that team 1 takes for each action
+        for row, side in blank.items():
+            other = "attacking" if side == "defending" else "defending"
+            assert out[[f"team_shape_{m}_{side}" for m in self._METRICS]].iloc[row].isna().all()
+            assert pd.isna(out[f"team_shape_n_outfield_players_{side}"].iloc[row])
+            assert out[[f"team_shape_{m}_{other}" for m in self._METRICS]].iloc[row].notna().all()
+            assert out[f"team_shape_n_outfield_players_{other}"].iloc[row] == 5

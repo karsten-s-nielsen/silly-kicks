@@ -112,3 +112,10 @@ exact on purpose, and the lock leg's contract: the image's Python, the locked in
 extras, and pandas major 2 in every pandas entry of the lock. The floating
 3.12 legs keep the span rule above: at least two majors, never their versions. Python 3.11 stays declared and no
 leg runs it.
+
+## Amendment (2026-12-15, the format cycle): the floor leg pins pyarrow
+
+The declared set of the floor leg gains `pyarrow==14.0.0`, the declared floor of the core dependency of ADR-142,
+by the owner's ruling of 2026-12-15. Python 3.10, pandas 2.3.3 and numpy 1.26.4 do not change, and no other leg
+changes. `FLOOR_PINS` in `tests/test_ci_pandas_span_wired.py` holds the three pins. The 4.151.0 text above stays as
+the record of that cycle.

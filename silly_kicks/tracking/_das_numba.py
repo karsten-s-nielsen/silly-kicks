@@ -42,6 +42,11 @@ if AVAILABLE:
     def _approx_sigmoid(x):
         return 0.5 * (x / (1.0 + abs(x)) + 1.0)
 
+    @njit(cache=_NUMBA_CACHE, inline="always")
+    def _normaliser_defined(num_max):
+        # The backstop (ADR-143): the per-angle maximum must be a positive finite number.
+        return num_max > 0.0 and num_max < np.inf
+
     @njit(cache=_NUMBA_CACHE)
     def _one_frame(
         lo,
@@ -81,6 +86,7 @@ if AVAILABLE:
         out_team_das,
         out_player_as,
         out_player_das,
+        out_dead,
         fi,
     ):
         m = hi - lo  # players in this frame
@@ -219,6 +225,11 @@ if AVAILABLE:
                         if first or v > num_max:
                             num_max = v
                             first = False
+                # The backstop (ADR-143): an angle whose maximum is not a positive finite number has no
+                # defined density, so the whole frame cannot be scored. The outputs stay NaN; never 0.
+                if not _normaliser_defined(num_max):
+                    out_dead[fi] = 1
+                    return
                 for p in range(m):
                     for t in range(nt):
                         player_poss[p, t] = player_poss[p, t] / num_max
@@ -312,6 +323,7 @@ if AVAILABLE:
             out_team_das,
             out_player_as,
             out_player_das,
+            out_dead,
         ):
             n = ok.shape[0]
             loop = prange(n) if parallel else range(n)
@@ -355,6 +367,7 @@ if AVAILABLE:
                     out_team_das,
                     out_player_as,
                     out_player_das,
+                    out_dead,
                     fi,
                 )
 
@@ -387,9 +400,11 @@ def compute_das_numba(packed: PackedFrames, params: PassSimParams, *, chunk_size
     team_das = np.full(n, np.nan)
     player_as = np.full(n_rows, np.nan)
     player_das = np.full(n_rows, np.nan)
-    ok = np.flatnonzero(packed.reason == Reason.OK).astype(np.int64)
+    reason = packed.reason.copy()
+    ok = np.flatnonzero(reason == Reason.OK).astype(np.int64)
     if len(ok) == 0:
-        return DasResult(team_as, team_das, player_as, player_das, packed.reason.copy())
+        return DasResult(team_as, team_das, player_as, player_das, reason)
+    dead = np.zeros(n, dtype=np.uint8)
 
     px = np.ascontiguousarray(packed.px, dtype=np.float64)
     py = np.ascontiguousarray(packed.py, dtype=np.float64)
@@ -448,9 +463,11 @@ def compute_das_numba(packed: PackedFrames, params: PassSimParams, *, chunk_size
             team_das,
             player_as,
             player_das,
+            dead,
         )
     finally:
         if prev_threads is not None:
             numba.set_num_threads(prev_threads)
 
-    return DasResult(team_as, team_das, player_as, player_das, packed.reason.copy())
+    reason[dead == 1] = Reason.NORMALISATION_UNDEFINED
+    return DasResult(team_as, team_das, player_as, player_das, reason)

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
+from pandas.api.typing import NAType
 
 from silly_kicks.id_compat import ids_match
 from silly_kicks.tracking import resolve_detected_keeper_xy
@@ -108,6 +109,8 @@ def rd_num_superiority(frame_rows: pd.DataFrame, ctx: SampleContext, *, include_
         frame_rows, team_id=ctx.team_id, ball_x=ctx.ball_x, goal_x=ctx.own_goal_x, include_gk=include_a_gk
     )
     b = count_goalside(frame_rows, team_id=ctx.opponent_id, ball_x=ctx.ball_x, goal_x=ctx.own_goal_x, include_gk=False)
+    if isinstance(a, NAType) or isinstance(b, NAType):  # a counted row with no position (ADR-143 point 7)
+        return pd.NA
     return a - b
 
 
@@ -147,8 +150,9 @@ def _stagger_label(gr_positions: np.ndarray):
     Sorts the members' distances-from-own-goal, splits at the single widest gap, and labels
     ``"{n_deeper}-{n_shallower}"`` (deeper = nearer the own goal). A unit smaller than 2 -> ``pd.NA``.
     A 5-player unit typically yields "2-3"/"3-2"; other sizes yield the generic "n-m" (spec §20.7).
+    The caller passes complete positions (ADR-143 point 7).
     """
-    xs = np.sort(gr_positions[np.isfinite(gr_positions)])
+    xs = np.sort(gr_positions)
     if xs.size < 2:
         return pd.NA
     n_deeper = int(np.argmax(np.diff(xs))) + 1
@@ -156,13 +160,18 @@ def _stagger_label(gr_positions: np.ndarray):
 
 
 def rd_shape_stagger(frame_rows: pd.DataFrame, ctx: SampleContext):
-    """Stagger label of A's behind-the-ball OUTFIELD unit (players goal-side of the ball toward G_A)."""
+    """Stagger label of A's behind-the-ball OUTFIELD unit (players goal-side of the ball toward G_A).
+
+    An outfield player of A with no ``x``, or a ball or goal with no ``x``, makes the label ``pd.NA``: the unit is
+    not known (ADR-143 point 7).
+    """
     a = frame_rows[ids_match(frame_rows["team_id"], ctx.team_id)]
     if "is_goalkeeper" in a.columns:
         a = a.loc[~bool_flag(a["is_goalkeeper"])]
     x = a["x"].to_numpy(dtype=float)
     gr = np.abs(x - ctx.own_goal_x)
-    gr = gr[np.isfinite(gr)]
+    if np.isnan(gr).any() or not math.isfinite(_goal_relative_x(ctx.ball_x, ctx.own_goal_x)):
+        return pd.NA
     unit = gr[gr <= _goal_relative_x(ctx.ball_x, ctx.own_goal_x)]
     return _stagger_label(unit)
 

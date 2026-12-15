@@ -101,10 +101,17 @@ def _substitute_defending_keeper(
     move["imp_y"] = imp_y
     gk_mask = (_flag(out["is_goalkeeper"]) & ~_flag(out["is_ball"])).to_numpy()
     gk_side = out.loc[gk_mask, [*_FRAME_KEYS, "team_id"]].rename(columns={"team_id": "defending_team_id"})
+    move["_target"] = True
     left, right = align_join_keys(gk_side, move, [*_FRAME_KEYS, "defending_team_id"])
     joined = left.merge(right, on=[*_FRAME_KEYS, "defending_team_id"], how="left")
     joined.index = gk_side.index
-    hit = joined["imp_x"].notna().to_numpy() & joined["imp_y"].notna().to_numpy()
+    targeted = joined["_target"].eq(True).to_numpy()
+    hit = targeted & joined["imp_x"].notna().to_numpy() & joined["imp_y"].notna().to_numpy()
+    # A targeted keeper whose imposed position is missing gets no position (ADR-143): keeping the actual
+    # keeper there would be a made dose of 0. The frame's DAS then cannot be scored (PLAYER_POSITION_MISSING).
+    blank = joined.index[targeted & ~hit]
+    if len(blank):
+        out.loc[blank, ["x", "y"]] = np.nan
     idx = joined.index[hit]
     if len(idx):
         # F1b (ADR-106): cast to the frame's own coord dtype (float32) -- pandas 3 masked setitem is
@@ -358,9 +365,15 @@ def paired_vector_controls(
         ax, ay = float(actual_x[i]), float(actual_y[i])
         dx, dy = float(imp_x[i]) - ax, float(imp_y[i]) - ay
         dist = np.hypot(sub["x"].to_numpy(dtype=float) - ax, sub["y"].to_numpy(dtype=float) - ay)
-        order = np.argsort(dist, kind="stable")  # positional-in-`sub`; nearest defender first
         pool = sub.index.to_numpy()  # original `frames` labels of this frame's defending outfielders
-        picks["nearest"].append((sub.index[int(order[0])], dx, dy))
+        if np.isfinite(dist).all():
+            order = np.argsort(dist, kind="stable")  # positional-in-`sub`; nearest defender first
+            picks["nearest"].append((sub.index[int(order[0])], dx, dy))
+        else:
+            # ADR-143: with no keeper position, or a defender row with no position, the nearest defender is
+            # not known. The control frame gets a row with no position, so its DAS cannot be scored (missing),
+            # never a made pick of the first row.
+            picks["nearest"].append((sub.index[0], np.nan, np.nan))
         for k in range(int(r)):
             # one random defending outfielder per replicate (independent uniform draw; the pool includes
             # the nearest -- a random single-player null, matching the parent idiom's placebo pool).

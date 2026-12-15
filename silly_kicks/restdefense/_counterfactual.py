@@ -43,6 +43,9 @@ _DROP_NO_GOAL_MAP = "no_goal_map_entry"
 _DROP_NOT_COMMITTED = "not_committed_forward"
 _DROP_INSUFFICIENT = "insufficient_rearguard"
 _DROP_NO_GHOST = "no_ghost_served"
+# ADR-143 point 7: a row the counterfactual needs (one of A's field players for the rearguard, A's keeper for the
+# keeper) has no position. Never counted as an absent player (`insufficient_rearguard` / `no_keeper`).
+_DROP_INCOMPLETE = "incomplete_frame"
 
 _PROVENANCE_COLUMNS = [
     "game_id",
@@ -120,12 +123,28 @@ def _apply_domain(
     _mark(work["possession_team_id"].isna().to_numpy(), _DROP_NO_POSSESSION)
     _mark(work["own_goal_x"].isna().to_numpy(), _DROP_NO_GOAL_MAP)
     _mark(~(advance >= float(params.min_ball_advance_m)).fillna(False).to_numpy(), _DROP_NOT_COMMITTED)
+    _mark(_needed_row_blank(players, work, which=which), _DROP_INCOMPLETE)
     _mark(~present.to_numpy(dtype=bool), _DROP_INSUFFICIENT if which == "rearguard" else "no_keeper")
 
     work["drop_reason"] = reason
     eligible = work[work["drop_reason"].isna()].drop(columns=["drop_reason"]).reset_index(drop=True)
     dropped = work[work["drop_reason"].notna()][[*RD_FRAME_KEYS, "drop_reason"]].reset_index(drop=True)
     return eligible, dropped
+
+
+def _needed_row_blank(players: pd.DataFrame, work: pd.DataFrame, *, which: str) -> np.ndarray:
+    """Per-frame boolean: does the in-possession team A have a needed row with no position (ADR-143 point 7)?
+
+    The rearguard is the deepest-n of A's field players, so each of them is needed; the keeper path needs A's keeper.
+    """
+    keeper = _flag(players["is_goalkeeper"])
+    pool = players[keeper if which == "keeper" else ~keeper]
+    blank = pool[missing_rows(pool, "x", "y")]
+    if not len(blank):
+        return np.zeros(len(work), dtype=bool)
+    lost = set(zip(*(_idk(blank[k]) for k in (*RD_FRAME_KEYS, "team_id")), strict=True))
+    keys = zip(*(_idk(work[k]) for k in (*RD_FRAME_KEYS, "possession_team_id")), strict=True)
+    return np.array([k in lost for k in keys], dtype=bool)
 
 
 def _count_present(players: pd.DataFrame, work: pd.DataFrame, *, which: str, n_rearguard: int) -> pd.Series:
@@ -229,7 +248,10 @@ def build_restdefense_ghost_frames(
     else:
         served = serve_ghost_gk_positions(src, model=model, home_team_id=home_team_id, carrier=car, goal_map=goal_map)
         served = served.rename(columns={"gk_team_id": "team_id"})
-        served["ghost_source"] = "computed"
+        # The GK serve carries no source column. On an eligible frame A's defended end resolves (the domain read the
+        # same goal map), so a NaN ghost there is an incomplete frame (ADR-143 point 7), not a serve bug.
+        finite = np.isfinite(served[["ghost_x", "ghost_y"]].to_numpy(dtype=float)).all(axis=1)
+        served["ghost_source"] = np.where(finite, "computed", "incomplete_frame")
         # The GK serve is keyed (frame, team) with NO player_id, but the provenance/write-back match
         # on (frame, team, player_id) -- attach A's actual keeper player_id per (frame, team) so the
         # keeper is substituted (without this the served row joins nothing and the eligible frame falls
@@ -308,8 +330,12 @@ def _build_provenance(
     if len(scored):
         left, right = align_join_keys(scored, actual, [*RD_FRAME_KEYS, "team_id", "player_id"])
         scored = left.merge(right, on=[*RD_FRAME_KEYS, "team_id", "player_id"], how="left")
-        finite = scored["ghost_x"].notna() & scored["ghost_y"].notna()
-        scored = scored[finite].reset_index(drop=True)
+        # A frame with one served ghost that has no position is not scored at all: the actual player is never kept in
+        # that ghost's place (a made Delta of 0). The frame falls to `no_ghost_served` below (ADR-143 point 7).
+        finite = (scored["ghost_x"].notna() & scored["ghost_y"].notna()).to_numpy()
+        frame_key = list(zip(_idk(scored["game_id"]), _idk(scored["period_id"]), _idk(scored["frame_id"]), strict=True))
+        bad = {k for k, ok in zip(frame_key, finite, strict=True) if not ok}
+        scored = scored[[k not in bad for k in frame_key]].reset_index(drop=True)
 
     if len(scored):
         scored["displacement_m"] = np.hypot(

@@ -273,7 +273,9 @@ def _velocityless_frame(base=None):
 
 
 def test_serve_source_vocab_is_closed():
-    assert GHOST_OUTFIELD_SOURCE_VALUES == frozenset({"computed", "variant_unavailable", "fov_cropped"})
+    assert GHOST_OUTFIELD_SOURCE_VALUES == frozenset(
+        {"computed", "variant_unavailable", "fov_cropped", "incomplete_frame"}
+    )
 
 
 def test_serve_yields_distinct_positions_per_slot():
@@ -614,3 +616,108 @@ def test_a_carrier_key_spelled_as_text_names_the_same_frame(key):
     as_text = carrier.assign(**{key: [str(canonical_id(v)) for v in carrier[key]]})
     got = serve_ghost_outfield_positions(frames, home_team_id=cat._HOME, carrier=as_text)
     pd.testing.assert_frame_equal(got, expected)
+
+
+# --------------------------------------------------------------------------- #
+# ADR-143 point 7: a needed row with no position or no velocity
+# --------------------------------------------------------------------------- #
+
+_OPP_SITES = ("opp_in_def_third_count", "opp_deepest_x", "opp_forward_centroid_x", "ball_to_deepest_opp_dist")
+
+
+def _blank(frame: pd.DataFrame, what: str) -> pd.DataFrame:
+    f = frame.copy()
+    ball = f["is_ball"].astype(bool)
+    if what == "opponent_x":
+        f.loc[f["player_id"].eq(204).fillna(False), "x"] = np.nan
+    elif what == "opponent_vx":
+        f.loc[f["player_id"].eq(204).fillna(False), "vx"] = np.nan
+    elif what == "ball_position":
+        f.loc[ball, ["x", "y"]] = np.nan
+    elif what == "ball_velocity":
+        f.loc[ball, ["vx", "vy"]] = np.nan
+    elif what == "rearguard_y":  # a position is the pair; a rearguard row with x and no y
+        f.loc[f["player_id"].eq(103).fillna(False), "y"] = np.nan
+    elif what == "field_y_not_rearguard":  # a served-team row that the rearguard does not read
+        f.loc[f["player_id"].eq(106).fillna(False), "y"] = np.nan
+    return f
+
+
+@pytest.mark.parametrize(
+    ("what", "faithful", "position_only"),
+    [
+        ("opponent_x", True, True),
+        ("ball_position", True, True),
+        ("opponent_vx", True, False),  # the position-only model reads no velocity
+        ("ball_velocity", True, False),
+        ("rearguard_y", True, True),
+        ("field_y_not_rearguard", False, False),  # the other direction: a row that no slot reads
+        ("none", False, False),  # the other direction
+    ],
+)
+def test_extractor_marks_an_incomplete_frame(what, faithful, position_only):
+    frame = _blank(_toy_two_team_frame(), what)
+    sets: tuple[tuple[GhostOutfieldFeatureSet, bool], ...] = (("faithful", faithful), ("position_only", position_only))
+    for feature_set, want in sets:
+        out = _extract_all_ghost_outfield_features(
+            frame, _toy_actions(), home_team_id=1, feature_set=feature_set, with_incomplete=True
+        )
+        assert len(out) == 4
+        assert out["incomplete"].tolist() == [want] * 4, feature_set
+
+
+def test_an_opponent_with_no_position_makes_the_opponent_features_missing():
+    out = _extract_all_ghost_outfield_features(
+        _blank(_toy_two_team_frame(), "opponent_x"), _toy_actions(), home_team_id=1, with_incomplete=True
+    )
+    for site in _OPP_SITES:
+        assert out[site].isna().all(), site
+
+
+def test_a_ball_with_no_position_makes_ball_in_own_half_missing():
+    out = _extract_all_ghost_outfield_features(
+        _blank(_toy_two_team_frame(), "ball_position"), _toy_actions(), home_team_id=1, with_incomplete=True
+    )
+    assert out["ball_in_own_half"].isna().all()
+
+
+@pytest.mark.parametrize("what", ["opponent_x", "ball_velocity", "rearguard_y"])
+def test_training_rows_drop_an_incomplete_frame(what):
+    from silly_kicks.tracking import prepare_ghost_outfield_training_data
+
+    complete = _toy_two_team_frame()
+    incomplete = _blank(complete.assign(frame_id=1001), what)
+    rows = prepare_ghost_outfield_training_data(pd.concat([complete, incomplete]), _toy_actions(), home_team_id=1)
+    assert rows["frame_id"].tolist() == [1000] * 4  # the complete frame keeps its 4 slots
+    assert "incomplete" not in rows.columns
+
+
+@pytest.mark.parametrize(
+    ("what", "incomplete"),
+    [
+        ("opponent_x", True),
+        ("ball_velocity", True),
+        ("rearguard_y", True),
+        ("field_y_not_rearguard", False),
+        ("none", False),
+    ],
+)
+def test_serve_gives_nan_and_the_token_for_an_incomplete_frame(what, incomplete):
+    model, frames = _fit_toy()
+    one = _blank(frames[frames["frame_id"] == frames["frame_id"].iloc[0]], what)
+    out = serve_ghost_outfield_positions(one, model=model, home_team_id=1, actions=_toy_actions())
+    assert len(out) == 4
+    assert out[["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]].isna().all().all() == incomplete
+    assert out[["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]].notna().all().all() != incomplete
+    assert (out["ghost_outfield_source"] == ("incomplete_frame" if incomplete else "computed")).all()
+
+
+@pytest.mark.parametrize("player", [103, 106])  # a rearguard player, and a field player not in the rearguard
+def test_serve_alone_gives_no_row_for_a_served_team_whose_field_player_has_no_x(player):
+    """The back line is never selected from the other rows (the back-line selector), so the serve gives no row."""
+    model, frames = _fit_toy()
+    one = frames[frames["frame_id"] == frames["frame_id"].iloc[0]].copy()
+    assert len(serve_ghost_outfield_positions(one, model=model, home_team_id=1, actions=_toy_actions())) == 4
+    one.loc[one["player_id"].eq(player).fillna(False), "x"] = np.nan
+    out = serve_ghost_outfield_positions(one, model=model, home_team_id=1, actions=_toy_actions())
+    assert len(out) == 0

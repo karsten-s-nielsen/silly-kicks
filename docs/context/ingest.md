@@ -1,0 +1,78 @@
+# Ingestion: one typed format
+
+Class-2 context for `silly_kicks/ingest/`. The decisions are in ADR-142 (the format), ADR-144 (the off-pitch mark)
+and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
+
+## What it is
+
+- `silly_kicks.ingest` reads each supported provider's files once into typed Arrow tables. Each table has one declared
+  `pyarrow.Schema` in `silly_kicks/ingest/schema.py` (`declared_schemas`).
+- The readers: `read_dfl_match` (Sportec / IDSSE), `read_gradientsports_match`, `read_skillcorner_match`,
+  `read_statsbomb_match` (with SB360), and `read_wyscout_match` / `read_wyscout_matches` (Wyscout v2). Each returns
+  `MatchTables`: the tables and an `IngestReport`.
+- Each adapter has one file read (`_read.py`, the only I/O) and one pure map (`_map.py`: records in, tables out), as
+  the `providers/` parse ports.
+- No calculation reads these tables in this release (ADR-142 point 11). The calculations move to them in later
+  cycles, one at a time.
+
+## The tables
+
+- The common tables: `metadata`, `teams`, `players`, `persons`, `periods`, `events`, `tracking`, `tracking_absent`,
+  `tracking_repeats`, `tracking_unidentified`, `officials_tracking`, `left_out`. Each provider adds its own tables
+  (for example `events_wyscout`), so each source field has one typed column.
+- Tracking follows the typed table of UnravelSports. Events use our own table. Times are `duration[us]` from the zero
+  of each period.
+- Each column has a kind (`Kind`), and the kind gives its Arrow type. Each integer is `int64` and each real is
+  `float64`, in every table. A column may hold a list of values of its kind; its type is then the list of the
+  kind's type. One column does: `events_statsbomb.related_events`, `list<string>`.
+- Positions are CDF metres, centred on the pitch. The orientation is `static_home_away`: the home team attacks to
+  positive x in each period.
+- `periods.home_attacks_right` holds the direction that the adapter applied to the period. `periods.direction_source`
+  states its source (`silly_kicks.ingest._anchor`): `provider`, `keeper_anchor`, `provider_unchecked` or
+  `keeper_only`.
+- A period with no provider direction and no keeper to check it has no direction: both columns are null (StatsBomb,
+  Wyscout). An adapter with tracking gives null positions in such a period and counts it in
+  `IngestReport.unoriented_periods`.
+- Every tracking row carries `on_pitch` and `on_pitch_source` (ADR-144), set once by `_on_pitch.py`. `on_pitch` is
+  true, false or null on each player row. A false row stays in the table, and no function counts it as a player.
+- A null `on_pitch` is a state that the codes do not decide: a result that needs the frame's players is missing. The
+  ball row and each `tracking_unidentified` row are null. `on_pitch_source` is `provider_code` or `own_action`, and
+  null exactly where `on_pitch` is null.
+- `tracking_absent` lists each frame and player whom the codes put on the pitch and who has no row in `tracking`. A
+  reader that builds frames from the format adds each such player as a row with no position and `on_pitch` true. So
+  a result that needs the frame's players is missing for that frame.
+
+## The rules for every adapter
+
+- **One text form per id.** An id column is `string`. An integer id is written as `integer_id_text` gives it: `1`,
+  `1.0` and `"1"` all give `"1"`. A value with no integer form is never rounded: its record goes to `left_out` with
+  the reason `id_not_integer`.
+- **Each record is a row or a `left_out` row.** A record with no period, no time, or a period outside the domain goes
+  whole to `left_out` with its reason, and the report counts it. A record with a field that the declared structure
+  does not know keeps its rows, and a `left_out` row (`undeclared_field`) holds it whole.
+- **A damaged file stops the read.** Each provider raises its subclass of `ProviderFileError` (for example
+  `WyscoutFileError`) and names the file, the record and the field.
+- **Four checks run on each table before an adapter returns it** (`check_tables`): the schema, the domain of each
+  code, the key, and the id form. A failure raises `IngestCheckError`, which names the table and the check.
+
+## Provider notes
+
+- **Gradient Sports.** The tracking adapter of `silly_kicks.tracking` detects a period whose keepers disagree with the
+  direction flag and blanks it. The ingestion format reads the event records and repairs both causes (ADR-142;
+  `docs/context/orientation.md`):
+  - A period with swapped team lists gets its lists put back under the right teams (`periods.team_lists_swapped`).
+  - A period with a wrong flag is corrected by the keeper anchor (`direction_source` `keeper_anchor`).
+  - A period that the test cannot decide (no events file, or fewer than 30 votes) has no certain direction. Its
+    direction and positions are null, and `unoriented_periods` counts it.
+- **Wyscout v2.** Each row is in its acting team's frame, so the adapter reflects each away row to
+  `static_home_away`. The 17 `PLACEHOLDER_SLOTS` (an event type and a slot that the provider fills with a fixed
+  number) give no position in `events`. `events_wyscout` keeps the given numbers. In each text of the matches file
+  and of the shared files, each non-ASCII character is escaped a second time (`\uXXXX` as six characters). The
+  adapter reads each such escape as its character. The event labels stay as given.
+
+## Tools and tests
+
+- pyarrow is a core dependency. The extra `silly-kicks[polars]` installs polars for a reader who works in it
+  (`polars.from_arrow`); the library imports no polars. `to_pandas` gives the pandas form.
+- The format tests T1 to T11 (ADR-142) run on the committed fixtures under `tests/ingest/`. T7 runs in its own CI job,
+  `spark-types` (`docs/context/ci.md`).

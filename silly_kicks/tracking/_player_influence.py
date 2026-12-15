@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 
 from ._velocity_availability import velocity_unavailable_by_design, zero_velocity_if_unavailable
 from .pitch_control import PitchControlCache, PitchControlParams, PitchControlSurface, SpearmanParams
@@ -159,9 +160,9 @@ def compute_player_influence(
     cell_area = pc.cell_area
 
     # --- Identify outfield players ---
-    players = frame[~_flag(frame["is_ball"])].copy()
-    players = players[~_flag(players["is_goalkeeper"])]
-    players = players.dropna(subset=["x", "y", "team_id"])
+    non_ball = frame[~_flag(frame["is_ball"])]
+    players = non_ball[~_flag(non_ball["is_goalkeeper"])]
+    players = players.dropna(subset=["team_id"])
 
     if len(players) == 0:
         return {}
@@ -169,6 +170,12 @@ def compute_player_influence(
     # The player ids `players.iterrows()` yielded, without one Series per row: `iterrows` reads each row from the
     # frame's `values` array, so the same column of one `to_numpy()` holds the same objects.
     pid_values = players.to_numpy()[:, players.columns.get_loc("player_id")]
+
+    # ADR-143 point 7: a player row with no position (a keeper's too: the surface reads it)
+    # makes the frame incomplete. Every player's value is missing, the blank player's too, never a value from the
+    # other rows and never the old drop of the row.
+    if missing_rows(non_ball, "x", "y").any():
+        return {pid: PlayerInfluence(off_ball_xt=float("nan"), reachable_area_m2=float("nan")) for pid in pid_values}
 
     # --- Off-ball xT (from decomposed PC surface) ---
     off_ball_xt_map: dict[int | str, float] = {}
@@ -194,11 +201,17 @@ def compute_player_influence(
         n_team = len(team_players)
         pids = team_players["player_id"].values
 
-        # Build position + velocity arrays, NaN vx/vy -> 0.0
+        # Build position + velocity arrays. A NaN velocity is never read as 0.0 (ADR-143 point 7):
+        # a player's uniquely reachable area compares his time with each teammate's, so a teammate with no
+        # velocity makes the area missing for every player of that team.
         pos = team_players[["x", "y"]].to_numpy(dtype="float64")
         vx_arr = team_players["vx"].to_numpy(dtype="float64") if "vx" in team_players.columns else np.zeros(n_team)
         vy_arr = team_players["vy"].to_numpy(dtype="float64") if "vy" in team_players.columns else np.zeros(n_team)
-        vel = np.column_stack([np.nan_to_num(vx_arr), np.nan_to_num(vy_arr)])
+        vel = np.column_stack([vx_arr, vy_arr])
+        if not np.isfinite(vel).all():
+            for pid in pids:
+                reachable_map[pid] = float("nan")
+            continue
 
         # Compute full-team TTI matrix: (n_team, n_cells)
         tti_matrix = compute_tti(pos, vel, targets, rt, ma)

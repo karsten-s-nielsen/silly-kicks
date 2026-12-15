@@ -284,6 +284,18 @@ def test_pack_groups_preserves_within_group_order():
         assert np.isnan(pos[gcode, len(rows) :]).all()
 
 
+def test_pack_groups_gives_an_empty_group_no_first_row():
+    """Fails when a group with no row (an incomplete frame that a selector packs no row for, ADR-143 point 7)
+    raises or names another group's row: its first_row is -1, its count 0 and its slots NaN. The trailing group is the
+    case that read past the end."""
+    pos, counts, first_row = pack_groups(np.array([1, 1, 3]), np.array([1.0, 2.0, 3.0]), np.array([4.0, 5.0, 6.0]), 5)
+    assert counts.tolist() == [0, 2, 0, 1, 0]
+    assert first_row.tolist() == [-1, 0, -1, 2, -1]
+    assert np.isnan(pos[[0, 2, 4]]).all()
+    _, counts0, first0 = pack_groups(np.array([], dtype=np.int64), np.array([]), np.array([]), 2)
+    assert counts0.tolist() == [0, 0] and first0.tolist() == [-1, -1]
+
+
 def test_compact_rows_left_aligns_valid_slots():
     pos = np.array(
         [

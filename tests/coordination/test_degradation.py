@@ -71,6 +71,16 @@ def test_every_source_token_reachable():
     seen |= set(cts["coord_cluster_source"].dropna())  # insufficient_players (3 < min_players 6)
     gu, _p, _r = compute_relative_phase(_sig(f, goal_map=_NoGoal()))
     seen |= set(gu["coord_rp_source"].dropna())  # goal_end_unresolved
+    # incomplete_frame: one outfield player has no position for one second, so the 1-s window over it has no usable
+    # cluster sample only because of that blank player (ADR-143 point 7)
+    blank = f.copy()
+    outfield = blank[~blank["is_ball"] & ~blank["is_goalkeeper"]]
+    rows = (blank["player_id"] == outfield["player_id"].iloc[0]).fillna(False).to_numpy()
+    blank.loc[
+        rows & (blank["time_seconds"] >= 60.0).to_numpy() & (blank["time_seconds"] < 61.0).to_numpy(), ["x", "y"]
+    ] = float("nan")
+    cb, _cp, _ts, _r = compute_cluster_phase(_sig(blank, windows=period_windows(blank, length_s=1.0, step_s=1.0)))
+    seen |= set(cb["coord_cluster_source"].dropna())
 
     from silly_kicks.coordination._columns import COORD_SOURCE_VALUES
 

@@ -16,15 +16,17 @@ from silly_kicks.tracking._collective import (
 _METRICS = list(COLLECTIVE_VARIABLES)
 
 
-def _cv_frames(team_dtype: str = "int") -> pd.DataFrame:
-    # 2 frames, 2 teams; each team 3 outfielders + 1 GK; plus a ball row and a NaN-position outfielder.
+def _cv_frames(team_dtype: str = "int", *, blank: bool = False) -> pd.DataFrame:
+    # 2 frames, 2 teams; each team 3 outfielders + 1 GK; plus a ball row. With blank=True, team 10 of frame 2 also
+    # holds an outfielder with no position (an incomplete group, ADR-143 point 7).
     rows = []
     for frame_id in (1, 2):
         for team_id in (10, 20):
             for x, y in [(0.0, 0.0), (4.0, 0.0), (2.0, 3.0 * frame_id)]:
                 rows.append((frame_id, team_id, False, False, x, y))
             rows.append((frame_id, team_id, False, True, 1.0, 1.0))  # GK
-            rows.append((frame_id, team_id, False, False, np.nan, np.nan))  # undetected outfielder
+            if blank and frame_id == 2 and team_id == 10:
+                rows.append((frame_id, team_id, False, False, np.nan, np.nan))  # an outfielder with no position
         rows.append((frame_id, 10, True, False, 50.0, 34.0))  # ball
     df = pd.DataFrame(rows, columns=["frame_id", "team_id", "is_ball", "is_goalkeeper", "x", "y"])
     df.insert(0, "period_id", 1)
@@ -69,13 +71,36 @@ def test_equals_kernel_on_packed_rows():
         np.testing.assert_array_equal(out[m].to_numpy(dtype="float64"), cv[m])
 
 
-def test_ball_rows_and_nan_positions_excluded():
+def test_ball_rows_excluded():
     frames = _cv_frames()
-    # dropping the ball + NaN rows must not change any metric or count
-    keep = ~(frames["is_ball"] | (frames["x"].isna()))
-    trimmed = compute_collective_variables(frames[keep])
+    # dropping the ball rows must not change any metric or count
+    trimmed = compute_collective_variables(frames[~frames["is_ball"]])
     full = compute_collective_variables(frames)
     pd.testing.assert_frame_equal(trimmed.reset_index(drop=True), full.reset_index(drop=True), check_exact=True)
+
+
+def test_a_group_with_a_player_row_that_has_no_position_is_incomplete():
+    """Fails when a group with a player row that has no position is measured from its other rows (ADR-143
+    point 7): it keeps its row with NaN in every variable and n_players NA. Every complete group keeps the
+    values it has without the blank row."""
+    out = compute_collective_variables(_cv_frames(blank=True)).set_index(["frame_id", "team_id"])
+    clean = compute_collective_variables(_cv_frames()).set_index(["frame_id", "team_id"])
+    assert bool(out.loc[(2, 10), _METRICS].isna().all())
+    assert pd.isna(out.loc[(2, 10), "n_players"])
+    complete = [k for k in clean.index if k != (2, 10)]
+    pd.testing.assert_frame_equal(out.loc[complete], clean.loc[complete], check_exact=True)
+
+
+def test_a_blank_goalkeeper_row_counts_only_when_the_goalkeeper_is_read():
+    """Fails when a goalkeeper row with no position makes the outfield group incomplete (the outfield selection does
+    not read it), or when it does not make the group incomplete under include_goalkeeper."""
+    frames = _cv_frames()
+    gk = frames.index[(frames["frame_id"] == 1) & (frames["team_id"] == 20) & frames["is_goalkeeper"]]
+    frames.loc[gk, ["x", "y"]] = np.nan
+    off = compute_collective_variables(frames).set_index(["frame_id", "team_id"])
+    on = compute_collective_variables(frames, include_goalkeeper=True).set_index(["frame_id", "team_id"])
+    assert off.loc[(1, 20), "n_players"] == 3
+    assert pd.isna(on.loc[(1, 20), "n_players"]) and np.isnan(on.loc[(1, 20), "centroid_x"])
 
 
 @pytest.mark.parametrize("col", ["game_id", "team_id", "is_ball", "is_goalkeeper", "x", "y"])

@@ -47,7 +47,13 @@ from silly_kicks.tracking._velocity_availability import (
 from silly_kicks.tracking._velocity_availability import (
     velocity_unavailable_by_design as _velocity_unavailable_by_design,
 )
-from silly_kicks.tracking._xshot_occurrence import IntegrityError, load_xgb_booster_base_score_safe
+from silly_kicks.tracking._xshot_occurrence import (
+    IntegrityError,
+    _needed_row_missing,
+    _player_row_without_position,
+    _warn_incomplete_frames,
+    load_xgb_booster_base_score_safe,
+)
 from silly_kicks.tracking.schema import SPEED_SOURCE_UNAVAILABLE
 from silly_kicks.tracking.utils import link_actions_to_frames
 
@@ -928,6 +934,9 @@ def compute_xcross_attempt(
     defended goal use the model's metadata ``carrier_params`` (R3). ``actions`` (optional, PA-H1)
     enables ``score_differential`` via the match-context score lookup; omitted -> NaN
     (XGBoost-tolerant). ``pitch_control_cache`` is reserved for the deferred 'extended' variant.
+    A frame whose features need a row that is missing (a row with no position, no ball row, no
+    defending keeper row, or, for the velocity model, a ball with no velocity) gets NaN, counted in
+    one warning (ADR-143).
     """
     out = frames.copy()
     out["xcross_attempt"] = np.nan
@@ -979,11 +988,19 @@ def compute_xcross_attempt(
     keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
     # The links and the frames compare by canonical value: any spelling of a frame id meets its frame (ADR-019).
     linked = None if link_frame_ids is None else id_set(link_frame_ids)
+    n_groups = 0
+    n_skipped_incomplete = 0  # ADR-143: frames with a needed row missing
     for (gid, pid, frame_id), grp in poss.groupby(["game_id", "period_id", "frame_id"], dropna=False):
         if linked is not None and canonical_id(frame_id) not in linked:
             continue
+        n_groups += 1
         tip = grp["team_in_possession"].iloc[0]
         if pd.isna(tip):
+            # A player row with no position gives the frame no carrier, so no possession (ADR-143 point 7): that
+            # frame is counted as incomplete here, before the possession skip. Any other frame with no possession
+            # is not counted.
+            if _player_row_without_position(grp):
+                n_skipped_incomplete += 1
             continue
         outfield = grp[~_flag(grp["is_ball"])]
         teams = [t for t in outfield["team_id"].dropna().unique() if t != tip]
@@ -992,6 +1009,9 @@ def compute_xcross_attempt(
         def_team = teams[0]
         goal_x = goal_map.get(gid, pid, def_team, allow_guess=True)
         if goal_x is None:
+            continue
+        if _needed_row_missing(grp, gk_team_id=def_team, needs_ball_velocity=m.feature_set != "position_only"):
+            n_skipped_incomplete += 1  # NaN probability, never the booster's missing branch (ADR-143)
             continue
         carrier_pid_s = grp["ball_carrier_player_id"].dropna()
         carrier_pid = carrier_pid_s.iloc[0] if not carrier_pid_s.empty else None
@@ -1013,6 +1033,7 @@ def compute_xcross_attempt(
             )[0]
         )
         keys.append((gid, pid, frame_id, tip))
+    _warn_incomplete_frames("xcross_attempt", n_skipped_incomplete, n_groups)
 
     if not feat_rows:
         return out

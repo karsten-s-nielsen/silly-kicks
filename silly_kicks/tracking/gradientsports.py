@@ -12,6 +12,12 @@ Input contract (EXPECTED_INPUT_COLUMNS):
 Coordinate transformation: ``x = x_centered + 52.5``;
 ``y = y_centered + 34.0``. Per-period direction flip via the shared
 ``home_attacks_right_per_period`` helper.
+
+The goalkeeper check of the shared tail is a detector here, not a corrector (the owner's decision of
+2026-12-13 03:23 EST; ADR-035's status line, ADR-142): where it disagrees with the direction flag,
+each position of the period is missing and a warning names the period. With no event records this
+adapter cannot tell a wrong flag from player lists that Gradient Sports gives under the wrong teams
+(held: periods 3 and 4 of 10506 and 10517). The ingestion format repairs both (ADR-142).
 """
 
 from __future__ import annotations
@@ -125,9 +131,10 @@ def convert_to_frames(
     out["y"] = out["y_centered"] + 34.0
 
     # Shared orientation tail (ADR-035): ET guard -> per-period flag flip -> period-gated
-    # team_attacking_direction label -> idempotent geometric backstop (self-corrects a wrong
-    # home_team_start_left_extratime from GK geometry; byte-identical no-op on the correct
-    # flag). on_missing_home="warn" preserves this adapter's warn-don't-raise contract.
+    # team_attacking_direction label -> geometric check. on_disagreement="blank": the check detects
+    # and does not correct (the owner's decision of 2026-12-13 03:23 EST): a period whose keeper
+    # disagrees with the flag has missing positions and a warning. on_missing_home="warn" preserves
+    # this adapter's warn-don't-raise contract.
     out = direction.finalize_orientation(
         out,
         home_team_id=home_team_id,
@@ -136,6 +143,7 @@ def convert_to_frames(
         source=f"{_PROVIDER_NAME} convert_to_frames",
         game_id=(out["game_id"].iloc[0] if len(out) else None),
         on_missing_home="warn",
+        on_disagreement="blank",
     )
 
     out["speed"] = out["speed_native"].astype("float64")

@@ -5,6 +5,346 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.156.0] — 2026-12-15 — the format cycle: one typed format at ingestion; a missing position reads as missing in the tracking functions listed under Changed (PR-S222)
+
+> **The behaviour notice:** `silly_kicks.tracking.gradientsports.convert_to_frames` no longer reflects a period
+> whose goalkeeper disagrees with the direction flag (ADR-142, amends ADR-035). Each `x`, `y`, `vx` and `vy` of that
+> period is missing, its `team_attacking_direction` is null, and one `OrientationDisagreementWarning` (a new public
+> `UserWarning` category in `silly_kicks.tracking`) names the match, the period and the keeper's median x. No row is
+> dropped. Held: periods 3 and 4 of 10506 and 10517, 1,354,889 and 1,433,115 rows when every tracking line of the
+> held files is read. Each other period, and each period of 10508, has the same rows and the same content hash as
+> 4.155.0. The four trainers that read the staged tracking corpus `tc3` (ghost GK, ghost outfield, xCross, xShot)
+> take these 4 periods as 4.155.0 gave them. No bundled weight changes. Of the shipped weights, the bundled ghost GK
+> and ghost outfield sets were fitted on `tc3` with Gradient Sports rows (their metadata or metrics name
+> `gradientsports`); the bundled and Hub xCross and xShot sets name only `idsse` and `skillcorner`, so they hold no
+> Gradient Sports row. A new stage of `tc3` under this release gives the 4 periods with no position. Decided
+> 2026-12-13: the four models are fitted again once, on a corpus staged through the ingestion format, in the cycle
+> that moves the Gradient Sports tracking calculations to the format; until then the bundled ghost GK and ghost
+> outfield weights hold the 4 periods as 4.155.0 gave them.
+
+### Changed
+
+- **The Gradient Sports tracking adapter detects and does not correct** (the owner's decision of 2026-12-13
+  03:23 EST). The event records of 10506 and 10517 show that the cause in periods 3 and 4 is player lists that
+  Gradient Sports gives under the wrong teams, and that the direction flag is right. The reflection of 4.34.0
+  (ADR-035) was wrong for those periods. The adapter reads no event records and cannot tell a wrong flag from such
+  lists, so a disagreement now gives missing positions. The ingestion format repairs both causes from the event
+  records (ADR-142). A consumer that reads these periods gets missing values where 4.155.0 gave reflected ones.
+  Held, against 4.155.0: in these 4 periods 122,585 frames (2,697,149 player rows) held positions and hold none now,
+  and 2,770,952 rows that held a speed hold none now (2,693,292 player rows and 77,660 ball rows).
+  Of the held Gradient Sports linked actions, 841 sit on a frame in which the defending team has an outfield row with
+  no position, and 852 on a frame in which either team has one. With the frame selectors below, such a frame gives
+  no value, so these actions get missing values where 4.155.0 could give values from the reflected positions (not
+  measured): the joint effect of this change and of the selectors.
+
+- **A gap edge of a fitted velocity segment gets a one-sided value** (ADR-143, amends ADR-120). Under savgol, the
+  rows next to a gap of a segment at least one window long get the one-sided fit that a track end already gets,
+  where 4.155.0 gave NaN. Acceleration at a gap edge stays NaN. Every other row keeps its value bit for bit;
+  butterworth, ema and kalman keep every released value. Measured: the savgol preprocess golden changes on 5 rows
+  (NaN to a value in `vx`, `vy`, `speed`). Held rows that gain a speed, against 4.155.0 (its functions on its
+  frames), counted on a tree whose velocity and adapter files equal this release's: SkillCorner 5,266,031 of
+  889,673,584 rows in 907 of 909 matches, Gradient Sports 88,490 of 268,706,477 rows in its 64 matches, Sportec 0
+  of 22,876,878. In the three matches split by source, each gained row is a one-sided fit; the rest is inferred.
+  Under this change no row loses a speed; the Gradient Sports rows that do are under the adapter entry above.
+- **A frame-level DAS needs the position and the velocity of each player that it places** (ADR-143). A frame with a
+  placed player row that has no position, or a position and no velocity, cannot be scored: `get_das` and
+  `get_individual_das` give NaN, `das_at_action` gives NaN, and `add_das` gives NaN with `das_source` =
+  `unscoreable_frame`. The excluded passer and an offside attacker are not placed. A backstop in both engines names a
+  frame non-scoreable when an angle's normalisation maximum is not a positive finite number. Measured on SkillCorner
+  1021404, on the frames as 4.155.0 serves them: at 232 frames the numba engine raised `ZeroDivisionError` for the
+  whole call, and the numpy engine gave 96 positive partial values and 136 NaN; now each engine gives NaN at those
+  frames (136 with no possession, 96 with a placed row that has no velocity) and does not raise. xC gives NaN for a
+  pass whose frame has such a row. Held frames named non-scoreable, on every held frame as this release serves it
+  (where 1021404 has 2 such frames, not 96): for a placed row with no velocity, Gradient Sports 23,531 (64 matches),
+  Sportec 95 (7), SkillCorner 233 (909); for a placed row with no position, and by the backstop, none. They were
+  counted before this release's ball-carrier rule for a frame with a player row that has no position; the carrier
+  is unchanged on every held frame, and a recount of the 2 matches with such frames gives the same counts.
+- **Documented divergences from the accessible-space reference** (ADR-107, ADR-143): the DAS golden scenes S08 (one
+  player with NaN `x`/`y`) and S09 (one player with NaN `vx`/`vy`), which the reference scored, now give NaN on both
+  engines.
+- **gkdv reads missing as missing** (ADR-143). `team_das` is NaN on a frame that cannot be scored, not `0.0`. A NaN
+  imposed keeper position in the probe gives the keeper no position (not a made dose of 0); with no keeper position,
+  or a defender row with no position, the nearest-defender control is missing (not a made pick). In
+  `build_ghost_frames`, a frame whose defending keeper's served ghost has no position is dropped and counted as
+  `no_ghost_served` (4.155.0 raised `ValueError`). Held frames affected: 0 (no real input gives a NaN ghost in this
+  release). `no_ghost_served` now counts a frame whose defending keeper's ghost was served with no position, as well
+  as a frame with no served ghost. The attacking keeper's served ghost is carried in the provenance as served (NaN
+  when it has no position) and is never written back; 4.155.0 raised `ValueError` there.
+- **xShot and xCross read missing as missing** (ADR-143). `add_xshot_occurrence`, `compute_xshot_occurrence`,
+  `add_xcross_attempt` and `compute_xcross_attempt` give NaN for a frame with a non-ball row that has no position,
+  with no row of the defending team's keeper, or, in every variant except `position_only`, with a ball that has a
+  position and no velocity. A velocity model named by the caller (for example `model="default"`) on frames with no
+  `vx`/`vy` column gives NaN for every frame. 4.155.0 gave a probability from the booster's missing branch in each
+  of these cases. One `UserWarning` per call counts these frames and names the caller's line. A
+  feature that is NaN for a defined state (`openGoal` with the ball on or behind the goal line) keeps the
+  booster's probability. On StatsBomb 360 freeze-frames with no defending keeper the values are now NaN. Held
+  linked actions that go from a value to NaN, the same for xShot and xCross: Gradient Sports 27 of the 52,590 with
+  a released value (1 cross, 0 shots), Sportec 6 of 4,758 (0 shots, 0 crosses), SkillCorner 0 of 1,171,745. Each
+  has one cause: a ball with a position and no velocity. No held action goes from NaN to a value, and no finite
+  value changes.
+- **The frame selectors read missing as missing** (ADR-143). A frame (or frame and team) with a needed outfield row
+  that has no position gives no value, never a value from its other rows. `compute_defensive_line` and
+  `compute_team_shape` keep the frame's row with NaN in every geometry column (`n_outfield_players` NA);
+  `compute_collective_variables` keeps the row with NaN in every variable (`n_players` NA). `select_back_line_players`
+  returns no rows, as it already did for a team with no outfield row; a caller tells the two causes apart from the
+  frame that it passed. These consumers take the NaN, each with a test: `add_defensive_line` (all 6 columns),
+  `add_team_shape` (the side of the incomplete team), the line-break kernel, the packing goal threat (not the packing
+  counts), rest defence, keeper influence (its back-line outputs), the coordination signals, and the two line
+  confounders of the causal layer. Held team-frames affected, on the frames that this release reads: Gradient Sports
+  245,170 of 23,699,630 with an outfield row that has no position (the two teams of the 122,585 extra-time frames that
+  the Gradient Sports adapter above now leaves with no position; in 4.155.0 these frames held positions), and 0 with
+  no outfield row; Sportec 0 and 0 of 2,005,288; SkillCorner 0 and 0 of 77,516,076 (for these two providers the frames
+  have the positions that 4.155.0 reads).
+- **The ball carrier reads missing as missing** (ADR-143). `infer_ball_carrier` gives no carrier for a frame with a
+  player row that has no position, or, when `beta != 0`, a candidate within `tolerance_m` with no velocity (4.155.0 read
+  the velocity as 0). The score compares every player near the ball, so the carrier is never chosen from the other rows.
+  The numba engine gives the same frames. Held frames that lose a carrier, with the 4.155.0 function on the frames that
+  this release reads: with the default `beta = 0`, 0 for each provider (of 4,947,340 Gradient Sports, 403,019 Sportec
+  and 27,361,938 SkillCorner frames with a carrier); with `beta = 0.5`, Gradient Sports 472, Sportec 8 and SkillCorner
+  47, each for a candidate with no velocity. With `beta = 0.5`, in 17 more Gradient Sports frames the carrier changes
+  (another player, or a carrier where the 4.155.0 function had none). The `beta = 0.5` counts read this release's
+  one-sided gap-edge velocities (ADR-143); on 4.155.0's frames such a velocity is missing, so the count against 4.155.0
+  can be larger (not measured). The 122,585 Gradient Sports extra-time frames have no carrier on this release's frames,
+  by the adapter change above; how many had one in 4.155.0 is not measured. Three readers of the carrier follow it.
+  `compute_positioning_gap` gives such a frame `unresolved_geometry` with a missing `team_id` (no possession, so no
+  known defending team); 4.155.0 went on with the carrier of the other rows, so a frame of this kind could be scored, or
+  give another reason with the defending team. A frame with no carrier and every row present keeps
+  `excluded_out_of_domain`. `compute_xshot_occurrence` and `compute_xcross_attempt` count such a frame in their one
+  ADR-143 warning line as incomplete; its probability stays NaN. A frame with no possession for another reason (no ball
+  row, a ball with no position or no velocity) is not counted, as in 4.155.0. `compute_xshot_occurrence` joins its
+  scores back by canonical ids (ADR-019), as xCross does: one frame with no carrier made the possession column float,
+  and the raw text join of 4.155.0 then gave NaN for every frame of the call, with no warning.
+  `CarrierAccuracyObjective` compares the inferred carrier and the actor as ids (ADR-019): with an int64 `player_id`,
+  one linked action with no carrier made the inferred column float, and 4.155.0's text compare read every hit of the
+  match as a miss. Held frames with a player row that has no position: SkillCorner 0 of 38,758,038, Sportec 0, Gradient
+  Sports 122,585 (the extra-time frames above).
+- **The action kernels read missing as missing** (ADR-143). An action whose linked frame holds a defending row with
+  no position gets NaN from the nearest-defender distance, the receiver-zone density, the defenders-in-triangle
+  count, and the andrienko and link pressure (4.155.0 skipped the row, counted it outside the radius, counted it
+  inside the triangle, or read its term as 0). `bekkers_pi` already gave NaN for such a row; it now also gives NaN
+  for a defender with no speed. Under `use_ball_carrier_max`, a ball row that is present at the linked frame with
+  no position or no velocity gives NaN (4.155.0 took the base model); a frame with no ball row keeps the base model.
+  An action whose direction the frames do not resolve has its defending rows nulled by the shared context, so it now
+  gets NaN from the receiver-zone density, the triangle count, and the andrienko and link pressure too; 4.155.0 gave
+  0, every defender of the frame, 0 and 0 (the nearest-defender distance was already NaN). Held linked actions that
+  go from a value to NaN, on 64 of 64 Gradient Sports matches, 7 of 7 Sportec and 359 of 909 SkillCorner: by a
+  defending row with no position, 0 for each provider; by an unresolved direction, Gradient Sports 841 in the
+  receiver-zone density and the triangle count and 790 in the andrienko and link pressure, 0 for Sportec and
+  SkillCorner; `bekkers_pi` by a ball row with no position or no velocity, Gradient Sports 127, Sportec 14,
+  SkillCorner 3.
+- **Shape graphs read missing as missing** (ADR-143). A team-frame with an outfield row that has no `x` or `y` has
+  no graph: `compute_shape_graphs` gives it `shape_graph_source = "incomplete_frame"`, NaN `density` and
+  `mean_stability`, `n_edges` `<NA>` and `<NA>` labels, and `ShapeGraphBatch.graph` raises `IncompleteFrameError`
+  (a `ValueError`) for it. The `n_edges` column of `compute_shape_graphs` is now `Int64` (it was `int64`).
+  `add_shape_graph` and `shape_graph_xfns` give NaN for all three metrics, `n_edges` included. 4.155.0 left the row
+  out and built the graph of the other players. `n_players` now counts the rows with no position. Held team-frames
+  that go from `ok` (or another value) to `incomplete_frame`, with the 4.155.0 function on the frames that this
+  release reads, on 64 of 64 Gradient Sports matches, 7 of 7 Sportec and 909 of 909 SkillCorner: 0 for each
+  provider. Gradient Sports has 245,170 team-frames (the extra-time frames above) in which
+  no outfield player row has a position on this release's frames; the 4.155.0 function gave them no row, and they
+  now have a row with `incomplete_frame`. In 4.155.0 these frames held positions, so it would give them a graph
+  (not measured, nor its source value): the joint effect of the adapter change and of this change.
+- **Space creation, player influence, keeper influence, cover shadows, pitch control at a target and territorial
+  defence read missing as missing** (ADR-143). A frame with a player row that has no position, or (for every method
+  except voronoi) no velocity, gives NaN where 4.155.0 gave a value from the other rows or a velocity of 0. A NaN
+  velocity no longer reads as 0 in player influence and keeper influence. `compute_gk_influence` and
+  `compute_zone_closing_times` give NaN for a keeper row with no position, where 4.155.0 raised `ValueError` ("not
+  found"). Territorial defence names such a frame
+  `incomplete_frame` (a new value of its source domain) and leaves it out of arm B. `add_obso` gives `obso_peak` NaN
+  when a frame of its window has such a row (4.155.0 took the peak of the other frames). Held linked actions that
+  go from a value to NaN in one or more columns, on 64 of 64 Gradient Sports matches, 7 of 7 Sportec and 359 of 909
+  SkillCorner (Gradient Sports / Sportec / SkillCorner): space creation 449 / 0 / 1, player influence 1,290 / 0 /
+  1, keeper influence 449 / 0 / 0, cover shadows 409 / 0 / 1, pitch control at the target 440 / 0 / 1; OBSO, on
+  its sampled rows, 2,287 / 18 / 66 (`obso_peak`; `obso_actual` and `obso_optimal` 344 / 0 / 1). Territorial-defence
+  frames dropped as `incomplete_frame`: 0 for each provider.
+- **A ball row with no position is a missing ball, not an absent ball** (ADR-143 point 7). A tracking frame can hold a
+  ball row with no x or no y: the provider sent the frame but lost the ball. 4.155.0 read such a frame as a frame with
+  no ball. Spearman pitch control then left the ball out of its model and gave a value, and territorial defence scored
+  the frame on that value. Now spearman and fernandez_bornn give NaN for such a frame, unless the caller gives
+  `ball_position`. Territorial defence (spearman only) drops the frame as `incomplete_frame`, so it no longer counts in
+  arm A or arm B. fernandez_bornn was NaN already when the frame had player rows; on a frame with no player row it gave
+  the uniform 0.5, and now gives NaN. Voronoi reads no ball and keeps its value. A frame with no ball row at all keeps
+  its value in every method. `obso_peak` reads the same pitch control, so a window with such a frame gives NaN too.
+  Held counts, from the blank-ball census of the held run, on 64 of 64 Gradient Sports matches, 7 of 7 Sportec and
+  359 of 909 SkillCorner: linked frames whose ball row has no position, Gradient Sports
+  781 of 87,688, Sportec 0, SkillCorner 0; of these, frames with no player row 0, and frames whose player rows are
+  all complete 0. So no spearman action goes from a value to NaN with the blank ball as its only cause (0), and no
+  territorial-defence frame is dropped as `incomplete_frame` with the ball as its only cause (0; exact for the drops,
+  and an upper bound for the frames that 4.155.0 scored, because such a frame can still fail a later check).
+- **`lane_control` refuses an incomplete frame** (ADR-143 point 7). A frame with an attacker or an outfield defender
+  row that has no position or no velocity raises `IncompleteFrameError`, which names each such player and its cause.
+  4.155.0 read a NaN arrival time as "not blocked". A pass whose sender and receiver are at the same point still
+  gets the zero result first, and so does a frame with no outfield defender (it has no lane-blocker, whatever the
+  attackers' rows hold). The cover-shadow calibration objective and the RQ pass-score driver catch only this
+  error: the pass keeps its row with every lane value missing. A frame that is incomplete is refused before its goal
+  end is read: where the goal end is also unresolved, `lane_control` now raises `IncompleteFrameError`, not
+  `GoalEndUnresolvedError` (both are a `ValueError`), so these two callers keep such a pass with its lane values
+  missing, where 4.155.0 stopped with `GoalEndUnresolvedError`. The RQ shard schema steps from `rq-scores-2` to
+  `rq-scores-4` (`rq-scores-3` stays unused: a 2026-08-20 spec gave it to a schema that was never built): the lane
+  values are missing on such a pass, and `n_blocked` and `is_blocked_majority` are nullable (`Int64`, `boolean`).
+  The RQ metric helpers drop a pass with a missing prediction, never reading it as False. Held passes with no lane
+  result, on 7 of 7 Sportec matches and 359 of 909 SkillCorner: Sportec 0 of 5,356, SkillCorner 1 of 304,614 (it
+  had no finite result in 4.155.0). Gradient Sports, on 62 of 64 matches: 312 of 59,557 (34 had a finite result in
+  4.155.0, 278 had none). Lane not measured: 2 of 64 Gradient Sports matches (10506 and 10517, period 3), 2,387
+  passes not compared. Each of the two is out for the whole match, both sides; its period 3 is the cause.
+- **Team coordination reads missing as missing** (ADR-143 point 7). A player sample with no position splits the
+  player's run: the resample and the low-pass filter never bridge it, and the blank sample belongs to no run. A
+  cluster sample where an on-pitch player has no position is not usable. A cluster window that has no usable
+  sample, or too few, because of such samples gets `coord_cluster_source = "incomplete_frame"` (a new value of
+  `COORD_SOURCE_VALUES`), where 4.155.0 computed the phase of the other players or named the window
+  `insufficient_players` or `too_short`. The player with no position counts as present in that test, so the window
+  is `incomplete_frame` also when the other players alone fall short of `min_players`. `samples_below_min_players`
+  no longer counts a sample made unusable by a player with no position. Held windows that go to `incomplete_frame`,
+  on 64 of 64 Gradient Sports matches, 7 of 7 Sportec and 359 of 909 SkillCorner: Gradient Sports 16 (its
+  `insufficient_players` windows go from 2,700 to 2,684, and `samples_below_min_players` from 253,876 to 280),
+  Sportec 0, SkillCorner 0. The difference of a split window against a complete run near the blank is not measured.
+- **Off-ball runs read missing as missing** (ADR-143 point 7). A candidate runner with a window sample that has no
+  position, or a measured peak with a missing speed sample, has an unknown peak. When its known samples decide both run
+  gates (a missing sample can only raise the peak), `detect_off_ball_runs` keeps it as a run with `peak_speed_source =
+  "run_by_known_samples"` (a new value) and `peak_speed_ms` NaN; its run value and its count are read as for a complete
+  run. Otherwise it can neither pass nor fail the gates, and it stays as a record with `peak_speed_source =
+  "incomplete_frame"` (a new value) and `peak_speed_ms` NaN; its displacement, an endpoint and `toward_goal` are missing
+  when the blank sample is the first or the last. A candidate whose known displacement is below the gate is still no
+  run. A runner with no speed sample at all gates on `displacement / duration` (`displacement_rate`), which reads only
+  the first and last sample, so a blank middle sample leaves its record complete. 4.155.0 dropped the blank rows and
+  gated the candidate on its other samples. In `add_off_ball_run_values` an incomplete run has `run_value` NaN and
+  counts in `RunValueCoverageWarning`; `n_disruptive_runs` is `<NA>` for an action with an incomplete disruptive
+  candidate; `run_value_disruptive_sum` and `n_valued_disruptive_runs` keep the ADR-042 form (the sum over the valued
+  runs and its denominator); `run_value_target` is NaN when the target's run is incomplete. In `add_off_ball_runs` an
+  action with a teammate whose first or last window sample has no position gets NaN (`<NA>`) in its four columns. In
+  `add_line_break`, `n_attackers_behind_line` is `<NA>` when an attacker of the linked frame has no `x` (4.155.0 counted
+  the attacker as not behind the line); `line_break` keeps its value when only an attacker row has no position (a
+  defending row with no `x` gives a NaN line, so `line_break` is `<NA>`, as the frame-selector bullet says). Held run
+  records, on 64 of 64 Gradient Sports matches, 7 of 7 Sportec and 359 of 909 SkillCorner: 8,677 candidates have a
+  missing sample; 1,064 have the gates decided by their known samples (a run in 4.155.0) and stay runs, and 7,613 have
+  them not decided (`incomplete_frame`; the displacement is unknown). This split is counted on the code before the rule
+  for decided runs; the recount on the sample confirms it, and gives the share of the 1,064 with no speed sample
+  (`displacement_rate`; the others are `run_by_known_samples`). By provider: Gradient Sports 8,593 = 980 + 7,613,
+  Sportec 8 = 8 + 0, SkillCorner 76 = 76 + 0. On the same set, the two runner counts of `add_off_ball_runs`, which read
+  only the first and last sample, go from a value to missing for 841 / 0 / 0 held actions (Gradient Sports / Sportec /
+  SkillCorner). The 841 actions and the 7,613 runs not decided all lie in 2 Gradient Sports matches. On 47 held
+  matches (10 of 64 Gradient Sports, 7 of 7 Sportec, 30 of 909 SkillCorner), which hold those 2, 408 held actions
+  have a run value or a run count of `add_off_ball_run_values` that goes from a value to missing, all Gradient Sports.
+  `n_attackers_behind_line` changes only on a frame with a player row that has no position. Held frames of that kind:
+  SkillCorner 0 of 38,758,038, Sportec 0, Gradient Sports 122,585. The changed rows are not counted.
+- **The ghost GK reads missing as missing** (ADR-143 point 7). `GhostGkModel.predict_density` gives a missing density
+  (the grid all NaN; NaN mode, mean and spread) for a sample with no fitted KDE: fewer than 2 weighted samples, a total
+  of 0 or NaN, or a singular covariance. 4.155.0 gave the uniform grid there. Held densities that go from the uniform
+  grid to missing: not measured (the one caller, `scripts/profile_ac1_hotpaths.py`, times synthetic features only). A
+  defending team with a row that has no position has NaN `defending_team_compactness` (4.155.0 raised `QhullError` from
+  `ConvexHull`, or took the hull of the other rows), NaN `defensive_line_width` and NaN `defenders_behind_ball` (4.155.0
+  skipped the row); a ball with no position also gives NaN `defenders_behind_ball`. Such a defending team also has NaN
+  `defensive_line_x`, `deepest_defender_x` and `defensive_line_depth` (4.155.0 sorted the row last and took them from
+  the other rows). It also leaves no velocity state, so the next frame's `defensive_line_speed` and
+  `defending_centroid_vx` are NaN, as for a frame with no predecessor (4.155.0 took the line from the other rows).
+  `compute_ghost_gk`, `serve_ghost_gk_positions` and `add_ghost_gk` give NaN ghost positions for a keeper whose frame is
+  incomplete: an outfield player, the defending keeper or the ball has no position, or the ball has no velocity for a
+  model that reads it. `compute_ghost_gk` and `add_ghost_gk` set `ghost_gk_source = "incomplete_frame"` there (a new
+  value). `prepare_ghost_gk_training_data` drops such samples (4.155.0 kept them, with NaN features). Counted on a
+  sample of 47 held matches (10 Gradient Sports, 7 Sportec, 30 SkillCorner) against the code before this rule, as
+  Gradient Sports / Sportec / SkillCorner: held served rows that go to `incomplete_frame` 9,658 / 3,378 / 72 (of
+  3,873,550 / 2,005,288 / 2,569,754); held training samples dropped 279 / 132 / 4 (of 120,322 / 68,569 / 246,463); held
+  frames whose line or centroid speed goes from a value to NaN for this cause 0 / 0 / 0.
+- **The ghost outfield reads missing as missing** (ADR-143 point 7). A ball with no position gives NaN
+  `ball_in_own_half` (4.155.0 gave 0.0). An opponent with no position makes the opponent features NaN (4.155.0 counted
+  and sorted the other opponents). A ball or an opponent with no velocity makes the slot incomplete for a model that
+  reads velocity. A rearguard row with an `x` and no `y` makes the sample incomplete, because a position is the pair
+  (4.155.0 ranked the rearguard slots from the other rows' `y`, a made slot index); a field player of the served team
+  with no `x` gives no row (the back-line selector). `serve_ghost_outfield_positions` gives NaN `ghost_gr_x` /
+  `ghost_gr_y` with `ghost_outfield_source = "incomplete_frame"` (a new value of `GHOST_OUTFIELD_SOURCE_VALUES`) for an
+  incomplete slot. `GhostOutfieldModel.fit` and `prepare_ghost_outfield_training_data` drop it. On the same sample,
+  counted the same way: held served slots that go to `incomplete_frame` 10,960 / 3,264 / 76 (of 3,133,332 / 1,612,076 /
+  3,614,956); held tracking rows with exactly one of `x`, `y` missing (field-player rows apart) 0 / 0 / 0. The sample
+  builds no training row, so held training rows dropped are not counted.
+- **Rest defence reads missing as missing** (ADR-143 point 7). `count_goalside` gives `pd.NA` (not a float NaN; the
+  missing value of its `Int64` batch twin `count_goalside_by_sample`) for a counted row or a ball with no `x`; 4.155.0
+  dropped the row and counted the others. It also gives `pd.NA` for a NaN `goal_x` (4.155.0 gave 0). Its return type
+  widens from `int` to `int | NAType`. Through it, `rd_num_superiority` and `rd_num_superiority_gk` are `pd.NA` for a
+  row of either team with no `x`, and `rd_zone_occupancy` for a row of A. `rd_shape_2_3_vs_3_2` is `pd.NA` for an
+  outfield row of A with no `x`. `build_restdefense_ghost_frames` drops a frame where a row it needs (A's field players
+  for the rearguard, A's keeper for the keeper path) has no position, with the new drop reason `incomplete_frame`
+  (4.155.0 counted the row as absent: `insufficient_rearguard` or `no_keeper`). A frame with no row of A keeps its
+  released reason. A frame with a served ghost that has no position is dropped as `no_ghost_served`, so the actual
+  player never stands in the ghost's place (4.155.0 kept the other ghosts of the frame, and raised `ValueError` for a
+  NaN keeper ghost). The arm source (`rd_gk_source`, `rd_outfield_source`) of a frame dropped as `incomplete_frame` is
+  `ghost_missing`, as for every other drop reason. In `summarize_rest_defense`, `n_samples` counts the resolved samples,
+  and the mean of a count column leaves out a sample whose count is `pd.NA`. So `n_samples` is not the denominator of
+  that mean. On the same sample, counted the same way: held frames that move to `incomplete_frame` 0 / 0 / 0; to
+  `no_ghost_served` 572 / 217 / 3 for the keeper arm and 1,065 / 245 / 3 for the rearguard arm (of 1,936,775 / 1,002,644
+  / 1,284,877 frames in); every other drop reason is unchanged. Held metrics that go from a value to `pd.NA`: 0 / 0 / 0.
+  Held resolved samples with a `pd.NA` count: 0 / 0 / 21,307 (of 6,569 / 3,403 / 21,318 samples in all); none of these
+  counts goes from a value to `pd.NA`.
+
+### Added
+
+- **pyarrow is a new core dependency, `pyarrow>=14.0.0`** (ADR-142). An install of silly-kicks now installs pyarrow:
+  the ingestion format (`silly_kicks.ingest`, the next entry) declares one `pyarrow.Schema` per table and writes each
+  provider's files to those typed tables. The new extra `polars` (`polars>=1.0.0`) installs polars for a reader who
+  works in it (`polars.from_arrow(table)`); the library imports no polars. CI's Python 3.10 floor leg runs pyarrow
+  14.0.0, beside pandas 2.3.3 and numpy 1.26.4.
+- **The ingestion format, `silly_kicks.ingest`** (ADR-142; the guide is `docs/context/ingest.md`). The package reads
+  each supported provider's files once into typed Arrow tables. Each table has one declared `pyarrow.Schema`. Each
+  reader returns a `MatchTables`: the tables and an `IngestReport`. `ingest.dfl.read_dfl_match` reads the Sportec /
+  IDSSE match information, events and, where held, positions. `ingest.gradientsports.read_gradientsports_match` reads
+  the metadata, roster and tracking files, and the events file where given.
+  `ingest.skillcorner.read_skillcorner_match` reads the match file, the tracking file (JSON lines, a gzip JSON array
+  or Parquet) and the dynamic events file where given. `ingest.statsbomb.read_statsbomb_match` reads the match object
+  and the events file, and the lineups and 360 files where held. The next entry gives the Wyscout v2 readers. Each
+  reader fills the common tables and its provider's own tables (for example `events_dfl`), so each source field has
+  one typed column. The common tables are `metadata`, `teams`, `players`, `persons`, `periods`, `events`, `tracking`,
+  `tracking_absent`, `tracking_repeats`, `tracking_unidentified`, `officials_tracking` and `left_out`. The tracking
+  tables carry the off-pitch mark (the last entry of this list). The public names of `silly_kicks.ingest` are in six
+  groups. Schemas: `declared_schemas`, `TableSchema`, `Kind`, `IdForm`. Checks: `check_tables`, `CHECKS`,
+  `assert_schema`, `assert_key`, `assert_domain`, `table_id_violations`. Report types: `IngestReport`, `LeftOutRows`.
+  Conversion to pandas: `to_pandas`. Id helpers: `integer_id_text`, `integer_id_texts`. Errors: `ProviderFileError`,
+  `IngestCheckError`, `SchemaMismatchError`, `DuplicateKeyError`, `DomainError`, `IdNotIntegerError`. Each provider
+  package also exports its file error (`DflFileError`, `GradientsportsFileError`, `SkillcornerFileError`,
+  `StatsbombFileError`, `WyscoutFileError`). It also exports the schema of each of its tables (for example
+  `ingest.dfl.EVENTS_DFL`). No calculation of the library reads these tables in this release. The calculations move to
+  them in later cycles, one at a time.
+- **The Wyscout v2 reader of the ingestion format** (ADR-142): `silly_kicks.ingest.wyscout.read_wyscout_matches`
+  reads one competition's files of the public Wyscout v2 set (Pappalardo et al., 2019; CC BY 4.0) into the common
+  tables and seven Wyscout tables (`events_wyscout`, `events_wyscout_tags`, `match_information_wyscout`,
+  `teams_wyscout`, `players_wyscout`, `persons_wyscout`, `substitutions_wyscout`), one match at a time, parsing each
+  file once. `read_wyscout_match` reads one match; `WyscoutFileError` names a damaged file. The call parses the files
+  and checks that the matches file and the events file pair (an event of a match not held, or a held match with no
+  event, is a damaged file); the iterator then builds each match. `events.type` is the code pair (`8/85`; `6` for an
+  offside, which the files give with no sub-event). The start of a goal kick is no position: `events` holds null
+  there, and `events_wyscout` keeps the given numbers. Each away row is reflected to the frame where the home team
+  attacks +x; a period has no direction of its own, as StatsBomb. A 0 that names nothing and the text `null` read as
+  null. A bench player with no record in the players file is held in `players_wyscout` only. A referee that a match
+  gives twice, with two roles, has one `persons` row with the first role; the other item is in `left_out`
+  (`key_held_twice`). `coaches.json` and `referees.json` are optional (the published `referees.json` is cut, so it
+  does not read). Measured on the full public set: 1,941 matches and 3,251,294 events read with no error, each value
+  equal to an independent read of the files; 31,797 goal-kick starts with no position; 11 referee items in 9 matches
+  set aside. The reader's peak memory is 1,666 MB (Italy, one match at a time), and the whole set reads in 193 s.
+- **`velocity_source`** on every `derive_velocities` output row (ADR-143): a `category` over the new public
+  `tracking.preprocess.VELOCITY_SOURCE_VALUES` = `("savgol_centred", "one_sided_fit", "finite_difference",
+  "kalman")`, `<NA>` on a row with no velocity. `reflection.py` declares it `invariant`.
+- **`"incomplete_frame"`** in `tracking.SHAPE_GRAPH_SOURCE_VALUES`, in the territorial-defence source domain, in
+  `coordination.COORD_SOURCE_VALUES` and as a `peak_speed_source` value of `detect_off_ball_runs` (ADR-143): a
+  needed row of the frame has no position or no velocity. The released values keep their meaning.
+- **`tracking.GHOST_GK_INCOMPLETE_FRAME`** = `"incomplete_frame"`, a new value of `GHOST_GK_SOURCE_VALUES`; the same
+  value in `tracking.GHOST_OUTFIELD_SOURCE_VALUES`, and as a drop reason of `build_restdefense_ghost_frames`
+  (ADR-143 point 7). The released values keep their meaning.
+- **`tracking.IncompleteFrameError`** (a `ValueError`, ADR-143 point 7): raised by `lane_control` and
+  `ShapeGraphBatch.graph` for a frame with a needed row that has no position or no velocity.
+- **`on_disagreement: Literal["reflect", "blank"] = "reflect"`** on `tracking.direction.finalize_orientation` and
+  `tracking.orient_frames_to_ltr_by_geometry`. The default keeps each existing caller byte-identical (the sportec
+  adapter, the SkillCorner and Metrica builders, direct callers). `"blank"` is the Gradient Sports adapter's policy.
+- **The off-pitch mark in the ingestion format** (ADR-144). The common tables `tracking`, `tracking_repeats` and
+  `tracking_unidentified` carry `on_pitch` (true, false or null) and `on_pitch_source` (`provider_code` or
+  `own_action`, null exactly where `on_pitch` is null), set once at ingestion from the provider's own codes:
+  Gradient Sports `SUB`, `OFF` and `ON` game events; Sportec (DFL) `Substitution` events and a sending-off
+  `Caution`; SkillCorner `playing_time` frames, else the `start_time` and `end_time` clock. A row within 1 s of a
+  code instant, a row of a player with no codes and the ball row are null: the data does not decide them. A player's
+  own later action proves the player back on the pitch (Gradient Sports, Sportec). A new common table
+  `tracking_absent` lists each frame and player whom the codes put on the pitch and who has no row there; a reader
+  that builds library frames from the format adds such a player as a row with no position. No library function reads
+  the mark in this release. Held, SkillCorner: 5,925 of 33,658 players (600 of 909 matches) have neither frames nor
+  a start time, so their rows are null. Held rows with a position under a null mark, on the 30 SkillCorner matches
+  of a 47-match sample: 710 of 28,253,572 player rows of `tracking`.
+
 ## [4.155.0] — 2026-12-12 — the data repairs, part L1b: one reading of a missing period or time across the library (PR-S221)
 
 > **The behaviour notice:** a missing period or time (float NaN, `None`, `pd.NA`, in any dtype) now gets one answer
