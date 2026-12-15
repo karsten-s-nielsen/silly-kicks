@@ -150,7 +150,8 @@ def missing_rows(table: pd.DataFrame, *columns: str) -> np.ndarray:
     Column by column, never a sub-frame: the per-frame callers (pitch control, the lane race) call it once per frame,
     and the sub-frame ``table[list(columns)].isna().any(axis=1)`` form cost about 1 ms a call. Each column is read by
     its own ``Series.isna``, which is what that form did column by column, so the reading of each dtype stays: a
-    masked float column (``Float64``) reads only its mask, so a NaN that is not ``pd.NA`` reads as present; a label
+    masked float column (``Float64``) reads only its mask, so a NaN that is not ``pd.NA`` reads as present (on each
+    pandas major; pandas 2 keeps a 0/0 as such a NaN, and pandas 3 stores it as ``pd.NA``); a label
     held by more than one column reads each of them. A numpy float column (the tracking coordinates) is read by
     ``np.isnan``, which is what ``Series.isna`` gives for that dtype, at a fraction of the cost.
     """

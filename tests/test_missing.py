@@ -292,12 +292,19 @@ def test_missing_rows_reads_each_spelling_as_the_frame_form(name):
 
 def test_missing_rows_reads_a_masked_float_by_its_mask_only():
     """Fails when a NaN that is not ``pd.NA`` in a ``Float64`` column reads as missing: the frame form read only the
-    mask there, and ``missing_rows`` keeps that reading (the column form must change no caller's rows)."""
-    values = pd.Series(pd.array([1.0, 0.0, None], dtype="Float64"))
-    column = values / values.where(values != 1.0, 1.0)  # 1/1, 0/0 (a NaN that is not NA), NA
-    assert pd.isna(column.to_numpy(dtype=object)[1])  # non-vacuity: the middle value is a NaN, not pd.NA
+    mask there, and ``missing_rows`` keeps that reading (the column form must change no caller's rows).
+
+    The NaN is built with its mask by the ``FloatingArray`` constructor, which holds it on both pandas majors. A 0/0 in
+    a ``Float64`` column holds it on pandas 2 only (pandas 3 stores ``pd.NA``), so that column is checked only for
+    equality with the frame form, on each major."""
+    column = pd.Series(pd.arrays.FloatingArray(np.array([1.0, np.nan, np.nan]), np.array([False, False, True])))
+    middle = column.to_numpy(dtype=object)[1]
+    assert middle is not pd.NA and np.isnan(middle)  # non-vacuity: the middle value is a NaN, not pd.NA
     table = pd.DataFrame({"a": column})
     assert missing_rows(table, "a").tolist() == table[["a"]].isna().any(axis=1).tolist() == [False, False, True]
+    values = pd.Series(pd.array([1.0, 0.0, None], dtype="Float64"))
+    divided = pd.DataFrame({"a": values / values.where(values != 1.0, 1.0)})  # 1/1, 0/0, NA
+    assert missing_rows(divided, "a").tolist() == divided[["a"]].isna().any(axis=1).tolist()
 
 
 def test_missing_rows_reads_each_column_of_a_repeated_label():
