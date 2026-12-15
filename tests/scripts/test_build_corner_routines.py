@@ -71,6 +71,7 @@ def _method_calls(source: str, function: str) -> set[str]:
     return {n.func.attr for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)}
 
 
+@pytest.mark.repo_guard
 @pytest.mark.parametrize(
     ("path", "function"),
     [

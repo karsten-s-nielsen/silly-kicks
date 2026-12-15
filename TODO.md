@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.157.0: two repairs.** `compute_corner_run_encoding` reads the attack direction of the corner's team from the frames (ADR-028, amended): a corner of a team that attacks toward x = 0 gets its run vector, which was all 0 before. Where the frames do not say where that team attacks, StatsBomb freeze frames included, the vector is missing, with a warning. The encoder and the two corner scripts read one snapshot path (`FrameSnapshots.canonical_pair`). `compute_positioning_gap` runs on frames in the library's schema, where it raised `TypeError`. No bundled weight changes: the two corner models are the fit of 2026-10-18, made before the repair.
+**Current — 4.157.0: two repairs.** `compute_corner_run_encoding` reads the attack direction of the corner's team from the frames (ADR-028, amended): a corner of a team that attacks toward x = 0 gets its run vector, which was all 0 before. Where the frames do not say where that team attacks, the vector is missing; StatsBomb freeze frames are such a case, and they give a warning. The encoder and the two corner scripts read one snapshot path (`FrameSnapshots.canonical_pair`). `compute_positioning_gap` runs on frames in the library's schema, where it raised `TypeError`. No bundled weight changes: the two corner models are the fit of 2026-10-18, made before the repair.
 
 ---
 
