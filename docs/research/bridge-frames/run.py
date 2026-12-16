@@ -108,7 +108,7 @@ def main() -> None:
             together(calls)
             here = (trees["new"], provider, raw / provider / match)
             stage("store.py", "store", *here, work / "stores", slot / "store.json")
-            stage("compare.py", "compare", provider, match, slot, result, *groups)
+            stage("compare.py", "compare", trees["new"], provider, match, slot, result, *groups)
         finally:
             slots.put(slot)
         return f"{provider} {match} {round(time.time() - start)} s"

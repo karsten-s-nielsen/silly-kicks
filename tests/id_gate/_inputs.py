@@ -195,6 +195,8 @@ def family(entry: Entry) -> str:
     """spadl, atomic, tracking or atomic-tracking: which fixture the entry's tables come from."""
     if entry.module == "silly_kicks.atomic.spadl.base" and entry.name == "convert_to_atomic":
         return "spadl"  # it reads standard SPADL actions (A6)
+    if entry.name == "identify_corners":
+        return "spadl"  # its frames go with ``events`` only; tests/corners/test_restarts.py has that path
     if set(entry.params) & TRACKING_PARAMS:
         return "atomic-tracking" if entry.module.startswith("silly_kicks.atomic") else "tracking"
     return "atomic" if entry.module.startswith("silly_kicks.atomic") else "spadl"
@@ -363,6 +365,7 @@ CALL_EXTRAS: dict[str, dict[str, Any]] = {
         "on_mismatch": "silent",
     },
     "silly_kicks.tracking._ball_contact.first_contact_in_window": {"game_id": 1},
+    "silly_kicks.corners._identify.identify_corners": {"frames": None},
 }
 
 

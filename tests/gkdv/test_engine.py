@@ -178,6 +178,16 @@ def test_a_frame_with_no_known_defending_team_names_none(first, team, why):
     assert prov["defending_team_id"].isna().all()
 
 
+@pytest.mark.parametrize("only", [1, 2])
+def test_with_nobody_in_possession_the_one_team_on_the_pitch_is_not_named(only):
+    frames = in_domain_frames()
+    frames = frames[frames["is_ball"].astype(bool) | (frames["team_id"] == only)].reset_index(drop=True)
+    carrier = infer_ball_carrier(frames).assign(ball_carrier_team_id=None)
+    _cf, prov, report = _build(frames, carrier=carrier)
+    assert report.drop_reasons == {"no_possession": 1}
+    assert prov["defending_team_id"].isna().all()
+
+
 # ---------------------------------------------------------------------------
 # Finite-coordinate guard (pitch control SILENTLY DROPS NaN rows)
 # ---------------------------------------------------------------------------

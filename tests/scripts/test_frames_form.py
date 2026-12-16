@@ -299,3 +299,18 @@ def _can_be_none(tree, name) -> bool:
             if any(is_none(v) for v in values):
                 return True
     return False
+
+
+def test_a_mark_that_another_worker_writes_after_the_look_stops_nobody(monkeypatch, tmp_path):
+    """The workers of one run start together on a new tree. One of them can write the mark just after another looked."""
+    mark, exists = tmp_path / FRAMES_FORM_FILE, pathlib.Path.exists
+
+    def look(path, **kwargs):
+        there = exists(path, **kwargs)
+        if path == mark and not there:
+            mark.write_text(json.dumps({"frames_form": "typed-1"}), encoding="utf-8")
+        return there
+
+    monkeypatch.setattr(pathlib.Path, "exists", look)
+    mark_frames_form(tmp_path, "typed-1")
+    assert json.loads(mark.read_text(encoding="utf-8")) == {"frames_form": "typed-1"}

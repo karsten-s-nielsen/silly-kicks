@@ -35,7 +35,8 @@ def compute_corner_chance_quality(
 ) -> pd.DataFrame:
     """Per-corner shots / goals / summed xG inside ``[t_kick, t_outcome]``. Grain ``(game_id, corner_id)``.
 
-    ``n_shots`` and ``n_goals`` are MODEL-FREE (fully observed) and are always computed. ``sum_xg`` needs
+    ``n_shots`` and ``n_goals`` are MODEL-FREE (fully observed) and need no injected column. A corner with no period or
+    no ``t_kick`` has no window: its counts are ``<NA>``, never 0. ``sum_xg`` needs
     an injected xG column (silly-kicks ships no xG model, ADR-110/ADR-085): pass ``xg_column`` to populate
     it, else ``sum_xg`` is honest-NaN (never a fabricated 0.0). A NAMED-but-absent ``xg_column`` still
     raises -- that is a caller error, distinct from "this provider supplies no xG".
@@ -65,14 +66,15 @@ def compute_corner_chance_quality(
     c_code = [code_of.get(g, -2) for g in canonical_id_series(corners["game_id"]).tolist()]
 
     rows: list[dict] = []
-    periods = float_values(corners["period_id"])  # a corner with no period: its counts are unknown (ADR-141)
+    # a corner with no period or no kick time: its counts are unknown (ADR-141)
+    periods = np.where(corners["t_kick"].isna(), np.nan, float_values(corners["period_id"]))
     for (_, c), period, code in zip(corners.iterrows(), periods, c_code, strict=True):
         t0 = float(c["t_kick"])
         t1 = float(c["t_outcome"]) if "t_outcome" in corners.columns and pd.notna(c["t_outcome"]) else t0 + 6.0
         in_win = (a_code == code) & (a_period == period) & (a_time >= t0) & (a_time <= t1)
         shot_win = in_win & is_shot
         if xg is None or period != period:
-            sum_xg = float("nan")  # no xG injected, or no period -> honest-NaN, never a fabricated 0.0
+            sum_xg = float("nan")  # no xG injected, or no window -> honest-NaN, never a fabricated 0.0
         else:
             sum_xg = float(np.nansum(xg.to_numpy(dtype=float)[shot_win])) if shot_win.any() else 0.0
         rows.append(

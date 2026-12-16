@@ -1181,6 +1181,11 @@ _SC_SHAPE = np.array(  # the home team attacking +x, centre-origin metres (Skill
 )  # fmt: skip
 
 
+def _sc_clock(seconds: float) -> str:
+    """The clock of a SkillCorner frame record: ``HH:MM:SS.ss``."""
+    return f"{int(seconds // 3600):02d}:{int(seconds // 60 % 60):02d}:{seconds % 60:05.2f}"
+
+
 def _shape_roles_match(match_id: str, seed: int, n_frames: int = 120) -> tuple[dict, list[dict]]:
     """``(match.json, tracking records)`` of one toy SkillCorner match: two 11-player teams over two periods at
     10 fps, the home team attacking +x in period 1, an unused substitute per team."""
@@ -1188,15 +1193,22 @@ def _shape_roles_match(match_id: str, seed: int, n_frames: int = 120) -> tuple[d
     home, away = 9100 + seed, 9200 + seed
     players = []
     for team, base in ((home, 100), (away, 200)):
-        for k, acronym in enumerate(_SC_ROLES):
+        for k, acronym in enumerate([*_SC_ROLES, "SUB"]):
+            player = base + (k if acronym != "SUB" else 50)
             players.append(
-                {"id": base + k, "team_id": team, "player_role": {"acronym": acronym}, "start_time": "00:00"}
+                {
+                    "id": player,
+                    "team_id": team,
+                    "team_player_id": player,
+                    "player_role": {"acronym": acronym},
+                    "start_time": "00:00:00" if acronym != "SUB" else None,
+                }
             )
-        players.append({"id": base + 50, "team_id": team, "player_role": {"acronym": "SUB"}, "start_time": None})
     meta = {
         "id": int(match_id),
-        "home_team": {"id": home},
-        "away_team": {"id": away},
+        "home_team": {"id": home, "name": "Home"},
+        "away_team": {"id": away, "name": "Away"},
+        "home_team_side": ["left_to_right", "right_to_left"],
         "pitch_length": 105,
         "pitch_width": 68,
         "players": players,
@@ -1223,7 +1235,7 @@ def _shape_roles_match(match_id: str, seed: int, n_frames: int = 120) -> tuple[d
                 {
                     "frame": frame,
                     "period": period,
-                    "timestamp": start + i / 10.0,
+                    "timestamp": _sc_clock(start + i / 10.0),
                     "ball_data": {"x": float(rng.normal(0.0, 5.0)), "y": float(rng.normal(0.0, 5.0)), "z": 0.0},
                     "player_data": pdata,
                 }

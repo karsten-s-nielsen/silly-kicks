@@ -83,7 +83,8 @@ def corner_path():
     """``_match_rows`` of ``validate_corners.py`` and ``_snapshot_rows`` of ``build_corner_routines.py``.
 
     ``_match_rows`` is a function inside ``main``, so its source runs here with the names that it reads. The two
-    bundled models are loaded as ``main`` loads them.
+    bundled models are loaded as ``main`` loads them. The match has no events table here, so the corners of each
+    provider come from its actions, as in 4.157.0: one rule for the corners, on two sets of frames.
     """
     from scripts import build_corner_routines, validate_corners
     from silly_kicks import corners as C
@@ -114,7 +115,7 @@ def corner_path():
     source = inspect.getsource(validate_corners.main)
     source = source[source.index("    def _match_rows(") : source.index("    refs, load = pining_source(")]
     exec(textwrap.dedent(source), names)
-    item = SimpleNamespace(actions=actions, frames=saved["no_velocity"], provider=PROVIDER)
+    item = SimpleNamespace(actions=actions, frames=saved["no_velocity"], provider=PROVIDER, events=None)
     rows = names["_match_rows"](item)
     return {**seen, "rows": rows, "players": build_corner_routines._snapshot_rows(item)}, None
 

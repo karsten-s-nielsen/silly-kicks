@@ -117,7 +117,7 @@ def add_corner_windows(
             winner_team[i] = _team_of(frames, contact["frame_id"], contact["player_id"], game)
         else:
             t_target[i] = t_kick + params.target_cap_s
-            source[i] = "kick_plus_2s"
+            source[i] = None if np.isnan(t_kick) else "kick_plus_2s"  # no kick time: no window
 
     out["t_init"] = t_init
     out["t_target"] = t_target

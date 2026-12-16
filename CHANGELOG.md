@@ -31,6 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`silly_kicks.tracking.frame_checks`**: `rows_with_content`, `validate_off_pitch_rows`, `validate_keeper_count`, and
   `geometry_rate_gate` with `GeometryGateReport`. The last two come from `silly_kicks.tracking.skillcorner`; two fields
   of the report have a new name: `geometry_excluded` (`excluded`) and `geometry_reason` (`reason`).
+- **All corners of a SkillCorner match, with the time of the kick** (ADR-145): `identify_corners(actions,
+  provider="skillcorner", events=, frames=)` takes the `dynamic_events` table and the frames of the match. Each restart
+  marker of a corner is one corner, and `t_kick` is read from the ball at the flag. On 30 matches: 275 corners (105 from
+  the actions), 94 with a kick. The other 181 have no time, side or window, and their shot and goal counts are missing.
+  On the 37 corners with both times the one of the action is late by 1.2 to 24.0 s (median 4.1 s), and the side is the
+  other one on 11.
 - `GkdvReport` and `RestDefenseGhostReport` have the count `n_ball_state_unknown`: the frames with a ball row and no
   ball state. It is no drop reason.
 
@@ -74,6 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the keeper's ghost on Gradient Sports (31 to 46 in 100 fewer, because their ball had no position); the keeper's ghost
   on SkillCorner (the same number, other frames); the outfield ghost; xShot and xCross on a match with an absent
   player. No bundled weight changes.
+- **`identify_corners` warns (`UserWarning`) for a SkillCorner match with no `events`**: the time of such a corner is the
+  end of the first possession and not the kick, and not each corner has an action. Its result does not change.
+- **A corner with no `t_kick` has no window and no counts**: `add_corner_windows` gives no `target_snapshot_source`,
+  `compute_corner_chance_quality` gives `<NA>` (it gave 0), and `reflect_corners_to_canonical_side` does not turn a
+  corner with no side.
 - **No keeper from positions on SkillCorner.** A team with no keeper in the match file gets none, and
   `validate_keeper_count` warns. The old converter derived one; on 30 matches no team needed it.
 
@@ -116,6 +127,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   included: the form of the frames is a part of each token.
 - A capped SkillCorner load can get another verdict of the geometry gate than on 4.157.0: the cap counts the first N
   frames that hold a player.
+- **The two corner scripts read the new SkillCorner corners** (`LoadedMatch.events`), and their shards have a new
+  version. The two bundled corner models are the fit of 2026-10-18 still. Its SkillCorner corners were read at the late
+  time, so do not read routines of SkillCorner corners from these bundles before the new fit. That fit takes 90
+  SkillCorner corners of the 30 matches (63 before).
 - `calibrate_tracking_defaults.py --source` has only the choice `pining`. `probe_action_context_baselines.py` is gone;
   its fixtures stay, and 4.157.0 holds the generator.
 

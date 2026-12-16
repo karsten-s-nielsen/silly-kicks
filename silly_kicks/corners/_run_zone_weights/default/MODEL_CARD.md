@@ -76,6 +76,10 @@ run_vectors = model.encode_runs(init_xy, target_xy)
 - **StatsBomb corners are in the fit but get no run vector now.** 787 of the 2702 corners are StatsBomb freeze-frame
   corners, and 438 of these entered from the wrong end. A freeze frame does not say where the corner's team attacks,
   so `compute_corner_run_encoding` now gives a NaN vector and a warning for each StatsBomb corner.
+- **SkillCorner corners entered at a late time.** The fit took the time of a SkillCorner corner from its action, which is
+  the end of the first possession after the corner: a median of 4.1 s after the kick on the 37 corners of 30 matches
+  where both are known. `identify_corners` now reads the kick from the ball (ADR-145), and this bundle was not fitted
+  again. Do not read routines of SkillCorner corners from it.
 
 ## Model Files
 

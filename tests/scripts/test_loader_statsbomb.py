@@ -101,7 +101,7 @@ def test_build_statsbomb_match_attaches_roster_identity(tmp_path):
 
 def test_load_matches_public_arity_unchanged(monkeypatch):
     monkeypatch.setattr(L, "_list_matches", lambda provider, tok, base: [{"id": "m1", "artifacts": {}}])
-    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, None, None)
+    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, None, None, None)
     monkeypatch.setattr(L, "_build_match_with_retry", lambda *a, **k: fake)
 
     out = list(L.load_matches(providers=["statsbomb"], token="x"))
@@ -112,7 +112,7 @@ def test_load_matches_public_arity_unchanged(monkeypatch):
 def test_load_statsbomb_matches_yields_visible_area(monkeypatch):
     monkeypatch.setattr(L, "_list_matches", lambda provider, tok, base: [{"id": "m1", "artifacts": {}}])
     va = pd.DataFrame({"action_id": [0], "polygon": [None]})
-    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, va, None)
+    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, va, None, None)
     monkeypatch.setattr(L, "_build_match_with_retry", lambda *a, **k: fake)
 
     out = list(L.load_statsbomb_matches(token="x"))

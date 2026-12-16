@@ -88,6 +88,17 @@ def test_the_encoder_and_the_corner_scripts_read_one_snapshot_path(path, functio
     assert "nearest" not in calls  # no snapshot of its own beside the shared path
 
 
+def test_each_corner_script_gives_the_events_and_the_frames():
+    """With no events table, a SkillCorner match gives only the corners of its actions, with a late time (ADR-145)."""
+    given = [
+        {k.arg for k in call.keywords}
+        for path in sorted((_REPO / "scripts").glob("*.py"))
+        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "identify_corners"
+    ]
+    assert len(given) == 3 and all({"events", "frames"} <= names for names in given)
+
+
 def test_the_snapshot_path_check_sees_a_reader_with_its_own_snapshots():
     planted = "def reader(snapshots):\n    return snapshots.nearest(1, 0.0, 7)\n"
     assert _method_calls(planted, "reader") == {"nearest"}

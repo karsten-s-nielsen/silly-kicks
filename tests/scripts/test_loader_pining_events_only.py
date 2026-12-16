@@ -222,7 +222,7 @@ def test_load_matches_default_is_unchanged_full_path(monkeypatch):
         with_velocity=True,
     ):
         seen.append(events_only)
-        return pd.DataFrame(), pd.DataFrame({"f": [1]}), "H", None, None
+        return pd.DataFrame(), pd.DataFrame({"f": [1]}), "H", None, None, None
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     out = list(lp.load_matches(providers=["idsse"]))
@@ -245,7 +245,7 @@ def test_build_match_with_retry_threads_events_only_on_both_paths(monkeypatch, t
     monkeypatch.setattr(lp, "_download_artifacts", _fake_download)
     monkeypatch.setattr(lp, "_build_match_actions", _fake_actions)
     monkeypatch.setattr(lp, "_build_match", _no_full_build)
-    expected = ("A", None, "H", None, None)  # the uniform 5-tuple, no frames / visible area / report
+    expected = ("A", None, "H", None, None, None)  # no frames, visible area, report or events
     assert (
         lp._build_match_with_retry("idsse", "m", {}, "t", "u", None, cache_dir=tmp_path, events_only=True) == expected
     )

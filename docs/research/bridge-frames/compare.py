@@ -1,9 +1,9 @@
 """Stage 3 of the bridge check: the differences between two sides of one match, as counts.
 
-Usage: python -I -B compare.py PROVIDER MATCH SLOT_FOLDER OUT_FILE GROUP [GROUP ...]
+Usage: python -I -B compare.py NEW_TREE PROVIDER MATCH SLOT_FOLDER OUT_FILE GROUP [GROUP ...]
 
 It reads SLOT_FOLDER/frames/ (stage 1), SLOT_FOLDER/results/ (stage 2) and SLOT_FOLDER/store.json. It writes one JSON
-file with counts, and with no player and no team. The four sides of stage 2 are:
+file with counts and with the commit of NEW_TREE, and with no player and no team. The four sides of stage 2 are:
 
 * ``old``: the library of 4.157.0 on its own frames;
 * ``new``: the library with the bridge on the bridged frames;
@@ -16,7 +16,9 @@ The four comparisons are:
 * ``release``, old to new: what a user sees;
 * ``edits``, old to edits: what the repaired functions do on frames that did not change;
 * ``frames``, edits to new: what the frames do;
-* ``proof``, edits to proof. There, a result that differs is a fault.
+* ``proof``, edits to proof. There, a result that differs is a fault, but for what the rules of the bridge write in
+  another form: the columns ``COLUMNS_OF_THE_RULES``, the diagnoses ``CHECKS_OF_THE_RULES``, the rows that the typed
+  tables do not have, and the counts in a report.
 """
 
 # ruff: noqa: S101, S301 -- a check script; it reads the pickles of stages 1 and 2 only
@@ -30,6 +32,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from match_files import run_stamp
 
 COMPARISONS = {
     "release": ("old", "new"),
@@ -359,19 +364,19 @@ def receiver_truth(old: dict, new: dict) -> dict:
 
 
 def main() -> None:
-    provider, match, slot, out_file = sys.argv[1], sys.argv[2], Path(sys.argv[3]), Path(sys.argv[4])
+    tree, provider, match, slot, out_file = Path(sys.argv[1]), *sys.argv[2:4], Path(sys.argv[4]), Path(sys.argv[5])
     sides = {name: read(slot / "frames" / f"{name}.pkl") for name in ("released", "bridged", "proof")}
     actions = sides["released"]["actions"]
     for name in ("bridged", "proof"):
         pd.testing.assert_frame_equal(actions, sides[name]["actions"])
-    out: dict = {"provider": provider, "match": match, "actions": len(actions)}
+    out: dict = {**run_stamp(tree), "provider": provider, "match": match, "actions": len(actions)}
     out["frames"] = frame_diff(sides["released"], sides["bridged"], provider)
     out["proof_frames"] = frame_diff(sides["released"], sides["proof"], provider)
     lost = out["proof_frames"]["only_released_player_with_no_position"]
     results = slot / "results"
     out["store"] = json.loads((slot / "store.json").read_text(encoding="utf-8"))
     out["functions"], out["proof_faults"] = {}, []
-    names = [n for group in sys.argv[5:] for n in json.loads((results / "old" / f"{group}.json").read_text())]
+    names = [n for group in sys.argv[6:] for n in json.loads((results / "old" / f"{group}.json").read_text())]
     for path in (results / "old" / f"{name}.pkl" for name in names):
         given = {side: read(results / side / path.name) for side in ("old", "new", "edits", "proof")}
         diffs = {name: function_diff(given[x], given[y]) for name, (x, y) in COMPARISONS.items()}

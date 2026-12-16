@@ -20,9 +20,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# 3: a SkillCorner corner comes from its restart marker, and its kick from the ball (ADR-145).
 # 2: the positions are in the canonical corner frame (a team that attacks right to left is turned by 180 degrees).
 # A shard of version 1 holds such a team's positions as the frames show them, so a run never resumes from one.
-_SHARD_SCHEMA_VERSION = "corner-snapshots-2"
+_SHARD_SCHEMA_VERSION = "corner-snapshots-3"
 _EMITTED_SHARD_COLUMNS = ("game_id", "corner_id", "player_id", "init_x", "init_y", "target_x", "target_y")
 
 
@@ -34,7 +35,7 @@ def _snapshot_rows(item) -> pd.DataFrame:
     actions, frames = item.actions, item.frames
     if frames is None or frames.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
-    corners = identify_corners(actions, provider=item.provider)
+    corners = identify_corners(actions, provider=item.provider, events=item.events, frames=frames)
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))

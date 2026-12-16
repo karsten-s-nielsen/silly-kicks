@@ -12,11 +12,14 @@ import sys
 import _loader_pining as lp
 import _loader_pining_to_cache as cache_mod
 import pandas as pd
+from _driver_sources import mark_frames_form
 from _fake_corpus import SpyLoader, install_fake_corpus, make_loaded, make_ref
 
 
 def _write_complete_cache(out, provider, match_id):
-    """Both unconditional artifacts, in write_match_cache's order (frames THEN meta) -> COMPLETE."""
+    """Both unconditional artifacts, in write_match_cache's order (frames THEN meta) -> COMPLETE. The run that wrote
+    them gave the tree its mark first (ADR-145)."""
+    mark_frames_form(out, lp.FRAMES_FORM)
     gdir = out / provider / str(match_id)
     gdir.mkdir(parents=True, exist_ok=True)
     (gdir / "frames.parquet").write_bytes(b"x")
@@ -61,6 +64,7 @@ def test_all_cached_short_circuits_without_loading(monkeypatch, tmp_path):
 def test_partial_cache_from_crash_between_writes_is_redone(monkeypatch, tmp_path):
     # A crash between write_match_cache's two writes leaves frames.parquet WITHOUT meta.json. _cached
     # must NOT treat that as complete, else home_team_id (in the missing meta.json) is lost forever.
+    mark_frames_form(tmp_path, lp.FRAMES_FORM)
     (tmp_path / "skillcorner" / "1").mkdir(parents=True)
     (tmp_path / "skillcorner" / "1" / "frames.parquet").write_bytes(b"x")  # meta.json NOT written
     assert cache_mod._cached(tmp_path, "skillcorner", "1") is False

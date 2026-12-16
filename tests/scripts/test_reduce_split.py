@@ -10,7 +10,7 @@ import _loader_pining as lp
 import pytest
 
 from scripts import validate_das_native_parity as D
-from scripts._item_outcome import ItemExcluded
+from scripts._item_outcome import ItemExcluded, Load
 from tests.scripts.test_das_native_parity_driver import _CLEAN_PROV, _corpus
 
 
@@ -24,7 +24,7 @@ def _split_corpus():
             raise ItemExcluded("velocity-less freeze-frame (structural)")
         return load(ref)
 
-    return [*refs, excluded], load2, stub_ref
+    return [*refs, excluded], Load(load2, load.frames_form), stub_ref
 
 
 def test_das_reduce_only_equals_serial_with_excluded_and_two_manifests(tmp_path, monkeypatch):

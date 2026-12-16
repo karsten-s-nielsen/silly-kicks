@@ -1327,7 +1327,7 @@ This edit replaces the answer of section 7.3, in the line "GKDV ghost frames". T
 - **Why it is repaired now.** The value follows the order of the rows, and the bridge has another order on two matches. 30,489 dropped frames of GS 10506 (period 3) and 6,171 of SkillCorner 1666921 then name the other team, with each truth change taken out.
 - **The second case of the same fault.** A team is in possession, and two or more other teams are on the pitch. The frame is dropped as `no_defending_team`, and its row named the first of them. The review of the code found it with a made frame. On the ten feature matches 0 of 1,392,486 frames have it: each period holds two teams, and the carrier is of one of them. So no match ran again.
 - **The rule.** A dropped frame names a defending team only when exactly one team is the candidate.
-- **The code.** Two lines: a candidate needs a known possession team, and a frame with more than one candidate takes none of them (`keep=False`). The test is `tests/gkdv/test_engine.py::test_a_frame_with_no_known_defending_team_names_none`: both cases, each in both orders of the rows. Each case failed before its line.
+- **The code.** Two lines: a candidate needs a known possession team, and a frame with more than one candidate takes none of them (`keep=False`). The test is `tests/gkdv/test_engine.py::test_a_frame_with_no_known_defending_team_names_none`: both cases, each in both orders of the rows. The case of the two candidates fails without the second line. With two teams on the pitch, each of the two lines alone is enough for the case of nobody in possession. So the first line has its own test, with one team on the pitch: `test_with_nobody_in_possession_the_one_team_on_the_pitch_is_not_named`.
 - **Each column that moves, on a frame with nobody in possession:**
 
 | Column | Before | Now | In a public result |
@@ -1387,3 +1387,109 @@ These six are public, so they stand on the list for the owner at the commit gate
 1. **One constant for the form of the frames of all providers** (`FRAMES_FORM`). A later change of one provider's frames makes each stored result new, also the ones of the other providers.
 2. **The load of a match through the store**, with the actions and the preprocess step, alone on the DGX. First load: DFL J03WMX 59.1 s, Gradient Sports 10513 85.5 s, SkillCorner 1242274 15.9 s. From the store: 26.2, 34.2 and 10.8 s. The count of the keepers takes 1.3, 1.1 and 0.4 s of it.
 3. `_with_action_ids` writes `game_id` as an object column on pandas 3 too. An array of objects became the new text type there. The check on held matches found it.
+
+## 15. Second amendment of 2026-12-16: the corners of SkillCorner
+
+This section adds one step to the cycle. Sections 1 to 13 stay byte for byte. One sentence of section 14.3.3 is corrected in place (15.8).
+
+### 15.1 The fault
+
+The files of SkillCorner have no corner event. A corner is a marker on a possession: `game_interruption_after` on the one before the stoppage, or `game_interruption_before` on the one after it.
+The converter makes a corner action from the first possession after the corner. `identify_corners` reads that action. On the 30 matches this has three effects:
+
+1. **The time is late.** The action has the end of the first possession as its time. On the 37 corners where the kick can also be read from the ball, the action is late on each one: by 1.2 to 24.0 s, median 4.1 s.
+2. **Corners are missing.** An action is a corner only when the taking team has the first possession and that possession has no shot. That gives 105 corners. The markers give 275.
+3. **The side can be wrong.** The action starts where the ball is received. On 11 of the 37 corners that place is on the other half of the pitch than the kick.
+
+### 15.2 The change: three parts, one step
+
+| Part | Rule | Code |
+|---|---|---|
+| The rows | Each restart marker of a corner is one corner. A marker after one possession and the marker before the next one are the same corner. A marker at the end of a period is none: the period ended before the kick (1 on the 30 matches) | `corners/_restarts.py::corners_from_events` |
+| The kick | The last frame of a rest of the ball at a corner flag that a release follows. A rest: 0.5 s or more within 0.5 m. A release: more than 2 m away within 1 s. At the flag: within 2 m. Only detected ball frames count. If another restart follows in the same gap, the corner has the first rest, and a second rest must follow | `_rests`, `_kick` |
+| A missing kick | A corner whose kick the ball does not show keeps its row. Its time, place, side and window are missing, and its counts are missing and not 0. It gets no run vector, and no reflection | `_windows.py`, `_effectiveness.py`, `_reflect.py` |
+
+**The three parts are one change.** With the rows alone, 170 new corners would have no time, or the late one. With the kick alone, 170 corners would still be absent. Without the third part, a corner with no kick would show 0 shots, as if somebody had looked.
+
+### 15.3 Who takes the new path, and what a user gets with no extra argument
+
+`identify_corners` has two new keywords: `events` (the `dynamic_events` table of one SkillCorner match) and `frames` (the tracking frames of that match).
+
+| Caller | Gives `events` and `frames`? | SkillCorner result |
+|---|---|---|
+| A user who calls `identify_corners(actions, provider="skillcorner")` | No | **The old table stays the default: 105 corners, late times.** New: a `UserWarning` says that the time is not the time of the kick and that not each corner has an action, and names the two arguments |
+| A user who gives both tables | Yes | The new table: 275 corners, 94 with a kick |
+| `scripts/build_corner_routines.py::_snapshot_rows` | Yes | The new table |
+| `scripts/validate_corners.py::_match_rows` | Yes | The new table |
+| `scripts/validate_corners.py::_divergence_rows` | Yes | The new table |
+
+- **Why the function cannot do it alone.** The actions do not hold the markers or the ball. A caller must give both tables. The three functions of the two scripts are all the callers in this repository.
+- **The other providers.** Nothing changes for them. The two scripts give them `events=None`.
+- **Wrong use is refused** with a `ValueError`: `events` with another provider, with `gi`, without `frames`, or with frames of more than one match.
+- **The loader of the scripts** hands the events table on as `LoadedMatch.events`. It reads the file one time, for the stoppages and for the corners. It is `None` for each other provider.
+- **A join of two corner tables.** The documents name `(game_id, period_id, t_kick)` as the key across tables. A corner with no `t_kick` has no such key, and pandas pairs a missing key with each missing key. No code of the repository joins so. `_columns.py` and `docs/context/corners.md` tell a user to leave these corners out first.
+- **The actions do not change.** The SPADL table of a SkillCorner match has the same corner rows as before, with the same time.
+
+### 15.4 What moves, measured with the built code
+
+The 30 SkillCorner matches of the sample. Script: `docs/research/bridge-frames/corners.py`. Result: `skillcorner_corners.json` in that folder. Each number equals the one of the dry run before the build.
+
+| | From the actions | From the markers |
+|---|---:|---:|
+| Corners | 105 | 275 |
+| with a `t_kick`, a side and a window | 105 (late) | 94 |
+| kind direct / short | 63 / 42 | 254 / 21 |
+| with a first contact | 104 | 91 |
+| with a run vector | 63 | 90 |
+| with counts of shots and goals | 105 | 94 |
+| with a shot / goals | 19 / 1 | 19 / 4 |
+| corners / player rows for a fit | 63 / 693 | 90 / 990 |
+
+- **The rows.** All 105 old corners are among the 275. The 170 new ones: 54 whose first possession has a shot, 102 whose first possession is the other team's, and 14 with a marker only on the possession before.
+- **`t_kick`.** On the 37 shared corners with a kick: see 15.1. The reception of the ball is a median of 2.45 s after the kick, on all 94.
+- **The side.** 26 of the 37 stay, 11 change.
+- **The kind.** Short means: the taking team has the first possession, and it receives the ball within `short_corner_max_m` (15 m) of the flag. The old kind did not read the flag. It asked whether the next possession of the same team starts within 15 m of the first one.
+- **The run vectors.** 90 of the 94 corners with a kick get one. None of the 90 is all zeros.
+
+### 15.5 What is missing, and why
+
+**181 of the 275 corners have no `t_kick`.** In their gap the detected ball frames hold no rest at a flag with a release after it. They have no place, side, window, first contact or run vector, and their counts of shots and goals and their xG are missing.
+Of the 105 old corners, 37 get the time of the kick. The other 68 lose their late time and get none.
+
+**The 94 windows are whole.** In each one, from the kick to 6 s after it, each frame has a ball position.
+
+**Only detected ball frames count.** A control on Gradient Sports, whose events give the time of the kick: with all ball frames the rule finds a kick on 26 of 87 corners, and 21 of these are within 0.5 s of the event.
+
+### 15.6 The two bundled corner models
+
+The run-zone model and the routine model are the fit of 2026-10-18. Their SkillCorner corners entered at the late time. No weight changes in this cycle: the one new fit of the corner models comes after the repairs (an earlier decision of the owner).
+Until then both model cards, `docs/context/corners.md` and the change log say: do not read routines of SkillCorner corners from these two bundles. A new fit takes 90 SkillCorner corners of these matches, where it took 63.
+The shards of the two scripts have a new version, so no old row enters a new result.
+
+### 15.7 What is not in this step
+
+The owner took the corners only. These parts of the same subject are not built, and no line in `TODO.md` says so without his word:
+
+1. Rows of their own for free kicks, goal kicks, throw-ins and penalties from the markers.
+2. A mark on each action that says where its time comes from.
+3. The time of the kick from the ball on DFL and Gradient Sports. Their events give a time.
+4. The flight of the ball after the kick, which another session tried in a pilot.
+
+### 15.8 The points of the second review of the code
+
+Both reviewers approved the second handover. Their five points are in this step:
+
+1. The test of edit 15 has the case that its first line repairs: nobody in possession and one team on the pitch (`test_with_nobody_in_possession_the_one_team_on_the_pitch_is_not_named`). **The last sentence of "The code" in 14.3.3 is corrected for it.** It said that each case of the first test failed before its line. That is not so for the case of nobody in possession.
+2. `docs/research/bridge-frames/README.md` says what the pass mark leaves out, and gives both numbers of the moved time offsets.
+3. 19 entries of `.test_durations` that name no test are gone.
+4. Two workers that start together on one stored frame tree no longer stop each other. `mark_frames_form` looked a second time for the mark; the test fails with that look.
+
+### 15.9 What the early run of CI found
+
+The run was on the tree of the second handover. Its causes, and the repairs:
+
+1. Two test files gave a load, or a stored tree, with no form of its frames: `test_reduce_split.py` and `test_loader_pining_cache_skip.py`. The library refuses that by design. The tests give the form now.
+2. The made SkillCorner match of `scripts/_toy_corpora.py` had a number as its clock and no team names. The typed reader refuses such a file. The made match has the form of a real file now.
+3. `tests/scripts/test_artifact_provenance_output.py` asks each committed result under `docs/research/` for the commit that made it. The results of the check had none, because the check ran before any commit. `compare.py` and `corners.py` write `run_commit` and `run_tree_dirty` now.
+
+**So the cycle has two commits**, as the owner's rule allows where provenance needs it. Commit 1 holds everything but the results. The check then runs on a clean checkout of commit 1. Commit 2 holds the results, which name commit 1.

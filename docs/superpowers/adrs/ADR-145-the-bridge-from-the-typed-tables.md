@@ -62,6 +62,13 @@ place had no row, a ball state that the file does not give was "alive", and a sp
     who holds only a table of rows, and no files, has no converter for these three providers; 4.157.0 keeps the old
     ones. The converters of Metrica and of kloppy stay, because no typed reader exists for these sources.
 
+12. **A SkillCorner corner comes from its restart marker, and its kick from the ball.** The files have no corner event,
+    and the marker does not say when the ball was kicked. `identify_corners(events=, frames=)` makes one corner from each
+    marker. `t_kick` is the last frame of a rest at the corner flag that a release follows, in detected ball frames only.
+    Where the ball does not show it, the corner stays with no time, side and window. The corners of the actions stay for
+    a caller without the two tables, and a warning says that their time is late. The other restarts get no rows of their
+    own, and the actions do not change.
+
 ### The edits in the calculations
 
 A calculation that read the hidden missing value gets the reading of ADR-143, in the same cycle as the truth change

@@ -6,10 +6,17 @@ corner; ``corner_crossed`` -> a direct corner. For SkillCorner, an optional ``gi
 first-possession ``start_type`` after the restart refines the classification: a ``corner_for`` whose
 start type is not ``corner_reception`` / ``corner_interception`` is ``unclear`` (spec amendment (a)).
 
+The files of SkillCorner have no corner event, so its corner action is the first possession after the corner. It
+starts at the reception, it stands only for a corner whose first possession is the taking team's and has no shot, and
+its time is the end of that possession. With the ``events`` table and the ``frames`` of the match, the corners come
+from the restart markers, and the kick from the ball (``_restarts``, ADR-145).
+
 PURE -- never mutates ``actions``. Returns the per-``(game_id, corner_id)`` identification table.
 """
 
 from __future__ import annotations
+
+import warnings
 
 import numpy as np
 import pandas as pd
@@ -19,6 +26,7 @@ from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import CORNER_IDENTIFY_COLUMNS
 from ._config import CornerWindowParams
+from ._restarts import corners_from_events
 
 _DEFAULT_WINDOW_PARAMS = CornerWindowParams()
 
@@ -42,12 +50,20 @@ def _empty() -> pd.DataFrame:
     return pd.DataFrame({c: pd.Series(dtype=t) for c, t in CORNER_IDENTIFY_COLUMNS.items()})
 
 
+def _typed(out: pd.DataFrame) -> pd.DataFrame:
+    """``out`` with the columns and dtypes of the table; ``period_id`` is nullable when a corner has no period."""
+    dtypes = CORNER_IDENTIFY_COLUMNS | ({"period_id": "Int64"} if out["period_id"].isna().any() else {})
+    return out.reindex(columns=list(CORNER_IDENTIFY_COLUMNS)).astype(dtypes)
+
+
 def identify_corners(
     actions: pd.DataFrame,
     *,
     provider: str,
     params: CornerWindowParams = _DEFAULT_WINDOW_PARAMS,
     gi: pd.DataFrame | None = None,
+    events: pd.DataFrame | None = None,
+    frames: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Per-corner identification table at grain ``(game_id, corner_id)``.
 
@@ -58,6 +74,10 @@ def identify_corners(
     params: window params (only ``short_corner_max_m`` consulted here; timing is in ``add_corner_windows``).
     gi: optional SkillCorner first-possession tokens with columns ``game_id``, ``period_id``,
         ``time_seconds`` (aligned to the corner action time), ``game_interruption_before``, ``start_type``.
+    events: optional, SkillCorner only: the ``dynamic_events`` table of one match. Each restart marker of a corner is
+        then one corner, and ``actions`` is not read. A corner whose kick the ball does not show has no ``t_kick``, no
+        place and no side. Without it the corners of a SkillCorner match come from ``actions``, with a ``UserWarning``.
+    frames: the tracking frames of that match, left to right or not. Read with ``events`` only.
 
     Returns
     -------
@@ -69,14 +89,31 @@ def identify_corners(
 
         from silly_kicks.corners import identify_corners
         corners = identify_corners(actions, provider="sportec")
+
+    All corners of a SkillCorner match, with the time of the kick::
+
+        corners = identify_corners(actions, provider="skillcorner", events=dynamic_events, frames=frames)
     """
     missing = [c for c in _REQUIRED if c not in actions.columns]
     if missing:
         raise KeyError(f"identify_corners: actions is missing required column(s) {missing}.")
 
+    if events is not None:
+        if provider != "skillcorner" or gi is not None or frames is None or frames["game_id"].nunique() != 1:
+            raise ValueError("identify_corners: events needs the frames of one SkillCorner match, and no gi.")
+        found = corners_from_events(events, frames, short_m=params.short_corner_max_m)
+        return _typed(found.assign(corner_id=np.arange(len(found))))
+
     is_corner = actions["type_id"].isin(_CORNER_TYPE_IDS)
     if not bool(is_corner.any()):
         return _empty()
+    if provider == "skillcorner":
+        warnings.warn(
+            "identify_corners: a SkillCorner action has the time of the end of the first possession and not of the "
+            "kick, and not each corner has an action. Give events and frames for all corners and their kick (ADR-145).",
+            UserWarning,
+            stacklevel=2,
+        )
 
     c = actions.loc[is_corner, list(_REQUIRED)].copy()
     # A corner with no period stays (ADR-003, ADR-141): it sorts last in its game, and `period_id` is then nullable.
@@ -104,9 +141,7 @@ def identify_corners(
     if provider == "skillcorner" and gi is not None and len(gi) > 0:
         out = _apply_gi_refinement(out, gi)
 
-    out = out.reset_index(drop=True)
-    dtypes = CORNER_IDENTIFY_COLUMNS | ({"period_id": "Int64"} if out["period_id"].isna().any() else {})
-    return out.reindex(columns=list(CORNER_IDENTIFY_COLUMNS)).astype(dtypes)
+    return _typed(out.reset_index(drop=True))
 
 
 def _apply_gi_refinement(out: pd.DataFrame, gi: pd.DataFrame) -> pd.DataFrame:

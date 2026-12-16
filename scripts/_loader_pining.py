@@ -341,7 +341,7 @@ def load_match(
     """
     tok = _resolve_token(token)
     base = base_url or _base_url()
-    actions, frames, home, visible_area, report = _build_match_with_retry(
+    actions, frames, home, visible_area, report, events = _build_match_with_retry(
         ref.provider,
         ref.match_id,
         ref.artifacts,
@@ -364,7 +364,7 @@ def load_match(
             },
         )
     return LoadedMatch(
-        ref.provider, ref.match_id, actions, frames, home, cast("pd.DataFrame | None", visible_area), report
+        ref.provider, ref.match_id, actions, frames, home, cast("pd.DataFrame | None", visible_area), report, events
     )
 
 
@@ -483,7 +483,7 @@ def _build_match_with_retry(
     with_velocity: bool = True,
     attempts: int = 3,
     backoff: float = 3.0,
-) -> tuple[pd.DataFrame, pd.DataFrame, object, object, object]: ...
+) -> tuple[pd.DataFrame, pd.DataFrame, object, object, object, pd.DataFrame | None]: ...
 
 
 @overload
@@ -500,7 +500,7 @@ def _build_match_with_retry(
     with_velocity: bool = True,
     attempts: int = 3,
     backoff: float = 3.0,
-) -> tuple[pd.DataFrame, None, object, None, None]: ...
+) -> tuple[pd.DataFrame, None, object, None, None, None]: ...
 
 
 def _build_match_with_retry(
@@ -516,7 +516,7 @@ def _build_match_with_retry(
     with_velocity: bool = True,
     attempts: int = 3,
     backoff: float = 3.0,
-) -> tuple[pd.DataFrame, pd.DataFrame | None, object, object, object]:
+) -> tuple[pd.DataFrame, pd.DataFrame | None, object, object, object, pd.DataFrame | None]:
     """Download + build one match, retrying transient network/IO failures with a fresh temp dir.
 
     The pining fetch (Bearer -> 302 -> presigned S3) and kloppy's subsequent file reads can blip
@@ -527,14 +527,14 @@ def _build_match_with_retry(
     only if a match is genuinely unfetchable after ``attempts`` tries.
 
     ``events_only`` downloads no tracking artifact and builds the actions alone (``frames``,
-    ``visible_area`` and ``report`` are ``None``); the full build is never reached.
+    ``visible_area``, ``report`` and ``events`` are ``None``); the full build is never reached.
     """
     import tempfile
 
     def _build(paths, store=None):
         if events_only:
             actions, home = _build_match_actions(provider, match_id, paths)
-            return actions, None, home, None, None
+            return actions, None, home, None, None, None
         return _build_match(provider, match_id, paths, tracking_limit, with_velocity=with_velocity, store=store)
 
     last_exc: Exception | None = None
@@ -624,14 +624,15 @@ def _download_artifacts(
 
 
 def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bool = True, store=None):
-    """Provider dispatch: parse artifacts into ``(actions, frames, home_team_id, visible_area, report)``.
+    """Provider dispatch: parse artifacts into ``(actions, frames, home_team_id, visible_area, report, events)``.
 
     ``visible_area`` is the per-action SB360 freeze-frame polygon table (``action_id``/``polygon``)
     for statsbomb, and ``None`` for the tracking providers, which carry no per-action visible area.
     ``report`` is the ``GeometryGateReport`` for skillcorner; ``None`` for providers with no geometry gate.
+    ``events`` is the events table of a SkillCorner match, for ``identify_corners`` (ADR-145); ``None`` elsewhere.
     ``store`` is the folder that keeps the typed tables of the match, or ``None`` (``_typed_store``).
     ``load_matches`` reads ``report.geometry_excluded`` to DROP a geometrically-broken skillcorner
-    match. The 5-tuple arity is uniform across providers so the retry wrapper + caller unpack cleanly.
+    match. The 6-tuple arity is uniform across providers so the retry wrapper + caller unpack cleanly.
     """
     # ADR-130: every tracking provider's frames leave here with `stoppage_state` / `stoppage_source`. IDSSE frames
     # record the dead ball (`ball_state`); SkillCorner and Gradient Sports frames do not, so their spans come from
@@ -640,20 +641,21 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
 
     if provider == "idsse":
         actions, frames, home = _build_idsse(paths, match_id, tracking_limit, with_velocity=with_velocity, store=store)
-        return actions, with_stoppage_state(frames, spans=None), home, None, None
+        return actions, with_stoppage_state(frames, spans=None), home, None, None, None
     if provider == "skillcorner":
         actions, frames, home, report = _build_skillcorner(
             paths, match_id, tracking_limit, with_velocity=with_velocity, store=store
         )
-        spans = skillcorner_stoppage_spans(_read_skillcorner_events(paths))
-        return actions, with_stoppage_state(frames, spans=spans), home, None, report
+        events = _read_skillcorner_events(paths)
+        frames = with_stoppage_state(frames, spans=skillcorner_stoppage_spans(events))
+        return actions, frames, home, None, report, events
     if provider == "gradientsports":
         actions, frames, home = _build_gradientsports(paths, tracking_limit, with_velocity=with_velocity, store=store)
-        return actions, with_stoppage_state(frames, spans=event_stoppage_spans(actions)), home, None, None
+        return actions, with_stoppage_state(frames, spans=event_stoppage_spans(actions)), home, None, None, None
     if provider == "statsbomb":
         # SB360 freeze-frames carry no per-player temporal history, so `tracking_limit` (a frame
         # cap for continuous tracking) is inapplicable and deliberately ignored.
-        return build_statsbomb_match(paths, match_id)
+        return *build_statsbomb_match(paths, match_id), None
     raise ValueError(f"unknown pining provider {provider!r}")
 
 
