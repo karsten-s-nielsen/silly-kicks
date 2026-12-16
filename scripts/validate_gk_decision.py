@@ -451,7 +451,12 @@ def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids
                 m.actions, m.frames, xpass=xpass, convention="match_ltr", reachability=default_reach
             ),
             shard_root=dest / "recon_shards",
-            token_inputs={"leg": "sc_fidelity_recon", "reachability": default_reach, "schema": "gk-decision-recon-1"},
+            token_inputs={
+                "leg": "sc_fidelity_recon",
+                "reachability": default_reach,
+                "schema": "gk-decision-recon-1",
+                "frames_form": sc_load.frames_form,
+            },
             label="match",
         )
         recon = _combine_shards(recon_res)
@@ -485,7 +490,11 @@ def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids
             apply_bridge=True,
         ),
         shard_root=dest / "sb360_shards",
-        token_inputs={"leg": "sb360_reachability_sweep", "schema": "gk-decision-sb360-1"},
+        token_inputs={
+            "leg": "sb360_reachability_sweep",
+            "schema": "gk-decision-sb360-1",
+            "frames_form": sb_load.frames_form,
+        },
         label="match",
     )
     sb_rows = _combine_shards(sb_res)
@@ -533,6 +542,7 @@ def main() -> None:
         return
 
     from scripts._driver import for_each
+    from scripts._item_outcome import Load
 
     dest = Path(args.out)
 
@@ -543,7 +553,7 @@ def main() -> None:
     res = for_each(
         gi_refs,
         key=lambda r: r.key,
-        load=lambda r: load_gi_match(r, token=args.token, cache_dir=args.cache_dir),
+        load=Load(lambda r: load_gi_match(r, token=args.token, cache_dir=args.cache_dir), frames_form=None),
         work=_measure_match,
         shard_root=dest / "shards",
         token_inputs={"metric": "gk_decision_native", "schema": "gk-decision-native-1"},

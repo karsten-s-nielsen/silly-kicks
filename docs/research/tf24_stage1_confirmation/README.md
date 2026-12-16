@@ -1,5 +1,7 @@
 # TF-24 Stage-1 confirmation (ADR-060)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the ball carrier.
+
 Authoritative confirmation that TF-24's Stage-1 recommendation stands on corrected (post-ADR-028)
 geometry, run with the redesigned `scripts/check_stage1_argmax.py` (prefer-incumbent selection over the
 indistinguishable set + a standing fold-stability diagnostic).

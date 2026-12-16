@@ -146,6 +146,47 @@ def test_possession_windows_follow_time_not_a_non_chronological_action_id():
     pd.testing.assert_frame_equal(got, want)
 
 
+def _empty_frames(frames, period, times):
+    """Frames that hold nothing: one ball row each, with no position (what a file with nobody in a frame gives)."""
+    rows = frames[frames["is_ball"]].head(len(times)).copy()
+    rows["period_id"], rows["time_seconds"], rows["frame_id"] = period, times, range(900_000, 900_000 + len(times))
+    rows[["x", "y"]] = np.nan
+    return rows
+
+
+def test_a_frame_that_holds_nothing_is_no_edge_of_a_period():
+    """Both sides: empty frames before and after the period move no window, and a player row with no position does."""
+    frames = make_coordination_match(seconds=30.0, hz=10.0)
+    actions = pd.DataFrame([_action(1, 1, i, t, 1, "pass") for i, t in enumerate([5.0, 12.0])])
+    more = pd.concat([_empty_frames(frames, 1, [-3.0, 41.0, 55.0]), frames], ignore_index=True)
+    for build in (
+        period_windows,
+        lambda f: period_windows(f, length_s=10.0, step_s=5.0),
+        lambda f: possession_windows_from_actions(actions, f),
+    ):
+        assert len(build(frames)) > 0  # precondition
+        pd.testing.assert_frame_equal(build(more), build(frames))
+    absent = frames[~frames["is_ball"]].head(1).assign(time_seconds=41.0, frame_id=900_010, x=np.nan, y=np.nan)
+    end = period_windows(pd.concat([frames, absent], ignore_index=True))["end_time_s"].iloc[0]
+    assert end == pytest.approx(41.1)
+
+
+def test_a_period_with_only_empty_frames_is_a_period_without_tracking():
+    """Its actions get no possession window and the coverage warning, as when the frames do not have the period."""
+    frames = make_coordination_match(seconds=30.0, hz=10.0)
+    actions = pd.DataFrame(
+        [_action(1, 1, 0, 5.0, 1, "pass"), _action(1, 1, 1, 12.0, 1, "pass"), _action(1, 2, 2, 5.0, 1, "pass")]
+    )
+    more = pd.concat([frames, _empty_frames(frames, 2, [0.0, 0.1, 9.0])], ignore_index=True)
+    got = []
+    for f in (frames, more):
+        with pytest.warns(CoordinationCoverageWarning, match=r"1 action\(s\).*game 1 period 2"):
+            got.append(possession_windows_from_actions(actions, f))
+        assert period_windows(f)["period_id"].tolist() == [1]
+    assert len(got[0]) > 0  # precondition
+    pd.testing.assert_frame_equal(got[1], got[0])
+
+
 def test_possession_windows_skip_a_period_without_tracking_and_say_so():
     # A per-match tracking hole (GS 10510/10511: events run through extra time, tracking stops after period 2; other
     # GS extra-time matches ship all four periods). A possession in a period the frames do not cover has no samples to

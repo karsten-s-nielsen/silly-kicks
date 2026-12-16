@@ -3,6 +3,7 @@
 import math
 
 import silly_kicks
+from scripts._item_outcome import Load
 from scripts.calibrate_xt_bandwidth import build_manifest, run_xt_bandwidth, xt_quality_cross_check
 from tests._xthreat_helpers import _corpus_with_shots, _sparse_overfit_corpus
 
@@ -124,7 +125,7 @@ def test_load_corpus_pining_is_events_only(monkeypatch, tmp_path):
             actions = pd.DataFrame([["ignored", 50.0, 34.0, 60.0, 34.0, 0, 1]], columns=cols)
             return loader.LoadedMatch(ref.provider, ref.match_id, actions, None, "H", None, None)
 
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
+        return Load(_load, None), types.SimpleNamespace(digest=None, unmeasured_admitted=())
 
     monkeypatch.setattr(
         loader, "list_match_refs", lambda *, providers, **kw: [loader.MatchRef("skillcorner", "m1", {})]
@@ -222,7 +223,7 @@ def test_assemble_corpus_canonicalizes_for_parquet(tmp_path, monkeypatch):
         def _load(ref):
             return loader.LoadedMatch(ref.provider, ref.match_id, rows[ref.key], None, "H", None, None)
 
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
+        return Load(_load, None), types.SimpleNamespace(digest=None, unmeasured_admitted=())
 
     monkeypatch.setattr(
         loader, "list_match_refs", lambda *, providers, **kw: [loader.MatchRef(p, m, {}) for (p, m) in sorted(rows)]
@@ -274,7 +275,7 @@ def _shardable_corpus(monkeypatch, *, loaded, raises=(), exclude=()):
             actions = pd.DataFrame([["x", 1, 0.0, 10, 100, 5.0, 0, 1]], columns=cols)
             return loader.LoadedMatch(ref.provider, ref.match_id, actions, None, "H", None, None)
 
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
+        return Load(_load, None), types.SimpleNamespace(digest=None, unmeasured_admitted=())
 
     monkeypatch.setattr(
         loader,

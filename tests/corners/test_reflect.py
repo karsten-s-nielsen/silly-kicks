@@ -24,6 +24,11 @@ def test_right_side_y_flips_left_unchanged():
     assert out.loc[1, "kick_y"] == 60.0  # right: 68 - 8 = 60
 
 
+def test_a_corner_with_no_side_is_not_reflected():
+    df = pd.DataFrame({"corner_side": [None, "right"], "kick_x": [104.0, 104.0], "kick_y": [8.0, 8.0]})
+    assert reflect_corners_to_canonical_side(df)["kick_y"].tolist() == [8.0, 60.0]
+
+
 def test_x_is_invariant():
     out = reflect_corners_to_canonical_side(_df())
     assert list(out["kick_x"]) == [104.0, 104.0]

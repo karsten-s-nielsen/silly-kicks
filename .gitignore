@@ -109,4 +109,9 @@ calibration_runs/
 # player positions and is NEVER committed -- only the aggregate docs/research/ metrics are. A specific
 # filename (not a tracked path), so ignoring it at any depth is safe.
 pass_scores.parquet
+
+# The typed tables of one match, stored beside its raw files in a cache folder (scripts/_typed_store.py, ADR-145).
+# They hold the provider's positions and are never committed.
+typed_tables.zip
+
 .venv-hfjobs/

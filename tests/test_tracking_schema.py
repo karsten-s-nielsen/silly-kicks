@@ -3,9 +3,7 @@
 import dataclasses
 
 from silly_kicks.tracking.schema import (
-    GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS,
     KLOPPY_TRACKING_FRAMES_COLUMNS,
-    SPORTEC_TRACKING_FRAMES_COLUMNS,
     TRACKING_CATEGORICAL_DOMAINS,
     TRACKING_CONSTRAINTS,
     TRACKING_FRAMES_COLUMNS,
@@ -90,23 +88,12 @@ def test_kloppy_variant_overrides_game_and_player_id_to_object():
             assert KLOPPY_TRACKING_FRAMES_COLUMNS[k] == v
 
 
-def test_sportec_variant_matches_kloppy_variant():
-    assert SPORTEC_TRACKING_FRAMES_COLUMNS == KLOPPY_TRACKING_FRAMES_COLUMNS
-
-
-def test_gradientsports_variant_identifiers():
-    # F1b (ADR-106): player_id stays nullable Int64 (dynamic post-build), team_id is base `category`
-    # (category-of-Int64), game_id stays int64.
-    assert GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS["player_id"] == "Int64"
-    assert GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS["team_id"] == "category"
-    assert GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS["game_id"] == "int64"
-
-
 def test_team_id_is_category_player_id_is_not():
     # F1b (ADR-106) option A: team_id -> category (static, low-card); player_id stays Int64/object
     # (dynamic post-build, ADR-103 rule).
     assert TRACKING_FRAMES_COLUMNS["team_id"] == "category"
     assert TRACKING_FRAMES_COLUMNS["player_id"] == "Int64"
+    assert TRACKING_FRAMES_COLUMNS["game_id"] == "int64"
 
 
 def test_the_base_id_dtypes_can_actually_hold_the_ball_rows_NA():
@@ -152,7 +139,7 @@ def test_every_provider_variant_declares_id_dtypes_that_hold_NA():
         for name, value in vars(S).items()
         if name.endswith("_TRACKING_FRAMES_COLUMNS") or name == "TRACKING_FRAMES_COLUMNS"
     }
-    assert len(variants) >= 6, f"variant discovery found only {sorted(variants)}"
+    assert len(variants) >= 3, f"variant discovery found only {sorted(variants)}"
 
     for name, columns in sorted(variants.items()):
         for col in ("player_id", "team_id"):

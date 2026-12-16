@@ -25,6 +25,7 @@ from silly_kicks.coordination._report import CoordinationCoverageWarning
 from silly_kicks.id_compat import canonical_id, same_id
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 from silly_kicks.tracking._provider_visibility import dead_ball_observed
+from silly_kicks.tracking.frame_checks import rows_with_content
 from silly_kicks.tracking.utils import remap_links, resolve_link_positions
 
 #: The temporary column that carries each action's position in the caller's frame through the filter and the
@@ -153,6 +154,7 @@ def _assign_window_ids(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _period_bounds(frames: pd.DataFrame) -> pd.DataFrame:
+    frames = frames[rows_with_content(frames)]  # a frame that holds nothing is no edge of a period (ADR-145)
     timed = frames.assign(time_seconds=float_values(frames["time_seconds"]))  # numeric text is its number
     g = timed.groupby(["game_id", "period_id"], sort=True, observed=True)
     out = g.agg(start=("time_seconds", "min"), last=("time_seconds", "max"), fr=("frame_rate", "first")).reset_index()
@@ -162,6 +164,8 @@ def _period_bounds(frames: pd.DataFrame) -> pd.DataFrame:
 
 def period_windows(frames: pd.DataFrame, *, length_s: float | None = None, step_s: float | None = None) -> pd.DataFrame:
     """One ``period`` window per (game, period), or full-length ``sliding`` windows when ``length_s`` is given.
+
+    A period starts and ends at a frame that holds something: a player row, or a ball row with a position.
 
     Examples
     --------
@@ -216,9 +220,11 @@ def _actions_with_tracking(actions: pd.DataFrame, frames: pd.DataFrame) -> tuple
 
     A possession in a period with no tracking -- a per-match data hole, e.g. Gradient Sports 10510/10511, whose
     tracking stops after period 2 while the events run through extra time -- has no samples to score and no period
-    end to close it, so it gets no window; the caller warns, never a silent drop.
+    end to close it, so it gets no window; the caller warns, never a silent drop. A period whose frames hold nothing
+    is the same case (the rule of `_period_bounds`).
     """
-    periods = frames[["game_id", "period_id"]].dropna().drop_duplicates()  # a frame row with no period: in no frame
+    held = frames.loc[rows_with_content(frames), ["game_id", "period_id"]]
+    periods = held.dropna().drop_duplicates()  # a frame row with no period: in no frame
     tracked = {_period_key(g, p) for g, p in periods.itertuples(index=False)}
     keys = [_period_key(g, p) for g, p in zip(actions["game_id"], actions["period_id"], strict=True)]
     keep = np.fromiter((k in tracked for k in keys), dtype=bool, count=len(keys))

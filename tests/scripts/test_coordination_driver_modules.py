@@ -937,7 +937,7 @@ def test_every_corpus_pass_refuses_a_discarded_detection_flag(work):
         "metrics_match": lambda: d3.metrics_match(loaded),
         "numerics_match": lambda: nf.numerics_match(loaded),
     }[work]
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         call()
 
 

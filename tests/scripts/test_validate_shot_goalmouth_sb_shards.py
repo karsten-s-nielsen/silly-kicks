@@ -23,6 +23,7 @@ import pandas as pd
 import pytest
 
 import scripts.validate_shot_goalmouth_sb as sbmod
+from scripts._item_outcome import Load
 from tests.tracking._goal_map_helpers import goal_map_for
 
 _HOME_TEAM, _AWAY_TEAM = "A", "B"
@@ -130,7 +131,7 @@ def stub_sb(monkeypatch):
     def _load(ref, **kw):
         return make_loaded("gradientsports", ref.match_id, actions=enriched, frames=frames, home_team_id=_HOME_TEAM)
 
-    monkeypatch.setattr(sbmod, "pining_source", lambda *a, **kw: (_refs, _load))
+    monkeypatch.setattr(sbmod, "pining_source", lambda *a, **kw: (_refs, Load(_load, "a form")))
     monkeypatch.setattr(sbmod, "resolve_cache_dir", lambda c=None: c)
     monkeypatch.setattr(features, "add_shot_goalmouth", _add)
     # ADR-055: a GoalMap, not a plain dict -- and built through `goal_map_for`, which keys via

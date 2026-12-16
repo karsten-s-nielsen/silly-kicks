@@ -923,6 +923,19 @@ def test_prepare_without_a_stoppage_column_equals_main():
     assert _xs_digest(X, y, g) == _XS_MAIN_DIGEST
 
 
+@pytest.mark.parametrize("missing", ["None", "nan", "NA"])
+def test_prepare_keeps_a_frame_whose_ball_state_is_not_known(missing):
+    import pandas as pd
+
+    missing = {"None": None, "nan": np.nan, "NA": pd.NA}[missing]
+    frames = _synthetic_match_frames(n_frames=20)
+    none_known = frames.assign(ball_state=pd.Series([missing] * len(frames), dtype=object))
+    assert _xs_digest(*xs.prepare_xshot_training_data(none_known, _xs_shots(), home_team_id=1)) == _XS_MAIN_DIGEST
+    one_dead = none_known.assign(ball_state=none_known["ball_state"].where(frames["frame_id"].ne(5), "dead"))
+    *_rest, keys = xs.prepare_xshot_training_data(one_dead, _xs_shots(), home_team_id=1, return_keys=True)
+    assert set(keys["frame_id"]) == set(range(20)) - {5}
+
+
 def test_prepare_drops_dead_unknown_and_unknown_horizon_frames():
     frames = _synthetic_match_frames(n_frames=20)  # frame k at k * 0.04 s
     state = {5: "dead", 12: "unknown"}

@@ -50,12 +50,10 @@ def _scale_to_spadl(
 ) -> tuple[pd.Series, pd.Series]:
     """Affine map from centred metres to the SPADL 105x68 frame. NO clamping.
 
-    This is the single-sourced coordinate truth for SkillCorner: the EVENTS converter calls it
-    via ``_transform_coords`` (which clamps afterwards, safe because an action's location is
-    on-pitch by construction); the TRACKING builder (``tracking/skillcorner.py``) calls it
-    DIRECTLY, because tracking is full of legitimately off-pitch positions -- an out-of-play
-    ball, a keeper behind his line, and decisively a ball that has crossed the goal line, which
-    is what a goal IS. Clamping tracking would erase goal-vs-save. See spec 3.4.
+    The converter calls it via ``_transform_coords``, which clamps afterwards: safe, because an action's
+    location is on-pitch by construction. Tracking positions are never clamped (``silly_kicks.bridge``):
+    an out-of-play ball, a keeper behind his line, and decisively a ball that has crossed the goal line,
+    which is what a goal IS.
     """
     half_length = pitch_length / 2
     half_width = pitch_width / 2

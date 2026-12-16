@@ -12,7 +12,8 @@ from __future__ import annotations
 
 #: Grain: one row per (game_id, corner_id). game_id is SPADL-native; corner_id is a per-game
 #: chronological positional index (NOT a cross-table FK -- join cross-table on the stable natural
-#: key (game_id, period_id, t_kick); spec §13 / plan Task 2).
+#: key (game_id, period_id, t_kick); spec §13 / plan Task 2). A corner with no t_kick has no such key (ADR-145):
+#: leave it out before a join, because pandas pairs a missing key with each missing key.
 CORNER_KEYS = ["game_id", "corner_id"]
 
 # --- identification table (identify_corners) -------------------------------------------------
@@ -23,7 +24,9 @@ CORNER_SOURCE = "corner_source"
 #: Closed vocabularies (validated by tests/corners/test_columns.py).
 CORNER_SIDE_VALUES = frozenset({"left", "right"})
 CORNER_KIND_VALUES = frozenset({"direct", "short", "unclear"})
-CORNER_SOURCE_VALUES = frozenset({"skillcorner_gi", "spadl_corner", "sb360_event"})
+#: The two SkillCorner sources are two tables (ADR-145): ``skillcorner_restart_marker`` has the time of the kick, and
+#: ``skillcorner_gi`` (from the actions) has the time of the end of the first possession.
+CORNER_SOURCE_VALUES = frozenset({"skillcorner_gi", "skillcorner_restart_marker", "spadl_corner", "sb360_event"})
 
 #: Full identification-table column order + dtype.
 CORNER_IDENTIFY_COLUMNS: dict[str, str] = {

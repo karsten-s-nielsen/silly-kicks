@@ -456,6 +456,18 @@ class TestAddSpaceCreation:
         with pytest.raises(ValueError, match=r"action_id"):
             add_space_creation(actions[actions["team_id"] == 1], one_team_frames, home_team_id=1)
 
+    def test_an_action_at_an_empty_frame_reads_the_next_frame(self):
+        """A frame in which the file shows nobody has no teams: the action does not link to it, and nothing raises."""
+        from silly_kicks.tracking.features import add_space_creation
+
+        actions, frames = _make_actions_and_frames()
+        at_the_action = frames["time_seconds"].eq(0.2)
+        empty = frames[at_the_action & frames["is_ball"]].assign(x=np.nan, y=np.nan)
+        frames = pd.concat([frames[~at_the_action], empty], ignore_index=True)
+        result = add_space_creation(actions, frames, home_team_id=1)
+        assert result.loc[0, "frame_id"] in (4, 6)
+        assert result[["space_created_m2", "space_denied_m2_opponent"]].notna().all(axis=None)
+
     def test_opponent_nan_action_ids_no_raise(self):
         """ADR-003: NaN actor identifiers route to the NaN-row default, never the guard."""
         from silly_kicks.tracking.features import add_space_creation

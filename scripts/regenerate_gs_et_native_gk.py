@@ -7,9 +7,8 @@ cache as the **raw tracking-adapter input** (`x_centered`/`y_centered` + flags) 
 **native** `is_goalkeeper` from the roster join -- so `test_real_et_roundtrip.py` exercises the
 production GK anchor and self-corrects a negated ET flag against a geometric ground truth.
 
-Mirrors `scripts/_loader_pining._build_gradientsports`'s bronze->`resolved` path (the input to
-`convert_to_frames`); it does NOT call `convert_to_frames` -- the fixture must be raw input so the
-test can feed it a negated flag. Reads the cached artifacts (no network/token needed):
+It gives the rows before any orientation: the fixture must be raw input so the test can feed it a
+negated flag. Reads the cached artifacts (no network/token needed):
 ``<cache>/gradientsports/<match>/gradientsports_<match>_{metadata,roster,tracking,events}``.
 
 Run on the DGX (canonical compute, pining cache present):
@@ -28,7 +27,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from silly_kicks.tracking.gradientsports import EXPECTED_INPUT_COLUMNS, add_gradientsports_player_ids
+from silly_kicks.tracking.gradientsports import add_gradientsports_player_ids
+
+#: The columns of the fixture: rows in centred metres with their flags, before any orientation.
+EXPECTED_INPUT_COLUMNS = frozenset(
+    "game_id period_id frame_id time_seconds frame_rate player_id team_id is_ball is_goalkeeper x_centered y_centered "
+    "z speed_native ball_state".split()
+)
 
 # This match's documented identity (tripwire -- fail loud if the loaded match disagrees).
 _EXPECTED_MATCH_ID = 10517
@@ -37,7 +42,7 @@ _PERIOD = 3
 
 
 def _dedupe_gs_frame_records(frames_json: list[dict]) -> list[dict]:
-    """Drop duplicate (period, frameNum) records (GS ships some 2-16x). Mirrors the loader."""
+    """Drop duplicate (period, frameNum) records (GS ships some 2-16x)."""
     seen: set[tuple[int, int]] = set()
     out: list[dict] = []
     for fr in frames_json:
@@ -50,11 +55,7 @@ def _dedupe_gs_frame_records(frames_json: list[dict]) -> list[dict]:
 
 
 def _gradientsports_adapter_input(match_dir: Path, match_id: int) -> tuple[pd.DataFrame, dict]:
-    """Parse cached GS bronze -> the raw `convert_to_frames` input (native is_goalkeeper).
-
-    A faithful lift of `_loader_pining._build_gradientsports` up to (not including) the
-    `convert_to_frames` call -- the `resolved` DataFrame is exactly the adapter input.
-    """
+    """Parse the cached GS files -> the rows of the fixture (native is_goalkeeper)."""
     prefix = f"gradientsports_{match_id}_"
     paths = {role: match_dir / f"{prefix}{role}" for role in ("metadata", "roster", "tracking", "events")}
     for role, p in paths.items():

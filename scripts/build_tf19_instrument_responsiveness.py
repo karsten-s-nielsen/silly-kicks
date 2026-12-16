@@ -543,6 +543,7 @@ def main() -> None:
         "ghost_model": "default",
         "pitch_control_method": "spearman",
         "arm": _DAS_ARM,
+        "frames_form": load.frames_form,
         "doses": ["realistic", "saturating_goalline", "ladder"],
         "regime_i_ladder_m": REGIME_I_LADDER_M,
         # --tracking-limit truncates the frames every downstream computation sees, so a capped

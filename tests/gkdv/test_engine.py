@@ -147,6 +147,47 @@ def test_dead_ball_is_dropped():
     assert report.drop_reasons == {"ball_not_alive": 1}
 
 
+@pytest.mark.parametrize("missing", [None, np.nan, pd.NA])
+def test_a_frame_whose_ball_state_is_not_known_stays_and_is_counted(missing):
+    """The source gives no state: the frame is scored as the same frame with a live ball."""
+    alive, _, counted = _build(in_domain_frames())
+    assert counted.n_ball_state_unknown == 0 and counted.n_frames_scored == 1
+    frames = in_domain_frames().assign(ball_state=pd.Series([missing] * len(in_domain_frames()), dtype=object))
+    cf, _prov, report = _build(frames)
+    assert (report.n_frames_scored, report.drop_reasons, report.n_ball_state_unknown) == (1, {}, 1)
+    pd.testing.assert_frame_equal(cf.drop(columns="ball_state"), alive.drop(columns="ball_state"))
+
+
+def test_a_frame_with_no_ball_row_is_dropped_and_has_no_unknown_state():
+    frames = in_domain_frames()
+    ball = frames["is_ball"].astype(bool)
+    _cf, _prov, report = _build(frames[~ball].reset_index(drop=True), carrier=infer_ball_carrier(frames))
+    assert (report.drop_reasons, report.n_ball_state_unknown) == ({"ball_row_missing": 1}, 0)
+
+
+@pytest.mark.parametrize("first", [1, 2])
+@pytest.mark.parametrize(("team", "why"), [(None, "no_possession"), (99, "no_defending_team")])
+def test_a_frame_with_no_known_defending_team_names_none(first, team, why):
+    """Nobody is in possession, or a team that is not on the pitch. The name was the first team in the order of the
+    rows (ADR-145)."""
+    frames = in_domain_frames()
+    frames = pd.concat([frames[frames["team_id"] == first], frames[frames["team_id"] != first]], ignore_index=True)
+    carrier = infer_ball_carrier(frames).assign(ball_carrier_team_id=team)
+    _cf, prov, report = _build(frames, carrier=carrier)
+    assert report.drop_reasons == {why: 1}
+    assert prov["defending_team_id"].isna().all()
+
+
+@pytest.mark.parametrize("only", [1, 2])
+def test_with_nobody_in_possession_the_one_team_on_the_pitch_is_not_named(only):
+    frames = in_domain_frames()
+    frames = frames[frames["is_ball"].astype(bool) | (frames["team_id"] == only)].reset_index(drop=True)
+    carrier = infer_ball_carrier(frames).assign(ball_carrier_team_id=None)
+    _cf, prov, report = _build(frames, carrier=carrier)
+    assert report.drop_reasons == {"no_possession": 1}
+    assert prov["defending_team_id"].isna().all()
+
+
 # ---------------------------------------------------------------------------
 # Finite-coordinate guard (pitch control SILENTLY DROPS NaN rows)
 # ---------------------------------------------------------------------------

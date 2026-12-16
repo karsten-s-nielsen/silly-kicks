@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 
 from scripts import validate_das_native_parity as D
+from scripts._item_outcome import Load
 from silly_kicks.tracking._das_pack import Reason
 from tests.tracking._das_golden import load_golden
 
@@ -93,7 +94,7 @@ def _corpus(*, perturb_ref_game: int | None = None, string_ids: bool = False):
     def stub_ref(frames: pd.DataFrame) -> dict:
         return ref_by_gid[int(frames["game_id"].iloc[0])]
 
-    return refs, load, stub_ref
+    return refs, Load(load, lp.FRAMES_FORM), stub_ref
 
 
 def _run(tmp_path, monkeypatch, *, perturb_ref_game=None, string_ids=False):
@@ -892,10 +893,11 @@ def test_exclusions_are_counted_from_the_markers_not_lost_on_a_relaunch(tmp_path
             raise ItemExcluded("planted: ball off pitch")
         return load(ref)
 
+    first_excluded = Load(load_excluding_first, load.frames_form)
     # attempt 1: excludes refs[0], then is "killed" before its manifest is written
     D.run_corpus(
         refs[:1],
-        load_excluding_first,
+        first_excluded,
         tmp_path / "out",
         prov=_CLEAN_PROV,
         shard_root=root,
@@ -909,7 +911,7 @@ def test_exclusions_are_counted_from_the_markers_not_lost_on_a_relaunch(tmp_path
     # the relaunch: same tag, remaining items only
     D.run_corpus(
         refs[1:],
-        load_excluding_first,
+        first_excluded,
         tmp_path / "out",
         prov=_CLEAN_PROV,
         shard_root=root,

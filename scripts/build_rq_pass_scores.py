@@ -182,6 +182,7 @@ def main() -> None:
 
         receiver_model = ReceiverModel.from_variant(args.receiver_model)
 
+    refs, load = pining_source(["gradientsports"], cache_dir=resolve_cache_dir(args.cache_dir))
     cs = CoverShadowParams()
     token_inputs = {
         "schema": _SHARD_SCHEMA_VERSION,
@@ -190,9 +191,8 @@ def main() -> None:
         "pc_method": "spearman",
         "geometry_version": GEOMETRY_VERSION,
         "receiver_model": args.receiver_model or "none",  # de-leak is a content input -> new generation
+        "frames_form": load.frames_form,
     }
-    cache_dir = resolve_cache_dir(args.cache_dir)
-    refs, load = pining_source(["gradientsports"], cache_dir=cache_dir)
     res = for_each(
         refs,
         key=lambda ref: ref.match_id,  # pre-migration key was t[1] (match_id); _KEY_EXCEPTIONS

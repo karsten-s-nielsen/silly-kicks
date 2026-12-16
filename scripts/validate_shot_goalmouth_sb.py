@@ -783,6 +783,7 @@ def run(
             "enrichment": "add_shot_goalmouth",
             "sb_competition": _SB_COMPETITION_ID,
             "sb_season": _SB_SEASON_ID,
+            "frames_form": load.frames_form,
             "clock_tol_s": _CLOCK_TOL_S,
             "ambiguity_gap_s": _AMBIGUITY_GAP_S,
             "sweep": bool(sweep),

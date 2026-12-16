@@ -1,5 +1,7 @@
 # Cover-shadow σ/λ discrimination re-tune — GS decision (ADR-066, TF-30 b)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the frames of the passes, the receiver model, and the lanes of passes with no start position (288 of 9,835 passes on ten matches).
+
 **Outcome: keep the incumbent σ/λ (0.20 / 4.3). No library change.** The σ/λ re-tune found only a
 marginal, boundary-degenerate optimum on Gradient Sports WC2022; per this *reported-not-gated* cycle,
 the incumbent is retained. `silly_kicks.tracking._cover_shadows._PROVIDER_COVER_SHADOW_PARAMS` has no

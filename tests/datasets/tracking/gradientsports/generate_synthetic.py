@@ -1,4 +1,4 @@
-"""Generate synthetic Gradient Sports-shaped raw tracking input.
+"""Generate synthetic Gradient Sports-shaped raw tracking input (``medium_halftime.parquet``).
 
 Gradient Sports input shape (mirrors what callers parse from .jsonl.bz2 + flatten):
   - game_id (int), period_id (int), frame_id (int), time_seconds (float)
@@ -84,18 +84,6 @@ def _to_gradientsports_shape(ref: pd.DataFrame, *, game_id: int = 10501) -> pd.D
 
 
 def main() -> None:
-    # --- tiny: 3 seconds, single period ---
-    # Real Gradient Sports frameNum starts at ~5000, not 0.
-    tiny_ref = deterministic_uniform_motion(
-        n_frames=int(3 * FRAME_RATE),
-        frame_rate=FRAME_RATE,
-        period_id=1,
-        frame_id_offset=5000,
-        speed_native=False,
-    )
-    tiny = _to_gradientsports_shape(tiny_ref)
-    tiny.to_parquet(OUT_DIR / "tiny.parquet", index=False)
-
     # --- medium_halftime: 30s P1 + 30s P2, globally unique frame_ids ---
     # Real data: P1 starts ~5366, P2 starts ~90535 (large gap between periods).
     p1_n_frames = int(30 * FRAME_RATE)
@@ -122,24 +110,7 @@ def main() -> None:
     medium.loc[dead_mask, "ball_state"] = "dead"
     medium.to_parquet(OUT_DIR / "medium_halftime.parquet", index=False)
 
-    # --- realistic: 20s P1, edge cases ---
-    realistic = deterministic_uniform_motion(
-        n_frames=int(20 * FRAME_RATE),
-        frame_rate=FRAME_RATE,
-        period_id=1,
-        t0=0.0,
-        seed=11,
-        frame_id_offset=5000,
-        speed_native=False,
-        inject_realistic_edge_cases=True,
-        edge_case_provider="gradientsports",
-    )
-    realistic = _to_gradientsports_shape(realistic)
-    realistic.to_parquet(OUT_DIR / "realistic.parquet", index=False)
-
-    print(f"Wrote {OUT_DIR / 'tiny.parquet'} ({len(tiny)} rows)")
     print(f"Wrote {OUT_DIR / 'medium_halftime.parquet'} ({len(medium)} rows)")
-    print(f"Wrote {OUT_DIR / 'realistic.parquet'} ({len(realistic)} rows)")
 
 
 if __name__ == "__main__":

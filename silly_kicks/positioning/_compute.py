@@ -31,6 +31,7 @@ from silly_kicks.tracking import (
     infer_ball_carrier,
     resolve_defended_goals,
 )
+from silly_kicks.tracking.frame_checks import rows_with_content
 
 from ._config import PositioningParams
 from ._constraints import ReachabilityConstraint
@@ -75,6 +76,7 @@ def _downsample(frames: pd.DataFrame, sample_fps: float) -> pd.DataFrame:
     """Keep at most one frame per ``(game_id, period_id, floor(time_seconds * sample_fps))`` bucket.
 
     25 fps tracking is massively autocorrelated; 1 fps (the default) is the honest sampling grain.
+    The first frame of a bucket that holds something stands for it: an empty frame is no sample (ADR-145).
     Non-positive ``sample_fps`` disables down-sampling.
     """
     if sample_fps is None or sample_fps <= 0 or "time_seconds" not in frames.columns:
@@ -82,7 +84,7 @@ def _downsample(frames: pd.DataFrame, sample_fps: float) -> pd.DataFrame:
     # the frame's time from any of its rows (ADR-141): the first row may have none
     times = frame_times(frames, _FRAME_KEYS, float_values(frames["time_seconds"]))
     keyframes = frames[_FRAME_KEYS].assign(_bucket=np.floor(times * float(sample_fps)))
-    keyframes = keyframes.drop_duplicates(subset=_FRAME_KEYS)
+    keyframes = keyframes[rows_with_content(frames)].drop_duplicates(subset=_FRAME_KEYS)
     kept = keyframes.sort_values([*_FRAME_KEYS]).drop_duplicates(
         subset=["game_id", "period_id", "_bucket"], keep="first"
     )

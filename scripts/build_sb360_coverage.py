@@ -27,6 +27,7 @@ from typing import cast
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from scripts._driver import for_each
+from scripts._item_outcome import Load
 from scripts._provenance import git_provenance, require_clean_tree
 from scripts._sb_raw import flatten_events
 from silly_kicks.providers.statsbomb import (
@@ -435,7 +436,7 @@ def main() -> None:
     res = for_each(
         _list_match_refs(selected, args),
         key=lambda r: f"{r.competition_id}_{r.season_id}_{r.match_id}",
-        load=lambda r: load_match_raw(r, cache_dir=args.cache_dir),
+        load=Load(lambda r: load_match_raw(r, cache_dir=args.cache_dir), frames_form=None),
         work=measure_match,
         shard_root=args.out,
         token_inputs={

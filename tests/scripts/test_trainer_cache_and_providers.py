@@ -192,7 +192,7 @@ def test_validate_corpus_visibility_raises_before_fit_on_all_null_skillcorner(tm
     monkeypatch.setattr(gg.GhostGkModel, "fit", lambda self, *a, **k: calls.__setitem__("n", 1))
 
     t = _load("train_ghost_gk")
-    with _pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with _pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         t.validate_corpus_visibility({shard: "skillcorner"})
     assert calls["n"] == 0
 
@@ -233,7 +233,7 @@ def test_validate_corpus_visibility_catches_a_mixed_corpus(tmp_path):
         visibility=pd.array([None, None], dtype="boolean"),
     )
     t = _load("train_ghost_gk")
-    with _pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with _pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         t.validate_corpus_visibility({good: "skillcorner", bad: "skillcorner"})
 
 

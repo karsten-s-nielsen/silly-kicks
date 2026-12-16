@@ -1,16 +1,19 @@
-"""A deterministic admission outcome for a corpus item (ADR-052 D13).
+"""What a loader gives to the orchestration seam: a ``load`` (:class:`Load`), or a deterministic admission outcome for a
+corpus item (:class:`ItemExcluded`, ADR-052 D13).
 
 A LEAF module: it imports nothing from ``scripts/``, so ``scripts/_driver.py`` (which recognises the
 exception and persists it as a marker) and the loader modules (which raise it) can both import it
 without a dependency cycle -- the loader, an adapter, never reaches for the orchestration seam just
-for an exception type.
+for a type.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from typing import Any, Generic, TypeVar
 
 
 class ItemExcluded(Exception):  # noqa: N818 -- named for the OUTCOME (an exclusion), not an error condition
@@ -38,6 +41,24 @@ class ItemExcluded(Exception):  # noqa: N818 -- named for the OUTCOME (an exclus
         super().__init__(reason)
         self.reason = reason
         self.details = resolved
+
+
+_Item = TypeVar("_Item")
+
+
+@dataclasses.dataclass(frozen=True)
+class Load(Generic[_Item]):
+    """A ``load`` for ``_driver.for_each``, with the form of the frames that it gives (ADR-145).
+
+    ``frames_form`` is ``_loader_pining.FRAMES_FORM`` for the frames of the pining loader. It is ``None`` for a source
+    that gives no frames, or frames that another loader makes.
+    """
+
+    read: Callable[[Any], _Item]
+    frames_form: str | None
+
+    def __call__(self, ref: Any) -> _Item:
+        return self.read(ref)
 
 
 # Path-independent identity. This leaf is imported both as ``scripts._item_outcome`` (the package path

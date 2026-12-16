@@ -2,18 +2,17 @@
 
 Pulls a small slice of real wide-form tracking rows from the lakehouse
 mart (``soccer_analytics.dev_gold.fct_tracking_frames``) for Metrica +
-SkillCorner + Sportec/IDSSE and writes them as committed parquet
+SkillCorner and writes them as committed parquet
 fixtures under ``tests/datasets/tracking/<provider>/lakehouse_derived.parquet``.
 
 CI tests load these parquets and rebuild a kloppy ``TrackingDataset``
 on the fly via the same ``_lakehouse_to_kloppy_dataset`` helper used by
-the e2e sweep, then exercise the gateway / sportec adapter against the
+the e2e sweep, then exercise the gateway against the
 real-distribution data.
 
 Gradient Sports is intentionally absent --- its data is not redistributable per the
 license memorialized in PR-S18 (memory:reference_pff_data_local).
-Gradient Sports CI coverage uses the synthetic ``realistic.parquet`` driven by the
-empirical baseline JSON.
+Gradient Sports CI coverage uses the made match 99998 (``tests/datasets/gradientsports/``).
 
 Run once on a developer machine with Databricks env vars set:
 
@@ -138,7 +137,6 @@ def main() -> int:
     targets = [
         ("metrica", "metrica"),
         ("skillcorner", "skillcorner"),
-        ("idsse", "sportec"),  # lakehouse=idsse -> local-fixture-name=sportec
     ]
     for raw_name, local_name in targets:
         print(f"[lakehouse->fixture] {raw_name} -> {local_name}")

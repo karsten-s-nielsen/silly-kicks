@@ -15,6 +15,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
+from silly_kicks._missing import float_values
 
 #: The only accepted provenance. `join_layer2_confounders` refuses anything else by name.
 CONFOUNDER_SOURCE = "frames_computed"
@@ -103,10 +104,21 @@ def _pressure_at_entry(spells: pd.DataFrame, frames: pd.DataFrame, add_pressure_
     return pressed["pressure_on_actor__bekkers_pi"].to_numpy(dtype=float)
 
 
-def _time_remaining(spells: pd.DataFrame) -> np.ndarray:
-    """Seconds left in the period, from the period's own observed maximum ``end_time``."""
-    end = spells.groupby(["game_id", "period_id"])["end_time"].transform("max")
-    return (end - spells["entry_time"]).to_numpy(dtype=float)
+def _time_remaining(spells: pd.DataFrame, frames: pd.DataFrame) -> np.ndarray:
+    """Seconds left in the period at the spell's entry: to the period's own last frame that holds something (ADR-145).
+
+    Not to the end of the last spell: where no carrier is known at the end of a period, no spell reaches that end.
+    """
+    from silly_kicks.id_compat import canonical_id_series
+    from silly_kicks.tracking.frame_checks import rows_with_content
+
+    keys = ["game_id", "period_id"]
+    held = frames.loc[rows_with_content(frames), [*keys, "time_seconds"]]
+    held = held.assign(time_seconds=float_values(held["time_seconds"]))
+    last = held.groupby(keys, observed=True)["time_seconds"].max().reset_index()
+    last = last.groupby([canonical_id_series(last[k]) for k in keys])["time_seconds"].max()
+    entered = pd.MultiIndex.from_arrays([canonical_id_series(spells[k]).to_numpy() for k in keys])
+    return last.reindex(entered).to_numpy(dtype=float) - spells["entry_time"].to_numpy(dtype=float)
 
 
 def join_layer2_confounders(
@@ -178,5 +190,5 @@ def join_layer2_confounders(
     # asked the question it actually answers: pressure on the carrier at that moment.
     out["pressure_on_actor__bekkers_pi"] = _pressure_at_entry(out, frames, add_pressure_on_actor)
 
-    out["time_remaining_s"] = _time_remaining(out)
+    out["time_remaining_s"] = _time_remaining(out, frames)
     return out

@@ -29,7 +29,8 @@ def _load_frames(provider: str) -> pd.DataFrame:
     slim = SLIM_DIR / f"{provider}_slim.parquet"
     if not slim.exists():
         pytest.skip(
-            f"slim slice {slim} not committed; run scripts/probe_action_context_baselines.py",
+            f"slim slice {slim} not committed; its generator is "
+            "scripts/probe_action_context_baselines.py at the tag v4.157.0",
         )
     df = pd.read_parquet(slim)
     frames = df[df["__kind"] == "frame"].drop(columns=["__kind"]).reset_index(drop=True)

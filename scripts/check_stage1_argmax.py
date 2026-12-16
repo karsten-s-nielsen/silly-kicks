@@ -43,6 +43,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._driver import for_each
+from scripts._driver_sources import frame_parquets, tree_identity
 from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, objective_id, require_clean_tree
 from silly_kicks.calibration import MIN_EFFECT_SIZE
@@ -323,18 +324,6 @@ def shard_key(shard: pathlib.Path) -> tuple[str, str]:
     return (provider, match or shard.stem)
 
 
-def frame_parquets(data_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Frame shards only -- underscore-prefixed sidecars (`_actions/`, `_home/`) are not frames."""
-    named = sorted(data_dir.glob("**/frames.parquet"))
-    if named:
-        return named
-    return sorted(
-        p
-        for p in data_dir.glob("**/*.parquet")
-        if not any(part.startswith("_") for part in p.relative_to(data_dir).parts[:-1])
-    )
-
-
 def _fold_stability(summary: dict, selection) -> dict:
     """Per-fold winners (ranks) + between-fold vs between-point variance ratio + a verdict tied to the
     SAME selection, so the diagnostic and the recommendation cannot disagree (spec 3.4). The huge
@@ -431,6 +420,7 @@ def main() -> None:
             "tolerance_m": _TOLERANCE_M,
             "no_carrier": bool(args.count_no_carrier_as_agreement),
             "schema": _SHARD_SCHEMA_VERSION,
+            "tree": tree_identity(args.data_dir, paths),
         },
         label="match",
     )

@@ -527,6 +527,7 @@ def main() -> None:
     )
 
     from scripts._driver import for_each
+    from scripts._item_outcome import Load
     from scripts._loader_pining import pining_source, resolve_cache_dir
 
     match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
@@ -555,13 +556,14 @@ def main() -> None:
     res = for_each(
         refs,
         key=lambda ref: ref.key,
-        load=_load,
+        load=Load(_load, base_load.frames_form),
         work=_measure_match,
         shard_root=dest / "shards",
         token_inputs={
             "metric": "territorial_defense",
             "schema": _SHARD_SCHEMA_VERSION,
             "xt": "per_match_fit",
+            "frames_form": base_load.frames_form,
             "pitch_control_method": "spearman",
         },
         label="match",

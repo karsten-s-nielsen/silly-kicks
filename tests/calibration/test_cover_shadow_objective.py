@@ -41,6 +41,8 @@ def test_score_masks_non_finite_margins():
     fr = _make_lane_control_frame(passer_pos=(50.0, 34.0), receiver_pos=(75.0, 34.0), defender_pos=(62.5, 34.0))
     nan_pass = PreparedPass(fr, (50.0, 34.0), (float("nan"), 34.0), 2, HOME_GOAL_MAP, True, False)  # NaN target
     obj = CoverShadowDiscriminationObjective([*_passes(), nan_pass])
+    margin, *_ = obj._measure(0.20, 4.3)
+    assert np.isnan(margin[-1]) and np.isfinite(margin[:-1]).all()  # a zero margin would stay in the score
     v = obj.score(0.20, 4.3)  # must NOT raise ValueError: Input contains NaN
     assert np.isfinite(v) and v >= 0.8  # the finite passes still discriminate
 

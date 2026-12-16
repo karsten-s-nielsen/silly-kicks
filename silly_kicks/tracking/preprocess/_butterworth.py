@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from scipy.signal import butter, sosfilt, sosfilt_zi
 
-from silly_kicks._missing import float_values, with_values
+from silly_kicks._missing import float_values, missing_rows, with_values
 
 from ._densify import entity_order, sorted_group_slices
 
@@ -360,6 +360,9 @@ def resample_frames(frames: pd.DataFrame, target_hz: float, *, max_gap_seconds: 
     time; ``speed``/``vx``/``vy`` (if present) are set NaN (re-derive after resampling). ``frame_id`` is the
     grid index ``k`` and ``time_seconds`` is ``k / target_hz``.
 
+    A row with no ``x`` or no ``y`` is no sample (ADR-145), as if it were not there. The result holds only rows with a
+    position: a gap longer than ``max_gap_seconds`` has no row, and neither has an entity with no position at all.
+
     Examples
     --------
     >>> import pandas as pd
@@ -388,6 +391,7 @@ def resample_frames(frames: pd.DataFrame, target_hz: float, *, max_gap_seconds: 
         return frames.copy()
     # no period or no time: no sample, and the count rule counts it (ADR-141)
     frames = with_values(frames, "period_id", "time_seconds", where="resample_frames")
+    frames = frames[~missing_rows(frames, "x", "y")]
     # F1b (ADR-106): interpolate in float64, store back at the INPUT dtype (float32 storage), like interpolate/smooth.
     stored = {c: str(frames[c].dtype) for c in ("x", "y", "speed", "vx", "vy") if c in frames.columns}
     parts: list[pd.DataFrame] = []

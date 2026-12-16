@@ -1,8 +1,7 @@
-"""e2e real-data sweep for the 4 PR-S20 action_context features.
+"""Real-data sweep for the 4 PR-S20 action_context features.
 
-Mirrors PR-S19's ``tests/test_tracking_real_data_sweep.py`` shape: Gradient Sports
-loads from a local env-pointed directory (``GRADIENTSPORTS_TRACKING_DIR``); IDSSE /
-Metrica / SkillCorner pull a single-match wide-form sample from the
+DFL and Gradient Sports read their committed match through ``to_frames`` (ADR-145), and these
+tests run in CI. Metrica / SkillCorner pull a single-match wide-form sample from the
 lakehouse via Databricks SQL (``DATABRICKS_HOST`` / ``DATABRICKS_HTTP_PATH``
 / ``DATABRICKS_TOKEN``). For each provider:
 
@@ -12,17 +11,16 @@ lakehouse via Databricks SQL (``DATABRICKS_HOST`` / ``DATABRICKS_HTTP_PATH``
   - assert per-provider bounds on the 4 features
   - emit a JSON summary to stdout
 
-Skipped in CI; run locally before tagging::
+Those are skipped in CI; run locally before tagging::
 
     pytest tests/tracking/test_action_context_real_data_sweep.py -m e2e -s
 
-Each test ``pytest.skip``s with an explicit reason on missing env / data
+Each of them ``pytest.skip``s with an explicit reason on missing env / data
 (memory: silently-skipping-tests-hide-breakage).
 """
 
 from __future__ import annotations
 
-import bz2
 import json
 import os
 import sys
@@ -33,86 +31,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests import _typed_matches
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SLIM_DIR = REPO_ROOT / "tests" / "datasets" / "tracking" / "action_context_slim"
-
-
-def _load_gradientsports_raw(match_path: Path, max_lines: int = 3000) -> pd.DataFrame:
-    """Parse a Gradient Sports .jsonl.bz2 tracking file into pre-adapter raw DataFrame.
-
-    Derives game_id from the filename (e.g. ``10502.jsonl.bz2`` → 10502)
-    rather than relying on ``gameRefId`` which is absent on many rows.
-    """
-    game_id_from_filename = int(match_path.stem.split(".")[0])
-    rows: list[dict[str, Any]] = []
-    with bz2.open(match_path, "rt", encoding="utf-8") as fh:
-        for i, line in enumerate(fh):
-            if i >= max_lines:
-                break
-            obj = json.loads(line)
-            period_id = obj.get("period")
-            if period_id is None:
-                continue
-            for is_home, players in (
-                (True, obj.get("homePlayers") or []),
-                (False, obj.get("awayPlayers") or []),
-            ):
-                for p in players:
-                    rows.append(
-                        {
-                            "game_id": game_id_from_filename,
-                            "period_id": int(period_id),
-                            "frame_id": int(obj.get("frameNum") or i),
-                            "time_seconds": float(obj.get("periodElapsedTime") or 0.0),
-                            "frame_rate": 30.0,
-                            "player_id": p.get("jerseyNum"),
-                            "team_id": 1 if is_home else 2,
-                            "is_ball": False,
-                            "is_goalkeeper": False,
-                            "x_centered": float(p.get("x", 0.0)),
-                            "y_centered": float(p.get("y", 0.0)),
-                            "z": float("nan"),
-                            "speed_native": float("nan"),
-                            "ball_state": "alive",
-                        }
-                    )
-            for ball in obj.get("balls") or []:
-                rows.append(
-                    {
-                        "game_id": game_id_from_filename,
-                        "period_id": int(period_id),
-                        "frame_id": int(obj.get("frameNum") or i),
-                        "time_seconds": float(obj.get("periodElapsedTime") or 0.0),
-                        "frame_rate": 30.0,
-                        "player_id": None,
-                        "team_id": None,
-                        "is_ball": True,
-                        "is_goalkeeper": False,
-                        "x_centered": float(ball.get("x", 0.0)),
-                        "y_centered": float(ball.get("y", 0.0)),
-                        "z": float(ball.get("z", 0.0)),
-                        "speed_native": float("nan"),
-                        "ball_state": "alive",
-                    }
-                )
-    raw = pd.DataFrame(rows)
-    raw["player_id"] = raw["player_id"].astype("Int64")
-    raw["team_id"] = raw["team_id"].astype("Int64")
-    return raw
-
-
-def _skip_if_no_gs_dir(label: str) -> tuple[Path, Path]:
-    """Return (gs_dir, first_match) or pytest.skip if GRADIENTSPORTS_TRACKING_DIR missing."""
-    path = os.environ.get("GRADIENTSPORTS_TRACKING_DIR")
-    if not path:
-        pytest.skip(f"GRADIENTSPORTS_TRACKING_DIR not set; skipping {label}.")
-    gs_dir = Path(path)
-    if not gs_dir.is_dir():
-        pytest.skip(f"GRADIENTSPORTS_TRACKING_DIR={path!r} is not a directory; skipping.")
-    matches = sorted(p for p in gs_dir.iterdir() if p.name.endswith(".jsonl.bz2"))
-    if not matches:
-        pytest.skip(f"No .jsonl.bz2 files in GRADIENTSPORTS_TRACKING_DIR={path!r}; skipping.")
-    return gs_dir, matches[0]
 
 
 def _bounds_check(enriched: pd.DataFrame, provider: str) -> None:
@@ -170,29 +92,13 @@ def _summarize(enriched: pd.DataFrame, provider: str) -> dict[str, Any]:
     return summary
 
 
-@pytest.mark.e2e
-def test_gradientsports_action_context_sweep() -> None:
-    """Gradient Sports: load 1 match from GRADIENTSPORTS_TRACKING_DIR, build long-form via the
-    Gradient Sports adapter, synthesize actions from frames at controlled times, run
-    add_action_context, assert bounds + emit summary."""
-    _, match_path = _skip_if_no_gs_dir("Gradient Sports action_context sweep")
-    raw = _load_gradientsports_raw(match_path)
-    if raw.empty:
-        pytest.skip("Gradient Sports action_context sweep: no parseable rows.")
-
-    from silly_kicks.tracking.features import add_action_context
-    from silly_kicks.tracking.gradientsports import convert_to_frames as gs_convert
+def _committed_frames(provider: str) -> pd.DataFrame:
     from silly_kicks.tracking.utils import _derive_speed
 
-    frames, _ = gs_convert(raw, home_team_id=1, home_team_start_left=True)
-    # Gradient Sports has speed_native_supplied=false (per PR-S19 baselines); the adapter
-    # leaves speed=NaN, and finite-difference derivation is the caller's
+    frames = _typed_matches.frames(provider)
+    # Gradient Sports supplies no speed, and finite-difference derivation is the caller's
     # responsibility per ADR-004 invariant 7.
-    frames = _derive_speed(frames)
-    actions = _synthesize_actions_from_frames(frames, n_actions=10)
-    enriched = add_action_context(actions, frames)
-    _bounds_check(enriched, "gradientsports")
-    _summarize(enriched, "gradientsports")
+    return _derive_speed(frames) if provider == "gradientsports" else frames
 
 
 def _synthesize_actions_from_frames(frames: pd.DataFrame, n_actions: int = 10) -> pd.DataFrame:
@@ -242,6 +148,17 @@ def _synthesize_actions_from_frames(frames: pd.DataFrame, n_actions: int = 10) -
             "end_y": sample["y"].to_numpy(),
         }
     )
+
+
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports"])
+def test_committed_match_action_context_sweep(provider: str) -> None:
+    from silly_kicks.tracking.features import add_action_context
+
+    frames = _committed_frames(provider)
+    actions = _synthesize_actions_from_frames(frames, n_actions=10)
+    enriched = add_action_context(actions, frames)
+    _bounds_check(enriched, provider)
+    _summarize(enriched, provider)
 
 
 def _databricks_connect():
@@ -320,34 +237,6 @@ def _query_lakehouse_sample(provider_raw: str, n_rows: int = 50000) -> pd.DataFr
     finally:
         conn.close()
     return pd.DataFrame.from_records(rows, columns=cols)
-
-
-@pytest.mark.e2e
-def test_idsse_action_context_sweep() -> None:
-    raw = _query_lakehouse_sample("idsse")
-    if raw is None or len(raw) == 0:
-        pytest.skip(
-            "IDSSE action_context sweep requires Databricks SQL connectivity. Skipping.",
-        )
-    import sys
-
-    sys.path.insert(0, str(REPO_ROOT))
-    from tests.datasets.tracking._lakehouse_adapter import lakehouse_to_sportec_input
-
-    sportec_input = lakehouse_to_sportec_input(raw)
-    sportec_input = sportec_input.dropna(subset=["x_centered", "y_centered"])
-    if len(sportec_input) == 0:
-        pytest.skip("IDSSE lakehouse sample yielded no usable rows after cleanup.")
-
-    from silly_kicks.tracking.features import add_action_context
-    from silly_kicks.tracking.sportec import convert_to_frames as sportec_convert
-
-    home_team_str = str(sportec_input.loc[~sportec_input["is_ball"], "team_id"].dropna().iloc[0])
-    frames, _ = sportec_convert(sportec_input, home_team_id=home_team_str, home_team_start_left=True)
-    actions = _synthesize_actions_from_frames(frames, n_actions=10)
-    enriched = add_action_context(actions, frames)
-    _bounds_check(enriched, "sportec")
-    _summarize(enriched, "sportec")
 
 
 @pytest.mark.e2e
@@ -467,44 +356,10 @@ def _gk_pipeline_smoke(actions: pd.DataFrame, frames: pd.DataFrame, provider: st
     print(f"\n[gk-pipeline-smoke:{provider}] link_rate={link_rate:.3f}, n={len(enriched)}")
 
 
-@pytest.mark.e2e
-def test_gradientsports_pre_shot_gk_pipeline_smoke() -> None:
-    """Gradient Sports: load frames + synthesize non-shot actions; run full add_pre_shot_gk_context(frames=...)."""
-    _, match_path = _skip_if_no_gs_dir("Gradient Sports GK pipeline smoke")
-    raw = _load_gradientsports_raw(match_path)
-    if raw.empty:
-        pytest.skip("Gradient Sports GK pipeline smoke: no parseable rows.")
-
-    from silly_kicks.tracking.gradientsports import convert_to_frames as gs_convert
-    from silly_kicks.tracking.utils import _derive_speed
-
-    frames, _ = gs_convert(raw, home_team_id=1, home_team_start_left=True)
-    frames = _derive_speed(frames)
-    actions = _synthesize_actions_from_frames(frames, n_actions=10)
-    _gk_pipeline_smoke(actions, frames, "gradientsports")
-
-
-@pytest.mark.e2e
-def test_idsse_pre_shot_gk_pipeline_smoke() -> None:
-    raw = _query_lakehouse_sample("idsse")
-    if raw is None or len(raw) == 0:
-        pytest.skip("IDSSE GK pipeline smoke requires Databricks SQL connectivity.")
-    import sys
-
-    sys.path.insert(0, str(REPO_ROOT))
-    from tests.datasets.tracking._lakehouse_adapter import lakehouse_to_sportec_input
-
-    sportec_input = lakehouse_to_sportec_input(raw)
-    sportec_input = sportec_input.dropna(subset=["x_centered", "y_centered"])
-    if len(sportec_input) == 0:
-        pytest.skip("IDSSE lakehouse sample yielded no usable rows.")
-
-    from silly_kicks.tracking.sportec import convert_to_frames as sportec_convert
-
-    home_team_str = str(sportec_input.loc[~sportec_input["is_ball"], "team_id"].dropna().iloc[0])
-    frames, _ = sportec_convert(sportec_input, home_team_id=home_team_str, home_team_start_left=True)
-    actions = _synthesize_actions_from_frames(frames, n_actions=10)
-    _gk_pipeline_smoke(actions, frames, "sportec")
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports"])
+def test_committed_match_pre_shot_gk_pipeline_smoke(provider: str) -> None:
+    frames = _committed_frames(provider)
+    _gk_pipeline_smoke(_synthesize_actions_from_frames(frames, n_actions=10), frames, provider)
 
 
 @pytest.mark.e2e
@@ -640,7 +495,7 @@ def test_idsse_pressure_and_prewindow_pipeline_smoke() -> None:
 
     slim = REPO_ROOT / "tests" / "datasets" / "tracking" / "action_context_slim" / "sportec_slim.parquet"
     if not slim.exists():
-        pytest.skip(f"{slim} missing; run scripts/probe_action_context_baselines.py.")
+        pytest.skip(f"{slim} missing; its generator is scripts/probe_action_context_baselines.py at the tag v4.157.0.")
     frames = load_provider_frames("sportec")
     actions = synthesize_actions(frames)
     _pressure_and_prewindow_pipeline_smoke(actions, frames, "sportec")
@@ -750,7 +605,7 @@ def test_idsse_off_ball_context_pipeline_smoke() -> None:
 
     slim = REPO_ROOT / "tests" / "datasets" / "tracking" / "action_context_slim" / "sportec_slim.parquet"
     if not slim.exists():
-        pytest.skip(f"{slim} missing; run scripts/probe_action_context_baselines.py.")
+        pytest.skip(f"{slim} missing; its generator is scripts/probe_action_context_baselines.py at the tag v4.157.0.")
     frames = load_provider_frames("sportec")
     actions = synthesize_actions(frames)
     team_counts = frames[~frames["is_ball"].astype(bool)]["team_id"].value_counts()
@@ -792,14 +647,14 @@ def test_skillcorner_off_ball_context_pipeline_smoke() -> None:
 
 
 # ---------------------------------------------------------------------------
-# PR-S30 — off-ball context e2e via lakehouse / Gradient Sports local raw data
+# PR-S30 — off-ball context on the committed matches, and e2e via the lakehouse
 # ---------------------------------------------------------------------------
 
 
 def _off_ball_context_lakehouse_smoke(
     actions: pd.DataFrame, frames: pd.DataFrame, home_team_id: object, provider: str
 ) -> None:
-    """Run add_off_ball_context on actions/frames from the lakehouse/Gradient Sports raw path."""
+    """Run add_off_ball_context on actions/frames of a match (not of a slim slice)."""
     from silly_kicks.tracking import play_left_to_right
     from silly_kicks.tracking.features import add_off_ball_context
 
@@ -812,40 +667,11 @@ def _off_ball_context_lakehouse_smoke(
     print(f"\n[off-ball-context-lakehouse:{provider}] runners={runners_n} behind_line={behind_n}")
 
 
-@pytest.mark.e2e
-def test_gradientsports_off_ball_context_lakehouse_smoke() -> None:
-    """Gradient Sports: load from GRADIENTSPORTS_TRACKING_DIR, build long-form, run off-ball context."""
-    _, match_path = _skip_if_no_gs_dir("Gradient Sports off-ball context e2e")
-    raw = _load_gradientsports_raw(match_path)
-    if raw.empty:
-        pytest.skip("Gradient Sports off-ball context e2e: no parseable rows.")
-
-    from silly_kicks.tracking.gradientsports import convert_to_frames as gs_convert
-
-    frames, _ = gs_convert(raw, home_team_id=1, home_team_start_left=True)
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports"])
+def test_committed_match_off_ball_context_smoke(provider: str) -> None:
+    frames = _typed_matches.frames(provider)
     actions = _synthesize_actions_from_frames(frames, n_actions=10)
-    _off_ball_context_lakehouse_smoke(actions, frames, 1, "gradientsports")
-
-
-@pytest.mark.e2e
-def test_idsse_off_ball_context_lakehouse_smoke() -> None:
-    raw = _query_lakehouse_sample("idsse")
-    if raw is None or len(raw) == 0:
-        pytest.skip("IDSSE off-ball context e2e requires Databricks SQL connectivity.")
-    sys.path.insert(0, str(REPO_ROOT))
-    from tests.datasets.tracking._lakehouse_adapter import lakehouse_to_sportec_input
-
-    sportec_input = lakehouse_to_sportec_input(raw)
-    sportec_input = sportec_input.dropna(subset=["x_centered", "y_centered"])
-    if len(sportec_input) == 0:
-        pytest.skip("IDSSE lakehouse sample yielded no usable rows.")
-
-    from silly_kicks.tracking.sportec import convert_to_frames as sportec_convert
-
-    home_team_str = str(sportec_input.loc[~sportec_input["is_ball"], "team_id"].dropna().iloc[0])
-    frames, _ = sportec_convert(sportec_input, home_team_id=home_team_str, home_team_start_left=True)
-    actions = _synthesize_actions_from_frames(frames, n_actions=10)
-    _off_ball_context_lakehouse_smoke(actions, frames, home_team_str, "sportec")
+    _off_ball_context_lakehouse_smoke(actions, frames, _typed_matches.home_team_id(provider), provider)
 
 
 @pytest.mark.e2e

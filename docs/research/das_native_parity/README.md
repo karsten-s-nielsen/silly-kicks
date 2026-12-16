@@ -1,5 +1,7 @@
 # DAS native-engine corpus parity + performance (ADR-107/108)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes DAS in a frame with an absent player.
+
 Owner-run DGX artifacts for the native DAS engine, produced at the release commit
 (`run_commit` in `metrics.json` / `performance.json`; combined-cycle C2, 4.128.0). Aggregates only —
 no owner-tier rows (ADR-038); `tests/test_research_artifacts_carry_no_ids.py` guards that.

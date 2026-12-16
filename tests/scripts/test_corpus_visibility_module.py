@@ -40,7 +40,7 @@ def _write_shard(path: Path, *, visibility) -> Path:
 
 def test_discarded_flag_raises_shared_remedy(tmp_path):
     shard = _write_shard(tmp_path / "skillcorner__m1.parquet", visibility=[None, None])
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         _corpus_visibility.validate_corpus_visibility({shard: "skillcorner"})
 
 
@@ -75,7 +75,7 @@ def test_a_shard_without_statistics_is_decided_from_a_whole_file_read(tmp_path, 
     real = _dataset_reads.read_bytes
     monkeypatch.setattr(_dataset_reads, "read_bytes", lambda p: whole.append(Path(p)) or real(p))
     if raises:
-        with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+        with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
             _corpus_visibility.validate_corpus_visibility({path: "skillcorner"})
     else:
         assert _corpus_visibility.validate_corpus_visibility({path: "skillcorner"}) is None

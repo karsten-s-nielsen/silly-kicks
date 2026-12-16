@@ -78,6 +78,25 @@ def test_reduce_samples_model_free_backbone_and_per_provider_xg():
     assert np.isnan(cp["skillcorner"]["sum_xg_mean"])  # honest-NaN: no native SkillCorner shot xG, never faked
 
 
+def test_each_mean_stands_with_the_number_of_its_corners():
+    """A corner with no time of the kick has no counts, so the number of corners is not the number behind the mean."""
+    from scripts.validate_corners import reduce_samples
+
+    samples = pd.DataFrame(
+        {
+            "provider": ["skillcorner", "skillcorner", "idsse"],
+            "team_id": ["a", "a", 1],
+            "n_shots": pd.array([1, pd.NA, 0], dtype="Int64"),
+            "n_goals": pd.array([1, pd.NA, 0], dtype="Int64"),
+        }
+    )
+    out = reduce_samples(samples)
+    assert out["n_corners"] == 3 and out["n_behind_the_means"]["n_goals"] == 2
+    assert out["responsiveness"]["n_goals_mean"] == 0.5
+    here = out["cross_provider"]["skillcorner"]
+    assert (here["n"], here["n_behind_the_means"]["n_goals"], here["n_goals_mean"]) == (2, 1, 1.0)
+
+
 def test_reduce_samples_handles_mixed_dtype_team_ids_across_providers():
     # Real corpus: SkillCorner team_id is str, statsbomb/idsse int -> pooled mixed dtype. A bare
     # np.unique(team_id) sort crashes ("'<' not supported between 'int' and 'str'"); reduce must

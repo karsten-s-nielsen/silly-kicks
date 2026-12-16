@@ -166,8 +166,8 @@ def test_on_missing_home_warn_returns_unoriented():
 
 
 def test_copy_false_mutates_in_place_and_returns_same_object():
-    # review R1: pin the copy=False optimization as a contract (finalize's 2-copy behavior
-    # depends on it) so a future defensive `frames.copy()` re-add can't silently rot the perf win.
+    # review R1: pin the copy=False optimization as a contract, so a future defensive
+    # `frames.copy()` re-add can't silently rot the perf win.
     df = _two_period_match(home_gk_x_p1=100.0, home_gk_x_p2=5.0)  # P1 home GK on attacking half => flips
     out = orient_frames_to_ltr_by_geometry(df, home_team_id="H", copy=False)
     assert out is df  # no defensive copy taken
@@ -175,44 +175,10 @@ def test_copy_false_mutates_in_place_and_returns_same_object():
     assert df[(df.period_id == 1) & (df.player_id == "hgk")].iloc[0].x == pytest.approx(5.0)
 
 
-def _with_ball_and_velocities(frames):
-    ball = [_frame(p, None, None, 70.0, 20.0, is_ball=True) for p in (1, 2)]
-    out = pd.concat([frames, pd.DataFrame(ball)], ignore_index=True)
-    out["vx"] = 2.0
-    out["vy"] = -1.0
-    out["z"] = 0.5
-    return out
-
-
-def test_on_disagreement_blank_gives_the_period_missing_positions_a_warning_and_keeps_each_row():
-    # The Gradient Sports adapter's policy (ADR-142): detect, do not correct. Period 1 disagrees, period 2 agrees.
-    frames = _with_ball_and_velocities(_two_period_match(home_gk_x_p1=100.0, home_gk_x_p2=5.0))
-    with pytest.warns(UserWarning, match=r"game=g1 period=1: .*home goalkeeper's median x is 100\.0"):
-        out = orient_frames_to_ltr_by_geometry(frames, home_team_id="H", game_id="g1", on_disagreement="blank")
-    assert len(out) == len(frames)
-    p1, p2 = out[out.period_id == 1], out[out.period_id == 2]
-    for col in ("x", "y", "vx", "vy"):
-        assert p1[col].isna().all(), col
-        pd.testing.assert_series_equal(p2[col], frames.loc[p2.index, col])
-    assert p1["team_attacking_direction"].isna().all()
-    assert (p2.loc[~p2["is_ball"], "team_attacking_direction"].notna()).all()
-    pd.testing.assert_series_equal(out["z"], frames["z"])
-    pd.testing.assert_series_equal(out["speed"], frames["speed"])
-
-
-def test_on_disagreement_blank_is_a_no_op_on_frames_that_agree():
-    frames = _with_ball_and_velocities(_two_period_match(home_gk_x_p1=5.0, home_gk_x_p2=5.0))
-    reflect = orient_frames_to_ltr_by_geometry(frames, home_team_id="H")
-    blank = orient_frames_to_ltr_by_geometry(frames, home_team_id="H", on_disagreement="blank")
-    pd.testing.assert_frame_equal(blank, reflect)
-
-
-def test_on_disagreement_blank_reads_the_away_keeper_when_the_home_keeper_is_absent():
-    rows = [
-        _frame(1, "H", "hfw", 30.0, 5.0),
-        _frame(1, "A", "agk", 5.0, 34.0, is_gk=True),
-    ]
-    frames = pd.DataFrame(rows)
-    with pytest.warns(UserWarning, match=r"period=1: .*the away goalkeeper's median x is 5\.0"):
-        out = orient_frames_to_ltr_by_geometry(frames, home_team_id="H", on_disagreement="blank")
-    assert out["x"].isna().all() and out["y"].isna().all()
+def test_a_text_period_is_oriented_as_its_number():
+    """The turn and the label read the period as its number (ADR-141)."""
+    frames = _two_period_match(home_gk_x_p1=100.0, home_gk_x_p2=5.0)
+    want = orient_frames_to_ltr_by_geometry(frames, home_team_id="H")
+    assert want["x"].ne(frames["x"]).any() and want["team_attacking_direction"].notna().all()  # it turns and labels
+    got = orient_frames_to_ltr_by_geometry(frames.assign(period_id=frames["period_id"].astype(str)), home_team_id="H")
+    pd.testing.assert_frame_equal(got.drop(columns="period_id"), want.drop(columns="period_id"))

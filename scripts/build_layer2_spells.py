@@ -155,7 +155,8 @@ def main() -> None:
     token = {
         "layer2_config": "v1",
         "build_opportunities": "v1",
-        "join_layer2_confounders": "v1",
+        "join_layer2_confounders": "v2",
+        "frames_form": load.frames_form,
         # Declared for the same reason `run_signoff_power`'s inline twin declares it (its
         # comment says it "Mirrors `build_layer2_spells`' declaration" -- it did not, until
         # now): the frame cap changes which spells exist AND what their confounders are.

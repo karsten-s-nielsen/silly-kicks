@@ -57,8 +57,9 @@ def _cached(out: Path, provider: str, match_id: str) -> bool:
 def main() -> None:
     sys.path.insert(0, str(Path(__file__).parent))
     from _driver import for_each
+    from _driver_sources import mark_frames_form
     from _item_outcome import ItemExcluded
-    from _loader_pining import pining_source, resolve_cache_dir
+    from _loader_pining import FRAMES_FORM, pining_source, resolve_cache_dir
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--providers", nargs="+", required=True)
@@ -97,6 +98,7 @@ def main() -> None:
         tracking_limit=args.tracking_limit,
         cache_dir=cache_dir,
     )
+    mark_frames_form(args.out, FRAMES_FORM)  # before a match of another form can count as cached
     todo = [r for r in refs if not _cached(args.out, r.provider, r.match_id)]
     n_cached = len(refs) - len(todo)
     if n_cached:
@@ -139,6 +141,7 @@ def main() -> None:
             "providers": sorted(args.providers),
             "tracking_limit": args.tracking_limit,
             "schema": "prefetch-cache-1",
+            "frames_form": load.frames_form,
         },
         tag="prefetch",
         label="match",

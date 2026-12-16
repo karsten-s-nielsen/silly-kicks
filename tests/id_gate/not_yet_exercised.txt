@@ -102,7 +102,6 @@ silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.fit	needs-input: no 
 silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.predict_proba	needs-input: no builder for 'features'
 silly_kicks.tracking._xshot_occurrence.extract_xshot_features	needs-input: no builder for 'goal_x'
 silly_kicks.tracking._xshot_occurrence.prepare_xshot_training_data	needs-input: no builder for 'shots'
-silly_kicks.tracking.direction.finalize_orientation	needs-input: no builder for 'out'
 silly_kicks.tracking.feature_framework.lift_to_states	needs-input: no builder for 'helper'
 silly_kicks.tracking.features.back_n_count	not-exercised: series
 silly_kicks.tracking.features.shot_crossing_y	not-exercised: series

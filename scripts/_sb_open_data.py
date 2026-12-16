@@ -22,13 +22,14 @@ import json
 import os
 import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
 import pandas as pd
 
 from scripts._driver_sources import LoadedMatch, resolve_cache_dir
+from scripts._item_outcome import Load
 
 #: FIFA World Cup 2022 (male) -- the spec's corpus; the locked elite-defender prior matches it.
 WORLD_CUP_2022 = (43, 106)
@@ -339,7 +340,7 @@ def open_data_source(
     max_matches: int | None = None,
     preserve_native: tuple[str, ...] = (),
     cache_dir=None,
-) -> tuple[list[OpenDataRef], Callable[[OpenDataRef], LoadedMatch]]:
+) -> tuple[list[OpenDataRef], Load[LoadedMatch]]:
     """The open-data source factory: ``(refs, load)`` for ``for_each`` (ADR-052 D14, owner-ratified
     reuse 2026-09-23).
 
@@ -354,7 +355,7 @@ def open_data_source(
     def load(ref: OpenDataRef) -> LoadedMatch:
         return load_open_data_match(ref, preserve_native=preserve_native, cache_dir=cd)
 
-    return refs, load
+    return refs, Load(load, frames_form=None)
 
 
 def load_open_data_matches(

@@ -37,7 +37,7 @@ def load_matches_4ac26d0(
         for match_id in wanted:
             n_total += 1
             artifacts = manifest[match_id]["artifacts"]
-            actions, frames, home, _visible_area, report = lp._build_match_with_retry(
+            actions, frames, home, _visible_area, report, _events = lp._build_match_with_retry(
                 provider, match_id, artifacts, tok, base_url, tracking_limit, cache_dir=cache_dir
             )
             if provider == "skillcorner" and getattr(report, "geometry_excluded", False):
@@ -63,7 +63,7 @@ def load_statsbomb_matches_4ac26d0(
     )
     for match_id in wanted:
         artifacts = manifest[match_id]["artifacts"]
-        actions, frames, home, visible_area, _report = lp._build_match_with_retry(
+        actions, frames, home, visible_area, _report, _events = lp._build_match_with_retry(
             "statsbomb", match_id, artifacts, tok, base_url, None, cache_dir=cache_dir
         )
         yield "statsbomb", match_id, actions, frames, home, visible_area

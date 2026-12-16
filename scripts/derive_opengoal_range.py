@@ -132,6 +132,7 @@ def main() -> None:
             "extractor": "prepare_xshot_training_data",
             "feature": "openGoal",
             "tracking_limit": args.tracking_limit,
+            "frames_form": load.frames_form,
         },
         tag="opengoal",
         label="match",

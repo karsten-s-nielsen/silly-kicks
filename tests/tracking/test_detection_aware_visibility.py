@@ -18,7 +18,7 @@ from silly_kicks.tracking._provider_visibility import assert_detection_aware_vis
 
 
 def test_all_null_detection_aware_raises_with_remedy():
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         assert_detection_aware_visibility(pd.Series([None, None], dtype="object"), provider="skillcorner")
 
 
@@ -44,7 +44,7 @@ def test_keeper_detection_mask_mask_output_unchanged():
 
 
 def test_keeper_detection_mask_still_raises_on_all_null():
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         keeper_detection_mask(pd.Series([None, None], dtype="object"), provider="skillcorner")
 
 
@@ -79,7 +79,7 @@ def _materializer_module():
 def test_guard_provider_frames_raises_on_all_null_visibility():
     m = _materializer_module()
     frames = pd.DataFrame({"visibility": pd.Series([None, None], dtype="object"), "x": [1.0, 2.0]})
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         m._guard_provider_frames(frames, "skillcorner")
 
 
@@ -133,7 +133,7 @@ def test_detected_mask_general_per_row():
 
 
 def test_detected_mask_all_null_detection_aware_raises():
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         detected_mask(pd.Series([None, None], dtype="object"), provider="skillcorner")
 
 
@@ -261,9 +261,9 @@ def test_keeper_wrappers_ambiguous_multi_keeper_is_nan_none():
 def test_keeper_wrappers_discarded_flag_present_null_raises():
     # A PRESENT keeper row with null visibility on skillcorner = discarded detection flag -> raise.
     fr = _frame("skillcorner", gk_vis=None)
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         resolve_detected_keeper_xy(fr)
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         keeper_detected(fr, 7)
 
 

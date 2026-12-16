@@ -252,6 +252,7 @@ def _pass_map(args, prov) -> CorpusPassResult:
                 "percentile_thresholds": list(PERCENTILE_THRESHOLDS),
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, params_for),  # M-4: the values both legs compute with
                 **params_src,  # M-5: the artifact pair's digests in every token
             },

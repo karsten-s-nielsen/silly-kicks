@@ -741,6 +741,26 @@ class CorpusPassResult:
         )
 
 
+def _require_frames_form(load, token_inputs: Mapping[str, object]) -> None:
+    """Stop a pass whose results would not name the form of their frames.
+
+    A finished result is skipped before its item is loaded. So a result of frames of another form would stay, with no
+    error.
+    """
+    if load is None:
+        return  # the items are loaded already: there is nothing to ask
+    if not hasattr(load, "frames_form"):
+        raise ValueError(
+            "this `load` does not say the form of its frames. Give `Load(load, frames_form=...)`: the `frames_form` of "
+            "the source inside it, or None where it gives no frames of the pining loader"
+        )
+    if load.frames_form is not None and token_inputs.get("frames_form") != load.frames_form:
+        raise ValueError(
+            f"the frames have the form {load.frames_form!r} and the token does not name it. Add this line to "
+            '`token_inputs`: "frames_form": load.frames_form'
+        )
+
+
 def for_each(
     items,
     *,
@@ -773,7 +793,9 @@ def for_each(
     exception escaping the generator. An ``ItemExcluded`` from either -- a deterministic admission
     decision -- writes a ``.excluded.json`` marker, is counted excluded (not failed, not an empty
     shard), and resets the consecutive-failure run. Without ``load``, behaviour is exactly as before.
+    A ``load`` says the form of its frames (``_item_outcome.Load``), and ``token_inputs`` names it (ADR-145).
     """
+    _require_frames_form(load, token_inputs)
     generation = generation_dir(shard_root, token_inputs=token_inputs, token_reason=token_reason)
     # STREAMED, never `list(items)`. `load_matches` is an Iterator that downloads and parses a match
     # -- actions AND a full tracking DataFrame -- inside the loop before yielding, and its own

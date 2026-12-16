@@ -474,6 +474,7 @@ def main() -> None:
             "conceded_windows_s": list(_CONCEDED_WINDOWS_S),
             "sa_iterations": args.sa_iterations,
             "tracking_limit": args.tracking_limit,
+            "frames_form": load.frames_form,
             "schema": _SHARD_SCHEMA_VERSION,
         },
         tag=worker,

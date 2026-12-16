@@ -39,7 +39,7 @@ def _skillcorner(match_id: str, *, discarded: bool):
 
 def test_a_discarded_detection_flag_is_refused_before_the_pass():
     loader = SpyLoader({("skillcorner", "m1"): _skillcorner("m1", discarded=True)})
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         visibility_preflight([make_ref("skillcorner", "m1")], loader)
 
 
@@ -56,7 +56,7 @@ def test_a_match_that_fails_to_load_is_skipped_for_the_next():
         {("skillcorner", "m2"): _skillcorner("m2", discarded=True)},
         fail={("skillcorner", "m1")},
     )
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         visibility_preflight([make_ref("skillcorner", "m1"), make_ref("skillcorner", "m2")], loader)
     assert [key for key, _kw in loader.calls] == [("skillcorner", "m1"), ("skillcorner", "m2")]
 
@@ -135,5 +135,5 @@ def test_a_pass_refuses_before_any_compute(monkeypatch, tmp_path):
         derivation=None,
         calibration=None,
     )
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         d3._pass_metrics(args, {"commit": "0" * 40, "dirty": False, "tree_state": "clean"})

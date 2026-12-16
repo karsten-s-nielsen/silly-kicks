@@ -1,5 +1,7 @@
 # Ghost box-constant unification — measured delta (D2)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the training rows of the keeper's ghost model and of xCross.
+
 `metrics.json` in this directory. Produced by `scripts/measure_box_constant_delta.py` at
 `run_commit aa34017`, `run_tree_dirty false`, over the full 179-match pining corpus
 (108 skillcorner + 64 gradientsports + 7 idsse), materialized at `run_commit 8d37540` with parity

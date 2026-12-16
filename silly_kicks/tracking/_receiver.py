@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import canonical_id, ids_match, same_id
 from silly_kicks.tracking._link_identity import (
     LinkedFrameRows,
@@ -135,7 +136,8 @@ def _passer_xy(action_row: pd.Series, frame: pd.DataFrame) -> np.ndarray:
 #: point -- where it sits ~on the pass ray (perpendicular ~0) and would WIN a trajectory label, mislabeling
 #: the pass onto the passer (label 1 at ball_dist ~0, the inverse of truth). When id-exclusion matched no
 #: passer, drop the acting-team candidate within this of the release. No-op where id-exclusion worked
-#: (identity providers) -- gated on ``is_passer.any()`` -- so a real teammate near the passer is never lost.
+#: (identity providers) -- gated on ``found.any()`` -- so a real teammate near the passer is never lost. A passer
+#: row with no position is not found: the file can show this player at the release under another id (ADR-145).
 _PASSER_EXCLUSION_M = 1.0
 
 
@@ -144,10 +146,12 @@ def _split_players(frame: pd.DataFrame, action_team, passer_id, *, passer_xy: np
     is_team = ids_match(non_ball["team_id"], action_team)
     is_passer = ids_match(non_ball["player_id"], passer_id)
     teammates = non_ball[is_team & ~is_passer]
-    if passer_xy is not None and not is_passer.any() and not teammates.empty:
+    found = is_passer & ~missing_rows(non_ball, "x", "y")
+    if passer_xy is not None and not found.any() and not teammates.empty:
         pxy = np.asarray(passer_xy, dtype=np.float64)
         d = np.linalg.norm(teammates[["x", "y"]].to_numpy(dtype=np.float64) - pxy, axis=1)
-        teammates = teammates[d > _PASSER_EXCLUSION_M]  # identity-less: drop the actor-as-candidate at the release
+        # identity-less: drop the actor-as-candidate at the release (a missing distance drops nobody)
+        teammates = teammates[~(d <= _PASSER_EXCLUSION_M)]
     opp_outfield = non_ball[~is_team & ~_flag(non_ball["is_goalkeeper"])]
     return teammates, opp_outfield
 
@@ -174,7 +178,11 @@ def _ball_release_dir(frame: pd.DataFrame) -> np.ndarray:
 
 
 def _lane_pressure(passer: np.ndarray, target: np.ndarray, def_pos: np.ndarray, p: ReceiverParams) -> float:
-    """Sum of exp-decayed perpendicular distances for defenders inside the passer->target corridor."""
+    """Sum of exp-decayed perpendicular distances for defenders inside the passer->target corridor.
+
+    NaN when the passer, the target or a defender has no position: the sum is not known (ADR-145)."""
+    if np.isnan(passer).any() or np.isnan(target).any() or np.isnan(def_pos).any():
+        return float("nan")
     if def_pos.shape[0] == 0:
         return 0.0
     seg = target - passer
@@ -204,7 +212,8 @@ def receiver_candidate_features(
     velocity-derived features and raises on a velocity-less frame. The action passer (SPADL action-LTR)
     is reprojected into the frame convention via the frame's ``team_attacking_direction`` (ADR-028), so
     passer and frame-derived positions share ONE coordinate system regardless of provider -- an away-team
-    action on a home-attacks-right frame is not silently scored across two frames.
+    action on a home-attacks-right frame is not silently scored across two frames. ``lane_pressure`` is NaN
+    when the action's start, the candidate or an opponent on the field has no position (ADR-145).
 
     Examples
     --------
@@ -257,7 +266,7 @@ def geometric_proxy_receiver(
     """Baseline / fallback: the teammate best aligned with the ball's release-velocity ray.
 
     Requires ball velocity (GS-only). Returns the canonical candidate id, or ``None`` if no teammate
-    falls within the forward cone.
+    falls within the forward cone, or if a teammate has no position and so can be the receiver (ADR-145).
 
     Examples
     --------
@@ -269,6 +278,8 @@ def geometric_proxy_receiver(
     ball_dir = _ball_release_dir(frame)  # raises on a velocity-less frame
     passer = _passer_xy(action_row, frame)
     teammates, _ = _split_players(frame, action_row["team_id"], action_row["player_id"], passer_xy=passer)
+    if missing_rows(teammates, "x", "y").any():
+        return None
     cos_min = float(np.cos(np.deg2rad(p.proxy_cone_deg)))
     best_id, best_align = None, cos_min
     for _, tm in teammates.iterrows():
@@ -351,7 +362,8 @@ def prepare_receiver_training_data(
       release->reception ray, within 2.0 m. An ambiguous pass is DROPPED.
 
     Both anchor the reception on the SAME next-touch action that the label identity comes from (Q1). A
-    ball-less owner frame (:class:`NoReleaseDirectionError`) skips its pass, never the match.
+    ball-less owner frame (:class:`NoReleaseDirectionError`) skips its pass, never the match. So does a pass in
+    which a candidate has no ``lane_pressure`` (ADR-145).
 
     Parameters
     ----------
@@ -418,7 +430,7 @@ def prepare_receiver_training_data(
             feats = receiver_candidate_features(act, fr, feature_set=feature_set)
         except NoReleaseDirectionError:
             continue  # Q5: ball-less owner frame -> skip this pass (never crash the match)
-        if feats.empty:
+        if feats.empty or feats["lane_pressure"].isna().any():
             continue
         if labeling_strategy == "id":
             obs = receiver.iloc[p]
@@ -542,6 +554,9 @@ class ReceiverModel:
     def rank(self, action_row: pd.Series, frame: pd.DataFrame) -> pd.Series:
         """Candidate id -> P(intended), highest first. ``argmax`` = the intended receiver.
 
+        Empty when a candidate has no ``lane_pressure`` (a missing position, ADR-145): the model would fill it
+        with the mean of its training.
+
         Examples
         --------
         The intended receiver is the top-ranked candidate::
@@ -553,7 +568,7 @@ class ReceiverModel:
             feats = receiver_candidate_features(action_row, frame, params=self.params, feature_set=self.feature_set)
         except NoReleaseDirectionError:
             return pd.Series(dtype=float)  # owner serve on a ball-less frame -> no inference (Q5), NOT a crash
-        if feats.empty:
+        if feats.empty or feats["lane_pressure"].isna().any():
             return pd.Series(dtype=float)
         p = self.predict_candidates(feats)
         return pd.Series(p, index=feats["candidate_id"].to_numpy()).sort_values(ascending=False)

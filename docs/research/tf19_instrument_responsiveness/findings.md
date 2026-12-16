@@ -1,5 +1,7 @@
 # TF-19 physics-arm instrument-validity + responsiveness — F1b / native-DAS re-run (findings)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the ball carrier and the scored frames of GKDV.
+
 **Reported-not-gated.** Re-materialized for the combined-cycle completion (silly-kicks 4.128.0 /
 ADR-106 float32 frames + ADR-107/108 native DAS), superseding the 4.111.0 / PR-S182 / ADR-089 both-axes
 run. The gkdv physics arms were re-computed against the re-fit ghost-GK variants on float32-stored

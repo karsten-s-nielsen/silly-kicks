@@ -1,5 +1,7 @@
 # TF-19 PR-3b — xS-arm GK-substitution probe
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the ghost frames of GKDV.
+
 **Probe verdict:** `no_valid_placebo`
 **Re-gate (arm=shot, entanglement=inside_band):** `unmeasurable_at_dose`
 **Frames used:** 123430   **Matches:** 64   **Games:** 64   **seed:** 42

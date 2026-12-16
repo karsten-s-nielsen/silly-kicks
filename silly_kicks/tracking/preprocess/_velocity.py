@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 from scipy.signal import savgol_filter
 
+from ..schema import SPEED_SOURCE_UNAVAILABLE
 from ._config_dataclass import PreprocessConfig
 from ._densify import bridge_small, entity_order, segments, sorted_group_slices
 from ._guard import apply_plausibility_guard
@@ -198,6 +199,9 @@ def derive_velocities(
     velocity, no mark). Under butterworth and ema a gap edge has no velocity; under kalman the smoother's
     value is served, also on a row that is present with no position. Acceleration at a gap edge stays NaN.
 
+    ``speed_source``, where the table has it, follows the speed: ``derived`` where this step wrote one, missing where it
+    left none (ADR-145). A row that declares ``unavailable`` keeps that word.
+
     Examples
     --------
     >>> # See tests/test_derive_velocities.py for runnable example.
@@ -289,5 +293,10 @@ def derive_velocities(
     # position, a segment of one row, a finite-difference gap edge) has no mark.
     sorted_frames["velocity_source"] = pd.Categorical(mark, categories=VELOCITY_SOURCE_VALUES)
     sorted_frames.loc[sorted_frames["vx"].isna(), "velocity_source"] = pd.NA
+    if "speed_source" in sorted_frames.columns:
+        written = np.where(sorted_frames["speed"].notna(), "derived", None)
+        declared = sorted_frames["speed_source"].eq(SPEED_SOURCE_UNAVAILABLE).fillna(False).to_numpy(dtype=bool)
+        label = np.where(declared, SPEED_SOURCE_UNAVAILABLE, written)
+        sorted_frames["speed_source"] = pd.Series(label, index=sorted_frames.index, dtype="object")
     sorted_frames = sorted_frames.iloc[np.argsort(original_index)].reset_index(drop=True)
     return sorted_frames

@@ -29,11 +29,10 @@ DETECTION_AWARE_PROVIDERS: frozenset[str] = frozenset({"skillcorner"})
 # the registered GKDV corpora is a separate corpus-composition decision (Tier-2 data quality).
 _FULLY_OBSERVED_PROVIDERS = frozenset({"gradientsports", "sportec", "idsse", "metrica"})
 
-# TF-58 D20: which providers' native feeds carry a RELIABLE dead-ball signal (`ball_state`). skillcorner and
-# metrica hard-code ball_state="alive" (tracking/skillcorner.py, tracking/metrica.py), so a stoppage split
-# reading only `ball_state` would silently do nothing on them -- they are unobserved BY CONSTRUCTION. Gradient
-# Sports is unobserved too: its loader writes a constant "alive" (scripts/_loader_pining.py; owner rulings
-# 2026-10-26 and 2026-11-11, ADR-130); its stoppages come from its events (tracking/_stoppages.py).
+# TF-58 D20: which providers' native feeds carry a RELIABLE dead-ball signal (`ball_state`). metrica hard-codes
+# ball_state="alive" (tracking/metrica.py), so a stoppage split reading only `ball_state` would silently do nothing
+# on it. The files of skillcorner and Gradient Sports give no state, so their frames have none (ADR-145): their
+# stoppages come from their events (tracking/_stoppages.py, ADR-130).
 _DEAD_BALL_OBSERVED_PROVIDERS = frozenset({"sportec", "idsse"})
 
 
@@ -82,15 +81,15 @@ def _detection_discarded_message(provider: str) -> str:
     """The remedy message shared by every layer that catches a discarded detection flag.
 
     Single-sourced so the ghost mask, the materializer guard, and the trainer pre-flight name the
-    SAME fix (rebuild via ``tracking.skillcorner``) -- deliberately provider-generic (no
+    SAME fix (rebuild via ``silly_kicks.bridge``) -- deliberately provider-generic (no
     ``keeper_detection_mask:`` prefix), because it is now surfaced from three call sites where that
     prefix would misdescribe where the failure was caught.
     """
     return (
         f"provider {provider!r} carries a detection flag, but `visibility` is entirely null -- "
         "the pipeline discarded it (the kloppy gateway hard-codes visibility=None). Build these "
-        "frames with tracking.skillcorner instead; training on undetected keepers means training "
-        "on the interpolator (spec 4.3)."
+        "frames with silly_kicks.ingest.skillcorner and silly_kicks.bridge.to_frames instead; training on "
+        "undetected keepers means training on the interpolator (ADR-069)."
     )
 
 

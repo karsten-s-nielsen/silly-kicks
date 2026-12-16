@@ -359,6 +359,7 @@ def main() -> None:
         # have raised AttributeError on the first real run). If a variant flag is ever added,
         # thread it here -- that is exactly the kind of change the token has to see.
         "ghost_model": "default",
+        "frames_form": load.frames_form,
         "pitch_control_method": "spearman",
         "arms": sorted(a for a, want in (("delta_das", want_das), ("delta_threat", want_threat)) if want),
         # `--tracking-limit` TRUNCATES the frames every downstream computation sees, so a

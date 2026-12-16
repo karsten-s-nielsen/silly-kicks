@@ -1,6 +1,6 @@
 """Canonical per-action re-projection of frame-sampled positions into SPADL action-LTR.
 
-``convert_to_frames`` emits home-attacks-right coordinates (the home team attacks
+Tracking frames are in home-attacks-right coordinates (the home team attacks
 x=105 in every period); ``to_spadl_ltr`` emits per-acting-team-LTR action
 coordinates (the *acting* team attacks x=105). The two conventions agree for
 home-team actions and are a 180-degree point reflection (``x->105-x, y->68-y``)
@@ -172,8 +172,8 @@ def _warn_unresolved(reason: str) -> None:
         f"acting_team_attacks_rtl: no action's direction could be resolved ({reason}), so the "
         "returned flip is entirely <NA>. Consumers that treat <NA> as 'no flip' will apply no "
         "ADR-028 re-projection, mixing coordinate conventions for away-team geometry. Orient "
-        "the frames first -- convert_to_frames(output_convention='ltr') "
-        "or tracking.orient_frames_to_ltr().",
+        "the frames first: silly_kicks.bridge.to_frames gives them oriented, and "
+        "tracking.orient_frames_to_ltr() orients others.",
         OrientationUnresolvedWarning,
         stacklevel=3,
     )

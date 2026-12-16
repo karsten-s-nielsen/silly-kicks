@@ -27,7 +27,7 @@ def validate_corpus_visibility(provider_by_path: dict[Path, str]) -> None:
 
     Reads parquet ``null_count`` METADATA (zero data pages) for EVERY detection-aware shard, so a
     MIXED corpus (one tail-kloppy shard among good ones) is caught, not just a systematic one. Raises
-    the shared remedy message (rebuild via ``tracking.skillcorner``); also raises if a detection-aware
+    the shared remedy message (rebuild via ``silly_kicks.bridge``); also raises if a detection-aware
     shard dropped the ``visibility`` column entirely (M2, consume side). A shard whose statistics are
     unavailable falls back to reading the one column.
     """
@@ -70,7 +70,7 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
             raise ValueError(
                 f"{path.name}: provider {provider!r} carries a detection flag, but the shard has NO "
                 "`visibility` column -- the pipeline dropped it. Build these frames with "
-                "tracking.skillcorner instead (spec 4.3)."
+                "silly_kicks.ingest.skillcorner and silly_kicks.bridge.to_frames instead (ADR-069)."
             )
         meta = pf.metadata
         num_rows = meta.num_rows

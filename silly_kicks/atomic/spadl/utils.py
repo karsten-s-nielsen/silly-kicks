@@ -768,8 +768,9 @@ def add_pre_shot_gk_context(
 
     Events + tracking path (silly-kicks 2.9.0+)::
 
-        from silly_kicks.tracking import sportec
-        frames, _ = sportec.convert_to_frames(raw, home_team_id="DFL-CLU-A", home_team_start_left=True)
+        from silly_kicks.bridge import to_frames
+        from silly_kicks.ingest.dfl import read_dfl_match
+        frames = to_frames(read_dfl_match("info.xml", "events.xml", "positions.xml").tables)
         atomic = add_pre_shot_gk_context(atomic, frames=frames)
     """
     from silly_kicks.atomic.tracking.features import add_pre_shot_gk_angle, add_pre_shot_gk_position  # ADR-005 s5
