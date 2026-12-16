@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 import scripts.validate_xs_probe as mod
+from scripts._item_outcome import Load
 
 
 def _install_fake_loader(monkeypatch, pairs):
@@ -36,7 +37,7 @@ def _install_fake_loader(monkeypatch, pairs):
     fake.resolve_cache_dir = lambda c=None: None
     # The migrated driver builds its source through the factory (Task 8.5), which composes the two
     # primitives above; mirror that here so the fake serves both the factory and any direct caller.
-    fake.pining_source = lambda *a, **kw: (fake.list_match_refs(), fake.load_match)
+    fake.pining_source = lambda *a, **kw: (fake.list_match_refs(), Load(fake.load_match, "a form"))
     monkeypatch.setitem(sys.modules, "_loader_pining", fake)
     return fake
 

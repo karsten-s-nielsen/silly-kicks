@@ -62,7 +62,7 @@ TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     # z_source (ADR-125): provenance of the ball `z` that ball-contact `is_aerial` reads. STATIC per
     # match, DECLARED by the provider adapter (never inferred from values). `category` (static low-card,
     # like team_id/source_provider). Vocab Z_SOURCE_VALUES {measured, estimated, absent}: `is_aerial` is
-    # honest-NaN unless "measured". KLOPPY (+ SPORTEC/SKILLCORNER/METRICA aliases) inherit it via the
+    # honest-NaN unless "measured". KLOPPY (+ the METRICA alias) inherits it via the
     # {**TRACKING_FRAMES_COLUMNS} spread below, so this one entry covers both schema bases (ADR-058
     # KLOPPY-mirror gate stays green). See feedback_category_dtype_only_for_static_columns.
     "z_source": "category",
@@ -94,29 +94,9 @@ inherits the base ``category`` (F1b / ADR-106): the underlying is object strings
 category-of-object here vs a category-of-Int64 on the numeric-id providers -- ``id_compat._decat`` unwraps
 either. ``player_id`` stays object (dynamic post-build; see the base schema note)."""
 
-SPORTEC_TRACKING_FRAMES_COLUMNS: dict[str, str] = KLOPPY_TRACKING_FRAMES_COLUMNS
-"""Sportec native output: same shape as kloppy variant --- DFL TeamId / PersonId
-are string identifiers."""
-
-SKILLCORNER_TRACKING_FRAMES_COLUMNS: dict[str, str] = KLOPPY_TRACKING_FRAMES_COLUMNS
-"""SkillCorner native bronze->frame output: object identifiers (SkillCorner numeric
-ids are stringified to match the SPADL ``player_id_native`` convention and the
-kloppy-gateway oracle). Same shape as the kloppy variant."""
-
 METRICA_TRACKING_FRAMES_COLUMNS: dict[str, str] = KLOPPY_TRACKING_FRAMES_COLUMNS
 """Metrica native bronze->frame output: object identifiers (``"Home"``/``"Away"`` team
 labels + roster-mapped player ids). Same shape as the kloppy variant."""
-
-GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS: dict[str, str] = TRACKING_FRAMES_COLUMNS
-"""Gradient Sports (formerly PFF FC) native output: nullable Int64 identifiers
-(matches GRADIENTSPORTS_SPADL_COLUMNS convention from PR-S18; allows NaN on
-ball rows). game_id stays int64.
-
-Now an ALIAS of the base rather than an override of it. It carried the only honest id declaration
-in this file, and the base adopted it; re-stating the two columns would leave a redundant literal
-that a future edit could silently diverge from. Kept as a NAME rather than deleted: it is exported
-in ``silly_kicks.tracking.__all__``, and aliasing is already this file's idiom for "this provider's
-schema equals another's" -- SPORTEC, SKILLCORNER and METRICA all alias KLOPPY the same way."""
 
 SPEED_SOURCE_UNAVAILABLE = "unavailable"
 """``speed_source`` token: this frame SOURCE structurally cannot carry kinematics.
@@ -178,7 +158,7 @@ class TrackingConversionReport:
     """Audit trail for tracking convert_to_frames(). Frame-shaped audit.
 
     Attributes:
-        provider: Provider name, lowercase ("gradientsports" | "sportec" | "metrica" | "skillcorner").
+        provider: Provider name, lowercase (for example "metrica").
         total_input_frames: Frames in the raw input DataFrame.
         total_output_rows: Long-form expanded row count (frames x players + ball rows).
         n_periods: Number of distinct period_ids.
@@ -191,12 +171,10 @@ class TrackingConversionReport:
 
     Examples
     --------
-    Inspect the audit after converting a Sportec match::
+    Inspect the audit after converting a Metrica match::
 
-        from silly_kicks.tracking import sportec
-        frames, report = sportec.convert_to_frames(
-            raw, home_team_id="DFL-CLU-A", home_team_start_left=True,
-        )
+        from silly_kicks.tracking import metrica
+        frames, report = metrica.convert_to_frames(bronze)
         if report.has_unrecognized:
             print("Unrecognized player IDs:", report.unrecognized_player_ids)
     """
@@ -222,37 +200,6 @@ class TrackingConversionReport:
     no fallback fired. Useful for downstream auditing — consumers can
     spot-check 'for matches where source=derived, who did we pick?'.
     ADR-007."""
-
-    n_gross_off_pitch: int = 0
-    """Count of player/ball rows whose post-transform coords fell GROSS off-pitch beyond tolerance
-    (CR 2026-06-30 S1). A correct centre-origin -> SPADL transform keeps bodies within the pitch
-    except a tolerance (keepers behind the goal line; out-of-play ball); a non-zero count is a
-    coordinate-transform / ingestion data-quality signal. Warned-and-counted, NEVER clamped."""
-
-    n_implausible_gk_teams: int = 0
-    """Count of (game_id, team_id) whose resolved is_goalkeeper count is implausible (>2 or 0)
-    (CR 2026-06-30 S2). A reliable per-team GK is ~1 (2 with a sub); a higher count means whole-squad
-    contamination (positional derivation on a small window) and 0 means a missing roster flag. Warned
-    and counted; a machine-observable signal so squad-wide GK contamination cannot recur silently."""
-
-    geometry_excluded: bool = False
-    """True when the per-match SYSTEMATIC geometry rate-gate (spec 4.4) excludes this match: a
-    catastrophic sign/origin coordinate break puts a SYSTEMATIC fraction of rows off-pitch (vs a
-    handful of legitimately off-pitch bodies). Machine-observable so a broken match is DROPPED, not
-    silently averaged into a calibration corpus (the per-row n_gross_off_pitch warn is invisible in a
-    batch log). SkillCorner native builder only; default False (other providers run no native gate)."""
-
-    geometry_reason: str = ""
-    """Human-readable reason a match was ``geometry_excluded`` (which threshold(s) it breached with the
-    measured rate); empty when not excluded. Printed to stderr by the loader on exclusion."""
-
-    player_off_pitch_rate: float = 0.0
-    """Fraction of PLAYER rows whose post-transform coords fall >3 m off the pitch (spec 4.4 gate
-    input). ~0 on clean data; a systematic value signals a coordinate-transform break. Default 0.0."""
-
-    ball_off_pitch_rate: float = 0.0
-    """Fraction of BALL rows whose post-transform coords fall >10 m off the pitch (spec 4.4 gate
-    input). ~0 on clean data (the largest real ball excursion measured is 9.0 m). Default 0.0."""
 
     @property
     def has_unrecognized(self) -> bool:
@@ -307,7 +254,7 @@ class LinkReport:
     n_frame_rows_left_out: int = 0
     """The frame rows with no ``period_id`` or no ``time_seconds``: each is no candidate frame of any action
     (ADR-141). Their frame can still be a candidate through its other rows. Counted on every path, a call with no
-    action too."""
+    action too. The ball rows with no position, which also make no candidate (ADR-145), are not in this count."""
 
     @property
     def link_rate(self) -> float:

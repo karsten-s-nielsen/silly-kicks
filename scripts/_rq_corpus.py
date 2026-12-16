@@ -52,8 +52,9 @@ def extract_played_passes(
     Completed pass -> the observed receiver's frame position (leakage-free). Failed pass: with
     ``model=None`` the release-frame ``end_xy`` proxy (outcome-selected -- the 4.87.0 leaked behaviour,
     kept byte-identical); with a receiver ``model`` the DE-LEAKED, failure-mode-conditional target
-    (Task 8) -- intercepted -> the model's intended receiver, out -> the overshot (non-defender-selected)
-    end direction, other -> the ``end_xy`` fallback. ``target_source`` records which.
+    (Task 8) -- intercepted -> the model's intended receiver, or no target (``no_ranking``) where the model
+    ranks nobody; out -> the overshot (non-defender-selected) end direction, other -> the ``end_xy`` fallback.
+    ``target_source`` records which.
     """
     from silly_kicks.tracking import linked_frame_rows, pointers_by_action_row
 
@@ -88,13 +89,13 @@ def extract_played_passes(
         if rec_xy is not None:  # receiver read from frame -> already frame coords, NOT reflected
             tx, ty, src = rec_xy[0], rec_xy[1], "receiver"
         elif (not is_completed) and model is not None:  # DE-LEAKED failed-pass target (Task 8, M2)
-            intended_xy = None
-            if fmode == "intercepted":
-                ranked = model.rank(a, fr)  # model target is a frame position, NOT reflected
-                if not ranked.empty:
-                    intended_xy = _player_frame_xy(fr, ranked.index[0])
+            ranked = model.rank(a, fr) if fmode == "intercepted" else None
+            # the model target is a frame position, NOT reflected
+            intended_xy = None if ranked is None or ranked.empty else _player_frame_xy(fr, ranked.index[0])
             if intended_xy is not None:
                 tx, ty, src = intended_xy[0], intended_xy[1], "intended_receiver"
+            elif ranked is not None and ranked.empty:  # the pass ends at the interception: the leaked target (ADR-145)
+                tx, ty, src = np.nan, np.nan, "no_ranking"
             else:  # out (overshot, not defender-selected) / other -> end direction, tagged by mode
                 tx, ty = to_frame_coords(float(a["end_x"]), float(a["end_y"]), attacks_rtl)
                 src = "trajectory" if fmode == "out" else "end_xy_legacy"

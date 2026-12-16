@@ -219,6 +219,20 @@ def test_an_observed_provider_takes_ball_state():
     assert set(out["stoppage_source"]) == {"ball_state"}
 
 
+@pytest.mark.parametrize("missing", [None, np.nan, pd.NA])
+def test_a_missing_ball_state_is_unknown_with_no_spans_and_not_read_with_spans(missing):
+    fr = _frames(range(0, 4))
+    state = fr["frame_id"].map({0: "alive", 1: missing, 2: "dead", 3: missing}).astype(object)
+    fr["ball_state"] = state.where(state.notna(), missing)
+    out = with_stoppage_state(fr, spans=None)
+    assert out.groupby("frame_id")["stoppage_state"].first().tolist() == ["live", "unknown", "dead", "unknown"]
+    assert set(out["stoppage_source"]) == {"ball_state"}
+    assert set(out.loc[training_frame_mask(out, horizon_seconds=0.0), "frame_id"]) == {0}
+    spans = _sc_spans([(0, 3, None, None)])
+    with_spans = with_stoppage_state(fr, spans=spans)["stoppage_state"]
+    assert with_spans.tolist() == with_stoppage_state(_frames(range(0, 4)), spans=spans)["stoppage_state"].tolist()
+
+
 def test_the_caller_index_is_kept():
     fr = _frames(range(0, 20)).set_axis(range(1000, 1040))
     out = with_stoppage_state(fr, spans=_sc_spans([(0, 19, None, None)]))

@@ -1,0 +1,959 @@
+{
+ "provider": "gradientsports",
+ "match": "3815",
+ "actions": 1432,
+ "frames": {
+  "rows": [
+   4263732,
+   4322500
+  ],
+  "rows_of_both": 4263732,
+  "new_rows_of_a_ball_with_no_position": 58768,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "z": 4134576,
+   "ball_state": 4263732,
+   "visibility": 4263732,
+   "is_goalkeeper_source": 129156
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 4262559
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "proof_frames": {
+  "rows": [
+   4263732,
+   4263732
+  ],
+  "rows_of_both": 4263732,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "z": 4134576,
+   "ball_state": 4263732,
+   "visibility": 4263732,
+   "is_goalkeeper_source": 129156
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 4262559
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "store": {
+  "seconds": {
+   "conversion": 84.0,
+   "store_from_disk": 31.7,
+   "store_from_memory": 31.0,
+   "of_these_the_keeper_count": 0.93
+  },
+  "conversions": [
+   1,
+   1,
+   1
+  ],
+  "equal": true,
+  "ok": true,
+  "rows": 4322500,
+  "store_mb": 21.9
+ },
+ "functions": {
+  "links": {},
+  "corners": {
+   "release": {
+    "tables": {
+     "windows": {
+      "rows": [
+       8,
+       8
+      ],
+      "changed": {
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 0.06673299999999927
+       }
+      }
+     },
+     "rows": {
+      "rows": [
+       8,
+       8
+      ],
+      "changed": {
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 0.06673299999999927
+       }
+      }
+     }
+    }
+   },
+   "frames": {
+    "tables": {
+     "windows": {
+      "rows": [
+       8,
+       8
+      ],
+      "changed": {
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 0.06673299999999927
+       }
+      }
+     },
+     "rows": {
+      "rows": [
+       8,
+       8
+      ],
+      "changed": {
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 0.06673299999999927
+       }
+      }
+     }
+    }
+   }
+  },
+  "windows": {},
+  "features": {
+   "release": {
+    "tables": {
+     "": {
+      "rows": [
+       1432,
+       1432
+      ],
+      "changed": {
+       "first_contact_time": {
+        "another_value": 246,
+        "largest": 12.779446000000007,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_player_id": {
+        "another_value": 72,
+        "largest": 13014.0,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_x": {
+        "another_value": 245,
+        "largest": 38.4900016784668,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_y": {
+        "another_value": 246,
+        "largest": 33.83999824523926,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_velocity_change_ms": {
+        "another_value": 209,
+        "smaller": 8,
+        "largest": 17.11954798962636,
+        "value_to_missing": 10,
+        "missing_to_value": 32
+       },
+       "first_contact_confidence": {
+        "another_value": 254,
+        "smaller": 3,
+        "largest": 0.5142371582804075,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_is_aerial": {
+        "another_value": 18,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_aerial_source": {
+        "moves": {
+         "None to measured": 11,
+         "measured to None": 18
+        },
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_source": {
+        "another_value": 42,
+        "moves": {
+         "None to both": 4,
+         "None to rdp": 7,
+         "both to None": 5,
+         "both to rdp": 17,
+         "both to velocity_break": 5,
+         "rdp to None": 13,
+         "rdp to both": 11,
+         "rdp to velocity_break": 2,
+         "velocity_break to both": 4,
+         "velocity_break to rdp": 3
+        },
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "ghost_gk_x": {
+        "value_to_missing": 53
+       },
+       "ghost_gk_y": {
+        "value_to_missing": 53
+       },
+       "ghost_gk_source": {
+        "another_value": 53,
+        "moves": {
+         "computed to incomplete_frame": 53
+        }
+       },
+       "gk_pitch_control_share_weighted": {
+        "value_to_missing": 53
+       },
+       "obso_actual": {
+        "value_to_missing": 23
+       },
+       "obso_peak": {
+        "value_to_missing": 70
+       },
+       "obso_optimal": {
+        "value_to_missing": 23
+       },
+       "obso_epv_source": {
+        "moves": {
+         "xt to None": 23
+        },
+        "value_to_missing": 23
+       },
+       "run_value_target": {
+        "value_to_missing": 2
+       },
+       "run_value_disruptive_sum": {
+        "another_value": 7,
+        "largest": 0.08850376494674063
+       },
+       "n_valued_disruptive_runs": {
+        "another_value": 7,
+        "largest": 5.0
+       },
+       "pausa_temporal": {
+        "value_to_missing": 93
+       },
+       "pausa_spatial": {
+        "value_to_missing": 23
+       },
+       "pausa_composite": {
+        "value_to_missing": 93
+       },
+       "pitch_control_at_target__spearman": {
+        "value_to_missing": 44
+       },
+       "off_ball_xt_team": {
+        "value_to_missing": 53
+       },
+       "off_ball_xt_opponent": {
+        "value_to_missing": 53
+       },
+       "off_ball_xt_diff": {
+        "value_to_missing": 53
+       },
+       "space_created_m2": {
+        "value_to_missing": 53
+       },
+       "space_denied_m2_opponent": {
+        "value_to_missing": 53
+       }
+      }
+     }
+    }
+   },
+   "edits": {
+    "tables": {
+     "": {
+      "rows": [
+       1432,
+       1432
+      ],
+      "changed": {
+       "pausa_temporal": {
+        "value_to_missing": 23
+       },
+       "pausa_composite": {
+        "value_to_missing": 23
+       }
+      }
+     }
+    }
+   },
+   "frames": {
+    "tables": {
+     "": {
+      "rows": [
+       1432,
+       1432
+      ],
+      "changed": {
+       "first_contact_time": {
+        "another_value": 246,
+        "largest": 12.779446000000007,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_player_id": {
+        "another_value": 72,
+        "largest": 13014.0,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_x": {
+        "another_value": 245,
+        "largest": 38.4900016784668,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_y": {
+        "another_value": 246,
+        "largest": 33.83999824523926,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_velocity_change_ms": {
+        "another_value": 209,
+        "smaller": 8,
+        "largest": 17.11954798962636,
+        "value_to_missing": 10,
+        "missing_to_value": 32
+       },
+       "first_contact_confidence": {
+        "another_value": 254,
+        "smaller": 3,
+        "largest": 0.5142371582804075,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_is_aerial": {
+        "another_value": 18,
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_aerial_source": {
+        "moves": {
+         "None to measured": 11,
+         "measured to None": 18
+        },
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "first_contact_source": {
+        "another_value": 42,
+        "moves": {
+         "None to both": 4,
+         "None to rdp": 7,
+         "both to None": 5,
+         "both to rdp": 17,
+         "both to velocity_break": 5,
+         "rdp to None": 13,
+         "rdp to both": 11,
+         "rdp to velocity_break": 2,
+         "velocity_break to both": 4,
+         "velocity_break to rdp": 3
+        },
+        "value_to_missing": 18,
+        "missing_to_value": 11
+       },
+       "ghost_gk_x": {
+        "value_to_missing": 53
+       },
+       "ghost_gk_y": {
+        "value_to_missing": 53
+       },
+       "ghost_gk_source": {
+        "another_value": 53,
+        "moves": {
+         "computed to incomplete_frame": 53
+        }
+       },
+       "gk_pitch_control_share_weighted": {
+        "value_to_missing": 53
+       },
+       "obso_actual": {
+        "value_to_missing": 23
+       },
+       "obso_peak": {
+        "value_to_missing": 70
+       },
+       "obso_optimal": {
+        "value_to_missing": 23
+       },
+       "obso_epv_source": {
+        "moves": {
+         "xt to None": 23
+        },
+        "value_to_missing": 23
+       },
+       "run_value_target": {
+        "value_to_missing": 2
+       },
+       "run_value_disruptive_sum": {
+        "another_value": 7,
+        "largest": 0.08850376494674063
+       },
+       "n_valued_disruptive_runs": {
+        "another_value": 7,
+        "largest": 5.0
+       },
+       "pausa_temporal": {
+        "value_to_missing": 70
+       },
+       "pausa_spatial": {
+        "value_to_missing": 23
+       },
+       "pausa_composite": {
+        "value_to_missing": 70
+       },
+       "pitch_control_at_target__spearman": {
+        "value_to_missing": 44
+       },
+       "off_ball_xt_team": {
+        "value_to_missing": 53
+       },
+       "off_ball_xt_opponent": {
+        "value_to_missing": 53
+       },
+       "off_ball_xt_diff": {
+        "value_to_missing": 53
+       },
+       "space_created_m2": {
+        "value_to_missing": 53
+       },
+       "space_denied_m2_opponent": {
+        "value_to_missing": 53
+       }
+      }
+     }
+    }
+   }
+  },
+  "add_xshot_occurrence": {},
+  "add_xcross_attempt": {},
+  "add_das": {},
+  "domain gkdv": {
+   "release": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       2005,
+       2005
+      ],
+      "columns_on_one_side": [
+       "has_ball_row"
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 2005
+       }
+      }
+     },
+     "dropped": {
+      "rows": [
+       185919,
+       185919
+      ],
+      "changed": {
+       "defending_team_id": {
+        "value_to_missing": 106653
+       },
+       "drop_reason": {
+        "another_value": 58768,
+        "moves": {
+         "ball_row_missing to ball_coordinates_missing": 58768
+        }
+       }
+      }
+     }
+    },
+    "report": {
+     "ball_coordinates_missing": [
+      null,
+      58768
+     ],
+     "ball_row_missing": [
+      58768,
+      null
+     ]
+    }
+   },
+   "edits": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       2005,
+       2005
+      ],
+      "columns_on_one_side": [
+       "has_ball_row"
+      ],
+      "changed": {}
+     },
+     "dropped": {
+      "rows": [
+       185919,
+       185919
+      ],
+      "changed": {
+       "defending_team_id": {
+        "value_to_missing": 106653
+       }
+      }
+     }
+    }
+   },
+   "frames": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       2005,
+       2005
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 2005
+       }
+      }
+     },
+     "dropped": {
+      "rows": [
+       185919,
+       185919
+      ],
+      "changed": {
+       "drop_reason": {
+        "another_value": 58768,
+        "moves": {
+         "ball_row_missing to ball_coordinates_missing": 58768
+        }
+       }
+      }
+     }
+    },
+    "report": {
+     "ball_coordinates_missing": [
+      null,
+      58768
+     ],
+     "ball_row_missing": [
+      58768,
+      null
+     ]
+    }
+   },
+   "proof": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       2005,
+       2005
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 2005
+       }
+      }
+     }
+    }
+   }
+  },
+  "domain keeper": {
+   "release": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "columns_on_one_side": [
+       "has_ball_row"
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 33582
+       }
+      }
+     },
+     "dropped": {
+      "rows": [
+       154342,
+       154342
+      ],
+      "changed": {
+       "drop_reason": {
+        "another_value": 58768,
+        "moves": {
+         "ball_row_missing to ball_coordinates_missing": 58768
+        }
+       }
+      }
+     }
+    },
+    "report": {
+     "ball_coordinates_missing": [
+      null,
+      58768
+     ],
+     "ball_row_missing": [
+      58768,
+      null
+     ]
+    }
+   },
+   "edits": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "columns_on_one_side": [
+       "has_ball_row"
+      ],
+      "changed": {}
+     }
+    }
+   },
+   "frames": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 33582
+       }
+      }
+     },
+     "dropped": {
+      "rows": [
+       154342,
+       154342
+      ],
+      "changed": {
+       "drop_reason": {
+        "another_value": 58768,
+        "moves": {
+         "ball_row_missing to ball_coordinates_missing": 58768
+        }
+       }
+      }
+     }
+    },
+    "report": {
+     "ball_coordinates_missing": [
+      null,
+      58768
+     ],
+     "ball_row_missing": [
+      58768,
+      null
+     ]
+    }
+   },
+   "proof": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 33582
+       }
+      }
+     }
+    }
+   }
+  },
+  "domain rearguard": {
+   "release": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "columns_on_one_side": [
+       "has_ball_row"
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 33582
+       }
+      }
+     },
+     "dropped": {
+      "rows": [
+       154342,
+       154342
+      ],
+      "changed": {
+       "drop_reason": {
+        "another_value": 58768,
+        "moves": {
+         "ball_row_missing to ball_coordinates_missing": 58768
+        }
+       }
+      }
+     }
+    },
+    "report": {
+     "ball_coordinates_missing": [
+      null,
+      58768
+     ],
+     "ball_row_missing": [
+      58768,
+      null
+     ]
+    }
+   },
+   "edits": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "columns_on_one_side": [
+       "has_ball_row"
+      ],
+      "changed": {}
+     }
+    }
+   },
+   "frames": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 33582
+       }
+      }
+     },
+     "dropped": {
+      "rows": [
+       154342,
+       154342
+      ],
+      "changed": {
+       "drop_reason": {
+        "another_value": 58768,
+        "moves": {
+         "ball_row_missing to ball_coordinates_missing": 58768
+        }
+       }
+      }
+     }
+    },
+    "report": {
+     "ball_coordinates_missing": [
+      null,
+      58768
+     ],
+     "ball_row_missing": [
+      58768,
+      null
+     ]
+    }
+   },
+   "proof": {
+    "tables": {
+     "eligible": {
+      "rows": [
+       33582,
+       33582
+      ],
+      "changed": {
+       "ball_state": {
+        "value_to_missing": 33582
+       }
+      }
+     }
+    }
+   }
+  },
+  "receiver": {
+   "release": {
+    "tables": {
+     "names": {
+      "rows": [
+       1432,
+       1432
+      ],
+      "changed": {
+       "rank": {
+        "value_to_missing": 53
+       }
+      }
+     },
+     "training": {
+      "rows": [
+       7820,
+       7610
+      ],
+      "rows_only_first": 210,
+      "rows_only_second": 0,
+      "changed": {}
+     }
+    }
+   },
+   "edits": {
+    "tables": {
+     "names": {
+      "rows": [
+       1432,
+       1432
+      ],
+      "changed": {
+       "rank": {
+        "value_to_missing": 53
+       }
+      }
+     },
+     "training": {
+      "rows": [
+       7820,
+       7610
+      ],
+      "rows_only_first": 210,
+      "rows_only_second": 0,
+      "changed": {}
+     }
+    }
+   }
+  },
+  "spells": {
+   "release": {
+    "tables": {
+     "": {
+      "rows": [
+       584,
+       584
+      ],
+      "changed": {
+       "time_remaining_s": {
+        "another_value": 584,
+        "largest": 141.9085750000006
+       }
+      }
+     }
+    }
+   },
+   "edits": {
+    "tables": {
+     "": {
+      "rows": [
+       584,
+       584
+      ],
+      "changed": {
+       "time_remaining_s": {
+        "another_value": 584,
+        "largest": 141.9085750000006
+       }
+      }
+     }
+    }
+   }
+  },
+  "played passes": {}
+ },
+ "proof_faults": [],
+ "corners": {
+  "corners": 8,
+  "direct": 8,
+  "first_contact_time": {
+   "changed_to_another": 1,
+   "changed_to_missing": 0,
+   "nearer_to_the_next_action": 1,
+   "farther": 0
+  },
+  "player": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    0,
+    0
+   ]
+  },
+  "team": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    2,
+    2
+   ]
+  },
+  "target_time_changed": 0,
+  "target_word_changed": 0,
+  "run_vector": {
+   "with_values": [
+    8,
+    8
+   ],
+   "changed": 0,
+   "changed_at_the_same_target_time": 0
+  },
+  "routine_changed": 0,
+  "shots_or_goals_changed": 0,
+  "window_with_a_ball_with_no_position": 2,
+  "corners_with_any_change": 1
+ },
+ "receiver": {
+  "rank": {
+   "names": [
+    1427,
+    1374
+   ],
+   "lost_a_player_has_no_position": 0,
+   "lost_the_action_has_no_start_position": 53,
+   "lost_other": 0,
+   "came": 0,
+   "another_name": 0
+  },
+  "proxy": {
+   "names": [
+    1147,
+    1147
+   ],
+   "lost_a_player_has_no_position": 0,
+   "lost_the_action_has_no_start_position": 0,
+   "lost_other": 0,
+   "came": 0,
+   "another_name": 0
+  }
+ }
+}

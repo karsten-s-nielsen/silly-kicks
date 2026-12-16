@@ -157,7 +157,7 @@ def main() -> None:
         load=load,
         work=_snapshot_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_snapshots", "schema": _SHARD_SCHEMA_VERSION},
+        token_inputs={"metric": "corner_snapshots", "schema": _SHARD_SCHEMA_VERSION, "frames_form": load.frames_form},
         label="match",
     )
     snapshots = _combine_shards(res)

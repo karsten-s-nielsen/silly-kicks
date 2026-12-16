@@ -632,7 +632,7 @@ def convert_to_actions(
     # PER_PERIOD_ABSOLUTE (teams switch ends after halftime; verified
     # empirically via lakehouse SK3-MIG probe). The kloppy gateway path
     # (silly_kicks.spadl.kloppy) remains ABSOLUTE_FRAME_HOME_RIGHT --
-    # kloppy normalises via Orientation.HOME_AWAY upstream. See ADR-006
+    # kloppy normalises via Orientation.STATIC_HOME_AWAY upstream. See ADR-006
     # erratum.
     flips = _resolve_per_period_flips_sportec(
         events=events,

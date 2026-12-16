@@ -24,11 +24,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-#: The detection-discarded message for SkillCorner, as T (``cd0e2bbe``) raises it.
+#: The detection-discarded message for SkillCorner.
 _DISCARDED_SKILLCORNER = (
     "provider 'skillcorner' carries a detection flag, but `visibility` is entirely null -- the pipeline discarded it "
-    "(the kloppy gateway hard-codes visibility=None). Build these frames with tracking.skillcorner instead; training "
-    "on undetected keepers means training on the interpolator (spec 4.3)."
+    "(the kloppy gateway hard-codes visibility=None). Build these frames with silly_kicks.ingest.skillcorner and "
+    "silly_kicks.bridge.to_frames instead; training on undetected keepers means training on the interpolator (ADR-069)."
 )
 
 

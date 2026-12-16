@@ -13,7 +13,6 @@ silly_kicks.duels._extract.extract_duels	str	D
 silly_kicks.gkdv._engine.build_ghost_frames	2-game	D@id_compat.py:168,tracking/_gk_resolve.py:673,tracking/_gk_resolve.py:674,gkdv/_engine.py:175,tracking/_ball_carrier.py:80,tracking/_ball_carrier.py:89
 silly_kicks.gkdv._engine.build_ghost_frames	2-player	R:TypeError@tracking/_ball_carrier.py:63
 silly_kicks.gkdv._engine.build_ghost_frames	2-team	D@id_compat.py:168,tracking/_gk_resolve.py:673,tracking/_gk_resolve.py:674,gkdv/_engine.py:175,gkdv/_engine.py:441
-silly_kicks.gkdv._engine.build_ghost_frames	pdna-game	R:TypeError@gkdv/_engine.py:261
 silly_kicks.match_outcome._compute.compute_match_outcome	2-game	D
 silly_kicks.positioning._compute.compute_positioning_gap	2-game	D@positioning/_compute.py:80,positioning/_compute.py:82,tracking/_gk_resolve.py:673,tracking/_gk_resolve.py:674,tracking/_ball_carrier.py:80
 silly_kicks.positioning._compute.compute_positioning_gap	2-player	R:TypeError@tracking/_ball_carrier.py:63

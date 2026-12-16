@@ -16,7 +16,6 @@ __all__ = [
     "GoalkeeperClampWarning",
     "IgnoredSurfaceInputsWarning",
     "MissingFeatureContractWarning",
-    "OrientationDisagreementWarning",
     "OrientationUnresolvedWarning",
     "PredatesDeclaredConstantWarning",
     "RunValueCoverageWarning",
@@ -54,8 +53,8 @@ class GoalkeeperClampWarning(UserWarning):
     GK-depth / sweeper / ghost-GK analysis on that provider is invalid past the ceiling. The signature
     is a hard ceiling on the keeper's goal-relative x with an anomalous PILEUP at that ceiling (a
     natural keeper has ~0 mass at its max). Reported by
-    :func:`silly_kicks.tracking.validate_gk_position_clamp` and emitted automatically when the native
-    Gradient Sports adapter builds frames. It is a data-quality NOTICE about the provider, not a
+    :func:`silly_kicks.tracking.validate_gk_position_clamp`, which the caller runs on the frames:
+    ``silly_kicks.bridge.to_frames`` gives no warning. It is a data-quality NOTICE about the provider, not a
     misuse signal, and its own category so a consumer can silence it without silencing genuine misuse.
 
     Examples
@@ -155,30 +154,6 @@ class UnverifiableFeatureContractWarning(UserWarning):
 
         warnings.filterwarnings("error", category=MissingFeatureContractWarning)
         warnings.filterwarnings("default", category=UnverifiableFeatureContractWarning)
-    """
-
-
-class OrientationDisagreementWarning(UserWarning):
-    """A period's goalkeepers disagree with the frames' orientation, so its positions are missing (ADR-142).
-
-    Emitted by :func:`~silly_kicks.tracking.direction.orient_frames_to_ltr_by_geometry` with
-    ``on_disagreement="blank"`` (the Gradient Sports tracking adapter): one warning per period whose home
-    goalkeeper (or, with no home keeper, away goalkeeper) has its median ``x`` on the half that the home team
-    attacks. The period keeps every row, but ``x``, ``y``, ``vx``, ``vy`` and ``team_attacking_direction`` are
-    missing. The check cannot tell a wrong direction flag from player lists given under the wrong teams, and
-    a reflection is wrong for the second, so the adapter detects and does not correct.
-
-    A separate category, never a subclass of another: a consumer who must not lose positions without notice
-    can make this one an error without changing how the others are handled.
-
-    Examples
-    --------
-    Treat a period with missing positions as fatal in a production pipeline::
-
-        import warnings
-        from silly_kicks.tracking import OrientationDisagreementWarning
-
-        warnings.filterwarnings("error", category=OrientationDisagreementWarning)
     """
 
 

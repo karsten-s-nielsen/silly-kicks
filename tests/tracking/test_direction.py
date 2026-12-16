@@ -39,7 +39,7 @@ def test_require_et_raises_when_et_present_and_flag_none():
     from silly_kicks.tracking.direction import require_et_direction
 
     with pytest.raises(ValueError, match="ET periods"):
-        require_et_direction(pd.Series([1, 1, 3, 4]), None, source="sportec convert_to_frames")
+        require_et_direction(pd.Series([1, 1, 3, 4]), None, source="metrica convert_to_frames")
 
 
 def test_require_et_noop_when_flag_provided():

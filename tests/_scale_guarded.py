@@ -25,7 +25,6 @@ SCALE_GUARDED: dict[str, str] = {
     "silly_kicks.tracking._off_ball_runs._off_ball_runs_kernel": "test__off_ball_runs_kernel_is_subquadratic",
     "silly_kicks.tracking._gk_identification.derive_goalkeepers": "test_derive_goalkeepers_is_subquadratic",
     "silly_kicks.tracking._run_values.detect_off_ball_runs": "test_detect_off_ball_runs_is_subquadratic",
-    "scripts._loader_databricks.load_matches": "test_load_matches_query_count_is_constant_in_match_count",
     "silly_kicks.xtgk._turnover._opp_first_shot_scan": "test__opp_first_shot_scan_is_subquadratic",
     "silly_kicks.vaep.labels._possession_labels": "test__possession_labels_loc_is_subquadratic",
     "silly_kicks.spadl.utils.add_possessions": "test_add_possessions_is_subquadratic",

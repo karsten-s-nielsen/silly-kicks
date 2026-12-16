@@ -22,6 +22,12 @@ def _real(text: str | None) -> float | None:
     return None if text is None or text == "" else float(text)
 
 
+def _metres_per_second(text: str | None) -> float | None:
+    """The speed ``S`` of a frame. DFL gives km/h, and the format has m/s for each provider (ADR-145)."""
+    speed = _real(text)
+    return None if speed is None else speed / 3.6
+
+
 def _count(text: str | None) -> int | None:
     if text is None or text == "":
         return None

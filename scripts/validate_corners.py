@@ -469,7 +469,7 @@ def main() -> None:
         load=load,
         work=_match_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-4"},
+        token_inputs={"metric": "corner_validity", "schema": "corner-validity-4", "frames_form": load.frames_form},
         label="match",
     )
     parts = [f for f in read_shards(res) if not f.empty]
@@ -497,7 +497,11 @@ def main() -> None:
             load=d_load,
             work=lambda m: _divergence_rows(m, zone_model),
             shard_root=dest / "divergence_shards",
-            token_inputs={"metric": "corner_init_divergence", "schema": "corner-divergence-2"},
+            token_inputs={
+                "metric": "corner_init_divergence",
+                "schema": "corner-divergence-2",
+                "frames_form": d_load.frames_form,
+            },
             label="match",
         )
         d_cols = ["init_x", "init_y", "kick_x", "kick_y"]

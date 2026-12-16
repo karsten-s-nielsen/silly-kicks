@@ -19,10 +19,11 @@ import urllib.error
 import urllib.request
 import uuid
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Literal, NamedTuple, cast, overload
+from typing import Literal, cast, overload
 
+import numpy as np
 import pandas as pd
 
 from scripts._driver_sources import (  # noqa: F401 -- re-exported (docs/PRIVATE_CONSUMERS.md)
@@ -30,8 +31,17 @@ from scripts._driver_sources import (  # noqa: F401 -- re-exported (docs/PRIVATE
     LoadedMatch,
     resolve_cache_dir,
 )
-from scripts._item_outcome import ItemExcluded  # leaf module; MatchExcluded subclasses it
+from scripts._item_outcome import (
+    ItemExcluded,  # leaf module; MatchExcluded subclasses it
+    Load,
+)
 from scripts._parquet_bytes import read_parquet_file
+from scripts._typed_store import typed_tables
+
+#: The form of the frames that this loader gives. It is in the token of each stored result that comes from them
+#: (``_driver.for_each`` checks it). A change that gives other frames needs a new value: a change of the bridge, of a
+#: typed reader or of the steps after them (ADR-145).
+FRAMES_FORM = "typed-1"
 
 
 def _apply_et_direction(frames: pd.DataFrame, et_value, *, label: str):
@@ -368,7 +378,7 @@ def pining_source(
     token: str | None = None,
     base_url: str | None = None,
     with_velocity: bool = True,
-) -> tuple[list[MatchRef], Callable[[MatchRef], LoadedMatch]]:
+) -> tuple[list[MatchRef], Load[LoadedMatch]]:
     """The tracking source factory: ``(refs, load)`` for ``for_each`` (ADR-052 D14, reuse of the
     S-migration recipe's source step, owner-ratified 2026-09-23).
 
@@ -376,7 +386,8 @@ def pining_source(
     ``load_match(ref, events_only=False, …)`` with the cache dir resolved ONCE here (arg beats
     ``$SILLY_KICKS_CORPUS_CACHE_DIR`` beats unset). Gate-clean: it lists refs and loads one full match,
     so it is neither a stream loader (Rule A) nor a loading loop (Rule C). The events-only mode has its
-    own factory (``scripts._events_admission.events_only_loader``), so the surface is symmetric.
+    own factory (``scripts._events_admission.events_only_loader``), so the surface is symmetric. ``load``
+    has the form of its frames, :data:`FRAMES_FORM`.
     """
     cd = resolve_cache_dir(cache_dir)
     refs = list_match_refs(
@@ -394,7 +405,7 @@ def pining_source(
             with_velocity=with_velocity,
         )
 
-    return refs, load
+    return refs, Load(load, FRAMES_FORM)
 
 
 def load_matches(
@@ -520,11 +531,11 @@ def _build_match_with_retry(
     """
     import tempfile
 
-    def _build(paths):
+    def _build(paths, store=None):
         if events_only:
             actions, home = _build_match_actions(provider, match_id, paths)
             return actions, None, home, None, None
-        return _build_match(provider, match_id, paths, tracking_limit, with_velocity=with_velocity)
+        return _build_match(provider, match_id, paths, tracking_limit, with_velocity=with_velocity, store=store)
 
     last_exc: Exception | None = None
     for attempt in range(1, attempts + 1):
@@ -532,13 +543,13 @@ def _build_match_with_retry(
             if cache_dir is not None:
                 # Persistent per-match cache dir (NOT a temp dir) — artifacts survive the call so
                 # subsequent runs over the same corpus skip every download (cache hit in
-                # _download_to_temp). The kloppy/build parse still re-runs; only the network is saved.
+                # _download_to_temp). The folder also keeps the typed tables of the match (`_typed_store`).
                 dl_dir = Path(cache_dir) / provider / str(match_id)
                 dl_dir.mkdir(parents=True, exist_ok=True)
                 paths = _download_artifacts(
                     provider, match_id, artifacts, tok, base_url, dl_dir, use_cache=True, events_only=events_only
                 )
-                return _build(paths)
+                return _build(paths, dl_dir)
             with tempfile.TemporaryDirectory() as tmp:
                 tmp_dir = Path(tmp)
                 paths = _download_artifacts(
@@ -612,13 +623,13 @@ def _download_artifacts(
     return out
 
 
-def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bool = True):
+def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bool = True, store=None):
     """Provider dispatch: parse artifacts into ``(actions, frames, home_team_id, visible_area, report)``.
 
     ``visible_area`` is the per-action SB360 freeze-frame polygon table (``action_id``/``polygon``)
     for statsbomb, and ``None`` for the tracking providers, which carry no per-action visible area.
-    ``report`` is the tracking ``TrackingConversionReport`` for skillcorner (whose native builder
-    runs the S1 geometry rate-gate, spec 4.4); ``None`` for providers with no native gate.
+    ``report`` is the ``GeometryGateReport`` for skillcorner; ``None`` for providers with no geometry gate.
+    ``store`` is the folder that keeps the typed tables of the match, or ``None`` (``_typed_store``).
     ``load_matches`` reads ``report.geometry_excluded`` to DROP a geometrically-broken skillcorner
     match. The 5-tuple arity is uniform across providers so the retry wrapper + caller unpack cleanly.
     """
@@ -628,14 +639,16 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
     from silly_kicks.tracking import event_stoppage_spans, skillcorner_stoppage_spans, with_stoppage_state
 
     if provider == "idsse":
-        actions, frames, home = _build_idsse(paths, match_id, tracking_limit, with_velocity=with_velocity)
+        actions, frames, home = _build_idsse(paths, match_id, tracking_limit, with_velocity=with_velocity, store=store)
         return actions, with_stoppage_state(frames, spans=None), home, None, None
     if provider == "skillcorner":
-        actions, frames, home, report = _build_skillcorner(paths, match_id, tracking_limit, with_velocity=with_velocity)
+        actions, frames, home, report = _build_skillcorner(
+            paths, match_id, tracking_limit, with_velocity=with_velocity, store=store
+        )
         spans = skillcorner_stoppage_spans(_read_skillcorner_events(paths))
         return actions, with_stoppage_state(frames, spans=spans), home, None, report
     if provider == "gradientsports":
-        actions, frames, home = _build_gradientsports(paths, tracking_limit, with_velocity=with_velocity)
+        actions, frames, home = _build_gradientsports(paths, tracking_limit, with_velocity=with_velocity, store=store)
         return actions, with_stoppage_state(frames, spans=event_stoppage_spans(actions)), home, None, None
     if provider == "statsbomb":
         # SB360 freeze-frames carry no per-player temporal history, so `tracking_limit` (a frame
@@ -651,13 +664,11 @@ def _build_match_actions(provider, match_id, paths):
     actions are the full build's actions by construction (and test-pinned byte-identical).
     """
     if provider == "idsse":
-        actions, match_info, _hsl, _hsl_et = _idsse_actions(paths, match_id)
-        return actions, match_info.home_team_id
+        return _idsse_actions(paths, match_id)
     if provider == "skillcorner":
         return _skillcorner_actions(paths)
     if provider == "gradientsports":
-        actions, match = _gradientsports_actions(paths)
-        return actions, str(match.home_team_id)
+        return _gradientsports_actions(paths)
     if provider == "statsbomb":
         actions, home, _xy = _statsbomb_actions(paths, match_id)
         return actions, home
@@ -804,188 +815,60 @@ def _preprocess(frames: pd.DataFrame, *, with_velocity: bool = True) -> pd.DataF
     return derive_velocities(smoothed) if with_velocity else smoothed
 
 
-def _sc_timestamp_seconds(ts) -> float:
-    """Parse a SkillCorner V3 frame ``timestamp`` into continuous-clock SECONDS (float).
+def _typed_frames(provider, paths, *, store) -> pd.DataFrame:
+    """The frames of one whole match from its typed tables (ADR-145), and the warning on its keepers."""
+    from silly_kicks.bridge import to_frames
+    from silly_kicks.tracking.frame_checks import validate_keeper_count
 
-    The raw feed ships ``timestamp`` as a broadcast-clock STRING (``"MM:SS.s"`` or
-    ``"H:MM:SS.s"``), NOT seconds -- and it is CONTINUOUS across periods (P2 starts at 45:00 =
-    2700 s), exactly what the native builder expects: it subtracts ``_PERIOD_START_SECONDS`` itself
-    to reach the period-relative clock. Mirrors kloppy's ``_timestamp_from_timestring`` (minus that
-    period subtraction). Numeric input passes through (so float fixtures work); ``None`` -> NaN.
+    frames = to_frames(typed_tables(provider, paths, store=store))
+    validate_keeper_count(frames)
+    return frames
+
+
+def _with_action_ids(frames: pd.DataFrame, game_id: str | None = None) -> pd.DataFrame:
+    """``frames`` (changed in place) with the ids as the actions of the match have them: ``game_id``, or integers.
+
+    The ids of the typed tables are text. With no ``game_id``, each id column becomes an integer column, as the Gradient
+    Sports actions have it. A column has ONE form: an id that is no integer keeps its whole column as text.
     """
-    if ts is None:
-        return float("nan")
-    if isinstance(ts, (int, float)):
-        return float(ts)
-    parts = str(ts).split(":")
-    if len(parts) == 2:
-        m, s = parts
-        return 60.0 * float(m) + float(s)
-    if len(parts) == 3:
-        h, m, s = parts
-        return 3600.0 * float(h) + 60.0 * float(m) + float(s)
-    raise ValueError(f"unrecognized SkillCorner timestamp format: {ts!r}")
+    if game_id is not None:
+        frames["game_id"] = pd.Series(game_id, index=frames.index, dtype=object)  # an array becomes `str` on pandas 3
+        return frames
+    nullable = pd.Int64Dtype()
+    for column, dtype in (("game_id", np.dtype("int64")), ("player_id", nullable), ("team_id", nullable)):
+        if all(text.isdigit() for text in frames[column].dropna().unique()):
+            frames[column] = pd.to_numeric(frames[column]).astype(dtype)
+    frames["team_id"] = frames["team_id"].astype("category")
+    return frames
 
 
-def _head_with_player_data(raw: list[dict], limit: int) -> list[dict]:
-    """The first ``limit`` records that CARRY player data.
+def _capped(frames: pd.DataFrame, limit: int | None) -> pd.DataFrame:
+    """The first ``limit`` frames, by period and frame, that hold a player record; all of them with no limit.
 
-    A SkillCorner feed opens with a pre-match prefix whose records have ``period: null`` and an
-    EMPTY ``player_data``. Its LENGTH varies by orders of magnitude across the pining corpus --
-    measured 19 records on match 1886347 but **12,559** on 2011166 and **13,459** on 2013725 --
-    so a raw head slice at the harness's ``tracking_limit=50`` lands entirely inside the prefix on
-    the long ones. ``_skillcorner_bronze`` then emits ZERO rows, and because ``pd.DataFrame([])``
-    has no columns at all, ``convert_to_frames`` reports it as ``bronze missing column(s)`` listing
-    EVERY column -- which reads as a corrupt download rather than an empty slice. Three consecutive
-    held-out matches failed that way and tripped ``for_each``'s consecutive-failure abort, taking
-    down a Stage-2 run before it fit anything.
-
-    ``tracking_limit`` exists to BOUND WORK, so it must count records that carry work. The filter
-    cannot change any value the xT corpus reads: that path consumes ``actions``, built from the
-    events CSV independently of this argument, and DISCARDS ``frames``.
+    The limit bounds the work after the read. A feed can open with thousands of frames that show nobody (a
+    SkillCorner pre-match prefix), so a frame with no player does not count.
     """
-    out: list[dict] = []
-    for rec in raw:
-        if not rec.get("player_data"):
-            continue
-        out.append(rec)
-        if len(out) >= limit:
-            break
-    return out
+    if not limit:
+        return frames
+    keys = ["period_id", "frame_id"]
+    first = frames.loc[~frames["is_ball"], keys].drop_duplicates().head(limit)
+    return frames.merge(first, on=keys)
 
 
-def _skillcorner_bronze(raw_frames: list[dict], meta: dict, *, match_id: str) -> pd.DataFrame:
-    """Shape SkillCorner V3 tracking into the native builder's EXPECTED_INPUT_COLUMNS bronze.
-
-    Replaces the kloppy gateway on the pining path (spec 3.3): kloppy hard-codes
-    ``visibility=None`` (so ``is_detected`` -- which exists in the feed -- is lost), discards
-    ``ball_z``, and scales x on a pitch length that disagrees with our own events converter.
-    """
-    roster = {
-        int(p["id"]): (
-            str(p.get("team_id")),
-            str((p.get("player_role") or {}).get("acronym", "")).upper() == "GK",
-        )
-        for p in meta.get("players", [])
-    }
-    rows = []
-    for rec in raw_frames:
-        bd = rec.get("ball_data") or {}
-        for p in rec.get("player_data") or []:
-            if p.get("x") is None:
-                continue
-            pid = int(p["player_id"])
-            if pid not in roster:
-                # Not on the team-sheet (referee / tracking artifact). The old kloppy path filtered
-                # to the roster; keeping such a row would fabricate a `"None"`-team player and
-                # corrupt every team-based feature (nearest-defender, pitch control, ...).
-                continue
-            team_id, is_gk = roster[pid]
-            rows.append(
-                {
-                    "match_id": match_id,
-                    "period": rec["period"],
-                    "frame": rec["frame"],
-                    "timestamp": _sc_timestamp_seconds(rec["timestamp"]),
-                    "player_id": str(p["player_id"]),
-                    "team_id": team_id,
-                    "is_goalkeeper": is_gk,
-                    "x": float(p["x"]),
-                    "y": float(p["y"]),
-                    "ball_x": bd.get("x"),
-                    "ball_y": bd.get("y"),
-                    "ball_z": bd.get("z"),
-                    "is_visible": p.get("is_detected"),
-                    "frame_rate": 10.0,  # SkillCorner V3 is exactly 10.000 fps (measured)
-                    "pitch_length": float(meta["pitch_length"]),
-                    "pitch_width": float(meta["pitch_width"]),
-                }
-            )
-    if not rows:
-        # Fail loudly and ACCURATELY. `pd.DataFrame([])` has no columns at all, so returning it sends
-        # `convert_to_frames` down its missing-column branch, which reports EVERY expected column as
-        # absent -- indistinguishable from a corrupt download or a schema break, and it cost a
-        # Stage-2 run to diagnose. Naming the real cause here is the whole repair; the empty-prefix
-        # case (`_head_with_player_data`) was only the most common route to it.
-        #
-        # It RAISES rather than returning a correctly-columned empty frame on purpose: an empty frame
-        # set converts to zero frames and a match silently loses its tracking, which is the
-        # silent-null class this repo has been bitten by repeatedly. Loud and truthful, not quiet.
-        raise ValueError(
-            f"skillcorner match {match_id}: no player rows built from {len(raw_frames)} raw record(s) "
-            f"(roster={len(roster)} players). Every record either carried no `player_data`, held no "
-            f"`x`, or named a player absent from the team sheet. If a `tracking_limit` was applied, "
-            f"it may have sliced a pre-match `period: null` prefix -- see `_head_with_player_data`."
-        )
-    return pd.DataFrame(rows)
-
-
-def build_skillcorner_frames(paths, match_id, tracking_limit, *, with_velocity: bool = True):
-    """Preprocessed silly-kicks frames from SkillCorner artifacts via the NATIVE builder.
-
-    Was: the kloppy gateway (``visibility=None``, no ``ball_z``, and a pitch scale that disagrees
-    with our own events converter by ~0.26 m on a 104 m pitch). Now: the TF-23/ADR-034 native
-    builder, which single-sources the coordinate transform with ``spadl.skillcorner`` (spec 3.3/3.4).
+def build_skillcorner_frames(paths, match_id, tracking_limit, *, with_velocity: bool = True, store=None):
+    """The preprocessed frames of one SkillCorner match, and the report of its geometry gate.
 
     ``match_id`` is PASSED IN, never parsed from a path -- it becomes ``game_id``, the CV grouping
-    key. Returns ``(frames, TrackingConversionReport)``; the report carries the S1 geometry rate-gate
-    that ``load_matches`` reads to DROP a geometrically-broken match. Reused by both
-    ``_build_skillcorner`` (calibration) and the TF-27 GK-roster e2e.
+    key. Returns ``(frames, GeometryGateReport)``; ``load_match`` reads the report to DROP a
+    geometrically-broken match. Reused by ``_build_skillcorner`` (calibration), the shape-graph
+    driver and the TF-27 GK-roster e2e.
     """
-    import gzip
+    from silly_kicks.tracking.frame_checks import geometry_rate_gate, validate_off_pitch_rows
 
-    from silly_kicks.tracking import skillcorner as tracking_sk
-
-    with open(paths["metadata"], encoding="utf-8") as fh:
-        meta = json.load(fh)
-    home_team_id = str(meta["home_team"]["id"])  # required kw-only arg below
-
-    tpath = str(paths["tracking"])
-    if tpath.endswith(".parquet"):
-        # SkillCorner's newer artifact schema ships tracking as a PARQUET table (one row per frame,
-        # nested `ball_data`/`player_data` struct+list columns) instead of the older
-        # `_tracking_extrapolated.jsonl`. Read it into the SAME list-of-records shape the bronze
-        # builder consumes -- the per-frame dicts carry identical keys (`frame`, `period`,
-        # `timestamp`, `ball_data`, `player_data` with `x`/`y`/`player_id`/`is_detected`). pyarrow
-        # returns the list-of-struct `player_data` as a NUMPY object array, which the builder's
-        # `rec.get("player_data") or []` and `_head_with_player_data`'s `if not rec.get("player_data")`
-        # cannot evaluate (numpy truth-value is ambiguous), so coerce it to a plain list.
-        raw = read_parquet_file(tpath).to_dict("records")
-        for rec in raw:
-            pdata = rec.get("player_data")
-            if pdata is not None and not isinstance(pdata, list):
-                rec["player_data"] = list(pdata)
-    else:
-        opener = gzip.open if tpath.endswith(".gz") else open
-        with opener(tpath, "rt", encoding="utf-8") as fh:  # type: ignore[operator]
-            first = fh.read(1)
-            fh.seek(0)
-            raw = json.load(fh) if first == "[" else [json.loads(line) for line in fh if line.strip()]
-
-    if tracking_limit:
-        raw = _head_with_player_data(raw, tracking_limit)
-
-    bronze = _skillcorner_bronze(raw, meta, match_id=str(match_id))
-    # ADR-028 RC4 (spec section 3.4): this forced ``output_convention="absolute_frame"``, which leaves
-    # ``team_attacking_direction`` NULL on every row. ``acting_team_attacks_rtl`` then resolves
-    # nothing, returns an all-False flip, and the ENTIRE per-action re-projection layer silently
-    # no-ops -- so every away-team action in the research corpus carried mixed-convention geometry
-    # while looking healthy. MEASURED pre-fix on match 1886347: unlabelled 1.0000, flip 0.0000, one
-    # OrientationUnresolvedWarning (docs/research/adr028_rc4_orientation/prefix_measurement.json);
-    # post-fix on the same match: unlabelled 0.0000, flip 0.4728 (566 of 1197 actions), zero warnings.
-    #
-    # The converter's own default is "ltr"; forcing absolute here was an override, never a decision.
-    # No ``home_team_start_left`` is available on this path and none is needed -- the "ltr" branch
-    # falls back to ``orient_frames_to_ltr_by_geometry`` (ADR-035), anchored on the per-period
-    # home-GK median x.
-    #
-    # SKILLCORNER ONLY. ``_build_idsse`` is NOT affected and must NOT be "fixed" to match: sportec
-    # calls ``finalize_orientation`` UNCONDITIONALLY before its own convention branch, so IDSSE
-    # frames are already labelled. Measured in the same run: unlabelled 0.0000, flip 0.5268 (718 of
-    # 1363 actions), zero warnings -- i.e. identical before and after. A previous cycle changed it
-    # anyway on an assumed (never measured) premise; spec section 11.1 records that.
-    frames, report = tracking_sk.convert_to_frames(bronze, home_team_id=home_team_id, output_convention="ltr")
-    return _preprocess(frames, with_velocity=with_velocity), report
+    frames = _with_action_ids(_typed_frames("skillcorner", paths, store=store), str(match_id))
+    validate_off_pitch_rows(frames)
+    report = geometry_rate_gate(frames)
+    return _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), report
 
 
 def _skillcorner_actions(paths):
@@ -1011,29 +894,23 @@ def _read_skillcorner_events(paths) -> pd.DataFrame:
     return pd.read_csv(ev_path, low_memory=False)
 
 
-def _build_skillcorner(paths, match_id, tracking_limit, *, with_velocity: bool = True):
-    """SkillCorner: NATIVE tracking builder + silly-kicks SkillCorner events converter.
+def _build_skillcorner(paths, match_id, tracking_limit, *, with_velocity: bool = True, store=None):
+    """SkillCorner: frames from the typed tables + silly-kicks SkillCorner events converter.
 
-    Returns ``(actions, frames, home_team_id, report)``. ``report`` is the tracking
-    ``TrackingConversionReport`` from the native ``tracking.skillcorner`` builder (which runs the S1
-    geometry rate-gate, spec 4.4); ``load_matches`` reads ``report.geometry_excluded`` to DROP a
-    geometrically-broken match. Task 7 rerouted the frame path off the kloppy gateway (which
-    hard-coded ``visibility=None``, discarded ``ball_z``, and used a pitch scale disagreeing with the
-    events converter) onto the native builder, so this report is now REAL (was ``None`` -- the
-    exclusion was DORMANT). The actions come from :func:`_skillcorner_actions`, which the
-    events-only load shares.
+    Returns ``(actions, frames, home_team_id, report)``. ``report`` is the ``GeometryGateReport``;
+    ``load_match`` reads ``report.geometry_excluded`` to DROP a geometrically-broken match. The
+    actions come from :func:`_skillcorner_actions`, which the events-only load shares.
     """
-    frames, report = build_skillcorner_frames(paths, match_id, tracking_limit, with_velocity=with_velocity)
+    frames, report = build_skillcorner_frames(paths, match_id, tracking_limit, with_velocity=with_velocity, store=store)
     actions, home_team_id = _skillcorner_actions(paths)
     return actions, frames, home_team_id, report
 
 
 def _idsse_actions(paths, match_id):
-    """The ACTIONS half of :func:`_build_idsse`: ``(actions, match_info, hsl, hsl_et)``.
+    """The ACTIONS half of :func:`_build_idsse`: ``(actions, home_team_id)``.
 
     Parses the DFL match info + events XML only (never the positions file) -> native SPADL, with
-    ``home_team_start_left`` (+ extra time) derived from the DFL ``<KickOff>`` events (authoritative)
-    and returned, so the frame build reuses the same direction of play.
+    ``home_team_start_left`` (+ extra time) derived from the DFL ``<KickOff>`` events (authoritative).
     """
     from silly_kicks.providers.sportec import (
         derive_idsse_home_team_start_left,
@@ -1070,44 +947,18 @@ def _idsse_actions(paths, match_id):
     actions["team_id"] = (
         actions["team_id"].map({"home": mi.home_team_id, "away": mi.away_team_id}).fillna(actions["team_id"])
     )
-    return actions, mi, hsl, hsl_et
+    return actions, mi.home_team_id
 
 
-def _build_idsse(paths, match_id, tracking_limit, *, with_velocity: bool = True):
-    """IDSSE (DFL/Sportec XML) via the silly-kicks DFL parse+shape port (ADR-031 T3).
+def _build_idsse(paths, match_id, tracking_limit, *, with_velocity: bool = True, store=None):
+    """IDSSE (DFL/Sportec XML): frames from the typed tables, then preprocessed (smooth + velocities).
 
-    Single-sources the DFL parser: ``providers.sportec.parse_dfl_*`` (bytes -> RAW bronze) ->
-    ``shape_*_to_native`` -> the NATIVE silly-kicks ``spadl.sportec`` / ``tracking.sportec``
-    converters. This replaces the former kloppy event + loader-local kloppy tracking path
-    (``_kloppy_tracking_to_frames``), which produced y-INVERTED frames (ADR-031 / the
-    kloppy-tracking-y bug). ``home_team_start_left`` is derived from the DFL ``<KickOff>``
-    events (authoritative). Tracking frames are emitted ``absolute_frame`` (matching the prior
-    harness convention) then preprocessed (smooth + velocities) consumer-side. The actions come
-    from :func:`_idsse_actions`, which the events-only load shares.
+    The actions come from :func:`_idsse_actions`, which the events-only load shares. The frames have
+    its ``game_id``: the bare DFL MatchId.
     """
-    from silly_kicks.providers.sportec import parse_dfl_tracking, shape_tracking_to_native
-    from silly_kicks.tracking import sportec as sportec_tracking
-
-    actions, mi, hsl, hsl_et = _idsse_actions(paths, match_id)
-    bare_id = str(match_id).removeprefix("DFL-MAT-")  # parser expects the bare DFL MatchId
-
-    # Tracking: parse -> shape -> native frames. The port parses the FULL positions XML; honour
-    # the dev-loop ``tracking_limit`` by capping to the first N distinct frames AFTER parse (the
-    # whole-file parse is the cost of single-sourcing the DFL parser; the kloppy path capped at
-    # read time). game_id flows from match_id through both native converters, so the prior
-    # game_id-None stamp is no longer needed.
-    native_trk = shape_tracking_to_native(parse_dfl_tracking(str(paths["tracking"]), match_info=mi, match_id=bare_id))
-    if tracking_limit:
-        keep = sorted(native_trk["frame_id"].unique())[:tracking_limit]
-        native_trk = native_trk[native_trk["frame_id"].isin(keep)].reset_index(drop=True)
-    frames, _trk_report = sportec_tracking.convert_to_frames(
-        native_trk,
-        home_team_id=mi.home_team_id,  # native_trk.team_id carries the DFL CLU id
-        home_team_start_left=hsl,
-        home_team_start_left_extratime=hsl_et,
-        output_convention="absolute_frame",
-    )
-    return actions, _preprocess(frames, with_velocity=with_velocity), mi.home_team_id
+    actions, home_team_id = _idsse_actions(paths, match_id)
+    frames = _with_action_ids(_typed_frames("idsse", paths, store=store), str(match_id).removeprefix("DFL-MAT-"))
+    return actions, _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), home_team_id
 
 
 _GS_EVENT_FIELD_MAP = {
@@ -1218,46 +1069,12 @@ def _gs_flatten_events(events_json: list[dict], roster: pd.DataFrame) -> pd.Data
     return df
 
 
-def _dedupe_gs_frame_records(frames_json: list[dict]) -> list[dict]:
-    """Drop duplicate Gradient Sports frame records, keep-first per ``(period, frameNum)``.
-
-    Some GS tracking exports ship the SAME ``(period, frameNum)`` record multiple times — observed
-    up to 16 content-divergent copies of a single frame (overlapping data chunks). Left in, each
-    duplicate fans out one row per entity at that frame key, so an action linked to such a frame
-    sees N x the players + N ball rows. That crashes ``bekkers_pi`` (a 3-D ``ball_pos`` broadcast
-    error) and silently inflates the inputs to pitch-control / DAS / team-shape. Keeping the first
-    occurrence restores the ADR-004 contract of one row per ``(period, frame, player)``.
-    """
-    seen: set[tuple] = set()
-    out: list[dict] = []
-    for fr in frames_json:
-        key = (fr["period"], fr["frameNum"])
-        if key in seen:
-            continue
-        seen.add(key)
-        out.append(fr)
-    return out
-
-
-class _GsMatch(NamedTuple):
-    """What the Gradient Sports frame build needs from the metadata / roster / events half."""
-
-    game_id: int
-    home_team_id: int
-    away_team_id: int
-    home_team_start_left: bool
-    home_team_start_left_extratime: bool | None  # as RESOLVED on the events (see _gradientsports_actions)
-    roster: pd.DataFrame
-
-
 def _gradientsports_actions(paths):
-    """The ACTIONS half of :func:`_build_gradientsports`: ``(actions, match)`` from the metadata,
+    """The ACTIONS half of :func:`_build_gradientsports`: ``(actions, home_team_id)`` from the metadata,
     roster and gameEvents JSON only -- never the tracking file.
 
-    The extra-time direction is resolved HERE, on the events, and handed to the frame build in
-    ``match``: ``_apply_et_direction`` is idempotent on a concrete flag, and on a missing one it drops
-    extra time from both tables, so actions and frames stay ET-consistent exactly as when the frame
-    block resolved it first.
+    With no extra-time direction in the metadata, ``_apply_et_direction`` drops the events of extra time.
+    The frames of those periods stay: the typed reader takes their direction from the keepers.
     """
     from silly_kicks.spadl import gradientsports as gs_spadl
 
@@ -1265,7 +1082,6 @@ def _gradientsports_actions(paths):
         meta = json.load(fh)
     meta = meta[0] if isinstance(meta, list) else meta  # GS metadata is a 1-element list (PR-A)
     home_team_id = int(meta["homeTeam"]["id"])
-    away_team_id = int(meta["awayTeam"]["id"])
     home_start_left = bool(meta.get("homeTeamStartLeft", True))
     home_start_left_et = meta.get("homeTeamStartLeftExtraTime")
 
@@ -1284,8 +1100,6 @@ def _gradientsports_actions(paths):
     with open(paths["events"], encoding="utf-8") as fh:
         events_json = json.load(fh)
     events_df = _gs_flatten_events(events_json, roster)
-    # Both converters are per-period-absolute (each raises on ET without the flag). Resolve the flag
-    # here and hand the SAME value to the frame build, so actions + frames stay ET-consistent.
     events_df, home_start_left_et = _apply_et_direction(
         events_df, home_start_left_et, label=f"gradientsports {game_id} events"
     )
@@ -1295,82 +1109,18 @@ def _gradientsports_actions(paths):
         home_team_start_left=home_start_left,
         home_team_start_left_extratime=home_start_left_et,
     )
-    return actions, _GsMatch(game_id, home_team_id, away_team_id, home_start_left, home_start_left_et, roster)
+    return actions, str(home_team_id)
 
 
-def _build_gradientsports(paths, tracking_limit=None, *, with_velocity: bool = True):
-    """Gradient Sports: flatten JSONL tracking + roster -> add_gradientsports_player_ids -> frames;
-    flatten gameEvents JSON -> SPADL via spadl.gradientsports. Ports the PR-A e2e + GS SPADL test.
+def _build_gradientsports(paths, tracking_limit=None, *, with_velocity: bool = True, store=None):
+    """Gradient Sports: frames from the typed tables; flatten gameEvents JSON -> SPADL via spadl.gradientsports.
 
-    The actions and the resolved extra-time direction come from :func:`_gradientsports_actions`,
-    which the events-only load shares.
+    The actions come from :func:`_gradientsports_actions`, which the events-only load shares. The frames
+    have their integer ids.
     """
-    import bz2
+    from silly_kicks.tracking import validate_gk_position_clamp
 
-    from silly_kicks.tracking.gradientsports import add_gradientsports_player_ids, convert_to_frames
-
-    actions, match = _gradientsports_actions(paths)
-    game_id, home_team_id, away_team_id, home_start_left, home_start_left_et, roster = match
-
-    raw = Path(paths["tracking"]).read_bytes()
-    text = bz2.decompress(raw).decode("utf-8") if raw[:2] == b"BZ" else raw.decode("utf-8")
-    frames_json = [json.loads(line) for line in text.splitlines() if line.strip()]
-    frames_json = _dedupe_gs_frame_records(frames_json)  # GS ships some (period, frame) records 2-16x
-    if tracking_limit:
-        frames_json = frames_json[:tracking_limit]
-    rows = []
-    for fr in frames_json:
-        base = dict(
-            game_id=game_id,
-            period_id=int(fr["period"]),
-            frame_id=int(fr["frameNum"]),
-            # Period-relative (ADR-017; tracking/gradientsports.py:70), the clock the GS events use
-            # (ADR-133). periodGameClockTime is the match clock: periodElapsedTime + 0/2700/5400/6300 s.
-            time_seconds=float(fr.get("periodElapsedTime", 0.0)),
-            frame_rate=29.97,
-            z=0.0,
-            speed_native=float("nan"),
-            ball_state="alive",
-        )
-        for side, key in (("home", "homePlayers"), ("away", "awayPlayers")):
-            for p in fr.get(key, []):
-                rows.append(
-                    {
-                        **base,
-                        "team_side": side,
-                        "jersey_number": str(p["jerseyNum"]),
-                        "is_ball": False,
-                        "x_centered": float(p["x"]),
-                        "y_centered": float(p["y"]),
-                    }
-                )
-        for b in fr.get("balls", []):
-            ball_z = b.get("z")
-            rows.append(
-                {
-                    **base,
-                    "team_side": None,
-                    "jersey_number": None,
-                    "is_ball": True,
-                    "x_centered": float(b["x"]),
-                    "y_centered": float(b["y"]),
-                    # ball z IS in the raw GS feed (probe 2026-06-10: present on 100% of
-                    # ball records); the old base z=0.0 silently flattened it. Players
-                    # keep z=0.0 (no z in GS player records). TF-48 depends on real ball z.
-                    "z": float(ball_z) if ball_z is not None else float("nan"),
-                }
-            )
-    jersey_frames = pd.DataFrame(rows)
-    resolved, _rep = add_gradientsports_player_ids(
-        jersey_frames, roster, home_team_id=home_team_id, away_team_id=away_team_id
-    )
-    # Extra time needs the ET start direction; the GS converter raises without it. The flag was
-    # resolved on the events above (idempotent here); a missing one drops ET frames as it drops ET events.
-    resolved, home_start_left_et = _apply_et_direction(resolved, home_start_left_et, label=f"gradientsports {game_id}")
-    frames, _r = convert_to_frames(
-        resolved,
-        home_team_id=home_team_id,
-        home_team_start_left=home_start_left,
-        home_team_start_left_extratime=home_start_left_et,
-    )
-    return actions, _preprocess(frames, with_velocity=with_velocity), str(home_team_id)
+    actions, home_team_id = _gradientsports_actions(paths)
+    frames = _with_action_ids(_typed_frames("gradientsports", paths, store=store))
+    validate_gk_position_clamp(frames)
+    return actions, _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), home_team_id

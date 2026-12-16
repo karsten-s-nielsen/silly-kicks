@@ -252,6 +252,10 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
     if pname == "frames" and entry.name == "with_stoppage_state":  # the frames of ONE match, as it requires
         frames = fixture("TF")
         return frames[frames["game_id"] == frames["game_id"].dropna().iloc[0]].reset_index(drop=True)
+    if pname == "frames" and entry.name == "rows_with_content":  # a ball row with no position holds nothing
+        frames = fixture("TF")
+        frames.loc[frames.index[frames["is_ball"].astype(bool)][0], ["x", "y"]] = np.nan
+        return frames
     if pname == "spans" and entry.name == "with_stoppage_state":  # the event spans of that match
         actions = fixture("TA")
         return T.event_stoppage_spans(actions[actions["game_id"] == fixture("TF")["game_id"].dropna().iloc[0]])

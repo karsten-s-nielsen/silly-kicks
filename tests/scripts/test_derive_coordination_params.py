@@ -428,7 +428,7 @@ def test_pass_a_refuses_discarded_visibility():
     frames = make_coordination_match(seconds=60.0, provider="skillcorner")
     frames["visibility"] = None  # a detection-aware provider with its detection flag discarded (ADR-069 Layer 2)
     loaded = SimpleNamespace(provider="skillcorner", match_id="x", frames=frames, actions=None)
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         d.pass_a_match(loaded)
 
 
@@ -684,7 +684,7 @@ def test_pass_b_takes_its_cutoffs_from_every_pass_a_worker(tmp_path, monkeypatch
         d._pass_b(_args(tmp_path, corpus_json=str(corpus)), _CLEAN)
     _write_share(tmp_path, "a", pd.DataFrame(a_rows[1:]), tag="w1")
     seen = {}
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([], None))
+    monkeypatch.setattr(d, "corpus_source", lambda args: ([], SpyLoader({})))
     monkeypatch.setattr(d, "_provider_cutoffs_from_pass_a", lambda a_df: seen.setdefault("a", a_df) is not None and {})
     d._pass_b(_args(tmp_path, corpus_json=str(corpus)), _CLEAN)
     assert sorted(seen["a"]["match_id"]) == ["m1", "m2"]  # both workers' pass-a rows reached the cutoff rule
@@ -720,7 +720,9 @@ def test_pass_b_worker_with_a_provider_subset_combines_the_whole_corpus(tmp_path
     corpus = tmp_path / "corpus.json"
     corpus.write_text(json.dumps({"sportec": ["m1"], "idsse": ["d1"]}), encoding="utf-8")
     _write_share(tmp_path, "a", pd.DataFrame(a_rows))
-    monkeypatch.setattr(d, "corpus_source", lambda args: ([], None))  # no pass-b compute; exercise only the combine
+    monkeypatch.setattr(
+        d, "corpus_source", lambda args: ([], SpyLoader({}))
+    )  # no pass-b compute; exercise only the combine
     # the sportec-slice worker must NOT raise on the full-corpus pass-a combine (it did, "add 1", before the fix)
     d._pass_b(_args(tmp_path, corpus_json=str(corpus), providers=("sportec",)), _CLEAN)
 

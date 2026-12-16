@@ -1,8 +1,7 @@
 """Metrica bronze->frame builder (TF-23, ADR-034).
 
 Pure builder consuming Metrica frame-level bronze (``bronze.metrica_tracking``: 0-1
-normalized coords, JSON ``home_players``/``away_players``), parallel to
-``tracking.skillcorner``. Metrica has NO ball z (``z=NaN`` is correct).
+normalized coords, JSON ``home_players``/``away_players``). Metrica has NO ball z (``z=NaN`` is correct).
 
 INPUT CONTRACT (verified against the kloppy oracle, TF-23): the bronze ``y`` must be in
 **SPADL bottom-to-top** convention (y=0 bottom, y=1 top), so the builder's pure ``y*68``
@@ -101,8 +100,14 @@ def convert_to_frames(
     jersey_to_player_id : dict[str, dict[str, str]] | None
         ``{"Home": {jersey: player_id}, "Away": {...}}`` from the consumer's roster;
         ``None`` => synthetic ``f"{team}_{jersey}"`` ids.
-    output_convention, home_team_start_left, home_team_start_left_extratime, preprocess
-        As in ``tracking.skillcorner.convert_to_frames``.
+    output_convention : {"absolute_frame", "ltr"}, default "ltr"
+        ``"ltr"`` orients via the geometric net (``home_team_start_left=None``) or the
+        flag-based ``orient_frames_to_ltr`` (when a flag is supplied). ``"absolute_frame"``
+        leaves frames unoriented (``team_attacking_direction=None``).
+    home_team_start_left, home_team_start_left_extratime : bool | None
+        Optional authoritative orientation flags; ``None`` => geometric orientation.
+    preprocess : PreprocessConfig | None
+        Optional smoothing/velocity; off by default.
 
     Returns
     -------
@@ -177,7 +182,7 @@ def convert_to_frames(
     df["source_provider"] = "metrica"
     # Default "alive" (in-play): the native path carries no reliable dead-ball signal, and None is
     # schema-invalid ({"alive","dead"}) + would make xS/xCross's `== "alive"` filter drop every
-    # frame. See tracking/skillcorner.py for the full rationale (same ADR-034 native-builder class).
+    # frame. (ADR-034.)
     df["ball_state"] = "alive"
     df["team_attacking_direction"] = None
     df["speed"] = np.nan

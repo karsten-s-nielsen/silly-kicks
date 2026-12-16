@@ -39,6 +39,7 @@ import pandas as pd
 from scripts._corpus import RAW_REDISTRIBUTABLE
 from scripts._frame_reflection import reflect_frames
 from scripts._label_path_flags import label_flag_spies
+from scripts._loader_pining import FRAMES_FORM
 from scripts._provenance import CODE_IDENTITY_PATHS, git_provenance, git_tree_hash, require_clean_tree
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, done_results
 from scripts._stages import main as stages_main
@@ -299,7 +300,7 @@ def _load(match_id: str, ctx):
     paths = lp._download_artifacts(
         PROVIDER, match_id, _manifest()[match_id]["artifacts"], tok, base, dest, use_cache=True
     )
-    frames, _report = lp.build_skillcorner_frames(paths, match_id, None, with_velocity=False)
+    frames, _report = lp.build_skillcorner_frames(paths, match_id, None, with_velocity=False, store=dest)
     return match_id, frames, lp._read_json(paths["metadata"])
 
 
@@ -470,6 +471,7 @@ PIPELINE = Pipeline(
             work=_work,
             params=("max_matches",),
             declare=lambda p: {"metric": "shape_graph_roles", "schema": 1},
+            frames_form=FRAMES_FORM,
         ),
         Stage(
             name="report",

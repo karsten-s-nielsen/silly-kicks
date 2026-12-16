@@ -185,6 +185,8 @@ class ItemStage:
     uses_dataset: bool = False
     #: The parameter naming the dataset this stage reads (``uses_dataset``); its identity keys the token.
     dataset_param: str = "dataset"
+    #: ``_loader_pining.FRAMES_FORM`` for a stage that loads frames of the pining loader; it keys the token (ADR-145).
+    frames_form: str | None = None
     inner_parallel: bool = dataclasses.field(default=False, init=False)
 
     def units(self, ctx: RunContext) -> list[str]:
@@ -432,6 +434,8 @@ def compute_tokens(
                 dataset_identity if st.dataset_param == "dataset" else (dataset_identities or {}).get(st.dataset_param)
             )
             d["dataset"] = dict(ident) if ident is not None else None
+        if isinstance(st, ItemStage) and st.frames_form is not None:
+            d["frames_form"] = st.frames_form
         # JSON-canonical BEFORE digesting: `ruthless.fingerprint` is type-tagged (a tuple and a list
         # digest differently), and the inputs reach workers through JSON (`context_to_json`). Without
         # this, a declared tuple would give the parent and the worker two different generations.
@@ -772,12 +776,13 @@ def combine_frames(parts: Sequence[Any], *, ids: Sequence[str]) -> Any:
 def _run_item(ctx: RunContext, st: ItemStage, key: str, ref: Any) -> tuple[str, str | None, str | None]:
     """Run ONE ItemStage unit through `for_each`: (outcome, error, traceback)."""
     from scripts._driver import for_each
+    from scripts._item_outcome import Load
 
     root = ctx.store.local_path(ctx.stage_dir(st.name))
     if root is None:
         raise RuntimeError("an ItemStage executes only on a local (or mounted) store")
     loader = st.load
-    load = (lambda r: loader(r, ctx)) if loader is not None else None
+    load = Load(lambda r: loader(r, ctx), st.frames_form) if loader is not None else None
     res = for_each(
         [ref],
         key=st.key,

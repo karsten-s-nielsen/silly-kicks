@@ -167,7 +167,8 @@ def test_per_invariant_completeness():
     for e in _inventory():
         if e.get("dropped_with_owner_approval"):
             continue
-        absent = [t for t in e["required_tokens"] if t not in txt]
+        # `moved_to`: the name of the place that a rule moved to. It can be newer than the pinned pre-split file.
+        absent = [t for t in [*e["required_tokens"], *e.get("moved_to", [])] if t not in txt]
         if absent:
             lost[e["key"]] = absent
     assert not lost, f"invariants lost in AGENTS.md (tokens absent): {lost}"

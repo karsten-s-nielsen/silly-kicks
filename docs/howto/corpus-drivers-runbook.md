@@ -36,6 +36,9 @@ for_each(items, *, key=, work=, shard_root=, token_inputs=, load=..., token_reas
   deletes the shard and redoes the item.
 - **An empty result STILL writes a shard** — absent means "not yet run", present-and-empty means "ran,
   produced nothing". Conflating them recomputes every barren item forever.
+- **`load=` says the form of its frames** (`Load`, ADR-145). `pining_source` gives such a load. Put
+  `"frames_form": load.frames_form` in `token_inputs`; `for_each` refuses a load whose form is not there. Your
+  own load is `Load(fn, frames_form=None)` when it gives no frames of the pining loader.
 - `token_inputs={}` means "this pass has no staleness risk" and REQUIRES `token_reason` — a silent
   omission and a considered decision must not look identical in source.
 
@@ -108,8 +111,8 @@ A driver's result lands as `docs/research/<topic>/README.md` + `metrics.json`, e
   public via the built-in public token, so no env var is needed for those. (A missing owner token does
   NOT fail loud for gradientsports — it silently yields nothing; verify your corpus size.)
 - **`PINING_API_URL`** — override the pining base URL (defaults to the deployed instance).
-- **`DATABRICKS_HOST` / `DATABRICKS_HTTP_PATH` / `DATABRICKS_TOKEN`** — only for a `--source databricks`
-  (or `--xt-corpus-source databricks`) run; the databricks id space must MATCH pining match_ids or the
+- **`DATABRICKS_HOST` / `DATABRICKS_HTTP_PATH` / `DATABRICKS_TOKEN`** — only for a
+  `--xt-corpus-source databricks` run; the databricks id space must MATCH pining match_ids or the
   fit fails closed rather than leaking held-out matches.
 
 ## Build a new `build_*` / `validate_*` / `measure_*`

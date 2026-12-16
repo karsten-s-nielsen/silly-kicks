@@ -47,11 +47,12 @@ import pandas as pd
 
 from scripts._das_reference_leg import _check_reference_env, _id_key
 from scripts._input_contract import declare_inputs
+from scripts._item_outcome import Load
 
 # Corpus seam (owner-ratified reuse; ADR-052 D14). ``pining_source`` lists refs (resume-before-load
 # over ``list_match_refs``) and loads one full match per item; exposed at module scope so a test can
 # inject a fake corpus through it (tests/scripts/_fake_corpus.install_fake_corpus patches this name).
-from scripts._loader_pining import pining_source, resolve_cache_dir
+from scripts._loader_pining import FRAMES_FORM, pining_source, resolve_cache_dir
 from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.id_compat import canonical_id
 from silly_kicks.tracking._das_pack import PackedFrames, Reason
@@ -765,6 +766,7 @@ def _map_token(direction_col: str | None, commit: str) -> dict:
         "schema": _SHARD_SCHEMA_VERSION,
         "direction": direction_col or "goal_map",
         "commit": commit,
+        "frames_form": FRAMES_FORM,
     }
 
 
@@ -1396,6 +1398,7 @@ def main() -> None:
         lm = base_load(ref)
         return (lm.provider, lm.match_id, lm.actions, lm.frames)
 
+    load = Load(_load, base_load.frames_form)
     if args.benchmark:
         if not args.benchmark_sample_json:
             raise SystemExit("--benchmark needs --benchmark-sample-json (a fixed, seeded sample)")
@@ -1405,7 +1408,7 @@ def main() -> None:
             raise SystemExit("--benchmark needs both pandas-2 path interpreters (old 4.127.0, new = this checkout)")
         out = run_benchmark(
             refs,
-            _load,
+            load,
             dest,
             prov=prov,
             reference_python=_resolve_reference_python(args.reference_python),
@@ -1432,7 +1435,7 @@ def main() -> None:
     ref_env = _probe_reference_env(reference_python)
     out = run_corpus(
         refs,
-        _load,
+        load,
         dest,
         prov=prov,
         shard_root=Path(args.shard_root) if args.shard_root else None,

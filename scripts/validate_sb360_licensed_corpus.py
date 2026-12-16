@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 
 from scripts._driver import for_each, reconcile
+from scripts._item_outcome import Load
 from scripts._provenance import git_provenance, require_clean_tree
 from scripts._sb_battery import run_add_star_battery
 
@@ -209,7 +210,7 @@ def _pining_source(match_ids, token, cache_dir):
         lm = base_load(ref)
         return (lm.match_id, lm.actions, lm.frames, lm.visible_area, lm.home_team_id)
 
-    return refs, load
+    return refs, Load(load, base_load.frames_form)
 
 
 def _item_key(x):
@@ -248,7 +249,7 @@ def main(argv=None) -> None:
         load=load,
         work=measure_match,
         shard_root=args.shard_root,
-        token_inputs={"schema": _SHARD_SCHEMA_VERSION},
+        token_inputs={"schema": _SHARD_SCHEMA_VERSION, "frames_form": load.frames_form if load else None},
         tag=args.tag,
         label="match",
     )

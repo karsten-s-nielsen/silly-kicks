@@ -27,7 +27,7 @@ The rules:
   where it lies outside them, and a referee frame in a section with no period (no ball or player frame, no kickoff)
   is a damaged file, and so is a player or referee FrameSet whose ``PersonId`` is not a person of its kind in the
   match information. Each referee frame is an ``officials_tracking`` row (``person_id`` its FrameSet's
-  ``PersonId``; ``x``, ``y`` in the frame of ``tracking``; ``speed`` the frame's ``S``) and an
+  ``PersonId``; ``x``, ``y`` in the frame of ``tracking``; ``speed`` the frame's ``S`` in m/s) and an
   ``officials_tracking_dfl`` row (``A``, ``D``, ``M``); a referee frame attribute outside these is an undeclared
   field.
 - Frames: a frame with no ``T`` goes to ``left_out`` (``no_time``); each frame of a
@@ -85,7 +85,17 @@ from silly_kicks.ingest.dfl._match_information import (
 )
 from silly_kicks.ingest.dfl._read import DflEventRecord, DflEvents, DflFrameSet, DflMatchInformation, DflPositions
 from silly_kicks.ingest.dfl._spans import on_pitch_codes
-from silly_kicks.ingest.dfl._values import _EPOCH, _US, _count, _flag, _instant, _instant_us, _real, _value
+from silly_kicks.ingest.dfl._values import (
+    _EPOCH,
+    _US,
+    _count,
+    _flag,
+    _instant,
+    _instant_us,
+    _metres_per_second,
+    _real,
+    _value,
+)
 from silly_kicks.ingest.ids import IdNotIntegerError, integer_id_text
 from silly_kicks.ingest.report import IngestReport, LeftOutRows, MatchTables
 from silly_kicks.ingest.schema import (
@@ -941,7 +951,7 @@ def _tracking_tables(
                     "ball_owning_player_id": None,
                     "is_detected": None,
                     "confidence": None,
-                    "speed": _real(columns.get("S", missing)[i]),
+                    "speed": _metres_per_second(columns.get("S", missing)[i]),
                 }
                 provider_row = {
                     "game_id": roster.game_id,
@@ -991,7 +1001,7 @@ def _officials_tables(
                 x, y = _oriented(
                     _real(columns.get("X", missing)[i]), _real(columns.get("Y", missing)[i]), period.home_attacks_right
                 )
-                speed = _real(columns.get("S", missing)[i])
+                speed = _metres_per_second(columns.get("S", missing)[i])
                 natives = {name: _real(columns.get(name, missing)[i]) for name in ("A", "D", "M")}
             except ValueError as error:
                 named = _frame_value_error(frames.frameset, i, f"Frame {frames.base + i}")

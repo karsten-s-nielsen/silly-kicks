@@ -1,0 +1,163 @@
+{
+ "provider": "idsse",
+ "match": "DFL-MAT-J03WOH",
+ "actions": 1141,
+ "frames": {
+  "rows": [
+   3155922,
+   3157775
+  ],
+  "rows_of_both": 3155922,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 1853,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 3142462,
+   "is_goalkeeper_source": 137214
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 3155922,
+   "accel_x": 37,
+   "accel_y": 37,
+   "accel": 37,
+   "pos_var": 639,
+   "vel_var": 673,
+   "accel_var": 623
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "proof_frames": {
+  "rows": [
+   3155922,
+   3155922
+  ],
+  "rows_of_both": 3155922,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "is_goalkeeper_source": 137214
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 3155922
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "store": {
+  "seconds": {
+   "conversion": 54.2,
+   "store_from_disk": 23.8,
+   "store_from_memory": 22.6,
+   "of_these_the_keeper_count": 1.21
+  },
+  "conversions": [
+   1,
+   1,
+   1
+  ],
+  "equal": true,
+  "ok": true,
+  "rows": 3157775,
+  "store_mb": 18.8
+ },
+ "functions": {
+  "links": {},
+  "corners": {},
+  "windows": {},
+  "pass lanes": {
+   "release": {
+    "tables": {
+     "": {
+      "rows": [
+       1141,
+       1141
+      ],
+      "changed": {
+       "n_blocked_receivers": {
+        "value_to_missing": 27
+       },
+       "max_single_defender_blocking_score": {
+        "value_to_missing": 27
+       }
+      }
+     }
+    }
+   },
+   "edits": {
+    "tables": {
+     "": {
+      "rows": [
+       1141,
+       1141
+      ],
+      "changed": {
+       "n_blocked_receivers": {
+        "value_to_missing": 27
+       },
+       "max_single_defender_blocking_score": {
+        "value_to_missing": 27
+       }
+      }
+     }
+    }
+   }
+  }
+ },
+ "proof_faults": [],
+ "corners": {
+  "corners": 6,
+  "direct": 6,
+  "first_contact_time": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "nearer_to_the_next_action": 0,
+   "farther": 0
+  },
+  "player": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    0,
+    0
+   ]
+  },
+  "team": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    4,
+    4
+   ]
+  },
+  "target_time_changed": 0,
+  "target_word_changed": 0,
+  "run_vector": {
+   "with_values": [
+    6,
+    6
+   ],
+   "changed": 0,
+   "changed_at_the_same_target_time": 0
+  },
+  "routine_changed": 0,
+  "shots_or_goals_changed": 0,
+  "window_with_a_ball_with_no_position": 0,
+  "corners_with_any_change": 0
+ }
+}

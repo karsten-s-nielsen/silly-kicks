@@ -154,6 +154,9 @@ class GkdvReport:
     n_out_of_box: int
     n_frame_rows_left_out: int = 0
     """The frame rows with no ``period_id``: each is in no frame, so ``n_frames_in`` does not count it (ADR-141)."""
+    n_ball_state_unknown: int = 0
+    """The frames with a ball row and no ball state: the source does not say it, and the frame stays (ADR-145). It is no
+    drop reason."""
 
 
 #: Module-level default so callers get the frozen params without a call in the signature
@@ -247,7 +250,7 @@ def _apply_domain(
     ball_slim = ball.drop_duplicates(subset=_FRAME_KEYS, keep="first")[[*_FRAME_KEYS, "x", "y", "ball_state"]].rename(
         columns={"x": "ball_x", "y": "ball_y"}
     )
-    work = keys.merge(ball_slim, on=_FRAME_KEYS, how="left")
+    work = keys.merge(ball_slim.assign(has_ball_row=True), on=_FRAME_KEYS, how="left")
 
     # --- possession (caller-suppliable => a cross-source join; ADR-019) -----------------
     carrier_slim = carrier[[*_FRAME_KEYS, "ball_carrier_team_id"]].drop_duplicates(subset=_FRAME_KEYS, keep="first")
@@ -262,11 +265,13 @@ def _apply_domain(
     cand = work[[*_FRAME_KEYS, "possession_team_id"]].merge(team_keys, on=["game_id", "period_id"], how="left")
     # ids_equal is column-vs-column and dtype-safe; a raw != would mark every row a
     # candidate under an Int64-vs-object mismatch and silently pick the WRONG keeper.
-    cand = cand[~_same_team(cand["team_id"], cand["possession_team_id"])]
+    # With nobody in possession no team defends, and of two candidates none is known to. Each such frame is
+    # dropped, and its row names no team (ADR-145).
+    cand = cand[cand["possession_team_id"].notna() & ~_same_team(cand["team_id"], cand["possession_team_id"])]
     if len(cand):
         n_cand = cand.groupby(_FRAME_KEYS, dropna=False).size().rename("n_defending")
         defending = (
-            cand.drop_duplicates(subset=_FRAME_KEYS, keep="first")
+            cand.drop_duplicates(subset=_FRAME_KEYS, keep=False)
             .set_index(_FRAME_KEYS)["team_id"]
             .rename("defending_team_id")
         )
@@ -357,8 +362,9 @@ def _apply_domain(
     def _mark(mask: np.ndarray, why: str) -> None:
         reason.loc[reason.isna() & pd.Series(mask, index=work.index)] = why
 
-    _mark(work["ball_state"].isna().to_numpy(), _DROP_BALL_MISSING)
-    _mark((work["ball_state"] != "alive").to_numpy(), _DROP_BALL_NOT_ALIVE)
+    _mark(work["has_ball_row"].isna().to_numpy(), _DROP_BALL_MISSING)
+    # a missing state is not known, and the frame stays (ADR-145); a known one that is not "alive" drops it
+    _mark((work["ball_state"].notna() & (work["ball_state"] != "alive")).to_numpy(), _DROP_BALL_NOT_ALIVE)
     _mark((work["ball_x"].isna() | work["ball_y"].isna()).to_numpy(), _DROP_BALL_COORDS)
     _mark(work["possession_team_id"].isna().to_numpy(), _DROP_NO_POSSESSION)
     _mark((work["n_defending"] != 1).to_numpy(), _DROP_NO_DEFENDING_TEAM)
@@ -647,7 +653,8 @@ def build_ghost_frames(
     ``tests/gkdv/test_engine.py::test_writeback_moves_the_DEFENDING_keeper_and_ONLY_that_keeper``.
 
     ``provenance`` keys per ``(game_id, period_id, frame_id, gk_team_id)`` and carries BOTH
-    teams' served keepers on a scored frame, plus exactly ONE row per dropped frame. A frame
+    teams' served keepers on a scored frame, plus exactly ONE row per dropped frame. That row
+    names no ``defending_team_id`` where no team, or more than one, can be the defending one (ADR-145). A frame
     whose DEFENDING keeper is served a ghost with no position is dropped as ``no_ghost_served``,
     the same token as a frame with no served ghost (ADR-143). The attacking keeper's ghost is
     carried as served (NaN = no ghost) and is never written back.
@@ -742,6 +749,7 @@ def build_ghost_frames(
     scored_rows = prov[prov["drop_reason"].isna()]
     drop_reasons = {str(k): int(v) for k, v in prov["drop_reason"].dropna().value_counts().to_dict().items()}
     no_period = missing_rows(src, "period_id")  # a frame row with no period is in no frame (ADR-141)
+    ball = src[_flag(src["is_ball"]) & ~no_period].drop_duplicates(_FRAME_KEYS)
     report = GkdvReport(
         params=params,
         n_frames_in=len(src.loc[~no_period, _FRAME_KEYS].drop_duplicates()),
@@ -750,6 +758,7 @@ def build_ghost_frames(
         n_clamped=int(scored_rows["ghost_clamped"].fillna(False).astype(bool).sum()),
         n_out_of_box=int(scored_rows["ghost_out_of_box"].fillna(False).astype(bool).sum()),
         n_frame_rows_left_out=int(no_period.sum()),
+        n_ball_state_unknown=int(ball["ball_state"].isna().sum()),
     )
     # The invariant guards the ghost that is written back: the DEFENDING keeper's (``_write_back``). The attacking
     # keeper's served ghost is carried in the provenance as served (NaN = no ghost for that keeper) and is never

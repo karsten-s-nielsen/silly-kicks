@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.positioning import (
+    PositioningParams,
     PositioningReport,
     compute_positioning_gap,
     summarize_positioning_gap,
@@ -65,6 +66,38 @@ def test_an_incomplete_in_domain_frame_is_unresolved_geometry_not_out_of_domain(
     assert samples["positioning_gap_source"].tolist() == ["unresolved_geometry"]
     assert pd.isna(samples["team_id"].iloc[0])
     assert report.drop_reasons == {"unresolved_geometry": 1}
+
+
+def _at(frame: pd.DataFrame, frame_id: int, t: float, *, nobody: bool = False, no_ball: bool = False):
+    """``frame`` again at another time: all of it, with no ball position, or an empty one (a ball, no position)."""
+    frame = frame.assign(frame_id=frame_id, time_seconds=t)
+    ball = frame["is_ball"].astype(bool)
+    frame = frame[ball] if nobody else frame
+    return frame.assign(x=frame["x"].mask(ball), y=frame["y"].mask(ball)) if nobody or no_ball else frame
+
+
+def test_an_empty_frame_is_no_frame_to_sample(one_frame, fitted_xt):
+    """The first frame of a second that holds something stands for the second; a second with none has no sample."""
+    frames = pd.concat(
+        [
+            _at(one_frame, 100, 10.0, nobody=True),
+            _at(one_frame, 101, 10.1),
+            _at(one_frame, 110, 11.0, nobody=True),
+            _at(one_frame, 111, 11.1, nobody=True),
+        ],
+        ignore_index=True,
+    )
+    samples, report = compute_positioning_gap(frames, xt=fitted_xt)
+    assert (samples["frame_id"].unique().tolist(), report.n_frames_scored) == ([101], 1)
+    every_frame, _ = compute_positioning_gap(frames, xt=fitted_xt, params=PositioningParams(sample_fps=0))
+    assert every_frame["frame_id"].nunique() == 4
+
+
+def test_a_frame_with_players_and_no_ball_position_stays_in_the_sample(one_frame, fitted_xt):
+    frames = pd.concat([_at(one_frame, 100, 10.0, no_ball=True), _at(one_frame, 101, 10.1)], ignore_index=True)
+    samples, report = compute_positioning_gap(frames, xt=fitted_xt)
+    assert (samples["frame_id"].unique().tolist(), report.n_frames_scored) == ([100], 0)
+    assert sum(report.drop_reasons.values()) == 1
 
 
 def test_gap_ge_zero_and_honest_nan(mixed_domain_frames, fitted_xt):

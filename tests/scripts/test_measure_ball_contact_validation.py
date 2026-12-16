@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from scripts._item_outcome import Load
+
 
 @dataclass
 class _Ref:
@@ -83,7 +85,9 @@ def test_driver_run_reports_precision_recall_timing(tmp_path):
     def load(ref):
         return ("idsse", "m1", actions, frames, None)
 
-    m = d.run(tmp_path, providers=["idsse"], provenance={"commit": "test", "dirty": False}, source=(refs, load))
+    m = d.run(
+        tmp_path, providers=["idsse"], provenance={"commit": "test", "dirty": False}, source=(refs, Load(load, None))
+    )
 
     o = m["overall"]
     assert {

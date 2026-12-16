@@ -235,7 +235,7 @@ def load_sportec_via_kloppy() -> LoaderResult:
         event_data=str(_KLOPPY_FIXTURES_DIR / "sportec_events.xml"),
         meta_data=str(_KLOPPY_FIXTURES_DIR / "sportec_meta.xml"),
     )
-    home_team_id = dataset.metadata.teams[0].team_id  # Orientation.HOME_AWAY puts home first
+    home_team_id = dataset.metadata.teams[0].team_id  # kloppy puts home first
     actions, _ = kloppy_mod.convert_to_actions(dataset, game_id="sportec_via_kloppy")
     return actions, home_team_id
 

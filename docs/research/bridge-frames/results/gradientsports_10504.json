@@ -1,0 +1,127 @@
+{
+ "provider": "gradientsports",
+ "match": "10504",
+ "actions": 1379,
+ "frames": {
+  "rows": [
+   4131133,
+   4186463
+  ],
+  "rows_of_both": 4131133,
+  "new_rows_of_a_ball_with_no_position": 55330,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "z": 4004455,
+   "ball_state": 4131133,
+   "visibility": 4131133,
+   "is_goalkeeper_source": 126678
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 4129676,
+   "accel_x": 6,
+   "accel_y": 6,
+   "accel": 6
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "proof_frames": {
+  "rows": [
+   4131133,
+   4131133
+  ],
+  "rows_of_both": 4131133,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "z": 4004455,
+   "ball_state": 4131133,
+   "visibility": 4131133,
+   "is_goalkeeper_source": 126678
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 4129676
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "store": {
+  "seconds": {
+   "conversion": 78.7,
+   "store_from_disk": 29.5,
+   "store_from_memory": 29.6,
+   "of_these_the_keeper_count": 1.04
+  },
+  "conversions": [
+   1,
+   1,
+   1
+  ],
+  "equal": true,
+  "ok": true,
+  "rows": 4186463,
+  "store_mb": 20.4
+ },
+ "functions": {
+  "links": {},
+  "corners": {},
+  "windows": {}
+ },
+ "proof_faults": [],
+ "corners": {
+  "corners": 8,
+  "direct": 5,
+  "first_contact_time": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "nearer_to_the_next_action": 0,
+   "farther": 0
+  },
+  "player": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    1,
+    1
+   ]
+  },
+  "team": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    5,
+    5
+   ]
+  },
+  "target_time_changed": 0,
+  "target_word_changed": 0,
+  "run_vector": {
+   "with_values": [
+    5,
+    5
+   ],
+   "changed": 0,
+   "changed_at_the_same_target_time": 0
+  },
+  "routine_changed": 0,
+  "shots_or_goals_changed": 0,
+  "window_with_a_ball_with_no_position": 3,
+  "corners_with_any_change": 0
+ }
+}

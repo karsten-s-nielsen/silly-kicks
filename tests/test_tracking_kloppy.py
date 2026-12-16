@@ -9,6 +9,7 @@ from datasets.tracking.skillcorner.generate_synthetic import (
 )
 
 from silly_kicks.tracking.kloppy import convert_to_frames
+from silly_kicks.tracking.preprocess import PreprocessConfig
 from silly_kicks.tracking.schema import (
     KLOPPY_TRACKING_FRAMES_COLUMNS,
     TrackingConversionReport,
@@ -41,6 +42,18 @@ def test_metrica_derived_speed_used_when_native_missing():
     assert (frames["speed_source"] == "derived").any() or report.derived_speed_rows > 0
 
 
+def test_preprocess_labels_each_speed_that_it_writes_and_the_count_stays():
+    """The report counts the speeds that the gateway itself derived; the preprocess step comes after it."""
+    _, plain = convert_to_frames(build_metrica_tracking_dataset(n_frames=40))
+    frames, report = convert_to_frames(
+        build_metrica_tracking_dataset(n_frames=40), preprocess=PreprocessConfig.default()
+    )
+    written = frames["speed"].notna()
+    assert written.any()
+    assert (frames["speed_source"].eq("derived") == written).all()
+    assert report.derived_speed_rows == plain.derived_speed_rows
+
+
 def test_skillcorner_dataset_converts():
     ds = build_skillcorner_tracking_dataset(n_frames=10)
     frames, report = convert_to_frames(ds)
@@ -49,12 +62,12 @@ def test_skillcorner_dataset_converts():
 
 
 def test_provider_pff_raises_not_implemented():
-    """Per ADR-004 invariant 4: route Gradient Sports through silly_kicks.tracking.gradientsports."""
+    """Per ADR-004 invariant 4 and ADR-145: Gradient Sports files go through the typed reader."""
     from kloppy.domain import Provider  # type: ignore[import-not-found]
 
     ds = build_metrica_tracking_dataset(n_frames=2)
     ds.metadata.provider = Provider.PFF
-    with pytest.raises(NotImplementedError, match=r"silly_kicks\.tracking\.gradientsports"):
+    with pytest.raises(NotImplementedError, match=r"read_gradientsports_match"):
         convert_to_frames(ds)
 
 
@@ -63,5 +76,5 @@ def test_provider_sportec_raises_not_implemented():
 
     ds = build_metrica_tracking_dataset(n_frames=2)
     ds.metadata.provider = Provider.SPORTEC
-    with pytest.raises(NotImplementedError, match=r"silly_kicks\.tracking\.sportec"):
+    with pytest.raises(NotImplementedError, match=r"read_dfl_match"):
         convert_to_frames(ds)

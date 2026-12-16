@@ -1,0 +1,725 @@
+{
+ "provider": "skillcorner",
+ "match": "1681564",
+ "actions": 1184,
+ "frames": {
+  "rows": [
+   803758,
+   830454
+  ],
+  "rows_of_both": 803758,
+  "new_rows_of_a_ball_with_no_position": 26696,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 803703,
+   "speed_source": 803703,
+   "ball_state": 803758,
+   "visibility": 34946
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 57
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "proof_frames": {
+  "rows": [
+   803758,
+   803758
+  ],
+  "rows_of_both": 803758,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 803703,
+   "speed_source": 803703,
+   "ball_state": 803758,
+   "visibility": 34946
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 57
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "store": {
+  "seconds": {
+   "conversion": 17.8,
+   "store_from_disk": 12.4,
+   "store_from_memory": 11.3,
+   "of_these_the_keeper_count": 0.33
+  },
+  "conversions": [
+   1,
+   1,
+   1
+  ],
+  "equal": true,
+  "ok": true,
+  "rows": 830454,
+  "store_mb": 4.0
+ },
+ "functions": {
+  "links": {},
+  "corners": {
+   "release": {
+    "tables": {
+     "windows": {
+      "rows": [
+       5,
+       5
+      ],
+      "changed": {
+       "t_target": {
+        "another_value": 1,
+        "largest": 0.7999999999999545
+       },
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 1.099999999999909
+       },
+       "winner_team_id": {
+        "another_value": 1
+       },
+       "winner_player_id": {
+        "another_value": 1
+       }
+      }
+     },
+     "encoding": {
+      "rows": [
+       5,
+       5
+      ],
+      "changed": {
+       "run_1a": {
+        "another_value": 1,
+        "largest": 0.01723304496814902
+       },
+       "run_1b": {
+        "another_value": 1,
+        "largest": 0.008331014621185948
+       },
+       "run_1c": {
+        "another_value": 1,
+        "largest": 0.004739057206631768
+       },
+       "run_1d": {
+        "another_value": 1,
+        "largest": 0.06206371683955353
+       },
+       "run_1e": {
+        "another_value": 1,
+        "largest": 0.005437476136019217
+       },
+       "run_1f": {
+        "another_value": 1,
+        "largest": 0.01298442269626357
+       },
+       "run_1g": {
+        "another_value": 1,
+        "largest": 0.03369176789660594
+       },
+       "run_2a": {
+        "smaller": 1,
+        "largest": 3.790443658701284e-177
+       },
+       "run_2b": {
+        "smaller": 1,
+        "largest": 3.660038798657079e-179
+       },
+       "run_2c": {
+        "smaller": 1,
+        "largest": 4.425514505964958e-177
+       },
+       "run_2d": {
+        "smaller": 1,
+        "largest": 6.187038510943403e-177
+       },
+       "run_2e": {
+        "smaller": 1,
+        "largest": 6.124073274354729e-177
+       },
+       "run_2f": {
+        "smaller": 1,
+        "largest": 6.380542146451451e-177
+       },
+       "run_2g": {
+        "smaller": 1,
+        "largest": 6.60224087409694e-177
+       },
+       "run_3a": {
+        "smaller": 1,
+        "largest": 6.000683990861612e-15
+       },
+       "run_3b": {
+        "smaller": 1,
+        "largest": 4.148505160583957e-16
+       },
+       "run_3c": {
+        "smaller": 1,
+        "largest": 1.3885563605025983e-16
+       },
+       "run_3d": {
+        "smaller": 1,
+        "largest": 2.7283354019877598e-14
+       },
+       "run_3e": {
+        "smaller": 1,
+        "largest": 7.212581600977554e-16
+       },
+       "run_3f": {
+        "smaller": 1,
+        "largest": 6.128873139575921e-17
+       },
+       "run_3g": {
+        "smaller": 1,
+        "largest": 2.105382928963111e-14
+       },
+       "run_4a": {
+        "another_value": 1,
+        "largest": 0.12794745257257711
+       },
+       "run_4b": {
+        "another_value": 1,
+        "largest": 0.08938447303575389
+       },
+       "run_4c": {
+        "another_value": 1,
+        "largest": 0.028156613972635008
+       },
+       "run_4d": {
+        "another_value": 1,
+        "largest": 0.37456638882532034
+       },
+       "run_4e": {
+        "another_value": 1,
+        "largest": 0.0385694169099659
+       },
+       "run_4f": {
+        "another_value": 1,
+        "largest": 0.1662321487037014
+       },
+       "run_4g": {
+        "another_value": 1,
+        "largest": 0.05772834539588878
+       },
+       "run_5a": {
+        "smaller": 1,
+        "largest": 1.4727148297311843e-13
+       },
+       "run_5b": {
+        "smaller": 1,
+        "largest": 1.4409182079883003e-14
+       },
+       "run_5c": {
+        "smaller": 1,
+        "largest": 7.328862920336357e-14
+       },
+       "run_5d": {
+        "smaller": 1,
+        "largest": 4.619845843766946e-13
+       },
+       "run_5e": {
+        "smaller": 1,
+        "largest": 9.134132811785073e-14
+       },
+       "run_5f": {
+        "smaller": 1,
+        "largest": 1.141318283706968e-13
+       },
+       "run_5g": {
+        "smaller": 1,
+        "largest": 3.508020482742101e-13
+       },
+       "run_6a": {
+        "smaller": 1,
+        "largest": 1.0303934158705801e-35
+       },
+       "run_6b": {
+        "smaller": 1,
+        "largest": 1.2767698243465819e-36
+       },
+       "run_6c": {
+        "smaller": 1,
+        "largest": 2.3635455020953883e-37
+       },
+       "run_6d": {
+        "smaller": 1,
+        "largest": 4.6286894713707136e-35
+       },
+       "run_6e": {
+        "smaller": 1,
+        "largest": 1.2403805033486132e-36
+       },
+       "run_6f": {
+        "smaller": 1,
+        "largest": 1.0565052878900445e-37
+       },
+       "run_6g": {
+        "smaller": 1,
+        "largest": 3.615005389741984e-35
+       }
+      }
+     },
+     "rows": {
+      "rows": [
+       5,
+       5
+      ],
+      "changed": {
+       "routine_feat_0": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.010666697069780585
+       },
+       "routine_feat_1": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.006152368586683443
+       },
+       "routine_feat_2": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.01930850535690425
+       },
+       "routine_feat_3": {
+        "smaller": 1,
+        "largest": 5.511978225148625e-12
+       },
+       "routine_feat_4": {
+        "another_value": 1,
+        "largest": 0.063993018440436
+       },
+       "routine_feat_5": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.017891090913042064
+       },
+       "routine_feat_6": {
+        "another_value": 1,
+        "largest": 0.0077782345028572925
+       },
+       "routine_feat_7": {
+        "another_value": 1,
+        "largest": 0.0061126577230495305
+       },
+       "routine_feat_8": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.00729706354962149
+       },
+       "routine_feat_9": {
+        "smaller": 1,
+        "largest": 2.7936400063549674e-11
+       },
+       "routine_feat_10": {
+        "smaller": 4,
+        "largest": 7.452890372851971e-06
+       },
+       "routine_feat_11": {
+        "smaller": 2,
+        "largest": 9.4066619317868e-05
+       },
+       "routine_feat_12": {
+        "another_value": 1,
+        "largest": 0.0011380139235367785
+       },
+       "routine_feat_13": {
+        "another_value": 1,
+        "largest": 0.0014460289375009363
+       },
+       "routine_feat_14": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.0038094393211154922
+       },
+       "dom_routine": {
+        "another_value": 1,
+        "largest": 3.0
+       },
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 1.099999999999909
+       }
+      }
+     },
+     "players": {
+      "rows": [
+       44,
+       44
+      ],
+      "changed": {
+       "target_x": {
+        "another_value": 11,
+        "largest": 2.279998779296875
+       },
+       "target_y": {
+        "another_value": 11,
+        "largest": 3.609996795654297
+       }
+      }
+     }
+    }
+   },
+   "frames": {
+    "tables": {
+     "windows": {
+      "rows": [
+       5,
+       5
+      ],
+      "changed": {
+       "t_target": {
+        "another_value": 1,
+        "largest": 0.7999999999999545
+       },
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 1.099999999999909
+       },
+       "winner_team_id": {
+        "another_value": 1
+       },
+       "winner_player_id": {
+        "another_value": 1
+       }
+      }
+     },
+     "encoding": {
+      "rows": [
+       5,
+       5
+      ],
+      "changed": {
+       "run_1a": {
+        "another_value": 1,
+        "largest": 0.01723304496814902
+       },
+       "run_1b": {
+        "another_value": 1,
+        "largest": 0.008331014621185948
+       },
+       "run_1c": {
+        "another_value": 1,
+        "largest": 0.004739057206631768
+       },
+       "run_1d": {
+        "another_value": 1,
+        "largest": 0.06206371683955353
+       },
+       "run_1e": {
+        "another_value": 1,
+        "largest": 0.005437476136019217
+       },
+       "run_1f": {
+        "another_value": 1,
+        "largest": 0.01298442269626357
+       },
+       "run_1g": {
+        "another_value": 1,
+        "largest": 0.03369176789660594
+       },
+       "run_2a": {
+        "smaller": 1,
+        "largest": 3.790443658701284e-177
+       },
+       "run_2b": {
+        "smaller": 1,
+        "largest": 3.660038798657079e-179
+       },
+       "run_2c": {
+        "smaller": 1,
+        "largest": 4.425514505964958e-177
+       },
+       "run_2d": {
+        "smaller": 1,
+        "largest": 6.187038510943403e-177
+       },
+       "run_2e": {
+        "smaller": 1,
+        "largest": 6.124073274354729e-177
+       },
+       "run_2f": {
+        "smaller": 1,
+        "largest": 6.380542146451451e-177
+       },
+       "run_2g": {
+        "smaller": 1,
+        "largest": 6.60224087409694e-177
+       },
+       "run_3a": {
+        "smaller": 1,
+        "largest": 6.000683990861612e-15
+       },
+       "run_3b": {
+        "smaller": 1,
+        "largest": 4.148505160583957e-16
+       },
+       "run_3c": {
+        "smaller": 1,
+        "largest": 1.3885563605025983e-16
+       },
+       "run_3d": {
+        "smaller": 1,
+        "largest": 2.7283354019877598e-14
+       },
+       "run_3e": {
+        "smaller": 1,
+        "largest": 7.212581600977554e-16
+       },
+       "run_3f": {
+        "smaller": 1,
+        "largest": 6.128873139575921e-17
+       },
+       "run_3g": {
+        "smaller": 1,
+        "largest": 2.105382928963111e-14
+       },
+       "run_4a": {
+        "another_value": 1,
+        "largest": 0.12794745257257711
+       },
+       "run_4b": {
+        "another_value": 1,
+        "largest": 0.08938447303575389
+       },
+       "run_4c": {
+        "another_value": 1,
+        "largest": 0.028156613972635008
+       },
+       "run_4d": {
+        "another_value": 1,
+        "largest": 0.37456638882532034
+       },
+       "run_4e": {
+        "another_value": 1,
+        "largest": 0.0385694169099659
+       },
+       "run_4f": {
+        "another_value": 1,
+        "largest": 0.1662321487037014
+       },
+       "run_4g": {
+        "another_value": 1,
+        "largest": 0.05772834539588878
+       },
+       "run_5a": {
+        "smaller": 1,
+        "largest": 1.4727148297311843e-13
+       },
+       "run_5b": {
+        "smaller": 1,
+        "largest": 1.4409182079883003e-14
+       },
+       "run_5c": {
+        "smaller": 1,
+        "largest": 7.328862920336357e-14
+       },
+       "run_5d": {
+        "smaller": 1,
+        "largest": 4.619845843766946e-13
+       },
+       "run_5e": {
+        "smaller": 1,
+        "largest": 9.134132811785073e-14
+       },
+       "run_5f": {
+        "smaller": 1,
+        "largest": 1.141318283706968e-13
+       },
+       "run_5g": {
+        "smaller": 1,
+        "largest": 3.508020482742101e-13
+       },
+       "run_6a": {
+        "smaller": 1,
+        "largest": 1.0303934158705801e-35
+       },
+       "run_6b": {
+        "smaller": 1,
+        "largest": 1.2767698243465819e-36
+       },
+       "run_6c": {
+        "smaller": 1,
+        "largest": 2.3635455020953883e-37
+       },
+       "run_6d": {
+        "smaller": 1,
+        "largest": 4.6286894713707136e-35
+       },
+       "run_6e": {
+        "smaller": 1,
+        "largest": 1.2403805033486132e-36
+       },
+       "run_6f": {
+        "smaller": 1,
+        "largest": 1.0565052878900445e-37
+       },
+       "run_6g": {
+        "smaller": 1,
+        "largest": 3.615005389741984e-35
+       }
+      }
+     },
+     "rows": {
+      "rows": [
+       5,
+       5
+      ],
+      "changed": {
+       "routine_feat_0": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.010666697069780585
+       },
+       "routine_feat_1": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.006152368586683443
+       },
+       "routine_feat_2": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.01930850535690425
+       },
+       "routine_feat_3": {
+        "smaller": 1,
+        "largest": 5.511978225148625e-12
+       },
+       "routine_feat_4": {
+        "another_value": 1,
+        "largest": 0.063993018440436
+       },
+       "routine_feat_5": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.017891090913042064
+       },
+       "routine_feat_6": {
+        "another_value": 1,
+        "largest": 0.0077782345028572925
+       },
+       "routine_feat_7": {
+        "another_value": 1,
+        "largest": 0.0061126577230495305
+       },
+       "routine_feat_8": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.00729706354962149
+       },
+       "routine_feat_9": {
+        "smaller": 1,
+        "largest": 2.7936400063549674e-11
+       },
+       "routine_feat_10": {
+        "smaller": 4,
+        "largest": 7.452890372851971e-06
+       },
+       "routine_feat_11": {
+        "smaller": 2,
+        "largest": 9.4066619317868e-05
+       },
+       "routine_feat_12": {
+        "another_value": 1,
+        "largest": 0.0011380139235367785
+       },
+       "routine_feat_13": {
+        "another_value": 1,
+        "largest": 0.0014460289375009363
+       },
+       "routine_feat_14": {
+        "another_value": 1,
+        "smaller": 1,
+        "largest": 0.0038094393211154922
+       },
+       "dom_routine": {
+        "another_value": 1,
+        "largest": 3.0
+       },
+       "first_contact_time": {
+        "another_value": 1,
+        "largest": 1.099999999999909
+       }
+      }
+     },
+     "players": {
+      "rows": [
+       44,
+       44
+      ],
+      "changed": {
+       "target_x": {
+        "another_value": 11,
+        "largest": 2.279998779296875
+       },
+       "target_y": {
+        "another_value": 11,
+        "largest": 3.609996795654297
+       }
+      }
+     }
+    }
+   }
+  },
+  "windows": {}
+ },
+ "proof_faults": [],
+ "corners": {
+  "corners": 5,
+  "direct": 4,
+  "first_contact_time": {
+   "changed_to_another": 1,
+   "changed_to_missing": 0,
+   "nearer_to_the_next_action": 1,
+   "farther": 0
+  },
+  "player": {
+   "changed_to_another": 1,
+   "changed_to_missing": 0,
+   "right": [
+    0,
+    1
+   ]
+  },
+  "team": {
+   "changed_to_another": 1,
+   "changed_to_missing": 0,
+   "right": [
+    2,
+    3
+   ]
+  },
+  "target_time_changed": 1,
+  "target_word_changed": 0,
+  "run_vector": {
+   "with_values": [
+    4,
+    4
+   ],
+   "changed": 1,
+   "changed_at_the_same_target_time": 0
+  },
+  "routine_changed": 1,
+  "shots_or_goals_changed": 0,
+  "window_with_a_ball_with_no_position": 0,
+  "corners_with_any_change": 1
+ }
+}

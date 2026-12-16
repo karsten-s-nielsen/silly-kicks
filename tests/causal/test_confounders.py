@@ -37,6 +37,12 @@ def test_absent_score_differential_raises_rather_than_nan_filling():
         )
 
 
+def _frames(*rows) -> pd.DataFrame:
+    """One row for each (period, time, ball row, position)."""
+    table = pd.DataFrame(rows, columns=["period_id", "time_seconds", "is_ball", "x"])
+    return table.assign(game_id=1, y=table["x"])
+
+
 def test_time_remaining_is_measured_from_the_periods_own_maximum():
     spells = pd.DataFrame(
         {
@@ -46,8 +52,26 @@ def test_time_remaining_is_measured_from_the_periods_own_maximum():
             "end_time": [20.0, 50.0, 30.0],
         }
     )
-    got = _time_remaining(spells)
+    got = _time_remaining(spells, _frames((1, 0.0, True, 50.0), (1, 50.0, True, 50.0), (2, 30.0, True, 50.0)))
     assert got == pytest.approx([40.0, 10.0, 25.0])
+
+
+@pytest.mark.parametrize("game_id", [1, "1"])  # one game, spelled as in the frames and as text
+def test_time_remaining_ends_at_the_last_frame_that_holds_something(game_id):
+    """The last spell can end long before the period does, and the file can go on with frames that show nobody."""
+    nan = float("nan")
+    spells = pd.DataFrame(
+        {"game_id": game_id, "period_id": [1, 1, 2], "entry_time": [10.0, 40.0, 5.0], "end_time": [20.0, 50.0, 30.0]}
+    )
+    frames = _frames(
+        (1, 0.0, True, 50.0),
+        (1, 90.0, False, nan),  # a player with no position was on the pitch
+        (1, 90.0, True, nan),
+        (1, 95.0, True, nan),  # nobody, and no ball
+        (2, 60.0, True, 50.0),
+        (2, 61.0, True, nan),
+    )
+    assert _time_remaining(spells, frames) == pytest.approx([80.0, 50.0, 55.0])
 
 
 def test_defending_team_is_resolved_dtype_safely():
@@ -97,6 +121,15 @@ def test_the_pressure_confounder_is_not_structurally_all_nan(layer2_fixture):
 
     out = join_layer2_confounders(**layer2_fixture)
     assert np.isfinite(out["pressure_on_actor__bekkers_pi"].to_numpy(dtype=float)).any()
+
+
+def test_the_join_measures_the_time_left_to_the_last_frame(layer2_fixture):
+    frames = layer2_fixture["frames"]
+    last = frames["time_seconds"].max()
+    ten_s_later = frames[frames["time_seconds"].eq(last)].assign(time_seconds=last + 10.0, frame_id=10**6)
+    frames = pd.concat([frames, ten_s_later], ignore_index=True)  # no spell reaches this frame
+    out = join_layer2_confounders(**{**layer2_fixture, "frames": frames})
+    assert (out["entry_time"] + out["time_remaining_s"]).to_numpy() == pytest.approx(last + 10.0)
 
 
 def test_the_join_does_not_mutate_the_input_spells(layer2_fixture):

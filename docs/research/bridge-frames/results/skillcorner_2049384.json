@@ -1,0 +1,90 @@
+{
+ "provider": "skillcorner",
+ "match": "2049384",
+ "actions": 1530,
+ "frames": {
+  "rows": [
+   970186,
+   987835
+  ],
+  "rows_of_both": 970186,
+  "new_rows_of_a_ball_with_no_position": 17649,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 970132,
+   "speed_source": 970132,
+   "ball_state": 970186,
+   "visibility": 42182
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 54,
+   "accel_x": 2,
+   "accel_y": 2,
+   "accel": 2
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "proof_frames": {
+  "rows": [
+   970186,
+   970186
+  ],
+  "rows_of_both": 970186,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 970132,
+   "speed_source": 970132,
+   "ball_state": 970186,
+   "visibility": 42182
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 54
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "store": {
+  "seconds": {
+   "conversion": 17.9,
+   "store_from_disk": 10.9,
+   "store_from_memory": 10.6,
+   "of_these_the_keeper_count": 0.41
+  },
+  "conversions": [
+   1,
+   1,
+   1
+  ],
+  "equal": true,
+  "ok": true,
+  "rows": 987835,
+  "store_mb": 4.5
+ },
+ "functions": {
+  "links": {},
+  "corners": {},
+  "windows": {}
+ },
+ "proof_faults": [],
+ "corners": {
+  "corners": 0
+ }
+}

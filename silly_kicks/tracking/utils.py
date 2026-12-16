@@ -50,6 +50,7 @@ from ._link_identity import resolve_link_positions as resolve_link_positions  # 
 from ._provider_visibility import detected_mask, detection_aware_provider
 from ._visibility import VISIBLE_AREA_OBSERVED
 from ._warnings import GoalkeeperClampWarning, OrientationUnresolvedWarning, ZProvenanceWarning
+from .frame_checks import rows_with_content
 from .schema import (
     EMPTY,
     FOV_REGIME_ABSENT,
@@ -199,12 +200,12 @@ def play_left_to_right(frames: pd.DataFrame, home_team_id) -> pd.DataFrame:
     --------
     Normalize tracking frames so the home team always attacks left-to-right::
 
-        from silly_kicks.tracking import sportec
+        from silly_kicks.tracking import metrica
         from silly_kicks.tracking.utils import play_left_to_right
-        frames, _ = sportec.convert_to_frames(
-            raw, home_team_id="DFL-CLU-A", home_team_start_left=True,
+        frames, _ = metrica.convert_to_frames(
+            bronze, home_team_start_left=True, output_convention="absolute_frame",
         )
-        ltr_frames = play_left_to_right(frames, home_team_id="DFL-CLU-A")
+        ltr_frames = play_left_to_right(frames, home_team_id="Home")
         # Home-team rows now have team_attacking_direction == "ltr" in
         # all periods; away-team rows have "rtl"; ball rows have None.
     """
@@ -264,7 +265,7 @@ def orient_frames_to_ltr(
     ``team_attacking_direction`` from ``home_team_start_left`` (the physical pre-flip
     direction) and then per-period flips so the home team attacks x=105 in every
     period and the away team attacks x=0 --- byte-identical to
-    ``convert_to_frames(output_convention="ltr")`` and exactly the convention the
+    a converter's ``output_convention="ltr"`` and exactly the convention the
     per-action geometry layer (ADR-028) expects.
 
     Intended for consumers that build frames from a non-kloppy source (e.g. the
@@ -436,6 +437,11 @@ def link_actions_to_frames(
     link; an NA game links only to NA-game frames. If either input has no
     ``game_id`` column, the call is treated as one game.
 
+    **Empty frames.** A frame in which the source shows nobody and no ball
+    (one ball row with no position) is no candidate: an action links to the
+    nearest frame that holds something (ADR-145). A player row with no
+    position keeps its frame a candidate.
+
     **Binding contract.** ``links`` must be built from exactly this
     ``actions`` frame, in this row order. Every consumer that accepts
     ``links=`` finds each pointer's action by ``action_row`` and verifies
@@ -485,7 +491,8 @@ def link_actions_to_frames(
     multi_game = len(set(action_games)) > 1
 
     # One row per (game, period, frame): the index never folds one game's frames into another's (W9.1). A frame row
-    # with no time is no candidate. The period is its number, so one frame whose rows spell it two ways is one row.
+    # with no time is no candidate, and a frame that holds nothing is none (ADR-145). The period is its number, so one
+    # frame whose rows spell it two ways is one row.
     frame_index = (
         frames[["period_id", "frame_id", "time_seconds", "source_provider"]]
         .assign(
@@ -493,6 +500,7 @@ def link_actions_to_frames(
             period_id=float_values(frames["period_id"]),
             time_seconds=float_values(frames["time_seconds"]),
         )
+        .loc[rows_with_content(frames)]
         .dropna(subset=["time_seconds"])
         .drop_duplicates(["_gk", "period_id", "frame_id"])
         .sort_values(["_gk", "period_id", "time_seconds"], kind="mergesort", key=by_number)

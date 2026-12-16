@@ -4,7 +4,7 @@ The scene is written once in SPADL metres, in the ACTING team's left-to-right fr
 its provider's native schema, units and orientation convention:
 
 * possession perspective (StatsBomb, Wyscout, SkillCorner): native coordinates are the acting team's frame;
-* absolute frame, home attacks right in every period (Opta, kloppy ``HOME_AWAY``): the away team is mirrored;
+* absolute frame, home attacks right in every period (Opta, kloppy ``STATIC_HOME_AWAY``): the away team is mirrored;
 * per-period absolute (Metrica, Sportec, Gradient Sports): a team is mirrored when it attacks right-to-left in
   that period, which depends on ``home_starts_left``.
 
@@ -406,7 +406,8 @@ def _kloppy(home_starts_left: bool = True) -> Any:
     d = _DATASETS / "kloppy"
     raw = ksportec.load_event(event_data=str(d / "sportec_events.xml"), meta_data=str(d / "sportec_meta.xml"))
     ds = raw.transform(
-        to_orientation=Orientation.HOME_AWAY, to_coordinate_system=socceraction_coordinate_system(raw.metadata)
+        to_orientation=Orientation.STATIC_HOME_AWAY,
+        to_coordinate_system=socceraction_coordinate_system(raw.metadata),
     )
     tpl_pass = next(e for e in ds.records if type(e).__name__ == "PassEvent")
     tpl_shot = next(e for e in ds.records if type(e).__name__ == "ShotEvent")

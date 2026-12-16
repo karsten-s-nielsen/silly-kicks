@@ -126,7 +126,7 @@ def ghost_gk_frames(
     home-attacks-right (frame-LTR): the home GK sits at x=5 defending the x=0 goal,
     so the home team attacks x=105 -> "ltr"; the away GK sits at x=100 defending the
     x=105 goal, so the away team attacks x=0 -> "rtl". Ball rows carry None, which is
-    what ``convert_to_frames`` emits and what the helper filters out anyway.
+    what a frame table has and what the helper filters out anyway.
 
     Before this column existed the fixture always took the all-False no-flip path, so
     every away-team action it fed to ``add_ghost_gk`` / ``ghost_gk_xfns`` silently

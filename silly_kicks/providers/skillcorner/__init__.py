@@ -10,8 +10,8 @@ Public surface:
 
 Deliberately LIGHT: it imports ONLY ``.appearances`` + ``.gi`` (both tracking-free --
 ``keeper_identity`` + pandas/stdlib), so ``import silly_kicks.providers.skillcorner`` never pulls the
-heavy tracking / converter chain. The SkillCorner tracking + SPADL raw shaping still lives in
-``spadl/skillcorner.py`` / ``tracking/skillcorner.py`` / ``scripts/_loader_pining.py``.
+heavy tracking / converter chain. The actions come from ``spadl/skillcorner.py``, and the frames from
+``silly_kicks.ingest.skillcorner`` and ``silly_kicks.bridge``.
 """
 
 from __future__ import annotations

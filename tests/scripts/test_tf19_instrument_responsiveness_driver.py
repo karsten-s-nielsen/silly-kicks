@@ -14,6 +14,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scripts._item_outcome import Load
 from scripts.build_tf19_instrument_responsiveness import (
     _PLACEBO_COLS,
     _named_keeper_signs,
@@ -222,7 +223,8 @@ def test_reduce_only_over_an_allowlist_equals_an_unpartitioned_serial_run(tmp_pa
 
     def fake_pining_source(providers, match_ids=None, **kw):
         wanted = (match_ids or {}).get("gradientsports") or pop["gradientsports"]
-        return [r for r in refs_all if r.match_id in wanted], (lambda ref: ("gradientsports", ref.match_id, None, None))
+        load = Load(lambda ref: ("gradientsports", ref.match_id, None, None), lp.FRAMES_FORM)
+        return [r for r in refs_all if r.match_id in wanted], load
 
     monkeypatch.setattr(lp, "pining_source", fake_pining_source)
     counts = {"n_keeper_teams": 2, "n_keeper_teams_resolved": 2, "n_keeper_teams_unresolved": 0}
@@ -262,7 +264,10 @@ def test_reduce_only_refuses_a_missing_population_shard(tmp_path, monkeypatch):
     monkeypatch.setattr(
         lp,
         "pining_source",
-        lambda providers, match_ids=None, **kw: (refs_all, (lambda ref: ("gradientsports", ref.match_id, None, None))),
+        lambda providers, match_ids=None, **kw: (
+            refs_all,
+            Load(lambda ref: ("gradientsports", ref.match_id, None, None), lp.FRAMES_FORM),
+        ),
     )
     monkeypatch.setattr(D, "_measure_match", lambda item, rng_seed: (_full_shard(300, game=int(item[1])), {}))
     popf = tmp_path / "pop.json"

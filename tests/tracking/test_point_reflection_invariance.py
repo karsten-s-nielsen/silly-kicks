@@ -236,59 +236,21 @@ def test_play_left_to_right_negates_velocity_and_reflects_smoothed_positions():
     assert out.loc[0, "speed"] == pytest.approx(f.loc[0, "speed"])
 
 
-# --------------------------------------------------------------------------------------
-# Task 8: D4 -- finalize_orientation flag leg negates velocity too
-# --------------------------------------------------------------------------------------
-def test_finalize_orientation_flag_leg_negates_velocity():
-    """direction.py:284-289 already negates; the flag leg at :359-360 did not."""
-    import silly_kicks.tracking.direction as D
-
-    df = pd.DataFrame(
-        {
-            "game_id": [1],
-            "period_id": [1],
-            "frame_id": [1],
-            "time_seconds": [0.0],
-            "player_id": ["p1"],
-            "team_id": ["H"],
-            "is_ball": [False],
-            "is_goalkeeper": [False],
-            "x": [20.0],
-            "y": [10.0],
-            "vx": [3.0],
-            "vy": [-2.0],
-            "speed": [np.hypot(3.0, 2.0)],
-            "team_attacking_direction": ["ltr"],
-        }
-    )
-    out = D._flip_frames_by_flag(df, np.array([True]))
-    assert out.loc[0, "x"] == pytest.approx(FL - 20.0)
-    assert out.loc[0, "vx"] == pytest.approx(-3.0)
-    assert out.loc[0, "speed"] == pytest.approx(df.loc[0, "speed"])
-
-
 def test_adapter_schemas_exclude_velocity_so_D4_stays_unreachable():
-    """D4 is latent ONLY because the adapter schema projection drops vx/vy.
+    """A converter and the bridge turn the frames before any velocity is there (ADR-045, D4).
 
-    The day velocity is added to a *_TRACKING_FRAMES_COLUMNS, D4 goes LIVE and the
-    finalize_orientation flag leg starts mattering. Fail loudly then.
+    The day velocity is added to a *_TRACKING_FRAMES_COLUMNS, each turn at build time must negate it.
+    Fail loudly then.
     """
-    from silly_kicks.tracking.schema import (
-        GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS,
-        KLOPPY_TRACKING_FRAMES_COLUMNS,
-        SPORTEC_TRACKING_FRAMES_COLUMNS,
-        TRACKING_FRAMES_COLUMNS,
-    )
+    from silly_kicks.tracking.schema import KLOPPY_TRACKING_FRAMES_COLUMNS, TRACKING_FRAMES_COLUMNS
 
     for name, cols in [
         ("TRACKING", TRACKING_FRAMES_COLUMNS),
         ("KLOPPY", KLOPPY_TRACKING_FRAMES_COLUMNS),
-        ("SPORTEC", SPORTEC_TRACKING_FRAMES_COLUMNS),
-        ("GRADIENTSPORTS", GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS),
     ]:
         assert not ({"vx", "vy"} & set(cols)), (
             f"{name}_TRACKING_FRAMES_COLUMNS now carries velocity. ADR-045 D4 is no longer "
-            f"latent: finalize_orientation's flag leg re-projects real velocity data."
+            f"latent: the turn at build time must negate it."
         )
 
 
@@ -433,62 +395,6 @@ def test_defensive_line_reprojection_enumerates_every_geometry_column():
         "the guard cannot see defensive_line_x / back_line_high_x -- it is vacuous"
     )
 
-
-def test_finalize_orientation_enumerates_every_geometry_column_it_owns():
-    """Site 3 of 4, found in review. finalize_orientation runs on a PRE-canonical frame that
-    carries live geometric columns it does not reflect.
-
-    gradientsports.py:121-123 does `out = raw_frames.copy()` then derives x/y from
-    x_centered/y_centered, so x_centered/y_centered reach the flip UNREFLECTED. That is benign
-    today only because they are dead after the projection at gradientsports.py:147 -- and
-    nothing asserts they stay dead. The fix's own boundary would otherwise ship carrying the
-    original defect shape.
-    """
-    import silly_kicks.tracking.direction as D
-
-    df = pd.DataFrame(
-        {
-            "game_id": [1],
-            "period_id": [1],
-            "frame_id": [1],
-            "time_seconds": [0.0],
-            "player_id": ["p1"],
-            "team_id": ["H"],
-            "is_ball": [False],
-            "is_goalkeeper": [False],
-            "x": [20.0],
-            "y": [10.0],
-            "vx": [3.0],
-            "vy": [-2.0],
-            "speed": [np.hypot(3.0, 2.0)],
-            "x_centered": [-32.5],
-            "y_centered": [-24.0],  # the adapter scratch columns
-            "team_attacking_direction": ["ltr"],
-        }
-    )
-    out = D._flip_frames_by_flag(df, np.array([True]))
-
-    enumerated = {"x", "y", "vx", "vy"}
-    # Adapter scratch, exempt ONLY because both adapters project them away before the frame
-    # becomes canonical (sportec.py:157, gradientsports.py:147).
-    scratch = {"x_centered", "y_centered"}
-
-    # BOTH-SIDES first: this guard existed for a revision cycle while matching NOTHING (the
-    # pattern was .match()-anchored, and x_centered is a PREFIX form that the round-two
-    # proposed fix would still have missed). Prove it sees them before trusting the result.
-    assert {c for c in df.columns if _GEOMETRY_COL.match(c)} >= scratch | enumerated, (
-        "the guard cannot see the adapter scratch columns -- it is vacuous"
-    )
-
-    unreflected = {c for c in df.columns if _GEOMETRY_COL.match(c) and c not in enumerated and out[c].equals(df[c])}
-    assert unreflected <= scratch, (
-        f"geometry column(s) {sorted(unreflected - scratch)} pass through "
-        f"finalize_orientation unreflected and are not documented as adapter scratch."
-    )
-    assert scratch <= unreflected, (
-        "x_centered/y_centered were reflected -- if that is now intended, update this guard "
-        "and confirm the adapters still project them away"
-    )
     # The rule this encodes: any frame reaching a reflect_columns call must have every
     # geometry-named column either enumerated or explicitly exempted with a reason.
     # x_centered/y_centered are exempt ONLY because both adapters project them away

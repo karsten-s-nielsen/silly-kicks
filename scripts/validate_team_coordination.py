@@ -330,6 +330,7 @@ def _pass_metrics(args, prov) -> CorpusPassResult:
                 "n_surrogates": D3_N_SURROGATES,
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, params_for),  # M-4: the values the work consumes
                 **params_src,  # M-5: the artifact pair's digests in every token
             },
@@ -414,6 +415,7 @@ def _pass_stoppage(args, prov) -> CorpusPassResult:
                 "min_s": thr.STOPPAGE_LEG_MIN_S,
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, params_for),  # M-4 (every provider, one generation per run)
                 **params_src,  # M-5: the artifact pair's digests in every token
             },
@@ -463,6 +465,7 @@ def _pass_occlusion(args, prov) -> CorpusPassResult:
                 "width_m": round(width_m, 4),
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(occ_args, params_for),  # M-4: the values the work consumes
                 **params_src,  # M-5: the artifact pair's digests in every token
             },

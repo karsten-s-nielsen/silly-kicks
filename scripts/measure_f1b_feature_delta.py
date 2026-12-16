@@ -40,7 +40,6 @@ delta exactly, so measuring the superset covers both.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import pathlib
 
@@ -48,6 +47,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._driver import for_each, reconcile
+from scripts._driver_sources import frame_parquets, tree_identity
 from scripts._parquet_bytes import read_parquet_file
 from scripts._provenance import git_provenance, require_clean_tree
 
@@ -60,24 +60,6 @@ _COORD_COLS = ("x", "y", "z", "vx", "vy", "speed", "x_smoothed", "y_smoothed")
 
 #: SPADL shot action type names xShot labels/curates on (build_xshot_labels default).
 _SHOT_TYPES = ("shot", "shot_penalty", "shot_freekick")
-
-
-def frame_parquets(data_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Every TRACKING-FRAME parquet under `data_dir`, sidecar directories excluded.
-
-    Accepts both the `for_each` shard layout (`shard_root/<token>/<key>.parquet`) and the named
-    `{provider}/{id}/frames.parquet` tc3 tree, and excludes underscore-prefixed sidecars
-    (`_actions/`, `_home/`) which are not frames. Mirrors `measure_box_constant_delta.frame_parquets`
-    so the two measurement drivers read one corpus the same way.
-    """
-    named = sorted(data_dir.glob("**/frames.parquet"))
-    if named:
-        return named
-    return sorted(
-        p
-        for p in data_dir.glob("**/*.parquet")
-        if not any(part.startswith("_") for part in p.relative_to(data_dir).parts[:-1])
-    )
 
 
 def _match_key(fp: pathlib.Path, data_dir: pathlib.Path) -> str:
@@ -466,17 +448,16 @@ def _aggregate(combined: pd.DataFrame) -> dict:
 
 
 def _token_inputs(paths: list[pathlib.Path], data_dir: pathlib.Path, commit: str) -> dict:
-    """The for_each generation key: driver schema + the RUN COMMIT + the corpus identity (a digest of
-    the FULL sorted key list, never a worker's subset). Shards are therefore attributable to a commit
+    """The for_each generation key: driver schema + the RUN COMMIT + the corpus identity (the name of
+    the FULL tree, never a worker's subset). Shards are therefore attributable to a commit
     even when a worker dies before writing its manifest, and a worker resumed at another commit lands
     in another generation (combined-cycle spec section 6)."""
-    keys = sorted(_match_key(p, data_dir) for p in paths)
     return {
         "schema": _SHARD_SCHEMA_VERSION,
         "driver": "f1b-feature-delta",
         "atol": _ATOL,
         "commit": commit,
-        "corpus": hashlib.sha256("\n".join(keys).encode("utf-8")).hexdigest(),
+        "corpus": tree_identity(data_dir, paths),
     }
 
 

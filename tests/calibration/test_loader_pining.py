@@ -4,27 +4,6 @@ import pytest
 import scripts._loader_pining as L
 
 
-def test_dedupe_gs_frame_records_keeps_first_per_period_frame():
-    # Gradient Sports ships some (period, frameNum) records multiple times (up to 16 content-
-    # divergent copies). The loader must dedup keep-first so each frame key yields one record;
-    # otherwise the linked-frame context fans out (bekkers_pi 3-D crash; inflated PC/DAS inputs).
-    frames_json = [
-        {"period": 1, "frameNum": 10, "tag": "a"},
-        {"period": 1, "frameNum": 10, "tag": "b"},  # duplicate key, divergent content
-        {"period": 1, "frameNum": 11, "tag": "c"},
-        {"period": 2, "frameNum": 10, "tag": "d"},  # same frameNum, different period -> kept
-        {"period": 1, "frameNum": 10, "tag": "e"},  # 3rd copy of (1,10)
-    ]
-    out = L._dedupe_gs_frame_records(frames_json)
-    assert [(f["period"], f["frameNum"]) for f in out] == [(1, 10), (1, 11), (2, 10)]
-    assert out[0]["tag"] == "a"  # keep-first
-
-
-def test_dedupe_gs_frame_records_noop_when_unique():
-    frames_json = [{"period": 1, "frameNum": i} for i in range(5)]
-    assert L._dedupe_gs_frame_records(frames_json) == frames_json
-
-
 def test_build_match_with_retry_recovers_from_transient(monkeypatch):
     # A transient download/read blip (e.g. kloppy InputNotFoundError on a partial S3 fetch) must be
     # retried with a fresh temp dir, not crash the whole fold load.
@@ -156,8 +135,8 @@ def test_load_matches_dispatches_per_provider(monkeypatch, tmp_path):
 
 
 # --- Extra-time (period 3/4) direction resolution for per-period-absolute providers ---
-# (Gradient Sports' convert_to_frames RAISES on ET without home_team_start_left_extratime;
-#  the loader must pass it from metadata, or drop ET frames when metadata omits it.)
+# (Gradient Sports' convert_to_actions RAISES on ET without home_team_start_left_extratime;
+#  the loader must pass it from metadata, or drop ET events when metadata omits it.)
 
 
 def test_apply_et_direction_passes_metadata_value_when_present():
@@ -202,63 +181,6 @@ def test_load_matches_no_cap_loads_all(monkeypatch):
     monkeypatch.setattr(L, "_build_match", lambda *a, **k: (None, None, None, None, None))
     got = [mid for _p, mid, *_ in L.load_matches(providers=["gradientsports"])]
     assert got == ["0", "1", "2"]
-
-
-def test_build_skillcorner_frames_chains_bronze_native_preprocess(tmp_path, monkeypatch):
-    # PR-S115 (spec 3.3): the SkillCorner pining path was rerouted OFF the kloppy gateway (which
-    # hard-codes visibility=None and drops ball_z) ONTO the native tracking.skillcorner builder.
-    # The seam must now do: read files -> _skillcorner_bronze -> tracking.skillcorner.convert_to_frames
-    # -> _preprocess, on the 3-arg (paths, match_id, tracking_limit) signature, threading the REAL
-    # match_id (never a path fragment). Monkeypatch only the native builder + preprocess; let the
-    # real _skillcorner_bronze shape the raw JSONL so the bronze contract is exercised.
-    import json
-
-    meta = {
-        "home_team": {"id": 7},
-        "pitch_length": 105.0,
-        "pitch_width": 68.0,
-        "players": [{"id": 10, "team_id": 7, "player_role": {"acronym": "GK"}}],
-    }
-    (tmp_path / "m.json").write_text(json.dumps(meta), encoding="utf-8")
-    (tmp_path / "t.jsonl").write_text(
-        json.dumps(
-            {
-                "period": 1,
-                "frame": 1,
-                "timestamp": 0.0,
-                "player_data": [{"player_id": 10, "x": 0.0, "y": 0.0, "is_detected": True}],
-                "ball_data": {"x": 0.0, "y": 0.0, "z": 1.5},
-            }
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    seen = {}
-
-    def _fake_convert(bronze, *, home_team_id, output_convention):
-        seen["bronze"] = bronze
-        seen["home_team_id"] = home_team_id
-        seen["output_convention"] = output_convention
-        return pd.DataFrame({"x": [1.0, 2.0]}), "REPORT"
-
-    monkeypatch.setattr("silly_kicks.tracking.skillcorner.convert_to_frames", _fake_convert)
-    # stub records the with_velocity it was threaded (keyword-only kwarg added for the TF-46 opt-in)
-    monkeypatch.setattr(L, "_preprocess", lambda f, *, with_velocity=True: f.assign(_with_velocity=with_velocity))
-
-    frames, report = L.build_skillcorner_frames(
-        {"metadata": str(tmp_path / "m.json"), "tracking": str(tmp_path / "t.jsonl")},
-        "1886347",
-        123,
-    )
-
-    # native builder received the bronze from _skillcorner_bronze, with the REAL match_id threaded
-    assert seen["bronze"]["match_id"].unique().tolist() == ["1886347"]
-    assert seen["bronze"]["is_visible"].tolist() == [True]  # is_detected survived
-    assert seen["bronze"]["ball_z"].iloc[0] == 1.5  # ball_z recovered
-    assert seen["home_team_id"] == "7"  # read from meta before the call
-    assert report == "REPORT"  # the native geometry report is threaded (Task 4's exclusion needs it)
-    assert frames["_with_velocity"].all() and list(frames["x"]) == [1.0, 2.0]  # preprocess applied, velocity default
 
 
 def test_preprocess_with_velocity_false_skips_velocity_keeps_smoothing(monkeypatch):

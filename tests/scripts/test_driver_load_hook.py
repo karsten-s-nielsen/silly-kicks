@@ -19,7 +19,7 @@ from _driver import (
     shard_path,
     write_exclusion,
 )
-from _item_outcome import ItemExcluded
+from _item_outcome import ItemExcluded, Load
 
 _TOKEN = {"schema": "load-hook-test-1"}
 
@@ -70,6 +70,8 @@ def test_a_truncated_marker_reads_as_none_and_warns(tmp_path):
 
 class _Spy:
     """A `load=` stand-in: records every ref it is asked to load; serves a 1-row frame's worth."""
+
+    frames_form = None
 
     def __init__(self, *, exclude=(), fail=()):
         self.exclude = set(exclude)
@@ -138,7 +140,7 @@ def test_exclusion_from_work_writes_a_marker(tmp_path):
     def _work(item):
         raise ItemExcluded(f"work-excluded {item}")
 
-    res = _run(tmp_path, ["m1"], load=lambda r: r, work=_work)
+    res = _run(tmp_path, ["m1"], load=Load(lambda r: r, None), work=_work)
     assert res.exclusions == {"m1": "work-excluded m1"}
     assert already_excluded(res.shard_dir, ("m1",))
 

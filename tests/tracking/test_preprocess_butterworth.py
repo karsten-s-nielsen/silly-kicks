@@ -253,6 +253,23 @@ def test_resample_frames_contract():
     assert out[(out["frame_id"] >= 3) & (out["frame_id"] <= 9)].empty
 
 
+def test_resample_frames_reads_a_row_with_no_position_as_no_sample():
+    """The rows of a gap can be there with no position, or not be there: the result is the same."""
+    frames = _tiny_frames()  # each player: 0.0, 0.1, 0.2, then 1.0 and 1.1
+    holes = pd.concat([frames.iloc[[0] * 3], frames.iloc[[5] * 4]], ignore_index=True)
+    # player 1 has rows with no position in the long gap; player 2 has them between 0.0 and 0.2, and at the very end
+    holes = holes.assign(time_seconds=[0.3, 0.6, 0.9, 0.05, 0.15, 1.2, 1.3], x=np.nan, y=np.nan)
+    lost = frames.index.isin([6])  # the sample of player 2 at 0.1 has no position: a gap of 0.2 s, which is filled
+    with_holes = pd.concat(
+        [frames.assign(x=frames["x"].mask(lost), y=frames["y"].mask(lost)), holes], ignore_index=True
+    )
+    nobody = frames.iloc[:5].assign(player_id=3, x=np.nan, y=np.nan)  # a player with no position at all
+    out = resample_frames(pd.concat([with_holes, nobody], ignore_index=True), 10.0, max_gap_seconds=0.5)
+    pd.testing.assert_frame_equal(out, resample_frames(frames[~lost], 10.0, max_gap_seconds=0.5))
+    assert out.groupby("player_id")["frame_id"].apply(list).to_dict() == {1: [0, 1, 2, 10, 11], 2: [0, 1, 2, 10, 11]}
+    assert out.loc[out["player_id"] == 2, "x"].tolist() == pytest.approx([50.0, 51.0, 52.0, 59.0, 59.5])
+
+
 @pytest.mark.parametrize("dtype", ["float32", "float64", "Float32", "Float64"])
 def test_resample_frames_stores_at_the_input_dtype(dtype):
     # ADR-106: frame coordinates are float32 STORAGE / float64 COMPUTE -- the resampler interpolates in float64 and

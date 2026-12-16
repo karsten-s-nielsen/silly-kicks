@@ -173,6 +173,7 @@ def _statsbomb_source(competitions, match_ids=None, *, max_matches=None, cache_d
     ``load(ref)`` yields the ``(match_id, actions)`` pair ``_measure_match`` consumes. ``max_matches``
     caps the GLOBAL count. Fail-closed on configured credentials. NOT exercised in CI.
     """
+    from scripts._item_outcome import Load
     from scripts._sb_open_data import all_open_competitions, open_data_source
 
     comps = list(competitions) if competitions is not None else all_open_competitions()
@@ -184,7 +185,7 @@ def _statsbomb_source(competitions, match_ids=None, *, max_matches=None, cache_d
         lm = base_load(ref)
         return (lm.match_id, lm.actions)
 
-    return refs, load
+    return refs, Load(load, base_load.frames_form)
 
 
 def _load_wyscout_pappalardo_matches(wyscout_dir, match_ids=None, *, max_matches=None):

@@ -96,6 +96,35 @@ def test_not_committed_frame_is_dropped_and_counted_not_zero():
     pd.testing.assert_frame_equal(cf, frames)  # nothing substituted -> cf == frames
 
 
+def _rearguard(frames):
+    return build_restdefense_ghost_frames(
+        frames, which="rearguard", model=_fit_toy()[0], home_team_id=1, carrier=_carrier()
+    )
+
+
+@pytest.mark.parametrize("missing", [None, np.nan, pd.NA])
+def test_a_frame_whose_ball_state_is_not_known_stays_and_is_counted(missing):
+    """The source gives no state: the frame is scored as the same frame with a live ball."""
+    alive, _, counted = _rearguard(_committed_frame())
+    assert counted.n_ball_state_unknown == 0 and counted.n_frames_scored == 1
+    frames = _committed_frame().assign(ball_state=pd.Series([missing] * len(_committed_frame()), dtype=object))
+    cf, _prov, report = _rearguard(frames)
+    assert (report.n_frames_scored, report.drop_reasons, report.n_ball_state_unknown) == (1, {}, 1)
+    pd.testing.assert_frame_equal(cf.drop(columns="ball_state"), alive.drop(columns="ball_state"))
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (lambda f: f[~f["is_ball"]].reset_index(drop=True), "ball_row_missing"),
+        (lambda f: f.assign(ball_state="dead"), "ball_not_alive"),
+    ],
+)
+def test_a_frame_with_no_ball_row_or_a_dead_ball_is_dropped(change, reason):
+    _cf, _prov, report = _rearguard(change(_committed_frame()))
+    assert (report.drop_reasons, report.n_ball_state_unknown) == ({reason: 1}, 0)
+
+
 def test_keeper_path_scores_and_moves_only_As_keeper():
     """which='keeper' must SCORE A's committed-forward frame and substitute A's keeper.
 

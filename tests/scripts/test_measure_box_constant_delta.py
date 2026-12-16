@@ -15,7 +15,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.measure_box_constant_delta import classify_flips, frame_parquets
+from scripts._driver_sources import frame_parquets
+from scripts.measure_box_constant_delta import classify_flips
 
 _ZERO = {
     "n_flipped": 0,

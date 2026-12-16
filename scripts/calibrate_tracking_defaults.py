@@ -135,10 +135,8 @@ def _load_fold(args):
     walk in `_load_xt_corpus_pining` is the one whose per-match result IS a table, and that is the
     one that shards.
     """
-    if args.source == "pining":
-        import scripts._loader_pining as loader
-    else:
-        import scripts._loader_databricks as loader
+    import scripts._loader_pining as loader
+
     match_ids = _parse_match_ids(getattr(args, "match_ids", None))
     # Memory bounds: tracking_limit caps frames/match; max_per_provider caps matches/provider.
     # Both default to None (load everything) for back-compat; set them to run the sweep locally.
@@ -148,8 +146,7 @@ def _load_fold(args):
         tracking_limit=getattr(args, "tracking_limit", None),
         max_per_provider=getattr(args, "max_matches_per_provider", None),
     )
-    # Pining-only: the artifact cache is a downloaded-file store, which bronze has no analogue for.
-    if args.source == "pining" and getattr(args, "cache_dir", None):
+    if getattr(args, "cache_dir", None):
         load_kwargs["cache_dir"] = args.cache_dir
     fold: dict[str, list[tuple]] = {}
     used_ids: dict[str, list[str]] = {}
@@ -327,7 +324,7 @@ def _load_xt_corpus_databricks() -> pd.DataFrame:
 def main() -> None:
     ap = argparse.ArgumentParser(description="TF-24 tracking-defaults calibration")
     ap.add_argument("--stage", choices=["1", "2", "diagnostics"], required=True)
-    ap.add_argument("--source", choices=["pining", "databricks", "auto"], default="pining")
+    ap.add_argument("--source", choices=["pining"], default="pining")
     ap.add_argument("--providers", nargs="+", required=True)
     ap.add_argument("--n-trials", type=int, default=100)
     ap.add_argument("--seed", type=int, default=42)
@@ -367,7 +364,7 @@ def main() -> None:
         help="Persist every downloaded pining artifact here and reuse it on re-runs. The "
         "calibration fold cannot be sharded (it IS the objective's input, see _load_fold), so "
         "this is the resilience that loop can have: a crashed sweep re-reads from disk instead "
-        "of re-downloading the tracking corpus. Ignored for --source databricks.",
+        "of re-downloading the tracking corpus.",
     )
     ap.add_argument(
         "--allow-unmeasured",

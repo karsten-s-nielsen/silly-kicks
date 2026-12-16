@@ -18,6 +18,7 @@ import json
 import pandas as pd
 import pytest
 
+from scripts._item_outcome import Load
 from scripts.materialize_tc3_frames import assert_frames_parity, collect_home_team_map
 
 
@@ -158,7 +159,7 @@ def test_match_ids_json_constrains_corpus_and_keys_generation(tmp_path, monkeypa
 
     def fake_pining_source(providers, *, match_ids=None, max_per_provider=None, cache_dir=None, **kw):
         captured["match_ids"] = match_ids
-        return [], (lambda ref: None)
+        return [], Load(lambda ref: None, LP.FRAMES_FORM)
 
     class _StopError(Exception):
         pass

@@ -281,10 +281,20 @@
     ],
     "required_tokens": [
       "_cast_to_declared_schema",
-      "IntCastingNaNError",
-      "GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS"
+      "IntCastingNaNError"
     ],
     "dropped_with_owner_approval": null
+  },
+  {
+    "key": "tracking-frame-gradientsports-alias",
+    "domain": "tracking-features.md",
+    "adr_refs": [
+      "ADR-058"
+    ],
+    "required_tokens": [
+      "GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS"
+    ],
+    "dropped_with_owner_approval": "the owner, 2026-12-15"
   },
   {
     "key": "das-unscoreable",
@@ -385,10 +395,23 @@
       "ADR-035"
     ],
     "required_tokens": [
-      "finalize_orientation",
       "orient_frames_to_ltr_by_geometry"
     ],
+    "moved_to": [
+      "anchor_periods"
+    ],
     "dropped_with_owner_approval": null
+  },
+  {
+    "key": "tf23b-finalize-orientation",
+    "domain": "orientation.md",
+    "adr_refs": [
+      "ADR-035"
+    ],
+    "required_tokens": [
+      "finalize_orientation"
+    ],
+    "dropped_with_owner_approval": "the owner, 2026-12-15"
   },
   {
     "key": "resolve-defended-goals",

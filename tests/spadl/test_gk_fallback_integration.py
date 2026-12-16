@@ -35,7 +35,7 @@ def _load_tracking_frames(*, game_id: str) -> pd.DataFrame:
 
     This is a PARTIAL reshape — only the columns accessed by
     defending_gk_from_frames / link_actions_to_frames / ADR-028 orientation
-    are mapped. The fixture is NOT fully SPORTEC_TRACKING_FRAMES_COLUMNS
+    are mapped. The fixture is NOT fully KLOPPY_TRACKING_FRAMES_COLUMNS
     compliant (missing z, ball_state, confidence, visibility,
     is_goalkeeper_source, speed_source).
 

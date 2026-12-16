@@ -204,7 +204,12 @@ def run(out, *, providers=None, match_ids=None, provenance=None, cache_dir=None,
         work=_work,
         counters=lambda _item, _frame: dict(_meta),
         shard_root=Path(out) / "shards",
-        token_inputs={"tolerances_s": list(TOLERANCES_S), "detector": "rdp+velocity_break+dv", "geometry": "frame_ltr"},
+        token_inputs={
+            "tolerances_s": list(TOLERANCES_S),
+            "detector": "rdp+velocity_break+dv",
+            "geometry": "frame_ltr",
+            "frames_form": load.frames_form,
+        },
         tag="ball_contact",
         label="match",
     )

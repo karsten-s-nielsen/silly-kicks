@@ -149,8 +149,7 @@ def register() -> None:
     # ------------------------------------------------------------------
     # add_gradientsports_player_ids
     # ------------------------------------------------------------------
-    # NOT an action-coupled aggregator: it is a PRE-conversion roster join, run BEFORE
-    # `gradientsports.convert_to_frames`, over `(jersey_frames, roster)` -- it never sees actions,
+    # NOT an action-coupled aggregator: it is a roster join over `(jersey_frames, roster)` -- it never sees actions,
     # never sees a coordinate, and returns a `(frames, report)` tuple. Neither gate's premise
     # applies to it, so both are answered honestly rather than simulated:
     #

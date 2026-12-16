@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.corners._encode import _run_column_names, compute_corner_run_encoding
+from silly_kicks.corners._encode import FrameSnapshots, _run_column_names, compute_corner_run_encoding
 from silly_kicks.corners._zones import RunZoneModel
 from silly_kicks.tracking import OrientationUnresolvedWarning, snapshot_to_tracking_frames
 
@@ -225,6 +225,31 @@ def test_a_corner_whose_team_has_no_direction_in_the_frames_has_no_run_vector():
     with pytest.warns(OrientationUnresolvedWarning):  # no team has a direction: the seam says so
         no_label = _vector(corner, frames.drop(columns="team_attacking_direction"), model)
     assert np.isnan(no_label).all()
+
+
+def _without_position(rows: pd.Series) -> pd.DataFrame:
+    frames = _match_frames()
+    return frames.assign(x=frames["x"].mask(rows), y=frames["y"].mask(rows))
+
+
+@pytest.mark.parametrize("frame_id", [1, 2])
+@pytest.mark.parametrize("players", [["pa"], ["pa", "pb", "ga"]])
+def test_a_corner_with_a_missing_position_has_no_run_vector(players, frame_id):
+    """Not a vector of the players who are left, and not a vector of zeros: nobody can say who ran where."""
+    rows = _match_frames()["player_id"].isin(players) & _match_frames()["frame_id"].eq(frame_id)
+    frames = _without_position(rows)
+    assert np.isnan(_vector(_one_corner("left"), frames, _model())).all()
+    assert FrameSnapshots(frames).canonical_pair(1, "tA", "left", 98.0, 101.5) is None
+
+
+def test_a_defender_with_no_position_and_a_player_with_no_row_change_no_run_vector():
+    model, corner, frames = _model(), _one_corner("left"), _match_frames()
+    vector = _vector(corner, frames, model)
+    np.testing.assert_array_equal(_vector(corner, _without_position(frames["team_id"].eq("tB")), model), vector)
+    one_row_less = frames[~(frames["player_id"].eq("pa") & frames["frame_id"].eq(2))]
+    neither_row = frames[~frames["player_id"].eq("pa")]
+    np.testing.assert_array_equal(_vector(corner, one_row_less, model), _vector(corner, neither_row, model))
+    assert np.isfinite(_vector(corner, one_row_less, model)).all()
 
 
 def test_a_right_corner_is_the_mirror_of_a_left_corner():

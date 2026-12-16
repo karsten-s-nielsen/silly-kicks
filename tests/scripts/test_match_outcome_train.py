@@ -33,13 +33,14 @@ def _patch_open_corpus(monkeypatch, matches):
     from _fake_corpus import make_ref
 
     import scripts._sb_open_data as sod
+    from scripts._item_outcome import Load
 
     monkeypatch.setattr(sod, "all_open_competitions", lambda: [(1, 1)])
 
     def _source(comps, *, match_ids=None, max_matches=None, preserve_native=(), cache_dir=None):
         by_id = {m[1]: m for m in matches}
         refs = [make_ref(m[0], m[1]) for m in matches]
-        return refs, lambda ref: by_id[ref.match_id]
+        return refs, Load(lambda ref: by_id[ref.match_id], frames_form=None)
 
     monkeypatch.setattr(sod, "open_data_source", _source)
 

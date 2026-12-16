@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 
 import scripts.train_pass_completion as TPC
+from scripts._item_outcome import Load
 from silly_kicks.spadl import config as spadlconfig
 
 _ACT_COLS = [
@@ -162,7 +163,7 @@ def test_the_pining_entry_trains_through_the_injected_source(tmp_path, monkeypat
         return [make_ref("statsbomb", g) for g in by_id]
 
     def _events_only_loader(refs, *, cache_dir=None):
-        return (lambda ref: by_id[ref.match_id]), None
+        return Load(lambda ref: by_id[ref.match_id], None), None
 
     monkeypatch.setattr("scripts._loader_pining.list_match_refs", _refs)
     monkeypatch.setattr("scripts._events_admission.events_only_loader", _events_only_loader)

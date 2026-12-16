@@ -256,7 +256,6 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/tracking/feature_framework.py",
     "silly_kicks/tracking/kloppy.py",
     "silly_kicks/tracking/metrica.py",
-    "silly_kicks/tracking/sportec.py",
     "silly_kicks/tracking/utils.py",
     "silly_kicks/tracking/pitch_control/_cache.py",
     "silly_kicks/tracking/preprocess/_butterworth.py",
@@ -299,6 +298,7 @@ _PUBLIC_MODULE_FILES = (
     # to this repo-wide public module (breaking move, no shim). Documented on promotion rather than
     # deferred: a brand-new public module should not ship already in debt.
     "silly_kicks/keeper_identity.py",
+    "silly_kicks/bridge.py",
     # --- modules that were WHOLLY unenforced under the module-level debt bucket ---
     # Every one of them is now enforced; the individual symbols that lack an example are
     # excused one at a time in `_EXAMPLES_DEBT`. Between them they hold 150 already-
@@ -332,9 +332,9 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/tracking/_xshot_occurrence.py",
     "silly_kicks/tracking/direction.py",
     "silly_kicks/tracking/features.py",
+    "silly_kicks/tracking/frame_checks.py",
     "silly_kicks/tracking/pressure.py",
     "silly_kicks/tracking/schema.py",
-    "silly_kicks/tracking/skillcorner.py",
     "silly_kicks/xtgk/_diagnostics.py",
     "silly_kicks/xtgk/_empirical.py",
     "silly_kicks/xtgk/_markov.py",
@@ -647,14 +647,8 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/providers/sportec/parse.py::parse_dfl_match_info": (
         "Parses a DFL match-information XML into MatchInfo (teams, periods, pitch, kickoff sides)."
     ),
-    "silly_kicks/providers/sportec/parse.py::parse_dfl_tracking": (
-        "Parses a DFL positions XML into RAW tracking bronze -- smoothing and velocities stay consumer-side."
-    ),
     "silly_kicks/providers/sportec/parse.py::parse_dfl_events": (
         "Parses a DFL events XML into raw event bronze, ahead of the native-shaping step."
-    ),
-    "silly_kicks/providers/sportec/parse.py::shape_tracking_to_native": (
-        "Shapes tracking bronze into the tracking.sportec EXPECTED_INPUT_COLUMNS converter input."
     ),
     "silly_kicks/providers/sportec/parse.py::shape_events_to_native": (
         "Shapes event bronze into the spadl.sportec EXPECTED_INPUT_COLUMNS converter input."
@@ -854,7 +848,7 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/tracking/_xshot_occurrence.py::xshot_occurrence_xfns": (
         "VAEP xfns factory emitting xshot_occurrence per gamestate slot."
     ),
-    # --- frame orientation (finalize_orientation, its sibling in the same module, IS documented) ---
+    # --- frame orientation (orient_frames_to_ltr_by_geometry, in the same module, IS documented) ---
     "silly_kicks/tracking/direction.py::compute_attacking_direction": (
         "Labels each frame with its team_attacking_direction from the kickoff-side flags."
     ),
@@ -1007,12 +1001,15 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/tracking/schema.py::IdDtypeDiagnosis.has_mismatch": (
         "True when action and frame id dtypes would silently mis-resolve against each other."
     ),
-    # --- ADR-038 SkillCorner geometry rate gate ---
-    "silly_kicks/tracking/skillcorner.py::GeometryGateReport": (
+    # --- the checks on a table of frames ---
+    "silly_kicks/tracking/frame_checks.py::GeometryGateReport": (
         "Return type of the per-match geometry rate gate, carrying the player and ball excursion fractions."
     ),
-    "silly_kicks/tracking/skillcorner.py::geometry_rate_gate": (
-        "The S1 per-match rate gate excluding a match whose off-pitch excursion rate is implausible."
+    "silly_kicks/tracking/frame_checks.py::OffPitchDiagnosis": (
+        "The diagnosis type returned by validate_off_pitch_rows; demonstrated on the validator."
+    ),
+    "silly_kicks/tracking/frame_checks.py::KeeperCountDiagnosis": (
+        "The diagnosis type returned by validate_keeper_count; demonstrated on the validator."
     ),
     # --- xT-GK v2 deep-zone gate ---
     "silly_kicks/xtgk/_diagnostics.py::GateConfig": (

@@ -1,9 +1,5 @@
-"""Databricks bronze loader for the TF-24 calibration harness.
-
-Reads soccer_analytics.bronze.{provider}_{tracking,events} (id col: match_id), runs the CURRENT
-silly-kicks converters (so calibration reflects current output), and yields the uniform
-(provider, match_id, actions, frames, home_team_id) tuple. Operator-scale / fallback path + the
-bronze.spadl_actions xT-corpus source (IDSSE is public on pining; this is not its only source).
+"""Databricks reads for the owner-run scripts: the bronze.spadl_actions xT corpus, the gold action values, and the
+cohorts of the keeper value (xT-GK). It loads no tracking frames: those come from pining (``_loader_pining``).
 
 Env: DATABRICKS_HTTP_PATH (always). Auth: DATABRICKS_TOKEN (PAT) if set, else OAuth U2M via a
 databricks-sdk profile (DATABRICKS_CONFIG_PROFILE, default OAUTH; authenticate once with
@@ -15,7 +11,6 @@ for CI and legacy setups.)
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
 
 import pandas as pd
 
@@ -111,72 +106,6 @@ def _query_param(cursor, sql: str, params=None) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=cols)
 
 
-def load_matches(
-    *,
-    providers: list[str],
-    match_ids: dict[str, list[str]] | None = None,
-    tracking_limit: int | None = None,
-    max_per_provider: int | None = None,
-) -> Iterator[tuple[str, str, pd.DataFrame, pd.DataFrame, object]]:
-    """Yield (provider, match_id, actions, frames, home_team_id) from bronze.
-
-    ``tracking_limit`` and ``max_per_provider`` mirror `_loader_pining.load_matches`, and that
-    parity is a bug fix rather than symmetry for its own sake: `calibrate_tracking_defaults`
-    chooses between the two loaders at runtime and calls whichever it picked with ONE kwarg set, so
-    every ``--source databricks`` (and ``--source auto``) invocation died on
-    ``TypeError: load_matches() got an unexpected keyword argument 'tracking_limit'`` before
-    reading a row -- the driver's databricks path could not run at all. Dropping the kwargs at the
-    call site instead would have made the two memory bounds silently inert on the loader that most
-    needs them.
-
-    ``tracking_limit`` caps frames per match POST-QUERY (the pining path's IDSSE behaviour), so it
-    bounds memory downstream, not the query. ``max_per_provider`` caps the number of matches after
-    any ``match_ids`` selection.
-    """
-    conn = _connect()
-    try:
-        cur = conn.cursor()
-        for provider in providers:
-            t_tracking, t_events = _table(provider, "tracking"), _table(provider, "events")
-            ids = match_ids.get(provider) if match_ids else None
-            if ids is None:
-                # Table name is allowlist-validated (_table); no user input interpolated.
-                ids = [
-                    r[0]
-                    for r in _query_param(cur, f"SELECT DISTINCT match_id FROM {t_tracking}").itertuples(index=False)  # noqa: S608
-                ]
-            if max_per_provider is not None:
-                ids = list(ids)[:max_per_provider]
-            ids = list(ids)
-            if not ids:
-                continue
-            # ADR-068: ONE IN-list query per table (was 2 per match = 2N round-trips), then split
-            # client-side. `_convert` is order-insensitive (ADR-065), so a batched split reproduces
-            # the same actions/frames content per match. Each match_id is PARAMETERIZED (M5) via a
-            # generated placeholder -- never f-string-interpolated. `group_rows` gives an ADR-019
-            # dtype-safe per-match split; `.reset_index(drop=True)` mirrors a fresh per-match query.
-            from silly_kicks._frame_index import group_rows
-
-            ph = ", ".join(f"%(mid{i})s" for i in range(len(ids)))
-            params = {f"mid{i}": mid for i, mid in enumerate(ids)}
-            all_frames = _query_param(cur, f"SELECT * FROM {t_tracking} WHERE match_id IN ({ph})", params)  # noqa: S608
-            all_events = _query_param(cur, f"SELECT * FROM {t_events} WHERE match_id IN ({ph})", params)  # noqa: S608
-            frames_by_mid = group_rows(all_frames, "match_id")
-            events_by_mid = group_rows(all_events, "match_id")
-            for mid in ids:
-                raw_frames = frames_by_mid.get(mid).reset_index(drop=True)
-                raw_events = events_by_mid.get(mid).reset_index(drop=True)
-                actions, frames, home = _convert(provider, raw_events, raw_frames)
-                if tracking_limit is not None:
-                    # head() over an unspecified DB row order -- arbitrary both before and after this
-                    # change (the per-match query had no ORDER BY either); it only bounds memory.
-                    frames = frames.head(tracking_limit)
-                yield provider, str(mid), actions, frames, home
-        cur.close()
-    finally:
-        conn.close()
-
-
 def fetch_action_values(*, max_matches: int | None = None) -> pd.DataFrame:
     """Read the gold action-values mart for the owner-gated xT held-out-NLL cross-check.
 
@@ -241,111 +170,6 @@ def fetch_idsse_events() -> pd.DataFrame:
         return _query_param(cur, f"SELECT * FROM {_table('idsse', 'events')}")  # noqa: S608
     finally:
         conn.close()
-
-
-def _native_team_id(raw_events: pd.DataFrame, column: str, provider: str) -> str:
-    """Read a match-level native team id (DFL-CLU) off the bronze EVENTS table.
-
-    These are per-match constants stamped on every event row. Fails loud with an actionable
-    message rather than raising a bare ``KeyError`` / ``IndexError`` deep inside the converter,
-    because an absent/empty value silently mis-orients the whole match.
-    """
-    if column not in raw_events.columns:
-        raise ValueError(
-            f"{provider} bronze events missing {column!r}; cannot resolve the native team id "
-            "required to orient tracking frames and derive direction of play."
-        )
-    values = raw_events[column].dropna()
-    if values.empty:
-        raise ValueError(f"{provider} bronze events column {column!r} is entirely null.")
-    return str(values.iloc[0])
-
-
-def _convert(provider: str, raw_events: pd.DataFrame, raw_frames: pd.DataFrame):
-    """Convert bronze rows to (actions, frames, home_team_id) via silly-kicks converters.
-
-    Bronze tables are the lakehouse's **RAW** parsed provider output --- NOT converter input
-    shape. For Sportec/IDSSE the ``providers.sportec`` parse-port shapers (ADR-031 T3) bridge
-    the gap: ``shape_tracking_to_native`` (bronze ``match_id/period/frame/x/y/s/ball_status``
-    + denormalized ``ball_*`` -> the 14 ``tracking.sportec.EXPECTED_INPUT_COLUMNS``, synthesizing
-    the ball rows bronze does not carry) and ``shape_events_to_native`` (resolves set-piece /
-    foul team + player from the DFL qualifier columns). Both are mandatory --- the converters
-    raise on the raw bronze shape. This mirrors ``scripts/_loader_pining.py::_build_idsse``.
-
-    Identifier domains are ASYMMETRIC across the two bronze tables, and the converters must be
-    fed the domain each one actually carries:
-
-    * ``bronze.idsse_tracking.team_id``  -> DFL-CLU id (``"DFL-CLU-000008"``)
-    * ``bronze.idsse_events.team``       -> ``"home"`` / ``"away"`` / ``"unknown"``
-      (there is no ``team_id`` on events; the CLU ids live in ``home/away_team_id_native``)
-
-    So ``convert_to_frames`` gets the native CLU id while ``convert_to_actions`` gets the literal
-    ``"home"``. Passing the CLU id to the events converter would match ZERO rows (it compares
-    against ``team``, copied verbatim into ``actions.team_id``) and mirror every home action as
-    away.
-
-    Returned ``home_team_id`` (the 5th ``load_matches`` tuple element) is the **TRACKING /
-    frames-domain DFL-CLU id**. Its consumers (``scripts/calibrate_tracking_defaults.py`` ->
-    ``silly_kicks/calibration/_features.py`` -> ``add_defensive_line`` / ``add_team_shape``)
-    resolve attacking direction from the FRAMES, whose ``team_id`` is CLU. ``actions.team_id`` is
-    remapped ``"home"``/``"away"`` -> CLU below so the ADR-028 per-action LTR re-projection (which
-    joins actions to frames on ``team_id``) aligns; without that remap the join matches nothing
-    and away-team tracking geometry stays 180 degrees wrong.
-
-    Direction of play is DERIVED from the DFL ``<KickOff>`` rows (authoritative source XML), never
-    hard-coded --- including extra time, so ET frames are kept rather than dropped (ADR-010's
-    ET-without-flag raise is satisfied by supplying the flag). ``..._extratime`` returns ``None``
-    for a match with no ET, which the converters accept as "no ET present".
-    """
-    from silly_kicks.tracking.preprocess import derive_velocities, smooth_frames
-
-    # IDSSE/sportec bronze is the most common operator path; others can be added as needed.
-    if provider in ("idsse", "sportec"):
-        from silly_kicks.providers.sportec import (
-            derive_idsse_home_team_start_left,
-            derive_idsse_home_team_start_left_extratime,
-            shape_events_to_native,
-            shape_tracking_to_native,
-        )
-        from silly_kicks.spadl import sportec as sportec_spadl
-        from silly_kicks.tracking import sportec as sportec_tracking
-
-        home_team_id_native = _native_team_id(raw_events, "home_team_id_native", provider)
-        away_team_id_native = _native_team_id(raw_events, "away_team_id_native", provider)
-
-        # Events: shape -> derive direction-of-play from the DFL KickOff -> native SPADL.
-        native_evt = shape_events_to_native(raw_events)
-        home_start_left = derive_idsse_home_team_start_left(native_evt, home_team_id_native)
-        home_start_left_et = derive_idsse_home_team_start_left_extratime(native_evt, home_team_id_native)
-        actions, _r2 = sportec_spadl.convert_to_actions(
-            native_evt,
-            home_team_id="home",  # native_evt.team carries the 'home'/'away' label, NOT the CLU id
-            home_team_start_left=home_start_left,
-            home_team_start_left_extratime=home_start_left_et,
-        )
-        # Re-namespace the echoed 'home'/'away' action team_id onto the CLU ids the frames use, so
-        # the ADR-028 action<->frame join resolves ('unknown' rows keep their label, as on pining).
-        actions["team_id"] = (
-            actions["team_id"]
-            .map({"home": home_team_id_native, "away": away_team_id_native})
-            .fillna(actions["team_id"])
-        )
-
-        # Tracking: shape (adds the synthetic ball rows) -> native frames, CLU-keyed.
-        frames, _r = sportec_tracking.convert_to_frames(
-            shape_tracking_to_native(raw_frames),
-            home_team_id=home_team_id_native,  # native_trk.team_id carries the DFL CLU id
-            home_team_start_left=home_start_left,
-            home_team_start_left_extratime=home_start_left_et,
-            output_convention="absolute_frame",
-        )
-        return actions, derive_velocities(smooth_frames(frames)), home_team_id_native
-
-    raise NotImplementedError(
-        f"Databricks _convert for provider {provider!r} not yet wired; pining is the primary "
-        "source for skillcorner/idsse/gradientsports. Add the bronze->converter mapping here for "
-        "operator-scale runs of this provider (see tracking_player_metadata for home_team_id)."
-    )
 
 
 # --- xT-GK v2 gate cohort loader (ADR-036 §Part 1b) ----------------------------------------------

@@ -48,6 +48,8 @@ class SpyLoader:
     `MatchExcluded` with the given reason -- the same class the real loader raises.
     """
 
+    frames_form = lp.FRAMES_FORM
+
     def __init__(
         self,
         matches: Mapping[tuple[str, str], lp.LoadedMatch],

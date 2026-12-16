@@ -200,7 +200,10 @@ def test_per_method_cross_provider_median_within_2x(method: str) -> None:
                 pytest.fail(f"{provider}: Gradient Sports fixture missing; cannot proceed without skipping.")
         else:
             if not (SLIM_DIR / f"{provider}_slim.parquet").exists():
-                pytest.fail(f"{provider}: slim parquet missing; regenerate with probe_action_context_baselines.py.")
+                pytest.fail(
+                    f"{provider}: slim parquet missing; its generator is "
+                    "scripts/probe_action_context_baselines.py at the tag v4.157.0."
+                )
         frames = load_provider_frames(provider)
         # Deterministic geometry: actor sits 2m from a chosen defender at angle 0.
         # All three methods produce comparable values across providers since

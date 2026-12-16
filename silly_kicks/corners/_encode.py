@@ -16,7 +16,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_values, missing_rows
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
@@ -127,6 +127,8 @@ class FrameSnapshots:
         degrees first (ADR-028). None when a snapshot is missing, when no player is in both, or when the frames do
         not say in which direction the team attacks: no label, or one label for both teams of the period, as in
         freeze frames. A direction is never guessed: a guess would give real numbers for the wrong end of the pitch.
+        None also when a player of the team has a row with no position in one of the two snapshots (ADR-145): the
+        runs of the other players would read as the runs of the team.
 
         Examples
         --------
@@ -145,6 +147,8 @@ class FrameSnapshots:
         first = self.nearest(period, t_first, team_id)
         second = self.nearest(period, t_second, team_id)
         if first is None or second is None:
+            return None
+        if missing_rows(first, "x", "y").any() or missing_rows(second, "x", "y").any():
             return None
         rtl = self._attacks_rtl(period, team_id)
         if rtl is None:
@@ -251,7 +255,7 @@ def compute_corner_run_encoding(
     ``team_attacking_direction`` says where each team attacks, and the positions of a team that attacks right to
     left are turned by 180 degrees first (ADR-028). A corner whose team has no direction in ``frames`` gets a NaN
     row, and the direction seam warns (``OrientationUnresolvedWarning``) when no direction resolves at all: orient
-    the frames first (``convert_to_frames(output_convention="ltr")`` or ``tracking.orient_frames_to_ltr``).
+    the frames first (``bridge.to_frames`` gives them oriented; ``tracking.orient_frames_to_ltr`` orients others).
 
     Freeze frames (``tracking.snapshot_to_tracking_frames``) give a NaN row for each corner, with the same warning.
     Each freeze frame is in the direction of its own event's team, and both teams carry one label, so the frames do

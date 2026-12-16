@@ -19,6 +19,7 @@ corpus). Dot-directories are never units (the ``hf download`` ``.cache/`` crash 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -108,6 +109,66 @@ def read_dataset_json(path: str | os.PathLike):
     from scripts._dataset_reads import read_bytes
 
     return json.loads(read_bytes(path))
+
+
+#: The file at the root of a stored frame tree that says the form of its frames (``_loader_pining.FRAMES_FORM``).
+FRAMES_FORM_FILE = "frames_form.json"
+
+
+def mark_frames_form(tree: Path, frames_form: str) -> None:
+    """Write the form of the frames of a new stored tree to its root, before the first match (ADR-145).
+
+    A tree holds frames of one form. A tree with frames of another form, or with frames and no mark, stops the writer.
+    """
+    mark = tree / FRAMES_FORM_FILE
+    found = _form_of(mark) if mark.exists() else None
+    if found != frames_form and (mark.exists() or any(tree.glob("**/*.parquet"))):
+        raise SystemExit(
+            f"{tree} holds frames of the form {found!r}, and this run gives {frames_form!r}: give a new --out"
+        )
+    if found is None:
+        from scripts._driver import _write_bytes_atomically
+
+        tree.mkdir(parents=True, exist_ok=True)
+        _write_bytes_atomically(mark, json.dumps({"frames_form": frames_form}).encode("utf-8"))
+
+
+def _form_of(mark: Path) -> str:
+    return json.loads(mark.read_text(encoding="utf-8"))["frames_form"]
+
+
+def frame_parquets(data_dir: Path) -> list[Path]:
+    """Every TRACKING-FRAME parquet under ``data_dir``, and nothing else. Files of two forms stop the run.
+
+    Two layouts: ``{provider}/{id}/frames.parquet``, and the shards of ``for_each``
+    (``shard_root/<token>/<key>.parquet``). A folder whose name starts with an underscore holds no frames:
+    ``_actions/`` and ``_home/`` are siblings of the shards under one ``--out``. The rule is the name and not the schema
+    of the file, so a damaged frame file is not skipped. The form of a file is the mark in its nearest parent folder
+    that has one; with no mark it is a released form.
+    """
+    found = sorted(data_dir.glob("**/frames.parquet")) or sorted(
+        p
+        for p in data_dir.glob("**/*.parquet")
+        if not any(part.startswith("_") for part in p.relative_to(data_dir).parts[:-1])
+    )
+    marks: dict[Path, str | None] = {}
+    for folder in {p.parent for p in found}:
+        mark = next((m for up in (folder, *folder.parents) if (m := up / FRAMES_FORM_FILE).exists()), None)
+        marks[folder] = _form_of(mark) if mark else None
+    if len(set(marks.values())) > 1:
+        raise SystemExit(f"{data_dir} holds frames of more than one form: {sorted(map(str, set(marks.values())))}")
+    return found
+
+
+def tree_identity(data_dir: Path, frames: list[Path]) -> str:
+    """The name of a stored frame tree in a shard token: a digest of each file that a reader takes, by relative path
+    and content (``frames`` and the ``_actions`` and ``_home`` sidecars). A copy of a tree has the same name. A tree
+    with another content has another name, also where each file has the same path and size."""
+    from scripts._dataset_reads import read_bytes
+
+    files = [*frames, *data_dir.glob("_actions/*.parquet"), *data_dir.glob("_home/*.json")]
+    rows = sorted((p.relative_to(data_dir).as_posix(), hashlib.sha256(read_bytes(p)).hexdigest()) for p in files)
+    return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()
 
 
 def read_dataset_schema(path: str | os.PathLike):

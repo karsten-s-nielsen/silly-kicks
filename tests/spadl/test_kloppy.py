@@ -9,6 +9,7 @@ EventDataset stubs to validate the ``preserve_native`` API surface
 (error paths) without needing real kloppy data.
 """
 
+import json
 import warnings as warnings_mod
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -19,6 +20,49 @@ import pytest
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl import kloppy as kloppy_mod
 from silly_kicks.spadl.schema import KLOPPY_SPADL_COLUMNS
+
+
+def _line_ups(events: list[dict]) -> list[dict]:
+    """The StatsBomb line-up file of a match, made from its events: each team with each player who is named."""
+    teams: dict[int, dict] = {}
+    for event in events:
+        team = teams.setdefault(
+            event["team"]["id"], {"team_id": event["team"]["id"], "team_name": event["team"]["name"], "lineup": {}}
+        )
+        replacement = event.get("substitution", {}).get("replacement")
+        for player in [
+            *(q["player"] for q in event.get("tactics", {}).get("lineup", [])),
+            event.get("player"),
+            replacement,
+        ]:
+            if player:
+                team["lineup"][player["id"]] = {
+                    "player_id": player["id"],
+                    "player_name": player["name"],
+                    "player_nickname": None,
+                    "jersey_number": len(team["lineup"]) + 1,
+                    "country": {"id": 1, "name": "none"},
+                    "cards": [],
+                    "positions": [],
+                }
+    return [{**team, "lineup": list(team["lineup"].values())} for team in teams.values()]
+
+
+def test_each_team_shoots_at_the_right_goal_in_both_periods(tmp_path):
+    """The teams change ends at half time. SPADL has each team from left to right in each period (ADR-006)."""
+    statsbomb = pytest.importorskip("kloppy.statsbomb", reason="kloppy required")
+    path = Path(__file__).resolve().parents[1] / "datasets" / "statsbomb" / "raw" / "events" / "7584.json"
+    line_ups = tmp_path / "line_ups.json"
+    line_ups.write_text(json.dumps(_line_ups(json.loads(path.read_text(encoding="utf-8")))), encoding="utf-8")
+
+    actions, _ = kloppy_mod.convert_to_actions(
+        statsbomb.load(event_data=str(path), lineup_data=str(line_ups)), game_id=7584
+    )
+
+    shots = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]]
+    start_x = shots.groupby(["team_id", "period_id"])["start_x"].agg(["median", "size"])
+    assert len(start_x) == 4 and (start_x["size"] >= 4).all(), "each team needs shots in each period"
+    assert (start_x["median"] > 80).all(), start_x
 
 
 class TestKloppyPreserveNative:

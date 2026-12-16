@@ -20,9 +20,7 @@ from silly_kicks.providers.sportec import (
     parse,
     parse_dfl_events,
     parse_dfl_match_info,
-    parse_dfl_tracking,
     shape_events_to_native,
-    shape_tracking_to_native,
 )
 
 _FIX = Path(__file__).resolve().parents[2] / "datasets" / "sportec" / "idsse_slice"
@@ -79,17 +77,6 @@ def test_match_info_basic(match_info):
     assert match_info.competition_id == "DFL-COM-000001"
     assert match_info.player_team_map  # non-empty roster
     assert match_info.gk_player_ids  # at least one GK
-
-
-def test_tracking_bronze_matches_lakehouse_golden(match_info):
-    bronze = parse_dfl_tracking(str(_FIX / "positions.xml"), match_info=match_info, match_id=_MATCH_ID)
-    _assert_parity(bronze, "idsse_parse_bronze_golden", sort_keys=["frame", "player_id"])
-
-
-def test_tracking_native_matches_lakehouse_golden(match_info):
-    bronze = parse_dfl_tracking(str(_FIX / "positions.xml"), match_info=match_info, match_id=_MATCH_ID)
-    native = shape_tracking_to_native(bronze)
-    _assert_parity(native, "idsse_shape_native_golden", sort_keys=["frame_id", "is_ball", "player_id"])
 
 
 def test_events_bronze_matches_lakehouse_golden(match_info):

@@ -61,7 +61,6 @@ silly_kicks.providers.sportec.parse.derive_idsse_home_team_start_left	NeedInput
 silly_kicks.providers.sportec.parse.derive_idsse_home_team_start_left_extratime	NeedInput
 silly_kicks.providers.sportec.parse.finalize_bronze_df	NeedInput
 silly_kicks.providers.sportec.parse.shape_events_to_native	NeedInput
-silly_kicks.providers.sportec.parse.shape_tracking_to_native	NeedInput
 silly_kicks.providers.statsbomb.parse.shape_snapshots	NeedInput
 silly_kicks.reflection.reflect	NeedInput
 silly_kicks.restdefense._compute.summarize_rest_defense	NeedInput
@@ -105,19 +104,15 @@ silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.fit	NeedInput
 silly_kicks.tracking._xshot_occurrence.XShotOccurrenceModel.predict_proba	NeedInput
 silly_kicks.tracking._xshot_occurrence.extract_xshot_features	NeedInput
 silly_kicks.tracking._xshot_occurrence.prepare_xshot_training_data	NeedInput
-silly_kicks.tracking.direction.finalize_orientation	NeedInput
 silly_kicks.tracking.feature_framework.ActionFrameContext.__init__	NeedInput
 silly_kicks.tracking.feature_framework.lift_to_states	NeedInput
 silly_kicks.tracking.gradientsports.add_gradientsports_player_ids	NeedInput
-silly_kicks.tracking.gradientsports.convert_to_frames	NeedInput
 silly_kicks.tracking.metrica.convert_to_frames	NeedInput
 silly_kicks.tracking.pitch_control._cache.PitchControlCache.warm	NeedInput
 silly_kicks.tracking.pitch_control._dispatch.compute_pitch_control_at_points	NeedInput
 silly_kicks.tracking.pitch_control._dispatch.compute_pitch_control_batch	NeedInput
 silly_kicks.tracking.preprocess._velocity.derive_velocities	ValueError
 silly_kicks.tracking.schema.LinkReport.sync_scores	NeedInput
-silly_kicks.tracking.skillcorner.convert_to_frames	NeedInput
-silly_kicks.tracking.sportec.convert_to_frames	NeedInput
 silly_kicks.tracking.utils.orient_frames_to_ltr	ValueError
 silly_kicks.vaep.adjusted.adjusted_value	NeedInput
 silly_kicks.vaep.base.VAEP.compute_features	KeyError

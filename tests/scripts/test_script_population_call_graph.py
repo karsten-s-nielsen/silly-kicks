@@ -20,7 +20,6 @@ pytestmark = pytest.mark.repo_guard
 #: adds a ``group_rows`` caller adds its name here (and to ``SCALE_GUARDED``) on purpose.
 FROZEN_GROUP_ROWS_CALLERS = frozenset(
     {
-        "scripts._loader_databricks.load_matches",
         "scripts.validate_territorial_defense._measure_match",
         "silly_kicks.causal._confounders._pressure_at_entry",
         "silly_kicks.causal.opportunities.build_opportunities",

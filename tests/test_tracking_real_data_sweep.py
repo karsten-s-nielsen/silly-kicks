@@ -12,8 +12,8 @@ Output: structured JSON summary printed to stdout. Run via::
 
 Use the JSON summary in the PR description.
 
-The four loader bodies require local-data helpers the user has from
-PR-S18 (Gradient Sports) and the lakehouse pipelines (IDSSE / Metrica / SkillCorner).
+Gradient Sports reads the folders of a local delivery through ``to_frames`` (ADR-145); Metrica and
+SkillCorner read the lakehouse pipelines. DFL has its committed match in ``tests/test_bridge_released_frames.py``.
 Each test ``pytest.skip``s with an explicit reason when the
 ``*_TRACKING_DIR`` env var is missing or the loader is not available
 (memory: silently-skipping-tests-hide-breakage).
@@ -21,7 +21,6 @@ Each test ``pytest.skip``s with an explicit reason when the
 
 from __future__ import annotations
 
-import bz2
 import json
 import os
 from pathlib import Path
@@ -31,6 +30,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.bridge import to_frames
+from silly_kicks.ingest.gradientsports import read_gradientsports_match
 from silly_kicks.tracking.schema import TRACKING_CONSTRAINTS
 
 PROBE_BASELINES = json.loads(
@@ -100,79 +101,13 @@ def test_gradientsports_real_data_sweep():
     if not matches:
         pytest.skip(f"No .jsonl.bz2 files in GRADIENTSPORTS_TRACKING_DIR={path!r}; skipping.")
 
-    rows: list[dict[str, Any]] = []
-    home_team_id_value: int | None = None
-    with bz2.open(matches[0], "rt", encoding="utf-8") as fh:
-        for i, line in enumerate(fh):
-            if i >= 3000:
-                break
-            obj = json.loads(line)
-            period_id = obj.get("period")
-            if period_id is None:
-                continue
-            game_event = obj.get("game_event") or {}
-            if home_team_id_value is None:
-                home_team_id_value = (
-                    game_event.get("home_team", {}).get("id")
-                    if isinstance(
-                        game_event.get("home_team"),
-                        dict,
-                    )
-                    else None
-                )
-            for is_home, players in (
-                (True, obj.get("homePlayers") or []),
-                (False, obj.get("awayPlayers") or []),
-            ):
-                for p in players:
-                    rows.append(
-                        {
-                            "game_id": int(obj.get("gameRefId") or 0),
-                            "period_id": int(period_id),
-                            "frame_id": int(obj.get("frameNum") or i),
-                            "time_seconds": float(obj.get("periodElapsedTime") or 0.0),
-                            "frame_rate": 30.0,
-                            "player_id": p.get("jerseyNum"),
-                            "team_id": 1 if is_home else 2,
-                            "is_ball": False,
-                            "is_goalkeeper": False,
-                            "x_centered": float(p.get("x", 0.0)),
-                            "y_centered": float(p.get("y", 0.0)),
-                            "z": float("nan"),
-                            "speed_native": float("nan"),
-                            "ball_state": "alive",
-                        }
-                    )
-            for ball in obj.get("balls") or []:
-                rows.append(
-                    {
-                        "game_id": int(obj.get("gameRefId") or 0),
-                        "period_id": int(period_id),
-                        "frame_id": int(obj.get("frameNum") or i),
-                        "time_seconds": float(obj.get("periodElapsedTime") or 0.0),
-                        "frame_rate": 30.0,
-                        "player_id": None,
-                        "team_id": None,
-                        "is_ball": True,
-                        "is_goalkeeper": False,
-                        "x_centered": float(ball.get("x", 0.0)),
-                        "y_centered": float(ball.get("y", 0.0)),
-                        "z": float(ball.get("z", 0.0)),
-                        "speed_native": float("nan"),
-                        "ball_state": "alive",
-                    }
-                )
+    # The delivery has the folders ``Tracking Data``, ``Metadata`` and ``Rosters`` side by side.
+    match_id = matches[0].name.removesuffix(".jsonl.bz2")
+    metadata, roster = (gs_dir.parent / folder / f"{match_id}.json" for folder in ("Metadata", "Rosters"))
+    if not (metadata.is_file() and roster.is_file()):
+        pytest.skip(f"No metadata or no roster file of match {match_id} beside {path!r}; skipping.")
 
-    if not rows:
-        pytest.skip("Gradient Sports real-data sweep: no parseable rows from sample.")
-
-    raw = pd.DataFrame(rows)
-    raw["player_id"] = raw["player_id"].astype("Int64")
-    raw["team_id"] = raw["team_id"].astype("Int64")
-
-    from silly_kicks.tracking.gradientsports import convert_to_frames
-
-    frames, _ = convert_to_frames(raw, home_team_id=1, home_team_start_left=True)
+    frames = to_frames(read_gradientsports_match(metadata, roster, matches[0]).tables)
     _bounds_check(frames, "gradientsports")
     _summarize_provider(frames, "gradientsports")
 
@@ -282,38 +217,6 @@ def _query_lakehouse_sample(provider_raw: str, n_rows: int = 50000) -> pd.DataFr
 from datasets.tracking._lakehouse_adapter import (  # noqa: E402
     lakehouse_to_kloppy_dataset as _lakehouse_to_kloppy_dataset,
 )
-from datasets.tracking._lakehouse_adapter import (  # noqa: E402
-    lakehouse_to_sportec_input as _lakehouse_to_sportec_input,
-)
-
-
-@pytest.mark.e2e
-def test_idsse_real_data_sweep():
-    raw = _query_lakehouse_sample("idsse")
-    if raw is None or len(raw) == 0:
-        pytest.skip(
-            "IDSSE real-data sweep requires Databricks SQL connectivity "
-            "(DATABRICKS_HOST, DATABRICKS_HTTP_PATH, DATABRICKS_TOKEN). "
-            "Skipping.",
-        )
-    sportec_input = _lakehouse_to_sportec_input(raw)
-    # Drop rows with NaN x/y from the lakehouse upstream (e.g., player off-frame).
-    sportec_input = sportec_input.dropna(subset=["x_centered", "y_centered"])
-    # _query_lakehouse_sample restricts to period 1; the lakehouse is also
-    # direction-normalized, so home_team_start_left=True yields no flip.
-    if len(sportec_input) == 0:
-        pytest.skip("IDSSE lakehouse sample yielded no usable rows after cleanup.")
-
-    from silly_kicks.tracking.sportec import convert_to_frames
-
-    home_team_str = str(sportec_input.loc[~sportec_input["is_ball"], "team_id"].dropna().iloc[0])
-    frames, _ = convert_to_frames(
-        sportec_input,
-        home_team_id=home_team_str,
-        home_team_start_left=True,
-    )
-    _bounds_check(frames, "sportec")
-    _summarize_provider(frames, "sportec")
 
 
 @pytest.mark.e2e

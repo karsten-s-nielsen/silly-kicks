@@ -1,0 +1,124 @@
+{
+ "provider": "skillcorner",
+ "match": "2044494",
+ "actions": 1488,
+ "frames": {
+  "rows": [
+   913307,
+   931349
+  ],
+  "rows_of_both": 913307,
+  "new_rows_of_a_ball_with_no_position": 18042,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 913252,
+   "speed_source": 913252,
+   "ball_state": 913307,
+   "visibility": 39709
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 55
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "proof_frames": {
+  "rows": [
+   913307,
+   913307
+  ],
+  "rows_of_both": 913307,
+  "new_rows_of_a_ball_with_no_position": 0,
+  "new_rows_of_an_absent_player": 0,
+  "new_rows_with_a_position": 0,
+  "only_released_player_with_no_position": 0,
+  "only_released_other": 0,
+  "rows_at_another_place_in_their_frame": 0,
+  "periods_with_no_player_position": [],
+  "raw": {
+   "speed": 913252,
+   "speed_source": 913252,
+   "ball_state": 913307,
+   "visibility": 39709
+  },
+  "raw_with_no_rule": {},
+  "dtypes_that_differ": {},
+  "after": {
+   "speed_source": 55
+  },
+  "after_with_no_rule": {},
+  "columns_on_one_side": [],
+  "ok": true
+ },
+ "store": {
+  "seconds": {
+   "conversion": 18.7,
+   "store_from_disk": 20.1,
+   "store_from_memory": 22.8,
+   "of_these_the_keeper_count": 0.97
+  },
+  "conversions": [
+   1,
+   1,
+   1
+  ],
+  "equal": true,
+  "ok": true,
+  "rows": 931349,
+  "store_mb": 4.3
+ },
+ "functions": {
+  "links": {},
+  "corners": {},
+  "windows": {}
+ },
+ "proof_faults": [],
+ "corners": {
+  "corners": 2,
+  "direct": 2,
+  "first_contact_time": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "nearer_to_the_next_action": 0,
+   "farther": 0
+  },
+  "player": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    0,
+    0
+   ]
+  },
+  "team": {
+   "changed_to_another": 0,
+   "changed_to_missing": 0,
+   "right": [
+    0,
+    0
+   ]
+  },
+  "target_time_changed": 0,
+  "target_word_changed": 0,
+  "run_vector": {
+   "with_values": [
+    2,
+    2
+   ],
+   "changed": 0,
+   "changed_at_the_same_target_time": 0
+  },
+  "routine_changed": 0,
+  "shots_or_goals_changed": 0,
+  "window_with_a_ball_with_no_position": 0,
+  "corners_with_any_change": 0
+ }
+}

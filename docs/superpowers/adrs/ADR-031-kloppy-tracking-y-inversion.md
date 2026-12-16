@@ -38,6 +38,9 @@ T2 (no-op) are recorded here for the decision trail.
    the helper reads the same `metadata.coordinate_system.pitch_length/pitch_width` the inline
    construction did.
 
+   *(2026-12-16: both gateways now pass `STATIC_HOME_AWAY` where this ADR says `HOME_AWAY`; see the amendment of
+   ADR-006.)*
+
 2. **CS-pin the tracking gateway — CS-ONLY signature.** `dataset.transform(to_orientation=HOME_AWAY,
    to_coordinate_system=socceraction_coordinate_system(...))`, **dropping `to_pitch_dimensions`**.
    **Gate 0 (SkillCorner, ~220k player-frames) proved this matters:** passing `to_pitch_dimensions`

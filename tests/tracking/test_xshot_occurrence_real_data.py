@@ -20,6 +20,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.tracking import _xshot_occurrence as xs
+from tests import _typed_matches
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SLIM = REPO_ROOT / "tests" / "datasets" / "tracking" / "action_context_slim"
@@ -156,27 +157,14 @@ def _build_synthetic_canonical_frame(tid_dtype: str) -> pd.DataFrame:
     return df
 
 
-def test_gradientsports_via_real_converter():
+def test_gradientsports_via_the_typed_reader():
     # Gradient Sports has NO committed slim fixture (synthetic-only per license),
-    # so the slim-fixture parametrizations skip it. But the GS path (Int64
-    # identifiers + the real convert_to_frames converter) is exactly the
-    # dtype-asymmetry surface that bit the TF-24 sweep -- so exercise it here via
-    # the realistic GS raw fixture run through the ACTUAL converter, then
-    # extract + compute xS. No committed canonical GS data; the raw fixture is
-    # realistic synthetic optical data.
-    from silly_kicks.tracking.gradientsports import convert_to_frames
-
-    gs_dir = REPO_ROOT / "tests" / "datasets" / "tracking" / "gradientsports"
-    raw = pd.read_parquet(gs_dir / "realistic.parquet")
-    frames, _report = convert_to_frames(
-        raw, home_team_id=100, home_team_start_left=True, output_convention="absolute_frame"
-    )
-    # GS canonical schema (F1b/ADR-106): player_id nullable Int64, team_id `category` (over Int64).
-    # The join must handle the category exactly as it handled Int64 (via id_compat._decat); the
-    # behavioural join-not-miss assertion at the end is the real guard, this pins the F1b dtypes.
+    # so the slim-fixture parametrizations skip it. The made match goes through the typed reader
+    # and ``to_frames`` (ADR-145) here, then extract + compute xS.
+    frames = _typed_matches.frames("gradientsports")
+    # team_id is a `category` (ADR-106). The join must handle it (via id_compat._decat); the
+    # behavioural join-not-miss assertion at the end is the real guard.
     assert str(frames["team_id"].dtype) == "category"
-    assert str(frames["player_id"].dtype) == "Int64"
-    frames = frames.copy()
     frames["vx"] = 0.0
     frames["vy"] = 0.0
 
@@ -197,7 +185,7 @@ def test_gradientsports_via_real_converter():
     out = xs.compute_xshot_occurrence(frames, model=model, home_team_id=home)
     vals = out["xshot_occurrence"].dropna()
     assert vals.between(0.0, 1.0).all()
-    # The Int64 join must not silently miss: at least one frame scored.
+    # The join must not silently miss: at least one frame scored.
     assert len(vals) >= 1
 
 

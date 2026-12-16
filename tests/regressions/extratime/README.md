@@ -11,24 +11,24 @@
   GS in this repo is WC2022, A-League tracking is SkillCorner.)
 - **Window:** period 3 (first overtime), the first 500 distinct frames.
 - **Regenerated 2026-06-19** by `scripts/regenerate_gs_et_native_gk.py` (from the pining cache) as the
-  **raw `tracking.gradientsports.convert_to_frames` INPUT** carrying the **native** `is_goalkeeper`
-  from the roster join — so `test_real_et_roundtrip.py` exercises the production GK anchor (TF-23b,
-  ADR-035). No extra restricted fields beyond the adapter input contract are committed.
+  rows before any orientation, carrying the **native** `is_goalkeeper` from the roster join (TF-23b,
+  ADR-035). No other restricted field is committed. `tests/ingest/gradientsports/test_gs_tables.py` reads
+  it: the converter that had these rows as its input is in the releases up to 4.157.0 (ADR-145).
 - **Regenerated 2026-11-16** by the same script, now period-relative (`periodElapsedTime`, ADR-133): the
   `time_seconds` values change, by exactly 5,400 s (period 3 starts at 0 s, not at the match clock's 90 min),
   and the column order changes; no other value changes.
 
 | File | Rows | Notes |
 |---|---|---|
-| `frames.parquet` | 11,500 | 500 frames × 22 players + 500 ball rows; the GS tracking-adapter `EXPECTED_INPUT_COLUMNS` (`game_id`, `period_id`, `frame_id`, `time_seconds`, `frame_rate`, `player_id`, `team_id`, `is_ball`, `is_goalkeeper` [native], `x_centered`, `y_centered`, `z`, `speed_native`, `ball_state`) |
+| `frames.parquet` | 11,500 | 500 frames × 22 players + 500 ball rows; the columns of the script's `EXPECTED_INPUT_COLUMNS` (`game_id`, `period_id`, `frame_id`, `time_seconds`, `frame_rate`, `player_id`, `team_id`, `is_ball`, `is_goalkeeper` [native], `x_centered`, `y_centered`, `z`, `speed_native`, `ball_state`) |
 | `meta.parquet` | 1 | `home_team_id=364`, `away_team_id=363`, `home_start_left=True`, `home_team_start_left_extratime=True` |
 
 **Do NOT treat `home_team_start_left_extratime` as orientation ground truth.** It is the constant
 GS-ET `stadiumMetadata` placeholder this feature (TF-23b) exists to correct, and for 10517 P3 it is
-geometrically **wrong** (it leaves the home GK on the attacking half — the old bounds-only test
-passed anyway because both orientations are in-bounds). `test_real_et_roundtrip.py` instead asserts
-the **geometric** truth (a defending GK sits deep in its own half → home GK on the LOW-x half in the
-home-attacks-right frame) and that the backstop reaches it under both the flag and its negation.
+geometrically **wrong** (it leaves the home GK on the attacking half). The event records of 10517 show the
+cause: Gradient Sports gives the player lists of the period under the wrong teams (ADR-142). The typed
+reader repairs this with the events file. With no events file it says that the direction is not certain,
+and `test_gs_tables.py` asserts that on these rows.
 
 ### `sportec_idsse_et/` — NOT DELIVERED
 
@@ -60,14 +60,14 @@ change (events converters are untouched). The exact changed set is the ADR-035 G
 
 ## Validation hint
 
-GS fixture quick-check (raw adapter input, native GK):
+GS fixture quick-check (rows before any orientation, native GK):
 
 ```python
 import pandas as pd
 fr = pd.read_parquet("tests/regressions/extratime/gs_et/frames.parquet")
 m = pd.read_parquet("tests/regressions/extratime/gs_et/meta.parquet").iloc[0]
 assert (fr["period_id"] == 3).all() and fr["frame_id"].nunique() == 500 and len(fr) == 11500
-# native home GK present (the production anchor the round-trip test exercises)
+# native home GK present
 hg = fr[(fr["team_id"] == 364) & fr["is_goalkeeper"] & ~fr["is_ball"]]
 assert hg["player_id"].nunique() >= 1
 assert int(m["home_team_id"]) == 364
