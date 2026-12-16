@@ -88,6 +88,7 @@ def test_the_encoder_and_the_corner_scripts_read_one_snapshot_path(path, functio
     assert "nearest" not in calls  # no snapshot of its own beside the shared path
 
 
+@pytest.mark.repo_guard
 def test_each_corner_script_gives_the_events_and_the_frames():
     """With no events table, a SkillCorner match gives only the corners of its actions, with a late time (ADR-145)."""
     given = [

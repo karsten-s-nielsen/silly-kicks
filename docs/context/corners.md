@@ -7,19 +7,20 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
 
 ## Pipeline
 
-1. `identify_corners(actions, provider=)` — the direct/short/unclear corner table (per-provider; the
-   SkillCorner GI `start_type` / `game_interruption_before` tokens, the sportec/IDSSE DFL corner, the
-   SB360 freeze-frame corner). **SkillCorner: give `events=` (the `dynamic_events` table) and `frames=`** (ADR-145). Its
-   files have no corner event, so the corner of the actions is the first possession after the corner: 105 of 275
-   corners on 30 matches, with the end of that possession as `t_kick` (late by 1.2 to 24.0 s, median 4.1 s, on the 37
-   that can be checked) and the other side on 11 of these 37. With the two tables each restart marker is one corner,
-   and `t_kick` is the last frame in which the ball rests at the flag before it leaves. Where the ball does not show
-   the kick (181 of 275) the corner stays with no `t_kick`, place, side or window, and its shot and goal counts are
-   `<NA>`. With no `events` the corners come from the actions, and a `UserWarning` says so. Both corner scripts give
-   the two tables (`LoadedMatch.events`). The counts: `docs/research/bridge-frames/`. `corner_id` is a within-table
-   per-match chronological `int64` grain key — join cross-table on the stable natural key
-   `(game_id, period_id, t_kick)`, never on `corner_id`. A corner with no `t_kick` has no such key: leave it out before
-   a join, because pandas pairs a missing key with each missing key.
+1. `identify_corners(actions, provider=)` — the direct/short/unclear corner table (per-provider; the SkillCorner GI
+   `start_type` / `game_interruption_before` tokens, the sportec/IDSSE DFL corner, the SB360 freeze-frame corner).
+   **SkillCorner: give `events=` (the `dynamic_events` table) and `frames=`** (ADR-145). Its files have no corner
+   event, so the corner of the actions is the first possession after the corner: 105 of 275 corners on 30 matches,
+   with the end of that possession as `t_kick` (late by 1.1 to 10.3 s, median 4.0 s, on the 45 that can be checked)
+   and the other side on 14 of these 45. With the two tables each restart marker is one corner, and `t_kick` is the
+   last frame in which the ball rests at the flag before it goes into the field (the limits and the control: ADR-145,
+   point 12). Where the ball does not show the kick (157 of 275) the corner stays with no `t_kick`, place, side or
+   window, and its shot and goal counts are `<NA>`. With no `events` the corners come from the actions, and a
+   `UserWarning` says so. `corner_source` tells the two tables apart: `skillcorner_restart_marker` and
+   `skillcorner_gi`. Both corner scripts give the two tables (`LoadedMatch.events`). The counts:
+   `docs/research/bridge-frames/`. `corner_id` is a within-table per-match chronological `int64` grain key — join
+   cross-table on the stable natural key `(game_id, period_id, t_kick)`, never on `corner_id`. A corner with no
+   `t_kick` has no such key: leave it out before a join, because pandas pairs a missing key with each missing key.
 2. `add_corner_windows(corners, frames, contacts)` — per-corner timing: `t_init` (`t_kick - 2 s`),
    `t_target` (`min(first_contact + lead, t_kick + cap)`), the first-contact winner from the shipped
    TF-79 `first_contact_in_window` (NaN when unresolved — NO GI fallback); SB360 freeze corners take the
@@ -79,8 +80,8 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   matches); no vector sum changed for a corner whose team attacks toward x = 105 in the frames (0 of 95). The two
   model cards say the same. No new fit is made yet. 787 of the 2,702 corners of the fit are StatsBomb corners (438
   from the wrong end); a fit through the repaired path takes none of them. Its SkillCorner corners were read at the late
-  time above, so do not read routines of SkillCorner corners from these two bundles. The encoder gives a vector for 90
-  of the 275 corners, and a new fit takes these 90 (63 before). The fit script and the validity script
+  time above, so do not read routines of SkillCorner corners from these two bundles. The encoder gives a vector for 113
+  of the 275 corners, and a new fit takes these 113 (63 before). The fit script and the validity script
   read the repaired path, and their shard versions changed, so a run never resumes from a shard of the old path.
 
 ## sportec `corner_crossed` (ADR-127)
@@ -97,7 +98,10 @@ retrain.
 **discriminates teams on `n_shots` (p = 0) and survives net-of-team** (opponent leave-one-out +
 routine fixed-effect) — a corner shot-generation instrument, not a team-quality ranking. `n_goals` /
 `sum_xg` are underpowered; season-to-season transfer is not established. Reported, not gated; §12.6
-convergent timing (TF-79 vs GI) and §12.7 SB360 init-divergence bound the serve error.
+convergent timing (TF-79 vs GI) and §12.7 SB360 init-divergence bound the serve error. **The memo was not made again
+after ADR-145.** 2,993 of its 6,082 corners are SkillCorner corners, taken from the actions at a late time (a median of
+4.0 s on the 45 corners of a 30-match sample where the kick is known). A SkillCorner corner whose first possession has a
+shot, or is the other team's, is not among them. The verdict on `n_shots` and check 12.6 rest on these corners.
 
 ## References
 

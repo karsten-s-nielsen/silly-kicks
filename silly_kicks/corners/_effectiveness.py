@@ -6,7 +6,8 @@ zonal-config-effectiveness primitive: shots / goals / summed xG inside each corn
 
 DESCRIPTIVE only -- an outcome-association, NOT a causal routine valuation (that is Arm 3): it controls
 for neither the defensive setup nor finishing skill. xG is an INJECTED port (silly-kicks ships no xG
-model). A corner with no resolvable outcome keeps its row with zeros, never dropped (ADR-042).
+model). Each corner keeps its row (ADR-042): with zeros where its window holds no shot,
+and with ``<NA>`` where it has no window.
 """
 
 from __future__ import annotations

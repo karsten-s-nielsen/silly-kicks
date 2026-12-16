@@ -1,5 +1,7 @@
 # TF-60 Layer-3 deterrent arms — out-of-sample validity study (ADR-089)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the scored frames of the ghosts of rest defense (571 to 504 on one Gradient Sports match).
+
 ## Verdict
 
 The naive counterfactual rest-defense **deterrent arms do not survive out-of-sample

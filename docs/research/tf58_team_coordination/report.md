@@ -1,5 +1,7 @@
 # TF-58 team coordination -- D3 validation
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the coordination tables.
+
 Gated hypotheses pass: **False** (H6 is descriptive).
 
 ## Hypotheses (recorded findings; nothing dropped)

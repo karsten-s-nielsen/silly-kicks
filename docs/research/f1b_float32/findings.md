@@ -1,5 +1,7 @@
 # F1b float32-frame re-fit + combined-cycle completion — findings
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the training rows of the models, and the receiver model.
+
 **Version:** silly-kicks 4.128.0 · **Run commit (M):** `b62c1f24a7a9e3361ce416b402ed27da4a59b9e6`
 (PR-1 squash-merge on `main`; clean tree on every artifact) · **Date:** 2026-10-05 ·
 ADR-106 (float32 frames), ADR-107/108 (native DAS).

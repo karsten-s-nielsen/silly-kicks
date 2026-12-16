@@ -1397,16 +1397,16 @@ This section adds one step to the cycle. Sections 1 to 13 stay byte for byte. On
 The files of SkillCorner have no corner event. A corner is a marker on a possession: `game_interruption_after` on the one before the stoppage, or `game_interruption_before` on the one after it.
 The converter makes a corner action from the first possession after the corner. `identify_corners` reads that action. On the 30 matches this has three effects:
 
-1. **The time is late.** The action has the end of the first possession as its time. On the 37 corners where the kick can also be read from the ball, the action is late on each one: by 1.2 to 24.0 s, median 4.1 s.
+1. **The time is late.** The action has the end of the first possession as its time. On the 45 corners where the kick can also be read from the ball, the action is late on each one: by 1.1 to 10.3 s, median 4.0 s.
 2. **Corners are missing.** An action is a corner only when the taking team has the first possession and that possession has no shot. That gives 105 corners. The markers give 275.
-3. **The side can be wrong.** The action starts where the ball is received. On 11 of the 37 corners that place is on the other half of the pitch than the kick.
+3. **The side can be wrong.** The action starts where the ball is received. On 14 of the 45 corners that place is on the other half of the pitch than the kick.
 
 ### 15.2 The change: three parts, one step
 
 | Part | Rule | Code |
 |---|---|---|
 | The rows | Each restart marker of a corner is one corner. A marker after one possession and the marker before the next one are the same corner. A marker at the end of a period is none: the period ended before the kick (1 on the 30 matches) | `corners/_restarts.py::corners_from_events` |
-| The kick | The last frame of a rest of the ball at a corner flag that a release follows. A rest: 0.5 s or more within 0.5 m. A release: more than 2 m away within 1 s. At the flag: within 2 m. Only detected ball frames count. If another restart follows in the same gap, the corner has the first rest, and a second rest must follow | `_rests`, `_kick` |
+| The kick | The last frame of a rest of the ball at a corner flag that a release toward the centre spot follows. A rest: 0.5 s or more within 1 m. A release: more than 3 m away within 1.5 s. At the flag: within 3 m. Only detected ball frames count. The corner is the only restart of the gap: the last rest at a flag counts, the ball is not at a flag again after the release, and the first possession starts 10 s or less after the kick. Another restart follows in the same gap: the corner has the first rest, and a second rest must follow. If one of these fails, the corner has no time. Section 15.10 says where the limits come from | `_rests`, `_kick` |
 | A missing kick | A corner whose kick the ball does not show keeps its row. Its time, place, side and window are missing, and its counts are missing and not 0. It gets no run vector, and no reflection | `_windows.py`, `_effectiveness.py`, `_reflect.py` |
 
 **The three parts are one change.** With the rows alone, 170 new corners would have no time, or the late one. With the kick alone, 170 corners would still be absent. Without the third part, a corner with no kick would show 0 shots, as if somebody had looked.
@@ -1418,62 +1418,102 @@ The converter makes a corner action from the first possession after the corner. 
 | Caller | Gives `events` and `frames`? | SkillCorner result |
 |---|---|---|
 | A user who calls `identify_corners(actions, provider="skillcorner")` | No | **The old table stays the default: 105 corners, late times.** New: a `UserWarning` says that the time is not the time of the kick and that not each corner has an action, and names the two arguments |
-| A user who gives both tables | Yes | The new table: 275 corners, 94 with a kick |
+| A user who gives both tables | Yes | The new table: 275 corners, 118 with a kick |
 | `scripts/build_corner_routines.py::_snapshot_rows` | Yes | The new table |
 | `scripts/validate_corners.py::_match_rows` | Yes | The new table |
 | `scripts/validate_corners.py::_divergence_rows` | Yes | The new table |
 
 - **Why the function cannot do it alone.** The actions do not hold the markers or the ball. A caller must give both tables. The three functions of the two scripts are all the callers in this repository.
 - **The other providers.** Nothing changes for them. The two scripts give them `events=None`.
-- **Wrong use is refused** with a `ValueError`: `events` with another provider, with `gi`, without `frames`, or with frames of more than one match.
+- **Wrong use is refused** with a `ValueError`: `events` with another provider, with `gi`, without `frames`, with frames of more than one match, or with events whose `match_id` is absent, missing in a row, or not the `game_id` of the frames.
+- **A stored table says which one it is.** `corner_source` is `skillcorner_restart_marker` in the new table. It stays `skillcorner_gi` in the old one.
 - **The loader of the scripts** hands the events table on as `LoadedMatch.events`. It reads the file one time, for the stoppages and for the corners. It is `None` for each other provider.
 - **A join of two corner tables.** The documents name `(game_id, period_id, t_kick)` as the key across tables. A corner with no `t_kick` has no such key, and pandas pairs a missing key with each missing key. No code of the repository joins so. `_columns.py` and `docs/context/corners.md` tell a user to leave these corners out first.
 - **The actions do not change.** The SPADL table of a SkillCorner match has the same corner rows as before, with the same time.
 
 ### 15.4 What moves, measured with the built code
 
-The 30 SkillCorner matches of the sample. Script: `docs/research/bridge-frames/corners.py`. Result: `skillcorner_corners.json` in that folder. Each number equals the one of the dry run before the build.
+The 30 SkillCorner matches of the sample. Script: `docs/research/bridge-frames/corners.py`. Result: `skillcorner_corners.json` in that folder. These are the numbers of the final rule of the kick (15.10). The first build found 94 kicks.
 
 | | From the actions | From the markers |
 |---|---:|---:|
 | Corners | 105 | 275 |
-| with a `t_kick`, a side and a window | 105 (late) | 94 |
+| with a `t_kick`, a side and a window | 105 (late) | 118 |
 | kind direct / short | 63 / 42 | 254 / 21 |
-| with a first contact | 104 | 91 |
-| with a run vector | 63 | 90 |
-| with counts of shots and goals | 105 | 94 |
-| with a shot / goals | 19 / 1 | 19 / 4 |
-| corners / player rows for a fit | 63 / 693 | 90 / 990 |
+| with a first contact | 104 | 115 |
+| with a run vector | 63 | 113 |
+| with counts of shots and goals | 105 | 118 |
+| with a shot / goals | 19 / 1 | 25 / 7 |
+| corners / player rows for a fit | 63 / 693 | 113 / 1,243 |
 
 - **The rows.** All 105 old corners are among the 275. The 170 new ones: 54 whose first possession has a shot, 102 whose first possession is the other team's, and 14 with a marker only on the possession before.
-- **`t_kick`.** On the 37 shared corners with a kick: see 15.1. The reception of the ball is a median of 2.45 s after the kick, on all 94.
-- **The side.** 26 of the 37 stay, 11 change.
+- **`t_kick`.** On the 45 shared corners with a kick: see 15.1. The first possession starts a median of 2.15 s after the kick, on all 118.
+- **The side.** 31 of the 45 stay, 14 change.
 - **The kind.** Short means: the taking team has the first possession, and it receives the ball within `short_corner_max_m` (15 m) of the flag. The old kind did not read the flag. It asked whether the next possession of the same team starts within 15 m of the first one.
-- **The run vectors.** 90 of the 94 corners with a kick get one. None of the 90 is all zeros.
+- **The run vectors.** 113 of the 118 corners with a kick get one. None of the 113 is all zeros.
 
-### 15.5 What is missing, and why
+### 15.5 What is missing, what can be wrong, and how good the time is
 
-**181 of the 275 corners have no `t_kick`.** In their gap the detected ball frames hold no rest at a flag with a release after it. They have no place, side, window, first contact or run vector, and their counts of shots and goals and their xG are missing.
-Of the 105 old corners, 37 get the time of the kick. The other 68 lose their late time and get none.
+**157 of the 275 corners have no `t_kick`.** In their gap the detected ball frames do not show the kick. They have no place, side, window, first contact or run vector, and their counts of shots and goals and their xG are missing.
+Of the 105 old corners, 45 get the time of the kick. The other 60 lose their late time and get none.
 
-**The 94 windows are whole.** In each one, from the kick to 6 s after it, each frame has a ball position.
+**The 118 windows are whole.** In each one, from the kick to 6 s after it, each frame has a ball position.
 
-**Only detected ball frames count.** A control on Gradient Sports, whose events give the time of the kick: with all ball frames the rule finds a kick on 26 of 87 corners, and 21 of these are within 0.5 s of the event.
+**A found kick can be wrong.** Gradient Sports gives the time of each corner in its events, so it is the control. The numbers are the time of the rule minus the coded time.
+
+| Control matches | Corners | Kicks found | Within 0.5 s | Within 1 s | Median | Worst |
+|---|---:|---:|---:|---:|---:|---:|
+| **Ten matches outside the sample**, all ball frames | 100 | 40 | 27 | 36 | -0.18 s | -4.04 s |
+| The same ten, detected ball frames only | 100 | 3 | 2 | 2 | -0.33 s | +1.57 s |
+| The ten matches of the sample, all ball frames | 87 | 31 | 27 | 30 | -0.23 s | -2.34 s |
+| The same ten, detected ball frames only | 87 | 3 | 3 | 3 | +0.07 s | +0.23 s |
+
+**The first row is the accuracy of the rule on Gradient Sports.** The limits were chosen on the sample, which was seen first. The ten others were run after that, one time, with the final rule.
+They are the 54 matches outside the sample in the order of their numbers, each fifth one, chosen before the run: 3812, 3818, 3824, 3829, 3835, 3841, 3847, 3852, 3858 and 10507.
+The rows with detected frames use the provider's own flag for each ball position (visible or estimated).
+**How good the time is on SkillCorner is not measured.** SkillCorner gives no coded time, and there the rule reads detected ball frames only. In that condition the control has 6 kicks on 20 matches, 5 of them within 0.5 s. That is too few for a statement, so the control on all ball frames is the only measure.
+
+The ten others were also the judge between three forms of the rule. Each form was fixed before these matches were seen:
+
+| The ten matches outside the sample, all ball frames | Kicks found | Within 0.5 s | Within 1 s | Worst |
+|---|---:|---:|---:|---:|
+| The final rule | 40 | 27 | 36 | -4.04 s |
+| The rule of the owner's corner study (clean and undetected kicks) | 39 | 25 | 34 | -4.04 s |
+| The rule of the first build with two more conditions, at its tighter limits | 30 | 16 | 23 | -5.54 s |
+| The rule of the first build | 36 | 16 | 23 | -36.44 s |
+
+On the 28 kicks that the first and the third form both find, the final rule has 21 within 0.5 s, and the third form has 16. The 12 kicks that only the final rule finds are weaker: 6 within 0.5 s and 10 within 1 s.
+
+**The known failure.** The ball goes 3.5 to 6 m from the flag, stops again, and is kicked from there. The rule then gives the time at which the ball left the flag. It is 3 of the 40 kicks: -4.04 s (3829), -1.77 s (3835) and -1.03 s (3858). The ball positions of the move are partly or all estimated in each of the three. This step does not repair it: a limit that is chosen on the control matches would spoil the control.
+A fourth kick is more than 1 s off, +1.57 s (3841). There the detected ball lies at the flag until the time that the rule gives, so the track supports the rule and not the coded time.
+
+**The coded time is itself not exact.** An exploratory record of the owner has the coded time of a shot about 0.1 s late against the ball of the tracking in this data. The tables have no correction for it.
+
+**The time is a little early, and nothing corrects it.** The owner's corner study has a record of 0.10 s for its own rule. That record has a correction of +0.2 s in it. Without the correction its rule is about as early as this one: a median of -0.27 s on the ten others.
+
+**Each kick of SkillCorner was checked a second way.** 97 of the 118 are also found by the rule of that study, 95 of them within 0.5 s. The other 21 were looked at one by one in the ball track. Two kicks are not clear:
+
+- 2037363, event 8_32: the ball leaves the flag, and the track then goes out of the field.
+- 1242274, event 8_274: the ball goes 9 m, and lies still there for about 3 s before the first possession. The rule of the study gives the same time.
+
+**The final rule loses two real kicks** that a form with tighter limits finds: 1681564, event 8_483, and 1800191, event 8_304.
 
 ### 15.6 The two bundled corner models
 
 The run-zone model and the routine model are the fit of 2026-10-18. Their SkillCorner corners entered at the late time. No weight changes in this cycle: the one new fit of the corner models comes after the repairs (an earlier decision of the owner).
-Until then both model cards, `docs/context/corners.md` and the change log say: do not read routines of SkillCorner corners from these two bundles. A new fit takes 90 SkillCorner corners of these matches, where it took 63.
+Until then both model cards, `docs/context/corners.md` and the change log say: do not read routines of SkillCorner corners from these two bundles. A new fit takes 113 SkillCorner corners of these matches, where it took 63.
 The shards of the two scripts have a new version, so no old row enters a new result.
 
 ### 15.7 What is not in this step
 
-The owner took the corners only. These parts of the same subject are not built, and no line in `TODO.md` says so without his word:
+The owner took the corners only. These parts of the same subject are not built. The row of the SkillCorner restarts in `TODO.md` holds them, by his word of 2026-12-16:
 
-1. Rows of their own for free kicks, goal kicks, throw-ins and penalties from the markers.
+1. Rows of their own for free kicks, goal kicks, throw-ins and penalties from the markers. The corner rows of the SkillCorner **action** table also stay as released: 105 of the 275 corners, at the end of the first possession.
 2. A mark on each action that says where its time comes from.
 3. The time of the kick from the ball on DFL and Gradient Sports. Their events give a time.
-4. The flight of the ball after the kick, which another session tried in a pilot.
+4. The method of the ball's flight, from the maintainer's corner study of 2026-11, for the 157 of 275 corners with no time of the kick.
+
+**The owner decided on 2026-12-16:** the other restarts, and the corner rows of the action table, are repaired in the bridge, together with the SkillCorner actions.
 
 ### 15.8 The points of the second review of the code
 
@@ -1493,3 +1533,16 @@ The run was on the tree of the second handover. Its causes, and the repairs:
 3. `tests/scripts/test_artifact_provenance_output.py` asks each committed result under `docs/research/` for the commit that made it. The results of the check had none, because the check ran before any commit. `compare.py` and `corners.py` write `run_commit` and `run_tree_dirty` now.
 
 **So the cycle has two commits**, as the owner's rule allows where provenance needs it. Commit 1 holds everything but the results. The check then runs on a clean checkout of commit 1. Commit 2 holds the results, which name commit 1.
+
+### 15.10 The points of the third review of the code, and the word on the studies
+
+1. **Some times were not the kick.** The first build took the last detected rest at a flag, also when the real kick came later in frames with no detected ball. On at least five of its 94 corners the time was too early, by up to 35 s. The rule of 15.2 has two new conditions for it: the release goes toward the centre spot, and the ball is not at a flag again after it.
+   Its limits are wider now, and there is a limit of 10 s to the first possession. Three of the limits (3 m to the flag, 3 m within 1.5 s, 10 s) are those of the owner's corner study. The 1 m of the rest is the middle one of its three candidates. The 0.5 s of the rest is of this step: with 1.0 s, and the other limits as they were before, the rule finds 51 kicks on the sample where 0.5 s finds 88.
+2. **The report of `validate_corners.py`** gives the number of corners behind each mean, pooled and for each provider. It gave `n` = 275 beside the mean of the corners with a kick.
+3. **Each rule and each limit of the kick has a test that fails without it.** So has the rule that a corner with no side is not reflected, and the two rules about a short corner and about another restart in the gap.
+4. The head of `_effectiveness.py` says the same as its function: a corner with no window has `<NA>`, not zeros.
+5. **The events of another match are refused**, and the new table has its own source token (both in 15.3).
+6. **An integer id stays an integer** in `attacking_team_id` and `winner_team_id`, for each form in which the frames can hold it. It came back as 1.0 for 1. The other id columns of the corner tables already kept their type. No result on the three providers changes, because the bridge gives text ids. `winner_team_id` had the fault before this cycle.
+7. An events table with a repeated index, as a join of parts gives it, is read. It stopped with an error of pandas.
+8. **The owner's word of 2026-12-16 on section 10, point 8: each of the 23 listed studies gets one line.** It says that the study was made on the frames of its time, what this release changes of the things that it reads, and that it was not made again. Whether one is made again stays a later decision of the owner.
+   `position_only_variants` and `tf56_positioning` had no document; each has a short README now. The corner step adds no study to the list. The line of `corner_routines` also says that 2,993 of its 6,082 corners are SkillCorner corners at the late time, and that its verdict on `n_shots` and its check 12.6 rest on them.

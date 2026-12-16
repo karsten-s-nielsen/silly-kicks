@@ -5,7 +5,7 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — tracking frames come from the typed tables; a missing fact reads as missing; three converters go (PR-S224)
+## [4.158.0] — 2026-12-16 — tracking frames come from the typed tables; a missing fact reads as missing; three converters go (PR-S224)
 
 > **The behaviour notice.** `silly_kicks.bridge.to_frames` makes the tracking frames of Sportec (DFL), SkillCorner and
 > Gradient Sports from the typed tables of ADR-142. It replaces the three converters of these providers (see
@@ -34,9 +34,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **All corners of a SkillCorner match, with the time of the kick** (ADR-145): `identify_corners(actions,
   provider="skillcorner", events=, frames=)` takes the `dynamic_events` table and the frames of the match. Each restart
   marker of a corner is one corner, and `t_kick` is read from the ball at the flag. On 30 matches: 275 corners (105 from
-  the actions), 94 with a kick. The other 181 have no time, side or window, and their shot and goal counts are missing.
-  On the 37 corners with both times the one of the action is late by 1.2 to 24.0 s (median 4.1 s), and the side is the
-  other one on 11.
+  the actions), 118 with a kick. The other 157 have no time, side or window, and their shot and goal counts are missing.
+  On the 45 corners with both times the one of the action is late by 1.1 to 10.3 s (median 4.0 s), and the side is the
+  other one on 14. The rule against the coded times of ten Gradient Sports matches that had no part in its limits:
+  it finds 40 of 100 kicks, 27 of them within 0.5 s and 36 within 1 s.
+  `corner_source` is `skillcorner_restart_marker` in this table, and stays `skillcorner_gi` in the table of the actions.
+  Events whose `match_id` is not the `game_id` of the frames are refused.
 - `GkdvReport` and `RestDefenseGhostReport` have the count `n_ball_state_unknown`: the frames with a ball row and no
   ball state. It is no drop reason.
 
@@ -118,6 +121,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (ADR-006, amended). They pass `STATIC_HOME_AWAY` now. Found by a comparison of the bridge with the gateway on an open
   SkillCorner match: period 2 was turned. Guards: shots of both teams in both periods of a StatsBomb match, and each
   row of both periods of the SkillCorner match.
+- **`add_corner_windows` gave an integer `winner_team_id` as a float** (1 as 1.0) when the frames hold integer team ids.
+  It keeps the type of the frames now.
 
 ### The research scripts
 
@@ -129,8 +134,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frames that hold a player.
 - **The two corner scripts read the new SkillCorner corners** (`LoadedMatch.events`), and their shards have a new
   version. The two bundled corner models are the fit of 2026-10-18 still. Its SkillCorner corners were read at the late
-  time, so do not read routines of SkillCorner corners from these bundles before the new fit. That fit takes 90
+  time, so do not read routines of SkillCorner corners from these bundles before the new fit. That fit takes 113
   SkillCorner corners of the 30 matches (63 before).
+- `validate_corners.py` gives the number of corners behind each mean (`n_behind_the_means`), pooled and for each
+  provider: a corner with no kick has no counts.
+- **23 studies in `docs/research/` have a line that says what this release changes in their inputs.** None was made
+  again. In the corner memo (`corner_routines`), 2,993 of the 6,082 corners are SkillCorner corners at the late time, and
+  its verdict on `n_shots` and its check 12.6 rest on them.
 - `calibrate_tracking_defaults.py --source` has only the choice `pining`. `probe_action_context_baselines.py` is gone;
   its fixtures stay, and 4.157.0 holds the generator.
 

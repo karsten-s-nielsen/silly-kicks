@@ -1,5 +1,7 @@
 # TF-46 Arm 1 corner-offence — construct-validity memo
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the corner windows and the run vectors. 2,993 of the 6,082 corners are SkillCorner corners, taken from the actions at a time that is late: by a median of 4.0 s on the 45 corners of a 30-match sample where the kick is known. A SkillCorner corner whose first possession has a shot, or is the other team's, is not among them. The verdict on `n_shots` and check 12.6 rest on these corners.
+
 **Corpus:** owner-tier SkillCorner (909 matches, 3 seasons) + IDSSE/Sportec (7) + StatsBomb SB360 (327).
 **Provenance:** `metrics.json` in this directory, `run_commit` `6ee7e62`, `run_tree_dirty: false`
 (ADR-037). The numbers below are the reading of that file; the file is the source of truth.

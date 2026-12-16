@@ -24,7 +24,9 @@ CORNER_SOURCE = "corner_source"
 #: Closed vocabularies (validated by tests/corners/test_columns.py).
 CORNER_SIDE_VALUES = frozenset({"left", "right"})
 CORNER_KIND_VALUES = frozenset({"direct", "short", "unclear"})
-CORNER_SOURCE_VALUES = frozenset({"skillcorner_gi", "spadl_corner", "sb360_event"})
+#: The two SkillCorner sources are two tables (ADR-145): ``skillcorner_restart_marker`` has the time of the kick, and
+#: ``skillcorner_gi`` (from the actions) has the time of the end of the first possession.
+CORNER_SOURCE_VALUES = frozenset({"skillcorner_gi", "skillcorner_restart_marker", "spadl_corner", "sb360_event"})
 
 #: Full identification-table column order + dtype.
 CORNER_IDENTIFY_COLUMNS: dict[str, str] = {

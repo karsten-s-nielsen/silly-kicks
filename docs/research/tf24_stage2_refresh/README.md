@@ -1,5 +1,7 @@
 # TF-24 Stage-2 tracking-defaults refresh — recommendation (Phase C, ADR-009/ADR-060)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the tracking features of the actions, with the cover shadows of an action with no start position. No constant of the library comes from this run.
+
 `calibration_report.json` / `.md` in this directory. Produced by
 `scripts/calibrate_tracking_defaults.py --stage 2` at `run_commit aa34017`, `run_tree_dirty false`,
 over the **full 179-match pining corpus** (skillcorner 108 + gradientsports 64 + idsse 7), 60 Optuna

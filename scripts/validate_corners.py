@@ -233,6 +233,11 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
         # all-NaN is legitimate (e.g. SkillCorner sum_xg: no native shot xG) -> honest NaN, no warning
         return float(np.nanmean(vals)) if len(vals) and not bool(np.isnan(vals).all()) else float("nan")
 
+    # A corner with no t_kick has no counts (ADR-145), so the report gives the number of corners behind each mean.
+    def _counted(frame: pd.DataFrame) -> dict[str, int]:
+        return {m: int(frame[m].notna().sum()) for m in metrics}
+
+    out["n_behind_the_means"] = _counted(samples)
     # Responsiveness: per-metric corpus mean (the per-routine quality moves off baseline in the memo).
     out["responsiveness"] = {f"{m}_mean": _mean(samples, m) for m in metrics}
     # Discrimination: one-way ICC of each metric by provider-qualified team vs a label-permutation null.
@@ -257,7 +262,11 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     # optical full-obs vs SB360 freeze). Reported, not gated. sum_xg is per-provider by construction.
     if "provider" in samples.columns:
         out["cross_provider"] = {
-            str(p): {"n": len(g), **{f"{m}_mean": _mean(g, m) for m in metrics}}
+            str(p): {
+                "n": len(g),
+                "n_behind_the_means": _counted(g),
+                **{f"{m}_mean": _mean(g, m) for m in metrics},
+            }
             for p, g in samples.groupby("provider", observed=True)
         }
     # Section 12.6 convergent timing: TF-79 first-contact vs GI first player-possession (SkillCorner only).

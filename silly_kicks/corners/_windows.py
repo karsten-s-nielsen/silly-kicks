@@ -43,8 +43,8 @@ def _team_of(frames: pd.DataFrame, frame_id, player_id, game_id=None) -> object:
     # NA-safe id compare (ADR-019): the ball row carries a <NA> player_id, so a raw ``==`` yields an
     # NA-bearing mask that crashes under boolean indexing. ids_match maps <NA> -> False.
     match = ids_match(sub["player_id"], player_id).to_numpy()
-    team = sub["team_id"].to_numpy()[match]
-    return team[0] if len(team) else pd.NA
+    team = sub["team_id"][match]
+    return team.iloc[0] if len(team) else pd.NA  # the id as the frames spell it: to_numpy() makes 1 into 1.0
 
 
 @nan_safe_enrichment

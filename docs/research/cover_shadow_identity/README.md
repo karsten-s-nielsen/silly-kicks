@@ -1,5 +1,7 @@
 # TF-30 — `max_single_defender_player_id` agreement measurement
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the frames of the passes.
+
 > ## RE-MEASURED post-RC1 on 2026-07-31. Agreement FELL 0.157 → **0.0443**; the verdict is unchanged.
 >
 > The producing driver, `scripts/measure_cover_shadow_argmax_agreement.py`, carried the ADR-028

@@ -62,12 +62,20 @@ place had no row, a ball state that the file does not give was "alive", and a sp
     who holds only a table of rows, and no files, has no converter for these three providers; 4.157.0 keeps the old
     ones. The converters of Metrica and of kloppy stay, because no typed reader exists for these sources.
 
-12. **A SkillCorner corner comes from its restart marker, and its kick from the ball.** The files have no corner event,
-    and the marker does not say when the ball was kicked. `identify_corners(events=, frames=)` makes one corner from each
-    marker. `t_kick` is the last frame of a rest at the corner flag that a release follows, in detected ball frames only.
-    Where the ball does not show it, the corner stays with no time, side and window. The corners of the actions stay for
-    a caller without the two tables, and a warning says that their time is late. The other restarts get no rows of their
-    own, and the actions do not change.
+12. **A SkillCorner corner comes from its restart marker, and its kick from the ball.** The files have no corner
+    event, and the marker does not say when the ball was kicked. `identify_corners(events=, frames=)` makes one corner
+    from each marker. `t_kick` is the last frame of a rest at the corner flag that a release into the field follows,
+    in detected ball frames only. A rest: 0.5 s within 1 m, 3 m or less from the flag. A release: more than 3 m away
+    within 1.5 s. Where no other restart is between the two possessions, the ball is not at a flag again before the
+    first possession, and that possession starts 10 s or less after the kick. Most limits come from the maintainer's
+    corner study of 2026-11. The control is Gradient Sports, whose events give the time: on ten matches that had no
+    part in the choice of the limits the rule finds 40 of 100 kicks, 27 of them within 0.5 s and 36 within 1 s (median
+    -0.18 s, worst -4.04 s). On the ten matches where the limits were chosen it finds 31 of 87, 27 and 30. So the time
+    is a little early, and it stays as measured. SkillCorner gives no coded time, so the accuracy there is not
+    measured. The known failure: the ball stops again 3.5 to 6 m from the flag and is kicked from there, and the rule
+    gives the time at which it left the flag. Where the ball does not show the kick, the corner stays with no time,
+    side and window. The corners of the actions stay for a caller without the two tables, and a warning says that
+    their time is late. The other restarts get no rows of their own, and the actions do not change.
 
 ### The edits in the calculations
 

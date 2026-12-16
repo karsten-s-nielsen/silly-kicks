@@ -1,5 +1,7 @@
 # TF-19 §6.1 power curves — ICC and ATT
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the seconds left in the period (`time_remaining_s` now runs to the last frame), the number of causal spells, and the scored frames of GKDV.
+
 **Run:** 2026-10-05, `run_commit b62c1f2` (M, combined-cycle C2), `run_tree_dirty: false`,
 `lock_commit 6b242cf` (the registered-threshold lock is unchanged; only the data was re-materialized).
 **Driver:** `scripts/run_signoff_power.py --spells … --arm-values …`.

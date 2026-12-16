@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -17,6 +18,7 @@ _NO_ACTIONS = pd.DataFrame(
 def _possession(start, end, team, *, before=None, after=None, period=1):
     return {
         "event_type": "player_possession",
+        "match_id": 7,
         "period": period,
         "frame_start": start,
         "frame_end": end,
@@ -57,6 +59,7 @@ _GAP = [_possession(0, 100, _HOME, after="corner_for"), _possession(200, 230, _H
 def test_the_kick_is_the_last_frame_of_the_rest_at_the_flag():
     corner = _corners(_GAP, _frames({(150, 180): (104.6, 0.4)})).iloc[0]
     assert corner["t_kick"] == 18.0 and corner["attacking_team_id"] == _HOME
+    assert corner["corner_source"] == "skillcorner_restart_marker"  # and not the source of the corners of the actions
     assert (corner["kick_x"], corner["kick_y"], corner["corner_side"]) == (104.6, 0.4, "right")
 
 
@@ -70,7 +73,8 @@ def test_the_place_is_in_the_frame_of_the_corners_team():
     [
         {(150, 153): (104.6, 0.4)},  # 0.3 s is no rest
         {(150, 180): (100.0, 8.0)},  # not at the flag
-        {(150, 180): (104.6, 0.4), (181, 200): (103.5, 1.0)},  # no release
+        {(150, 180): (104.6, 0.4), (181, 200): (102.3, 1.5)},  # 2.5 m away is no release
+        {(150, 180): (104.6, 0.4), (181, 195): (102.3, 1.5)},  # farther away after 1.6 s is no release
         {(50, 90): (104.6, 0.4)},  # before the gap
         {(210, 225): (104.6, 0.4)},  # in the possession after the gap
     ],
@@ -87,6 +91,59 @@ def test_a_corner_whose_kick_is_not_seen_has_no_time_no_window_and_no_count(ball
 
 def test_a_rest_in_frames_without_a_detected_ball_is_no_kick():
     assert _corners(_GAP, _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)))["t_kick"].isna().all()
+
+
+def test_a_rest_with_a_hole_in_it_is_no_rest():
+    hole = _frames({(150, 180): (104.6, 0.4)}, undetected=range(153, 178))  # 0.3 s of rest on each side of it
+    assert _corners(_GAP, hole)["t_kick"].isna().all()
+
+
+def test_the_gap_of_the_first_possession_of_a_period_starts_with_the_period():
+    possessions = [_possession(0, 100, _HOME), _possession(800, 830, _HOME, before="corner_for", period=2)]
+    corners = _corners(possessions, _frames({(750, 780): (104.6, 0.4)}, periods=(1, 2)))
+    assert corners[["period_id", "t_kick"]].to_numpy().tolist() == [[2, 18.0]]
+
+
+def test_a_ball_that_rolls_away_from_the_pitch_is_no_kick():
+    behind_the_line = {(150, 180): (104.6, 0.4), (181, 200): (105.4, -3.5)}
+    assert _corners(_GAP, _frames(behind_the_line))["t_kick"].isna().all()
+
+
+def test_a_ball_at_the_flag_again_had_a_later_kick():
+    """The camera leaves after the first rest. The ball is at the flag again just before the reception."""
+    again = {(120, 140): (104.6, 0.4), (195, 197): (104.2, 0.8)}
+    unseen = range(155, 195)
+    assert _corners(_GAP, _frames(again, undetected=unseen))["t_kick"].isna().all()
+    assert _corners(_GAP, _frames({(120, 140): (104.6, 0.4)}, undetected=unseen))["t_kick"].tolist() == [14.0]
+
+
+def test_a_possession_long_after_the_rest_follows_a_later_kick():
+    """The camera leaves after the rest and is back in midfield."""
+    frames = _frames({(120, 140): (104.6, 0.4)}, undetected=range(160, 230))
+    for start, kick in ((240, [14.0]), (241, [])):
+        gap = [_GAP[0], _possession(start, start + 30, _HOME, before="corner_for")]
+        assert _corners(gap, frames)["t_kick"].dropna().tolist() == kick
+
+
+def test_a_rest_whose_track_shakes_near_the_flag_is_a_rest():
+    shakes = {(f, f): (102.4 + 0.7 * (f % 2), 0.4) for f in range(150, 181)}
+    assert _corners(_GAP, _frames(shakes))["t_kick"].tolist() == [18.0]
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        {(181, 181): (104.3, 1.5), (182, 193): (102.3, 1.5)},  # 1.1 m away, at the flag; it goes on after 1.4 s
+        {(181, 200): (102.0, 2.4)},  # it stops 3.3 m away
+    ],
+)
+def test_a_ball_that_leaves_slowly_was_kicked_at_the_end_of_the_rest(after):
+    assert _corners(_GAP, _frames({(150, 180): (104.6, 0.4)} | after))["t_kick"].tolist() == [18.0]
+
+
+def test_the_last_rest_at_the_flag_is_the_kick():
+    twice = {(120, 140): (104.6, 0.4), (176, 180): (104.2, 0.8)}  # the last one is 0.5 s, the shortest
+    assert _corners(_GAP, _frames(twice))["t_kick"].tolist() == [18.0]
 
 
 @pytest.mark.parametrize(
@@ -109,6 +166,8 @@ def test_a_corner_with_another_restart_in_its_gap_has_the_first_rest():
     both = {(120, 140): (104.6, 0.4), (250, 280): (104.0, 0.2)}
     assert _corners(gap, _frames(both))["t_kick"].tolist() == [14.0]
     assert _corners(gap, _frames({(250, 280): (104.0, 0.2)}))["t_kick"].isna().all()  # one rest: whose is not known
+    before = {(105, 115): (50.0, 60.0)} | both
+    assert _corners(gap, _frames(before))["t_kick"].isna().all()  # the first rest of the gap is not at a flag
 
 
 def test_a_corner_is_short_when_its_team_receives_near_the_flag():
@@ -118,10 +177,12 @@ def test_a_corner_is_short_when_its_team_receives_near_the_flag():
     assert _corners(_GAP, _frames(far))["corner_kind"].tolist() == ["direct"]
     against = [_GAP[0], _possession(200, 230, _AWAY, before="corner_against")]
     assert _corners(against, _frames(near))["corner_kind"].tolist() == ["direct"]
+    other_restart = [_GAP[0], _possession(200, 230, _HOME, before="throw_in_for")]
+    assert _corners(other_restart, _frames(near))["corner_kind"].tolist() == ["direct"]
 
 
 def test_numeric_text_in_the_events_is_its_number():
-    events = pd.DataFrame(_GAP).astype({"period": str, "frame_start": str, "frame_end": str})
+    events = pd.DataFrame(_GAP).astype(dict.fromkeys(("match_id", "period", "frame_start", "frame_end"), str))
     frames = _frames({(150, 180): (104.6, 0.4)})
     got = identify_corners(_NO_ACTIONS, provider="skillcorner", events=events, frames=frames)
     pd.testing.assert_frame_equal(got, _corners(_GAP, frames))
@@ -133,7 +194,21 @@ def test_a_team_id_spelled_another_way_in_the_events_is_the_same_team(ids):
     for marker, team in (("corner_for", _HOME), ("corner_against", _AWAY)):
         events = pd.DataFrame([_possession(0, 100, _HOME, after=marker), _possession(200, 230, _HOME)])
         got = _corners(events.assign(team_id=events["team_id"].map(ids)), frames)
-        assert got["attacking_team_id"].tolist() == [team]  # the id as the frames spell it
+        assert got["attacking_team_id"].tolist() == [team]
+
+
+@pytest.mark.parametrize("team_type", ["Int64", "category", object])
+def test_each_id_has_the_type_that_the_frames_give_it(team_type):
+    """Also when one corner has no team: 1 stays 1 and does not become 1.0."""
+    no_team = {**_possession(400, 430, _AWAY, before="corner_for"), "team_id": None}
+    frames = _frames({(150, 180): (104.6, 0.4), (350, 380): (104.6, 0.4)})
+    frames = frames.astype({"team_id": "Int64", "player_id": "Int64"}).astype({"team_id": team_type})
+    contact = {"game_id": 7, "period_id": 1, "time_seconds": 18.5, "player_id": 10, "frame_id": 185}
+    contacts = pd.DataFrame([contact | {"contact_source": "rdp"}])
+    corners = add_corner_windows(_corners([*_GAP, no_team], frames), frames, contacts)
+    assert corners["attacking_team_id"].isna().tolist() == [False, True]
+    for column in ("game_id", "attacking_team_id", "winner_team_id", "winner_player_id"):
+        assert isinstance(corners[column].iloc[0], (int, np.integer)), column
 
 
 @pytest.mark.parametrize("false", [None, float("nan"), pd.NA, "False", 0])
@@ -173,6 +248,25 @@ def test_an_events_table_that_cannot_be_read_so_is_refused(wrong):
     given = {"provider": "skillcorner", "events": pd.DataFrame(_GAP), "frames": _frames({})}
     with pytest.raises(ValueError, match="one SkillCorner match"):
         identify_corners(_NO_ACTIONS, **(given | wrong))
+
+
+def test_an_events_table_with_a_repeated_index_reads_the_same():
+    frames = _frames({(150, 180): (104.6, 0.4)})
+    pd.testing.assert_frame_equal(_corners(pd.DataFrame(_GAP, index=[0, 0]), frames), _corners(_GAP, frames))
+
+
+@pytest.mark.parametrize(
+    "events",
+    [
+        pd.DataFrame(_GAP).assign(match_id=8),
+        pd.concat([pd.DataFrame(_GAP), pd.DataFrame(_GAP).assign(match_id=8)]),
+        pd.concat([pd.DataFrame(_GAP), pd.DataFrame(_GAP).assign(match_id=float("nan"))]),
+        pd.DataFrame(_GAP).drop(columns="match_id"),
+    ],
+)
+def test_events_that_are_not_of_the_match_of_the_frames_are_refused(events):
+    with pytest.raises(ValueError, match="the match_id of each events row"):
+        identify_corners(_NO_ACTIONS, provider="skillcorner", events=events, frames=_frames({}))
 
 
 def test_the_corners_of_the_actions_come_with_a_warning(recwarn):

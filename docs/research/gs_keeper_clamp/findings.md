@@ -1,5 +1,7 @@
 # Gradient Sports goalkeeper-position clamp (27.5 m)
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the training rows of the keeper's ghost model. The limit of 27.5 m is in the raw data and does not change.
+
 **Finding.** Gradient Sports' broadcast tracking **clamps the goalkeeper's tracked position to a hard
 maximum of 27.5 m from its own goal line** — universal, exact, and across matches. A keeper who
 actually sweeps higher is pinned at exactly 27.5 m. The clamp lives in the **raw provider data**;

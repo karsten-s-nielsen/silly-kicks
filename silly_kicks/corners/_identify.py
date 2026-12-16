@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_columns, float_values, numeric_key
+from silly_kicks.id_compat import canonical_id
 from silly_kicks.spadl import config as spadlconfig
 
 from ._columns import CORNER_IDENTIFY_COLUMNS
@@ -74,9 +75,10 @@ def identify_corners(
     params: window params (only ``short_corner_max_m`` consulted here; timing is in ``add_corner_windows``).
     gi: optional SkillCorner first-possession tokens with columns ``game_id``, ``period_id``,
         ``time_seconds`` (aligned to the corner action time), ``game_interruption_before``, ``start_type``.
-    events: optional, SkillCorner only: the ``dynamic_events`` table of one match. Each restart marker of a corner is
-        then one corner, and ``actions`` is not read. A corner whose kick the ball does not show has no ``t_kick``, no
-        place and no side. Without it the corners of a SkillCorner match come from ``actions``, with a ``UserWarning``.
+    events: optional, SkillCorner only: the ``dynamic_events`` table of one match, with its ``match_id``. Each
+        restart marker of a corner is then one corner, and ``actions`` is not read. A corner whose kick the ball does
+        not show has no ``t_kick``, no place and no side. Without ``events`` the corners of a SkillCorner match come
+        from ``actions``, with a ``UserWarning``.
     frames: the tracking frames of that match, left to right or not. Read with ``events`` only.
 
     Returns
@@ -101,6 +103,9 @@ def identify_corners(
     if events is not None:
         if provider != "skillcorner" or gi is not None or frames is None or frames["game_id"].nunique() != 1:
             raise ValueError("identify_corners: events needs the frames of one SkillCorner match, and no gi.")
+        matches = events["match_id"].unique() if "match_id" in events.columns else []
+        if {canonical_id(m) for m in matches} != {canonical_id(frames["game_id"].iloc[0])}:
+            raise ValueError("identify_corners: the match_id of each events row must be the game_id of the frames.")
         found = corners_from_events(events, frames, short_m=params.short_corner_max_m)
         return _typed(found.assign(corner_id=np.arange(len(found))))
 
