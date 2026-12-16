@@ -1,0 +1,1701 @@
+{
+ "run_commit": "656f3144c2f1ad56557c4c1da51fa936326c375b",
+ "run_tree_dirty": false,
+ "total": {
+  "from_the_actions": {
+   "corners": 105,
+   "with_a_kick_time": 105,
+   "kind_direct": 63,
+   "kind_short": 42,
+   "with_a_ball_position_in_each_frame_of_the_window": 105,
+   "with_a_first_contact": 104,
+   "with_a_run_vector": 63,
+   "with_shot_and_goal_counts": 105,
+   "with_a_shot": 19,
+   "corners_for_a_fit": 63,
+   "player_rows_for_a_fit": 693,
+   "goals": 1
+  },
+  "from_the_markers": {
+   "corners": 275,
+   "with_a_kick_time": 118,
+   "kind_direct": 254,
+   "kind_short": 21,
+   "with_a_ball_position_in_each_frame_of_the_window": 118,
+   "with_a_first_contact": 115,
+   "with_a_run_vector": 113,
+   "with_shot_and_goal_counts": 118,
+   "corners_for_a_fit": 113,
+   "player_rows_for_a_fit": 1243,
+   "with_a_shot": 25,
+   "goals": 7
+  },
+  "seconds_late": {
+   "corners": 45,
+   "least": 1.1,
+   "median": 4.0,
+   "most": 10.3
+  },
+  "seconds_from_the_kick_to_the_first_possession": {
+   "corners": 118,
+   "median": 2.15
+  },
+  "with_the_other_side": 14,
+  "own_corners_with_no_ball_at_the_reception": 0,
+  "not_in_the_actions_first_possession_has_a_shot": 54,
+  "not_in_the_actions_first_possession_of_the_other_team": 102,
+  "not_in_the_actions_marker_only_before": 14,
+  "control_on_gradient_sports": {
+   "the_sample": {
+    "all_ball_frames": {
+     "corners": 87,
+     "kicks_found": 31,
+     "within_half_a_second": 27,
+     "within_a_second": 30,
+     "median_s": -0.23,
+     "worst_s": -2.34
+    },
+    "detected_ball_frames": {
+     "corners": 87,
+     "kicks_found": 3,
+     "within_half_a_second": 3,
+     "within_a_second": 3,
+     "median_s": 0.07,
+     "worst_s": 0.23
+    }
+   },
+   "ten_other_matches": {
+    "all_ball_frames": {
+     "corners": 100,
+     "kicks_found": 40,
+     "within_half_a_second": 27,
+     "within_a_second": 36,
+     "median_s": -0.18,
+     "worst_s": -4.04
+    },
+    "detected_ball_frames": {
+     "corners": 100,
+     "kicks_found": 3,
+     "within_half_a_second": 2,
+     "within_a_second": 2,
+     "median_s": -0.33,
+     "worst_s": 1.57
+    }
+   }
+  }
+ },
+ "matches": {
+  "1242274": {
+   "from_the_actions": {
+    "corners": 6,
+    "with_a_kick_time": 6,
+    "kind_direct": 2,
+    "kind_short": 4,
+    "with_a_ball_position_in_each_frame_of_the_window": 6,
+    "with_a_first_contact": 6,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 6,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 7,
+    "with_a_kick_time": 3,
+    "kind_direct": 5,
+    "kind_short": 2,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    1.1,
+    8.6,
+    1.8
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.1,
+    6.7,
+    1.8
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 0,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1969492": {
+   "from_the_actions": {
+    "corners": 2,
+    "with_a_kick_time": 2,
+    "kind_direct": 2,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 8,
+    "with_a_kick_time": 6,
+    "kind_direct": 8,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 6,
+    "with_a_first_contact": 6,
+    "with_a_run_vector": 6,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 6,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 6,
+    "player_rows_for_a_fit": 66
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    8.9
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    4.5,
+    3.1,
+    1.6,
+    2.9,
+    1.7,
+    2.0
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 5,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2054731": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 0,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "from_the_markers": {
+    "corners": 6,
+    "with_a_kick_time": 1,
+    "kind_direct": 5,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 1,
+    "goals": 1,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.6
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1534700": {
+   "from_the_actions": {
+    "corners": 4,
+    "with_a_kick_time": 4,
+    "kind_direct": 3,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 5,
+    "with_a_kick_time": 0,
+    "kind_direct": 2,
+    "kind_short": 3,
+    "with_a_ball_position_in_each_frame_of_the_window": 0,
+    "with_a_first_contact": 0,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 0,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [],
+   "not_in_the_actions_first_possession_has_a_shot": 0,
+   "not_in_the_actions_first_possession_of_the_other_team": 1,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1681564": {
+   "from_the_actions": {
+    "corners": 5,
+    "with_a_kick_time": 5,
+    "kind_direct": 4,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 5,
+    "with_a_first_contact": 5,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 5,
+    "with_a_shot": 2,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "from_the_markers": {
+    "corners": 10,
+    "with_a_kick_time": 2,
+    "kind_direct": 8,
+    "kind_short": 2,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 1,
+    "goals": 1,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    6.2
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.6,
+    4.0
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 3,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1738618": {
+   "from_the_actions": {
+    "corners": 2,
+    "with_a_kick_time": 2,
+    "kind_direct": 1,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "from_the_markers": {
+    "corners": 8,
+    "with_a_kick_time": 4,
+    "kind_direct": 8,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    3.3
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.9,
+    1.3,
+    1.5,
+    1.2
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "1800191": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 0,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "from_the_markers": {
+    "corners": 11,
+    "with_a_kick_time": 2,
+    "kind_direct": 11,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 2,
+    "goals": 1,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.5,
+    1.7
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 3,
+   "not_in_the_actions_first_possession_of_the_other_team": 6,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "1846874": {
+   "from_the_actions": {
+    "corners": 5,
+    "with_a_kick_time": 5,
+    "kind_direct": 2,
+    "kind_short": 3,
+    "with_a_ball_position_in_each_frame_of_the_window": 5,
+    "with_a_first_contact": 5,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 5,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 12,
+    "with_a_kick_time": 7,
+    "kind_direct": 12,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 7,
+    "with_a_first_contact": 7,
+    "with_a_run_vector": 7,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 7,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 7,
+    "player_rows_for_a_fit": 77
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    6.2,
+    3.1,
+    1.2,
+    10.3,
+    3.1
+   ],
+   "with_the_other_side": 2,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.1,
+    2.5,
+    2.0,
+    1.7,
+    1.2,
+    3.0,
+    3.1
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 5,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1889313": {
+   "from_the_actions": {
+    "corners": 6,
+    "with_a_kick_time": 6,
+    "kind_direct": 4,
+    "kind_short": 2,
+    "with_a_ball_position_in_each_frame_of_the_window": 6,
+    "with_a_first_contact": 6,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 6,
+    "with_a_shot": 2,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "from_the_markers": {
+    "corners": 11,
+    "with_a_kick_time": 3,
+    "kind_direct": 11,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 3,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    3.0
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.1,
+    3.1,
+    1.7
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 3,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1913641": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 0,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "from_the_markers": {
+    "corners": 7,
+    "with_a_kick_time": 4,
+    "kind_direct": 6,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    1.2
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.2,
+    79.5,
+    2.0,
+    2.2
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 3,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "1939712": {
+   "from_the_actions": {
+    "corners": 7,
+    "with_a_kick_time": 7,
+    "kind_direct": 3,
+    "kind_short": 4,
+    "with_a_ball_position_in_each_frame_of_the_window": 7,
+    "with_a_first_contact": 7,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 7,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 14,
+    "with_a_kick_time": 8,
+    "kind_direct": 13,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 8,
+    "with_a_first_contact": 8,
+    "with_a_run_vector": 7,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 8,
+    "with_a_shot": 1,
+    "goals": 1,
+    "corners_for_a_fit": 7,
+    "player_rows_for_a_fit": 77
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    5.2,
+    7.5,
+    1.3,
+    8.5
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    5.2,
+    1.3,
+    2.1,
+    6.7,
+    3.9,
+    1.3,
+    1.8,
+    6.4
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 5,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "1997066": {
+   "from_the_actions": {
+    "corners": 3,
+    "with_a_kick_time": 3,
+    "kind_direct": 3,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 3,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 3,
+    "with_a_kick_time": 2,
+    "kind_direct": 3,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    3.1,
+    5.4
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    3.1,
+    4.6
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 0,
+   "not_in_the_actions_first_possession_of_the_other_team": 0,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2004172": {
+   "from_the_actions": {
+    "corners": 6,
+    "with_a_kick_time": 6,
+    "kind_direct": 2,
+    "kind_short": 4,
+    "with_a_ball_position_in_each_frame_of_the_window": 6,
+    "with_a_first_contact": 6,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 6,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 11,
+    "with_a_kick_time": 9,
+    "kind_direct": 10,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 9,
+    "with_a_first_contact": 9,
+    "with_a_run_vector": 9,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 9,
+    "with_a_shot": 3,
+    "goals": 1,
+    "corners_for_a_fit": 9,
+    "player_rows_for_a_fit": 99
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    2.6,
+    1.7,
+    4.0,
+    7.1
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    3.4,
+    40.2,
+    2.0,
+    2.3,
+    1.7,
+    2.4,
+    2.4,
+    4.3,
+    2.5
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 3,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "2007191": {
+   "from_the_actions": {
+    "corners": 8,
+    "with_a_kick_time": 8,
+    "kind_direct": 2,
+    "kind_short": 6,
+    "with_a_ball_position_in_each_frame_of_the_window": 8,
+    "with_a_first_contact": 8,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 8,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 19,
+    "with_a_kick_time": 10,
+    "kind_direct": 18,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 10,
+    "with_a_first_contact": 10,
+    "with_a_run_vector": 10,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 10,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 10,
+    "player_rows_for_a_fit": 110
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    2.4,
+    4.5,
+    2.6,
+    4.1
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.7,
+    4.5,
+    1.3,
+    2.2,
+    1.3,
+    4.1,
+    1.6,
+    1.4,
+    4.2,
+    6.0
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 9,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2010323": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 0,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "from_the_markers": {
+    "corners": 9,
+    "with_a_kick_time": 1,
+    "kind_direct": 9,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    57.5
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 3,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "2012598": {
+   "from_the_actions": {
+    "corners": 4,
+    "with_a_kick_time": 4,
+    "kind_direct": 3,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 8,
+    "with_a_kick_time": 3,
+    "kind_direct": 7,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 3,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    1.6,
+    5.7
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.6,
+    1.7,
+    4.1
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 3,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2016514": {
+   "from_the_actions": {
+    "corners": 8,
+    "with_a_kick_time": 8,
+    "kind_direct": 6,
+    "kind_short": 2,
+    "with_a_ball_position_in_each_frame_of_the_window": 8,
+    "with_a_first_contact": 8,
+    "with_a_run_vector": 6,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 8,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 6,
+    "player_rows_for_a_fit": 66
+   },
+   "from_the_markers": {
+    "corners": 12,
+    "with_a_kick_time": 2,
+    "kind_direct": 9,
+    "kind_short": 3,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    4.7
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.3,
+    3.2
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2027016": {
+   "from_the_actions": {
+    "corners": 4,
+    "with_a_kick_time": 4,
+    "kind_direct": 1,
+    "kind_short": 3,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "from_the_markers": {
+    "corners": 11,
+    "with_a_kick_time": 6,
+    "kind_direct": 10,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 6,
+    "with_a_first_contact": 6,
+    "with_a_run_vector": 5,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 6,
+    "with_a_shot": 3,
+    "goals": 0,
+    "corners_for_a_fit": 5,
+    "player_rows_for_a_fit": 55
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    1.9
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    3.0,
+    1.4,
+    1.9,
+    1.4,
+    2.9,
+    1.0
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 4,
+   "not_in_the_actions_first_possession_of_the_other_team": 3,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2030627": {
+   "from_the_actions": {
+    "corners": 3,
+    "with_a_kick_time": 3,
+    "kind_direct": 3,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 8,
+    "with_a_kick_time": 4,
+    "kind_direct": 8,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    3.6,
+    6.2
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.8,
+    36.1,
+    3.6,
+    4.1
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "2032217": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 1,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "from_the_markers": {
+    "corners": 6,
+    "with_a_kick_time": 2,
+    "kind_direct": 6,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    6.7
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    9.5,
+    5.5
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 2,
+   "not_in_the_actions_first_possession_of_the_other_team": 3,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2034619": {
+   "from_the_actions": {
+    "corners": 3,
+    "with_a_kick_time": 3,
+    "kind_direct": 2,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 3,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 7,
+    "with_a_kick_time": 3,
+    "kind_direct": 6,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    3.9
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.4,
+    2.1,
+    2.2
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "2037363": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 0,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "from_the_markers": {
+    "corners": 10,
+    "with_a_kick_time": 4,
+    "kind_direct": 10,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.5,
+    2.9,
+    1.9,
+    1.3
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 3,
+   "not_in_the_actions_first_possession_of_the_other_team": 6,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2040051": {
+   "from_the_actions": {
+    "corners": 5,
+    "with_a_kick_time": 5,
+    "kind_direct": 3,
+    "kind_short": 2,
+    "with_a_ball_position_in_each_frame_of_the_window": 5,
+    "with_a_first_contact": 5,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 5,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 9,
+    "with_a_kick_time": 5,
+    "kind_direct": 9,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 5,
+    "with_a_first_contact": 5,
+    "with_a_run_vector": 5,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 5,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 5,
+    "player_rows_for_a_fit": 55
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    3.0,
+    4.6
+   ],
+   "with_the_other_side": 2,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.4,
+    1.6,
+    3.7,
+    9.8,
+    2.1
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 0,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2044494": {
+   "from_the_actions": {
+    "corners": 2,
+    "with_a_kick_time": 2,
+    "kind_direct": 2,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 2,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 2,
+    "with_a_shot": 2,
+    "goals": 1,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "from_the_markers": {
+    "corners": 5,
+    "with_a_kick_time": 3,
+    "kind_direct": 4,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 3,
+    "with_a_run_vector": 2,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 2,
+    "player_rows_for_a_fit": 22
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    4.3
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.4,
+    1.0,
+    3.1
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 0,
+   "not_in_the_actions_first_possession_of_the_other_team": 3,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2046068": {
+   "from_the_actions": {
+    "corners": 1,
+    "with_a_kick_time": 1,
+    "kind_direct": 1,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "from_the_markers": {
+    "corners": 8,
+    "with_a_kick_time": 1,
+    "kind_direct": 8,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 1,
+    "with_a_first_contact": 1,
+    "with_a_run_vector": 1,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 1,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 1,
+    "player_rows_for_a_fit": 11
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    1.5
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 2
+  },
+  "2047397": {
+   "from_the_actions": {
+    "corners": 4,
+    "with_a_kick_time": 4,
+    "kind_direct": 3,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 2,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 10,
+    "with_a_kick_time": 4,
+    "kind_direct": 9,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 2,
+    "goals": 1,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    2.3,
+    5.4
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.3,
+    2.1,
+    4.5,
+    2.9
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 1
+  },
+  "2048681": {
+   "from_the_actions": {
+    "corners": 3,
+    "with_a_kick_time": 3,
+    "kind_direct": 3,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 3,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 10,
+    "with_a_kick_time": 5,
+    "kind_direct": 10,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 5,
+    "with_a_first_contact": 5,
+    "with_a_run_vector": 5,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 5,
+    "with_a_shot": 2,
+    "goals": 1,
+    "corners_for_a_fit": 5,
+    "player_rows_for_a_fit": 55
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    1.2
+   ],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    3.0,
+    1.2,
+    1.6,
+    2.0,
+    1.9
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 3,
+   "not_in_the_actions_first_possession_of_the_other_team": 4,
+   "not_in_the_actions_marker_only_before": 0
+  },
+  "2049384": {
+   "from_the_actions": {
+    "corners": 0,
+    "with_a_kick_time": 0,
+    "kind_direct": 0,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 0,
+    "with_a_first_contact": 0,
+    "with_a_run_vector": 0,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 0,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 0,
+    "player_rows_for_a_fit": 0
+   },
+   "from_the_markers": {
+    "corners": 8,
+    "with_a_kick_time": 3,
+    "kind_direct": 8,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 3,
+    "with_a_first_contact": 2,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 3,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [],
+   "with_the_other_side": 0,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.9,
+    36.0,
+    1.5
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 4,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 2
+  },
+  "2050968": {
+   "from_the_actions": {
+    "corners": 4,
+    "with_a_kick_time": 4,
+    "kind_direct": 3,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 3,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 3,
+    "player_rows_for_a_fit": 33
+   },
+   "from_the_markers": {
+    "corners": 12,
+    "with_a_kick_time": 7,
+    "kind_direct": 12,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 7,
+    "with_a_first_contact": 7,
+    "with_a_run_vector": 7,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 7,
+    "with_a_shot": 0,
+    "goals": 0,
+    "corners_for_a_fit": 7,
+    "player_rows_for_a_fit": 77
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    2.7,
+    4.6
+   ],
+   "with_the_other_side": 2,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    2.7,
+    2.2,
+    1.6,
+    4.6,
+    1.7,
+    1.3,
+    1.7
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 1,
+   "not_in_the_actions_first_possession_of_the_other_team": 5,
+   "not_in_the_actions_marker_only_before": 2
+  },
+  "2052201": {
+   "from_the_actions": {
+    "corners": 4,
+    "with_a_kick_time": 4,
+    "kind_direct": 4,
+    "kind_short": 0,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "from_the_markers": {
+    "corners": 10,
+    "with_a_kick_time": 4,
+    "kind_direct": 9,
+    "kind_short": 1,
+    "with_a_ball_position_in_each_frame_of_the_window": 4,
+    "with_a_first_contact": 4,
+    "with_a_run_vector": 4,
+    "with_a_run_vector_of_zeros": 0,
+    "with_shot_and_goal_counts": 4,
+    "with_a_shot": 1,
+    "goals": 0,
+    "corners_for_a_fit": 4,
+    "player_rows_for_a_fit": 44
+   },
+   "seconds_from_the_kick_to_the_time_of_the_action": [
+    4.1,
+    5.2
+   ],
+   "with_the_other_side": 1,
+   "own_corners_with_no_ball_at_the_reception": 0,
+   "seconds_from_the_kick_to_the_first_possession": [
+    4.1,
+    4.2,
+    1.8,
+    1.7
+   ],
+   "not_in_the_actions_first_possession_has_a_shot": 4,
+   "not_in_the_actions_first_possession_of_the_other_team": 2,
+   "not_in_the_actions_marker_only_before": 0
+  }
+ },
+ "control": {
+  "the_sample": {
+   "10506": {
+    "corners": 13,
+    "share_of_detected_ball_frames": 0.591,
+    "all_ball_frames": [
+     -0.4,
+     0.13,
+     -0.73,
+     -0.37
+    ],
+    "detected_ball_frames": []
+   },
+   "10517": {
+    "corners": 11,
+    "share_of_detected_ball_frames": 0.539,
+    "all_ball_frames": [
+     -0.87,
+     0.2,
+     -0.4
+    ],
+    "detected_ball_frames": []
+   },
+   "10513": {
+    "corners": 7,
+    "share_of_detected_ball_frames": 0.654,
+    "all_ball_frames": [
+     -0.03,
+     -0.33
+    ],
+    "detected_ball_frames": []
+   },
+   "3815": {
+    "corners": 8,
+    "share_of_detected_ball_frames": 0.627,
+    "all_ball_frames": [
+     0.1,
+     -0.2,
+     -2.34
+    ],
+    "detected_ball_frames": []
+   },
+   "3823": {
+    "corners": 8,
+    "share_of_detected_ball_frames": 0.602,
+    "all_ball_frames": [
+     -0.13,
+     -0.13,
+     -0.07,
+     -0.23,
+     -0.33,
+     0.07
+    ],
+    "detected_ball_frames": [
+     -0.07,
+     0.07
+    ]
+   },
+   "3831": {
+    "corners": 10,
+    "share_of_detected_ball_frames": 0.669,
+    "all_ball_frames": [
+     0.0,
+     -0.47
+    ],
+    "detected_ball_frames": []
+   },
+   "3838": {
+    "corners": 7,
+    "share_of_detected_ball_frames": 0.63,
+    "all_ball_frames": [],
+    "detected_ball_frames": []
+   },
+   "3846": {
+    "corners": 7,
+    "share_of_detected_ball_frames": 0.613,
+    "all_ball_frames": [
+     -0.3
+    ],
+    "detected_ball_frames": []
+   },
+   "3853": {
+    "corners": 8,
+    "share_of_detected_ball_frames": 0.609,
+    "all_ball_frames": [
+     -0.37,
+     -0.03,
+     -0.53,
+     -0.07,
+     -0.37,
+     -0.13
+    ],
+    "detected_ball_frames": []
+   },
+   "10504": {
+    "corners": 8,
+    "share_of_detected_ball_frames": 0.644,
+    "all_ball_frames": [
+     0.23,
+     0.17,
+     -0.37,
+     -0.27
+    ],
+    "detected_ball_frames": [
+     0.23
+    ]
+   }
+  },
+  "ten_other_matches": {
+   "3812": {
+    "corners": 13,
+    "share_of_detected_ball_frames": 0.496,
+    "all_ball_frames": [
+     -0.57,
+     0.1,
+     -0.13
+    ],
+    "detected_ball_frames": []
+   },
+   "3818": {
+    "corners": 11,
+    "share_of_detected_ball_frames": 0.565,
+    "all_ball_frames": [
+     -0.33,
+     -0.1,
+     0.17,
+     -0.33,
+     -0.03,
+     -0.07,
+     -0.23
+    ],
+    "detected_ball_frames": []
+   },
+   "3824": {
+    "corners": 16,
+    "share_of_detected_ball_frames": 0.677,
+    "all_ball_frames": [
+     -0.13
+    ],
+    "detected_ball_frames": []
+   },
+   "3829": {
+    "corners": 13,
+    "share_of_detected_ball_frames": 0.57,
+    "all_ball_frames": [
+     -0.5,
+     -4.04,
+     0.27,
+     -0.57,
+     0.5,
+     0.0
+    ],
+    "detected_ball_frames": []
+   },
+   "3835": {
+    "corners": 6,
+    "share_of_detected_ball_frames": 0.546,
+    "all_ball_frames": [
+     -0.37,
+     -0.0,
+     -1.77,
+     0.1
+    ],
+    "detected_ball_frames": [
+     -0.43
+    ]
+   },
+   "3841": {
+    "corners": 17,
+    "share_of_detected_ball_frames": 0.541,
+    "all_ball_frames": [
+     1.57,
+     -0.83,
+     -0.7,
+     -0.97,
+     0.0,
+     -0.3,
+     -0.4,
+     -0.77
+    ],
+    "detected_ball_frames": [
+     1.57
+    ]
+   },
+   "3847": {
+    "corners": 6,
+    "share_of_detected_ball_frames": 0.574,
+    "all_ball_frames": [
+     -0.2,
+     0.2,
+     -0.07
+    ],
+    "detected_ball_frames": [
+     -0.33
+    ]
+   },
+   "3852": {
+    "corners": 6,
+    "share_of_detected_ball_frames": 0.662,
+    "all_ball_frames": [
+     -0.17,
+     -0.6,
+     -0.7
+    ],
+    "detected_ball_frames": []
+   },
+   "3858": {
+    "corners": 2,
+    "share_of_detected_ball_frames": 0.569,
+    "all_ball_frames": [
+     -1.03
+    ],
+    "detected_ball_frames": []
+   },
+   "10507": {
+    "corners": 10,
+    "share_of_detected_ball_frames": 0.679,
+    "all_ball_frames": [
+     -0.57,
+     0.5,
+     -0.1,
+     -0.13
+    ],
+    "detected_ball_frames": []
+   }
+  }
+ }
+}

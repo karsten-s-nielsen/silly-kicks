@@ -633,7 +633,7 @@ time, a team with no keeper, a missing direction.
 
 ### 7.2 On held matches
 
-The check runs before a converter goes. Its results go to `docs/research/bridge-frames/`: one table, one JSON file of counts for each match, and the
+The check runs before a converter goes. Its results go to `docs/research/bridge-frames/`: one table, and the
 scripts that made them. With the tag v4.157.0, a later reader can then make the numbers again.
 
 1. **The frame level, on the 47 matches of the standing sample** (10 GS, 7 DFL, 30 SkillCorner): each row, each column raw and after the preprocess
@@ -1251,9 +1251,9 @@ This section lists each place where the built code, or a number that the built c
 ### 14.1 The numbers of the check on the built code
 
 The check of section 7.2 ran on the built library: the 47 matches of the standing sample, and SkillCorner 1666921, which point 2 of section 7.2 names.
-Scripts, table and one JSON file for each match: `docs/research/bridge-frames/`.
+Scripts and table: `docs/research/bridge-frames/`. The JSON file of each match is not in the repository; the scripts make it again.
 
-**Result.** Each of the 48 matches ran. The table of `docs/research/bridge-frames/README.md` has one line for each.
+**Result.** Each of the 48 matches ran. The table of `docs/research/bridge-frames/README.md` has one line for each. Its numbers come from a second run, on a clean checkout of commit 656f3144, and each result is equal to the one of the first run, apart from the commit and the load times.
 
 | What | Spec | Built code |
 |---|---|---|
@@ -1285,8 +1285,9 @@ The proof side now gets the old order: the rows then stand as in 4.157.0, row fo
 For the 19 that is right: with T1 taken out, they are gone. The 6 stay with T1 to T5 taken out, and they are gone when the proof also has the old order of the rows. So the order of the rows is their cause. The function fits the frame number against the time, and the fit moves in its last bits with the order. No link moves.
 No other result of the check moves by the order of the rows alone.
 
-**The runs.** The ten matches with features ran again with edit 15 in the library, and these results are the ones in the folder. Each of the ten is clean, and no count of the table above moved.
+**The parts of the first run.** The ten matches with features ran again with edit 15 in the library. Each of the ten is clean, and no count of the table above moved.
 The other 38 matches ran before edit 15. Their functions do not call `build_ghost_frames`, the one function that it changes. 27 of them, the other SkillCorner matches, ran again with the old order of the rows in the proof.
+In the second run all 48 matches ran with edit 15, on commit 656f3144.
 
 ### 14.2 Code that differs from the letter of the spec
 
@@ -1325,7 +1326,7 @@ This edit replaces the answer of section 7.3, in the line "GKDV ghost frames". T
 
 - **The fault.** `build_ghost_frames` gives one provenance row for each dropped frame, with a `defending_team_id`. Where nobody is in possession, `_apply_domain` (`gkdv/_engine.py`) kept both teams as candidates and named the first one in the order of the rows. No team defends there. 4.157.0 does this on every match.
 - **Why it is repaired now.** The value follows the order of the rows, and the bridge has another order on two matches. 30,489 dropped frames of GS 10506 (period 3) and 6,171 of SkillCorner 1666921 then name the other team, with each truth change taken out.
-- **The second case of the same fault.** A team is in possession, and two or more other teams are on the pitch. The frame is dropped as `no_defending_team`, and its row named the first of them. The review of the code found it with a made frame. On the ten feature matches 0 of 1,392,486 frames have it: each period holds two teams, and the carrier is of one of them. So no match ran again.
+- **The second case of the same fault.** A team is in possession, and two or more other teams are on the pitch. The frame is dropped as `no_defending_team`, and its row named the first of them. The review of the code found it with a made frame. On the ten feature matches 0 of 1,392,486 frames have it: each period holds two teams, and the carrier is of one of them. So no match ran again for it.
 - **The rule.** A dropped frame names a defending team only when exactly one team is the candidate.
 - **The code.** Two lines: a candidate needs a known possession team, and a frame with more than one candidate takes none of them (`keep=False`). The test is `tests/gkdv/test_engine.py::test_a_frame_with_no_known_defending_team_names_none`: both cases, each in both orders of the rows. The case of the two candidates fails without the second line. With two teams on the pitch, each of the two lines alone is enough for the case of nobody in possession. So the first line has its own test, with one team on the pitch: `test_with_nobody_in_possession_the_one_team_on_the_pitch_is_not_named`.
 - **Each column that moves, on a frame with nobody in possession:**
