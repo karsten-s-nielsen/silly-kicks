@@ -101,6 +101,7 @@ def main(n_matches: int = 3, shard_dir: str | None = None) -> None:
             "sigmas": list(SIGMAS),
             "final_third_x": FINAL_THIRD_X,
             "kernel": "_structural_pass_core",
+            "frames_form": load.frames_form,
         },
         tag="sigma_sweep",
         label="match",

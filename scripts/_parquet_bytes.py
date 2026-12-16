@@ -53,8 +53,9 @@ def read_parquet_file(path, columns: Sequence[str] | None = None) -> pd.DataFram
     return frame_from_parquet_bytes(pathlib.Path(path).read_bytes(), columns)
 
 
-def table_from_parquet_bytes(data: bytes, columns: Sequence[str]):
-    """The ``columns`` of the parquet file ``data`` as an arrow Table (nested columns kept), from Arrow memory."""
+def table_from_parquet_bytes(data: bytes, columns: Sequence[str] | None = None):
+    """The parquet file ``data`` as an arrow Table (nested columns kept), from Arrow memory; ``columns``: only these."""
     import pyarrow.parquet as pq
 
-    return pq.read_table(_arrow_owned(data), columns=list(columns), use_threads=False, pre_buffer=False)
+    cols = None if columns is None else list(columns)
+    return pq.read_table(_arrow_owned(data), columns=cols, use_threads=False, pre_buffer=False)

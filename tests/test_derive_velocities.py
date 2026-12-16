@@ -94,6 +94,30 @@ def test_speed_equals_norm_of_vx_vy():
     np.testing.assert_allclose(out.loc[valid, "speed"], expected.loc[valid], atol=1e-9)
 
 
+def _one_with_a_speed_and_one_without(speed_source: str) -> pd.DataFrame:
+    one_frame = _toy_frames(n=1).assign(player_id="P2")  # one position gives no speed
+    return pd.concat([_toy_frames(), one_frame], ignore_index=True).assign(speed_source=speed_source)
+
+
+def test_the_speed_label_follows_the_speed_that_is_written():
+    frames = smooth_frames(_one_with_a_speed_and_one_without("native"), config=PreprocessConfig.default())
+    out = derive_velocities(frames, config=PreprocessConfig.default())
+    assert (out["speed"].notna().sum(), out["speed"].isna().sum()) == (30, 1)
+    assert out.loc[out["speed"].notna(), "speed_source"].eq("derived").all()
+    assert out.loc[out["speed"].isna(), "speed_source"].isna().all()
+    assert out["speed_source"].dtype == object
+
+
+def test_a_source_that_declares_no_speed_keeps_its_word():
+    frames = smooth_frames(_one_with_a_speed_and_one_without("unavailable"), config=PreprocessConfig.default())
+    assert derive_velocities(frames, config=PreprocessConfig.default())["speed_source"].eq("unavailable").all()
+
+
+def test_a_table_with_no_speed_label_gets_none():
+    frames = smooth_frames(_toy_frames().drop(columns="speed_source"), config=PreprocessConfig.default())
+    assert "speed_source" not in derive_velocities(frames, config=PreprocessConfig.default())
+
+
 def test_constant_position_yields_zero_velocity():
     f = _toy_frames()
     f["x"] = 50.0

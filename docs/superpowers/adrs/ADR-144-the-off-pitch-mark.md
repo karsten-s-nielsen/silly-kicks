@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Date** | 2026-12-14 |
+| **Date** | 2026-12-14; 2026-12-16 (the contract of point 4, ADR-145) |
 | **Status** | Accepted |
 | **Deciders** | Per point. The mark, its three values and its sources in order: Karsten Nielsen (owner), 2026-12-13. The pair rule for a SkillCorner clock time that fits two periods: the owner, 2026-12-14. The provenance domain without a `ball` value, the 1 s band for Sportec (DFL), the SkillCorner reading (frames first, then the clock; null for a player with neither) and the `tracking_absent` contract: rulings of the supervisor, told to the owner as facts. Supervisor; reviewers A and B |
 | **Amends** | none (ADR-142 defines the format; this ADR adds two columns and one table to it) |
@@ -61,9 +61,14 @@ guess.
 4. **`tracking_absent`.** A new common table, key (`game_id`, `period_id`, `frame_id`, `player_id`), field `team_id`:
    one row per frame and player whom the codes put on the pitch (rule 2 true, outside every band) and who has no row
    in that frame. A frame with only the ball row counts as a frame. The `tracking` table stays "one row per object
-   that the provider gives": the format does not invent a row. **The contract:** a reader of the format that builds
-   library frames adds each absent player as a row with no position and `on_pitch` true, so that a function that
-   needs that player's row gives a missing result (ADR-143 point 7).
+   that the provider gives": the format does not invent a row. **The contract:** an absent
+   player gets a row in each frame that holds a player record, identified or not. The row has no position, so a
+   function that needs that player's row gives a missing result (ADR-143 point 7).
+   *Amended 2026-12-16.* The contract of 4.156.0 asked for the row in each frame, with `on_pitch` true. On SkillCorner
+   the broadcast often shows no player: that contract would add 324,521 to 435,778 rows to a match of about 1,000,000
+   rows, all in frames with no player. Such a frame stays visible by its ball row. The cost: a calculation cannot see
+   from the frames which players are missing there; `tracking_absent` still says it. The frames have no `on_pitch`
+   column, so the added row carries no mark.
 
 ## Alternatives considered
 

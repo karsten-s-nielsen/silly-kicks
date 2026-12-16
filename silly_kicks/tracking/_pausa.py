@@ -24,6 +24,13 @@ import numpy as np
 import pandas as pd
 
 
+def _share(actual, best) -> np.ndarray:
+    """``actual / best`` in [0, 1]: 0.0 where ``best`` is 0, missing where one of the two is missing (ADR-145)."""
+    actual, best = np.asarray(actual, dtype=np.float64), np.asarray(best, dtype=np.float64)
+    share = np.divide(actual, best, out=np.zeros_like(actual), where=best > 0)
+    return np.where(np.isnan(actual) | np.isnan(best), np.nan, np.clip(share, 0.0, 1.0))
+
+
 def compute_pausa(
     actual_obso: float,
     peak_obso: float,
@@ -43,17 +50,16 @@ def compute_pausa(
     Returns
     -------
     dict[str, float]
-        ``pausa_temporal``, ``pausa_spatial``, ``pausa_composite``.
+        ``pausa_temporal``, ``pausa_spatial``, ``pausa_composite``. A score is NaN when an input that it reads is
+        NaN, and the composite when one of the two scores is NaN. A peak or an optimum of 0 gives the score 0.0.
 
     Examples
     --------
     >>> compute_pausa(0.5, 1.0, 0.8)
     {'pausa_temporal': 0.5, 'pausa_spatial': 0.625, 'pausa_composite': 0.3125}
     """
-    temporal = actual_obso / peak_obso if peak_obso > 0 else 0.0
-    spatial = actual_obso / optimal_obso if optimal_obso > 0 else 0.0
-    temporal = float(np.clip(temporal, 0.0, 1.0))
-    spatial = float(np.clip(spatial, 0.0, 1.0))
+    temporal = float(_share(actual_obso, peak_obso))
+    spatial = float(_share(actual_obso, optimal_obso))
     return {
         "pausa_temporal": temporal,
         "pausa_spatial": spatial,
@@ -73,7 +79,7 @@ def compute_pausa_batch(actions: pd.DataFrame) -> pd.DataFrame:
     -------
     pd.DataFrame
         Input augmented with ``pausa_temporal``, ``pausa_spatial``,
-        ``pausa_composite`` columns.
+        ``pausa_composite`` columns, with the missing scores of :func:`compute_pausa`.
 
     Raises
     ------
@@ -103,17 +109,8 @@ def compute_pausa_batch(actions: pd.DataFrame) -> pd.DataFrame:
         return result
 
     actual = result["obso_actual"].to_numpy(dtype=np.float64)
-    peak = result["obso_peak"].to_numpy(dtype=np.float64)
-    optimal = result["obso_optimal"].to_numpy(dtype=np.float64)
-
-    temporal = np.zeros_like(actual, dtype=np.float64)
-    np.divide(actual, peak, out=temporal, where=peak > 0)
-
-    spatial = np.zeros_like(actual, dtype=np.float64)
-    np.divide(actual, optimal, out=spatial, where=optimal > 0)
-
-    temporal = np.clip(temporal, 0.0, 1.0)
-    spatial = np.clip(spatial, 0.0, 1.0)
+    temporal = _share(actual, result["obso_peak"].to_numpy(dtype=np.float64))
+    spatial = _share(actual, result["obso_optimal"].to_numpy(dtype=np.float64))
 
     result["pausa_temporal"] = temporal
     result["pausa_spatial"] = spatial

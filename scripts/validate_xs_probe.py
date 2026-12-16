@@ -209,6 +209,7 @@ def run(
         token_inputs={
             "ghost_model": "default",
             "xs_model": "default",
+            "frames_form": load.frames_form,
             "variants": list(variants),
             "placebos": [_VARIANT_PLACEBO[v] for v in variants],
             "seed": seed,

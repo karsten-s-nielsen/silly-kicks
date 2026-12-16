@@ -94,7 +94,7 @@ def _apply_domain(
     ball_slim = ball.drop_duplicates(subset=RD_FRAME_KEYS, keep="first")[[*RD_FRAME_KEYS, "x", "ball_state"]].rename(
         columns={"x": "ball_x"}
     )
-    work = keys.merge(ball_slim, on=RD_FRAME_KEYS, how="left")
+    work = keys.merge(ball_slim.assign(has_ball_row=True), on=RD_FRAME_KEYS, how="left")
 
     left, right = align_join_keys(work, carrier, list(RD_FRAME_KEYS))
     # The work table keeps its own keys: the aligned copy may spell them as text (ADR-019), and the provenance is
@@ -117,8 +117,8 @@ def _apply_domain(
         reason.loc[reason.isna() & pd.Series(mask, index=work.index)] = why
 
     advance = (work["ball_x"] - work["own_goal_x"]).abs()
-    _mark(work["ball_state"].isna().to_numpy(), _DROP_BALL_MISSING)
-    _mark((work["ball_state"] == "dead").to_numpy(), _DROP_BALL_NOT_ALIVE)
+    _mark(work["has_ball_row"].isna().to_numpy(), _DROP_BALL_MISSING)
+    _mark((work["ball_state"] == "dead").to_numpy(), _DROP_BALL_NOT_ALIVE)  # a missing state is not known (ADR-145)
     _mark(work["ball_x"].isna().to_numpy(), _DROP_BALL_COORDS)
     _mark(work["possession_team_id"].isna().to_numpy(), _DROP_NO_POSSESSION)
     _mark(work["own_goal_x"].isna().to_numpy(), _DROP_NO_GOAL_MAP)
@@ -280,12 +280,14 @@ def build_restdefense_ghost_frames(
     scored_rows = prov[prov["drop_reason"].isna()]
     n_scored_frames = len(scored_rows[RD_FRAME_KEYS].drop_duplicates())
     drop_reasons = {str(k): int(v) for k, v in prov["drop_reason"].dropna().value_counts().to_dict().items()}
+    ball = src[_flag(src["is_ball"])].drop_duplicates(RD_FRAME_KEYS)
     report = RestDefenseGhostReport(
         params=params,
         n_frames_in=len(src[RD_FRAME_KEYS].drop_duplicates()),
         n_frames_scored=n_scored_frames,
         drop_reasons=drop_reasons,
         n_frame_rows_left_out=int(no_period.sum()),
+        n_ball_state_unknown=int(ball["ball_state"].isna().sum()),
     )
     return cf, prov, report
 

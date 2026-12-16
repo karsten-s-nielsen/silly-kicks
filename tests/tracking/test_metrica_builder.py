@@ -7,6 +7,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.tracking import metrica as mt
+from silly_kicks.tracking.preprocess import PreprocessConfig
 from silly_kicks.tracking.schema import KLOPPY_TRACKING_FRAMES_COLUMNS
 
 
@@ -161,6 +162,16 @@ def test_ltr_orientation_home_low_x_every_period():
     frames, _ = mt.convert_to_frames(_bronze(), jersey_to_player_id=_roster(), home_team_id="Home")
     hgk = frames[(~frames.is_ball) & (frames.player_id == "h_gk")]
     assert (hgk.x < 52.5).all()
+
+
+def test_preprocess_labels_and_counts_each_speed_that_it_writes():
+    frames, report = mt.convert_to_frames(
+        _bronze(n_frames=40), jersey_to_player_id=_roster(), preprocess=PreprocessConfig.default()
+    )
+    written = frames["speed"].notna()
+    assert written.any()
+    assert (frames["speed_source"].eq("derived") == written).all()
+    assert report.derived_speed_rows == written.sum()
 
 
 def test_missing_input_column_raises():

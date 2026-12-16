@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| **Date** | 2026-12-12 (the format); 2026-12-13 (the Gradient Sports adapter amendment) |
+| **Date** | 2026-12-12 (the format); 2026-12-13 (the Gradient Sports adapter amendment); 2026-12-16 (point 11, ADR-145) |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner): the format (decisions of 2026-12-10 and 2026-12-12, below), the width, the id rule, and the Gradient Sports adapter (2026-12-13 03:23 EST). The rules that the owner did not decide himself are rulings of the supervisor of the cycle, named as such below. |
 | **Amends** | ADR-019 for each table that this ADR adds (below); ADR-035 for the Gradient Sports tracking adapter (Decision point 9) |
@@ -86,8 +86,11 @@ His conditions on the form of the tables (2026-12-12, verbatim; the omission is 
 10. **ADR-019 for the new tables.** The owner overrules ADR-019's choice for each table that this ADR adds: each such
     table holds one type per column and one form per id, so a reader of these tables needs no tolerance. ADR-019's
     tolerance stays in force for each calculation until that calculation reads the common tables.
-11. **No calculation reads the common tables in this release.** The calculations move to them in later cycles, one
-    at a time ("No big bang"). The calculation repairs of the same release are their own decisions: ADR-143 (missing
+11. **The calculations read the common tables through one bridge** (`silly_kicks.bridge`, ADR-145). What moves is a
+    provider, one at a time, and the tracking frames move before the actions. A calculation keeps its signature. In
+    each step the results on released and on bridged input are compared, and each change is listed with its rule.
+    (Amended 2026-12-16. Release 4.156.0 had the tables only: no calculation read them.) The calculation repairs of
+    4.156.0 are their own decisions: ADR-143 (missing
     as missing, the velocity mark, the needed-row rule) and ADR-144 (the off-pitch mark), with point 9 above.
 
 ## The format tests

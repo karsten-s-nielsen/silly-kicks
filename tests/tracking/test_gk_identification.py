@@ -7,9 +7,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.tracking.schema import (
-    GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS,
     KLOPPY_TRACKING_FRAMES_COLUMNS,
-    SPORTEC_TRACKING_FRAMES_COLUMNS,
     TRACKING_CATEGORICAL_DOMAINS,
     TRACKING_FRAMES_COLUMNS,
     TrackingConversionReport,
@@ -65,12 +63,6 @@ class TestSchemaGkSourceColumn:
     def test_kloppy_tracking_frames_columns_inherits_is_goalkeeper_source(self):
         assert "is_goalkeeper_source" in KLOPPY_TRACKING_FRAMES_COLUMNS
         assert KLOPPY_TRACKING_FRAMES_COLUMNS["is_goalkeeper_source"] == "category"
-
-    def test_sportec_tracking_frames_columns_inherits_is_goalkeeper_source(self):
-        assert "is_goalkeeper_source" in SPORTEC_TRACKING_FRAMES_COLUMNS
-
-    def test_gradientsports_tracking_frames_columns_inherits_is_goalkeeper_source(self):
-        assert "is_goalkeeper_source" in GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS
 
     def test_categorical_domains_has_is_goalkeeper_source(self):
         assert "is_goalkeeper_source" in TRACKING_CATEGORICAL_DOMAINS
@@ -436,15 +428,3 @@ class TestBPlusScoreFunction:
 
         # Player A should be picked (via strict criteria, pa>=0.4 and dist<20)
         assert picks[("m1", "t1")] == ["A"]
-
-
-class TestNativePathSource:
-    """Tests for is_goalkeeper_source on native paths (Sportec/Gradient Sports)."""
-
-    def test_gradientsports_schema_includes_is_goalkeeper_source(self):
-        """Gradient Sports schema includes is_goalkeeper_source column."""
-        assert "is_goalkeeper_source" in GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS
-
-    def test_sportec_schema_includes_is_goalkeeper_source(self):
-        """Sportec schema includes is_goalkeeper_source column."""
-        assert "is_goalkeeper_source" in SPORTEC_TRACKING_FRAMES_COLUMNS

@@ -222,8 +222,8 @@ def _guard_provider_frames(frames: pd.DataFrame, provider: str) -> None:
         raise ValueError(
             f"provider {provider!r} carries a detection flag, but the materialized frames have NO "
             "`visibility` column -- the pipeline dropped it. Build these frames with "
-            "tracking.skillcorner instead; training on undetected keepers means training on the "
-            "interpolator (spec 4.3)."
+            "silly_kicks.ingest.skillcorner and silly_kicks.bridge.to_frames instead; training on undetected "
+            "keepers means training on the interpolator (ADR-069)."
         )
     assert_detection_aware_visibility(frames["visibility"], provider=provider)
 
@@ -256,7 +256,8 @@ def main() -> None:
     prov = git_provenance()
     require_clean_tree(prov, allow_dirty=args.allow_dirty)
 
-    from scripts._loader_pining import list_match_refs, load_match, pining_source, resolve_cache_dir
+    from scripts._driver_sources import mark_frames_form
+    from scripts._loader_pining import FRAMES_FORM, list_match_refs, load_match, pining_source, resolve_cache_dir
 
     cache_dir = resolve_cache_dir(args.cache_dir)
 
@@ -320,6 +321,7 @@ def main() -> None:
         max_per_provider=args.max_per_provider,
         cache_dir=cache_dir,
     )
+    mark_frames_form(args.out, FRAMES_FORM)
     res = for_each(
         refs,
         key=lambda ref: ref.key,
@@ -332,6 +334,7 @@ def main() -> None:
         token_inputs={
             "providers": sorted(args.providers),
             "schema": _SHARD_SCHEMA_VERSION,
+            "frames_form": load.frames_form,
             # A roster constrains WHICH matches; record its hash so a constrained corpus (e.g. the
             # F1b 179) lands its own generation, distinct from the full-catalog run.
             **(

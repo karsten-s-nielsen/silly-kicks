@@ -228,6 +228,7 @@ def run(
         token_inputs={
             "build_opportunities": "v1",
             "model_metadata": meta,
+            "frames_form": load.frames_form,
             "tracking_limit": tracking_limit,
         },
         tag="xcross_causal",

@@ -15,6 +15,7 @@ import pytest
 
 from silly_kicks.tracking._receiver import (
     ReceiverParams,
+    _lane_pressure,
     geometric_proxy_receiver,
     receiver_candidate_features,
 )
@@ -149,6 +150,53 @@ def test_owner_ball_less_frame_raises_no_release_direction_but_missing_columns_s
         receiver_candidate_features(_action(), fr_no_ball, feature_set="owner")
     with pytest.raises(KeyError):  # missing vx/vy COLUMNS -> loud, distinct from the per-frame exception
         receiver_candidate_features(_action(), _frame(with_velocity=False), feature_set="owner")
+
+
+def _no_position(frame: pd.DataFrame, player_id: int) -> pd.DataFrame:
+    row = frame["player_id"].eq(player_id).fillna(False)
+    return frame.assign(x=frame["x"].mask(row), y=frame["y"].mask(row))
+
+
+def _lane_of_each_candidate(action: pd.Series, frame: pd.DataFrame) -> dict[str, float]:
+    feats = receiver_candidate_features(action, frame)
+    return dict(zip(feats["candidate_id"], feats["lane_pressure"], strict=True))
+
+
+def test_a_lane_with_a_missing_position_has_no_pressure():
+    """A missing distance is in no corridor, so the sum would be 0.0: "nobody in the lane"."""
+    frame, action, nan = _frame(with_velocity=False), _action(), float("nan")
+    assert _lane_of_each_candidate(action, frame) == {"10": 1.0, "11": 0.0, "12": 0.0}
+    no_candidate = _lane_of_each_candidate(action, _no_position(frame, 10))
+    assert no_candidate == {"10": pytest.approx(nan, nan_ok=True), "11": 0.0, "12": 0.0}
+    for no_opponent in (20, 21):  # in the corridor, and far from each one: nobody can say where the second one was
+        assert np.isnan(list(_lane_of_each_candidate(action, _no_position(frame, no_opponent)).values())).all()
+    assert _lane_of_each_candidate(action, _no_position(frame, 30)) == {"10": 1.0, "11": 0.0, "12": 0.0}  # the keeper
+    no_start = _lane_of_each_candidate(action.where(action.index != "start_x"), frame)
+    assert list(no_start) == ["10", "11", "12"] and np.isnan(list(no_start.values())).all()
+
+
+def test_a_lane_with_no_opponent_on_the_field_still_needs_its_two_ends():
+    here, there, nobody, nan = np.array([50.0, 34.0]), np.array([70.0, 34.0]), np.empty((0, 2)), np.full(2, np.nan)
+    assert _lane_pressure(here, there, nobody, ReceiverParams()) == 0.0
+    assert np.isnan(_lane_pressure(nan, there, nobody, ReceiverParams()))
+    assert np.isnan(_lane_pressure(here, nan, nobody, ReceiverParams()))
+
+
+def test_the_proxy_names_nobody_when_a_teammate_has_no_position():
+    """That teammate can be the receiver. An opponent is no candidate, so its position is not read."""
+    frame = _frame(with_velocity=True)
+    assert geometric_proxy_receiver(_action(), _no_position(frame, 20)) == "10"
+    assert geometric_proxy_receiver(_action(), _no_position(frame, 12)) is None
+
+
+def test_a_passer_with_no_position_is_not_found_by_the_id_alone():
+    """The file can show the passer at the release under another id; that row is no teammate to pass to."""
+    frame = _no_position(_frame(with_velocity=False), 9)
+    at_the_release = frame[frame["player_id"].eq(10).fillna(False)].assign(player_id=99, x=50.3, y=34.0)
+    frame = pd.concat([frame, at_the_release], ignore_index=True)
+    assert _lane_of_each_candidate(_action(), frame) == {"10": 1.0, "11": 0.0, "12": 0.0}
+    # a teammate with no position stays a candidate: no distance says that this row is the passer
+    assert set(_lane_of_each_candidate(_action(), _no_position(frame, 12))) == {"10", "11", "12"}
 
 
 def test_params_is_frozen():

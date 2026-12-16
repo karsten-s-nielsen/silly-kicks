@@ -233,6 +233,11 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
         # all-NaN is legitimate (e.g. SkillCorner sum_xg: no native shot xG) -> honest NaN, no warning
         return float(np.nanmean(vals)) if len(vals) and not bool(np.isnan(vals).all()) else float("nan")
 
+    # A corner with no t_kick has no counts (ADR-145), so the report gives the number of corners behind each mean.
+    def _counted(frame: pd.DataFrame) -> dict[str, int]:
+        return {m: int(frame[m].notna().sum()) for m in metrics}
+
+    out["n_behind_the_means"] = _counted(samples)
     # Responsiveness: per-metric corpus mean (the per-routine quality moves off baseline in the memo).
     out["responsiveness"] = {f"{m}_mean": _mean(samples, m) for m in metrics}
     # Discrimination: one-way ICC of each metric by provider-qualified team vs a label-permutation null.
@@ -257,7 +262,11 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     # optical full-obs vs SB360 freeze). Reported, not gated. sum_xg is per-provider by construction.
     if "provider" in samples.columns:
         out["cross_provider"] = {
-            str(p): {"n": len(g), **{f"{m}_mean": _mean(g, m) for m in metrics}}
+            str(p): {
+                "n": len(g),
+                "n_behind_the_means": _counted(g),
+                **{f"{m}_mean": _mean(g, m) for m in metrics},
+            }
             for p, g in samples.groupby("provider", observed=True)
         }
     # Section 12.6 convergent timing: TF-79 first-contact vs GI first player-possession (SkillCorner only).
@@ -321,7 +330,7 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     cols = ["init_x", "init_y", "kick_x", "kick_y"]
     if zone_model is None or item.frames is None or item.frames.empty:
         return pd.DataFrame(columns=cols)
-    corners = identify_corners(item.actions, provider=item.provider)
+    corners = identify_corners(item.actions, provider=item.provider, events=item.events, frames=item.frames)
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=cols)
@@ -405,7 +414,7 @@ def main() -> None:
     def _match_rows(item) -> pd.DataFrame:
         if zone_model is None or routine_model is None or item.frames is None or item.frames.empty:
             return pd.DataFrame()
-        corners = identify_corners(item.actions, provider=item.provider)
+        corners = identify_corners(item.actions, provider=item.provider, events=item.events, frames=item.frames)
         windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
         encoding = compute_corner_run_encoding(windowed, item.frames, model=zone_model)
         feats = compute_corner_routine_features(encoding, model=routine_model)
@@ -469,7 +478,7 @@ def main() -> None:
         load=load,
         work=_match_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-4"},
+        token_inputs={"metric": "corner_validity", "schema": "corner-validity-5", "frames_form": load.frames_form},
         label="match",
     )
     parts = [f for f in read_shards(res) if not f.empty]
@@ -497,7 +506,11 @@ def main() -> None:
             load=d_load,
             work=lambda m: _divergence_rows(m, zone_model),
             shard_root=dest / "divergence_shards",
-            token_inputs={"metric": "corner_init_divergence", "schema": "corner-divergence-2"},
+            token_inputs={
+                "metric": "corner_init_divergence",
+                "schema": "corner-divergence-2",
+                "frames_form": d_load.frames_form,
+            },
             label="match",
         )
         d_cols = ["init_x", "init_y", "kick_x", "kick_y"]

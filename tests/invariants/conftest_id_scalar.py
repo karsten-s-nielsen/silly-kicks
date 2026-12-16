@@ -570,9 +570,6 @@ def _converter_entries() -> list[IdScalarEntry]:
     import silly_kicks.spadl.sportec as sportec_events
     import silly_kicks.spadl.statsbomb as sb_events
     import silly_kicks.spadl.wyscout as wyscout_events
-    import silly_kicks.tracking.gradientsports as gs_frames
-    import silly_kicks.tracking.skillcorner as sk_frames
-    import silly_kicks.tracking.sportec as sportec_frames
     from silly_kicks.tracking import direction
     from tests.spadl._gs_clock import with_event_clock
     from tests.spadl.test_gradientsports import _df_minimal_pass as gs_events_fixture
@@ -581,9 +578,6 @@ def _converter_entries() -> list[IdScalarEntry]:
     from tests.spadl.test_sportec import _df_minimal_pass as sportec_events_fixture
     from tests.spadl.test_statsbomb import _make_statsbomb_events
     from tests.spadl.test_wyscout import _make_pass_event
-    from tests.tracking.test_adapter_extra_time_orientation import _raw_4period
-    from tests.tracking.test_finalize_orientation import _raw
-    from tests.tracking.test_skillcorner_builder import _bronze as sk_bronze
 
     # Several provider fixtures use GENUINELY string ids ("Home", "DFL-CLU-A", "H"). A string
     # like that has no value-equal numeric twin, so the gate's axis is inexpressible on it --
@@ -627,13 +621,19 @@ def _converter_entries() -> list[IdScalarEntry]:
         return df
 
     def _numeric_team_frame():
-        """`_p1_frame` re-keyed onto numeric-valued team ids, for the direction primitives."""
+        """One frame with both keepers and the ball, on numeric-valued team ids, for the direction primitives."""
         return pd.DataFrame(
-            [
-                _raw(1, as_str(NUM_TEAM), "hgk", True, False, 20.0, 34.0),
-                _raw(1, as_str(NUM_TEAM + 1), "agk", True, False, 85.0, 34.0),
-                _raw(1, None, None, False, True, 50.0, 34.0),
-            ]
+            {
+                "game_id": "g1",
+                "period_id": 1,
+                "frame_id": 10,
+                "is_ball": [False, False, True],
+                "is_goalkeeper": [True, True, False],
+                "team_id": [as_str(NUM_TEAM), as_str(NUM_TEAM + 1), None],
+                "player_id": ["hgk", "agk", None],
+                "x": [20.0, 85.0, 50.0],
+                "y": 34.0,
+            }
         )
 
     return [
@@ -698,45 +698,6 @@ def _converter_entries() -> list[IdScalarEntry]:
             matched=(100, {NUM_GK}),  # the wyscout fixture's own home team
             mismatched=(as_str(100), {as_str(NUM_GK)}),
         ),
-        # ---- tracking builders: `home_team_id` reaches finalize_orientation / play_ltr ----
-        _e(
-            "silly_kicks.tracking.gradientsports.convert_to_frames",
-            lambda s: gs_frames.convert_to_frames(
-                _raw_4period(57, 99, 1, 2),
-                home_team_id=s,
-                home_team_start_left=True,
-                home_team_start_left_extratime=False,
-                output_convention="ltr",
-            ),
-            matched=57,
-        ),
-        _e(
-            "silly_kicks.tracking.sportec.convert_to_frames",
-            # Numeric-valued team ids: the sportec builder is id-opaque, and a genuine
-            # "DFL-CLU-A" has no dtype twin to compare against (see the NUM_TEAM note above).
-            lambda s: sportec_frames.convert_to_frames(
-                _raw_4period(as_str(NUM_TEAM), as_str(NUM_TEAM + 1), "HGK", "AGK"),
-                home_team_id=s,
-                home_team_start_left=True,
-                home_team_start_left_extratime=False,
-                output_convention="ltr",
-            ),
-            matched=NUM_TEAM,
-        ),
-        _e(
-            "silly_kicks.tracking.skillcorner.convert_to_frames",
-            # The bronze carries `team=31` as an int and the builder resolves ids by `str()`
-            # casting both sides, so "31" vs 31 is the pair. DECLARED STRING-FIRST deliberately:
-            # the gate's third axis (a FLOAT-valued scalar) fires only on a numeric `matched`,
-            # and this builder does NOT survive it -- `str(31.0)` is "31.0", which matches zero
-            # player rows and RAISES "refusing to guess orientation". That is a real limit of a
-            # bare `str()` cast versus `canonical_id` (which collapses 31, "31" and 31.0 alike),
-            # recorded here rather than hidden: it fails LOUD rather than mis-resolving silently,
-            # which is why it is a fragility and not the silent defect this gate hunts.
-            lambda s: sk_frames.convert_to_frames(sk_bronze(), home_team_id=s, assume_standard_pitch=True),
-            matched=as_str(31),
-            mismatched=31,
-        ),
         # ---- orientation primitives ----
         _e(
             "silly_kicks.tracking.direction.compute_attacking_direction",
@@ -746,17 +707,6 @@ def _converter_entries() -> list[IdScalarEntry]:
                 is_ball=_numeric_team_frame()["is_ball"],
                 home_team_id=s,
                 home_team_start_left=True,
-            ),
-            matched=NUM_TEAM,
-        ),
-        _e(
-            "silly_kicks.tracking.direction.finalize_orientation",
-            lambda s: direction.finalize_orientation(
-                _numeric_team_frame(),
-                home_team_id=s,
-                home_team_start_left=True,
-                home_team_start_left_extratime=None,
-                source="id-scalar-registry",
             ),
             matched=NUM_TEAM,
         ),

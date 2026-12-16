@@ -1,36 +1,28 @@
 """Event-anchored action<->frame y-identity gate --- the primary Gate-C closer (SkillCorner).
 
-Kloppy-independent: links SkillCorner SPADL actions to builder frames via silly-kicks'
+Kloppy-independent: links SkillCorner SPADL actions to the frames of ``to_frames`` via silly-kicks'
 link_actions_to_frames, reprojects to action-LTR (ADR-028), asserts the BALL position at
 the action instant ~= the action start coordinate. The ball is identity-free (no
 player-id bridge) and is the most on-target Gate-C probe (the historical bug was
 builder-y vs event-y at the action location).
 
-Committed fixtures are a real Databricks slice (post-join ``skillcorner_tracking`` +
-``spadl_actions`` for one match; see meta.json ``source``). Metrica is NOT event-anchored
-here --- its builder y is canonical-correct (validated dx=dy=0 vs the kloppy gateway in
-test_builder_kloppy_parity_e2e), but the lakehouse metrica ``spadl_actions`` event-y did
-not co-locate with the canonical tracking ball in a pilot (a lakehouse events data issue,
-relayed separately). The kloppy-oracle parity is the proper metrica Gate-C check.
+The match is the open SkillCorner match 1886347: its events, and the part of its tracking that the
+repository holds. Metrica is NOT event-anchored here --- its builder y is canonical-correct (validated
+dx=dy=0 vs the kloppy gateway in test_builder_kloppy_parity_e2e).
 """
 
-from pathlib import Path
+import json
+import warnings
 
 import pandas as pd
-import pytest
 
-from silly_kicks.tracking import skillcorner as sk
+from silly_kicks.spadl import skillcorner
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
 from silly_kicks.tracking.utils import link_actions_to_frames
+from tests._typed_matches import FILES, frames
 
-_FIX = Path(__file__).parent.parent / "datasets" / "tracking" / "sk_metrica_builder"
 _TOL_M = 3.0  # action coord is the event tracker point; ~m tolerance
 _CENTRE_BAND_M = 5.0  # exclude |y-34|<5: the |68-2y| error vanishes at centre
-
-pytestmark = pytest.mark.skipif(
-    not (_FIX / "meta.json").exists(),
-    reason="TF-23 event-anchored fixtures not captured yet (DGX/Databricks step; see plan Task 6 Step 1)",
-)
 
 
 def _y_identity_residuals(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
@@ -62,24 +54,14 @@ def _y_identity_residuals(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.Dat
 
 
 def test_skillcorner_event_anchored_y_identity_both_teams():
-    """SkillCorner is the event-anchored Gate-C provider (real committed Databricks slice;
-    actions + tracking share the native SkillCorner identity). Metrica is covered by the
-    kloppy-oracle parity instead (test_builder_kloppy_parity_e2e) --- its builder y is
-    canonical-correct (dx=dy=0 vs the gateway on open-data game 1), but the lakehouse
-    metrica ``spadl_actions`` event-y did not co-locate with the canonical tracking ball in
-    a pilot (a lakehouse events data issue, relayed separately; NOT the builder)."""
-    import json
-
-    bronze = pd.read_parquet(_FIX / "skillcorner_bronze.parquet")
-    actions = pd.read_parquet(_FIX / "skillcorner_actions.parquet")
-    home = str(json.loads((_FIX / "meta.json").read_text())["skillcorner_home_team_id"])
-    frames, _ = sk.convert_to_frames(bronze, home_team_id=home)
-    res = _y_identity_residuals(actions, frames)
-    assert len(res) >= 4, "fixture must retain off-centre actions for both teams"
-    # BOTH teams represented (catches a one-sided mirror that passes on a single team)
-    assert res["team_id"].nunique() >= 2
+    metadata = json.loads(FILES["skillcorner"]["metadata"].read_text(encoding="utf-8"))
+    actions, _ = skillcorner.convert_to_actions(pd.read_csv(FILES["skillcorner"]["events"]), metadata)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="link_actions_to_frames")  # the tracking is a part of the match
+        res = _y_identity_residuals(actions, frames("skillcorner"))
     # PER-(team, period) medians --- NOT a global median: a single mis-oriented period
     # would slip under a global median, the exact subtle bug.
-    grp = res.groupby(["team_id", "period_id"])[["dy", "dx"]].median()
-    assert (grp["dy"] < _TOL_M).all(), f"skillcorner per-(team,period) y disagreement:\n{grp}"
-    assert (grp["dx"] < _TOL_M).all(), f"skillcorner per-(team,period) x disagreement:\n{grp}"
+    grp = res.groupby(["team_id", "period_id"])[["dy", "dx"]].agg(["median", "size"])
+    assert len(grp) == 4 and (grp["dy", "size"] >= 30).all(), "each team needs actions in each period"
+    assert (grp["dy", "median"] < _TOL_M).all(), f"skillcorner per-(team,period) y disagreement:\n{grp}"
+    assert (grp["dx", "median"] < _TOL_M).all(), f"skillcorner per-(team,period) x disagreement:\n{grp}"

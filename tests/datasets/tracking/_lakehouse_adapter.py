@@ -1,4 +1,4 @@
-"""Shared helpers: lakehouse wide-form rows -> silly_kicks adapter inputs.
+"""Shared helper: lakehouse wide-form rows -> the input of the kloppy gateway.
 
 Used by both:
   - ``tests/test_tracking_real_data_sweep.py`` (e2e, queries the lakehouse
@@ -11,9 +11,8 @@ Used by both:
 
 The lakehouse mart is wide-form 120x80 yards, direction-normalized, with
 ``x`` / ``y`` per player and separate ``ball_x`` / ``ball_y`` per frame.
-silly_kicks tracking adapters expect long-form (player rows + ball rows)
-in pitch-centered meters (sportec) or kloppy ``TrackingDataset`` (gateway).
-The helpers below do the bridge.
+The kloppy gateway expects a kloppy ``TrackingDataset``. The helper below
+does the bridge.
 """
 
 from __future__ import annotations
@@ -22,70 +21,6 @@ import datetime
 from typing import Any
 
 import pandas as pd
-
-# Sportec-shaped output column set the native adapter consumes.
-_SPORTEC_KEEP_COLS = [
-    "game_id",
-    "period_id",
-    "frame_id",
-    "time_seconds",
-    "frame_rate",
-    "player_id",
-    "team_id",
-    "is_ball",
-    "is_goalkeeper",
-    "x_centered",
-    "y_centered",
-    "z",
-    "speed_native",
-    "ball_state",
-]
-
-
-def lakehouse_to_sportec_input(lakehouse_df: pd.DataFrame) -> pd.DataFrame:
-    """Translate wide-form 120x80 lakehouse rows -> sportec adapter input.
-
-    The lakehouse mart is direction-normalized; callers should pass
-    ``home_team_start_left=True`` to make the adapter's period-1 flip a
-    no-op. Period 2 will then be flipped, mismatching the lakehouse
-    normalization, but the bounds + distribution audits still exercise the
-    adapter's coordinate translation + dtype contract on real data.
-    """
-    src = lakehouse_df.copy()
-    src["x_centered"] = (src["x"].astype(float) / 120.0) * 105.0 - 52.5
-    src["y_centered"] = (src["y"].astype(float) / 80.0) * 68.0 - 34.0
-    src["z"] = float("nan")
-    src["speed_native"] = pd.to_numeric(src["speed_ms"], errors="coerce")
-    src["ball_state"] = "alive"
-    src = src.rename(
-        columns={
-            "period": "period_id",
-            "frame": "frame_id",
-            "timestamp_seconds": "time_seconds",
-        }
-    )
-    src["is_ball"] = False
-    src["frame_rate"] = pd.to_numeric(src["frame_rate"], errors="coerce").astype("float64")
-    ball_rows = src.drop_duplicates(["match_id", "period_id", "frame_id"])[
-        ["match_id", "period_id", "frame_id", "time_seconds", "frame_rate", "ball_x", "ball_y"]
-    ].copy()
-    ball_rows["x_centered"] = (ball_rows["ball_x"].astype(float) / 120.0) * 105.0 - 52.5
-    ball_rows["y_centered"] = (ball_rows["ball_y"].astype(float) / 80.0) * 68.0 - 34.0
-    ball_rows["player_id"] = None
-    ball_rows["team_id"] = None
-    ball_rows["is_ball"] = True
-    ball_rows["is_goalkeeper"] = False
-    ball_rows["z"] = float("nan")
-    ball_rows["speed_native"] = float("nan")
-    ball_rows["ball_state"] = "alive"
-    ball_rows["game_id"] = ball_rows["match_id"]
-    ball_rows = ball_rows.drop(columns=["ball_x", "ball_y"])
-    src["game_id"] = src["match_id"]
-    out = pd.concat(
-        [src[_SPORTEC_KEEP_COLS], ball_rows[_SPORTEC_KEEP_COLS]],
-        ignore_index=True,
-    )
-    return out.sort_values(["period_id", "frame_id", "is_ball"]).reset_index(drop=True)
 
 
 def lakehouse_to_kloppy_dataset(lakehouse_df: pd.DataFrame, provider: Any):

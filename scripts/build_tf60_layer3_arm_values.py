@@ -475,6 +475,7 @@ def main() -> None:
             "xt_surface": "corpus-fit",
             "ghost_outfield_variant": "default",
             "ghost_gk_variant": "sweeper",
+            "frames_form": load.frames_form,
             "tracking_limit": args.tracking_limit,
             # Moves with _EMITTED_SHARD_COLUMNS (the 4.77.1 stale-shard rule).
             "schema": _SHARD_SCHEMA_VERSION,

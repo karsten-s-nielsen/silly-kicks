@@ -4181,7 +4181,9 @@ def add_cover_shadows(
     Returns
     -------
     pd.DataFrame
-        Input actions with 5 additional columns.
+        Input actions with 5 additional columns. An action with no start position has no pass lanes: where a lane is
+        to be read, ``n_blocked_receivers`` is missing, and so is ``max_single_defender_blocking_score`` with
+        ``detailed=False`` (ADR-145). The other columns come from the frame and keep their values.
 
     Examples
     --------

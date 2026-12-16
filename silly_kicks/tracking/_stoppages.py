@@ -14,7 +14,7 @@ The rules (spec ``docs/superpowers/specs/2026-11-11-stoppage-gate-refit-design.m
   is every frame up to the next on-ball event; that event's own span is ``unknown`` (the restart lies inside it).
 * **Period edges.** Frames of a period before its first and after its last on-ball event are ``dead``; a period with
   no on-ball event is ``unknown``. The period is the frames' own ``period_id``, never an event label.
-* **Observed providers** (``spans=None``): the state comes from ``ball_state``.
+* **Observed providers** (``spans=None``): the state comes from ``ball_state``; a missing one is ``unknown``.
 
 A frame takes the most restrictive state (``unknown`` over ``dead`` over ``live``). The result goes into two new
 columns, ``stoppage_state`` and ``stoppage_source``; ``ball_state`` is never written.
@@ -175,10 +175,10 @@ def with_stoppage_state(
 ) -> pd.DataFrame:
     """Return a copy of ``frames`` with ``stoppage_state`` and ``stoppage_source`` (pure: the input is not changed).
 
-    ``spans=None`` is an observed provider: ``dead`` where ``ball_state == "dead"``, else ``live``. Otherwise the
-    event spans, the ball-out rule and the period-edge rule of the module docstring apply. The frames are canonical
-    tracking frames in SPADL coordinates (105 x 68 m) with ``game_id``, ``period_id``, ``frame_id``,
-    ``time_seconds``, ``is_ball``, ``x``, ``y``.
+    ``spans=None`` is an observed provider: ``dead`` where ``ball_state == "dead"``, ``unknown`` where it is missing
+    (ADR-145), else ``live``. Otherwise the event spans, the ball-out rule and the period-edge rule of the module
+    docstring apply. The frames are canonical tracking frames in SPADL coordinates (105 x 68 m) with ``game_id``,
+    ``period_id``, ``frame_id``, ``time_seconds``, ``is_ball``, ``x``, ``y``.
 
     Examples
     --------
@@ -189,8 +189,9 @@ def with_stoppage_state(
     """
     out = frames.copy()
     if spans is None:
-        dead = out["ball_state"].astype(str).to_numpy() == "dead"
-        out["stoppage_state"] = np.where(dead, "dead", "live")
+        state = out["ball_state"]
+        dead = state.astype(str).to_numpy() == "dead"
+        out["stoppage_state"] = np.where(state.isna(), "unknown", np.where(dead, "dead", "live"))
         out["stoppage_source"] = "ball_state"
         return out
     keyed = out.assign(_game_key=canonical_id_series(out["game_id"]))  # one game spelled 7 and "7" (ADR-019)

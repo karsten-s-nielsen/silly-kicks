@@ -26,7 +26,7 @@ import scripts._loader_pining as lp
 _DATASETS = Path(__file__).resolve().parents[1] / "datasets"
 _IDSSE = _DATASETS / "sportec" / "idsse_slice"
 _SC = _DATASETS / "skillcorner"
-_GS_EVENTS = _DATASETS / "gradientsports" / "synthetic_match.json"
+_GS = _DATASETS / "gradientsports" / "delivered" / "gradientsports_99998_"
 _SB360 = _DATASETS / "statsbomb" / "three-sixty"  # WWC2023 golden slice (events.json + frames.json)
 _SB360_MATCH_ID = 3893795
 
@@ -112,96 +112,40 @@ def test_skillcorner_events_only_builds_actions_without_tracking():
     pd.testing.assert_frame_equal(actions, expected)
 
 
-_GS_ROSTER = [
-    (100, "1", 1, "GK"),
-    (100, "2", 2, "DEF"),
-    (100, "7", 7, "MID"),
-    (100, "9", 9, "FWD"),
-    (100, "11", 11, "FWD"),
-    (200, "12", 12, "GK"),
-    (200, "20", 20, "FWD"),
-]
-
-
-def _write_gs_match(tmp: Path, *, et_flag, frame_step: float = 0.5) -> dict[str, Path]:
-    """A tiny but complete GS match: the committed synthetic events (periods 1-4, i.e. WITH extra
-    time) + metadata/roster + a small JSONL tracking file spanning the same four periods. ``frame_step``
-    is the period-clock step between the 20 frames of each period (seconds)."""
-    meta = [
-        {
-            "id": 99999,
-            "homeTeam": {"id": 100},
-            "awayTeam": {"id": 200},
-            "homeTeamStartLeft": True,
-            "homeTeamStartLeftExtraTime": et_flag,
-        }
-    ]
-    (tmp / "metadata.json").write_text(json.dumps(meta), encoding="utf-8")
-    roster = [
-        {"team": {"id": t}, "shirtNumber": s, "player": {"id": p}, "positionGroupType": g} for t, s, p, g in _GS_ROSTER
-    ]
-    (tmp / "roster.json").write_text(json.dumps(roster), encoding="utf-8")
-    lines = []
-    for period in (1, 2, 3, 4):
-        gk_x = -45.0 if period in (1, 3) else 45.0  # home keeper defends the left goal in periods 1 and 3
-        for f in range(20):
-            home = [
-                {"jerseyNum": 1, "x": gk_x, "y": 0.0},
-                {"jerseyNum": 2, "x": gk_x * 0.6, "y": 5.0},
-                {"jerseyNum": 7, "x": f * 0.1, "y": -5.0},
-                {"jerseyNum": 9, "x": -gk_x * 0.3, "y": 10.0},
-                {"jerseyNum": 11, "x": -gk_x * 0.4, "y": -10.0},
-            ]
-            away = [{"jerseyNum": 12, "x": -gk_x, "y": 0.0}, {"jerseyNum": 20, "x": gk_x * 0.2, "y": 3.0}]
-            lines.append(
-                json.dumps(
-                    {
-                        "period": period,
-                        "frameNum": period * 1000 + f,
-                        "periodElapsedTime": f * frame_step,
-                        "periodGameClockTime": {1: 0.0, 2: 2700.0, 3: 5400.0, 4: 6300.0}[period] + f * frame_step,
-                        "homePlayers": home,
-                        "awayPlayers": away,
-                        "balls": [{"x": f * 0.2, "y": 0.0, "z": 0.1}],
-                    }
-                )
-            )
-    (tmp / "tracking.jsonl").write_text("\n".join(lines), encoding="utf-8")
-    (tmp / "events.json").write_bytes(_GS_EVENTS.read_bytes())
-    return {
-        "metadata": tmp / "metadata.json",
-        "roster": tmp / "roster.json",
-        "tracking": tmp / "tracking.jsonl",
-        "events": tmp / "events.json",
-    }
+def _gs_match(tmp: Path, *, et_flag) -> dict[str, Path]:
+    """The committed made GS match (periods 1-4, i.e. WITH extra time), its metadata with this extra-time flag."""
+    paths = {role: Path(f"{_GS}{role}.json") for role in ("metadata", "roster", "events")}
+    meta = json.loads(paths["metadata"].read_text(encoding="utf-8"))
+    meta[0]["homeTeamStartLeftExtraTime"] = et_flag
+    paths["metadata"] = tmp / "metadata.json"
+    paths["metadata"].write_text(json.dumps(meta), encoding="utf-8")
+    return {**paths, "tracking": Path(f"{_GS}tracking.jsonl.bz2")}
 
 
 @pytest.mark.filterwarnings("ignore::UserWarning")  # the documented ET-dropped warning (et-unknown leg)
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # the pre-existing omitted output_convention (ADR-006)
 @pytest.mark.parametrize("et_flag", [True, False, None], ids=["et-left", "et-right", "et-unknown"])
 def test_gradientsports_events_only_actions_are_byte_identical_to_the_full_build(tmp_path, et_flag):
-    """GS used to resolve the extra-time direction inside its FRAME block and reuse it for the events, so
-    the events-only path must reach the SAME resolution without tracking -- including the ``None`` case,
-    where extra time is DROPPED from both actions and frames on the full path."""
-    full_paths = _write_gs_match(tmp_path, et_flag=et_flag)
+    """Both paths resolve the extra-time direction on the events -- including the ``None`` case, where extra
+    time is DROPPED from the actions. The frames keep it: their direction comes from the keepers."""
+    full_paths = _gs_match(tmp_path, et_flag=et_flag)
     events_paths = {k: v for k, v in full_paths.items() if k != "tracking"}
     full_actions, full_frames, full_home = lp._build_gradientsports(full_paths, None)
-    actions, home = lp._build_match_actions("gradientsports", "99999", events_paths)
+    actions, home = lp._build_match_actions("gradientsports", "99998", events_paths)
     assert home == full_home
     assert len(full_frames) > 0  # non-vacuity: the full build really did build frames
     pd.testing.assert_frame_equal(actions, full_actions)
     # non-vacuity on the ET branch: the fixture really carries extra time, and None really drops it.
     et_present = set(full_actions["period_id"].unique()) & {3, 4}
     assert bool(et_present) is (et_flag is not None)
+    assert set(full_frames["period_id"].unique()) == {1, 2, 3, 4}
 
 
-@pytest.mark.filterwarnings("ignore::DeprecationWarning")  # the pre-existing omitted output_convention (ADR-006)
 def test_gradientsports_loader_frames_are_period_relative(tmp_path):
     """ADR-017 / ADR-133: GS frames take periodElapsedTime (period-relative), the clock the GS actions
     use. periodGameClockTime is the match clock (period 2 starts at 2700 s) and must not reach the frames."""
     from silly_kicks.tracking.utils import validate_time_base
 
-    full_paths = _write_gs_match(tmp_path, et_flag=True, frame_step=150.0)  # 20 frames span 0-2850 s per period
+    full_paths = _gs_match(tmp_path, et_flag=False)
     actions, frames, _home = lp._build_gradientsports(full_paths, None)
     starts = frames.groupby("period_id")["time_seconds"].min()
     assert set(starts.index) >= {1, 2}  # non-vacuity: two periods of tracking
@@ -278,7 +222,7 @@ def test_load_matches_default_is_unchanged_full_path(monkeypatch):
         with_velocity=True,
     ):
         seen.append(events_only)
-        return pd.DataFrame(), pd.DataFrame({"f": [1]}), "H", None, None
+        return pd.DataFrame(), pd.DataFrame({"f": [1]}), "H", None, None, None
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     out = list(lp.load_matches(providers=["idsse"]))
@@ -301,7 +245,7 @@ def test_build_match_with_retry_threads_events_only_on_both_paths(monkeypatch, t
     monkeypatch.setattr(lp, "_download_artifacts", _fake_download)
     monkeypatch.setattr(lp, "_build_match_actions", _fake_actions)
     monkeypatch.setattr(lp, "_build_match", _no_full_build)
-    expected = ("A", None, "H", None, None)  # the uniform 5-tuple, no frames / visible area / report
+    expected = ("A", None, "H", None, None, None)  # no frames, visible area, report or events
     assert (
         lp._build_match_with_retry("idsse", "m", {}, "t", "u", None, cache_dir=tmp_path, events_only=True) == expected
     )

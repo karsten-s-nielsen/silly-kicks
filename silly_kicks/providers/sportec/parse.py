@@ -1,4 +1,7 @@
-"""DFL / Sportec parse+shape port --- bytes -> bronze -> silly-kicks converter input.
+"""DFL / Sportec parse+shape port for the EVENTS --- bytes -> bronze -> silly-kicks converter input.
+
+The tracking frames of a DFL match do not come from here: ``read_dfl_match`` reads the position file, and
+``silly_kicks.bridge.to_frames`` makes the frames (ADR-145).
 
 ADR-031 (T3). This module **originated** as a verbatim lift of the luxury-lakehouse
 DFL/Sportec parser at commit ``0efac60`` (see ``tests/datasets/sportec/idsse_slice/SOURCE_SHA``).
@@ -7,15 +10,13 @@ its own copy and depends on this port, so there is no longer a live upstream to 
 re-lift. ``0efac60`` is therefore the historical origin, not a maintained mirror; the committed DFL
 **golden** (``tests/providers/sportec/test_parse_port_parity.py``, byte-identical vs the frozen
 lakehouse output) is the parity authority. silly-kicks-local optimizations that keep that golden
-green are sanctioned -- e.g. the ADR-068 **single-pass** parse below, which reads the position file
-once instead of twice (byte-identical). See ``docs/superpowers/specs/2026-06-16-dfl-parse-port-design.md``.
+green are sanctioned. See ``docs/superpowers/specs/2026-06-16-dfl-parse-port-design.md``.
 
 Provenance of the lifted bodies (luxury-lakehouse @ 0efac60):
 
-* Parse layer --- ``src/ingestion/idsse.py``: ``_SECTION_TO_PERIOD``, ``_FRAME_RATE``,
+* Parse layer --- ``src/ingestion/idsse.py``: ``_SECTION_TO_PERIOD``,
   ``_to_snake_case`` + the event prefix maps, ``_parse_teams``, ``_MatchMetadata`` +
-  ``_parse_match_metadata``, ``_parse_float_or_none`` / ``_parse_bool_or_none``,
-  ``_parse_positions_xml``, ``_IDSSE_TRACKING_BRONZE_COLS`` (+ dtype overrides),
+  ``_parse_match_metadata``, ``_parse_float_or_none``,
   ``_build_event_row``, ``_scan_kickoff_times`` / ``_derive_period_from_kickoffs``,
   ``_parse_events_xml``.
 * ``idsse_native_match_id`` --- ``src/shared/identifiers.py``.
@@ -24,26 +25,18 @@ Provenance of the lifted bodies (luxury-lakehouse @ 0efac60):
   ``_compute_idsse_events_bronze_cols()`` (which derives it from
   ``ingestion._dfl_event_schema``) rather than lifting that derivation; pinned as a
   literal here. Re-pin via the SOURCE_SHA file.
-* Shape layer --- tracking ``_bronze_idsse_to_sportec_input``
-  (``src/analytics/action_context/convert.py``); events
-  ``adapt_idsse_events_for_silly_kicks`` + ``derive_idsse_home_team_start_left`` /
+* Shape layer --- ``adapt_idsse_events_for_silly_kicks`` + ``derive_idsse_home_team_start_left`` /
   ``...extratime`` (``src/ingestion/spadl_adapter.py``).
 
 The bodies are lifted byte-for-byte; the ONLY adaptations are (a) the lakehouse
 ``logger`` argument defaults to this module's logger, (b) the two cross-module helpers
 above are inlined, (c) the events bronze-column set is materialised, and (d) the
-silly-kicks-local hardening helpers marked ``LOCAL HARDENING`` below
-(:func:`_normalize_ball_state` / :func:`_resolve_period_column`), which close two
-*silent-degradation* paths in the lifted bodies, and (e) the ADR-068 **single-pass** structure of
-:func:`_parse_positions_xml` (one file read; the player frames collected as columns, each distinct
-attribute string parsed once, and joined to the ball after the stream, instead of two full reads and a dict
-per row), which is **byte-identical** to the two-pass original. Adaptations (d)/(e) are output-neutral
-on valid input, so the golden parity gate stays the authority. (There is no live upstream to re-pin
-from -- see the ownership note above; these are now silly-kicks-owned.) The parse layer
-is faithful ``bytes -> RAW bronze``; **data-quality (Savitzky-Golay smoothing, velocity
-derivation) stays consumer-side** --- the lakehouse applies its own ``_smooth_tracking``
-after this parse, and the silly-kicks harness applies ``_preprocess``. The Phase-2.1
-golden parity test (``tests/providers/sportec/test_parse_port_parity.py``) guards the lift.
+silly-kicks-local hardening helper marked ``LOCAL HARDENING`` below
+(:func:`_resolve_period_column`), which closes a *silent-degradation* path in the lifted bodies.
+Adaptation (d) is output-neutral on valid input, so the golden parity gate stays the authority. (There is no
+live upstream to re-pin from -- see the ownership note above; these are now silly-kicks-owned.) The parse
+layer is faithful ``bytes -> RAW bronze``. The Phase-2.1 golden parity test
+(``tests/providers/sportec/test_parse_port_parity.py``) guards the lift.
 """
 
 from __future__ import annotations
@@ -51,12 +44,10 @@ from __future__ import annotations
 import logging
 import math
 import re
-import warnings
 import xml.etree.ElementTree as ET  # nosemgrep: use-defused-xml -- trusted local DFL XML files, not untrusted input
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-import numpy as np
 import pandas as pd
 
 from silly_kicks.id_compat import ids_equal
@@ -64,7 +55,7 @@ from silly_kicks.id_compat import ids_equal
 from ._dfl_tables import (
     _EVENT_TYPE_PREFIX,
     _NESTED_PREFIX_MAP,
-    _SECTION_TO_PERIOD,
+    _SECTION_TO_PERIOD,  # noqa: F401 -- the lakehouse reads it here (docs/PRIVATE_CONSUMERS.md)
     _to_snake_case,
 )
 from ._event_derivation import (
@@ -124,10 +115,6 @@ def finalize_bronze_df(
 
     return df
 
-
-# --- lifted: idsse.py L144-145 (luxury-lakehouse @ 0efac60) ---
-# Frame rate for all IDSSE matches (DFL position data is 25fps)
-_FRAME_RATE = 25
 
 # --- lifted: idsse.py L188-213 (luxury-lakehouse @ 0efac60) ---
 # Raw DFL <Event>-level XML attribute names → bronze column names.
@@ -330,346 +317,6 @@ def _parse_float_or_none(raw: str) -> float | None:
     if math.isnan(value):
         return None
     return round(value, 4)
-
-
-def _parse_bool_or_none(raw: str) -> bool | None:
-    """Parse ``"true"``/``"false"`` (case-insensitive) into a Python bool."""
-    if not raw:
-        return None
-    lowered = raw.lower()
-    if lowered == "true":
-        return True
-    if lowered == "false":
-        return False
-    return None
-
-
-# --- lifted: idsse.py L620-839 (luxury-lakehouse @ 0efac60) ---
-def _parse_once(raws: list[str], parse_fn, memo: dict) -> list:
-    """``parse_fn`` of every string of ``raws``, each DISTINCT string parsed once (``memo`` is shared across the file).
-
-    The attribute parsers are pure functions of the string, and a DFL file repeats its strings heavily (coordinates
-    to two decimals over a bounded pitch), so this gives the per-element result at a dictionary lookup per element
-    (M4).
-    """
-    for raw in set(raws).difference(memo):
-        memo[raw] = parse_fn(raw)
-    return [memo[raw] for raw in raws]
-
-
-#: The player-row columns in their bronze order (the ball join and ``is_goalkeeper`` follow).
-_POSITION_COLUMNS: tuple[str, ...] = (
-    "period",
-    "frame",
-    "timestamp",
-    "player_id",
-    "team",
-    "x",
-    "y",
-    "match_id",
-    "frame_rate",
-    "team_id",
-    "t",
-    "s",
-    "a",
-    "d",
-    "m",
-    "competition_native_id",
-    "season_native_id",
-    "home_team_id_native",
-    "away_team_id_native",
-)
-_BALL_COLUMNS: tuple[str, ...] = (
-    "ball_x",
-    "ball_y",
-    "ball_z",
-    "ball_s",
-    "ball_a",
-    "ball_d",
-    "ball_m",
-    "ball_t",
-    "ball_possession",
-    "ball_status",
-)
-_NO_BALL: tuple[None, ...] = (None,) * len(_BALL_COLUMNS)
-
-
-def _parse_positions_xml(
-    pos_path: str,
-    player_team_map: dict[str, str],
-    match_id: str,
-    logger: logging.Logger,
-    gk_player_ids: set[str] | None = None,
-    metadata: _MatchMetadata = _EMPTY_MATCH_METADATA,
-) -> dict[str, list]:
-    """Parse DFL position XML into bronze-complete COLUMNS: one player row per player per frame.
-
-    **Bronze-completeness:** every attribute enumerated in
-    ``src/tests/fixtures/idsse_dfl_tracking_attr_enumeration.json`` lands
-    in a dedicated bronze column. Nothing is dropped silently. Each player row carries every DFL ``<Frame>``
-    attribute (X, Y, S, A, D, M, T), the player's DFL ``TeamId`` (directly from the enclosing FrameSet), and
-    the ball's attributes at the same frame (X, Y, Z, S, A, D, M, T, BallPossession, BallStatus).
-
-    **Single pass (ADR-068):** real DFL position XMLs have ball FrameSets AFTER all player / referee FrameSets,
-    so player rows cannot be joined to the ball inline. The file is read ONCE: ball FrameSets fill
-    ``ball_by_frame`` + the period ball-min while the player FrameSets' attributes are collected per period in
-    file order; the ball join and the period-relative timestamps are built after the stream.
-
-    **Columnar (M4):** the attributes are collected as columns, each distinct attribute
-    string is parsed once (:func:`_parse_once`), and the result is the columns, not a dict per row -- the same
-    values, row order (period, then file order) and DataFrame as the former row-dict build.
-
-    A player frame without X or Y emits no row. A player row's timestamp is its frame number minus the period's
-    first frame (the lowest of the ball frames and the player frames seen so far in file order) over the frame
-    rate, rounded to 4 decimals.
-
-    Args:
-        pos_path: Path to position XML file.
-        player_team_map: Mapping of PersonId to "home"/"away".
-        match_id: Raw match identifier (without ``idsse_`` prefix).
-        logger: Structured logger instance.
-        gk_player_ids: Set of PersonIds identified as goalkeepers. When
-            provided, each tracking row carries an ``is_goalkeeper`` bool.
-
-    Returns:
-        Column name -> the column's values, rows ordered by period then file order; ``{}`` when the file has
-        no player row.
-    """
-    # PR-LL2 Path B close-out (2026-04-29): bronze.idsse_events.match_id /
-    # bronze.idsse_tracking.match_id now use the bare DFL MatchId (e.g.
-    # 'J03WMX'). Pre-close-out the format was 'idsse_J03WMX' which
-    # produced 100% NULL match_key on fct_action_values for IDSSE rows
-    # because dim_matches strips the 'idsse_' prefix. ADR-018 + Bug #1.
-    canonical_match_id = idsse_native_match_id(match_id)
-
-    float_memo: dict[str, float | None] = {}
-    bool_memo: dict[str, bool | None] = {}
-    # Ball attributes per (period, frame_n), in _BALL_COLUMNS order. Populated during the single pass.
-    ball_by_frame: dict[tuple[int, int], tuple] = {}
-    # First-seen frame number per period -- used to compute period-relative timestamps (see PR 1.6).
-    period_first_frame: dict[int, int] = {}
-    # Per period: the player frames' columns, in file order.
-    collected: dict[int, dict[str, list]] = {}
-
-    for _event, elem in ET.iterparse(pos_path, events=("end",)):  # noqa: S314
-        if elem.tag != "FrameSet":
-            continue
-
-        team_id_lower = elem.get("TeamId", "").lower()
-        section = elem.get("GameSection", "")
-        period = _SECTION_TO_PERIOD.get(section)
-
-        if team_id_lower == "ball":
-            if period is None:
-                logger.warning(
-                    "Unrecognized GameSection %r in match %s — skipping FrameSet",
-                    section,
-                    match_id,
-                )
-                elem.clear()
-                continue
-            attrs = [frame_el.attrib for frame_el in elem.iter("Frame")]
-            ns = [int(a.get("N", "0")) for a in attrs]
-            ball_values = zip(
-                _parse_once([a.get("X", "") for a in attrs], _parse_float_or_none, float_memo),
-                _parse_once([a.get("Y", "") for a in attrs], _parse_float_or_none, float_memo),
-                _parse_once([a.get("Z", "") for a in attrs], _parse_float_or_none, float_memo),
-                _parse_once([a.get("S", "") for a in attrs], _parse_float_or_none, float_memo),
-                _parse_once([a.get("A", "") for a in attrs], _parse_float_or_none, float_memo),
-                _parse_once([a.get("D", "") for a in attrs], _parse_float_or_none, float_memo),
-                _parse_once([a.get("M", "") for a in attrs], _parse_bool_or_none, bool_memo),
-                [a.get("T", "") or None for a in attrs],
-                [a.get("BallPossession", "") or None for a in attrs],
-                [a.get("BallStatus", "") or None for a in attrs],
-                strict=True,
-            )
-            for n, values in zip(ns, ball_values, strict=True):
-                ball_by_frame[(period, n)] = values
-            if ns:
-                cur = period_first_frame.get(period)
-                low = min(ns)
-                if cur is None or low < cur:
-                    period_first_frame[period] = low
-            elem.clear()
-            continue
-
-        # Referee FrameSets are not tracked (and are never warned on section).
-        if team_id_lower == "referee":
-            elem.clear()
-            continue
-
-        if period is None:
-            logger.warning(
-                "Unrecognized GameSection %r in match %s — skipping FrameSet",
-                section,
-                match_id,
-            )
-            elem.clear()
-            continue
-
-        team_id = elem.get("TeamId", "") or None
-        person_id = elem.get("PersonId", "")
-        team_label = player_team_map.get(person_id, "unknown")
-
-        attrs = [frame_el.attrib for frame_el in elem.iter("Frame")]
-        ns = [int(a.get("N", "0")) for a in attrs]
-        xs = _parse_once([a.get("X", "") for a in attrs], _parse_float_or_none, float_memo)
-        ys = _parse_once([a.get("Y", "") for a in attrs], _parse_float_or_none, float_memo)
-        # Require at least X/Y to emit a player row -- a player tracking row without position is meaningless.
-        # Other attrs default to None if missing (bronze-completeness tolerates sparse data).
-        keep = [i for i, (x, y) in enumerate(zip(xs, ys, strict=True)) if x is not None and y is not None]
-        if len(keep) < len(attrs):
-            attrs = [attrs[i] for i in keep]
-            ns = [ns[i] for i in keep]
-            xs = [xs[i] for i in keep]
-            ys = [ys[i] for i in keep]
-        cols = collected.setdefault(
-            period, {k: [] for k in ("frame", "x", "y", "t", "s", "a", "d", "m", "player_id", "team_id", "team")}
-        )
-        cols["frame"].extend(ns)
-        cols["x"].extend(xs)
-        cols["y"].extend(ys)
-        cols["t"].extend([a.get("T", "") or None for a in attrs])
-        cols["s"].extend(_parse_once([a.get("S", "") for a in attrs], _parse_float_or_none, float_memo))
-        cols["a"].extend(_parse_once([a.get("A", "") for a in attrs], _parse_float_or_none, float_memo))
-        cols["d"].extend(_parse_once([a.get("D", "") for a in attrs], _parse_float_or_none, float_memo))
-        cols["m"].extend(_parse_once([a.get("M", "") for a in attrs], _parse_bool_or_none, bool_memo))
-        cols["player_id"].extend([person_id] * len(attrs))
-        cols["team_id"].extend([team_id] * len(attrs))
-        cols["team"].extend([team_label] * len(attrs))
-        elem.clear()
-
-    # ── After the stream: per period (bronze row order), the timestamps from the now-COMPLETE ball-min seed
-    #    updated by the player frames in file order, and the ball join. ──
-    out: dict[str, list] = {k: [] for k in (*_POSITION_COLUMNS, *_BALL_COLUMNS)}
-    if gk_player_ids is not None:
-        out["is_goalkeeper"] = []
-    ball_miss_count = 0
-    for period in _SECTION_TO_PERIOD.values():
-        cols = collected.get(period)
-        if not cols or not cols["frame"]:
-            continue
-        ns = cols["frame"]
-        n_rows = len(ns)
-        cur = period_first_frame.get(period)
-        diffs = []
-        for n in ns:
-            if cur is None or n < cur:
-                cur = n
-            diffs.append(n - cur)
-        timestamps = _parse_once(diffs, lambda diff: round(diff / _FRAME_RATE, 4), {})
-        balls = [ball_by_frame.get((period, n)) for n in ns]
-        missed = balls.count(None)
-        if missed:
-            ball_miss_count += missed
-            balls = [_NO_BALL if b is None else b for b in balls]
-
-        out["period"].extend([period] * n_rows)
-        out["frame"].extend(ns)
-        out["timestamp"].extend(timestamps)
-        out["player_id"].extend(cols["player_id"])
-        out["team"].extend(cols["team"])
-        out["x"].extend(cols["x"])
-        out["y"].extend(cols["y"])
-        out["match_id"].extend([canonical_match_id] * n_rows)
-        out["frame_rate"].extend([_FRAME_RATE] * n_rows)
-        out["team_id"].extend(cols["team_id"])
-        for k in ("t", "s", "a", "d", "m"):
-            out[k].extend(cols[k])
-        # Per-match metadata (sourced from <General> in matchinformation XML). Same value for every row of a
-        # given match -- replicated for parity with bronze.idsse_events (asserted by
-        # test_idsse_match_metadata_parity.py). Empty string when the XML lacked the attribute or the caller
-        # passed _EMPTY_MATCH_METADATA (test path with no companion matchinfo).
-        out["competition_native_id"].extend([metadata.competition_id] * n_rows)
-        out["season_native_id"].extend([metadata.season_id] * n_rows)
-        out["home_team_id_native"].extend([metadata.home_team_id] * n_rows)
-        out["away_team_id_native"].extend([metadata.away_team_id] * n_rows)
-        for k, values in zip(_BALL_COLUMNS, zip(*balls, strict=True), strict=True):
-            out[k].extend(values)
-        if gk_player_ids is not None:
-            out["is_goalkeeper"].extend([pid in gk_player_ids for pid in cols["player_id"]])
-
-    total_player_frames = len(out["period"])
-    logger.info("Parsed %d ball frames for match %s", len(ball_by_frame), match_id)
-    if ball_miss_count > 0 and len(ball_by_frame) > 0:
-        miss_pct = 100.0 * ball_miss_count / max(total_player_frames, 1)
-        log_fn = logger.warning if miss_pct > 5.0 else logger.info
-        log_fn(
-            "Ball coordinate lookup missed %d of %d player frames for match %s (%.1f%%)",
-            ball_miss_count,
-            total_player_frames,
-            match_id,
-            miss_pct,
-        )
-
-    return out if total_player_frames else {}
-
-
-# --- lifted: idsse.py L842-905 (luxury-lakehouse @ 0efac60) ---
-# Bronze-completeness contract for bronze.idsse_tracking.
-# Every column here is emitted by _parse_positions_xml; finalize_bronze_df
-# guarantees it lands in Delta regardless of which Frame attrs happen to be
-# populated for a given match's rows. Asserted by the coverage tests.
-_IDSSE_TRACKING_BRONZE_COLS: tuple[str, ...] = (
-    # Derived / join keys
-    "period",
-    "frame",
-    "timestamp",
-    "player_id",
-    "team",
-    "team_id",
-    "match_id",
-    "frame_rate",
-    "is_goalkeeper",
-    # DFL per-player Frame attrs
-    "x",
-    "y",
-    "t",
-    "s",
-    "a",
-    "d",
-    "m",
-    # Ball-joined DFL Frame attrs
-    "ball_x",
-    "ball_y",
-    "ball_z",
-    "ball_s",
-    "ball_a",
-    "ball_d",
-    "ball_m",
-    "ball_t",
-    "ball_possession",
-    "ball_status",
-    # Per-match metadata sourced from matchinformation XML's <General> element.
-    # Parity with bronze.idsse_events; see _IDSSE_MATCH_METADATA_BRONZE_COLS.
-    "competition_native_id",
-    "season_native_id",
-    "home_team_id_native",
-    "away_team_id_native",
-)
-
-# Nullable dtype overrides for tracking columns. Columns not in this map
-# default to pd.StringDtype() via finalize_bronze_df.
-_IDSSE_TRACKING_DTYPE_OVERRIDES: dict[str, str] = {
-    "period": "Int64",
-    "frame": "Int64",
-    "timestamp": "Float64",
-    "frame_rate": "Int64",
-    "is_goalkeeper": "boolean",
-    "x": "Float64",
-    "y": "Float64",
-    "s": "Float64",
-    "a": "Float64",
-    "d": "Float64",
-    "m": "boolean",
-    "ball_x": "Float64",
-    "ball_y": "Float64",
-    "ball_z": "Float64",
-    "ball_s": "Float64",
-    "ball_a": "Float64",
-    "ball_d": "Float64",
-    "ball_m": "boolean",
-}
 
 
 @dataclass(frozen=True)
@@ -908,234 +555,6 @@ def _parse_events_xml(
         )
     logger.info("Parsed %d events for IDSSE match %s", len(rows), match_id)
     return rows
-
-
-# --- lifted: convert.py L19-38 (luxury-lakehouse @ 0efac60) ---
-_IDSSE_CONSUMED_COLS = frozenset(
-    {
-        "ball_x",
-        "timestamp",
-        "ball_z",
-        "player_id",
-        "period",
-        "match_id",
-        "ball_s",
-        "is_goalkeeper",
-        "team_id",
-        "frame_rate",
-        "ball_y",
-        "frame",
-        "s",
-        "y",
-        "x",
-        "ball_status",
-    }
-)
-
-
-# ---------------------------------------------------------------------------
-# LOCAL HARDENING (silly-kicks-local, NOT part of the 0efac60 lift) --- ball_state.
-# ---------------------------------------------------------------------------
-# DFL XML ``BallStatus`` is "0" (dead) / "1" (alive) in IDSSE; legacy feeds carry
-# "Alive"/"Dead". ``infer_ball_carrier`` checks ``bs == "dead"``, so map before
-# lowercasing so both encodings resolve correctly.
-_BALL_STATUS_MAP: dict[str, str] = {"0": "dead", "1": "alive"}
-
-# The schema value set for the produced column. MIRRORS
-# ``silly_kicks.tracking.schema.TRACKING_CATEGORICAL_DOMAINS["ball_state"]`` --- duplicated
-# rather than imported to keep this parse port free of any ``silly_kicks`` runtime import
-# (it is a standalone bytes->bronze layer). The two are pinned equal by
-# ``tests/providers/sportec/test_parse_hardening.py::test_ball_state_domain_matches_tracking_schema``.
-_BALL_STATE_DOMAIN: frozenset[str] = frozenset({"alive", "dead"})
-
-
-def _normalize_ball_state(raw: pd.Series, *, context: str) -> pd.Series:
-    """Map a raw DFL ``ball_status`` column to the ``ball_state`` value domain.
-
-    Closes two silent-degradation paths that the lifted body had:
-
-    **1. dtype.** The lifted body called ``.str.lower()`` directly, which requires a
-    string-like column. The XML parse path always produces one, but this function is
-    also fed by **Databricks Delta round-trips**, where ``ball_status`` can come back
-    as ``int64`` --- or ``float64`` when the column carries nulls. Then ``.map()``
-    against a string-keyed dict yields all-NA and ``.str`` raises a bare
-    ``AttributeError`` pointing at pandas rather than at the schema. Numerically-typed
-    input is therefore routed through nullable ``Int64`` *first*: a naive
-    ``.astype(str)`` on ``float64`` gives ``"0.0"``, which would NOT match the ``"0"``
-    key, whereas ``Int64`` lands both ``int64`` and ``float64`` on ``"0"``/``"1"`` with
-    NA preserved. Genuinely string-like input (``object`` of ``str``, ``StringDtype``)
-    is passed through **untouched** --- that is what keeps the golden parity gate green.
-
-    **2. output domain.** The lifted body's ``.fillna(bs.str.lower())`` passes ANY
-    unmapped token straight through as the ``ball_state`` value. The schema value set is
-    ``{"alive", "dead"}``, and an out-of-set value silently zeroes the column out of
-    downstream domain filters (the 4.48.1 failure class). Produced values are validated
-    against :data:`_BALL_STATE_DOMAIN` and violations are surfaced.
-
-    Missing input is legitimate here (a frame with no BallStatus attribute) and yields
-    NA, which is NOT treated as a domain violation.
-
-    Parameters
-    ----------
-    raw : pd.Series
-        Raw ``ball_status`` column.
-    context : str
-        Human-readable row-class label (e.g. ``"player rows"``) for the warning.
-
-    Returns
-    -------
-    pd.Series
-        ``ball_state`` values; NA where the input was NA.
-    """
-    bs = raw
-    if pd.api.types.is_numeric_dtype(bs):  # covers int64 / float64 / Int64 / Float64 / bool
-        bs = bs.astype("Int64").astype("string")
-    out = bs.map(_BALL_STATUS_MAP).fillna(bs.str.lower()).where(bs.notna(), other=None)  # type: ignore[arg-type]  # None→NA fill is valid at runtime; pandas-stubs over-narrows `other`
-    _warn_unexpected_ball_state(out, context=context)
-    return out
-
-
-def _warn_unexpected_ball_state(state: pd.Series, *, context: str) -> None:
-    """Surface any produced ``ball_state`` outside the schema value set.
-
-    WARN, not raise --- deliberately, and consistent with the sibling DFL-token allowlist
-    idiom ``silly_kicks.spadl.sportec._warn_unexpected_play_eval``: (a) this is an
-    ingestion parse layer, so aborting a whole match over one unknown BallStatus token in
-    one frame would destroy every other correct row in it; (b) the token is named in the
-    message, so an operator can extend :data:`_BALL_STATUS_MAP` --- coercing to NA instead
-    would be a *second* silent transformation that hides which token was seen. The bug
-    being fixed is the **invisibility**, not the value.
-
-    NA is not a violation: a frame with no BallStatus attribute legitimately yields NA.
-    """
-    unexpected = sorted({str(v) for v in pd.Series(state).dropna().unique()} - _BALL_STATE_DOMAIN)
-    if unexpected:
-        warnings.warn(
-            f"sportec parse: unexpected ball_status token(s) {unexpected} on {context} passed "
-            f"through as ball_state, outside the schema value set {sorted(_BALL_STATE_DOMAIN)}. "
-            "Downstream ball_state filters will not match them; verify against the DFL spec and "
-            "extend the BallStatus map.",
-            stacklevel=2,
-        )
-
-
-# --- lifted: convert.py L154-276 (luxury-lakehouse @ 0efac60) ---
-def _bronze_idsse_to_sportec_input(trk_pdf: pd.DataFrame) -> pd.DataFrame:
-    """Map bronze ``idsse_tracking`` columns to silly-kicks sportec input schema.
-
-    Bronze ``idsse_tracking`` stores one row per player per frame with ball
-    data denormalized as ``ball_x``/``ball_y``/``ball_z``/``ball_status``
-    columns on every player row.  ``convert_to_frames`` expects the sportec
-    ``EXPECTED_INPUT_COLUMNS`` schema which includes separate ball rows
-    (``is_ball=True``, ``player_id=NaN``, ``team_id=NaN``).
-
-    Column mapping (bronze → sportec input):
-
-    +--------------+--------------+--------------------------------------+
-    | Bronze       | Sportec      | Notes                                |
-    +--------------+--------------+--------------------------------------+
-    | match_id     | game_id      | rename                               |
-    | period       | period_id    | rename                               |
-    | frame        | frame_id     | rename                               |
-    | timestamp    | time_seconds | rename                               |
-    | x            | x_centered   | already DFL-centered (±52.5)         |
-    | y            | y_centered   | already DFL-centered (±34.0)         |
-    | s            | speed_native | rename                               |
-    | ball_status  | ball_state   | ``0``→``dead``, ``1``→``alive``,     |
-    |              |              | legacy ``Alive``/``Dead`` lowercased |
-    | frame_rate   | frame_rate   | identity                             |
-    | player_id    | player_id    | identity                             |
-    | team_id      | team_id      | identity                             |
-    | is_goalkeeper| is_goalkeeper| identity                             |
-    +--------------+--------------+--------------------------------------+
-
-    Synthetic ball rows are created by deduplicating
-    ``(frame, period)`` and pivoting ``ball_x``/``ball_y``/``ball_z``
-    into ``x_centered``/``y_centered``/``z``.  Player rows get
-    ``z=NaN`` (DFL does not provide z for non-ball objects).
-    """
-    import pandas as pd
-
-    # Filter to consumed columns — runtime assertion against drift.
-    trk_pdf = trk_pdf[list(_IDSSE_CONSUMED_COLS)].copy()
-
-    # ── Player rows ──────────────────────────────────────────────
-    players = trk_pdf.rename(
-        columns={
-            "match_id": "game_id",
-            "period": "period_id",
-            "frame": "frame_id",
-            "timestamp": "time_seconds",
-            "x": "x_centered",
-            "y": "y_centered",
-            "s": "speed_native",
-            "ball_status": "ball_state",
-        },
-    ).copy()
-    players["is_ball"] = False
-    players["z"] = np.nan
-
-    # ball_state: see _normalize_ball_state (dtype normalisation + value-domain check).
-    players["ball_state"] = _normalize_ball_state(players["ball_state"], context="player rows")
-
-    # ── Synthetic ball rows (one per frame) ──────────────────────
-    ball_src = trk_pdf[
-        [
-            "frame",
-            "period",
-            "timestamp",
-            "ball_x",
-            "ball_y",
-            "ball_z",
-            "ball_s",
-            "ball_status",
-            "match_id",
-            "frame_rate",
-        ]
-    ].copy()
-    ball_src = ball_src.drop_duplicates(subset=["frame", "period"])
-    ball_src.rename(
-        columns={
-            "match_id": "game_id",
-            "frame": "frame_id",
-            "period": "period_id",
-            "timestamp": "time_seconds",
-            "ball_x": "x_centered",
-            "ball_y": "y_centered",
-            "ball_z": "z",
-            "ball_s": "speed_native",
-            "ball_status": "ball_state",
-        },
-        inplace=True,
-    )
-    ball_src["ball_state"] = _normalize_ball_state(ball_src["ball_state"], context="synthetic ball rows")
-    ball_src["player_id"] = None
-    ball_src["team_id"] = None
-    ball_src["is_ball"] = True
-    ball_src["is_goalkeeper"] = False
-
-    # ── Combine and select only EXPECTED_INPUT_COLUMNS ───────────
-    expected_cols = [
-        "game_id",
-        "period_id",
-        "frame_id",
-        "time_seconds",
-        "frame_rate",
-        "player_id",
-        "team_id",
-        "is_ball",
-        "is_goalkeeper",
-        "x_centered",
-        "y_centered",
-        "z",
-        "speed_native",
-        "ball_state",
-    ]
-    result = pd.concat(
-        [players[expected_cols], ball_src[expected_cols]],
-        ignore_index=True,
-    )
-    return result.sort_values(["frame_id", "is_ball"]).reset_index(drop=True)
 
 
 # --- lifted: spadl_adapter.py L251-349 (luxury-lakehouse @ 0efac60) ---
@@ -1670,13 +1089,11 @@ _IDSSE_EVENTS_DTYPE_OVERRIDES: dict[str, str] = {
 
 # ---------------------------------------------------------------------------
 # Public port surface (ADR-031 N1 --- silly-kicks' own domain names; the bronze
-# frames are field-identical to the lakehouse bronze.idsse_* tables today, a
+# frame is field-identical to the lakehouse ``bronze.idsse_events`` today, a
 # versioned cross-repo contract).
 # ---------------------------------------------------------------------------
-# SportecTrackingBronze / SportecEventBronze are pd.DataFrames whose column SET equals
-# the *_BRONZE_COLS tuples. They are type aliases (not subclasses) so callers treat them
-# as ordinary DataFrames; the parse functions validate the column set on return.
-SportecTrackingBronze = pd.DataFrame
+# A pd.DataFrame whose column SET equals ``_IDSSE_EVENTS_BRONZE_COLS``: a type alias, so callers treat it
+# as an ordinary DataFrame. ``parse_dfl_events`` checks the columns on return.
 SportecEventBronze = pd.DataFrame
 
 
@@ -1741,37 +1158,6 @@ def _match_metadata(match_info: MatchInfo) -> _MatchMetadata:
     )
 
 
-def parse_dfl_tracking(
-    positions_path: str,
-    *,
-    match_info: MatchInfo,
-    match_id: str,
-) -> SportecTrackingBronze:
-    """Parse a DFL position XML -> RAW ``bronze.idsse_tracking``-shaped DataFrame.
-
-    Faithful ``bytes -> bronze``; NO smoothing (data-quality is consumer-side --- see the
-    module docstring). The result column SET equals ``_IDSSE_TRACKING_BRONZE_COLS``.
-    ``match_id`` is the bare DFL MatchId (e.g. ``"J03WMX"``, NOT ``"DFL-MAT-J03WMX"``).
-
-    Examples
-    --------
-    >>> mi = parse_dfl_match_info("info.xml")  # doctest: +SKIP
-    >>> bronze = parse_dfl_tracking("positions.xml", match_info=mi, match_id="J03WMX")  # doctest: +SKIP
-    """
-    columns = _parse_positions_xml(
-        positions_path,
-        match_info.player_team_map,
-        match_id,
-        logger,
-        gk_player_ids=set(match_info.gk_player_ids),
-        metadata=_match_metadata(match_info),
-    )
-    df = pd.DataFrame(columns) if columns else pd.DataFrame([])
-    df = finalize_bronze_df(df, _IDSSE_TRACKING_BRONZE_COLS, _IDSSE_TRACKING_DTYPE_OVERRIDES)
-    _validate_bronze_columns(df, _IDSSE_TRACKING_BRONZE_COLS, kind="tracking")
-    return df
-
-
 def parse_dfl_events(
     events_path: str,
     *,
@@ -1799,17 +1185,6 @@ def parse_dfl_events(
     df = finalize_bronze_df(df, _IDSSE_EVENTS_BRONZE_COLS, _IDSSE_EVENTS_DTYPE_OVERRIDES)
     _validate_bronze_columns(df, _IDSSE_EVENTS_BRONZE_COLS, kind="events")
     return df
-
-
-def shape_tracking_to_native(bronze: SportecTrackingBronze) -> pd.DataFrame:
-    """Map RAW ``bronze.idsse_tracking`` -> ``silly_kicks.tracking.sportec`` input
-    (``EXPECTED_INPUT_COLUMNS``: separate ball rows, ``x_centered``/``y_centered``, ...).
-
-    Examples
-    --------
-    >>> native = shape_tracking_to_native(bronze)  # doctest: +SKIP
-    """
-    return _bronze_idsse_to_sportec_input(bronze)
 
 
 def shape_events_to_native(bronze: SportecEventBronze) -> pd.DataFrame:

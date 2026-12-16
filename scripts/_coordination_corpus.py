@@ -26,6 +26,7 @@ from typing import Literal
 
 import pandas as pd
 
+from scripts._item_outcome import Load
 from scripts._parquet_bytes import read_parquet_file
 from silly_kicks.coordination import (
     COORD_WINDOW_COLUMNS,
@@ -531,7 +532,7 @@ def combine_workers(
 #:   * ``no_tracking``          -- the match carries no tracking frames to score.
 #:   * ``empty_after_filter``   -- nothing survives the per-match filtering.
 #:   * ``geometry_rate_gate``   -- the SkillCorner loader's spec-4.4 geometry admission gate excluded the match at load
-#:     (``silly_kicks.tracking.skillcorner.geometry_rate_gate``: player/ball off-pitch RATE beyond the public-10 noise
+#:     (``silly_kicks.tracking.frame_checks.geometry_rate_gate``: player/ball off-pitch RATE beyond the public-10 noise
 #:     floor -- i.e. coordinate corruption, not football). Uniform across every TF-58 driver (ADR-115).
 COORD_EXCLUSION_REASONS = frozenset({"no_tracking", "empty_after_filter", "geometry_rate_gate"})
 
@@ -564,7 +565,7 @@ def assert_exclusions_declared(excluded_keys, declared: Mapping[str, str]) -> di
     return {k: declared[k] for k in sorted(excluded_keys)}
 
 
-def corpus_source(args) -> tuple[list, Callable]:
+def corpus_source(args) -> tuple[list, Load]:
     """``(refs, load)`` for ``for_each`` over the requested TF-58 tracking corpus (ADR-052 D14).
 
     ``providers_for_slice`` narrows the provider list to those this partition actually owns, so N workers

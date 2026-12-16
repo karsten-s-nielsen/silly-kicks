@@ -5,6 +5,149 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.158.0] — 2026-12-16 — tracking frames come from the typed tables; a missing fact reads as missing; three converters go (PR-S224)
+
+> **The behaviour notice.** `silly_kicks.bridge.to_frames` makes the tracking frames of Sportec (DFL), SkillCorner and
+> Gradient Sports from the typed tables of ADR-142. It replaces the three converters of these providers (see
+> "Removed"). The frames now show what the old ones hid: a ball that the file does not place has a row with no
+> position, a player whom the file does not show has a row with no position, and a ball state that the file does not
+> give is missing. A value that needs such a fact goes from a made value to missing. Measured on ten held matches, by
+> the feature columns in which at least one value changes: on DFL 2 of 164 (the two of the pass lanes below); on
+> SkillCorner 11 of 161 on three matches, and 57 on one whose file leaves a player out of ten frames at most; on Gradient
+> Sports 29 to 34 of 164 on three matches, and 87 on one whose file never shows a substitute.
+> `docs/research/bridge-frames/` has each count with its cause.
+>
+> **Period 2 through a kloppy gateway was turned by 180 degrees.** `silly_kicks.spadl.kloppy.convert_to_actions` and
+> `silly_kicks.tracking.kloppy.convert_to_frames` now give each team from left to right in each period. Until this
+> release the events and the frames of period 2 (and of each even period) were turned. A user whose own code turns
+> period 2 back removes that step. Stored features, labels and models that were made from kloppy data of more than one
+> period are stale.
+
+### Added
+
+- **`silly_kicks.bridge.to_frames(tables)`** (ADR-145): the frames of one match from `read_dfl_match`,
+  `read_skillcorner_match` or `read_gradientsports_match`. It is pure, reads no file, and refuses a provider that has no
+  rule.
+- **`silly_kicks.tracking.frame_checks`**: `rows_with_content`, `validate_off_pitch_rows`, `validate_keeper_count`, and
+  `geometry_rate_gate` with `GeometryGateReport`. The last two come from `silly_kicks.tracking.skillcorner`; two fields
+  of the report have a new name: `geometry_excluded` (`excluded`) and `geometry_reason` (`reason`).
+- **All corners of a SkillCorner match, with the time of the kick** (ADR-145): `identify_corners(actions,
+  provider="skillcorner", events=, frames=)` takes the `dynamic_events` table and the frames of the match. Each restart
+  marker of a corner is one corner, and `t_kick` is read from the ball at the flag. On 30 matches: 275 corners (105 from
+  the actions), 118 with a kick. The other 157 have no time, side or window, and their shot and goal counts are missing.
+  On the 45 corners with both times the one of the action is late by 1.1 to 10.3 s (median 4.0 s), and the side is the
+  other one on 14. The rule against the coded times of ten Gradient Sports matches that had no part in its limits:
+  it finds 40 of 100 kicks, 27 of them within 0.5 s and 36 within 1 s.
+  `corner_source` is `skillcorner_restart_marker` in this table, and stays `skillcorner_gi` in the table of the actions.
+  Events whose `match_id` is not the `game_id` of the frames are refused.
+  **Known and not repaired here:** the first contact of a corner window (`add_corner_windows`) can be the kick itself. It
+  comes at most 0.2 s after the kick on 37 of 115 SkillCorner corners. `t_target` is then too early: less than 1.5 s
+  after the kick on 56 of 118. The first contact is the taker's on 48 of 57 Sportec corners and on 16 of 69
+  Gradient Sports corners. 4.157.0 has this fault too.
+- `GkdvReport` and `RestDefenseGhostReport` have the count `n_ball_state_unknown`: the frames with a ball row and no
+  ball state. It is no drop reason.
+
+### Changed — breaking
+
+- **The DFL `speed` of the typed tables is in metres per second.** The typed tables of 4.156.0 and 4.157.0 gave the
+  value of the file, in km/h. The schema now states the unit for each provider.
+- **A frame that holds nothing is no frame to link to.** `link_actions_to_frames` leaves a frame out that has only a
+  ball row with no position. Seven of 46,023 SkillCorner actions would link to such a frame.
+- **Missing scores of pausa.** `pausa_temporal`, `pausa_spatial` and `pausa_composite` are missing when an input is
+  missing. They were 0.0, which reads as the worst moment. A peak or an optimum of exactly 0 keeps its 0.0.
+- **No run vector for a corner whose team has a player with no position** in one of the two snapshots
+  (`compute_corner_run_encoding`).
+- **The receiver model gives no ranking and no training rows where a position is missing**: of a candidate, of an
+  opponent, or of the start of the action. `geometric_proxy_receiver` gives `None` when a teammate has no position.
+  The lane pressure of such a pass was 0.0, which reads as "nobody in the lane".
+- **`time_remaining_s` of the causal spells** ends at the last frame of the period that holds something, and not at the
+  last spell. It adds one constant to each spell of a period (0.0 to 141.9 s on ten matches).
+- **Flag text with no meaning in `is_ball` is refused in three more functions**: `period_windows`,
+  `possession_windows_from_actions` and `link_actions_to_frames` read that column now, so text such as "Y" raises
+  a `ValueError` (ADR-139). They did not read it. A table with no such column runs as before.
+- **`resample_frames`** gives no row for a gap longer than `max_gap_seconds` and for a player with no position.
+- **The coordination windows** start and end at a frame that holds something, and a period with no such frame has no
+  tracking.
+- **No pass lane for an action with no start position.** `lane_control` raises `IncompleteFrameError` for a passer or a
+  receiver with no position, where it gave zeros. `add_cover_shadows` gives a missing `n_blocked_receivers` there
+  (and a missing `max_single_defender_blocking_score` with `detailed=False`): 139 of 8,581 DFL actions had a 0.
+- **A frame with a ball row and no ball state stays.** `build_ghost_frames` and
+  `build_restdefense_ghost_frames` dropped it as `ball_row_missing`, and `prepare_xshot_training_data` with no
+  stoppage columns left it out. A missing state is not known, so it drops no frame. A frame of the kloppy gateway
+  can have one.
+- **`with_stoppage_state` with no spans** gives `unknown` for a missing ball state. It gave `live`.
+- **`speed_source` follows the speed**: `derive_velocities` writes `derived` where it writes a speed. So the frames of
+  the Metrica and kloppy converters with `preprocess=` say `derived`, where they said `native`. The count
+  `derived_speed_rows` of Metrica holds each speed that the step wrote.
+- **`compute_positioning_gap`** samples the first frame of a second that holds something.
+- **`build_ghost_frames` names no defending team where none is known**: nobody is in possession, or more than one
+  team can be the defending one. The provenance row of such a frame, which is dropped, had the first team in the
+  order of the rows in `defending_team_id`. No scored frame and no drop reason changes.
+- **Training tables.** The next fit of these models reads other rows: the receiver model on Gradient Sports (fewer);
+  the keeper's ghost on Gradient Sports (31 to 46 in 100 fewer, because their ball had no position); the keeper's ghost
+  on SkillCorner (the same number, other frames); the outfield ghost; xShot and xCross on a match with an absent
+  player. No bundled weight changes.
+- **`identify_corners` warns (`UserWarning`) for a SkillCorner match with no `events`**: the time of such a corner is the
+  end of the first possession and not the kick, and not each corner has an action. Its result does not change.
+- **A corner with no `t_kick` has no window and no counts**: `add_corner_windows` gives no `target_snapshot_source`,
+  `compute_corner_chance_quality` gives `<NA>` (it gave 0), and `reflect_corners_to_canonical_side` does not turn a
+  corner with no side.
+- **No keeper from positions on SkillCorner.** A team with no keeper in the match file gets none, and
+  `validate_keeper_count` warns. The old converter derived one; on 30 matches no team needed it.
+
+### Removed — breaking
+
+- **`silly_kicks.tracking.sportec` and `silly_kicks.tracking.skillcorner`**, and **`convert_to_frames` and
+  `EXPECTED_INPUT_COLUMNS` of `silly_kicks.tracking.gradientsports`**. Use the typed reader of the provider and then
+  `silly_kicks.bridge.to_frames`. **A user who holds only a table of rows, and no files of the provider, has no
+  converter for these three providers.** 4.157.0 keeps the old ones. `add_gradientsports_player_ids` stays.
+- `silly_kicks.tracking.direction.finalize_orientation`. Its rule is in the typed readers (`anchor_periods`).
+- `parse_dfl_tracking`, `shape_tracking_to_native` and `SportecTrackingBronze` of `silly_kicks.providers.sportec`. Use
+  `read_dfl_match`.
+- `SPORTEC_TRACKING_FRAMES_COLUMNS`, `SKILLCORNER_TRACKING_FRAMES_COLUMNS` and
+  `GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS`: other names for `KLOPPY_TRACKING_FRAMES_COLUMNS` and
+  `TRACKING_FRAMES_COLUMNS`, which stay.
+- The parameter `on_disagreement` of `orient_frames_to_ltr_by_geometry`, and the category
+  `OrientationDisagreementWarning`. The function does what `on_disagreement="reflect"` did. A call that passes the
+  parameter raises `TypeError`.
+- **Six fields of `TrackingConversionReport`.** Only the SkillCorner converter set them, so a Metrica or a kloppy
+  report said `geometry_excluded=False` for a match that nothing had checked. The facts are in the results of three
+  functions of `silly_kicks.tracking.frame_checks`: `geometry_excluded`, `geometry_reason`, `player_off_pitch_rate` and
+  `ball_off_pitch_rate` in `geometry_rate_gate`; `n_gross_off_pitch` as `n_rows` of `validate_off_pitch_rows`;
+  `n_implausible_gk_teams` as the teams in `over` and `none` of `validate_keeper_count`.
+
+`to_frames` gives no warning. A user who wants the warnings of the old converters calls `validate_off_pitch_rows`,
+`validate_keeper_count` and, for Gradient Sports, `validate_gk_position_clamp`.
+
+### Fixed
+
+- **The two kloppy gateways passed `Orientation.HOME_AWAY`**, with which kloppy changes the ends at half time
+  (ADR-006, amended). They pass `STATIC_HOME_AWAY` now. Found by a comparison of the bridge with the gateway on an open
+  SkillCorner match: period 2 was turned. Guards: shots of both teams in both periods of a StatsBomb match, and each
+  row of both periods of the SkillCorner match.
+- **`add_corner_windows` gave an integer `winner_team_id` as a float** (1 as 1.0) when the frames hold integer team ids.
+  It keeps the type of the frames now.
+
+### The research scripts
+
+- The pining loader reads the bridge, and it stores the typed tables beside the raw files of a match
+  (`typed_tables.zip`, ADR-145). A load after the first one does not convert the raw file again.
+- **Each stored result of a driver that reads the pining loader gets a new generation one time**, StatsBomb
+  included: the form of the frames is a part of each token.
+- A capped SkillCorner load can get another verdict of the geometry gate than on 4.157.0: the cap counts the first N
+  frames that hold a player.
+- **The two corner scripts read the new SkillCorner corners** (`LoadedMatch.events`), and their shards have a new
+  version. The two bundled corner models are the fit of 2026-10-18 still. Its SkillCorner corners were read at the late
+  time, so do not read routines of SkillCorner corners from these bundles before the new fit. That fit takes 113
+  SkillCorner corners of the 30 matches (63 before).
+- `validate_corners.py` gives the number of corners behind each mean (`n_behind_the_means`), pooled and for each
+  provider: a corner with no kick has no counts.
+- **23 studies in `docs/research/` have a line that says what this release changes in their inputs.** None was made
+  again. In the corner memo (`corner_routines`), 2,993 of the 6,082 corners are SkillCorner corners at the late time, and
+  its verdict on `n_shots` and its check 12.6 rest on them.
+- `calibrate_tracking_defaults.py --source` has only the choice `pining`. `probe_action_context_baselines.py` is gone;
+  its fixtures stay, and 4.157.0 holds the generator.
+
 ## [4.157.0] — 2026-12-15 — two repairs: the corner run encoder reads the attack direction; `compute_positioning_gap` runs on frames in the library's schema (PR-S223)
 
 > **The behaviour notice:** `compute_corner_run_encoding` now gives a run vector to a corner whose team attacks

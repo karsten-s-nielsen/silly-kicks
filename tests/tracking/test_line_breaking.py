@@ -626,7 +626,7 @@ class TestGameIdTypeMismatch:
     """Bug 3: game_id type mismatch between actions (int) and frames (str).
 
     Sportec SPADL uses string game_ids (KLOPPY_SPADL_COLUMNS: object),
-    while Sportec tracking uses string game_ids (SPORTEC_TRACKING_FRAMES_COLUMNS:
+    while Sportec tracking uses string game_ids (KLOPPY_TRACKING_FRAMES_COLUMNS:
     object). When actions come from kloppy gateway with int game_id but frames
     have string game_id (or vice versa), the dict-based frame lookup in
     detect_line_breaking silently fails because (1, 1, 1) != ("M1", 1, 1).

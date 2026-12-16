@@ -658,8 +658,9 @@ def add_pre_shot_gk_context(
 
     Events + tracking path (silly-kicks 2.9.0+)::
 
-        from silly_kicks.tracking import sportec
-        frames, _ = sportec.convert_to_frames(raw, home_team_id="DFL-CLU-A", home_team_start_left=True)
+        from silly_kicks.bridge import to_frames
+        from silly_kicks.ingest.dfl import read_dfl_match
+        frames = to_frames(read_dfl_match("info.xml", "events.xml", "positions.xml").tables)
         actions = add_pre_shot_gk_context(actions, frames=frames)
         # Now also has pre_shot_gk_x/_y/_distance_to_{goal,shot} columns.
     """

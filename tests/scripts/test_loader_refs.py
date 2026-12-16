@@ -88,7 +88,7 @@ def test_load_match_raises_matchexcluded_with_both_rates_on_the_s1_gate(monkeypa
         events_only=False,
         with_velocity=True,
     ):
-        return "act", "frm", "home", None, _Report(excluded=True, reason="player off-pitch 0.341 > 0.005")
+        return "act", "frm", "home", None, _Report(excluded=True, reason="player off-pitch 0.341 > 0.005"), None
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     with pytest.raises(lp.MatchExcluded) as exc:
@@ -98,7 +98,7 @@ def test_load_match_raises_matchexcluded_with_both_rates_on_the_s1_gate(monkeypa
     assert "off-pitch" in exc.value.reason
 
 
-def test_load_match_returns_a_seven_field_loaded_match(monkeypatch):
+def test_load_match_returns_an_eight_field_loaded_match(monkeypatch):
     def _fake_retry(
         provider,
         match_id,
@@ -111,7 +111,7 @@ def test_load_match_returns_a_seven_field_loaded_match(monkeypatch):
         events_only=False,
         with_velocity=True,
     ):
-        return "act", "frm", "home", "va", _Report(excluded=False)
+        return "act", "frm", "home", "va", _Report(excluded=False), "ev"
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     m = lp.load_match(lp.MatchRef("skillcorner", "ok"), events_only=False)
@@ -125,7 +125,7 @@ def test_load_match_returns_a_seven_field_loaded_match(monkeypatch):
         "home",
         "va",
     )
-    assert m.report is not None
+    assert m.report is not None and (m.events,) == ("ev",)
 
 
 # ---- Step 5: wrapper parity vs the frozen 4ac26d0 bodies -----------------------------------------
@@ -159,7 +159,7 @@ def _install_parity_network(monkeypatch):
         with_velocity=True,
     ):
         rep = _Rep(excluded=(match_id == "bad")) if provider == "skillcorner" else None
-        return f"act-{match_id}", f"frm-{match_id}", f"home-{match_id}", f"va-{match_id}", rep
+        return f"act-{match_id}", f"frm-{match_id}", f"home-{match_id}", f"va-{match_id}", rep, None
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
 

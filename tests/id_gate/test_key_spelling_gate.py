@@ -39,7 +39,7 @@ DTYPE_WARNINGS = {
 KEYS = [k for k in M.KEYS if k not in M.CONVERTERS]
 #: The cases (an entry, a table argument and a key column), and the entries that have none: no table of theirs holds a
 #: complete key column of a numeric dtype, so their test compares nothing.
-CASE_COUNT, NO_CASE_COUNT = 622, 8
+CASE_COUNT, NO_CASE_COUNT = 628, 8
 
 
 def _cases(key: str) -> list[tuple[str, str]]:

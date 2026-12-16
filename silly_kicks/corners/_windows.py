@@ -3,7 +3,8 @@
 Additive enricher on the identification table. For a tracking corner, the target snapshot is
 ``min(t_firstcontact + target_contact_lead_s, t_kick + target_cap_s)`` with the first contact (and its
 winner) from the shipped TF-79 ``first_contact_in_window``; when TF-79 resolves no contact the
-``t_kick + cap`` branch is the fallback (winner ``<NA>`` -- NO GI fallback). A freeze-frame corner
+``t_kick + cap`` branch is the fallback (winner ``<NA>`` -- NO GI fallback). No player is left out, so the first
+contact can be the taker's own kick (``docs/context/corners.md`` has the counts). A freeze-frame corner
 (``corner_source == "sb360_event"``) has no continuous tracking, so winner / first_contact are ``<NA>``
 and the target-snapshot source is ``sb360_event`` (the first-on-ball-event freeze frame; its time is
 supplied by the driver). ``first_possession_time`` is a GI diagnostic (NaN unless ``gi`` is given).
@@ -43,8 +44,8 @@ def _team_of(frames: pd.DataFrame, frame_id, player_id, game_id=None) -> object:
     # NA-safe id compare (ADR-019): the ball row carries a <NA> player_id, so a raw ``==`` yields an
     # NA-bearing mask that crashes under boolean indexing. ids_match maps <NA> -> False.
     match = ids_match(sub["player_id"], player_id).to_numpy()
-    team = sub["team_id"].to_numpy()[match]
-    return team[0] if len(team) else pd.NA
+    team = sub["team_id"][match]
+    return team.iloc[0] if len(team) else pd.NA  # the id as the frames spell it: to_numpy() makes 1 into 1.0
 
 
 @nan_safe_enrichment
@@ -117,7 +118,7 @@ def add_corner_windows(
             winner_team[i] = _team_of(frames, contact["frame_id"], contact["player_id"], game)
         else:
             t_target[i] = t_kick + params.target_cap_s
-            source[i] = "kick_plus_2s"
+            source[i] = None if np.isnan(t_kick) else "kick_plus_2s"  # no kick time: no window
 
     out["t_init"] = t_init
     out["t_target"] = t_target

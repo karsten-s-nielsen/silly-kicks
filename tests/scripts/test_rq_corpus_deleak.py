@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from scripts._receiver_validation import _R, _T
 from scripts._rq_corpus import extract_played_passes
@@ -74,3 +75,17 @@ def test_model_deleaks_intercepted_to_intended_receiver():
     a1 = out[out["action_id"] == 1].iloc[0]
     assert bool(a1["is_fail"]) and a1["target_source"] == "intended_receiver"
     assert (a1["target_x"], a1["target_y"]) != (62.0, 34.0)  # NOT the leaked interception point
+
+
+@pytest.mark.parametrize("end_x", [62.0, 50.0])  # the second pass ends where it starts
+def test_an_intercepted_pass_with_no_ranking_has_no_target(end_x):
+    """The end of the pass is the interception: the leaked target that the model replaces."""
+    frame = _frame()
+    candidate = frame["player_id"].eq(11).fillna(False)
+    frame = frame.assign(x=frame["x"].mask(candidate), y=frame["y"].mask(candidate))
+    actions = _actions().assign(end_x=[end_x, 40.0])
+    out = extract_played_passes(actions, frame, links=_links(), model=_model())
+    a1 = out[out["action_id"] == 1].iloc[0]
+    assert a1["target_source"] == "no_ranking"
+    assert np.isnan([a1["target_x"], a1["target_y"]]).all()
+    assert (a1["passer_x"], a1["passer_y"]) == (50.0, 34.0)

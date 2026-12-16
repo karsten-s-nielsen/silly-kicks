@@ -397,6 +397,20 @@ class TestLaneControl:
         result = lane_control(no_defender, attacking_team_id=2, **kwargs)
         assert result == LaneControlResult(0, 0, 0, 0, 0, 0, False, False, False)
 
+    @pytest.mark.parametrize("missing", [(np.nan, 34.0), (60.0, np.nan), (np.nan, np.nan)])
+    def test_a_missing_passer_or_receiver_position_raises(self, missing):
+        """ADR-143 point 7: a lane with no passer or no receiver position cannot be read. It gave the zero result,
+        which says "not blocked". Both sides: the same frame with both points is blocked."""
+        from silly_kicks.tracking import IncompleteFrameError
+        from silly_kicks.tracking._cover_shadows import lane_control
+
+        frame = _make_lane_control_frame(defender_pos=(62.5, 34.0))
+        passer, receiver = (50.0, 34.0), (75.0, 34.0)
+        assert lane_control(frame, passer, receiver, goal_map=HOME_GOAL_MAP, attacking_team_id=2).is_blocked_all
+        for start, end in ((missing, receiver), (passer, missing)):
+            with pytest.raises(IncompleteFrameError, match="the passer or the receiver has no position"):
+                lane_control(frame, start, end, goal_map=HOME_GOAL_MAP, attacking_team_id=2)
+
 
 # === Task 3: Man-marking filter ===
 
@@ -1366,6 +1380,55 @@ class TestCoverShadowIncompleteFrame:
     )
     def test_a_lane_row_with_a_missing_value_gives_no_value(self, fitted_xt, detailed, pid, values):
         assert self._dict(self._frame(pid, **values), fitted_xt, detailed=detailed) is None
+
+    @pytest.mark.parametrize("detailed", [False, True])
+    def test_an_action_with_no_start_position_has_no_lane_value(self, fitted_xt, detailed):
+        """ADR-143 point 7: the action's start is the passer of each lane. Without it the lanes gave zeros, and the
+        row said "0 blocked receivers". Both sides: the values that do not read the start are the ones of the action
+        beside it (the detailed single-defender value comes from pitch control, the other one from the lanes)."""
+        from silly_kicks.tracking._cover_shadows import _CS_COL_NAMES
+        from silly_kicks.tracking.features import add_cover_shadows, cover_shadow_xfns
+
+        frame = self._frame()
+        actions = pd.DataFrame(
+            {
+                "game_id": 1,
+                "action_id": [0, 1, 2],
+                "period_id": 1,
+                "time_seconds": float(frame["time_seconds"].iloc[0]),
+                "team_id": 2,
+                "player_id": 60,
+                "type_id": 0,
+                "result_id": 1,
+                "bodypart_id": 0,
+                "start_x": [50.0, np.nan, 50.0],
+                "start_y": [34.0, 34.0, np.nan],
+                "end_x": 70.0,
+                "end_y": 34.0,
+            }
+        )
+        lanes = ["n_blocked_receivers"] + ([] if detailed else ["max_single_defender_blocking_score"])
+        others = [c for c in _CS_COL_NAMES if c not in lanes]
+        out = add_cover_shadows(actions, frame, fitted_xt, goal_map=HOME_GOAL_MAP, detailed=detailed)
+        assert out["frame_id"].notna().all()  # precondition: each action has its frame
+        assert (out[["n_potential_receivers", "blocking_score"]] > 0).all(axis=None)  # precondition: values to keep
+        assert out[_CS_COL_NAMES].iloc[0].notna().all()
+        assert out[lanes].iloc[1:].isna().all(axis=None)
+        assert (out[others].nunique(dropna=False) == 1).all()  # the three rows hold the same values
+        xfn = cover_shadow_xfns(fitted_xt, goal_map=HOME_GOAL_MAP, detailed=detailed)[0]([actions] * 3, frame)
+        for c in _CS_COL_NAMES:
+            assert xfn[f"{c}_a0"].isna().tolist() == [False, c in lanes, c in lanes]
+
+    def test_no_start_position_and_no_receiver_ahead_of_the_ball_keeps_its_zero(self, fitted_xt):
+        """The other side of the rule: with nobody ahead of the ball there is no lane to read, so the 0 is true."""
+        from silly_kicks.tracking._cover_shadows import _compute_cover_shadow_dict
+
+        frame = self._frame()
+        frame.loc[frame["is_ball"], "x"] = 0.0  # away (2) attacks x = 0
+        no_start = (float("nan"), 34.0)
+        cs = _compute_cover_shadow_dict(frame, no_start, 2, fitted_xt, goal_map=HOME_GOAL_MAP)
+        assert cs is not None and cs["n_potential_receivers"] == 0  # precondition
+        assert cs["n_blocked_receivers"] == 0 and cs["max_single_defender_blocking_score"] == 0.0
 
     @pytest.mark.parametrize(("method", "voided"), [("spearman", True), ("voronoi", False)])
     def test_the_defending_keepers_velocity_counts_only_where_pitch_control_reads_it(self, fitted_xt, method, voided):

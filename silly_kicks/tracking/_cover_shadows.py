@@ -701,10 +701,10 @@ def lane_control(
     Raises
     ------
     IncompleteFrameError
-        When an attacker or an outfield defender (the rows a lane race reads) has no position or no velocity; the
-        message names each such row and its cause. The three ``is_blocked_*`` fields are bools and cannot be missing,
-        so such a frame has no result (ADR-143 point 7); 4.155.0 read it as "not blocked". A subclass of
-        ``ValueError``.
+        When the passer or the receiver has no position, or when an attacker or an outfield defender (the rows a
+        lane race reads) has no position or no velocity; the message names each such row and its cause. The three
+        ``is_blocked_*`` fields are bools and cannot be missing, so such a call has no result (ADR-143 point 7);
+        4.155.0 read it as "not blocked". A subclass of ``ValueError``.
 
     Examples
     --------
@@ -722,6 +722,9 @@ def lane_control(
     # the zero result WITHOUT triggering man-marker classification or the goal_map resolve/raise.
     passer = np.array(passer_xy, dtype=np.float64)
     receiver = np.array(receiver_xy, dtype=np.float64)
+    # ADR-143 point 7: a NaN point gives zero probabilities, which read "not blocked"
+    if not np.isfinite([passer, receiver]).all():
+        raise IncompleteFrameError("lane_control: the passer or the receiver has no position; a lane needs both")
     if np.linalg.norm(receiver - passer) < 1e-6:
         return LaneControlResult(0, 0, 0, 0, 0, 0, False, False, False)
 
@@ -1156,7 +1159,7 @@ class _CoverShadowDict(TypedDict):
     numeric keys numeric and confine the identity's nullability to the one key that has it.
     """
 
-    n_blocked_receivers: int
+    n_blocked_receivers: int | float  # NaN: the action has no start position
     n_potential_receivers: int
     blocking_score: float
     blocked_threat_fraction: float
@@ -1452,6 +1455,10 @@ def _compute_cover_shadow_dict(
             if _ungated_cheap_identity and n_lb > 0 and max_def > TOL_ATTRIB
             else None
         )
+
+    if not np.isfinite(passer_xy).all():  # the lanes start there: the two lane values are missing (ADR-143 point 7)
+        n_blocked = float("nan")
+        max_def = max_def if detailed else float("nan")
 
     return {
         "n_blocked_receivers": n_blocked,

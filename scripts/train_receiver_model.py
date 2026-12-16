@@ -45,7 +45,8 @@ _T = {n: i for i, n in enumerate(actiontypes)}
 _R = {n: i for i, n in enumerate(results)}
 _PASS_TYPES = {_T["pass"], _T["cross"]}
 _SUCCESS = _R["success"]
-_SHARD_SCHEMA_VERSION = "receiver-rows-2"  # v2: per-provider labeling (id / trajectory), drop-on-ambiguous
+# v2: per-provider labeling (id / trajectory), drop-on-ambiguous; v3: no row for a pass that lacks a position (ADR-145)
+_SHARD_SCHEMA_VERSION = "receiver-rows-3"
 
 
 def _feature_names(feature_set: str) -> list[str]:
@@ -527,7 +528,7 @@ PIPELINE = Pipeline(
             reduce=_concat_non_empty,
             params=("feature_set", "provider", "match_ids_json"),
             declare=_rows_declare("provider"),
-            cross_commit_version="receiver-rows-2",
+            cross_commit_version="receiver-rows-3",
             uses_dataset=True,
             max_failures=None,  # faithful: the legacy for_each recorded a failed match and fitted the rest
         ),
@@ -541,7 +542,7 @@ PIPELINE = Pipeline(
             reduce=_concat_non_empty,
             params=("feature_set", "pool_dataset", "pool_provider"),
             declare=_rows_declare("pool_provider"),
-            cross_commit_version="receiver-rows-2",
+            cross_commit_version="receiver-rows-3",
             # It reads `--pool-dataset`: that dataset's identity keys the token (it was keyed by the name
             # only), and a download job fetches its units.
             uses_dataset=True,

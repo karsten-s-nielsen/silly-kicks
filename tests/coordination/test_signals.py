@@ -120,7 +120,7 @@ def test_unclassified_provider_and_discarded_visibility_refused():
         build_coordination_signals(wyscout, windows=w)
     discarded = f.copy()
     discarded["visibility"] = None  # detection-aware provider with all-null visibility
-    with pytest.raises(ValueError, match=r"tracking\.skillcorner"):
+    with pytest.raises(ValueError, match=r"silly_kicks\.bridge"):
         build_coordination_signals(discarded, windows=w)
 
 

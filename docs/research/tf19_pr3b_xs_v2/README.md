@@ -1,5 +1,7 @@
 # TF-19 xS-arm GK-substitution probe — v1 and v2
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the ghost frames of GKDV.
+
 This directory holds **two runs of the same registered protocol**. Both are kept: the first is the
 result cited in ADR-037 and TODO.md; the second exists because that first artifact's provenance
 cannot be verified.

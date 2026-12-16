@@ -1,16 +1,16 @@
 """Kloppy TrackingDataset gateway for silly_kicks.tracking.
 
 Covers Metrica + SkillCorner via kloppy 3.18+ tracking parsers. Sportec
-and Gradient Sports intentionally raise NotImplementedError --- route through
-their native adapters (silly_kicks.tracking.sportec /
-silly_kicks.tracking.gradientsports) for symmetry with
-silly_kicks.spadl.gradientsports (PR-S18) and failure isolation.
+and Gradient Sports intentionally raise NotImplementedError --- read their files
+with ``silly_kicks.ingest`` and take the frames from ``silly_kicks.bridge.to_frames``
+(ADR-145).
 
 See ADR-004 (silly-kicks 2.7.0) for the architectural rationale.
 """
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Literal
 
 import pandas as pd
@@ -25,7 +25,6 @@ from silly_kicks.id_compat import same_id
 from silly_kicks.spadl._kloppy_coordinates import socceraction_coordinate_system
 
 from .schema import KLOPPY_TRACKING_FRAMES_COLUMNS, Z_PROVENANCE, TrackingConversionReport
-from .sportec import _resolve_output_convention
 from .utils import _derive_speed
 
 if TYPE_CHECKING:
@@ -47,8 +46,8 @@ def convert_to_frames(
     """Convert a kloppy TrackingDataset to canonical KLOPPY_TRACKING_FRAMES_COLUMNS schema.
 
     Dispatches on ``dataset.metadata.provider``. ``Provider.PFF`` and
-    ``Provider.SPORTEC`` raise ``NotImplementedError`` --- route through
-    ``silly_kicks.tracking.gradientsports`` and ``silly_kicks.tracking.sportec``.
+    ``Provider.SPORTEC`` raise ``NotImplementedError`` --- their frames come from
+    ``silly_kicks.ingest`` and ``silly_kicks.bridge.to_frames`` (ADR-145).
 
     Parameters
     ----------
@@ -90,13 +89,14 @@ def convert_to_frames(
     provider = dataset.metadata.provider
     if provider == Provider.PFF:
         raise NotImplementedError(
-            "Gradient Sports (PFF) tracking via kloppy is supported but disabled in PR-S19; "
-            "route through silly_kicks.tracking.gradientsports for symmetry with "
-            "silly_kicks.spadl.gradientsports (ADR-004)."
+            "Gradient Sports (PFF) tracking has its own reader: read the files with "
+            "silly_kicks.ingest.gradientsports.read_gradientsports_match, and give the tables to "
+            "silly_kicks.bridge.to_frames (ADR-145)."
         )
     if provider == Provider.SPORTEC:
         raise NotImplementedError(
-            "Sportec tracking has no kloppy parser; route through silly_kicks.tracking.sportec (ADR-004)."
+            "Sportec tracking has its own reader: read the files with silly_kicks.ingest.dfl.read_dfl_match, "
+            "and give the tables to silly_kicks.bridge.to_frames (ADR-145)."
         )
     provider_name = _PROVIDER_NAME_MAP.get(provider)
     if provider_name is None:
@@ -108,7 +108,7 @@ def convert_to_frames(
     # coordinate system's vertical orientation, leaving y inverted. The CS carries its own standardized
     # 0-105/0-68 dimensions, so x is byte-identical to the previous explicit `to_pitch_dimensions`.
     transformed = dataset.transform(
-        to_orientation=Orientation.HOME_AWAY,
+        to_orientation=Orientation.STATIC_HOME_AWAY,  # HOME_AWAY changes the ends at half time
         to_coordinate_system=socceraction_coordinate_system(dataset.metadata),
     )
 
@@ -128,7 +128,7 @@ def convert_to_frames(
                 continue
             team_id_str = str(player.team.team_id)
             # ADR-019 (4.21.1): route the orientation seam through the id-compat helper for
-            # consistency with the gradientsports/sportec adapters. Both sides are already
+            # consistency with the other frame builders. Both sides are already
             # `str(...)` here (no caller-dtype boundary), so this is behavior-identical -- the
             # same_id fast path (both object) adds negligible per-player overhead.
             is_home = same_id(team_id_str, home_team_id)
@@ -270,3 +270,33 @@ def convert_to_frames(
             final = derive_velocities(final, config=cfg)
 
     return final, report
+
+
+def _resolve_output_convention(
+    requested: Literal["absolute_frame", "ltr"] | None,
+    *,
+    _adapter_name: str,
+) -> Literal["absolute_frame", "ltr"]:
+    """Resolve the requested output_convention; warn when unspecified.
+
+    Per ADR-006 (silly-kicks 3.0.0), tracking adapters retain absolute-frame
+    default behaviour but require callers to opt in explicitly. ``None`` (the
+    legacy unspecified state) emits a DeprecationWarning and falls back to
+    "absolute_frame" so behaviour is preserved.
+    """
+    if requested is None:
+        warnings.warn(
+            f"tracking.{_adapter_name}.convert_to_frames called without explicit "
+            "output_convention. Defaulting to 'absolute_frame' (current behaviour). "
+            "Pass output_convention='absolute_frame' to silence this warning, or "
+            "'ltr' to opt into SPADL LTR output. See ADR-006 (silly-kicks 3.0.0).",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return "absolute_frame"
+    if requested not in ("absolute_frame", "ltr"):
+        raise ValueError(
+            f"tracking.{_adapter_name}.convert_to_frames: output_convention must be "
+            f"'absolute_frame' or 'ltr', got {requested!r}"
+        )
+    return requested

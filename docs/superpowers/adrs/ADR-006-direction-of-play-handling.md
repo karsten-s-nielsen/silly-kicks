@@ -81,7 +81,7 @@ single-line audit hook for tests/invariants.
 | `spadl/opta.py` | `ABSOLUTE_FRAME_HOME_RIGHT` (NO per-period switch) | yes (synthetic absolute-no-switch); docstring contract added |
 | `spadl/sportec.py` | `ABSOLUTE_FRAME_HOME_RIGHT` | yes (IDSSE bronze) |
 | `spadl/metrica.py` | `ABSOLUTE_FRAME_HOME_RIGHT` | yes (Metrica bronze) |
-| `spadl/kloppy.py` | `ABSOLUTE_FRAME_HOME_RIGHT` (post kloppy `Orientation.HOME_AWAY` transform) | n/a (kloppy already normalised) |
+| `spadl/kloppy.py` | `ABSOLUTE_FRAME_HOME_RIGHT` (post kloppy `Orientation.STATIC_HOME_AWAY` transform; amended below) | n/a (kloppy already normalised) |
 | `spadl/gradientsports.py` | `PER_PERIOD_ABSOLUTE` (via `homeTeamStartLeft`) | n/a (per-period coords need separate validator pattern -- TF-22 follow-up) |
 
 ### 3. Input-convention auto-validator
@@ -228,7 +228,11 @@ Native Sportec and Metrica bronze events ship per-period-absolute (teams
 switch ends after halftime — empirically verified against lakehouse
 production fixtures via the SK3-MIG migration session). The kloppy-gateway
 path (`spadl/kloppy.py`) remains `ABSOLUTE_FRAME_HOME_RIGHT` — kloppy
-normalises upstream via `Orientation.HOME_AWAY`.
+normalises upstream via `Orientation.STATIC_HOME_AWAY`.
+
+**Amendment (2026-12-16, with ADR-145):** both kloppy gateways passed `Orientation.HOME_AWAY`, with which kloppy
+changes the ends at half time, so period 2 came out turned by 180 degrees; `STATIC_HOME_AWAY` gives the home team
+left to right in each period, which is the convention that this ADR declares for them.
 
 The 3.0.1 fix mirrors the existing Gradient Sports events-side and tracking-side
 Sportec API exactly: callers pass `home_team_start_left: bool` (or the

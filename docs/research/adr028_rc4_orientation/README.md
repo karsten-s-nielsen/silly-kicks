@@ -140,7 +140,9 @@ before measuring. Weaker than a self-proving artifact, and stated as such. The a
 in one direction only — the post-fix `0.4728` flip **requires** labels to exist, so it cannot have
 come from the pre-fix loader.
 
-The durable guard is `tests/scripts/test_loader_orientation.py`, which parses each builder's
+The durable guard is, until 4.157.0, `tests/scripts/test_loader_orientation.py` (after it
+`tests/scripts/test_loader_typed_frames.py`, ADR-145: the builders call no converter, and each player
+row of a period with a direction has its label), which parses each builder's
 `convert_to_frames` call and pins the whole mapping, so a silent flip on **any** builder fails CI. Its
 reach is precise rather than total: it resolves the **argument at the call site** — a string literal,
 or its absence — not the convention that ultimately takes effect. For `_build_gradientsports` it

@@ -10,10 +10,10 @@ WHAT IT MEASURES. For one match per provider: what fraction of player rows carry
 defect where `build_skillcorner_frames` forced `output_convention="absolute_frame"`, leaving the
 label NULL on every row so the ADR-028 re-projection silently no-opped.
 
-IDSSE IS THE CONTROL and must come out byte-identical on both sides: `sportec.py` calls
-`finalize_orientation` unconditionally, before its own convention branch, so its frames are labelled
-regardless. A previous cycle "extended" RC4 to IDSSE on an assumed -- never measured -- premise; this
-control is what refutes that, and it is why the script measures a provider it expects not to move.
+IDSSE IS THE CONTROL and must come out byte-identical on both sides: at both commits its converter
+labelled the frames unconditionally, before its own convention branch. A previous cycle "extended" RC4
+to IDSSE on an assumed -- never measured -- premise; this control is what refutes that, and it is why
+the script measures a provider it expects not to move.
 
 RUNNING THE TWO SIDES, and the awkwardness is real rather than a wording problem. The **postfix**
 side is a plain clean-tree run at a commit that contains the fix:
@@ -142,6 +142,7 @@ def run(*, label: str, tracking_limit: int | None, cache_dir: str | None, shard_
         # the commit in the token, a code change starts a new generation instead.
         token_inputs={
             "measurement": "rc4_orientation",
+            "frames_form": load.frames_form,
             "tracking_limit": tracking_limit,
             "label": label,
             "run_commit": run_prov["commit"],

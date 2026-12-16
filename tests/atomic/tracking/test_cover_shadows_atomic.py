@@ -82,6 +82,20 @@ class TestAtomicCoverShadows:
         ]:
             assert col in result.columns
 
+    def test_an_action_with_no_start_position_has_no_lane_value(self, fitted_xt):
+        """The twin of the standard rule: an atomic action with no ``x`` has no passer position (ADR-143 point 7)."""
+        import numpy as np
+
+        from silly_kicks.atomic.tracking.features import add_cover_shadows
+
+        actions, frames = _make_atomic_actions_and_frames()
+        frames.loc[frames["is_ball"], "x"] = 95.0  # the away team attacks x = 0: its players are now ahead of the ball
+        full = add_cover_shadows(actions, frames, fitted_xt, goal_map=HOME_GOAL_MAP).to_dict("records")[0]
+        assert full["n_potential_receivers"] > 0 and full["n_blocked_receivers"] >= 0  # precondition: both are there
+        actions["x"] = np.nan
+        out = add_cover_shadows(actions, frames, fitted_xt, goal_map=HOME_GOAL_MAP).to_dict("records")[0]
+        assert pd.isna(out["n_blocked_receivers"]) and out["blocking_score"] == full["blocking_score"]
+
     def test_cover_shadow_xfns_column_count(self, fitted_xt):
         """Atomic xfns factory produces 15 columns."""
         from silly_kicks.atomic.tracking.features import cover_shadow_xfns

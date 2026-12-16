@@ -190,7 +190,7 @@ def _tracking_gk_xy_detected(
     each action's linked frame (CR 2026-06-30 S3). 'Detected' = the GK's OWN frame row has
     ``visibility`` truthy (coerced via :func:`_truthy_bool`; never interpolation). Picks
     nearest-in-time, ties -> at-or-before (origin wants the pre-release keeper position).
-    The detected position is sampled in the FRAME convention (``convert_to_frames`` is
+    The detected position is sampled in the FRAME convention (frames are
     home-attacks-right) and **re-projected to action-LTR** (ADR-028) before the clamp/return, since
     a GK-distribution origin is consumed in the acting-team-LTR frame -- the two agree for home
     actions and are a 180-degree point reflection apart for away actions. Without this, away-team

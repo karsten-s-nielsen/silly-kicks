@@ -18,9 +18,10 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import json
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from scripts._item_outcome import Load
 from scripts._loader_pining import LoadedMatch, MatchExcluded, MatchRef, load_match
 
 #: The Task-0 verdict artifact (committed at commit 2). Required only when a SkillCorner ref is loaded.
@@ -147,7 +148,7 @@ def events_only_loader(
     allow_unmeasured: bool = False,
     cache_dir=None,
     artifact_path: Path = ADMISSION_ARTIFACT,
-) -> tuple[Callable[[MatchRef], LoadedMatch], AdmissionRecord]:
+) -> tuple[Load[LoadedMatch], AdmissionRecord]:
     """The ONE sanctioned events-only entry for consumers (Rule D): ``(load, record)``.
 
     Runs the preflight once (loading the verdict artifact only when a SkillCorner ref is requested),
@@ -168,4 +169,4 @@ def events_only_loader(
         check(ref)
         return load_match(ref, events_only=True, cache_dir=cache_dir)
 
-    return load, record
+    return Load(load, frames_form=None), record

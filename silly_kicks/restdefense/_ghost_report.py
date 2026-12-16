@@ -34,3 +34,6 @@ class RestDefenseGhostReport:
     n_frame_rows_left_out: int = 0
     """The frame rows with no ``period_id``: each is in no frame, so ``n_frames_in`` does not count it, and the
     counterfactual keeps it unchanged (ADR-141)."""
+    n_ball_state_unknown: int = 0
+    """The frames with a ball row and no ball state: the source does not say it, and the frame stays (ADR-145). It is no
+    drop reason."""

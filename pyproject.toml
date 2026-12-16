@@ -277,7 +277,6 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "S", "RUF"]
 # fixed-literal provider name and lakehouse-derived match_id into queries
 # against a read-only internal mart, not user input.
 "scripts/probe_tracking_baselines.py" = ["S608"]
-"scripts/probe_action_context_baselines.py" = ["S608"]
 "scripts/build_lakehouse_ci_fixtures.py" = ["S608"]
 "tests/test_tracking_real_data_sweep.py" = ["S608"]
 "tests/tracking/test_action_context_real_data_sweep.py" = ["S608"]

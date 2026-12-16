@@ -1,5 +1,7 @@
 # TF-19 PR-2 decision-table verdict
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the training rows of xCross.
+
 Records the ADR-037 §4 `regate_verdict` outcome for the attempt-arm re-gate, using the
 completed DGX Stage A / Stage B retrains. This is the PR-2 verdict record referenced by
 CHANGELOG 4.51.0 and ADR-040; it does not re-derive the probe machinery (that shipped in

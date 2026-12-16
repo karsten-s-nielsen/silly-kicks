@@ -609,6 +609,7 @@ def _pass_a(args, prov) -> CorpusPassResult:
                 "grid": RESIDUAL_GRID.tolist(),
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
             },
             tag=tag,
@@ -785,6 +786,7 @@ def _pass_b(args, prov) -> CorpusPassResult:
                 "possession_gap_grid": list(POSSESSION_GAP_GRID),
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
             },
             tag=tag,
@@ -1053,6 +1055,7 @@ def _pass_occlusion_cal(args, prov) -> CorpusPassResult:
                 "pass": "occlusion_cal",
                 "widths": list(_WIDTH_GRID),
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
             },
             tag=tag,
@@ -1089,6 +1092,7 @@ def _pass_occlusion(args, prov) -> CorpusPassResult:
                 "detection_gap_grid": list(_DETECTION_GAP_GRID),
                 "geometry_version": GEOMETRY_VERSION,
                 "schema": _SHARD_SCHEMA_VERSION,
+                "frames_form": load.frames_form,
                 "params": run_params_token(args, _interim_params),  # M-4: the values the pass consumes (R2-3)
             },
             tag=tag,

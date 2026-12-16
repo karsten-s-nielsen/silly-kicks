@@ -340,6 +340,7 @@ def build_shards(
             "build_opportunities": "v1",
             "shot_arm_config": "v1",
             "model_metadata": meta,
+            "frames_form": load.frames_form,
             # The sibling this file's docstring calls its "thin clone" source
             # (`validate_xcross_causal`) declares this with the rationale "plus the frame cap the
             # spell state machine sees". The clone dropped it. A capped dev smoke would otherwise

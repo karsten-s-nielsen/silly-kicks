@@ -226,7 +226,8 @@ def main() -> None:
             token_inputs={
                 "layer2_config": "v1",
                 "build_opportunities": "v1",
-                "join_layer2_confounders": "v1",
+                "join_layer2_confounders": "v2",
+                "frames_form": load.frames_form,
                 "tracking_limit": args.tracking_limit,
             },
             tag="signoff_spells",

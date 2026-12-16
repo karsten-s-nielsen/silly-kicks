@@ -1,7 +1,7 @@
 # Ingestion: one typed format
 
-Class-2 context for `silly_kicks/ingest/`. The decisions are in ADR-142 (the format), ADR-144 (the off-pitch mark)
-and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
+Class-2 context for `silly_kicks/ingest/` and `silly_kicks/bridge.py`. The decisions are in ADR-142 (the format),
+ADR-144 (the off-pitch mark), ADR-145 (the bridge) and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
 
 ## What it is
 
@@ -12,8 +12,24 @@ and ADR-141 (a missing period or time). The rules of each adapter are in its `_m
   `MatchTables`: the tables and an `IngestReport`.
 - Each adapter has one file read (`_read.py`, the only I/O) and one pure map (`_map.py`: records in, tables out), as
   the `providers/` parse ports.
-- No calculation reads these tables in this release (ADR-142 point 11). The calculations move to them in later
-  cycles, one at a time.
+- The calculations read these tables through one bridge (below), one provider at a time (ADR-142 point 11).
+
+## The bridge
+
+- `silly_kicks.bridge.to_frames(tables)` gives the tracking frames of one match: the 20 columns of
+  `TRACKING_FRAMES_COLUMNS`, with text ids, 105 x 68 m, the home team from left to right in each period. It is pure. It
+  reads the tables of `FRAME_TABLES`, and it has a rule for `dfl`, `skillcorner` and `gradientsports`. The actions of
+  each provider still come from its converter in `silly_kicks/spadl/`.
+- A value that the tables do not have is missing in the frames: the ball state of SkillCorner and Gradient Sports, the
+  height of a Gradient Sports player, a speed that the file does not give.
+- A ball row with no position stays. A player whom the codes put on the pitch and who has no record gets a row with no
+  position, in each frame that holds a player record.
+- `silly_kicks.tracking.frame_checks` has the checks on a table of frames: `rows_with_content` (does the row hold
+  something), `validate_off_pitch_rows`, `validate_keeper_count`, `geometry_rate_gate`.
+- **Adding a provider**: one entry in the `_PROVIDERS` table of the module, and its frames compared with the released
+  ones on held matches. A difference of a provider is a named field of `_Provider`, with its reason beside it.
+- The research loader stores the tables that the bridge reads beside the raw files of a match
+  (`scripts/_typed_store.py`, `docs/context/corpus-drivers.md`).
 
 ## The tables
 
@@ -27,6 +43,7 @@ and ADR-141 (a missing period or time). The rules of each adapter are in its `_m
   kind's type. One column does: `events_statsbomb.related_events`, `list<string>`.
 - Positions are CDF metres, centred on the pitch. The orientation is `static_home_away`: the home team attacks to
   positive x in each period.
+- `speed` is in metres per second. A DFL file gives km/h, and its reader converts the value (ADR-145).
 - `periods.home_attacks_right` holds the direction that the adapter applied to the period. `periods.direction_source`
   states its source (`silly_kicks.ingest._anchor`): `provider`, `keeper_anchor`, `provider_unchecked` or
   `keeper_only`.
@@ -38,9 +55,9 @@ and ADR-141 (a missing period or time). The rules of each adapter are in its `_m
 - A null `on_pitch` is a state that the codes do not decide: a result that needs the frame's players is missing. The
   ball row and each `tracking_unidentified` row are null. `on_pitch_source` is `provider_code` or `own_action`, and
   null exactly where `on_pitch` is null.
-- `tracking_absent` lists each frame and player whom the codes put on the pitch and who has no row in `tracking`. A
-  reader that builds frames from the format adds each such player as a row with no position and `on_pitch` true. So
-  a result that needs the frame's players is missing for that frame.
+- `tracking_absent` lists each frame and player whom the codes put on the pitch and who has no row in `tracking`. The
+  bridge adds each such player as a row with no position, in each frame that holds a player record (ADR-144 point 4,
+  amended). So a result that needs the frame's players is missing for that frame.
 
 ## The rules for every adapter
 
@@ -57,9 +74,8 @@ and ADR-141 (a missing period or time). The rules of each adapter are in its `_m
 
 ## Provider notes
 
-- **Gradient Sports.** The tracking adapter of `silly_kicks.tracking` detects a period whose keepers disagree with the
-  direction flag and blanks it. The ingestion format reads the event records and repairs both causes (ADR-142;
-  `docs/context/orientation.md`):
+- **Gradient Sports.** The keepers of a period can disagree with its direction flag. The reader takes the event records
+  and repairs both causes (ADR-142; `docs/context/orientation.md`):
   - A period with swapped team lists gets its lists put back under the right teams (`periods.team_lists_swapped`).
   - A period with a wrong flag is corrected by the keeper anchor (`direction_source` `keeper_anchor`).
   - A period that the test cannot decide (no events file, or fewer than 30 votes) has no certain direction. Its

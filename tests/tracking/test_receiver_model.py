@@ -55,6 +55,42 @@ def test_rank_prefers_open_teammates_over_the_marked_one():
     assert ranked.index[0] != "10"  # the argmax intended receiver is not the marked teammate
 
 
+def _no_position(frame: pd.DataFrame, player_id: int) -> pd.DataFrame:
+    row = frame["player_id"].eq(player_id).fillna(False)
+    return frame.assign(x=frame["x"].mask(row), y=frame["y"].mask(row))
+
+
+@pytest.mark.parametrize("player_id", [11, 20])  # a candidate, an opponent
+def test_rank_is_empty_when_a_position_is_missing(player_id):
+    assert _fitted_public().rank(_action(), _no_position(_frame(), player_id)).empty
+
+
+def test_rank_is_empty_when_the_action_has_no_start():
+    action = _action()
+    assert _fitted_public().rank(action.where(action.index != "start_x"), _frame()).empty
+
+
+def test_a_pass_with_a_missing_position_gives_no_training_rows():
+    frames = pd.concat(
+        [_frame().assign(frame_id=k, time_seconds=float(k), source_provider="test") for k in range(6)],
+        ignore_index=True,
+    )
+    passer_then_receiver = {"period_id": 1, "game_id": 1, "team_id": _ATT, "type_id": 0, "result_id": 1}
+    actions = pd.DataFrame(
+        [
+            {**passer_then_receiver, "action_id": k, "time_seconds": float(k), "player_id": player}
+            | {"start_x": x, "start_y": 34.0, "end_x": 70.0, "end_y": 34.0}
+            for k, (player, x) in enumerate([(9, 50.0), (10, 70.0)] * 3)
+        ]
+    )
+    rows = _receiver.prepare_receiver_training_data(actions, frames)
+    assert rows.loc[rows["label"] == 1, "action_id"].tolist() == [0, 1, 2, 3, 4]
+    lost = frames["frame_id"].eq(2) & frames["player_id"].eq(20).fillna(False)
+    with_a_gap = frames.assign(x=frames["x"].mask(lost), y=frames["y"].mask(lost))
+    left = _receiver.prepare_receiver_training_data(actions, with_a_gap)
+    pd.testing.assert_frame_equal(left, rows[rows["action_id"] != 2].reset_index(drop=True))
+
+
 def test_save_load_round_trip_bit_for_bit(tmp_path):
     m = _fitted_public()
     m.save(tmp_path)

@@ -375,7 +375,8 @@ _TRACKING_FIELDS: tuple[pa.Field, ...] = (
 _TRACKING_KEY = ("game_id", "period_id", "frame_id", "player_id")
 
 TRACKING = _table("tracking", _TRACKING_KEY, _TRACKING_FIELDS)
-"""Their tracking table, long layout: one row per object per frame; the ball is a row (``"ball"`` ids).
+"""Their tracking table, long layout: one row per object per frame; the ball is a row (``"ball"`` ids). ``speed`` is
+in metres per second for each provider.
 
 ``on_pitch`` is the off-pitch mark (ADR-144): true, false or null on each player row, from the provider's codes
 and times, then from a player's own action as proof that the player is back. A false row stays in the table, and no
@@ -441,7 +442,7 @@ OFFICIALS_TRACKING = _table(
     ),
 )
 """The match officials' positions, long layout: one row per official per frame, in the frame of ``tracking`` (CDF
-metres, the home team attacks to positive x). ``person_id`` is a ``persons`` id."""
+metres, the home team attacks to positive x). ``speed`` is in metres per second. ``person_id`` is a ``persons`` id."""
 
 PERSON_KINDS = ("coach", "team_official", "referee")
 """The kinds of a person who is not a player: one term per kind for each provider (the DFL ``Trainer`` and the

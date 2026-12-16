@@ -213,9 +213,8 @@ def test_each_person_has_one_row_and_each_value_one_home(fixture):
         assert row["team_id"] is None if row["person_kind"] == "referee" else row["team_id"] in teams
 
 
-def test_each_referee_frame_is_an_officials_row_in_the_frame_of_tracking():
+def test_each_referee_frame_is_an_officials_row_in_the_frame_of_tracking(tmp_path):
     info, events, positions = _files("idsse_t10")
-    match = read_dfl_match(info, events, positions)
     root = ET.parse(positions).getroot()  # noqa: S314  # a repository fixture
     source = {
         (fs.get("PersonId"), int(f.attrib["N"])): f.attrib
@@ -223,6 +222,9 @@ def test_each_referee_frame_is_an_officials_row_in_the_frame_of_tracking():
         if fs.get("TeamId") == "referee"
         for f in fs
     }
+    for i, frame in enumerate(source.values(), start=1):
+        frame["S"] = f"{1.8 * i:.2f}"  # each referee of the fixture stands still, and 0 km/h is 0 m/s
+    match = read_dfl_match(info, events, _write(root, tmp_path / "positions.xml"))
     officials = match.tables["officials_tracking"].to_pylist()
     natives = match.tables["officials_tracking_dfl"].to_pylist()
     assert len(officials) == len(natives) == len(source) == 6
@@ -233,7 +235,7 @@ def test_each_referee_frame_is_an_officials_row_in_the_frame_of_tracking():
         sign = 1 if directions[row["period_id"]] else -1
         assert row["x"] == pytest.approx(sign * float(frame["X"]))
         assert row["y"] == pytest.approx(sign * float(frame["Y"]))
-        assert row["speed"] == float(frame["S"])
+        assert row["speed"] == pytest.approx(float(frame["S"]) / 3.6)
         assert (native["A"], native["D"], native["M"]) == tuple(float(frame[k]) for k in "ADM")
         assert row["person_id"] in referees
     n_frames = sum(1 for _ in root.iter("Frame"))

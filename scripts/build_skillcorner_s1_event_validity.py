@@ -38,7 +38,9 @@ import pandas as pd
 
 from scripts._driver import for_each, read_exclusion, read_shards, shard_path
 from scripts._events_admission import listing_digest
+from scripts._item_outcome import Load
 from scripts._loader_pining import (
+    FRAMES_FORM,
     LoadedMatch,
     MatchRef,
     list_match_refs,
@@ -316,7 +318,7 @@ def _events_pass(
         refs,
         key=lambda ref: ref.key,
         work=_events_work,
-        load=lambda ref: load_match(ref, events_only=True, cache_dir=cache_dir),
+        load=Load(lambda ref: load_match(ref, events_only=True, cache_dir=cache_dir), frames_form=None),
         shard_root=shard_root,
         token_inputs=token_inputs,
         tag=tag,
@@ -339,9 +341,9 @@ def _tracking_pass(
         refs,
         key=lambda ref: ref.key,
         work=_tracking_work,
-        load=lambda ref: load_match(ref, events_only=False, cache_dir=cache_dir),
+        load=Load(lambda ref: load_match(ref, events_only=False, cache_dir=cache_dir), FRAMES_FORM),
         shard_root=shard_root,
-        token_inputs=token_inputs,
+        token_inputs={**token_inputs, "frames_form": FRAMES_FORM},
         tag=tag,
         label="tracking",
     )

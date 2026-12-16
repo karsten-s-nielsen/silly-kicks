@@ -1,5 +1,7 @@
 # TF-79 ball-contact detection validation
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the first contacts.
+
 Corpus: 966 matches, providers ['gradientsports', 'idsse', 'skillcorner'].
 Reported, not gated (no accuracy threshold; spec sec. 8, amended).
 

@@ -362,6 +362,7 @@ def main() -> int:
             "tracking_limit": args.tracking_limit,
             "tol_attrib": TOL_ATTRIB,
             "passer_reprojected": "adr028-rc1",
+            "frames_form": load.frames_form,
         },
         tag="cover_shadow_argmax",
         label="match",

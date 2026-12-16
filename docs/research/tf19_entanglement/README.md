@@ -1,5 +1,7 @@
 # TF-19 §3.3 GK-confounder entanglement — the F6 correction
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the causal spells.
+
 **Run:** 2026-07-28, `run_commit d1fc18d`, `run_tree_dirty: false`.
 **Driver:** `scripts/validate_xshot_causal.py --out …` (analysis pass over 179 persisted shards).
 **Corpus:** 179 matches — skillcorner 108, idsse 7, gradientsports 64 — 98,789 opportunities,

@@ -1,5 +1,7 @@
 # xCross causal harness — 4.74.0 re-run
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the causal spells.
+
 Re-run on the corrected geometry (ADR-051 PR 5), and **the first provenanced version of this
 artifact**.
 

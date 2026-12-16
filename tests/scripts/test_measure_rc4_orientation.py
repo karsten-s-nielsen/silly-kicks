@@ -25,6 +25,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from scripts._item_outcome import Load
+
 _DRIVER = Path(__file__).resolve().parents[2] / "scripts" / "measure_rc4_orientation.py"
 
 
@@ -73,7 +75,7 @@ def _install_source(monkeypatch, *, load=None):
         types.SimpleNamespace(provider=p, match_id=_FAKE[p]["match_id"], key=(p, _FAKE[p]["match_id"]))
         for p in ("skillcorner", "idsse")
     ]
-    _load = load if load is not None else (lambda ref: ref)
+    _load = Load(load if load is not None else (lambda ref: ref), None)
     fake = types.ModuleType("_loader_pining")
     fake.pining_source = lambda **_kw: (list(refs), _load)  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "_loader_pining", fake)

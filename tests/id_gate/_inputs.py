@@ -195,6 +195,8 @@ def family(entry: Entry) -> str:
     """spadl, atomic, tracking or atomic-tracking: which fixture the entry's tables come from."""
     if entry.module == "silly_kicks.atomic.spadl.base" and entry.name == "convert_to_atomic":
         return "spadl"  # it reads standard SPADL actions (A6)
+    if entry.name == "identify_corners":
+        return "spadl"  # its frames go with ``events`` only; tests/corners/test_restarts.py has that path
     if set(entry.params) & TRACKING_PARAMS:
         return "atomic-tracking" if entry.module.startswith("silly_kicks.atomic") else "tracking"
     return "atomic" if entry.module.startswith("silly_kicks.atomic") else "spadl"
@@ -252,6 +254,10 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
     if pname == "frames" and entry.name == "with_stoppage_state":  # the frames of ONE match, as it requires
         frames = fixture("TF")
         return frames[frames["game_id"] == frames["game_id"].dropna().iloc[0]].reset_index(drop=True)
+    if pname == "frames" and entry.name == "rows_with_content":  # a ball row with no position holds nothing
+        frames = fixture("TF")
+        frames.loc[frames.index[frames["is_ball"].astype(bool)][0], ["x", "y"]] = np.nan
+        return frames
     if pname == "spans" and entry.name == "with_stoppage_state":  # the event spans of that match
         actions = fixture("TA")
         return T.event_stoppage_spans(actions[actions["game_id"] == fixture("TF")["game_id"].dropna().iloc[0]])
@@ -359,6 +365,7 @@ CALL_EXTRAS: dict[str, dict[str, Any]] = {
         "on_mismatch": "silent",
     },
     "silly_kicks.tracking._ball_contact.first_contact_in_window": {"game_id": 1},
+    "silly_kicks.corners._identify.identify_corners": {"frames": None},
 }
 
 

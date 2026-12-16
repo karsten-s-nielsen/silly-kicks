@@ -24,7 +24,7 @@ calibration matches) for train–serve-consistent, leak-free feature extraction.
   public via the built-in public token, so no env var is needed for those.
 - `PINING_API_URL` — override the pining base URL (defaults to the deployed instance).
 - `DATABRICKS_HOST` / `DATABRICKS_HTTP_PATH` / `DATABRICKS_TOKEN` — only needed when
-  `--xt-corpus-source databricks` (the `bronze.spadl_actions` xT corpus) or `--source databricks`.
+  `--xt-corpus-source databricks` (the `bronze.spadl_actions` xT corpus).
 
 ## Usage
 

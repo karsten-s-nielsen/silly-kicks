@@ -204,7 +204,7 @@ def convert_to_actions(
 
     # Convert the dataset to the SPADL coordinate system
     new_dataset = dataset.transform(  # kloppy API varies by version
-        to_orientation=Orientation.HOME_AWAY,
+        to_orientation=Orientation.STATIC_HOME_AWAY,  # HOME_AWAY changes the ends at half time
         to_coordinate_system=socceraction_coordinate_system(dataset.metadata),
     )
 
@@ -247,14 +247,14 @@ def convert_to_actions(
     df_actions["action_id"] = range(len(df_actions))
 
     # Direction-of-play normalisation. kloppy's transform above set
-    # Orientation.HOME_AWAY (absolute-frame, home attacks right consistently
+    # Orientation.STATIC_HOME_AWAY (absolute-frame, home attacks right consistently
     # across all periods), so the canonical normalizer mirrors away-team rows
     # to produce SPADL "all teams attack LTR" output. PR-S22 / ADR-006 routed
     # this through the explicit input-convention dispatcher. It runs BEFORE
     # _add_dribbles (ADR-133): the delivery rule needs canonical LTR rows with no
     # synthetic dribbles. _derive_end_coordinates stays above it, in the absolute
     # frame, because it reads the next action of either team.
-    home_team_id = dataset.metadata.teams[0].team_id  # Orientation.HOME_AWAY puts home first
+    home_team_id = dataset.metadata.teams[0].team_id  # kloppy puts home first
     df_actions = to_spadl_ltr(
         df_actions,
         input_convention=ABSOLUTE_FRAME_HOME_RIGHT,

@@ -525,36 +525,6 @@ def test_possession_labels_ref_loop_is_superlinear():
         assert_subquadratic_growth(measure_ref, sizes=(32, 64, 128), label="possession_ref_loc")
 
 
-# ============================ #8 databricks (constant-query equality) ============================
-def test_load_matches_query_count_is_constant_in_match_count(monkeypatch):
-    import scripts._loader_databricks as ld
-    from tests.scripts.test_loader_databricks_batch import _FakeConn
-
-    def _count_queries(n_matches):
-        seen = []
-        all_frames = pd.DataFrame({"match_id": list(range(n_matches)), "frame_id": 0, "x": 1.0})
-        all_events = pd.DataFrame({"match_id": list(range(n_matches)), "ev": 0})
-
-        def _fake_query(cur, sql, params=None):
-            seen.append(sql)
-            return all_frames.copy() if "T_TRACK" in sql else all_events.copy()
-
-        monkeypatch.setattr(ld, "_connect", lambda: _FakeConn())
-        monkeypatch.setattr(ld, "_table", lambda p, kind: {"tracking": "T_TRACK", "events": "T_EVT"}[kind])
-        monkeypatch.setattr(ld, "_convert", lambda p, e, f: (e, f, "home"))
-        monkeypatch.setattr(ld, "_query_param", _fake_query)
-        list(
-            ld.load_matches(
-                providers=["skillcorner"],
-                match_ids={"skillcorner": [str(i) for i in range(n_matches)]},
-                tracking_limit=None,
-            )
-        )
-        return len(seen)
-
-    assert _count_queries(2) == _count_queries(8) == 2  # one IN-list query per table, always
-
-
 # ============================ off-ball adopters (#5, #7) ============================
 # n scales the number of GAMES, NOT frames-within-one-game. Both kernels `group_rows(frames,
 # "game_id")` then loop `for game_id in actions.groupby("game_id")`, so a rescan-in-loop is

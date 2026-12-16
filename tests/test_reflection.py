@@ -180,7 +180,6 @@ def test_extra_kinds_is_add_only_and_may_not_override_the_registry():
 def test_meta_every_known_tracking_column_declares_a_kind():
     """A new frame column must declare a reflection kind or this fails. Anti-rot."""
     from silly_kicks.tracking.schema import (
-        GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS,
         KLOPPY_TRACKING_FRAMES_COLUMNS,
         TRACKING_FRAMES_COLUMNS,
     )
@@ -188,7 +187,6 @@ def test_meta_every_known_tracking_column_declares_a_kind():
     known = (
         set(TRACKING_FRAMES_COLUMNS)
         | set(KLOPPY_TRACKING_FRAMES_COLUMNS)
-        | set(GRADIENTSPORTS_TRACKING_FRAMES_COLUMNS)
         # preprocess-added -- the columns that caused ADR-045 in the first place
         | {"vx", "vy", "x_smoothed", "y_smoothed", "_preprocessed_with"}
     )

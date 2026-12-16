@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 
 import scripts.calibrate_tracking_defaults as C
+from scripts._item_outcome import Load
 
 
 def _actions(game_id):
@@ -159,7 +160,7 @@ def test_load_xt_corpus_pining_excludes_calib_and_loads_events_only(monkeypatch,
             loaded.append(ref.key)
             return L.LoadedMatch(ref.provider, ref.match_id, _xt_actions(), None, "H", None, None)
 
-        return _load, types.SimpleNamespace(digest=None, unmeasured_admitted=())
+        return Load(_load, None), types.SimpleNamespace(digest=None, unmeasured_admitted=())
 
     monkeypatch.setattr(L, "list_match_refs", lambda *, providers, **kw: refs)
     monkeypatch.setattr(adm, "events_only_loader", _fake_eol)
@@ -186,7 +187,7 @@ def test_load_xt_corpus_pining_s1_excluded_match_is_a_marker_not_corpus(monkeypa
                 raise L.MatchExcluded("S1 geometry", details={"player_off_pitch_rate": 0.0, "ball_off_pitch_rate": 0.0})
             return L.LoadedMatch(ref.provider, ref.match_id, _xt_actions(), None, "H", None, None)
 
-        return _load, types.SimpleNamespace(digest="ADM", unmeasured_admitted=())
+        return Load(_load, None), types.SimpleNamespace(digest="ADM", unmeasured_admitted=())
 
     monkeypatch.setattr(L, "list_match_refs", lambda *, providers, **kw: refs)
     monkeypatch.setattr(adm, "events_only_loader", _fake_eol)

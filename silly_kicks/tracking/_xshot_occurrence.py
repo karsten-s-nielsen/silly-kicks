@@ -879,7 +879,8 @@ def prepare_xshot_training_data(
     public train/serve-parity entry point (spec §3.5).
 
     Applies the paper's data-curation domain filter (spec §4): keep only frames
-    where (a) ``ball_state == "alive"``, (b) a possession team is resolvable via
+    where (a) ``ball_state`` is "alive" or missing (a state that the source does not
+    give is not known, so the frame stays, ADR-145), (b) a possession team is resolvable via
     ``infer_ball_carrier`` -> ``derive_team_in_possession`` (carrier params from
     ``carrier_params``, default the library default), and (c) when
     ``attacking_third_only`` (default True) the ball is in the in-possession
@@ -927,7 +928,7 @@ def prepare_xshot_training_data(
     if "stoppage_state" in frames.columns:  # ADR-130: dead frames and unknown label horizons are not training rows
         work = frames[training_frame_mask(frames, horizon_seconds=horizon_seconds)]
     elif "ball_state" in frames.columns:
-        work = frames[frames["ball_state"].astype(str) == "alive"]
+        work = frames[frames["ball_state"].isna() | (frames["ball_state"].astype(str) == "alive")]
     if len(work) == 0:
         empty = pd.DataFrame(
             columns=(

@@ -1,5 +1,7 @@
 # Cover-shadow RQ1 -- real-data validation
 
+> **Inputs changed on 2026-12-16 (ADR-145); this study was not made again.** Its numbers come from the tracking frames of their time. The frames now come through `silly_kicks.bridge`, and that changes the frames of the passes, the receiver model, and the lanes of passes with no start position (288 of 9,835 passes on ten matches).
+
 Corpus: **full** (owner-tier Gradient Sports WC2022). Raw per-pass positions are NOT committed (see the gitignored `pass_scores.parquet`); only these aggregate rates are.
 
 **This measures OVER-PREDICTION (specificity on completed passes), NOT DETECTION (recall) -- recall needs the failed-pass class, which is both leaked (outcome-selected end_xy target) and confounded, until the deferred Power-2017 expected-receiver model lands. The clean headline is not a full validation.**

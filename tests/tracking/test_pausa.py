@@ -8,6 +8,18 @@ import pytest
 
 from silly_kicks.tracking._pausa import compute_pausa, compute_pausa_batch
 
+_NAN = float("nan")
+_SCORES = ["pausa_temporal", "pausa_spatial", "pausa_composite"]
+# (actual, peak, optimal) and the three scores: a missing input is not a zero.
+_MISSING_INPUTS = [
+    ((0.5, _NAN, 0.8), (_NAN, 0.625, _NAN)),
+    ((0.5, 1.0, _NAN), (0.5, _NAN, _NAN)),
+    ((_NAN, 1.0, 0.8), (_NAN, _NAN, _NAN)),
+    ((_NAN, 0.0, 0.0), (_NAN, _NAN, _NAN)),
+    ((0.5, 0.0, _NAN), (0.0, _NAN, _NAN)),
+    ((0.5, 0.0, 0.0), (0.0, 0.0, 0.0)),
+]
+
 # ADR-041 opt-out: deliberately exercises the synthetic placeholder EPV path (the default surface is this module's
 # subject).
 pytestmark = pytest.mark.filterwarnings("ignore::silly_kicks.tracking.SyntheticEPVWarning")
@@ -47,6 +59,10 @@ class TestComputePausa:
         assert result["pausa_temporal"] == 0.0
         assert result["pausa_spatial"] == 0.0
         assert result["pausa_composite"] == 0.0
+
+    @pytest.mark.parametrize(("inputs", "scores"), _MISSING_INPUTS)
+    def test_a_missing_input_gives_a_missing_score(self, inputs, scores):
+        np.testing.assert_array_equal([compute_pausa(*inputs)[c] for c in _SCORES], scores)
 
     def test_clamp_above_one(self):
         """actual > peak → temporal clamped to 1.0."""
@@ -151,6 +167,10 @@ class TestComputePausaBatch:
         result = compute_pausa_batch(df)
         assert result.iloc[0]["pausa_temporal"] == 0.0
         assert result.iloc[1]["pausa_spatial"] == 0.0
+
+    def test_a_missing_input_gives_a_missing_score(self):
+        obso = pd.DataFrame([i for i, _ in _MISSING_INPUTS], columns=["obso_actual", "obso_peak", "obso_optimal"])
+        np.testing.assert_array_equal(compute_pausa_batch(obso)[_SCORES], [s for _, s in _MISSING_INPUTS])
 
     def test_values_clamped_zero_to_one(self):
         df = self._make_actions(20)
