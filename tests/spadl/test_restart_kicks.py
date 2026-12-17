@@ -277,6 +277,13 @@ def test_the_flight_gives_the_kick_when_no_frame_shows_the_rest():
     assert _corners(_GAP, _frames(slow, undetected=[*range(101, 190), 196, 197, 198, 199]))["t_kick"].isna().all()
 
 
+def test_a_flight_from_before_the_gap_is_no_kick_of_the_corner():
+    """The line of the ball comes back to the flag at 18.0 s, and the possession before the corner ends at 18.3 s."""
+    ball, unseen = _flight(180, seen=range(184, 190)), [*range(101, 184), *range(190, 200)]
+    late = [_possession(0, 183, _HOME, after="corner_for"), _GAP[1]]
+    assert _corners(late, _frames(ball, undetected=unseen))["t_kick"].isna().all()
+
+
 def test_a_flight_belongs_to_no_corner_without_its_own_possession():
     ball, unseen = _flight(180, seen=range(184, 190)), [*range(101, 184), *range(190, 200)]
     lost = [_GAP[0], _possession(200, 230, _HOME, before="throw_in_for")]

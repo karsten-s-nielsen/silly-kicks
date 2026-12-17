@@ -6,12 +6,12 @@ crude distance heuristic and xT is fit on the single match. Accuracy validation 
 SkillCorner cross-check (spec section 12), not this test.
 """
 
-import importlib.util
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
+
+import scripts._loader_pining as L
 
 _MATCH = "10502"
 _TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
@@ -19,15 +19,6 @@ pytestmark = [
     pytest.mark.e2e,
     pytest.mark.skipif(not _TOKEN, reason="owner-tier Gradient Sports data (PINING_FOR_THE_DATA_TOKEN)"),
 ]
-
-
-def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
 
 
 def _fit_xt(actions):
@@ -42,10 +33,9 @@ def test_defensive_credit_family_on_real_gs_match():
         DEFENSIVE_CREDIT_RULES,
         add_defensive_credit,
         compute_bravery,
-        compute_defensive_credits,
     )
+    from silly_kicks.tracking.defensive_credit._orchestration import _compute_credit_rows
 
-    L = _load_loader()
     _prov, _m, actions, frames, _home = next(
         iter(L.load_matches(providers=["gradientsports"], match_ids={"gradientsports": [_MATCH]}))
     )
@@ -56,14 +46,18 @@ def test_defensive_credit_family_on_real_gs_match():
     actions["xg"] = np.where(shot, np.clip(0.4 * np.exp(-dist / 12.0), 0.0, 1.0), np.nan)
     xt = _fit_xt(actions)
 
-    long = compute_defensive_credits(actions, frames, xg_column="xg", xt=xt)
+    long, undecided = _compute_credit_rows(actions, frames, xg_column="xg", xt=xt)
     assert not long.empty, "expected some defensive credit rows on a real match"
     assert set(long["rule"]).issubset(set(DEFENSIVE_CREDIT_RULES))
     assert long["signed_value"].abs().max() <= 1.0  # sane magnitudes (xG in [0,1], xT small)
 
     agg = add_defensive_credit(actions, frames, xg_column="xg", xt=xt)  # P-2: no home_team_id; on-target via TF-48
     assert (agg["n_defensive_credits"].fillna(0) >= 0).all()
-    assert np.isfinite(agg["defensive_credit_net"].to_numpy()).all()  # always finite
+    # ADR-141: the credit is missing on an action that a rule cannot decide, and on no other one. On this match these
+    # are actions with no place, and shots with no known on-target state.
+    missing = agg[~np.isfinite(agg["defensive_credit_net"])]
+    assert set(missing["action_id"]) == set(undecided)
+    assert (missing[["start_x", "end_x"]].isna().any(axis=1) | shot[missing.index]).all()
 
     brav = compute_bravery(actions)
     assert (brav["bravery_pct_known_domain"].dropna().between(0.0, 1.0)).all()
@@ -89,7 +83,6 @@ def test_defensive_credit_v2_acceptance_numbers(capsys):
     from silly_kicks.tracking.defensive_credit._line_break_signal import precompute_line_break_between_lines
     from silly_kicks.tracking.defensive_credit._resolution import resolve_responsible_defenders
 
-    L = _load_loader()
     _prov, _m, actions, frames, _home = next(
         iter(L.load_matches(providers=["gradientsports"], match_ids={"gradientsports": [_MATCH]}))
     )

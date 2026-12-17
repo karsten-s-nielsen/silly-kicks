@@ -455,7 +455,8 @@ def link_actions_to_frames(
     StatsBomb 360 frames of ``silly_kicks.bridge.to_frames``) are pictures
     of events. An action then links to the frame of its own event, and to
     none where that event has no frame: the nearest frame in time can be the
-    picture of another event (ADR-146).
+    picture of another event (ADR-146). ``actions`` with no such column are
+    refused with a ``ValueError``.
 
     **Binding contract.** ``links`` must be built from exactly this
     ``actions`` frame, in this row order. Every consumer that accepts
@@ -508,7 +509,13 @@ def link_actions_to_frames(
     # One row per (game, period, frame): the index never folds one game's frames into another's (W9.1). A frame row
     # with no time is no candidate, and a frame that holds nothing is none (ADR-145). The period is its number, so one
     # frame whose rows spell it two ways is one row.
-    by_event = {"original_event_id"} <= set(frames.columns) & set(actions.columns)
+    by_event = "original_event_id" in frames.columns
+    if by_event and "original_event_id" not in actions.columns:
+        raise ValueError(
+            "link_actions_to_frames: the frames are pictures of events (column original_event_id), and the actions "
+            "have no column original_event_id. Keep that column of the converter: the nearest frame in time can be "
+            "the picture of another event."
+        )
     frame_index = (
         frames[["period_id", "frame_id", "time_seconds", "source_provider"]]
         .assign(

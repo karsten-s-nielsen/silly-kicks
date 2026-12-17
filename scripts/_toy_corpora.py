@@ -961,95 +961,66 @@ def build_receiver_corpus(root: str | pathlib.Path, *, n_games: int = 4, heavy_p
     return root
 
 
-def _gk_retention_true_logit(length: float, forwardness: float, pressure: float, is_goalkick: float) -> float:
-    """The retain log-odds that the toy cohort draws its labels from (a logistic fit is calibrated by construction)."""
-    return -0.2 + 0.035 * (length - 35.0) + 0.9 * forwardness - 1.6 * pressure + 0.5 * is_goalkick
+def gk_retention_match(game_id: int, *, episodes: int, rng: np.random.Generator) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """``(actions, frames)`` of one made-up match for the gk_retention trainer, with one frame for each action.
 
-
-def build_gk_retention_cohort(root: str | pathlib.Path, *, games: int, episodes: int, seed: int) -> pathlib.Path:
-    """A made-up gk_retention cohort with the real schema, seeded, in ``root / "cohort.parquet"`` (cycle 3a, Q3).
-
-    The schema is the columns that ``prepare_retention_training_data``, ``extract_retention_features`` and ``retains``
-    read: ``game_id``, ``period_id``, ``action_id``, ``time_seconds``, ``team_id``, ``possession_id``, ``type_id``,
-    ``start_x``, ``start_y``, ``end_x``, ``end_y``, ``pressure`` and ``is_gk_distribution``.
-
-    Each episode is one GK distribution by team 1 (a goal kick, or an open-play pass flagged ``is_gk_distribution``),
-    then a follow-up that decides ``retains`` inside its 10 s window:
-
-    - retained (drawn with ``p = sigmoid(true logit of its features)``): a team-1 pass at +3 s, then a team-1 shot at
-      +6 s;
-    - lost: a team-2 action that starts a new possession at +3 s.
-
-    Episodes are 30 s apart, so no window reaches the next episode, and each game ends with a 15 s tail, so no window is
-    truncated. The proof's cohort is ``games=40, episodes=80, seed=20261206`` (sha256 ``8e552200...``).
+    Each episode is one distribution of the keeper of team 1 (a goal kick with no player, as SkillCorner gives it, or a
+    pass), then a follow-up that decides ``retains`` inside its 10 s window: a pass and a shot of team 1, or a pass of
+    team 2. The draw is ``p = sigmoid(...)`` of the length and the direction of the distribution, so a logistic fit is
+    calibrated by construction. Episodes are 30 s apart, so no window reaches the next one, and the last action comes
+    15 s after the last window, so no window is truncated.
     """
     from silly_kicks.spadl import config as spadlconfig
 
-    pass_id, shot_id, goalkick_id = (spadlconfig.actiontype_id[k] for k in ("pass", "shot", "goalkick"))
-    rng = np.random.default_rng(seed)
+    acts: list[tuple] = []
+
+    def act(t: float, team: int, kind: str, x: float, y: float, ex: float, ey: float, player: int | None) -> None:
+        kind_id, result = spadlconfig.actiontype_id[kind], spadlconfig.result_id["success"]
+        acts.append((len(acts), game_id, 1, t, team, player, kind_id, result, x, y, ex, ey))
+
+    for t in 30.0 * np.arange(episodes):
+        goal_kick = rng.random() < 0.6
+        x, y = (5.5, 34.0 + rng.uniform(-9, 9)) if goal_kick else (rng.uniform(4, 16), rng.uniform(20, 48))
+        ex, ey = x + rng.uniform(8, 70), rng.uniform(2, 66)
+        act(t, 1, "goalkick" if goal_kick else "pass", x, y, ex, ey, None if goal_kick else 1)
+        length = np.hypot(ex - x, ey - y)
+        if rng.random() < 1 / (1 + np.exp(0.2 - 0.035 * (length - 35) - 0.9 * (ex - x) / length)):
+            act(t + 3, 1, "pass", ex, ey, ex + 10, ey, 5)
+            act(t + 6, 1, "shot", 95.0, 34.0, 105.0, 34.0, 6)
+        else:
+            act(t + 3, 2, "pass", ex, ey, ex - 10, ey, 25)
+    act(30.0 * episodes + 15, 2, "pass", 50.0, 34.0, 40.0, 34.0, 25)
+
     rows = []
-    for g in range(games):
-        game_id, t, aid, poss = 900_000 + g, 0.0, 0, 0
-        for _e in range(episodes):
-            is_gk = rng.random() < 0.6
-            if is_gk:
-                sx, sy = 5.5, 34.0 + rng.uniform(-9.0, 9.0)
-            else:
-                sx, sy = rng.uniform(4.0, 16.0), rng.uniform(20.0, 48.0)
-            ex, ey = sx + rng.uniform(8.0, 70.0), rng.uniform(2.0, 66.0)
-            pressure = float(rng.uniform(0.0, 1.0))
-            length = float(np.hypot(ex - sx, ey - sy))
-            fwd = (ex - sx) / length
-            p = 1.0 / (1.0 + np.exp(-_gk_retention_true_logit(length, fwd, pressure, float(is_gk))))
-            poss += 1
-            rows.append(
-                {
-                    "game_id": game_id, "period_id": 1, "action_id": aid, "time_seconds": t, "team_id": 1,
-                    "possession_id": poss, "type_id": goalkick_id if is_gk else pass_id, "start_x": sx,
-                    "start_y": sy, "end_x": ex, "end_y": ey, "pressure": pressure, "is_gk_distribution": not is_gk,
-                }
-            )  # fmt: skip
-            aid += 1
-            if rng.random() < p:  # retained: a team-1 pass, then a team-1 shot (a decisive retain)
-                rows.append(
-                    {
-                        "game_id": game_id, "period_id": 1, "action_id": aid, "time_seconds": t + 3.0, "team_id": 1,
-                        "possession_id": poss, "type_id": pass_id, "start_x": ex, "start_y": ey,
-                        "end_x": ex + 10.0, "end_y": ey, "pressure": 0.0, "is_gk_distribution": False,
-                    }
-                )  # fmt: skip
-                rows.append(
-                    {
-                        "game_id": game_id, "period_id": 1, "action_id": aid + 1, "time_seconds": t + 6.0,
-                        "team_id": 1, "possession_id": poss, "type_id": shot_id, "start_x": 95.0, "start_y": 34.0,
-                        "end_x": 105.0, "end_y": 34.0, "pressure": 0.0, "is_gk_distribution": False,
-                    }
-                )  # fmt: skip
-                aid += 2
-            else:  # lost: team 2 starts a new possession (a decisive loss)
-                poss += 1
-                rows.append(
-                    {
-                        "game_id": game_id, "period_id": 1, "action_id": aid, "time_seconds": t + 3.0, "team_id": 2,
-                        "possession_id": poss, "type_id": pass_id, "start_x": ex, "start_y": ey,
-                        "end_x": ex - 10.0, "end_y": ey, "pressure": 0.0, "is_gk_distribution": False,
-                    }
-                )  # fmt: skip
-                aid += 1
-            t += 30.0
-        poss += 1  # the tail: 15 s after the last episode's window
-        rows.append(
+    for k, (_, _, _, t, _, _, _, _, x, y, _, _) in enumerate(acts):
+        keeper = (x, y) if x < 20 else (5.0, 34.0)
+        shown = [(None, None, False, x, y), (1, 1, True, *keeper), (5, 1, False, 40.0, 20.0), (6, 1, False, 60.0, 40.0)]
+        shown += [(21, 2, True, 100.0, 34.0), (25, 2, False, x + rng.uniform(2, 15), y)]
+        rows += [
             {
-                "game_id": game_id, "period_id": 1, "action_id": aid, "time_seconds": t + 15.0, "team_id": 2,
-                "possession_id": poss, "type_id": pass_id, "start_x": 50.0, "start_y": 34.0, "end_x": 40.0,
-                "end_y": 34.0, "pressure": 0.0, "is_gk_distribution": False,
+                "game_id": game_id, "period_id": 1, "frame_id": k, "time_seconds": t, "frame_rate": 10.0,
+                "player_id": player, "team_id": team, "is_ball": player is None, "is_goalkeeper": is_keeper,
+                "x": px, "y": py, "vx": -4.0 if player == 25 else 0.5, "vy": 0.1, "visibility": True,
+                "speed": 4.0 if player == 25 else 0.5,
+                "team_attacking_direction": {1: "ltr", 2: "rtl"}.get(team), "source_provider": "skillcorner",
             }
-        )  # fmt: skip
-    root = pathlib.Path(root)
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / "cohort.parquet"
-    pd.DataFrame(rows).to_parquet(path, index=False)
-    return path
+            for player, team, is_keeper, px, py in shown
+        ]  # fmt: skip
+    return pd.DataFrame(acts, columns=_RECEIVER_ACTION_COLS), pd.DataFrame(rows)
+
+
+def build_gk_retention_corpus(root: str | pathlib.Path, *, games: int, episodes: int, seed: int) -> pathlib.Path:
+    """ONE toy flat dataset of the gk_retention trainer IN ``root``, seeded: ``shards/<gen>/skillcorner__<g>.parquet``
+    and ``_actions/``."""
+    root, rng, kind = pathlib.Path(root), np.random.default_rng(seed), PROVIDER_ID_KIND["skillcorner"]
+    shards, actions_dir = root / "shards" / TOY_GENERATION, root / "_actions"
+    shards.mkdir(parents=True, exist_ok=True)
+    actions_dir.mkdir(parents=True, exist_ok=True)
+    for game in range(100, 100 + games):
+        actions, frames = gk_retention_match(game, episodes=episodes, rng=rng)
+        staged_frames(frames, kind).to_parquet(shards / f"skillcorner__{game}.parquet", index=False)
+        staged_actions(actions, kind).to_parquet(actions_dir / f"skillcorner__{game}.parquet", index=False)
+    return root
 
 
 @contextlib.contextmanager
@@ -1240,9 +1211,8 @@ def _shape_roles_match(match_id: str, seed: int, n_frames: int = 120) -> tuple[d
 
 
 def _gk_retention_toy(root: pathlib.Path) -> pathlib.Path:
-    """gk_retention's toy dataset ``toygkret``: the made-up cohort (10 games x 60 episodes pass its calibration
-    gate)."""
-    build_gk_retention_cohort(pathlib.Path(root) / "toygkret", games=10, episodes=60, seed=7)
+    """gk_retention's toy dataset ``toygkret``: 10 games x 60 episodes pass its calibration gate."""
+    build_gk_retention_corpus(pathlib.Path(root) / "toygkret", games=10, episodes=60, seed=7)
     return pathlib.Path(root)
 
 
@@ -1357,7 +1327,7 @@ TOY_PARAMS: dict[str, tuple[str, ...]] = {
     ),
     "scripts.build_cross_definition": ("--dataset", "toyxc"),
     "scripts.validate_shape_graph_roles": ("--max-matches", "4", "--n-draws", "200"),
-    "scripts.train_gk_retention": ("--dataset", "toygkret", "--provider", "synthetic", "--variant", "default"),
+    "scripts.train_gk_retention": ("--dataset", "toygkret", "--provider", "skillcorner", "--variant", "skillcorner"),
     # --- scaffold: toys above ---
 }
 

@@ -98,6 +98,27 @@ def test_two_restarts_in_one_gap_are_two_rows_and_the_first_has_no_time():
     )  # it was after the corner: no file says where
 
 
+@pytest.mark.parametrize(
+    ("gap", "ball", "kinds", "time"),
+    [
+        # the ball crosses the line at 17.0 s, and at the first frame of the gap
+        (("goal_kick_for", "throw_in_for"), {(155, 170): (60.0, -0.5)}, ["goalkick", "throw_in"], 17.0),
+        (("goal_kick_for", "throw_in_for"), {(90, 100): (60.0, -0.5)}, ["goalkick", "throw_in"], 10.0),
+        # the last rest at the flag ends at 18.0 s
+        (("throw_in_for", "corner_for"), {(150, 180): (104.6, 0.4)}, ["throw_in", "corner_crossed"], 18.0),
+    ],
+)
+def test_the_first_of_two_restarts_stands_before_the_kick_of_the_second(gap, ball, kinds, time):
+    """The ball gives the second restart its kick, seconds before its first touch. The first one stays before it."""
+    before, after = _gap(*gap)
+    if time == 10.0:  # the possession has no length, and the touch is near enough to its end
+        before, after = before | {"time_start": before["time_end"]}, _possession(140, 170, _HOME, before=gap[1])
+    actions = _actions([before, after], _frames(ball))
+    actions["kind"] = actions["type_id"].map(_NAME)
+    assert actions["kind"].tolist()[:3] == ["pass", *kinds]
+    assert (actions["time_seconds"].isna().tolist()[:3], actions["time_seconds"][2]) == ([False, True, False], time)
+
+
 @pytest.mark.parametrize(("score", "result"), [(0, 0), (1, 1)])
 def test_a_penalty_is_a_goal_when_the_score_of_its_team_rises(score, result):
     """After a goal the other team has the ball, and the penalty has no possession of its own."""

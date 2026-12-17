@@ -227,6 +227,10 @@ def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
     near = np.asarray(np.hypot(out["end_x"] - out["start_x"], out["end_y"] - side)) < SHORT_RESTART_M
     out["time_seconds"] = np.where(seen, kick, out["time_seconds"])
     out["time_source"] = out["time_source"].where(~seen, "kick")
+    # A restart with no time has only a place in the order: before the other restart of its gap, also when that one has
+    # a kick. At the same time it stands first, because it is the first of the two rows.
+    place = out.groupby(["period_id", "touch"])["time_seconds"].transform("min")
+    out["time_seconds"] = out["time_seconds"].where(out["time_source"].notna(), place)
     seen &= corner
     out["start_y"] = np.where(seen, side, out["start_y"])
     out["end_y"] = np.where(seen & ~own, side, out["end_y"])

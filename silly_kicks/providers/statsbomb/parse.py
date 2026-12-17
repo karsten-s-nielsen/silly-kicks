@@ -133,7 +133,8 @@ def picture_teams(records: Sequence[Mapping], events: Sequence[Mapping]) -> dict
 
     The events of one moment share one picture. The provider turned it for one of them: the event whose place the
     actor has. Each record of the moment shows that direction, and its marks are of that event's team or of its own
-    (ADR-146). A record whose actor fits no event of its moment is not in the result: its direction is not known.
+    (ADR-146). A record whose actor fits no event of its moment is not in the result: its direction is not known. Nor is
+    a record that is damaged, or whose event has no team.
 
     Examples
     --------
@@ -145,30 +146,42 @@ def picture_teams(records: Sequence[Mapping], events: Sequence[Mapping]) -> dict
     {}
     """
     of = {str(e["id"]): e for e in reversed(events)}  # the first copy of an event holds its record
-    shown = {str(r["event_uuid"]): r["freeze_frame"] for r in records if r.get("freeze_frame")}
-    shown = {u: [p for p in f if p.get("location")] for u, f in shown.items() if u in of and of[u].get("team")}
-    xy = {u: np.array([p["location"][:2] for p in f], dtype=float).reshape(-1, 2) for u, f in shown.items()}
-    mate = {u: np.array([bool(p.get("teammate")) for p in f]) for u, f in shown.items()}
-    owners: dict[tuple[object, object], list[str]] = {}
-    for u, players in shown.items():
-        actor, place = xy[u][[bool(p.get("actor")) for p in players]], of[u].get("location")
+    team = {u: t["id"] for u, e in of.items() if (t := e.get("team")) and t.get("id") is not None}
+    clock = {u: (e.get("period"), e.get("timestamp")) for u, e in of.items()}
+    moment = {u: u if None in at else at for u, at in clock.items()}  # an event with no period or no time is alone
+    xy: dict[str, np.ndarray] = {}
+    mate: dict[str, np.ndarray] = {}
+    owners: dict[object, list[str]] = {}
+    seen: set[str] = set()
+    for record in records:
+        u, frame = str(record.get("event_uuid")), record.get("freeze_frame")
+        repeated = u in seen  # the first record of an event counts
+        seen.add(u)
+        if repeated or u not in team or not frame:
+            continue
+        try:
+            players = [p for p in frame if p.get("location")]
+            places = np.array([p["location"][:2] for p in players], dtype=float).reshape(-1, 2)
+        except (AttributeError, TypeError, ValueError):
+            continue  # this is no picture: the typed reader refuses the record and names the field
+        xy[u], mate[u] = places, np.array([bool(p.get("teammate")) for p in players])
+        actor, place = places[[bool(p.get("actor")) for p in players]], of[u].get("location")
         if len(actor) == 1 and place and np.hypot(*(actor[0] - place[:2])) < _AT_EVENT:
-            owners.setdefault((of[u]["period"], of[u]["timestamp"]), []).append(u)
+            owners.setdefault(moment[u], []).append(u)
     out: dict[str, tuple[object, object]] = {}
-    for u in shown:
-        moment, own = owners.get((of[u]["period"], of[u]["timestamp"]), []), of[u]["team"]["id"]
-        if u in moment:
+    for u in xy:
+        same_moment, own = owners.get(moment[u], []), team[u]
+        if u in same_moment:
             out[u] = own, own
             continue
-        for v in moment:
-            team = of[v]["team"]["id"]
-            if team == own or len(xy[u]) != len(xy[v]):
+        for v in same_moment:
+            if team[v] == own or len(xy[u]) != len(xy[v]):
                 continue
             away = np.hypot(*(xy[u][:, None] - xy[v][None]).transpose(2, 0, 1))
             if away.min(axis=1).max() >= _SAME_PLACE:
                 continue
             alike = (mate[u] == mate[v][away.argmin(axis=1)]).mean()
             if not 0.1 <= alike <= 0.9:
-                out[u] = team, team if alike > 0.9 else own
+                out[u] = team[v], team[v] if alike > 0.9 else own
                 break
     return out

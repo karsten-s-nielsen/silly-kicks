@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import frame_key, missing_rows
+from silly_kicks._missing import float_values, frame_key, missing_rows
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.tracking._gk_resolve import GoalMap, unresolved_goal_end
 
@@ -731,6 +731,17 @@ def lane_control(
 # ---------------------------------------------------------------------------
 
 
+#: Two places whose x differs by less are one place. The stored places are float32, which is exact to about 0.01 mm on
+#: the pitch, and the finest step of a provider is 1 cm.
+_SAME_X_M = 1e-3
+
+
+def _ahead_of_ball(attackers: pd.DataFrame, ball_x: float, toward_high_x: bool) -> pd.DataFrame:
+    """The attackers between the ball and the attacked goal. A player at the place of the ball is not ahead of it."""
+    ahead = float_values(attackers["x"]) - ball_x
+    return attackers[(ahead if toward_high_x else -ahead) > _SAME_X_M]
+
+
 def _voronoi_threat(
     surface: PitchControlSurface,
     xt: ExpectedThreat,
@@ -783,10 +794,7 @@ def _voronoi_threat(
         # Explicit: `== 105.0` alone would fail OPEN, silently choosing 'rightward'.
         raise unresolved_goal_end(fn, f"the goal attacked by {attacking_team_id!r}", game_key, period_key)
     attacking_toward_high_x = _attacked == 105.0
-    if attacking_toward_high_x:
-        dangerous = attackers_outfield[attackers_outfield["x"] > ball_x]
-    else:
-        dangerous = attackers_outfield[attackers_outfield["x"] < ball_x]
+    dangerous = _ahead_of_ball(attackers_outfield, ball_x, attacking_toward_high_x)
 
     if dangerous.empty:
         return 0.0, {}
@@ -1224,10 +1232,7 @@ def _compute_cover_shadow_dict(
             "add_cover_shadows", f"the goal attacked by {attacking_team_id!r}", game_key, period_key
         )
     attacking_toward_high_x = _attacked == 105.0
-    if attacking_toward_high_x:
-        dangerous = attackers_outfield[attackers_outfield["x"] > ball_x]
-    else:
-        dangerous = attackers_outfield[attackers_outfield["x"] < ball_x]
+    dangerous = _ahead_of_ball(attackers_outfield, ball_x, attacking_toward_high_x)
 
     n_potential = len(dangerous)
 

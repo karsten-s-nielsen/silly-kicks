@@ -192,9 +192,10 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
     follows = np.r_[False, timed[1:] & timed[:-1] & (period[1:] == period[:-1])][: len(p)]
     own = np.flatnonzero(before[:, 0] != "")
     other = np.flatnonzero((after[:-1, 0] != "") & follows[1:] & (after[:-1, 0] != before[1:, 0]))
-    marked, b = np.r_[own, other], np.r_[own, other + 1]  # the possession with the marker, and the one after the gap
-    touched = np.arange(len(b)) < len(own)  # the possession after the gap is the restart's own
-    kind, sign = np.r_[before[own], after[other]].T
+    # the first restart of a gap comes before the second, also in the table
+    marked, b = np.r_[other, own], np.r_[other + 1, own]  # the possession with the marker, and the one after the gap
+    touched = np.arange(len(b)) >= len(other)  # the possession after the gap is the restart's own
+    kind, sign = np.r_[after[other], before[own]].T
 
     ids = p["team_id"].to_numpy(dtype=object)
     teams = p["team_id"].dropna().unique()

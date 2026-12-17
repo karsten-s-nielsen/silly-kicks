@@ -229,5 +229,5 @@ def test_the_compliant_set_is_the_cycle1_migration():
         "build_territory_ranking_census",
         "build_cross_definition",  # ADR-133: born ready (scaffolded)
         "validate_shape_graph_roles",  # local-only (owner ruling 2026-11-11)
-        "train_gk_retention",  # cycle 3a: on the stage contract, blocked (owner ruling 12)
+        "train_gk_retention",
     }

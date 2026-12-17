@@ -59,8 +59,8 @@ class TestSkillcornerE2E:
         events, meta, mid = match_data
         actions, _ = convert_to_actions(events, meta)
         for period in actions["period_id"].unique():
-            times = actions[actions["period_id"] == period]["time_seconds"].values
-            assert all(times[i] <= times[i + 1] for i in range(len(times) - 1)), (
+            times = actions[actions["period_id"] == period]["time_seconds"].dropna().values  # a restart can have none
+            assert len(times) > 0 and all(times[i] <= times[i + 1] for i in range(len(times) - 1)), (
                 f"Match {mid}: non-monotonic in period {period}"
             )
 

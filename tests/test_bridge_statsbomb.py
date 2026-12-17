@@ -156,6 +156,8 @@ def test_an_action_gets_the_frame_of_its_own_event_or_none():
     assert by_event["frame_id"].isna().tolist() == [False] * 5 + [True]
     by_time, _ = link_actions_to_frames(actions, without.drop(columns="original_event_id"))  # the control
     assert by_time["frame_id"].notna().all()
+    with pytest.raises(ValueError, match="the actions have no column original_event_id"):
+        link_actions_to_frames(actions.drop(columns="original_event_id"), frames)
 
 
 def test_each_area_has_the_acting_team_to_the_right_and_holds_the_players():

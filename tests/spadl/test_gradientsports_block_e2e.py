@@ -6,13 +6,14 @@ real-data validation that the GS converter surfaces `shotOutcomeType=="B"` -> `s
 `crossOutcomeType=="B"` -> `cross_blocked` (open-play only). See ADR-046 + the block-detection plan.
 """
 
-import importlib.util
 import json
 import os
 import tempfile
 from pathlib import Path
 
 import pytest
+
+import scripts._loader_pining as L
 
 # match 10502 was pining-probed during design: 6 raw B-shots, 6 raw B-crosses (crossOutcomeType=="B"
 # <=> incompletionReasonType=="BL"). Counts are re-derived from the raw events at run time, not
@@ -26,17 +27,7 @@ pytestmark = [
 ]
 
 
-def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
-
-
 def test_block_columns_on_real_gs_match():
-    L = _load_loader()
     tok, base = L._resolve_token(None), L._base_url()
 
     # Raw B-shot / B-cross counts, straight from the feed.

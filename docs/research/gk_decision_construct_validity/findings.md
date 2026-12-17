@@ -7,6 +7,16 @@ net-of-team keeper signal at owner-tier scale — with the standing honest limit
 instrument, NOT as a per-keeper ranking**. The reconstruction (SB360 + full-tracking) tier is **moderately
 fidelity-faithful** to native at the shipped reachability default.
 
+> **Note of 2026-12-17 (ADR-146). These results are of the run below; no new run was made.** The library reads its
+> inputs in another way now.
+>
+> - *StatsBomb 360 (the reachability sweep).* Some 360 records show the picture of another event. The sweep reads goal
+>   kicks and passes. On 196 matches 0 of 976 goal kicks and 6 of 155,732 passes have such a record, so the sweep read
+>   almost none. Each StatsBomb place moves by 0.39 m in x and 0.38 m in y.
+> - *SkillCorner (the fidelity leg).* A goal kick is a row of its own now, and the first possession after it keeps its own
+>   type. On 30 matches 286 goal kicks become 442, so a new run reads other actions.
+> - *The native leg* reads the provider's own options. Nothing changes there.
+
 - **run_commit:** `22575debf4e36baa063db49de8d914d9c4dea87d` (tree clean, `run_tree_dirty: false` — the TF-62
   library commit; the report is the ADR-092 §12.7 clean-tree second commit). Input-contract digest
   `c345986c6dbfba87905ecfda698ef7633b2c4a1d95469a118ddd327f2638ba69`.

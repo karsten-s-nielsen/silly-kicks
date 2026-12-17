@@ -38,9 +38,9 @@ def test_a_failed_calibration_gate_refuses_the_fit_unit_and_writes_no_bundle(tmp
     from tests.scripts._stage_harness import run_in_process
 
     data = build_toy_for("scripts.train_gk_retention", tmp_path / "data")
-    # The toy cohort passes the real gate (test_parity_gk_retention.py), so this test sets the gate's verdict to FAIL.
+    # The toy passes the real gate (test_parity_gk_retention.py), so this test sets the gate's verdict to FAIL.
     monkeypatch.setattr(trg, "calibration_gate", lambda y, oof: (False, {"ece": 0.5, "reliability_slope": 0.1}))
-    args = ["--dataset", "toygkret", "--provider", "synthetic", "--variant", "default"]
+    args = ["--dataset", "toygkret", "--provider", "skillcorner", "--variant", "skillcorner"]
     with pytest.raises(StageIncompleteError, match="fit"):
         run_in_process(trg.PIPELINE, args, store=tmp_path / "s", data_root=data)
     fit = tmp_path / "s" / "gk_retention" / "fit"

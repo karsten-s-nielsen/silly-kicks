@@ -405,7 +405,7 @@ def build_xcross_labels(
     ``freekick_crossed`` for sensitivity. Thin wrapper over the shared occurrence helper.
     """
     type_ids = {_spc.actiontype_id[t] for t in cross_types}
-    crosses = actions[actions["type_id"].isin(type_ids)][["game_id", "period_id", "team_id", "time_seconds"]]
+    crosses = actions[actions["type_id"].isin(type_ids)]
     y = _build_occurrence_labels(frames_index, crosses, horizon=horizon_seconds, frame_team_col=frame_team_col)
     return pd.Series(y, index=frames_index.index)
 

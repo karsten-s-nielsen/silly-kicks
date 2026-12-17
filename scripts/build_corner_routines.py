@@ -136,11 +136,11 @@ def main() -> None:
 
     from scripts._driver import for_each
     from scripts._input_contract import declare_inputs
-    from scripts._loader_pining import pining_source
+    from scripts._loader_pining import pining_source, read_match_list
     from scripts._provenance import git_provenance, require_clean_tree
 
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
+    match_ids, match_list_sha256 = read_match_list(args.match_ids_json)
     dest = Path(args.out)
 
     refs, load = pining_source(
@@ -172,6 +172,7 @@ def main() -> None:
     report = {
         "run_commit": prov["commit"],
         "run_tree_dirty": prov["dirty"],
+        "match_list_sha256": match_list_sha256,
         "input_contract": contract,
         "verdicts": summary,
     }

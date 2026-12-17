@@ -11,6 +11,7 @@ default; base URL from PINING_API_URL.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import sys
@@ -221,19 +222,36 @@ def _dest_name(provider: str, match_id: str, artifact_key: str, filename: str) -
     return f"{provider}_{match_id}_{artifact_key}{ext}"
 
 
+def read_match_list(path: str | Path | None) -> tuple[dict[str, list[str]] | None, str | None]:
+    """The list of a ``--match-ids-json`` file, ``{"<provider>": ["<id>", ...]}``, and the sha256 of the file. A fit
+    writes the hash into its result, so the result shows which matches it read. ``None`` twice with no file."""
+    if path is None:
+        return None, None
+    raw = Path(path).read_bytes()
+    match_ids = json.loads(raw)
+    if not match_ids:
+        raise ValueError(f"{path}: the list of matches names no provider")
+    return match_ids, hashlib.sha256(raw).hexdigest()
+
+
 def _wanted_for_provider(
     manifest_ids: list[str],
     provider: str,
     match_ids: dict[str, list[str]] | None,
     max_per_provider: int | None,
 ) -> list[str]:
-    """The match ids requested for one provider: explicit allowlist else the whole manifest, capped.
+    """The match ids requested for one provider: the list's, else (with no list) the whole manifest, capped.
+
+    A list that names no match of the provider is refused. An absent entry once meant each match of the manifest, so a
+    run read matches outside its list and said nothing. ``_partition.providers_for_slice`` drops such providers.
 
     Extracted so :func:`load_matches` and :func:`select_match_ids` cannot disagree about what the
     corpus IS -- a corpus fingerprint computed by a second copy of this rule would drift from the
     extraction it is supposed to describe.
     """
-    wanted = (match_ids.get(provider) if match_ids else None) or list(manifest_ids)
+    if match_ids and not match_ids.get(provider):
+        raise ValueError(f"the list of matches names no match of {provider!r}: leave that provider out of the run")
+    wanted = list(match_ids[provider] if match_ids else manifest_ids)
     return wanted[:max_per_provider] if max_per_provider is not None else wanted
 
 

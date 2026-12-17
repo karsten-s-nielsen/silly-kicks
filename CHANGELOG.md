@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`kicker_player_id` in the table of `identify_corners`**. It is missing for SkillCorner.
 - `convert_to_actions(..., frames=)` of `silly_kicks.spadl.skillcorner`, and `read_skillcorner_match(tracking_path=None)`
   for the events alone.
-- `direction_team_id` in the table `frame_states` of the typed StatsBomb reader, and `direction_not_known` as a reason in
+- `direction_team_id` in the table `three_sixty_frames_statsbomb` of the typed StatsBomb reader, and `direction_not_known` as a reason in
   `left_out`.
 - `detected_mask(..., x=)`: a row with no flag and no position is a player whom nobody saw.
 
@@ -56,8 +56,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     run: it finds 11%, and the limit was 20%. The maintainer chose to build it.
   - *Goal kicks and penalties* have no rule: theirs failed the test. Their time is a `reception`.
 - **A function that needs the moment of a kick gets a missing time at a `reception`**: the frame linker, the VAEP time and
-  speed features, the corner table, the off-ball runs, `slice_around_event`, the place of a goal kick, and the start of a
-  contact window.
+  speed features, the corner table, the off-ball runs, `slice_around_event`, the place of a goal kick, the start of a
+  contact window, and the labels of `build_xshot_labels` and `build_xcross_labels`.
+- **An action with no time keeps its place in the order of `action_id`.** Until this release a sort put it last in its
+  period, in the standard and atomic `add_possessions`, `add_gk_role`, `add_gk_distribution_metrics` and
+  `add_pre_shot_gk_context`, in `add_restart_coordinates`, `add_game_state` and `derive_match_states`. The
+  numbers of the possessions of the other actions are now those of a table without it. The lookback of `add_gk_role` and
+  of `add_pre_shot_gk_context` does not count it.
 - **A SkillCorner corner with no seen kick has an x and no y.** The side of the possession before it is wrong on about one
   corner in seven. This is 70 of 275 corners on 30 matches. `add_restart_coordinates` gives an estimate in its own
   columns.
@@ -82,7 +87,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the defensive line refused a frame with only `rtl`. A StatsBomb 360 picture can show the away team alone. Two teams
   with only `rtl` are still refused.
 - **An action links to the 360 frame of its own event, or to none.** `link_actions_to_frames` and
-  `apply_actor_identities_to_frames` join by `original_event_id` where the frames have it.
+  `apply_actor_identities_to_frames` join by `original_event_id` where the frames have it. The linker raises a
+  `ValueError` for such frames when the actions have no column `original_event_id`.
 - **Gradient Sports is a detection-aware provider**, as SkillCorner is. What a user loses:
   - a keeper value (`add_pre_shot_gk_position`, `add_gk_influence`, rest defense, the keeper value and the keeper
     decision) where the keeper is not seen. At shots the keeper is seen in 86.2%;
@@ -121,12 +127,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `silly_kicks.spadl.statsbomb` exchanged `xy_fidelity_version` and `shot_fidelity_version`. This touches a caller whose
   two versions differ: the places of the events that are no shots move by half a cell (0.39 m in x). `to_frames` takes
   version 1 where the match file states none.
+- **`add_cover_shadows` counted the player on the ball as a receiver ahead of it**, at one end of the pitch and not at the
+  other, because of a rounding. A receiver is now more than 1 mm ahead of the ball. `n_potential_receivers` moves on 360
+  of 1,922 rows of one StatsBomb 360 match and on 2 of 1,335 rows of one Gradient Sports match, and on none of one
+  SkillCorner and one DFL match. `blocking_score` and `blocked_threat_fraction` move with it.
 
 ### The research scripts
 
 - The pining loader takes the StatsBomb frames and areas from the bridge, and it reads the fidelity at the right level of
   the match file. Each place of that loader was off by 0.39 m in x and 0.38 m in y.
 - The stored frames have a new form (`typed-2`). The trainers refuse the old one by name.
+- **`train_gk_retention.py` reads the library's own actions and frames** from a staged data set, and it has a scorer. It
+  is no longer blocked. The two bundled retention models are still the old fit.
+- **The pining loader stops on a provider that the list of matches does not name.** Until this release it read each
+  match of that provider. The two corner scripts write the sha256 of their list into `metrics.json`
+  (`match_list_sha256`).
+- `load_retention_cohort` of `scripts/_loader_databricks.py` is gone. No script called it.
 - **The stored keeper counts of `sb360_coverage` are wrong in the line `unmapped`.** The driver read the keepers of a
   record with the other team's marks as they stand. It asks `picture_teams` now, and its shards have a new version. The
   lines of the keeper action types hold: no such record is in them on the 14 matches that were counted again.

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import importlib
+import json
 import pathlib
 
 import numpy as np
@@ -106,3 +109,23 @@ def test_the_snapshot_path_check_sees_a_reader_with_its_own_snapshots():
 def test_a_shard_made_before_the_direction_repair_is_never_resumed():
     # Version 1 holds a right-to-left team's positions as the frames show them. The version is in the shard token.
     assert _SHARD_SCHEMA_VERSION != "corner-snapshots-1"
+
+
+@pytest.mark.parametrize("driver", ["scripts.build_corner_routines", "scripts.validate_corners"])
+def test_the_result_holds_the_hash_of_its_match_list(driver, tmp_path, monkeypatch):
+    """A run with no match left writes its result too, and that shows which list it read."""
+    import scripts._loader_pining as lp
+
+    def load(ref):
+        raise AssertionError("no match to load")
+
+    monkeypatch.setattr(load, "frames_form", lp.FRAMES_FORM, raising=False)
+    monkeypatch.setattr(lp, "pining_source", lambda **kw: ([], load))
+    monkeypatch.setattr(lp, "_list_matches", lambda *args: [])
+    names = tmp_path / "list.json"
+    names.write_text('{"idsse": ["DFL-MAT-01"]}', encoding="utf-8")
+    argv = ["x", "--out", str(tmp_path / "o"), "--token", "t", "--providers", "idsse", "--allow-dirty"]
+    monkeypatch.setattr("sys.argv", [*argv, "--match-ids-json", str(names)])
+    importlib.import_module(driver).main()
+    report = json.loads((tmp_path / "o" / "metrics.json").read_text(encoding="utf-8"))
+    assert report["match_list_sha256"] == hashlib.sha256(names.read_bytes()).hexdigest()

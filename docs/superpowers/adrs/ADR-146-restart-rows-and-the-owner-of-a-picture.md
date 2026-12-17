@@ -4,8 +4,8 @@
 |---|---|
 | **Date** | 2026-12-17 |
 | **Status** | Accepted |
-| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, one dribble rule for each provider, and the matches that no fit reads: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The form of the rows, of the mark and of the links: rulings of the supervisor. Supervisor; reviewers A and B |
-| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers) |
+| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, and one dribble rule for each provider: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The form of the rows, of the mark and of the links: rulings of the supervisor. Supervisor; reviewers A and B |
+| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer) |
 
 ## Context
 
@@ -41,6 +41,12 @@ and each one gave a value that looks measured and is not.
    | missing | a restart with no possession of its own after it; it has no time |
 
    `silly_kicks._missing.measured_times(actions)` is the one reader of the mark. It gives a missing value at a limit.
+   A restart with no time has only a place in the order: after the possession before it, and before the other restart
+   of its gap, also when the ball shows the kick of that one. Each function that gives the actions
+   back in the order of their times keeps the row at that place (`_chronological_order`). The possessions of the other
+   rows are those of a table without it. A lookback over the actions (`add_gk_role`, `add_pre_shot_gk_context`) counts a
+   restart with a time and leaves out one with no time, because that one is not the previous action of another row
+   (ADR-141, part 2).
    A reader that needs the moment of the kick uses it: the linker, the VAEP time and speed, the corner table, the
    off-ball runs, the slice around an event, the place of a goal kick, and the start of a contact window. A reader that
    asks only for an order or for "soon after a restart" keeps the limit. A table with no such column has measured times.
@@ -70,7 +76,7 @@ and each one gave a value that looks measured and is not.
      - The second stop of a corner: of 10 such corners on 25 matches 2 are right, and the limit was 5. One kick that was
        right before gets worse. So a known failure of the corner rule stays: the ball stops a second time 3.5 to 6 m from
        the flag and is kicked from there, on 3 of 40 kicks on ten Gradient Sports matches.
-   - *The numbers before.* An earlier note gave 84% within 1 s for this rule. That number reads the estimated ball too.
+   - *The numbers before.* An earlier note gave 84% within 1 s for the throw-in rule. That number reads the estimated ball too.
      With the seen ball alone, Gradient Sports shows 2% of its throw-ins, so it cannot say how good the rule is on
      SkillCorner.
 5. **The side of a corner comes from the ball that shows the kick, and from nothing else.** Where no kick is seen, the row
@@ -114,7 +120,8 @@ and each one gave a value that looks measured and is not.
     20 m from the halfway line stand at their own end, in each group.
 11. **StatsBomb frames come from the bridge, in the direction of the match.** `to_frames` gives one frame for each event
     with a record. The frames carry `original_event_id` and `is_actor`, and `link_actions_to_frames` joins by that id
-    where both tables have it: an action gets the picture of its own event, or none.
+    where both tables have it: an action gets the picture of its own event, or none. Actions with no such column are
+    refused by name.
     `silly_kicks.bridge.to_visible_area` gives the seen area of each action, with the acting team to the right.
 12. **A table says its direction, and a reader refuses the wrong one.** `compute_territorial_defense` and
     `ReconstructedOptionSet` take `match_ltr` as their default. A table whose labels contradict the argument is refused
@@ -143,7 +150,11 @@ and each one gave a value that looks measured and is not.
 
 ### The fits
 
-20. **Each fit takes its list of matches as a file with a hash**, and the driver refuses a match that is not in it.
+20. **Each fit takes its list of matches as a file with a hash**, and the driver refuses a match that is not in it. The
+    trainers read the list of their data set in `scripts/hf_jobs/datasets.lock.json`. The two corner drivers read
+    `--match-ids-json` and write its sha256 into `metrics.json`; a provider that the list does not name stops the run.
+21. **The rows of the keeper retention model come from the library's own actions and frames.** Its trainer reads a data
+    set as the other trainers do, and it has a scorer.
 
 ### The amendments
 
@@ -153,6 +164,7 @@ and each one gave a value that looks measured and is not.
   reader of the order uses the limit.
 - **ADR-125**: the source of the ball height of Gradient Sports is `estimated`, and not `measured`.
 - **ADR-069 and ADR-109**: the detection-aware providers are `gradientsports` and `skillcorner`.
+- **ADR-140**: `gk_retention` is no longer blocked, and its `cohort` stage has one unit for each match.
 
 ## Alternatives considered
 

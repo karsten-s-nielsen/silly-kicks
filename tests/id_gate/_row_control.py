@@ -14,7 +14,8 @@ The class of a case:
   ``lose only``   other rows only lose values
   ``refuses``     ``ref`` raises
   ``to read``     none of these
-``action_id`` is a row numbering where a function numbers its output: a compare that fails is made again without it.
+``action_id`` is a row numbering where a function numbers its output, and ``action_row`` is one of the caller's rows: a
+compare that fails is made again without them.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ import numpy as np
 import pandas as pd
 
 MISSING = "<missing>"
-NUMBERING = ("action_id",)
+NUMBERING = ("action_id", "action_row")
 CONTAINERS = (list, tuple, dict, set, np.ndarray, pd.Series, pd.DataFrame)
 #: The classes that hold the rule for the other rows until L2 (line C1 and the kept row; ADR-141).
 HOLDS = ("equal", "row only", "as absent")
@@ -267,12 +268,16 @@ def removed(table: pd.DataFrame, r: int) -> pd.DataFrame:
 
 
 def classify(
-    call: Callable[[pd.DataFrame], tuple[str | None, Any]], table: pd.DataFrame, missing: pd.DataFrame, col: str
+    call: Callable[[pd.DataFrame], tuple[str | None, Any]],
+    table: pd.DataFrame,
+    missing: pd.DataFrame,
+    col: str,
+    r: int | None = None,
 ) -> str:
     """The class of one case. ``call(t)`` runs the case's callable with ``t`` as the varied table and returns (the
     exception class name or None, the value). ``missing`` is ``table`` with the value of ``col`` missing at the row
-    ``len(table) // 3``."""
-    r = len(table) // 3
+    ``r``, without one ``len(table) // 3``."""
+    r = len(table) // 3 if r is None else r
     if len(table) < 2:
         return "one-row table"
     full, ref, ctl = call(table), call(missing), call(removed(table, r))

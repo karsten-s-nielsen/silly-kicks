@@ -41,6 +41,8 @@ from silly_kicks.gkdv import (
     delta_threat_suppression_batch,
     select_gkdv_scored_frames,
 )
+from silly_kicks.id_compat import canonical_id_series
+from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import infer_ball_carrier, resolve_defended_goals
 from silly_kicks.vaep.features import gamestates
 from tests.id_gate import _inputs as I
@@ -465,6 +467,87 @@ def test_a_missing_value_changes_no_other_row(key: str) -> None:
         if full_counts:
             red.append(f"{name}.{col}: the complete call emits counted marks {list(full_counts)}")
     assert not red, "\n".join(red)
+
+
+def _action_that_the_end_of_its_period_would_show(table: pd.DataFrame) -> int | None:
+    """An action between two others, of the team that does not act last in the period, so that it would start a
+    possession at the end of it. A table of one team gives its middle action."""
+    periods = [rows for rows in table.groupby("period_id", sort=False).indices.values() if len(rows) > 2]
+    teams = canonical_id_series(table["team_id"]).to_numpy(dtype=object)
+    for rows in periods:
+        other = rows[1:-1][teams[rows[1:-1]] != teams[rows[-1]]]
+        if len(other):
+            return int(other[len(other) // 2])
+    return int(periods[0][len(periods[0]) // 2]) if periods else None
+
+
+@functools.cache
+def _order_cases(key: str) -> dict[str, tuple[str, list[int]]]:
+    """For each actions table of one entry: the control's class of one action with no time, and for each result table
+    that gives the complete table's actions back in their order, the count of rows that then stand at another place."""
+    fn, complete = _call_of(key)
+    out = {}
+    for name, col in _cases(key):
+        table = complete.get(name)
+        if col != "time_seconds" or not isinstance(table, pd.DataFrame):
+            continue
+        if not {"action_id", "period_id", "team_id"} <= set(table.columns):
+            continue
+        r = _action_that_the_end_of_its_period_would_show(table)
+        if r is None:
+            continue
+        missing = table.assign(**{col: table[col].astype("float64").where(np.arange(len(table)) != r)})
+        results: list[Any] = []
+
+        def call(t: pd.DataFrame, name: str = name, results: list[Any] = results) -> tuple[str | None, Any]:
+            results.append(_outcome(fn, complete | {name: t}))
+            return results[-1].raised, results[-1].value
+
+        cls = RC.classify(call, table, missing, col, r)
+        ids = table["action_id"].tolist()
+        whole, got = ([t for t in _tables(x.value) if "action_id" in getattr(t, "columns", ())] for x in results[:2])
+        back = [g for w, g in zip(whole, got, strict=False) if w["action_id"].tolist() == ids]
+        out[name] = (cls, [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back])
+    return out
+
+
+@pytest.mark.parametrize("key", [pytest.param(k, marks=pytest.mark.slow) if k in G.SLOW else k for k in KEYS])
+def test_an_action_with_no_time_keeps_its_place(key: str) -> None:
+    """ADR-141 for the rows that a converter makes with no time: each function that gives the caller's actions back
+    leaves the action at its place, and each other row is as in the table without it. The action is one that starts a
+    possession at the end of its period, where a sort by time puts it."""
+    red = []
+    for name, (cls, moved) in _order_cases(key).items():
+        if any(moved):
+            red.append(f"{name}: {moved} rows stand at another place")
+        if cls not in RC.HOLDS and (key, name, "time_seconds") not in OTHER_ROWS:
+            red.append(f"{name}: {cls}")
+    assert not red, "\n".join(red)
+
+
+def test_the_order_gate_reads_the_functions_that_give_the_actions_back() -> None:
+    """Non-vacuity: the cases hold the functions whose own sort the rule is about."""
+    names = ("add_possessions", "add_gk_role", "add_gk_distribution_metrics", "add_pre_shot_gk_context")
+    both = [f"silly_kicks.{m}spadl.utils.{n}" for m in ("", "atomic.") for n in names]
+    for key in (*both, "silly_kicks.spadl.utils.add_restart_coordinates"):
+        assert [len(moved) for _, moved in _order_cases(key).values()] == [1], key
+
+
+@pytest.mark.parametrize("key", [k for k in KEYS if ".spadl.utils.add_" in k])
+def test_an_action_with_no_time_is_not_the_previous_action_of_another_row(key: str) -> None:
+    """ADR-141 (2c), with five throw-ins that have no time before EACH action: a lookback over the rows (at most five)
+    does not count them, so each action has the values of the table without them."""
+    fn, complete = _call_of(key)
+    matches = _call_of(key.rsplit(".", 1)[0] + ".add_possessions")[1]["actions"]  # whole matches, for each function
+    table = matches.reset_index(drop=True)
+    restart = {"time_seconds": np.nan, "player_id": np.nan, "type_id": spadlconfig.actiontype_id["throw_in"]}
+    both = pd.concat([*[table.assign(**restart)] * 5, table]).sort_index(kind="stable").reset_index(drop=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        alone = fn(**complete | {"actions": table.assign(action_id=6 * table.index + 5)})
+        got = fn(**complete | {"actions": both.assign(action_id=both.index)})
+    got = got[got["action_id"] % 6 == 5].reset_index(drop=True)
+    pd.testing.assert_frame_equal(got, alone.reset_index(drop=True), check_dtype=False, check_categorical=False)
 
 
 def test_each_declared_other_row_names_a_case() -> None:

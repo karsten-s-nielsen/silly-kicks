@@ -370,7 +370,7 @@ def main() -> None:
 
     from scripts._driver import for_each, read_shards
     from scripts._input_contract import declare_inputs
-    from scripts._loader_pining import _base_url, _list_matches, _resolve_token, pining_source
+    from scripts._loader_pining import _base_url, _list_matches, _resolve_token, pining_source, read_match_list
     from scripts._provenance import git_provenance, require_clean_tree
     from scripts.validate_gk_decision import _GI_EV_TRIES, _download_first
     from silly_kicks.corners import (
@@ -386,7 +386,7 @@ def main() -> None:
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
+    match_ids, match_list_sha256 = read_match_list(args.match_ids_json)
     models_dir = Path(args.models) if args.models else None
     zone_model = RunZoneModel.load(models_dir / "run_zone") if models_dir else None
     routine_model = CornerRoutineModel.load(models_dir / "routine") if models_dir else None
@@ -495,7 +495,7 @@ def main() -> None:
     if zone_model is not None and "idsse" in args.providers:
         d_refs, d_load = pining_source(
             providers=["idsse"],
-            match_ids={"idsse": match_ids["idsse"]} if match_ids and "idsse" in match_ids else None,
+            match_ids=match_ids,
             max_per_provider=args.max_matches,
             cache_dir=args.cache_dir,
             token=args.token,
@@ -532,6 +532,7 @@ def main() -> None:
     report = {
         "run_commit": prov["commit"],
         "run_tree_dirty": prov["dirty"],
+        "match_list_sha256": match_list_sha256,
         "input_contract": contract,
         "verdicts": verdicts,
     }

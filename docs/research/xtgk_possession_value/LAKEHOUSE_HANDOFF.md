@@ -36,7 +36,7 @@ The two loaders are committed in silly-kicks `scripts/_loader_databricks.py`:
   surrogate `match_key` via `dim_matches.native_match_id`, LEFT JOIN `dev_gold.fct_action_context`
   (pressure + a frame-present proxy) + `dev_gold.fct_shot_xg` (the calibrated per-shot xG reward). All
   three keyed on `(match_key, action_id)`; the action_id join is **coord-exact** (verified `avg |Δstart_x| = 0.0`).
-- **ρ retention cohort** (`load_retention_cohort`): `dev_gold.fct_action_values` (geometry / type /
+- **ρ retention cohort** (until 4.158.0): `dev_gold.fct_action_values` (geometry / type /
   result / possession / `gk_was_distributing`) LEFT JOIN `dev_gold.fct_action_context` (pressure).
 
 ```sql

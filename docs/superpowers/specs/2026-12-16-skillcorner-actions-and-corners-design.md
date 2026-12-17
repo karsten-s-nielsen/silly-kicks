@@ -30,6 +30,7 @@ Each line count below comes from a trial patch on a scratch copy. It counts libr
 - the detection flag of Gradient Sports
 - the stored frame data sets, made again with the frames of the bridge
 - the new fit of the two corner models and of the 11 other models that learned from SkillCorner actions
+- three small items of the reviews: the receiver count of the cover shadows, the unused function `load_retention_cohort`, and seven old end-to-end tests
 
 **Not in:** the other repairs on the bridge (row "Missing reads as missing", but for its StatsBomb corner items), and the actions of DFL and Gradient Sports.
 
@@ -140,14 +141,17 @@ A column `time_source` in `SKILLCORNER_SPADL_COLUMNS`, beside `result_source`:
 | Value | Meaning | Rows on the 30 matches |
 |---|---|---:|
 | `event` | the event of the provider | 35,230 |
-| `derived` | a dribble between two rows | 11,341 |
+| `derived` | a dribble between two rows | 11,346 |
 | `kick` | a restart whose kick the ball shows | 550 (205 corners, 79 free kicks, 266 throw-ins) |
 | `reception` | a restart whose kick is not seen. Its time is a limit: the first touch, less 0.02 s | 1,812 |
 | missing | a restart with no possession of its own after it. It has no time | 100 |
 
 Counted on the build.
 
-- **The last line uses ADR-141.** The next possession after such a row belongs to a later restart, so its time says nothing about this one. A row with no time already opens no window and links to no frame. Its order in the table stays.
+- **The last line uses ADR-141.** The next possession after such a row belongs to a later restart, so its time says nothing about this one. A row with no time already opens no window and links to no frame.
+- **Its place in the order.** It stands after each action of the possession before it, and before the other restart of its gap, also when the ball shows the kick of that one. All 99 such gaps on the 30 matches have this order, and all 133 on 36 other matches. The first build had 77 and 105 of them right. **What reads the order:** 2,112 rows get another `action_id`, five dribbles come back that the wrong row hid, and the VAEP features of 88 rows move. Each other value of the 49,033 rows is equal, and so are the 275 rows of the corner table.
+- **A sort by time keeps that place.** A missing time sorts last, so nine functions gave such a row back at the end of its period, in 30 of 30 matches: `add_gk_role`, `add_gk_distribution_metrics`, `add_pre_shot_gk_context` and `add_possessions`, standard and atomic, and `add_restart_coordinates`. The links of a caller then fit no more, so the second stage of `scripts/calibrate_tracking_defaults.py` stopped. `_chronological_order` now reads the time of the row before it in `action_id` order, as `convert_to_atomic` did before. `add_game_state` and `derive_match_states` use the same function.
+- **The possessions leave the row out.** Before, 13,025 of 48,938 rows with a time had another possession number than in the table without the 100 rows. Now 0 have, and 0 of 75,287 atomic rows. The lookbacks of `add_gk_role` and `add_pre_shot_gk_context` leave it out too. A restart with a time still takes a step of them.
 - **One reader of the mark:** `_missing.measured_times(actions)` gives `time_seconds`, and missing where the mark says `reception`. The trial uses it in three places: 38 lines in, 15 out, with the column.
 
 **The readers that take the measured time:**
@@ -161,6 +165,7 @@ Counted on the build.
 | `slice_around_event`, and through it the run values, the window of the actor and the shot's goal mouth | `tracking/utils.py:1907` | No rows |
 | `resolve_restart_geometry` with `distrust_native_origin` | `tracking/_gk_geometry.py:180` | The rule point, not the keeper's place at the first touch |
 | `add_ball_contacts`, the start of a window | `tracking/_ball_contact.py:630` | No contact of its own. The first touch belongs to the next row |
+| The labels of xShot and xCross | `tracking/_occurrence_labels.py` | No label. Of 7 penalties on 36 matches 4 have a limit, and the frames before that limit got the label of the shot |
 
 **The readers that keep the limit, and why.** These are the ones that we found; a later one takes `measured_times` or says why not:
 
@@ -170,6 +175,8 @@ Counted on the build.
 | The set-piece phase of the ghost models | It asks if a restart is near, in seconds. Today the same phase starts at the end of the first possession, a median of 3.4 to 6.7 s after the kick |
 | The window of `retains`, and the VAEP labels | They count what comes after the restart. The limit leaves out only the flight |
 | `possession_windows_from_actions` (`coordination/_windows.py`) | A possession that starts with a restart starts at the limit. The time before it is the stoppage or the flight |
+| The keeper by nearest time (`tracking/_gk_resolve.py`) | The keeper of the team at that time, and the limit is near enough to name one |
+| `add_obso` and `add_pausa` | They need a link to a frame first, and a limit has none |
 | `align_events_to_frames` (`tracking/_elastic_sync.py`) | A restart row has no player, so it gets no frame there. Its time only ends the window of the `out` event before it |
 
 - **The eight other converters get no column.** Each of their times is an event of the provider or lies between two of them. A table with no column has measured times only, and `measured_times` says so.
@@ -236,7 +243,7 @@ It moves each stored StatsBomb result of that loader by this step. It is one fun
 
 - `picture_teams(records, events)` in `providers/statsbomb/parse.py` holds the rule. The typed reader uses it. 72 lines in, 15 out, with a column `direction_team_id` in `three_sixty_frames_statsbomb`.
 - `to_frames(tables)` reads StatsBomb: one frame for each event with a record, and the `sequence` of the event as `frame_id`. 52 lines in, 1 out. Both teams get their own direction (today one direction for both). On 12 matches each player of each action that has a frame stands where the released build puts that player, after the turn (largest difference 3.8e-06 m). That compare uses the fidelity that the loader takes today.
-- **An action finds its frame by the event.** The frames carry `original_event_id` and `is_actor`. `link_actions_to_frames` joins by that id where both tables have it: an action gets the frame of its own event, or none. So each `add_*` gets the right frame with no new argument. On the match 3788741, 1,922 links go to the own event and 0 to another.
+- **An action finds its frame by the event.** The frames carry `original_event_id` and `is_actor`. `link_actions_to_frames` joins by that id where both tables have it: an action gets the frame of its own event, or none. So each `add_*` gets the right frame with no new argument. Where the frames are such pictures and the actions have no column `original_event_id`, the linker refuses them by name: the nearest frame in time can be the picture of another event. On the match 3788741, 1,922 links go to the own event and 0 to another.
 - **The area for each action** is `silly_kicks.bridge.to_visible_area(tables, actions)`. It lies beside `to_frames`, because it reads the same tables and the same cell centres.
 - `scripts/_loader_pining.py` calls both, and needs the match file of each StatsBomb match. The two readers that took the action id as the frame id take the links: `territorial_defense` and the bridge of the actor in `keeper_identity.py`.
 - **The frame convention.** `compute_territorial_defense` and `ReconstructedOptionSet` take `match_ltr` as their default. The two scripts that validate them follow.
@@ -387,14 +394,14 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 |---|---|---|
 | Corner run zones, corner routines (2) | Loaded by the driver | 3.2, 3.3, 3.6, 3.7, 3.8 |
 | Ghost goalkeeper (4) | `tc3`, 179 matches | The set-piece phase on 5.3% of the SkillCorner seconds, the score on 6.2%; the detection flag (3.9) |
-| Ghost outfield (2) | `tc3` | The same phase and score. Its labels hold estimated places, on SkillCorner and on Gradient Sports (3.9) |
+| Ghost outfield (2) | `tc3` | The same phase and score. Its labels held estimated places, on SkillCorner and on Gradient Sports. The new labels are seen players only (3.9) |
 | xShot (2) | `xshot17` | Ten public matches: 254 shots become 259 |
 | xCross (2) | `xshot17`, and `xcross_probe` for its probe | Ten public matches: 144 crosses become 141 |
 | Keeper retention, `skillcorner` (1) | The staged actions and frames | 286 goal kicks become 442 on the 30 matches. The team keeps 58% of the old ones and 45% of the new ones |
 
 **Also fit, for the Hub only:** the ghost goalkeeper `full`, and the extended xShot and xCross on `xshot115`. Each upload is its own gate of the owner.
 
-**The source of the retention model.** `scripts/train_gk_retention.py` takes its rows from the library's own actions and frames: 55 lines in, 33 out, in a script. `databricks_blocked` goes for this trainer. A restart row has no player, so the pressure on the taker of a goal kick is missing there. The 55 lines hold no scorer for the check below: the trainer says `scorer=None`. It gets one, as xCross has it (9 lines there).
+**The source of the retention model.** `scripts/train_gk_retention.py` takes its rows from the library's own actions and frames: 55 lines in, 33 out, in a script. `databricks_blocked` goes for this trainer. A restart row has no player, so the pressure on the taker of a goal kick is missing there. The 55 lines hold no scorer for the check below: the trainer says `scorer=None`. It gets one, as xCross has it. **As built:** the source, the scorer and the rows of its check are in the first commit. The trainer reads the stored actions and frames of a data set, one unit for each match. A test runs it on a made data set.
 
 **The data sets.** The frames and the actions are made again with the bridge, in one generation.
 
@@ -418,6 +425,8 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 | DFL | 7 |
 
 - Each fit takes its list as an input file with a hash. The driver refuses a match that is not in its list.
+  - *The trainers* read the list of their data set in `scripts/hf_jobs/datasets.lock.json`: the units, their sha256 and the revision. They read no other unit.
+  - *The two corner drivers* read `--match-ids-json` and write its sha256 into `metrics.json`. A provider that the list does not name stops the run. Until now it gave each match of the manifest.
 - The cross-validation, `scripts/validate_corners.py` and the check of each new model read the same lists.
 - The fit of October had left out 14 more SkillCorner matches, because their ball leaves the pitch too often. They stay out.
 - **`sb360` is not written again.** Only the receiver model learned from it, and that model gets no new fit here.
@@ -548,6 +557,7 @@ Fifty found kicks give a share of 80% an interval of about 11 points to each sid
 18. A Gradient Sports keeper that is not seen: each row of the table in 3.9. A keeper with no flag and no position: the value is missing. A call in which no row with a position has a flag: refused, with the reader of the provider in the text.
 19. `action_id` stays in time order with a measured action just before the restart: one case for the rest and one for the flight. `convert_to_atomic` runs on each.
 20. A StatsBomb match with whole numbers for its events and decimals for its shots: each place gets its own correction.
+21. An action with no time, in each function that takes actions. The list comes from the code (`tests/id_gate`). A function that gives the caller's rows back keeps their order, and each other row is as in the table without that action.
 
 The guards of the repository for ids, missing values, mirror, purity and liveness run by path at the end. One full CI run on a throwaway branch comes before the first gate.
 
@@ -570,9 +580,7 @@ The guards of the repository for ids, missing values, mirror, purity and livenes
 | 5 The fidelity | 3 | 3 |
 | **Together** | **879** | **344** |
 
-**As built, before the new fits:** the library has 1,225 lines in and 804 out, in 52 files. The scripts have 142 in and 150 out. The parts in the next paragraph make the difference to the trials.
-
-In scripts: the source of the retention model, 55 in and 33 out, and its scorer.
+**As built, before the new fits:** the library has 1,309 lines in and 851 out, in 57 files. The scripts have 324 in and 369 out, in 17 files. 97 and 41 of them are the retention trainer, and its made test data and the list of the corner drivers are the next part. The parts in the next paragraph make the difference to the trials.
 
 **Not counted, because no trial exists:** the event with no period, the corner table from the rows, the second corner rule that leaves the 448 lines, the other readers of the time, the dribbles, the atomic column, the links of the StatsBomb readers, the check of the frame convention, the area for each action, the fidelity, the gap rule, the StatsBomb second frame, the places for the zones, the tests and the documents. The build counts them. The supervisor hears it when the library lines pass 1,300 in.
 
@@ -612,3 +620,4 @@ In scripts: the source of the retention model, 55 in and 33 out, and its scorer.
 | 2026-12-17 | 3.6 | `polygon_to_spadl` goes |
 | 2026-12-17 | 3.10 | Library work uses every match: each fit, each count and each stored result. Two stored 360 results run again, and two get a note. This replaces a limit of 2026-12-16 |
 | 2026-12-17 | 3.2 | The goal kick, the penalty and the second stop of a corner are not built and get no row in `TODO.md`. ADR-146 keeps the rules and their results |
+| 2026-12-17 | 2 | Three small items join the first commit: the receiver count of the cover shadows, the unused function `load_retention_cohort`, and the repair of seven old end-to-end tests |

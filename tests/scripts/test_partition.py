@@ -157,14 +157,9 @@ def test_a_manifest_contributing_a_COUNTER_only_still_votes(tmp_path):
 
 
 def test_a_provider_with_NO_ids_in_this_slice_is_dropped_not_expanded():
-    """MEASURED trap in the shared loader::
-
-        wanted = (match_ids.get(provider) if match_ids else None) or list(manifest_ids)
-
-    An empty list is falsy and an absent key is None, so BOTH fall through to the ENTIRE manifest.
-    Verified directly against `_wanted_for_provider`: a slice of `{'idsse': []}` returned all seven
-    manifest ids. For a partitioned run that inverts the intent -- a worker handed nothing for a
-    provider would process ALL of it, N times over, with N processes writing the same shard paths.
+    """The shared loader refuses a provider that a list names no match of (`_wanted_for_provider`). It once read ALL
+    its matches: a worker handed nothing for a provider would process the whole manifest, N times over, with N
+    processes writing the same shard paths. So a partitioned run leaves such a provider out before it asks.
     """
     assert mod.providers_for_slice(["a", "b"], {"a": ["1"], "b": []}) == ["a"]
     assert mod.providers_for_slice(["a", "b"], {"a": ["1"]}) == ["a"]  # absent key, not just empty

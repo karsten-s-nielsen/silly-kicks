@@ -5,6 +5,8 @@ tests/scripts/ has NO __init__.py; conftest puts scripts/ on sys.path.
 
 from __future__ import annotations
 
+import hashlib
+
 import _loader_pining as lp
 import pytest
 
@@ -62,6 +64,24 @@ def test_list_match_refs_honours_selection(monkeypatch):
     assert [r.match_id for r in refs] == ["1021404"]
     capped = lp.list_match_refs(providers=["skillcorner"], max_per_provider=1)
     assert [r.match_id for r in capped] == ["1886347"]
+
+
+@pytest.mark.parametrize("names", [{"idsse": ["DFL-MAT-01"]}, {"idsse": ["DFL-MAT-01"], "skillcorner": []}])
+def test_a_provider_that_the_list_does_not_name_stops_the_run(monkeypatch, names):
+    """It once gave each match of the manifest, so a fit could read matches outside its list."""
+    _fake_manifest(monkeypatch)
+    with pytest.raises(ValueError, match="names no match of 'skillcorner'"):
+        lp.list_match_refs(providers=["idsse", "skillcorner"], match_ids=names)
+
+
+def test_a_match_list_comes_with_the_hash_of_its_file(tmp_path):
+    path = tmp_path / "list.json"
+    path.write_bytes(b'{"idsse": ["DFL-MAT-01"]}')
+    assert lp.read_match_list(path) == ({"idsse": ["DFL-MAT-01"]}, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert lp.read_match_list(None) == (None, None)
+    path.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="names no provider"):
+        lp.read_match_list(path)
 
 
 # ---- Step 3: load_match S1 exclusion ------------------------------------------------------------

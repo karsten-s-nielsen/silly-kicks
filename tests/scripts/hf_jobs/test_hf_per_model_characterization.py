@@ -35,6 +35,7 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 _SCORER: dict[str, dict[str, float]] = {
     "ghost_gk": {"committed_cv_mae_euclidean": 28.937491773594644, "fresh_cv_mae_euclidean": 28.937491773594644},
     "ghost_outfield": {"committed_cv_mae": 6.074556941083504, "fresh_cv_mae": 6.074556941083504},
+    "gk_retention": {"committed_ece": 0.02883596791267551, "fresh_ece": 0.02883596791267551},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
     "pass_completion": {"committed_ece": 0.294413178098185, "fresh_ece": 0.294413178098185},
     "receiver_model": {"committed_top1": 0.0, "fresh_top1": 0.0},
@@ -47,7 +48,7 @@ _SCORER: dict[str, dict[str, float]] = {
 _SPEC: dict[str, str] = {
     "ghost_gk": "af406c474ca30bd8af620594ac66fec7111782c81be9511a4b9bda5f44653142",
     "ghost_outfield": "d11c28779fc089989e6cd89e75f1c3faed22aaf9b1a61befb512f2df245dafa1",
-    "gk_retention": "6d33048836aaeeea9d04281512acde181267ab5783f264702c57571e6bc5fef6",
+    "gk_retention": "be279497a622f8f8f446a6b69d1688d932432394479370aeb7a19c33876c3ec6",
     "match_outcome_dependence": "865bae4e2fd0ca269d763bd4702300898851dc415714526a00fa1440a51eeabb",
     "pass_completion": "a9b0da2da2f9ee2f3dfa4907137c83c1efeac6644ae32082f8d240be0a5663c4",
     "receiver_model": "85265ecd3b099a0a17938b9bad9169779e80972360b22e3e6624ae4037b925e9",
@@ -60,6 +61,7 @@ _SPEC: dict[str, str] = {
 _LOADER: dict[str, str] = {
     "ghost_gk": "silly_kicks.tracking._ghost_gk.GhostGkModel",
     "ghost_outfield": "silly_kicks.tracking._ghost_outfield.GhostOutfieldModel",
+    "gk_retention": "silly_kicks.xtgk._retention.GkRetentionModel",
     "match_outcome_dependence": "silly_kicks.match_outcome._dependence.DependenceModel",
     "pass_completion": "silly_kicks.expected_passing._model.PassCompletionModel",
     "receiver_model": "silly_kicks.tracking._receiver.ReceiverModel",

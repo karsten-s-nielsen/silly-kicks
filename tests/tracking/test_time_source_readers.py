@@ -20,6 +20,8 @@ from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.base import _RESTART_TYPE_IDS
 from silly_kicks.tracking import add_ball_contacts, add_off_ball_runs, link_actions_to_frames
 from silly_kicks.tracking._gk_geometry import resolve_restart_geometry
+from silly_kicks.tracking._xcross_attempt import build_xcross_labels
+from silly_kicks.tracking._xshot_occurrence import build_xshot_labels
 from silly_kicks.tracking.utils import slice_around_event
 from tests._typed_matches import tables
 
@@ -115,6 +117,19 @@ def test_a_limit_has_no_first_contact_and_ends_the_window_before_it():
     assert contact[limit].isna().all()
     assert without_the_mark[limit].notna().any()
     pd.testing.assert_series_equal(contact[~limit], without_the_mark[~limit])
+
+
+@pytest.mark.parametrize(
+    ("build", "kind"), [(build_xshot_labels, "shot_penalty"), (build_xcross_labels, "cross")], ids=["xshot", "xcross"]
+)
+def test_the_label_of_a_frame_does_not_read_a_limit(build, kind):
+    """The second before the first touch after a penalty is not the second before the shot."""
+    key = {"game_id": ["1"] * 2, "period_id": [1] * 2}
+    index = pd.DataFrame({**key, "time_seconds": [19.5, 39.5], "team_in_possession": ["A"] * 2})
+    action = {**key, "time_seconds": [19.98, 40.0], "team_id": ["A"] * 2, "type_id": spadlconfig.actiontype_id[kind]}
+    actions = pd.DataFrame(action | {"time_source": ["reception", "event"]})
+    assert build(index, actions).tolist() == [0, 1]
+    assert build(index, actions.drop(columns="time_source")).tolist() == [1, 1]
 
 
 def test_the_atomic_rows_keep_the_mark():

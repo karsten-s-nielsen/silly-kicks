@@ -107,8 +107,9 @@ def test_selection_is_single_sourced_between_fingerprint_and_extraction():
     assert _wanted_for_provider(manifest, "gs", None, 2) == ["a", "b"]
     assert _wanted_for_provider(manifest, "gs", {"gs": ["c", "d"]}, None) == ["c", "d"]
     assert _wanted_for_provider(manifest, "gs", {"gs": ["c", "d"]}, 1) == ["c"]
-    # a provider absent from the allowlist falls back to the full manifest, not to empty
-    assert _wanted_for_provider(manifest, "sk", {"gs": ["c"]}, None) == ["a", "b", "c", "d"]
+    # a provider absent from the allowlist stops the run: neither its whole manifest nor an empty corpus
+    with pytest.raises(ValueError, match="names no match of 'sk'"):
+        _wanted_for_provider(manifest, "sk", {"gs": ["c"]}, None)
 
 
 def test_unclassified_provider_fails_BEFORE_any_fitting(monkeypatch):
