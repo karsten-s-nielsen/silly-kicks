@@ -276,6 +276,8 @@ def test_the_score_lookup_orders_the_goals_of_a_text_time() -> None:
     got = _build_score_lookup(_as_text(actions, "time_seconds"), 1)
     assert [ref(1, 1, t) for t in times] == [0.0, 1.0, 0.0, 1.0]
     assert [got(1, 1, t) for t in times] == [ref(1, 1, t) for t in times]
+    text = _build_score_lookup(actions.assign(period_id="1.0"), 1)
+    assert [text(1, "1.0", t) for t in times] == [ref(1, 1, t) for t in times]
 
 
 def test_causal_treatment_reads_the_actions_of_a_text_period() -> None:

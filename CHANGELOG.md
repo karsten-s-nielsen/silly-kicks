@@ -66,11 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of its own. It counts in the score from the next action of its period that has a time.
 - **Each goal of a SkillCorner match is in the actions:** 2,668 of 2,668 on 895 matches, where 2,518 were. A free kick
   before a goal is now a `shot_freekick`, a shot beside the goal marker is the goal when the match file gives its player
-  one, and each other goal (124) is a row with no place and no time. A goal from the rebound of a saved penalty counts
+  one, and each other goal (126) is a row with no place and no time. A goal from the rebound of a saved penalty counts
   one time. **The match file says who scored:** an own goal is a row of the team that made it, and a goal with no player
   gets its scorer, also a penalty. The limits: 1 of 92 own goals still counts as a goal of the other team, one goal
-  stands with another player of its team, and 26 goals name no scorer (6 of them own goals). Where an own goal came
-  from a free kick (4 goals), its row takes the place of that free kick. `convert_to_actions` needs `away_team`,
+  stands with another player of its team, and 26 goals name no scorer (6 of them own goals). An own goal from a
+  free kick (4 goals) or a penalty (none) replaces the row of that kick. `convert_to_actions` needs `away_team`,
   `home_team_score`, `away_team_score` and the `players` in `match_metadata` for this, and adds no goal without a
   result.
 - **xCross reads the score per period**, in training and in serving, as the ghost models do (ADR-138). Until this release

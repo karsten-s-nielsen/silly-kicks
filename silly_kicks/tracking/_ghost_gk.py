@@ -598,7 +598,7 @@ def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreCha
     goals = goals.sort_values(["period_id", "_at"], kind="mergesort")
     is_home = ids_match(goals["_by"], home_team_id).to_numpy(dtype=bool)
     diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
-    keys = list(zip(goals["period_id"].astype(int).tolist(), goals["_at"].tolist(), strict=True))
+    keys = list(zip(goals["period_id"].astype(float).astype(int).tolist(), goals["_at"].tolist(), strict=True))
     return keys, diffs.tolist()
 
 
@@ -632,7 +632,7 @@ def _build_score_lookup(
         if changes is None:
             return 0.0
         keys, diffs = changes
-        i = bisect.bisect_right(keys, (int(period_id), float(whole_micros(time_s))))
+        i = bisect.bisect_right(keys, (int(float(period_id)), float(whole_micros(time_s))))
         return diffs[i - 1] if i > 0 else 0.0
 
     return _score

@@ -23,7 +23,7 @@ import pandas as pd
 
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_equal
+from silly_kicks.id_compat import canonical_id, ids_equal
 
 from . import config as spadlconfig
 from ._goals import goal_mask
@@ -143,8 +143,8 @@ _RESTART_TYPES = {
 }
 _MARKER = f"^({'|'.join(_RESTART_TYPES)})_(for|against)$"
 #: A restart sits this far before the next possession starts, so it follows each action of the possession before. A
-#: restart with no possession of its own comes before the next restart of its gap, and a goal after both.
-TO_TOUCH_S, _TO_NEXT_RESTART_S, _TO_GOAL_S = 0.02, 0.03, 0.015
+#: restart with no possession of its own comes before the next restart of its gap.
+TO_TOUCH_S, _TO_NEXT_RESTART_S = 0.02, 0.03
 
 
 def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
@@ -170,7 +170,8 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
       marker of its team and is not that goal, and such a free kick is a ``shot_freekick``.
     - **Time:** ``time_source`` is ``"reception"``: the time is a limit, 0.02 s before the first touch. It is missing
       for a restart with no possession of its own. The time of that row gives its place in the order and nothing else.
-    - ``gap_start`` **and** ``touch``: the end of the possession before and the start of the one after.
+    - ``gap_start``, ``touch`` **and** ``own``: the end of the possession before, the start of the one after, and if
+      that one is the restart's own. Such a restart is the last thing in its gap.
 
     Examples
     --------
@@ -235,7 +236,7 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
     passed = touched & ~penalty
     touch_x, touch_y = place(b, "start")
     marker, end = (p[f"game_interruption_{side}"].to_numpy(dtype=object)[b] for side in ("before", "after"))
-    goal = ~touched & (penalty | (kind == "free_kick")) & (marker == np.where(same(b), "goal_for", "goal_against"))
+    goal = (penalty | (kind == "free_kick")) & (marker == np.where(same(b), "goal_for", "goal_against"))
     goal &= ~(same(b) & (end == "goal_for"))  # the next possession is the goal
     success = np.where(passed, same(b), goal | (~touched & follows[b] & (score(b) > score(a))))
     to_y = np.where(corner, np.minimum(touch_y, width - touch_y), touch_y - start_y)  # a corner: to the nearer flag
@@ -264,6 +265,7 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
             "time_source": np.where(touched & timed[b], "reception", None),
             "gap_start": np.where(follows[b], np.fmax(start[a], stop[a]), -np.inf),
             "touch": start[b],
+            "own": touched,
         }
     )
 
@@ -277,14 +279,15 @@ def infer_goals(
     rise of the score alone. The first is a goal already, and so is a penalty or a free kick of ``restarts`` that
     scored. Each other goal, in the order of the match and up to the ``result``, is the shot of its team beside the gap.
     With no such shot it is a row of its own (ADR-146), with no place and no time, because the files give none. It is a
-    shot, or an own goal when the goals of the team's own players are all found.
+    shot, or an own goal when the goals of the team's own players are all found. It stands before the kick of a restart
+    with a possession of its own, and after a restart with none, which can have led to it.
     A shot with ``goal_for`` is no goal when its player has fewer goals in the match file and the other team has an own
     goal: that own goal is the row, and the shot gets the marker ``goal_of_another``.
 
     ``pp`` as in :func:`infer_restarts`, with ``end_type`` and ``player_id``. ``result``: the goals that count for each
     team. ``players`` as in the match file, with ``id``, ``team_id``, ``goal`` and ``own_goal``. They name the scorer of
     a goal or an own goal with no player, also of a penalty, when one player is possible. A goal that no player of the
-    team has left is an own goal. With no ``goal`` for a player, the marks of the events decide.
+    team has left is an own goal. Without the ``goal`` counts, a goal can name no player or become an own goal.
 
     Examples
     --------
@@ -295,7 +298,8 @@ def infer_goals(
     ...     "end_seconds": [12.0, 72.0], "team_id": ["A", "B"], "player_id": [1, 2], "end_type": ["pass", "pass"],
     ...     "game_interruption_before": [None, "goal_against"], "game_interruption_after": [None, None],
     ...     "team_score": [0, 0], "opponent_team_score": [0, 1]})
-    >>> no_restart = pd.DataFrame(columns=["original_event_id", "type_id", "result_id", "team_id"])
+    >>> columns = ["original_event_id", "time_seconds", "team_id", "type_id", "result_id", "own"]
+    >>> no_restart = pd.DataFrame(columns=columns)
     >>> after, rows = infer_goals(pp, no_restart, {"A": 1, "B": 0}, [])
     >>> after.tolist(), rows[["original_event_id", "team_id", "type_id", "result_id"]].values.tolist()
     ([None, None], [['e1', 'A', 11, 1]])
@@ -305,13 +309,14 @@ def infer_goals(
     period, start, stop = (float_values(p[c]) for c in ("period", "start_seconds", "end_seconds"))
     scored = restarts[goal_mask(restarts)]
     end, rows, own_left = p["game_interruption_after"].to_numpy(dtype=object, copy=True), [], {}
-    taker = canonical_id_series(p["player_id"])
+    last = restarts["own"].to_numpy(dtype=bool)
+    kicks = dict(zip(restarts["original_event_id"][last], restarts["time_seconds"][last], strict=True))
+    taker = p["player_id"]
     left = {canonical_id(q["id"]): q["goal"] for q in players if q.get("goal") is not None}  # goals with no row yet
+    squad = [(canonical_id(q["team_id"]), canonical_id(q["id"]), q.get("own_goal") or 0) for q in players]
     for team, other in zip(result, reversed(result), strict=True):
         own = (p["team_id"] == team).to_numpy(dtype=bool)
-        by = [
-            canonical_id(q["id"]) for q in players if str(q["team_id"]) == other for _ in range(q.get("own_goal") or 0)
-        ]
+        by = [i for side, i, own_goals in squad if side == other for _ in range(own_goals)]
         n_own, known, own_scorer = len(by), [], by[0] if len(set(by)) == 1 else pd.NA
         for_it = np.where(own, "goal_for", "goal_against")
         before, after = ((p[f"game_interruption_{side}"] == for_it).to_numpy(bool) for side in ("before", "after"))
@@ -342,11 +347,14 @@ def infer_goals(
                 n_own, missing = n_own - own_goal, missing - 1
                 end[shots[:1]] = "goal_of_another"  # no goal, and no keeper saved it
                 ends = i + 1 == n or period[i + 1] != period[i]  # the last possession of its period
+                event = p["event_id"][i if ends else i + 1]
                 rows.append(
                     {
-                        "original_event_id": p["event_id"][i if ends else i + 1],
+                        "original_event_id": event,
                         "period_id": period[i],
-                        "time_seconds": np.fmax(start[i], stop[i]) + TO_TOUCH_S if ends else start[i + 1] - _TO_GOAL_S,
+                        "time_seconds": np.fmax(start[i], stop[i]) + TO_TOUCH_S
+                        if ends
+                        else kicks.get(event, start[i + 1] - TO_TOUCH_S),
                         "team_id": other if own_goal else team,
                         "player_id": own_scorer if own_goal else pd.NA,
                         **dict.fromkeys(("start_x", "start_y", "end_x", "end_y"), np.nan),
@@ -359,10 +367,13 @@ def infer_goals(
                     }
                 )
         own_left[other] = n_own, own_scorer
-    table = pd.concat([restarts, pd.DataFrame(rows)], ignore_index=True) if rows else restarts.copy()
+    # At one time the order of the table decides.
+    table = (
+        pd.concat([restarts[~last], pd.DataFrame(rows), restarts[last]], ignore_index=True) if rows else restarts.copy()
+    )
     for team, other in zip(result, reversed(result), strict=True):
         nameless = goal_mask(table) & (table["team_id"] == team) & table["player_id"].isna()
-        names = [i for q in players if str(q["team_id"]) == team and left.get(i := canonical_id(q["id"]), 0) > 0]
+        names = [i for side, i, _ in squad if side == team and left.get(i, 0) > 0]
         if len(names) == 1 and nameless.sum() <= left[names[0]]:
             table.loc[nameless, "player_id"] = names[0]
         elif left and not names and 0 < nameless.sum() <= own_left[other][0]:

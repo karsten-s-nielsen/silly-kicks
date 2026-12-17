@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series
 
 from . import config as spadlconfig
 from ._restart_kicks import restart_kicks
@@ -222,8 +222,8 @@ def convert_to_actions(
     match_metadata : dict
         Parsed ``match.json`` dict. Required keys: ``pitch_length``,
         ``pitch_width``, ``home_team`` (with ``id`` sub-key). With ``away_team``, ``home_team_score`` and
-        ``away_team_score`` the actions hold each goal of the result; ``goal`` and ``own_goal`` of ``players`` name
-        the scorers.
+        ``away_team_score`` the actions hold each goal of the result that a score or a marker of ``events`` shows;
+        ``goal`` and ``own_goal`` of ``players`` name the scorers.
     preserve_native : bool, default False
         When True, attach ``original_event_id`` (the SC ``event_id``)
         as an extra column.
@@ -282,7 +282,7 @@ def convert_to_actions(
     """
     pitch_length = match_metadata["pitch_length"]
     pitch_width = match_metadata["pitch_width"]
-    home_team_id = str(match_metadata["home_team"]["id"])
+    home_team_id = str(canonical_id(match_metadata["home_team"]["id"]))
     missing_cols = [c for c in _REQUIRED_END_COLUMNS if c not in events.columns]
     if missing_cols:
         raise ValueError(
@@ -293,14 +293,12 @@ def convert_to_actions(
     # --- Filter to player_possession rows with valid actors ---
     pp = events[events["event_type"] == "player_possession"].copy()
     pp = pp[pp["player_id"].notna() & pp["team_id"].notna()].copy()
-    pp["team_id"] = pp["team_id"].astype(str)
-    pp["player_id"] = pp["player_id"].astype(str)
+    pp["team_id"], pp["player_id"] = canonical_id_series(pp["team_id"]), canonical_id_series(pp["player_id"])
 
     # OBE rows for tackle enrichment
     obe = events[events["event_type"] == "on_ball_engagement"].copy()
     if len(obe) > 0:
-        obe["team_id"] = obe["team_id"].astype(str)
-        obe["player_id"] = obe["player_id"].astype(str)
+        obe["team_id"], obe["player_id"] = canonical_id_series(obe["team_id"]), canonical_id_series(obe["player_id"])
 
     # --- Time parsing --- (re-base the continuous broadcast clock to period-relative; ADR-017)
     # A player_possession row runs from the reception (time_start, x_start) to the on-ball action at its END
@@ -351,7 +349,7 @@ def convert_to_actions(
             raise ValueError("skillcorner.convert_to_actions: the frames are not those of the match of the events.")
         restarts = restart_kicks(restarts, frames)
     result = {
-        str(match_metadata[side]["id"]): match_metadata.get(f"{side}_score")
+        canonical_id(match_metadata[side]["id"]): match_metadata.get(f"{side}_score")
         for side in _SIDES
         if side in match_metadata
     }
