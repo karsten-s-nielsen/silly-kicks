@@ -20,7 +20,7 @@ import pandas as pd
 
 from silly_kicks._missing import float_values, missing_rows, warn_left_out
 from silly_kicks.id_compat import _id_keys, canonical_id, same_id
-from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask, score_times
 
 from ._chain import outcome_table
 from ._config import WinProbabilityParams
@@ -53,7 +53,8 @@ class WinProbabilityIntegrityError(RuntimeError):
 def _team_goal_minutes(g: pd.DataFrame, teams: list, periods: np.ndarray, times: np.ndarray) -> dict:
     """Absolute-minute goal timeline per team key (ADR-019 `_id_keys`; ADR-018 own-goal-by-result).
 
-    ``periods`` and ``times`` are ``g``'s period and time, read once by the caller (ADR-141).
+    ``periods`` is ``g``'s period, read once by the caller (ADR-141); ``times`` is its ``score_times``: a goal with no
+    time counts from the place of its row (ADR-146).
     """
     out: dict = {t: [] for t in teams}
     is_scored = goal_mask(g).to_numpy(dtype=bool)  # the library goal rule (ADR-138)
@@ -72,7 +73,7 @@ def _team_goal_minutes(g: pd.DataFrame, teams: list, periods: np.ndarray, times:
 
 
 def _team_red_minutes(g: pd.DataFrame, teams: list, periods: np.ndarray, times: np.ndarray) -> dict:
-    """Absolute-minute red-card timeline per team key; ``periods`` and ``times`` as :func:`_team_goal_minutes`."""
+    """Absolute-minute red-card timeline per team key; ``periods`` and ``times`` are ``g``'s, read once."""
     out: dict = {t: [] for t in teams}
     reds = ((g["type_id"] == _FOUL) & (g["result_id"] == _RED)).to_numpy()
     team_col = _id_keys(g["team_id"]).to_numpy()
@@ -94,7 +95,9 @@ def _build_interval_training(actions, games, strength_column, params):
     no_end = 0  # the games left out for want of a time at their end, or of any period (ADR-141)
     # The period and the time read once (ADR-141): each game takes its rows of them.
     actions = actions.assign(
-        _period_value=float_values(actions["period_id"]), _time_value=float_values(actions["time_seconds"])
+        _period_value=float_values(actions["period_id"]),
+        _time_value=float_values(actions["time_seconds"]),
+        _score_time=score_times(actions),
     )
     for game_key, g_all in actions.groupby(_id_keys(actions["game_id"]).to_numpy(), sort=False):
         game_id = canonical_id(game_key)  # one match per canonical game id (ADR-019), whichever spelling comes first
@@ -105,7 +108,7 @@ def _build_interval_training(actions, games, strength_column, params):
             no_end += int(bool(len(g_all)) and bool(missing_rows(g_all, "period_id").all()))  # no row has a period
             continue
         periods, times = g["_period_value"].to_numpy(), g["_time_value"].to_numpy()
-        goal_min = _team_goal_minutes(g, teams, periods, times)
+        goal_min = _team_goal_minutes(g, teams, periods, g["_score_time"].to_numpy())
         red_min = _team_red_minutes(g, teams, periods, times)
         g_period = g["_period_value"]  # read once above: numeric text is its number (ADR-141)
         last_period = int(g_period.max())

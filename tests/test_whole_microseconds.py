@@ -18,7 +18,7 @@ from silly_kicks.corners import FrameSnapshots
 from silly_kicks.keeper_identity import _keeper_covering
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import first_contact_in_window, link_actions_to_frames, slice_around_event
-from silly_kicks.tracking._ghost_gk import _SET_PIECE_DECAY_SECONDS, _build_phase_lookup, _build_score_lookup_v1
+from silly_kicks.tracking._ghost_gk import _SET_PIECE_DECAY_SECONDS, _build_phase_lookup, _build_score_lookup
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
 from silly_kicks.tracking.utils import _count_within
 from tests._typed_matches import tables
@@ -137,8 +137,8 @@ def test_a_set_piece_phase_holds_its_last_moment():
 
 
 def test_a_goal_counts_from_its_own_moment():
-    score = _build_score_lookup_v1(_actions(0.1 + 0.2, kind="shot"), home_team_id=7)
-    assert score(1, 0.3) == 1.0
+    score = _build_score_lookup(_actions(0.1 + 0.2, kind="shot"), home_team_id=7)
+    assert score(1, 1, 0.3) == 1.0
 
 
 def test_a_window_of_a_signal_starts_at_the_sample_on_its_edge():

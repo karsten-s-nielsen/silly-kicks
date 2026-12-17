@@ -270,7 +270,7 @@ def test_public_builders_read_the_snapshot(tmp_path, monkeypatch):
     A._certify(get("win_probability"), inst, ref, fresh, A._committed_metrics(ref, {}), {}, run=run)
     _argv, env = run.calls[0]
     assert env[O.OPEN_DATA_REVISION_ENV] == real["revision"]
-    assert env[O.OPEN_DATA_SNAPSHOT_ENV] == f"silly-kicks/hf-refit-sb-open@{SNAP}"
+    assert env[O.OPEN_DATA_SNAPSHOT_ENV] == f"karstenskyt/hf-refit-sb-open@{SNAP}"
     assert env["SILLY_KICKS_CORPUS_CACHE_DIR"] == str(staging / "_open_data" / inst.id)  # one per instance (HFU 17.5)
 
 

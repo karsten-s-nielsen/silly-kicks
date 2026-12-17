@@ -371,6 +371,7 @@ def test_xcross_records_and_verifies_a_contract(tmp_path, monkeypatch):
         "penalty_area_half_width",
         "penalty_area_depth",
         "goal_width",
+        "match_context_revision",
     }
 
     XCrossAttemptModel.load(out)

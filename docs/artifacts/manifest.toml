@@ -75,7 +75,7 @@ reason = "xSuccess: END-BLIND event-only action geometry"
 
 [roots."silly_kicks/xtgk/_retention_weights"]
 classification = "out"
-reason = "xt-gk-v2 rho (item #4) -- deferred, v2 quarantined"
+reason = "GK retention (rho): the default variant keeps a fit from before the float32 frames"
 
 # ---- Wheel artifacts: tracking (11) ---------------------------------------------------------------------
 [[artifacts]]
@@ -328,7 +328,13 @@ destination = "wheel:silly_kicks/xtgk/_retention_weights/skillcorner"
 job = "gk_retention"
 variant = "skillcorner"
 tier = "owner"
-certification = "blocked"
+certification = "owner"
+dataset = "tc3"
+naming = "flat"
+# The bundle records no commit, so this entry has no `commit_field`. It comes with the next fit, which records one.
+[artifacts.expect]
+"metrics.json:n_games" = 108
+"metrics.json:provider" = "skillcorner"
 
 # ---- Wheel artifacts: TF-46 corners (2; 4.139.0, fitted by `build_corner_routines`, a driver on the
 # compute gate's _LEGACY_UNMIGRATED list -- not campaign-launched until its burn-down) ----------------

@@ -297,8 +297,6 @@ _COMPARE_CALLS = frozenset({"eq", "ne", "isin", "contains", "startswith", "endsw
 _SK = "silly_kicks/"
 _CONVERTER = "a converter makes the own-goal rows from provider data (ADR-001)"
 _ATOMIC = "the atomic encoding: it reads the goal and owngoal atoms that atomic/spadl/base.py makes from the home"
-_GHOST = "xCross's copy of the old lookup (its confounder #1): it moves to the home with its own refit (ADR-138)"
-_V1 = (_SK + "tracking/_ghost_gk.py", "_build_score_lookup_v1")
 _ON_TARGET = (
     "a defensive-credit rule holds one shot row and reads that row's result for its on-target state (a scored shot"
     " is on target); it counts no goal, and the check is the same as released"
@@ -318,10 +316,6 @@ _GOAL_EXCEPTIONS: dict[tuple[str, str, str], str] = {
     (_SK + "atomic/vaep/formula.py", "_defensive_value", "_prev(actions.type_name).isin(['goal', 'owngoal'])"): _ATOMIC,
     (_SK + "atomic/vaep/labels.py", "scores", "actions['type_id'] == atomicspadl.actiontype_id['owngoal']"): _ATOMIC,
     (_SK + "atomic/vaep/labels.py", "concedes", "actions['type_id'] == atomicspadl.actiontype_id['owngoal']"): _ATOMIC,
-    (*_V1, "shots['result_name'].isin(['success', 'owngoal'])"): _GHOST,
-    (*_V1, "shots['result_id'].isin([success_id, owngoal_id])"): _GHOST,
-    (*_V1, "goals['result_name'] == 'owngoal'"): _GHOST,
-    (*_V1, "goals['result_id'] == spadlconfig.result_id['owngoal']"): _GHOST,
     (_SK + "tracking/defensive_credit/_rules.py", "_on_target_state", "a['result_id'] == _GOAL_RESULT"): _ON_TARGET,
 }
 

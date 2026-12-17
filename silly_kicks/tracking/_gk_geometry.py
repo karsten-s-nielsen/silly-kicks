@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import measured_times, whole_micros
+from silly_kicks._missing import float_values, measured_times, whole_micros
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -475,9 +475,11 @@ def resolve_restart_geometry(
     dneed = (dsrc == "unresolved") & eligible
     # tier 2: next_event (eligible rows; full-frame positional). On the goalkick-only path this fires
     # for goalkicks only -> matches the frozen contract's goalkick-gated next_event.
+    # An action with no time has a place in the order alone (ADR-146): after such a goal comes the kick-off.
     if dneed.any():
         nx, ny = _next_event_start(actions)
-        use = dneed & np.isfinite(nx) & np.isfinite(ny)
+        timed = ~np.isnan(float_values(actions["time_seconds"])) if "time_seconds" in actions.columns else True
+        use = dneed & timed & np.isfinite(nx) & np.isfinite(ny)
         dx[use], dy[use] = nx[use], ny[use]
         dsrc[use], dconf[use] = "next_event", _CONF_NEXT_EVENT
         dneed = (dsrc == "unresolved") & eligible

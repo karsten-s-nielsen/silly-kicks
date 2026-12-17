@@ -56,7 +56,7 @@ def test_load_campaign_reads_the_driver_settings():
     c = C.load_campaign(CYCLE1)
     assert (c.name, c.concurrency_cap, c.attempts) == ("cycle1", 25, 3)
     assert c.launch_batch == 16  # HFU spec 17.5
-    assert (c.storage_limit_bytes, c.storage_headroom_bytes) == (100_000_000_000, 20_000_000_000)
+    assert (c.storage_limit_bytes, c.storage_headroom_bytes) == (1_000_000_000_000, 20_000_000_000)
     assert len(c.sha256) == 64 and c.jobs
 
 

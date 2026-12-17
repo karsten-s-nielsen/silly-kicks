@@ -30,6 +30,7 @@ Each line count below comes from a trial patch on a scratch copy. It counts libr
 - the detection flag of Gradient Sports
 - the stored frame data sets, made again with the frames of the bridge
 - the new fit of the two corner models and of the 11 other models that learned from SkillCorner actions
+- each goal of a SkillCorner match as a row, with its scorer, before the new fits; a score by time that counts a goal with no time; and the score of xCross for each period
 - three small items of the reviews: the receiver count of the cover shadows, the unused function `load_retention_cohort`, and seven old end-to-end tests
 
 **Not in:** the other repairs on the bridge (row "Missing reads as missing", but for its StatsBomb corner items), and the actions of DFL and Gradient Sports.
@@ -274,7 +275,7 @@ It moves each stored StatsBomb result of that loader by this step. It is one fun
 | Records with no action | 269,656 | 39,697 | 15.1%, 17.7% |
 
 - `gk_decision_construct_validity` reads goal kicks and passes. `territorial_defense_construct_validity` reads passes, tackles, interceptions and clearances. `sb360_coverage` and `sb360_licensed_coverage` read each type.
-- **What happens to them** (owner). `territorial_defense_construct_validity` (321 matches) and `sb360_coverage` run again on their own matches after the code commit, and their files go into the second commit. `gk_decision_construct_validity` and `sb360_licensed_coverage` get a note in their folder.
+- **What happens to them** (owner). `territorial_defense_construct_validity` (321 matches) and `sb360_coverage` run again on their own matches after the code commit, and their files go into the last commit. `gk_decision_construct_validity` and `sb360_licensed_coverage` get a note in their folder.
 
 **The two readers of 360 frames, counted on the build.** The released build with its old frames, against the new one, on 20 open matches outside the World Cup. The step of the fidelity is in each number.
 
@@ -431,7 +432,7 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 - The fit of October had left out 14 more SkillCorner matches, because their ball leaves the pitch too often. They stay out.
 - **`sb360` is not written again.** Only the receiver model learned from it, and that model gets no new fit here.
 
-**The order.** The fits start after the code commit and read its clean state. The weights go into the second commit and name the first.
+**The order.** Three commits: the code; the goals with the record of the training data and the job settings; the weights. The fits start after the second commit and read its clean state. The weights go into the last commit and name the commit of their fit. The two corner models were fitted on the first commit, and the second changes no row of their corner table.
 
 **The check of each new model** is fixed here, before any fit:
 
@@ -621,3 +622,6 @@ The guards of the repository for ids, missing values, mirror, purity and livenes
 | 2026-12-17 | 3.10 | Library work uses every match: each fit, each count and each stored result. Two stored 360 results run again, and two get a note. This replaces a limit of 2026-12-16 |
 | 2026-12-17 | 3.2 | The goal kick, the penalty and the second stop of a corner are not built and get no row in `TODO.md`. ADR-146 keeps the rules and their results |
 | 2026-12-17 | 2 | Three small items join the first commit: the receiver count of the cover shadows, the unused function `load_retention_cohort`, and the repair of seven old end-to-end tests |
+| 2026-12-17 | 2, 3.10 | Three commits, not two. A small one between the code and the weights records the training data and the job settings |
+| 2026-12-17 | 2 | All SkillCorner goals are in the actions before the new fits. So the second commit also holds library code |
+| 2026-12-17 | 2 | The match file names the own goals and the scorers. Both go into the second commit |

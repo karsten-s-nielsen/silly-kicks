@@ -87,7 +87,7 @@ CERTIFIED = {
     "hub_xshot_sc_extended", "hub_xshot_sc_extended_position_only",
     "hub_xcross_sc_extended", "hub_xcross_sc_extended_position_only",
     "ghost_full", "hub_ghost_sweeper", "hub_ghost_sweeper_position_only",
-    "hub_outfield_default", "hub_outfield_position_only", "hub_xsuccess",
+    "hub_outfield_default", "hub_outfield_position_only", "hub_xsuccess", "retention_skillcorner",
 }  # fmt: skip
 
 

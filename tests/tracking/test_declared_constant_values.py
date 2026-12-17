@@ -95,7 +95,7 @@ def test_the_check_is_not_vacuous():
 
 # ---- ADR-138: the revision registry (action-time repair spec r15 section 4.14) --------------------------------
 
-_REVISION_MODELS = {"ghost": True, "xcross": False, "outfield": True, "xshot": False}
+_REVISION_MODELS = {"ghost": True, "xcross": True, "outfield": True, "xshot": False}
 
 
 def _built_any(model: str) -> dict:

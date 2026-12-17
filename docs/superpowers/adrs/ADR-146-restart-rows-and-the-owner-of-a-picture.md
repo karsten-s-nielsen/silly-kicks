@@ -4,7 +4,7 @@
 |---|---|
 | **Date** | 2026-12-17 |
 | **Status** | Accepted |
-| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, and one dribble rule for each provider: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The form of the rows, of the mark and of the links: rulings of the supervisor. Supervisor; reviewers A and B |
+| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, one dribble rule for each provider, each SkillCorner goal as a row before the new fits, and the match file as the source of the own goals and the scorers: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The form of the rows, of the mark and of the links: rulings of the supervisor. Supervisor; reviewers A and B |
 | **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer) |
 
 ## Context
@@ -38,18 +38,49 @@ and each one gave a value that looks measured and is not.
    | `derived` | a dribble between two rows |
    | `kick` | a restart whose kick the ball shows |
    | `reception` | a restart whose kick is not seen; the time is a limit, the first touch less 0.02 s |
-   | missing | a restart with no possession of its own after it; it has no time |
+   | missing | a restart with no possession of its own after it, or a goal that no possession shows; it has no time |
 
    `silly_kicks._missing.measured_times(actions)` is the one reader of the mark. It gives a missing value at a limit.
    A restart with no time has only a place in the order: after the possession before it, and before the other restart
    of its gap, also when the ball shows the kick of that one. Each function that gives the actions
    back in the order of their times keeps the row at that place (`_chronological_order`). The possessions of the other
-   rows are those of a table without it. A lookback over the actions (`add_gk_role`, `add_pre_shot_gk_context`) counts a
-   restart with a time and leaves out one with no time, because that one is not the previous action of another row
-   (ADR-141, part 2).
+   rows are those of a table without it. **A goal can be such a row:** on 895 matches 334 of 2,668 goals are. A score by
+   time (the ghost models, xCross, the causal census, the fit of the win-probability model) counts it from the next row
+   of its period that has a time, and from the last one before it when none follows (`spadl._goals.score_times`). That
+   value goes into no column. `tests/spadl/test_goal_with_no_time.py` holds one answer for each function that reads the
+   goal rule.
+   A lookback over the actions (`add_gk_role`, `add_pre_shot_gk_context`) counts a restart with a time and leaves out
+   one with no time, because that one is not the previous action of another row (ADR-141, part 2).
    A reader that needs the moment of the kick uses it: the linker, the VAEP time and speed, the corner table, the
    off-ball runs, the slice around an event, the place of a goal kick, and the start of a contact window. A reader that
    asks only for an order or for "soon after a restart" keeps the limit. A table with no such column has measured times.
+   **Each goal of the result is a row.** The files show a goal in one of three ways: `goal_for` after the shot, a goal
+   marker on a possession beside the gap, or a rise of the score alone. A penalty or a free kick with no possession of
+   its own is a goal when the marker after it names its team, and that free kick is a `shot_freekick`. A penalty whose
+   marker also stands on the possession after it did not score, because the ball stayed in play: a goal of that
+   possession is a rebound, and it counts one time. One of the 38 such penalties did score: the possession after it is
+   the kick-off of the other team, and the score has risen. Each other goal, in the order of the match and up to the
+   result of the match file, is the shot of its team beside the gap. With no such shot it is a row of its own, with no
+   place and no time, because the files give none: a `shot`, or a `bad_touch` with the result `owngoal`. It stands
+   before a restart of its gap that has a possession of its own, because that restart was taken after the goal (8
+   goals). It stands after a restart with none (30 goals), because that one can have led to it, and the files say no
+   more. Four goals have one restart of each kind in their gap.
+   **The match file says who scored.** A shot is the goal only when its player has a goal left there. So an own goal
+   that the files mark on a shot of the other team is an own goal here, and that shot is none. Where the other team has
+   no own goal, a shot that the files mark stays the goal. A goal row with no player, also a penalty, takes the one
+   player of its team who has a goal left. With two such players it stays empty. With none it is the own goal that the
+   other team has left. The rule needs the goal count of each player, which each of the 895 files has.
+   On 895 matches the rows show 2,668 of 2,668 goals, where 2,518 were shown, and the right result in all 895, where
+   759 had it. 125 rows are goals with no place and no time. On 108 matches the score by time is wrong at 5 of
+   115,618 possessions. It was wrong at 9,871 before, and at 5,722 with the new reading of a goal with no time alone.
+   **The limits:** 1 of 92 own goals still counts as a goal of the other team, one goal stands with another player of
+   its team, and 26 goals name no scorer (6 of them own goals). An own goal from a free kick (4 goals) or a
+   penalty (none) replaces the row of that kick.
+   A reader takes such a row as follows. The VAEP labels, the score and the counts for a team see the goal. The row has
+   no VAEP value, no possession number, no zone of the xT grid and no xG, and it names no keeper.
+   `add_restart_coordinates` gives an action with no time no end from the next action, which is the kick-off here. The
+   row counts for its player when it has one. The other rows keep their possessions.
+   A match file with no result adds no goal, and nothing warns. None of the 895 files is one.
 4. **The ball gives the time of the kick, and only where a rule passed a test.** The tests and their limits were written
    before the run, on matches that had no part in the choice of a rule.
 

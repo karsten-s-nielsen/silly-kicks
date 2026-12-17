@@ -11,6 +11,7 @@ pytest.importorskip("statsbombpy")
 from scripts._toy_corpora import build_open_data
 from tests.scripts._open_data_server import serve_open_data
 from tests.scripts._parity import artifact, completion_out_of_order, outputs, plan, run_fanned, run_serial
+from tests.scripts._refit_way import assert_adoptable
 
 MODULE = "scripts.train_match_outcome_dependence"
 
@@ -31,5 +32,6 @@ def test_w1n1_equals_w2n2(tmp_path):
         }
     assert outputs(tmp_path / "s1") == outputs(tmp_path / "s2")
     assert artifact(tmp_path / "o1") == artifact(tmp_path / "o2")
+    assert_adoptable(MODULE, tmp_path / "o1", tmp_path)
     assert set(artifact(tmp_path / "o1")) == {"model.json", "SHA256SUMS", "metrics.json"}  # HFU spec 14.3
     assert completion_out_of_order(tmp_path / "s2", gens["extract"])

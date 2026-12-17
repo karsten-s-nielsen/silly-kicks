@@ -71,8 +71,9 @@ def prepare_retention_training_data(
 def calibration_gate(y: np.ndarray, oof: np.ndarray) -> tuple[bool, dict]:
     e = ece(y, oof)
     s = reliability_slope(y, oof)
-    ok = (e <= _ECE_MAX) and (np.isfinite(s) and abs(s - 1.0) <= _SLOPE_TOL)
-    return bool(ok), {"ece": e, "reliability_slope": s, "ece_max": _ECE_MAX, "slope_tol": _SLOPE_TOL}
+    gates = {"ece_within_max": bool(e <= _ECE_MAX), "slope_within_tol": bool(abs(s - 1.0) <= _SLOPE_TOL)}  # NaN fails
+    metrics = {"ece": e, "reliability_slope": s, "ece_max": _ECE_MAX, "slope_tol": _SLOPE_TOL}
+    return all(gates.values()), {**metrics, "acceptance": gates}  # adopt certifies a refit by these (ADR-130)
 
 
 def cross_val_oof(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray) -> np.ndarray:

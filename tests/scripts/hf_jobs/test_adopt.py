@@ -1537,3 +1537,26 @@ def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch
         A._verify_one(
             inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode="rematerialize"
         )
+
+
+@pytest.mark.repo_guard
+def test_each_job_of_a_refit_campaign_proves_its_way_to_adopt():
+    """A job of a new refit campaign needs the toy check too (``tests/scripts/_refit_way.py``)."""
+    from tests.scripts._refit_way import refit_instances
+
+    modules = {inst.module for _c, inst in refit_instances()}
+    tests = [p.read_text(encoding="utf-8") for p in Path("tests/scripts").glob("test_parity_*.py")]
+    proven = {m for m in modules for t in tests if f'MODULE = "{m}"' in t and "\n    assert_adoptable(MODULE, " in t}
+    assert len(modules) >= 7 and proven == modules
+
+
+def test_the_retention_entry_names_the_data_of_the_next_fit(tmp_path):
+    a = MAN.artifacts["retention_skillcorner"]
+    metrics = tmp_path / "metrics.json"
+    metrics.write_text(json.dumps({"n_games": 108, "provider": "skillcorner"}), encoding="utf-8")
+    assert A.expectation_violations(a, tmp_path, _record("tc3"), C) == []
+    (bad,) = A.expectation_violations(a, tmp_path, _record("tc3", "WRONG"), C)
+    assert "pinned" in bad
+    metrics.write_text(json.dumps({"n_games": 10, "provider": "skillcorner"}), encoding="utf-8")
+    (bad,) = A.expectation_violations(a, tmp_path, _record("tc3"), C)
+    assert "n_games" in bad

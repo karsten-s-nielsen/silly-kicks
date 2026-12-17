@@ -62,7 +62,8 @@ open-data cache; a cache miss raises `OpenDataSnapshotMissError` and never fetch
 ceiling), `attempts` (the per-unit bound; each HF job itself gets one attempt), an optional `mode`
 (`rematerialize`, the default: `verify` requires the fresh run to reproduce the committed model; `refit`: new
 data replaces the model on purpose, so `verify` passes each arm on its own acceptance gates and reports the
-comparison with the committed model; ADR-130), the resource-sharing knobs
+comparison with the committed model; ADR-130. The trainer writes the gates as `acceptance` in `metrics.json`, and
+its parity test proves the way to `adopt` with `tests/scripts/_refit_way.py`), the resource-sharing knobs
 (`units_per_job`/`max_shards` size a stage into few big jobs; `units_per_job_by_stage` gives one `"job/stage"` its own job size; `mount_cap` + `mount_cap_by_dataset` bound
 concurrent mounts of a dataset; `mount_fault_budget`; `launch_batch` + `backoff_max_s` pace launches; a
 `peak_rss_by_stage` hint sizes memory-heavy stages — ADR-128 amendment 2026-11-03), and per job the trainer or
@@ -221,14 +222,17 @@ bucket adds a small per-GB-month cost.
 
 ## Storage and run keys
 
+**Each run keeps its private data in the `karstenskyt` namespace** (limit 1 TB, owner 2026-11-24): the bucket of the
+campaign and the staged training datasets. The public models stay in the `silly-kicks` org.
+
 The org has a private storage limit of 100 GB (owner-verified 2026-11-10 on the HF billing page; the buckets,
 the private datasets and the private models together). Launch 7 stopped on it (`403 Private storage limit
-reached`). At the limit HF also refuses the bucket delete, so clean up BEFORE the limit is near.
+reached`). At a limit HF also refuses the bucket delete, so clean up BEFORE the limit is near.
 
-- **Preflight check 7, `check_storage`.** It adds the size of the org's buckets and `usedStorage` of each private
-  dataset and model, and fails when the sum plus `storage_headroom_bytes` (20 GB) is above `storage_limit_bytes`
-  (100 GB); both values are in the campaign file. The line lists the used bytes by repo, largest first. An API
-  error or a repo without a size fails the check.
+- **Preflight check 7, `check_storage`.** It reads the namespace of the campaign's bucket. It adds the size of the
+  buckets and `usedStorage` of each private dataset and model, and fails when the sum plus `storage_headroom_bytes`
+  (20 GB) is above `storage_limit_bytes` (1 TB); both values are in the campaign file. The line lists the used bytes
+  by repo, largest first. An API error or a repo without a size fails the check.
 - **`campaign <file> prune`** lists, for this campaign, the run keys of every commit other than HEAD (files and
   bytes) and deletes nothing. **`prune --delete --i-have-owner-approval <commit7>`** (the flag once per commit)
   deletes the run keys of the named commits. Deletion is irreversible: get the owner's yes for each run. Run it

@@ -591,3 +591,10 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   thread per numeric library). A job whose spec has `databricks_blocked=True` is refused by name in
   `campaign.instances`, before any launch.
 - The scaffolder writes a trainer's `ADAPTER` into the trainer module and edits no HF job module.
+
+## Amendment (2026-12-17, PR-S225): the private data of the runs is in the 1 TB space
+
+- Each campaign bucket and each staged private dataset is in the `karstenskyt` namespace, with its private limit of 1 TB
+  (owner, 2026-11-24). The `silly-kicks` org has 100 GB and holds the public models. This replaces the org names in
+  ADR-122, in ADR-123 and in point 42 above.
+- `tests/scripts/hf_jobs/test_datasets_fields.py` fails for a campaign or a dataset that names another space.

@@ -15,6 +15,7 @@ from tests.scripts._parity import (
     run_fanned,
     run_serial,
 )
+from tests.scripts._refit_way import assert_adoptable
 
 pytestmark = pytest.mark.skipif(
     not sklearn_supports_training(), reason="bundled-weights fit needs scikit-learn in [1.9, 2)"
@@ -32,6 +33,7 @@ def test_w1n1_equals_w2n2(tmp_path):
     run_fanned(MODULE, tmp_path / "s2", data, ARGS, tmp_path / "o2")
     assert outputs(tmp_path / "s1") == outputs(tmp_path / "s2")
     assert artifact(tmp_path / "o1") == artifact(tmp_path / "o2")
+    assert_adoptable(MODULE, tmp_path / "o1", tmp_path)
     assert set(artifact(tmp_path / "o1")) == {"model.npz", "metadata.json", "SHA256SUMS", "metrics.json"}
     gens = {s["name"]: s["generation"] for s in plan(MODULE, tmp_path / "s2", data, ARGS)["stages"]}
     assert completion_out_of_order(tmp_path / "s2", gens["extract"])

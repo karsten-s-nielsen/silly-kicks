@@ -62,7 +62,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   period, in the standard and atomic `add_possessions`, `add_gk_role`, `add_gk_distribution_metrics` and
   `add_pre_shot_gk_context`, in `add_restart_coordinates`, `add_game_state` and `derive_match_states`. The
   numbers of the possessions of the other actions are now those of a table without it. The lookback of `add_gk_role` and
-  of `add_pre_shot_gk_context` does not count it.
+  of `add_pre_shot_gk_context` does not count it. A goal can be such an action: a SkillCorner penalty with no possession
+  of its own. It counts in the score from the next action of its period that has a time.
+- **Each goal of a SkillCorner match is in the actions:** 2,668 of 2,668 on 895 matches, where 2,518 were. A free kick
+  before a goal is now a `shot_freekick`, a shot beside the goal marker is the goal when the match file gives its player
+  one, and each other goal (125) is a row with no place and no time. A goal from the rebound of a saved penalty counts
+  one time. **The match file says who scored:** an own goal is a row of the team that made it, and a goal with no player
+  gets its scorer, also a penalty. The limits: 1 of 92 own goals still counts as a goal of the other team, one goal
+  stands with another player of its team, and 26 goals name no scorer (6 of them own goals). An own goal from a
+  free kick (4 goals) or a penalty (none) replaces the row of that kick. `convert_to_actions` needs `away_team`,
+  `home_team_score`, `away_team_score` and the `players` in `match_metadata` for this, and adds no goal without a
+  result.
+- **xCross reads the score per period**, in training and in serving, as the ghost models do (ADR-138). Until this release
+  a goal of one half also counted in the other, and a goal from a penalty or a free kick did not count: the score was
+  wrong at 54,782 of 115,618 possessions (47%) of 108 SkillCorner matches. `compute_xcross_attempt` and
+  `add_xcross_attempt` move where they get the actions.
 - **A SkillCorner corner with no seen kick has an x and no y.** The side of the possession before it is wrong on about one
   corner in seven. This is 70 of 275 corners on 30 matches. `add_restart_coordinates` gives an estimate in its own
   columns.
@@ -138,11 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the match file. Each place of that loader was off by 0.39 m in x and 0.38 m in y.
 - The stored frames have a new form (`typed-2`). The trainers refuse the old one by name.
 - **`train_gk_retention.py` reads the library's own actions and frames** from a staged data set, and it has a scorer. It
-  is no longer blocked. The two bundled retention models are still the old fit.
+  is no longer blocked: it writes its calibration gate as the `acceptance` record of a refit (ADR-130), and the manifest
+  names its data. The two bundled retention models are still the old fit.
 - **The pining loader stops on a provider that the list of matches does not name.** Until this release it read each
   match of that provider. The two corner scripts write the sha256 of their list into `metrics.json`
   (`match_list_sha256`).
 - `load_retention_cohort` of `scripts/_loader_databricks.py` is gone. No script called it.
+- Each campaign and each private training data set of the Hugging Face jobs is in the space with the limit of 1 TB
+  (ADR-128). The lock names the four data sets that this release makes.
 - **The stored keeper counts of `sb360_coverage` are wrong in the line `unmapped`.** The driver read the keepers of a
   record with the other team's marks as they stand. It asks `picture_teams` now, and its shards have a new version. The
   lines of the keeper action types hold: no such record is in them on the 14 matches that were counted again.

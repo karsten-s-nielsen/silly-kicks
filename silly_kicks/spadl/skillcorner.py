@@ -26,11 +26,11 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id
+from silly_kicks.id_compat import canonical_id, canonical_id_series
 
 from . import config as spadlconfig
 from ._restart_kicks import restart_kicks
-from ._skillcorner_inference import infer_defensive_actions, infer_keeper_saves, infer_restarts
+from ._skillcorner_inference import infer_defensive_actions, infer_goals, infer_keeper_saves, infer_restarts
 from .base import (
     _DERIVE_END_TYPE_IDS,
     _add_dribbles,
@@ -96,6 +96,7 @@ _PERIOD_START_SECONDS = {1: 0.0, 2: 45 * 60.0, 3: 90 * 60.0, 4: 105 * 60.0, 5: 1
 
 #: The possession-end fields a native SPADL row is built from (ADR-133).
 _REQUIRED_END_COLUMNS = ("time_end", "x_end", "y_end")
+_SIDES = ("home_team", "away_team")
 
 
 def _parse_time_start(time_start: pd.Series) -> pd.Series:
@@ -220,7 +221,9 @@ def convert_to_actions(
         the converter selects what it needs).
     match_metadata : dict
         Parsed ``match.json`` dict. Required keys: ``pitch_length``,
-        ``pitch_width``, ``home_team`` (with ``id`` sub-key).
+        ``pitch_width``, ``home_team`` (with ``id`` sub-key). With ``away_team``, ``home_team_score`` and
+        ``away_team_score`` the actions hold each goal of the result that a score or a marker of ``events`` shows;
+        ``goal`` and ``own_goal`` of ``players`` name the scorers.
     preserve_native : bool, default False
         When True, attach ``original_event_id`` (the SC ``event_id``)
         as an extra column.
@@ -256,6 +259,8 @@ def convert_to_actions(
     name no taker and no time for it (ADR-146). ``time_source`` says what the time of a row is: ``"event"``,
     ``"derived"`` (a dribble), ``"kick"`` (a restart that the ball shows) or ``"reception"`` (a limit, just before
     the first touch). It is missing for a restart with no possession of its own, which has no time.
+    A goal that the possessions do not show as one comes from the goal markers, the score and the result of the match
+    file: the shot beside it, or a row with no place and no time (ADR-146).
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).
     SkillCorner has no native cross label (``cross_native`` is ``<NA>``), and its events miss defenders'
     touches in the box, so a cross whose first touch is a defender's reads as a pass in events alone.
@@ -277,7 +282,7 @@ def convert_to_actions(
     """
     pitch_length = match_metadata["pitch_length"]
     pitch_width = match_metadata["pitch_width"]
-    home_team_id = str(match_metadata["home_team"]["id"])
+    home_team_id = str(canonical_id(match_metadata["home_team"]["id"]))
     missing_cols = [c for c in _REQUIRED_END_COLUMNS if c not in events.columns]
     if missing_cols:
         raise ValueError(
@@ -288,14 +293,12 @@ def convert_to_actions(
     # --- Filter to player_possession rows with valid actors ---
     pp = events[events["event_type"] == "player_possession"].copy()
     pp = pp[pp["player_id"].notna() & pp["team_id"].notna()].copy()
-    pp["team_id"] = pp["team_id"].astype(str)
-    pp["player_id"] = pp["player_id"].astype(str)
+    pp["team_id"], pp["player_id"] = canonical_id_series(pp["team_id"]), canonical_id_series(pp["player_id"])
 
     # OBE rows for tackle enrichment
     obe = events[events["event_type"] == "on_ball_engagement"].copy()
     if len(obe) > 0:
-        obe["team_id"] = obe["team_id"].astype(str)
-        obe["player_id"] = obe["player_id"].astype(str)
+        obe["team_id"], obe["player_id"] = canonical_id_series(obe["team_id"]), canonical_id_series(obe["player_id"])
 
     # --- Time parsing --- (re-base the continuous broadcast clock to period-relative; ADR-017)
     # A player_possession row runs from the reception (time_start, x_start) to the on-ball action at its END
@@ -333,6 +336,27 @@ def convert_to_actions(
     pp = sort_actions_chronologically(pp, by=("period", "start_seconds"))
 
     total_pp = len(pp)
+
+    place = pp[["event_id", "period", "start_seconds", "team_id"]].assign(end_seconds=pp["time_seconds"])
+    for at in ("start", "end"):
+        x, y = (pp[f"{axis}_{at}"].astype("float64") for axis in "xy")
+        place[f"x_{at}"], place[f"y_{at}"] = _transform_coords(x, y, pitch_length, pitch_width)
+    for optional in ("game_interruption_before", "game_interruption_after", "team_score", "opponent_team_score"):
+        place[optional] = pp[optional] if optional in pp.columns else np.nan
+    restarts = infer_restarts(place)
+    if frames is not None:
+        if {canonical_id(g) for g in frames["game_id"].dropna().unique()} != {canonical_id(match_metadata.get("id"))}:
+            raise ValueError("skillcorner.convert_to_actions: the frames are not those of the match of the events.")
+        restarts = restart_kicks(restarts, frames)
+    result = {
+        canonical_id(match_metadata[side]["id"]): match_metadata.get(f"{side}_score")
+        for side in _SIDES
+        if side in match_metadata
+    }
+    if len(result) == 2 and not any(pd.isna(goals) for goals in result.values()):
+        shots = place.assign(end_type=pp["end_type"], player_id=pp["player_id"])
+        players = match_metadata.get("players", [])
+        pp["game_interruption_after"], restarts = infer_goals(shots, restarts, result, players)
 
     def by_reception(pp: pd.DataFrame) -> pd.DataFrame:
         # --- Coordinate transform (start = the kick point, x_end / y_end) ---
@@ -572,18 +596,6 @@ def convert_to_actions(
         return pd.concat(parts, ignore_index=True)
 
     actions = _run_ordered(pp, by_reception, by=("period", "start_seconds"))
-
-    place = pp[["event_id", "period", "start_seconds", "team_id"]].assign(end_seconds=pp["time_seconds"])
-    for at in ("start", "end"):
-        x, y = (pp[f"{axis}_{at}"].astype("float64") for axis in "xy")
-        place[f"x_{at}"], place[f"y_{at}"] = _transform_coords(x, y, pitch_length, pitch_width)
-    for optional in ("game_interruption_before", "game_interruption_after", "team_score", "opponent_team_score"):
-        place[optional] = pp[optional] if optional in pp.columns else np.nan
-    restarts = infer_restarts(place)
-    if frames is not None:
-        if {canonical_id(g) for g in frames["game_id"].dropna().unique()} != {canonical_id(match_metadata.get("id"))}:
-            raise ValueError("skillcorner.convert_to_actions: the frames are not those of the match of the events.")
-        restarts = restart_kicks(restarts, frames)
     restarts = restarts.assign(game_id=str(match_metadata.get("id", "unknown")), action_id=0)[actions.columns]
     has_order = restarts[["period_id", "time_seconds"]].notna().all(axis=1)
     if not has_order.all():
