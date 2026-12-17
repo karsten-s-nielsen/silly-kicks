@@ -16,9 +16,9 @@ def test_build_match_with_retry_recovers_from_transient(monkeypatch):
         return {"events": "p"}
 
     monkeypatch.setattr(L, "_download_artifacts", _flaky_download)
-    monkeypatch.setattr(L, "_build_match", lambda *a, **k: ("ACT", "FRM", "H", "VA", "REP", "EV"))
+    monkeypatch.setattr(L, "_build_match", lambda *a, **k: ("ACT", "FRM", "H", "VA", "REP"))
     out = L._build_match_with_retry("skillcorner", "m1", {}, "tok", "url", None, attempts=3, backoff=0)
-    assert out == ("ACT", "FRM", "H", "VA", "REP", "EV")
+    assert out == ("ACT", "FRM", "H", "VA", "REP")
     assert calls["n"] == 2  # failed once, succeeded on the retry
 
 
@@ -114,14 +114,13 @@ def test_load_matches_dispatches_per_provider(monkeypatch, tmp_path):
     monkeypatch.setattr(
         L,
         "_build_match",
-        # _build_match returns a uniform 6-tuple (actions, frames, home, visible_area, report, events); the last
-        # three are None for idsse (no per-action polygon, no native geometry gate, no events table for the corners)
+        # _build_match returns a uniform 5-tuple (actions, frames, home, visible_area, report); the last
+        # two are None for idsse (no per-action polygon, no native geometry gate)
         # -> load_matches never excludes it (spec 4.4).
         lambda provider, match_id, paths, tracking_limit, **k: (
             built["actions"],
             built["frames"],
             built["home"],
-            None,
             None,
             None,
         ),
@@ -170,8 +169,8 @@ def test_apply_et_direction_noop_when_no_et_periods():
 def test_load_matches_max_per_provider_truncates(monkeypatch):
     monkeypatch.setattr(L, "_list_matches", lambda p, t, b: [{"id": str(i), "artifacts": {}} for i in range(5)])
     monkeypatch.setattr(L, "_download_artifacts", lambda *a, **k: {})
-    # _build_match now returns a uniform 6-tuple (…, visible_area, report, events); all None -> never excluded.
-    monkeypatch.setattr(L, "_build_match", lambda *a, **k: (None,) * 6)
+    # _build_match now returns a uniform 5-tuple (…, visible_area, report); all None -> never excluded.
+    monkeypatch.setattr(L, "_build_match", lambda *a, **k: (None,) * 5)
     got = [mid for _p, mid, *_ in L.load_matches(providers=["gradientsports"], max_per_provider=2)]
     assert got == ["0", "1"]
 
@@ -179,7 +178,7 @@ def test_load_matches_max_per_provider_truncates(monkeypatch):
 def test_load_matches_no_cap_loads_all(monkeypatch):
     monkeypatch.setattr(L, "_list_matches", lambda p, t, b: [{"id": str(i), "artifacts": {}} for i in range(3)])
     monkeypatch.setattr(L, "_download_artifacts", lambda *a, **k: {})
-    monkeypatch.setattr(L, "_build_match", lambda *a, **k: (None,) * 6)
+    monkeypatch.setattr(L, "_build_match", lambda *a, **k: (None,) * 5)
     got = [mid for _p, mid, *_ in L.load_matches(providers=["gradientsports"])]
     assert got == ["0", "1", "2"]
 

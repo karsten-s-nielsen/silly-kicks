@@ -5,6 +5,7 @@
 | **Date** | 2026-12-06 |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner rulings 9, 10, 11 and 12 of 2026-12-06); Supervisor C; reviewers A and B |
+| **Amended by** | ADR-146 (2026-12-17): `gk_retention` is no longer blocked. Its `cohort` stage reads the staged actions and frames, one unit for each match |
 
 ## Context
 

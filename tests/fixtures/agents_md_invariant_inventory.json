@@ -1141,8 +1141,10 @@
     ],
     "required_tokens": [
       "_sb_raw",
-      "flatten_events",
-      "shape_snapshots"
+      "flatten_events"
+    ],
+    "moved_to": [
+      "to_visible_area"
     ],
     "dropped_with_owner_approval": null
   },

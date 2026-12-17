@@ -11,8 +11,13 @@ reordered); the other consumers share the same helper, so this pins the helper +
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
+import pytest
 
+import silly_kicks.atomic.spadl.utils as atomic_utils
+import silly_kicks.spadl.utils as spadl_utils
+from silly_kicks.atomic.spadl import convert_to_atomic
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.utils import add_possessions
 
@@ -52,3 +57,46 @@ def test_add_possessions_is_action_id_order_insensitive():
     assert _possessions_by_time(chrono) == _possessions_by_time(shuffled)
     # Pin the chronologically-correct assignment (not just internal consistency).
     assert _possessions_by_time(chrono) == [0, 0, 1, 1]
+
+
+def _with_a_restart_that_has_no_time() -> pd.DataFrame:
+    """Two possessions, with a throw-in of the second team between the two passes of the first one. Nobody knows the
+    time of the throw-in. It belongs to another team than the row before it and the row after it, so a boundary that
+    counted it would give a wrong number to the rows after it."""
+    table = pd.concat([_base().iloc[:1], _base().iloc[2:3], _base().iloc[1:]], ignore_index=True)
+    table.loc[1, ["time_seconds", "player_id"]] = np.nan
+    table.loc[1, "type_id"] = spadlconfig.actiontype_id["throw_in"]
+    return table.assign(action_id=range(5), result_id=1, bodypart_id=0, original_event_id=[f"e{i}" for i in range(5)])
+
+
+_REORDERING = ("add_possessions", "add_gk_role", "add_gk_distribution_metrics", "add_pre_shot_gk_context")
+
+
+@pytest.mark.parametrize(
+    ("utils", "name"),
+    [
+        *((spadl_utils, name) for name in (*_REORDERING, "add_restart_coordinates", "add_game_state")),
+        *((atomic_utils, name) for name in _REORDERING),
+    ],
+)
+def test_a_row_with_no_time_keeps_its_place(utils, name):
+    """ADR-141: the table is in order, so each function gives the rows back in the order of the caller."""
+    table = _with_a_restart_that_has_no_time()
+    table = convert_to_atomic(table) if utils is atomic_utils else table
+    out = getattr(utils, name)(table)
+    assert table["time_seconds"].isna().any()
+    assert out["action_id"].tolist() == table["action_id"].tolist()
+    assert out["type_id"].tolist() == table["type_id"].tolist()
+
+
+@pytest.mark.parametrize("atomic", [False, True])
+def test_a_row_with_no_time_changes_no_possession_of_another_row(atomic):
+    """The throw-in has no possession, and each other row has the number that it has in a table without the throw-in."""
+    table = _with_a_restart_that_has_no_time()
+    table = convert_to_atomic(table) if atomic else table
+    possessions = atomic_utils.add_possessions if atomic else add_possessions
+    timed = table["time_seconds"].notna()
+    out = possessions(table)["possession_id"]
+    assert out[~timed].isna().all()
+    assert out[timed].tolist() == possessions(table[timed])["possession_id"].tolist()
+    assert possessions(table.assign(time_seconds=np.nan))["possession_id"].isna().all()  # no time at all

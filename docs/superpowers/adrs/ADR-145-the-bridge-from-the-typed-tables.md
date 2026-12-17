@@ -23,6 +23,7 @@ place had no row, a ball state that the file does not give was "alive", and a sp
 1. **One pure function is the bridge.** `silly_kicks.bridge.to_frames(tables)` gives the frames of one match from its
    typed tables, for `dfl`, `skillcorner` and `gradientsports`. It reads no file and changes no input. `ingest` and
    `tracking` do not import it. It refuses a provider that has no rule, by name. A calculation keeps its signature.
+   *Amended 2026-12-17 (ADR-146).* It also reads `statsbomb`, and `to_actions` gives the SkillCorner actions.
 2. **What moves is a provider, and the frames move before the actions.** The old and the new frames are compared on
    held matches before a converter goes, and each changed result is listed with its rule
    (`docs/research/bridge-frames/`).
@@ -42,7 +43,7 @@ place had no row, a ball state that the file does not give was "alive", and a sp
    - *The time.* `time_seconds` is the match clock minus the start of the period, in floating point. The SkillCorner
      actions have the same arithmetic. With a clean time on the frames alone, 338 to 396 of about 1,600 windows of a
      match got a wrong edge; with the released time 41 to 56 do; with both sides clean 0 or 1. This switch goes when the
-     SkillCorner actions move and both sides count whole microseconds.
+     SkillCorner actions move and both sides count whole microseconds. *Amended 2026-12-17 (ADR-146).* It is gone.
    - *The rounding.* A position is stored as float32 in the source's direction and then turned.
    - *The order of the players* in a frame is the order of their ids as text. DFL and Gradient Sports keep the order of
      the file. An absent player stands after the others, and the ball is last.
@@ -76,6 +77,8 @@ place had no row, a ball state that the file does not give was "alive", and a sp
     gives the time at which it left the flag. Where the ball does not show the kick, the corner stays with no time,
     side and window. The corners of the actions stay for a caller without the two tables, and a warning says that
     their time is late. The other restarts get no rows of their own, and the actions do not change.
+    *Amended 2026-12-17 (ADR-146).* Each restart is a row of the actions, and the corner table reads these rows. The
+    arguments `events=` and `frames=` are gone. The flight of the ball gives more kicks.
 
 ### The edits in the calculations
 
@@ -125,4 +128,4 @@ that shows it. There are fifteen edits. The CHANGELOG entry of the release names
 
 - The frames half is done; the actions, the links, the visible area and the stoppage spans keep their sources.
 - The list of detection-aware providers does not change. `visibility` is filled on Gradient Sports, and no gate reads
-  it there yet.
+  it there yet. *Amended 2026-12-17 (ADR-146).* Gradient Sports is in the list, and each gate reads the flag.

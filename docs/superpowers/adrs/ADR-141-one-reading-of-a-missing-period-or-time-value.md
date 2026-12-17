@@ -5,6 +5,7 @@
 | **Date** | 2026-12-07 |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner rulings 2026-12-07: the full form of the corner lookup, the flag read at build, the refusal of a corner with no period, and the split of the data repairs into L1a and L1b; 2026-12-08: the ghost-GK coordinates and velocities read through this reader, and the corner index built only when a corner needs it); Supervisor C; reviewers A and B |
+| **Amended by** | ADR-146 (2026-12-17): a time can also be a limit. A reader of the moment takes it as missing |
 
 ## Context
 

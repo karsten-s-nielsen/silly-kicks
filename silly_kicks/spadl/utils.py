@@ -209,8 +209,10 @@ def add_gk_role(
 
     type_id = sorted_actions["type_id"].to_numpy()
     start_x = sorted_actions["start_x"].to_numpy(dtype=np.float64)
-    player_id = sorted_actions["player_id"]
-    game_id = sorted_actions["game_id"]
+    # A row with no period or no time is not the previous action of another row (ADR-141): the lookback leaves it out.
+    placed = ~missing_rows(sorted_actions, *(c for c in ("period_id", "time_seconds") if c in sorted_actions))
+    player_id = sorted_actions["player_id"][placed]
+    game_id = sorted_actions["game_id"][placed]
 
     # Resolve keeper action type IDs at fit time (defensive against out-of-spec configs).
     save_id = spadlconfig.actiontype_id["keeper_save"]
@@ -229,9 +231,9 @@ def add_gk_role(
     # Distribution detection: vectorised k-step lookback. For each k in
     # [1..distribution_lookback_actions], OR in a (prev_is_keeper & match & same_game) mask
     # where ``match`` is same_player by default, extended via goalkeeper_ids.
-    prev_keeper_within_k = np.zeros(n, dtype=bool)
-    is_keeper_series = pd.Series(is_keeper)
-    team_id = sorted_actions["team_id"]
+    prev_keeper_within_k = np.zeros(len(game_id), dtype=bool)
+    is_keeper_series = pd.Series(is_keeper[placed])
+    team_id = sorted_actions["team_id"][placed]
 
     from silly_kicks.id_compat import ids_isin
 
@@ -276,7 +278,8 @@ def add_gk_role(
 
         prev_keeper_within_k |= shifted_keeper & match & same_game
 
-    is_distribution = (~is_keeper) & prev_keeper_within_k
+    is_distribution = np.zeros(n, dtype=bool)
+    is_distribution[placed] = ~is_keeper[placed] & prev_keeper_within_k
 
     # Assign roles by precedence — sweeping overrides type-specific role.
     role = np.full(n, None, dtype=object)
@@ -743,6 +746,8 @@ def _add_pre_shot_gk_context(
     is_shot = np.isin(type_id, list(shot_type_ids))
     is_keeper = np.isin(type_id, list(keeper_type_ids))
 
+    # A row with no period or no time is not a previous action of the shot (ADR-141).
+    placed = np.flatnonzero(~missing_rows(sorted_actions, "period_id", "time_seconds"))
     shot_indices = np.where(is_shot)[0]
     for shot_idx in shot_indices:
         shooter_team = team_id[shot_idx]
@@ -750,8 +755,8 @@ def _add_pre_shot_gk_context(
         shot_game = game_id[shot_idx]
         shot_period = period_id[shot_idx]
 
-        window_start = max(0, shot_idx - lookback_actions)
-        win = slice(window_start, shot_idx)
+        before = np.searchsorted(placed, shot_idx)
+        win = placed[max(0, before - lookback_actions) : before]
 
         same_game_period = (game_id[win] == shot_game) & (period_id[win] == shot_period)
         within_time = (shot_time - time_seconds_arr[win]) <= lookback_seconds
@@ -764,7 +769,7 @@ def _add_pre_shot_gk_context(
 
         # Most recent defending-keeper action's player_id defines the defending GK.
         relative_indices = np.where(defending_keeper_in_window)[0]
-        gk_id_raw = player_id[window_start + relative_indices[-1]]
+        gk_id_raw = player_id[win[relative_indices[-1]]]
         if pd.isna(gk_id_raw):
             # Defending keeper action is identified (in window), but its
             # player_id is NaN — caller's data does not provide enough
@@ -1241,8 +1246,11 @@ def add_possessions(
         sorted_actions["possession_id"] = pd.Series([], dtype=np.int64)
         return sorted_actions
 
-    new_possession_mask = _compute_possession_boundaries(
-        sorted_actions,
+    # ADR-141: a row with no period or no time is not the previous action of another row, and it starts no possession.
+    placed = ~missing_rows(sorted_actions, "period_id", "time_seconds")
+    new_possession_mask = np.zeros(n, dtype=bool)
+    new_possession_mask[placed] = _compute_possession_boundaries(
+        sorted_actions[placed],
         max_gap_seconds=max_gap_seconds,
         retain_on_set_pieces=retain_on_set_pieces,
         defensive_transition_types=defensive_transition_types,
@@ -1759,12 +1767,19 @@ def _chronological_order(actions: pd.DataFrame) -> np.ndarray:
     ``actions.iloc[order]`` is the sorted frame. A function that re-sorts ``actions`` and then passes caller
     ``links`` on maps them through this permutation with ``remap_links`` (spec 2026-11-08 tracking-batch
     section 4.9 W9.5): pointers bind to the row order of the frame they were built on.
+
+    A row with no time keeps its place in action_id order: the sort reads the time of the row before it there, or of
+    the row after it when no row before it has one. A column with no time at all is not filled.
     """
-    cols = ["game_id", "period_id"]
-    if "time_seconds" in actions.columns:
-        cols.append("time_seconds")
-    cols.append("action_id")
-    return actions[cols].reset_index(drop=True).sort_values(cols, kind="mergesort", key=by_number).index.to_numpy()
+    cols = [c for c in ("game_id", "period_id", "time_seconds", "action_id") if c in actions.columns]
+    keyed = actions[cols].reset_index(drop=True)  # the sort keys only: no copy of the rows
+    no_time = keyed["time_seconds"].isna() if "time_seconds" in cols else pd.Series(dtype=bool)
+    if "action_id" in cols and no_time.any() and not no_time.all():
+        keyed["time_seconds"] = float_values(keyed["time_seconds"])
+        by_id = keyed.sort_values(["game_id", "period_id", "action_id"], kind="mergesort", key=by_number)
+        times = by_id.groupby(["game_id", "period_id"], sort=False, dropna=False)["time_seconds"]
+        keyed["time_seconds"] = keyed["time_seconds"].fillna(times.ffill().fillna(times.bfill()))
+    return keyed.sort_values(cols, kind="mergesort", key=by_number).index.to_numpy()
 
 
 def _chronological_rows(actions: pd.DataFrame) -> pd.DataFrame:
@@ -1789,14 +1804,6 @@ def _chronological_rows(actions: pd.DataFrame) -> pd.DataFrame:
         filled = grouped.ffill().fillna(grouped.bfill()).reindex(keyed.index)
         for col in fill_cols:
             keyed.loc[no_period, col] = filled.loc[no_period, col].to_numpy()
-    # a time column with no value at all has nothing to fill from, so it is not filled
-    has_time = "time_seconds" in keyed.columns and keyed["time_seconds"].notna().any()
-    if has_time and "action_id" in keyed.columns and keyed["time_seconds"].isna().any():
-        # infer_objects: an object time column with a value fills with no pandas-2 downcasting FutureWarning
-        keyed["time_seconds"] = float_values(keyed["time_seconds"])
-        by_id = keyed.sort_values(["game_id", "period_id", "action_id"], kind="mergesort")
-        times = by_id.groupby(["game_id", "period_id"], sort=False, dropna=False)["time_seconds"]
-        keyed["time_seconds"] = keyed["time_seconds"].fillna(times.ffill().fillna(times.bfill()))
     order = _chronological_order(keyed)
     if (order == np.arange(len(order))).all():  # already in order: no gather
         return actions.reset_index(drop=True)
@@ -2135,11 +2142,7 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
         return df
     team_a, team_b = teams[0], teams[1]
 
-    # Stable sort on (period_id, time_seconds, action_id)
-    sort_cols = ["period_id", "time_seconds"]
-    if "action_id" in df.columns:
-        sort_cols.append("action_id")
-    df = df.sort_values(sort_cols, kind="mergesort", key=by_number).reset_index(drop=True)
+    df = df.iloc[_chronological_order(df.assign(game_id=0))].reset_index(drop=True)  # one match, in any spelling
 
     # The library goal rule (spadl/_goals.py): a successful shot, penalty or direct free kick, and an own goal of
     # any type, counted for the other team. A shoot-out row (period 5) changes no state.

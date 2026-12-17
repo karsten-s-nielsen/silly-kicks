@@ -1,9 +1,9 @@
 """ReconstructedOptionSet -- positional option sets for SB360 + full-tracking (TF-62 Phase 2, spec §5).
 
 Scores every option in ACTION-LTR (the acting keeper's team attacks x=105) so the injected
-``PassCompletionModel`` is served in its trained convention. Match-LTR frames (full-tracking) are
-reflected to action-LTR via :mod:`silly_kicks.reflection` (ADR-045 -- the ONE reflection seam); SB360
-freeze-frames are already action-LTR (verified: actor position == action start), so no reflection.
+``PassCompletionModel`` is served in its trained convention. Match-LTR frames (tracking, and the StatsBomb
+360 frames of ``silly_kicks.bridge.to_frames``) are reflected to action-LTR via :mod:`silly_kicks.reflection`
+(ADR-045 -- the ONE reflection seam); the frames of ``snapshot_to_tracking_frames`` are already action-LTR.
 The action anchors (``start_x/y``, ``end_x/y``) are ALWAYS action-LTR (standard SPADL, ADR-028) and are
 NEVER reflected -- only the match-LTR FRAME is. Reflecting the action too would DOUBLE-reflect every
 away-possession decision (pinned by ``test_orientation_mirror_invariance_away_possession``'s contract leg).
@@ -27,6 +27,7 @@ import pandas as pd
 
 from silly_kicks import reflection
 from silly_kicks._flags import _flag
+from silly_kicks._frame_convention import require_frame_convention
 from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import ids_isin, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
@@ -61,8 +62,9 @@ class ReconstructedOptionSet:
     """Positional (SB360 / full-tracking) tier of the GK-decision :class:`OptionSet` port.
 
     Yields the uniform option-rows table (:data:`OPTION_ROW_COLUMNS`, ``option_set_source="reconstructed"``)
-    the tier-agnostic engine consumes. ``frame_convention="per_action_ltr"`` (SB360 freeze-frames, the
-    default) or ``"match_ltr"`` (continuous / home-attacks-right tracking). The reachability floor
+    the tier-agnostic engine consumes. ``frame_convention="match_ltr"`` (the default: the home team attacks right,
+    as in the frames of ``silly_kicks.bridge.to_frames``, the StatsBomb 360 ones too) or ``"per_action_ltr"`` (the
+    frames of ``snapshot_to_tracking_frames``). The reachability floor
     (``GkDecisionParams.reachability_min_xpass``, default 0.85) prunes unreachable ALTERNATIVES; on SB360
     the metric INVERTS below ~0.85 (the bundled WC2022 xPass runs generous there), so the default is the
     responsive value, not 0.5. ``drop_counts()`` returns the
@@ -88,11 +90,12 @@ class ReconstructedOptionSet:
         xpass,
         params: GkDecisionParams,
         keeper_ids,
-        frame_convention: Literal["per_action_ltr", "match_ltr"] = "per_action_ltr",
+        frame_convention: Literal["per_action_ltr", "match_ltr"] = "match_ltr",
         links: pd.DataFrame | None = None,
         visible_area: pd.DataFrame | None = None,
         goal_map: GoalMap | None = None,
     ) -> None:
+        require_frame_convention(frames, frame_convention, caller="ReconstructedOptionSet")
         self._actions = actions
         self._frames = frames
         self._xpass = xpass
@@ -133,7 +136,7 @@ class ReconstructedOptionSet:
         """
         if self._link_cache is None:
             if self._links is None and self._convention == "per_action_ltr":
-                # SB360 snapshot: frame_id == action_id (snapshot_to_tracking_frames)
+                # frame_id == action_id (snapshot_to_tracking_frames)
                 self._link_cache = gk_acts["action_id"].to_numpy()
             else:
                 pointers = cast(  # self._links is not None, so remap_links returns pointers
@@ -208,8 +211,8 @@ class ReconstructedOptionSet:
             return None
         if keeper_detected(frame, a["player_id"]) is not True:
             # TF-64 detection-gate: keeper present-but-undetected on a detection-aware provider
-            # (SkillCorner) -> a counted drop parallel to fov_cropped; never value a reconstruction
-            # on an ~80%-extrapolated keeper position (E7, ADR-109). SB360 ("snapshot") + fully
+            # -> a counted drop parallel to fov_cropped; never value a reconstruction
+            # on an extrapolated keeper position (E7, ADR-109). SB360 ("snapshot") + fully
             # observed feeds are not detection-aware -> never dropped here.
             self._drops["keeper_undetected"] += 1
             return None

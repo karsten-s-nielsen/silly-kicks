@@ -36,21 +36,8 @@ def worker_tag(match_ids_json: str | None) -> str:
 def providers_for_slice(providers: list[str], match_ids: dict | None) -> list[str]:
     """Providers this partition actually owns -- those with a NON-EMPTY id list.
 
-    MEASURED trap in the shared loader (`_wanted_for_provider`)::
-
-        wanted = (match_ids.get(provider) if match_ids else None) or list(manifest_ids)
-
-    An empty list is falsy and an absent key is None, so BOTH fall through to the ENTIRE manifest.
-    For a partitioned run that inverts the intent exactly: a worker handed nothing for a provider
-    would process ALL of it. With a multi-provider driver sliced on one provider, every worker
-    loads the other providers in full -- N-times duplicated work AND N processes writing the SAME
-    per-match shard paths concurrently.
-
-    The loader's behaviour is right for its own callers (no slice means "everything"); it is this
-    partitioning layer that must read "no ids for me" as "nothing for me". Fixing it here rather
-    than in the loader is therefore the correct SEAM, not a scope restriction -- the TF-19
-    partition cycle's "may not modify" phrasing described that cycle, and ADR-052 has since
-    changed the loader for an unrelated defect.
+    The shared loader (`_wanted_for_provider`) refuses a provider that the list names no match of. For a partitioned
+    run such a provider is no mistake: another worker has its matches. So the run leaves it out before it asks.
     """
     if not match_ids:
         return list(providers)

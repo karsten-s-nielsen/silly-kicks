@@ -428,7 +428,12 @@ def _extract_work(item, ctx):
     the legacy per-game sums). A game with no home-team mapping is skipped, as the legacy did; a unit
     with NO mapped game is an exclusion, so the skip is reported in the stage summary."""
     from scripts._item_outcome import ItemExcluded
-    from silly_kicks.tracking import GHOST_GK_FEATURE_NAMES, keeper_detection_mask, prepare_ghost_gk_training_data
+    from silly_kicks.tracking import (
+        DETECTION_AWARE_PROVIDERS,
+        GHOST_GK_FEATURE_NAMES,
+        keeper_detection_mask,
+        prepare_ghost_gk_training_data,
+    )
 
     _assert_no_column_collision(GHOST_GK_FEATURE_NAMES)
     _ref, file_frames, actions = item
@@ -466,7 +471,7 @@ def _extract_work(item, ctx):
         )
         if not len(feats):
             continue
-        if prov == "skillcorner" and len(meta):
+        if prov in DETECTION_AWARE_PROVIDERS and len(meta):
             _vis = keeper_detection_mask_or_none(meta["gk_visibility"])
             if _vis is not None:
                 _depth = meta["gk_x_gr"].to_numpy(dtype=float)

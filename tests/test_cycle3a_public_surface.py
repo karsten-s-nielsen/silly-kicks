@@ -102,7 +102,7 @@ def test_the_private_provider_set_name_is_deleted() -> None:
     # Ruling 9.8: the detection-aware provider set has one name, the public one; no alias of the private name.
     module = importlib.import_module("silly_kicks.tracking._provider_visibility")
     assert not hasattr(module, "_DETECTION_AWARE_PROVIDERS")
-    assert module.DETECTION_AWARE_PROVIDERS == frozenset({"skillcorner"})
+    assert module.DETECTION_AWARE_PROVIDERS == frozenset({"gradientsports", "skillcorner"})
 
 
 def test_imports_without_the_calibration_extra() -> None:

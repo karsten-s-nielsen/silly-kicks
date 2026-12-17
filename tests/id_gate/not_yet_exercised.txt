@@ -77,7 +77,6 @@ silly_kicks.tracking._obso.compute_pass_obso	needs-input: no builder for 'pass_w
 silly_kicks.tracking._packing.compute_packing_metrics_batch	needs-input: no builder for 'receivers'
 silly_kicks.tracking._packing.secured_reception	base-raises: ValueError@tracking/_packing.py:371: actions, line_x and receiver_pos must be equal-length
 silly_kicks.tracking._pausa.compute_pausa_batch	base-raises: ValueError@tracking/_pausa.py:93: compute_pausa_batch: missing required columns {'obso_optimal', 'obso_actual', 'obso_peak'}. Run add_
-silly_kicks.tracking._provider_visibility.detection_aware_provider	not-exercised: None
 silly_kicks.tracking._provider_visibility.resolve_detected_keeper_xy	not-exercised: scalar
 silly_kicks.tracking._receiver.ReceiverModel.fit	needs-input: no builder for 'features'
 silly_kicks.tracking._receiver.ReceiverModel.predict_candidates	needs-input: no builder for 'features'

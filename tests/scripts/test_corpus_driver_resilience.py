@@ -536,6 +536,7 @@ _KEY_EXCEPTIONS: dict[str, str] = {
     "train_xshot_occurrence": "_source_key",
     "train_xcross_attempt": "_source_key",
     "train_receiver_model": "ref.stem",  # ADR-128: the staged unit stem == the legacy --data-dir match_id
+    "train_gk_retention": "ref.stem",  # ADR-128: one match per staged flat file, no earlier key
     "train_ghost_outfield": "ref.stem",  # ADR-128: the legacy flat-layout `_key` (the shard stem)
     # ADR-128: one game per staged flat file, so the stem; the legacy third key component (`home`) is served
     # by the dataset identity in the extract token (plan Task 13 M3).

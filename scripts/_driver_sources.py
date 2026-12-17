@@ -49,8 +49,7 @@ class LoadedMatch(NamedTuple):
     """One loaded match. ``frames`` is ``None`` iff ``events_only`` (pining); an empty DataFrame for
     open data. ``visible_area`` is the SB360 per-action polygon table (statsbomb full loads only), and
     ``report`` is the SkillCorner ``TrackingConversionReport`` on a full load (it carries the S1 rates
-    Task 0 records), else ``None`` (interp 2). ``events`` is the SkillCorner events table on a full load, for
-    ``identify_corners`` (ADR-145), else ``None``."""
+    Task 0 records), else ``None`` (interp 2)."""
 
     provider: str
     match_id: str
@@ -59,7 +58,6 @@ class LoadedMatch(NamedTuple):
     home_team_id: object
     visible_area: pd.DataFrame | None
     report: object | None
-    events: pd.DataFrame | None = None
 
 
 @dataclasses.dataclass(frozen=True)

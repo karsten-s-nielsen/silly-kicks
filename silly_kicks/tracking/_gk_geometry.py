@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import measured_times, whole_micros
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 
@@ -144,7 +145,7 @@ def _tracking_gk_xy(
     flip = _resolve_flip(actions, frames, flip)
     # TF-64 detection-gate: this is the DEFAULT (non-distrust) goal-kick-origin path that
     # add_restart_coordinates (ADR-025) uses -- it reads the acting keeper's FRAME position, so on a
-    # detection-aware provider (SkillCorner) an undetected keeper must honest-NaN (fall through to the
+    # detection-aware provider an undetected keeper must honest-NaN (fall through to the
     # rule-based prior) rather than impute the origin from an ~80%-extrapolated position (E7, ADR-109).
     # Non-detection-aware providers: prov is None -> byte-identical.
     prov = detection_aware_provider(frames)
@@ -221,9 +222,9 @@ def _tracking_gk_xy_detected(
     # frame-sampled GK position must be point-reflected to land in action-LTR).
     flip = _resolve_flip(actions, frames, flip)
     team_ids = actions["team_id"].to_numpy()
-    act_t = actions["time_seconds"].to_numpy(float)
+    act_t = whole_micros(measured_times(actions))  # at a limit the keeper is where the first touch finds it (ADR-146)
     act_period = actions["period_id"].to_numpy() if "period_id" in actions.columns else np.zeros(n)
-    gk_t = gk["time_seconds"].to_numpy(float)
+    gk_t = whole_micros(gk["time_seconds"])
     gk_period = gk["period_id"].to_numpy() if "period_id" in gk.columns else np.zeros(len(gk))
     # the window searches the action's OWN game (W9.4); without a game key the call is one game
     same_game = has_game_key(actions, gk)
@@ -237,14 +238,14 @@ def _tracking_gk_xy_detected(
         sel = (
             ids_match(gk["team_id"], team_ids[i]).to_numpy()
             & (gk_period == act_period[i])
-            & (np.abs(gk_t - t0) <= window_s)
+            & (np.abs(gk_t - t0) <= whole_micros(window_s))
         )
         if gk_game is not None and act_game is not None:
             sel &= gk_game == act_game[i]
         if not sel.any():
             continue
         cand = gk[sel]
-        dt = cand["time_seconds"].to_numpy(float) - t0
+        dt = gk_t[sel] - t0
         # nearest-in-time; ties -> at-or-before (dt <= 0 preferred). Sort key (|dt|, dt > 0).
         order = np.lexsort((dt > 0, np.abs(dt)))
         row = cand.iloc[order[0]]

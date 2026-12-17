@@ -5,6 +5,7 @@ dispatch but inferred from cross-referencing event types:
 
 - Defensive actions (interceptions, tackles) from ``start_type`` + OBE
 - Keeper saves from shot -> opponent-possession sequences
+- Restarts and penalties from the markers of the possessions around them (ADR-146)
 
 All returned DataFrames have partial SPADL columns (at minimum:
 ``period_id``, ``time_seconds``, ``team_id``, ``player_id``, ``start_x``,
@@ -19,8 +20,10 @@ import pandas as pd
 
 from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values
+from silly_kicks.id_compat import ids_equal
 
 from . import config as spadlconfig
+from ._restart_kicks import SHORT_RESTART_M
 
 _OBE_TEMPORAL_WINDOW: float = 2.0  # seconds
 
@@ -124,6 +127,132 @@ def infer_defensive_actions(
         )
 
     return pd.DataFrame(rows)
+
+
+#: The restarts that a marker can name, each with its type and its type when it is short.
+_RESTART_TYPES = {
+    "corner": ("corner_crossed", "corner_short"),
+    "free_kick": ("freekick_crossed", "freekick_short"),
+    "goal_kick": ("goalkick", "goalkick"),
+    "throw_in": ("throw_in", "throw_in"),
+    "penalty": ("shot_penalty", "shot_penalty"),
+}
+_MARKER = f"^({'|'.join(_RESTART_TYPES)})_(for|against)$"
+#: A restart sits this far before the next possession starts, so it follows each action of the possession before. A
+#: restart with no possession of its own comes before the next restart of its gap.
+TO_TOUCH_S, _TO_NEXT_RESTART_S = 0.02, 0.03
+
+
+def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
+    """One row for each restart of a SkillCorner match: corner, free kick, goal kick, throw-in and penalty (ADR-146).
+
+    The files have no restart event. A marker stands on the possession before the gap, on the one after it, or on both.
+    The marker after one possession and the same marker before the next one are one restart. A marker after the last
+    possession of a period is none.
+
+    ``pp``: the possessions in the order of their start, with ``event_id``, ``period``, ``start_seconds``,
+    ``end_seconds``, ``team_id``, the two marker columns ``game_interruption_before`` and ``game_interruption_after``,
+    the two scores, and the places ``x_start``, ``y_start``, ``x_end``, ``y_end`` in SPADL metres, each in the
+    direction of its own team.
+
+    - **Player:** none, because the files do not name the taker.
+    - **Place:** the spot of a goal kick and of a penalty is the rule's. A throw-in and a free kick are where the
+      possession before ended. It is missing when that possession ended in another restart. A corner has no ``y``:
+      only the ball shows its side.
+    - **End and result:** the start of the first possession, and if that possession is the restart team's. A penalty,
+      and a restart with no possession of its own, end at their start and are a success when the team's score rises.
+    - **Time:** ``time_source`` is ``"reception"``: the time is a limit, 0.02 s before the first touch. It is missing
+      for a restart with no possession of its own. The time of that row gives its place in the order and nothing else.
+    - ``gap_start`` **and** ``touch``: the end of the possession before and the start of the one after.
+
+    Examples
+    --------
+    The ball goes out for a corner, and the next possession is the corner team's:
+
+    >>> import pandas as pd
+    >>> pp = pd.DataFrame({"event_id": ["e0", "e1"], "period": [1, 1], "start_seconds": [10.0, 33.0],
+    ...     "end_seconds": [12.0, 35.0],
+    ...     "team_id": ["A", "A"], "x_start": [50.0, 100.0], "y_start": [34.0, 30.0], "x_end": [104.0, 90.0],
+    ...     "y_end": [60.0, 34.0], "game_interruption_before": [None, "corner_for"],
+    ...     "game_interruption_after": ["corner_for", None], "team_score": [0, 0], "opponent_team_score": [0, 0]})
+    >>> infer_restarts(pp)[["original_event_id", "time_seconds", "start_x", "end_x", "time_source"]].values.tolist()
+    [['e1', 32.98, 105.0, 100.0, 'reception']]
+    """
+    from silly_kicks.tracking._gk_geometry import _PENALTY_SPOT, _RULE_POINT
+
+    length, width = spadlconfig.field_length, spadlconfig.field_width
+    p = pp.reset_index(drop=True)
+    before, after = (
+        p[f"game_interruption_{side}"].astype("string").str.extract(_MARKER).fillna("").to_numpy(dtype=object)
+        for side in ("before", "after")
+    )
+    period, start, stop = (float_values(p[c]) for c in ("period", "start_seconds", "end_seconds"))
+    timed = ~np.isnan(period) & ~np.isnan(start)
+    # A possession of the same period comes before. One with no period or time has no neighbour (ADR-141).
+    follows = np.r_[False, timed[1:] & timed[:-1] & (period[1:] == period[:-1])][: len(p)]
+    own = np.flatnonzero(before[:, 0] != "")
+    other = np.flatnonzero((after[:-1, 0] != "") & follows[1:] & (after[:-1, 0] != before[1:, 0]))
+    # the first restart of a gap comes before the second, also in the table
+    marked, b = np.r_[other, own], np.r_[other + 1, own]  # the possession with the marker, and the one after the gap
+    touched = np.arange(len(b)) >= len(other)  # the possession after the gap is the restart's own
+    kind, sign = np.r_[after[other], before[own]].T
+
+    ids = p["team_id"].to_numpy(dtype=object)
+    teams = p["team_id"].dropna().unique()
+    opponent = dict(zip(teams, teams[::-1], strict=True)) if len(teams) == 2 else {}
+    team = np.array(
+        [t if s == "for" else opponent.get(t) for t, s in zip(ids[marked], sign, strict=True)], dtype=object
+    )
+
+    def same(i: np.ndarray) -> np.ndarray:
+        return ids_equal(pd.Series(ids[i]), pd.Series(team, dtype=object)).to_numpy()
+
+    def place(i: np.ndarray, at: str) -> tuple[np.ndarray, np.ndarray]:
+        x, y = (p[f"{axis}_{at}"].to_numpy(dtype=float)[i] for axis in "xy")
+        return np.where(same(i), x, length - x), np.where(same(i), y, width - y)
+
+    def score(i: np.ndarray) -> np.ndarray:
+        own_score, opponent_score = (float_values(p[c])[i] for c in ("team_score", "opponent_team_score"))
+        return np.where(same(i), own_score, opponent_score)
+
+    a = np.where(follows[b], b - 1, 0)
+    known = follows[b] & ((after[a, 0] == "") | (after[a, 0] == kind))
+    x, y = (np.where(known, v, np.nan) for v in place(a, "end"))
+    corner, goal_kick, penalty = (kind == name for name in ("corner", "goal_kick", "penalty"))
+    touchline = np.where(np.isnan(y), np.nan, np.where(y < width / 2, 0.0, width))
+    start_x = np.select([corner, goal_kick, penalty], [length, _RULE_POINT[0], _PENALTY_SPOT[0]], x)
+    start_y = np.select(
+        [corner, goal_kick, penalty, kind == "throw_in"], [np.nan, _RULE_POINT[1], _PENALTY_SPOT[1], touchline], y
+    )
+
+    passed = touched & ~penalty
+    touch_x, touch_y = place(b, "start")
+    success = np.where(passed, same(b), follows[b] & (score(b) > score(a)))
+    to_y = np.where(corner, np.minimum(touch_y, width - touch_y), touch_y - start_y)  # a corner: to the nearer flag
+    short = passed & success & (np.hypot(touch_x - start_x, to_y) < SHORT_RESTART_M)
+    return pd.DataFrame(
+        {
+            "original_event_id": p["event_id"].to_numpy(dtype=object)[b],
+            "period_id": period[b],
+            "time_seconds": start[b] - np.where(touched, TO_TOUCH_S, _TO_NEXT_RESTART_S),
+            "team_id": team,
+            "player_id": pd.NA,
+            "start_x": start_x,
+            "start_y": start_y,
+            "end_x": np.where(passed, touch_x, start_x),
+            "end_y": np.where(passed, touch_y, start_y),
+            "type_id": [spadlconfig.actiontype_id[_RESTART_TYPES[k][int(s)]] for k, s in zip(kind, short, strict=True)],
+            "result_id": np.where(success, spadlconfig.result_id["success"], spadlconfig.result_id["fail"]),
+            "result_source": "inferred",
+            "bodypart_id": np.where(
+                kind == "throw_in", spadlconfig.bodypart_id["other"], spadlconfig.bodypart_id["foot"]
+            ),
+            "action_provenance": "derived",
+            "time_source": np.where(touched & timed[b], "reception", None),
+            "gap_start": np.where(follows[b], np.fmax(start[a], stop[a]), -np.inf),
+            "touch": start[b],
+        }
+    )
 
 
 def infer_keeper_saves(pp: pd.DataFrame) -> pd.DataFrame:

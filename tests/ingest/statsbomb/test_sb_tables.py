@@ -714,10 +714,15 @@ def test_a_360_frame_of_an_event_with_no_row_goes_to_left_out(tmp_path, cause):
 def test_a_second_360_frame_of_one_event_goes_to_left_out(tmp_path):
     frames = _frames()
     frames.append(copy.deepcopy(frames[0]))
+    for player in frames[-1]["freeze_frame"]:
+        player["location"] = [1.0, 1.0]  # the direction comes from the first record, not from this one
     match = _sixty(tmp_path, frames)
     assert match.report.left_out == {"key_held_twice": 1}
     assert match.report.rows_written["three_sixty_frames_statsbomb"] == len(frames) - 1
     assert match.report.rows_written["freeze_frames_statsbomb"] == 103
+    plain = _sixty(tmp_path, frames[:-1])
+    for name in ("three_sixty_frames_statsbomb", "freeze_frames_statsbomb"):
+        assert match.tables[name].equals(plain.tables[name]), name
 
 
 def test_a_360_frame_of_another_match_is_a_damaged_file(tmp_path):
@@ -748,6 +753,36 @@ def test_the_360_rows_of_an_event_with_no_team_have_no_position(tmp_path):
     assert len(players) == len(frames[0]["freeze_frame"])
     assert {(r["x"], r["y"]) for r in [*areas, *players]} == {(None, None)}
     assert match.report.left_out == {}
+
+
+@pytest.mark.parametrize(("field", "reason"), [("period", "no_period"), ("timestamp", "no_time"), ("team.id", None)])
+def test_an_event_that_lacks_a_field_does_not_stop_its_360_record(tmp_path, field, reason):
+    """The owner of a picture reads the events before the reader has judged them."""
+    frames, events = _frames(), _sixty_events()
+    event = next(e for e in events if e["id"] == frames[0]["event_uuid"])
+    (event["team"] if field == "team.id" else event).pop(field.removeprefix("team."))
+    match = _sixty(tmp_path, frames, events)
+    if reason is None:
+        assert {r["x"] for r in _of(match.tables["freeze_frames_statsbomb"], event["id"])} == {None}
+    else:
+        assert match.report.left_out == {reason: 1, "reference_not_held": 1}
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (lambda r: r.pop("event_uuid"), "record 0, field event_uuid"),
+        (lambda r: r["freeze_frame"][0].update(location="60, 40"), r"record 0, field freeze_frame\[0\].location"),
+        (lambda r: r["freeze_frame"][0].update(location=[60.0]), r"record 0, field freeze_frame\[0\].location"),
+        (lambda r: r["freeze_frame"].insert(0, None), r"record 0, field freeze_frame\[0\]"),
+        (lambda r: r.update(freeze_frame={"location": [60.0, 40.0]}), "record 0, field freeze_frame"),
+    ],
+)
+def test_a_damaged_360_record_is_refused_with_its_number_and_its_field(tmp_path, change, problem):
+    frames = _frames()
+    change(frames[0])
+    with pytest.raises(StatsbombFileError, match=problem):
+        _sixty(tmp_path, frames)
 
 
 def test_a_360_player_location_with_a_third_value_keeps_x_y_and_goes_to_left_out(tmp_path):

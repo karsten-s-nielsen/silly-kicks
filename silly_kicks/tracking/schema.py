@@ -72,15 +72,14 @@ TRACKING_FRAMES_COLUMNS: dict[str, str] = {
 Z_SOURCE_VALUES: tuple[str, ...] = ("measured", "estimated", "absent")
 
 #: Per-provider ball-z provenance (ADR-125; the spike's measured-vs-estimated finding). DECLARED, not
-#: inferred: IDSSE/Sportec + Metrica are dense optical (measured 3D); Gradient Sports measures z (its
-#: negatives are ground-level noise below the 1.8 m aerial boundary -> still "measured", not demoted);
-#: SkillCorner is broadcast + extrapolated (``*_tracking_extrapolated``) -> "estimated". Anything with
-#: no continuous ball z (SB360 snapshots) is "absent".
+#: inferred: IDSSE/Sportec + Metrica are dense optical (measured 3D). SkillCorner and Gradient Sports
+#: are broadcast + extrapolated -> "estimated": of 2,505 contacts of Gradient Sports in the air, 2 have a seen ball.
+#: Anything with no continuous ball z (SB360 snapshots) is "absent".
 Z_PROVENANCE: dict[str, str] = {
     "sportec": "measured",
     "idsse": "measured",
     "metrica": "measured",
-    "gradientsports": "measured",
+    "gradientsports": "estimated",
     "skillcorner": "estimated",
 }
 

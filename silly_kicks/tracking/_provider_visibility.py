@@ -15,19 +15,21 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 
 # Which providers' feeds carry a per-player detection flag (spec 4.3).
 # A null `visibility` is AMBIGUOUS: for a fully-observed provider it means "no flag exists and
 # none is needed"; for a detection-aware provider it means "the pipeline DISCARDED the flag"
 # (the kloppy gateway hard-codes visibility=None). Reading the second as the first would train
-# ghost-GK on interpolator output -- ~80% of SkillCorner keeper positions are extrapolated.
+# ghost-GK on interpolator output -- ~80% of SkillCorner keeper positions are extrapolated, and on 64
+# Gradient Sports matches 90% of the keeper positions are (ADR-146).
 # Public (cycle 3a): a training script reads the library's own list, never a copy of it (ADR-069).
-DETECTION_AWARE_PROVIDERS: frozenset[str] = frozenset({"skillcorner"})
+DETECTION_AWARE_PROVIDERS: frozenset[str] = frozenset({"gradientsports", "skillcorner"})
 # metrica is full optical tracking (all players every frame, NO detection flag) -- fully observed
 # like the native providers. Classifying it here keeps ghost-GK trainable on metrica (a pre-PR
 # capability the always-run detected-only filter would otherwise crash); metrica's exclusion from
 # the registered GKDV corpora is a separate corpus-composition decision (Tier-2 data quality).
-_FULLY_OBSERVED_PROVIDERS = frozenset({"gradientsports", "sportec", "idsse", "metrica"})
+_FULLY_OBSERVED_PROVIDERS = frozenset({"sportec", "idsse", "metrica"})
 
 # TF-58 D20: which providers' native feeds carry a RELIABLE dead-ball signal (`ball_state`). metrica hard-codes
 # ball_state="alive" (tracking/metrica.py), so a stoppage split reading only `ball_state` would silently do nothing
@@ -66,7 +68,7 @@ def validate_provider(provider: str) -> None:
 
     Examples
     --------
-    >>> validate_provider("gradientsports")
+    >>> validate_provider("sportec")
     """
     known = DETECTION_AWARE_PROVIDERS | _FULLY_OBSERVED_PROVIDERS
     if provider not in known:
@@ -88,7 +90,7 @@ def _detection_discarded_message(provider: str) -> str:
     return (
         f"provider {provider!r} carries a detection flag, but `visibility` is entirely null -- "
         "the pipeline discarded it (the kloppy gateway hard-codes visibility=None). Build these "
-        "frames with silly_kicks.ingest.skillcorner and silly_kicks.bridge.to_frames instead; training on "
+        f"frames with silly_kicks.ingest.{provider} and silly_kicks.bridge.to_frames instead; training on "
         "undetected keepers means training on the interpolator (ADR-069)."
     )
 
@@ -118,7 +120,9 @@ def assert_detection_aware_visibility(visibility: pd.Series, *, provider: str) -
         raise ValueError(_detection_discarded_message(provider))
 
 
-def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool = False) -> np.ndarray:
+def detected_mask(
+    visibility: pd.Series, *, provider: str, x: pd.Series | None = None, assume_observed: bool = False
+) -> np.ndarray:
     """Per-row boolean mask: which rows' player was ACTUALLY DETECTED. Fail-closed (ADR-109).
 
     The general, player-agnostic form of
@@ -140,6 +144,9 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
       (``silly_kicks._flags``: detected ``True``; extrapolated / per-row-null ``False``; text by its word, and text
       that is no true word and no false word refused by name, as for every flag column).
 
+    ``x``: the position of the same rows, optional. A row with no position is a player whom nobody saw, so a missing
+    flag there is no discarded flag: the trap then looks only at the rows that have a position (ADR-146).
+
     PUBLIC (exported via ``silly_kicks.tracking.__all__``): the shared detection primitive for every
     consumer -- the intra-``tracking`` :func:`keeper_detection_mask`, the TF-64 keeper-row wrappers,
     and cross-package vectorized consumers (gkdv's detected-keeper presence set). Exported rather than
@@ -151,7 +158,9 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
         return np.ones(len(visibility), dtype=bool)
     if provider in _FULLY_OBSERVED_PROVIDERS:
         return np.ones(len(visibility), dtype=bool)
-    assert_detection_aware_visibility(visibility, provider=provider)
+    placed = visibility if x is None else visibility[~missing_rows(x.to_frame("x"), "x")]
+    if x is None or len(placed):
+        assert_detection_aware_visibility(placed, provider=provider)
     return _flag(visibility).to_numpy()
 
 
@@ -159,26 +168,25 @@ def detected_mask(visibility: pd.Series, *, provider: str, assume_observed: bool
 # The keeper-metric wiring ADR-109 explicitly deferred ("the ~14 GK outputs ... a separate, later
 # change"). These two wrappers are that seam: a keeper-position consumer passes the frame it already
 # holds, and the wrapper returns the defending keeper's detected position (or NaN) / a per-keeper
-# detection verdict, so an undetected SkillCorner keeper goes honest-NaN/drop instead of being read
-# as an ~80%-extrapolated position (anti-pattern E7).
+# detection verdict, so an undetected keeper goes honest-NaN/drop instead of being read
+# as an extrapolated position (anti-pattern E7).
 
 
 def detection_aware_provider(frames: pd.DataFrame) -> str | None:
     """The detection-aware provider of a frame slice, or ``None`` when the slice is not gated.
 
     The keeper detection-gate ACTIVATES only for a provider in :data:`DETECTION_AWARE_PROVIDERS`
-    (currently ``skillcorner``). Every other frame set -- fully observed, SB360 ``snapshot``, or a
+    (``gradientsports`` and ``skillcorner``). Every other frame set -- fully observed, SB360 ``snapshot``, or a
     ``source_provider`` this taxonomy does not classify (synthetic test fixtures, a not-yet-wired
-    feed) -- is read AS-OBSERVED, byte-identical to the pre-gate behaviour (spec §2 scope = SkillCorner;
-    test 5 "fully-observed unaffected"). Returns the detection-aware provider name present in the
-    slice (so a caller can hand it to :func:`detected_mask`), else ``None``.
+    feed) -- is read AS-OBSERVED, byte-identical to the pre-gate behaviour. Returns the detection-aware
+    provider name present in the slice (so a caller can hand it to :func:`detected_mask`), else ``None``.
 
     Deliberately NON-raising on an unclassified ``source_provider`` (unlike :func:`validate_provider`):
     a keeper-metric consumer must not crash on an arbitrary provider, and the gate only engages for
-    the one detection-aware feed. A detection-aware provider ALWAYS stamps ``source_provider`` (the
-    native builder / materializer contract), so a real SkillCorner slice is never silently un-gated;
+    a detection-aware feed. A detection-aware provider ALWAYS stamps ``source_provider`` (the
+    native builder / materializer contract), so a real slice of one is never silently un-gated;
     the discarded-flag build error stays fail-loud at the materializer guard and inside
-    :func:`detected_mask` (the entirely-null trap), which the gate reaches only for ``skillcorner``.
+    :func:`detected_mask` (the entirely-null trap), which the gate reaches only for such a provider.
     """
     if "source_provider" not in frames.columns:
         return None
@@ -202,14 +210,14 @@ def _keeper_rows_verdict(
       opt-out; logged by the caller, never default) -> ``True`` iff exactly one keeper row, else
       ``None`` (no detection flag to consult).
     - detection-aware: exactly one keeper row required (else ``None``); the verdict is
-      :func:`detected_mask` over that row's ``visibility`` (a present-but-entirely-null flag raises,
-      surfacing a discarded detection flag; ADR-109).
+      :func:`detected_mask` over that row's ``visibility`` (a position with a null flag raises, surfacing
+      a discarded detection flag, ADR-109; a keeper with no flag and no position was not seen).
     """
     if provider is None or assume_keeper_observed:
         return True if len(keeper_rows) == 1 else None
     if len(keeper_rows) != 1:
         return None
-    return bool(detected_mask(keeper_rows["visibility"], provider=provider)[0])
+    return bool(detected_mask(keeper_rows["visibility"], provider=provider, x=keeper_rows["x"])[0])
 
 
 def keeper_detected(frame_rows: pd.DataFrame, gk_id: object, *, assume_keeper_observed: bool = False) -> bool | None:

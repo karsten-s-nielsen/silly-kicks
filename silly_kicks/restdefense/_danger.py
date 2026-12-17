@@ -68,7 +68,7 @@ def _detected_a_keeper_id(frame_rows, team_id):
     / ``rd_gk_coverage_behind_line`` / ``rd_gk_reachable_coverage_m2``), or None when it must honest-NaN.
 
     TF-64 detection-gate: returns the resolved id iff the keeper is DETECTED; None when absent/ambiguous
-    OR present-but-undetected on a detection-aware provider (SkillCorner) -- so those metrics NaN instead
+    OR present-but-undetected on a detection-aware provider -- so those metrics NaN instead
     of consuming an ~80%-extrapolated position (E7, ADR-109). Fully-observed / snapshot / unclassified
     providers pass through (keeper_detected returns True), so the gate no-ops there.
     """

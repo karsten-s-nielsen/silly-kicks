@@ -101,38 +101,17 @@ def test_every_toy_writes_the_locked_id_kinds_and_mixes_them_where_the_campaign_
         assert set(written.values()) >= set(locked.values()), (module, written, locked)
 
 
-#: The columns that ``prepare_retention_training_data``, ``extract_retention_features`` and ``retains`` read.
-_GK_RETENTION_COLUMNS = [
-    "game_id",
-    "period_id",
-    "action_id",
-    "time_seconds",
-    "team_id",
-    "possession_id",
-    "type_id",
-    "start_x",
-    "start_y",
-    "end_x",
-    "end_y",
-    "pressure",
-    "is_gk_distribution",
-]
+def test_the_gk_retention_toy_gives_a_row_for_each_distribution(tmp_path):
+    """The toy has the staged form and is byte-deterministic. The trainer finds each distribution by the keeper of the
+    frames and labels it (no truncated window), and a goal kick, which has no player, has no pressure."""
+    from scripts._parquet_bytes import read_parquet_file
+    from scripts._toy_corpora import build_gk_retention_corpus
+    from scripts.train_gk_retention import prepare_retention_training_data, retention_cohort
 
-
-def test_gk_retention_cohort_schema(tmp_path):
-    """The made-up gk_retention cohort (cycle 3a, Q3 (a)) has the real schema, is byte-deterministic, and the trainer
-    labels every one of its episodes (no truncated window), with both labels present."""
-    import pandas as pd
-
-    from scripts._toy_corpora import build_gk_retention_cohort
-    from scripts.train_gk_retention import prepare_retention_training_data
-
-    a = build_gk_retention_cohort(tmp_path / "a", games=4, episodes=20, seed=7)
-    b = build_gk_retention_cohort(tmp_path / "b", games=4, episodes=20, seed=7)
-    assert a.read_bytes() == b.read_bytes()
-    cohort = pd.read_parquet(a)
-    assert list(cohort.columns) == _GK_RETENTION_COLUMNS
-    _X, y, groups = prepare_retention_training_data(cohort)
-    assert len(y) == 4 * 20  # every episode is in the domain and labelled
-    assert set(y.tolist()) == {0, 1}
-    assert len(set(groups.tolist())) == 4
+    a, b = (build_gk_retention_corpus(tmp_path / d, games=2, episodes=20, seed=7) for d in "ab")
+    assert _digest(a) == _digest(b)
+    for shard in sorted(a.glob("shards/*/*.parquet")):
+        actions = read_parquet_file(a / "_actions" / shard.name)
+        X, y, groups = prepare_retention_training_data(retention_cohort(actions, read_parquet_file(shard)))
+        assert len(y) == 20 and set(y.tolist()) == {0, 1} and set(groups) == set(actions["game_id"])
+        assert X["release_pressure"].isna().eq(X["is_goalkick"].eq(1)).all() and X["release_pressure"].gt(0).any()

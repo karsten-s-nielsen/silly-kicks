@@ -195,8 +195,6 @@ def family(entry: Entry) -> str:
     """spadl, atomic, tracking or atomic-tracking: which fixture the entry's tables come from."""
     if entry.module == "silly_kicks.atomic.spadl.base" and entry.name == "convert_to_atomic":
         return "spadl"  # it reads standard SPADL actions (A6)
-    if entry.name == "identify_corners":
-        return "spadl"  # its frames go with ``events`` only; tests/corners/test_restarts.py has that path
     if set(entry.params) & TRACKING_PARAMS:
         return "atomic-tracking" if entry.module.startswith("silly_kicks.atomic") else "tracking"
     return "atomic" if entry.module.startswith("silly_kicks.atomic") else "spadl"
@@ -247,6 +245,18 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
     """The input for one parameter, or :class:`NeedInput`."""
     import silly_kicks.tracking as T
 
+    if entry.key == "silly_kicks.bridge.to_actions":  # the typed tables of one match, and its frames
+        from silly_kicks.bridge import to_frames
+        from tests._typed_matches import tables
+
+        return tables("skillcorner") if pname == "tables" else to_frames(tables("skillcorner"))
+    if entry.key == "silly_kicks.bridge.to_visible_area":  # the 360 slice, and the actions of its events
+        from tests._typed_matches import tables
+
+        if pname == "tables":
+            return tables("statsbomb")
+        events = tables("statsbomb")["events"].select(["event_id", "team_id", "player_id"]).to_pandas()
+        return events.rename(columns={"event_id": "original_event_id"}).assign(game_id="3893795", action_id=range(6))
     if pname == "frames" and entry.name == "prepare_ghost_outfield_training_data":
         frames = _tracking_value(pname, fam, entry)
         frames["team_in_possession"] = frames["team_id"].dropna().iloc[0]  # a training cohort records possession
@@ -365,7 +375,6 @@ CALL_EXTRAS: dict[str, dict[str, Any]] = {
         "on_mismatch": "silent",
     },
     "silly_kicks.tracking._ball_contact.first_contact_in_window": {"game_id": 1},
-    "silly_kicks.corners._identify.identify_corners": {"frames": None},
 }
 
 

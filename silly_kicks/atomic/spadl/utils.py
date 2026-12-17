@@ -6,7 +6,7 @@ from typing import Final
 import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_values, missing_rows
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _raw_ids
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
@@ -356,7 +356,8 @@ def add_possessions(
 
     type_id_arr = sorted_actions["type_id"].to_numpy()
     transparent_ids = {spadlconfig.actiontype_id[name] for name in _TRANSPARENT_TYPE_NAMES}
-    is_card = np.isin(type_id_arr, list(transparent_ids))
+    # ADR-141: a row with no period or no time is not the previous action of another row: left out like a card
+    is_card = np.isin(type_id_arr, list(transparent_ids)) | missing_rows(sorted_actions, "period_id", "time_seconds")
 
     if not is_card.any():
         # Fast path: no cards → identical algorithm to standard SPADL.
@@ -412,6 +413,8 @@ def _compute_possessions(
     from silly_kicks.id_compat import _is_one_type, ids_equal
 
     n = len(sorted_actions)
+    if n == 0:  # a table of cards, or with no time at all
+        return sorted_actions.assign(possession_id=np.zeros(0, dtype=np.int64))
     game_id = _raw_ids(sorted_actions["game_id"])
     period_id = float_values(sorted_actions["period_id"])
     team_id = _raw_ids(sorted_actions["team_id"])

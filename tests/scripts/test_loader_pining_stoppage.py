@@ -37,8 +37,7 @@ def test_build_match_adds_the_stoppage_columns(monkeypatch, provider):
         }
     )
     monkeypatch.setattr(lp, "_read_skillcorner_events", lambda paths: events)
-    _actions_out, frames, *_, given = lp._build_match(provider, "m", {}, None)
-    assert given is (events if provider == "skillcorner" else None)  # for the corners (ADR-145)
+    _actions_out, frames, *_ = lp._build_match(provider, "m", {}, None)
     state = frames[frames["is_ball"]].set_index("frame_id")["stoppage_state"]
     source = set(frames["stoppage_source"])
     if provider == "idsse":

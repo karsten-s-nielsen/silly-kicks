@@ -1,0 +1,199 @@
+# ADR-146: A row for each restart, a mark on its time, and the owner of a 360 picture
+
+| Field | Value |
+|---|---|
+| **Date** | 2026-12-17 |
+| **Status** | Accepted |
+| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, and one dribble rule for each provider: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The form of the rows, of the mark and of the links: rulings of the supervisor. Supervisor; reviewers A and B |
+| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer) |
+
+## Context
+
+ADR-145 moved the tracking frames of three providers to the typed tables. The actions did not move. Four faults stayed,
+and each one gave a value that looks measured and is not.
+
+1. **SkillCorner has no event for a restart.** The converter gave the type of the restart to the first possession after
+   it. So a corner had the time, the place and the player of the receiver. On 30 matches 1,729 such rows stood for
+   2,462 restarts.
+2. **A StatsBomb 360 record can show the picture of another event.** Events of one moment share one picture, and the
+   provider turned it for one of them. The library read each record as if it were turned for its own event. On 263
+   matches 46,838 of 814,454 records (5.8%) show the direction of the other team.
+3. **Gradient Sports says for each position if it is seen or estimated, and no gate read it.** On 64 matches 10.0% of the
+   keeper positions are seen.
+4. **Two times were compared in floating point.** A window lost or gained a frame at its edge by the last bit.
+
+## Decision
+
+### The restarts of SkillCorner
+
+1. **Each restart is a row of its own**, for the team that the marker names: corner, free kick, goal kick, throw-in and
+   penalty. It has no player, because the files do not name the taker. The first possession after it keeps its own type.
+2. **The SkillCorner actions come from the typed tables**: `silly_kicks.bridge.to_actions(tables, frames)`. The
+   converter stays the one place with the vocabulary of the events. The move alone changes no value.
+3. **Each action says where its time comes from**, in the column `time_source`:
+
+   | Value | Meaning |
+   |---|---|
+   | `event` | the event of the provider |
+   | `derived` | a dribble between two rows |
+   | `kick` | a restart whose kick the ball shows |
+   | `reception` | a restart whose kick is not seen; the time is a limit, the first touch less 0.02 s |
+   | missing | a restart with no possession of its own after it; it has no time |
+
+   `silly_kicks._missing.measured_times(actions)` is the one reader of the mark. It gives a missing value at a limit.
+   A restart with no time has only a place in the order: after the possession before it, and before the other restart
+   of its gap, also when the ball shows the kick of that one. Each function that gives the actions
+   back in the order of their times keeps the row at that place (`_chronological_order`). The possessions of the other
+   rows are those of a table without it. A lookback over the actions (`add_gk_role`, `add_pre_shot_gk_context`) counts a
+   restart with a time and leaves out one with no time, because that one is not the previous action of another row
+   (ADR-141, part 2).
+   A reader that needs the moment of the kick uses it: the linker, the VAEP time and speed, the corner table, the
+   off-ball runs, the slice around an event, the place of a goal kick, and the start of a contact window. A reader that
+   asks only for an order or for "soon after a restart" keeps the limit. A table with no such column has measured times.
+4. **The ball gives the time of the kick, and only where a rule passed a test.** The tests and their limits were written
+   before the run, on matches that had no part in the choice of a rule.
+
+   | Restart | Rule | Result |
+   |---|---|---|
+   | Corner | the rest at the flag and the release (ADR-145 point 12); then the flight | built |
+   | Free kick | the rest and the release at the place of the restart | built |
+   | Throw-in | the ball crosses the touchline into the pitch | built by a decision of the owner, see below |
+   | Goal kick, penalty | the rest and the release | not built: each failed |
+   | Corner, a second stop near the flag | the later rest | not built: it failed |
+
+   - *The flight.* The first three detected ball frames in a row that go straight away from a flag are the flight. The
+     kick is where their line comes back to the corner arc. The method comes from the maintainer's exploratory corner
+     study of 2026-11. On 30 matches the corners with a kick go from 118 to 205 of 275.
+   - *The throw-in.* The rule met both limits on accuracy: 80.7% of its times are within 1 s and 0.3% are wrong by more
+     than 5 s. It missed the limit on the number: it finds 11%, and the limit was 20%. The limit was fixed before the
+     run. The owner chose to build it.
+   - *The three rules that are not built.* One run judged each of them, on 32 Gradient Sports matches with the holes of
+     the SkillCorner track (sha256 of the result
+     `de351042132a8c17d220007842c4ca83cd281db2c9de40e10812f6f674e1134d`). A new try needs a new idea and other matches.
+     - Goal kick: 69.4% of the times are within 1 s (54.9 to 82.6), and the limit was 80%. It finds 21 of 486, and the
+       limit was 50.
+     - Penalty: it finds 2 of 21, and the limit was 10.
+     - The second stop of a corner: of 10 such corners on 25 matches 2 are right, and the limit was 5. One kick that was
+       right before gets worse. So a known failure of the corner rule stays: the ball stops a second time 3.5 to 6 m from
+       the flag and is kicked from there, on 3 of 40 kicks on ten Gradient Sports matches.
+   - *The numbers before.* An earlier note gave 84% within 1 s for the throw-in rule. That number reads the estimated ball too.
+     With the seen ball alone, Gradient Sports shows 2% of its throw-ins, so it cannot say how good the rule is on
+     SkillCorner.
+5. **The side of a corner comes from the ball that shows the kick, and from nothing else.** Where no kick is seen, the row
+   has the x of the goal line and no y. The side of the possession before is wrong on about one corner in seven, and a
+   wrong side mirrors each run.
+6. **No dribble leads to a restart, in one shared rule for each provider.** The ball is out of play then. Seven DFL
+   matches go from 575 to 569 dribbles, 20 open StatsBomb matches from 16,256 to 16,217, and the atomic rows of four
+   Gradient Sports matches from 525 to 513. Opta, Wyscout, Metrica and kloppy use the same step and were not measured.
+
+### The corners
+
+7. **The corner table reads the rows.** `identify_corners` loses `events=`, `frames=` and `params=`. A corner with no
+   seen kick has no time, no side and no window. It has `kicker_player_id`, which is missing on SkillCorner.
+8. **The window starts at the kick and ends at the first contact of another player.**
+
+   | Provider | Start | End |
+   |---|---|---|
+   | DFL | the kick from the ball, at most 5 s from the event; otherwise the event | the first contact that is not the kicker's |
+   | Gradient Sports | the event, with its coded time | the first contact that is not the kicker's |
+   | SkillCorner | the kick | the fixed cap of 2 s, with no winner |
+   | StatsBomb 360 | the picture of the kick | of the later pictures, the nearest to the cap, at most 1 s from it; otherwise none |
+
+   A ball frame with no position between the kick and the contact makes the first contact unknown: a nearer contact can
+   lie in the gap. On SkillCorner the best rule for the winner was right on 56 corners and wrong on 55, so there is none.
+   The limit of 3 m from the flag, which a note asked for, changes no first contact on 144 corners and is not built.
+9. **A StatsBomb corner has no run vector.** A 360 record names no player, so a run needs a pairing of two pictures. The
+   best pairing that we found kept 84.4% of the run vector on a final test, and the limit was 90%. The places of these
+   corners still feed the zones. The routines learn from tracked corners only.
+
+### The pictures of StatsBomb 360
+
+10. **The actor says whose picture a record is.** The actor stands at the place of one event, and that event owns the
+    picture. `silly_kicks.providers.statsbomb.parse.picture_teams` holds the rule, and the typed reader uses it:
+    - the actor is within 2 units of the place of the record's own event: the record is as that event's team sees it;
+    - otherwise the first event of the moment that owns an equal picture and is of the other team gives the direction,
+      and the marks of the players say whose marks they are;
+    - otherwise the direction is not known. The record goes to `left_out` with the reason `direction_not_known`.
+      Nothing is guessed.
+
+    The rule reads no keeper mark, so the keepers judge it: after it, more than 99% of the keepers who are more than
+    20 m from the halfway line stand at their own end, in each group.
+11. **StatsBomb frames come from the bridge, in the direction of the match.** `to_frames` gives one frame for each event
+    with a record. The frames carry `original_event_id` and `is_actor`, and `link_actions_to_frames` joins by that id
+    where both tables have it: an action gets the picture of its own event, or none. Actions with no such column are
+    refused by name.
+    `silly_kicks.bridge.to_visible_area` gives the seen area of each action, with the acting team to the right.
+12. **A table says its direction, and a reader refuses the wrong one.** `compute_territorial_defense` and
+    `ReconstructedOptionSet` take `match_ltr` as their default. A table whose labels contradict the argument is refused
+    with the name of the right one (`silly_kicks._frame_convention`).
+13. **`shape_snapshots` goes**, with `JoinReport`, `ACTING_TEAM_ID` and `OPPONENT_TEAM_ID`. It has the fault of point 10
+    and cannot repair it, because it reads no events.
+14. **Each place gets the correction of its own events.** The converter gave the places of all events the correction of
+    the shots, and the loader read the versions at the wrong level of the match file. No stored value of a match with
+    one version for both moves by the first fault. The second moved each place of the loader by 0.39 m in x and 0.38 m
+    in y.
+
+### The detection flag of Gradient Sports
+
+15. **Gradient Sports is a detection-aware provider**, as SkillCorner is. The keeper features and the player series of
+    coordination leave out a position that is not seen. The other readers of outfield positions do not change.
+16. **A row with no flag and no position is a player whom nobody saw.** `detected_mask` takes the positions (`x`), and the
+    refusal of a lost flag looks only at rows that have one. Before this, a match with empty periods stopped the call.
+17. **An estimated place is an input of the ghost outfield, and never a label.** The fit leaves out the row of a player
+    who is not seen. The serve does not read the flag, because the flag changes none of its values.
+18. **The height of the Gradient Sports ball says `estimated`.** Of 2,505 contacts in the air 2 have a seen ball.
+
+### The times
+
+19. **Each comparison of two times reads whole microseconds** (`silly_kicks._missing.whole_micros`). The switch of
+    ADR-145 point 7 for the SkillCorner time goes. The form of the stored frames has a new name, `typed-2`.
+
+### The fits
+
+20. **Each fit takes its list of matches as a file with a hash**, and the driver refuses a match that is not in it. The
+    trainers read the list of their data set in `scripts/hf_jobs/datasets.lock.json`. The two corner drivers read
+    `--match-ids-json` and write its sha256 into `metrics.json`; a provider that the list does not name stops the run.
+21. **The rows of the keeper retention model come from the library's own actions and frames.** Its trainer reads a data
+    set as the other trainers do, and it has a scorer.
+
+### The amendments
+
+- **ADR-145 point 1**: `to_frames` also reads `statsbomb`, and `to_actions` reads `skillcorner`. Point 7, *The time*: the
+  switch is gone. Point 12: the corner comes from the restart row, and the arguments `events=` and `frames=` are gone.
+- **ADR-141**: a time can be missing (no time) or a limit (`reception`). A reader of the moment treats both as missing. A
+  reader of the order uses the limit.
+- **ADR-125**: the source of the ball height of Gradient Sports is `estimated`, and not `measured`.
+- **ADR-069 and ADR-109**: the detection-aware providers are `gradientsports` and `skillcorner`.
+- **ADR-140**: `gk_retention` is no longer blocked, and its `cohort` stage has one unit for each match.
+
+## Alternatives considered
+
+| Option | Pros | Cons | Why rejected |
+|---|---|---|---|
+| A. Keep the restart type on the first possession, and repair only its time | no new rows | the row keeps the player and the place of the receiver | two facts stay wrong |
+| B. Give a restart with no seen kick the time of the first touch, with no mark | one column fewer | the linker and the corner window read a touch as a kick | the fault that this record repairs |
+| C. Take the side of a corner from the possession before | each corner has a side | wrong on about one in seven, with no sign | a wrong side mirrors each run |
+| D. Turn each 360 record by the mark of the keeper | no search for the owner | a wrong mark gives a wrong turn, and nothing is left to judge the rule | the keepers are the check |
+| E. Pair the players of two 360 pictures | runs for StatsBomb corners | 84.4% of the run vector, under the limit | the routines would learn the error of the pairing |
+| F. Repair `shape_snapshots` with an events argument | the name stays | a second reader of the same files beside the typed one | one place for each rule |
+
+## Consequences
+
+### Positive
+
+- A restart has its team, its place and, where the ball shows it, the time of its kick.
+- A 360 record has the right direction, teams and place, or it is left out by name.
+- A keeper position that the provider estimated is not read as seen.
+
+### Negative
+
+- A user loses values: the winner on SkillCorner corners, the run vector of each StatsBomb corner, and the keeper values
+  of Gradient Sports frames in which the keeper is not seen.
+- Two argument sets and one function of the public surface go.
+- 13 bundled models learned from the old rows and get a new fit.
+
+### Neutral
+
+- The actions of DFL and Gradient Sports keep their sources.
+- `snapshot_to_tracking_frames` stays for a user with own snapshots. Its frames need `per_action_ltr`.
+- Not measured: the time of a SkillCorner kick against a coded time, because SkillCorner gives none.

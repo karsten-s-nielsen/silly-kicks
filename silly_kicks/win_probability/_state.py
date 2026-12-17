@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import pandas as pd
 
-from silly_kicks._missing import by_number, float_values
+from silly_kicks._missing import float_values
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spadl
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
+from silly_kicks.spadl.utils import _chronological_order
 
 from ._config import WinProbabilityParams
 
@@ -55,8 +56,8 @@ def derive_match_states(
     # otherwise the raw sort keeps today's order. Each state row keeps its own spelling.
     cg = canonical_id_series(actions["game_id"])
     by = "_cg" if cg.nunique() != actions["game_id"].nunique() else "game_id"
-    a = actions.assign(_cg=cg.to_numpy()).sort_values([by, "period_id", "time_seconds", "action_id"], key=by_number)
-    a = a.reset_index(drop=True)
+    a = actions.assign(_cg=cg.to_numpy())
+    a = a.iloc[_chronological_order(a.assign(game_id=a[by]))].reset_index(drop=True)
     # The period and the time read once (ADR-141): each game takes its rows of them by position.
     period_all, time_all = float_values(a["period_id"]), float_values(a["time_seconds"])
 

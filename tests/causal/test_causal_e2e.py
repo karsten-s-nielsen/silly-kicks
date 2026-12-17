@@ -8,6 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scripts._item_outcome import Load
+from scripts._loader_pining import MatchRef
 from silly_kicks.causal.opportunities import GK_BLOCK, PAPER_CONFOUNDERS, build_opportunities
 from silly_kicks.spadl import config as _c
 
@@ -91,12 +93,14 @@ def test_build_analyze_write_chain(tmp_path):
 
 @pytest.mark.e2e
 def test_run_with_fake_loader(tmp_path, monkeypatch):
-    # Inject a fake _loader_pining so run()'s `from _loader_pining import load_matches` picks it up
+    # Inject a fake _loader_pining so run()'s `from _loader_pining import pining_source` picks it up
     # (function-local-import mocking) -> exercises run()'s coverage/eligible-pool/write.
     frames = _multi_spell_frames(80)
     acts = _synth_actions(frames)
     fake = types.ModuleType("_loader_pining")
-    fake.load_matches = lambda **kw: iter([("skillcorner", "m1", acts, frames, 5)])  # type: ignore[attr-defined]
+    load = Load(lambda ref: ("skillcorner", "m1", acts, frames, 5), frames_form=None)
+    fake.pining_source = lambda *a, **kw: ([MatchRef("skillcorner", "m1", {})], load)  # type: ignore[attr-defined]
+    fake.resolve_cache_dir = lambda cache_dir: cache_dir  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "_loader_pining", fake)
     V = _driver()
     metrics = V.run(tmp_path, ["skillcorner"], 0.0, 0)

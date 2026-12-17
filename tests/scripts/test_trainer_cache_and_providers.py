@@ -107,8 +107,9 @@ def test_selection_is_single_sourced_between_fingerprint_and_extraction():
     assert _wanted_for_provider(manifest, "gs", None, 2) == ["a", "b"]
     assert _wanted_for_provider(manifest, "gs", {"gs": ["c", "d"]}, None) == ["c", "d"]
     assert _wanted_for_provider(manifest, "gs", {"gs": ["c", "d"]}, 1) == ["c"]
-    # a provider absent from the allowlist falls back to the full manifest, not to empty
-    assert _wanted_for_provider(manifest, "sk", {"gs": ["c"]}, None) == ["a", "b", "c", "d"]
+    # a provider absent from the allowlist stops the run: neither its whole manifest nor an empty corpus
+    with pytest.raises(ValueError, match="names no match of 'sk'"):
+        _wanted_for_provider(manifest, "sk", {"gs": ["c"]}, None)
 
 
 def test_unclassified_provider_fails_BEFORE_any_fitting(monkeypatch):
@@ -205,9 +206,9 @@ def test_validate_corpus_visibility_ok_on_native_skillcorner(tmp_path):
 
 def test_validate_corpus_visibility_noop_for_fully_observed(tmp_path):
     # A fully-observed provider legitimately carries no `visibility` column -> no-op (not a raise).
-    shard = _write_shard(tmp_path / "gradientsports__m3.parquet", provider="gradientsports", visibility=None)
+    shard = _write_shard(tmp_path / "idsse__m3.parquet", provider="idsse", visibility=None)
     t = _load("train_ghost_gk")
-    assert t.validate_corpus_visibility({shard: "gradientsports"}) is None
+    assert t.validate_corpus_visibility({shard: "idsse"}) is None
 
 
 def test_validate_corpus_visibility_raises_when_column_absent_for_skillcorner(tmp_path):

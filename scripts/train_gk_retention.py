@@ -4,13 +4,11 @@ Structured like the house per-variant distribution trainers, but the label is re
 completion) and EVERY shipped variant is calibration-gated (ece<=0.10 AND |reliability_slope-1|<=0.25).
 GS(WC2022) 'default' + SkillCorner variant via the same GS-transfer-or-bundle decision.
 
-ADR-128 stage contract (cycle 3a): ``cohort`` (one unit: the staged dataset's ``cohort.parquet``, ``--dataset``, read
-through ``_driver_sources.read_dataset_parquet`` -> the training rows) -> ``cv`` (one unit: the GroupKFold-by-match
-out-of-fold forecasts) -> ``fit`` (one unit: the calibration gate, the final fit and the bundle FileSet). The uniform
-CLI comes from ``scripts._stages.main``; ``--run-all --out <DIR>`` writes the four bundle files (``model.json``,
-``SHA256SUMS``, ``metrics.json``, ``MODEL_CARD.md``) into ``<DIR>``. A failed calibration gate writes no bundle (the
-run exits 3). The cohort's real source and its staged dataset come in cycle 3b (the Databricks marts are not an
-approved source), so until then its spec stays `databricks_blocked` (no campaign runs it).
+ADR-128 stage contract: ``cohort`` (one unit per match: the actions and the frames of the staged dataset, ``--dataset``
+-> the training rows) -> ``cv`` (one unit: the GroupKFold-by-match out-of-fold forecasts) -> ``fit`` (one unit: the
+calibration gate, the final fit and the bundle FileSet). The uniform CLI comes from ``scripts._stages.main``;
+``--run-all --out <DIR>`` writes the four bundle files (``model.json``, ``SHA256SUMS``, ``metrics.json``,
+``MODEL_CARD.md``) into ``<DIR>``. A failed calibration gate writes no bundle (the run exits 3).
 
 Usage:
   python -m scripts.train_gk_retention --store <DIR> --run-all --out <DIR> --data-root <DIR> --dataset <name>
@@ -27,11 +25,21 @@ from typing import cast
 import numpy as np
 import pandas as pd
 
-from scripts._driver_sources import dataset_dir, read_dataset_parquet
-from scripts._stages import FileSet, Param, Pipeline, Stage, main
+from scripts._driver_sources import StagedRef, dataset_dir, read_dataset_parquet, staged_flat_refs
+from scripts._parquet_bytes import read_parquet_file
+from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
+from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _fold_frame, _synthetic_feature_frame
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.calibration_metrics import ece, reliability_slope
-from silly_kicks.xtgk import GkRetentionModel, extract_retention_features, retains
+from silly_kicks.spadl import add_possessions
+from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.tracking import (
+    add_pressure_on_actor,
+    gk_distribution_mask,
+    link_actions_to_frames,
+    resolve_restart_geometry,
+)
+from silly_kicks.xtgk import GkRetentionModel, apply_resolved_gk_geometry, extract_retention_features, retains
 
 _ECE_MAX = 0.10
 _SLOPE_TOL = 0.25
@@ -47,8 +55,6 @@ def prepare_retention_training_data(
     to False -- the rollout population is out of scope, not dropped). ``retains`` is computed on the FULL
     stream then masked. Drops geometry-unscoreable + truncated-window (NaN-label) rows.
     """
-    import silly_kicks.spadl.config as spadlconfig
-
     mask = actions["type_id"].to_numpy() == spadlconfig.actiontype_id["goalkick"]
     if "is_gk_distribution" in actions.columns:
         mask = mask | actions["is_gk_distribution"].fillna(False).to_numpy(dtype=bool)
@@ -88,28 +94,46 @@ class CalibrationGateFailedError(RuntimeError):
 
 
 _PARAMS = (
-    Param(
-        "dataset",
-        str,
-        required=True,
-        help="the staged cohort dataset: its cohort.parquet, a full attack-LTR action stream",
-    ),
+    Param("dataset", str, required=True, help="the staged dataset: the actions and the frames of each match"),
     Param("provider", str, required=True, help="the provider recorded in the model and its card"),
     Param("variant", str, required=True, help="the shipped variant (default|skillcorner)"),
 )
 
 
-#: The staged dataset's one file (the ``cohort`` stage's ``dataset_files``).
-_COHORT_FILE = "cohort.parquet"
+def _refs(ctx) -> list[StagedRef]:
+    return [r for r in staged_flat_refs(ctx.data_root, ctx.params["dataset"]) if r.provider == ctx.params["provider"]]
 
 
-def _cohort_work(key, ctx) -> pd.DataFrame:
-    """The training rows of the cohort: the features, the label ``_y`` and the match ``_group``."""
-    actions = read_dataset_parquet(dataset_dir(ctx.data_root, ctx.params["dataset"]) / _COHORT_FILE)
-    print(f"loaded {len(actions)} actions ({actions['game_id'].nunique()} matches) for {ctx.params['provider']}")
-    X, y, groups = prepare_retention_training_data(actions)
-    print(f"\nCORPUS rows={len(X)} pos={int(y.sum())} ({y.mean():.3f}) n_games={len(np.unique(groups))}")
+def _load(ref, ctx) -> tuple[pd.DataFrame, pd.DataFrame]:
+    root = dataset_dir(ctx.data_root, ctx.params["dataset"])
+    return read_dataset_parquet(root / ref.files[1]), read_dataset_parquet(root / ref.files[0])
+
+
+def retention_cohort(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
+    """One match's actions with the columns that the training rows read: the possession, the pressure on the actor, and
+    the resolved place of each distribution of a keeper."""
+    links = link_actions_to_frames(actions, frames)[0]  # once, for the pressure, the domain and the geometry
+    pressure = add_pressure_on_actor(actions, frames, links=links, methods=("bekkers_pi",))
+    domain = gk_distribution_mask(actions, frames, resolve_gk="robust")
+    goal_kick = (spadlconfig.actiontype_id["goalkick"],)
+    place = resolve_restart_geometry(
+        actions, frames=frames, links=links, impute_types=goal_kick, distrust_native_origin=True
+    )
+    columns = {"enriched_start_x": "xt_gk_origin_x", "enriched_start_y": "xt_gk_origin_y"}
+    columns |= {"enriched_end_x": "xt_gk_dest_x", "enriched_end_y": "xt_gk_dest_y"}
+    rows = actions.assign(pressure=pressure["pressure_on_actor__bekkers_pi"], is_gk_distribution=domain)
+    rows = rows.join(place[list(columns)].where(domain).rename(columns=columns))
+    return apply_resolved_gk_geometry(add_possessions(rows))
+
+
+def _cohort_work(item, ctx) -> pd.DataFrame:
+    """The training rows of one match: the features, the label ``_y`` and the match ``_group``."""
+    X, y, groups = prepare_retention_training_data(retention_cohort(*item))
     return X.assign(_y=y, _group=groups)
+
+
+def _cohort_reduce(results, ctx) -> pd.DataFrame:
+    return combine_frames([r for _, r in sorted(results.items()) if r is not None and len(r)], ids=("_group",))
 
 
 def _rows(ctx) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
@@ -129,8 +153,7 @@ def _model_card(variant: str, provider: str, n_games: int, n_rows: int, auc: flo
         f"P(retain | GK distribution) for xT-GK v2 (ADR-036 SPart 3). Logistic, pure-numpy serve.\n\n"
         f"- Provider: **{provider}** ({n_games} matches, {n_rows} GK-distribution actions)\n"
         f"- Label: `retains(window_seconds=10)` (truncated windows excluded)\n"
-        f"- Marts-native 8 features (geometry + `pressure_on_actor__bekkers_pi`); tracking-frames "
-        f"deprecated so the frames-only receiver-density feature is absent\n"
+        f"- 8 features of the library's actions and frames (geometry + `pressure_on_actor__bekkers_pi`)\n"
         f"- Out-of-fold (GroupKFold by match): **AUC {auc:.3f}**, **ECE {metrics['ece']:.3f}**, "
         f"reliability slope {metrics['reliability_slope']:.2f}\n"
         f"- Calibration gate (ECE<=0.10 AND |slope-1|<=0.25): **PASS**\n"
@@ -187,13 +210,15 @@ PIPELINE = Pipeline(
     module="scripts.train_gk_retention",
     params=_PARAMS,
     stages=(
-        Stage(
+        ItemStage(
             name="cohort",
-            units=_only,
+            refs=_refs,
+            key=lambda ref: ref.stem,
+            load=_load,
             work=_cohort_work,
-            reduce=lambda r, ctx: r["only"],
+            reduce=_cohort_reduce,
+            params=("provider",),
             uses_dataset=True,
-            dataset_files=lambda ctx: (_COHORT_FILE,),
         ),
         Stage(name="cv", units=_only, work=_cv_work, needs=("cohort",), reduce=lambda r, ctx: r["only"]),
         Stage(
@@ -210,29 +235,60 @@ PIPELINE = Pipeline(
 
 
 # --------------------------------------------------------------------------- the HF job adapter (cycle 3a)
-# What the HF job modules read of this model (spec 4.2): its registry spec, moved from scripts/hf_jobs/registry.py.
-# It has no head-to-head scorer, no eval and no adopt loader (it had none before cycle 3a), and it stays blocked
-# (`databricks_blocked=True`) until its real cohort source lands (cycle 3b).
+# What the HF job modules read of this model (spec 4.2): its registry spec, its head-to-head scorer and eval, and the
+# public class that loads its artifact.
+def _score_gk_retention(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
+    """The calibration error of both models on the same rows: those of the fresh model's own provider."""
+    te = _fold_frame(bundle)
+    fresh = GkRetentionModel.load(fresh_dir)
+    te = te[np.isin(np.asarray(bundle["provider"])[te], fresh.provider_list)]
+    feats, y = bundle["features"].iloc[te], np.asarray(bundle["y"])[te]
+    models = {"committed": GkRetentionModel.load(committed_dir), "fresh": fresh}
+    return {f"{tag}_ece": ece(y, model.predict_proba(feats)) for tag, model in models.items()}
+
+
+def _owner_eval_gk_retention(shards, home, actions_dir) -> dict:
+    parts = []
+    for f in shards:
+        item = read_parquet_file(actions_dir / f.name), read_parquet_file(f)
+        parts.append(_cohort_work(item, None).assign(_provider=f.name.partition("__")[0]))
+    rows = combine_frames(parts, ids=("_group",)) if parts else pd.DataFrame()
+    if rows.empty:
+        raise EvalDataUnavailableError("gk_retention: no shard has a distribution of a keeper")
+    y, groups, provider = (rows.pop(c).to_numpy() for c in ("_y", "_group", "_provider"))
+    return {"features": rows, "y": y, "groups": groups, "provider": provider}
+
+
+def _synthetic_bundle_gk_retention(committed_dir: Path) -> dict:
+    """A tiny in-shape eval bundle for the head-to-head feasibility test: NOT real data, test only."""
+    feats = _synthetic_feature_frame(committed_dir, 16, GkRetentionModel.load)
+    provider = np.repeat(GkRetentionModel.load(committed_dir).provider_list, 16)
+    return {"features": feats, "y": np.arange(16) % 2, "groups": np.arange(16) % 4, "provider": provider}
+
+
 ADAPTER = TrainerAdapter(
     spec=TrainerSpec(
         name="gk_retention",
         module="scripts.train_gk_retention",
         extras=(),
         base_args=(),
-        builds=(VariantBuild("default", (), "xtgk/_retention_weights/default", "model"),),
+        builds=tuple(
+            VariantBuild(v, ("--provider", p, "--variant", v), f"xtgk/_retention_weights/{v}", "")
+            for v, p in (("default", "gradientsports"), ("skillcorner", "skillcorner"))
+        ),
+        cv_metric="ece",
         primary_metric="ece",
         metric_direction="lower_better",
         delta=0.01,
-        databricks_blocked=True,
         pipeline="scripts.train_gk_retention",
     ),
-    scorer=None,
-    synthetic_bundle=None,
+    scorer=_score_gk_retention,
+    synthetic_bundle=_synthetic_bundle_gk_retention,
     public_eval=None,
-    owner_eval=None,
+    owner_eval=_owner_eval_gk_retention,
     rows_eval=None,
     feature_set_eval=False,
-    model_class=None,
+    model_class="silly_kicks.xtgk:GkRetentionModel",
     integrity_family=False,
     campaign_params=None,
     card_rows=None,

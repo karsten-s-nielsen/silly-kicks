@@ -26,9 +26,9 @@ class TestSkillcornerSchema:
         assert SKILLCORNER_SPADL_COLUMNS["action_provenance"] == "object"
 
     def test_skillcorner_extra_columns(self):
-        # action_provenance (native/derived) + result_source (completion-label tier, D-S8/G1)
+        # action_provenance (native/derived) + result_source (completion-label tier, D-S8/G1) + time_source (ADR-146)
         extra = set(SKILLCORNER_SPADL_COLUMNS) - set(KLOPPY_SPADL_COLUMNS)
-        assert extra == {"action_provenance", "result_source"}
+        assert extra == {"action_provenance", "result_source", "time_source"}
         assert SKILLCORNER_SPADL_COLUMNS["result_source"] == "object"
 
 

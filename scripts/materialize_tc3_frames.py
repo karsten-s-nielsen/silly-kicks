@@ -208,7 +208,7 @@ def _guard_provider_frames(frames: pd.DataFrame, provider: str) -> None:
     """Build-time (shift-left) visibility guard for a detection-aware provider (ADR: detection-aware
     visibility guardrails; Layer 1).
 
-    A detection-aware provider (SkillCorner) whose materialized frames carry no USABLE ``visibility``
+    A detection-aware provider whose materialized frames carry no USABLE ``visibility``
     must fail HERE -- when the shard is written -- not an hour into a downstream training pass via the
     per-frame ``keeper_detection_mask``. Two checks, both discarding regressions this guard exists to
     catch: the column must be PRESENT (M2 -- a dropped column is a discarded flag too), and it must not
@@ -222,7 +222,7 @@ def _guard_provider_frames(frames: pd.DataFrame, provider: str) -> None:
         raise ValueError(
             f"provider {provider!r} carries a detection flag, but the materialized frames have NO "
             "`visibility` column -- the pipeline dropped it. Build these frames with "
-            "silly_kicks.ingest.skillcorner and silly_kicks.bridge.to_frames instead; training on undetected "
+            f"silly_kicks.ingest.{provider} and silly_kicks.bridge.to_frames instead; training on undetected "
             "keepers means training on the interpolator (ADR-069)."
         )
     assert_detection_aware_visibility(frames["visibility"], provider=provider)

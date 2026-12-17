@@ -16,10 +16,11 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import frame_key, missing_rows
+from silly_kicks._missing import float_values, frame_key, missing_rows
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.tracking._gk_resolve import GoalMap, unresolved_goal_end
 
+from ._action_orientation import validate_ltr_labels
 from ._incomplete import IncompleteFrameError
 from ._velocity_availability import zero_velocity_if_unavailable
 from .pitch_control import PitchControlCache, PitchControlParams, compute_pitch_control
@@ -323,37 +324,6 @@ def player_tti(
     result = np.where(d_eff <= 1e-12, p.reaction_time, result)
 
     return result
-
-
-# ---------------------------------------------------------------------------
-# LTR validation (same pattern as _off_ball_runs._validate_ltr and
-# _defensive_line inline guard — caller-specific error message)
-# ---------------------------------------------------------------------------
-
-
-def _validate_ltr(frames: pd.DataFrame, caller: str = "_cover_shadows") -> None:
-    """Raise ValueError if frames are not period-normalized (home attacks LTR).
-
-    After ``play_left_to_right``, home-team rows have ``"ltr"`` and away-team
-    rows have ``"rtl"`` — both valid in the period-normalized frame. Rejects
-    frames with unexpected direction values or frames with only ``"rtl"``
-    (period normalization not applied).
-    """
-    if "team_attacking_direction" in frames.columns:
-        directions = set(frames["team_attacking_direction"].dropna().unique())
-        valid = {"ltr", "rtl"}
-        unexpected = directions - valid
-        if unexpected:
-            raise ValueError(
-                f"{caller}: frames have unexpected team_attacking_direction "
-                f"values: {sorted(unexpected)}. Expected 'ltr'/'rtl' only."
-            )
-        if directions and "ltr" not in directions:
-            raise ValueError(
-                f"{caller}: frames must be period-normalized "
-                "(play_left_to_right). Found only 'rtl' direction values — "
-                "no home-team rows with 'ltr'."
-            )
 
 
 # ---------------------------------------------------------------------------
@@ -715,7 +685,7 @@ def lane_control(
     ----------
     Cascioli et al. (2025). "Quantifying Off-Ball Defensive Impact through Cover Shadows."
     """
-    _validate_ltr(frame, caller="lane_control")
+    validate_ltr_labels(frame, caller="lane_control")
     p = params or CoverShadowParams()
 
     # Degenerate-pass check BEFORE setup (original order): a receiver at the passer position returns
@@ -759,6 +729,17 @@ def lane_control(
 # ---------------------------------------------------------------------------
 # Grid-based Voronoi threat model
 # ---------------------------------------------------------------------------
+
+
+#: Two places whose x differs by less are one place. The stored places are float32, which is exact to about 0.01 mm on
+#: the pitch, and the finest step of a provider is 1 cm.
+_SAME_X_M = 1e-3
+
+
+def _ahead_of_ball(attackers: pd.DataFrame, ball_x: float, toward_high_x: bool) -> pd.DataFrame:
+    """The attackers between the ball and the attacked goal. A player at the place of the ball is not ahead of it."""
+    ahead = float_values(attackers["x"]) - ball_x
+    return attackers[(ahead if toward_high_x else -ahead) > _SAME_X_M]
 
 
 def _voronoi_threat(
@@ -813,10 +794,7 @@ def _voronoi_threat(
         # Explicit: `== 105.0` alone would fail OPEN, silently choosing 'rightward'.
         raise unresolved_goal_end(fn, f"the goal attacked by {attacking_team_id!r}", game_key, period_key)
     attacking_toward_high_x = _attacked == 105.0
-    if attacking_toward_high_x:
-        dangerous = attackers_outfield[attackers_outfield["x"] > ball_x]
-    else:
-        dangerous = attackers_outfield[attackers_outfield["x"] < ball_x]
+    dangerous = _ahead_of_ball(attackers_outfield, ball_x, attacking_toward_high_x)
 
     if dangerous.empty:
         return 0.0, {}
@@ -936,7 +914,7 @@ def compute_threat_pc(
     from silly_kicks.xthreat import require_fitted_xt
 
     require_fitted_xt(xt, caller="compute_threat_pc")
-    _validate_ltr(frame, caller="compute_threat_pc")
+    validate_ltr_labels(frame, caller="compute_threat_pc")
     # ADR-063: a direct caller (e.g. a gkdv counterfactual differencing two frames) on a
     # declared-velocity-less frame gets the zero-velocity model; a forgotten derive_velocities()
     # still raises. Without this the bare compute_pitch_control below refuses a declared frame too.
@@ -987,7 +965,7 @@ def compute_threat_pc_batch(
 
     prepared: list[tuple[pd.DataFrame, int | str, GoalMap, Callable | None]] = []
     for frame, team, goal_map, w in items:
-        _validate_ltr(frame, caller="compute_threat_pc_batch")
+        validate_ltr_labels(frame, caller="compute_threat_pc_batch")
         prepared.append((zero_velocity_if_unavailable(frame, method=method), team, goal_map, w))
 
     sp = params if isinstance(params, SpearmanParams) else SpearmanParams()
@@ -1058,7 +1036,7 @@ def compute_blocking_score(
     ----------
     Cascioli et al. (2025).
     """
-    _validate_ltr(frame, caller="compute_blocking_score")
+    validate_ltr_labels(frame, caller="compute_blocking_score")
     # ADR-063: same as compute_threat_pc -- declared-velocity-less frames get the zero-velocity
     # model for direct callers; a forgotten derive_velocities() raises. (The counterfactual
     # frame_reduced below is sliced from this prepared frame, so it inherits vx/vy=0.)
@@ -1254,10 +1232,7 @@ def _compute_cover_shadow_dict(
             "add_cover_shadows", f"the goal attacked by {attacking_team_id!r}", game_key, period_key
         )
     attacking_toward_high_x = _attacked == 105.0
-    if attacking_toward_high_x:
-        dangerous = attackers_outfield[attackers_outfield["x"] > ball_x]
-    else:
-        dangerous = attackers_outfield[attackers_outfield["x"] < ball_x]
+    dangerous = _ahead_of_ball(attackers_outfield, ball_x, attacking_toward_high_x)
 
     n_potential = len(dangerous)
 
@@ -1282,7 +1257,7 @@ def _compute_cover_shadow_dict(
     cs_params = CoverShadowParams()
     decision_attr = f"is_blocked_{decision_rule}"
     n_blocked = 0
-    _validate_ltr(frame_data, caller="cover_shadows")
+    validate_ltr_labels(frame_data, caller="cover_shadows")
     lane_setup = _lane_control_setup(
         frame_data, attacking_team_id, goal_map=goal_map, params=cs_params, fn="add_cover_shadows"
     )

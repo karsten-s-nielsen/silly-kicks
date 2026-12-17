@@ -106,6 +106,7 @@ SKILLCORNER_SPADL_COLUMNS: dict[str, str] = {
     **KLOPPY_SPADL_COLUMNS,
     "action_provenance": "object",
     "result_source": "object",
+    "time_source": "object",
 }
 """SkillCorner SPADL output schema: KLOPPY_SPADL_COLUMNS (object-dtype IDs) +
 ``action_provenance`` column (``"native"`` or ``"derived"``) + ``result_source``
@@ -113,7 +114,10 @@ SKILLCORNER_SPADL_COLUMNS: dict[str, str] = {
 ``result_id``; native = SkillCorner ``pass_outcome``, inferred = ``received==True``,
 stopgap = ``same_team_next`` residual. D-S8/G1: only ``native`` trains the GK-completion
 model). Derived actions include ``start_type``-based interceptions/recoveries, OBE-enriched
-tackles, keeper saves, and synthetic dribbles. See spec §6."""
+tackles, keeper saves, and synthetic dribbles. See spec §6. ``time_source`` says where the time of a row comes
+from: ``"event"`` (the event of the provider), ``"kick"`` (a restart whose kick the ball shows), ``"reception"`` (a
+restart whose kick is not seen: its time is the limit that the first touch sets), ``"derived"`` (a dribble between two
+rows). A row with no time has none (ADR-146)."""
 
 
 @dataclasses.dataclass(frozen=True)

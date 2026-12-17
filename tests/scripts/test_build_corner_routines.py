@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import ast
+import hashlib
+import importlib
+import json
 import pathlib
 
 import numpy as np
@@ -20,23 +23,23 @@ def _snapshots(n_corners=12, players=6, seed=0):
     for c in range(n_corners):
         for p in range(players):
             # init near the penalty spot / 6-yard box; target inside the penalty area (x>88.5)
-            rows.append(
-                {
-                    "game_id": "g",
-                    "corner_id": c,
-                    "player_id": f"p{p}",
-                    "init_x": float(rng.normal(90.0, 1.5)),
-                    "init_y": float(rng.normal(34.0, 6.0)),
-                    "target_x": float(rng.normal(100.0, 1.5)),
-                    "target_y": float(rng.normal(34.0, 8.0)),
-                }
-            )
+            for moment, x, spread in (("init", 90.0, 6.0), ("target", 100.0, 8.0)):
+                rows.append(
+                    {
+                        "game_id": "g",
+                        "corner_id": c,
+                        "player_id": f"p{p}",
+                        "moment": moment,
+                        "x": float(rng.normal(x, 1.5)),
+                        "y": float(rng.normal(34.0, spread)),
+                    }
+                )
     return pd.DataFrame(rows)
 
 
 def test_emitted_shard_columns_declared():
     assert _EMITTED_SHARD_COLUMNS[0] == "game_id"
-    assert "init_x" in _EMITTED_SHARD_COLUMNS and "target_y" in _EMITTED_SHARD_COLUMNS
+    assert tuple(_snapshots().columns) == _EMITTED_SHARD_COLUMNS
     assert isinstance(_SHARD_SCHEMA_VERSION, str)
 
 
@@ -51,6 +54,16 @@ def test_fit_models_writes_loadable_bundles(tmp_path):
     routine = CornerRoutineModel.load(tmp_path / "routine")
     assert zone.n_initial_zones >= 1 and zone.n_target_zones >= 1
     assert routine.rank is not None and routine.rank >= 1
+
+
+def test_places_with_no_run_feed_the_zones_and_not_the_routines(tmp_path):
+    """A StatsBomb record names no player, so a player of one picture is not in the other one (ADR-146)."""
+    tracked, places = _snapshots(), _snapshots(seed=1)
+    places["game_id"], places["player_id"] = "sb", range(len(places))
+    alone, both = fit_models(tracked, tmp_path / "a"), fit_models(pd.concat([tracked, places]), tmp_path / "b")
+    assert (alone["n_corners"], alone["n_corners_with_runs"]) == (12, 12)
+    assert (both["n_corners"], both["n_corners_with_runs"], both["n_places"]) == (24, 12, 2 * len(tracked))
+    assert both["run_zone"] != alone["run_zone"]
 
 
 def test_fit_models_stamps_training_commit(tmp_path):
@@ -84,20 +97,8 @@ def test_the_encoder_and_the_corner_scripts_read_one_snapshot_path(path, functio
     """Fails when a reader builds a corner's snapshots its own way. The fit and the validity run must read a corner
     as the encoder does (the direction of the attack, then the corner side), or a fit does not match its encoder."""
     calls = _method_calls((_REPO / path).read_text(encoding="utf-8"), function)
-    assert "canonical_pair" in calls
+    assert calls & {"canonical", "canonical_pair"}
     assert "nearest" not in calls  # no snapshot of its own beside the shared path
-
-
-@pytest.mark.repo_guard
-def test_each_corner_script_gives_the_events_and_the_frames():
-    """With no events table, a SkillCorner match gives only the corners of its actions, with a late time (ADR-145)."""
-    given = [
-        {k.arg for k in call.keywords}
-        for path in sorted((_REPO / "scripts").glob("*.py"))
-        for call in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == "identify_corners"
-    ]
-    assert len(given) == 3 and all({"events", "frames"} <= names for names in given)
 
 
 def test_the_snapshot_path_check_sees_a_reader_with_its_own_snapshots():
@@ -108,3 +109,23 @@ def test_the_snapshot_path_check_sees_a_reader_with_its_own_snapshots():
 def test_a_shard_made_before_the_direction_repair_is_never_resumed():
     # Version 1 holds a right-to-left team's positions as the frames show them. The version is in the shard token.
     assert _SHARD_SCHEMA_VERSION != "corner-snapshots-1"
+
+
+@pytest.mark.parametrize("driver", ["scripts.build_corner_routines", "scripts.validate_corners"])
+def test_the_result_holds_the_hash_of_its_match_list(driver, tmp_path, monkeypatch):
+    """A run with no match left writes its result too, and that shows which list it read."""
+    import scripts._loader_pining as lp
+
+    def load(ref):
+        raise AssertionError("no match to load")
+
+    monkeypatch.setattr(load, "frames_form", lp.FRAMES_FORM, raising=False)
+    monkeypatch.setattr(lp, "pining_source", lambda **kw: ([], load))
+    monkeypatch.setattr(lp, "_list_matches", lambda *args: [])
+    names = tmp_path / "list.json"
+    names.write_text('{"idsse": ["DFL-MAT-01"]}', encoding="utf-8")
+    argv = ["x", "--out", str(tmp_path / "o"), "--token", "t", "--providers", "idsse", "--allow-dirty"]
+    monkeypatch.setattr("sys.argv", [*argv, "--match-ids-json", str(names)])
+    importlib.import_module(driver).main()
+    report = json.loads((tmp_path / "o" / "metrics.json").read_text(encoding="utf-8"))
+    assert report["match_list_sha256"] == hashlib.sha256(names.read_bytes()).hexdigest()

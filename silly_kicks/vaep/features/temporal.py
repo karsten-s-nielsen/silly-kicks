@@ -7,7 +7,7 @@ Three transformers: ``time`` (period + clock), ``time_delta``
 import numpy as np  # type: ignore
 import pandas as pd  # type: ignore
 
-from silly_kicks._missing import numeric_key
+from silly_kicks._missing import measured_times, numeric_key
 
 from .core import Actions, Features, GameStates, simple
 
@@ -79,7 +79,7 @@ def time_delta(gamestates: GameStates) -> Features:
     a0 = gamestates[0]
     dt = pd.DataFrame(index=a0.index)
     for i, a in enumerate(gamestates[1:]):
-        dt["time_delta_" + (str(i + 1))] = numeric_key(a0.time_seconds) - numeric_key(a.time_seconds)
+        dt["time_delta_" + (str(i + 1))] = measured_times(a0) - measured_times(a)
     return dt
 
 
@@ -111,7 +111,7 @@ def speed(gamestates: GameStates) -> Features:
     for i, a in enumerate(gamestates[1:]):
         dx = a.end_x - a0.start_x
         dy = a.end_y - a0.start_y
-        dt = numeric_key(a0.time_seconds) - numeric_key(a.time_seconds)
+        dt = measured_times(a0) - measured_times(a)
         dt[dt <= 0] = 1e-6
         speed["speedx_a0" + (str(i + 1))] = dx.abs() / dt
         speed["speedy_a0" + (str(i + 1))] = dy.abs() / dt

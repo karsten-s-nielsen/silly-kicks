@@ -260,7 +260,7 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: (it was `identical`->works before the honesty fix). Net 49 -> 52.
 #: -2 (ADR-091, per-action goal resolution): `gk_absent` for `territorial_defense` was 3 not_exercised
 #: (all columns no_signal, when the per-match resolve_defended_goals needed a keeper). The SB360 default
-#: is now `per_action_ltr`, which resolves the goal from the action-LTR CONVENTION (GK-independent), so
+#: was then `per_action_ltr`, which resolves the goal from the action-LTR CONVENTION (GK-independent), so
 #: the two threat arms SCORE under `gk_absent` (differs_by_design); only `b_attribution_slippage` stays
 #: not_exercised there. gk_absent 3 -> 1 not_exercised. Net 52 -> 50.
 #: LOWERED 50 -> 46 by DEMOTING `territorial_defense.compute_territorial_defense` to experimental

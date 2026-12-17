@@ -61,7 +61,6 @@ silly_kicks.providers.sportec.parse.derive_idsse_home_team_start_left	NeedInput
 silly_kicks.providers.sportec.parse.derive_idsse_home_team_start_left_extratime	NeedInput
 silly_kicks.providers.sportec.parse.finalize_bronze_df	NeedInput
 silly_kicks.providers.sportec.parse.shape_events_to_native	NeedInput
-silly_kicks.providers.statsbomb.parse.shape_snapshots	NeedInput
 silly_kicks.reflection.reflect	NeedInput
 silly_kicks.restdefense._compute.summarize_rest_defense	NeedInput
 silly_kicks.restdefense._counterfactual.build_restdefense_ghost_frames	NeedInput

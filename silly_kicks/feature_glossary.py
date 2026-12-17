@@ -1224,7 +1224,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Defending goalkeeper's threat-weighted share of pitch control at the frame (dominance where it matters). "
             "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner), rather than computed from an extrapolated position (TF-64/ADR-109)."
+            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
         ),
         unit="ratio",
         emitting_module=_M_GK_INFLUENCE,
@@ -1235,7 +1235,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Pitch area (m^2) the defending goalkeeper uniquely reaches first at the frame. "
             "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner), rather than computed from an extrapolated position (TF-64/ADR-109)."
+            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
         ),
         unit="m^2",
         emitting_module=_M_GK_INFLUENCE,
@@ -1246,7 +1246,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Minimum time (s) for the defending goalkeeper to reach the six-yard-box zone. "
             "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner), rather than computed from an extrapolated position (TF-64/ADR-109)."
+            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
         ),
         unit="seconds",
         emitting_module=_M_GK_INFLUENCE,
@@ -1257,7 +1257,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Mean time (s) for the defending goalkeeper to reach points across the six-yard-box zone. "
             "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner), rather than computed from an extrapolated position (TF-64/ADR-109)."
+            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
         ),
         unit="seconds",
         emitting_module=_M_GK_INFLUENCE,

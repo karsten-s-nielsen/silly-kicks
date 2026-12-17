@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, missing_rows
+from silly_kicks._missing import by_number, missing_rows, whole_micros
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import canonical_id, ids_match, same_id
 
@@ -635,9 +635,10 @@ def _keeper_covering(rows: Sequence[tuple[float, float, object]], t: float) -> o
     """
     if pd.isna(t):
         return pd.NA
+    at = whole_micros(t)
     for start, end, gk in rows:
         open_end = pd.isna(end) or end == float("inf")
-        if start <= t and (open_end or t < end):
+        if whole_micros(start) <= at and (open_end or at < whole_micros(end)):
             return gk
     return pd.NA
 
@@ -731,8 +732,9 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
     row SB360 reliably identifies: the freeze-frame carries no player identity except the ``actor``
     flag, and the acting player's real id is on the SPADL action. PURE (returns a new frame, never
     mutates the input); ADR-019 id-safe (canonical keys + an object-dtype fallback for a foreign id
-    dtype); non-actor rows keep their synthetic ids. Keyed on ``frame_id == action_id`` -- the
-    snapshot port sets ``frame_id = action_id``.
+    dtype); non-actor rows keep their synthetic ids. Keyed on ``original_event_id`` where the frames
+    have it (``silly_kicks.bridge.to_frames``, ADR-146), else on ``frame_id == action_id``, as
+    ``snapshot_to_tracking_frames`` sets it.
 
     Parameters
     ----------
@@ -740,7 +742,8 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
         Snapshot-derived tracking frames carrying an ``is_actor`` column (see
         :func:`silly_kicks.tracking.snapshot_to_tracking_frames`).
     actions : pd.DataFrame
-        SPADL actions carrying ``action_id`` and the acting player's real ``player_id``.
+        SPADL actions carrying ``action_id`` (or ``original_event_id``) and the acting player's real
+        ``player_id``.
 
     Returns
     -------
@@ -761,9 +764,11 @@ def apply_actor_identities_to_frames(frames: pd.DataFrame, actions: pd.DataFrame
     is_actor = out["is_actor"].astype("boolean").fillna(False).to_numpy(dtype=bool)
     if not is_actor.any():
         return out
-    by_action = {canonical_id(a): pid for a, pid in zip(actions["action_id"], actions["player_id"], strict=True)}
+    by_event = "original_event_id" in out.columns
+    action_key = actions["original_event_id" if by_event else "action_id"]
+    by_action = {canonical_id(a): pid for a, pid in zip(action_key, actions["player_id"], strict=True) if pd.notna(a)}
     new_pid = out["player_id"].copy()
-    frame_ids = out["frame_id"].to_numpy()
+    frame_ids = out["original_event_id" if by_event else "frame_id"].to_numpy()
     for i in np.flatnonzero(is_actor):
         pos = int(i)
         pid: Any = by_action.get(canonical_id(frame_ids[pos]))

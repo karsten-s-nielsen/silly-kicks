@@ -623,7 +623,8 @@ def test_d1_reduce_hands_its_artifact_to_d2(tmp_path, monkeypatch):
     derivation_path = d1_out / "derivation.json"
     derivation = json.loads(derivation_path.read_text(encoding="utf-8"))
 
-    provider = sorted(derivation["providers"])[0]
+    provider = "idsse"  # fully observed, so the stub of the frames needs no detection flag
+    assert provider in derivation["providers"]
     loader = SpyLoader({(provider, "m1"): make_loaded(provider, "m1", frames=pd.DataFrame({"x": [1.0]}))})
     monkeypatch.setattr(d2, "corpus_source", lambda args: ([make_ref(provider, "m1")], loader))
     seen = []

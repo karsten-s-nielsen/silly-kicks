@@ -35,6 +35,7 @@ CORNER_IDENTIFY_COLUMNS: dict[str, str] = {
     "period_id": "int64",
     "t_kick": "float64",
     "attacking_team_id": "object",
+    "kicker_player_id": "object",  # missing for SkillCorner, whose files do not name the kicker
     CORNER_SIDE: "category",
     "kick_x": "float64",
     "kick_y": "float64",

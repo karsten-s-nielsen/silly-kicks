@@ -2,7 +2,7 @@
 
 A NEUTRAL root module, like ``_polygon`` and ``id_compat``: ``tracking``, ``territorial_defense`` and
 ``restdefense`` all read a provider ``visible_area`` table (``action_id`` -> ``polygon``, from
-``silly_kicks.providers.statsbomb.shape_snapshots``), and none may import another's private module. Before this
+``silly_kicks.bridge.to_visible_area``), and none may import another's private module. Before this
 module, each kept its own ``action_id`` dict. That join has two traps:
 
 - ADR-019: ``action_id`` joins separately-sourced frames, so a raw-id key MISSES SILENTLY across dtypes and reads

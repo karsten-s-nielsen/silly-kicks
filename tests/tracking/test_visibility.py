@@ -245,8 +245,8 @@ def test_aggregator_is_pure():
 def test_the_action_id_JOIN_is_dtype_invariant(actions_dtype, join_dtype):
     """ADR-019. ``action_id`` joins THREE separately-sourced frames here.
 
-    ``actions`` is the caller's, ``visible_area`` comes from the provider port's
-    ``shape_snapshots``, and ``links`` from ``link_actions_to_frames`` -- nothing guarantees they
+    ``actions`` is the caller's, ``visible_area`` comes from the bridge's
+    ``to_visible_area``, and ``links`` from ``link_actions_to_frames`` -- nothing guarantees they
     agree on dtype. A plain dict keyed on the raw id misses silently, and the miss is reported as
     ``no_polygon``, i.e. indistinguishable from a genuine absence. That is the exact confusion
     this module exists to remove, so it is the one join that must not have it.

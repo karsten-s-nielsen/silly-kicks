@@ -2,7 +2,7 @@
 ``test_gk_detection_gate.py`` leaves unexercised (gkdv engine, gk_decision Tier B reconstruction,
 ``pre_shot_gk_*``). Each is driven from a provider-tagged SYNTHETIC fixture rather than the
 SkillCorner slim: the slim's per-player detection flag was not preserved (all-null), so these tag a
-hand-built in-domain fixture ``source_provider="skillcorner"`` and flip the DEFENDING keeper's
+hand-built in-domain fixture with each detection-aware ``source_provider`` and flip the DEFENDING keeper's
 ``visibility`` -- the same idiom the restdefense test in the sibling file already uses.
 
 Both sides per consumer (spec 2026-10-01 §4 test 1): ``visibility`` True -> numeric / scored, False
@@ -16,8 +16,11 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.id_compat import ids_match
+
+pytestmark = pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
 
 
 def _keeper_undetected_mask(frames: pd.DataFrame, player_id: object) -> np.ndarray:
@@ -33,14 +36,14 @@ def _keeper_undetected_mask(frames: pd.DataFrame, player_id: object) -> np.ndarr
 # --- gkdv engine (build_ghost_frames domain cascade: _DROP_KEEPER_UNDETECTED) -------------------
 
 
-def test_gkdv_engine_drops_undetected_defending_keeper_frame():
+def test_gkdv_engine_drops_undetected_defending_keeper_frame(provider):
     from silly_kicks.gkdv import build_ghost_frames
     from tests.gkdv._fixtures import in_domain_frames
     from tests.tracking.test_ghost_gk import _fitted_model
 
     model = _fitted_model()[0]
     base = in_domain_frames()
-    base["source_provider"] = "skillcorner"
+    base["source_provider"] = provider
     base["visibility"] = True
 
     # observed: the detection-aware frame is in-domain and scores, no keeper_undetected drop.
@@ -63,13 +66,13 @@ def test_gkdv_engine_drops_undetected_defending_keeper_frame():
 # --- gk_decision Tier B reconstruction (ReconstructedOptionSet: keeper_undetected drop) ----------
 
 
-def test_gk_decision_reconstruct_drops_undetected_keeper():
+def test_gk_decision_reconstruct_drops_undetected_keeper(provider):
     from silly_kicks.gk_decision import GkDecisionParams, ReconstructedOptionSet
     from tests.gk_decision.test_reconstruct import _FakeXPass, _one_decision
 
     actions, frames = _one_decision()
     frames = frames.copy()
-    frames["source_provider"] = "skillcorner"
+    frames["source_provider"] = provider
     frames["visibility"] = True
 
     def _rows(f):
@@ -161,10 +164,11 @@ def _pre_shot_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
     return actions, frames
 
 
-def test_pre_shot_gk_position_nan_when_defending_keeper_undetected():
+def test_pre_shot_gk_position_nan_when_defending_keeper_undetected(provider):
     from silly_kicks.tracking.features import add_pre_shot_gk_position
 
     actions, frames = _pre_shot_fixture()
+    frames["source_provider"] = provider
 
     obs = add_pre_shot_gk_position(actions, frames)
     assert np.isfinite(obs["pre_shot_gk_x"].iloc[0]), "observed keeper must yield a numeric position"
@@ -176,3 +180,21 @@ def test_pre_shot_gk_position_nan_when_defending_keeper_undetected():
         assert gate[col].isna().iloc[0], f"{col}: undetected keeper must honest-NaN, got {gate[col].iloc[0]}"
     # non-vacuity: observed numeric, gated NaN -> the gate changed the output.
     assert np.isfinite(obs["pre_shot_gk_x"].iloc[0]) and bool(gate["pre_shot_gk_x"].isna().iloc[0])
+
+
+# --- the place of a goal kick (add_restart_coordinates) ------------------------------------------
+
+
+@pytest.mark.parametrize(("seen", "source"), [(True, "tracking_gk"), (False, "restart_prior")])
+def test_the_place_of_a_goal_kick_is_the_rule_point_when_the_keeper_is_not_seen(provider, seen, source):
+    from silly_kicks.spadl import add_restart_coordinates
+    from silly_kicks.spadl import config as spadlconfig
+
+    actions, frames = _pre_shot_fixture()
+    goalkick = spadlconfig.actiontype_id["goalkick"]
+    actions = actions.assign(game_id=1, team_id=2, player_id=99, type_id=goalkick, start_x=np.nan, start_y=np.nan)
+    frames = frames.assign(
+        source_provider=provider, team_attacking_direction=frames["team_id"].map({1: "ltr", 2: "rtl"})
+    )
+    frames.loc[_keeper_undetected_mask(frames, 99), "visibility"] = seen
+    assert add_restart_coordinates(actions, frames=frames)["start_coord_source"].tolist() == [source]

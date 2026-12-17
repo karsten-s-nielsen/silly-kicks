@@ -198,6 +198,15 @@ def test_meta_every_known_tracking_column_declares_a_kind():
     )
 
 
+def test_meta_every_column_of_the_bridge_declares_a_kind():
+    """The StatsBomb 360 frames of ``to_frames`` have two columns that no other provider has (ADR-146)."""
+    from silly_kicks.bridge import to_frames
+    from tests._typed_matches import PROVIDERS, tables
+
+    for provider in (*PROVIDERS, "statsbomb"):
+        assert set(to_frames(tables(provider))) <= set(TRACKING_REFLECTION_KINDS), provider
+
+
 def test_meta_every_known_spadl_column_declares_a_kind():
     """Built by UNION over the real constants, not a hardcoded list.
 
@@ -230,8 +239,8 @@ def test_meta_every_known_spadl_column_declares_a_kind():
         f"columns without a declared reflection kind: {missing}. Under on_unknown='raise' "
         f"these RAISE in production, they do not pass through."
     )
-    # 35 = the measured 34 + cross_native (ADR-133).
-    assert len(known) == 35, f"expected the measured 35-column surface, got {len(known)}"
+    # 36 = the measured 34 + cross_native (ADR-133) + time_source (ADR-146).
+    assert len(known) == 36, f"expected the measured 36-column surface, got {len(known)}"
 
 
 def test_meta_every_known_atomic_spadl_column_declares_a_kind():
