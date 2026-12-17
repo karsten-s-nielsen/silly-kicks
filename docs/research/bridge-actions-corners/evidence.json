@@ -1,0 +1,286 @@
+{
+ "about": "Sums behind ADR-146 and silly-kicks 4.159.0. No value of a single corner and no result of a single match. `run_commit` is the code of the 16 fits and of the tests; `commits` names the other one.",
+ "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+ "run_tree_dirty": false,
+ "commits": {"rows, corner fits, stored 360 results": "124b3c4562368da999227338076d91c4648b60e4", "the 16 other fits, the test of the label rows, the corner study": "e3216c15cc01713bb262b7897f1d49fd390e20e6"},
+ "raw_files": {"files": 4270, "matches": 1293, "sha256_of_the_list": "d9a185ff21d082109f49642e10e7a733371ceb7357705b73dc34212b80b7e1ca", "check": "each file equals the provider's own record"},
+ "data_sets": {
+  "tc3": {"matches": 179, "generation": "dc6d9c283b1e2e49", "revision": "615e89396fdf223e5d1b553badbc8b4a444c17c8", "sha256_of_the_match_list": "7958d6670b2b34c0799b296106379247a2203c75df5f01b50b0be0ecd4a56d08", "upload_seconds": 42},
+  "xshot115": {"matches": 115, "generation": "01ee720baba0d9bd", "revision": "81cffe4095abc159673aa6e87cd331a2cd86a7e1", "sha256_of_the_match_list": "b2b351d3f7fc51aba28d9ae1b552ec6d4c5f4c60cfd1e03a1493b3e7423ea409", "upload_seconds": 31},
+  "xshot17": {"matches": 17, "generation": "1069a9dce5114505", "revision": "627086531b0df76365bf18b7e6f1a5d965d48d76", "sha256_of_the_match_list": "7387888dc51bebbe23d88c957d937f58a3ed2919a5f28f37546bdaaf4862c343", "upload_seconds": 11},
+  "xcross_probe": {"matches": 2, "generation": null, "revision": "dd0c3bc62aa1f91a9336f8097e2ee1ca8500f060", "sha256_of_the_match_list": "4bf9fe9b73c8c867f91f390526b575b5d2c9342929afb342d9d0dcf0254fa2c8", "upload_seconds": 32}
+ },
+ "stoppage": {"matches": 10, "frames": 591357, "frames_with_unknown_state": 58797, "note": "The public SkillCorner matches of the stores. A frame with an unknown state gives no row, so there are fewer rows and no wrong ones."},
+ "scripts_outside_the_repository": {
+  "why": "Several processes wrote separate matches into one generation, then one last pass of the driver checked the whole. The `sweep_` and `out_` scripts ran the test of the label rows.",
+  "sha256_16": {"fit_worker.py": "43395fb1dffa81f9", "acts_new.py": "315f1cdaf3ca9503", "store_check.py": "90898acf001d7285", "corner_worker.py": "cb2f341afcb8ffc4", "valid_worker.py": "5e43be54532359f0", "upload_fit.py": "7b1bef32c8e9af3b", "sweep_rows.py": "02179cc1d0c3c7de", "sweep_fit.py": "bbf34fdcf60d3a57", "sweep_read.py": "2ab4de6b9c0e8af2", "sweep_zones.py": "e316ad907f9ebe9f", "out_rows.py": "64bec45d58fc48e2", "out_fit.py": "faf7feb9e9e26445", "out_read.py": "d2f54fb5de9e7fa0"}
+ },
+ "skillcorner_goals": {"matches": 895, "goals_of_the_match_files": 2668, "goals_in_the_actions": 2668, "right_results": 895, "own_goals": "91 of 92", "goal_rows_with_no_player": 20, "goals_with_no_place_and_time": 125, "goals_with_no_time": 334},
+ "fits_held_out_skill": {
+  "xshot public, with speed": {
+   "matches": 17,
+   "rows": 127031,
+   "positive_rate": 0.02212,
+   "brier_skill": 0.07427,
+   "log_loss_skill": 0.23428,
+   "lower_bound_brier_gain": 0.00109,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": 0.03286, "log_loss_skill": 0.17341},
+    "skillcorner": {"n_matches": 10, "brier_skill": 0.11291, "log_loss_skill": 0.28967}
+   },
+   "failed_gates": []
+  },
+  "xshot public, positions only": {
+   "matches": 17,
+   "rows": 127031,
+   "positive_rate": 0.02212,
+   "brier_skill": 0.07186,
+   "log_loss_skill": 0.22991,
+   "lower_bound_brier_gain": 0.00106,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": 0.03292, "log_loss_skill": 0.17085},
+    "skillcorner": {"n_matches": 10, "brier_skill": 0.10797, "log_loss_skill": 0.28319}
+   },
+   "failed_gates": []
+  },
+  "xshot sc_extended, with speed": {
+   "matches": 115,
+   "rows": 711265,
+   "positive_rate": 0.02584,
+   "brier_skill": 0.17989,
+   "log_loss_skill": 0.37468,
+   "lower_bound_brier_gain": 0.00401,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": -0.08609, "log_loss_skill": 0.12736},
+    "skillcorner": {"n_matches": 108, "brier_skill": 0.20184, "log_loss_skill": 0.39612}
+   },
+   "failed_gates": ["provider_brier_skill_gt_0"]
+  },
+  "xshot sc_extended, positions only": {
+   "matches": 115,
+   "rows": 711265,
+   "positive_rate": 0.02584,
+   "brier_skill": 0.1646,
+   "log_loss_skill": 0.3574,
+   "lower_bound_brier_gain": 0.00367,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": -0.06793, "log_loss_skill": 0.13508},
+    "skillcorner": {"n_matches": 108, "brier_skill": 0.18375, "log_loss_skill": 0.37655}
+   },
+   "failed_gates": ["provider_brier_skill_gt_0"]
+  },
+  "xcross public, with speed": {
+   "matches": 17,
+   "rows": 70561,
+   "positive_rate": 0.04116,
+   "brier_skill": 0.01175,
+   "log_loss_skill": 0.0424,
+   "lower_bound_brier_gain": -4e-05,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": 0.0037, "log_loss_skill": 0.02826},
+    "skillcorner": {"n_matches": 10, "brier_skill": 0.02233, "log_loss_skill": 0.06127}
+   },
+   "failed_gates": ["brier_gain_lb95_gt_0"]
+  },
+  "xcross public, positions only": {
+   "keeper_probe": {"median_change": 0.00608, "times_nearest_defender": 8.9306, "passes": false},
+   "matches": 17,
+   "rows": 70561,
+   "positive_rate": 0.04116,
+   "brier_skill": 0.01449,
+   "log_loss_skill": 0.04394,
+   "lower_bound_brier_gain": 0.00017,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": 0.00882, "log_loss_skill": 0.03334},
+    "skillcorner": {"n_matches": 10, "brier_skill": 0.0218, "log_loss_skill": 0.05773}
+   },
+   "failed_gates": []
+  },
+  "xcross sc_extended, with speed": {
+   "keeper_probe": {"median_change": 0.00231, "times_nearest_defender": 1.27085, "passes": false},
+   "matches": 115,
+   "rows": 407058,
+   "positive_rate": 0.04185,
+   "brier_skill": 0.04323,
+   "log_loss_skill": 0.10948,
+   "lower_bound_brier_gain": 0.0015,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": 0.00822, "log_loss_skill": 0.04012},
+    "skillcorner": {"n_matches": 108, "brier_skill": 0.04705, "log_loss_skill": 0.11718}
+   },
+   "failed_gates": []
+  },
+  "xcross sc_extended, positions only": {
+   "keeper_probe": {"median_change": 0.00215, "times_nearest_defender": 1.13548, "passes": false},
+   "matches": 115,
+   "rows": 407058,
+   "positive_rate": 0.04185,
+   "brier_skill": 0.0405,
+   "log_loss_skill": 0.10422,
+   "lower_bound_brier_gain": 0.0014,
+   "by_provider": {
+    "sportec": {"n_matches": 7, "brier_skill": 0.01194, "log_loss_skill": 0.04542},
+    "skillcorner": {"n_matches": 108, "brier_skill": 0.04361, "log_loss_skill": 0.11074}
+   },
+   "failed_gates": []
+  }
+ },
+ "ghosts_held_out": {
+  "ghost_gk default": {
+   "released": {
+    "rows": 1039502,
+    "held_out_m": 1.12637,
+    "by_provider": {"gradientsports": 1.07111, "skillcorner": 1.16099, "sportec": 1.66844}
+   },
+   "new": {
+    "rows": 328712,
+    "held_out_m": 1.30649,
+    "by_provider": {"gradientsports": 1.34951, "skillcorner": 1.12362, "sportec": 1.75199}
+   }
+  },
+  "ghost_gk position_only": {
+   "released": {
+    "rows": 1039502,
+    "held_out_m": 1.14701,
+    "by_provider": {"gradientsports": 1.08429, "skillcorner": 1.21085, "sportec": 1.69903}
+   },
+   "new": {
+    "rows": 329086,
+    "held_out_m": 1.35017,
+    "by_provider": {"gradientsports": 1.40393, "skillcorner": 1.17402, "sportec": 1.77235}
+   }
+  },
+  "ghost_gk sweeper": {
+   "released": {
+    "rows": 1048834,
+    "held_out_m": 1.13546,
+    "by_provider": {"gradientsports": 1.07149, "skillcorner": 1.16568, "sportec": 1.71618},
+    "held_out_over_30_m": 1.991
+   },
+   "new": {
+    "rows": 337992,
+    "held_out_m": 1.33598,
+    "by_provider": {"gradientsports": 1.35152, "skillcorner": 1.13197, "sportec": 1.81446},
+    "held_out_over_30_m": 2.43534
+   }
+  },
+  "ghost_gk sweeper_position_only": {
+   "released": {
+    "rows": 1048834,
+    "held_out_m": 1.15658,
+    "by_provider": {"gradientsports": 1.08627, "skillcorner": 1.21455, "sportec": 1.7336},
+    "held_out_over_30_m": 1.99269
+   },
+   "new": {
+    "rows": 338383,
+    "held_out_m": 1.37831,
+    "by_provider": {"gradientsports": 1.40249, "skillcorner": 1.17942, "sportec": 1.84029},
+    "held_out_over_30_m": 2.45643
+   }
+  },
+  "ghost_outfield default": {
+   "released": {
+    "rows": 4170920,
+    "held_out_m": 5.99594,
+    "by_provider": {"gradientsports": 6.1388, "skillcorner": 5.90961, "sportec": 6.32895}
+   },
+   "new": {
+    "rows": 2559734,
+    "held_out_m": 5.70722,
+    "by_provider": {"gradientsports": 5.9405, "skillcorner": 5.53723, "sportec": 6.55722}
+   }
+  },
+  "ghost_outfield position_only": {
+   "released": {
+    "rows": 4170920,
+    "held_out_m": 6.0665,
+    "by_provider": {"gradientsports": 6.19939, "skillcorner": 5.98534, "sportec": 6.39506}
+   },
+   "new": {
+    "rows": 2562214,
+    "held_out_m": 5.77166,
+    "by_provider": {"gradientsports": 5.99828, "skillcorner": 5.60382, "sportec": 6.625}
+   }
+  }
+ },
+ "new_against_released": {
+  "note": "The check that was fixed before the fits: the rows of the new fit, from the new frames and actions, for both models. Both learned from those matches: it finds a broken model and proves no skill.",
+  "models": {
+   "ghost_gk default": {"rows": 328712, "released_m": 1.22278, "new_m": 1.12961},
+   "ghost_gk position_only": {"rows": 329086, "released_m": 1.26694, "new_m": 1.17325},
+   "ghost_gk sweeper": {"rows": 337992, "released_m": 1.23499, "new_m": 1.14459},
+   "ghost_gk sweeper_position_only": {"rows": 338383, "released_m": 1.27028, "new_m": 1.18919},
+   "ghost_outfield default": {"rows": 2559734, "released_m": 5.83234, "new_m": 5.62059},
+   "ghost_outfield position_only": {"rows": 2562214, "released_m": 5.89478, "new_m": 5.68015},
+   "xcross sc_extended default": {"rows": 407058, "released_pr_auc": 0.03754, "new_pr_auc": 0.15093},
+   "xcross sc_extended position_only": {"rows": 407058, "released_pr_auc": 0.03642, "new_pr_auc": 0.13865},
+   "xcross public default": {"rows": 70561, "released_pr_auc": 0.04543},
+   "xcross public position_only": {"rows": 70561, "released_pr_auc": 0.04563, "new_pr_auc": 0.18768},
+   "xshot sc_extended default": {"rows": 711265, "released_pr_auc": 0.23273},
+   "xshot sc_extended position_only": {"rows": 711265, "released_pr_auc": 0.25406},
+   "xshot public default": {"rows": 127031, "released_pr_auc": 0.30813, "new_pr_auc": 0.3825},
+   "xshot public position_only": {"rows": 127031, "released_pr_auc": 0.23434, "new_pr_auc": 0.26876},
+   "gk_retention skillcorner": {"released_calibration_error": 0.052, "new_calibration_error": 0.015, "released_auc": 0.702, "new_auc": 0.756}
+  }
+ },
+ "sweeper_over_30_m": {
+  "note": "The same rows, in sample for both. The new sweepers are not shipped.",
+  "rows": 9280,
+  "rows_of_sportec": 8840,
+  "with speed": {"released_m": 1.53, "new_m": 1.43},
+  "positions only": {"released_m": 1.45, "new_m": 1.43}
+ },
+ "test_of_the_label_rows": {
+  "note": "Mean held-out distance in metres of the models with speed, over three splits by match, on the rows of seen players. `a` learned from seen players alone, `b` also from the estimated ones. `range95` draws whole matches.",
+  "plans_sha256_16": {"keepers": "657fdafcb778bf0b", "outfield": "94c6b9e6fb9985ca"},
+  "keepers": {
+   "sweeper sportec over 30 m": {"rows": 8840, "matches": 7, "a": 2.45712, "b": 2.02601, "diff": 0.43111, "range95": [0.26853, 0.61998]},
+   "sweeper all providers over 30 m": {"rows": 9280, "matches": 61, "a": 2.46473, "b": 2.04872, "diff": 0.41602, "range95": [0.24879, 0.59274]},
+   "sweeper all rows": {"rows": 337992, "matches": 179, "a": 1.33977, "b": 1.33717, "diff": 0.00261, "range95": [-0.0141, 0.0177]},
+   "sweeper gradientsports, all rows": {"rows": 76501, "matches": 64, "a": 1.35443, "b": 1.36985, "diff": -0.01541, "range95": [-0.02143, -0.00996]},
+   "sweeper skillcorner, all rows": {"rows": 184519, "matches": 108, "a": 1.13228, "b": 1.15808, "diff": -0.0258, "range95": [-0.02948, -0.02201]},
+   "sweeper sportec, all rows": {"rows": 76972, "matches": 7, "a": 1.8226, "b": 1.73399, "diff": 0.08861, "range95": [0.06353, 0.11577]},
+   "default all rows": {"rows": 328712, "matches": 179, "a": 1.30959, "b": 1.31521, "diff": -0.00562, "range95": [-0.01823, 0.00593]},
+   "default gradientsports, all rows": {"rows": 76501, "matches": 64, "a": 1.35127, "b": 1.36859, "diff": -0.01732, "range95": [-0.02384, -0.01134]},
+   "default skillcorner, all rows": {"rows": 184079, "matches": 108, "a": 1.12684, "b": 1.15358, "diff": -0.02674, "range95": [-0.03024, -0.02321]},
+   "default sportec, all rows": {"rows": 68132, "matches": 7, "a": 1.75657, "b": 1.69198, "diff": 0.06459, "range95": [0.03654, 0.08988]}
+  },
+  "outfield": {
+   "all": {"rows": 2559734, "matches": 179, "a": 5.70722, "b": 5.88058, "diff": -0.17335, "range95": [-0.19679, -0.14834]},
+   "sportec": {"rows": 128676, "matches": 7, "a": 6.56566, "b": 6.32397, "diff": 0.24169, "range95": [0.20248, 0.27959]},
+   "skillcorner": {"rows": 1680726, "matches": 108, "a": 5.53699, "b": 5.73367, "diff": -0.19668, "range95": [-0.22185, -0.16197]},
+   "gradientsports": {"rows": 750332, "matches": 64, "a": 5.94134, "b": 6.13361, "diff": -0.19227, "range95": [-0.21163, -0.17397]}
+  }
+ },
+ "xcross_sc_extended_against_public": {
+  "note": "Out-of-fold values on the same 70,561 rows of the 17 public matches. The two fits had other folds, so this is a description and not the test of ADR-038. `range95` draws whole matches.",
+  "with speed, against public with positions only": {
+   "all Brier": {"matches": 17, "rows": 70561, "sc_extended": 0.03871, "public_positions_only": 0.03891, "diff": -0.0002, "range95": [-0.00054, 0.00012], "sc_extended_better_in": 10},
+   "all log loss": {"matches": 17, "rows": 70561, "sc_extended": 0.16125, "public_positions_only": 0.16427, "diff": -0.00302, "range95": [-0.00589, 0.0001], "sc_extended_better_in": 13},
+   "sportec Brier": {"matches": 7, "rows": 44055, "sc_extended": 0.03638, "public_positions_only": 0.03638, "diff": 0.0, "range95": [-0.00034, 0.00034], "sc_extended_better_in": 3},
+   "sportec log loss": {"matches": 7, "rows": 44055, "sc_extended": 0.15555, "public_positions_only": 0.15692, "diff": -0.00137, "range95": [-0.00525, 0.00339], "sc_extended_better_in": 5},
+   "skillcorner Brier": {"matches": 10, "rows": 26506, "sc_extended": 0.04258, "public_positions_only": 0.0431, "diff": -0.00052, "range95": [-0.00105, 3e-05], "sc_extended_better_in": 7},
+   "skillcorner log loss": {"matches": 10, "rows": 26506, "sc_extended": 0.17072, "public_positions_only": 0.17648, "diff": -0.00577, "range95": [-0.00934, -0.00252], "sc_extended_better_in": 8}
+  },
+  "positions only, against public with positions only": {
+   "all Brier": {"matches": 17, "rows": 70561, "sc_extended": 0.03866, "public_positions_only": 0.03891, "diff": -0.00025, "range95": [-0.0005, 2e-05], "sc_extended_better_in": 11},
+   "all log loss": {"matches": 17, "rows": 70561, "sc_extended": 0.16124, "public_positions_only": 0.16427, "diff": -0.00303, "range95": [-0.00548, -0.0003], "sc_extended_better_in": 12},
+   "sportec Brier": {"matches": 7, "rows": 44055, "sc_extended": 0.03625, "public_positions_only": 0.03638, "diff": -0.00013, "range95": [-0.00042, 0.00015], "sc_extended_better_in": 4},
+   "sportec log loss": {"matches": 7, "rows": 44055, "sc_extended": 0.15469, "public_positions_only": 0.15692, "diff": -0.00223, "range95": [-0.00583, 0.00205], "sc_extended_better_in": 5},
+   "skillcorner Brier": {"matches": 10, "rows": 26506, "sc_extended": 0.04267, "public_positions_only": 0.0431, "diff": -0.00043, "range95": [-0.00082, 1e-05], "sc_extended_better_in": 7},
+   "skillcorner log loss": {"matches": 10, "rows": 26506, "sc_extended": 0.17212, "public_positions_only": 0.17648, "diff": -0.00437, "range95": [-0.00706, -0.00151], "sc_extended_better_in": 7}
+  }
+ },
+ "served_moves": {"note": "Released against new weights on the rows of the new fits. Ghosts: mean, median and 95% point in metres. xShot: mean probability released, mean probability new, mean move.", "ghost_gk default": [0.47612, 0.34203, 1.32231], "ghost_gk position_only": [0.46681, 0.33656, 1.28841], "ghost_gk sweeper": [0.49519, 0.35444, 1.38768], "ghost_gk sweeper_position_only": [0.47313, 0.33977, 1.31021], "ghost_outfield default": [1.27032, 0.81641, 4.2883], "ghost_outfield position_only": [1.24621, 0.78637, 4.25661], "xshot default": [0.01692, 0.02213, 0.01012], "xshot position_only": [0.0164, 0.02214, 0.00957]},
+ "corner_fit": {
+  "matches": {"skillcorner": 895, "statsbomb": 327, "sportec": 7},
+  "direct_corners_in_the_fit": {"skillcorner": "5837 of 7757 (the others have no seen kick)", "statsbomb": "2330 of 2406", "sportec": 53},
+  "corners_with_runs": 5890,
+  "places": {"start": 78119, "end_within_25_m_of_the_goal": 60615, "end_farther": 20193},
+  "run_zones_log_likelihood": {
+   "note": "Five parts by match, each scored by a fit of the four others.",
+   "start": {"released": -7.667, "new": -6.728},
+   "end": {"released": -6.293, "new": -6.054}
+  }
+ }
+}

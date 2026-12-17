@@ -187,6 +187,107 @@ and each one gave a value that looks measured and is not.
 21. **The rows of the keeper retention model come from the library's own actions and frames.** Its trainer reads a data
     set as the other trainers do, and it has a scorer.
 
+22. **16 fits ran from one commit (`e3216c15`), each with its gates and limits written before the run.** 13 passed, and 3
+    stopped at one gate each. A fit that stops gets no other settings and no second run, and its model does not replace
+    a released one. Held-out numbers, Brier skill against the base rate of the provider:
+
+    | Model | Matches | All | Sportec | SkillCorner | Result |
+    |---|---:|---:|---:|---:|---|
+    | xShot `public`, with speed | 17 | +0.074 | +0.033 | +0.113 | passes |
+    | xShot `public`, positions only | 17 | +0.072 | +0.033 | +0.108 | passes |
+    | xShot `sc_extended`, with speed | 115 | +0.180 | -0.086 | +0.202 | stops: `provider_brier_skill_gt_0` |
+    | xShot `sc_extended`, positions only | 115 | +0.165 | -0.068 | +0.184 | stops: `provider_brier_skill_gt_0` |
+    | xCross `public`, with speed | 17 | +0.012 | +0.004 | +0.022 | stops: `brier_gain_lb95_gt_0` (-0.00004) |
+    | xCross `public`, positions only | 17 | +0.014 | +0.009 | +0.022 | passes |
+    | xCross `sc_extended`, with speed | 115 | +0.043 | +0.008 | +0.047 | passes |
+    | xCross `sc_extended`, positions only | 115 | +0.041 | +0.012 | +0.044 | passes |
+
+    The five goalkeeper fits, the two outfield fits (179 matches each) and the keeper retention (108 matches) pass.
+23. **Each new model is also compared with the released one on the rows of the new fit.** The limits were fixed before the
+    fits: the goalkeeper at most 0.05 m worse, the outfield 0.10 m, PR-AUC and the calibration error 0.01. By
+    that number all 13 are better than the released model. Both models learned from those matches, so this finds a broken
+    model and proves no skill.
+
+    | Model | Released | New |
+    |---|---:|---:|
+    | Goalkeeper, mean distance | 1.22 m | 1.13 m |
+    | Goalkeeper, positions only | 1.27 m | 1.17 m |
+    | Sweeper | 1.24 m | 1.14 m |
+    | Sweeper, positions only | 1.27 m | 1.19 m |
+    | Outfield | 5.83 m | 5.62 m |
+    | Outfield, positions only | 5.89 m | 5.68 m |
+    | Keeper retention, calibration error | 0.052 | 0.015 |
+
+    What the fits do not show as better:
+
+    - **The held-out error of the goalkeeper models is higher than in their last record** (1.31 m against 1.13 m), because
+      other rows count: 328,712 frames with a seen keeper against 1,039,502 frames with estimated ones too. Sportec shows
+      all its players, so its rows follow one rule in both fits. There the held-out error goes from 1.67 m to 1.75 m, and
+      for the outfield from 6.33 m to 6.56 m. Nearly all of it is the price of the rows, and not chance (the test below).
+    - **Above 30 m from the goal the held-out error of both sweepers rises**, from 1.99 m to 2.44 m, and to 2.46 m with
+      positions only. 95% of these 9,280 rows come from the 7 Sportec matches. On the same rows, in sample, the new models
+      are not worse there: 1.53 m to 1.43 m, and 1.45 m to 1.43 m.
+    - **So the library and the Hub keep the two released sweepers** (fit of 4.150.0). The zone above 30 m is the purpose of
+      this model, and the test below shows on equal rows that the new rows cost 0.43 m there. The released files load, they
+      learned the score of now, and no fault in them is known. They learned from estimated keepers too.
+    - **The new outfield pair ships.** It is better on SkillCorner and Gradient Sports and 0.24 m worse on Sportec, and its
+      cards name that number.
+    - **A seen player who is far away is not the usual far player.** On the two providers with a detection flag the seen
+      keepers stand 5 m from their goal and 23 m from the ball in the mean, the others 16 m and 48 m. The models learn from
+      the seen ones alone.
+    - **The two `sc_extended` xShot models on the Hub stay the released ones.** Their new fits have the level of
+      SkillCorner, which is 89% of their rows, and are worse than the base rate on Sportec. The released files load.
+    - **The four released xCross models are no better than a constant guess on the new rows:** their PR-AUC is 0.036 to
+      0.046, and the positive rate is 0.041 to 0.042. Which change causes it is not tested: the score per period, the
+      frames or the labels.
+
+    **The test of the rows.** Two arms had the same new frames, the same folds by match and the same held-out rows of seen
+    players, over three splits. One arm learned from seen players alone, as the new fits do. The other also learned from
+    the estimated ones, as 4.158.0 did: from those of Gradient Sports for the keepers, and of both providers for the
+    outfield. The limits were written before the fits (sha256 of the two plans: `657fdafcb778bf0b` for the keepers,
+    `94c6b9e6fb9985ca` for the outfield). Mean held-out distance of the models with speed, and the 95% range of the
+    difference over whole matches:
+
+    | Model, rows | Seen alone | With estimated ones | Difference |
+    |---|---:|---:|---:|
+    | Goalkeeper, Sportec | 1.76 m | 1.69 m | +0.065 m (0.037 to 0.090) |
+    | Goalkeeper, SkillCorner | 1.13 m | 1.15 m | -0.027 m (-0.030 to -0.023) |
+    | Goalkeeper, Gradient Sports | 1.35 m | 1.37 m | -0.017 m (-0.024 to -0.011) |
+    | Sweeper above 30 m, Sportec | 2.46 m | 2.03 m | +0.431 m (0.269 to 0.620) |
+    | Outfield, Sportec | 6.57 m | 6.32 m | +0.242 m (0.202 to 0.280) |
+    | Outfield, SkillCorner | 5.54 m | 5.73 m | -0.197 m (-0.222 to -0.162) |
+    | Outfield, Gradient Sports | 5.94 m | 6.13 m | -0.192 m (-0.212 to -0.174) |
+
+    Sportec is the one provider that shows every player, and it has 7 matches. On the two others the held-out rows are
+    seen players, as the rows of the first arm are. A player whom no camera saw has no true place, so no test covers them.
+
+24. **The two corner models are new, and they ship as a pair.** Their fit ran from `124b3c45`. The zones learned from 8,220
+    direct corners (5,837 SkillCorner, 2,330 StatsBomb, 53 Sportec), and the routines from the 5,890 tracked ones. The
+    encoder has 6 start zones and 13 end zones (6 and 7 before), and there are 14 routines (15 before). Out of fold the
+    new zones describe the places better: mean log-likelihood -6.73 against -7.67 for a start place, and -6.05 against
+    -6.29 for an end place. The team signal of the shots is the same with both pairs, so no check shows which division
+    into routines is better. The old pair goes because it learned from corners of both directions.
+25. **The check `convergent_timing` of `validate_corners.py` is gone.** It compared the time of the first contact with the
+    first possession in the event file of SkillCorner, both on the match clock. Two such clocks agree near 1 almost by
+    themselves, so its 0.9997 proved nothing. A SkillCorner corner has no first contact now, so no corner was left in it.
+
+26. **Both bundled xCross models are the large ones** (`sc_extended`, 115 matches). Until this release they were the small
+    ones (17 public matches). The small new model with speed stopped at its gate, and the released weights are refused
+    because they learned another score. So the wheel had no model for frames with speed. The label stays `sc_extended`.
+    `XCrossAttemptModel.from_variant("public")` raises now, because no bundled model is the public arm.
+    This stays open:
+    - **The two-arm test was not run** (ADR-038, ADR-132 point 4). It decides if a larger model takes the place of the public
+      one, and the small positions-only model had passed its gates.
+    - **The comparison at hand describes and does not test.** On the same 70,561 rows of the 17 public matches, out of fold,
+      the two large models have a mean Brier of 0.0387 and a log loss of 0.161, and the small positions-only model has
+      0.0389 and 0.164. The fits had other folds. The range over matches holds 0 for both Brier differences.
+    - **Nobody can make a bundled xCross model again from public matches alone.** The parameters cannot be turned back into
+      match data (ADR-116), as with the ghost models, whose corpus also holds such matches.
+    - **The keeper probe (ADR-037) fails for both, on both limits.** The probe moves the keeper and takes the median change of
+      the crossing chance. With speed it is 0.0023 and 1.27 times the change for the nearest defender. With positions only
+      it is 0.0022 and 1.14 times. The limits are 0.01 and 2.0. The last positions-only file on the Hub passed (0.0164 and
+      2.47), and the small new positions-only model, which is not shipped, passes the ratio alone (0.0061 and 8.9).
+
 ### The amendments
 
 - **ADR-145 point 1**: `to_frames` also reads `statsbomb`, and `to_actions` reads `skillcorner`. Point 7, *The time*: the
@@ -195,6 +296,7 @@ and each one gave a value that looks measured and is not.
   reader of the order uses the limit.
 - **ADR-125**: the source of the ball height of Gradient Sports is `estimated`, and not `measured`.
 - **ADR-069 and ADR-109**: the detection-aware providers are `gradientsports` and `skillcorner`.
+- **ADR-070 and ADR-071**: the `sc_extended` xCross models are in the wheel too, and not on the Hub alone.
 - **ADR-140**: `gk_retention` is no longer blocked, and its `cohort` stage has one unit for each match.
 
 ## Alternatives considered
@@ -221,7 +323,7 @@ and each one gave a value that looks measured and is not.
 - A user loses values: the winner on SkillCorner corners, the run vector of each StatsBomb corner, and the keeper values
   of Gradient Sports frames in which the keeper is not seen.
 - Two argument sets and one function of the public surface go.
-- 13 bundled models learned from the old rows and get a new fit.
+- 13 bundled models learned from the old rows. 11 of them are new now, and the two sweepers stay.
 
 ### Neutral
 

@@ -1553,10 +1553,11 @@ def test_each_job_of_a_refit_campaign_proves_its_way_to_adopt():
 def test_the_retention_entry_names_the_data_of_the_next_fit(tmp_path):
     a = MAN.artifacts["retention_skillcorner"]
     metrics = tmp_path / "metrics.json"
-    metrics.write_text(json.dumps({"n_games": 108, "provider": "skillcorner"}), encoding="utf-8")
+    toy = {"n_games": 108, "provider": "skillcorner", "run_commit": C}
+    metrics.write_text(json.dumps(toy), encoding="utf-8")
     assert A.expectation_violations(a, tmp_path, _record("tc3"), C) == []
     (bad,) = A.expectation_violations(a, tmp_path, _record("tc3", "WRONG"), C)
     assert "pinned" in bad
-    metrics.write_text(json.dumps({"n_games": 10, "provider": "skillcorner"}), encoding="utf-8")
+    metrics.write_text(json.dumps(toy | {"n_games": 10}), encoding="utf-8")
     (bad,) = A.expectation_violations(a, tmp_path, _record("tc3"), C)
     assert "n_games" in bad

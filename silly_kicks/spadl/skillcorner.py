@@ -225,8 +225,7 @@ def convert_to_actions(
         ``away_team_score`` the actions hold each goal of the result that a score or a marker of ``events`` shows;
         ``goal`` and ``own_goal`` of ``players`` name the scorers.
     preserve_native : bool, default False
-        When True, attach ``original_event_id`` (the SC ``event_id``)
-        as an extra column.
+        Adds nothing: the output always has ``original_event_id`` (the SC ``event_id``).
     frames : pd.DataFrame or None, default None
         The tracking frames of the match, left to right or not. The ball then gives the time of each restart
         that it shows, and the side of a corner.
@@ -666,10 +665,10 @@ def convert_to_actions(
     # Block-detection: SkillCorner records no shot/cross-block signal (real-data verified, both
     # tiers) -> all pd.NA. Set AFTER the derived-actions pd.concat above to avoid the
     # `defensive[actions.columns]` reindex KeyError on frames that lack these columns.
-    extra = ["original_event_id"] if preserve_native else None
+    _ = preserve_native  # its one column, original_event_id, is in the schema already
     actions["shot_blocked"] = _blocked_flag(len(actions))
     actions["cross_blocked"] = _blocked_flag(len(actions))
     actions["cross_native"] = _blocked_flag(len(actions))  # SkillCorner has no native cross label (ADR-133)
-    actions = _finalize_output(actions, SKILLCORNER_SPADL_COLUMNS, extra_columns=extra)
+    actions = _finalize_output(actions, SKILLCORNER_SPADL_COLUMNS)
 
     return actions, report

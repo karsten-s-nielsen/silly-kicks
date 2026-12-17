@@ -41,9 +41,9 @@
     "gamma": 0.25
   },
   "params": {
-    "n_estimators": 207,
-    "max_depth": 4,
-    "learning_rate": 0.021742720847949443,
+    "n_estimators": 333,
+    "max_depth": 3,
+    "learning_rate": 0.02679812112301957,
     "tree_method": "hist",
     "n_jobs": 1,
     "subsample": 1.0,
@@ -51,15 +51,15 @@
     "random_state": 42,
     "eval_metric": "logloss",
     "verbosity": 0,
-    "min_child_weight": 19,
-    "reg_lambda": 3.9849467204487987
+    "min_child_weight": 14,
+    "reg_lambda": 2.2007624686980067
   },
   "version": "1.0.0",
   "pitch_length": 105.0,
   "pitch_width": 68.0,
   "geometry_version": "goal-relative-2",
   "xgboost_version": "3.4.1",
-  "training_platform": "Linux-6.12.113-138.209.amzn2023.x86_64-x86_64-with-glibc2.36",
+  "training_platform": "Linux-6.12.116-143.222.amzn2023.x86_64-x86_64-with-glibc2.36",
   "shipped_variant": "public",
   "provider_list": [
     "idsse",
@@ -69,7 +69,7 @@
     "version": "chirality-probe-1",
     "frame_sha256": "60ac605a31b32c94cd56ab8f4d730b65d37f26b3221ad26e9d75d161d817ee89",
     "outputs": [
-      0.0247246269
+      0.0304891318
     ]
   },
   "feature_contract": {
@@ -108,5 +108,32 @@
       "goal_width": 7.32
     }
   },
-  "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3"
+  "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+  "stoppage_provenance": {
+    "rule_version": 1,
+    "providers": {
+      "skillcorner": {
+        "frames_dead": 266499,
+        "frames_unknown": 58797,
+        "frames_horizon": 848,
+        "labels_in_dropped": 172,
+        "source_events": 580337,
+        "source_ball_out": 8445,
+        "source_period_edge": 2575,
+        "source_no_coverage": 0,
+        "source_ball_state": 0
+      },
+      "sportec": {
+        "frames_dead": 449539,
+        "frames_unknown": 0,
+        "frames_horizon": 0,
+        "labels_in_dropped": 53,
+        "source_events": 0,
+        "source_ball_out": 0,
+        "source_period_edge": 0,
+        "source_no_coverage": 0,
+        "source_ball_state": 1002644
+      }
+    }
+  }
 }

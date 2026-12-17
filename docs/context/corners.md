@@ -68,7 +68,7 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
 
 ## Fitted models (ADR-011 params-only, bundled in the wheel)
 
-- `RunZoneModel` (GMM): `_run_zone_weights/default` — init (6) + target (7, BIC-selected over the
+- `RunZoneModel` (GMM): `_run_zone_weights/default` — init (6) + target (13, BIC-selected over the
   goal-radius region) Gaussian mixtures; `encode_runs` serves pure-numpy. Fail-closed load: SHA256 +
   chirality fingerprint + feature contract (`goal_radius_m`).
 - `CornerRoutineModel` (NMF): `_routine_weights/default` — rank-elbow basis (`alpha = 0.0`);
@@ -77,16 +77,11 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   wheel `MODEL_CARD.md` (receiver pattern — wheel-bundled, not HF-published; the xy-encoder modality
   does not fit the frame-scorer Hub harness). Classified `frame_geometry` in `WEIGHTS_CLASSIFICATION`
   (ADR-106 float32 policy) and carried by the corner-scoped `tests/corners/test_bundled_weights.py`.
-- **Both bundles are the fit of 2026-10-18, made before the direction repair of the encoder.** That fit read a
-  team's positions as the frames showed them. Three of the six initial zones are images of the other three under a
-  turn by 180 degrees (0.47 of the initial weight). On the repaired encoder the 21 run columns of the image zones
-  hold at most 0.0001 of a corner's vector (178 direct corners of 47 Gradient Sports, Sportec and SkillCorner
-  matches); no vector sum changed for a corner whose team attacks toward x = 105 in the frames (0 of 95). The two
-  model cards say the same. No new fit is made yet. 787 of the 2,702 corners of the fit are StatsBomb corners (438
-  from the wrong end); a fit through the repaired path takes none of them. Its SkillCorner corners were read at the late
-  time above, so do not read routines of SkillCorner corners from these two bundles. The encoder gives a vector for 195
-  of the 275 corners of the 30-match sample now (63 before the repairs). The fit script and the validity script
-  read the repaired path, and their shard versions changed, so a run never resumes from a shard of the old path.
+- **Both bundles are the fit of 4.159.0 (`124b3c4`)**, on 895 SkillCorner, 327 StatsBomb and 7 Sportec matches (ADR-146). The
+  zones learned from 8,220 direct corners, and the routines (rank 14 of 78 run columns) from the 5,890 tracked ones. A
+  StatsBomb corner gives places alone. A run vector or a routine number of the older pair (42 columns) means something else,
+  so compute stored ones again. The fit script and the validity script read the encoder's own path, and their shard
+  versions changed, so a run never resumes from a shard of the old path.
 
 ## sportec `corner_crossed` (ADR-127)
 
@@ -101,11 +96,9 @@ retrain.
 `docs/research/corner_routines/` (README + `metrics.json`): the per-routine chance-quality metric
 **discriminates teams on `n_shots` (p = 0) and survives net-of-team** (opponent leave-one-out +
 routine fixed-effect) — a corner shot-generation instrument, not a team-quality ranking. `n_goals` /
-`sum_xg` are underpowered; season-to-season transfer is not established. Reported, not gated; §12.6
-convergent timing (TF-79 vs GI) and §12.7 SB360 init-divergence bound the serve error. **The memo was not made again
-after ADR-145.** 2,993 of its 6,082 corners are SkillCorner corners, taken from the actions at a late time (a median of
-4.0 s on the 45 corners of a 30-match sample where the kick is known). A SkillCorner corner whose first possession has a
-shot, or is the other team's, is not among them. The verdict on `n_shots` and check 12.6 rest on these corners.
+`sum_xg` are underpowered; season-to-season transfer is not established. Reported, not gated; §12.7 says how far the
+StatsBomb start places are from those of a tracked corner. The check of §12.6 is out: it compared two match clocks. No check
+shows which division into routines is better.
 
 ## References
 

@@ -208,6 +208,10 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
     post-verification (model-only file set, remote `SHA256SUMS` = local, README = the rendered card, a load
     round trip: `from_hub` for an artifact with a Hub class; the job loader on the files downloaded to
     `DIR/_post_verify/<repo>/` for an artifact without one, such as `xsuccess-v1`). A public publish is a separate owner go after the artifact commit.
+11. **After each public publish and after each release**, run
+    `python scripts/validate_hub_variants.py --out DIR --require-mirrors-match-wheel --require-cards-match` on a clean
+    checkout of the released commit. It loads each public model without a login. A new key of a feature contract can make
+    the library refuse a model on the Hub that it did not change: five ghost models did not load from 4.150.0 to 4.158.0.
 
 ## The DGX as an executor
 

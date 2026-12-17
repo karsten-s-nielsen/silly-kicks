@@ -12,10 +12,8 @@ from silly_kicks.tracking._xcross_attempt import (
     _HUB_VARIANTS as XC_HUB,
 )
 from silly_kicks.tracking._xcross_attempt import (
-    _VARIANT_ALIASES as XC_ALIASES,
-)
-from silly_kicks.tracking._xcross_attempt import (
     _XCROSS_WEIGHTS_ROOT,
+    XCrossAttemptModel,
 )
 from silly_kicks.tracking._xshot_occurrence import (
     _HUB_VARIANTS as XS_HUB,
@@ -28,9 +26,8 @@ from silly_kicks.tracking._xshot_occurrence import (
 )
 
 
-@pytest.mark.parametrize("aliases", [XS_ALIASES, XC_ALIASES])
-def test_public_resolves_to_bundled_default(aliases):
-    assert aliases["public"] == "default"
+def test_public_resolves_to_bundled_default():
+    assert XS_ALIASES["public"] == "default"
 
 
 @pytest.mark.parametrize("hub", [XS_HUB, XC_HUB])
@@ -39,11 +36,17 @@ def test_hub_variants_do_not_include_public_or_default(hub):
     assert hub.isdisjoint({"public", "default"})
 
 
-@pytest.mark.parametrize("root", [_XSHOT_WEIGHTS_ROOT, _XCROSS_WEIGHTS_ROOT])
-def test_bundled_default_declares_public_shipped_variant(root):
-    """The alias is the literal truth, not a shim: default's metadata says shipped_variant=public."""
-    meta = json.loads((root / "default" / "metadata.json").read_text())
-    assert meta["shipped_variant"] == "public"
+@pytest.mark.parametrize(
+    "folder, arm",
+    [
+        (_XSHOT_WEIGHTS_ROOT / "default", "public"),
+        (_XCROSS_WEIGHTS_ROOT / "default", "sc_extended"),
+        (_XCROSS_WEIGHTS_ROOT / "position_only", "sc_extended"),
+    ],
+)
+def test_a_bundled_model_declares_its_arm(folder, arm):
+    """The alias is the literal truth, not a shim: the metadata of the model that "public" names says public."""
+    assert json.loads((folder / "metadata.json").read_text())["shipped_variant"] == arm
 
 
 def test_xshot_public_and_default_return_the_same_bundled_object():
@@ -54,12 +57,10 @@ def test_xshot_public_and_default_return_the_same_bundled_object():
     assert a is b  # same cached bundled instance; NOT a Hub download
 
 
-def test_xcross_public_and_default_return_the_same_bundled_object():
-    from silly_kicks.tracking._xcross_attempt import XCrossAttemptModel
-
-    a = XCrossAttemptModel.from_variant("public")
-    b = XCrossAttemptModel.from_variant("default")
-    assert a is b
+def test_xcross_names_no_model_public():
+    """No bundled xCross is the public arm, so the name must not serve one."""
+    with pytest.raises(FileNotFoundError, match="'public'"):
+        XCrossAttemptModel.from_variant("public")
 
 
 # --- ADR-070: sc_extended_position_only is a SEPARATE Hub variant + repo (never overwrites faithful) ---

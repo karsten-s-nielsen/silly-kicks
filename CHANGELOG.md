@@ -91,9 +91,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - *StatsBomb 360:* `t_init` is the picture of the kick, and `t_target` the later picture that is nearest to the cap, at
     most 1 s from it. Each is missing where there is no such picture.
 - **A StatsBomb corner has no run vector.** A 360 record names no player. The best pairing of two pictures kept 84.4% of
-  the run vector on a final test, and the limit was 90%. **The bundled routines learned from StatsBomb corners in which
-  no player moves:** the fit of 2026-10-18 read one picture two times on each of its 605 StatsBomb corners outside the 2022
-  World Cup. Its World Cup corners were not counted.
+  the run vector on a final test, and the limit was 90%.
 - **The default of `frame_convention` is `match_ltr`** in `compute_territorial_defense` and `ReconstructedOptionSet`. It
   was `per_action_ltr`. A table of frames whose labels contradict the argument raises a `ValueError` with the name of the
   right one. The frames of `snapshot_to_tracking_frames` need `frame_convention="per_action_ltr"`.
@@ -131,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that are not. Use `silly_kicks.ingest.statsbomb.read_statsbomb_match` and then `silly_kicks.bridge.to_frames`. **A user
   needs the match file and the events file beside the 360 file.** The lineups file is optional: it gives the players.
 - **`polygon_to_spadl`** (`silly_kicks.providers.statsbomb`). Use `silly_kicks.bridge.to_visible_area`.
+- **`XCrossAttemptModel.from_variant("public")`** raises `FileNotFoundError`. No bundled xCross model is the public arm now.
+  Use `"default"`, or `"position_only"` for frames without speed.
 - **The arguments `events=`, `frames=` and `params=` of `identify_corners`**, and the field `short_corner_max_m` of
   `CornerWindowParams`. The corner table of SkillCorner reads the restart rows of the actions. `gi=` raises a
   `ValueError` for actions with `time_source`.
@@ -141,10 +141,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `silly_kicks.spadl.statsbomb` exchanged `xy_fidelity_version` and `shot_fidelity_version`. This touches a caller whose
   two versions differ: the places of the events that are no shots move by half a cell (0.39 m in x). `to_frames` takes
   version 1 where the match file states none.
+- **`preserve_native=True` works for SkillCorner.** Each call with it raised an error, because `original_event_id` is in
+  the output already. The option adds nothing to it.
 - **`add_cover_shadows` counted the player on the ball as a receiver ahead of it**, at one end of the pitch and not at the
   other, because of a rounding. A receiver is now more than 1 mm ahead of the ball. `n_potential_receivers` moves on 360
   of 1,922 rows of one StatsBomb 360 match and on 2 of 1,335 rows of one Gradient Sports match, and on none of one
   SkillCorner and one DFL match. `blocking_score` and `blocked_threat_fraction` move with it.
+
+### The models
+
+- **11 bundled models are new** (ADR-146): both xShot, both xCross, the goalkeeper ghosts `default` and `position_only`,
+  both outfield ghosts, the keeper retention of SkillCorner, and the two corner models. They learned from the frames and
+  the actions of the bridge. **Stored values of these models are stale for every provider.** The served goalkeeper
+  position moves by 0.48 m on average (median 0.34 m), the outfield position by 1.27 m (median 0.82 m), and the mean
+  xShot of a frame goes from 0.0169 to 0.0221.
+- **The two sweeper ghosts stay those of 4.150.0.** Above 30 m from the goal, the zone that they are for, a fit on seen
+  keepers alone has a held-out error of 2.46 m on Sportec, and a fit on estimated keepers too has 2.03 m.
+- **The new ghosts learned from players whom the provider saw.** Until this release an estimated position was a label of the
+  outfield ghost for each provider and of the goalkeeper ghost for Gradient Sports.
+- **The corner zones and routines are others, so stored run vectors and routine numbers are stale:** 78 run columns where
+  42 were, and 14 routines where 15 were. The old pair learned from corners of both directions and from StatsBomb corners in
+  which no player moves. The largest routine holds 17% of the SkillCorner corners, and 51% before. The team signal of the
+  shots is the same with both pairs, and no check shows which division is better (`docs/research/corner_routines/`).
+- On the rows of the new fits each new model that has a scorer is better than the one of 4.158.0: the goalkeeper has
+  1.13 m against 1.22 m, the outfield 5.62 m against 5.83 m. Both learned from those matches, so this
+  shows no skill. The held-out error on Sportec is higher: 1.75 m against 1.67 m for the goalkeeper and 6.56 m against
+  6.33 m for the outfield. A test shows that the labels cause it: with the estimated ones the models are better on
+  Sportec and worse on the seen players of the two other providers (ADR-146).
+- **Two new fits of the Hub models `xshot-occurrence-v1` and `xshot-occurrence-position-only-v1` stopped at a gate:** on
+  Sportec they are worse than the base rate. The files on the Hub stay, and this release loads them.
+- **Both bundled xCross models learned from 115 matches, where 17 public ones were.** The small new model with speed stopped
+  at its gate. Nobody can make these two again from public matches alone. The test of ADR-038 for a larger model was not
+  run. On the new rows the released models were no better than a constant guess. `tf19_ready`, the flag of the keeper
+  probe, is false for both. It was true for the last positions-only model on the Hub.
+- **xCross weights from 4.158.0 or earlier are refused by name**, because they learned the score another way. The message
+  names `match_context_revision`.
 
 ### The research scripts
 
@@ -153,11 +184,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The stored frames have a new form (`typed-2`). The trainers refuse the old one by name.
 - **`train_gk_retention.py` reads the library's own actions and frames** from a staged data set, and it has a scorer. It
   is no longer blocked: it writes its calibration gate as the `acceptance` record of a refit (ADR-130), and the manifest
-  names its data. The two bundled retention models are still the old fit.
+  names its data. The bundled retention model `default` (Gradient Sports) is still the old fit.
 - **The pining loader stops on a provider that the list of matches does not name.** Until this release it read each
   match of that provider. The two corner scripts write the sha256 of their list into `metrics.json`
   (`match_list_sha256`).
+- **`validate_corners.py` has no check `convergent_timing` any more.** It compared two match clocks, which agree near 1
+  almost by themselves (0.9997 in the old study), and a SkillCorner corner has no first contact now. The study
+  `corner_routines` is made again on 1,229 matches: shots still separate the teams, goals and xG do not.
 - `load_retention_cohort` of `scripts/_loader_databricks.py` is gone. No script called it.
+- The evaluation of two goalkeeper ghosts on a data set (`train_ghost_gk.py`) counts seen keepers alone, as the trainer does.
 - Each campaign and each private training data set of the Hugging Face jobs is in the space with the limit of 1 TB
   (ADR-128). The lock names the four data sets that this release makes.
 - **The stored keeper counts of `sb360_coverage` are wrong in the line `unmapped`.** The driver read the keepers of a

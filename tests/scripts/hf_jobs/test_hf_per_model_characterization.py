@@ -12,7 +12,8 @@ a fixed toy input, so the move must keep it:
 - the instances of each committed campaign (the receiver's visibility parameters are in its job's arguments);
 - the rows of each mirror card.
 
-The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). Each test was shown to fail against a
+The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). A new fit of a bundled model moves its
+scorer value alone: the two ghosts have the values of the fit of ``e3216c15``. Each test was shown to fail against a
 mutant of the line that it pins.
 """
 
@@ -33,8 +34,8 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 
 #: The scorer's paired output on ``synthetic_bundle`` with the committed model as both operands.
 _SCORER: dict[str, dict[str, float]] = {
-    "ghost_gk": {"committed_cv_mae_euclidean": 28.937491773594644, "fresh_cv_mae_euclidean": 28.937491773594644},
-    "ghost_outfield": {"committed_cv_mae": 6.074556941083504, "fresh_cv_mae": 6.074556941083504},
+    "ghost_gk": {"committed_cv_mae_euclidean": 27.843285212313077, "fresh_cv_mae_euclidean": 27.843285212313077},
+    "ghost_outfield": {"committed_cv_mae": 3.2888186976829843, "fresh_cv_mae": 3.2888186976829843},
     "gk_retention": {"committed_ece": 0.02883596791267551, "fresh_ece": 0.02883596791267551},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
     "pass_completion": {"committed_ece": 0.294413178098185, "fresh_ece": 0.294413178098185},

@@ -1,102 +1,121 @@
 {
-  "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+  "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
-  "shipped_variant": "public",
-  "n_rows": 91999,
-  "n_positive": 2849,
+  "shipped_variant": "sc_extended",
+  "n_rows": 407058,
+  "n_positive": 17037,
   "providers": [
     "idsse",
     "skillcorner"
   ],
-  "corpus_match_ids": [
-    [
-      "idsse",
-      "DFL-MAT-J03WMX"
-    ],
-    [
-      "idsse",
-      "DFL-MAT-J03WN1"
-    ],
-    [
-      "idsse",
-      "DFL-MAT-J03WOH"
-    ],
-    [
-      "idsse",
-      "DFL-MAT-J03WOY"
-    ],
-    [
-      "idsse",
-      "DFL-MAT-J03WPY"
-    ],
-    [
-      "idsse",
-      "DFL-MAT-J03WQQ"
-    ],
-    [
-      "idsse",
-      "DFL-MAT-J03WR9"
-    ],
-    [
-      "skillcorner",
-      "1886347"
-    ],
-    [
-      "skillcorner",
-      "1899585"
-    ],
-    [
-      "skillcorner",
-      "1925299"
-    ],
-    [
-      "skillcorner",
-      "1953632"
-    ],
-    [
-      "skillcorner",
-      "1996435"
-    ],
-    [
-      "skillcorner",
-      "2006229"
-    ],
-    [
-      "skillcorner",
-      "2011166"
-    ],
-    [
-      "skillcorner",
-      "2013725"
-    ],
-    [
-      "skillcorner",
-      "2015213"
-    ],
-    [
-      "skillcorner",
-      "2017461"
-    ]
-  ],
-  "reproducibility": "public",
+  "corpus_match_ids_sha256": "b6c083f2b8b0575afbe153a48c969ab902e757aee211367a5e61da9f7115130b",
+  "corpus_n_matches": 115,
+  "reproducibility": "restricted",
+  "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "candidates": {
-    "public": {
+    "sc_extended": {
       "params": {
-        "n_estimators": 257.64674010911756,
-        "max_depth": 2.0999607678698733,
-        "learning_rate": 0.027723152335929188,
-        "min_child_weight": 17.94606222769114,
-        "reg_lambda": 3.673442441231983
+        "n_estimators": 378.8767719948771,
+        "max_depth": 2.0955420570335366,
+        "learning_rate": 0.03376740106795731,
+        "min_child_weight": 18.18939333006459,
+        "reg_lambda": 3.3605466950128
       },
       "metrics": {
-        "pr_auc": 0.06069169033301035,
-        "brier": 0.029962285235524178,
-        "log_loss": 0.13244572281837463,
-        "pr_auc_std": 0.01719493468938385,
+        "pr_auc": 0.12059199591273288,
+        "brier": 0.03848517760634422,
+        "log_loss": 0.1557046353816986,
+        "pr_auc_std": 0.013869308116340563,
         "n_usable_folds": 5,
-        "positive_rate": 0.03096772791008598,
-        "base_rate_brier": 0.030008727738172862
+        "positive_rate": 0.04185398640979909,
+        "base_rate_brier": 0.040102230231407444,
+        "skill": {
+          "reference": "train_fold_true_rate",
+          "n_oof_rows": 407058,
+          "n_matches": 115,
+          "brier_model": 0.03847842692820622,
+          "brier_ref": 0.04010267297109009,
+          "brier_skill": 0.0405021890699101,
+          "log_loss_model": 0.15568449884937657,
+          "log_loss_ref": 0.1737976443329914,
+          "log_loss_skill": 0.10421974102773546,
+          "pr_auc_lift": 0.07867511671519065,
+          "pr_auc_pooled": 0.11749661374327657,
+          "positive_rate_pooled": 0.04185398640979909,
+          "bootstrap": {
+            "unit": "match",
+            "draws": 2000,
+            "seed": 0,
+            "level": 0.95,
+            "brier_gain_lb": 0.0014038356514464731,
+            "log_loss_gain_lb": 0.016391384456616302,
+            "pr_auc_lift_lb": 0.07225225668108819,
+            "frac_brier_gain_le_0": 0.0,
+            "frac_log_loss_gain_le_0": 0.0,
+            "frac_pr_auc_lift_le_0": 0.0,
+            "n_empty_fold_draws": 0,
+            "n_one_class_fold_draws": 0
+          },
+          "nested": true,
+          "by_provider": {
+            "idsse": {
+              "n_matches": 7,
+              "n_oof_rows": 44055,
+              "n_positive": 1680,
+              "row_share": 0.10822782011408694,
+              "brier_skill": 0.011942680104572223,
+              "log_loss_skill": 0.045416754383804214,
+              "pr_auc_lift": 0.04414632552998123
+            },
+            "skillcorner": {
+              "n_matches": 108,
+              "n_oof_rows": 363003,
+              "n_positive": 15357,
+              "row_share": 0.8917721798859131,
+              "brier_skill": 0.043608502838289875,
+              "log_loss_skill": 0.11073526813050494,
+              "pr_auc_lift": 0.08335137698791442
+            }
+          }
+        },
+        "fold_params": [
+          {
+            "n_estimators": 156.77547283645941,
+            "max_depth": 2.022643687631388,
+            "learning_rate": 0.07883164465352695,
+            "min_child_weight": 16.698359988088658,
+            "reg_lambda": 4.881303814767733
+          },
+          {
+            "n_estimators": 283.0164490662204,
+            "max_depth": 2.3913898031257617,
+            "learning_rate": 0.05644530911065423,
+            "min_child_weight": 19.34822239104958,
+            "reg_lambda": 2.8601482160913596
+          },
+          {
+            "n_estimators": 344.02869620185226,
+            "max_depth": 2.2119069204972046,
+            "learning_rate": 0.04569582760317243,
+            "min_child_weight": 16.567849240904994,
+            "reg_lambda": 4.011901025660686
+          },
+          {
+            "n_estimators": 291.214925338132,
+            "max_depth": 2.468730005063017,
+            "learning_rate": 0.050998398835718536,
+            "min_child_weight": 13.785768601391863,
+            "reg_lambda": 3.9213857031814667
+          },
+          {
+            "n_estimators": 222.06753803339797,
+            "max_depth": 2.234792435466292,
+            "learning_rate": 0.0600432061841522,
+            "min_child_weight": 16.307902581336815,
+            "reg_lambda": 4.117020333884948
+          }
+        ]
       },
       "providers": [
         "idsse",
@@ -106,32 +125,65 @@
   },
   "acceptance": {
     "enough_usable_folds": true,
-    "pr_auc_gt_base_rate": true,
-    "brier_lt_base_rate_brier": true,
-    "log_loss_lt_uniform": true
+    "brier_skill_gt_0": true,
+    "log_loss_skill_gt_0": true,
+    "pr_auc_lift_gt_0": true,
+    "brier_gain_lb95_gt_0": true,
+    "log_loss_gain_lb95_gt_0": true,
+    "pr_auc_lift_lb95_gt_0": true,
+    "provider_brier_skill_gt_0": true,
+    "provider_log_loss_skill_gt_0": true,
+    "artifact_size_lt_5mb": true
+  },
+  "stoppage": {
+    "rule_version": 1,
+    "providers": {
+      "skillcorner": {
+        "frames_dead": 2886058,
+        "frames_unknown": 176654,
+        "frames_horizon": 1197,
+        "labels_in_dropped": 136,
+        "source_events": 6324464,
+        "source_ball_out": 58480,
+        "source_period_edge": 50016,
+        "source_no_coverage": 0,
+        "source_ball_state": 0
+      },
+      "sportec": {
+        "frames_dead": 449539,
+        "frames_unknown": 0,
+        "frames_horizon": 0,
+        "labels_in_dropped": 2,
+        "source_events": 0,
+        "source_ball_out": 0,
+        "source_period_edge": 0,
+        "source_no_coverage": 0,
+        "source_ball_state": 1002644
+      }
+    }
   },
   "estimates_are_cv_not_shipped_fit": true,
-  "artifact_size_bytes": 197942,
+  "artifact_size_bytes": 294946,
   "gk_block_ablation": {
-    "with_gk_pr_auc": 0.06069169033301035,
-    "without_gk_pr_auc": 0.05906447902693603,
-    "with_gk_log_loss": 0.13244572281837463,
-    "without_gk_log_loss": 0.13212999254465102,
-    "delta_pr_auc": 0.0016272113060743151,
-    "delta_log_loss": 0.0003157302737236134,
+    "with_gk_pr_auc": 0.12098078855967084,
+    "without_gk_pr_auc": 0.11997971410033212,
+    "with_gk_log_loss": 0.1556421160697937,
+    "without_gk_log_loss": 0.15590441226959229,
+    "delta_pr_auc": 0.0010010744593387244,
+    "delta_log_loss": -0.00026229619979858954,
     "note": "reported context (marginal predictive value); NOT the tf19_ready gate"
   },
   "gk_substitution_probe": {
-    "gk_median_abs_delta": 0.004684541840106249,
-    "gk_mean_abs_delta": 0.00908618203868779,
-    "gk_p90_abs_delta": 0.025731599703431147,
-    "nearest_def_median_abs_delta": 0.0021851041819900274,
+    "gk_median_abs_delta": 0.0021545588970184326,
+    "gk_mean_abs_delta": 0.008273070298722207,
+    "gk_p90_abs_delta": 0.020718917623162313,
+    "nearest_def_median_abs_delta": 0.001897488720715046,
     "random_band_median_abs_delta": 0.0,
-    "gk_zero_fraction": 0.135,
-    "random_band_zero_fraction": 0.8680555555555556,
-    "gk_median_abs_delta_at_2m": 0.0029117497615516186,
-    "gk_median_abs_delta_at_4m": 0.01030081370845437,
-    "gk_dose_ratio_4m_over_2m": 3.537671349534259,
+    "gk_zero_fraction": 0.09333333333333334,
+    "random_band_zero_fraction": 0.8655555555555555,
+    "gk_median_abs_delta_at_2m": 0.0012772716581821442,
+    "gk_median_abs_delta_at_4m": 0.005554636474698782,
+    "gk_dose_ratio_4m_over_2m": 4.348829349744069,
     "tf19_ready": false,
     "tf19_reason": "GK |\u0394| did not clear ratio>=2.0 x control AND abs-floor>=0.01",
     "tf19_probe_ratio": 2.0,
@@ -141,23 +193,23 @@
   },
   "permutation_importance": {
     "importances": {
-      "ball_r": 0.008396763239156169,
-      "ball_theta": 0.00012171664592784193,
-      "score_differential": -0.0002369987773276391,
-      "dist_nearest_def": 0.007930951789895283,
-      "space_controlled": 0.00024625047188351446,
-      "dist_nearest_teammate": 0.017402925743249194,
-      "dist_endline": 0.0025924686125389767,
-      "box_off_def_ratio": 0.002589458283273731,
-      "ten_minute_warning": -0.0016628007987898412,
-      "gk_r": 0.00024395794648953266,
-      "gk_theta": 0.0027438714596297225,
-      "gk_lateral_offset": 0.0006713637678557666,
-      "gk_dist_near_post": 0.0005265704632002727,
-      "gk_dist_far_post": 0.0021968799217887396,
-      "gk_carrier_side": 0.002030686033476943
+      "ball_r": 0.040805101803074686,
+      "ball_theta": 0.006448422749665223,
+      "score_differential": 0.0004365178230395209,
+      "dist_nearest_def": 0.020973286424600703,
+      "space_controlled": 0.00830949894740739,
+      "dist_nearest_teammate": 0.003108604545901397,
+      "dist_endline": 0.006359073824197132,
+      "box_off_def_ratio": 0.012539850263164436,
+      "ten_minute_warning": -1.8741302687497187e-05,
+      "gk_r": -0.0008263541312955333,
+      "gk_theta": -0.000237137449110478,
+      "gk_lateral_offset": 0.0014757026453427907,
+      "gk_dist_near_post": 0.00019527636744942568,
+      "gk_dist_far_post": 0.0020746436243206205,
+      "gk_carrier_side": 0.0014071755155983343
     },
-    "score_differential_importance": -0.0002369987773276391,
+    "score_differential_importance": 0.0004365178230395209,
     "score_differential_coverage": 1.0,
     "scoring": "average_precision",
     "n_repeats": 10,
@@ -167,8 +219,8 @@
   },
   "score_differential_range_probe": {
     "coverage": 1.0,
-    "min": -3.0,
-    "max": 3.0,
+    "min": -5.0,
+    "max": 5.0,
     "abs_ge_12_count": 0
   },
   "probe_sample_matches": [
