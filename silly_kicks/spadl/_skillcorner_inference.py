@@ -165,9 +165,10 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
       only the ball shows its side.
     - **End and result:** the start of the first possession, and if that possession is the restart team's. A penalty,
       and a restart with no possession of its own, end at their start. Where the next possession has the marker of the
-      penalty, the ball stayed in play: no goal, and a goal of that possession is a rebound. Else they are a success
-      when the team's score rises. A penalty or a free kick is a goal also when the next possession has the goal
-      marker of its team and is not that goal, and such a free kick is a ``shot_freekick``.
+      penalty, the ball stayed in play: no goal, and a goal of that possession is a rebound. But when that possession is
+      the other team's and the score rises, it is the kick-off after the goal. Else they are a success when the team's
+      score rises. A penalty or a free kick is a goal also when the next possession has the goal marker of its team and
+      is not that goal, and such a free kick is a ``shot_freekick``.
     - **Time:** ``time_source`` is ``"reception"``: the time is a limit, 0.02 s before the first touch. It is missing
       for a restart with no possession of its own. The time of that row gives its place in the order and nothing else.
     - ``gap_start``, ``touch`` **and** ``own``: the end of the possession before, the start of the one after, and if
@@ -224,9 +225,11 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
         return np.where(same(i), own_score, opponent_score)
 
     a = np.where(follows[b], b - 1, 0)
+    rises = follows[b] & (score(b) > score(a))
     known = follows[b] & ((after[a, 0] == "") | (after[a, 0] == kind))
     x, y = (np.where(known, v, np.nan) for v in place(a, "end"))
     corner, goal_kick, penalty = (kind == name for name in ("corner", "goal_kick", "penalty"))
+    touched &= ~(penalty & rises & ~same(b))  # that possession is the kick-off after the goal
     touchline = np.where(np.isnan(y), np.nan, np.where(y < width / 2, 0.0, width))
     start_x = np.select([corner, goal_kick, penalty], [length, _RULE_POINT[0], _PENALTY_SPOT[0]], x)
     start_y = np.select(
@@ -238,7 +241,7 @@ def infer_restarts(pp: pd.DataFrame) -> pd.DataFrame:
     marker, end = (p[f"game_interruption_{side}"].to_numpy(dtype=object)[b] for side in ("before", "after"))
     goal = (penalty | (kind == "free_kick")) & (marker == np.where(same(b), "goal_for", "goal_against"))
     goal &= ~(same(b) & (end == "goal_for"))  # the next possession is the goal
-    success = np.where(passed, same(b), goal | (~touched & follows[b] & (score(b) > score(a))))
+    success = np.where(passed, same(b), goal | (~touched & rises))
     to_y = np.where(corner, np.minimum(touch_y, width - touch_y), touch_y - start_y)  # a corner: to the nearer flag
     short = passed & success & (np.hypot(touch_x - start_x, to_y) < SHORT_RESTART_M)
     return pd.DataFrame(

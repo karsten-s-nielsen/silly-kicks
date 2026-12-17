@@ -135,6 +135,13 @@ def test_a_penalty_with_a_first_touch_is_no_goal():
     assert rows[["kind", "result_id", "time_source"]].to_numpy().tolist() == [["shot_penalty", 0, "reception"]]
 
 
+def test_a_throw_in_after_a_goal_keeps_its_first_touch():
+    """The score has risen at that touch, but only a penalty gives a goal with no touch of its own."""
+    before, after = _gap("goal_for", "throw_in_against", team=_AWAY, team_score=0, opponent_team_score=0)
+    row = _rows([before, after | {"opponent_team_score": 1}]).iloc[0]
+    assert (row["kind"], row["result_id"], row["time_source"]) == ("throw_in", 0, "reception")
+
+
 def test_a_possession_with_no_time_does_not_repeat_the_restarts():
     """The steps of the converter run one more time for each action with no time."""
     two = [

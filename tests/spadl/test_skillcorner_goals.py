@@ -148,13 +148,14 @@ def test_a_goal_stands_between_the_restart_that_led_to_it_and_the_restart_after_
     assert _goals(_attack(**gap), _match(1, 0))[2] == ["pass", *between, "pass"]
 
 
-def test_a_goal_stands_before_the_kick_that_the_ball_shows():
+@pytest.mark.parametrize(("after", "first"), [("goal_for", []), ("throw_in_for", ["throw_in"])])
+def test_a_goal_stands_before_the_kick_that_the_ball_shows(after, first):
     """The ball rests at the flag until 18 s, and the possession of the corner starts at 20 s."""
-    attack, corner = _possession(0, 100, _HOME, after="goal_for"), _possession(200, 230, _HOME, before="corner_for")
+    attack, corner = _possession(0, 100, _HOME, after=after), _possession(200, 230, _HOME, before="corner_for")
     possessions = pd.DataFrame([attack | {"team_score": 0}, corner | {"team_score": 1}]).assign(opponent_team_score=0)
     actions, _ = convert_to_actions(possessions, _match(1, 0), frames=_frames({(150, 180): (104.6, 0.4)}))
-    assert actions["type_id"].map(_NAME).tolist() == ["pass", "shot", "corner_crossed", "pass"]
-    assert actions["time_source"].tolist()[2] == "kick" and actions["time_seconds"].isna().tolist()[1]
+    assert actions["type_id"].map(_NAME).tolist() == ["pass", *first, "shot", "corner_crossed", "pass"]
+    assert actions["time_source"].tolist()[-2] == "kick" and actions["time_seconds"].isna().tolist()[-3]
 
 
 def _row(start, team=_HOME, score=0, end="pass", *, player=_TAKER, period=1, **markers):
@@ -208,6 +209,12 @@ _ATTACK, _PENALTY = _row(800, score=1), _row(800, score=1, after="penalty_for")
             [_row(0, end="shot"), _KICK_OFF, _PENALTY, _row(1500, _AWAY, 2)],
             _file(2, p10=1, p5=1),
             "GOAL 10, pass, pass, penalty goal 5, pass",
+        ),
+        # A goal from a penalty whose marker also stands on the kick-off is one row, and no missed penalty.
+        (
+            [_row(0, after="penalty_for"), _row(700, _AWAY, 1, before="penalty_against")],
+            _file(1, p10=1),
+            "pass, penalty goal 10, pass",
         ),
         # So does a shot that the files mark.
         (

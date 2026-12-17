@@ -66,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of its own. It counts in the score from the next action of its period that has a time.
 - **Each goal of a SkillCorner match is in the actions:** 2,668 of 2,668 on 895 matches, where 2,518 were. A free kick
   before a goal is now a `shot_freekick`, a shot beside the goal marker is the goal when the match file gives its player
-  one, and each other goal (126) is a row with no place and no time. A goal from the rebound of a saved penalty counts
+  one, and each other goal (125) is a row with no place and no time. A goal from the rebound of a saved penalty counts
   one time. **The match file says who scored:** an own goal is a row of the team that made it, and a goal with no player
   gets its scorer, also a penalty. The limits: 1 of 92 own goals still counts as a goal of the other team, one goal
   stands with another player of its team, and 26 goals name no scorer (6 of them own goals). An own goal from a

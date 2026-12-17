@@ -58,19 +58,20 @@ and each one gave a value that looks measured and is not.
    marker on a possession beside the gap, or a rise of the score alone. A penalty or a free kick with no possession of
    its own is a goal when the marker after it names its team, and that free kick is a `shot_freekick`. A penalty whose
    marker also stands on the possession after it did not score, because the ball stayed in play: a goal of that
-   possession is a rebound, and it counts one time. Each other goal, in the order of the match and up to the result of
-   the match file, is the shot of its team beside the gap. With no such shot it is a row of its own, with no place and
-   no time, because the files give none: a `shot`, or a `bad_touch` with the result `owngoal`. It stands before a
-   restart of its gap that has a possession of its own, because that restart was taken after the goal (9 goals). It
-   stands after a restart with none (31 goals), because that one can have led to it, and the files say no more. Five
-   goals have one restart of each kind in their gap.
+   possession is a rebound, and it counts one time. One of the 38 such penalties did score: the possession after it is
+   the kick-off of the other team, and the score has risen. Each other goal, in the order of the match and up to the
+   result of the match file, is the shot of its team beside the gap. With no such shot it is a row of its own, with no
+   place and no time, because the files give none: a `shot`, or a `bad_touch` with the result `owngoal`. It stands
+   before a restart of its gap that has a possession of its own, because that restart was taken after the goal (8
+   goals). It stands after a restart with none (30 goals), because that one can have led to it, and the files say no
+   more. Four goals have one restart of each kind in their gap.
    **The match file says who scored.** A shot is the goal only when its player has a goal left there. So an own goal
    that the files mark on a shot of the other team is an own goal here, and that shot is none. Where the other team has
    no own goal, a shot that the files mark stays the goal. A goal row with no player, also a penalty, takes the one
    player of its team who has a goal left. With two such players it stays empty. With none it is the own goal that the
    other team has left. The rule needs the goal count of each player, which each of the 895 files has.
    On 895 matches the rows show 2,668 of 2,668 goals, where 2,518 were shown, and the right result in all 895, where
-   759 had it. 126 rows are goals with no place and no time. On 108 matches the score by time is wrong at 5 of
+   759 had it. 125 rows are goals with no place and no time. On 108 matches the score by time is wrong at 5 of
    115,618 possessions. It was wrong at 9,871 before, and at 5,722 with the new reading of a goal with no time alone.
    **The limits:** 1 of 92 own goals still counts as a goal of the other team, one goal stands with another player of
    its team, and 26 goals name no scorer (6 of them own goals). An own goal from a free kick (4 goals) or a
