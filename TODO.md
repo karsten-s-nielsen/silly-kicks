@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current (unreleased): the restarts of SkillCorner and the pictures of StatsBomb 360 (ADR-146).** Each SkillCorner restart is a row of its own, and each SkillCorner action says where its time comes from. `silly_kicks.bridge` also makes the SkillCorner actions and the StatsBomb 360 frames. A 360 record now has the right direction and the right teams, or it is left out by name. The corner window starts at the kick and ends at the first contact of another player. Gradient Sports is a detection-aware provider. The bundled weights are those of 4.158.0 until the new fits.
+**Current — 4.159.0: the restarts of SkillCorner and the pictures of StatsBomb 360 (ADR-146).** Each SkillCorner restart is a row of its own, and each SkillCorner action says where its time comes from. `silly_kicks.bridge` also makes the SkillCorner actions and the StatsBomb 360 frames. A 360 record now has the right direction and the right teams, or it is left out by name. The corner window starts at the kick and ends at the first contact of another player. Gradient Sports is a detection-aware provider. The bundled weights are those of 4.158.0 until the new fits.
 
 ---
 

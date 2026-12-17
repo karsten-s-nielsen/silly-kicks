@@ -5,7 +5,7 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] — SkillCorner restarts are rows of their own; a StatsBomb 360 record has the right direction; the corner window starts at the kick
+## [4.159.0] — 2026-12-17 — SkillCorner restarts are rows of their own; a StatsBomb 360 record has the right direction; the corner window starts at the kick (PR-S225)
 
 > **The behaviour notice.** Stored actions, features and corner tables of SkillCorner are stale, and so are stored frames
 > of StatsBomb 360 (ADR-146). Until this release the library gave values that look measured and are not:
@@ -40,8 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`kicker_player_id` in the table of `identify_corners`**. It is missing for SkillCorner.
 - `convert_to_actions(..., frames=)` of `silly_kicks.spadl.skillcorner`, and `read_skillcorner_match(tracking_path=None)`
   for the events alone.
-- `direction_team_id` in the table `three_sixty_frames_statsbomb` of the typed StatsBomb reader, and `direction_not_known` as a reason in
-  `left_out`.
+- `direction_team_id` in the table `three_sixty_frames_statsbomb` of the typed StatsBomb reader, and
+  `direction_not_known` as a reason in `left_out`.
 - `detected_mask(..., x=)`: a row with no flag and no position is a player whom nobody saw.
 
 ### Changed — breaking
@@ -62,7 +62,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   period, in the standard and atomic `add_possessions`, `add_gk_role`, `add_gk_distribution_metrics` and
   `add_pre_shot_gk_context`, in `add_restart_coordinates`, `add_game_state` and `derive_match_states`. The
   numbers of the possessions of the other actions are now those of a table without it. The lookback of `add_gk_role` and
-  of `add_pre_shot_gk_context` does not count it.
+  of `add_pre_shot_gk_context` does not count it. A goal can be such an action: a SkillCorner penalty with no possession
+  of its own. It counts in the score from the next action of its period that has a time.
+- **Each goal of a SkillCorner match is in the actions:** 2,668 of 2,668 on 895 matches, where 2,518 were. A free kick
+  before a goal is now a `shot_freekick`, a shot beside the goal marker is the goal when the match file gives its player
+  one, and each other goal (124) is a row with no place and no time. A goal from the rebound of a saved penalty counts
+  one time. **The match file says who scored:** an own goal is a row of the team that made it, and a goal with no player
+  gets its scorer, also a penalty. The limits: 1 of 92 own goals still counts as a goal of the other team, one goal
+  stands with another player of its team, and 26 goals name no scorer (6 of them own goals). Where an own goal came
+  from a free kick (4 goals), its row takes the place of that free kick. `convert_to_actions` needs `away_team`,
+  `home_team_score`, `away_team_score` and the `players` in `match_metadata` for this, and adds no goal without a
+  result.
+- **xCross reads the score per period**, in training and in serving, as the ghost models do (ADR-138). Until this release
+  a goal of one half also counted in the other, and a goal from a penalty or a free kick did not count: the score was
+  wrong at 54,782 of 115,618 possessions (47%) of 108 SkillCorner matches. `compute_xcross_attempt` and
+  `add_xcross_attempt` move where they get the actions.
 - **A SkillCorner corner with no seen kick has an x and no y.** The side of the possession before it is wrong on about one
   corner in seven. This is 70 of 275 corners on 30 matches. `add_restart_coordinates` gives an estimate in its own
   columns.

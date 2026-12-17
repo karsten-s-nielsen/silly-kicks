@@ -13,10 +13,19 @@ import pytest
 from silly_kicks.bridge import to_actions
 from silly_kicks.ingest.skillcorner import read_skillcorner_match
 from silly_kicks.spadl import skillcorner
+from silly_kicks.spadl._goals import match_goal_counts
 from tests._typed_matches import FILES, tables
 
 _SC = FILES["skillcorner"]
-_EVENT_TABLES = ("metadata", "teams", "players", "events", "events_skillcorner")
+_EVENT_TABLES = (
+    "metadata",
+    "teams",
+    "players",
+    "events",
+    "events_skillcorner",
+    "match_information_skillcorner",
+    "players_skillcorner",
+)
 
 
 def _from_the_file(events_path) -> pd.DataFrame:
@@ -28,6 +37,9 @@ def test_the_actions_are_the_converters_to_the_last_bit():
     actions = to_actions(tables("skillcorner"))
     assert len(actions) > 1000
     pd.testing.assert_frame_equal(actions, _from_the_file(_SC["events"]), check_exact=True)
+    match = json.loads(_SC["metadata"].read_text(encoding="utf-8"))
+    result = {str(match[f"{side}_team"]["id"]): match[f"{side}_team_score"] for side in ("home", "away")}
+    assert match_goal_counts(actions) == result
 
 
 @pytest.mark.parametrize("missing", ["period", "time_start"])

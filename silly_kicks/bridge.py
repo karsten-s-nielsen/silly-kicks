@@ -182,8 +182,9 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
     took place, so it is read from there, and its action stays (ADR-141).
 
     Args:
-        tables: The tables of :class:`~silly_kicks.ingest.MatchTables`: ``metadata``, ``events``,
-            ``events_skillcorner`` and ``left_out``. They are not changed.
+        tables: The tables of :class:`~silly_kicks.ingest.MatchTables`: ``metadata``, ``events``, ``players``,
+            ``events_skillcorner``, ``players_skillcorner``, ``match_information_skillcorner`` and ``left_out``. They
+            are not changed.
         frames: The frames of the match (:func:`to_frames`). The ball then gives the time of each restart that it
             shows, and the side of a corner. Without them each restart has the mark ``"reception"``, or no time.
 
@@ -220,12 +221,14 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
     untimed = left_out[left_out["source"].eq(EVENTS_SOURCE) & left_out["reason"].isin(["no_period", "no_time"])]
     if len(untimed):
         rows = pd.concat([rows, _as_file(untimed)], ignore_index=True)
-    actions, _ = _skillcorner.convert_to_actions(
-        rows.sort_values("sequence", ignore_index=True),
-        {name: meta[name] for name in ("pitch_length", "pitch_width")}
-        | {"id": meta["game_id"], "home_team": {"id": meta["home_team_id"]}},
-        frames=frames,
-    )
+    result = tables["match_information_skillcorner"].to_pylist()[0]
+    team = dict(zip(*tables["players"].select(["player_id", "team_id"]).to_pydict().values(), strict=True))
+    own_goals = tables["players_skillcorner"].select(["player_id", "goal", "own_goal"]).to_pylist()
+    match = {name: meta[name] for name in ("pitch_length", "pitch_width")} | {"id": meta["game_id"]}
+    for side in ("home", "away"):
+        match |= {f"{side}_team": {"id": meta[f"{side}_team_id"]}, f"{side}_team_score": result[f"{side}_score"]}
+    match["players"] = [p | {"id": p["player_id"], "team_id": team[p["player_id"]]} for p in own_goals]
+    actions, _ = _skillcorner.convert_to_actions(rows.sort_values("sequence", ignore_index=True), match, frames=frames)
     return actions
 
 

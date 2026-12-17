@@ -257,8 +257,8 @@ def test_identify_corners_joins_game_interruptions_with_a_text_period_and_time()
     pdt.assert_frame_equal(got, ref)
 
 
-def test_xcross_score_lookup_orders_the_goals_of_a_text_time() -> None:
-    from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
+def test_the_score_lookup_orders_the_goals_of_a_text_time() -> None:
+    from silly_kicks.tracking._ghost_gk import _build_score_lookup
 
     # Home scores at 9 s, away at 10 s, home at 50 s: the text order of the times is not their order.
     actions = pd.DataFrame(
@@ -272,10 +272,10 @@ def test_xcross_score_lookup_orders_the_goals_of_a_text_time() -> None:
         }
     )
     times = [5.0, 9.5, 20.0, 60.0]
-    ref = _build_score_lookup_v1(actions, 1)
-    got = _build_score_lookup_v1(_as_text(actions, "time_seconds"), 1)
-    assert [ref(1, t) for t in times] == [0.0, 1.0, 0.0, 1.0]
-    assert [got(1, t) for t in times] == [ref(1, t) for t in times]
+    ref = _build_score_lookup(actions, 1)
+    got = _build_score_lookup(_as_text(actions, "time_seconds"), 1)
+    assert [ref(1, 1, t) for t in times] == [0.0, 1.0, 0.0, 1.0]
+    assert [got(1, 1, t) for t in times] == [ref(1, 1, t) for t in times]
 
 
 def test_causal_treatment_reads_the_actions_of_a_text_period() -> None:
