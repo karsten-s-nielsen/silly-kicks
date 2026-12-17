@@ -1539,6 +1539,7 @@ def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch
         )
 
 
+@pytest.mark.repo_guard
 def test_each_job_of_a_refit_campaign_proves_its_way_to_adopt():
     """A job of a new refit campaign needs the toy check too (``tests/scripts/_refit_way.py``)."""
     from tests.scripts._refit_way import refit_instances
