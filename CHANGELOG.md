@@ -152,11 +152,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the match file. Each place of that loader was off by 0.39 m in x and 0.38 m in y.
 - The stored frames have a new form (`typed-2`). The trainers refuse the old one by name.
 - **`train_gk_retention.py` reads the library's own actions and frames** from a staged data set, and it has a scorer. It
-  is no longer blocked. The two bundled retention models are still the old fit.
+  is no longer blocked: it writes its calibration gate as the `acceptance` record of a refit (ADR-130), and the manifest
+  names its data. The two bundled retention models are still the old fit.
 - **The pining loader stops on a provider that the list of matches does not name.** Until this release it read each
   match of that provider. The two corner scripts write the sha256 of their list into `metrics.json`
   (`match_list_sha256`).
 - `load_retention_cohort` of `scripts/_loader_databricks.py` is gone. No script called it.
+- Each campaign and each private training data set of the Hugging Face jobs is in the space with the limit of 1 TB
+  (ADR-128). The lock names the four data sets that this release makes.
 - **The stored keeper counts of `sb360_coverage` are wrong in the line `unmapped`.** The driver read the keepers of a
   record with the other team's marks as they stand. It asks `picture_teams` now, and its shards have a new version. The
   lines of the keeper action types hold: no such record is in them on the 14 matches that were counted again.

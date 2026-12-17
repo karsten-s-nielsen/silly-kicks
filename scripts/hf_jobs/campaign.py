@@ -75,9 +75,9 @@ class Campaign:
     #: A stage's own job size, keyed by "job/stage": it replaces `units_per_job` for that stage (HFU fit-units
     #: spec 3.4: the 36 xsuccess fits run as 12 jobs of 3, the width that their memory allows).
     units_per_job_by_stage: Mapping[str, int] = dataclasses.field(default_factory=dict)
-    #: Preflight check 7 (`preflight.check_storage`): the org's private storage must leave the headroom under
-    #: the limit. The limit is 100 GB (owner-verified 2026-11-10, the HF billing page); the headroom is two
-    #: campaigns and a margin.
+    #: Preflight check 7 (`preflight.check_storage`): the private storage of the bucket's namespace must leave the
+    #: headroom under the limit. A campaign file states the limit of its namespace (1 TB in `karstenskyt`, ADR-128);
+    #: the default is the org's 100 GB, the smaller one. The headroom is two campaigns and a margin.
     storage_limit_bytes: int = 100_000_000_000
     storage_headroom_bytes: int = 20_000_000_000
     #: How `verify` judges an instance (ADR-130): ``rematerialize`` (the fresh run must reproduce the committed

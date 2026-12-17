@@ -3,10 +3,11 @@
 # revision, the unit list and the expected corpus identity into datasets.lock.json (decision P2), like
 # pyproject.toml / uv.lock. Preflight check 4 compares the live dataset with the lock; `adopt` compares
 # every artifact's recorded corpus with the lock (INV-9: an expectation recorded before the run).
+# The private data of the runs is in the karstenskyt namespace (limit 1 TB); the org has 100 GB (owner 2026-11-24).
 # A mounted dataset declares `read_concurrency` (the job-wide whole-file read cap; see tc3).
 
 [datasets.tc3]
-repo = "silly-kicks/hf-refit-tc3"
+repo = "karstenskyt/hf-refit-tc3"
 kind = "flat_tc3"
 raw = "restricted"
 provenance = "extended"
@@ -16,10 +17,10 @@ access = "mount"
 # stalls at 6, `OSError: [Errno 5] Input/output error` on every large file at 8. Cycle 1's EIO came from
 # 8 workers reading parquet directly on the mount; the gate reads each file whole, at most 4 at a time.
 read_concurrency = 4
-description = "179-match TC3 flat corpus (gradientsports + skillcorner + sportec): ghost_gk, ghost_outfield"
+description = "179-match TC3 flat corpus (gradientsports + skillcorner + sportec): ghost_gk, ghost_outfield, gk_retention"
 
 [datasets.xshot17]
-repo = "silly-kicks/hf-refit-xshot17"
+repo = "karstenskyt/hf-refit-xshot17"
 kind = "flat_tc3"
 raw = "redistributable"
 provenance = "public"
@@ -28,7 +29,7 @@ read_concurrency = 4  # the tc3 measurement (same mount type)
 description = "the 17-match public arm (7 idsse + 10 skillcorner): the wheel xShot and xCross bundles"
 
 [datasets.xshot115]
-repo = "silly-kicks/hf-refit-xshot115"
+repo = "karstenskyt/hf-refit-xshot115"
 kind = "flat_tc3"
 raw = "restricted"
 provenance = "extended"
@@ -37,7 +38,7 @@ read_concurrency = 4  # the tc3 measurement (same mount type)
 description = "115-match idsse + SkillCorner corpus: the Hub sc_extended xShot and xCross artifacts"
 
 [datasets.xcross_probe]
-repo = "silly-kicks/hf-refit-xcross-probe"
+repo = "karstenskyt/hf-refit-xcross-probe"
 kind = "pergame"
 raw = "restricted"
 provenance = "public"
@@ -46,7 +47,7 @@ read_concurrency = 4  # the tc3 measurement (same mount type)
 description = "the held-out Gradient Sports TF-19 probe matches for xcross_attempt"
 
 [datasets.sb360]
-repo = "silly-kicks/hf-refit-sb360"
+repo = "karstenskyt/hf-refit-sb360"
 kind = "flat_tc3"
 raw = "restricted"
 provenance = "extended"
@@ -58,7 +59,7 @@ description = "licensed StatsBomb 360 freeze-frame corpus for receiver_model (no
 [datasets.sb_open]
 # The staged, read-only copy of the pinned revision every sb_open job mounts as its open-data cache (HFU
 # spec 14.7). read_concurrency: the I5 probe (2026-11-08): 7.8 files/s at 1, 29.5 at 4, no gain past 4.
-snapshot_repo = "silly-kicks/hf-refit-sb-open"
+snapshot_repo = "karstenskyt/hf-refit-sb-open"
 read_concurrency = 4
 repo = "statsbomb/open-data"
 kind = "statsbomb_open"
