@@ -23,7 +23,7 @@ ADR-144 (the off-pitch mark), ADR-145 and ADR-146 (the bridge) and ADR-141 (a mi
   `link_actions_to_frames` joins by that id, so an action gets the picture of its own event, or none. The players have
   no id: their numbers count the rows of the match. A record of another event's picture gets the direction and the teams
   of that event (`direction_team_id`, ADR-146 point 10). A record whose direction is not known is in `left_out` with the
-  reason `direction_not_known` (252 of 621,777 records on 196 open matches).
+  reason `direction_not_known` (2,079 of 814,454 records on 263 matches).
 - `silly_kicks.bridge.to_visible_area(tables, actions)` gives the seen area of each action, with the acting team to the
   right. The frames have the direction of the match, so a reader that compares the two turns the area first.
 - `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a SkillCorner match. With no `frames` the ball is

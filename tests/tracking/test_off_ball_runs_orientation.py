@@ -7,7 +7,7 @@ TF-4 was the LAST module keyed on home/away identity for orientation, while
 
 The re-key was only safe once ``validate_period_directions`` began rejecting the genuinely-broken
 case -- a SINGLE team carrying both "ltr" and "rtl" in one period. It deliberately does NOT reject a
-uniform "ltr" (that is an accepted convention, e.g. snapshot frames): ``_validate_ltr`` accepts it
+uniform "ltr" (that is an accepted convention, e.g. snapshot frames): ``validate_ltr_labels`` accepts it
 too (it merely requires that "ltr" appears), and on such a frame ``acting_team_attacks_rtl`` silently
 resolves to "no flip" for the away team -- the mis-orientation the per-team labels below avoid.
 """

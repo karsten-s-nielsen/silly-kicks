@@ -16,8 +16,8 @@ and each one gave a value that looks measured and is not.
    it. So a corner had the time, the place and the player of the receiver. On 30 matches 1,729 such rows stood for
    2,462 restarts.
 2. **A StatsBomb 360 record can show the picture of another event.** Events of one moment share one picture, and the
-   provider turned it for one of them. The library read each record as if it were turned for its own event. On 196
-   open matches 42,344 of 621,777 records (6.8%) show the direction of the other team.
+   provider turned it for one of them. The library read each record as if it were turned for its own event. On 263
+   matches 46,838 of 814,454 records (5.8%) show the direction of the other team.
 3. **Gradient Sports says for each position if it is seen or estimated, and no gate read it.** On 64 matches 10.0% of the
    keeper positions are seen.
 4. **Two times were compared in floating point.** A window lost or gained a frame at its edge by the last bit.
@@ -61,6 +61,15 @@ and each one gave a value that looks measured and is not.
    - *The throw-in.* The rule met both limits on accuracy: 80.7% of its times are within 1 s and 0.3% are wrong by more
      than 5 s. It missed the limit on the number: it finds 11%, and the limit was 20%. The limit was fixed before the
      run. The owner chose to build it.
+   - *The three rules that are not built.* One run judged each of them, on 32 Gradient Sports matches with the holes of
+     the SkillCorner track (sha256 of the result
+     `de351042132a8c17d220007842c4ca83cd281db2c9de40e10812f6f674e1134d`). A new try needs a new idea and other matches.
+     - Goal kick: 69.4% of the times are within 1 s (54.9 to 82.6), and the limit was 80%. It finds 21 of 486, and the
+       limit was 50.
+     - Penalty: it finds 2 of 21, and the limit was 10.
+     - The second stop of a corner: of 10 such corners on 25 matches 2 are right, and the limit was 5. One kick that was
+       right before gets worse. So a known failure of the corner rule stays: the ball stops a second time 3.5 to 6 m from
+       the flag and is kicked from there, on 3 of 40 kicks on ten Gradient Sports matches.
    - *The numbers before.* An earlier note gave 84% within 1 s for this rule. That number reads the estimated ball too.
      With the seen ball alone, Gradient Sports shows 2% of its throw-ins, so it cannot say how good the rule is on
      SkillCorner.
@@ -68,7 +77,7 @@ and each one gave a value that looks measured and is not.
    has the x of the goal line and no y. The side of the possession before is wrong on about one corner in seven, and a
    wrong side mirrors each run.
 6. **No dribble leads to a restart, in one shared rule for each provider.** The ball is out of play then. Seven DFL
-   matches go from 575 to 569 dribbles, 16 open StatsBomb matches from 13,211 to 13,182, and the atomic rows of four
+   matches go from 575 to 569 dribbles, 20 open StatsBomb matches from 16,256 to 16,217, and the atomic rows of four
    Gradient Sports matches from 525 to 513. Opta, Wyscout, Metrica and kloppy use the same step and were not measured.
 
 ### The corners
@@ -134,9 +143,7 @@ and each one gave a value that looks measured and is not.
 
 ### The fits
 
-20. **No fit reads a match of 2025-07-01 or later, nor 26 matches of the 2022 World Cup.** They are held back for the
-    final tests of a study. Each fit takes its list of matches as a file with a hash, and the driver refuses a match that
-    is not in it.
+20. **Each fit takes its list of matches as a file with a hash**, and the driver refuses a match that is not in it.
 
 ### The amendments
 

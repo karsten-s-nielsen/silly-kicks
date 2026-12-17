@@ -15,7 +15,7 @@ Each line count below comes from a trial patch on a scratch copy. It counts libr
 1. **A SkillCorner restart is a row of its own**, for the team that takes it. Today the first possession after the restart has the type of the restart, with the time, the place and the player of the receiver. On the 30 SkillCorner matches of the standing sample, 1,729 such rows stand for 2,462 restarts.
 2. **Each SkillCorner action says where its time comes from.** A reader that needs the moment of the kick gets a missing value where nobody measured it. Section 3.4 names each reader that we found, and its rule.
 3. **More corners have the time of their kick:** 205 of 275 on these 30 matches, from 118 today.
-4. **A StatsBomb 360 record has the right direction, the right teams and the right place.** Today 42,344 of 621,777 records (6.8%) show the other team's direction. 24,062 of them also name the wrong team for each player. Each place of the loader is 0.39 m off in x and 0.38 m in y.
+4. **A StatsBomb 360 record has the right direction, the right teams and the right place.** Today 46,838 of 814,454 records (5.8%) show the other team's direction. 25,857 of them also name the wrong team for each player. Each place of the loader is 0.39 m off in x and 0.38 m in y.
 5. **The corner window starts at the kick and ends at the first contact of another player**, for each provider that can show it.
 6. **A keeper position that Gradient Sports estimated is no longer read as seen.** In the coordination metrics, the series of a single player leaves out the positions that are not seen. The other readers of outfield positions do not change.
 7. **New fits of 13 bundled models** on all of this.
@@ -68,7 +68,7 @@ The rule starts from the trial patch `rows_in_the_action_table.patch`: 448 lines
 **No dribble ends at a restart.** `_add_dribbles` would make a carry from the last pass to the place of the restart, while the ball is out of play. On the 30 matches 55 of 11,409 dribbles end at a restart row that is the next row (50 throw-ins, 3 goal kicks, 1 free kick, 1 corner). 38 of them belong to a restart whose kick is not seen. So no dribble goes before a restart row. A dribble after a restart starts at the first touch, which is measured, and keeps the mark `derived`. After a restart with no time no dribble starts (3 in the trial), because half of its time would come from nothing.
 
 - **The rule also holds in `convert_to_atomic`.** It calls `_add_dribbles` again on its own rows (`atomic/spadl/base.py:105`), between its `out` row and the throw-in.
-- **For which tables: one rule for each provider** (owner). The condition acts in the shared step, so in each converter that calls it. Measured: the 7 DFL matches go from 575 to 569 dribbles, and 16 open StatsBomb matches from 13,211 to 13,182. Gradient Sports does not call the step, so only its atomic rows move: 525 to 513 on 4 matches. Opta, Wyscout, Metrica and kloppy call the same step and were not measured. No bundled model outside the 13 reads a dribble row.
+- **For which tables: one rule for each provider** (owner). The condition acts in the shared step, so in each converter that calls it. Measured: the 7 DFL matches go from 575 to 569 dribbles, and 20 open StatsBomb matches outside the World Cup from 16,256 to 16,217. Gradient Sports does not call the step, so only its atomic rows move: 525 to 513 on 4 matches. Opta, Wyscout, Metrica and kloppy call the same step and were not measured. No bundled model outside the 13 reads a dribble row.
 - A dribble after a restart with no time exists only where a table has `time_source`, so that half of the rule reads the mark.
 
 **The time of the restart from the ball.** The converter runs these rules itself, before it sorts the rows: `convert_to_actions(..., frames=)`. It knows the gap of each restart exactly, from the end of the possession before to the start of the one after. The rules stand in `spadl/_restart_kicks.py`, and `corners/_restarts.py` goes.
@@ -129,7 +129,7 @@ The choice and the limits were written down before the first run.
 
 - The truth in the first three lines is the kick rule itself and not a clock. The side in the last line says nothing about the time.
 - So the time had one more test, on the coded time of Gradient Sports (section 6). The flight passed it.
-- **The seasons.** All 67 matches of the judgement were played on 2025-08-01 or later (44 of the Premier League, 23 of the Champions League). 14 of the 30 matches of the choice were played on 2025-07-01 or later. No new choice for this method reads these matches.
+- **The seasons.** All 67 matches of the judgement were played on 2025-08-01 or later (44 of the Premier League, 23 of the Champions League). 14 of the 30 matches of the choice were played on 2025-07-01 or later.
 
 Corners with a kick on the 30 matches: 118 before, 205 after, of 275.
 
@@ -202,27 +202,27 @@ No stored result is computed again in this cycle for this reason alone.
    - Between the two: the rule goes to the next event. On 11 matches this is 0 of 2,864 pairs of equal pictures.
 3. Otherwise the direction is not known. The record has no positions and no marks, and it gives no frame. The whole record goes to `left_out` with the new reason `direction_not_known`. Nothing is guessed.
 
-| 196 matches, no World Cup match | Records |
+| 263 matches, no World Cup match | Records |
 |---|---:|
-| Its own picture | 579,181 |
-| The other team's picture, with that team's marks | 24,062 |
-| The other team's picture, with its own marks | 18,282 |
-| Not known | 252 |
+| Its own picture | 765,537 |
+| The other team's picture, with that team's marks | 25,857 |
+| The other team's picture, with its own marks | 20,981 |
+| Not known | 2,079 |
 
-These are the counts of the build, on the 196 open matches from before 2025-07-01. 243 of the 252 show another picture of their own team, so the rule does not use that reading.
+These are the counts of the build. The trial knew one record less: it stopped at the first picture that fits, and the build tries the next event of the moment when the marks are mixed. 299 of the 2,079 show another picture of their own team. The keepers agree with that reading on only 87.9%, so the rule does not use it. In the trial the other 1,781 were 1,696 ball receipts, 79 carries and 6 others.
 
-**Which matches.** The first counts read 263 matches. 67 of them were played on 2025-07-02 or later: 31 of the Women's Euro 2025 and 36 licensed ones of the NWSL. I did not check the date of a StatsBomb match then. The form of the rule comes from 11 matches, and I saw its result on all 263 before it was final. No count after 2026-12-17 reads the 67. The result on the 196 is the same.
-
-**The check.** The rule reads no keeper mark. A keeper more than 20 m from the half line stands at the own end, so the keepers judge the rule. After it the mark agrees with the end for 99.6%, 99.3% and 99.3% of the keepers in the first three groups. The third group had 0.7% before. For the second group the keepers prove nothing: there the direction and the marks are both wrong today, so the keeper's mark agrees with the end before and after. Its proof is the picture itself. It is equal, player by player and mark by mark, to the record of the event that owns it.
+**The check.** The rule reads no keeper mark. A keeper more than 20 m from the half line stands at the own end, so the keepers judge the rule. After it the mark agrees with the end for 99.4%, 99.3% and 99.3% of the keepers in the first three groups. The third group had 0.7% before. For the second group the keepers prove nothing: there the direction and the marks are both wrong today, so the keeper's mark agrees with the end before and after. Its proof is the picture itself. It is equal, player by player and mark by mark, to the record of the event that owns it.
 
 **The actor.** In a record of another picture the actor is the player of the other event. The mark `actor` is then missing.
 
-**The visible area** is turned with its record. The counts of the build below show it.
+**A picture of one team.** A picture can show players of the away team only (73 of 50,357 pictures on 16 matches show one team). Three functions refused a frame that has only the direction `rtl`, because the old frames said `ltr` for each player. The shared check `validate_ltr_labels` now refuses it only when two teams carry it.
+
+**The visible area** is turned with its record: the players lie inside the area as given in 23,150 of 24,118 turned records, and in 20 after a turn.
 
 - **One stated direction.** The table `visible_area` of the loader stays as it is today: one area for each action, with the acting team to the right. The visibility companions (`tracking/_fov_registry.py`, `restdefense/_fov.py`) and the keeper decision (`gk_decision/_reconstruct.py`) read it that way.
 - **One reader compares it with places in the frame:** `_classify_one` in `territorial_defense/_engine.py`. It turns the area to the direction of the frame first. Without that step the defense of each team that attacks to the left is judged at the wrong end, with no error.
 
-**The fidelity.** `parse_metadata` in `scripts/_sb_raw.py` reads `xy_fidelity_version` and `shot_fidelity_version` at the top of the match file. In each of the 196 files they stand one level lower, in `metadata`, with the value 2. The loader then takes 1 for both.
+**The fidelity.** `parse_metadata` in `scripts/_sb_raw.py` reads `xy_fidelity_version` and `shot_fidelity_version` at the top of the match file. In each of the 263 files they stand one level lower, in `metadata`, with the value 2. The loader then takes 1 for both.
 
 | | What moves with the repair |
 |---|---|
@@ -244,17 +244,17 @@ It moves each stored StatsBomb result of that loader by this step. It is one fun
 - **`shape_snapshots` goes** (owner). It has the same fault, and nothing in the library or the scripts calls it. With it go `JoinReport`, `ACTING_TEAM_ID` and `OPPONENT_TEAM_ID`. Each check of its tests that the new reader needs moves to the tests of the bridge. A user who calls it takes `read_statsbomb_match`, `to_frames` and `to_visible_area`, and needs the match file, the events file and the lineups file beside the 360 file.
 - **`polygon_to_spadl` goes too** (owner). Nothing calls it after that. `to_visible_area` keeps the fact that its text held: an area takes the same step to the centre of the cell as the players, and it is not clipped. A test puts a player on the edge of an area.
 
-**Counted on the build, the 196 matches:** 353,571 actions have the frame of their own event, and none has another. Of their areas 288,404 hold each player as given. Another 63,956 hold more of their players as given than after a turn, 902 as many, and 309 fewer. 204,244 of 205,149 keepers more than 20 m from the halfway line stand at their own end.
+**Counted on the build, 263 matches outside the World Cup:** 461,952 actions have the frame of their own event, and none has another. Of the areas 367,382 hold each player as given. Another 91,139 hold more of their players as given than after a turn, 1,317 as many, and 839 fewer. Over all records, with those of no action, 1,365 hold fewer as given than after a turn. 1,314 of them are of their own picture, so no turn explains them. 290,927 of 292,658 keepers more than 20 m from the halfway line stand at their own end.
 
 **What read the wrong records:**
 
 | | Effect |
 |---|---|
-| Receiver model (30 matches, 7,230 passes) | Passes only. On the 196 matches 6 of 155,732 pass records are of another picture |
+| Receiver model (30 matches, 7,230 passes) | Passes only. 38 of 220,327 pass records are of another picture |
 | The two corner models | The frames after the kick. They get the new fit here |
 | Stored results that name 360 data: `gk_decision_construct_validity`, `territorial_defense_construct_validity`, `sb360_coverage`, `sb360_licensed_coverage`, `corner_routines` | `corner_routines` is made again here. The other four: see the next table |
 
-**The records of another picture, by the type of the action.** The four stored results read almost none of them:
+**The records of another picture, by the type of the action**, on 196 of the 263 matches. The four stored results read almost none of them:
 
 | Action | Records | Of another picture | Defending keeper in the record, before and after |
 |---|---:|---:|---:|
@@ -266,22 +266,21 @@ It moves each stored StatsBomb result of that loader by this step. It is one fun
 | Tackle, interception, clearance | 18,783 | 23 | 4.3%, 4.3% |
 | Records with no action | 269,656 | 39,697 | 15.1%, 17.7% |
 
-- `sb360_coverage`: its keeper tables hold, except the line `unmapped`. The 14 of its matches that may be read have no record of another picture in the first five types.
-- `gk_decision_construct_validity` reads goal kicks and passes. `territorial_defense_construct_validity` reads passes, tackles, interceptions and clearances.
-- `sb360_licensed_coverage`: its 30 matches are all of 2025-08-02 or later, so nothing is counted on them here.
+- `gk_decision_construct_validity` reads goal kicks and passes. `territorial_defense_construct_validity` reads passes, tackles, interceptions and clearances. `sb360_coverage` and `sb360_licensed_coverage` read each type.
+- **What happens to them** (owner). `territorial_defense_construct_validity` (321 matches) and `sb360_coverage` run again on their own matches after the code commit, and their files go into the second commit. `gk_decision_construct_validity` and `sb360_licensed_coverage` get a note in their folder.
 
-**The two readers of 360 frames, counted on the build.** The released build with its old frames, against the new one, on 16 of the 196 matches. The step of the fidelity is in each number.
+**The two readers of 360 frames, counted on the build.** The released build with its old frames, against the new one, on 20 open matches outside the World Cup. The step of the fidelity is in each number.
 
 | Value | Values before | After | Moved by more than 10% of the old spread | Rank correlation | Mean before | Mean after |
 |---|---:|---:|---:|---:|---:|---:|
-| Keeper decision, `decision_value` | 360 | 356 | 4 of 356 | 0.999 | 0.1342 | 0.1314 |
-| Keeper decision, `decision_pct` | 360 | 356 | 4 moved at all | 0.998 | 0.5483 | 0.5439 |
-| Territorial defense, `a_threat_suppressed` | 304 | 306 | 32 of 304 | 0.932 | 0.0236 | 0.0277 |
-| Territorial defense, `b_threat_suppressed` | 163 | 174 | 68 of 162 | 0.856 | 1.7633 | 2.3413 |
+| Keeper decision, `decision_value` | 474 | 470 | 6 of 470 | 0.999 | 0.1220 | 0.1208 |
+| Keeper decision, `decision_pct` | 474 | 470 | 6 moved at all | 0.997 | 0.5524 | 0.5502 |
+| Territorial defense, `a_threat_suppressed` | 401 | 404 | 32 | 0.942 | 0.0260 | 0.0284 |
+| Territorial defense, `b_threat_suppressed` | 215 | 224 | 81 of 211 | 0.864 | 2.3486 | 2.7955 |
 
-- **The cause in the territorial defense** is the step of the fidelity, not the turned records. The new build with the old places gives 1.7637 for the second arm, with a rank correlation of 1.000. So a step of 0.39 m moves that arm by a third.
-- The first arm scores more frames, because the seen area now has the right direction (3.53 to 3.86 for each defender).
-- Two of the 16 matches have no xT fit in either build, so the lines of the territorial defense hold 14 matches.
+- **The cause in the territorial defense** is the step of the fidelity, not the turned records. It was looked for on 16 of the 20 matches. There the mean of the second arm goes from 1.7633 to 2.3413. The new build with the old places gives 1.7637, with a rank correlation of 1.000. So a step of 0.39 m moves that arm by a third.
+- The first arm scores more frames, because the seen area now has the right direction (3.53 to 3.86 for each defender on the 16).
+- Two of the 20 matches have no xT fit in either build, so the lines of the territorial defense hold 18 matches.
 
 ### 3.7 The corner window
 
@@ -297,7 +296,7 @@ It moves each stored StatsBomb result of that loader by this step. It is one fun
 - **A ball with no position.** The search for the first contact runs from the kick to 6 s, as today. A contact before the first frame with no ball position is known, and it stays. With such a frame between the kick and the contact, the first contact is not known: the window takes the cap and has no winner. Of 28 such windows on Gradient Sports, the contact comes after the gap on 15 and before it on 7, and 6 have none.
 - **The kicker:** `identify_corners` gives a new column, `kicker_player_id`, from the row of the corner. It is missing on SkillCorner.
 - **The outcome window of DFL stays on the event.** `t_outcome` is the event time plus 6 s, also where the window starts at the kick from the ball. So the shots of a corner are counted as today.
-- **A StatsBomb frame is never read two times.** The kick frame cannot be its own second frame. Of 1,009 corners with a kick frame on the 196 matches, 83 have no later frame at most 1 s from the cap. The other 926 keep a second frame. The encoder and the fit read the same rule, because `add_corner_windows` sets the time of the second frame.
+- **A StatsBomb frame is never read two times.** The kick frame cannot be its own second frame. Of 1,414 corners with a kick frame on the 263 matches, 81 have no later frame and 36 have one more than 1 s from the cap. The other 1,297 keep a second frame. The encoder and the fit read the same rule, because `add_corner_windows` sets the time of the second frame.
 
 **The run vectors, counted on the build** (47 matches, the released build against the new one, the same model):
 
@@ -307,7 +306,7 @@ It moves each stored StatsBomb result of that loader by this step. It is one fun
 | Gradient Sports | 87 | 62 | 62 | 14 of 62 |
 | SkillCorner | 275 | 113 | 195 | 56 of 112 |
 
-- Each of the 118 SkillCorner kicks of 4.158.0 stays at its time. 83 of the 195 vectors belong to a kick that the new rules find. One vector is lost.
+- Each of the 118 SkillCorner kicks of 4.158.0 stays at its time. 83 of the 195 vectors belong to a kick that the new rules find. One vector is lost: that corner is now `corner_short`, and a short corner has no run vector.
 - The vectors that move on SkillCorner move by their end alone, because the window now has the fixed cap. On DFL the start moves on 50 corners and the end on 48.
 - On Gradient Sports 37 of 87 corners have an unknown first contact, and the corners with a winner go from 69 to 50. On DFL they go from 57 to 56.
 
@@ -327,7 +326,7 @@ A StatsBomb record names no player, so a run from the kick to the second frame n
 
 The limit is not met. The gain over the nearest player is 3.8 points (-1.2 to 10.0), so it is not certain. The true pairs keep 95.5%, so the missing part comes from the pairing.
 
-**The shipped routines learned from corners with no run.** The fit of October has 701 StatsBomb corners: 495 from before 2025-07-01, 110 later ones, and 96 of the development part of the World Cup. The stored rows of the 605 outside the World Cup hold 4,392 players, and none of them moves: the old build read one picture two times. On DFL each of the 53 stored corners has a movement. The new fit learns from the tracked corners only, and the CHANGELOG names the fault.
+**The shipped routines learned from corners with no run.** The fit of October has 701 StatsBomb corners, 96 of them of the World Cup. The stored rows of the other 605 outside the World Cup hold 4,392 players, and none of them moves: the old build read one picture two times. On DFL each of the 53 stored corners has a movement. The new fit learns from the tracked corners only, and the CHANGELOG names the fault.
 
 **The form:**
 
@@ -387,7 +386,7 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 | Models in the library | Data | What changes in their input |
 |---|---|---|
 | Corner run zones, corner routines (2) | Loaded by the driver | 3.2, 3.3, 3.6, 3.7, 3.8 |
-| Ghost goalkeeper (4) | `tc3`, 153 matches | The set-piece phase on 5.3% of the SkillCorner seconds, the score on 6.2%; the detection flag (3.9) |
+| Ghost goalkeeper (4) | `tc3`, 179 matches | The set-piece phase on 5.3% of the SkillCorner seconds, the score on 6.2%; the detection flag (3.9) |
 | Ghost outfield (2) | `tc3` | The same phase and score. Its labels hold estimated places, on SkillCorner and on Gradient Sports (3.9) |
 | xShot (2) | `xshot17` | Ten public matches: 254 shots become 259 |
 | xCross (2) | `xshot17`, and `xcross_probe` for its probe | Ten public matches: 144 crosses become 141 |
@@ -401,29 +400,27 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 
 | Data set | Matches today | Matches in the new one | Size today |
 |---|---|---|---:|
-| `tc3` | 179: 108 SkillCorner, 64 Gradient Sports, 7 DFL | 153: the 26 held-out World Cup matches go | 15.70 GB |
+| `tc3` | 179: 108 SkillCorner, 64 Gradient Sports, 7 DFL | The same | 15.70 GB |
 | `xshot115` | 115: 108 SkillCorner, 7 DFL | The same | 4.75 GB |
 | `xshot17` | 17: 10 SkillCorner, 7 DFL | The same | 1.27 GB |
-| `xcross_probe` | 10502 and 10503 | 10503 and 10505 | not measured |
+| `xcross_probe` | 10502 and 10503 | The same | not measured |
 
-- **`xcross_probe`:** 10502 is held out, so 10505 takes its place. It is the next development match by its number, and no xCross model learns from it. `HELD_OUT_PROBE` in `scripts/_corpus.py` changes with it.
 - The writer needs no new line. Several processes write separate matches into one generation through a small script outside the repository. One last pass then checks the whole. The evidence file names that script with its hash.
-- One match takes about 16 s on SkillCorner, 60 s on DFL and 82 s on Gradient Sports. That is about 1.5 hours for the 153 in one process. Eight processes fit in the memory (5.7 GB for the largest match).
+- One match takes about 16 s on SkillCorner, 60 s on DFL and 82 s on Gradient Sports. That is about 2 hours for the 179 in one process. Eight processes fit in the memory (5.7 GB for the largest match).
 - The writing runs on the maintainer's machine, because no token for the raw data goes to the job service. Each upload is its own gate.
 
-**The lists of matches.** The owner decided on 2026-12-16: no fit reads a match of 2025-07-01 or later, of any provider. No fit reads the 26 World Cup matches that a study holds back for its final tests. They are out as Gradient Sports matches and as StatsBomb matches. A later fit can add them when those tests are done.
+**The lists of matches.** Each fit reads the matches that the fit of October read (owner). No match is left out for its date.
 
-| Corner fit | Read in October | Stay |
-|---|---:|---:|
-| SkillCorner | 902 | 494 |
-| StatsBomb 360 | 327 | 234 |
-| DFL | 7 | 7 |
+| Corner fit | Matches |
+|---|---:|
+| SkillCorner | 895 |
+| StatsBomb 360 | 327 |
+| DFL | 7 |
 
-- **StatsBomb:** 26 of the 93 that go are the World Cup matches, and 67 are of 2025-07-02 or later. An earlier draft said 301, because it did not check the date of these matches.
 - Each fit takes its list as an input file with a hash. The driver refuses a match that is not in its list.
 - The cross-validation, `scripts/validate_corners.py` and the check of each new model read the same lists.
-- The model cards and the documents say which matches are out, with their number, and why: "held back for the final tests of a study".
-- The 30 matches of `sb360` hold no World Cup match.
+- The fit of October had left out 14 more SkillCorner matches, because their ball leaves the pitch too often. They stay out.
+- **`sb360` is not written again.** Only the receiver model learned from it, and that model gets no new fit here.
 
 **The order.** The fits start after the code commit and read its clean state. The weights go into the second commit and name the first.
 
@@ -450,13 +447,13 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 
 ## 5. The fidelity of each place
 
-`_infer_xy_fidelity_versions` in `spadl/statsbomb.py` returns the shot value first, and its caller reads the other value first. The two are equal when all places of a match have decimals, or none. They differ only in a match with whole numbers for its events and decimals for its shots. On 3,897 open matches outside the World Cup this is 0 matches, so no stored value is wrong.
+`_infer_xy_fidelity_versions` in `spadl/statsbomb.py` returns the shot value first, and its caller reads the other value first. The two are equal when all places of a match have decimals, or none. They differ only in a match with whole numbers for its events and decimals for its shots. On 3,897 open matches outside the World Cup this is 0 matches, so no stored value is wrong. This count read each open match, also those of 2025-07-02 or later. It is not a test of a rule.
 
 **The converter gave each place the correction of the shots**, also the places of the other events. So the two names alone change no place. The build repairs both: three lines, with a test for an inferred and for a stated pair.
 
 - **Who is touched:** a caller whose two versions differ. The places of the events that are no shots move by half a cell there (0.39 m in x).
 - **A file that states nothing:** `parse_metadata` gives no version, and the converter reads it from the places. Of the 3,897 matches 3,654 state 2 for both, 197 state nothing, and 46 state 2 for the shots only. All 46 have decimals in their other events, so a version of 1 would be wrong there.
-- **The frames of the bridge take whole cells where the file states nothing.** All 196 matches with 360 records state 2.
+- **The frames of the bridge take whole cells where the file states nothing.** All 263 matches with 360 records state 2.
 
 The supervisor ruled both into this cycle.
 
@@ -474,12 +471,11 @@ The supervisor ruled both into this cycle.
 
 **The matches:**
 
-- **Counts run on the standing sample:** 30 SkillCorner, 7 DFL and 10 Gradient Sports matches. Four of these ten belong to the held-out part of the World Cup split. No new rule is tuned or judged on those four, and only sums over the sample come from them.
-- **No new test or tuning reads a match of 2025-07-01 or later.** The matches that 3.3 read before are named there.
-- **The counts on StatsBomb read the 196 open matches** from before that date, outside the World Cup. 3.6 says what the first counts read.
-- **The rules of the ball are judged on the 32 Gradient Sports matches** of the development part of the World Cup split that are not in the sample. The other 22 held-out matches are not read.
+- **Counts run on the standing sample:** 30 SkillCorner, 7 DFL and 10 Gradient Sports matches.
+- **The counts on StatsBomb read 263 matches** with 360 records, outside the World Cup.
+- **The rules of the ball are judged on the 32 Gradient Sports matches** of the development part of the World Cup split that are not in the sample.
 - **The second stop has 25 judging matches.** Seven of the 32 were in the control of the kick rule for 4.158.0, and two of the three known failures are in them. Their result stands beside the 25 and decides nothing.
-- **The touchline rule is not new to these matches.** It was measured on 62 of the 64 World Cup matches, so at least 24 of the 62 are held-out ones. That measure is older than this rule about the matches.
+- **The touchline rule is not new to these matches.** It was measured on 62 of the 64 World Cup matches, so at least 30 of the 32 are among them.
 
 **The limits, fixed now, against the coded time of Gradient Sports:**
 
@@ -574,6 +570,8 @@ The guards of the repository for ids, missing values, mirror, purity and livenes
 | 5 The fidelity | 3 | 3 |
 | **Together** | **879** | **344** |
 
+**As built, before the new fits:** the library has 1,225 lines in and 804 out, in 52 files. The scripts have 142 in and 150 out. The parts in the next paragraph make the difference to the trials.
+
 In scripts: the source of the retention model, 55 in and 33 out, and its scorer.
 
 **Not counted, because no trial exists:** the event with no period, the corner table from the rows, the second corner rule that leaves the 448 lines, the other readers of the time, the dribbles, the atomic column, the links of the StatsBomb readers, the check of the frame convention, the area for each action, the fidelity, the gap rule, the StatsBomb second frame, the places for the zones, the tests and the documents. The build counts them. The supervisor hears it when the library lines pass 1,300 in.
@@ -607,11 +605,10 @@ In scripts: the source of the retention model, 55 in and 33 out, and its scorer.
 | 2026-12-16 | 3.8 | No run vector for a StatsBomb corner. Its places still feed the zone model |
 | 2026-12-16 | 4 | A new fit for the 11 other models, one upload of training data, and a check of each new model |
 | 2026-12-16 | 3.7 | Gradient Sports keeps its coded time for a corner |
-| 2026-12-16 | 4 | No fit reads a match of 2025-07-01 or later, nor the 26 World Cup matches that a study holds back |
 | 2026-12-16 | 3.9 | The height of the Gradient Sports ball says `estimated`, and the labels of the ghost outfield are seen players only. Both in this cycle |
 | 2026-12-17 | 3.2 | The touchline rule of the throw-in is built. It met both limits on accuracy and missed the one on the number |
 | 2026-12-17 | 3.6 | `shape_snapshots` goes |
 | 2026-12-17 | 3.2 | No dribble leads to a restart, in one shared rule for each provider |
 | 2026-12-17 | 3.6 | `polygon_to_spadl` goes |
-
-He heard that the goal kick, the penalty and the second stop of a corner are not built, with their numbers, and did not object.
+| 2026-12-17 | 3.10 | Library work uses every match: each fit, each count and each stored result. Two stored 360 results run again, and two get a note. This replaces a limit of 2026-12-16 |
+| 2026-12-17 | 3.2 | The goal kick, the penalty and the second stop of a corner are not built and get no row in `TODO.md`. ADR-146 keeps the rules and their results |

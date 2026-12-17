@@ -310,6 +310,8 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "scripts.validate_das_native_parity:run_corpus.<locals>._work",
         "scripts.validate_sb360_licensed_corpus:main",
         "scripts.validate_sb360_licensed_corpus:measure_match",
+        "scripts.validate_territorial_defense:_measure_match",
+        "scripts.validate_territorial_defense:main",
         "silly_kicks.atomic.spadl.utils:add_pre_shot_gk_context",
         "silly_kicks.atomic.tracking.features:_compute_credit_rows_atomic",
         "silly_kicks.atomic.tracking.features:actor_arc_length_pre_window",

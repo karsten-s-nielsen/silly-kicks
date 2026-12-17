@@ -5,6 +5,132 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — SkillCorner restarts are rows of their own; a StatsBomb 360 record has the right direction; the corner window starts at the kick
+
+> **The behaviour notice.** Stored actions, features and corner tables of SkillCorner are stale, and so are stored frames
+> of StatsBomb 360 (ADR-146). Until this release the library gave values that look measured and are not:
+>
+> - **SkillCorner:** the files have no event for a restart, so the first possession after it had the type of the restart,
+>   with the time, the place and the player of the receiver. On 30 matches 1,729 such rows stood for 2,462 restarts. Each
+>   restart is now a row of its own, for the team that takes it, with no player. 1,769 of 30,010 actions of a player
+>   change their type, 1,655 of them to `pass`.
+> - **StatsBomb 360:** 5.8% of the records (46,838 of 814,454 on 263 matches) show the direction of the other team,
+>   because the events of one moment share one picture. 25,857 of them also name the wrong team for each player. The
+>   typed reader now finds the event that owns the picture. A record with no such event is left out by name (2,079).
+> - **Gradient Sports:** the provider says for each position if it is seen or estimated, and no function read it. On 64
+>   matches 10.0% of the keeper positions are seen.
+>
+> **Three parts of the public surface go:** `shape_snapshots`, `polygon_to_spadl` and the arguments `events=`,
+> `frames=` and `params=` of `identify_corners`. See "Removed".
+
+### Added
+
+- **`silly_kicks.bridge.to_actions(tables, frames=None)`**: the actions of a SkillCorner match from
+  `read_skillcorner_match`. With the frames, the ball gives the time of each restart that it shows. The move to the typed
+  tables alone changes no value: 46,023 of 46,023 actions are equal on 30 matches.
+- **`silly_kicks.bridge.to_frames` reads StatsBomb 360**: one frame for each event that has a record, in the direction of
+  the match (the home team attacks right). The frames have the columns `original_event_id` and `is_actor`.
+- **`silly_kicks.bridge.to_visible_area(tables, actions)`**: the seen area of each action, with the acting team to the
+  right.
+- **`silly_kicks.providers.statsbomb.parse.picture_teams(records, events)`**: whose picture a raw 360 record shows. A
+  caller of `defending_gk_visible` or `acting_side_gk_visible` needs it, because those two read one raw record.
+- **`time_source` in the SkillCorner actions**: `event`, `derived` (a dribble between two rows), `kick` (a restart that
+  the ball shows) or `reception`. A `reception` is a limit and not a measured time: the first touch less 0.02 s. The
+  value is missing for a restart with no possession of its own, which has no time. `convert_to_atomic` keeps the column.
+- **`kicker_player_id` in the table of `identify_corners`**. It is missing for SkillCorner.
+- `convert_to_actions(..., frames=)` of `silly_kicks.spadl.skillcorner`, and `read_skillcorner_match(tracking_path=None)`
+  for the events alone.
+- `direction_team_id` in the table `frame_states` of the typed StatsBomb reader, and `direction_not_known` as a reason in
+  `left_out`.
+- `detected_mask(..., x=)`: a row with no flag and no position is a player whom nobody saw.
+
+### Changed — breaking
+
+- **The time of a SkillCorner restart comes from the ball, where a rule passed a test.** The tests and their limits were
+  written before the run, on matches that had no part in the choice of a rule.
+  - *Corners:* 205 of 275 have the time of the kick on 30 matches (118 before). The new ones come from the flight of the
+    ball away from the flag.
+  - *Free kicks:* the rest and the release at the place of the restart.
+  - *Throw-ins:* the ball crosses the touchline into the pitch. The rule met both limits on accuracy: 80.7% of its times
+    are within 1 s, and 0.3% are wrong by more than 5 s. It missed the limit on the number, which was fixed before the
+    run: it finds 11%, and the limit was 20%. The maintainer chose to build it.
+  - *Goal kicks and penalties* have no rule: theirs failed the test. Their time is a `reception`.
+- **A function that needs the moment of a kick gets a missing time at a `reception`**: the frame linker, the VAEP time and
+  speed features, the corner table, the off-ball runs, `slice_around_event`, the place of a goal kick, and the start of a
+  contact window.
+- **A SkillCorner corner with no seen kick has an x and no y.** The side of the possession before it is wrong on about one
+  corner in seven. This is 70 of 275 corners on 30 matches. `add_restart_coordinates` gives an estimate in its own
+  columns.
+- **The corner window starts at the kick and ends at the first contact of another player.** Until this release
+  the first contact was the kicker's own on 48 of 57 Sportec corners and on 16 of 69 Gradient Sports corners.
+  - *Sportec (DFL):* the kick comes from the ball, at most 5 s from the event. 48 of 53 run vectors move (7 matches).
+  - *Gradient Sports:* the window keeps the coded time. 14 of 62 run vectors move (10 matches), and the corners with a
+    winner go from 69 to 50: a ball with no position hides the first contact.
+  - *SkillCorner:* the window has the fixed cap of 2 s, and **a corner has no `winner_team_id` and no
+    `winner_player_id`**. The best rule for them was right on 56 corners and wrong on 55. The corners with a run vector go
+    from 113 to 195 (30 matches).
+  - *StatsBomb 360:* `t_init` is the picture of the kick, and `t_target` the later picture that is nearest to the cap, at
+    most 1 s from it. Each is missing where there is no such picture.
+- **A StatsBomb corner has no run vector.** A 360 record names no player. The best pairing of two pictures kept 84.4% of
+  the run vector on a final test, and the limit was 90%. **The bundled routines learned from StatsBomb corners in which
+  no player moves:** the fit of 2026-10-18 read one picture two times on each of its 605 StatsBomb corners outside the 2022
+  World Cup. Its World Cup corners were not counted.
+- **The default of `frame_convention` is `match_ltr`** in `compute_territorial_defense` and `ReconstructedOptionSet`. It
+  was `per_action_ltr`. A table of frames whose labels contradict the argument raises a `ValueError` with the name of the
+  right one. The frames of `snapshot_to_tracking_frames` need `frame_convention="per_action_ltr"`.
+- **A frame that shows one team alone is scored, whatever its direction.** The threat, the cover shadows, the off-ball runs
+  and the defensive line refused a frame with only `rtl`. A StatsBomb 360 picture can show the away team alone. Two teams
+  with only `rtl` are still refused.
+- **An action links to the 360 frame of its own event, or to none.** `link_actions_to_frames` and
+  `apply_actor_identities_to_frames` join by `original_event_id` where the frames have it.
+- **Gradient Sports is a detection-aware provider**, as SkillCorner is. What a user loses:
+  - a keeper value (`add_pre_shot_gk_position`, `add_gk_influence`, rest defense, the keeper value and the keeper
+    decision) where the keeper is not seen. At shots the keeper is seen in 86.2%;
+  - about six in ten outfield positions in the player series of `coordination`. The team signals lose none;
+  - the answer of `detect_ball_contacts` to "was this contact in the air". The height of the ball now says `estimated`:
+    of 2,505 contacts in the air 2 have a seen ball.
+
+  The pitch control, the defensive line and the team shape still read the estimated positions.
+- **No dribble leads to a restart**, because the ball is out of play then. One rule in the shared step of the converters:
+
+  | Provider | Dribbles that go |
+  |---|---|
+  | Sportec (DFL) | 6 of 575 on 7 matches |
+  | StatsBomb | 39 of 16,256 on 20 matches |
+  | Gradient Sports | none; 12 of 525 in the atomic rows of 4 matches |
+  | Opta, Wyscout, Metrica, kloppy | not measured |
+
+- **Two times are compared in whole microseconds** at each window edge and in the frame linker. A floating-point
+  difference decided before if a frame at the edge is in. The count `n_candidate_frames` can change. The
+  `time_seconds` of the SkillCorner frames of `to_frames` can differ from 4.158.0 in the last bit.
+
+### Removed — breaking
+
+- **`shape_snapshots`**, with `JoinReport`, `ACTING_TEAM_ID` and `OPPONENT_TEAM_ID` (`silly_kicks.providers.statsbomb`).
+  It read each 360 record as if it were turned for its own event, and it reads no events, so it cannot find the 5.8%
+  that are not. Use `silly_kicks.ingest.statsbomb.read_statsbomb_match` and then `silly_kicks.bridge.to_frames`. **A user
+  needs the match file and the events file beside the 360 file.** The lineups file is optional: it gives the players.
+- **`polygon_to_spadl`** (`silly_kicks.providers.statsbomb`). Use `silly_kicks.bridge.to_visible_area`.
+- **The arguments `events=`, `frames=` and `params=` of `identify_corners`**, and the field `short_corner_max_m` of
+  `CornerWindowParams`. The corner table of SkillCorner reads the restart rows of the actions. `gi=` raises a
+  `ValueError` for actions with `time_source`.
+
+### Fixed
+
+- **The places of StatsBomb events got the correction of the shots.** `convert_to_actions` of
+  `silly_kicks.spadl.statsbomb` exchanged `xy_fidelity_version` and `shot_fidelity_version`. This touches a caller whose
+  two versions differ: the places of the events that are no shots move by half a cell (0.39 m in x). `to_frames` takes
+  version 1 where the match file states none.
+
+### The research scripts
+
+- The pining loader takes the StatsBomb frames and areas from the bridge, and it reads the fidelity at the right level of
+  the match file. Each place of that loader was off by 0.39 m in x and 0.38 m in y.
+- The stored frames have a new form (`typed-2`). The trainers refuse the old one by name.
+- **The stored keeper counts of `sb360_coverage` are wrong in the line `unmapped`.** The driver read the keepers of a
+  record with the other team's marks as they stand. It asks `picture_teams` now, and its shards have a new version. The
+  lines of the keeper action types hold: no such record is in them on the 14 matches that were counted again.
+
 ## [4.158.0] — 2026-12-16 — tracking frames come from the typed tables; a missing fact reads as missing; three converters go (PR-S224)
 
 > **The behaviour notice.** `silly_kicks.bridge.to_frames` makes the tracking frames of Sportec (DFL), SkillCorner and

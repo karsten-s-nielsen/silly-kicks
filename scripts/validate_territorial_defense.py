@@ -67,6 +67,7 @@ from silly_kicks.tracking import (
     SpearmanParams,
     compute_threat_pc,
     link_actions_to_frames,
+    pointers_by_action_row,
     resolve_defended_goals,
 )
 from silly_kicks.xthreat import ExpectedThreat
@@ -262,7 +263,8 @@ def _measure_match(item, *, xt=None) -> pd.DataFrame:
         return goal_map
 
     links, _ = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
-    domain = select_arm_a_domain(actions, params=params, links=links)
+    linked = actions.assign(frame_id=pointers_by_action_row(actions, links)["frame_id"].to_numpy())
+    domain = select_arm_a_domain(linked, params=params)
     classified = classify_arm_a_domain(
         domain, frames, params=params, visible_area=visible_area, goal_map_for=goal_map_for
     )

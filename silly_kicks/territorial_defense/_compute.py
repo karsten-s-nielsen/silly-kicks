@@ -26,7 +26,7 @@ from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.territory import build_trimmed_hull
-from silly_kicks.tracking import GoalEndUnresolvedError, resolve_defended_goals
+from silly_kicks.tracking import GoalEndUnresolvedError, pointers_by_action_row, resolve_defended_goals
 from silly_kicks.tracking.utils import link_actions_to_frames
 from silly_kicks.xthreat import require_fitted_xt
 
@@ -39,7 +39,6 @@ from ._engine import (
     action_ltr_goal_map,
     build_report,
     classify_arm_a_domain,
-    frame_id_by_action,
     frame_is_incomplete,
     removal_leaves_enough_defenders,
     remove_player_row,
@@ -102,16 +101,19 @@ def compute_territorial_defense(
     # L7: build the per-(game, period, frame) row-group index ONCE and thread it into every stage.
     if links is None and frame_convention == "match_ltr":
         links, _ = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
+    # the frame of each action: its link, or in the frames of snapshot_to_tracking_frames its action_id
+    by_action = actions["action_id"] if links is None else pointers_by_action_row(actions, links)["frame_id"]
+    actions = actions.assign(frame_id=by_action.to_numpy())
     groups = group_rows(frames, _FRAME_KEYS)
     goal_map_for = _make_goal_map_for(frames, frame_convention)
 
-    domain = select_arm_a_domain(actions, params=params, links=links)
+    domain = select_arm_a_domain(actions, params=params)
     classified = classify_arm_a_domain(
         domain, frames, params=params, visible_area=visible_area, goal_map_for=goal_map_for, groups=groups
     )
     arm_a, classified = _score_arm_a(classified, frames, xt=xt, goal_map_for=goal_map_for, params=params, groups=groups)
     arm_b, arm_b_census = _score_arm_b(
-        actions, frames, domain, xt=xt, goal_map_for=goal_map_for, params=params, groups=groups, links=links
+        actions, frames, domain, xt=xt, goal_map_for=goal_map_for, params=params, groups=groups
     )
 
     samples = _assemble_samples(classified, arm_a, arm_b)
@@ -181,7 +183,7 @@ def _score_arm_a(classified, frames, *, xt, goal_map_for, params, groups=None):
     return pd.DataFrame(rows), classified
 
 
-def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=None, links=None):
+def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=None):
     """Per (defender, in-hull opponent pass): the Arm-B delta + contesting-is-D flag + a conserving
     census. Returns ``(rows_df, census)`` where ``census = {"n_in", "n_scored", "drop_reasons"}`` over
     qualifying ``(defender, in-hull-pass)`` pairs (ADR-042): a pass NOT in a defender's hull is OUT OF
@@ -194,7 +196,7 @@ def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=No
     fw = float(spadlconfig.field_width)
     if groups is None:
         groups = group_rows(frames, _FRAME_KEYS)
-    passes = actions.assign(frame_id=frame_id_by_action(actions, links))[actions["type_id"] == _PASS_TYPE_ID]
+    passes = actions.assign(frame_id=actions.get("frame_id", actions["action_id"]))[actions["type_id"] == _PASS_TYPE_ID]
     # ADR-068: group opponent-pass candidates by game ONCE. A per-defender full-table filter of
     # `passes` would rescan every match's passes for each defender -> O(defenders * passes), quadratic
     # in a multi-match batch; grouping by game bounds each defender to its own game's passes.

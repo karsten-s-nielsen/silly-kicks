@@ -1476,6 +1476,17 @@ class TestThreatIncompleteFrame:
         assert np.isnan(compute_threat_pc(frame, method="spearman", **kw))
         assert np.isfinite(compute_threat_pc(frame, method="voronoi", **kw))
 
+    def test_a_picture_with_the_away_team_alone_is_scored(self, fitted_xt):
+        """A StatsBomb 360 picture can show no home player, so one team with only 'rtl' is no fault (ADR-146)."""
+        from silly_kicks.tracking._cover_shadows import compute_threat_pc, compute_threat_pc_batch
+
+        frame = self._frame()
+        alone = frame[frame["is_ball"].astype(bool) | (frame["team_id"] == 2)].reset_index(drop=True)
+        alone["team_attacking_direction"] = np.where(alone["is_ball"].astype(bool), None, "rtl")
+        one = compute_threat_pc(alone, attacking_team_id=2, xt=fitted_xt, goal_map=HOME_GOAL_MAP)
+        (batch,) = compute_threat_pc_batch([(alone, 2, HOME_GOAL_MAP, None)], xt=fitted_xt)
+        assert one > 0.0 and batch == one
+
     def test_the_batch_scores_each_slice_on_its_own(self, fitted_xt):
         from silly_kicks.tracking._cover_shadows import compute_threat_pc, compute_threat_pc_batch
 

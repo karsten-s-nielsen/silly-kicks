@@ -88,6 +88,7 @@ def test_e2e_sb360_open_method(tmp_path):
         apply_keeper_identities_to_frames,
         resolve_keeper_identities,
     )
+    from silly_kicks.spadl import add_names
 
     # Women's World Cup 2023, a full open-360 competition (72:107).
     try:
@@ -113,7 +114,7 @@ def test_e2e_sb360_open_method(tmp_path):
             if any("Goalkeeper" in (p.get("position") or "") for p in positions) and team_id is not None:
                 roster[team_id] = int(player["player_id"])
                 break
-    keeper_map, _kr = resolve_keeper_identities(actions, frames, identity="roster", roster=roster)
+    keeper_map, _kr = resolve_keeper_identities(add_names(actions), frames, identity="roster", roster=roster)
     frames = apply_keeper_identities_to_frames(frames, keeper_map)
 
     samples, report = compute_rest_defense(

@@ -20,7 +20,7 @@ from silly_kicks._visible_area import polygons_by_action_row
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import action_ltr_goal_map as action_ltr_goal_map
-from silly_kicks.tracking import pointers_by_action_row, region_observed_fraction
+from silly_kicks.tracking import region_observed_fraction
 
 from ._config import _DEFAULT_PARAMS, TerritorialDefenseParams
 from ._report import TerritorialDefenseReport
@@ -105,30 +105,17 @@ def local_completeness_ok(polygon, center_xy, *, radius_m: float, min_fraction: 
     return bool(np.isfinite(frac) and frac >= min_fraction)
 
 
-def frame_id_by_action(actions: pd.DataFrame, links: pd.DataFrame | None) -> np.ndarray:
-    """The ``frame_id`` of each action row: from ``links``, or with none the ``action_id``, which is the frame id in
-    the frames of ``snapshot_to_tracking_frames``. An action that links to no frame has a missing one."""
-    if links is None:
-        return actions["action_id"].to_numpy()
-    return pointers_by_action_row(actions, links)["frame_id"].to_numpy()
-
-
-def select_arm_a_domain(
-    actions: pd.DataFrame,
-    *,
-    params: TerritorialDefenseParams = _DEFAULT_PARAMS,
-    links: pd.DataFrame | None = None,
-) -> pd.DataFrame:
+def select_arm_a_domain(actions: pd.DataFrame, *, params: TerritorialDefenseParams = _DEFAULT_PARAMS) -> pd.DataFrame:
     """One row per D defensive-intervention action (Arm-A domain).
 
     Columns: ``game_id, period_id, action_id, frame_id, defender_id, defending_team_id,
-    attacking_team_id`` (``frame_id`` by :func:`frame_id_by_action`; ``attacking_team_id`` = the OTHER of the
-    match's two teams, ``pd.NA`` if not exactly two are present).
+    attacking_team_id`` (``frame_id`` of the actions, or ``action_id`` where they have none;
+    ``attacking_team_id`` = the OTHER of the match's two teams, ``pd.NA`` if not exactly two are present).
     """
     mask = actions["type_id"].isin(list(params.defensive_action_type_ids))
     dom = actions.loc[mask, ["game_id", "period_id", "action_id", "team_id", "player_id"]].copy()
     dom = dom.rename(columns={"team_id": "defending_team_id", "player_id": "defender_id"})
-    dom["frame_id"] = frame_id_by_action(actions, links)[mask.to_numpy()]
+    dom["frame_id"] = actions.get("frame_id", actions["action_id"])[mask]
     # attacking_team_id = the OTHER of the match's two teams, resolved PER GAME. A multi-match batch
     # spans >2 teams, so a global unique() would yield NA for every row and Arm A would silently score
     # nothing (Arm B is already per-game). NA when a game lacks exactly two teams. Keys canonical (ADR-019).

@@ -17,6 +17,7 @@ import pandas as pd
 from silly_kicks._flags import _flag
 from silly_kicks._missing import in_incomplete_group, missing_rows, with_values
 from silly_kicks.id_compat import ids_match
+from silly_kicks.tracking._action_orientation import validate_ltr_labels
 from silly_kicks.tracking._collective import back_line_batch, pack_groups
 from silly_kicks.tracking._gk_resolve import GoalEndUnresolvedError, GoalMap
 
@@ -198,22 +199,7 @@ def compute_defensive_line(
         raise ValueError(f"compute_defensive_line: frames missing columns {sorted(missing)}")
 
     # LTR guard: period-normalized frames have home="ltr", away="rtl"
-    if "team_attacking_direction" in frames.columns:
-        directions = set(frames["team_attacking_direction"].dropna().unique())
-        valid = {"ltr", "rtl"}
-        unexpected = directions - valid
-        if unexpected:
-            raise ValueError(
-                "compute_defensive_line: frames have unexpected "
-                f"team_attacking_direction values: {sorted(unexpected)}. "
-                "Expected 'ltr'/'rtl' only."
-            )
-        if directions and "ltr" not in directions:
-            raise ValueError(
-                "compute_defensive_line: frames must be period-normalized "
-                "(play_left_to_right). Found only 'rtl' direction values — "
-                "no home-team rows with 'ltr'."
-            )
+    validate_ltr_labels(frames, caller="compute_defensive_line")
 
     # --- Short-circuit ---
     result_cols = [

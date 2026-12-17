@@ -21,8 +21,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import align_join_keys
+from silly_kicks.id_compat import align_join_keys, canonical_id_series
 
 FIELD_LENGTH = 105.0
 FIELD_WIDTH = 68.0
@@ -32,6 +33,7 @@ __all__ = [
     "FIELD_WIDTH",
     "acting_team_attacks_rtl",
     "reproject_to_action_ltr",
+    "validate_ltr_labels",
     "validate_period_directions",
 ]
 
@@ -42,6 +44,39 @@ __all__ = [
 #: it either. Duplicated deliberately rather than imported: importing ``direction`` here
 #: would add an edge from this leaf module to a much heavier one.
 _ORIENTED_PERIODS: tuple[int, ...] = (1, 2, 3, 4)
+
+
+def validate_ltr_labels(frames: pd.DataFrame, *, caller: str) -> None:
+    """Raise ``ValueError`` if the labels of ``frames`` say that the period normalization was not applied.
+
+    After ``play_left_to_right`` the home team has ``"ltr"`` and the away team ``"rtl"``, so two teams with only
+    ``"rtl"`` are refused, and so is any other word. One team alone says nothing: a StatsBomb 360 picture can show
+    players of the away team only (ADR-146).
+
+    Examples
+    --------
+    Guard a consumer's input::
+
+        from silly_kicks.tracking._action_orientation import validate_ltr_labels
+
+        validate_ltr_labels(frames, caller="my_feature")
+    """
+    if "team_attacking_direction" not in frames.columns:
+        return
+    directions = set(frames["team_attacking_direction"].dropna().unique())
+    if unexpected := directions - {"ltr", "rtl"}:
+        raise ValueError(
+            f"{caller}: frames have unexpected team_attacking_direction "
+            f"values: {sorted(unexpected)}. Expected 'ltr'/'rtl' only."
+        )
+    if directions == {"rtl"}:
+        teams = frames.loc[~_flag(frames["is_ball"]).to_numpy(dtype=bool), "team_id"].dropna()
+        if canonical_id_series(teams).nunique() > 1:
+            raise ValueError(
+                f"{caller}: frames must be period-normalized "
+                "(play_left_to_right). Found only 'rtl' direction values — "
+                "no home-team rows with 'ltr'."
+            )
 
 
 def validate_period_directions(frames: pd.DataFrame, *, caller: str) -> None:
