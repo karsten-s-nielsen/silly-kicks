@@ -1,86 +1,41 @@
-"""StatsBomb 360 freeze-frames -> the ``snapshot_to_tracking_frames`` contract.
+"""The shape of StatsBomb 360 records: who attacks in a picture, which keeper it shows, how much of the pitch.
 
-**Shape, never fetch.** ``providers/sportec/parse.py`` is the precedent and it fetches nothing
-(measured: zero references to ``requests``/``urllib``/``http``); the caller owns I/O and hands this
-module already-loaded payloads. ``statsbombpy`` is deliberately not imported here -- it is a script
-dependency, lazily imported by ``scripts/build_sb360_coverage.py``, and declared nowhere in
-``pyproject.toml``.
-
-EXTRACTED from that script rather than written beside it. The script had already grown most of the
-parse half while producing ``docs/research/sb360_coverage/``, and a second implementation would be
-exactly the fork ``tracking.defended_goal_x``'s docstring names as a defect class ("a second
-implementation is a fork that can disagree with the first"). The script now imports from here, so
-its published numbers and this port cannot drift.
+**Shape, never fetch.** The caller owns I/O and hands this module already-loaded payloads. ``statsbombpy`` is
+deliberately not imported here -- it is a script dependency, lazily imported by ``scripts/build_sb360_coverage.py``.
+The frames and the seen area of a match come from the typed reader
+(:func:`silly_kicks.ingest.statsbomb.read_statsbomb_match`) through :func:`silly_kicks.bridge.to_frames` and
+:func:`silly_kicks.bridge.to_visible_area`.
 
 Three properties of the source shape the API:
 
-* **The 360 file carries no event type.** Its records are ``event_uuid`` + ``visible_area`` +
-  the exploded freeze-frame, so every question about coverage is a JOIN against the events file.
-  Measured on the real corpus, 3 of 22 open matches ship a 360 file whose ``event_uuid``s have
-  ZERO overlap with their own events file while claiming the same ``match_id`` -- upstream, not a
-  join defect, and COUNTED rather than silently averaged over (see :class:`JoinReport`).
-* **Player flags are ACTOR-relative** -- ``teammate`` / ``actor`` / ``keeper``, with no player
-  identity at all. ``is_goalkeeper`` comes from ``keeper``. ``team_id`` is RESOLVED to the real
-  match team ids: the freeze-frame gives no team labels, but ``actions`` names the event's actor
-  team, and in a 2-team match the ``teammate`` flag then fixes every player's real team -- a
-  derivation from context, not a fabricated identity. When the two teams cannot be resolved (no
-  ``team_id`` column, or not exactly two distinct teams) it falls back to a synthetic
-  actor-relative pair.
-* **``visible_area`` is a FLAT ``[x1, y1, x2, y2, ...]`` polygon in StatsBomb 120x80** -- not a
-  list of pairs, and not 105x68.
+* **The 360 file carries no event type.** Its records are ``event_uuid`` + ``visible_area`` + the exploded
+  freeze-frame, so every question about coverage is a JOIN against the events file. Measured on the real corpus, 3 of
+  22 open matches ship a 360 file whose ``event_uuid``s have ZERO overlap with their own events file while claiming
+  the same ``match_id``.
+* **Player flags are ACTOR-relative** -- ``teammate`` / ``actor`` / ``keeper``, with no player identity at all. The
+  actor is not always the player of the record's own event (:func:`picture_teams`).
+* **``visible_area`` is a FLAT ``[x1, y1, x2, y2, ...]`` polygon in StatsBomb 120x80** -- not a list of pairs, and not
+  105x68.
 
 See NOTICE for the StatsBomb Public Data License.
 """
 
 from __future__ import annotations
 
-import dataclasses
-import warnings
+from collections.abc import Mapping, Sequence
 
 import numpy as np
-import pandas as pd
 
 from silly_kicks import _polygon
-from silly_kicks.id_compat import same_id
 from silly_kicks.spadl import _sb_coordinates as _sb_coords
-
-#: Synthetic, ACTOR-RELATIVE team ids -- the FALLBACK used only when the real match teams cannot
-#: be resolved from ``actions`` (no ``team_id`` column, or not exactly two distinct teams). SB360
-#: freeze-frames record no team labels; when ``actions`` names both teams ``shape_snapshots``
-#: resolves the real ids instead (see the module docstring), because the synthetic pair breaks the
-#: action<->frame team join and silently NaNs every direction-dependent tracking feature.
-ACTING_TEAM_ID = 0
-OPPONENT_TEAM_ID = 1
-
-
-@dataclasses.dataclass(frozen=True)
-class JoinReport:
-    """How well the 360 file joined to its own events file.
-
-    ``join_rate`` is emitted rather than raised on because a zero-overlap match is real upstream
-    data, and a consumer needs to EXCLUDE and COUNT it. The audit learned this expensively: such a
-    match previously produced a one-row shard visually indistinguishable from a quiet match, which
-    would have diluted every aggregate it entered.
-
-    Examples
-    --------
-    Exclude and COUNT a match whose 360 file does not join to its own events::
-
-        snapshots, visible_area, report = shape_snapshots(frames_raw, actions)
-        if report.join_rate == 0.0:
-            excluded.append(match_id)   # counted, never averaged over
-    """
-
-    n_frames: int
-    n_mapped: int
-    join_rate: float
 
 
 def defending_gk_visible(players: list[dict]) -> bool:
     """The keeper being ATTACKED -- correct for shots and crosses.
 
     ``keeper`` alone answers "a keeper is visible", a different question. Freeze-frame flags are
-    relative to the ACTOR, so the defending keeper is the keeper who is not a teammate.
+    relative to the ACTOR, so the defending keeper is the keeper who is not a teammate. A record can show the picture of
+    an event of the other team, and then the two keepers are exchanged: :func:`picture_teams` names the team.
 
     Examples
     --------
@@ -102,7 +57,8 @@ def acting_side_gk_visible(players: list[dict]) -> bool:
     measurement, and one that would have told a club its goal-kick coverage was nil.
 
     Reported ALONGSIDE the defending rate rather than replacing it, because the two answer
-    different questions and the right one depends on the action type.
+    different questions and the right one depends on the action type. A record with the picture of an event of the other
+    team exchanges the two, as for :func:`defending_gk_visible`.
 
     Examples
     --------
@@ -125,7 +81,7 @@ def observed_pitch_fraction(flat: list[float]) -> float:
        value changes on the common case. Two changes, both corrections:
 
        * **It now CLIPS to the pitch.** A broadcast polygon routinely extends past the touchline
-         (which is why :func:`polygon_to_spadl` deliberately does not clip its VERTICES -- ADR-054
+         (which is why :func:`silly_kicks.bridge.to_visible_area` deliberately does not clip its VERTICES -- ADR-054
          D5 is about the vertices, not about this ratio), so the unclipped shoelace could exceed
          1.0 and report more pitch observed than the pitch has. Its only caller already names the
          result ``mean_visible_pitch_fraction``, i.e. meant the clipped quantity all along.
@@ -167,167 +123,52 @@ def observed_pitch_fraction(flat: list[float]) -> float:
     return _polygon.covered_fraction(poly, pitch)
 
 
-def polygon_to_spadl(flat: list[float], *, fidelity_version: int = 1) -> np.ndarray:
-    """Flat ``[x1, y1, x2, y2, ...]`` -> ``(N, 2)`` SPADL vertices. Scaled and inverted, NOT clipped.
+#: The actor of a 360 record stands at the place of its event within this distance, and two records show one picture
+#: when each player of one is this close to a player of the other, in StatsBomb units (ADR-146).
+_AT_EVENT, _SAME_PLACE = 2.0, 0.5
 
-    Two deliberate departures from the events path:
 
-    * **Reshape to (N, 2) FIRST.** A flat polygon satisfies ``_convert_locations``' ``len >= 2``
-      guard and yields only the FIRST vertex -- measured, a 4-vertex polygon returns shape
-      ``(1, 2)`` with no error and no NaN.
-    * **No clip.** A broadcast camera legitimately sees past the touchline, so clamping would
-      silently shrink the observed region -- and the observed region is the entire quantity this
-      column carries. ADR-038 already separates the affine from the clamp for exactly this reason.
+def picture_teams(records: Sequence[Mapping], events: Sequence[Mapping]) -> dict[str, tuple[object, object]]:
+    """For each 360 record the team whose attack gives its direction, and the team that its ``teammate`` names.
 
-    The 3-element shot form's ``y_offset`` of 0.05 is event semantics and is NOT applied here.
-
-    **The cell-centre correction IS applied, for a measured reason.** ``crc`` exists because SB
-    EVENT locations are cell-based ("1,1 is the top-left square yard"), and a continuous polygon is
-    arguably not a cell reference -- so whether it belongs here was an open question. Two
-    measurements settle it:
-
-    * It does NOT create a conflict with :func:`observed_pitch_fraction`, which omits ``crc``. That
-      function returns an AREA RATIO and ``crc`` is a pure translation, so it is invisible there
-      (measured: 0.625 either way). The two readings of this polygon cannot disagree.
-    * It DOES matter for player/polygon alignment. Players reach SPADL through the same
-      :func:`~silly_kicks.spadl._sb_coordinates.sb_xy_to_spadl` **with** ``crc``; omitting it here
-      would offset the polygon by **0.4375 m** (fidelity 1) relative to the players it bounds, so a
-      player exactly on the boundary would read as outside it.
-
-    Consistency between the players and the region that bounds them is the binding constraint, not
-    the philosophical question. Pinned by
-    ``test_players_and_polygon_share_one_transform``.
+    The events of one moment share one picture. The provider turned it for one of them: the event whose place the
+    actor has. Each record of the moment shows that direction, and its marks are of that event's team or of its own
+    (ADR-146). A record whose actor fits no event of its moment is not in the result: its direction is not known.
 
     Examples
     --------
-    Convert one record's observed region to SPADL vertices::
-
-        poly = polygon_to_spadl(record["visible_area"])   # (N, 2), NOT clipped to the pitch
+    >>> event = {"id": "e", "period": 1, "timestamp": "00:00:01.000", "team": {"id": 7}, "location": [60.0, 40.0]}
+    >>> actor = {"actor": True, "teammate": True, "keeper": False, "location": [60.0, 40.0]}
+    >>> picture_teams([{"event_uuid": "e", "freeze_frame": [actor]}], [event])
+    {'e': (7, 7)}
+    >>> picture_teams([{"event_uuid": "e", "freeze_frame": [actor | {"location": [90.0, 40.0]}]}], [event])
+    {}
     """
-    # An ODD-length flat list is malformed provider data. Report it unusable rather than raising:
-    # this runs per-event across a corpus, and `reshape(-1, 2)` on an odd length raises
-    # ValueError, so a single malformed record would kill a whole multi-hour pass. Reporting
-    # unusable is not the same as reporting ABSENT -- `shape_snapshots` still emits a row for
-    # anything that WAS published, so the consumer sees `degenerate_polygon`, not `no_polygon`.
-    if len(flat) < 6 or len(flat) % 2:
-        return np.empty((0, 2), dtype=float)
-    xy = np.asarray(flat, dtype=float).reshape(-1, 2)
-    return _sb_coords.sb_xy_to_spadl(xy, fidelity_version=fidelity_version)
-
-
-def shape_snapshots(
-    frames_raw: list[dict],
-    actions: pd.DataFrame,
-    *,
-    fidelity_version: int = 1,
-) -> tuple[pd.DataFrame, pd.DataFrame, JoinReport]:
-    """SB360 records + SPADL actions -> ``(snapshots, visible_area, report)``.
-
-    ``snapshots`` is one row per player per event, in the shape
-    :func:`silly_kicks.tracking.snapshot_to_tracking_frames` expects. ``visible_area`` is one row
-    per ACTION (a polygon is a per-action quantity, so it would repeat per player as a column).
-
-    **``player_id`` is deliberately absent.** SB360 carries no player identity, and
-    ``snapshot_to_tracking_frames`` assigns a synthetic sequential int over the WHOLE table -- so
-    the same physical player receives a DIFFERENT id in every freeze-frame. That forecloses
-    per-player aggregation, which for GK work is the first thing someone will try; it is stated
-    here rather than discovered downstream.
-
-    Parameters
-    ----------
-    frames_raw : list[dict]
-        StatsBomb 360 records: ``event_uuid``, ``freeze_frame``, ``visible_area``.
-    actions : pd.DataFrame
-        SPADL actions carrying ``action_id`` and ``original_event_id``.
-    fidelity_version : int, default 1
-        ``xy_fidelity_version`` from the match metadata.
-
-    Returns
-    -------
-    tuple[pd.DataFrame, pd.DataFrame, JoinReport]
-
-    Examples
-    --------
-    Shape a match's 360 payload into tracking frames::
-
-        from silly_kicks.providers.statsbomb import shape_snapshots
-        from silly_kicks.tracking import snapshot_to_tracking_frames
-        snapshots, visible_area, report = shape_snapshots(frames_raw, actions)
-        if report.join_rate == 0.0:
-            ...  # upstream 360<->events inconsistency; exclude and COUNT the match
-        frames, links = snapshot_to_tracking_frames(snapshots, actions)
-    """
-    by_uuid = dict(zip(actions["original_event_id"].astype(str), actions["action_id"], strict=True))
-
-    n_frames = len(frames_raw)
-    mapped = [ff for ff in frames_raw if str(ff.get("event_uuid")) in by_uuid]
-    join_rate = len(mapped) / n_frames if n_frames else float("nan")
-    if n_frames and not mapped:
-        warnings.warn(
-            f"{n_frames} freeze-frames and NONE join to an action (`event_uuid` has zero overlap "
-            f"with the events file). Upstream data inconsistency -- a JoinReport with "
-            f"join_rate=0.0 is returned so a consumer can exclude and COUNT this match rather "
-            f"than averaging over it.",
-            stacklevel=2,
-        )
-    report = JoinReport(n_frames=n_frames, n_mapped=len(mapped), join_rate=join_rate)
-
-    # Resolve each action's teammate/opponent flag to the REAL match team ids. The freeze-frame
-    # gives no team labels, but `actions` names the event's actor team and a match has two teams,
-    # so `teammate` fixes every player's real team -- a derivation, not a fabricated identity. Real
-    # ids are what the action<->frame team join (`acting_team_attacks_rtl`, ADR-028) needs; the
-    # synthetic {0,1} pair breaks that join and silently NaNs every direction-dependent tracking
-    # feature (ADR-051 D3). Fall back to the synthetic pair only when the two teams are not
-    # resolvable (no `team_id` column, or not exactly two distinct teams).
-    action_team_pair: dict[object, tuple[object, object]] = {}
-    if "team_id" in actions.columns:
-        match_teams = list(pd.unique(actions["team_id"].dropna()))
-        if len(match_teams) == 2:
-            a_team, b_team = match_teams
-            for aid, acting in zip(actions["action_id"], actions["team_id"], strict=False):
-                if pd.isna(acting):
-                    continue
-                opponent = b_team if same_id(acting, a_team) else a_team
-                action_team_pair[aid] = (acting, opponent)
-
-    snap_rows: list[dict] = []
-    poly_rows: list[dict] = []
-    for ff in mapped:
-        action_id = by_uuid[str(ff["event_uuid"])]
-        acting_team, opponent_team = action_team_pair.get(action_id, (ACTING_TEAM_ID, OPPONENT_TEAM_ID))
-        players = ff.get("freeze_frame") or []
-        locs = [p.get("location") for p in players]
-        keep = [i for i, loc in enumerate(locs) if isinstance(loc, list) and len(loc) >= 2]
-        if keep:
-            xy = np.asarray([locs[i][:2] for i in keep], dtype=float)
-            spadl_xy = _sb_coords.sb_xy_to_spadl(xy, fidelity_version=fidelity_version)
-            for row, (x, y) in zip((players[i] for i in keep), spadl_xy, strict=True):
-                snap_rows.append(
-                    {
-                        "action_id": action_id,
-                        "team_id": acting_team if bool(row.get("teammate")) else opponent_team,
-                        "is_goalkeeper": bool(row.get("keeper")),
-                        # SB360 marks exactly one actor per freeze-frame; it is the only reliable
-                        # outfield identity (the acting player's real id is on the SPADL action), so
-                        # re-plumb it here for the actor bridge (TF-54b). Absent key -> False.
-                        "is_actor": bool(row.get("actor")),
-                        "x": float(x),
-                        "y": float(y),
-                    }
-                )
-        raw_area = ff.get("visible_area") or []
-        poly = polygon_to_spadl(raw_area, fidelity_version=fidelity_version)
-        # Emit a row whenever something WAS published, even if it converted to nothing usable.
-        # Dropping it collapses "published and unusable" into "nothing published" -- and those
-        # are the distinct `degenerate_polygon` / `no_polygon` tokens `tracking._visibility`
-        # exists to keep apart (ADR-055). A short or malformed polygon yields an empty (0, 2)
-        # array, which is below MIN_VERTICES and therefore reads as degenerate downstream.
-        if len(poly) or raw_area:
-            poly_rows.append({"action_id": action_id, "polygon": poly})
-
-    snapshots = pd.DataFrame(snap_rows, columns=["action_id", "team_id", "is_goalkeeper", "is_actor", "x", "y"])
-    # `player_id` is REQUIRED by the tests' contract check but must not claim identity: emit it as
-    # a per-row synthetic so a consumer sees the column and its docstring, not a silent absence.
-    snapshots["player_id"] = np.arange(len(snapshots))
-    visible_area = pd.DataFrame(poly_rows, columns=["action_id", "polygon"])
-    return snapshots, visible_area, report
+    of = {str(e["id"]): e for e in reversed(events)}  # the first copy of an event holds its record
+    shown = {str(r["event_uuid"]): r["freeze_frame"] for r in records if r.get("freeze_frame")}
+    shown = {u: [p for p in f if p.get("location")] for u, f in shown.items() if u in of and of[u].get("team")}
+    xy = {u: np.array([p["location"][:2] for p in f], dtype=float).reshape(-1, 2) for u, f in shown.items()}
+    mate = {u: np.array([bool(p.get("teammate")) for p in f]) for u, f in shown.items()}
+    owners: dict[tuple[object, object], list[str]] = {}
+    for u, players in shown.items():
+        actor, place = xy[u][[bool(p.get("actor")) for p in players]], of[u].get("location")
+        if len(actor) == 1 and place and np.hypot(*(actor[0] - place[:2])) < _AT_EVENT:
+            owners.setdefault((of[u]["period"], of[u]["timestamp"]), []).append(u)
+    out: dict[str, tuple[object, object]] = {}
+    for u in shown:
+        moment, own = owners.get((of[u]["period"], of[u]["timestamp"]), []), of[u]["team"]["id"]
+        if u in moment:
+            out[u] = own, own
+            continue
+        for v in moment:
+            team = of[v]["team"]["id"]
+            if team == own or len(xy[u]) != len(xy[v]):
+                continue
+            away = np.hypot(*(xy[u][:, None] - xy[v][None]).transpose(2, 0, 1))
+            if away.min(axis=1).max() >= _SAME_PLACE:
+                continue
+            alike = (mate[u] == mate[v][away.argmin(axis=1)]).mean()
+            if not 0.1 <= alike <= 0.9:
+                out[u] = team, team if alike > 0.9 else own
+                break
+    return out

@@ -157,6 +157,7 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
         params=GkDecisionParams(reachability_min_xpass=0.0),
         keeper_ids=[99],
         visible_area=visible_area,
+        frame_convention="per_action_ltr",
     )
     samples, report = compute_gk_decision_value(os_)  # drops auto-pulled from os_.drop_counts()
 

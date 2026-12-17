@@ -5,6 +5,7 @@
 | **Date** | 2026-08-24 |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen |
+| **Amended by** | ADR-146 (2026-12-17): Gradient Sports is a detection-aware provider too |
 
 ## Context
 

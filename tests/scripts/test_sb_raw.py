@@ -112,19 +112,6 @@ def test_round_trip_through_convert_to_actions(raw_events):
 # --- The three new parsers (hand-built payloads; no network) ---------------------------------
 
 
-def test_parse_freeze_frames_passthrough():
-    recs = [
-        {
-            "event_uuid": "abc",
-            "freeze_frame": [{"location": [1.0, 2.0], "teammate": True, "actor": False, "keeper": False}],
-            "visible_area": [0.0, 0.0, 120.0, 0.0, 120.0, 80.0],
-        }
-    ]
-    out = raw.parse_freeze_frames(recs)
-    assert isinstance(out, list) and out[0]["event_uuid"] == "abc"
-    assert out[0]["visible_area"] == recs[0]["visible_area"]
-
-
 def test_parse_metadata_single_match_row():
     md = {"home_team": {"home_team_id": 7}, "xy_fidelity_version": "2", "shot_fidelity_version": "2"}
     out = raw.parse_metadata(md)
@@ -133,12 +120,17 @@ def test_parse_metadata_single_match_row():
     assert out["shot_fidelity_version"] == 2
 
 
-def test_parse_metadata_defaults_fidelity_to_one():
+def test_parse_metadata_reads_the_fidelity_one_level_lower():
+    """The match file of a licensed match holds the two versions in ``metadata``."""
+    out = raw.parse_metadata({"metadata": {"xy_fidelity_version": "2", "shot_fidelity_version": "2"}})
+    assert (out["xy_fidelity_version"], out["shot_fidelity_version"]) == (2, 2)
+
+
+def test_parse_metadata_says_nothing_where_the_file_states_no_fidelity():
     md = {"home_team": {"home_team_id": 9}}
     out = raw.parse_metadata(md)
     assert out["home_team_id"] == 9
-    assert out["xy_fidelity_version"] == 1
-    assert out["shot_fidelity_version"] == 1
+    assert out["xy_fidelity_version"] is None and out["shot_fidelity_version"] is None
 
 
 def test_parse_roster_lineups_shape():

@@ -1,10 +1,11 @@
-"""``_add_dribbles`` (every standard converter): no dribble across two games in one period; one team spelled two
-ways is one team; teams above 2**53 stay apart (ADR-019)."""
+"""``_add_dribbles`` (every standard converter): no dribble across two games in one period, and none that leads to a
+restart (ADR-146); one team spelled two ways is one team; teams above 2**53 stay apart (ADR-019)."""
 
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 import silly_kicks.spadl.config as spadlconfig
 
@@ -36,6 +37,19 @@ def test_no_dribble_across_two_games_in_one_period():
 
     out = _add_dribbles(_two_row_game_boundary(100))
     assert (out["type_id"] == spadlconfig.actiontype_id["dribble"]).sum() == 0
+
+
+@pytest.mark.parametrize(
+    ("kind", "carries"),
+    [("pass", 1), ("throw_in", 0), ("freekick_short", 0), ("corner_crossed", 0), ("goalkick", 0), ("shot_penalty", 0)],
+)
+def test_no_dribble_leads_to_a_restart(kind, carries):
+    """The last action ends 5 m from the next one. Before a restart the ball is out of play: nobody carries it."""
+    from silly_kicks.spadl.base import _add_dribbles
+
+    rows = _two_row_game_boundary(100).assign(game_id=1, action_id=[0, 1])
+    rows.loc[1, "type_id"] = spadlconfig.actiontype_id[kind]
+    assert (_add_dribbles(rows)["type_id"] == spadlconfig.actiontype_id["dribble"]).sum() == carries
 
 
 def test_add_dribbles_treats_a_team_spelled_two_ways_as_one():

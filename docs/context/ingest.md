@@ -1,7 +1,7 @@
 # Ingestion: one typed format
 
 Class-2 context for `silly_kicks/ingest/` and `silly_kicks/bridge.py`. The decisions are in ADR-142 (the format),
-ADR-144 (the off-pitch mark), ADR-145 (the bridge) and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
+ADR-144 (the off-pitch mark), ADR-145 and ADR-146 (the bridge) and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
 
 ## What it is
 
@@ -18,8 +18,17 @@ ADR-144 (the off-pitch mark), ADR-145 (the bridge) and ADR-141 (a missing period
 
 - `silly_kicks.bridge.to_frames(tables)` gives the tracking frames of one match: the 20 columns of
   `TRACKING_FRAMES_COLUMNS`, with text ids, 105 x 68 m, the home team from left to right in each period. It is pure. It
-  reads the tables of `FRAME_TABLES`, and it has a rule for `dfl`, `skillcorner` and `gradientsports`. The actions of
-  each provider still come from its converter in `silly_kicks/spadl/`.
+  reads the tables of `FRAME_TABLES`, and it has a rule for `dfl`, `skillcorner`, `gradientsports` and `statsbomb`.
+- **StatsBomb 360:** one frame for each event with a record, and two more columns, `is_actor` and `original_event_id`.
+  `link_actions_to_frames` joins by that id, so an action gets the picture of its own event, or none. The players have
+  no id: their numbers count the rows of the match. A record of another event's picture gets the direction and the teams
+  of that event (`direction_team_id`, ADR-146 point 10). A record whose direction is not known is in `left_out` with the
+  reason `direction_not_known` (252 of 621,777 records on 196 open matches).
+- `silly_kicks.bridge.to_visible_area(tables, actions)` gives the seen area of each action, with the acting team to the
+  right. The frames have the direction of the match, so a reader that compares the two turns the area first.
+- `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a SkillCorner match. With no `frames` the ball is
+  not known, so no restart has the time of its kick. The actions of the other providers come from their converters in
+  `silly_kicks/spadl/`.
 - A value that the tables do not have is missing in the frames: the ball state of SkillCorner and Gradient Sports, the
   height of a Gradient Sports player, a speed that the file does not give.
 - A ball row with no position stays. A player whom the codes put on the pitch and who has no record gets a row with no

@@ -22,6 +22,7 @@ def _committed_frame() -> pd.DataFrame:
         time_seconds=100.0,
         ball_state="alive",
         source_provider="gradientsports",
+        visibility=True,
     )
 
     def _r(pid, team, x, y, *, gk=False, ball=False):

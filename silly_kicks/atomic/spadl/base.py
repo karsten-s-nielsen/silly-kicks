@@ -39,14 +39,15 @@ def convert_to_atomic(
         ``owngoal`` / ``yellow_card`` / ``red_card``) have no source row and
         receive ``NaN`` in the preserved columns — same behaviour as the
         ``preserve_native`` kwarg on the standard SPADL converters for
-        synthetic dribble rows.
+        synthetic dribble rows. The mark ``time_source`` of a SkillCorner table always comes along (ADR-146), and a
+        generated row with a time has the mark ``"derived"``.
 
     Returns
     -------
     pd.DataFrame
         The Atomic-SPADL dataframe with exactly the 13 columns of
         :data:`ATOMIC_SPADL_COLUMNS` plus any *preserve_native* columns,
-        in ``[*ATOMIC_SPADL_COLUMNS, *preserve_native]`` order.
+        in ``[*ATOMIC_SPADL_COLUMNS, *preserve_native]`` order, and ``time_source`` where the input has it.
 
     Raises
     ------
@@ -66,6 +67,8 @@ def convert_to_atomic(
         atomic = convert_to_atomic(actions, preserve_native=["possession_id"])
     """
     _validate_preserve_native(actions, preserve_native, "convert_to_atomic", schema=ATOMIC_SPADL_COLUMNS)
+    if "time_source" in actions.columns and "time_source" not in (preserve_native or []):
+        preserve_native = [*(preserve_native or []), "time_source"]
 
     # Positional rows (a duplicate index label cannot misalign the shifted compares), and a numpy integer
     # id on its nullable twin, so the shifts below hold it exactly (int64 shift casts to float64, which merges ids above
@@ -101,6 +104,9 @@ def convert_to_atomic(
     )
     atomic_actions = _chronological_rows(atomic_actions)
     atomic_actions["action_id"] = range(len(atomic_actions))
+    if "time_source" in atomic_actions.columns:  # a row made here has the time of a row, or lies between two (ADR-146)
+        made = atomic_actions["time_source"].isna() & atomic_actions["time_seconds"].notna()
+        atomic_actions.loc[made, "time_source"] = "derived"
     # Add dribbles (needs correct order)
     atomic_actions = _add_dribbles(atomic_actions)
     atomic_actions = _convert_columns(atomic_actions, extra_columns=preserve_native)

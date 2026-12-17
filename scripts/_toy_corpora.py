@@ -143,11 +143,11 @@ def ghost_gk_frames(
         "timestamp": timestamp,
         "ball_state": "alive",
         "time_seconds": timestamp,
-        # A REAL, classified provider (fully-observed): the ghost-GK trainer's detected-only
-        # filter (spec 4.3, PR-S115) calls keeper_detection_mask, which fail-closes on an
-        # unregistered provider. "gradientsports" is a no-op for the filter (all keepers observed),
-        # so these synthetic frames exercise the trainer without a spurious unknown-provider raise.
+        # A REAL, classified provider: the ghost-GK trainer's detected-only filter (spec 4.3, PR-S115)
+        # calls keeper_detection_mask, which fail-closes on an unregistered provider. Each player is seen,
+        # so the filter keeps each row of these synthetic frames.
         "source_provider": source_provider,
+        "visibility": True,
     }
     # Ball
     rows.append(
@@ -234,12 +234,12 @@ def ghost_gk_frames(
     return pd.DataFrame(rows)
 
 
-def _game_frames(
-    game: str, provider: str, *, n_frames: int, seed: int, dt: float = 0.04, keeper_visibility: bool = False
-) -> pd.DataFrame:
+def _game_frames(game: str, provider: str, *, n_frames: int, seed: int, dt: float = 0.04) -> pd.DataFrame:
     """One toy game: ``n_frames`` ghost scenes ``dt`` seconds apart with a seeded, per-game jitter (so
-    folds differ). ``keeper_visibility`` adds a detection-aware ``visibility`` flag: every row is detected
+    folds differ). The frames of a detection-aware provider have its ``visibility`` flag: every row is detected
     except the two keepers on every third frame (so a detected-only filter keeps a strict subset)."""
+    from silly_kicks.tracking import DETECTION_AWARE_PROVIDERS
+
     # A STABLE per-game stream (never `hash()`, which is salted per process).
     rng = np.random.default_rng([seed, int(hashlib.sha256(game.encode("utf-8")).hexdigest()[:8], 16)])
     frames = []
@@ -248,7 +248,7 @@ def _game_frames(
         moving = ~scene["is_ball"]
         scene.loc[moving, "x"] = (scene.loc[moving, "x"] + rng.normal(0.0, 0.5, int(moving.sum()))).round(6)
         scene.loc[moving, "y"] = (scene.loc[moving, "y"] + rng.normal(0.0, 0.5, int(moving.sum()))).round(6)
-        if keeper_visibility:
+        if provider in DETECTION_AWARE_PROVIDERS:
             hidden = scene["is_goalkeeper"].to_numpy(dtype=bool) & (f % 3 == 0)
             scene["visibility"] = pd.array(~hidden, dtype="boolean")
         frames.append(scene)
@@ -296,14 +296,12 @@ def build_flat_corpus(
     n_frames: int = 40,
     dt: float = 0.04,
     heavy_frames: int | None = None,
-    detection_aware: frozenset[str] = frozenset(),
 ) -> pathlib.Path:
     """Write ONE toy flat dataset IN ``root`` and return ``root``.
 
     Games are numbered ``100, 101, ...`` and assigned to ``providers`` round-robin, so a two-provider corpus
     has both providers in every CV split that ``StratifiedGroupKFold`` can draw. ``heavy_frames`` (if set)
-    makes the FIRST game heavy, so at W >= 2 it finishes last in its extract job (the parity non-vacuity);
-    a provider in ``detection_aware`` carries the keeper ``visibility`` flag (``_game_frames``).
+    makes the FIRST game heavy, so at W >= 2 it finishes last in its extract job (the parity non-vacuity).
     """
     root = pathlib.Path(root)
     shards = root / "shards" / TOY_GENERATION
@@ -317,9 +315,7 @@ def build_flat_corpus(
         kind = PROVIDER_ID_KIND[provider]
         stem = f"{provider}__{game}"
         n = heavy_frames if (heavy_frames is not None and g == 0) else n_frames
-        frames = _game_frames(
-            game, provider, n_frames=n, seed=seed, dt=dt, keeper_visibility=provider in detection_aware
-        )
+        frames = _game_frames(game, provider, n_frames=n, seed=seed, dt=dt)
         staged_frames(frames, kind).to_parquet(shards / f"{stem}.parquet", index=False)
         actions = staged_actions(_game_actions(game, n_frames=n, home=1, away=2), kind)
         actions.to_parquet(actions_dir / f"{stem}.parquet", index=False)
@@ -357,9 +353,9 @@ def build_pergame_corpus(
 def build_ghost_corpus(
     root: str | pathlib.Path, *, n_games: int = 6, n_frames: int = 40, heavy_frames: int = 400
 ) -> pathlib.Path:
-    """ONE toy flat ghost-GK dataset IN ``root``: games ``100..`` alternating a detection-aware
-    ``skillcorner`` (keeper ``visibility`` flag, so the detected-only filter and the selection-bias counters
-    run; string ids) and a fully-observed ``gradientsports`` (integer ids), the real tc3 id mix; frames 1 s
+    """ONE toy flat ghost-GK dataset IN ``root``: games ``100..`` alternating
+    ``skillcorner`` (string ids) and ``gradientsports`` (integer ids), the real tc3 id mix. Both have the ``visibility``
+    flag, so the detected-only filter and the selection-bias counters run. The frames are 1 s
     apart (so ``--subsample-fps 1`` keeps every frame); SPADL actions and ``home_teams.json``. The first
     game is HEAVY (``heavy_frames``)."""
     return build_flat_corpus(
@@ -369,7 +365,6 @@ def build_ghost_corpus(
         n_frames=n_frames,
         dt=1.0,
         heavy_frames=heavy_frames,
-        detection_aware=frozenset({"skillcorner"}),
     )
 
 
@@ -891,6 +886,7 @@ def build_outfield_corpus(
         kind = PROVIDER_ID_KIND[provider]
         n = heavy_frames if g == 0 else n_frames
         frames = staged_frames(outfield_frames(game, provider=provider, n_frames=n), kind)
+        frames["visibility"] = np.arange(len(frames)) % 7 != 0  # not each player is seen, so a label leaves the fit
         frames.to_parquet(shards / f"{provider}__{game}.parquet", index=False)
         home[game] = staged_home(1, kind)
     (root / "home_teams.json").write_text(json.dumps(home, indent=2, sort_keys=True) + "\n", encoding="utf-8")

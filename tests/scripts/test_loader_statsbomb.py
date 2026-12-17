@@ -15,10 +15,12 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 import scripts._loader_pining as L
 
 _360 = Path(__file__).resolve().parents[1] / "datasets" / "statsbomb" / "three-sixty"
+_PATHS = {"events": _360 / "events.json", "freeze_frames": _360 / "frames.json", "metadata": _360 / "metadata.json"}
 _MATCH_ID = 3893795  # the golden slice's real match id (see tests/datasets/statsbomb/README.md)
 
 
@@ -37,8 +39,7 @@ def _write(tmp: Path, name: str, obj) -> Path:
 
 
 def test_build_statsbomb_match_shapes():
-    paths = {"events": _360 / "events.json", "freeze_frames": _360 / "frames.json"}
-    actions, frames, home, visible_area, report = L.build_statsbomb_match(paths, _MATCH_ID)
+    actions, frames, home, visible_area, report = L.build_statsbomb_match(_PATHS, _MATCH_ID)
 
     assert len(actions) > 0
     assert home is not None
@@ -50,37 +51,18 @@ def test_build_statsbomb_match_shapes():
     assert report is None
 
 
-def test_build_statsbomb_match_threads_fidelity(tmp_path):
-    """The metadata fidelity version is THREADED into ``convert_to_actions``.
-
-    Proven via the converter's own inference warning rather than a coordinate diff: for this
-    fixture fidelity 1 and 2 happen to produce identical coordinates (a converter/data property,
-    verified at the ``convert_to_actions`` seam), so the honest, robust proof of threading is that
-    supplying the version SUPPRESSES the "Inferred xy_fidelity_version" warning that absence emits.
-    """
-    import warnings
-
-    home = _home_from_events()
-    base = {"events": _360 / "events.json", "freeze_frames": _360 / "frames.json"}
-    md = _write(
-        tmp_path,
-        "m.json",
-        {"home_team": {"home_team_id": home}, "xy_fidelity_version": "2", "shot_fidelity_version": "2"},
-    )
-
-    with warnings.catch_warnings(record=True) as explicit:
-        warnings.simplefilter("always")
-        L.build_statsbomb_match({**base, "metadata": md}, _MATCH_ID)
-    assert not any("Inferred xy_fidelity" in str(w.message) for w in explicit), (
-        "an explicit metadata fidelity must be used, not inferred"
-    )
-
-    with warnings.catch_warnings(record=True) as inferred:
-        warnings.simplefilter("always")
-        L.build_statsbomb_match(base, _MATCH_ID)  # no metadata -> inference
-    assert any("Inferred xy_fidelity" in str(w.message) for w in inferred), (
-        "absent fidelity must fall back to inference (warns)"
-    )
+@pytest.mark.parametrize(("stated", "cell"), [("1", 1.0), ("2", 0.1)])
+def test_build_statsbomb_match_threads_fidelity(tmp_path, stated, cell):
+    """The fidelity in the ``metadata`` of the match file gives a pass its correction, in the actions and in the
+    frames alike. The shots have their own."""
+    match = json.loads(_PATHS["metadata"].read_text(encoding="utf-8"))
+    match["metadata"] = {"xy_fidelity_version": stated, "shot_fidelity_version": "2"}
+    actions, frames, *_ = L.build_statsbomb_match({**_PATHS, "metadata": _write(tmp_path, "m.json", match)}, _MATCH_ID)
+    kick = _events()[0]["location"]
+    ball = frames[frames["is_ball"]].iloc[0]
+    expected = ((kick[0] - cell / 2) * 105 / 120, 68 - (kick[1] - cell / 2) * 68 / 80)
+    assert (actions["start_x"].iloc[0], actions["start_y"].iloc[0]) == pytest.approx(expected)
+    assert (ball["x"], ball["y"]) == pytest.approx(expected, abs=1e-4)
 
 
 def test_build_statsbomb_match_attaches_roster_identity(tmp_path):
@@ -92,16 +74,15 @@ def test_build_statsbomb_match_attaches_roster_identity(tmp_path):
         for pid in pids
     ]
     roster = _write(tmp_path, "roster.json", [{"team_id": team, "lineup": lineup}])
-    paths = {"events": _360 / "events.json", "freeze_frames": _360 / "frames.json", "roster": roster}
 
-    actions, *_ = L.build_statsbomb_match(paths, _MATCH_ID)
+    actions, *_ = L.build_statsbomb_match({**_PATHS, "roster": roster}, _MATCH_ID)
     assert "player_name" in actions.columns
     assert actions["player_name"].notna().any()
 
 
 def test_load_matches_public_arity_unchanged(monkeypatch):
     monkeypatch.setattr(L, "_list_matches", lambda provider, tok, base: [{"id": "m1", "artifacts": {}}])
-    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, None, None, None)
+    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, None, None)
     monkeypatch.setattr(L, "_build_match_with_retry", lambda *a, **k: fake)
 
     out = list(L.load_matches(providers=["statsbomb"], token="x"))
@@ -112,7 +93,7 @@ def test_load_matches_public_arity_unchanged(monkeypatch):
 def test_load_statsbomb_matches_yields_visible_area(monkeypatch):
     monkeypatch.setattr(L, "_list_matches", lambda provider, tok, base: [{"id": "m1", "artifacts": {}}])
     va = pd.DataFrame({"action_id": [0], "polygon": [None]})
-    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, va, None, None)
+    fake = (pd.DataFrame({"action_id": [0]}), pd.DataFrame({"frame_id": [0]}), 7, va, None)
     monkeypatch.setattr(L, "_build_match_with_retry", lambda *a, **k: fake)
 
     out = list(L.load_statsbomb_matches(token="x"))

@@ -14,7 +14,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import float_values, frame_times, numeric_key, warn_left_out
+from silly_kicks._missing import float_values, frame_times, measured_times, numeric_key, warn_left_out
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
@@ -149,7 +149,7 @@ def _off_ball_runs_kernel(
     by_game = actions.groupby("game_id", sort=False)
     game_rows = by_game.indices
     action_ids = actions["action_id"].to_numpy()
-    a_periods, a_times = float_values(actions["period_id"]), float_values(actions["time_seconds"])
+    a_periods, a_times = float_values(actions["period_id"]), measured_times(actions).to_numpy()
     f_periods, f_times = float_values(frames["period_id"]), float_values(frames["time_seconds"])
     results = []
     for game_id, game_actions in by_game:

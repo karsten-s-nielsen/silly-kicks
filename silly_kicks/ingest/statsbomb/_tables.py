@@ -175,13 +175,15 @@ THREE_SIXTY_FRAMES_STATSBOMB: TableSchema = register_provider_table(
             [
                 *event_key_columns(),
                 column("visible_area_state", Kind.CODE, nullable=False, domain=sorted(VISIBLE_AREA_STATES)),
+                column("direction_team_id", Kind.ID, id_form=_INT, nullable=True),
             ]
         ),
         key=("game_id", "event_id", "copy_index"),
     )
 )
 """One row per StatsBomb 360 frame record that names an event with a row: the key of the frame's event (its first
-copy) and the state of its ``visible_area``. A frame with an empty ``freeze_frame`` keeps its row, so a published
+copy), the state of its ``visible_area``, and the team whose attack gives the direction of the record as published
+(null where it is not known, ADR-146). A frame with an empty ``freeze_frame`` keeps its row, so a published
 frame stays apart from no frame. A frame of an event with no row, or a second frame of one event, goes to
 ``left_out``."""
 

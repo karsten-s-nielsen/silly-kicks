@@ -67,7 +67,7 @@ DTYPE_WARNINGS = {
 PANDAS_MAJOR = int(pd.__version__.split(".")[0])
 #: The cases (an entry, a table argument and a column), and the entries that have none: no table of theirs holds one
 #: of the columns, so their two tests compare nothing.
-CASE_COUNT, NO_CASE_COUNT = 895, 9
+CASE_COUNT, NO_CASE_COUNT = 897, 10
 # xgboost logs one UserWarning per process, at its first fit on an empty table. It is spent here, so that no spelling
 # of a case gets it alone.
 with warnings.catch_warnings():

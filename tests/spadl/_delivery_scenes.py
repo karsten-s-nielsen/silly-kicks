@@ -358,7 +358,9 @@ def _skillcorner(home_starts_left: bool = True) -> pd.DataFrame:
         clock = t + (0.0 if period == 1 else 2700.0)
         stamp = f"{int(clock // 60):02d}:{clock % 60:04.1f}"
         # ADR-133: the SPADL row is the action at the possession END, so the scene point is
-        # x_end/y_end at time_end (a zero-length possession); the ball's destination is the targeted reception.
+        # x_end/y_end at time_end (a zero-length possession); the ball's destination is the targeted reception. A
+        # restart is a row of its own (ADR-146), and the possession after it starts where the ball arrives.
+        sx, sy = (ex, ey) if gi else (x, y)
         rows.append(
             {
                 "event_type": "player_possession",
@@ -368,8 +370,8 @@ def _skillcorner(home_starts_left: bool = True) -> pd.DataFrame:
                 "time_end": stamp,
                 "team_id": "team_home" if team == "H" else "team_away",
                 "player_id": f"p{eid}",
-                "x_start": x - L / 2,
-                "y_start": y - W / 2,
+                "x_start": sx - L / 2,
+                "y_start": sy - W / 2,
                 "x_end": x - L / 2,
                 "y_end": y - W / 2,
                 "start_type": "pass_reception",

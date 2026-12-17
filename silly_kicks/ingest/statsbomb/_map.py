@@ -111,6 +111,7 @@ from silly_kicks.ingest.statsbomb._tables import (
     VISIBLE_AREAS_STATSBOMB,
     Z_PATHS,
 )
+from silly_kicks.providers.statsbomb.parse import picture_teams
 
 __all__ = ["DECLARED_LINEUP_TEAM", "DECLARED_MATCH", "DECLARED_THREE_SIXTY", "PROVIDER", "map_match", "to_cdf"]
 
@@ -847,6 +848,7 @@ def _three_sixty_rows(
     frames: Sequence[Mapping[str, object]],
     match: _Match,
     first_copy: Mapping[str, tuple[int, str | None]],
+    pictures: Mapping[str, tuple[object, object]],
     left_out: LeftOutRows,
 ) -> tuple[list[tuple[object, ...]], list[tuple[object, ...]], list[tuple[object, ...]]]:
     """The rows of the 360 frame records: one ``three_sixty_frames_statsbomb`` row per frame of an event with a row,
@@ -858,6 +860,10 @@ def _three_sixty_rows(
     with no point rows, and the frame record goes to ``left_out`` with ``value_not_of_kind``. A player location with
     more than 2 values keeps ``x``, ``y``, and the record goes to ``left_out`` with ``undeclared_field`` (one
     ``left_out`` row per record, ``value_not_of_kind`` first). A frame of another match is a damaged file.
+
+    ``pictures`` gives the direction and the marks of a record (``picture_teams``, ADR-146). ``teammate`` is always the
+    event's own team. A record that shows another event's picture has no ``actor``. A record with no known direction
+    has no positions and no marks, and goes to ``left_out`` with ``direction_not_known``.
     """
     states: list[tuple[object, ...]] = []
     players: list[tuple[object, ...]] = []
@@ -876,7 +882,8 @@ def _three_sixty_rows(
             left_out.add(THREE_SIXTY_SOURCE, "key_held_twice", f, frame)
             continue
         framed.add(event_id)
-        copy_index, team_id = first_copy[event_id]
+        copy_index, own_team = first_copy[event_id]
+        team_id, marks = (None if t is None else integer_id_text(t) for t in pictures.get(event_id, (None, None)))
         reflect = team_id == match.away_team_id
         key = (match.game_id, event_id, copy_index)
 
@@ -906,7 +913,7 @@ def _three_sixty_rows(
                 state = "published"
                 for i in range(0, len(area), 2):
                     areas.append((*key, i // 2, *place(area[i], area[i + 1], "visible_area")))
-        states.append((*key, state))
+        states.append((*key, state, team_id))
         for i, raw in enumerate(_list(frame.get("freeze_frame"), THREE_SIXTY_SOURCE, record, "freeze_frame")):
             where = f"freeze_frame[{i}]"
             player = _object(raw, THREE_SIXTY_SOURCE, record, where)
@@ -920,19 +927,21 @@ def _three_sixty_rows(
                 raise StatsbombFileError(
                     THREE_SIXTY_SOURCE, record, f"{where}.location", "is not a location of 2 or more numbers"
                 )
-            players.append(
-                (
-                    *key,
-                    i,
-                    *xy,
-                    *(
-                        _read(flag, player.get(name), THREE_SIXTY_SOURCE, record, f"{where}.{name}")
-                        for name in ("teammate", "actor", "keeper")
-                    ),
-                )
+            teammate, actor, keeper = (
+                _read(flag, player.get(name), THREE_SIXTY_SOURCE, record, f"{where}.{name}")
+                for name in ("teammate", "actor", "keeper")
             )
+            if marks is None:
+                teammate = None
+            elif marks != own_team and teammate is not None:
+                teammate = not teammate
+            if team_id != own_team or marks != own_team:
+                actor = None
+            players.append((*key, i, *xy, teammate, actor, keeper))
         if state == "malformed":  # one left_out row per record: the reason that the record's row lacks a value
             left_out.add(THREE_SIXTY_SOURCE, "value_not_of_kind", f, frame)
+        elif team_id is None and own_team is not None:
+            left_out.add(THREE_SIXTY_SOURCE, "direction_not_known", f, frame)
         elif longer or undeclared(frame, DECLARED_THREE_SIXTY):
             left_out.add(THREE_SIXTY_SOURCE, "undeclared_field", f, frame)
     return states, players, areas
@@ -1000,7 +1009,9 @@ def map_match(
             if undeclared(team, DECLARED_LINEUP_TEAM):
                 left_out.add(LINEUPS_SOURCE, "undeclared_field", i, team)
         players_rows = _lineups_tables(lineups, match, state.starters)
-    frame_states, freeze_frames, visible_areas = _three_sixty_rows(three_sixty or (), match, state.first_copy, left_out)
+    frame_states, freeze_frames, visible_areas = _three_sixty_rows(
+        three_sixty or (), match, state.first_copy, picture_teams(three_sixty or (), events), left_out
+    )
     teams, teams_statsbomb = _teams_tables(meta, match)
     persons, persons_statsbomb = _persons_tables(meta, match, left_out)
 

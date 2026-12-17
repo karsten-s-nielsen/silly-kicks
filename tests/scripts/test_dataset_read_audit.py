@@ -286,11 +286,11 @@ def test_ghost_gk_validate_declares_every_detection_aware_shard_it_reads(monkeyp
 
     refs = [
         StagedRef(
-            "gradientsports",
+            "idsse",
             "1",
-            "gradientsports__1",
-            "gradientsports",
-            ("shards/g/gradientsports__1.parquet", "_actions/gradientsports__1.parquet"),
+            "idsse__1",
+            "idsse",
+            ("shards/g/idsse__1.parquet", "_actions/idsse__1.parquet"),
         ),
         StagedRef(
             "skillcorner",
@@ -317,7 +317,7 @@ def test_ghost_gk_validate_declares_every_detection_aware_shard_it_reads(monkeyp
     monkeypatch.setattr(gk, "_refs", lambda ctx: refs)
     assert gk._validate_files(None) == [
         "home_teams.json",
-        "shards/g/gradientsports__1.parquet",  # the schema probe (refs[0])
+        "shards/g/idsse__1.parquet",  # the schema probe (refs[0])
         "shards/g/skillcorner__2.parquet",
         "shards/g/skillcorner__4.parquet",
     ]

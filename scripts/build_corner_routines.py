@@ -1,10 +1,11 @@
 """Fit the TF-46 Arm 1 corner-offence models on the owner-tier corpus.
 
-Extracts, per corner, the attacking players' initial (t_kick-2s) and target (min(first contact+1s,
-t_kick+2s)) positions from tracking frames (TF-79 for first contact), in the canonical corner frame through
-the library's one snapshot path (``FrameSnapshots.canonical_pair``), fits the RunZoneModel
-GMMs over the pooled snapshots, encodes each corner's run vector, then fits the CornerRoutineModel NMF
-basis. Writes the two params-only npz artifacts + a metrics.json fit summary.
+Extracts, per corner, the attacking players' places at the start and at the end of the window of
+``add_corner_windows``, in the canonical corner frame through the library's one snapshot path
+(``FrameSnapshots.canonical``). Fits the RunZoneModel GMMs over the pooled places. A run is one player's two places, so
+the run vectors, and the CornerRoutineModel NMF basis over them, come from tracked corners only: a StatsBomb record
+names no player, so no player is in two of its frames (ADR-146). Writes the two params-only npz artifacts + a
+metrics.json fit summary.
 
 Clean-tree guard runs FIRST (ADR-037); the input contract declares the symbols the fit depends on
 (ADR-056). Aggregate-only outputs under the reversibility policy -- no reversible ids committed. The
@@ -20,22 +21,24 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+# 4: a row is one place at one moment, so that StatsBomb gives places and no runs (ADR-146).
 # 3: a SkillCorner corner comes from its restart marker, and its kick from the ball (ADR-145).
 # 2: the positions are in the canonical corner frame (a team that attacks right to left is turned by 180 degrees).
 # A shard of version 1 holds such a team's positions as the frames show them, so a run never resumes from one.
-_SHARD_SCHEMA_VERSION = "corner-snapshots-3"
-_EMITTED_SHARD_COLUMNS = ("game_id", "corner_id", "player_id", "init_x", "init_y", "target_x", "target_y")
+_SHARD_SCHEMA_VERSION = "corner-snapshots-4"
+_EMITTED_SHARD_COLUMNS = ("game_id", "corner_id", "player_id", "moment", "x", "y")
 
 
 def _snapshot_rows(item) -> pd.DataFrame:
-    """Per-(corner, attacking player) initial + target positions for one match, in the canonical corner frame."""
+    """The place of each attacking player at the start (``init``) and at the end (``target``) of each corner window of
+    one match, in the canonical corner frame."""
     from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     actions, frames = item.actions, item.frames
     if frames is None or frames.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
-    corners = identify_corners(actions, provider=item.provider, events=item.events, frames=frames)
+    corners = identify_corners(actions, provider=item.provider)
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
@@ -44,27 +47,22 @@ def _snapshot_rows(item) -> pd.DataFrame:
 
     rows: list[dict] = []
     snapshots = FrameSnapshots(frames)  # one index per match (ADR-068)
-    # SB360 (statsbomb) is freeze-frame only: its initial snapshot is the KICK freeze frame (t_kick),
-    # not the -2s continuous snapshot (spec section 7; the -2s-vs-kick divergence is measured in section 12.7).
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        init_t = float(c["t_kick"]) if item.provider == "statsbomb" else float(c["t_init"])
-        # the encoder's own snapshot path, so that a fit and the encoder read a corner the same way
-        merged = snapshots.canonical_pair(period, team, side, init_t, float(c["t_target"]))
-        if merged is None:
-            continue
-        for _, p in merged.iterrows():
-            rows.append(
-                {
-                    "game_id": c["game_id"],
-                    "corner_id": int(c["corner_id"]),
-                    "player_id": p["player_id"],
-                    "init_x": float(p["x_i"]),
-                    "init_y": float(p["y_i"]),
-                    "target_x": float(p["x_t"]),
-                    "target_y": float(p["y_t"]),
-                }
-            )
+        for moment in ("init", "target"):
+            # the encoder's own snapshot path, so that a fit and the encoder read a corner the same way
+            places = snapshots.canonical(period, team, side, float(c[f"t_{moment}"]))
+            for _, p in places.iterrows() if places is not None else ():
+                rows.append(
+                    {
+                        "game_id": c["game_id"],
+                        "corner_id": int(c["corner_id"]),
+                        "player_id": p["player_id"],
+                        "moment": moment,
+                        "x": float(p["x"]),
+                        "y": float(p["y"]),
+                    }
+                )
     if rows and tuple(rows[0]) != _EMITTED_SHARD_COLUMNS:
         raise AssertionError(
             f"shard columns drifted from _EMITTED_SHARD_COLUMNS; bump _SHARD_SCHEMA_VERSION "
@@ -81,7 +79,7 @@ def _combine_shards(res) -> pd.DataFrame:
 
 
 def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str | None = None) -> dict:
-    """Fit RunZoneModel + CornerRoutineModel from the pooled per-player snapshots; save both. Pure-ish
+    """Fit RunZoneModel from the pooled places, and CornerRoutineModel from the runs among them; save both. Pure-ish
     (writes two bundle dirs under ``out_dir``). Returns a JSON-safe fit summary.
 
     ``training_commit`` stamps both bundles' metadata so a shipped artifact traces back to a commit
@@ -89,21 +87,21 @@ def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str |
     from silly_kicks.corners import CornerRoutineModel, RunZoneModel
     from silly_kicks.corners._encode import _run_column_names
 
-    init_xy = snapshots[["init_x", "init_y"]].to_numpy(dtype=float)
-    target_xy = snapshots[["target_x", "target_y"]].to_numpy(dtype=float)
-    zone_model = RunZoneModel().fit(init_xy, target_xy)
+    init, target = (snapshots[snapshots["moment"] == m].drop(columns="moment") for m in ("init", "target"))
+    runs = init.merge(target, on=["game_id", "corner_id", "player_id"], suffixes=("_i", "_t"))
+    zone_model = RunZoneModel().fit(init[["x", "y"]].to_numpy(dtype=float), target[["x", "y"]].to_numpy(dtype=float))
     zone_model.training_commit = training_commit
     zone_model.save(out_dir / "run_zone")
 
     # per-corner term matrix: encode each corner's aligned players through the fitted zone model
     run_cols = _run_column_names(zone_model)
     term_rows = []
-    for (_g, _c), grp in snapshots.groupby(["game_id", "corner_id"], sort=False):
+    for (_g, _c), grp in runs.groupby(["game_id", "corner_id"], sort=False):
         # Occupancy default (no active_mask): only players whose target is in the danger+approach region
         # contribute to the term matrix -- stay-back/short players are excluded (spec section 6, 2026-10-18).
         vec = zone_model.encode_runs(
-            grp[["init_x", "init_y"]].to_numpy(dtype=float),
-            grp[["target_x", "target_y"]].to_numpy(dtype=float),
+            grp[["x_i", "y_i"]].to_numpy(dtype=float),
+            grp[["x_t", "y_t"]].to_numpy(dtype=float),
         )
         term_rows.append(vec)
     term_matrix = np.vstack(term_rows) if term_rows else np.zeros((0, len(run_cols)))
@@ -113,7 +111,8 @@ def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str |
 
     return {
         "n_corners": int(snapshots[["game_id", "corner_id"]].drop_duplicates().shape[0]),
-        "n_player_snapshots": len(snapshots),
+        "n_corners_with_runs": len(term_rows),
+        "n_places": len(snapshots),
         "run_zone": zone_model.selected,
         "routine": routine_model.selected,
         "n_runs": len(run_cols),

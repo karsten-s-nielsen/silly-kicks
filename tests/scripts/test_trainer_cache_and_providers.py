@@ -205,9 +205,9 @@ def test_validate_corpus_visibility_ok_on_native_skillcorner(tmp_path):
 
 def test_validate_corpus_visibility_noop_for_fully_observed(tmp_path):
     # A fully-observed provider legitimately carries no `visibility` column -> no-op (not a raise).
-    shard = _write_shard(tmp_path / "gradientsports__m3.parquet", provider="gradientsports", visibility=None)
+    shard = _write_shard(tmp_path / "idsse__m3.parquet", provider="idsse", visibility=None)
     t = _load("train_ghost_gk")
-    assert t.validate_corpus_visibility({shard: "gradientsports"}) is None
+    assert t.validate_corpus_visibility({shard: "idsse"}) is None
 
 
 def test_validate_corpus_visibility_raises_when_column_absent_for_skillcorner(tmp_path):

@@ -13,11 +13,13 @@ from silly_kicks.bridge import to_frames
 from silly_kicks.ingest.dfl import read_dfl_match
 from silly_kicks.ingest.gradientsports import read_gradientsports_match
 from silly_kicks.ingest.skillcorner import read_skillcorner_match
+from silly_kicks.ingest.statsbomb import read_statsbomb_match
 
 _DATA = Path(__file__).parent / "datasets"
 _DFL = _DATA / "sportec" / "idsse_slice"
 _OPEN = _DATA / "skillcorner" / "open_1886347"
 _GS = _DATA / "gradientsports" / "delivered"
+_SIXTY = _DATA / "statsbomb" / "three-sixty"
 
 FILES = {
     "dfl": {"metadata": _DFL / "info.xml", "events": _DFL / "events.xml", "tracking": _DFL / "positions.xml"},
@@ -36,9 +38,13 @@ FILES = {
 
 
 def _read(provider: str):
-    f = FILES[provider]
+    f = FILES.get(provider, {})
     if provider == "dfl":
         return read_dfl_match(f["metadata"], f["events"], f["tracking"])
+    if provider == "statsbomb":  # a slice: six events and their 360 records
+        return read_statsbomb_match(
+            _SIXTY / "metadata.json", _SIXTY / "events.json", three_sixty_path=_SIXTY / "frames.json"
+        )
     if provider == "skillcorner":
         return read_skillcorner_match(f["metadata"], f["tracking"], events_path=f["events"])
     return read_gradientsports_match(f["metadata"], f["roster"], f["tracking"], events_path=f["events"])

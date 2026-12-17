@@ -30,7 +30,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, frame_times, numeric_key
+from silly_kicks._missing import by_number, float_value, float_values, frame_times, numeric_key, whole_micros
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
@@ -401,8 +401,8 @@ def stoppage_summary(frames: pd.DataFrame, *, horizon_seconds: float, label_time
         fr = one[rows]
         if fr.empty:
             continue
-        t = fr["time_seconds"].to_numpy(dtype="float64")
-        j = np.clip(np.searchsorted(t, lt["time_seconds"].to_numpy(dtype="float64"), "right") - 1, 0, len(t) - 1)
+        t = whole_micros(fr["time_seconds"])
+        j = np.clip(np.searchsorted(t, whole_micros(lt["time_seconds"]), "right") - 1, 0, len(t) - 1)
         dropped += int((~keep[np.flatnonzero(rows)][j]).sum())
     out["labels_in_dropped"] = dropped
     return out

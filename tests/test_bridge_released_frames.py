@@ -1,6 +1,6 @@
 """``silly_kicks.bridge.to_frames`` against the frames that release 4.157.0 gives for the three committed matches.
 
-Each difference has a rule of ADR-145 and a count. A difference with no rule fails.
+Each difference has a rule of ADR-145 or ADR-146 and a count. A difference with no rule fails.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ _CHANGES = {
         "is_goalkeeper_source": (751, "the ball has no keeper source"),
     },
     "skillcorner": {
+        "time_seconds": (7_291, "a time is the whole microsecond of the period"),
         "speed": (18_561, "a speed that the file does not have is not derived"),
         "speed_source": (18_561, "a speed that the file does not have is not derived"),
         "ball_state": (18_607, "a ball state that the file does not have is missing"),
@@ -36,6 +37,7 @@ _CHANGES = {
     },
     "gradientsports": {
         "z": (9_680, "a player has no height"),
+        "z_source": (10_090, "a height of the ball is an estimate"),
         "speed": (720, "a speed that the file has is kept"),
         "speed_source": (720, "a speed that the file has is kept"),
         "ball_state": (10_090, "a ball state that the file does not have is missing"),
@@ -55,6 +57,8 @@ _RULES = {
     "the ball has its detection flag": ("ball", set(), True),
     "each row has its detection flag": ("all", set(), True),
     "a player has no height": ("players", {0.0}, False),
+    "a height of the ball is an estimate": ("all", {"measured"}, True),
+    "a time is the whole microsecond of the period": ("all", None, True),
 }
 
 
@@ -89,7 +93,7 @@ def test_the_rows_of_a_frame_keep_their_order(match):
 
 
 def test_each_difference_has_its_rule_and_its_count(match):
-    """The time and the position are in no rule: they are equal in each bit."""
+    """The position is in no rule: it is equal in each bit."""
     provider, _, _, rows = match
     shared = rows[rows["side"].eq("both")]
     found = {}
@@ -115,11 +119,17 @@ def test_a_dfl_speed_is_the_released_value_in_metres_per_second(match):
         np.testing.assert_allclose(rows["speed_new"], rows["speed_old"] / 3.6, rtol=1e-6)
 
 
+def test_a_skillcorner_time_moves_in_its_last_bits_only(match):
+    _, _, _, rows = match
+    both = rows[rows["side"].eq("both")]
+    np.testing.assert_allclose(both["time_seconds_new"], both["time_seconds_old"], rtol=0, atol=1e-12)
+
+
 def test_the_counts_above_are_the_counts_of_one_form():
     """Other counts are other frames: give ``FRAMES_FORM`` a new value with them, so that no stored result stays."""
     from scripts._loader_pining import FRAMES_FORM
 
-    assert FRAMES_FORM == "typed-1"
+    assert FRAMES_FORM == "typed-2"
 
 
 def test_the_match_has_its_text_id(match):

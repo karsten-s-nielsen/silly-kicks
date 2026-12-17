@@ -139,13 +139,13 @@ _RD_GK_COLS = (
 )
 
 
-def _skillcorner_restdefense(keeper_visible):
+def _restdefense(keeper_visible, provider="skillcorner"):
     from silly_kicks.restdefense._compute import compute_rest_defense
     from tests.restdefense._fixtures import make_fitted_xt, make_rest_defense_fixture
 
     actions, frames = make_rest_defense_fixture()
     frames = frames.copy()
-    frames["source_provider"] = pd.Series(["skillcorner"] * len(frames), dtype="object")
+    frames["source_provider"] = pd.Series([provider] * len(frames), dtype="object")
     frames["visibility"] = True
     gk = frames["is_goalkeeper"].astype("boolean").fillna(False).to_numpy()
     frames.loc[gk, "visibility"] = keeper_visible
@@ -153,11 +153,12 @@ def _skillcorner_restdefense(keeper_visible):
     return samples, report
 
 
-def test_restdefense_gk_cols_honest_nan_when_keeper_undetected():
+@pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
+def test_restdefense_gk_cols_honest_nan_when_keeper_undetected(provider):
     """Spec test 1 (rd_gk_* side): any rd_gk_* numeric with a detected keeper goes all-NaN when the
-    keeper is undetected (SkillCorner); non-vacuity requires at least one column to actually move."""
-    det, _ = _skillcorner_restdefense(True)
-    und, _ = _skillcorner_restdefense(False)
+    keeper is undetected; non-vacuity requires at least one column to actually move."""
+    det, _ = _restdefense(True, provider)
+    und, _ = _restdefense(False, provider)
     moved = 0
     for col in _RD_GK_COLS:
         if col not in det.columns:
@@ -170,12 +171,12 @@ def test_restdefense_gk_cols_honest_nan_when_keeper_undetected():
 
 def test_restdefense_non_gk_superiority_unchanged_by_detection():
     """The keeper-free rd_num_superiority is NOT gated (spec §7: keep the non-GK count)."""
-    det, _ = _skillcorner_restdefense(True)
-    und, _ = _skillcorner_restdefense(False)
+    det, _ = _restdefense(True)
+    und, _ = _restdefense(False)
     pd.testing.assert_series_equal(det["rd_num_superiority"], und["rd_num_superiority"], check_names=False)
 
 
 def test_restdefense_drop_conservation_holds_under_gate():
     """Spec test 6: the report census still reconciles with the gate active."""
-    _, report = _skillcorner_restdefense(False)
+    _, report = _restdefense(False)
     assert report.n_frames_scored + sum(report.drop_reasons.values()) == report.n_frames_in

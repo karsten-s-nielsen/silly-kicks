@@ -24,8 +24,8 @@ def test_detection_aware_provider_keeps_only_detected_keepers():
 
 
 def test_fully_observed_provider_keeps_everything():
-    """GS/IDSSE are full-pitch products: every player is observed, and no flag exists."""
-    mask = keeper_detection_mask(pd.Series([None, None]), provider="gradientsports")
+    """IDSSE is a full-pitch product: every player is observed, and no flag exists."""
+    mask = keeper_detection_mask(pd.Series([None, None]), provider="idsse")
     assert list(mask) == [True, True]
 
 

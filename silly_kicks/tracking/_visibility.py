@@ -10,7 +10,7 @@ that answers the only question needing no consumer choice (how much of the PITCH
 Wiring coverage INTO the count features is deliberately not here: it would change existing values
 and decide, on the consumer's behalf, what a partial observation means (ADR-110).
 
-Provider-agnostic on arrival: ``polygon_to_spadl`` already yields SPADL coordinates, so these
+Provider-agnostic on arrival: ``silly_kicks.bridge.to_visible_area`` already yields SPADL coordinates, so these
 take SPADL vertices and know nothing about StatsBomb. They live in ``tracking/`` rather than
 ``providers/`` because a parse port must not gain an ``add_*`` -- that inverts the dependency
 direction the ports exist to hold.
@@ -87,7 +87,7 @@ def point_observed(polygon, x: float, y: float) -> bool | None:
     ----------
     polygon : array-like or None
         ``(N, 2)`` SPADL vertices of the observed region, e.g. from
-        :func:`silly_kicks.providers.statsbomb.polygon_to_spadl`. Need not be convex.
+        :func:`silly_kicks.bridge.to_visible_area`. Need not be convex.
     x, y : float
         SPADL point.
 
@@ -240,7 +240,7 @@ def add_visible_area_coverage(
         SPADL actions; only ``action_id`` is read.
     visible_area : pd.DataFrame
         ``action_id`` -> ``polygon`` ``(N, 2)`` SPADL vertices, as produced by
-        ``silly_kicks.providers.statsbomb.shape_snapshots``.
+        ``silly_kicks.bridge.to_visible_area``.
     links : pd.DataFrame or None
         Optional ``link_actions_to_frames`` pointers. When given, an action with no linked frame
         is tagged ``unlinked`` rather than ``no_polygon`` -- two different facts with two
@@ -257,11 +257,10 @@ def add_visible_area_coverage(
     --------
     Attach coverage to a match's actions::
 
-        from silly_kicks.providers.statsbomb import shape_snapshots
+        from silly_kicks.bridge import to_visible_area
         from silly_kicks.tracking import add_visible_area_coverage
 
-        snapshots, visible_area, _report = shape_snapshots(records, actions)
-        enriched = add_visible_area_coverage(actions, visible_area=visible_area)
+        enriched = add_visible_area_coverage(actions, visible_area=to_visible_area(match.tables, actions))
         enriched[["action_id", "visible_area_fraction", "visible_area_source"]].head()
 
     See NOTICE for full bibliographic citations.

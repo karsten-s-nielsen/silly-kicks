@@ -46,7 +46,7 @@ __all__ = [
 
 def read_skillcorner_match(
     match_path: str | Path,
-    tracking_path: str | Path,
+    tracking_path: str | Path | None,
     *,
     events_path: str | Path | None = None,
 ) -> MatchTables:
@@ -56,7 +56,8 @@ def read_skillcorner_match(
         match_path: The match JSON (form A ``*_match.json``, form C ``*_metadata.json``).
         tracking_path: The tracking file: JSON lines (form A ``*_tracking_extrapolated.jsonl``), a gzip JSON array
             (form B ``tracking.json.gz``) or Parquet (form C ``*_tracking.parquet``); the container is read from the
-            file's first bytes.
+            file's first bytes. With none, the tables hold the events alone: no frame, and a direction of play that
+            no keeper confirms.
         events_path: The dynamic events file: CSV (form A ``*_dynamic_events.csv``) or Parquet (form C
             ``*_events.parquet``), read from the file's first bytes. With none, ``events`` and ``events_skillcorner``
             have no rows.
@@ -89,12 +90,13 @@ def read_skillcorner_match(
     """
     files: Mapping[str, str | Path] = {
         MATCH_SOURCE: match_path,
-        TRACKING_SOURCE: tracking_path,
+        **({TRACKING_SOURCE: tracking_path} if tracking_path is not None else {}),
         **({EVENTS_SOURCE: events_path} if events_path is not None else {}),
     }
     try:
         events = read_events(events_path) if events_path is not None else None
-        return map_match(read_match(match_path), read_tracking(tracking_path), events)
+        frames = read_tracking(tracking_path) if tracking_path is not None else ()
+        return map_match(read_match(match_path), frames, events)
     except SkillcornerFileError as error:
         if error.file is not None or error.source not in files:
             raise

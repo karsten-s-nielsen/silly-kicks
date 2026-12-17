@@ -66,13 +66,17 @@ def _read(provider: str, paths: Mapping[str, str | Path]) -> Mapping[str, pa.Tab
     if provider == "skillcorner":
         from silly_kicks.ingest.skillcorner import read_skillcorner_match
 
-        return read_skillcorner_match(paths["metadata"], paths["tracking"], events_path=paths.get("events")).tables
+        return read_skillcorner_match(paths["metadata"], paths.get("tracking"), events_path=paths.get("events")).tables
     if provider == "gradientsports":
         from silly_kicks.ingest.gradientsports import read_gradientsports_match
 
         return read_gradientsports_match(
             paths["metadata"], paths["roster"], paths["tracking"], events_path=paths.get("events")
         ).tables
+    if provider == "statsbomb":  # read with no store: its tables take a second, and the bridge reads others
+        from silly_kicks.ingest.statsbomb import read_statsbomb_match
+
+        return read_statsbomb_match(paths["metadata"], paths["events"], three_sixty_path=paths["freeze_frames"]).tables
     raise ValueError(f"no typed reader for the provider {provider!r}")
 
 

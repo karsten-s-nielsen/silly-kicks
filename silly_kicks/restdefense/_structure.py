@@ -74,7 +74,7 @@ def _goal_relative_x(x: float, own_goal_x: float) -> float:
 def _gk_x(frame_rows: pd.DataFrame, team_id) -> float:
     """The x of ``team_id``'s DETECTED keeper in this frame; NaN if none observed/detected.
 
-    TF-64 detection-gate: on a detection-aware provider (SkillCorner) an UNDETECTED keeper -> NaN
+    TF-64 detection-gate: on a detection-aware provider an UNDETECTED keeper -> NaN
     (honest-NaN, not the ~80%-extrapolated position; anti-pattern E7, ADR-109). Fully-observed /
     snapshot / unclassified providers are read as-observed (byte-identical) via
     :func:`resolve_detected_keeper_xy`, which also NaNs an absent/ambiguous keeper.
@@ -179,7 +179,7 @@ def rd_shape_stagger(frame_rows: pd.DataFrame, ctx: SampleContext):
 def layer1_metrics(frame_rows: pd.DataFrame, ctx: SampleContext, *, params) -> dict:
     """All Layer-1 metrics for one sample, keyed by the ``RD_*`` column names."""
     # TF-64: both keeper-inclusive headcounts read A's keeper position via count_goalside(include_gk=
-    # True) -> honest-NaN when A's keeper is undetected (SkillCorner). RD_NUM_SUPERIORITY_GK keeps its
+    # True) -> honest-NaN when A's keeper is undetected. RD_NUM_SUPERIORITY_GK keeps its
     # keeper-free sibling RD_NUM_SUPERIORITY computed (spec §7); RD_ZONE_OCCUPANCY has no keeper-free
     # variant, so the whole headcount honest-NaNs (test-8-surfaced; the twin of rd_num_superiority_gk).
     a_gk_detected = _gk_detected(frame_rows, ctx.team_id)

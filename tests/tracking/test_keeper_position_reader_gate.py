@@ -75,7 +75,6 @@ _OUT_OF_SCOPE: dict[str, str] = {
     # -- build / parse / schema / fixture: derive or declare the flag, no metric compute --
     "bridge.py": "build-time flag from the typed players table (ADR-145)",
     "providers/gradientsports/appearances.py": "roster classification at parse time",
-    "providers/statsbomb/parse.py": "snapshot shaping at parse time",
     "reflection.py": "reflection-kind registry entry",
     "tracking/_chirality.py": "synthetic probe-frame construction",
     "tracking/_feature_contract.py": "synthetic fixture construction",
@@ -94,7 +93,6 @@ _OUT_OF_SCOPE: dict[str, str] = {
     # the spearman player extraction moved from _spearman.py into the columnar frame index (tracking-batch W2)
     "tracking/pitch_control/_index.py": "pitch-control physics; keeper is one simulated player (TF-7)",
     # -- model training targets / validation harnesses (keeper position is the TARGET, not an input) --
-    "tracking/_ghost_outfield.py": "ghost-outfield model: keeper separated from the modeled outfield pool",
     "tracking/_model_eval.py": "ghost-GK substitution-delta validation harness, not a production metric",
     # -- orientation primitive --
     "tracking/direction.py": "orientation primitive: keeper median x fixes whole-frame orientation (ADR-029)",

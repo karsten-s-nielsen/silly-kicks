@@ -45,7 +45,7 @@ def test_spadl_corner_crossed_is_direct():
     assert row["corner_kind"] == "direct"
     assert row["corner_source"] == "spadl_corner"
     assert row["t_kick"] == 100.0
-    assert row["attacking_team_id"] == "t1"
+    assert (row["attacking_team_id"], row["kicker_player_id"]) == ("t1", "p1")
     assert list(out.columns) == list(CORNER_IDENTIFY_COLUMNS)
 
 
@@ -82,6 +82,7 @@ def test_skillcorner_source_token():
     acts = _actions([{"type_id": _CORNER_CROSSED}])
     out = identify_corners(acts, provider="skillcorner")
     assert out.iloc[0]["corner_source"] == "skillcorner_gi"
+    assert pd.isna(out.iloc[0]["kicker_player_id"])  # the player of the row is the one of the first possession
 
 
 def test_gi_refinement_marks_unclear():

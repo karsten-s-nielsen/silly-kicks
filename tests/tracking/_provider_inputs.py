@@ -76,7 +76,7 @@ def load_provider_frames(provider: str) -> pd.DataFrame:
                 # This synthetic fixture does NOT swap ends at half-time.
                 "team_attacking_direction": df["team_id"].map({100: "ltr", 200: "rtl"}),
                 "confidence": pd.NA,
-                "visibility": pd.NA,
+                "visibility": True,
                 "source_provider": "gradientsports",
             }
         )

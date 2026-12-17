@@ -31,7 +31,16 @@ from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, frame_key, frame_time, id_set, numeric_key
+from silly_kicks._missing import (
+    by_number,
+    float_value,
+    float_values,
+    frame_key,
+    frame_time,
+    id_set,
+    numeric_key,
+    whole_micros,
+)
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import scoring_team_keys
@@ -676,14 +685,14 @@ def _build_score_lookup_v1(
         home_cum = np.cumsum(is_home.astype(np.float64))
         away_cum = np.cumsum((~is_home).astype(np.float64))
         diffs = home_cum - away_cum
-        _lookup[canonical_id(gid)] = (times, diffs)
+        _lookup[canonical_id(gid)] = (whole_micros(times), diffs)
 
     def _score(game_id: Any, time_s: float) -> float:
         key = canonical_id(game_id)  # any spelling of a game id meets its game (ADR-019)
         if key not in _lookup:
             return 0.0
         times, diffs = _lookup[key]
-        idx = int(np.searchsorted(times, time_s, side="right")) - 1
+        idx = int(np.searchsorted(times, whole_micros(time_s), side="right")) - 1
         if idx < 0:
             return 0.0
         return float(diffs[idx])
@@ -727,7 +736,7 @@ def _build_phase_lookup(
     sp = sp.sort_values(["_game", "period_id", "time_seconds"], kind="mergesort")
     lookup: dict[tuple[str, int], tuple[np.ndarray, np.ndarray]] = {}
     for (gid, pid), grp in sp.groupby(["_game", "period_id"], sort=False):
-        times = grp["time_seconds"].to_numpy(dtype=np.float64)
+        times = whole_micros(grp["time_seconds"])
         lookup[(str(gid), int(np.asarray(pid).item()))] = (times, grp["_code"].to_numpy(dtype=np.int64))
 
     def _phase(game_id: Any, period_id: int, time_s: float) -> int:
@@ -736,8 +745,9 @@ def _build_phase_lookup(
         if entry is None:
             return 0
         times, phase_codes = entry
-        idx = int(np.searchsorted(times, time_s, side="right")) - 1
-        if idx < 0 or time_s - times[idx] > _SET_PIECE_DECAY_SECONDS:
+        at = whole_micros(time_s)
+        idx = int(np.searchsorted(times, at, side="right")) - 1
+        if idx < 0 or at - times[idx] > whole_micros(_SET_PIECE_DECAY_SECONDS):
             return 0
         return int(phase_codes[idx])
 

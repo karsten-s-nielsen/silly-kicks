@@ -94,7 +94,7 @@ def _two_corners_windowed():
             "bodypart_id": [0, 0],
         }
     )
-    corners = identify_corners(acts, provider="skillcorner")
+    corners = identify_corners(acts, provider="sportec")
     frames = pd.DataFrame(
         {
             "frame_id": [5, 9],

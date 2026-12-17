@@ -100,12 +100,98 @@ def test_fallback_to_kick_plus_2s_when_no_contact():
     assert pd.isna(r["first_contact_time"])
 
 
-def test_sb360_no_contacts_winner_is_na_source_sb360_event():
-    out = add_corner_windows(_corner(source="sb360_event"), _frames(), _no_contacts())
-    r = out.iloc[0]
-    assert r["target_snapshot_source"] == "sb360_event"
-    assert pd.isna(r["winner_team_id"])
-    assert pd.isna(r["first_contact_time"])
+def _pictures(*times, team="tA"):
+    """One picture of a player of ``team`` at each time."""
+    n = len(times)
+    return pd.DataFrame(
+        {
+            "frame_id": range(n),
+            "period_id": [1] * n,
+            "time_seconds": times,
+            "player_id": range(n),
+            "team_id": [team] * n,
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("times", "expected"),
+    [
+        ((100.0, 101.1, 102.0, 102.9), (100.0, 102.0)),  # the later picture that is nearest to the cap
+        ((100.0, 101.0), (100.0, 101.0)),  # exactly 1 s from the cap
+        ((100.0,), (100.0, np.nan)),  # the picture of the kick is never read two times
+        ((100.0, 100.9, 103.1), (100.0, np.nan)),  # more than 1 s from the cap
+        ((99.0, 102.0), (np.nan, 102.0)),  # no picture of the kick
+    ],
+)
+def test_a_statsbomb_corner_has_the_picture_of_the_kick_and_a_later_one_near_the_cap(times, expected):
+    frames = pd.concat([_pictures(*times), _pictures(100.0, 102.0, team="tB")], ignore_index=True)
+    r = add_corner_windows(_corner(source="sb360_event"), frames, _no_contacts()).iloc[0]
+    np.testing.assert_array_equal([r["t_init"], r["t_target"]], expected)
+    assert (r["target_snapshot_source"] == "sb360_event") == np.isfinite(expected[1])
+    assert pd.isna(r["winner_team_id"]) and pd.isna(r["first_contact_time"])
+
+
+def test_the_kickers_own_contact_is_the_kick_and_not_the_first_contact():
+    corner = _corner().assign(kicker_player_id="pX")
+    contacts = pd.concat([_contacts(t=100.1, player="pX"), _contacts(t=100.5, player="pW")], ignore_index=True)
+    r = add_corner_windows(corner, _frames(), contacts).iloc[0]
+    assert (r["first_contact_time"], r["winner_player_id"]) == (100.5, "pW")
+    # a stored table of an earlier release does not name the kicker
+    assert add_corner_windows(_corner(), _frames(), contacts).iloc[0]["winner_player_id"] == "pX"
+    alone = add_corner_windows(corner, _frames(), contacts.iloc[[0]]).iloc[0]
+    assert alone["target_snapshot_source"] == "kick_plus_2s" and pd.isna(alone["winner_player_id"])
+
+
+@pytest.mark.parametrize("source", ["skillcorner_restart_marker", "skillcorner_gi"])
+def test_a_skillcorner_corner_has_the_cap_and_no_winner(source):
+    r = add_corner_windows(_corner(source=source), _frames(), _contacts()).iloc[0]
+    assert (r["t_target"], r["target_snapshot_source"]) == (102.0, "kick_plus_2s")
+    assert pd.isna(r["winner_player_id"]) and pd.isna(r["first_contact_time"])
+
+
+def _ball(times, places, provider="gradientsports"):
+    """The ball at each time, and the players of :func:`_frames`."""
+    xy = np.array(places, dtype=float)
+    ball = pd.DataFrame({"frame_id": -1, "period_id": 1, "time_seconds": times, "x": xy[:, 0], "y": xy[:, 1]})
+    players = _frames().assign(x=99.0, y=30.0)
+    rows = pd.concat([players.assign(is_ball=False), ball.assign(is_ball=True)], ignore_index=True)
+    return rows.assign(source_provider=provider)
+
+
+@pytest.mark.parametrize(("lost_at", "known"), [(100.2, False), (99.9, True), (100.6, True)])
+def test_a_contact_after_a_frame_with_no_ball_position_is_not_the_first_contact(lost_at, known):
+    """Between the kick and the contact, another contact can be in the frame that the ball is missing from."""
+    frames = _ball([99.9, 100.0, 100.2, 100.5, 100.6], [(100.0, 10.0)] * 5)
+    frames.loc[frames["time_seconds"].eq(lost_at) & frames["is_ball"], ["x", "y"]] = np.nan
+    r = add_corner_windows(_corner(), frames, _contacts()).iloc[0]
+    assert r["target_snapshot_source"] == ("first_contact" if known else "kick_plus_2s")
+    assert pd.notna(r["winner_player_id"]) == known and r["t_target"] == (101.5 if known else 102.0)
+
+
+@pytest.mark.parametrize(
+    ("provider", "kick", "expected"),
+    [
+        ("sportec", 102.0, (100.0, 104.0)),  # the window starts at the kick that the ball shows
+        ("sportec", 105.5, (98.0, 102.0)),  # more than 5 s from the event: the time of the event
+        ("gradientsports", 102.0, (98.0, 102.0)),  # the coded time is the time of the kick
+    ],
+)
+def test_the_window_of_a_dfl_corner_starts_at_the_kick_of_the_ball(provider, kick, expected):
+    times = np.round(np.arange(99.0, 108.0, 0.1), 1)
+    way = np.clip((times - kick) * 20.0, 0.0, 30.0)  # at rest at the flag, then 20 m/s toward the goal
+    frames = _ball(times, np.column_stack([104.6 - way / 5, 0.4 + way]), provider)
+    contacts = _contacts(t=kick, player="pX").assign(contact_x=104.6, contact_y=0.4)
+    corner = _corner().assign(kicker_player_id="pX")
+    r = add_corner_windows(corner, frames, contacts).iloc[0]
+    assert (r["t_init"], r["t_target"]) == pytest.approx(expected)
+    assert r["t_outcome"] == 106.0  # the shots of a corner are counted from the event
+
+
+def test_a_ball_that_stays_at_the_flag_shows_no_kick():
+    frames = _ball(np.arange(99.0, 108.0, 0.5), [(104.6, 0.4)] * 18, "sportec")
+    contacts = _contacts(t=102.0, player="pX").assign(contact_x=104.6, contact_y=0.4)
+    assert add_corner_windows(_corner().assign(kicker_player_id="pX"), frames, contacts).iloc[0]["t_init"] == 98.0
 
 
 def test_first_possession_diagnostic_column_emitted():

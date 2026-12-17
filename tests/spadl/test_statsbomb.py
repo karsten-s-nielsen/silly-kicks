@@ -482,3 +482,20 @@ def test_cross_blocked_false_when_no_block_related():
         assert crosses["cross_blocked"].notna().all()
         assert (crosses["cross_blocked"] == False).all()  # noqa: E712
         assert actions[~native]["cross_blocked"].isna().all()
+
+
+@pytest.mark.parametrize("stated", [{}, {"xy_fidelity_version": 1, "shot_fidelity_version": 2}])
+@pytest.mark.filterwarnings("ignore:Inferred")
+def test_each_fidelity_goes_to_its_own_places(stated):
+    """Whole numbers for the pass and decimals for the shot: the pass has the cell of version 1, the shot of 2."""
+    events = _make_statsbomb_events().iloc[[0, 0]].reset_index(drop=True)
+    events["event_id"], events["type_name"] = ["p", "s"], ["Pass", "Shot"]
+    events["location"] = [[60.0, 40.0], [100.5, 40.0]]
+    shot = {"shot": {"end_location": [120.0, 40.0], "outcome": {"name": "Off T"}}}
+    events["extra"] = pd.Series([events["extra"].iloc[0], shot], dtype=object)
+    actions, _ = statsbomb.convert_to_actions(events, home_team_id=100, **stated)
+    places = actions.set_index("original_event_id")
+    assert [places["start_x"]["p"], places["end_x"]["p"]] == pytest.approx(
+        [(60.0 - 0.5) * 105 / 120, (70.0 - 0.5) * 105 / 120]
+    )
+    assert places["start_x"]["s"] == pytest.approx((100.5 - 0.05) * 105 / 120)

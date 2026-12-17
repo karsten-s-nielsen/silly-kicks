@@ -191,7 +191,8 @@ def _fixture_items():
     from scripts._loader_pining import build_statsbomb_match
 
     slice_dir = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "three-sixty"
-    paths = {"events": slice_dir / "events.json", "freeze_frames": slice_dir / "frames.json"}
+    files = {"events": "events.json", "freeze_frames": "frames.json", "metadata": "metadata.json"}
+    paths = {role: slice_dir / name for role, name in files.items()}
     actions, frames, home, visible_area, _report = build_statsbomb_match(paths, 3893795)
     yield (3893795, actions, frames, visible_area, home)
 

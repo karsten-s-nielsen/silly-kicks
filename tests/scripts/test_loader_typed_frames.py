@@ -11,10 +11,11 @@ import pandas as pd
 import pytest
 
 import scripts._loader_pining as lp
+from silly_kicks.bridge import to_actions
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import GoalkeeperClampWarning, infer_ball_carrier, link_actions_to_frames
-from tests._typed_matches import FILES
+from tests._typed_matches import FILES, tables
 
 _FRAME = ["period_id", "frame_id"]
 
@@ -48,6 +49,29 @@ def test_the_ids_of_the_frames_have_the_form_of_the_actions(provider):
         of_the_frames, of_the_actions = (set(t[column].dropna()) for t in (frames, actions))
         assert of_the_frames & of_the_actions, column  # equal as values and as types
     assert ids_match(frames["team_id"], home).any()
+
+
+def test_the_skillcorner_actions_come_from_the_typed_tables_and_read_no_tracking_file():
+    """One path for the load with frames and the load of the events alone (ADR-146)."""
+    events_alone = {role: path for role, path in _PATHS["skillcorner"].items() if role != "tracking"}
+    actions, home = lp._skillcorner_actions(events_alone)
+    pd.testing.assert_frame_equal(actions, to_actions(tables("skillcorner")), check_exact=True)
+    pd.testing.assert_frame_equal(actions, _built("skillcorner")[0], check_exact=True)
+    assert home == _built("skillcorner")[2]
+
+
+def test_the_skillcorner_actions_of_a_full_load_get_its_frames(monkeypatch):
+    """With no frames no restart has the time of its kick, and no table says why. The public slice shows no kick."""
+    given = []
+
+    def spy(typed, frames=None):
+        given.append(frames)
+        return to_actions(typed, frames)
+
+    monkeypatch.setattr("silly_kicks.bridge.to_actions", spy)
+    built = _build("skillcorner")
+    lp._skillcorner_actions(_PATHS["skillcorner"])
+    assert len(given[0]) == len(built[1]) and given[1] is None
 
 
 @pytest.mark.parametrize("provider", ["skillcorner", "gradientsports"])  # the DFL slice has five such actions

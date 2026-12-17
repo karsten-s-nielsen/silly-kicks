@@ -70,7 +70,7 @@ def _check_shard_visibility(path: Path, provider: str) -> None:
             raise ValueError(
                 f"{path.name}: provider {provider!r} carries a detection flag, but the shard has NO "
                 "`visibility` column -- the pipeline dropped it. Build these frames with "
-                "silly_kicks.ingest.skillcorner and silly_kicks.bridge.to_frames instead (ADR-069)."
+                f"silly_kicks.ingest.{provider} and silly_kicks.bridge.to_frames instead (ADR-069)."
             )
         meta = pf.metadata
         num_rows = meta.num_rows

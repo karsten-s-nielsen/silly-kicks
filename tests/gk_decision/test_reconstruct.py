@@ -144,10 +144,20 @@ def test_reconstructed_uniform_schema_and_chosen_is_actual_pass():
 def test_reachability_filter_prunes_unreachable_alternatives():
     actions, frames = _one_decision()
     keep = ReconstructedOptionSet(
-        actions, frames, xpass=_FakeXPass(), params=GkDecisionParams(reachability_min_xpass=0.2), keeper_ids=[99]
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.2),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
     ).option_rows()
     prune = ReconstructedOptionSet(
-        actions, frames, xpass=_FakeXPass(), params=GkDecisionParams(reachability_min_xpass=0.5), keeper_ids=[99]
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.5),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
     ).option_rows()
     # teammate 12 at (95,34): xPass ~= 1 - 85/120 = 0.292 -> kept at 0.2, pruned at 0.5
     assert (keep["completion"].to_numpy() >= 0.2).all()
@@ -264,7 +274,12 @@ def test_packing_boundaries_match_glossaried_definition():
         ]
     )
     rows = ReconstructedOptionSet(
-        actions, frames, xpass=_FakeXPass(), params=GkDecisionParams(), keeper_ids=[99]
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
     ).option_rows()
     chosen = rows[rows["is_chosen"]].iloc[0]
     assert chosen["opponents_bypassed"] == 2.0  # {30, 50}: on-receiver counted (<=), behind/outside not
@@ -500,7 +515,12 @@ def test_chosen_into_space_no_receiver_exclusion():
         ]
     )
     rows = ReconstructedOptionSet(
-        actions, frames, xpass=_FakeXPass(), params=GkDecisionParams(reachability_min_xpass=0.0), keeper_ids=[99]
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.0),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
     ).option_rows()
     assert rows["is_chosen"].sum() == 1
     chosen = rows[rows["is_chosen"]].iloc[0]
@@ -516,6 +536,11 @@ def test_keeper_frame_id_dtype_mismatch_still_scores():
     frames["player_id"] = frames["player_id"].astype(object)
     frames.loc[frames["player_id"] == 99, "player_id"] = "99"  # keeper row id now a STRING
     rows = ReconstructedOptionSet(
-        actions, frames, xpass=_FakeXPass(), params=GkDecisionParams(reachability_min_xpass=0.0), keeper_ids=[99]
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.0),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
     ).option_rows()
     assert not rows.empty and rows["is_chosen"].sum() == 1  # keeper matched despite int-vs-str

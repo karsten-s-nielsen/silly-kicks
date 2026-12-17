@@ -1,5 +1,6 @@
 """TF-54b orchestrator: compute_territorial_defense e2e shape/conservation + arms + ADR-019 dtype."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -8,7 +9,7 @@ import pytest
 from silly_kicks.territorial_defense._columns import TD_SAMPLE_COLUMNS, TD_SOURCE_VALUES
 from silly_kicks.territorial_defense._compute import compute_territorial_defense
 
-from ._fixtures import make_e2e_fixture, make_fitted_xt, make_per_action_ltr_fixture
+from ._fixtures import _reflect_rows, _rich_rows, _typed, make_e2e_fixture, make_fitted_xt, make_per_action_ltr_fixture
 
 
 def test_compute_shape_conservation_and_both_arms():
@@ -92,16 +93,18 @@ def test_arm_b_slippage_is_honest_nan_when_contesting_defender_is_anonymous():
 
 
 def test_per_action_ltr_scores_both_arms():
-    """The SB360 DEFAULT (per_action_ltr) on genuinely per-action-LTR frames: both arms SCORE + conserve.
-    This is the convention real SB360 uses (each freeze-frame in its acting team's LTR)."""
+    """``per_action_ltr`` on genuinely per-action-LTR frames: both arms SCORE + conserve. The frames of
+    ``snapshot_to_tracking_frames`` have this convention (each one in its acting team's LTR)."""
     actions, frames = make_per_action_ltr_fixture()
-    samples, report = compute_territorial_defense(actions, frames, xt=make_fitted_xt())  # default per_action_ltr
+    samples, report = compute_territorial_defense(
+        actions, frames, xt=make_fitted_xt(), frame_convention="per_action_ltr"
+    )
     assert len(samples) == 1  # D (#102)
     row = samples.iloc[0]
     assert row["player_id"] == 102
     assert int(row["a_frames_scored"]) == 3 and row["a_threat_suppressed"] > 0.0  # Arm A non-vacuity
     assert int(row["b_frames_scored"]) >= 1 and row["b_threat_suppressed"] > 0.0  # Arm B non-vacuity
-    # conservation (ADR-042) under the default convention
+    # conservation (ADR-042)
     assert report.n_frames_scored + sum(report.drop_reasons.values()) == report.n_frames_in
     assert report.n_frames_scored == 3
     assert report.arm_b_n_scored + sum(report.arm_b_drop_reasons.values()) == report.arm_b_n_in
@@ -180,3 +183,26 @@ def test_an_incomplete_arm_b_frame_is_dropped_as_incomplete_frame():
     assert report.arm_b_n_in == 1 and report.arm_b_n_scored == 0
     assert report.arm_b_drop_reasons.get("incomplete_frame") == 1
     assert report.arm_b_n_scored + sum(report.arm_b_drop_reasons.values()) == report.arm_b_n_in
+
+
+def _labelled(frames, directions):
+    return frames.assign(team_attacking_direction=frames["team_id"].map(directions).astype(object))
+
+
+@pytest.mark.parametrize("home", [1, 2])
+def test_a_defender_is_inside_the_seen_area_whichever_side_the_team_defends(home):
+    """The area has the acting team to the right, and frames of a match show the away team to the left. D stands at
+    (4, 34) as D's own team sees it, inside the area. Read in the direction of the frame, the away D is at (101, 34)."""
+    actions, _ = make_e2e_fixture()
+    frame = _typed(pd.DataFrame(_rich_rows() if home == 1 else _reflect_rows(_rich_rows())))
+    frames = pd.concat(
+        [frame.assign(frame_id=700 + a, time_seconds=10.0 + a) for a in actions["action_id"]], ignore_index=True
+    )
+    frames = _labelled(frames, {1: "ltr", 2: "rtl"} if home == 1 else {1: "rtl", 2: "ltr"})
+    own_half = np.array([[0.0, 0.0], [40.0, 0.0], [40.0, 68.0], [0.0, 68.0]])
+    seen = pd.DataFrame({"action_id": actions["action_id"], "polygon": [own_half] * len(actions)})
+    _, report = compute_territorial_defense(actions, frames, xt=make_fitted_xt(), visible_area=seen)
+    assert (report.n_frames_scored, report.drop_reasons) == (3, {})
+    other_half = seen.assign(polygon=pd.Series([[105.0, 68.0] - own_half] * len(actions)))
+    _, report = compute_territorial_defense(actions, frames, xt=make_fitted_xt(), visible_area=other_half)
+    assert report.drop_reasons == {"fov_cropped_local": 3}  # the control: an area at the other end holds nobody

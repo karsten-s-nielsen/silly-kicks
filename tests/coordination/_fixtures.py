@@ -17,7 +17,7 @@ import silly_kicks.spadl.config as spadlconfig
 _AMP_M = 15.0  # centroid longitudinal oscillation amplitude
 _CENTRE_X = 52.5
 _PITCH_Y = 68.0
-_DETECTION_AWARE = {"skillcorner"}
+_DETECTION_AWARE = {"gradientsports", "skillcorner"}
 
 
 def make_coordination_match(

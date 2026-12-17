@@ -18,7 +18,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import by_number, float_values, with_values
+from silly_kicks._missing import by_number, float_values, whole_micros, with_values
 from silly_kicks.coordination._catalog import PairSpec  # noqa: F401  (re-exported convenience for consumers)
 from silly_kicks.coordination._columns import TEAM_SIGNALS
 from silly_kicks.coordination._config import CoordinationParams
@@ -354,8 +354,7 @@ def _possession_series(windows_gp: pd.DataFrame, t: np.ndarray, grid_n: int) -> 
     out = np.full(grid_n, pd.NA, dtype=object)
     poss = windows_gp[windows_gp["window_source"].isin(["possession_events", "possession_tracking"])]
     for w in poss.sort_values("start_time_s").itertuples(index=False):
-        s = int(np.searchsorted(t, _f(w.start_time_s), side="left"))
-        e = int(np.searchsorted(t, _f(w.end_time_s), side="left"))
+        s, e = (int(np.searchsorted(whole_micros(t), whole_micros(_f(at)))) for at in (w.start_time_s, w.end_time_s))
         out[s:e] = w.attacking_team_id
     last: object = pd.NA
     for i in range(grid_n):  # forward-fill: hold the last value between windows (spec 7.8.4)
@@ -370,8 +369,7 @@ def _window_ranges(windows_gp: pd.DataFrame, t: np.ndarray) -> np.ndarray:
     rows = [
         [
             int(idx),
-            int(np.searchsorted(t, _f(w.start_time_s), side="left")),
-            int(np.searchsorted(t, _f(w.end_time_s), side="left")),
+            *(int(np.searchsorted(whole_micros(t), whole_micros(_f(at)))) for at in (w.start_time_s, w.end_time_s)),
         ]
         for idx, w in zip(windows_gp.index, windows_gp.itertuples(index=False), strict=False)
     ]
@@ -856,7 +854,7 @@ def _build_coordination_signals(
         # a fully-observed provider needs no visibility column: assume_observed ignores the series' contents, so an
         # absent column is an all-NA placeholder of the right length rather than a KeyError (A-29).
         vis = frames["visibility"] if "visibility" in frames.columns else pd.Series(pd.NA, index=frames.index)
-        detected = detected_mask(vis, provider=provider, assume_observed=det_mode != "detection_aware")
+        detected = detected_mask(vis, provider=provider, x=frames["x"], assume_observed=det_mode != "detection_aware")
     else:
         detected = np.asarray(detected_override)
         if detected.dtype != np.bool_ or detected.shape != (len(frames),):

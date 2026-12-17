@@ -321,16 +321,16 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     canonical corner frame.
 
     Mirrors ``build_corner_routines._snapshot_rows`` (the library's one snapshot path) but the SECOND snapshot is
-    the kick frame (t_kick), not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve)
-    mismatch.
+    the kick frame, not the target, so the pooled reduce can bound the -2s-vs-kick-frame mismatch of the StatsBomb
+    places. The kick is the start of the window plus its lead: a DFL event comes before its kick (ADR-146).
     """
-    from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
+    from silly_kicks.corners import CornerWindowParams, FrameSnapshots, add_corner_windows, identify_corners
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     cols = ["init_x", "init_y", "kick_x", "kick_y"]
     if zone_model is None or item.frames is None or item.frames.empty:
         return pd.DataFrame(columns=cols)
-    corners = identify_corners(item.actions, provider=item.provider, events=item.events, frames=item.frames)
+    corners = identify_corners(item.actions, provider=item.provider)
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=cols)
@@ -339,7 +339,8 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     snapshots = FrameSnapshots(item.frames)  # one index per match (ADR-068)
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        merged = snapshots.canonical_pair(period, team, side, float(c["t_init"]), float(c["t_kick"]))
+        start = float(c["t_init"])
+        merged = snapshots.canonical_pair(period, team, side, start, start + CornerWindowParams().init_lead_s)
         if merged is None:
             continue
         for _, p in merged.iterrows():
@@ -414,7 +415,7 @@ def main() -> None:
     def _match_rows(item) -> pd.DataFrame:
         if zone_model is None or routine_model is None or item.frames is None or item.frames.empty:
             return pd.DataFrame()
-        corners = identify_corners(item.actions, provider=item.provider, events=item.events, frames=item.frames)
+        corners = identify_corners(item.actions, provider=item.provider)
         windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
         encoding = compute_corner_run_encoding(windowed, item.frames, model=zone_model)
         feats = compute_corner_routine_features(encoding, model=routine_model)
