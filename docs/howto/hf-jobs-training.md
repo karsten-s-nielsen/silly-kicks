@@ -9,8 +9,8 @@ any point. One committed CLI drives it: `python -m scripts.hf_jobs campaign <fil
 Three owner gates, every time:
 - **Commit** -- `adopt` stops at the commit gate; nothing commits without an explicit owner "yes".
 - **Push** -- a separate "yes".
-- **Hub publish** -- `publish` needs an owner go per run (`--sandbox` first); a public repo also needs
-  `--i-have-owner-approval <repo>` for every target.
+- **Hub publish** -- `publish` needs an owner go per run, and `--i-have-owner-approval <repo>` for every
+  target.
 
 `cpu-upgrade` only (8 vCPU / 32 GB / $0.03 per hour, INV-4): the flavor is one constant
 (`scripts/hf_jobs/launch.py` `FLAVOR`); speed comes from W and N, never a bigger flavor.
@@ -69,8 +69,10 @@ concurrent mounts of a dataset; `mount_fault_budget`; `launch_batch` + `backoff_
 `peak_rss_by_stage` hint sizes memory-heavy stages — ADR-128 amendment 2026-11-03), and per job the trainer or
 driver, its tier, its dataset (plus
 `probe_dataset` for xcross and `pool_dataset` for the receiver's Gradient Sports pool) and its variants. A
-visibility-gated job (xShot/xCross) declares `arms` (ADR-132): `["public", "sc_extended"]` runs the two-arm rule (the
-wheel jobs), one arm runs the non-paired branch and must cover every staged unit (the Hub jobs: `["sc_extended"]`). The
+visibility-gated job (xShot/xCross) declares `arms` (ADR-132): `["public", "sc_extended"]` runs the two-arm rule, and
+one arm runs the non-paired branch and must cover every staged unit. Each job of the campaign files has one arm today
+(ADR-146): `["public"]` for the bundled xShot pair; `["sc_extended"]` for the bundled xCross pair and for the two
+xShot models on the Hub, which are retired (`from_variant` does not name them). The
 registry pins each instance's corpus-scope and search-size args (`base_args`). A trainer's registry fields come from
 its trainer's `ADAPTER` (`scripts/hf_jobs/registry.TrainerAdapter`; ADR-140): the registry finds each trainer by its
 file name, and `registry.py`, `headtohead.py`, `adopt.py`, `campaign.py` and `manifest.py` read the model through the
@@ -204,10 +206,12 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    own `metrics.json` is its committed CV record; a manifest `cv_reference` is only for a bundle without one.
 9. Owner gate (commit), then declare the re-fit event in the manifest (version, ADR) and re-render the
    cards (`tests/test_card_regions.py` flags a stale region).
-10. `publish --sandbox --staging DIR` (owner go) -- private `silly-kicks/sandbox-<name>` repos, then the
-    post-verification (model-only file set, remote `SHA256SUMS` = local, README = the rendered card, a load
-    round trip: `from_hub` for an artifact with a Hub class; the job loader on the files downloaded to
-    `DIR/_post_verify/<repo>/` for an artifact without one, such as `xsuccess-v1`). A public publish is a separate owner go after the artifact commit.
+10. After the release, `publish --staging DIR --artifacts <id> --i-have-owner-approval <repo>` (owner go), one
+    artifact at a time. The post-verification runs directly after each push (model-only file set, remote
+    `SHA256SUMS` = local, README = the rendered card, a load round trip: `from_hub` for an artifact with a Hub
+    class; the job loader on the files downloaded to `DIR/_post_verify/<repo>/` for an artifact without one, such
+    as `xsuccess-v1`). `publish` stops at the first check that fails and exits 1; `publish.json` keeps the results
+    of earlier runs. Read each result before the next push.
 11. **After each public publish and after each release**, run
     `python scripts/validate_hub_variants.py --out DIR --require-mirrors-match-wheel --require-cards-match` on a clean
     checkout of the released commit. It loads each public model without a login. A new key of a feature contract can make
@@ -228,6 +232,13 @@ bucket adds a small per-GB-month cost.
 
 **Each run keeps its private data in the `karstenskyt` namespace** (limit 1 TB, owner 2026-11-24): the bucket of the
 campaign and the staged training datasets. The public models stay in the `silly-kicks` org.
+
+**An old lock or campaign file can name an org path.** Since 2026-12-18 each private dataset and bucket that the org
+held is in `karstenskyt` under its old name plus `-org` (for example `karstenskyt/hf-refit-tc3-org`); a dataset keeps
+its commit ids. An old name redirects there (measured on each). Two org datasets were deleted after a copy with equal
+content, so their old ids do not resolve: `silly-kicks/hf-refit-sb360@62d7fcfd` is
+`karstenskyt/hf-refit-sb360@44b89fdd`, and `silly-kicks/hf-refit-sb-open@a511dff0` is
+`karstenskyt/hf-refit-sb-open@f6b52a0b`.
 
 The org has a private storage limit of 100 GB (owner-verified 2026-11-10 on the HF billing page; the buckets,
 the private datasets and the private models together). Launch 7 stopped on it (`403 Private storage limit

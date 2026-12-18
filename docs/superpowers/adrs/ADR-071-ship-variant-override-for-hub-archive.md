@@ -5,6 +5,7 @@
 | **Date** | 2026-08-26 |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen |
+| **Amended by** | ADR-146 (2026-12-17): the `sc_extended` xCross models are in the wheel too; for these two the limit of this ADR does not hold |
 
 ## Context
 

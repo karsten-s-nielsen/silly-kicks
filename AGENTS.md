@@ -58,7 +58,7 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 - **Causal** (`causal/`): `att_power_curve`/`placebo_shift`/`OpportunityConfig`/`sensitivity_analysis` (ADR-015). **Atomic-SPADL** (`atomic/`): `convert_to_atomic`/`ATOMIC_SPADL_COLUMNS`. **Calibration** (`calibration/`): `CarrierAccuracyObjective`/`AugmentedVaepBrierObjective`/`FrozenXt`/`select_recommended_point` (ADR-009/060). **Providers** (`providers/`): parse ports `parse_dfl_events`/`shape_events_to_native`/`snapshot_to_tracking_frames` (ADR-031/054); DFL `complete_dfl_event_bronze` (ADR-137). → `docs/context/vaep.md`, `providers.md`.
 
 - **Corners** (`corners/`, TF-46): `identify_corners`/`add_corner_windows`; `RunZoneModel` (GMM) + `CornerRoutineModel` (NMF), ADR-011 params-only weights; `compute_corner_run_encoding`/`compute_corner_chance_quality` (ADR-110); sportec `corner_crossed` via `play_height` (ADR-127). → `docs/context/corners.md`.
-- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); frames: `bridge.to_frames` (ADR-145). → `docs/context/ingest.md`.
+- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); `bridge.to_frames`/`to_actions`/`to_visible_area` (ADR-145/146). → `docs/context/ingest.md`.
 
 ## Where the history lives
 
@@ -138,7 +138,7 @@ Procedural checklists in `docs/howto/` (class-2, sibling to `docs/context`) — 
 - **Every corpus driver RESUMES BEFORE LOAD** — `for_each(load=)` over cheap refs (`list_match_refs`), `.excluded.json`/`ItemExcluded`, xT fit is an events-only `xt_count_pass`, edge admission `events_only_loader`, `_KEY_EXCEPTIONS`; 4 AST rules. (ADR-052; `docs/context/corpus-drivers.md`)
 - **A registry gate DERIVES its population and asserts it EXACTLY** — `ARTIFACT_DRIVERS`, `_UNDERIVABLE` asserted empty, single-sourced `_script_population`, content predicates read `string_literals` not docstrings (ADR-056). An artifact `declare_inputs` (`_input_contract`) declares WHICH symbols its numbers depend on. A fixture generator (`_generate_synthetic_match`) reproduces its committed fixture byte-for-byte first. (`docs/context/corpus-drivers.md`)
 - **A spec changing a public seam enumerates every caller** of every changed function with evidence both sides — the sweep is the FLOOR (`_dominant_region_area`, `derive_opengoal_range` were the misses). (`docs/context/corpus-drivers.md`)
-- **The pining `statsbomb` loader single-sources `_sb_raw`** (`flatten_events`); the 360 frames and areas come from `bridge.to_frames`/`to_visible_area`. (ADR-062/146; `docs/context/corpus-drivers.md`)
+- **The pining `statsbomb` loader single-sources `_sb_raw`** (`flatten_events`); the 360 frames and areas come from the bridge. (ADR-062/146; `docs/context/corpus-drivers.md`)
 
 ## Testing
 

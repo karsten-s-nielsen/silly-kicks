@@ -53,4 +53,4 @@ The declared-excluded JSON is a run INPUT (it carries raw match ids, which stay 
 ### Watch
 - The declared-excluded list is coupled to the gate's current output: if a match's off-pitch rate later crosses the floor, the list goes stale and the reduce refuses until re-declared — which is the intended conscious-acknowledgement behaviour, not a regression.
 
-Related: ADR-114 (D2 reliability NA-entity parity), ADR-111 (TF-58). Gate source: `silly_kicks/tracking/skillcorner.py` `geometry_rate_gate` (spec 4.4). Vocabulary: `scripts/_coordination_corpus.py` `COORD_EXCLUSION_REASONS`.
+Related: ADR-114 (D2 reliability NA-entity parity), ADR-111 (TF-58). Gate source: `silly_kicks/tracking/frame_checks.py` `geometry_rate_gate` (spec 4.4; moved from `tracking/skillcorner.py` in 4.158.0, ADR-145). Vocabulary: `scripts/_coordination_corpus.py` `COORD_EXCLUSION_REASONS`.

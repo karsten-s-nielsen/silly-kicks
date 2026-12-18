@@ -10,7 +10,7 @@ staging dir into a commit-ready diff -- wheel bundles, the manifest training com
 re-rendered card regions, verdict JSONs, a CHANGELOG draft -- under the ADR-037 guards (clean tree at the
 campaign commit; a diff limited to the allowlist), runs the full local gate and STOPS: it never commits.
 ``publish`` (an owner go every time) pushes Hub artifacts through the unchanged ADR-088 seam and verifies
-what the Hub then holds; ``--sandbox`` targets private ``silly-kicks/sandbox-<name>`` repos.
+what the Hub then holds. There is no trial upload to private repos (ADR-128 amendment 2026-12-18).
 """
 
 from __future__ import annotations
@@ -1240,19 +1240,17 @@ def bootstrap_observed(*, api: Any, now: str | None = None, write: bool = True) 
 def publish(
     ids: Sequence[str] | None,
     *,
-    sandbox: bool,
     api: Any,
     staging: pathlib.Path,
     approved: Sequence[str] = (),
     run: Callable[..., Any] = subprocess.run,
     publisher: Callable[..., Any] | None = None,
 ) -> dict:
-    """Publish Hub artifacts from ``staging`` (an owner go every time). ``sandbox`` -> private
-    ``silly-kicks/sandbox-<name>`` repos, created private BEFORE the ADR-088 seam (whose own
-    ``create_repo(exist_ok=True)`` then finds them). A public target needs ``--i-have-owner-approval <repo>``
-    for EVERY target repo. Each publish is post-verified: a model-only file set, the remote SHA256SUMS equal
-    to the local one, README equal to `card_bytes(card)`, and a load round-trip in ``.venv-hfjobs`` (``from_hub``,
-    or the job loader for an artifact without a Hub class; see `post_verify`)."""
+    """Publish Hub artifacts from ``staging`` (an owner go every time). Each target repo needs
+    ``--i-have-owner-approval <repo>``. Each publish is post-verified: a model-only file set, the remote SHA256SUMS
+    equal to the local one, README equal to `card_bytes(card)`, and a load round-trip in ``.venv-hfjobs``
+    (``from_hub``, or the job loader for an artifact without a Hub class; see `post_verify`). The first failed check
+    stops the run; ``publish.json`` adds this run's results to those of earlier runs."""
     from scripts._hub_publish import MODEL_ONLY_ALLOWLIST, card_bytes, publish_model_with_card
 
     staging = _outside_repo(staging)
@@ -1267,17 +1265,15 @@ def publish(
             raise AdoptionRefusedError(f"{a.id}: not in verify.json (retrieve + verify it first)")
         if not rep["instances"][src[a.id]].get("ok"):
             raise AdoptionRefusedError(f"{a.id}: its instance {src[a.id]} did not verify")
-        name = a.repo_id.partition("/")[2]
-        plan.append((a, f"silly-kicks/sandbox-{name}" if sandbox else a.repo_id))
-    if not sandbox:
-        missing = sorted(repo for _a, repo in plan if repo not in approved)
-        if missing:
-            raise AdoptionRefusedError(f"publishing to public repos needs --i-have-owner-approval for each: {missing}")
+        plan.append((a, a.repo_id))
+    missing = sorted(repo for _a, repo in plan if repo not in approved)
+    if missing:
+        raise AdoptionRefusedError(f"publishing to public repos needs --i-have-owner-approval for each: {missing}")
+    out = staging / "publish.json"  # the results of earlier runs in this staging folder stay
+    earlier = _read_json(out) if out.exists() else {}
     results: dict[str, Any] = {}
     for a, repo in plan:
         d = _finalize(staging, src[a.id])  # the finalized copy adopt also read (HFU spec 18.6)
-        if sandbox:
-            api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
         (publisher or publish_model_with_card)(api, str(d), repo, model_card=str(REPO_ROOT / (a.card or "")))
         results[a.id] = {
             "repo": repo,
@@ -1292,7 +1288,9 @@ def publish(
                 staging=staging,
             ),
         }
-    (staging / "publish.json").write_text(json.dumps(results, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        if not results[a.id]["ok"]:  # stop: no later artifact goes up before an operator reads this check
+            break
+    out.write_text(json.dumps({**earlier, **results}, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return results
 
 

@@ -5,6 +5,21 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed (scripts only)
+
+- **`python -m scripts.hf_jobs publish` stops at the first failed check** (ADR-088, ADR-128). Before, a failed
+  post-check did not stop the run: the later artifacts went up, the command exited 0, and each run wrote over
+  `publish.json`. Now no later artifact goes up after a failed check, the command exits 1, and `publish.json` keeps
+  the results of earlier runs in the staging folder. A `publish.json` that cannot be read stops the run before the
+  first upload. The runbook `docs/howto/hf-jobs-training.md` says so. The wheel does not change.
+
+### Removed (scripts only)
+
+- **`publish --sandbox` is removed** (ADR-128 amendment 2026-12-18). It made private repos in the `silly-kicks` org;
+  private storage is in `karstenskyt`. Each target repo needs `--i-have-owner-approval <repo>`.
+
 ## [4.159.0] — 2026-12-17 — SkillCorner restarts are rows of their own; a StatsBomb 360 record has the right direction; the corner window starts at the kick (PR-S225)
 
 > **The behaviour notice.** Stored actions, features and corner tables of SkillCorner are stale, and so are stored frames
@@ -230,7 +245,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`silly_kicks.bridge.to_frames(tables)`** (ADR-145): the frames of one match from `read_dfl_match`,
   `read_skillcorner_match` or `read_gradientsports_match`. It is pure, reads no file, and refuses a provider that has no
-  rule.
+  rule. **`silly_kicks.bridge.FRAME_TABLES`** names the typed tables that it reads.
 - **`silly_kicks.tracking.frame_checks`**: `rows_with_content`, `validate_off_pitch_rows`, `validate_keeper_count`, and
   `geometry_rate_gate` with `GeometryGateReport`. The last two come from `silly_kicks.tracking.skillcorner`; two fields
   of the report have a new name: `geometry_excluded` (`excluded`) and `geometry_reason` (`reason`).

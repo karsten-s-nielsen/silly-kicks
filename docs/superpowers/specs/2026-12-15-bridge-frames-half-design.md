@@ -1059,8 +1059,8 @@ The GS fix is a debt of the refit cycle, by the owner's word of 2026-11-20. It h
    no keeper derived from the positions on SkillCorner (section 4.6); the `speed_source` label of Metrica and kloppy with `preprocess=` (edit 5); no link to an empty frame (edit 6); the missing scores of pausa (edit 4);
    no run vector for a corner whose attacking team has a player with no position (edit 7); no ranking and no training rows of the receiver model
    where a position is missing (edit 9); the seconds left in the period, now to the last frame (edit 10); each training table that changes (section 7.3): the receiver model on GS; the keeper's ghost on GS, which gets smaller; the keeper's ghost on SkillCorner, which keeps its size and takes other frames; the outfield ghost; xShot and xCross on GS 10513; `resample_frames` gives no row for a long gap and for a player with no position (edit 11); the coordination windows of a file with empty frames start and end at a frame that holds something (edit 13); no count of blocked receivers for an action with no start position (edit 14); `lane_control` raises `IncompleteFrameError` for a passer or a receiver with no position, where it gave zeros (edit 14); `with_stoppage_state` with no spans gives `unknown` for a missing ball state (edit 12).
-7. **`TODO.md`:** a change of the bridge row, and two new rows. The exact text is a file beside this spec for the supervisor. It is a proposal until the owner gives his word.
-8. **Research numbers.** Committed numbers in `docs/research/` that read a changed column were made on the frames of their time. This cycle makes none of them again. The list is below. Whether one of them is made again, and when, is the owner's decision. Until his word no document gets a line about it.
+7. **`TODO.md`:** a change of the bridge row, and two new rows. The exact text is a file beside this spec for the supervisor. It is a proposal until the owner approves it.
+8. **Research numbers.** Committed numbers in `docs/research/` that read a changed column were made on the frames of their time. This cycle makes none of them again. The list is below. Whether one of them is made again, and when, is the owner's decision. Until the owner's word no document gets a line about it.
 
 The list comes from a reading of each script. I did not run one of them on the new frames.
 
@@ -1521,7 +1521,7 @@ The shards of the two scripts have a new version, so no old row enters a new res
 
 ### 15.7 What is not in this step
 
-The owner took the corners only. These parts of the same subject are not built. The row of the SkillCorner restarts in `TODO.md` holds them, by his word of 2026-12-16:
+The owner took the corners only. These parts of the same subject are not built. The row of the SkillCorner restarts in `TODO.md` holds them, by the owner's word of 2026-12-16:
 
 1. Rows of their own for free kicks, goal kicks, throw-ins and penalties from the markers. The corner rows of the SkillCorner **action** table also stay as released: 105 of the 275 corners, at the end of the first possession.
 2. A mark on each action that says where its time comes from.

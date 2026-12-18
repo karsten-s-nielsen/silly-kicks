@@ -6,6 +6,7 @@
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner rulings 2026-11-12: Q-A to Q-E, r2, r3, r4, r7); reviewers A and B (spec r1 to r8, plan r1 to r3) |
 | **Supersedes / amends** | amends ADR-038 (the label and the public registry); amends ADR-131 (two per-provider acceptance gates); supersedes the combined-cycle D4 note (no separate non-inferiority gate) |
+| **Amended by** | ADR-146 (2026-12-17): the two bundled xCross models ship without the two-arm test (point 4); the rule stays for each other model |
 | **Source spec** | `docs/superpowers/specs/2026-11-12-corpus-widening-design.md` (r8) |
 
 ## Context

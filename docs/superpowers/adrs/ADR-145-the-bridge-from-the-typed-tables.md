@@ -5,7 +5,7 @@
 | **Date** | 2026-12-16 |
 | **Status** | Accepted |
 | **Deciders** | Per point. The cut by layer (tracking frames first), the three providers, the end of the three converters, the stored tables, and the place of each truth change in this cycle: Karsten Nielsen (owner), 2026-12-15. The calculation edits, the released SkillCorner time, the row order, no keeper derived from positions, no link to an empty frame, the DFL speed in m/s: rulings of the supervisor, told to the owner as facts. Supervisor; reviewers A and B |
-| **Amends** | ADR-142 point 11; ADR-144 point 4; ADR-006 (the kloppy orientation) |
+| **Amends** | ADR-142 point 11; ADR-144 point 4; ADR-006 (the kloppy orientation); ADR-004 (the adapter table); ADR-034 (the SkillCorner builder); ADR-035 (`finalize_orientation`); ADR-115 (the place of the geometry gate) |
 
 ## Context
 
@@ -127,5 +127,7 @@ that shows it. There are fifteen edits. The CHANGELOG entry of the release names
 ### Neutral
 
 - The frames half is done; the actions, the links, the visible area and the stoppage spans keep their sources.
+  *Amended 2026-12-17 (ADR-146).* The SkillCorner actions come from `bridge.to_actions`, the StatsBomb 360 visible
+  area from `bridge.to_visible_area`, and a StatsBomb 360 action links to its frame by `original_event_id`.
 - The list of detection-aware providers does not change. `visibility` is filled on Gradient Sports, and no gate reads
   it there yet. *Amended 2026-12-17 (ADR-146).* Gradient Sports is in the list, and each gate reads the flag.

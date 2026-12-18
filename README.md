@@ -40,9 +40,8 @@ MIT license with full attribution preserved.
 - **xT** -- Expected Threat with a pluggable transition family (Singh counts /
   KDE-smoothed) and value iteration on a variable-resolution grid, plus a
   held-out transition-NLL evaluator
-- **xT-GK** -- goalkeeper-distribution value. **v1** (`tracking/_xt_gk.py`) is a parametric
-  per-action metric whose RAV term consumes the bundled `GkCompletionModel`; **v2** (`xtgk/`) is a
-  pressure-stratified possession-value surface `V(z, p)` and the metric built on it
+- **xT-GK** -- goalkeeper-distribution value: `xtgk/` is a pressure-stratified possession-value
+  surface `V(z, p)` and the metric built on it (v2; v1 is retired, ADR-121)
 - **GKDV** -- GK Deterrent Value: counterfactual valuation of keeper *positioning*
   against a league-average "ghost" keeper in the same frame state
 - **Causal** -- a propensity-score matching harness (ATT/ATNT with Abadie-Imbens standard errors)

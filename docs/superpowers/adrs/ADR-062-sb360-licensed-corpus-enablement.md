@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-08-17 |
-| **Status** | Accepted |
+| **Status** | Accepted; amended in 4.159.0 (ADR-146): `shape_snapshots` is removed, and `bridge.to_frames` makes the SB360 frames in the direction of the match. |
 | **Deciders** | Karsten S. Nielsen (owner); drafted with Claude (Opus 4.8) |
 
 ## Context

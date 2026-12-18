@@ -609,7 +609,8 @@ on every machine and numpy version. It equals `np.quantile(..., weights=)` (nump
 quantile; at a tie numpy's default sort gave different results by machine. D1's `input_contract()` declares the
 definition (`quantile`), and pass A sorts each player's frames stably (`kind="mergesort"`, as the noise floor does).
 The committed `derivation.json` and the files that stamp its sha256 stay the record of their run (`fe449af8`, numpy's
-default sort) until the tracking re-stage and refit cycle derives them again.
+default sort) until the tracking re-stage and refit cycle derives them again. That cycle is a later cycle of its own:
+4.158.0 and 4.159.0 moved the frames to the bridge (ADR-145, ADR-146) and fitted 11 bundled models, and ran no D1.
 
 D1 computes with the R4 interim base: every pass reads its params through `_interim_params`, which pins
 `INTERIM_BASE`, and pass B hands them to its helper `boundary_f1_by_gap`. `CoordinationParams()` holds Tier B, D1's

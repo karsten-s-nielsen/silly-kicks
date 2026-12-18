@@ -5,7 +5,7 @@
 | **Date** | 2026-12-17 |
 | **Status** | Accepted |
 | **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, one dribble rule for each provider, each SkillCorner goal as a row before the new fits, and the match file as the source of the own goals and the scorers: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The models: both large xCross models in the wheel without the two-arm test, the released sweepers stay, the new outfield pair with its loss on Sportec, the new corner pair, and the two large xShot models on the Hub retired: Karsten Nielsen (owner), 2026-12-17. The form of the rows, of the mark and of the links, and the bundled xShot pair with its loss of Brier skill on Sportec (2026-12-17): rulings of the supervisor; the owner was told on 2026-12-17, and the commit question named the loss. Supervisor; reviewers A and B |
-| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer); ADR-044, ADR-070 and ADR-071 (the names and the place of the xCross models, and the two names of the retired xShot models); ADR-038 and ADR-132 point 4 (an exception for the two bundled xCross models) |
+| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer); ADR-044, ADR-070 and ADR-071 (the names and the place of the xCross models, and the two names of the retired xShot models); ADR-038 and ADR-132 point 4 (an exception for the two bundled xCross models); ADR-062 (`shape_snapshots`); ADR-091 (the default of `frame_convention`) |
 
 ## Context
 
@@ -320,7 +320,7 @@ and each one gave a value that looks measured and is not.
     `XCrossAttemptModel.from_variant("public")` raises now, because no bundled model is the public arm.
     The limits of this choice:
     - **The two-arm test was not run** (ADR-038, ADR-132 point 4). It decides if a larger model takes the place of the public
-      one, and the small positions-only model had passed its gates. The owner knew this when he put both large models in, so
+      one, and the small positions-only model had passed its gates. The owner put both large models in with this known, so
       the test is not planned. A later one needs the `public` job again in a campaign file, where it is out now: the
       manifest has no model that the job could replace.
     - **The comparison at hand describes and does not test.** On the same 70,561 rows of the 17 public matches, out of fold,

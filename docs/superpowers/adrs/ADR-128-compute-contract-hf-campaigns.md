@@ -167,8 +167,7 @@ on the typed `huggingface_hub` API from preflight to adoption and publish.
   an allowlist.
 - `publish` (an owner go every time) uses the unchanged ADR-088 `publish_model_with_card`, then verifies
   what the Hub holds (model-only file set, remote `SHA256SUMS` = local, README = `card_bytes(card)`, a
-  `from_hub` round-trip). `--sandbox` targets private `silly-kicks/sandbox-<name>` repos, created private
-  before the seam runs.
+  `from_hub` round-trip). There is no `--sandbox` (amendment 2026-12-18).
 
 ### Born-ready governance (spec 5.8)
 
@@ -598,3 +597,14 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   (owner, 2026-11-24). The `silly-kicks` org has 100 GB and holds the public models. This replaces the org names in
   ADR-122, in ADR-123 and in point 42 above.
 - `tests/scripts/hf_jobs/test_datasets_fields.py` fails for a campaign or a dataset that names another space.
+
+## Amendment (2026-12-18, PR-S225 wrap-up): a failed publish check stops the run; `--sandbox` is gone
+
+- `publish` stops at the first failed post-check: no later artifact goes up before an operator reads that check, and
+  the command exits 1. `publish.json` keeps the results of earlier runs in the staging folder; a `publish.json` that
+  cannot be read stops the run before the first upload. Before, a failed check did not stop the run, and the command
+  exited 0.
+- `publish --sandbox` is removed. It made private `silly-kicks/sandbox-<name>` repos in the org, and private storage is
+  in `karstenskyt` (owner, 2026-11-24). The 4.159.0 publish ran with no sandbox (owner, 2026-12-17), and the owner
+  chose to remove the option (2026-12-18). Each target repo needs `--i-have-owner-approval <repo>`.
+- `tests/scripts/hf_jobs/test_publish_verify.py` holds both rules.

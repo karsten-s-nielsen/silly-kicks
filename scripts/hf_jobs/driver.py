@@ -549,7 +549,6 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
     parser.add_argument("--poll-s", type=float, default=30.0)
     parser.add_argument("--dry-run", action="store_true", help="launch/resume: print the decision, launch nothing")
     parser.add_argument("--staging", type=pathlib.Path, default=None, help="retrieve/verify/adopt/publish staging dir")
-    parser.add_argument("--sandbox", action="store_true", help="publish to private silly-kicks/sandbox-<name> repos")
     parser.add_argument(
         "--i-have-owner-approval",
         action="append",
@@ -632,15 +631,9 @@ def main(argv: Sequence[str] | None = None, *, load=None, make_api=None, head=No
         print(json.dumps(adopt.adopt(campaign, commit, staging=args.staging), indent=2, default=str))
     else:  # publish
         ids = [x for x in args.artifacts.split(",") if x] or None
-        print(
-            json.dumps(
-                adopt.publish(
-                    ids, sandbox=args.sandbox, api=api, staging=args.staging, approved=args.i_have_owner_approval
-                ),
-                indent=2,
-                default=str,
-            )
-        )
+        res = adopt.publish(ids, api=api, staging=args.staging, approved=args.i_have_owner_approval)
+        print(json.dumps(res, indent=2, default=str))
+        return 0 if all(r.get("ok") for r in res.values()) else 1  # a failed post-check is a failed command
     return 0
 
 
