@@ -346,16 +346,16 @@ class TestEdgeCases:
 
 
 class TestDownstreamValidatorCompatibility:
-    """After play_left_to_right on converter output, downstream _validate_ltr
+    """After play_left_to_right on converter output, downstream validate_ltr_labels
     must accept the result (home='ltr', away='rtl', ball=None)."""
 
     def test_cover_shadows_validator_accepts_result(self):
         frames = _make_frame(1, 0)
         out = play_left_to_right(frames, home_team_id=100)
-        from silly_kicks.tracking._cover_shadows import _validate_ltr
+        from silly_kicks.tracking._action_orientation import validate_ltr_labels
 
         # Should NOT raise — away="rtl" is valid in the period-normalized frame
-        _validate_ltr(out)
+        validate_ltr_labels(out, caller="cover_shadows")
 
     def test_off_ball_runs_validator_accepts_result(self):
         frames = _make_frame(1, 0)

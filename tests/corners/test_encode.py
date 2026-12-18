@@ -89,48 +89,11 @@ def test_empty_corners_returns_empty_schema():
     assert list(out.columns) == ["game_id", "corner_id", *_run_column_names(model)]
 
 
-def test_sb360_corner_sources_init_from_kick_frame():
-    # SB360: no frame at t_init (t_kick-2s); the kick freeze frame is at t_kick. The encoder must
-    # source init from t_kick for corner_source == "sb360_event" (spec §7), so it still encodes.
-    model = _model()
-    corners = pd.DataFrame(
-        {
-            "game_id": ["g1"],
-            "corner_id": [0],
-            "period_id": [1],
-            "attacking_team_id": ["tA"],
-            "corner_side": pd.Series(["left"], dtype="category"),
-            "corner_kind": pd.Series(["direct"], dtype="category"),
-            "corner_source": pd.Series(["sb360_event"], dtype="category"),
-            "t_kick": [100.0],
-            "t_init": [98.0],  # no frame here on SB360
-            "t_target": [101.5],
-        }
-    )
-
-    def block(fid, t, xy):
-        return pd.DataFrame(
-            {
-                "frame_id": [fid, fid],
-                "period_id": [1, 1],
-                "time_seconds": [t, t],
-                "team_id": ["tA", "tA"],
-                "player_id": ["pa", "pb"],
-                "x": [xy[0][0], xy[1][0]],
-                "y": [xy[0][1], xy[1][1]],
-                "is_ball": [False, False],
-                "team_attacking_direction": ["ltr", "ltr"],
-            }
-        )
-
-    # freeze frames ONLY at t_kick (100) and the first-event target (101.5) -- none at t_init 98
-    frames = pd.concat(
-        [block(1, 100.0, [(90.0, 25.0), (90.0, 43.0)]), block(2, 101.5, [(100.0, 28.0), (100.0, 40.0)])],
-        ignore_index=True,
-    )
-    out = compute_corner_run_encoding(corners, frames, model=model)
-    run_cols = _run_column_names(model)
-    assert out.iloc[0][run_cols].to_numpy(dtype=float).sum() > 0  # encoded via the kick freeze frame
+def test_a_statsbomb_corner_has_no_run_vector():
+    """A 360 record names no player. So a player id that stands in two pictures (a keeper from the roster) is no run."""
+    model, frames, corner = _model(), _match_frames(), _one_corner("left")
+    assert np.isfinite(_vector(corner, frames, model)).all()
+    assert np.isnan(_vector(corner.assign(corner_source="sb360_event"), frames, model)).all()
 
 
 def test_pure_does_not_mutate():

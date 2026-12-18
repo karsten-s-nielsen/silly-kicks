@@ -34,10 +34,13 @@ def test_instance_recipe_args():
     rec = _instance("receiver_model")
     assert _has(rec.args, "--pool-dataset", "tc3") and _has(rec.args, "--pool-provider", "gradientsports")
     assert "tc3" in {d.name for d in rec.datasets}
-    for job in ("xshot_occurrence", "xcross_attempt"):
-        for tier in ("public", "sc_extended"):
-            for variant in ("default", "position_only"):
-                assert _has(_instance(job, tier, variant).args, "--n-trials", "50"), (job, tier, variant)
+    for job, tier in (
+        ("xshot_occurrence", "public"),
+        ("xshot_occurrence", "sc_extended"),
+        ("xcross_attempt", "sc_extended"),
+    ):
+        for variant in ("default", "position_only"):
+            assert _has(_instance(job, tier, variant).args, "--n-trials", "50"), (job, tier, variant)
 
 
 def test_all_competitions_uses_the_manifest(monkeypatch):

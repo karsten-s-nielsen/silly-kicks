@@ -16,6 +16,8 @@ crop), which is why this is an ``@e2e`` full-match backstop, deselected in the n
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from silly_kicks.restdefense import RD_METRIC_COLUMNS, RestDefenseParams
@@ -76,35 +78,32 @@ def test_e2e_linked_tracking_method():
     assert len(per_poss) >= 1 and len(per_match) >= 1
 
 
-def test_e2e_sb360_open_method():
+def test_e2e_sb360_open_method(tmp_path):
     """Real SB360 match: roster keeper bridge + FOV-partial companions on a cropped advanced frame."""
     pytest.importorskip("statsbombpy")
     from statsbombpy import sb  # type: ignore[import-not-found]
 
-    from scripts._sb_raw import flatten_events
+    from scripts._loader_pining import build_statsbomb_match
     from silly_kicks.keeper_identity import (
         apply_keeper_identities_to_frames,
         resolve_keeper_identities,
     )
-    from silly_kicks.providers.statsbomb import shape_snapshots
-    from silly_kicks.spadl.statsbomb import convert_to_actions
-    from silly_kicks.tracking import snapshot_to_tracking_frames
+    from silly_kicks.spadl import add_names
 
     # Women's World Cup 2023, a full open-360 competition (72:107).
     try:
         matches = sb.matches(competition_id=72, season_id=107, fmt="dict")
         match_id = next(iter(matches))
-        home = int(matches[match_id]["home_team"]["home_team_id"])
         events = list(sb.events(match_id=match_id, fmt="dict").values())
         frames_raw = list(sb.frames(match_id=match_id, fmt="dict"))
         lineups = sb.lineups(match_id=match_id, fmt="dict")
     except Exception as exc:  # network / availability
         pytest.skip(f"StatsBomb open-data unavailable: {exc}")
 
-    flat = flatten_events(events, match_id)
-    actions, _report = convert_to_actions(flat, home_team_id=home)
-    snapshots, visible_area, _join = shape_snapshots(frames_raw, actions)
-    frames, _links = snapshot_to_tracking_frames(snapshots, actions)
+    paths = {"events": tmp_path / "e.json", "freeze_frames": tmp_path / "f.json", "metadata": tmp_path / "m.json"}
+    for path, given in zip(paths.values(), (events, frames_raw, matches[match_id]), strict=True):
+        path.write_text(json.dumps(given), encoding="utf-8")
+    actions, frames, _home, visible_area, _ = build_statsbomb_match(paths, match_id)
 
     # Roster keeper bridge (ADR-078): the anonymous freeze-frames need the resolved keeper id.
     roster = {}
@@ -115,7 +114,7 @@ def test_e2e_sb360_open_method():
             if any("Goalkeeper" in (p.get("position") or "") for p in positions) and team_id is not None:
                 roster[team_id] = int(player["player_id"])
                 break
-    keeper_map, _kr = resolve_keeper_identities(actions, frames, identity="roster", roster=roster)
+    keeper_map, _kr = resolve_keeper_identities(add_names(actions), frames, identity="roster", roster=roster)
     frames = apply_keeper_identities_to_frames(frames, keeper_map)
 
     samples, report = compute_rest_defense(

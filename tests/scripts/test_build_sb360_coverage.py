@@ -10,10 +10,12 @@ import ast
 import inspect
 import math
 import pathlib
+from types import SimpleNamespace
 
 import pytest
 
 import scripts.build_sb360_coverage as mod
+import tests.test_bridge_statsbomb as B
 
 
 def test_competition_ids_are_resolved_and_name_asserted():
@@ -241,7 +243,7 @@ def test_measure_match_against_real_open_360():
 # served in its place. Nothing in the suite could see it -- the driver's own e2e assertion on
 # the renamed column is `e2e`, which CI does not run.
 _PINNED_SCHEMA = (
-    "sb360-coverage-3",
+    "sb360-coverage-4",
     (
         "competition_id",
         "season_id",
@@ -262,6 +264,17 @@ _PINNED_SCHEMA = (
         "match_join_rate",
     ),
 )
+
+
+@pytest.mark.parametrize("marks", ["its", "own"])
+def test_a_keeper_who_claims_is_on_the_acting_side_in_a_picture_of_the_cross_too(marks):
+    """ADR-146: the record of the claim shows the picture of the cross, with the marks of either team."""
+    records, events = B._one_moment(B._CROSS, B._SAVE, marks=marks)
+    ref = SimpleNamespace(competition_id=1, season_id=1, match_id="3893795", home_team_id=853)
+    rows = mod.measure_match((ref, events, records)).set_index("action_type")
+    claim = rows.loc["keeper_claim"]
+    assert mod.defending_gk_visible(records[B._SAVE]["freeze_frame"]) == (marks == "its")  # as the record says it
+    assert (claim["n_events"], claim["n_acting_side_gk_visible"], claim["n_defending_gk_visible"]) == (1, 1, 0)
 
 
 def test_shard_schema_and_generation_token_move_together():

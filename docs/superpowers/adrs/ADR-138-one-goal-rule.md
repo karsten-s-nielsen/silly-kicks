@@ -35,16 +35,20 @@ and the shoot-out, so each difference moved a model's training targets.
    own-goal rule in `silly_kicks/` or `scripts/`, and `test_the_shootout_rule_has_one_home` fails on a private
    shoot-out test. Each stated exception names its reason and covers one expression (path, function, expression): a
    converter makes the own-goal rows (ADR-001); the atomic encoding reads the goal atoms that the conversion makes from
-   the home; xCross's kept copy of the old score lookup, `_build_score_lookup_v1`, is its trained input (item 9).
+   the home.
 9. **The match-context lookups** (owner rulings, 2026-12-01). The ghost-GK and ghost-outfield models and the causal
    census read the score and the phase per `(game_id, period_id, time_seconds)`: a goal of an earlier period counts,
    one of the same period counts from its time, one of a later period does not, and a shoot-out row is no goal.
    Each goal counts for the team that `scoring_team_keys` names (item 1): a row with no team counts for no team, and
    a goal of any team other than the home team counts against it. Games are keyed by `canonical_id`. The two
    models declare `match_context_revision` (`REVISION_CONTRACT_KEYS`, ADR-050 amendment);
-   `tests/tracking/test_match_context_revision_gate.py` pins the lookups' outputs per revision. xCross keeps
-   `_build_score_lookup_v1` until its own refit: on 7 IDSSE matches the new lookup moved its default bundle's
-   predictions by up to 0.037 (99th percentile 0.012; base rate 0.038).
+   `tests/tracking/test_match_context_revision_gate.py` pins the lookups' outputs per revision. xCross kept
+   a lookup with no period, `_build_score_lookup_v1`, until its own refit: on 7 IDSSE matches the new lookup moved its
+   default bundle's predictions by up to 0.037 (99th percentile 0.012; base rate 0.038). That refit came with 4.159.0
+   (ADR-146). Since then xCross reads `_build_score_lookup` in training and in serving, its fits declare
+   `match_context_revision`, and the old lookup is gone. Its score was wrong at 54,782 of 115,618 possessions (47%)
+   of 108 SkillCorner matches: it counted a goal of one half in the other too, and it read goals of the type `shot`
+   alone, so no penalty and no free-kick goal.
 
 ## Alternatives considered
 

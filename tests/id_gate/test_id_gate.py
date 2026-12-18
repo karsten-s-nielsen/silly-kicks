@@ -66,6 +66,8 @@ def by_contract(key: str, variant: str, outcome: str) -> str | None:
     xt_cv = "silly_kicks.calibration._xt_bandwidth_objective.XtBandwidthObjective.__init__"
     if key == xt_cv and variant == "2g1g" and outcome.startswith("R:ValueError@calibration/_cv.py:"):
         return "its cross-validation over games refuses one game"
+    if key == "silly_kicks.bridge.to_actions" and variant == "txt" and outcome.startswith("R:ValueError@spadl/skill"):
+        return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
     if variant == "txt" and outcome == "D" and key in TXT_BY_DESIGN:
         return TXT_BY_DESIGN[key]
     return None

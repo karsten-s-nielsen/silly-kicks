@@ -139,7 +139,7 @@ def make_e2e_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
     frame_parts = []
     for fid in range(4):
         fr = pd.DataFrame(_rich_rows())
-        fr["frame_id"] = fid
+        fr["frame_id"], fr["time_seconds"] = fid, 10.0 + fid
         frame_parts.append(_typed(fr))
     frames = pd.concat(frame_parts, ignore_index=True)
 
@@ -206,15 +206,15 @@ def _reflect_rows(rows: list[dict]) -> list[dict]:
 
 
 def make_per_action_ltr_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """``(actions, frames)`` in the REAL SB360 per-action-LTR convention -- each frame is in ITS acting
-    team's LTR (ADR-028), the convention ``compute_territorial_defense`` defaults to (``per_action_ltr``).
+    """``(actions, frames)`` in the per-action-LTR convention of ``snapshot_to_tracking_frames`` -- each frame is
+    in ITS acting team's LTR (ADR-028): ``frame_convention="per_action_ltr"``.
 
     BALANCED acting teams by design (3 team-1 D-interception frames + 3 team-2 pass frames): each team's
     keeper is therefore bimodal across the match (low x in its own actions, high x in the opponent's),
     the per-``(game, period, team)`` mean lands at midfield, and the per-MATCH ``resolve_defended_goals``
     (``match_ltr``) collapses BOTH teams to the same end -> ``attacked_goal`` None -> 0 scored. Under the
-    ``per_action_ltr`` default each frame resolves from its action's acting team, so BOTH arms score. This
-    single fixture is the SB360 scoring fixture AND the two-sided-regression fixture.
+    ``per_action_ltr`` each frame resolves from its action's acting team, so BOTH arms score. This
+    single fixture is the per-action scoring fixture AND the two-sided-regression fixture.
 
     Arm A: D (#102, team 1) interceptions in frames 0-2 (team-1's LTR). Arm B: 3 team-2 passes (frames
     3-5, team-2's LTR = reflected rich geometry) whose ends reflect into D's own-half hull; at each the
@@ -225,11 +225,11 @@ def make_per_action_ltr_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
     parts = []
     for fid in range(3):  # team-1 (D) interception frames -> team-1's LTR
         fr = pd.DataFrame(rich)
-        fr["frame_id"] = fid
+        fr["frame_id"], fr["time_seconds"] = fid, 10.0 + fid
         parts.append(_typed(fr))
     for fid in range(3, 6):  # team-2 pass frames -> team-2's LTR (reflected)
         fr = pd.DataFrame(refl)
-        fr["frame_id"] = fid
+        fr["frame_id"], fr["time_seconds"] = fid, 10.0 + fid
         parts.append(_typed(fr))
     frames = pd.concat(parts, ignore_index=True)
 
@@ -283,7 +283,7 @@ def single_match_scored(n_frames: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     frame_parts = []
     for fid in range(n_frames):
         fr = pd.DataFrame(_rich_rows())
-        fr["frame_id"] = fid
+        fr["frame_id"], fr["time_seconds"] = fid, 10.0 + fid
         frame_parts.append(_typed(fr))
     frames = pd.concat(frame_parts, ignore_index=True)
     actions = pd.DataFrame(

@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_columns, frame_key
+from silly_kicks._missing import float_columns, frame_key, whole_micros
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 
 from ._link_identity import LinkedFrameRows, pointers_by_action_row, require_links_bound
@@ -171,11 +171,11 @@ def compute_press_commitment(
             )
         gk, pk = canonical_id(game_id), canonical_id(period_id)
         t0 = float(a["time_seconds"])
-        times = g["time_seconds"].to_numpy(dtype=np.float64)  # read once above: NaN is in no window (ADR-141)
+        times = whole_micros(g["time_seconds"])  # read once above: NaN is in no window (ADR-141)
         same = (  # one key in two spellings is one key (ADR-019); a missing key matches no row (ADR-003)
             np.zeros(len(g), dtype=bool) if gk is pd.NA or pk is pd.NA else (keys[0] == gk) & (keys[1] == pk)
         )
-        win = g[same & (times >= t0 - w) & (times <= t0)]
+        win = g[same & (times >= whole_micros(t0 - w)) & (times <= whole_micros(t0))]
         wt = win["time_seconds"].to_numpy(dtype="float64")
         vcx = win["vx"].to_numpy(dtype="float64")
         vcy = win["vy"].to_numpy(dtype="float64")

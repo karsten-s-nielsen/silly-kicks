@@ -14,7 +14,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import float_values, frame_times, numeric_key, warn_left_out
+from silly_kicks._missing import float_values, frame_times, measured_times, numeric_key, warn_left_out
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
@@ -27,6 +27,7 @@ from ._action_orientation import (
     _acting_team_attacks_rtl,
     _shootout_only_periods,
     acting_team_attacks_rtl,
+    validate_ltr_labels,
     validate_period_directions,
 )
 from ._gk_resolve import GoalMap
@@ -46,28 +47,8 @@ _LINE_BREAK_COLS = [
 
 
 def _validate_ltr(frames: pd.DataFrame) -> None:
-    """Raise ValueError if frames are not period-normalized (home attacks LTR).
-
-    After ``play_left_to_right``, home-team rows have ``"ltr"`` and away-team
-    rows have ``"rtl"`` — both valid in the period-normalized frame. Rejects
-    frames with unexpected direction values or frames with only ``"rtl"``
-    (period normalization not applied).
-    """
-    if "team_attacking_direction" in frames.columns:
-        directions = set(frames["team_attacking_direction"].dropna().unique())
-        valid = {"ltr", "rtl"}
-        unexpected = directions - valid
-        if unexpected:
-            raise ValueError(
-                "_off_ball_runs: frames have unexpected team_attacking_direction "
-                f"values: {sorted(unexpected)}. Expected 'ltr'/'rtl' only."
-            )
-        if directions and "ltr" not in directions:
-            raise ValueError(
-                "_off_ball_runs: frames must be period-normalized "
-                "(play_left_to_right). Found only 'rtl' direction values — "
-                "no home-team rows with 'ltr'."
-            )
+    """Raise ``ValueError`` if the labels of ``frames`` are not period-normalized, or if a team contradicts itself."""
+    validate_ltr_labels(frames, caller="_off_ball_runs")
     # ADR-041: reject only a team that CONTRADICTS ITSELF (both directions in one period).
     # A uniform or all-null column is deliberately accepted -- it means unoriented, or a
     # different convention (snapshot frames are already action-LTR), not an error.
@@ -149,7 +130,7 @@ def _off_ball_runs_kernel(
     by_game = actions.groupby("game_id", sort=False)
     game_rows = by_game.indices
     action_ids = actions["action_id"].to_numpy()
-    a_periods, a_times = float_values(actions["period_id"]), float_values(actions["time_seconds"])
+    a_periods, a_times = float_values(actions["period_id"]), measured_times(actions).to_numpy()
     f_periods, f_times = float_values(frames["period_id"]), float_values(frames["time_seconds"])
     results = []
     for game_id, game_actions in by_game:

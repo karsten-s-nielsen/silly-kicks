@@ -296,7 +296,7 @@ def test_t4_the_match_information_metadata_teams_and_players(match):
     assert (info["home_team_start_left"], info["home_team_start_left_extra_time"]) == (True, False)
     (meta,) = match.tables["metadata"].to_pylist()
     assert (meta["game_id"], meta["pitch_length"], meta["pitch_width"], meta["fps"]) == ("99998", 105.0, 68.0, 29.97)
-    assert (meta["speed_source"], meta["z_source"], str(meta["game_date"])) == ("native", "measured", "2030-06-01")
+    assert (meta["speed_source"], meta["z_source"], str(meta["game_date"])) == ("native", "estimated", "2030-06-01")
     players = {r["player_id"]: r for r in match.tables["players"].to_pylist()}
     assert len(players) == 24
     assert players["1001"]["is_goalkeeper"] and players["1001"]["position"] == "GK"

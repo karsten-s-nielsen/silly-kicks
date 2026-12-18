@@ -17,7 +17,7 @@ the `silly-kicks` wheel** (params-only, redistributable); there is no Hub repo.
 
 ## Model Description
 
-Factors the per-corner `42`-column run vectors (from `RunZoneModel`) into a rank-**15** basis
+Factors the per-corner `78`-column run vectors (from `RunZoneModel`) into a rank-**14** basis
 (reconstruction-elbow selected over ranks 2&ndash;30) with `alpha = 0.0`. `transform` projects a
 corner's run vector onto the frozen basis via a pure-numpy non-negative multiplicative-update solve, so
 `load()` imports no sklearn. sklearn `NMF` at **fit only**.
@@ -28,14 +28,14 @@ orientation-neutral run vectors (the reflection / y-handedness is already resolv
 
 ## Training corpus
 
-Pooled multi-provider: SkillCorner + IDSSE/Sportec + StatsBomb SB360. 2702 direct corners. Only the
-learned basis is stored &mdash; no raw provider tracking data. Reconstruction error decreases 52.9 to
-1.86 across ranks 2&ndash;15 (the elbow), confirming a non-degenerate basis.
+The run vectors of 5,890 direct corners: 5,837 of SkillCorner (895 matches) and 53 of IDSSE/Sportec (7 matches). Only the
+learned basis is stored &mdash; no raw provider tracking data. The reconstruction error decreases from 114.5 to 43.2
+across ranks 2&ndash;14 (the elbow).
 
 ## Provenance
 
-**Provenance.** `training_commit=6ee7e62`. Fit on a clean tree, enforced by the fit driver's
-`require_clean_tree` (ADR-037).
+**Provenance.** `training_commit=124b3c4`. Fit on a clean tree, enforced by the fit driver's
+`require_clean_tree` (ADR-037). The list of matches is a file, and the fit report holds its sha256 (ADR-146).
 
 ## Construct validity
 
@@ -61,24 +61,14 @@ coeffs = model.transform(term_matrix)   # (n_corners, rank), non-negative
 
 - Descriptive / unsupervised: the basis is a mechanism decomposition, carrying no accuracy claim.
 - Archetype naming / which-routine-beats-which ranking stay consumer-side (ADR-110).
-- **Fitted before the direction repair.** This basis is the fit of 2026-10-18, over run vectors that the encoder of
-  that time gave. That encoder gave a corner of a team that attacked toward x = 0 in the frames a vector that was all
-  0 (81 of 83 such corners of 47 Gradient Sports, Sportec and SkillCorner matches), so the basis rests on the corners
-  of the other direction. The 21 run columns of the three image zones of the bundled `RunZoneModel` are near 0 in
-  each vector that the repaired encoder gives for these matches (at most 0.0001 of the vector). This bundle was not
-  fitted again after the repair.
-- **StatsBomb corners are in the fit but get no run vector now.** 787 of the 2702 corners are StatsBomb freeze-frame
-  corners, and 438 of these entered from the wrong end. A freeze frame does not say where the corner's team attacks,
-  so the encoder now gives a NaN vector and a warning for each StatsBomb corner, and `transform` has no input for it.
-- **SkillCorner corners entered at a late time.** The fit took the time of a SkillCorner corner from its action, which is
-  the end of the first possession after the corner: a median of 4.0 s after the kick on the 45 corners of 30 matches
-  where both are known. `identify_corners` now reads the kick from the ball (ADR-145), and this bundle was not fitted
-  again. Do not read routines of SkillCorner corners from it.
-- **The end of a run can be too early.** The first contact of a corner window can be the kick itself: the window leaves
-  no player out. This fit was made with that window. On 47 matches the first contact is the taker's on 48 of 57 Sportec
-  corners. The run then ends up to 1.0 s early, a quarter of the window. SkillCorner corners have the fault too, in the
-  new table with the kick from the ball: 37 of 115. This fit did not read them at that time (the point above). The
-  repair comes before the next fit.
+- **These routines are not those of 4.158.0 or earlier.** The zones are others (78 run columns, 42 before), so a routine
+  number means something else. Compute stored routine features again, and do not compare them with old ones.
+- **No check shows that this division into routines is better than the released one.** On the same corners the largest
+  routine holds 17% of the SkillCorner corners, and 51% with the released pair. The team signal of the shots is the same
+  with both (`docs/research/corner_routines/`).
+- **99% of the corners are SkillCorner corners.** A corner enters only when its kick is seen: 5,837 of 7,757 direct
+  corners. Their run ends at the fixed cap of 2 s after the kick, not at the first contact.
+- **A StatsBomb corner has no run vector**, so `transform` has no input for it (ADR-146).
 
 ## Model Files
 

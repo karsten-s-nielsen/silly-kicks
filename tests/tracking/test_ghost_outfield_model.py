@@ -692,6 +692,35 @@ def test_training_rows_drop_an_incomplete_frame(what):
     assert "incomplete" not in rows.columns
 
 
+@pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
+def test_a_player_who_is_not_seen_gives_no_training_row(provider):
+    """An estimated place is an input of the fit, and never a label. Player 103 has the second place of his line."""
+    from silly_kicks.tracking import prepare_ghost_outfield_training_data
+
+    frame = _toy_two_team_frame().assign(source_provider=provider)
+    frame["visibility"] = frame["player_id"].ne(103).fillna(True).astype(object)
+    rows = prepare_ghost_outfield_training_data(frame, _toy_actions(), home_team_id=1)
+    assert rows["player_id"].tolist() == [102, 104, 105] and rows["slot_index"].tolist() == [1, 3, 4]
+    observed = prepare_ghost_outfield_training_data(
+        frame.assign(source_provider="sportec"), _toy_actions(), home_team_id=1
+    )
+    assert observed["player_id"].tolist() == [102, 103, 104, 105]
+    with pytest.raises(ValueError, match="discarded"):
+        prepare_ghost_outfield_training_data(frame.assign(visibility=None), _toy_actions(), home_team_id=1)
+
+
+def test_the_serve_does_not_read_the_detection_flag():
+    model, frames = _fit_toy()
+    one = frames[frames["frame_id"] == frames["frame_id"].iloc[0]].assign(source_provider="gradientsports")
+    given = one.assign(visibility=one["player_id"].ne(103).fillna(True).astype(object))
+    served = [
+        serve_ghost_outfield_positions(f, model=model, home_team_id=1, actions=_toy_actions())
+        for f in (given, one.assign(visibility=None))
+    ]
+    pd.testing.assert_frame_equal(served[0], served[1])
+    assert served[0]["ghost_x"].notna().all()
+
+
 @pytest.mark.parametrize(
     ("what", "incomplete"),
     [

@@ -3,8 +3,9 @@
 For each DIRECT corner, slice the attacking team's player positions at ``t_init`` and ``t_target`` from
 the tracking frames, put them in the canonical corner frame (the team attacks toward x = 105, ADR-028; Y-flip
 for right-flag corners), align the two snapshots by player, and encode via ``RunZoneModel`` into the
-``n_initial x n_target`` run vector. Short and unclear corners are skipped (kept as NaN rows, ADR-042). The
-columns are the NMF term-matrix columns.
+``n_initial x n_target`` run vector. Short and unclear corners are skipped (kept as NaN rows, ADR-042), and so are
+StatsBomb corners: a 360 record names no player, so no run connects two pictures (ADR-146). The columns are the NMF
+term-matrix columns.
 """
 
 from __future__ import annotations
@@ -15,8 +16,9 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._frame_convention import one_direction_by_period
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import float_values, missing_rows
+from silly_kicks._missing import float_values, missing_rows, whole_micros
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
@@ -109,11 +111,36 @@ class FrameSnapshots:
         timed = pos[np.isfinite(self._time[pos])]  # a row with no time takes no part in the search
         if len(timed) == 0:
             return None
-        at = timed[np.abs(self._time[timed] - t).argmin()]
+        at = timed[np.abs(whole_micros(self._time[timed]) - whole_micros(t)).argmin()]
         if self._frame[at] < 0:  # the nearest row has no frame id: no snapshot, as 4.153.0
             return None
         rows = pos[self._frame[pos] == self._frame[at]]  # the frame's rows, a timeless row included
         return self._frames.iloc[rows][["player_id", "x", "y"]].reset_index(drop=True)
+
+    def canonical(self, period: int, team_id: object, side: str, t: float) -> pd.DataFrame | None:
+        """``team_id``'s players at its frame nearest ``t``, in the canonical corner frame of :meth:`canonical_pair`.
+
+        None where :meth:`nearest` is None, where a player has no position, or where the direction is not known.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from silly_kicks.corners import FrameSnapshots
+        >>> frames = pd.DataFrame(
+        ...     {"period_id": [1], "frame_id": [1], "time_seconds": [0.0], "team_id": [7], "player_id": [3],
+        ...      "x": [15.0], "y": [40.0], "team_attacking_direction": ["rtl"]}
+        ... )
+        >>> FrameSnapshots(frames).canonical(1, 7, "left", 0.0)
+           player_id     x     y
+        0          3  90.0  28.0
+        """
+        snap = self.nearest(period, t, team_id)
+        if snap is None or missing_rows(snap, "x", "y").any():
+            return None
+        rtl = self._attacks_rtl(period, team_id)
+        if rtl is None:
+            return None
+        return _reflect_y(_turn_to_attack_frame(snap) if rtl else snap, side)
 
     def canonical_pair(
         self, period: int, team_id: object, side: str, t_first: float, t_second: float
@@ -144,18 +171,9 @@ class FrameSnapshots:
            player_id   x_i   y_i    x_t   y_t
         0          3  90.0  28.0  100.0  38.0
         """
-        first = self.nearest(period, t_first, team_id)
-        second = self.nearest(period, t_second, team_id)
+        first, second = (self.canonical(period, team_id, side, t) for t in (t_first, t_second))
         if first is None or second is None:
             return None
-        if missing_rows(first, "x", "y").any() or missing_rows(second, "x", "y").any():
-            return None
-        rtl = self._attacks_rtl(period, team_id)
-        if rtl is None:
-            return None
-        if rtl:
-            first, second = _turn_to_attack_frame(first), _turn_to_attack_frame(second)
-        first, second = _reflect_y(first, side), _reflect_y(second, side)
         # align the two snapshots by player (a run is one player's first -> second position)
         merged = first.merge(second, on="player_id", suffixes=("_i", "_t"))
         return None if merged.empty else merged
@@ -193,10 +211,7 @@ class FrameSnapshots:
         }
         # Freeze frames (``snapshot_to_tracking_frames``): each frame is in the direction of its own event's team,
         # and both teams carry one label. Such a label does not say where one team attacks.
-        by_period: dict[float, list[bool]] = {}
-        for (p, _), f in directions.items():
-            by_period.setdefault(p, []).append(f)
-        one_way = {p for p, fs in by_period.items() if len(fs) > 1 and len(set(fs)) == 1}
+        one_way = {p for p, one in one_direction_by_period(labelled).items() if one}
         if one_way:
             warnings.warn(
                 f"the frames give both teams one direction in period(s) {sorted(one_way)}, as freeze frames do: "
@@ -257,9 +272,10 @@ def compute_corner_run_encoding(
     row, and the direction seam warns (``OrientationUnresolvedWarning``) when no direction resolves at all: orient
     the frames first (``bridge.to_frames`` gives them oriented; ``tracking.orient_frames_to_ltr`` orients others).
 
-    Freeze frames (``tracking.snapshot_to_tracking_frames``) give a NaN row for each corner, with the same warning.
-    Each freeze frame is in the direction of its own event's team, and both teams carry one label, so the frames do
-    not say where the corner's team attacks.
+    A StatsBomb corner (``corner_source == "sb360_event"``) has a NaN row. A 360 record names no player, and a pairing
+    of the players of two pictures did not keep enough of the run vector (ADR-146). Other freeze frames
+    (``tracking.snapshot_to_tracking_frames``) give a NaN row with the same warning: each one is in the direction of its
+    own event's team, and both teams carry one label, so they do not say where the corner's team attacks.
 
     Examples
     --------
@@ -275,22 +291,17 @@ def compute_corner_run_encoding(
     periods = float_values(corners["period_id"])  # each time and period read once (ADR-141)
     # a corner that needs frames; a corner with no period is in no frame, so its row is NaN
     needs = ~corners["corner_kind"].astype(str).isin(("short", "unclear")).to_numpy() & np.isfinite(periods)
+    if "corner_source" in corners.columns:
+        needs &= corners["corner_source"].astype(str).ne("sb360_event").to_numpy()
     snapshots = FrameSnapshots(frames) if needs.any() else None  # one index per call (ADR-068), only when needed
-    # SB360 (freeze-frame only): the initial snapshot is the KICK freeze frame (t_kick), not the -2s
-    # continuous snapshot -- consistent with the fit driver (spec §7; divergence measured in §12.7).
     has_t_init = "t_init" in corners.columns  # an absent column is no missing value: 4.153.0's KeyError below
     init_ts = float_values(corners["t_init"]) if has_t_init else np.full(len(corners), np.nan)
-    sb360 = np.zeros(len(corners), dtype=bool)
-    if "corner_source" in corners.columns:
-        sb360 = (corners["corner_source"].astype(str) == "sb360_event").to_numpy()
-        if sb360.any():
-            init_ts = np.where(sb360, float_values(corners["t_kick"]), init_ts)
     target_ts = float_values(corners["t_target"])
     rows: list[dict] = []
     for i, (_, c) in enumerate(corners.iterrows()):
         row: dict = {"game_id": c["game_id"], "corner_id": int(c["corner_id"])}
         skip = not needs[i]
-        if not (skip or sb360[i] or has_t_init):
+        if not (skip or has_t_init):
             raise KeyError("t_init")
         vec = (
             None

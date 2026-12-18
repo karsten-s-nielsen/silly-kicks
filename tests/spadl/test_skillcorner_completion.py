@@ -6,6 +6,7 @@ Single-construct pass completion: pass_outcome PRIMARY, received==True success-O
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.skillcorner import _native_completion_result
@@ -30,6 +31,15 @@ def test_pass_outcome_primary_and_received_success_only():
     # it falls to the residual (same_team_next=True here) -> success, tagged stopgap.
     assert rid[4] == S and src[4] == "stopgap"
     assert rid[5] == F and src[5] == "stopgap"
+
+
+@pytest.mark.filterwarnings("error::DeprecationWarning")
+def test_a_missing_outcome_is_read_as_a_bool():
+    """As an object column of True, False and a missing value, the outcome cannot be inverted in a later Python."""
+    outcome = pd.Series(["successful", "unsuccessful", None, "offside"], dtype=object)
+    passes, nothing = pd.Series([True] * 4), pd.Series([None] * 4, dtype=object)
+    _, source = _native_completion_result(outcome, nothing, pd.Series([False] * 4), passes)
+    assert source.tolist() == ["native", "native", "stopgap", "native"]
 
 
 def test_non_passlike_rows_untouched():

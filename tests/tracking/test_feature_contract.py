@@ -371,6 +371,7 @@ def test_xcross_records_and_verifies_a_contract(tmp_path, monkeypatch):
         "penalty_area_half_width",
         "penalty_area_depth",
         "goal_width",
+        "match_context_revision",
     }
 
     XCrossAttemptModel.load(out)
@@ -426,7 +427,7 @@ def test_ghost_records_pitch_dims_and_a_contract(tmp_path, monkeypatch):
     [
         ("silly_kicks.tracking._ghost_gk:GhostGkModel", "_ghost_gk_weights", 3),  # + match_context_revision
         ("silly_kicks.tracking._xshot_occurrence:XShotOccurrenceModel", "_xshot_weights", 1),
-        ("silly_kicks.tracking._xcross_attempt:XCrossAttemptModel", "_xcross_weights", 3),
+        ("silly_kicks.tracking._xcross_attempt:XCrossAttemptModel", "_xcross_weights", 4),
     ],
 )
 def test_every_bundled_artifact_carries_a_verified_contract(cls_path, weights_dir, n_constants, recwarn):

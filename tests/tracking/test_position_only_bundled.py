@@ -45,6 +45,7 @@ _WEIGHTS_ROOT = pathlib.Path(_gg.__file__).parent
 #   _C7 = 4095251  ADR-126 (4.138.0): xShot type_id label re-fit
 #   _C8 = a1a3b52  ADR-128 launch 7 (4.140.0): every adopted bundle re-fit on the cycle1 campaign
 #   _C9 = 6771c1d  cycle 6 (4.150.0, ADR-138): the ghost bundles re-fit on the cycle6_refit campaign
+#   _C10 = e3216c1  4.159.0 (ADR-146): xShot, xCross and ghost bundles re-fit on the frames and actions of the bridge
 _MAN = M.load()
 
 
@@ -88,30 +89,27 @@ def test_bundled_position_only_loads_clean(name, cls, root, n_feat):
 def test_bundled_position_only_carry_training_provenance():
     # Bundled weights must be traceable to a commit (test_artifact_provenance_output enforces this
     # over the whole surface; pinned here to the position_only trio for a focused, in-place check).
-    # The xShot and xCross position_only bundles were re-fit by the ADR-128 launch 7 (4.140.0) at _C8, on the cycle1
-    # campaign, and the ghost one by cycle 6 (4.150.0) at _C9; earlier they came from _C5 (xcross, ghost) and _C7
-    # (xShot, the ADR-126 type_id label fix).
+    # The manifest names the commit of each one.
     expected = {
-        "_xshot_weights": _MAN.artifacts["xshot_position_only"].training_commit,  # _C8
-        "_xcross_weights": _MAN.artifacts["xcross_position_only"].training_commit,  # _C8
-        "_ghost_gk_weights": _MAN.artifacts["ghost_position_only"].training_commit,  # _C9
+        "_xshot_weights": _MAN.artifacts["xshot_position_only"].training_commit,  # _C10
+        "_xcross_weights": _MAN.artifacts["xcross_position_only"].training_commit,  # _C10
+        "_ghost_gk_weights": _MAN.artifacts["ghost_position_only"].training_commit,  # _C10
     }
     for root, want in expected.items():
         meta = json.loads((_WEIGHTS_ROOT / root / "position_only" / "metadata.json").read_text(encoding="utf-8"))
         assert meta.get("training_commit") == want, f"{root}/position_only training_commit"
 
 
-def test_bundled_ghost_default_is_the_cycle6_refit():
-    # The bundled ghost `default` was last re-fit by cycle 6 (4.150.0, ADR-138) at commit _C9, on the match-context
-    # lookups by the goal rule and the dense-grid-corrected floor velocities the TF-65 fix (ADR-120, 4.134.0, _C6)
-    # introduced. Still the same 179-match corpus (incl. skillcorner), still faithful/26-feature.
+def test_bundled_ghost_default_is_the_bridge_refit():
+    # The bundled ghost `default` was last re-fit on the frames and the actions of the bridge (4.159.0, ADR-146) at
+    # commit _C10. Still the same 179-match corpus (incl. skillcorner), still faithful/26-feature.
     _clear_variant_caches()
     m = _gg.GhostGkModel.from_variant("default")
     assert m.feature_set == "faithful"
     meta = json.loads((_WEIGHTS_ROOT / "_ghost_gk_weights" / "default" / "metadata.json").read_text(encoding="utf-8"))
     ghost_default = _MAN.artifacts["ghost_default"]
-    assert ghost_default.refit_event == "cycle6"  # the manifest declares this bundle as the cycle-6 re-fit
-    assert meta["training_commit"] == ghost_default.training_commit == "6771c1d1ab01b0d8155d0d274a9f09959ae57e58"  # _C9
+    assert ghost_default.refit_event == "bridge"
+    assert meta["training_commit"] == ghost_default.training_commit == "e3216c15cc01713bb262b7897f1d49fd390e20e6"
     assert meta["feature_set"] == "faithful"
     assert len(meta["feature_names"]) == 26
     assert "skillcorner" in meta["corpus_provenance"]["providers"]
@@ -119,7 +117,7 @@ def test_bundled_ghost_default_is_the_cycle6_refit():
 
 # -- M4: the restricted ghost bundle carries a machine-checkable reproducibility caveat ------------
 
-_M4_CASES = [("_xshot_weights", "public"), ("_xcross_weights", "public"), ("_ghost_gk_weights", "restricted")]
+_M4_CASES = [("_xshot_weights", "public"), ("_xcross_weights", "restricted"), ("_ghost_gk_weights", "restricted")]
 
 
 @pytest.mark.parametrize("root,expected", _M4_CASES, ids=[c[0] for c in _M4_CASES])

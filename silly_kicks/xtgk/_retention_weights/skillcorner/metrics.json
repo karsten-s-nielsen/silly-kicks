@@ -1,10 +1,17 @@
 {
-  "auc": 0.6619848427392983,
-  "ece": 0.02859119778855802,
-  "reliability_slope": 0.9177282714234702,
+  "auc": 0.7530453475398536,
+  "ece": 0.013038221249176208,
+  "reliability_slope": 0.9900862546681805,
   "ece_max": 0.1,
   "slope_tol": 0.25,
-  "n_rows": 5477,
+  "acceptance": {
+    "ece_within_max": true,
+    "slope_within_tol": true
+  },
+  "n_rows": 6205,
   "n_games": 108,
-  "provider": "skillcorner"
+  "provider": "skillcorner",
+  "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+  "run_tree_dirty": false,
+  "run_tree_state": "clean"
 }

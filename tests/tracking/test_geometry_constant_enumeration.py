@@ -187,7 +187,7 @@ def test_every_declared_constant_is_load_bearing_on_the_probe(tmp_path):
     assert built["xcross"] - revision == {"penalty_area_half_width", "penalty_area_depth", "goal_width"}
     assert built["ghost"] - revision == {"penalty_area_half_width", "penalty_area_depth"}
     assert built["xshot"] & revision == set()
-    assert built["xcross"] & revision == set()  # xCross keeps the old lookup until its refit
+    assert built["xcross"] & revision == {"match_context_revision"}
     assert built["ghost"] & revision == {"match_context_revision"}
 
 

@@ -5,7 +5,8 @@
 
 [campaign]
 name = "cycle1"
-bucket = "silly-kicks/hf-refit-scratch"
+# The karstenskyt namespace (private limit 1 TB; owner 2026-11-24: "karstenskyt is 1TB, we are using that now").
+bucket = "karstenskyt/hf-refit-scratch"
 concurrency_cap = 25
 attempts = 3
 # Resource-sharing overhaul (ADR-128 amendment 2026-11-03). Job-sizing (fix 1): few big jobs, not cap-many.
@@ -19,10 +20,8 @@ mount_fault_budget = 12
 # Per-dataset concurrent-mount cap (fix 2): the private tc3 is mounted by 7 instances; cap well below that so
 # the CSI mount sidecar is not stormed. Other datasets use the default below.
 mount_cap = 25
-# Preflight check 7 (HFU fit-units spec C3): the org's private storage (buckets + private datasets and models)
-# must leave the headroom under the limit. The limit is 100 GB, owner-verified 2026-11-10 (the HF billing page).
-# One campaign is about 7.5 GB: the headroom is two campaigns and 5 GB.
-storage_limit_bytes = 100000000000
+# Preflight check 7: the private-storage limit of the karstenskyt namespace (1 TB) and its headroom.
+storage_limit_bytes = 1000000000000
 storage_headroom_bytes = 20000000000
 
 [campaign.mount_cap_by_dataset]
@@ -79,15 +78,7 @@ variants = ["default", "position_only"]
 arms = ["sc_extended"]
 
 [[jobs]]
-job = "xcross_attempt"
-tier = "public"
-dataset = "xshot17"
-probe_dataset = "xcross_probe"
-variants = ["default", "position_only"]
-# ADR-132 / spec 5.5: the arms this job trains (the only arm xshot17 produces)
-arms = ["public"]
-
-[[jobs]]
+# No `public` job: no bundled xCross is the public arm (ADR-146), so `adopt` has no place for one.
 job = "xcross_attempt"
 tier = "sc_extended"
 dataset = "xshot115"

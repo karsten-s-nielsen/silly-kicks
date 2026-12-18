@@ -1,10 +1,10 @@
 {
-  "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+  "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "shipped_variant": "public",
-  "n_rows": 156106,
-  "n_positive": 2405,
+  "n_rows": 127031,
+  "n_positive": 2810,
   "providers": [
     "idsse",
     "skillcorner"
@@ -83,20 +83,106 @@
   "candidates": {
     "public": {
       "params": {
-        "n_estimators": 207.28658266603753,
-        "max_depth": 3.56617910350918,
-        "learning_rate": 0.021742720847949443,
-        "min_child_weight": 19.455146927198925,
-        "reg_lambda": 3.9849467204487987
+        "n_estimators": 332.9390718407614,
+        "max_depth": 3.2184550766934827,
+        "learning_rate": 0.02679812112301957,
+        "min_child_weight": 14.00042750373098,
+        "reg_lambda": 2.2007624686980067
       },
       "metrics": {
-        "pr_auc": 0.08194347661467687,
-        "brier": 0.01465106662362814,
-        "log_loss": 0.0656601756811142,
-        "pr_auc_std": 0.018692446459652488,
-        "positive_rate": 0.015406198352401573,
-        "base_rate_brier": 0.015168847404728032,
-        "n_usable_folds": 5
+        "pr_auc": 0.1442278428826961,
+        "brier": 0.02019747570157051,
+        "log_loss": 0.08193094283342361,
+        "pr_auc_std": 0.019109968586555653,
+        "positive_rate": 0.022120584739158157,
+        "base_rate_brier": 0.02163126446995588,
+        "n_usable_folds": 5,
+        "skill": {
+          "reference": "train_fold_true_rate",
+          "n_oof_rows": 127031,
+          "n_matches": 17,
+          "brier_model": 0.020031959449917258,
+          "brier_ref": 0.02163919307155306,
+          "brier_skill": 0.07427419388150269,
+          "log_loss_model": 0.08144365784795135,
+          "log_loss_ref": 0.10636203044728805,
+          "log_loss_skill": 0.23427883516840153,
+          "pr_auc_lift": 0.12129672258041674,
+          "pr_auc_pooled": 0.1420259942889363,
+          "positive_rate_pooled": 0.022120584739158157,
+          "bootstrap": {
+            "unit": "match",
+            "draws": 2000,
+            "seed": 0,
+            "level": 0.95,
+            "brier_gain_lb": 0.0010921156135179403,
+            "log_loss_gain_lb": 0.02022709122799922,
+            "pr_auc_lift_lb": 0.09567066668135178,
+            "frac_brier_gain_le_0": 0.0,
+            "frac_log_loss_gain_le_0": 0.0,
+            "frac_pr_auc_lift_le_0": 0.0,
+            "n_empty_fold_draws": 269,
+            "n_one_class_fold_draws": 0
+          },
+          "nested": true,
+          "by_provider": {
+            "idsse": {
+              "n_matches": 7,
+              "n_oof_rows": 80796,
+              "n_positive": 1405,
+              "row_share": 0.6360337240516094,
+              "brier_skill": 0.0328566428321434,
+              "log_loss_skill": 0.17341023434015634,
+              "pr_auc_lift": 0.06834820480837649
+            },
+            "skillcorner": {
+              "n_matches": 10,
+              "n_oof_rows": 46235,
+              "n_positive": 1405,
+              "row_share": 0.36396627594839054,
+              "brier_skill": 0.11290865774892389,
+              "log_loss_skill": 0.2896730269782415,
+              "pr_auc_lift": 0.2304506168743194
+            }
+          }
+        },
+        "fold_params": [
+          {
+            "n_estimators": 235.3869186429731,
+            "max_depth": 2.0542571773715768,
+            "learning_rate": 0.037155553993855436,
+            "min_child_weight": 13.776760418943631,
+            "reg_lambda": 4.975442718558871
+          },
+          {
+            "n_estimators": 391.9244962152989,
+            "max_depth": 2.35360415471005,
+            "learning_rate": 0.025430244479536054,
+            "min_child_weight": 9.760943603287,
+            "reg_lambda": 4.548422883789138
+          },
+          {
+            "n_estimators": 352.95772800943337,
+            "max_depth": 2.4649356529593196,
+            "learning_rate": 0.032188833644653206,
+            "min_child_weight": 12.502244899500644,
+            "reg_lambda": 3.804375358608208
+          },
+          {
+            "n_estimators": 327.1777670904476,
+            "max_depth": 2.014217348365759,
+            "learning_rate": 0.036492586385303755,
+            "min_child_weight": 17.012284188717782,
+            "reg_lambda": 3.7947810337149748
+          },
+          {
+            "n_estimators": 302.97736721085295,
+            "max_depth": 2.272492698850456,
+            "learning_rate": 0.029999793153096244,
+            "min_child_weight": 17.517123224551057,
+            "reg_lambda": 4.503414061584057
+          }
+        ]
       },
       "providers": [
         "idsse",
@@ -106,10 +192,43 @@
   },
   "acceptance": {
     "enough_usable_folds": true,
-    "pr_auc_gt_base_rate": true,
-    "brier_lt_base_rate_brier": true,
-    "log_loss_lt_uniform": true
+    "brier_skill_gt_0": true,
+    "log_loss_skill_gt_0": true,
+    "pr_auc_lift_gt_0": true,
+    "brier_gain_lb95_gt_0": true,
+    "log_loss_gain_lb95_gt_0": true,
+    "pr_auc_lift_lb95_gt_0": true,
+    "provider_brier_skill_gt_0": true,
+    "provider_log_loss_skill_gt_0": true,
+    "artifact_size_lt_5mb": true
+  },
+  "stoppage": {
+    "rule_version": 1,
+    "providers": {
+      "skillcorner": {
+        "frames_dead": 266499,
+        "frames_unknown": 58797,
+        "frames_horizon": 848,
+        "labels_in_dropped": 172,
+        "source_events": 580337,
+        "source_ball_out": 8445,
+        "source_period_edge": 2575,
+        "source_no_coverage": 0,
+        "source_ball_state": 0
+      },
+      "sportec": {
+        "frames_dead": 449539,
+        "frames_unknown": 0,
+        "frames_horizon": 0,
+        "labels_in_dropped": 53,
+        "source_events": 0,
+        "source_ball_out": 0,
+        "source_period_edge": 0,
+        "source_no_coverage": 0,
+        "source_ball_state": 1002644
+      }
+    }
   },
   "estimates_are_cv_not_shipped_fit": true,
-  "artifact_size_bytes": 366065
+  "artifact_size_bytes": 369410
 }

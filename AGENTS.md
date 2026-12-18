@@ -138,7 +138,7 @@ Procedural checklists in `docs/howto/` (class-2, sibling to `docs/context`) — 
 - **Every corpus driver RESUMES BEFORE LOAD** — `for_each(load=)` over cheap refs (`list_match_refs`), `.excluded.json`/`ItemExcluded`, xT fit is an events-only `xt_count_pass`, edge admission `events_only_loader`, `_KEY_EXCEPTIONS`; 4 AST rules. (ADR-052; `docs/context/corpus-drivers.md`)
 - **A registry gate DERIVES its population and asserts it EXACTLY** — `ARTIFACT_DRIVERS`, `_UNDERIVABLE` asserted empty, single-sourced `_script_population`, content predicates read `string_literals` not docstrings (ADR-056). An artifact `declare_inputs` (`_input_contract`) declares WHICH symbols its numbers depend on. A fixture generator (`_generate_synthetic_match`) reproduces its committed fixture byte-for-byte first. (`docs/context/corpus-drivers.md`)
 - **A spec changing a public seam enumerates every caller** of every changed function with evidence both sides — the sweep is the FLOOR (`_dominant_region_area`, `derive_opengoal_range` were the misses). (`docs/context/corpus-drivers.md`)
-- **The pining `statsbomb` loader single-sources `_sb_raw`** (`flatten_events`, `shape_snapshots` resolves the `teammate` flag to real team ids). (ADR-062; `docs/context/corpus-drivers.md`)
+- **The pining `statsbomb` loader single-sources `_sb_raw`** (`flatten_events`); the 360 frames and areas come from `bridge.to_frames`/`to_visible_area`. (ADR-062/146; `docs/context/corpus-drivers.md`)
 
 ## Testing
 

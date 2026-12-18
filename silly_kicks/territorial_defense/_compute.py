@@ -21,12 +21,13 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 
+from silly_kicks._frame_convention import require_frame_convention
 from silly_kicks._frame_index import group_rows
 from silly_kicks.id_compat import canonical_id, ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.territory import build_trimmed_hull
-from silly_kicks.tracking import GoalEndUnresolvedError, resolve_defended_goals
-from silly_kicks.tracking.utils import resolve_link_positions
+from silly_kicks.tracking import GoalEndUnresolvedError, pointers_by_action_row, resolve_defended_goals
+from silly_kicks.tracking.utils import link_actions_to_frames
 from silly_kicks.xthreat import require_fitted_xt
 
 from ._arms import arm_a_threat_suppressed, arm_b_threat_suppressed, contesting_defender_is_d
@@ -47,10 +48,6 @@ from ._report import TerritorialDefenseReport
 
 _FRAME_KEYS = ("game_id", "period_id", "frame_id")
 _PASS_TYPE_ID = 0  # SPADL pass
-#: The two frame conventions ``compute_territorial_defense`` supports (spec §5.1). ``per_action_ltr`` is
-#: SB360 (each freeze-frame in its action's acting-team LTR, ADR-028); ``match_ltr`` is
-#: continuous-tracking-derived (home-attacks-right), served by the per-match ``resolve_defended_goals``.
-FRAME_CONVENTIONS = ("per_action_ltr", "match_ltr")
 
 
 def compute_territorial_defense(
@@ -60,7 +57,7 @@ def compute_territorial_defense(
     xt,
     links: pd.DataFrame | None = None,
     visible_area: pd.DataFrame | None = None,
-    frame_convention: Literal["per_action_ltr", "match_ltr"] = "per_action_ltr",
+    frame_convention: Literal["per_action_ltr", "match_ltr"] = "match_ltr",
     params: TerritorialDefenseParams = _DEFAULT_PARAMS,
 ) -> tuple[pd.DataFrame, TerritorialDefenseReport]:
     """Per-``(game_id, player_id)`` territorial-defense samples + a conserving report.
@@ -69,19 +66,21 @@ def compute_territorial_defense(
     ----------
     actions, frames :
         SPADL actions + tracking frames.
+    links :
+        The pointers of :func:`silly_kicks.tracking.link_actions_to_frames`. With none, ``match_ltr`` links here.
     xt :
         A fitted :class:`silly_kicks.xthreat.ExpectedThreat` (injected; refused unfitted).
     visible_area :
         Optional per-action ``visible_area`` polygons (SPEC-02 FOV local-completeness gate).
     frame_convention :
-        The coordinate convention of ``frames`` (spec §5.1). ``"per_action_ltr"`` (DEFAULT, SB360
-        freeze-frames): each frame is in ITS action's acting-team LTR (``frame_id == action_id``; the
-        actor row carries the real id via
-        :func:`silly_kicks.keeper_identity.apply_actor_identities_to_frames`); the goal is resolved
-        PER FRAME from the acting team (:func:`action_ltr_goal_map`). ``"match_ltr"``
-        (continuous-tracking-derived, home-attacks-right): a single per-match
-        :func:`silly_kicks.tracking.resolve_defended_goals` map -- the historical behaviour. The compute
-        OWNS the convention; classify + the arms are convention-agnostic (they call the factory).
+        The coordinate convention of ``frames`` (spec §5.1). ``"match_ltr"`` (DEFAULT): the home team attacks
+        right in each frame, as the frames of :func:`silly_kicks.bridge.to_frames` have it, the StatsBomb 360
+        ones too; one per-match :func:`silly_kicks.tracking.resolve_defended_goals` map.
+        ``"per_action_ltr"`` (:func:`silly_kicks.tracking.snapshot_to_tracking_frames`): each frame is in ITS
+        action's acting-team LTR (``frame_id == action_id``); the goal is resolved PER FRAME from the acting
+        team (:func:`action_ltr_goal_map`). In both, the actor row carries the real id via
+        :func:`silly_kicks.keeper_identity.apply_actor_identities_to_frames`. The compute OWNS the
+        convention; classify + the arms are convention-agnostic (they call the factory).
 
     Returns
     -------
@@ -90,7 +89,7 @@ def compute_territorial_defense(
 
     Examples
     --------
-    Runs on SB360-shaped ``actions``/``frames`` with a fitted ``xt`` (default per-action convention).
+    Runs on ``actions`` and the frames of ``silly_kicks.bridge.to_frames`` with a fitted ``xt``.
     DEMOTED to experimental (ADR-090) -- imported from the private ``._compute`` path::
 
         from silly_kicks.territorial_defense._compute import compute_territorial_defense
@@ -98,12 +97,13 @@ def compute_territorial_defense(
         # samples: one row per (game_id, player_id); report conserves over the Arm-A domain.
     """
     require_fitted_xt(xt, caller="compute_territorial_defense")
-    if frame_convention not in FRAME_CONVENTIONS:
-        raise ValueError(f"frame_convention={frame_convention!r} not in {FRAME_CONVENTIONS}.")
+    require_frame_convention(frames, frame_convention, caller="compute_territorial_defense")
     # L7: build the per-(game, period, frame) row-group index ONCE and thread it into every stage.
-    if links is not None:
-        # W9.5: a `links=` acceptor verifies caller pointers against `actions`, whether it joins them or not
-        resolve_link_positions(actions, links)
+    if links is None and frame_convention == "match_ltr":
+        links, _ = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
+    # the frame of each action: its link, or in the frames of snapshot_to_tracking_frames its action_id
+    by_action = actions["action_id"] if links is None else pointers_by_action_row(actions, links)["frame_id"]
+    actions = actions.assign(frame_id=by_action.to_numpy())
     groups = group_rows(frames, _FRAME_KEYS)
     goal_map_for = _make_goal_map_for(frames, frame_convention)
 
@@ -196,7 +196,7 @@ def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=No
     fw = float(spadlconfig.field_width)
     if groups is None:
         groups = group_rows(frames, _FRAME_KEYS)
-    passes = actions[actions["type_id"] == _PASS_TYPE_ID]
+    passes = actions.assign(frame_id=actions.get("frame_id", actions["action_id"]))[actions["type_id"] == _PASS_TYPE_ID]
     # ADR-068: group opponent-pass candidates by game ONCE. A per-defender full-table filter of
     # `passes` would rescan every match's passes for each defender -> O(defenders * passes), quadratic
     # in a multi-match batch; grouping by game bounds each defender to its own game's passes.
@@ -238,7 +238,7 @@ def _score_arm_b(actions, frames, domain, *, xt, goal_map_for, params, groups=No
             if not member:
                 continue  # out of domain (the pass does not land in D's territory)
             n_in += 1
-            fr = groups.get(opp_row.game_id, opp_row.period_id, opp_row.action_id)
+            fr = groups.get(opp_row.game_id, opp_row.period_id, opp_row.frame_id)
             if len(fr) == 0:
                 _drop("missing_frame")
                 continue

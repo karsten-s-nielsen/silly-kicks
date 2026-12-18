@@ -51,7 +51,14 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_columns, float_values, frame_key, frame_time, numeric_key
+from silly_kicks._missing import (
+    by_number,
+    float_columns,
+    float_values,
+    frame_key,
+    frame_time,
+    whole_micros,
+)
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import (
     align_join_keys,
@@ -548,7 +555,7 @@ def add_action_context(
         - n_candidate_frames (int64)
 
     When ``visible_area`` (an ``action_id`` -> polygon table, e.g. from
-    ``silly_kicks.providers.statsbomb.shape_snapshots``) is supplied, SIX additional columns are
+    ``silly_kicks.bridge.to_visible_area``) is supplied, SIX additional columns are
     appended -- ``<feature>_observed_fraction`` + ``<feature>_observed_source`` for each of the
     three region-based counts -- reporting how much of each count's region-of-interest the provider
     actually observed. This is OPT-IN and additive: the four primary columns are byte-identical
@@ -3548,7 +3555,7 @@ def _gk_influence_at_actions(
             gk_pid = gk_rows.iloc[0]["player_id"]
             if keeper_detected(frame_data, gk_pid) is not True:
                 # TF-64 detection-gate: the keeper is present-but-undetected on a detection-aware
-                # provider (SkillCorner) -> honest-NaN the gk_influence row rather than consume an
+                # provider -> honest-NaN the gk_influence row rather than consume an
                 # ~80%-extrapolated position (E7, ADR-109). None caches like the no-gk-rows miss.
                 cache[cache_key] = None
                 continue
@@ -6000,6 +6007,7 @@ def _precompute_obso_lookup(
         frame_rows.group_key(wkey[0] if len(wkey) == 2 else None, wkey[-1]): grp.dropna(subset=["time_seconds"])
         .drop_duplicates("frame_id")[["frame_id", "time_seconds"]]
         .sort_values("time_seconds", key=by_number)
+        .assign(micros=lambda table: whole_micros(table["time_seconds"]))
         for wkey, grp in frames.groupby(_window_cols, dropna=False)
     }
 
@@ -6040,8 +6048,7 @@ def _precompute_obso_lookup(
         t_min = action_time - pre_seconds
         t_max = action_time + post_seconds
         window_fids = unique_frame_times[
-            (numeric_key(unique_frame_times["time_seconds"]) >= t_min)
-            & (numeric_key(unique_frame_times["time_seconds"]) <= t_max)
+            unique_frame_times["micros"].between(float(whole_micros(t_min)), float(whole_micros(t_max)))
         ]["frame_id"].values
 
         if len(window_fids) == 0:
@@ -6435,7 +6442,7 @@ def add_space_creation(
     visible_area : pd.DataFrame or None
         Opt-in per-action FOV signal (ADR-077, M4): ``action_id`` -> ``polygon``
         ``(N, 2)`` SPADL vertices, as produced by
-        ``silly_kicks.providers.statsbomb.shape_snapshots``. When supplied, a
+        ``silly_kicks.bridge.to_visible_area``. When supplied, a
         one-team (opponent-perspective) frame is SOFTENED to NaN on the opponent
         side (``space_opponent_source == "unresolved_one_team"``) ONLY when this
         action's polygon is present AND FOV-cropped (observed pitch fraction below
@@ -7138,7 +7145,7 @@ def add_defensive_credit(
     the pointers through the aggregate + the provenance merge (single-link perf budget).
 
     When ``visible_area`` (an ``action_id`` -> polygon table, e.g. from
-    ``silly_kicks.providers.statsbomb.shape_snapshots``) is supplied, TWO companion columns are
+    ``silly_kicks.bridge.to_visible_area``) is supplied, TWO companion columns are
     appended -- ``defensive_credit_observed_fraction`` + ``defensive_credit_observed_source`` -- the
     mode-aware FOV-observability rollup over the defending credit set (ADR-077): each credit's region
     is the proximity DISK / shot->goal CORRIDOR it searched (an ``anchor_actor`` credit has no

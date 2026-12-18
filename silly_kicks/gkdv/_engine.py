@@ -320,7 +320,7 @@ def _apply_domain(
         )
     ]
 
-    # TF-64 detection-gate: a keeper present-but-undetected on a detection-aware provider (SkillCorner)
+    # TF-64 detection-gate: a keeper present-but-undetected on a detection-aware provider
     # has finite EXTRAPOLATED coords, so it passes `has_defending_gk`; exclude it from the detected set
     # (function-local import -- the gkdv<->tracking idiom). Non-detection-aware providers and an empty
     # keeper set leave `gk_det == gk_ok`, so `has_detected_defending_gk == has_defending_gk` and the

@@ -35,6 +35,7 @@ from silly_kicks.providers.statsbomb import (
     defending_gk_visible,
     observed_pitch_fraction,
 )
+from silly_kicks.providers.statsbomb.parse import picture_teams
 from silly_kicks.spadl import _sb_coordinates as _sb_coords
 
 #: (competition_id, season_id) -> expected name. Asserted at run time: prose verification does
@@ -62,7 +63,7 @@ GK_DOMAIN_TYPES = ("shot", "shot_penalty", "shot_freekick", "cross", "goalkick",
 #: generation directory, skips every existing shard as already-done, and combines the OLD
 #: schema while reporting a clean pass. ``tests/scripts/test_build_sb360_coverage.py`` pins the
 #: pair, so a column change with a stale token fails CI instead of silently serving old numbers.
-_SHARD_SCHEMA_VERSION = "sb360-coverage-3"
+_SHARD_SCHEMA_VERSION = "sb360-coverage-4"  # -4: the keepers of a record with another event's picture
 _EMITTED_SHARD_COLUMNS = (
     "competition_id",
     "season_id",
@@ -252,13 +253,18 @@ def measure_match(item):
             stacklevel=2,
         )
 
+    teams = picture_teams(frames_raw, events)
+    team_of = {str(e["id"]): e["team"]["id"] for e in events if e.get("team")}
     per_type: dict[str, dict[str, float]] = {}
     for ff in frames_raw:
         players = ff.get("freeze_frame") or []
+        uuid = str(ff.get("event_uuid"))
+        if players and uuid in team_of and uuid not in teams:
+            continue  # its direction is not known, so no reader gets a frame from it (ADR-146)
         # "unmapped" rather than "unknown": a frame whose event the converter dropped as a
         # non_action is a REAL category, and conflating it with a failed lookup would hide a
         # broken join inside a legitimate bucket.
-        type_name = type_by_uuid.get(str(ff.get("event_uuid")), "unmapped")
+        type_name = type_by_uuid.get(uuid, "unmapped")
         bucket = per_type.setdefault(
             type_name,
             {
@@ -271,8 +277,11 @@ def measure_match(item):
             },
         )
         bucket["n_events"] += 1
-        bucket["n_defending_gk_visible"] += int(defending_gk_visible(players))
-        bucket["n_acting_side_gk_visible"] += int(acting_side_gk_visible(players))
+        defending, acting = defending_gk_visible(players), acting_side_gk_visible(players)
+        if uuid in teams and teams[uuid][1] != team_of[uuid]:  # the marks are of the other team
+            defending, acting = acting, defending
+        bucket["n_defending_gk_visible"] += int(defending)
+        bucket["n_acting_side_gk_visible"] += int(acting)
         bucket["sum_visible"] += len(players)
         # ADR-042: a coverage DENOMINATOR must never masquerade as a signal. Only events that
         # actually carry a polygon enter the mean, and the count of them travels with the rate.

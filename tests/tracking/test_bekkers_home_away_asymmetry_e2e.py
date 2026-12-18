@@ -24,12 +24,12 @@ ratio was the wrong invariant; the mirror is the right one. See ADR-045.
 
 from __future__ import annotations
 
-import importlib.util
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
+
+import scripts._loader_pining as loader
 
 _TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
 
@@ -44,15 +44,6 @@ pytestmark = [
 _INVARIANCE_ATOL = 1e-9
 
 
-def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
-
-
 def _bekkers(actions, frames) -> np.ndarray:
     from silly_kicks.tracking.features import add_pressure_on_actor
 
@@ -65,11 +56,13 @@ def _bekkers(actions, frames) -> np.ndarray:
 def test_bekkers_is_invariant_under_a_complete_physical_mirror_on_real_data(provider: str) -> None:
     from silly_kicks.reflection import TRACKING_REFLECTION_KINDS, reflect, reflect_columns
 
-    loader = _load_loader()
     match = next(iter(loader.load_matches(providers=[provider], max_per_provider=1)), None)
     if match is None:
         pytest.skip(f"no {provider} match available from the pining listing")
     _provider, _match_id, actions, frames, _home = match
+    # The stored places are float32 (ADR-106), so a mirror in float32 moves a player by up to 4e-06 m: the rounding of
+    # the mirror, not of the library. In float64 the limit below holds.
+    frames = frames.astype({c: "float64" for c in frames.columns if frames[c].dtype == "float32"})
 
     base = _bekkers(actions, frames)
     mask = np.ones(len(frames), dtype=bool)

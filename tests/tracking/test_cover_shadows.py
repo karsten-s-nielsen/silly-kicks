@@ -725,6 +725,45 @@ class TestVoronoiPartition:
         assert threat_total >= point_threat * 0.5  # generous margin
 
 
+class TestAheadOfBall:
+    """A receiver stands between the ball and the attacked goal. A player at the place of the ball is none."""
+
+    # (attacking team, its direction): team 1 attacks x=105 and team 2 attacks x=0
+    @pytest.mark.parametrize(("team", "sign"), [(1, 1.0), (2, -1.0)])
+    @pytest.mark.parametrize(
+        ("metres_ahead", "receivers"),
+        [(-1e-6, 0), (0.0, 0), (1e-6, 0), (0.01, 1)],  # 1e-6 m is float32 noise; 1 cm is the finest provider step
+    )
+    def test_the_rest_of_a_rounding_does_not_decide(self, fitted_xt, team, sign, metres_ahead, receivers):
+        from silly_kicks.tracking._cover_shadows import _voronoi_threat
+        from silly_kicks.tracking.features import add_cover_shadows
+        from silly_kicks.tracking.pitch_control import compute_pitch_control
+
+        behind = [(50.0 - sign * (10.0 + i), 10.0 + 5.0 * i) for i in range(9)]
+        at_the_ball = (50.0 + sign * metres_ahead, 30.0)
+        other = [(50.0 + sign * (5.0 + i), 12.0 + 4.0 * i) for i in range(10)]
+        frame = _make_two_team_frame(
+            home_positions=[at_the_ball, *behind] if team == 1 else other,
+            away_positions=other if team == 1 else [at_the_ball, *behind],
+        )
+        surface = compute_pitch_control(frame, attacking_team_id=team, method="spearman")
+        _, per_receiver = _voronoi_threat(surface, fitted_xt, frame, attacking_team_id=team, goal_map=HOME_GOAL_MAP)
+        assert len(per_receiver) == receivers
+        one = {"action_id": 0, "game_id": 1, "period_id": 1, "time_seconds": 1.0, "team_id": team, "player_id": 60}
+        place = {
+            "type_id": 0,
+            "result_id": 1,
+            "bodypart_id": 0,
+            "start_x": 50.0,
+            "start_y": 34.0,
+            "end_x": 52.5,
+            "end_y": 34.0,
+        }
+        action = pd.DataFrame([one | place])
+        got = add_cover_shadows(action, frame, fitted_xt, goal_map=HOME_GOAL_MAP)
+        assert got["n_potential_receivers"].tolist() == [receivers]
+
+
 # === Task 5: Action-coupled aggregator + params drift guard ===
 
 
@@ -1475,6 +1514,17 @@ class TestThreatIncompleteFrame:
         kw = {"attacking_team_id": 2, "xt": fitted_xt, "goal_map": HOME_GOAL_MAP}
         assert np.isnan(compute_threat_pc(frame, method="spearman", **kw))
         assert np.isfinite(compute_threat_pc(frame, method="voronoi", **kw))
+
+    def test_a_picture_with_the_away_team_alone_is_scored(self, fitted_xt):
+        """A StatsBomb 360 picture can show no home player, so one team with only 'rtl' is no fault (ADR-146)."""
+        from silly_kicks.tracking._cover_shadows import compute_threat_pc, compute_threat_pc_batch
+
+        frame = self._frame()
+        alone = frame[frame["is_ball"].astype(bool) | (frame["team_id"] == 2)].reset_index(drop=True)
+        alone["team_attacking_direction"] = np.where(alone["is_ball"].astype(bool), None, "rtl")
+        one = compute_threat_pc(alone, attacking_team_id=2, xt=fitted_xt, goal_map=HOME_GOAL_MAP)
+        (batch,) = compute_threat_pc_batch([(alone, 2, HOME_GOAL_MAP, None)], xt=fitted_xt)
+        assert one > 0.0 and batch == one
 
     def test_the_batch_scores_each_slice_on_its_own(self, fitted_xt):
         from silly_kicks.tracking._cover_shadows import compute_threat_pc, compute_threat_pc_batch

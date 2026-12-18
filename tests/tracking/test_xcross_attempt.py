@@ -320,6 +320,22 @@ def test_prepare_score_differential_wired_and_signed():
     assert (X["score_differential"].dropna() >= 0.0).all()  # never negative for the leading possessor
 
 
+def _goal_in_the_second_half(actions: pd.DataFrame) -> pd.DataFrame:
+    """The mini match and a goal of team A at 0 s of period 2; the frames are all in period 1."""
+    from silly_kicks.spadl import config as spc
+
+    success, shot = spc.result_id["success"], spc.actiontype_id["shot"]
+    goal = {"game_id": ["g"], "period_id": [2], "team_id": ["A"], "time_seconds": [0.0], "type_id": [shot]}
+    return pd.concat([actions, pd.DataFrame(goal)], ignore_index=True).assign(result_id=success)
+
+
+def test_a_goal_of_the_second_half_is_not_in_the_score_of_the_first():
+    """The score reads the period (ADR-138): a goal counts from its own moment of the match, in training."""
+    frames, actions = _mini_match()
+    X, _, _ = xc.prepare_xcross_training_data(frames, _goal_in_the_second_half(actions), home_team_id="A")
+    assert (X["score_differential"] == 0.0).all()
+
+
 # --- Task 6: XCrossAttemptModel ---
 
 
@@ -365,6 +381,27 @@ def test_model_sha256_verification(tmp_path):
 
     with pytest.raises(IntegrityError):
         xc.XCrossAttemptModel.load(d)
+
+
+def test_weights_from_before_the_score_per_period_refuse_by_name(tmp_path, monkeypatch):
+    """4.158.0 and earlier fitted xCross on another score input: such a file has no key for it, and ``load`` says so."""
+    from silly_kicks.tracking._xshot_occurrence import IntegrityError
+
+    block = xc._feature_contract_block
+
+    def block_of_4_158_0(*args):
+        out = block(*args)
+        del out["constants"]["match_context_revision"]
+        return out
+
+    m, _ = _fit_tiny_model()
+    with monkeypatch.context() as old:
+        old.setattr(xc, "_feature_contract_block", block_of_4_158_0)
+        m.save(tmp_path / "old")
+    m.save(tmp_path / "new")
+    xc.XCrossAttemptModel.load(tmp_path / "new")
+    with pytest.raises(IntegrityError, match=r"match_context_revision.*xCross with 4\.158\.0 or earlier"):
+        xc.XCrossAttemptModel.load(tmp_path / "old")
 
 
 def test_from_variant_unknown_raises_filenotfound():
@@ -455,6 +492,9 @@ def test_compute_actions_populate_score_differential(monkeypatch):
     )
     xc.compute_xcross_attempt(frames, model=model, home_team_id="A", actions=actions2)
     assert any(s is not None and s == s for s in seen_scores)  # at least one non-NaN score reached extract
+    seen_scores.clear()
+    xc.compute_xcross_attempt(frames, model=model, home_team_id="A", actions=_goal_in_the_second_half(actions))
+    assert set(seen_scores) == {0.0}  # a goal of the second half is not in the score of the first (ADR-138)
 
 
 # --- Task 8: add_xcross_attempt ---

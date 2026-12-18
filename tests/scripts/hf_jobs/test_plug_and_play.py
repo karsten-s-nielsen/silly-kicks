@@ -145,9 +145,10 @@ def test_the_hf_job_modules_import_no_trainer() -> None:
 
 
 # --------------------------------------------------------------------------- Q9 (a): a blocked job is refused
-def test_campaign_refuses_a_blocked_job() -> None:
+def test_campaign_refuses_a_blocked_job(monkeypatch: pytest.MonkeyPatch) -> None:
     c = campaign.load_campaign(REPO / "scripts" / "hf_jobs" / "campaigns" / "cycle1.toml")
     template = next(j for j in c.jobs if j.job == "ghost_outfield")
-    blocked = dataclasses.replace(template, job="gk_retention", variants=("default",))
-    with pytest.raises(ValueError, match=r"gk_retention.*databricks_blocked"):
-        campaign.instances(dataclasses.replace(c, jobs=(blocked,)), "0" * 40)
+    spec = dataclasses.replace(reg.spec_for("ghost_outfield"), databricks_blocked=True)
+    monkeypatch.setattr(reg, "spec_for", lambda name: spec)
+    with pytest.raises(ValueError, match=r"ghost_outfield.*databricks_blocked"):
+        campaign.instances(dataclasses.replace(c, jobs=(template,)), "0" * 40)

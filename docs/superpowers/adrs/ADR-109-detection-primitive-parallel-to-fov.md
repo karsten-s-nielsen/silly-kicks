@@ -4,6 +4,8 @@
 
 **Status:** Proposed (accompanies `docs/superpowers/specs/2026-09-27-detection-primitive-design.md`, rev 1 APPROVE).
 
+**Amended by:** ADR-146 (2026-12-17): Gradient Sports is a detection-aware provider too.
+
 ## Context
 
 silly-kicks has two distinct observability signals, answering different questions on different providers:

@@ -18,6 +18,7 @@ from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import frame_is_incomplete as tracking_frame_is_incomplete
 from silly_kicks._visible_area import polygons_by_action_row
 from silly_kicks.id_compat import canonical_id, ids_match
+from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import action_ltr_goal_map as action_ltr_goal_map
 from silly_kicks.tracking import region_observed_fraction
 
@@ -108,13 +109,13 @@ def select_arm_a_domain(actions: pd.DataFrame, *, params: TerritorialDefensePara
     """One row per D defensive-intervention action (Arm-A domain).
 
     Columns: ``game_id, period_id, action_id, frame_id, defender_id, defending_team_id,
-    attacking_team_id`` (``frame_id == action_id``; ``attacking_team_id`` = the OTHER of the match's
-    two teams, ``pd.NA`` if not exactly two are present).
+    attacking_team_id`` (``frame_id`` of the actions, or ``action_id`` where they have none;
+    ``attacking_team_id`` = the OTHER of the match's two teams, ``pd.NA`` if not exactly two are present).
     """
     mask = actions["type_id"].isin(list(params.defensive_action_type_ids))
     dom = actions.loc[mask, ["game_id", "period_id", "action_id", "team_id", "player_id"]].copy()
     dom = dom.rename(columns={"team_id": "defending_team_id", "player_id": "defender_id"})
-    dom["frame_id"] = dom["action_id"]
+    dom["frame_id"] = actions.get("frame_id", actions["action_id"])[mask]
     # attacking_team_id = the OTHER of the match's two teams, resolved PER GAME. A multi-match batch
     # spans >2 teams, so a global unique() would yield NA for every row and Arm A would silently score
     # nothing (Arm B is already per-game). NA when a game lacks exactly two teams. Keys canonical (ADR-019).
@@ -144,7 +145,8 @@ def _classify_one(row, groups, polygon, params, goal_map_for) -> tuple[str, int]
     # per-frame map, or the shared per-match map). Mirror the arm's consumer -- compute_threat_pc reads
     # attacked_goal(attacking_team) (the END it attacks), NOT .get -- so pre-check the same end.
     gm = goal_map_for(row.game_id, row.period_id, row.defending_team_id, row.attacking_team_id)
-    if gm.attacked_goal(row.game_id, row.period_id, row.attacking_team_id, allow_guess=True) is None:
+    attacked = gm.attacked_goal(row.game_id, row.period_id, row.attacking_team_id, allow_guess=True)
+    if attacked is None:
         return UNRESOLVED_GEOMETRY, -1
     if frame_is_incomplete(fr, method=params.pitch_control_method):
         # before the counts, which read rows, not positions (ADR-143 point 7)
@@ -157,6 +159,9 @@ def _classify_one(row, groups, polygon, params, goal_map_for) -> tuple[str, int]
         return REMOVAL_UNDERSUPPORTED, -1
     poly = polygon
     if poly is not None:
+        # the area has D's team to the right (ADR-028), so it turns where the frame shows that team to the left
+        if float(attacked) != 0.0:
+            poly = np.array([spadlconfig.field_length, spadlconfig.field_width]) - np.asarray(poly, dtype=float)
         d_xy = (float(fr.iloc[dpos]["x"]), float(fr.iloc[dpos]["y"]))
         if not local_completeness_ok(
             poly, d_xy, radius_m=params.local_radius_m, min_fraction=params.min_local_observed_fraction

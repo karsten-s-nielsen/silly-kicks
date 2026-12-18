@@ -148,6 +148,8 @@ _TRACKING_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "visibility": "invariant",
     "source_provider": "invariant",
     "is_goalkeeper_source": "invariant",
+    "is_actor": "invariant",  # StatsBomb 360 (ADR-146), as the next one
+    "original_event_id": "invariant",
     "z_source": "invariant",  # ADR-125: ball-z provenance token; non-geometric, unchanged by reflection
     # --- TF-79 ball-contact table (detect_ball_contacts output; a separate schema, declared here so a
     #     consumer reflecting the contacts table through the tracking kinds handles its geometry) ---
@@ -208,6 +210,7 @@ _SPADL_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     # --- provider-variant columns, union over the four *_SPADL_COLUMNS dicts ---
     "action_provenance": "invariant",  # kloppy family
     "is_synthetic": "invariant",  # gradientsports (ADR-018 synthesized rows)
+    "time_source": "invariant",  # skillcorner (ADR-146 provenance of the time)
     "result_source": "invariant",  # skillcorner (ADR-024 native/inferred/stopgap)
     "tackle_winner_player_id": "invariant",  # sportec (ADR-001 qualifier-derived)
     "tackle_winner_team_id": "invariant",
@@ -216,8 +219,8 @@ _SPADL_REFLECTION_KINDS: dict[str, ReflectionKind] = {
 }
 """Transform kind per SPADL action column.
 
-34 columns: the 16 canonical (incl. the 2 TF-51-prereq block-detection columns), the 3
-``add_names`` outputs, the 7 provider-variant columns (union over ``*_SPADL_COLUMNS``), and the 8
+36 columns: the 17 canonical (incl. the 2 TF-51-prereq block-detection columns and ``cross_native``), the 3
+``add_names`` outputs, the 8 provider-variant columns (union over ``*_SPADL_COLUMNS``), and the 8
 ADR-025 enrichment columns. Completeness is a CI
 contract (tests/test_reflection.py), NOT a runtime one -- ``preserve_native``
 (``spadl/utils.py:1651``) lets a caller attach arbitrarily-named provider fields, so the SPADL
@@ -239,6 +242,7 @@ _ATOMIC_SPADL_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "action_id": "invariant",
     "period_id": "invariant",
     "time_seconds": "invariant",
+    "time_source": "invariant",
     "team_id": "invariant",
     "player_id": "invariant",
     "type_id": "invariant",

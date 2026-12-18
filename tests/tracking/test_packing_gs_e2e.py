@@ -15,13 +15,12 @@ not gated (league-specific).
 
 from __future__ import annotations
 
-import importlib.util
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
 
+import scripts._loader_pining as L
 from silly_kicks.spadl import config as spadlconfig
 
 _TOKEN = os.environ.get("PINING_FOR_THE_DATA_TOKEN")
@@ -44,20 +43,10 @@ _PASS_LIKE = (
 )
 
 
-def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
-
-
 @pytest.fixture(scope="module")
 def gs_match():
     from silly_kicks.tracking import add_packing
 
-    L = _load_loader()
     _prov, _mid, actions, frames, _home = next(
         iter(
             L.load_matches(

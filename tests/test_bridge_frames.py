@@ -99,7 +99,7 @@ def test_the_input_is_not_changed(provider):
     assert {name: table.to_pylist() for name, table in tables.items()} == before
 
 
-@pytest.mark.parametrize("provider", ["statsbomb", "wyscout"])
+@pytest.mark.parametrize("provider", ["metrica", "wyscout"])
 def test_a_provider_with_no_rule_is_refused_by_name(provider):
     with pytest.raises(ValueError, match=provider):
         to_frames(_tables([_player("9")], provider=provider))
@@ -141,11 +141,11 @@ def test_skillcorner_turns_the_stored_position_and_the_others_do_not():
     assert row["x"] != other["x"]  # the two orders differ in the last bit of this position
 
 
-def test_skillcorner_has_the_released_clock_and_the_others_the_whole_microsecond():
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner"])
+def test_a_time_is_the_whole_microsecond_of_the_period(provider):
     second = [_player("9", period=2, seconds=100.1)]
-    assert to_frames(_tables(second))["time_seconds"].tolist() == [100.1]
-    released = to_frames(_tables(second, provider="skillcorner"))["time_seconds"].tolist()
-    assert released == [2800.1 - 2700.0] and released != [100.1]
+    assert to_frames(_tables(second, provider=provider))["time_seconds"].tolist() == [100.1]
+    assert 2800.1 - 2700.0 != 100.1  # the match clock minus the start of the period, as 4.158.0
 
 
 def test_a_missing_frame_rate_comes_from_the_times():

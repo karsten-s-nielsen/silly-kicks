@@ -274,7 +274,7 @@ def convert_to_actions(
     )
     actions.loc[events.type_name != "Shot", ["start_x", "start_y"]] = _convert_locations(
         events.loc[events.type_name != "Shot", "location"],
-        shot_fidelity_version,
+        xy_fidelity_version,
     )
     actions.loc[events.type_name == "Shot", ["end_x", "end_y"]] = _convert_locations(
         end_location.loc[events.type_name == "Shot"],
@@ -282,7 +282,7 @@ def convert_to_actions(
     )
     actions.loc[events.type_name != "Shot", ["end_x", "end_y"]] = _convert_locations(
         end_location.loc[events.type_name != "Shot"],
-        shot_fidelity_version,
+        xy_fidelity_version,
     )
 
     actions["type_id"] = _vectorized_type_id(events)
@@ -408,7 +408,7 @@ def _infer_xy_fidelity_versions(events: pd.DataFrame) -> tuple[int, int]:
     high_fidelity_other = (locations.loc[other_mask] % 1 != 0).any(axis=None)
     xy_fidelity_version = 2 if high_fidelity_other else 1
     shot_fidelity_version = 2 if high_fidelity_shots else xy_fidelity_version
-    return shot_fidelity_version, xy_fidelity_version
+    return xy_fidelity_version, shot_fidelity_version
 
 
 def _convert_locations(locations: pd.Series, fidelity_version: int) -> npt.NDArray[np.float64]:

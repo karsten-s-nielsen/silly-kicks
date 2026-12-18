@@ -161,11 +161,13 @@ LEFT_OUT_REASONS: frozenset[str] = frozenset(
         "no_key",
         "value_not_of_kind",
         "reference_not_held",
+        "direction_not_known",
     }
 )
 """The reasons for which a record goes to ``left_out``.
 
-``undeclared_field``, ``undeclared_qualifier`` and ``value_not_of_kind`` keep the record's row too: the row holds
+``undeclared_field``, ``undeclared_qualifier``, ``value_not_of_kind`` and ``direction_not_known`` (StatsBomb: a 360
+frame whose actor fits no event of its moment) keep the record's row too: the row holds
 each declared field that reads, and ``left_out`` holds the whole record. Each other reason takes the record's row
 away. ``key_held_twice`` is a record
 whose key another record of the same match holds, in a table that has no copy index: the first record in file order

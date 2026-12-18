@@ -123,27 +123,6 @@ def test_dominant_routine_handles_all_nan_rows():
     assert dominant_routine(coeffs).tolist() == [1, -1, 0]
 
 
-def test_gi_possession_times_rebases_absolute_to_period_relative():
-    # GI minute_start/second_start is a MATCH-ABSOLUTE clock (period 2 continues past 45:00); it must be
-    # rebased to period-relative to compare with the SPADL period-relative t_kick (ADR-017).
-    from scripts.validate_corners import gi_first_possession, gi_possession_times
-
-    gi = pd.DataFrame(
-        {
-            "event_type": ["player_possession"] * 5 + ["passing_option"],
-            "period": [1, 1, 2, 2, 2, 2],
-            "minute_start": [0, 10, 45, 50, 47, 44],  # P2 is absolute (45:.. 50:.. 47:..); last is a non-pp decoy
-            "second_start": [1, 0, 1, 0, 0, 0],
-        }
-    )
-    pt = gi_possession_times(gi)
-    assert set(pt["period"].unique().tolist()) == {1, 2}
-    assert len(pt) == 5  # the period-2 passing_option (44:00, earlier) is excluded, so it never sets the base
-    # period 2 pp abs 2701/3000/2820 -> min 2701 -> rel 0/299/119; first at/after t_kick=100 -> 119
-    assert gi_first_possession(pt, 2, 100.0) == pytest.approx(119.0)
-    assert np.isnan(gi_first_possession(pt, 1, 700.0))  # period 1 max rel is 599 -> none after 700 -> NaN
-
-
 def test_derive_season_july_split():
     from scripts.validate_corners import derive_season
 
@@ -203,18 +182,6 @@ def test_team_season_transfer_degenerate_below_three_pairs():
     assert np.isnan(res["sign_agreement"]) and np.isnan(res["resid_corr"])
 
 
-def test_convergent_timing_correlated_with_offset():
-    from scripts.validate_corners import convergent_timing
-
-    rng = np.random.default_rng(0)
-    t = rng.uniform(100.0, 200.0, size=30)
-    df = pd.DataFrame({"first_contact_time": t, "first_possession_time": t + 0.3})
-    res = convergent_timing(df, "first_contact_time", "first_possession_time")
-    assert res["n"] == 30
-    assert res["rho"] > 0.95  # the two onset measures agree
-    assert res["offset_mean_s"] == pytest.approx(0.3)
-
-
 def test_reduce_samples_net_of_team_and_transfer_when_columns_present():
     # With the confound columns present, reduce adds net_of_team (team/opponent/routine legs) + transfer.
     from scripts.validate_corners import reduce_samples
@@ -237,24 +204,6 @@ def test_reduce_samples_net_of_team_and_transfer_when_columns_present():
     out = reduce_samples(pd.DataFrame(rows))
     assert {"team_one_way", "opponent_adjusted", "routine_fixed_effect"} <= set(out["net_of_team"]["sum_xg"])
     assert "transfer" in out and "sum_xg" in out["transfer"]
-
-
-def test_reduce_counts_gi_fetch_failures():
-    # TF46-IMPL-06: a FETCH/PARSE failure is counted per match (distinct from honest GI absence).
-    from scripts.validate_corners import reduce_samples
-
-    samples = pd.DataFrame(
-        {
-            "team_id": ["A", "A", "B", "B"],
-            "provider": "skillcorner",
-            "game_id": ["g1", "g1", "g2", "g2"],
-            "gi_fetch_failed": [True, True, False, False],
-            "n_goals": [0, 1, 0, 1],
-            "n_shots": [2, 3, 1, 2],
-        }
-    )
-    out = reduce_samples(samples)
-    assert out["n_matches_gi_fetch_failed"] == 1  # g1 failed, g2 fetched cleanly
 
 
 def test_reduce_samples_omits_net_of_team_without_confound_columns():

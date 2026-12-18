@@ -22,8 +22,8 @@ from scripts._corpus_identity import _CONVERTER_TO_IDENTITY, canonical_match_id,
 
 # The 27 matches whose RAW data we may redistribute. Drift here fails the run loudly (spec 3.2). SkillCorner
 # grew 10 -> 20 on 2026-09-09 (a second public drop, uploaded to pining-for-the-data); the bundled
-# xshot/xcross/ghost models were trained on the ORIGINAL public 17 (10 SkillCorner + 7 IDSSE) -- their model
-# cards' "17 matches" is a correct historical fact.
+# xshot models were trained on the ORIGINAL public 17 (10 SkillCorner + 7 IDSSE) -- their model cards' "17 matches"
+# is a correct historical fact.
 RAW_REDISTRIBUTABLE: dict[str, frozenset[str]] = {
     "skillcorner": frozenset(
         {
@@ -145,7 +145,7 @@ def assert_public_corpus(visibility: dict[tuple[str, str], str], *, expect_full_
         )
 
 
-# The 17 matches the wheel-bundled PUBLIC-arm models were trained on: xshot / xcross `default` and
+# The 17 matches the wheel-bundled PUBLIC-arm models were trained on: xshot `default` and
 # `position_only` (all 17) and gk_completion `skillcorner` (the 10 SkillCorner ids). This is
 # RAW_REDISTRIBUTABLE as it stood before the 2026-09-10 SkillCorner growth (ce0401a^). The committed bundles pin
 # THIS set until the adoption release of the corpus-widening refit (ADR-132 supersedes D4; the widened arms are

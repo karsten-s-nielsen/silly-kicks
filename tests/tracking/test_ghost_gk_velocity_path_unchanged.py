@@ -71,6 +71,12 @@ fixture's original 6-action scene (``sb360-fixture-3``), the prior launch-7 weig
 equal TF-65's, so this baseline did not move at launch 7) versus the SHIPPED cycle-6 weights, 6 rows, all finite:
 **max |dx| 0.2969 m, max |dy| 1.6735 m, mean 0.6470 m, median 0.3214 m**.
 
+**RE-CAPTURED AGAIN at the re-fit on the bridge (ADR-146, 4.159.0) -- revisited, not absorbed.** The bundled ghost-GK
+`default` was re-fit on the frames and the actions of the bridge, with seen keepers alone as labels
+(``training_commit=e3216c1``). This is the DECLARED re-fit that this baseline moves on. Measured effect on the original
+6-action scene (``sb360-fixture-3``), the cycle-6 weights (6771c1d) versus the new ones, 6 rows, all finite:
+**max |dx| 1.0652 m, max |dy| 1.9646 m, mean 1.0734 m, median 1.0099 m**.
+
 Corollary worth keeping: this is the ONLY committed golden that pins bundled-model OUTPUT.
 ``ghost_gk_kde_golden.npz`` stores input FEATURES (outputs are computed fresh) and
 ``ghost_gk_refactor_golden.npz`` uses locally-fit models, so neither moves on a re-fit -- verified

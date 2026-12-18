@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from scripts.hf_jobs import arm_policy
+from scripts.hf_jobs import campaign as C
 from scripts.hf_jobs import datasets as D
 from scripts.hf_jobs import preflight as P
 
@@ -158,8 +159,16 @@ def test_private_repo_required(tmp_path, monkeypatch):
 
 def test_staged_repos_exempt_only_the_upstream_open_source():
     sb_open = D.declared()["sb_open"]
-    assert D.staged_repos(sb_open) == ["silly-kicks/hf-refit-sb-open"]  # the upstream statsbomb/open-data is exempt
-    assert D.staged_repos(D.declared()["tc3"]) == ["silly-kicks/hf-refit-tc3"]
+    assert D.staged_repos(sb_open) == ["karstenskyt/hf-refit-sb-open"]  # the upstream statsbomb/open-data is exempt
+    assert D.staged_repos(D.declared()["tc3"]) == ["karstenskyt/hf-refit-tc3"]
+
+
+def test_the_private_data_of_every_run_is_in_the_1_tb_space():
+    """The owner's rule of 2026-11-24: the buckets and the staged data sets, never in the org with its 100 GB."""
+    stores = [r for d in D.declared().values() for r in D.staged_repos(d)]
+    buckets = [C.load_campaign(p).bucket for p in sorted(pathlib.Path("scripts/hf_jobs/campaigns").glob("*.toml"))]
+    assert len(stores) >= 6 and len(buckets) >= 3
+    assert {s.split("/")[0] for s in stores + buckets} == {"karstenskyt"}
 
 
 def test_private_check_fails_closed_on_api_error():
@@ -173,7 +182,7 @@ def test_campaign_preflight_refuses_public_staged_repo():
             raise AssertionError("the private check runs first")
 
     c = P.check_datasets(
-        ["xshot17", "sb_open"], api=_PubApi({}, private=lambda repo: repo != "silly-kicks/hf-refit-xshot17")
+        ["xshot17", "sb_open"], api=_PubApi({}, private=lambda repo: repo != "karstenskyt/hf-refit-xshot17")
     )
     assert not c.ok and "xshot17" in c.detail and "not a private" in c.detail
     report = P.assemble_report("fx", "0" * 40, "h", [c])

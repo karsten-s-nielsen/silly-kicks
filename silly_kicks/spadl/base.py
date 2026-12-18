@@ -318,7 +318,10 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
         & same_period
         & not_offensive_foul
         & not_headed_shot
+        & ~next_actions["type_id"].isin(_RESTART_TYPE_IDS)  # the ball is out of play before a restart (ADR-146)
     )  # same_game: no dribble across the boundary where two games meet in one period
+    if "time_source" in actions.columns:  # no carry starts at a restart with no time (ADR-146)
+        dribble_idx &= actions["time_source"].notna()
 
     dribbles = pd.DataFrame()
     prev = actions[dribble_idx]
@@ -338,6 +341,8 @@ def _add_dribbles(actions: pd.DataFrame) -> pd.DataFrame:
     dribbles["bodypart_id"] = spadlconfig.bodypart_id["foot"]
     dribbles["type_id"] = spadlconfig.actiontype_id["dribble"]
     dribbles["result_id"] = spadlconfig.result_id["success"]
+    if "time_source" in actions.columns:
+        dribbles["time_source"] = "derived"
 
     actions = pd.concat([actions, dribbles], ignore_index=True, sort=False)
     # A row with no period sorts in the period of the row before it in its game, or of the row after it when no row

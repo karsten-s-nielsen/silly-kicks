@@ -338,7 +338,9 @@ def _gk_frames() -> pd.DataFrame:
 
 def _gk_option_set(frames: pd.DataFrame) -> ReconstructedOptionSet:
     params = GkDecisionParams(reachability_min_xpass=0.0)
-    return ReconstructedOptionSet(_gk_actions(), frames, xpass=_FakeXPass(), params=params, keeper_ids=[99])
+    return ReconstructedOptionSet(
+        _gk_actions(), frames, xpass=_FakeXPass(), params=params, keeper_ids=[99], frame_convention="per_action_ltr"
+    )
 
 
 def test_the_gk_decision_report_counts_a_frame_row_with_no_period() -> None:

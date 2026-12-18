@@ -112,12 +112,8 @@ _HF_REPO_ID = "silly-kicks/xcross-attempt-v1"
 _MODEL_VERSION = "1.0.0"
 _XCROSS_WEIGHTS_ROOT = Path(__file__).parent / "_xcross_weights"
 _VARIANT_CACHE: dict = {}
-# See _xshot_occurrence.py for the full rationale: "public" is a stale alias that fell through
-# to the Hub-hosted RESTRICTED sc_extended artifact; the bundled "default" IS the public arm.
-# Resolve the alias BEFORE the cache (spec 2026-07-20 §8).
-_VARIANT_ALIASES = {"public": "default"}
 _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xcross-attempt-position-only-v1"
-#: See _xshot_occurrence.py for the full rationale (ADR-070): ``sc_extended`` is the FAITHFUL
+#: ADR-070: ``sc_extended`` is the FAITHFUL
 #: velocity-bearing model; ``sc_extended_position_only`` is a SEPARATE key + repo so a caller asking
 #: for ``sc_extended`` never silently receives a velocity-less model. Auto-select never routes here.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
@@ -405,7 +401,7 @@ def build_xcross_labels(
     ``freekick_crossed`` for sensitivity. Thin wrapper over the shared occurrence helper.
     """
     type_ids = {_spc.actiontype_id[t] for t in cross_types}
-    crosses = actions[actions["type_id"].isin(type_ids)][["game_id", "period_id", "team_id", "time_seconds"]]
+    crosses = actions[actions["type_id"].isin(type_ids)]
     y = _build_occurrence_labels(frames_index, crosses, horizon=horizon_seconds, frame_team_col=frame_team_col)
     return pd.Series(y, index=frames_index.index)
 
@@ -477,17 +473,17 @@ def prepare_xcross_training_data(
     ``n_off``/``n_def``/``n_off_behind``/``n_def_behind``, ``box_off_def_ratio_clamped`` (the ratio
     with behind-line box players removed), and ``behind_line_box_gr_x``. Default False leaves the
     training path byte-identical."""
-    # PA-H1: confounder #1 score_differential -- ghost-GK's _build_score_lookup_v1, the rule xCross was fitted on (local
-    # keeps `import _xcross_attempt` light + avoids pulling the ghost-GK model at module load).
-    # The callback is _score(game_id, time) -> home_score - away_score (negate for away possessor).
-    from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
+    # PA-H1: confounder #1 score_differential -- the ghost models' score lookup (ADR-138; local keeps
+    # `import _xcross_attempt` light + avoids pulling the ghost-GK model at module load).
+    # The callback is _score(game_id, period_id, time) -> home_score - away_score (negate for away possessor).
+    from silly_kicks.tracking._ghost_gk import _build_score_lookup
 
     cp: dict = dict(carrier_params) if carrier_params else dict(_DEFAULT_CARRIER_PARAMS)
     frames = frames.assign(time_seconds=float_values(frames["time_seconds"]))
     carrier = infer_ball_carrier(frames, **cp)
     poss = derive_team_in_possession(frames, carrier)
     goal_map = resolve_defended_goals(frames)  # H1: precompute once, from FULL frames
-    score_fn = _build_score_lookup_v1(actions, home_team_id) if _has_results(actions) else None
+    score_fn = _build_score_lookup(actions, home_team_id) if _has_results(actions) else None
     has_ball_state = "ball_state" in poss.columns  # M3: column-presence guard (mirror xS:655)
     # ADR-130: with a stoppage column, dead frames and unknown label horizons are not training rows. The frames are
     # skipped here, not dropped up front, so the carrier inference and the goal map still see the full frames.
@@ -538,7 +534,7 @@ def prepare_xcross_training_data(
         time_s = frame_time(grp["time_seconds"].to_numpy(dtype=np.float64))  # read once above (ADR-141)
         sd = np.nan  # PA-H1: score differential from the POSSESSING team's perspective
         if score_fn is not None:
-            raw = score_fn(gid, time_s)  # home_score - away_score
+            raw = score_fn(gid, pid, time_s)  # home_score - away_score
             # ADR-019: a naive str()==str() renders a float-backed id as "5.0" against a
             # scalar "5", so the compare is ALWAYS False and every row's sign flips.
             sd = raw if same_id(poss_team, home_team_id) else -raw
@@ -647,7 +643,7 @@ def _feature_contract_block(feature_set: XCrossFeatureSet = "faithful") -> dict:
     ``in_box`` predicate actually evaluates, and reading a different binding here would let the two
     drift apart silently.
     """
-    from silly_kicks.tracking._feature_contract import contract_probe_frame, feature_contract
+    from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS, contract_probe_frame, feature_contract
 
     def _vec():
         return (
@@ -669,6 +665,7 @@ def _feature_contract_block(feature_set: XCrossFeatureSet = "faithful") -> dict:
             "penalty_area_half_width": _BOX_HALF_WIDTH_M,
             "penalty_area_depth": _BOX_DEPTH_M,
             "goal_width": _GOAL_HALF_WIDTH_M * 2.0,
+            "match_context_revision": REVISION_CONTRACT_KEYS["match_context_revision"],  # the score (ADR-138)
         },
     )
 
@@ -840,9 +837,10 @@ class XCrossAttemptModel:
 
         from silly_kicks.tracking._feature_contract import verify_feature_contract
 
+        contract, stored = _feature_contract_block(model.feature_set), meta.get("feature_contract")
         verify_feature_contract(
-            _feature_contract_block(model.feature_set),
-            meta.get("feature_contract"),
+            contract,
+            stored,
             legacy_override=legacy_override,
             model_name="xCrossAttempt",
             error_cls=IntegrityError,
@@ -851,10 +849,9 @@ class XCrossAttemptModel:
 
     @classmethod
     def from_variant(cls, variant: str = "default") -> XCrossAttemptModel:
-        """Load a bundled variant by name (memoized). ``"public"`` aliases to the bundled
-        ``"default"`` (which IS the public arm); only ``"sc_extended"`` falls through to the Hub.
+        """Load a bundled variant by name (memoized); the ``"sc_extended"`` names come from the Hub. Both bundled
+        models are the ``sc_extended`` arm (ADR-146).
         """
-        variant = _VARIANT_ALIASES.get(variant, variant)
         if variant in _VARIANT_CACHE:
             return _VARIANT_CACHE[variant]
         weights_dir = _XCROSS_WEIGHTS_ROOT / variant
@@ -865,7 +862,7 @@ class XCrossAttemptModel:
         else:
             raise FileNotFoundError(
                 f"No bundled xCrossAttempt weights for variant {variant!r} at {weights_dir}. "
-                "Train via scripts/train_xcross_attempt.py, or await the PR-B weights follow-up."
+                'The bundled models are "default" and, for frames without speed, "position_only".'
             )
         _VARIANT_CACHE[variant] = model
         return model
@@ -980,9 +977,9 @@ def compute_xcross_attempt(
     goal_map = resolve_defended_goals(frames)  # H1: once, from FULL frames
     score_fn = None
     if actions is not None and _has_results(actions) and home_team_id is not None:
-        from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1
+        from silly_kicks.tracking._ghost_gk import _build_score_lookup
 
-        score_fn = _build_score_lookup_v1(actions, home_team_id)
+        score_fn = _build_score_lookup(actions, home_team_id)
 
     feat_rows: list[pd.DataFrame] = []
     keys: list[tuple] = []  # (gid, pid, frame_id, team_in_possession)
@@ -1018,7 +1015,7 @@ def compute_xcross_attempt(
         time_s = frame_time(grp["time_seconds"].to_numpy(dtype=np.float64))  # read once above (ADR-141)
         sd = np.nan
         if score_fn is not None:
-            raw = score_fn(gid, time_s)
+            raw = score_fn(gid, pid, time_s)
             # ADR-019: see the sibling site above -- a naive str compare flips every sign.
             sd = raw if same_id(tip, home_team_id) else -raw
         feat_rows.append(

@@ -1,8 +1,8 @@
 {
   "n_defenders": 6852,
-  "n_frames_scored": 30218,
-  "n_arm_a_scored": 6359,
-  "n_arm_b_scored": 3271,
+  "n_frames_scored": 32058,
+  "n_arm_a_scored": 6466,
+  "n_arm_b_scored": 3496,
   "expected_direction": {
     "a_threat_suppressed": "positive",
     "b_threat_suppressed": "positive"
@@ -10,15 +10,15 @@
   "verdicts": {
     "layer0": "instrument_void",
     "layer1": "not_responsive",
-    "n_domain": 23366,
+    "n_domain": 25206,
     "medians": {
       "real_med": 0.0,
       "sat_med": 0.0,
       "defender_med": 0.0,
       "nd_med": 0.0,
-      "placebo_p95": 0.13674537173694984
+      "placebo_p95": 0.1531545600116012
     },
-    "n_placebo": 70098
+    "n_placebo": 75618
   },
   "arm_b_slippage": {
     "mean_attribution_slippage": NaN,
@@ -33,7 +33,7 @@
         "observed": "positive",
         "meets_prior": true,
         "n_matches": 10,
-        "mean_a_threat_suppressed": 7.430368211631677e-05
+        "mean_a_threat_suppressed": 7.974448247480837e-05
       },
       {
         "defender": "Gvardiol",
@@ -41,7 +41,7 @@
         "observed": "positive",
         "meets_prior": true,
         "n_matches": 12,
-        "mean_a_threat_suppressed": 0.0018611329544707123
+        "mean_a_threat_suppressed": 0.001410099659733192
       },
       {
         "defender": "Otamendi",
@@ -59,11 +59,12 @@
     "note": "A per-team decomposition needs a team column + cross-team appearances; WC2022 is one-player-one-national-team, so it has ZERO identifying power for the defender-vs-team confound. Ranking is a future ADR-009 gated on a crossed defender+team ICC over a multi-club transfer corpus."
   },
   "honest_limit": "Validated as an INSTRUMENT, NOT player-attributable: the marginal-removal delta is team-conditioned by construction; on a single-tournament / national-team corpus the defender-vs-team confound is unidentifiable, so per-defender numbers are NOT a ranking.",
-  "generation": "ca64ce4d91c9e6a1",
-  "n_attempted": 321,
+  "generation": "770cc13be8d4d138",
+  "n_attempted": 0,
   "n_failed": 0,
   "n_counters_unrecorded": 0,
-  "run_commit": "ce0401a9f6d38f99333ffcefa047b0211f317f7d",
+  "n_excluded": 0,
+  "run_commit": "124b3c4562368da999227338076d91c4648b60e4",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "input_contract": {

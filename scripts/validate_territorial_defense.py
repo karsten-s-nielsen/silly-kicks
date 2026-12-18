@@ -48,7 +48,6 @@ from silly_kicks.territorial_defense._arms import arm_a_threat_suppressed
 from silly_kicks.territorial_defense._compute import compute_territorial_defense
 from silly_kicks.territorial_defense._config import TerritorialDefenseParams
 from silly_kicks.territorial_defense._engine import (
-    action_ltr_goal_map,
     classify_arm_a_domain,
     remove_player_row,
     select_arm_a_domain,
@@ -67,6 +66,9 @@ from silly_kicks.tracking import (
     GoalEndUnresolvedError,
     SpearmanParams,
     compute_threat_pc,
+    link_actions_to_frames,
+    pointers_by_action_row,
+    resolve_defended_goals,
 )
 from silly_kicks.xthreat import ExpectedThreat
 
@@ -252,14 +254,17 @@ def _measure_match(item, *, xt=None) -> pd.DataFrame:
     if "player_name" in actions.columns:
         names = dict(zip(actions["player_id"], actions["player_name"], strict=False))
 
-    # The dose battery over every SCORED Arm-A frame (spec S9). SB360 freeze-frames are per-action-LTR,
-    # so the goal is resolved PER FRAME from the action's acting team (action_ltr_goal_map) -- a per-match
-    # resolve_defended_goals is bimodal on per-action frames and scores nothing (spec S3). frames grouped
-    # ONCE (ADR-068). The RNG is seeded so the paired-vector controls are reproducible across a resume.
-    def goal_map_for(game_id, period_id, acting_team_id, opponent_team_id):
-        return action_ltr_goal_map(game_id, period_id, acting_team_id=acting_team_id, opponent_team_id=opponent_team_id)
+    # The dose battery over every SCORED Arm-A frame (spec S9). The frames of the loader show the home team to the
+    # right (ADR-146), so one map per match gives the goals, as in the compute. frames grouped ONCE (ADR-068). The
+    # RNG is seeded so the paired-vector controls are reproducible across a resume.
+    goal_map = resolve_defended_goals(frames)
 
-    domain = select_arm_a_domain(actions, params=params)
+    def goal_map_for(game_id, period_id, acting_team_id, opponent_team_id):
+        return goal_map
+
+    links, _ = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
+    linked = actions.assign(frame_id=pointers_by_action_row(actions, links)["frame_id"].to_numpy())
+    domain = select_arm_a_domain(linked, params=params)
     classified = classify_arm_a_domain(
         domain, frames, params=params, visible_area=visible_area, goal_map_for=goal_map_for
     )

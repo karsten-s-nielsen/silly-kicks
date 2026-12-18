@@ -72,21 +72,19 @@ class TestGoalkickResult:
     def test_goalkick_lost_to_opponent_is_fail(self):
         events = _events(
             [
+                dict(period=1, time_start="10:00.0", team_id="team_home", player_id="p2"),
                 dict(
                     period=1,
-                    time_start="10:00.0",
-                    team_id="team_home",
-                    player_id="gk1",
-                    game_interruption_before="goal_kick_for",
-                    x_start=-45.0,
-                    x_end=-20.0,
+                    time_start="10:05.0",
+                    team_id="team_away",
+                    player_id="p12",
+                    game_interruption_before="goal_kick_against",
                 ),
-                dict(period=1, time_start="10:05.0", team_id="team_away", player_id="p12"),
             ]
         )
         actions, _ = convert_to_actions(events, _META)
         gk = actions[actions["type_id"] == spadlconfig.actiontype_id["goalkick"]].iloc[0]
-        assert gk["result_id"] == spadlconfig.result_id["fail"]  # opponent next -> lost
+        assert gk["result_id"] == spadlconfig.result_id["fail"]  # the opponent has the first touch -> lost
 
     def test_goalkick_retained_is_success(self):
         events = _events(

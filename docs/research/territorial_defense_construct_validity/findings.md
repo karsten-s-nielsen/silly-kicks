@@ -58,6 +58,31 @@ as designed — detecting that the arm is not a responsive instrument — **not*
 claim, and it mirrors the TF-60 Layer-3 and xtgk_v2 construct-validity outcomes (a counterfactual
 metric that does not validate stays as experimental infrastructure and promotes nothing).
 
+## Run again on 4.159.0 (2026-12-17)
+
+The same 321 matches on commit `124b3c45`. **Both verdicts stay**: `instrument_void` and `not_responsive`. All four
+medians stay 0.0. The signs of the three named defenders stay too. `metrics.json` and `named_defender_signs.parquet` are
+of this run. `n_attempted` is 0 there, because six processes had made the 321 matches before the last pass read them. The
+rest of this page is the first run, and its files are in the history of this folder.
+
+| quantity | first run | 4.158.0 | 4.159.0 with the old places | 4.159.0 |
+|---|---:|---:|---:|---:|
+| domain frames | 23,366 | 23,366 | 25,206 | **25,206** |
+| Arm A rows | 6,359 | 6,359 | 6,466 | **6,466** |
+| Arm B rows | 3,271 | 3,306 | 3,306 | **3,496** |
+| single-outfielder placebo p95 | 0.1367 | 0.1372 | 0.1423 | **0.1532** |
+
+From 4.158.0 to 4.159.0 there are two causes (ADR-146), and each has its own numbers. "The old places" is a run with
+the old step of the places put back. The first run and 4.158.0 differ a little in Arm B and the placebo; the cause was
+not looked for.
+
+- **More frames: an event with two actions now gives its picture to both.** 1,866 frames are new, and each is an
+  interception whose event also gives a pass. Before, the picture went to one action only. 26 frames are gone; in 24 of
+  them the picture shows the other team's direction.
+- **Other values: each place moved by 0.39 m in x and 0.38 m in y**, because the loader read the fidelity at the wrong
+  level of the match file. Of the 23,340 frames in both runs, the effect of the removal moves by more than 0.001 in
+  1,123, and in 56 with the old places put back. The 190 new rows of Arm B are of this cause too.
+
 ## Named-defender face validity — 2 of 3 (PRE-REGISTERED prior, locked 2026-09-09)
 
 Prior (elite defender -> expected `positive` = threat-suppressing), locked before the run:

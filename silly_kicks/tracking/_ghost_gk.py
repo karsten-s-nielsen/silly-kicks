@@ -21,7 +21,7 @@ import hashlib
 import json
 import os
 import warnings
-from collections.abc import Callable, Hashable
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Literal, NamedTuple, overload
 
@@ -31,10 +31,19 @@ from scipy.spatial import ConvexHull, QhullError
 from scipy.stats import gaussian_kde
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, frame_key, frame_time, id_set, numeric_key
+from silly_kicks._missing import (
+    by_number,
+    float_value,
+    float_values,
+    frame_key,
+    frame_time,
+    id_set,
+    numeric_key,
+    whole_micros,
+)
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.spadl._goals import scoring_team_keys
+from silly_kicks.spadl._goals import score_times, scoring_team_keys
 from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
 
 from . import _geometry as _geo
@@ -567,7 +576,7 @@ GHOST_GK_FEATURE_NAMES_POSITION_ONLY = [f for f in GHOST_GK_FEATURE_NAMES if f n
 # ---------------------------------------------------------------------------
 
 
-#: One score change of a match: ``(period_id, time_seconds)`` from which ``home - away`` holds.
+#: One score change of a match: the period and the whole microsecond from which ``home - away`` holds.
 _ScoreChanges = tuple[list[tuple[int, float]], list[float]]
 
 
@@ -578,24 +587,25 @@ def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreCha
     home team adds one, any other team's goal subtracts one. Team ids match through ``ids_match`` (ADR-019): a naive
     ``str(t) == str(home_team_id)`` renders a float-backed id as "366.0" against "366", so every goal would fall to the
     away side (a four-goal swing on a 3-goal fixture, measured).
+    ``_at`` is the whole microsecond of ``score_times``, read once by the caller: a goal with no time counts from the
+    place of its row.
     """
     scorer = scoring_team_keys(match)
     hit = scorer.notna().to_numpy()
     if not hit.any():
         return [], []
-    goals = match.loc[hit, ["period_id", "time_seconds"]].assign(_by=scorer[hit].to_numpy())
-    goals = goals.assign(time_seconds=float_values(goals["time_seconds"]))
-    goals = goals.sort_values(["period_id", "time_seconds"], kind="mergesort")
+    goals = match.loc[hit, ["period_id", "_at"]].assign(_by=scorer[hit].to_numpy())
+    goals = goals.sort_values(["period_id", "_at"], kind="mergesort")
     is_home = ids_match(goals["_by"], home_team_id).to_numpy(dtype=bool)
     diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
-    keys = list(zip(goals["period_id"].astype(int).tolist(), goals["time_seconds"].astype(float).tolist(), strict=True))
+    keys = list(zip(goals["period_id"].astype(float).astype(int).tolist(), goals["_at"].tolist(), strict=True))
     return keys, diffs.tolist()
 
 
 def _build_score_lookup(
     actions: pd.DataFrame,
     home_team_id: int | str,
-) -> Callable[[Any, int, float], float]:
+) -> Callable[[Any, Any, float], float]:
     """Build the ``(game_id, period_id, time_seconds) -> score_diff`` callback (home perspective).
 
     Returns home score minus away score at that moment of the match: a goal of an earlier period counts, one of the
@@ -612,81 +622,18 @@ def _build_score_lookup(
         fn("100", 2, 30.0)  # e.g. 1.0
     """
     lookup: dict[str, _ScoreChanges] = {}
+    actions = actions.assign(_at=whole_micros(score_times(actions)))
     for gid, match in actions.groupby(canonical_id_series(actions["game_id"]).to_numpy(), sort=False):
         lookup[str(gid)] = _goal_row_changes(match, home_team_id)
 
-    def _score(game_id: Any, period_id: int, time_s: float) -> float:
+    def _score(game_id: Any, period_id: Any, time_s: float) -> float:
         key = canonical_id(game_id)
         changes = lookup.get(key) if isinstance(key, str) else None  # a missing game id scores 0
         if changes is None:
             return 0.0
         keys, diffs = changes
-        i = bisect.bisect_right(keys, (int(period_id), float(time_s)))
+        i = bisect.bisect_right(keys, (int(float(period_id)), float(whole_micros(time_s))))
         return diffs[i - 1] if i > 0 else 0.0
-
-    return _score
-
-
-def _build_score_lookup_v1(
-    actions: pd.DataFrame,
-    home_team_id: int | str,
-) -> Callable[[Any, float], float]:
-    """xCross's trained score input (home minus away), frozen until xCross's own refit (ADR-138)."""
-    if "type_name" in actions.columns:
-        shots = actions[actions["type_name"] == "shot"].copy()
-    else:
-        shot_id = spadlconfig.actiontype_id["shot"]
-        shots = actions[actions["type_id"] == shot_id].copy()
-
-    if "result_name" in actions.columns:
-        goals = shots[shots["result_name"].isin(["success", "owngoal"])].copy()
-    else:
-        success_id = spadlconfig.result_id["success"]
-        owngoal_id = spadlconfig.result_id["owngoal"]
-        goals = shots[shots["result_id"].isin([success_id, owngoal_id])].copy()
-
-    if len(goals) == 0:
-
-        def _zero(_game_id: Any, _time_s: float) -> float:
-            return 0.0
-
-        return _zero
-
-    if "result_name" in goals.columns:
-        is_own = goals["result_name"] == "owngoal"
-    else:
-        is_own = goals["result_id"] == spadlconfig.result_id["owngoal"]
-
-    goals = goals.copy()
-    goals["_scoring_team"] = goals["team_id"].copy()
-    if is_own.any():
-        all_teams = actions["team_id"].unique()
-        if len(all_teams) == 2:
-            team_a, team_b = all_teams[0], all_teams[1]
-            flip_map = {team_a: team_b, team_b: team_a}
-            goals.loc[is_own, "_scoring_team"] = goals.loc[is_own, "team_id"].map(flip_map)
-
-    goals = goals.sort_values(["game_id", "time_seconds"], key=by_number).reset_index(drop=True)
-    goal_times = float_values(goals["time_seconds"])  # read once (ADR-141); each game takes its rows by position
-
-    _lookup: dict[Hashable, tuple[np.ndarray, np.ndarray]] = {}  # canonical game id: text, or NA for no id
-    for gid, grp in goals.groupby("game_id"):
-        times = goal_times[grp.index.to_numpy()]
-        is_home = ids_match(grp["_scoring_team"], home_team_id).to_numpy()
-        home_cum = np.cumsum(is_home.astype(np.float64))
-        away_cum = np.cumsum((~is_home).astype(np.float64))
-        diffs = home_cum - away_cum
-        _lookup[canonical_id(gid)] = (times, diffs)
-
-    def _score(game_id: Any, time_s: float) -> float:
-        key = canonical_id(game_id)  # any spelling of a game id meets its game (ADR-019)
-        if key not in _lookup:
-            return 0.0
-        times, diffs = _lookup[key]
-        idx = int(np.searchsorted(times, time_s, side="right")) - 1
-        if idx < 0:
-            return 0.0
-        return float(diffs[idx])
 
     return _score
 
@@ -727,7 +674,7 @@ def _build_phase_lookup(
     sp = sp.sort_values(["_game", "period_id", "time_seconds"], kind="mergesort")
     lookup: dict[tuple[str, int], tuple[np.ndarray, np.ndarray]] = {}
     for (gid, pid), grp in sp.groupby(["_game", "period_id"], sort=False):
-        times = grp["time_seconds"].to_numpy(dtype=np.float64)
+        times = whole_micros(grp["time_seconds"])
         lookup[(str(gid), int(np.asarray(pid).item()))] = (times, grp["_code"].to_numpy(dtype=np.int64))
 
     def _phase(game_id: Any, period_id: int, time_s: float) -> int:
@@ -736,8 +683,9 @@ def _build_phase_lookup(
         if entry is None:
             return 0
         times, phase_codes = entry
-        idx = int(np.searchsorted(times, time_s, side="right")) - 1
-        if idx < 0 or time_s - times[idx] > _SET_PIECE_DECAY_SECONDS:
+        at = whole_micros(time_s)
+        idx = int(np.searchsorted(times, at, side="right")) - 1
+        if idx < 0 or at - times[idx] > whole_micros(_SET_PIECE_DECAY_SECONDS):
             return 0
         return int(phase_codes[idx])
 

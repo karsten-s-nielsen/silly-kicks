@@ -4,20 +4,6 @@ import numpy as np
 import pandas as pd
 
 
-def test_retention_sql_is_unconditional_and_probe_helpers_gone():
-    # Part B: the transitional self-adapting probe is collapsed -- is_gk_distribution is now a HARD
-    # dependency (lakehouse F1 materialized it), selected unconditionally; the probe helpers are removed.
-    import scripts._loader_databricks as L
-
-    assert "c.is_gk_distribution" in L._RETENTION_SQL
-    assert "{is_gk_distribution_select}" not in L._RETENTION_SQL  # no template hole
-    assert "gk_was_distributing" not in L._RETENTION_SQL
-    assert not hasattr(L, "should_select_is_gk_distribution")
-    assert not hasattr(L, "_build_retention_sql")
-    assert not hasattr(L, "_IS_GK_DISTRIBUTION_PROBE")
-    assert not hasattr(L, "_RETENTION_SQL_TEMPLATE")
-
-
 def test_xtgk_cohort_sql_selects_is_gk_distribution_and_xt_gk():
     # PR-S112: the construct-validity harness reads the GK-distribution domain + the stored v1 (c.xt_gk).
     import scripts._loader_databricks as L

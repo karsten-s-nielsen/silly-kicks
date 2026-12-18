@@ -2,8 +2,8 @@
 
 Over the owner corpus: per-corner routine features (fitted CornerRoutineModel) + per-routine chance
 quality, then the three-gate reading (responsiveness / discrimination-vs-permutation-null net of team /
-transfer) plus the SB360 initial-snapshot divergence (section 12.7) and the convergent-timing agreement
-(section 12.6). Descriptive, no accuracy gate (the encoder/NMF are unsupervised; name-by-mechanism).
+transfer) plus the SB360 initial-snapshot divergence (section 12.7). Descriptive, no accuracy gate (the encoder/NMF
+are unsupervised; name-by-mechanism).
 
 Legs (each pre-registered, aggregate-only; reversibility policy -- no reversible ids committed):
 - Responsiveness: per-metric corpus mean of the per-routine chance quality (moves off baseline).
@@ -13,7 +13,6 @@ Legs (each pre-registered, aggregate-only; reversibility policy -- no reversible
 - Transfer: season-to-season sign agreement + residual correlation (does a team's corner chance quality
   in one season predict the next, net of that season's league baseline).
 - Section 12.5 cross-provider stability: per-provider means of each metric.
-- Section 12.6 convergent timing: TF-79 first-contact vs the SkillCorner GI first player-possession time.
 - Section 12.7 SB360 init divergence: the -2s-vs-kick-frame positional delta + initial-zone reassignment
   on IDSSE (a provider carrying continuous tracking at BOTH the -2s and kick-frame snapshots).
 
@@ -31,8 +30,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-from scripts._parquet_bytes import read_parquet_file
 
 _MIN_PER_TEAM = 5
 _RNG_SEED = 20261016
@@ -129,30 +126,6 @@ def team_season_transfer(
         "n_transfer_teams": len(pairs),
         "sign_agreement": float(np.mean(np.sign(ra) == np.sign(rb))),
         "resid_corr": float(res.statistic),  # type: ignore[reportAttributeAccessIssue]
-    }
-
-
-def convergent_timing(df: pd.DataFrame, contact_col: str, possession_col: str) -> dict:
-    """Section 12.6: agreement between TF-79 first-contact time and the GI first player-possession time.
-
-    Two independent onset measures of the same latent (when the delivery is first met); Spearman rho +
-    the signed offset distribution. Reported, not gated. NaN with <3 paired corners.
-    """
-    s = df[[contact_col, possession_col]].dropna()
-    n = len(s)
-    if n < 3:
-        nan = float("nan")
-        return {"n": n, "rho": nan, "p": nan, "offset_mean_s": nan, "offset_median_s": nan}
-    from scipy.stats import spearmanr
-
-    res = spearmanr(s[contact_col], s[possession_col])
-    off = (s[possession_col] - s[contact_col]).to_numpy(dtype=float)
-    return {
-        "n": n,
-        "rho": float(res.statistic),  # type: ignore[reportAttributeAccessIssue]
-        "p": float(res.pvalue),  # type: ignore[reportAttributeAccessIssue]
-        "offset_mean_s": float(off.mean()),
-        "offset_median_s": float(np.median(off)),
     }
 
 
@@ -269,15 +242,6 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
             }
             for p, g in samples.groupby("provider", observed=True)
         }
-    # Section 12.6 convergent timing: TF-79 first-contact vs GI first player-possession (SkillCorner only).
-    if {"first_contact_time", "first_possession_time"}.issubset(samples.columns):
-        out["convergent_timing"] = convergent_timing(samples, "first_contact_time", "first_possession_time")
-    # TF46-IMPL-06: attribute a dark GI timing leg -- matches whose GI events fetch/parse FAILED (vs the
-    # honest absence of a GI artifact, which stays NaN and is NOT counted here).
-    if "gi_fetch_failed" in samples.columns and "game_id" in samples.columns:
-        out["n_matches_gi_fetch_failed"] = int(
-            samples.loc[samples["gi_fetch_failed"].astype(bool), "game_id"].nunique()
-        )
     return out
 
 
@@ -288,49 +252,21 @@ def _work(item) -> pd.DataFrame:
     raise NotImplementedError("validate_corners._work is wired by main(); run the e2e corpus pass on the DGX.")
 
 
-def gi_possession_times(gi: pd.DataFrame) -> pd.DataFrame:
-    """Per SkillCorner GI player-possession event: ``(period, t_rel)`` where ``t_rel`` is seconds RELATIVE
-    TO THE PERIOD START.
-
-    GI carries ``minute_start``/``second_start`` on a MATCH-ABSOLUTE clock (period 2 continues past 45:00,
-    e.g. 2701-5810 s), while the SPADL corner ``t_kick`` is PERIOD-RELATIVE (ADR-017). Rebase GI by
-    subtracting each period's earliest possession time (its kickoff proxy, ~0-2 s in) so the two clocks
-    compare. ``time_start`` is a "MM:SS.s" STRING and is deliberately not used.
-    """
-    if gi is None or gi.empty or "event_type" not in gi.columns:
-        return pd.DataFrame(columns=["period", "t_rel"])
-    pp = gi[gi["event_type"] == "player_possession"]
-    if pp.empty or not {"minute_start", "second_start", "period"}.issubset(pp.columns):
-        return pd.DataFrame(columns=["period", "t_rel"])
-    t_abs = pp["minute_start"].astype(float) * 60.0 + pp["second_start"].astype(float)
-    out = pd.DataFrame({"period": pp["period"].astype(int).to_numpy(), "t_abs": t_abs.to_numpy()})
-    out["t_rel"] = out["t_abs"] - out.groupby("period")["t_abs"].transform("min")
-    return out[["period", "t_rel"]]
-
-
-def gi_first_possession(pt: pd.DataFrame, period: int, t_kick: float) -> float:
-    """First GI player-possession (period-relative) time at/after ``t_kick`` in ``period`` (NaN if none)."""
-    if pt.empty:
-        return float("nan")
-    hit = pt[(pt["period"] == period) & (pt["t_rel"] >= t_kick)]
-    return float(hit["t_rel"].min()) if not hit.empty else float("nan")
-
-
 def _divergence_rows(item, zone_model) -> pd.DataFrame:
     """Section 12.7: per-(corner, attacking player) -2s + kick-frame positions for one IDSSE match, in the
     canonical corner frame.
 
     Mirrors ``build_corner_routines._snapshot_rows`` (the library's one snapshot path) but the SECOND snapshot is
-    the kick frame (t_kick), not the target, so the pooled reduce can bound the -2s-vs-kick-frame (SB360 serve)
-    mismatch.
+    the kick frame, not the target, so the pooled reduce can bound the -2s-vs-kick-frame mismatch of the StatsBomb
+    places. The kick is the start of the window plus its lead: a DFL event comes before its kick (ADR-146).
     """
-    from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
+    from silly_kicks.corners import CornerWindowParams, FrameSnapshots, add_corner_windows, identify_corners
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     cols = ["init_x", "init_y", "kick_x", "kick_y"]
     if zone_model is None or item.frames is None or item.frames.empty:
         return pd.DataFrame(columns=cols)
-    corners = identify_corners(item.actions, provider=item.provider, events=item.events, frames=item.frames)
+    corners = identify_corners(item.actions, provider=item.provider)
     corners = corners[corners["corner_kind"] == "direct"]
     if corners.empty:
         return pd.DataFrame(columns=cols)
@@ -339,7 +275,8 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     snapshots = FrameSnapshots(item.frames)  # one index per match (ADR-068)
     for _, c in windowed.iterrows():
         period, team, side = int(c["period_id"]), c["attacking_team_id"], str(c["corner_side"])
-        merged = snapshots.canonical_pair(period, team, side, float(c["t_init"]), float(c["t_kick"]))
+        start = float(c["t_init"])
+        merged = snapshots.canonical_pair(period, team, side, start, start + CornerWindowParams().init_lead_s)
         if merged is None:
             continue
         for _, p in merged.iterrows():
@@ -369,9 +306,8 @@ def main() -> None:
 
     from scripts._driver import for_each, read_shards
     from scripts._input_contract import declare_inputs
-    from scripts._loader_pining import _base_url, _list_matches, _resolve_token, pining_source
+    from scripts._loader_pining import _base_url, _list_matches, _resolve_token, pining_source, read_match_list
     from scripts._provenance import git_provenance, require_clean_tree
-    from scripts.validate_gk_decision import _GI_EV_TRIES, _download_first
     from silly_kicks.corners import (
         CornerRoutineModel,
         RunZoneModel,
@@ -385,18 +321,16 @@ def main() -> None:
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
 
     prov = require_clean_tree(git_provenance(), allow_dirty=args.allow_dirty)
-    match_ids = json.loads(Path(args.match_ids_json).read_text(encoding="utf-8")) if args.match_ids_json else None
+    match_ids, match_list_sha256 = read_match_list(args.match_ids_json)
     models_dir = Path(args.models) if args.models else None
     zone_model = RunZoneModel.load(models_dir / "run_zone") if models_dir else None
     routine_model = CornerRoutineModel.load(models_dir / "routine") if models_dir else None
     dest = Path(args.out)
 
-    # Manifest-derived season (date -> European season, for the transfer leg) + SkillCorner GI artifact
-    # keys (for the section 12.6 convergent-timing leg). Listed ONCE here; no LoadedMatch change.
+    # Manifest-derived season (date -> European season, for the transfer leg). Listed ONCE here; no LoadedMatch change.
     tok = _resolve_token(args.token)
     base = _base_url()
     season_map: dict[str, str | None] = {}
-    gi_artifacts: dict[str, dict] = {}
     n_manifest_listing_failed = 0  # TF46-IMPL-06: a swallowed listing failure is COUNTED, not silent
     for provider in args.providers:
         try:
@@ -405,16 +339,12 @@ def main() -> None:
             n_manifest_listing_failed += 1
             continue
         for m in manifest:
-            mid = str(m["id"])
-            season_map[mid] = derive_season(m.get("date"))
-            if provider == "skillcorner":
-                gi_artifacts[mid] = dict(m.get("artifacts", {}))
-    gi_cache = (Path(args.cache_dir) if args.cache_dir else dest) / "gi_events"
+            season_map[str(m["id"])] = derive_season(m.get("date"))
 
     def _match_rows(item) -> pd.DataFrame:
         if zone_model is None or routine_model is None or item.frames is None or item.frames.empty:
             return pd.DataFrame()
-        corners = identify_corners(item.actions, provider=item.provider, events=item.events, frames=item.frames)
+        corners = identify_corners(item.actions, provider=item.provider)
         windowed = add_corner_windows(corners, item.frames, detect_ball_contacts(item.frames))
         encoding = compute_corner_run_encoding(windowed, item.frames, model=zone_model)
         feats = compute_corner_routine_features(encoding, model=routine_model)
@@ -425,7 +355,7 @@ def main() -> None:
         # n_shots/n_goals are model-free (always computed); sum_xg only where the provider injects xG.
         xg_col = "xg" if "xg" in item.actions.columns else None
         quality = compute_corner_chance_quality(windowed, item.actions, xg_column=xg_col)
-        keep = ["game_id", "corner_id", "attacking_team_id", "period_id", "t_kick", "first_contact_time"]
+        keep = ["game_id", "corner_id", "attacking_team_id"]
         rows = feats.merge(windowed[keep], on=["game_id", "corner_id"])
         rows = rows.rename(columns={"attacking_team_id": "team_id"})
         rows["provider"] = item.provider  # for the section 12.5 cross-provider stability leg
@@ -439,29 +369,6 @@ def main() -> None:
             rows["defending_team_id"] = np.where(is_a, b, a)
         else:
             rows["defending_team_id"] = pd.NA
-        # Section 12.6: first GI player-possession time per corner (SkillCorner GI only), joined on timing.
-        # TF46-IMPL-06: gi_fetch_failed distinguishes a genuine FETCH/PARSE failure (counted) from honest
-        # data-absence (no GI events artifact) so a dark timing leg is attributable, not silently NaN.
-        rows["first_possession_time"] = np.nan
-        rows["gi_fetch_failed"] = False
-        if item.provider == "skillcorner" and str(item.actions["game_id"].iloc[0]) in gi_artifacts:
-            gid = str(item.actions["game_id"].iloc[0])
-            try:
-                gi_dir = gi_cache / gid
-                gi_dir.mkdir(parents=True, exist_ok=True)  # _download_first writes here but does not create it
-                ev = _download_first(gi_dir, gi_artifacts[gid], _GI_EV_TRIES, tok=tok, base=base, mid=gid)
-                gi = None
-                if ev is not None:
-                    gi = read_parquet_file(ev) if str(ev).endswith(".parquet") else pd.read_csv(ev, low_memory=False)
-                if gi is not None:
-                    pt = gi_possession_times(gi)
-                    rows["first_possession_time"] = [
-                        gi_first_possession(pt, int(pid), float(tk))
-                        for pid, tk in zip(rows["period_id"], rows["t_kick"], strict=True)
-                    ]
-                # ev is None == the match carries no GI events artifact: honest absence, NOT a failure.
-            except Exception:
-                rows["gi_fetch_failed"] = True
         return rows.merge(quality, on=["game_id", "corner_id"], how="left")
 
     refs, load = pining_source(
@@ -478,7 +385,7 @@ def main() -> None:
         load=load,
         work=_match_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-5", "frames_form": load.frames_form},
+        token_inputs={"metric": "corner_validity", "schema": "corner-validity-6", "frames_form": load.frames_form},
         label="match",
     )
     parts = [f for f in read_shards(res) if not f.empty]
@@ -494,7 +401,7 @@ def main() -> None:
     if zone_model is not None and "idsse" in args.providers:
         d_refs, d_load = pining_source(
             providers=["idsse"],
-            match_ids={"idsse": match_ids["idsse"]} if match_ids and "idsse" in match_ids else None,
+            match_ids=match_ids,
             max_per_provider=args.max_matches,
             cache_dir=args.cache_dir,
             token=args.token,
@@ -531,6 +438,7 @@ def main() -> None:
     report = {
         "run_commit": prov["commit"],
         "run_tree_dirty": prov["dirty"],
+        "match_list_sha256": match_list_sha256,
         "input_contract": contract,
         "verdicts": verdicts,
     }

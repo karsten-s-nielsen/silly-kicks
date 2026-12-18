@@ -26,9 +26,9 @@ class TestSkillcornerSchema:
         assert SKILLCORNER_SPADL_COLUMNS["action_provenance"] == "object"
 
     def test_skillcorner_extra_columns(self):
-        # action_provenance (native/derived) + result_source (completion-label tier, D-S8/G1)
+        # action_provenance (native/derived) + result_source (completion-label tier, D-S8/G1) + time_source (ADR-146)
         extra = set(SKILLCORNER_SPADL_COLUMNS) - set(KLOPPY_SPADL_COLUMNS)
-        assert extra == {"action_provenance", "result_source"}
+        assert extra == {"action_provenance", "result_source", "time_source"}
         assert SKILLCORNER_SPADL_COLUMNS["result_source"] == "object"
 
 
@@ -190,6 +190,17 @@ def _load_derived_fixture():
     with open(_FIXTURE_DIR / "match_metadata.json") as f:
         metadata = json.load(f)
     return events, metadata
+
+
+def test_preserve_native_gives_the_same_actions():
+    """The output always has ``original_event_id``, so the option adds no second column of that name."""
+    from silly_kicks.spadl import skillcorner
+
+    events, metadata = _load_basic_fixture()
+    plain, _ = skillcorner.convert_to_actions(events, metadata)
+    kept, _ = skillcorner.convert_to_actions(events, metadata, preserve_native=True)
+    assert plain["original_event_id"].notna().any()
+    pd.testing.assert_frame_equal(kept, plain)
 
 
 def test_block_columns_all_na_basic_and_derived():

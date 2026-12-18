@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True)
 class CornerWindowParams:
-    """Window geometry for corner identification + snapshot timing (spec §6.2).
+    """Window geometry for the snapshot timing of a corner (spec §6.2).
 
     Attributes
     ----------
@@ -22,7 +22,6 @@ class CornerWindowParams:
     target_contact_lead_s: Seconds after first contact for the target snapshot.
     target_cap_s: Hard cap after the kick for the target snapshot (the ``whichever occurs first`` bound).
     outcome_window_s: Seconds after the kick for the shot/goal outcome window (Shaw §5.2).
-    short_corner_max_m: A next-same-team action within this distance marks a short corner.
 
     Examples
     --------
@@ -35,7 +34,6 @@ class CornerWindowParams:
     target_contact_lead_s: float = 1.0
     target_cap_s: float = 2.0
     outcome_window_s: float = 6.0
-    short_corner_max_m: float = 15.0
     _is_universal_default: bool = field(default=False, compare=False, repr=False)
 
     @classmethod

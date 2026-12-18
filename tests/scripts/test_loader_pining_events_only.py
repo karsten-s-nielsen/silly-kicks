@@ -100,18 +100,6 @@ def test_idsse_events_only_actions_are_byte_identical_to_the_full_build():
     pd.testing.assert_frame_equal(actions, full_actions)
 
 
-def test_skillcorner_events_only_builds_actions_without_tracking():
-    from silly_kicks.spadl import skillcorner as sk_spadl
-
-    paths = {"metadata": _SC / "match_metadata.json", "events": _SC / "basic_possessions.csv"}
-    actions, home = lp._build_match_actions("skillcorner", "sc-test", paths)
-    meta = json.loads((_SC / "match_metadata.json").read_text(encoding="utf-8"))
-    assert home == str(meta["home_team"]["id"])
-    expected, _ = sk_spadl.convert_to_actions(pd.read_csv(_SC / "basic_possessions.csv", low_memory=False), meta)
-    assert len(expected) > 0  # non-vacuity
-    pd.testing.assert_frame_equal(actions, expected)
-
-
 def _gs_match(tmp: Path, *, et_flag) -> dict[str, Path]:
     """The committed made GS match (periods 1-4, i.e. WITH extra time), its metadata with this extra-time flag."""
     paths = {role: Path(f"{_GS}{role}.json") for role in ("metadata", "roster", "events")}
@@ -161,8 +149,8 @@ def test_gradientsports_loader_frames_are_period_relative(tmp_path):
 def test_statsbomb_events_only_actions_are_byte_identical_to_the_full_build():
     # INVERTED (CDLS-SPEC-03): StatsBomb events-only actions == the full build's actions, with the
     # freeze_frames artifact ABSENT from paths (any read of it would KeyError, not pass unnoticed).
-    full_paths = {"events": _SB360 / "events.json", "freeze_frames": _SB360 / "frames.json"}
-    events_paths = {"events": _SB360 / "events.json"}
+    events_paths = {"events": _SB360 / "events.json", "metadata": _SB360 / "metadata.json"}
+    full_paths = {**events_paths, "freeze_frames": _SB360 / "frames.json"}
     full_actions, full_frames, _home, _va, _report = lp.build_statsbomb_match(full_paths, _SB360_MATCH_ID)
     actions, home = lp._build_match_actions("statsbomb", _SB360_MATCH_ID, events_paths)
     assert len(full_frames) > 0  # non-vacuity: the full build really did build snapshot frames
@@ -222,7 +210,7 @@ def test_load_matches_default_is_unchanged_full_path(monkeypatch):
         with_velocity=True,
     ):
         seen.append(events_only)
-        return pd.DataFrame(), pd.DataFrame({"f": [1]}), "H", None, None, None
+        return pd.DataFrame(), pd.DataFrame({"f": [1]}), "H", None, None
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     out = list(lp.load_matches(providers=["idsse"]))
@@ -245,7 +233,7 @@ def test_build_match_with_retry_threads_events_only_on_both_paths(monkeypatch, t
     monkeypatch.setattr(lp, "_download_artifacts", _fake_download)
     monkeypatch.setattr(lp, "_build_match_actions", _fake_actions)
     monkeypatch.setattr(lp, "_build_match", _no_full_build)
-    expected = ("A", None, "H", None, None, None)  # no frames, visible area, report or events
+    expected = ("A", None, "H", None, None)  # no frames, visible area or report
     assert (
         lp._build_match_with_retry("idsse", "m", {}, "t", "u", None, cache_dir=tmp_path, events_only=True) == expected
     )

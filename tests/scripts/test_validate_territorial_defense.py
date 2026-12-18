@@ -9,7 +9,7 @@ pooled Layer-0/1 reduce, and the locked elite prior.
 import pandas as pd
 
 from scripts import validate_territorial_defense as V
-from tests.territorial_defense._fixtures import make_fitted_xt, make_per_action_ltr_fixture
+from tests.territorial_defense._fixtures import make_e2e_fixture, make_fitted_xt
 
 
 def test_input_contract_declares_a_digest_and_the_locked_prior():
@@ -43,10 +43,10 @@ def test_expected_direction_is_positive_for_both_arms():
 def _sb_item():
     """An SB360-shaped 6-tuple (provider, game_id, actions, frames, home, visible_area) that scores.
 
-    Uses the per-action-LTR fixture (the driver runs the SB360 default ``per_action_ltr``): 3 D
+    Uses the match-oriented fixture (the loader gives frames with the home team to the right): 3 D
     interceptions -> 3 scored Arm-A battery rows.
     """
-    actions, frames = make_per_action_ltr_fixture()
+    actions, frames = make_e2e_fixture()
     actions = actions.copy()
     actions["player_name"] = ["Virgil van Dijk" if p == 102 else None for p in actions["player_id"]]
     return ("statsbomb", 1, actions, frames, 1, None)
@@ -102,7 +102,7 @@ def test_per_defender_covers_an_arm_b_only_defender():
 
 
 def test_measure_match_empty_frames_returns_empty_with_columns():
-    actions, _frames = make_per_action_ltr_fixture()
+    actions, _frames = make_e2e_fixture()
     shard = V._measure_match(("statsbomb", 1, actions, pd.DataFrame(), 1, None))
     assert list(shard.columns) == V._EMITTED_SHARD_COLUMNS
     assert shard.empty

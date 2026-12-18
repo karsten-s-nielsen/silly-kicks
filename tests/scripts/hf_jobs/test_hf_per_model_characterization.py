@@ -12,7 +12,8 @@ a fixed toy input, so the move must keep it:
 - the instances of each committed campaign (the receiver's visibility parameters are in its job's arguments);
 - the rows of each mirror card.
 
-The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). Each test was shown to fail against a
+The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). A new fit of a bundled model moves its
+scorer value alone: the two ghosts have the values of the fit of ``e3216c15``. Each test was shown to fail against a
 mutant of the line that it pins.
 """
 
@@ -33,8 +34,9 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 
 #: The scorer's paired output on ``synthetic_bundle`` with the committed model as both operands.
 _SCORER: dict[str, dict[str, float]] = {
-    "ghost_gk": {"committed_cv_mae_euclidean": 28.937491773594644, "fresh_cv_mae_euclidean": 28.937491773594644},
-    "ghost_outfield": {"committed_cv_mae": 6.074556941083504, "fresh_cv_mae": 6.074556941083504},
+    "ghost_gk": {"committed_cv_mae_euclidean": 27.843285212313077, "fresh_cv_mae_euclidean": 27.843285212313077},
+    "ghost_outfield": {"committed_cv_mae": 3.2888186976829843, "fresh_cv_mae": 3.2888186976829843},
+    "gk_retention": {"committed_ece": 0.02883596791267551, "fresh_ece": 0.02883596791267551},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
     "pass_completion": {"committed_ece": 0.294413178098185, "fresh_ece": 0.294413178098185},
     "receiver_model": {"committed_top1": 0.0, "fresh_top1": 0.0},
@@ -47,7 +49,7 @@ _SCORER: dict[str, dict[str, float]] = {
 _SPEC: dict[str, str] = {
     "ghost_gk": "af406c474ca30bd8af620594ac66fec7111782c81be9511a4b9bda5f44653142",
     "ghost_outfield": "d11c28779fc089989e6cd89e75f1c3faed22aaf9b1a61befb512f2df245dafa1",
-    "gk_retention": "6d33048836aaeeea9d04281512acde181267ab5783f264702c57571e6bc5fef6",
+    "gk_retention": "be279497a622f8f8f446a6b69d1688d932432394479370aeb7a19c33876c3ec6",
     "match_outcome_dependence": "865bae4e2fd0ca269d763bd4702300898851dc415714526a00fa1440a51eeabb",
     "pass_completion": "a9b0da2da2f9ee2f3dfa4907137c83c1efeac6644ae32082f8d240be0a5663c4",
     "receiver_model": "85265ecd3b099a0a17938b9bad9169779e80972360b22e3e6624ae4037b925e9",
@@ -60,6 +62,7 @@ _SPEC: dict[str, str] = {
 _LOADER: dict[str, str] = {
     "ghost_gk": "silly_kicks.tracking._ghost_gk.GhostGkModel",
     "ghost_outfield": "silly_kicks.tracking._ghost_outfield.GhostOutfieldModel",
+    "gk_retention": "silly_kicks.xtgk._retention.GkRetentionModel",
     "match_outcome_dependence": "silly_kicks.match_outcome._dependence.DependenceModel",
     "pass_completion": "silly_kicks.expected_passing._model.PassCompletionModel",
     "receiver_model": "silly_kicks.tracking._receiver.ReceiverModel",
@@ -74,9 +77,9 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
 #: sha256 of ``repr(campaign.instances(<campaign>, "0" * 40))`` for each committed campaign.
 _CAMPAIGN: dict[str, str] = {
-    "cycle1.toml": "43f4c9b6cd1cea9f30cb269615dc59ee1357c477bfa0636300f3cbfa8df89384",
-    "cycle6_refit.toml": "9faa787c0ad021921c50226ae0ac5d62e8e1c78a7930abc291bb74681943806f",
-    "tf46_refit.toml": "cd45c6dedede7c46ce35b9d85b7daa16db6b6ef66ae8cb0e69eddd9c050562ae",
+    "cycle1.toml": "b6622432a57f263e17614d3a8c87b6f8f15d51f3c3e2ad9823b0f06f470fab47",
+    "cycle6_refit.toml": "5c97c4915847b884033766619b168d1a4c4aad5d601e74eb95aa30dd873fb5df",
+    "tf46_refit.toml": "8659623352adf3ce22a6502e4ee056c6b7c073d8267d17220c54a0e615a8519f",
 }
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {

@@ -11,6 +11,7 @@ default; base URL from PINING_API_URL.
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import sys
@@ -41,7 +42,7 @@ from scripts._typed_store import typed_tables
 #: The form of the frames that this loader gives. It is in the token of each stored result that comes from them
 #: (``_driver.for_each`` checks it). A change that gives other frames needs a new value: a change of the bridge, of a
 #: typed reader or of the steps after them (ADR-145).
-FRAMES_FORM = "typed-1"
+FRAMES_FORM = "typed-2"
 
 
 def _apply_et_direction(frames: pd.DataFrame, et_value, *, label: str):
@@ -221,19 +222,36 @@ def _dest_name(provider: str, match_id: str, artifact_key: str, filename: str) -
     return f"{provider}_{match_id}_{artifact_key}{ext}"
 
 
+def read_match_list(path: str | Path | None) -> tuple[dict[str, list[str]] | None, str | None]:
+    """The list of a ``--match-ids-json`` file, ``{"<provider>": ["<id>", ...]}``, and the sha256 of the file. A fit
+    writes the hash into its result, so the result shows which matches it read. ``None`` twice with no file."""
+    if path is None:
+        return None, None
+    raw = Path(path).read_bytes()
+    match_ids = json.loads(raw)
+    if not match_ids:
+        raise ValueError(f"{path}: the list of matches names no provider")
+    return match_ids, hashlib.sha256(raw).hexdigest()
+
+
 def _wanted_for_provider(
     manifest_ids: list[str],
     provider: str,
     match_ids: dict[str, list[str]] | None,
     max_per_provider: int | None,
 ) -> list[str]:
-    """The match ids requested for one provider: explicit allowlist else the whole manifest, capped.
+    """The match ids requested for one provider: the list's, else (with no list) the whole manifest, capped.
+
+    A list that names no match of the provider is refused. An absent entry once meant each match of the manifest, so a
+    run read matches outside its list and said nothing. ``_partition.providers_for_slice`` drops such providers.
 
     Extracted so :func:`load_matches` and :func:`select_match_ids` cannot disagree about what the
     corpus IS -- a corpus fingerprint computed by a second copy of this rule would drift from the
     extraction it is supposed to describe.
     """
-    wanted = (match_ids.get(provider) if match_ids else None) or list(manifest_ids)
+    if match_ids and not match_ids.get(provider):
+        raise ValueError(f"the list of matches names no match of {provider!r}: leave that provider out of the run")
+    wanted = list(match_ids[provider] if match_ids else manifest_ids)
     return wanted[:max_per_provider] if max_per_provider is not None else wanted
 
 
@@ -341,7 +359,7 @@ def load_match(
     """
     tok = _resolve_token(token)
     base = base_url or _base_url()
-    actions, frames, home, visible_area, report, events = _build_match_with_retry(
+    actions, frames, home, visible_area, report = _build_match_with_retry(
         ref.provider,
         ref.match_id,
         ref.artifacts,
@@ -364,7 +382,7 @@ def load_match(
             },
         )
     return LoadedMatch(
-        ref.provider, ref.match_id, actions, frames, home, cast("pd.DataFrame | None", visible_area), report, events
+        ref.provider, ref.match_id, actions, frames, home, cast("pd.DataFrame | None", visible_area), report
     )
 
 
@@ -483,7 +501,7 @@ def _build_match_with_retry(
     with_velocity: bool = True,
     attempts: int = 3,
     backoff: float = 3.0,
-) -> tuple[pd.DataFrame, pd.DataFrame, object, object, object, pd.DataFrame | None]: ...
+) -> tuple[pd.DataFrame, pd.DataFrame, object, object, object]: ...
 
 
 @overload
@@ -500,7 +518,7 @@ def _build_match_with_retry(
     with_velocity: bool = True,
     attempts: int = 3,
     backoff: float = 3.0,
-) -> tuple[pd.DataFrame, None, object, None, None, None]: ...
+) -> tuple[pd.DataFrame, None, object, None, None]: ...
 
 
 def _build_match_with_retry(
@@ -516,7 +534,7 @@ def _build_match_with_retry(
     with_velocity: bool = True,
     attempts: int = 3,
     backoff: float = 3.0,
-) -> tuple[pd.DataFrame, pd.DataFrame | None, object, object, object, pd.DataFrame | None]:
+) -> tuple[pd.DataFrame, pd.DataFrame | None, object, object, object]:
     """Download + build one match, retrying transient network/IO failures with a fresh temp dir.
 
     The pining fetch (Bearer -> 302 -> presigned S3) and kloppy's subsequent file reads can blip
@@ -527,14 +545,14 @@ def _build_match_with_retry(
     only if a match is genuinely unfetchable after ``attempts`` tries.
 
     ``events_only`` downloads no tracking artifact and builds the actions alone (``frames``,
-    ``visible_area``, ``report`` and ``events`` are ``None``); the full build is never reached.
+    ``visible_area`` and ``report`` are ``None``); the full build is never reached.
     """
     import tempfile
 
     def _build(paths, store=None):
         if events_only:
             actions, home = _build_match_actions(provider, match_id, paths)
-            return actions, None, home, None, None, None
+            return actions, None, home, None, None
         return _build_match(provider, match_id, paths, tracking_limit, with_velocity=with_velocity, store=store)
 
     last_exc: Exception | None = None
@@ -624,15 +642,14 @@ def _download_artifacts(
 
 
 def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bool = True, store=None):
-    """Provider dispatch: parse artifacts into ``(actions, frames, home_team_id, visible_area, report, events)``.
+    """Provider dispatch: parse artifacts into ``(actions, frames, home_team_id, visible_area, report)``.
 
     ``visible_area`` is the per-action SB360 freeze-frame polygon table (``action_id``/``polygon``)
     for statsbomb, and ``None`` for the tracking providers, which carry no per-action visible area.
     ``report`` is the ``GeometryGateReport`` for skillcorner; ``None`` for providers with no geometry gate.
-    ``events`` is the events table of a SkillCorner match, for ``identify_corners`` (ADR-145); ``None`` elsewhere.
     ``store`` is the folder that keeps the typed tables of the match, or ``None`` (``_typed_store``).
     ``load_matches`` reads ``report.geometry_excluded`` to DROP a geometrically-broken skillcorner
-    match. The 6-tuple arity is uniform across providers so the retry wrapper + caller unpack cleanly.
+    match. The 5-tuple arity is uniform across providers so the retry wrapper + caller unpack cleanly.
     """
     # ADR-130: every tracking provider's frames leave here with `stoppage_state` / `stoppage_source`. IDSSE frames
     # record the dead ball (`ball_state`); SkillCorner and Gradient Sports frames do not, so their spans come from
@@ -641,21 +658,20 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
 
     if provider == "idsse":
         actions, frames, home = _build_idsse(paths, match_id, tracking_limit, with_velocity=with_velocity, store=store)
-        return actions, with_stoppage_state(frames, spans=None), home, None, None, None
+        return actions, with_stoppage_state(frames, spans=None), home, None, None
     if provider == "skillcorner":
         actions, frames, home, report = _build_skillcorner(
             paths, match_id, tracking_limit, with_velocity=with_velocity, store=store
         )
-        events = _read_skillcorner_events(paths)
-        frames = with_stoppage_state(frames, spans=skillcorner_stoppage_spans(events))
-        return actions, frames, home, None, report, events
+        spans = skillcorner_stoppage_spans(_read_skillcorner_events(paths))
+        return actions, with_stoppage_state(frames, spans=spans), home, None, report
     if provider == "gradientsports":
         actions, frames, home = _build_gradientsports(paths, tracking_limit, with_velocity=with_velocity, store=store)
-        return actions, with_stoppage_state(frames, spans=event_stoppage_spans(actions)), home, None, None, None
+        return actions, with_stoppage_state(frames, spans=event_stoppage_spans(actions)), home, None, None
     if provider == "statsbomb":
         # SB360 freeze-frames carry no per-player temporal history, so `tracking_limit` (a frame
         # cap for continuous tracking) is inapplicable and deliberately ignored.
-        return *build_statsbomb_match(paths, match_id), None
+        return build_statsbomb_match(paths, match_id)
     raise ValueError(f"unknown pining provider {provider!r}")
 
 
@@ -672,7 +688,7 @@ def _build_match_actions(provider, match_id, paths):
     if provider == "gradientsports":
         return _gradientsports_actions(paths)
     if provider == "statsbomb":
-        actions, home, _xy = _statsbomb_actions(paths, match_id)
+        actions, home = _statsbomb_actions(paths, match_id)
         return actions, home
     raise ValueError(f"unknown pining provider {provider!r}")
 
@@ -741,8 +757,7 @@ def _statsbomb_actions(paths, match_id):
     NEVER ``freeze_frames``.
 
     Single-sourced so an events-only StatsBomb load is byte-identical to the full build's returned
-    actions (the contract every provider's events-only path holds). Returns
-    ``(actions, home_team_id, xy_fidelity_version)`` -- the fidelity feeds the full build's snapshots.
+    actions (the contract every provider's events-only path holds). Returns ``(actions, home_team_id)``.
     """
     from scripts._sb_raw import flatten_events, parse_metadata, parse_roster
     from silly_kicks.spadl.statsbomb import convert_to_actions
@@ -776,30 +791,25 @@ def _statsbomb_actions(paths, match_id):
     actions = _normalize_native_xg(actions, "_sk_shot_xg")
     if paths.get("roster") is not None:
         actions = _attach_roster_identity(actions, parse_roster(_read_json(paths["roster"])))
-    return actions, home, xy_fidelity
+    return actions, home
 
 
 def build_statsbomb_match(paths, match_id):
     """Build one SB360 match from its pining artifacts into the widened 5-tuple.
 
-    ``paths`` maps the normalised roles ``events`` and ``freeze_frames`` (required) plus ``metadata``
-    and ``roster`` (optional) to files -- ``.json`` or ``.json.gz``. Metadata supplies
-    ``home_team_id`` and the fidelity versions (threaded into ``convert_to_actions`` and
-    ``shape_snapshots``); absent, ``home_team_id`` is derived from the events and fidelity is
-    inferred. Roster, when present, adds identity columns to ``actions``.
+    ``paths`` maps the normalised roles ``events``, ``freeze_frames`` and ``metadata`` (required) plus
+    ``roster`` (optional) to files -- ``.json`` or ``.json.gz``. The frames and the seen areas come from the
+    typed tables (ADR-146). Roster, when present, adds identity columns to ``actions``.
 
-    Returns ``(actions, frames, home_team_id, visible_area, report=None)``. ``_preprocess`` is NOT
+    Returns ``(actions, frames, home_team_id, visible_area, report=None)``. The frames show the home team to
+    the right, and each area the acting team. ``_preprocess`` is NOT
     run -- freeze-frames have no velocity to derive (``speed_source == "unavailable"``).
     """
-    from scripts._sb_raw import parse_freeze_frames
-    from silly_kicks.providers.statsbomb import shape_snapshots
-    from silly_kicks.tracking import snapshot_to_tracking_frames
+    from silly_kicks.bridge import to_frames, to_visible_area
 
-    actions, home, xy_fidelity = _statsbomb_actions(paths, match_id)
-    frames_raw = parse_freeze_frames(_read_json(paths["freeze_frames"]))
-    snapshots, visible_area, _join = shape_snapshots(frames_raw, actions, fidelity_version=xy_fidelity or 1)
-    frames, _links = snapshot_to_tracking_frames(snapshots, actions)
-    return actions, frames, home, visible_area, None
+    actions, home = _statsbomb_actions(paths, match_id)
+    tables = typed_tables("statsbomb", paths, store=None)
+    return actions, _with_action_ids(to_frames(tables)), home, to_visible_area(tables, actions), None
 
 
 def _preprocess(frames: pd.DataFrame, *, with_velocity: bool = True) -> pd.DataFrame:
@@ -873,19 +883,16 @@ def build_skillcorner_frames(paths, match_id, tracking_limit, *, with_velocity: 
     return _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), report
 
 
-def _skillcorner_actions(paths):
+def _skillcorner_actions(paths, frames=None):
     """The ACTIONS half of :func:`_build_skillcorner`: ``(actions, home_team_id)``.
 
-    SkillCorner dynamic-events CSV (or parquet) + match.json -> the silly-kicks SkillCorner SPADL
-    converter. Reads no tracking, so the events-only load and the full build share it.
+    The typed tables of the match file and the events file through the bridge (ADR-146). The events-only load has no
+    ``frames``, so no restart has the time of its kick there.
     """
-    from silly_kicks.spadl import skillcorner as sk_spadl
+    from silly_kicks.bridge import to_actions
 
-    with open(paths["metadata"], encoding="utf-8") as fh:
-        meta = json.load(fh)
-    home_team_id = str(meta["home_team"]["id"])  # authoritative; matches native tracking team ids
-    actions, _evt_report = sk_spadl.convert_to_actions(_read_skillcorner_events(paths), meta)
-    return actions, home_team_id
+    tables = typed_tables("skillcorner", {role: paths[role] for role in ("metadata", "events")}, store=None)
+    return to_actions(tables, frames), tables["metadata"].to_pylist()[0]["home_team_id"]
 
 
 def _read_skillcorner_events(paths) -> pd.DataFrame:
@@ -897,14 +904,14 @@ def _read_skillcorner_events(paths) -> pd.DataFrame:
 
 
 def _build_skillcorner(paths, match_id, tracking_limit, *, with_velocity: bool = True, store=None):
-    """SkillCorner: frames from the typed tables + silly-kicks SkillCorner events converter.
+    """SkillCorner: frames and actions from the typed tables.
 
     Returns ``(actions, frames, home_team_id, report)``. ``report`` is the ``GeometryGateReport``;
     ``load_match`` reads ``report.geometry_excluded`` to DROP a geometrically-broken match. The
     actions come from :func:`_skillcorner_actions`, which the events-only load shares.
     """
     frames, report = build_skillcorner_frames(paths, match_id, tracking_limit, with_velocity=with_velocity, store=store)
-    actions, home_team_id = _skillcorner_actions(paths)
+    actions, home_team_id = _skillcorner_actions(paths, frames)
     return actions, frames, home_team_id, report
 
 

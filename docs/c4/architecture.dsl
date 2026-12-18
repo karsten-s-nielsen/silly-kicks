@@ -41,9 +41,9 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
             win_probability = container "silly_kicks.win_probability" "TF-63 in-game win probability + xImpact: interval-hazard GLM feeds a self-contained Markov chain on score_diff; goal_leverage weights VAEP_adjusted into VAEP.rate_ximpact. Event-only. ADR-101." "Python" "Library"
             causal = container "silly_kicks.causal" "Causal-validation toolkit: PS matching (ATT/ATNT, Abadie-Imbens SEs), spell-opportunity builder (action or covariate-threshold treatment), plasmode ATT power behind a firewall. ADR-015." "Python" "Library"
             calibration = container "silly_kicks.calibration + scripts/" "Optuna calibration harness (objectives/CV/gates + frozen exogenous xT) + scripts/: CLI, loaders, trainers (each with an ADAPTER, ADR-140), corpus-driver seam (resumable shards, provenance; ADR-052)." "Python (optional [calibration] extra)" "Library"
-            providers = container "silly_kicks.providers" "Raw-data parse ports (bytes -> bronze): Sportec/DFL + SB360 freeze-frames -> frames + visible_area; keeper-appearance extractors (4 providers) -> KeeperAppearances port. ADR-031/054/084." "Python" "Library"
+            providers = container "silly_kicks.providers" "Raw-data parse ports (bytes -> bronze): Sportec/DFL; the owner of each SB360 picture; keeper-appearance extractors (4 providers) -> KeeperAppearances port. ADR-031/054/084." "Python" "Library"
             ingest = container "silly_kicks.ingest" "One typed format at ingestion: provider files (DFL, Gradient Sports, SkillCorner, StatsBomb, Wyscout) to typed Arrow tables, checked on schema, domain, key and id form. ADR-142." "Python, pyarrow" "Library"
-            bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: to_frames gives the tracking frames of DFL, SkillCorner and Gradient Sports. Pure; a missing fact stays missing. ADR-145." "Python" "Library"
+            bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: tracking frames and StatsBomb 360 pictures, seen areas, SkillCorner actions. Pure; a missing fact stays missing. ADR-145/146." "Python" "Library"
             glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 541 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
             keeper_identity = container "silly_kicks.keeper_identity" "Public keeper-identity resolver (event-only or frame-native) + injected KeeperAppearances interval port + per-period builder + defending-GK attribution at the sub minute. ADR-078/084." "Python" "Library"
             positioning = container "silly_kicks.positioning" "TF-56 prescriptive positioning optimiser: SA solver (optimise_positions) for the best REACHABLE shape + measured positioning_gap = threat(actual) - threat(optimum). compute_*; xt injected." "Python" "Library"
@@ -139,7 +139,6 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         providers -> spadl "Emits silly_kicks.spadl.sportec convert_to_actions input via" "shape_events_to_native (DataFrame contract)"
 
         // --- Relationships: SB360 parse port (ADR-054) ---
-        providers -> tracking "Shapes SB360 freeze-frames to tracking frames + per-action visible_area polygons via" "snapshot_to_tracking_frames"
 
         // --- Relationships: keeper-identity resolver + appearance port (ADR-078/084) ---
         analyst -> keeper_identity "Resolves which keeper faced each shot (event-only or frame-native) + interval-granular defending-GK id via" "resolve_keeper_identities / add_defending_gk_player_id"
@@ -150,8 +149,9 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         ingest -> providers "Reuses the DFL section map and event derivation of" "Python import"
         ingest -> spadl "Reads the SkillCorner period start offsets of" "Python import"
         bridge -> ingest "Reads the typed tables of" "MatchTables.tables"
-        bridge -> tracking "Gives tracking frames in the schema of" "to_frames()"
-        analyst -> bridge "Makes tracking frames from the typed tables via" "to_frames()"
+        bridge -> tracking "Gives tracking frames and seen areas in the schema of" "to_frames(), to_visible_area()"
+        bridge -> spadl "Gives the SkillCorner events and ball to the converter of" "to_actions()"
+        analyst -> bridge "Makes tracking frames and SkillCorner actions from the typed tables via" "to_frames(), to_actions()"
         calibration -> bridge "Builds the frames of the pining loader via" "to_frames(), tables stored beside the raw files"
 
         // --- Relationships: TF-59 GK shot-stopping (ADR-085) ---

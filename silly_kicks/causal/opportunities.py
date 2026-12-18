@@ -31,7 +31,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import by_number, float_value, float_values, frame_time, numeric_key
+from silly_kicks._missing import by_number, float_value, float_values, frame_time, numeric_key, whole_micros
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
 from silly_kicks.spadl._goals import _SHOT_TYPE_NAMES
@@ -444,7 +444,8 @@ def _resolve_anchor(*, z: int, t_anchor: float | None, entry: float) -> float:
 def _label_treatment(actions, gid, per, team, cfg, entry, end_time) -> tuple[int, float | None]:
     hi = min(entry + cfg.exposure_window_seconds, end_time)  # R3-M1: clamp the Z-window to possession continuity
     ts = _team_period_action_times(actions, gid, per, team, cfg.treatment_type_names)
-    win = ts[(ts > entry) & (ts <= hi)]
+    at = whole_micros(ts)
+    win = ts[(at > whole_micros(entry)) & (at <= whole_micros(hi))]
     return (1, float(win[0])) if len(win) else (0, None)
 
 
@@ -486,8 +487,9 @@ def _outcome_distances(actions, gid, per, team, anchor, cfg) -> np.ndarray:
     ts = sub["time_seconds"].to_numpy(dtype=float)
     # Anchor-inclusive (shot arm) vs legacy strictly-post (xCross) -- P1: an own-result
     # 'None' window is banned (control Y would be structurally 0).
-    in_window = (ts >= anchor) if cfg.outcome_window_anchor_inclusive else (ts > anchor)
-    keep = in_window & (ts <= anchor + cfg.outcome_window_seconds)
+    at, start = whole_micros(ts), whole_micros(anchor)
+    in_window = (at >= start) if cfg.outcome_window_anchor_inclusive else (at > start)
+    keep = in_window & (at <= whole_micros(anchor + cfg.outcome_window_seconds))
     if not keep.any():
         return np.empty(0, dtype=float)
     xs = sub.loc[keep, "start_x"].to_numpy(dtype=float)

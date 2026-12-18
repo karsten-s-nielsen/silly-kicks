@@ -1,4 +1,4 @@
-"""ADR-138: the score and phase lookups of the ghost features and the causal census (xCross keeps its copy).
+"""ADR-138: the score and phase lookups of the ghost features, xCross (the score) and the causal census.
 
 Both lookups take ``(game_id, period_id, time_seconds)``: a value never crosses a period end. The score counts the
 goal rows of the library goal rule (a shoot-out kick is no goal).

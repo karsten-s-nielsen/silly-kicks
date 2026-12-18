@@ -72,29 +72,14 @@ def flatten_events(
     return pd.DataFrame(rows)
 
 
-def parse_freeze_frames(raw: Sequence[dict] | dict) -> list[dict]:
-    """Normalise a StatsBomb 360 payload to the ``shape_snapshots`` ``frames_raw`` contract.
-
-    The open-data / licensed ``freeze_frames`` artifact is a list of records, each carrying
-    ``event_uuid``, ``freeze_frame`` (the per-player array) and ``visible_area``. A dict wrapper
-    (``{"frames": [...]}`` or similar) is unwrapped tolerantly. Returned verbatim -- the port
-    (``silly_kicks.providers.statsbomb.shape_snapshots``) owns the actual shaping.
-    """
-    if isinstance(raw, dict):
-        for key in ("frames", "freeze_frames", "three_sixty"):
-            if isinstance(raw.get(key), list):
-                return list(raw[key])
-        return [raw]
-    return list(raw)
-
-
 def parse_metadata(raw: dict | Sequence[dict]) -> dict:
     """Extract ``home_team_id`` + fidelity versions from a StatsBomb match-metadata payload.
 
     Accepts a single match row (a dict) or a one-element list of match rows. ``home_team_id``
     is read from the nested ``home_team.home_team_id`` (falling back to a flat ``home_team_id``).
-    Fidelity versions default to ``1`` when absent -- StatsBomb omits them on low-fidelity data --
-    and are coerced to ``int`` because the JSON encodes them as strings (``"2"``).
+    Fidelity versions stand at the top of the row, or one level lower in its ``metadata``. One that
+    the row does not state is None, and the converter then reads it from the places. The JSON encodes
+    them as strings (``"2"``), so they are coerced to ``int``.
     """
     if isinstance(raw, dict):
         row: dict = raw
@@ -112,9 +97,9 @@ def parse_metadata(raw: dict | Sequence[dict]) -> dict:
     else:
         home_team_id = row.get("home_team_id")
 
-    def _fidelity(key: str) -> int:
-        v = row.get(key)
-        return 1 if v is None else int(v)
+    def _fidelity(key: str) -> int | None:
+        given = [v for v in (row.get(key), (row.get("metadata") or {}).get(key)) if v is not None]
+        return int(given[0]) if given else None
 
     return {
         "home_team_id": int(home_team_id) if home_team_id is not None else None,

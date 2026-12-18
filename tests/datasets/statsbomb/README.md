@@ -23,7 +23,8 @@ parse port. **Women's World Cup 2023, match 3893795**, reduced to 6 freeze-frame
 to. Byte digests are pinned in `SOURCE_SHA` and asserted by
 `tests/providers/statsbomb/test_parse_golden.py`, which reads the slice with
 stdlib `json` — never `statsbombpy`, so the gate cannot skip where that optional
-package is absent.
+package is absent. `metadata.json` is not vendored: it is a match object made
+from the two teams of the events, with the fidelity that their places show.
 
 Reduced rather than whole-match: the port's contract is per-record, so 6 records
 exercise it, and a full 3418-frame payload would be ~10 MB of fixture for no

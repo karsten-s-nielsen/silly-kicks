@@ -5,6 +5,8 @@ tests/scripts/ has NO __init__.py; conftest puts scripts/ on sys.path.
 
 from __future__ import annotations
 
+import hashlib
+
 import _loader_pining as lp
 import pytest
 
@@ -64,6 +66,24 @@ def test_list_match_refs_honours_selection(monkeypatch):
     assert [r.match_id for r in capped] == ["1886347"]
 
 
+@pytest.mark.parametrize("names", [{"idsse": ["DFL-MAT-01"]}, {"idsse": ["DFL-MAT-01"], "skillcorner": []}])
+def test_a_provider_that_the_list_does_not_name_stops_the_run(monkeypatch, names):
+    """It once gave each match of the manifest, so a fit could read matches outside its list."""
+    _fake_manifest(monkeypatch)
+    with pytest.raises(ValueError, match="names no match of 'skillcorner'"):
+        lp.list_match_refs(providers=["idsse", "skillcorner"], match_ids=names)
+
+
+def test_a_match_list_comes_with_the_hash_of_its_file(tmp_path):
+    path = tmp_path / "list.json"
+    path.write_bytes(b'{"idsse": ["DFL-MAT-01"]}')
+    assert lp.read_match_list(path) == ({"idsse": ["DFL-MAT-01"]}, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert lp.read_match_list(None) == (None, None)
+    path.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="names no provider"):
+        lp.read_match_list(path)
+
+
 # ---- Step 3: load_match S1 exclusion ------------------------------------------------------------
 
 
@@ -88,7 +108,7 @@ def test_load_match_raises_matchexcluded_with_both_rates_on_the_s1_gate(monkeypa
         events_only=False,
         with_velocity=True,
     ):
-        return "act", "frm", "home", None, _Report(excluded=True, reason="player off-pitch 0.341 > 0.005"), None
+        return "act", "frm", "home", None, _Report(excluded=True, reason="player off-pitch 0.341 > 0.005")
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     with pytest.raises(lp.MatchExcluded) as exc:
@@ -98,7 +118,7 @@ def test_load_match_raises_matchexcluded_with_both_rates_on_the_s1_gate(monkeypa
     assert "off-pitch" in exc.value.reason
 
 
-def test_load_match_returns_an_eight_field_loaded_match(monkeypatch):
+def test_load_match_returns_a_seven_field_loaded_match(monkeypatch):
     def _fake_retry(
         provider,
         match_id,
@@ -111,7 +131,7 @@ def test_load_match_returns_an_eight_field_loaded_match(monkeypatch):
         events_only=False,
         with_velocity=True,
     ):
-        return "act", "frm", "home", "va", _Report(excluded=False), "ev"
+        return "act", "frm", "home", "va", _Report(excluded=False)
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
     m = lp.load_match(lp.MatchRef("skillcorner", "ok"), events_only=False)
@@ -125,7 +145,7 @@ def test_load_match_returns_an_eight_field_loaded_match(monkeypatch):
         "home",
         "va",
     )
-    assert m.report is not None and (m.events,) == ("ev",)
+    assert m.report is not None
 
 
 # ---- Step 5: wrapper parity vs the frozen 4ac26d0 bodies -----------------------------------------
@@ -159,7 +179,7 @@ def _install_parity_network(monkeypatch):
         with_velocity=True,
     ):
         rep = _Rep(excluded=(match_id == "bad")) if provider == "skillcorner" else None
-        return f"act-{match_id}", f"frm-{match_id}", f"home-{match_id}", f"va-{match_id}", rep, None
+        return f"act-{match_id}", f"frm-{match_id}", f"home-{match_id}", f"va-{match_id}", rep
 
     monkeypatch.setattr(lp, "_build_match_with_retry", _fake_retry)
 

@@ -312,7 +312,7 @@ def _metadata_table(meta: Mapping[str, object], match: _Match, speed_given: bool
         "coordinate_system": "cdf",
         "orientation": "static_home_away",
         "pitch_size_source": "provider",
-        "z_source": "measured",
+        "z_source": "estimated",  # ADR-125: a ball above 1.5 m is nearly always one that the provider estimates
         "speed_source": "native" if speed_given else "absent",
         "schema_version": SCHEMA_VERSION,
         "source_file_id": None,

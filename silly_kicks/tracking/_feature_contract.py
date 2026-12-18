@@ -130,8 +130,8 @@ REVISION_CONTRACT_KEYS: dict[str, float] = {"match_context_revision": 1.0}
 #: What a declared constant means, for the warning on an artifact that predates it (PredatesDeclaredConstantWarning).
 _PREDATES_MEANING: dict[str, str] = {
     "match_context_revision": (
-        "the score and phase inputs are computed per period, with the full goal rule, in every release after "
-        "silly-kicks 4.149.0; this artifact was fitted with silly-kicks 4.149.0 or earlier"
+        "the score and phase inputs are computed per period, with the full goal rule; this artifact was fitted with "
+        "an earlier rule: a ghost model with silly-kicks 4.149.0 or earlier, xCross with 4.158.0 or earlier"
     ),
 }
 

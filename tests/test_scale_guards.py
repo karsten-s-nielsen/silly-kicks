@@ -1666,7 +1666,7 @@ def _reader_loops():
     from silly_kicks.team_metrics._pressing import _time_to_def_action
     from silly_kicks.tracking._ball_contact import detect_ball_contacts
     from silly_kicks.tracking._elastic_sync import ElasticSyncParams, _inplay_episode_ids, _inplay_segments
-    from silly_kicks.tracking._ghost_gk import _build_score_lookup_v1, _extract_all_ghost_gk_features
+    from silly_kicks.tracking._ghost_gk import _build_score_lookup, _extract_all_ghost_gk_features
     from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
     from silly_kicks.tracking._off_ball_runs import _off_ball_runs_kernel
     from silly_kicks.tracking._press_commitment import compute_press_commitment
@@ -1787,8 +1787,8 @@ def _reader_loops():
             {"game_id": range(n), "period_id": 1, "time_seconds": 30.0, "team_id": 10, "type_id": shot,
              "result_id": success}
         )  # fmt: skip
-        score = _build_score_lookup_v1(acts, home_team_id=10)
-        return sum(score(g, 60.0) == 1.0 for g in range(n))
+        score = _build_score_lookup(acts, home_team_id=10)
+        return sum(score(g, 1, 60.0) == 1.0 for g in range(n))
 
     def event_groups(n):  # n periods, each with a frame at 0 s and the team's event at 1 s
         frames_index = pd.DataFrame({"game_id": 1, "period_id": range(1, n + 1), "team": 10, "time_seconds": 0.0})
@@ -1861,7 +1861,7 @@ def _reader_loops():
         "detect_ball_contacts": contact_periods,
         "_inplay_segments": lambda n: len(_inplay_segments(alive_runs(n))),
         "_inplay_episode_ids": second_runs,
-        "_build_score_lookup_v1": goal_games,
+        "_build_score_lookup": goal_games,
         "_build_occurrence_labels": event_groups,
         "_off_ball_runs_kernel": lambda n: len(_off_ball_runs_kernel(*_multi_game_off_ball(n), home_team_id=1)),
         "_slice_periods": sliced_periods,
@@ -1896,7 +1896,7 @@ def _reader_loops():
         "detect_ball_contacts",
         "_inplay_segments",
         "_inplay_episode_ids",
-        "_build_score_lookup_v1",
+        "_build_score_lookup",
         "_build_occurrence_labels",
         "_off_ball_runs_kernel",
         "_slice_periods",

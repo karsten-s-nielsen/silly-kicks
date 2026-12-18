@@ -18,7 +18,16 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import by_number, float_values, frame_times, missing_rows, warn_left_out, with_values
+from silly_kicks._missing import (
+    by_number,
+    float_values,
+    frame_times,
+    measured_times,
+    missing_rows,
+    warn_left_out,
+    whole_micros,
+    with_values,
+)
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import (
     _as_bool,
@@ -442,6 +451,13 @@ def link_actions_to_frames(
     nearest frame that holds something (ADR-145). A player row with no
     position keeps its frame a candidate.
 
+    **Frames of events.** Frames with an ``original_event_id`` column (the
+    StatsBomb 360 frames of ``silly_kicks.bridge.to_frames``) are pictures
+    of events. An action then links to the frame of its own event, and to
+    none where that event has no frame: the nearest frame in time can be the
+    picture of another event (ADR-146). ``actions`` with no such column are
+    refused with a ``ValueError``.
+
     **Binding contract.** ``links`` must be built from exactly this
     ``actions`` frame, in this row order. Every consumer that accepts
     ``links=`` finds each pointer's action by ``action_row`` and verifies
@@ -493,10 +509,18 @@ def link_actions_to_frames(
     # One row per (game, period, frame): the index never folds one game's frames into another's (W9.1). A frame row
     # with no time is no candidate, and a frame that holds nothing is none (ADR-145). The period is its number, so one
     # frame whose rows spell it two ways is one row.
+    by_event = "original_event_id" in frames.columns
+    if by_event and "original_event_id" not in actions.columns:
+        raise ValueError(
+            "link_actions_to_frames: the frames are pictures of events (column original_event_id), and the actions "
+            "have no column original_event_id. Keep that column of the converter: the nearest frame in time can be "
+            "the picture of another event."
+        )
     frame_index = (
         frames[["period_id", "frame_id", "time_seconds", "source_provider"]]
         .assign(
             _gk=frame_games,
+            _event=canonical_id_series(frames["original_event_id"]) if by_event else None,
             period_id=float_values(frames["period_id"]),
             time_seconds=float_values(frames["time_seconds"]),
         )
@@ -514,8 +538,9 @@ def link_actions_to_frames(
         actions[["action_id", "period_id", "time_seconds"]]
         .assign(
             _gk=action_games,
+            _event=canonical_id_series(actions["original_event_id"]) if by_event else None,
             period_id=float_values(actions["period_id"]),
-            time_seconds=float_values(actions["time_seconds"]),
+            time_seconds=measured_times(actions).to_numpy(),
             _grank=pd.factorize(action_games)[0],
             _row=np.arange(len(actions), dtype=np.int64),
         )
@@ -536,16 +561,19 @@ def link_actions_to_frames(
         if n_timed == 0:
             parts.append(unlinked)
             continue
-        merged = pd.merge_asof(
-            a_group.iloc[:n_timed].sort_values("time_seconds", key=by_number),
-            f_group[["frame_id", "time_seconds", "source_provider"]]
-            .rename(columns={"time_seconds": "frame_time"})
-            .sort_values("frame_time"),
-            left_on="time_seconds",
-            right_on="frame_time",
-            direction="nearest",
-            tolerance=tolerance_seconds,  # type: ignore[arg-type]  # numeric-on-column accepts float; pandas-stubs limitation
-        )
+        timed = a_group.iloc[:n_timed]
+        times = f_group[["frame_id", "time_seconds", "source_provider"]].rename(columns={"time_seconds": "frame_time"})
+        if by_event:
+            own = times.assign(_event=f_group["_event"]).dropna(subset=["_event"]).drop_duplicates("_event")
+            merged = timed.merge(own, on="_event", how="left")
+        else:
+            merged = pd.merge_asof(  # in whole microseconds: of two frames at one distance, the earlier one
+                timed.assign(_us=whole_micros(timed["time_seconds"])).sort_values("_us", kind="stable"),
+                times.assign(_us=whole_micros(times["frame_time"])).sort_values("_us", kind="stable"),
+                on="_us",
+                direction="nearest",
+                tolerance=float(whole_micros(tolerance_seconds)),  # type: ignore[arg-type]  # numeric-on-column accepts float; pandas-stubs limitation
+            ).drop(columns="_us")
         merged["frame_id"] = merged["frame_id"].astype("Int64")  # one dtype in every part
         parts += [merged, unlinked] if len(unlinked) else [merged]
 
@@ -559,10 +587,10 @@ def link_actions_to_frames(
     quality = quality.where(merged_all["frame_id"].notna(), other=float("nan"))
     time_offset = time_offset.where(merged_all["frame_id"].notna(), other=float("nan"))
 
-    n_cand = _count_candidates_within_tolerance(
-        merged_all,
-        frame_index,
-        tolerance_seconds,
+    n_cand = (
+        merged_all["frame_id"].notna()
+        if by_event
+        else _count_candidates_within_tolerance(merged_all, frame_index, tolerance_seconds)
     )
 
     rows = merged_all["_row"].to_numpy(dtype=np.int64)
@@ -1389,7 +1417,7 @@ def validate_fov(
     ----------
     visible_area : pd.DataFrame
         ``action_id`` -> ``polygon`` ``(N, 2)`` SPADL vertices, as produced by
-        ``silly_kicks.providers.statsbomb.shape_snapshots``.
+        ``silly_kicks.bridge.to_visible_area``.
     links : pd.DataFrame or None
         Optional ``link_actions_to_frames`` pointers. When given, an action with no linked frame is
         tagged ``unlinked`` rather than ``no_polygon``.
@@ -1627,32 +1655,10 @@ def _count_candidates_within_tolerance(
 
 
 def _count_within(frame_times: np.ndarray, times: np.ndarray, tolerance: float) -> np.ndarray:
-    """Per time ``t``: the number of ``frame_times`` (sorted; NaN last) with ``abs(f - t) <= tolerance``.
-
-    The predicate is evaluated exactly as written, in float64. ``fl(f - t)`` is monotone in ``f``, so the matches form
-    one contiguous run. ``searchsorted`` on ``t -/+ tolerance`` finds it to within rounding, and the edges are then
-    moved one element at a time until the predicate holds at the run's edges and fails just outside them.
-    """
-    n = len(frame_times)
-
-    def holds(idx: np.ndarray, mask: np.ndarray) -> np.ndarray:
-        ok = np.zeros(len(idx), dtype=bool)
-        sel = mask & (idx >= 0) & (idx < n)
-        ok[sel] = np.abs(frame_times[idx[sel]] - times[sel]) <= tolerance
-        return ok
-
-    every = np.ones(len(times), dtype=bool)
-    lo = np.searchsorted(frame_times, times - tolerance, side="left").astype(np.int64)
-    hi = np.searchsorted(frame_times, times + tolerance, side="right").astype(np.int64)
-    while (move := (lo > 0) & holds(lo - 1, lo > 0)).any():  # the run starts earlier
-        lo[move] -= 1
-    while (move := (lo < hi) & ~holds(lo, every)).any():  # the run starts later
-        lo[move] += 1
-    while (move := (hi < n) & holds(hi, hi < n)).any():  # the run ends later
-        hi[move] += 1
-    while (move := (hi > lo) & ~holds(hi - 1, every)).any():  # the run ends earlier
-        hi[move] -= 1
-    return np.maximum(hi - lo, 0)
+    """Per time ``t``: the number of ``frame_times`` (sorted; NaN last) with ``abs(f - t) <= tolerance``, in whole
+    microseconds."""
+    f, t, tol = whole_micros(frame_times), whole_micros(times), whole_micros(tolerance)
+    return np.searchsorted(f, t + tol, side="right") - np.searchsorted(f, t - tol, side="left")
 
 
 def _resolve_action_frame_context(
@@ -1773,14 +1779,16 @@ def _resolve_action_frame_context(
         gk_mask = _ids_equal_cols("player_id_frame", "defending_gk_player_id") & not_ball
         defending_gk_rows = long.loc[gk_mask].copy()
         # TF-64 detection-gate (owner decision 2026-10-01: pre_shot_gk_* is GATED): drop keeper rows
-        # that are present-but-undetected on a detection-aware provider (SkillCorner), so the six
+        # that are present-but-undetected on a detection-aware provider, so the six
         # pre_shot_gk_* features and both add_pre_shot_gk_* enrichers honest-NaN rather than read an
-        # ~80%-extrapolated keeper position (E7, ADR-109). One upstream gate feeds every consumer.
+        # extrapolated keeper position (E7, ADR-109). One upstream gate feeds every consumer.
         # `source_provider`/`visibility` are frames-only columns -> unsuffixed through the merge.
         if not defending_gk_rows.empty and "visibility" in defending_gk_rows.columns:
             _gk_provider = detection_aware_provider(defending_gk_rows)
             if _gk_provider is not None:
-                _detected = detected_mask(defending_gk_rows["visibility"], provider=_gk_provider)
+                _detected = detected_mask(
+                    defending_gk_rows["visibility"], provider=_gk_provider, x=defending_gk_rows["x"]
+                )
                 defending_gk_rows = defending_gk_rows.loc[_detected]
     else:
         defending_gk_rows = long.iloc[0:0].copy()
@@ -1904,7 +1912,7 @@ def slice_around_event(
     # The period and the time read once for the call (ADR-141; numeric text is a spelling of its number): each game
     # and period takes its rows of them by position.
     action_ids = actions["action_id"].to_numpy()
-    a_periods, a_times = float_values(actions["period_id"]), float_values(actions["time_seconds"])
+    a_periods, a_times = float_values(actions["period_id"]), measured_times(actions).to_numpy()
     f_periods, f_times = float_values(frames["period_id"]), float_values(frames["time_seconds"])
     parts: list[pd.DataFrame] = []
     for rows, frame_rows in iter_game_positions(actions, frames):
@@ -1976,8 +1984,9 @@ def _slice_periods(
         period_action_ids = action_ids[at]
 
         # O(A * log F) instead of O(A * F) cartesian merge
-        lo = np.searchsorted(ft, action_times - pre_seconds, side="left")
-        hi = np.searchsorted(ft, action_times + post_seconds, side="right")
+        f_us = whole_micros(ft)
+        lo = np.searchsorted(f_us, whole_micros(action_times - pre_seconds), side="left")
+        hi = np.searchsorted(f_us, whole_micros(action_times + post_seconds), side="right")
         # An action with no time has no place in the time order (ADR-141, 2b): no window. A NaN query would
         # otherwise reach the frames with no time, which sort last.
         counts = np.where(np.isnan(action_times), 0, hi - lo)

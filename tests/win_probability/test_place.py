@@ -111,6 +111,13 @@ def test_the_states_with_a_goal_with_no_time_do_not_depend_on_the_row_order(orde
     assert (got["state_source"] != "resolved").sum() == 1  # only the goal's own state: its minute is unknown
 
 
+def test_a_goal_with_no_time_counts_from_the_row_after_it():
+    """The goal has only its place in the action_id order: the score moves at that place, not at the period's end."""
+    got = _states(_untimed(_actions()))
+    assert got.loc[got.index <= _GOAL, "score_diff"].eq(0).all()
+    assert got.loc[got.index > _GOAL, "score_diff"].abs().eq(1).all()
+
+
 def test_a_goal_with_its_time_read_at_the_end_of_its_period_keeps_every_state():
     """A complete input: the goal's row stands after the last row of its period, with its time. The function orders by
     time, so every state equals the complete input's in time order."""

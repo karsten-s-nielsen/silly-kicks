@@ -62,6 +62,7 @@ from ._ghost_gk import (
 )
 from ._gk_resolve import GoalMap, resolve_defended_goals
 from ._probe_hash import canonical_frame_sha
+from ._provider_visibility import detected_mask, detection_aware_provider
 from ._velocity_availability import (
     variant_key_for_velocity as _variant_key_for_velocity,
 )
@@ -324,6 +325,7 @@ def _rows_for_team(
         rowd["target_x"] = _gr_x(float(prow["x"]), flip)
         rowd["target_y"] = _gr_y(float(prow["y"]), flip)
         rowd["incomplete"] = incomplete
+        rowd["seen"] = bool(prow["_seen"])
         out_rows.append(rowd)
     return out_rows
 
@@ -360,7 +362,8 @@ def _extract_all_ghost_outfield_features(
 
     A sample with a needed row that has no position or no velocity (ADR-143 point 7: the ball, or an opponent) is
     dropped, so a model never trains on it. ``with_incomplete=True`` (the serve) keeps it and adds the boolean column
-    ``incomplete``.
+    ``incomplete``. A player whom the provider did not see is dropped from the fit too: an estimated place is an input,
+    and never a label (ADR-146). The serve reads no detection flag, because the flag changes none of its values.
     """
     out_cols = _extract_output_columns(feature_set)
     names = _feature_names_for(feature_set)
@@ -369,6 +372,9 @@ def _extract_all_ghost_outfield_features(
         return pd.DataFrame(columns=cols)
     # One read of the column (ADR-141): the per-frame cast of `_rows_for_team` then works on floats.
     frames = float_columns(frames, "time_seconds")
+    provider = None if with_incomplete else detection_aware_provider(frames)
+    flag = frames["visibility"] if "visibility" in frames.columns else pd.Series(pd.NA, index=frames.index)
+    frames = frames.assign(_seen=provider is None or detected_mask(flag, provider=provider, x=frames["x"]))
 
     gmap: GoalMap = goal_map if goal_map is not None else resolve_defended_goals(frames)
     score_at: Callable[[Any, int, float], float] | None = (
@@ -437,7 +443,7 @@ def _extract_all_ghost_outfield_features(
     data = pd.DataFrame(rows)
     if with_incomplete:
         return data[cols]
-    return data.loc[~data["incomplete"].to_numpy(dtype=bool), out_cols].reset_index(drop=True)
+    return data.loc[data["seen"] & ~data["incomplete"], out_cols].reset_index(drop=True)
 
 
 def prepare_ghost_outfield_training_data(

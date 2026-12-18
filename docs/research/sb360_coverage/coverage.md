@@ -53,6 +53,26 @@ column that is definitionally zero for a type is marked "—".
 | `cross` | 19 | 399 | 339 | **85.0%** | **81.4%** | — | 14.5 | 0.19 |
 | `goalkick` | 16 | 258 | 84 | **32.6%** | — | **96.4%** | 9.5 | 0.30 |
 
+## Run again on 4.159.0 (2026-12-17)
+
+The same 22 matches on commit `124b3c45`, with the same 3 without a join. The table above is the first run. The counts
+of five of its six types do not change. The mean number of players in view moves by at most 0.5: each action now has the
+picture of its own event (ADR-146).
+
+**The crosses change**, because the library now has one definition of a cross for every provider (ADR-133). The table
+above counted the open-play passes that StatsBomb calls a cross.
+
+| Crosses on the same actions | actions | with frame | frame existence | defending GK |
+|---|---|---|---|---|
+| StatsBomb's label: the first run | 399 | 339 | 85.0% | 81.4% |
+| The one definition: this run | 359 | 292 | **81.3%** | **73.6%** |
+| In both | 236 | 187 | 79.2% | 73.3% |
+| Label alone (a pass now) | 163 | 152 | 93.3% | 91.4% |
+| Definition alone (a pass before) | 123 | 105 | 85.4% | 74.3% |
+
+So the pictures show the defending keeper as often as before. Other actions are counted. The actions with the label alone
+had the keeper in view most often, and they left the count.
+
 ## What this means
 
 **Shot-facing and save GK analysis on SB360 is well covered.** Shots and saves carry a

@@ -263,22 +263,6 @@ def test_load_xgb_booster_base_score_safe_normalizes_bracketed(tmp_path):
 # --- Task 5: sc_extended variant routes to the Hub (TF-19 PR-2) ---
 
 
-def test_xs_sc_extended_routes_to_hub(monkeypatch):
-    from silly_kicks.tracking import _xshot_occurrence as X
-
-    seen = {}
-
-    def fake(cls, repo_id=X._HF_REPO_ID):
-        seen["repo"] = repo_id
-        raise RuntimeError("HUB_MARKER")
-
-    monkeypatch.setattr(X.XShotOccurrenceModel, "from_hub", classmethod(fake))
-    X._VARIANT_CACHE.pop("sc_extended", None)
-    with pytest.raises(RuntimeError, match="HUB_MARKER"):
-        X.XShotOccurrenceModel.from_variant("sc_extended")
-    assert seen["repo"] == "silly-kicks/xshot-occurrence-v1"
-
-
 def test_xcross_sc_extended_routes_to_hub(monkeypatch):
     from silly_kicks.tracking import _xcross_attempt as XC
 

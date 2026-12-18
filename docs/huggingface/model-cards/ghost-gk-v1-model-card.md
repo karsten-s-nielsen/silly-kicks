@@ -31,7 +31,7 @@ Key properties:
 - **Density estimation, not regression**: Outputs a 60&times;64 probability grid (3,840 cells at 0.5m resolution), not a single (x, y) point. Captures multimodal positioning (e.g., split between near-post and central when the ball is wide).
 - **No pickle**: Serialized as npz (NumPy arrays) + JSON (metadata) + SHA-256 integrity sidecar. No pickle anywhere in the load/save path.
 - **Vectorized inference**: Tree traversal uses NumPy array operations (no sklearn at inference time). Batch prediction of 1,000 frames completes in under 1 second.
-- **Two variants**: `"default"` (approx. 1.0 MB, 36k-frame subsample) ships bundled in the wheel; `"full"` (approx. 2.4 MB, 179-match corpus) downloads from this Hub repo on first use. Both are **parameters-only** artifacts &mdash; the two trained tree ensembles and their baselines, with no per-sample training data (silly-kicks 4.54.0; ADR-044).
+- **Two names, one file**: `"default"` ships bundled in the wheel, and `"full"` downloads from this Hub repo on first use. Both are the same fit on 179 matches (approx. 2.3 MB). It is a **parameters-only** artifact &mdash; the two trained tree ensembles and their baselines, with no per-sample training data (silly-kicks 4.54.0; ADR-044).
 
 ## Architecture
 
@@ -68,10 +68,10 @@ All coordinates are goal-relative: the defending goal is at x=0, pitch center at
 
 | Variant | Training corpus | File size | Source |
 |---------|----------------|-----------|--------|
-| `default` | 36k-frame subsample | ~1.0 MB | Bundled in `pip install silly-kicks` |
-| `full` | 179 matches / ~1.04M frames | ~2.4 MB | Downloaded from this HF repo via `pip install silly-kicks[ghost-gk]` |
+| `default` | 179 matches / 328,712 frames | ~2.3 MB | Bundled in `pip install silly-kicks` |
+| `full` | the same file | ~2.3 MB | Downloaded from this HF repo via `pip install silly-kicks[ghost-gk]` |
 
-Both variants are **parameters-only** artifacts (no per-sample training data is stored or redistributed). They serve identical point-estimate machinery (`ghost_gk_x/y`); the `full` variant is trained on the larger corpus. The KDE **density** read-out (`predict_density`) is available only on a **locally fit** model &mdash; see Usage.
+Both names give the same **parameters-only** artifact (no per-sample training data is stored or redistributed). The KDE **density** read-out (`predict_density`) is available only on a **locally fit** model &mdash; see Usage.
 
 ## Training Data
 
@@ -83,7 +83,7 @@ Trained on licensed tracking data from professional football matches:
 | SkillCorner | Multiple leagues | Derived GK identification (ADR-007) |
 | Gradient Sports | FIFA World Cup 2022 | Owner-tier source — only the trained model weights are distributed here; the underlying raw tracking data is **not** redistributed |
 
-The `full` variant is trained on 179 matches / ~1.04M frames across all three providers above (the SkillCorner cohort was expanded to include owner-tier matches — silly-kicks 4.51.0 / TF-19 PR-2); the `default` variant is a lighter 36k-frame subsample. Only the learned model parameters are published: the two gradient-boosted tree ensembles (split thresholds, feature indices, leaf values) and their additive baselines. **No per-sample training data and no raw provider tracking data is redistributed** (parameters-only artifact, silly-kicks 4.54.0 — the per-sample density arrays were removed; see ADR-044).
+The model is trained on 179 matches / 328,712 frames across all three providers above (the SkillCorner cohort was expanded to include owner-tier matches — silly-kicks 4.51.0 / TF-19 PR-2). A frame counts only where the provider saw the keeper. Only the learned model parameters are published: the two gradient-boosted tree ensembles (split thresholds, feature indices, leaf values) and their additive baselines. **No per-sample training data and no raw provider tracking data is redistributed** (parameters-only artifact, silly-kicks 4.54.0 — the per-sample density arrays were removed; see ADR-044).
 
 Training targets are restricted to a fixed goal-relative box — x &isin; [0, 30] m from the defended goal line, y &isin; [18, 50] m — a **purely geometric filter with no action or possession condition**. A keeper that has rushed far upfield (a sweeper action) falls outside this box and is naturally excluded, so the model represents normal in-goal positioning; the exclusion is geometric, not action-based.
 
@@ -146,7 +146,7 @@ while production served the KDE **mode** (≈4.65 m):
 |-----------|------------------------|---------|
 | old card number (`predict_mean`, sklearn, phase-categorical) | ≈1.1 m | never served (unavailable after `load()`) |
 | KDE mode (≤ v4.12) | ≈4.65 m | served through 4.12 |
-| **boosted mean (reconstructed pickle-free)** | **1.126 m** (the cycle-6 re-fit, 4.150.0; 5-fold aggregate euclidean) | **served now** |
+| **boosted mean (reconstructed pickle-free)** | **1.306 m** (4.159.0; 5-fold aggregate euclidean, seen keepers alone) | **served now** |
 
 The 4.14.0 number is re-measured at re-fit on the same held-out split as the mode (not copied from the
 old ≈1.1 m card, which was a *different*, phase-categorical model). An intermediate design that served
@@ -202,6 +202,7 @@ Features are extracted in **goal-relative coordinates**:
 - **League-average ghost**: The model predicts where an *average* goalkeeper would stand, not where a *specific* goalkeeper would stand. Stylistic differences (sweeper-keeper vs. line-keeper) are averaged out.
 - **No shot-stopping ability**: Ghost-GK models positioning, not reactions. It does not predict save probability or diving reach.
 - **Tracking data quality**: Predictions inherit noise from the underlying tracking system. SkillCorner broadcast-derived coordinates are noisier than optical systems (Sportec DFL).
+- **Seen keepers alone:** the model learns only from keepers whom the provider saw. On SkillCorner and Gradient Sports these stand 5 m in front of the goal line that they defend and 23 m from the ball in the mean, and the keepers who were not seen 16 m and 48 m (`detection_selection_bias` in `metrics.json`: 260,580 and 1,182,845 rows, one frame a second). So a keeper far from the play rests on Sportec, which shows all players.
 - **LTR normalization required**: Input frames must be LTR-normalized. Feeding raw provider coordinates produces incorrect goal-relative features.
 - **Static density**: Each frame produces an independent density estimate. Temporal smoothing is not built into the model (apply externally if needed).
 
@@ -248,17 +249,17 @@ Features are extracted in **goal-relative coordinates**:
 
 | File | Size | Description |
 |------|------|-------------|
-| `rfcde_weights.npz` | ~2.4 MB | gk_x + gk_y gradient-boosted tree nodes + additive baselines (parameters only) |
+| `rfcde_weights.npz` | ~2.3 MB | gk_x + gk_y gradient-boosted tree nodes + additive baselines (parameters only) |
 | `metadata.json` | ~2 KB | Feature names, grid spec, hyperparameters, `serve_estimator`, version, corpus provenance, chirality fingerprint |
 | `SHA256SUMS` | 164 B | Integrity checksums |
 
 ## More Information
 
 - **License**: [MIT](https://opensource.org/licenses/MIT) (same as silly-kicks)
-- **Library**: [silly-kicks](https://pypi.org/project/silly-kicks/) (v3.24.0+)
+- **Library**: [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.150.0+**: an older release gives these weights the score input of the old rule, with a warning)
 - **Documentation**: [silly-kicks GitHub](https://github.com/karsten-s-nielsen/silly-kicks)
 - **Research program**: GKDV (GK Deterrent Value) &mdash; TF-15 through TF-19
 
-## Wheel sibling (4.150.0)
+## Wheel sibling (4.159.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.150.0 the wheel's bundled `default` was re-fit on the cycle6_refit campaign (the match-context lookups by the goal rule) (ADR-138, `training_commit=6771c1d`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.150.0 (ADR-138, `training_commit=6771c1d`).<!-- /generated:hub_refit --> This Hub `full` model is re-fit with the wheel in silly-kicks 4.150.0 (ADR-138, the cycle6_refit campaign, `--variant full`, 179-match corpus), on the corrected floor velocities (TF-65 / ADR-120, 4.134.0), first applied to this artifact at 4.138.0. At the 4.138.0 re-fit its aggregate held-out euclidean MAE was 1.127 m (essentially unchanged — `predict_mean` is velocity-robust) and the KDE density resolution was unchanged. The re-fit artifact is pushed by the ADR-088 model-publish step; pre-4.138.0 artifacts still load (feature-contract / chirality unchanged by the velocity re-fit).
+<!-- generated:hub_note -->In silly-kicks 4.159.0 the wheel's bundled `default` was re-fit on the frames and the actions of the bridge (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.159.0 (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_refit --> The frames and the actions come from the typed tables of the bridge. A keeper position is a label only where the provider saw the keeper: until 4.158.0 an estimated Gradient Sports keeper was a label too. So this error and the error of 4.150.0 (1.126 m, 1,039,502 frames) count different rows. On the rows of this fit the weights of 4.150.0 have 1.223 m and these 1.130 m; both learned from those matches. Sportec shows all its players, so its rows follow one rule in both fits: there the held-out error goes from 1.668 to 1.752 m. A test on the same folds shows that most of it is the price of the labels: without the estimated keepers the error is 0.065 m higher on Sportec, 0.027 m lower on SkillCorner and 0.017 m lower on Gradient Sports (ADR-146). A file from before 4.150.0 is refused by name (ADR-138).

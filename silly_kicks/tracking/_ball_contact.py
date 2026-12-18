@@ -21,7 +21,16 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, missing_rows, numeric_key, warn_left_out
+from silly_kicks._missing import (
+    by_number,
+    float_value,
+    float_values,
+    measured_times,
+    missing_rows,
+    numeric_key,
+    warn_left_out,
+    whole_micros,
+)
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.tracking.schema import Z_SOURCE_VALUES
 
@@ -480,7 +489,7 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
                 attr_id = pd.NA if best is None else players_id.iloc[int(here[best])]
                 z_here = bz[gp]
                 # ADR-125: is_aerial is honest-NaN unless z is a trustworthy MEASUREMENT (z_source
-                # "measured"); "estimated" (SkillCorner) and "absent" (SB360) -> <NA>.
+                # "measured"); "estimated" (SkillCorner, Gradient Sports) and "absent" (SB360) -> <NA>.
                 z_src_here = str(zsrc[gp])
                 if z_src_here != "measured" or np.isnan(z_here):
                     is_aerial = pd.NA
@@ -571,13 +580,14 @@ def first_contact_in_window(
         elif canonical_id_series(contacts["game_id"]).nunique(dropna=False) > 1:  # one game in any spelling
             raise ValueError("first_contact_in_window: the contacts hold more than one game; pass game_id")
     src = contacts["contact_source"].astype(object)
+    at = whole_micros(float_values(contacts["time_seconds"]))
     mask = (
         (numeric_key(contacts["period_id"]) == float_value(period_id))
         & in_game
         & (src != "unresolved")
         & contacts["player_id"].notna()
-        & (numeric_key(contacts["time_seconds"]) >= t0)
-        & (numeric_key(contacts["time_seconds"]) < t1)
+        & (at >= whole_micros(t0))
+        & (at < whole_micros(t1))
     )
     sub = contacts.loc[mask]
     if len(sub) == 0:
@@ -661,22 +671,24 @@ def _add_ball_contacts_one_game(
         res = contacts.loc[(src != "unresolved") & contacts["player_id"].notna()]
         tvals = float_values(out[tcol])
         pvals = float_values(out["period_id"])
+        # A time that is a limit ends the window before it and opens none: the first touch is the next row's (ADR-146).
+        opens = measured_times(out).notna().to_numpy() if tcol == "time_seconds" else np.ones(n, dtype=bool)
         for period in pd.unique(pvals):
             a_idx = np.where((pvals == period) & ~np.isnan(tvals))[0]  # no time: the edge of no window (ADR-141)
             if len(a_idx) == 0:
                 continue
             a_sorted = a_idx[np.argsort(tvals[a_idx], kind="stable")]
-            a_t = tvals[a_sorted]
+            a_t = whole_micros(tvals[a_sorted])
             a_end = np.append(a_t[1:], np.inf)
             cper = res.loc[numeric_key(res["period_id"]) == period].sort_values(
                 "time_seconds", kind="stable", key=by_number
             )
             if len(cper) == 0:
                 continue
-            c_t = cper["time_seconds"].to_numpy(dtype=np.float64)
+            c_t = whole_micros(cper["time_seconds"])
             for j, ai in enumerate(a_sorted):
                 pos = np.searchsorted(c_t, a_t[j], side="left")
-                if pos < len(c_t) and c_t[pos] < a_end[j]:
+                if opens[ai] and pos < len(c_t) and c_t[pos] < a_end[j]:
                     row = cper.iloc[pos]
                     ft[ai] = row["time_seconds"]
                     fx[ai] = row["contact_x"]

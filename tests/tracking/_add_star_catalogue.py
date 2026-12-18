@@ -121,7 +121,7 @@ def _frow(pid, team, gk, x, y, t, *, is_ball=False, vx=4.3, vy=0.0):
         # does NOT reject uniform "ltr" -- it raises only on a SINGLE team self-contradicting.)
         team_attacking_direction="ltr" if _is_home_team else "rtl",
         confidence=None,
-        visibility=None,
+        visibility=True,
         source_provider="gradientsports",
         is_goalkeeper_source="native",
     )

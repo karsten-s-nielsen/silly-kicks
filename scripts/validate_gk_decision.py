@@ -485,7 +485,7 @@ def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids
             m.actions,
             m.frames,
             xpass=xpass,
-            convention="per_action_ltr",
+            convention="match_ltr",
             visible_area=m.visible_area,
             apply_bridge=True,
         ),

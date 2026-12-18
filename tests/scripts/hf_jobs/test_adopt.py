@@ -849,11 +849,16 @@ def test_verify_lines(tmp_path, capsys, brier, outcome):
 
 
 def test_certify_passes_the_builds_in_sample_gate(tmp_path):
-    """HFU spec 17.3: the xCross default build certifies on CV parity alone (launch-6 figures); xShot keeps the gate."""
+    """HFU spec 17.3: the xCross default build certifies on CV parity alone (launch-6 figures); xShot keeps the gate.
+
+    The campaign has no `public` xCross job (ADR-146), so the xCross build is the `sc_extended` one."""
     from scripts.hf_jobs.registry import get
 
-    for job, ref_id, want in (("xcross_attempt", "xcross_default", True), ("xshot_occurrence", "xshot_default", False)):
-        inst = _cycle1_instance(job)
+    for job, tier, ref_id, want in (
+        ("xcross_attempt", "sc_extended", "xcross_default", True),
+        ("xshot_occurrence", "public", "xshot_default", False),
+    ):
+        inst = _cycle1_instance(job, tier)
         fresh = tmp_path / job / inst.id
         fresh.mkdir(parents=True)
         A._eval_rows_path(tmp_path / job, inst.id).write_bytes(b"x")
@@ -1317,7 +1322,7 @@ def test_retrieve_never_reads_more_than_eight_at_once(tmp_path):
     serial = _SlowStore(tmp_path / "bucket")
     A.retrieve(c, C, staging=tmp_path / "s1", plan_fn=plan_fn, store_fn=lambda _uri: serial, read_workers=1)
     assert serial.peak == 1
-    assert _records(tmp_path / "s8") == _records(tmp_path / "s1") and len(_records(tmp_path / "s8")) == 21
+    assert _records(tmp_path / "s8") == _records(tmp_path / "s1") and len(_records(tmp_path / "s8")) == 19
 
 
 # ---- F2: retrieve waits out a rate limit (HFU launch top-up spec §22.2) -----------------------------------------
@@ -1371,13 +1376,13 @@ def test_retrieve_retries_a_rate_limited_read(tmp_path, capsys):
     """A read that is not a counters batch (`_inputs.json` of a stage): `_BoundedReads.read_bytes` retries it."""
     slept, records = _flaky_retrieve(tmp_path, "read_bytes", "extract/g0/_inputs.json", 2)
     assert slept == [30.0, 60.0]
-    assert len(records) == 21 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
+    assert len(records) == 19 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
     assert "[retrieve] rate-limited (read extract/g0/_inputs.json); retry 1/4 in 30 s" in capsys.readouterr().err
 
 
 def test_retrieve_retries_a_rate_limited_listing(tmp_path):
     slept, records = _flaky_retrieve(tmp_path, "names", "extract/g0", 1)
-    assert slept == [30.0] and len(records) == 21
+    assert slept == [30.0] and len(records) == 19
 
 
 def test_retrieve_retries_a_rate_limited_plan(tmp_path):
@@ -1395,7 +1400,7 @@ def test_retrieve_retries_a_rate_limited_plan(tmp_path):
     A.retrieve(
         c, C, staging=tmp_path / "s", plan_fn=flaky_plan, store_fn=lambda _uri: store, workers=1, sleep=slept.append
     )
-    assert slept == [30.0] and len(_records(tmp_path / "s")) == 21
+    assert slept == [30.0] and len(_records(tmp_path / "s")) == 19
 
 
 def test_retrieve_raises_when_the_rate_limit_outlasts_the_waits(tmp_path):
@@ -1444,7 +1449,7 @@ def test_retrieve_retries_a_rate_limited_batch(tmp_path, capsys):
     )
     assert slept == [30.0, 60.0]
     records = _records(tmp_path / "s")
-    assert len(records) == 21 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
+    assert len(records) == 19 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
     assert "[retrieve] rate-limited (read_many 40 files); retry 1/4 in 30 s" in capsys.readouterr().err
 
 
@@ -1537,3 +1542,27 @@ def test_rematerialize_mode_still_runs_the_integrity_check(tmp_path, monkeypatch
         A._verify_one(
             inst, 1, 1, commit=C, staging=staging, man=MAN, observed={}, run=lambda *a, **k: None, mode="rematerialize"
         )
+
+
+@pytest.mark.repo_guard
+def test_each_job_of_a_refit_campaign_proves_its_way_to_adopt():
+    """A job of a new refit campaign needs the toy check too (``tests/scripts/_refit_way.py``)."""
+    from tests.scripts._refit_way import refit_instances
+
+    modules = {inst.module for _c, inst in refit_instances()}
+    tests = [p.read_text(encoding="utf-8") for p in Path("tests/scripts").glob("test_parity_*.py")]
+    proven = {m for m in modules for t in tests if f'MODULE = "{m}"' in t and "\n    assert_adoptable(MODULE, " in t}
+    assert len(modules) >= 7 and proven == modules
+
+
+def test_the_retention_entry_names_the_data_of_the_next_fit(tmp_path):
+    a = MAN.artifacts["retention_skillcorner"]
+    metrics = tmp_path / "metrics.json"
+    toy = {"n_games": 108, "provider": "skillcorner", "run_commit": C}
+    metrics.write_text(json.dumps(toy), encoding="utf-8")
+    assert A.expectation_violations(a, tmp_path, _record("tc3"), C) == []
+    (bad,) = A.expectation_violations(a, tmp_path, _record("tc3", "WRONG"), C)
+    assert "pinned" in bad
+    metrics.write_text(json.dumps(toy | {"n_games": 10}), encoding="utf-8")
+    (bad,) = A.expectation_violations(a, tmp_path, _record("tc3"), C)
+    assert "n_games" in bad

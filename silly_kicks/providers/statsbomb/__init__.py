@@ -1,4 +1,4 @@
-"""StatsBomb 360 parse port -- freeze-frames to the tracking-snapshot contract.
+"""StatsBomb 360 parse port -- the direction, the keepers and the seen area of the records.
 
 Shape only, never fetch: the caller owns I/O, matching ``providers/sportec/parse.py``. No new
 runtime dependency -- ``statsbombpy`` is a script dependency and is not imported here.
@@ -10,24 +10,14 @@ from __future__ import annotations
 
 from .appearances import extract_keeper_appearances
 from .parse import (
-    ACTING_TEAM_ID,
-    OPPONENT_TEAM_ID,
-    JoinReport,
     acting_side_gk_visible,
     defending_gk_visible,
     observed_pitch_fraction,
-    polygon_to_spadl,
-    shape_snapshots,
 )
 
 __all__ = [
-    "ACTING_TEAM_ID",
-    "OPPONENT_TEAM_ID",
-    "JoinReport",
     "acting_side_gk_visible",
     "defending_gk_visible",
     "extract_keeper_appearances",
     "observed_pitch_fraction",
-    "polygon_to_spadl",
-    "shape_snapshots",
 ]

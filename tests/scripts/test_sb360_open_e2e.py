@@ -3,27 +3,27 @@
 The committed 6-frame golden slice already exercises the wiring in CI (test_loader_statsbomb.py,
 test_validate_sb360_licensed_corpus.py). This is the FULL-MATCH backstop -- it pulls a real open-360
 match via statsbombpy and runs the exact production chain
-(``flatten_events`` -> ``convert_to_actions`` -> ``shape_snapshots`` -> ``snapshot_to_tracking_frames``
--> ``add_action_context(..., visible_area=...)``), asserting the companions behave honestly on a full
-match's worth of partial visibility. Licensed matches can never be in CI, so this open-data run is the
-closest committed proxy for the licensed path. Marked e2e: deselected in the normal suite (network).
+(``build_statsbomb_match`` -> ``add_action_context(..., visible_area=...)``), asserting the companions
+behave honestly on a full match's worth of partial visibility. Licensed matches can never be in CI, so
+this open-data run is the closest committed proxy for the licensed path. Marked e2e: deselected in the
+normal suite (network).
 """
 
 from __future__ import annotations
+
+import json
 
 import pytest
 
 pytestmark = pytest.mark.e2e
 
 
-def test_full_open_360_chain_companions_are_honest():
+def test_full_open_360_chain_companions_are_honest(tmp_path):
     pytest.importorskip("statsbombpy")
     from statsbombpy import sb  # type: ignore[import-not-found]
 
-    from scripts._sb_raw import flatten_events
-    from silly_kicks.providers.statsbomb import shape_snapshots
-    from silly_kicks.spadl.statsbomb import convert_to_actions
-    from silly_kicks.tracking import REGION_OBSERVATION_SOURCE_VALUES, snapshot_to_tracking_frames
+    from scripts._loader_pining import build_statsbomb_match
+    from silly_kicks.tracking import REGION_OBSERVATION_SOURCE_VALUES
     from silly_kicks.tracking.features import add_action_context
 
     # Women's World Cup 2023, a full open-360 competition (72:107).
@@ -32,16 +32,15 @@ def test_full_open_360_chain_companions_are_honest():
     except Exception as exc:  # network / availability
         pytest.skip(f"StatsBomb open-data unavailable: {exc}")
     match_id = next(iter(matches))
-    home = int(matches[match_id]["home_team"]["home_team_id"])
 
     # statsbombpy returns events as a dict keyed by id, but 360 frames as a LIST of records.
     events = list(sb.events(match_id=match_id, fmt="dict").values())
     frames_raw = list(sb.frames(match_id=match_id, fmt="dict"))
 
-    flat = flatten_events(events, match_id)
-    actions, _report = convert_to_actions(flat, home_team_id=home)
-    snapshots, visible_area, _join = shape_snapshots(frames_raw, actions)
-    frames, _links = snapshot_to_tracking_frames(snapshots, actions)
+    paths = {"events": tmp_path / "e.json", "freeze_frames": tmp_path / "f.json", "metadata": tmp_path / "m.json"}
+    for path, given in zip(paths.values(), (events, frames_raw, matches[match_id]), strict=True):
+        path.write_text(json.dumps(given), encoding="utf-8")
+    actions, frames, _home, visible_area, _ = build_statsbomb_match(paths, match_id)
 
     base = add_action_context(actions, frames)
     withva = add_action_context(actions, frames, visible_area=visible_area)

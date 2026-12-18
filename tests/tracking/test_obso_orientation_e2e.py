@@ -22,12 +22,12 @@ records that by recomputing the pre-repair quantity from the same data.
 
 from __future__ import annotations
 
-import importlib.util
 import os
-from pathlib import Path
 
 import numpy as np
 import pytest
+
+import scripts._loader_pining as loader
 
 #: PRE-SPECIFIED before any probe run. See the module docstring.
 _BAND = (0.7, 1.4)
@@ -47,15 +47,6 @@ pytestmark = [
 ]
 
 
-def _load_loader():
-    spec = importlib.util.spec_from_file_location(
-        "_loader_pining", str(Path(__file__).parents[2] / "scripts" / "_loader_pining.py")
-    )
-    mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-    spec.loader.exec_module(mod)  # type: ignore[union-attr]
-    return mod
-
-
 @pytest.fixture(scope="module")
 def wc2022_match():
     """One real WC2022 Gradient Sports match: actions + per-period direction-labelled frames.
@@ -70,7 +61,6 @@ def wc2022_match():
     the 0.70 floor). Pinning makes the DEFECT-A check reproducible instead of listing-order
     dependent. See ADR-045 for the cross-match measurements.
     """
-    loader = _load_loader()
     for _provider, _match_id, actions, frames, home_team_id in loader.load_matches(
         providers=["gradientsports"], match_ids={"gradientsports": ["10502"]}
     ):

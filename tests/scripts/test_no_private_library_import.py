@@ -67,7 +67,7 @@ _REASONS: dict[str, str] = {
 }
 
 #: The declared (file, qualified name) pairs of the end state of cycle 3a: a file line with its reason key, then one
-#: indented line per private name that the file imports or names in a string. 262 pairs in 58 files.
+#: indented line per private name that the file imports or names in a string. 261 pairs in 58 files.
 _DECLARED_TABLE = """
 scripts/_coordination_corpus.py D1
     silly_kicks.coordination._compute._result_from_signals
@@ -330,7 +330,6 @@ scripts/validate_territorial_defense.py VALIDATION
     silly_kicks.territorial_defense._compute.compute_territorial_defense
     silly_kicks.territorial_defense._config.TerritorialDefenseParams
     silly_kicks.territorial_defense._engine
-    silly_kicks.territorial_defense._engine.action_ltr_goal_map
     silly_kicks.territorial_defense._engine.classify_arm_a_domain
     silly_kicks.territorial_defense._engine.remove_player_row
     silly_kicks.territorial_defense._engine.select_arm_a_domain
@@ -408,7 +407,7 @@ def _parse(table: str) -> dict[tuple[str, str], str]:
 
 DECLARED: dict[tuple[str, str], str] = _parse(_DECLARED_TABLE)
 #: The size of ``DECLARED``. A change that removes a pair lowers it in the same diff, so a pair can never come back.
-DECLARED_CEILING = 262
+DECLARED_CEILING = 261
 
 
 # --------------------------------------------------------------------------- the reader

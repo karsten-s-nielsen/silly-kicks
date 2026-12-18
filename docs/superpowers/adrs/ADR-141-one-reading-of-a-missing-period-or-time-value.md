@@ -5,6 +5,7 @@
 | **Date** | 2026-12-07 |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner rulings 2026-12-07: the full form of the corner lookup, the flag read at build, the refusal of a corner with no period, and the split of the data repairs into L1a and L1b; 2026-12-08: the ghost-GK coordinates and velocities read through this reader, and the corner index built only when a corner needs it); Supervisor C; reviewers A and B |
+| **Amended by** | ADR-146 (2026-12-17): a time can also be a limit. A reader of the moment takes it as missing |
 
 ## Context
 
@@ -148,8 +149,7 @@ as its number, exactly on both pandas majors:
   R's table (a duel, a span, a corner row, an anchor). A window or a span whose edge is R has no such edge: no edge,
   no window. A frame row and a training sample are other rows.
 - **C1. A place that orders rows by time, or groups rows by period:** R has no place in the order and is in no group.
-  The one exception until L2: the score (`_build_score_lookup`) stays as released, so a goal with no time sorts last
-  in its period.
+  The one exception is a goal in the score: from 4.159.0 it counts from the place of its row (ADR-146, point 3).
 - **C2. A place that reads the caller's row order:** R keeps its row in the caller's table.
 - **D. A value over many rows** (a team figure, a fitted model) is a value of other rows; a report of the function
   counts R.

@@ -25,6 +25,7 @@ from collections.abc import Iterable
 
 import numpy as np
 import pandas as pd
+from numpy.typing import ArrayLike
 
 from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id_series
@@ -96,6 +97,15 @@ def _read_only(values: np.ndarray) -> np.ndarray:
     return view
 
 
+def measured_times(actions: pd.DataFrame) -> pd.Series:
+    """``time_seconds`` of each action as float64, missing where ``time_source`` says ``"reception"``: the time of such
+    a restart is a limit, not the moment when the ball left (ADR-146). Without that column, each time is measured."""
+    times = pd.Series(float_values(actions["time_seconds"]), index=actions.index)
+    if "time_source" not in actions.columns:
+        return times
+    return times.mask(actions["time_source"].eq("reception").fillna(False).to_numpy(dtype=bool))
+
+
 def float_value(value: object) -> float:
     """One value by the rule of :func:`float_values`: each missing spelling (NaN, None, ``pd.NA``) as NaN, a present
     numeric value or numeric text as its float. A present value that is not numeric raises ``ValueError``, as
@@ -104,6 +114,13 @@ def float_value(value: object) -> float:
         return np.nan
     read = float(pd.to_numeric(value, errors="raise"))  # type: ignore[arg-type]
     return float(value) if isinstance(value, str) and not np.isnan(read) else read  # the text's exact float
+
+
+def whole_micros(seconds: ArrayLike) -> np.ndarray:
+    """Seconds as whole microseconds, so that two times compare exactly: a float64 holds each whole number up to 2**53.
+
+    A time in seconds has an error in its last bit, and so has a window edge (``t - 0.5``). NaN stays NaN."""
+    return np.round(np.asarray(seconds, dtype=np.float64) * 1e6)
 
 
 def numeric_key(values: pd.Series) -> pd.Series:

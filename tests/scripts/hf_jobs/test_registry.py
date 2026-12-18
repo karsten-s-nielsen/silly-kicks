@@ -18,9 +18,8 @@ def test_registry_covers_population_exactly():
     assert covered == _population(), covered.symmetric_difference(_population())
 
 
-def test_blocked_is_exactly_gk_retention_and_nonempty():
-    assert set(reg.trainer_specs(blocked=True)) == {"gk_retention"}
-    assert reg.get("gk_retention").databricks_blocked is True
+def test_no_trainer_is_blocked():
+    assert reg.trainer_specs(blocked=True) == {}  # gk_retention was the last one, until it got its staged source
 
 
 def test_every_weights_path_has_a_loadable_committed_model():
