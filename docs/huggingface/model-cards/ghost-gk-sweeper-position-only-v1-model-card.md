@@ -106,9 +106,9 @@ Le et al. 2017 (MIT Sloan); Dutta et al. 2024 (arXiv:2406.17220); Pospisil &amp;
 ## More information
 
 - **License:** [MIT](https://opensource.org/licenses/MIT) &middot; **Library:**
-  [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.111.0+** for these both-axes weights) &middot;
+  [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.150.0+**: an older release gives these weights the score input of the old rule, with a warning) &middot;
   [GitHub](https://github.com/karsten-s-nielsen/silly-kicks) &middot; ADR-067 / ADR-083 / ADR-089.
 
 ## Latest re-fit (4.150.0)
 
-<!-- generated:refit_head -->**Cycle 6 re-fit (the match-context lookups by the goal rule) (silly-kicks 4.150.0 / ADR-138; `training_commit=6771c1d`).**<!-- /generated:refit_head --> Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.
+<!-- generated:refit_head -->**Cycle 6 re-fit (the match-context lookups by the goal rule) (silly-kicks 4.150.0 / ADR-138; `training_commit=6771c1d`).**<!-- /generated:refit_head --> The fit of 4.159.0 is not shipped for this model. It learned from seen keepers alone, and a far keeper whom a camera sees is not the usual far keeper. Above 30 m, on the same held-out Sportec rows, such a fit of the sweeper with speed has an error of 2.46 m, and a fit on estimated keepers too has 2.03 m (ADR-146). The model with positions only was not tested that way. Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.

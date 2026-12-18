@@ -192,6 +192,17 @@ def _load_derived_fixture():
     return events, metadata
 
 
+def test_preserve_native_gives_the_same_actions():
+    """The output always has ``original_event_id``, so the option adds no second column of that name."""
+    from silly_kicks.spadl import skillcorner
+
+    events, metadata = _load_basic_fixture()
+    plain, _ = skillcorner.convert_to_actions(events, metadata)
+    kept, _ = skillcorner.convert_to_actions(events, metadata, preserve_native=True)
+    assert plain["original_event_id"].notna().any()
+    pd.testing.assert_frame_equal(kept, plain)
+
+
 def test_block_columns_all_na_basic_and_derived():
     # SkillCorner records no shot/cross-block signal (real-data verified) -> both columns all pd.NA.
     # Cover BOTH fixtures: the derived-actions path exercises the `[actions.columns]` merge that

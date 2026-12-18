@@ -383,6 +383,27 @@ def test_model_sha256_verification(tmp_path):
         xc.XCrossAttemptModel.load(d)
 
 
+def test_weights_from_before_the_score_per_period_refuse_by_name(tmp_path, monkeypatch):
+    """4.158.0 and earlier fitted xCross on another score input: such a file has no key for it, and ``load`` says so."""
+    from silly_kicks.tracking._xshot_occurrence import IntegrityError
+
+    block = xc._feature_contract_block
+
+    def block_of_4_158_0(*args):
+        out = block(*args)
+        del out["constants"]["match_context_revision"]
+        return out
+
+    m, _ = _fit_tiny_model()
+    with monkeypatch.context() as old:
+        old.setattr(xc, "_feature_contract_block", block_of_4_158_0)
+        m.save(tmp_path / "old")
+    m.save(tmp_path / "new")
+    xc.XCrossAttemptModel.load(tmp_path / "new")
+    with pytest.raises(IntegrityError, match=r"match_context_revision.*xCross with 4\.158\.0 or earlier"):
+        xc.XCrossAttemptModel.load(tmp_path / "old")
+
+
 def test_from_variant_unknown_raises_filenotfound():
     """An unbundled variant name raises FileNotFoundError and does NOT cascade to Hub.
 

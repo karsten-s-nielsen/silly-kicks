@@ -1,6 +1,6 @@
 {
   "n_games": 179,
-  "n_samples": 1039502,
+  "n_samples": 328712,
   "n_providers": 3,
   "providers": [
     "gradientsports",
@@ -15,26 +15,26 @@
     "beta": 0.0,
     "gamma": 0.25
   },
-  "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
-  "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+  "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+  "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
   "run_tree_dirty": false,
   "run_tree_state": "clean",
   "reproducibility": "restricted",
-  "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+  "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
   "hyperparameters": {
     "n_estimators": 500,
     "max_depth": 8
   },
-  "cv_mae_x_mean": 0.1663698452695985,
-  "cv_mae_x_std": 0.0033657374084851504,
-  "cv_mae_y_mean": 1.074586797918461,
-  "cv_mae_y_std": 0.032186896861045866,
-  "cv_mae_euclidean_mean": 1.1263737323629286,
-  "cv_mae_euclidean_std": 0.032920906087901027,
+  "cv_mae_x_mean": 0.18026272364419366,
+  "cv_mae_x_std": 0.017913429494679015,
+  "cv_mae_y_mean": 1.2462864458098128,
+  "cv_mae_y_std": 0.028959608721037335,
+  "cv_mae_euclidean_mean": 1.3064917109569523,
+  "cv_mae_euclidean_std": 0.036869279255521054,
   "per_provider_mae_euclidean": {
-    "gradientsports": 1.0711104399117999,
-    "skillcorner": 1.1609910570942994,
-    "sportec": 1.6684374605681722
+    "gradientsports": 1.349513907387103,
+    "skillcorner": 1.123622047887182,
+    "sportec": 1.7519910363412108
   },
   "grid_x_max": 30.0,
   "high_sweeper_stratum_mae_mean": NaN,
@@ -49,14 +49,14 @@
     "cross_fold_std_lt_05m": true,
     "artifact_size_lt_15mb": true
   },
-  "artifact_size_bytes": 2349689,
+  "artifact_size_bytes": 2317731,
   "detection_selection_bias": {
-    "keeper_depth_detected_mean": 5.05032336584333,
-    "keeper_depth_undetected_mean": 15.526409788919468,
-    "ball_to_keeper_dist_detected_mean": 23.26831833432679,
-    "ball_to_keeper_dist_undetected_mean": 47.98931663400538,
-    "n_detected": 184277,
-    "n_undetected": 735727,
+    "keeper_depth_detected_mean": 5.0781654265848095,
+    "keeper_depth_undetected_mean": 15.659535772353465,
+    "ball_to_keeper_dist_detected_mean": 22.740564368839554,
+    "ball_to_keeper_dist_undetected_mean": 47.62415929503833,
+    "n_detected": 260580,
+    "n_undetected": 1182845,
     "n_games_counters_unrecorded": 0,
     "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
   }

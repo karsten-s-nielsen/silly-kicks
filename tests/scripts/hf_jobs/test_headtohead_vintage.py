@@ -43,3 +43,21 @@ def test_owner_eval_classifier_threads_feature_set_to_prepare(tmp_path):
     )
     assert seen["feature_set"] == "position_only"
     assert len(bundle["features"]) == 2 and list(bundle["y"]) == [0, 1]
+
+
+def test_owner_eval_ghost_gk_scores_seen_keepers_alone(tmp_path, monkeypatch):
+    """The trainer learns from seen keepers, so an estimated keeper is no truth in the evaluation either."""
+    import silly_kicks.tracking as tracking
+    from scripts import train_ghost_gk
+
+    fpath = tmp_path / "skillcorner__g1.parquet"
+    pd.DataFrame({"game_id": ["g1"], "source_provider": ["skillcorner"]}).to_parquet(fpath)
+
+    def fake_prepare(frames, **_):
+        labels = pd.DataFrame({"gk_x": [1.0, 2.0, 3.0], "gk_y": 0.0})
+        return pd.DataFrame({"f0": [0.1, 0.2, 0.3]}), labels, pd.DataFrame({"gk_visibility": [True, False, True]})
+
+    monkeypatch.setattr(tracking, "prepare_ghost_gk_training_data", fake_prepare)
+    bundle = train_ghost_gk._owner_eval_ghost_gk([fpath], {"g1": "home1"}, tmp_path / "_actions")
+    assert bundle["true_xy"][:, 0].tolist() == [1.0, 3.0]
+    assert bundle["features"]["f0"].tolist() == [0.1, 0.3] and len(bundle["groups"]) == 2

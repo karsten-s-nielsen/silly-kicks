@@ -947,7 +947,7 @@ def _score_ghost_gk(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
 
 
 def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> dict:
-    from silly_kicks.tracking import prepare_ghost_gk_training_data
+    from silly_kicks.tracking import keeper_detection_mask, prepare_ghost_gk_training_data
 
     feats_list, true_list, groups = [], [], []
     for f in shards:
@@ -958,7 +958,7 @@ def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> d
             continue
         apath = actions_dir / f.name
         actions = read_parquet_file(apath) if apath.exists() else None
-        feats, labs, _meta = prepare_ghost_gk_training_data(
+        feats, labs, meta = prepare_ghost_gk_training_data(
             frames,
             home_team_id=hid,
             actions=actions,
@@ -968,6 +968,8 @@ def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> d
         )
         if len(feats) == 0:
             continue
+        keep = keeper_detection_mask(meta["gk_visibility"], provider=str(frames["source_provider"].iloc[0]))
+        feats, labs = feats[keep], labs[keep]  # seen keepers alone, as the trainer
         feats_list.append(feats.reset_index(drop=True))
         true_list.append(labs[["gk_x", "gk_y"]].to_numpy(dtype=float))
         groups.append(np.full(len(feats), gid))

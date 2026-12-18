@@ -426,7 +426,7 @@ The rule for the readers below: no row goes out in silence. Each one does one of
 | DFL | 7 |
 
 - Each fit takes its list as an input file with a hash. The driver refuses a match that is not in its list.
-  - *The trainers* read the list of their data set in `scripts/hf_jobs/datasets.lock.json`: the units, their sha256 and the revision. They read no other unit.
+  - *The trainers* read the list of their data set in `scripts/hf_jobs/datasets.lock.json`: the number of matches, one sha256 of the whole list, the generation and the revision. They refuse another list.
   - *The two corner drivers* read `--match-ids-json` and write its sha256 into `metrics.json`. A provider that the list does not name stops the run. Until now it gave each match of the manifest.
 - The cross-validation, `scripts/validate_corners.py` and the check of each new model read the same lists.
 - The fit of October had left out 14 more SkillCorner matches, because their ball leaves the pitch too often. They stay out.

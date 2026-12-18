@@ -61,7 +61,9 @@ metric that does not validate stays as experimental infrastructure and promotes 
 ## Run again on 4.159.0 (2026-12-17)
 
 The same 321 matches on commit `124b3c45`. **Both verdicts stay**: `instrument_void` and `not_responsive`. All four
-medians stay 0.0. The signs of the three named defenders stay too. The rest of this page is the first run.
+medians stay 0.0. The signs of the three named defenders stay too. `metrics.json` and `named_defender_signs.parquet` are
+of this run. `n_attempted` is 0 there, because six processes had made the 321 matches before the last pass read them. The
+rest of this page is the first run, and its files are in the history of this folder.
 
 | quantity | first run | 4.158.0 | 4.159.0 with the old places | 4.159.0 |
 |---|---:|---:|---:|---:|

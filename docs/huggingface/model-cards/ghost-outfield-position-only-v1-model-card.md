@@ -60,10 +60,10 @@ on velocity-less input.
 
 | Metric | Value |
 |---|---|
-| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**6.07 m** (per-provider: Gradient Sports 6.20 / SkillCorner 5.99 / Sportec 6.40)<!-- /generated:row:cv-mae --> |
-| Per-possession CV MAE | <!-- generated:row:possession-mae -->in-possession 7.03 m / out-of-possession 5.10 m<!-- /generated:row:possession-mae --> |
-| Per-slot CV MAE (slots 1&ndash;4) | <!-- generated:row:slot-mae -->6.03 / 6.11 / 6.09 / 6.04 m<!-- /generated:row:slot-mae --> |
-| Training corpus | <!-- generated:row:corpus -->179 games / 4170920 rows<!-- /generated:row:corpus --> |
+| Held-out CV euclidean MAE | <!-- generated:row:cv-mae -->**5.77 m** (per-provider: Gradient Sports 6.00 / SkillCorner 5.60 / Sportec 6.62)<!-- /generated:row:cv-mae --> |
+| Per-possession CV MAE | <!-- generated:row:possession-mae -->in-possession 6.69 m / out-of-possession 4.77 m<!-- /generated:row:possession-mae --> |
+| Per-slot CV MAE (slots 1&ndash;4) | <!-- generated:row:slot-mae -->5.71 / 5.84 / 5.82 / 5.73 m<!-- /generated:row:slot-mae --> |
+| Training corpus | <!-- generated:row:corpus -->179 games / 2562214 rows<!-- /generated:row:corpus --> |
 | Rearguard coherence (slot ordering) | `ordering_fraction = 1.0` |
 | Boosted-reconstruction parity vs sklearn | exact (round-trip verified &mdash; safe to publish) |
 
@@ -72,7 +72,7 @@ information. Use `default` on velocity-bearing tracking; use this variant only o
 
 ## Training data
 
-179 matches / ~4.17M per-(frame, team, slot) rows (at 1 fps) of licensed professional tracking
+179 matches / ~2.56M per-(frame, team, slot) rows (at 1 fps) of licensed professional tracking
 (Sportec/DFL Bundesliga, SkillCorner, Gradient Sports FIFA World Cup 2022). Only the learned
 parameters are published; **no raw provider tracking data is redistributed** (parameters-only
 artifact). Trained from a clean, CI-green commit.
@@ -104,9 +104,9 @@ ghosting concept (no density estimation). See the silly-kicks `NOTICE` for the f
 ## More information
 
 - **License:** [MIT](https://opensource.org/licenses/MIT) &middot; **Library:**
-  [silly-kicks](https://pypi.org/project/silly-kicks/) (v4.109.0+) &middot;
+  [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.150.0+**: an older release gives these weights the score input of the old rule, with a warning) &middot;
   [GitHub](https://github.com/karsten-s-nielsen/silly-kicks) &middot; ADR-087.
 
-## Latest re-fit (4.150.0)
+## Latest re-fit (4.159.0)
 
-<!-- generated:refit_head -->**Cycle 6 re-fit (the match-context lookups by the goal rule) (silly-kicks 4.150.0 / ADR-138; `training_commit=6771c1d`).**<!-- /generated:refit_head --> Re-fit on float32-stored frames (the storage rounding exceeds the trained-model feature-contract atol); the metrics table above reflects this re-fit, and the mirror is republished to match the wheel.
+<!-- generated:refit_head -->**Re-fit on the frames and the actions of the bridge (silly-kicks 4.159.0 / ADR-146; `training_commit=e3216c1`).**<!-- /generated:refit_head --> The frames and the actions come from the typed tables of the bridge. An outfield position is a label only where the provider saw the player: until 4.158.0 an estimated position was a label too. So this error and the error of 4.150.0 (6.07 m, 4,170,920 rows) count different rows. On the rows of this fit the weights of 4.150.0 have 5.89 m and these 5.68 m; both learned from those matches. Sportec shows all its players, so its rows follow one rule in both fits: there the held-out error goes from 6.40 to 6.62 m. For the model with speed a test shows that the labels cause it: on tracking that shows every player (Sportec) the error is 0.24 m larger than with the earlier rule, and on the seen players of SkillCorner and Gradient Sports it is 0.20 m and 0.19 m smaller (ADR-146). This model, with positions only, was not tested. The mirror is the file of the wheel.

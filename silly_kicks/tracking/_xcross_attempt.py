@@ -112,12 +112,8 @@ _HF_REPO_ID = "silly-kicks/xcross-attempt-v1"
 _MODEL_VERSION = "1.0.0"
 _XCROSS_WEIGHTS_ROOT = Path(__file__).parent / "_xcross_weights"
 _VARIANT_CACHE: dict = {}
-# See _xshot_occurrence.py for the full rationale: "public" is a stale alias that fell through
-# to the Hub-hosted RESTRICTED sc_extended artifact; the bundled "default" IS the public arm.
-# Resolve the alias BEFORE the cache (spec 2026-07-20 §8).
-_VARIANT_ALIASES = {"public": "default"}
 _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xcross-attempt-position-only-v1"
-#: See _xshot_occurrence.py for the full rationale (ADR-070): ``sc_extended`` is the FAITHFUL
+#: ADR-070: ``sc_extended`` is the FAITHFUL
 #: velocity-bearing model; ``sc_extended_position_only`` is a SEPARATE key + repo so a caller asking
 #: for ``sc_extended`` never silently receives a velocity-less model. Auto-select never routes here.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
@@ -842,10 +838,6 @@ class XCrossAttemptModel:
         from silly_kicks.tracking._feature_contract import verify_feature_contract
 
         contract, stored = _feature_contract_block(model.feature_set), meta.get("feature_contract")
-        # TEMPORARY, for one commit alone: the bundled weights are from before the key. The commit that brings the new
-        # weights takes out the next two lines, and then weights without the key refuse by name.
-        if stored and "match_context_revision" not in stored["constants"]:
-            del contract["constants"]["match_context_revision"]
         verify_feature_contract(
             contract,
             stored,
@@ -857,10 +849,9 @@ class XCrossAttemptModel:
 
     @classmethod
     def from_variant(cls, variant: str = "default") -> XCrossAttemptModel:
-        """Load a bundled variant by name (memoized). ``"public"`` aliases to the bundled
-        ``"default"`` (which IS the public arm); only ``"sc_extended"`` falls through to the Hub.
+        """Load a bundled variant by name (memoized); the ``"sc_extended"`` names come from the Hub. Both bundled
+        models are the ``sc_extended`` arm (ADR-146).
         """
-        variant = _VARIANT_ALIASES.get(variant, variant)
         if variant in _VARIANT_CACHE:
             return _VARIANT_CACHE[variant]
         weights_dir = _XCROSS_WEIGHTS_ROOT / variant
@@ -871,7 +862,7 @@ class XCrossAttemptModel:
         else:
             raise FileNotFoundError(
                 f"No bundled xCrossAttempt weights for variant {variant!r} at {weights_dir}. "
-                "Train via scripts/train_xcross_attempt.py, or await the PR-B weights follow-up."
+                'The bundled models are "default" and, for frames without speed, "position_only".'
             )
         _VARIANT_CACHE[variant] = model
         return model

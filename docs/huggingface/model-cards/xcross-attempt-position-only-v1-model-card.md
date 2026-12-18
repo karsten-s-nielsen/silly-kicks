@@ -14,13 +14,12 @@ library_name: silly-kicks
 
 # xCrossAttempt v1 (`sc_extended_position_only`) &mdash; Cross Propensity for Velocity-less Frames
 
-> **Read this first.** This repo serves the **`sc_extended_position_only`** (owner-tier,
-> **position-only**) variant — the owner-tier xCross model with **velocity features dropped**, for
-> scoring **velocity-less** snapshots such as StatsBomb-360 freeze-frames. It is **NOT bundled** with
-> the wheel (restricted owner-tier training data — a **licensing** constraint). If you do not have
-> owner-tier access, use the bundled `position_only` variant. Reachable ONLY via
-> `from_variant("sc_extended_position_only")`; asking for `sc_extended` returns the **faithful**
-> (velocity-bearing) model (ADR-070).
+> **Read this first.** This repo serves the **`sc_extended_position_only`** model: the xCross model with **velocity
+> features dropped**, for **velocity-less** snapshots such as StatsBomb-360 freeze-frames. Since silly-kicks 4.159.0 the
+> wheel bundles the same model as `position_only`, and the library selects it by itself for such frames (ADR-067,
+> ADR-146). It learned from 115 matches (7 IDSSE and 108 SkillCorner), and 98 of the SkillCorner matches
+> cannot be redistributed. Only the learned parameters are published, and nobody can turn them back into match data
+> (ADR-116). So nobody can fit this model again from public matches alone.
 
 ## Model Description
 
@@ -32,36 +31,35 @@ It carries the STATE-anchored cross-propensity framing (Cao et al., arXiv:2505.1
 isolatable GK-position confounder block, minus the velocity terms.
 
 - **15 features** (`position_only`), goal-relative coordinates via the shared `_geometry` helper
-- Domain filter: alive-ball, **wide-area**; base rate 5.0% positive
-- Fit on the owner-tier corpus (IDSSE + SkillCorner incl. owner-tier)
+- Domain filter: alive-ball, **wide-area**; base rate 4.2% positive
+- Fit on IDSSE + SkillCorner, with 98 matches that cannot be redistributed
 
-## When to use this vs the bundled `position_only`
+## Which variant should I use?
 
 | Variant | Corpus | Where it lives | Use it? |
 |---|---|---|---|
-| `position_only` (bundled) | public corpus | **bundled in the wheel** | **Default** for velocity-less frames without owner-tier access |
-| `sc_extended_position_only` | IDSSE + SkillCorner incl. **98 owner-tier** SkillCorner matches | **this repo** (HF-only) | A **stronger** velocity-less model, if you have owner-tier access and can accept a Hub download |
+| `position_only` | IDSSE + SkillCorner, 115 matches | **bundled in the wheel**, and as `sc_extended_position_only` in **this repo** | **Default** for velocity-less frames |
+| `default` | the same 115 matches, with speed | **bundled in the wheel**, and as `sc_extended` in `silly-kicks/xcross-attempt-v1` | **Default** for frames with speed |
 
-Use this when your frames genuinely lack velocity. For velocity-bearing tracking, prefer the faithful
-`sc_extended` model (`silly-kicks/xcross-attempt-v1`).
+## What is published
 
-## Why this variant is HF-only
-
-HF-only for **licensing**, not quality: trained on **restricted owner-tier SkillCorner data** that
-cannot be redistributed in the wheel (ADR-038). Only learned parameters are published — **no raw
-provider tracking data**. The Hub repo is the owner-tier **archive** (ADR-071). `training_commit`: `4095251`.
+Only learned parameters — **no raw provider tracking data**. `metrics.json` holds the sha256 of the list of matches and says
+`restricted` under `reproducibility`.
 
 ## Held-out CV (5 folds, out-of-fold)
 
 | Metric | Value | Baseline |
 |---|---|---|
-| PR-AUC | 0.1328 (± 0.0106) | base rate 0.0500 |
-| Brier | 0.0454 | base-rate Brier 0.0475 |
-| Log loss | 0.1768 | &mdash; |
+| PR-AUC | 0.1206 (± 0.0139) | base rate 0.0419 |
+| Brier | 0.0385 | base-rate Brier 0.0401 |
+| Log loss | 0.1557 | 0.1738 (the rate of the training folds) |
 
-All four acceptance gates pass. Estimates are **CV, not the shipped fit**. Dropping velocity costs
-discrimination vs the faithful model (PR-AUC 0.189 → 0.130) — the trade is that this model *runs at
-all* on velocity-less frames.
+All ten acceptance gates pass. The Brier skill is +0.044 on SkillCorner and +0.012 on IDSSE, which has 7 matches. Estimates
+are **CV, not the shipped fit**. Dropping velocity costs little here (PR-AUC 0.125 → 0.121).
+
+**Do not compare the PR-AUC with the 0.133 of the last fit** (4.140.0). Its rows had other labels: since 4.144.0 one
+geometric rule says what a cross is (ADR-133), and the positive rate went from 5.0% to 4.2%. On the rows of this fit the last
+file of this repo has a PR-AUC of 0.036, which is no better than the base rate.
 
 ## TF-19 GK-substitution probe
 
@@ -70,28 +68,27 @@ two-prong gate — ratio ≥ 2.0 × the nearest-defender control **and** an abso
 
 | Metric | Value |
 |---|---|
-| `gk_median_abs_delta` | 0.01639 |
-| `nearest_def_median_abs_delta` | 0.00664 |
-| ratio (gk / control) | 2.47× — **clears** (≥ 2.0) |
-| absolute floor | 0.01639 ≥ 0.01 — **clears** |
-| **`tf19_ready`** | **true** |
+| `gk_median_abs_delta` | 0.00215 |
+| `nearest_def_median_abs_delta` | 0.00190 |
+| ratio (gk / control) | 1.14× — **misses** (needs ≥ 2.0) |
+| absolute floor | 0.00215 < 0.01 — **misses** |
+| **`tf19_ready`** | **false** |
 
-This position-only variant **clears both prongs** of the frozen TF-19 gate — the only one of the four
-xShot/xCross re-fits to do so. The GK-block ablation is consistent (removing the GK block drops
-held-out PR-AUC by 0.0023). See ADR-037 for the gate definition.
+**The last fit cleared this gate, and this one does not.** Without the GK block the held-out PR-AUC drops by 0.0010, so the
+keeper adds little here. Do not build a TF-19 consumer on this surface. See ADR-037 for the gate definition.
 
 ## Usage
 
 ```python
 from silly_kicks.tracking import XCrossAttemptModel
 
-model = XCrossAttemptModel.from_variant("sc_extended_position_only")  # this repo, Hub download
+model = XCrossAttemptModel.from_variant("position_only")              # recommended, bundled, offline
+model = XCrossAttemptModel.from_variant("sc_extended_position_only")  # this repo, downloads from the Hub
 ```
 
-Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.94.0** (the release that introduced
-this variant key — ADR-070). The `>= 4.74.0` geometry floor (`goal-relative-2`) also applies; `load()`
-is fail-closed on the feature contract + chirality fingerprint (ADR-040). `from_hub()` takes no
-`revision` argument yet — treat the library version as the pin.
+Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.159.0**. These weights learned the score per period
+(ADR-138). An older release loads them with a warning and gives them another score. `from_hub()` takes no `revision`
+argument yet — treat the library version as the pin.
 
 ## Integrity and load-time guards
 
@@ -101,11 +98,13 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
 
 ## Limitations
 
-- **Not the bundled model** (restricted corpus). Redistribution limit, not a performance one.
+- **Nobody can fit this model again from public matches alone.**
+- **The test that a larger model must pass before it takes the place of the public one was not run** (ADR-038, ADR-132). On the
+  17 public matches it has a mean Brier of 0.0387, and the small positions-only model 0.0389. The fits had other folds, so
+  this describes and does not test (ADR-146).
 - **Weaker than the faithful `sc_extended`** by construction (velocity dropped) — use only when frames
   lack velocity.
-- `tf19_ready = true` (see the TF-19 section) — this variant clears the frozen gate, but the verdict is
-  a routing signal, not a construct-validity claim; validate before building a headline TF-19 consumer.
+- `tf19_ready = false` (see the TF-19 section).
 - Trained on an owner-tier corpus that is **heavily one-club**; club/style confounding is real and
   unquantified.
 - Estimates are cross-validated, not a held-out test of the shipped fit.
@@ -118,7 +117,8 @@ See the `NOTICE` file in the silly-kicks repository for full bibliographic citat
   arXiv:2505.11841 (2025).
 - Decisions: ADR-011 (trained-model lifecycle), ADR-015 (causal-validation port), ADR-038 (corpus +
   visibility), ADR-040 (chirality enforcement), ADR-063 (velocity-less lift), ADR-067 (position-only
-  variants + velocity auto-select), ADR-070 (position-only Hub variant), ADR-071 (owner-tier archive).
+  variants + velocity auto-select), ADR-070 (position-only Hub variant), ADR-071 (owner-tier archive), ADR-146 (both bundled
+  models are the `sc_extended` arm).
 
 ## Model Files
 
@@ -133,6 +133,7 @@ See the `NOTICE` file in the silly-kicks repository for full bibliographic citat
 
 https://github.com/karsten-s-nielsen/silly-kicks
 
-## Wheel sibling (4.140.0)
+## Wheel sibling (4.159.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.140.0 the wheel's bundled `position_only` was re-fit on the ADR-128 cycle1 campaign (launch 7) (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.140.0 (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_refit --> This Hub owner-tier `sc_extended_position_only` artifact is re-fit in silly-kicks 4.140.0 (ADR-128 launch 7) on the corrected floor velocities (TF-65 / ADR-120, 4.134.0), first applied to this artifact at 4.138.0; at that 4.138.0 re-fit its predictions changed within noise from the prior velocity-stale artifact. No label defect — xCross is `type_id`-filtered. The re-fit artifact is pushed by the ADR-088 model-publish step.
+<!-- generated:hub_note -->In silly-kicks 4.159.0 the wheel's bundled `position_only` was re-fit on the frames and the actions of the bridge (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.159.0 (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_refit --> The wheel bundles the model of this repo, with the same `model.json`. The frames and the actions come from the typed tables
+of the bridge, and the score counts the goals of one period and not of the other half (ADR-146).

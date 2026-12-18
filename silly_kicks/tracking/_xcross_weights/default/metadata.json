@@ -28,9 +28,9 @@
     "gamma": 0.25
   },
   "params": {
-    "n_estimators": 262,
+    "n_estimators": 289,
     "max_depth": 3,
-    "learning_rate": 0.023835974465955857,
+    "learning_rate": 0.032057410057796075,
     "tree_method": "hist",
     "n_jobs": 1,
     "subsample": 1.0,
@@ -38,16 +38,16 @@
     "random_state": 42,
     "eval_metric": "logloss",
     "verbosity": 0,
-    "min_child_weight": 16,
-    "reg_lambda": 3.973575258159227
+    "min_child_weight": 18,
+    "reg_lambda": 2.672259829550969
   },
   "version": "1.0.0",
   "pitch_length": 105.0,
   "pitch_width": 68.0,
   "geometry_version": "goal-relative-2",
   "xgboost_version": "3.4.1",
-  "training_platform": "Linux-6.12.113-138.209.amzn2023.x86_64-x86_64-with-glibc2.36",
-  "shipped_variant": "public",
+  "training_platform": "Linux-6.12.115-140.210.amzn2023.x86_64-x86_64-with-glibc2.36",
+  "shipped_variant": "sc_extended",
   "provider_list": [
     "idsse",
     "skillcorner"
@@ -56,7 +56,7 @@
     "version": "chirality-probe-1",
     "frame_sha256": "60ac605a31b32c94cd56ab8f4d730b65d37f26b3221ad26e9d75d161d817ee89",
     "outputs": [
-      0.0060453014
+      0.0575602129
     ]
   },
   "feature_contract": {
@@ -83,8 +83,36 @@
     "constants": {
       "penalty_area_half_width": 20.16,
       "penalty_area_depth": 16.5,
-      "goal_width": 7.32
+      "goal_width": 7.32,
+      "match_context_revision": 1.0
     }
   },
-  "training_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3"
+  "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+  "stoppage_provenance": {
+    "rule_version": 1,
+    "providers": {
+      "skillcorner": {
+        "frames_dead": 2886058,
+        "frames_unknown": 176654,
+        "frames_horizon": 1197,
+        "labels_in_dropped": 136,
+        "source_events": 6324464,
+        "source_ball_out": 58480,
+        "source_period_edge": 50016,
+        "source_no_coverage": 0,
+        "source_ball_state": 0
+      },
+      "sportec": {
+        "frames_dead": 449539,
+        "frames_unknown": 0,
+        "frames_horizon": 0,
+        "labels_in_dropped": 2,
+        "source_events": 0,
+        "source_ball_out": 0,
+        "source_period_edge": 0,
+        "source_no_coverage": 0,
+        "source_ball_state": 1002644
+      }
+    }
+  }
 }
