@@ -15,7 +15,11 @@ instrument, not a validated team-quality ranking.
 Corner **shot generation (`n_shots`) separates teams beyond chance and survives netting out the opponent
 faced and the routine mix** (ICC 0.034 vs permutation null 0.026, p < 0.001; opponent-adjusted p = 0.009;
 routine-fixed-effect p < 0.001; n = 9,300 corners with a time, 205 teams). This is a real team-level instrument of
-corner shot creation. The signal is small: the team explains about 3% of the variance, and 7% in the study of 2026-10-18.
+corner shot creation. **The signal is small.** The teams hold 3.4% of the variance, and chance alone gives 2.2% with this
+many teams and corners, so 1.2% is above chance. In the study of 2026-10-18 it was 6.8% against 3.3%, so 3.5%. The pooled
+value also holds a difference between the providers: with the mean of each provider taken out, 0.8% is above chance
+(p < 0.001). Inside one provider it is 0.5% for SkillCorner (6,211 corners, 92 teams, p = 0.026) and 1.3% for StatsBomb
+(3,032 corners, 103 teams, p = 0.006).
 
 ## What it does NOT measure
 
@@ -29,6 +33,7 @@ corner shot creation. The signal is small: the team explains about 3% of the var
 - **SkillCorner xG.** SkillCorner ships no shot xG, so `sum_xg` is honest-NaN there, never imputed.
 - **Which division into routines is better.** See "The two pairs of models" below.
 - **A corner whose kick is not seen.** 2,340 of the 8,551 SkillCorner corners have no time, so they have no counts.
+  Nobody checked if they differ from the others.
 
 ## The three gates (`docs/howto/construct-validity.md`)
 
@@ -79,7 +84,8 @@ limitation, not a pass; a longer per-team history is needed to settle it.
 
 ## The two pairs of models
 
-The same 11,640 corners went through the new pair and through the pair of 4.158.0.
+The same 11,640 corners went through the new pair and through the pair of 4.158.0. `metrics.json` holds the new pair alone;
+the numbers of both are in `docs/research/bridge-actions-corners/evidence.json`.
 
 | | New pair | Pair of 4.158.0 |
 |---|---:|---:|

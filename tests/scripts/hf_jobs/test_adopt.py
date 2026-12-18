@@ -849,11 +849,16 @@ def test_verify_lines(tmp_path, capsys, brier, outcome):
 
 
 def test_certify_passes_the_builds_in_sample_gate(tmp_path):
-    """HFU spec 17.3: the xCross default build certifies on CV parity alone (launch-6 figures); xShot keeps the gate."""
+    """HFU spec 17.3: the xCross default build certifies on CV parity alone (launch-6 figures); xShot keeps the gate.
+
+    The campaign has no `public` xCross job (ADR-146), so the xCross build is the `sc_extended` one."""
     from scripts.hf_jobs.registry import get
 
-    for job, ref_id, want in (("xcross_attempt", "xcross_default", True), ("xshot_occurrence", "xshot_default", False)):
-        inst = _cycle1_instance(job)
+    for job, tier, ref_id, want in (
+        ("xcross_attempt", "sc_extended", "xcross_default", True),
+        ("xshot_occurrence", "public", "xshot_default", False),
+    ):
+        inst = _cycle1_instance(job, tier)
         fresh = tmp_path / job / inst.id
         fresh.mkdir(parents=True)
         A._eval_rows_path(tmp_path / job, inst.id).write_bytes(b"x")
@@ -1317,7 +1322,7 @@ def test_retrieve_never_reads_more_than_eight_at_once(tmp_path):
     serial = _SlowStore(tmp_path / "bucket")
     A.retrieve(c, C, staging=tmp_path / "s1", plan_fn=plan_fn, store_fn=lambda _uri: serial, read_workers=1)
     assert serial.peak == 1
-    assert _records(tmp_path / "s8") == _records(tmp_path / "s1") and len(_records(tmp_path / "s8")) == 21
+    assert _records(tmp_path / "s8") == _records(tmp_path / "s1") and len(_records(tmp_path / "s8")) == 19
 
 
 # ---- F2: retrieve waits out a rate limit (HFU launch top-up spec §22.2) -----------------------------------------
@@ -1371,13 +1376,13 @@ def test_retrieve_retries_a_rate_limited_read(tmp_path, capsys):
     """A read that is not a counters batch (`_inputs.json` of a stage): `_BoundedReads.read_bytes` retries it."""
     slept, records = _flaky_retrieve(tmp_path, "read_bytes", "extract/g0/_inputs.json", 2)
     assert slept == [30.0, 60.0]
-    assert len(records) == 21 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
+    assert len(records) == 19 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
     assert "[retrieve] rate-limited (read extract/g0/_inputs.json); retry 1/4 in 30 s" in capsys.readouterr().err
 
 
 def test_retrieve_retries_a_rate_limited_listing(tmp_path):
     slept, records = _flaky_retrieve(tmp_path, "names", "extract/g0", 1)
-    assert slept == [30.0] and len(records) == 21
+    assert slept == [30.0] and len(records) == 19
 
 
 def test_retrieve_retries_a_rate_limited_plan(tmp_path):
@@ -1395,7 +1400,7 @@ def test_retrieve_retries_a_rate_limited_plan(tmp_path):
     A.retrieve(
         c, C, staging=tmp_path / "s", plan_fn=flaky_plan, store_fn=lambda _uri: store, workers=1, sleep=slept.append
     )
-    assert slept == [30.0] and len(_records(tmp_path / "s")) == 21
+    assert slept == [30.0] and len(_records(tmp_path / "s")) == 19
 
 
 def test_retrieve_raises_when_the_rate_limit_outlasts_the_waits(tmp_path):
@@ -1444,7 +1449,7 @@ def test_retrieve_retries_a_rate_limited_batch(tmp_path, capsys):
     )
     assert slept == [30.0, 60.0]
     records = _records(tmp_path / "s")
-    assert len(records) == 21 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
+    assert len(records) == 19 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
     assert "[retrieve] rate-limited (read_many 40 files); retry 1/4 in 30 s" in capsys.readouterr().err
 
 

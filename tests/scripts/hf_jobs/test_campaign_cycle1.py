@@ -31,7 +31,6 @@ def test_cycle1_covers_the_spec_job_set():
         ("ghost_outfield", "owner"),
         ("xshot_occurrence", "public"),
         ("xshot_occurrence", "sc_extended"),
-        ("xcross_attempt", "public"),
         ("xcross_attempt", "sc_extended"),
         ("receiver_model", "owner"),
         ("win_probability", "public"),
@@ -45,7 +44,7 @@ def test_cycle1_covers_the_spec_job_set():
 def test_instances_carry_dataset_args_and_derived_run_keys():
     c = C.load_campaign(CYCLE1)
     insts = C.instances(c, "abcdef1" + "0" * 33)
-    assert len(insts) == 21
+    assert len(insts) == 19
     xc = next(i for i in insts if i.job == "xcross_attempt" and i.tier == "sc_extended" and i.variant == "default")
     assert ["--dataset", "xshot115"] == list(xc.args[xc.args.index("--dataset") : xc.args.index("--dataset") + 2])
     assert "--probe-dataset" in xc.args and "--arms-json" in xc.args

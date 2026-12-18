@@ -374,6 +374,7 @@ commit_field = "metadata.json:training_commit"
 # ---- Hub artifacts (10) ---------------------------------------------------------------------------------
 # Every Hub training_commit below was READ from the published metadata.json (anonymous hf_hub_download,
 # 2026-10-18), never inferred; refit_event names the event declared for that commit.
+# Retired in 4.159.0 (ADR-146): `from_variant` does not name the two xShot models. The rows stay for a later refit.
 [[artifacts]]
 id = "hub_xshot_sc_extended"
 destination = "hub:silly-kicks/xshot-occurrence-v1"

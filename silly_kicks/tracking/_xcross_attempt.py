@@ -113,7 +113,7 @@ _MODEL_VERSION = "1.0.0"
 _XCROSS_WEIGHTS_ROOT = Path(__file__).parent / "_xcross_weights"
 _VARIANT_CACHE: dict = {}
 _HF_REPO_ID_POSITION_ONLY = "silly-kicks/xcross-attempt-position-only-v1"
-#: See _xshot_occurrence.py for the full rationale (ADR-070): ``sc_extended`` is the FAITHFUL
+#: ADR-070: ``sc_extended`` is the FAITHFUL
 #: velocity-bearing model; ``sc_extended_position_only`` is a SEPARATE key + repo so a caller asking
 #: for ``sc_extended`` never silently receives a velocity-less model. Auto-select never routes here.
 _HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
@@ -862,7 +862,7 @@ class XCrossAttemptModel:
         else:
             raise FileNotFoundError(
                 f"No bundled xCrossAttempt weights for variant {variant!r} at {weights_dir}. "
-                "Train via scripts/train_xcross_attempt.py, or await the PR-B weights follow-up."
+                'The bundled models are "default" and, for frames without speed, "position_only".'
             )
         _VARIANT_CACHE[variant] = model
         return model

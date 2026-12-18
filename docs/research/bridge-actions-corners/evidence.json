@@ -12,8 +12,8 @@
  },
  "stoppage": {"matches": 10, "frames": 591357, "frames_with_unknown_state": 58797, "note": "The public SkillCorner matches of the stores. A frame with an unknown state gives no row, so there are fewer rows and no wrong ones."},
  "scripts_outside_the_repository": {
-  "why": "Several processes wrote separate matches into one generation, then one last pass of the driver checked the whole. The `sweep_` and `out_` scripts ran the test of the label rows.",
-  "sha256_16": {"fit_worker.py": "43395fb1dffa81f9", "acts_new.py": "315f1cdaf3ca9503", "store_check.py": "90898acf001d7285", "corner_worker.py": "cb2f341afcb8ffc4", "valid_worker.py": "5e43be54532359f0", "upload_fit.py": "7b1bef32c8e9af3b", "sweep_rows.py": "02179cc1d0c3c7de", "sweep_fit.py": "bbf34fdcf60d3a57", "sweep_read.py": "2ab4de6b9c0e8af2", "sweep_zones.py": "e316ad907f9ebe9f", "out_rows.py": "64bec45d58fc48e2", "out_fit.py": "faf7feb9e9e26445", "out_read.py": "d2f54fb5de9e7fa0"}
+  "why": "Several processes wrote separate matches into one generation, then one last pass of the driver checked the whole. The `sweep_` and `out_` scripts ran the test of the label rows, and the `xs_` scripts the test of the bundled xShot pair.",
+  "sha256_16": {"fit_worker.py": "43395fb1dffa81f9", "acts_new.py": "315f1cdaf3ca9503", "store_check.py": "90898acf001d7285", "corner_worker.py": "cb2f341afcb8ffc4", "valid_worker.py": "5e43be54532359f0", "upload_fit.py": "7b1bef32c8e9af3b", "sweep_rows.py": "02179cc1d0c3c7de", "sweep_fit.py": "bbf34fdcf60d3a57", "sweep_read.py": "2ab4de6b9c0e8af2", "sweep_zones.py": "e316ad907f9ebe9f", "out_rows.py": "64bec45d58fc48e2", "out_fit.py": "faf7feb9e9e26445", "out_read.py": "d2f54fb5de9e7fa0", "two_splits.py": "74761157b0232c46", "xs_rows.py": "545773150c9d6e74", "xs_folds.py": "f3fd2fc5f8f7c366", "xs_fit.py": "baf608c389634213", "xs_read.py": "ad8b6eb626f4f2a8", "hub98.py": "1efcc43fd48b1da9", "icc_chance.py": "0326207c7bf4ff57"}
  },
  "skillcorner_goals": {"matches": 895, "goals_of_the_match_files": 2668, "goals_in_the_actions": 2668, "right_results": 895, "own_goals": "91 of 92", "goal_rows_with_no_player": 20, "goals_with_no_place_and_time": 125, "goals_with_no_time": 334},
  "fits_held_out_skill": {
@@ -221,6 +221,46 @@
    "xshot public default": {"rows": 127031, "released_pr_auc": 0.30813, "new_pr_auc": 0.3825},
    "xshot public position_only": {"rows": 127031, "released_pr_auc": 0.23434, "new_pr_auc": 0.26876},
    "gk_retention skillcorner": {"released_calibration_error": 0.052, "new_calibration_error": 0.015, "released_auc": 0.702, "new_auc": 0.756}
+  },
+  "by_provider": {
+   "ghost_gk default": {
+    "gradientsports": {"released_m": 1.31737, "new_m": 1.24582},
+    "skillcorner": {"released_m": 1.11378, "new_m": 1.03691},
+    "sportec": {"released_m": 1.41108, "new_m": 1.24955}
+   },
+   "ghost_gk position_only": {
+    "gradientsports": {"released_m": 1.38418, "new_m": 1.2908},
+    "skillcorner": {"released_m": 1.16413, "new_m": 1.07843},
+    "sportec": {"released_m": 1.4124, "new_m": 1.29685}
+   },
+   "ghost_gk sweeper": {
+    "gradientsports": {"released_m": 1.32163, "new_m": 1.25342},
+    "skillcorner": {"released_m": 1.11849, "new_m": 1.0485},
+    "sportec": {"released_m": 1.42816, "new_m": 1.26679}
+   },
+   "ghost_gk sweeper_position_only": {
+    "gradientsports": {"released_m": 1.38252, "new_m": 1.29883},
+    "skillcorner": {"released_m": 1.16377, "new_m": 1.08959},
+    "sportec": {"released_m": 1.41344, "new_m": 1.31843}
+   },
+   "ghost_outfield default": {
+    "gradientsports": {"released_m": 6.09441, "new_m": 5.86136},
+    "skillcorner": {"released_m": 5.68112, "new_m": 5.45197},
+    "sportec": {"released_m": 6.27932, "new_m": 6.41897}
+   },
+   "ghost_outfield position_only": {
+    "gradientsports": {"released_m": 6.15375, "new_m": 5.9164},
+    "skillcorner": {"released_m": 5.7443, "new_m": 5.51264},
+    "sportec": {"released_m": 6.34492, "new_m": 6.48492}
+   },
+   "xshot public default": {
+    "sportec": {"released_pr_auc_lift": 0.38789, "new_pr_auc_lift": 0.31193, "released_brier_skill": 0.14852, "new_brier_skill": 0.15088, "released_log_loss_skill": 0.35375, "new_log_loss_skill": 0.33843},
+    "skillcorner": {"released_pr_auc_lift": 0.19439, "new_pr_auc_lift": 0.40498, "released_brier_skill": 0.07388, "new_brier_skill": 0.18641, "released_log_loss_skill": 0.22943, "new_log_loss_skill": 0.37523}
+   },
+   "xshot public position_only": {
+    "sportec": {"released_pr_auc_lift": 0.22857, "new_pr_auc_lift": 0.18216, "released_brier_skill": 0.08846, "new_brier_skill": 0.09529, "released_log_loss_skill": 0.27788, "new_log_loss_skill": 0.27393},
+    "skillcorner": {"released_pr_auc_lift": 0.21977, "new_pr_auc_lift": 0.32909, "released_brier_skill": 0.06857, "new_brier_skill": 0.15134, "released_log_loss_skill": 0.21966, "new_log_loss_skill": 0.33935}
+   }
   }
  },
  "sweeper_over_30_m": {
@@ -231,8 +271,9 @@
   "positions only": {"released_m": 1.45, "new_m": 1.43}
  },
  "test_of_the_label_rows": {
-  "note": "Mean held-out distance in metres of the models with speed, over three splits by match, on the rows of seen players. `a` learned from seen players alone, `b` also from the estimated ones. `range95` draws whole matches.",
+  "note": "Mean held-out distance in metres of the models with speed, over splits by match, on the rows of seen players. `a` learned from seen players alone, `b` also from the estimated ones. `range95` draws whole matches.",
   "plans_sha256_16": {"keepers": "657fdafcb778bf0b", "outfield": "94c6b9e6fb9985ca"},
+  "splits": {"keepers": "three; three of the five folds of the third are folds of the first", "outfield": "two; the third was the first again, and it is not counted here", "sweeper_over_30_m_on_sportec_by_split": [0.42004, 0.41358, 0.45972]},
   "keepers": {
    "sweeper sportec over 30 m": {"rows": 8840, "matches": 7, "a": 2.45712, "b": 2.02601, "diff": 0.43111, "range95": [0.26853, 0.61998]},
    "sweeper all providers over 30 m": {"rows": 9280, "matches": 61, "a": 2.46473, "b": 2.04872, "diff": 0.41602, "range95": [0.24879, 0.59274]},
@@ -246,10 +287,107 @@
    "default sportec, all rows": {"rows": 68132, "matches": 7, "a": 1.75657, "b": 1.69198, "diff": 0.06459, "range95": [0.03654, 0.08988]}
   },
   "outfield": {
-   "all": {"rows": 2559734, "matches": 179, "a": 5.70722, "b": 5.88058, "diff": -0.17335, "range95": [-0.19679, -0.14834]},
-   "sportec": {"rows": 128676, "matches": 7, "a": 6.56566, "b": 6.32397, "diff": 0.24169, "range95": [0.20248, 0.27959]},
-   "skillcorner": {"rows": 1680726, "matches": 108, "a": 5.53699, "b": 5.73367, "diff": -0.19668, "range95": [-0.22185, -0.16197]},
-   "gradientsports": {"rows": 750332, "matches": 64, "a": 5.94134, "b": 6.13361, "diff": -0.19227, "range95": [-0.21163, -0.17397]}
+   "sportec": {"rows": 128676, "matches": 7, "a": 6.56683, "b": 6.32388, "diff": 0.24295, "range95": [0.20431, 0.28034]},
+   "skillcorner": {"rows": 1680726, "matches": 108, "a": 5.53713, "b": 5.73393, "diff": -0.1968, "range95": [-0.22184, -0.16213]},
+   "gradientsports": {"rows": 750332, "matches": 64, "a": 5.94161, "b": 6.13391, "diff": -0.1923, "range95": [-0.21199, -0.17418]}
+  }
+ },
+ "test_of_the_bundled_xshot_pair": {
+  "note": "Held-out skill on the new rows of the 17 public matches, mean of three splits by match. All 15 test sets differ, and 10 of the 15 sets of Sportec matches. The released recipe is the old rows with the old settings. `range95` draws whole matches.",
+  "plan_sha256_16": "ea4944060a6973a6",
+  "with speed, sportec": {
+   "matches": 7,
+   "rows": 80796,
+   "new_fit": {"pr_auc_lift": 0.05892, "brier_skill": 0.01451, "log_loss_skill": 0.15784},
+   "new_rows_old_settings": {"pr_auc_lift": 0.06372, "brier_skill": 0.02668, "log_loss_skill": 0.16572},
+   "released_recipe": {"pr_auc_lift": 0.05537, "brier_skill": 0.02813, "log_loss_skill": 0.15457},
+   "new_fit minus new_rows_old_settings, pr_auc_lift": {"diff": -0.00479, "range95": [-0.00957, 0.00044], "by_split": [-0.00588, -0.00397, -0.00453], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, brier_skill": {"diff": -0.01218, "range95": [-0.0191, -0.00563], "by_split": [-0.01121, -0.01171, -0.0136], "reading": "clearly worse"},
+   "new_fit minus new_rows_old_settings, log_loss_skill": {"diff": -0.00788, "range95": [-0.01371, -0.00256], "by_split": [-0.00952, -0.00798, -0.00614], "reading": "level or better"},
+   "new_fit minus released_recipe, pr_auc_lift": {"diff": 0.00355, "range95": [-0.00992, 0.0187], "by_split": [-0.00053, 0.00943, 0.00177], "reading": "level or better"},
+   "new_fit minus released_recipe, brier_skill": {"diff": -0.01362, "range95": [-0.02406, -0.00392], "by_split": [-0.01173, -0.01257, -0.01657], "reading": "clearly worse"},
+   "new_fit minus released_recipe, log_loss_skill": {"diff": 0.00327, "range95": [-0.00838, 0.01343], "by_split": [0.00323, 0.00043, 0.00616], "reading": "level or better"}
+  },
+  "with speed, skillcorner": {
+   "matches": 10,
+   "rows": 46235,
+   "new_fit": {"pr_auc_lift": 0.20279, "brier_skill": 0.10937, "log_loss_skill": 0.28534},
+   "new_rows_old_settings": {"pr_auc_lift": 0.19767, "brier_skill": 0.10369, "log_loss_skill": 0.2768},
+   "released_recipe": {"pr_auc_lift": 0.15344, "brier_skill": 0.06243, "log_loss_skill": 0.20628},
+   "new_fit minus new_rows_old_settings, pr_auc_lift": {"diff": 0.00512, "range95": [-0.00508, 0.01473], "by_split": [0.00537, 0.00642, 0.00357], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, brier_skill": {"diff": 0.00568, "range95": [0.00108, 0.01044], "by_split": [0.00599, 0.0067, 0.00434], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, log_loss_skill": {"diff": 0.00854, "range95": [0.00333, 0.01426], "by_split": [0.00769, 0.01063, 0.00729], "reading": "level or better"},
+   "new_fit minus released_recipe, pr_auc_lift": {"diff": 0.04935, "range95": [0.01547, 0.08588], "by_split": [0.06374, 0.04243, 0.04189], "reading": "level or better"},
+   "new_fit minus released_recipe, brier_skill": {"diff": 0.04694, "range95": [0.03062, 0.05918], "by_split": [0.04883, 0.04717, 0.04482], "reading": "level or better"},
+   "new_fit minus released_recipe, log_loss_skill": {"diff": 0.07906, "range95": [0.0592, 0.09511], "by_split": [0.07904, 0.07851, 0.07964], "reading": "level or better"}
+  },
+  "positions only, sportec": {
+   "matches": 7,
+   "rows": 80796,
+   "new_fit": {"pr_auc_lift": 0.05902, "brier_skill": 0.02133, "log_loss_skill": 0.15924},
+   "new_rows_old_settings": {"pr_auc_lift": 0.06075, "brier_skill": 0.02772, "log_loss_skill": 0.16126},
+   "released_recipe": {"pr_auc_lift": 0.0535, "brier_skill": 0.02933, "log_loss_skill": 0.15267},
+   "new_fit minus new_rows_old_settings, pr_auc_lift": {"diff": -0.00173, "range95": [-0.0048, 0.00199], "by_split": [-0.00272, -0.00132, -0.00114], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, brier_skill": {"diff": -0.00639, "range95": [-0.01334, -0.0009], "by_split": [-0.00624, -0.0048, -0.00812], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, log_loss_skill": {"diff": -0.00201, "range95": [-0.0091, 0.00543], "by_split": [-0.00221, -0.00145, -0.00238], "reading": "level or better"},
+   "new_fit minus released_recipe, pr_auc_lift": {"diff": 0.00552, "range95": [-0.00403, 0.02037], "by_split": [0.00035, 0.01366, 0.00256], "reading": "level or better"},
+   "new_fit minus released_recipe, brier_skill": {"diff": -0.008, "range95": [-0.01988, -0.00081], "by_split": [-0.00825, -0.00528, -0.01046], "reading": "level or better"},
+   "new_fit minus released_recipe, log_loss_skill": {"diff": 0.00657, "range95": [-0.00275, 0.0159], "by_split": [0.00474, 0.00973, 0.00525], "reading": "level or better"}
+  },
+  "positions only, skillcorner": {
+   "matches": 10,
+   "rows": 46235,
+   "new_fit": {"pr_auc_lift": 0.20213, "brier_skill": 0.10674, "log_loss_skill": 0.28125},
+   "new_rows_old_settings": {"pr_auc_lift": 0.19715, "brier_skill": 0.09804, "log_loss_skill": 0.27049},
+   "released_recipe": {"pr_auc_lift": 0.16721, "brier_skill": 0.05922, "log_loss_skill": 0.20277},
+   "new_fit minus new_rows_old_settings, pr_auc_lift": {"diff": 0.00498, "range95": [-0.00762, 0.01458], "by_split": [0.00507, 0.00053, 0.00933], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, brier_skill": {"diff": 0.0087, "range95": [0.00464, 0.01267], "by_split": [0.00886, 0.00858, 0.00868], "reading": "level or better"},
+   "new_fit minus new_rows_old_settings, log_loss_skill": {"diff": 0.01076, "range95": [0.0069, 0.01382], "by_split": [0.01135, 0.01174, 0.0092], "reading": "level or better"},
+   "new_fit minus released_recipe, pr_auc_lift": {"diff": 0.03492, "range95": [-0.00061, 0.06961], "by_split": [0.05035, 0.03015, 0.02424], "reading": "level or better"},
+   "new_fit minus released_recipe, brier_skill": {"diff": 0.04752, "range95": [0.03344, 0.05736], "by_split": [0.04943, 0.0465, 0.04664], "reading": "level or better"},
+   "new_fit minus released_recipe, log_loss_skill": {"diff": 0.07848, "range95": [0.05757, 0.09383], "by_split": [0.08099, 0.07789, 0.07655], "reading": "level or better"}
+  }
+ },
+ "bundled_xshot_against_the_large_hub_files": {
+  "note": "The 98 SkillCorner matches that the bundled models never saw and that the Hub files learned from: 584,234 rows, positive rate 0.0266. Predictions alone. `range95` draws whole matches.",
+  "plan_sha256_16": "f8fe5f5715bd6189",
+  "with speed": {
+   "bundled": {"pr_auc_lift": 0.20672, "brier_skill": 0.12319, "log_loss_skill": 0.31011, "mean_probability": 0.02314},
+   "hub": {"pr_auc_lift": 0.18726, "brier_skill": 0.08947, "log_loss_skill": 0.23992, "mean_probability": 0.01459},
+   "bundled minus hub, pr_auc_lift": {"diff": 0.01946, "range95": [0.00685, 0.03248], "reading": "level or better"},
+   "bundled minus hub, brier_skill": {"diff": 0.03371, "range95": [0.02775, 0.04015], "reading": "level or better"},
+   "bundled minus hub, log_loss_skill": {"diff": 0.07019, "range95": [0.06098, 0.08052], "reading": "level or better"}
+  },
+  "positions only": {
+   "bundled": {"pr_auc_lift": 0.19794, "brier_skill": 0.11491, "log_loss_skill": 0.29747, "mean_probability": 0.02363},
+   "hub": {"pr_auc_lift": 0.19893, "brier_skill": 0.09043, "log_loss_skill": 0.24409, "mean_probability": 0.01427},
+   "bundled minus hub, pr_auc_lift": {"diff": -0.00099, "range95": [-0.01446, 0.01238], "reading": "level or better"},
+   "bundled minus hub, brier_skill": {"diff": 0.02449, "range95": [0.01882, 0.0306], "reading": "level or better"},
+   "bundled minus hub, log_loss_skill": {"diff": 0.05338, "range95": [0.04324, 0.06335], "reading": "level or better"}
+  }
+ },
+ "corner_study": {
+  "net_of_the_routine_mix": {
+   "new": {
+    "n_goals": {"icc": 0.02433, "null_p95": 0.02858, "p": 0.221},
+    "n_shots": {"icc": 0.03144, "null_p95": 0.02588, "p": 0.0},
+    "sum_xg": {"icc": 0.04204, "null_p95": 0.05034, "p": 0.189},
+    "skillcorner_routines": {"in_use": 14, "share_of_the_largest": 0.17, "corners_in_the_smallest": 102}
+   },
+   "released": {
+    "n_goals": {"icc": 0.02447, "null_p95": 0.02851, "p": 0.213},
+    "n_shots": {"icc": 0.03156, "null_p95": 0.02594, "p": 0.0},
+    "sum_xg": {"icc": 0.04199, "null_p95": 0.05035, "p": 0.192},
+    "skillcorner_routines": {"in_use": 13, "share_of_the_largest": 0.506, "corners_in_the_smallest": 25}
+   }
+  },
+  "n_shots_share_of_the_teams": {
+   "note": "The share of the variance between teams, and the mean share when the teams are drawn at random (1,000 times). The old study had 0.0675 on 6,082 corners of 201 teams, where chance gives 200 / 6081 = 0.0329.",
+   "pooled": {"corners": 9300, "teams": 205, "share": 0.0341, "share_by_chance": 0.0219, "p": 0.0},
+   "provider mean out": {"corners": 9300, "teams": 205, "share": 0.0301, "share_by_chance": 0.0219, "p": 0.0},
+   "sportec": {"corners": 57, "teams": 10, "share": 0.0893, "share_by_chance": 0.1607, "p": 0.852},
+   "skillcorner": {"corners": 6211, "teams": 92, "share": 0.0196, "share_by_chance": 0.0147, "p": 0.026},
+   "statsbomb": {"corners": 3032, "teams": 103, "share": 0.0464, "share_by_chance": 0.0337, "p": 0.006}
   }
  },
  "xcross_sc_extended_against_public": {

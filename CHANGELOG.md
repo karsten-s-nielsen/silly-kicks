@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >   matches 10.0% of the keeper positions are seen.
 >
 > **Three parts of the public surface go:** `shape_snapshots`, `polygon_to_spadl` and the arguments `events=`,
-> `frames=` and `params=` of `identify_corners`. See "Removed".
+> `frames=` and `params=` of `identify_corners`. **Three model names go too:** `"public"` of xCross, and `"sc_extended"` and
+> `"sc_extended_position_only"` of xShot. See "Removed".
 
 ### Added
 
@@ -131,6 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`polygon_to_spadl`** (`silly_kicks.providers.statsbomb`). Use `silly_kicks.bridge.to_visible_area`.
 - **`XCrossAttemptModel.from_variant("public")`** raises `FileNotFoundError`. No bundled xCross model is the public arm now.
   Use `"default"`, or `"position_only"` for frames without speed.
+- **`XShotOccurrenceModel.from_variant("sc_extended")` and `("sc_extended_position_only")`** raise `FileNotFoundError`, because
+  both models are retired. Use `"default"`, or `"position_only"` for frames without speed. `from_hub` needs the name of a
+  repository now.
 - **The arguments `events=`, `frames=` and `params=` of `identify_corners`**, and the field `short_corner_max_m` of
   `CornerWindowParams`. The corner table of SkillCorner reads the restart rows of the actions. `gi=` raises a
   `ValueError` for actions with `time_source`.
@@ -166,10 +170,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On the rows of the new fits each new model that has a scorer is better than the one of 4.158.0: the goalkeeper has
   1.13 m against 1.22 m, the outfield 5.62 m against 5.83 m. Both learned from those matches, so this
   shows no skill. The held-out error on Sportec is higher: 1.75 m against 1.67 m for the goalkeeper and 6.56 m against
-  6.33 m for the outfield. A test shows that the labels cause it: with the estimated ones the models are better on
-  Sportec and worse on the seen players of the two other providers (ADR-146).
-- **Two new fits of the Hub models `xshot-occurrence-v1` and `xshot-occurrence-position-only-v1` stopped at a gate:** on
-  Sportec they are worse than the base rate. The files on the Hub stay, and this release loads them.
+  6.33 m for the outfield. A test shows that the labels cause it, all of it for the outfield and about three quarters for
+  the goalkeeper: with the estimated ones the models are better on Sportec and worse on the seen players of the two other
+  providers (ADR-146).
+- **The bundled xShot with speed has less Brier skill on Sportec** (0.015 against 0.028 for the recipe of 4.158.0, on matches
+  that neither had seen) and more on SkillCorner (0.109 against 0.062). With positions only it is 0.021 against 0.029, and
+  0.107 against 0.059. The order of the chances on Sportec is as good as before (ADR-146).
+- **The Hub models `xshot-occurrence-v1` and `xshot-occurrence-position-only-v1` are retired.** Their new fits stopped at a
+  gate: on Sportec they are worse than the base rate. On 98 SkillCorner matches that the released files learned from and
+  the bundled models never saw, the bundled ones are level or better. The files stay on the Hub for older releases.
 - **Both bundled xCross models learned from 115 matches, where 17 public ones were.** The small new model with speed stopped
   at its gate. Nobody can make these two again from public matches alone. The test of ADR-038 for a larger model was not
   run. On the new rows the released models were no better than a constant guess. `tf19_ready`, the flag of the keeper

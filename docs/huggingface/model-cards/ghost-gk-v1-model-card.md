@@ -146,7 +146,7 @@ while production served the KDE **mode** (≈4.65 m):
 |-----------|------------------------|---------|
 | old card number (`predict_mean`, sklearn, phase-categorical) | ≈1.1 m | never served (unavailable after `load()`) |
 | KDE mode (≤ v4.12) | ≈4.65 m | served through 4.12 |
-| **boosted mean (reconstructed pickle-free)** | **1.307 m** (4.159.0; 5-fold aggregate euclidean, seen keepers alone) | **served now** |
+| **boosted mean (reconstructed pickle-free)** | **1.306 m** (4.159.0; 5-fold aggregate euclidean, seen keepers alone) | **served now** |
 
 The 4.14.0 number is re-measured at re-fit on the same held-out split as the mode (not copied from the
 old ≈1.1 m card, which was a *different*, phase-categorical model). An intermediate design that served
@@ -202,7 +202,7 @@ Features are extracted in **goal-relative coordinates**:
 - **League-average ghost**: The model predicts where an *average* goalkeeper would stand, not where a *specific* goalkeeper would stand. Stylistic differences (sweeper-keeper vs. line-keeper) are averaged out.
 - **No shot-stopping ability**: Ghost-GK models positioning, not reactions. It does not predict save probability or diving reach.
 - **Tracking data quality**: Predictions inherit noise from the underlying tracking system. SkillCorner broadcast-derived coordinates are noisier than optical systems (Sportec DFL).
-- **Seen keepers alone:** the model learns only from keepers whom the provider saw. On SkillCorner and Gradient Sports these stand 5 m from their goal and 23 m from the ball in the mean, and the keepers who were not seen 16 m and 48 m. So a keeper far from the play rests on Sportec, which shows all players.
+- **Seen keepers alone:** the model learns only from keepers whom the provider saw. On SkillCorner and Gradient Sports these stand 5 m in front of the goal line that they defend and 23 m from the ball in the mean, and the keepers who were not seen 16 m and 48 m (`detection_selection_bias` in `metrics.json`: 260,580 and 1,182,845 rows, one frame a second). So a keeper far from the play rests on Sportec, which shows all players.
 - **LTR normalization required**: Input frames must be LTR-normalized. Feeding raw provider coordinates produces incorrect goal-relative features.
 - **Static density**: Each frame produces an independent density estimate. Temporal smoothing is not built into the model (apply externally if needed).
 

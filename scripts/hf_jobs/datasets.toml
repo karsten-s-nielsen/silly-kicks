@@ -26,7 +26,7 @@ raw = "redistributable"
 provenance = "public"
 access = "mount"
 read_concurrency = 4  # the tc3 measurement (same mount type)
-description = "the 17-match public arm (7 idsse + 10 skillcorner): the wheel xShot and xCross bundles"
+description = "the 17-match public arm (7 idsse + 10 skillcorner): the wheel xShot bundles"
 
 [datasets.xshot115]
 repo = "karstenskyt/hf-refit-xshot115"
@@ -35,7 +35,7 @@ raw = "restricted"
 provenance = "extended"
 access = "mount"
 read_concurrency = 4  # the tc3 measurement (same mount type)
-description = "115-match idsse + SkillCorner corpus: the Hub sc_extended xShot and xCross artifacts"
+description = "115-match idsse + SkillCorner corpus: the sc_extended xShot (Hub) and xCross (wheel and Hub) artifacts"
 
 [datasets.xcross_probe]
 repo = "karstenskyt/hf-refit-xcross-probe"

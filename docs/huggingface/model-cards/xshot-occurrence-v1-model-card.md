@@ -13,10 +13,16 @@ library_name: silly-kicks
 
 # xShotOccurrence v1 (`sc_extended`) &mdash; Shot-Occurrence Propensity from Tracking State
 
+> **Retired in silly-kicks 4.159.0 (ADR-131, ADR-146). Use the bundled `default`.** A new fit of this model is worse than the
+> base rate on Sportec (Brier skill -0.086, 7 matches). And this file is no better than the bundled `default` on 98
+> SkillCorner matches that it learned from and the bundled model never saw: PR-AUC above the base rate 0.187 against
+> 0.207, Brier skill 0.089 against 0.123. It learned from older shot labels, which lowers its Brier skill there. The file stays
+> for older releases, which load it by the name `sc_extended`. From 4.159.0 on, only `from_hub` loads it.
+
 > **Read this first.** This repo serves the **`sc_extended`** (owner-tier) variant. It is **NOT
 > bundled with the `silly-kicks` wheel** because it is trained on **restricted owner-tier data that
 > cannot be redistributed** inside a PyPI package — a **licensing** constraint. Only the learned
-> parameters are published here. If you do not have owner-tier access, use the bundled `default`
+> parameters are published here. Use the bundled `default`
 > variant instead — see [Which variant should I use?](#which-variant-should-i-use).
 
 ## Model Description
@@ -45,8 +51,8 @@ nearest defenders + 5 nearest attackers.
 | Variant | Corpus | Where it lives | Use it? |
 |---|---|---|---|
 | `default` (`public`) | 17 matches &mdash; SkillCorner + IDSSE, redistributable | **bundled in the wheel** | **Default choice** &mdash; offline, fully reproducible, no restricted data |
-| `sc_extended` | **115 matches** &mdash; 7 IDSSE + 108 SkillCorner (incl. **98 owner-tier**) | **this repo** (HF-only) | Yes, if you have owner-tier access and can accept a Hub download + the corpus caveats below |
-| `sc_extended_position_only` | same 115-match corpus, **velocity features dropped** (26-feature) | **separate repo** `silly-kicks/xshot-occurrence-position-only-v1` (HF-only) | Yes, if scoring **velocity-less** frames (StatsBomb-360 freeze frames) with owner-tier access — a stronger position-only model than the bundled `position_only`. Reachable ONLY via `from_variant("sc_extended_position_only")`; asking for `sc_extended` still returns this **faithful** model (ADR-070). |
+| `sc_extended` | **115 matches** &mdash; 7 IDSSE + 108 SkillCorner (incl. **98 owner-tier**) | **this repo** (HF-only) | No, retired |
+| `sc_extended_position_only` | same 115-match corpus, **velocity features dropped** (26-feature) | **separate repo** `silly-kicks/xshot-occurrence-position-only-v1` (HF-only) | No, retired. Use the bundled `position_only` for **velocity-less** frames (StatsBomb-360 freeze frames) |
 
 ## Why this variant is HF-only
 
@@ -84,7 +90,7 @@ the shot arm is healthy** — it is *unmeasured*, not validated.
 from silly_kicks.tracking import XShotOccurrenceModel
 
 model = XShotOccurrenceModel.from_variant("default")       # recommended, bundled, offline
-model = XShotOccurrenceModel.from_variant("sc_extended")   # this repo, downloads from the Hub
+model = XShotOccurrenceModel.from_hub("silly-kicks/xshot-occurrence-v1")   # this repo, downloads from the Hub
 ```
 
 Requires `pip install silly-kicks[xshot]` and **silly-kicks >= 4.74.0** (the `sc_extended_position_only`
@@ -139,4 +145,4 @@ https://github.com/karsten-s-nielsen/silly-kicks
 
 ## Wheel sibling (4.159.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.159.0 the wheel's bundled `default` was re-fit on the frames and the actions of the bridge (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.140.0 (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_refit --> A new fit of this model for 4.159.0 stopped at its gate, because on Sportec it is worse than the base rate (Brier skill -0.086, 7 matches). So this file stays, and 4.159.0 loads it (ADR-146). This Hub owner-tier `sc_extended` artifact is re-fit in silly-kicks 4.140.0 (ADR-128 launch 7) with the `type_id` label fix (18.9% → 1.34% positive rate; 4.138.0) and the TF-65 / ADR-120 floor-velocity correction (4.134.0, first applied to this artifact at 4.138.0). The re-fit weights are pushed by the ADR-088 model-publish step; that re-publish is the point at which the Hub artifact state changes.
+<!-- generated:hub_note -->In silly-kicks 4.159.0 the wheel's bundled `default` was re-fit on the frames and the actions of the bridge (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.140.0 (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_refit --> On matches that it did not see, the new bundled `default` has less Brier skill on Sportec (0.015 against 0.028 for the recipe of 4.158.0) and more on SkillCorner (0.109 against 0.062; ADR-146). A new fit of this model for 4.159.0 stopped at its gate, because on Sportec it is worse than the base rate (Brier skill -0.086, 7 matches). So this model is retired (ADR-146). This Hub owner-tier `sc_extended` artifact is re-fit in silly-kicks 4.140.0 (ADR-128 launch 7) with the `type_id` label fix (18.9% → 1.34% positive rate; 4.138.0) and the TF-65 / ADR-120 floor-velocity correction (4.134.0, first applied to this artifact at 4.138.0). The re-fit weights are pushed by the ADR-088 model-publish step; that re-publish is the point at which the Hub artifact state changes.

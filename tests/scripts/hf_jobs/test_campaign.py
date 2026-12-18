@@ -163,13 +163,16 @@ def test_the_campaign_mode_refuses_any_other_value(tmp_path):
         C.load_campaign(_with_mode(tmp_path, "retrain"))
 
 
-def test_tf46_refit_holds_exactly_the_eight_refit_instances():
+def test_tf46_refit_holds_exactly_the_six_refit_instances():
     c = C.load_campaign(REFIT)
     got = {(i.job, i.tier, i.variant) for i in C.instances(c, "0" * 40)}
     want = {
         (job, tier, variant)
-        for job in ("xshot_occurrence", "xcross_attempt")
-        for tier in ("public", "sc_extended")
+        for job, tier in (
+            ("xshot_occurrence", "public"),
+            ("xshot_occurrence", "sc_extended"),
+            ("xcross_attempt", "sc_extended"),
+        )
         for variant in ("default", "position_only")
     }
     assert c.mode == "refit" and got == want and c.concurrency_cap == 8

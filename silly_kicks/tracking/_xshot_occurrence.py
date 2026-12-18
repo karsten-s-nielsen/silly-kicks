@@ -427,7 +427,6 @@ def build_xshot_labels(
 
 _DEFAULT_CARRIER_PARAMS = DEFAULT_CARRIER_PARAMS  # shared constant (anti-drift; PR-S80 L1)
 # _DEFAULT_SHOT_TYPES moved above build_xshot_labels (ADR-126) so it can be its default argument.
-_HF_REPO_ID = "silly-kicks/xshot-occurrence-v1"
 _MODEL_VERSION = "1.0.0"
 _XSHOT_WEIGHTS_ROOT = Path(__file__).parent / "_xshot_weights"
 _VARIANT_CACHE: dict = {}  # P3: memoize bundled loads (default-list serve perf)
@@ -438,14 +437,9 @@ _VARIANT_CACHE: dict = {}  # P3: memoize bundled loads (default-list serve perf)
 # Resolve the alias BEFORE the cache so the request maps to the reproducible bundled model
 # (spec 2026-07-20 §8).
 _VARIANT_ALIASES = {"public": "default"}
-_HF_REPO_ID_POSITION_ONLY = "silly-kicks/xshot-occurrence-position-only-v1"
-#: Owner-tier, never-bundled variants served from HuggingFace Hub, mapped to their repo. ``sc_extended``
-#: is the FAITHFUL velocity-bearing model existing consumers ask for by name; ``sc_extended_position_only``
-#: is a SEPARATE key + repo (ADR-070) so a caller requesting ``sc_extended`` can never silently receive a
-#: velocity-less model -- the position-only Hub model is reachable ONLY by its own explicit name, and the
-#: velocity-keyed auto-select (``variant_key_for_velocity``) still never routes to either.
-_HUB_REPOS = {"sc_extended": _HF_REPO_ID, "sc_extended_position_only": _HF_REPO_ID_POSITION_ONLY}
-_HUB_VARIANTS = frozenset(_HUB_REPOS)
+#: Two Hub fits that a user could name until 4.158.0. Their refit failed a skill gate on Sportec, so they are retired
+#: (ADR-131). The files stay on the Hub for the older wheels, and :meth:`XShotOccurrenceModel.from_hub` loads them.
+_RETIRED_VARIANTS = frozenset({"sc_extended", "sc_extended_position_only"})
 
 
 class IntegrityError(Exception):
@@ -710,7 +704,7 @@ class XShotOccurrenceModel:
     @classmethod
     def from_variant(cls, variant: str = "default") -> XShotOccurrenceModel:
         """Load a bundled variant by name (memoized). ``"public"`` aliases to the bundled
-        ``"default"`` (which IS the public arm); only ``"sc_extended"`` falls through to the Hub.
+        ``"default"`` (which IS the public arm).
 
         ``"default"`` is bundled in the wheel and SHA-256 verified on first load, then cached —
         an immutable, inference-only instance is safe to share across calls (P3: avoids reloading
@@ -726,25 +720,28 @@ class XShotOccurrenceModel:
         weights_dir = _XSHOT_WEIGHTS_ROOT / variant
         if (weights_dir / "SHA256SUMS").exists():
             model = cls.load(weights_dir)
-        elif variant in _HUB_VARIANTS:  # the Hub-hosted (owner-tier) variants
-            model = cls.from_hub(_HUB_REPOS[variant])
+        elif variant in _RETIRED_VARIANTS:
+            raise FileNotFoundError(
+                f"The xShotOccurrence variant {variant!r} is retired: its refit failed the Brier skill gate on "
+                'Sportec. Use "default" or, for frames without speed, "position_only".'
+            )
         else:
             raise FileNotFoundError(
                 f"No bundled xShotOccurrence weights for variant {variant!r} at {weights_dir}. "
-                "Train via scripts/train_xshot_occurrence.py, or use from_hub()."
+                "Train via scripts/train_xshot_occurrence.py, or load a repository with from_hub(repo_id)."
             )
         _VARIANT_CACHE[variant] = model
         return model
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> XShotOccurrenceModel:
+    def from_hub(cls, repo_id: str) -> XShotOccurrenceModel:
         """Download published weights from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[xshot]``.
 
         Examples
         --------
-        >>> # model = XShotOccurrenceModel.from_hub()
+        >>> # model = XShotOccurrenceModel.from_hub("my-org/my-xshot-fit")
         """
         try:
             from huggingface_hub import snapshot_download  # type: ignore[import-not-found]

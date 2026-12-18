@@ -16,9 +16,6 @@ from silly_kicks.tracking._xcross_attempt import (
     XCrossAttemptModel,
 )
 from silly_kicks.tracking._xshot_occurrence import (
-    _HUB_VARIANTS as XS_HUB,
-)
-from silly_kicks.tracking._xshot_occurrence import (
     _VARIANT_ALIASES as XS_ALIASES,
 )
 from silly_kicks.tracking._xshot_occurrence import (
@@ -30,7 +27,7 @@ def test_public_resolves_to_bundled_default():
     assert XS_ALIASES["public"] == "default"
 
 
-@pytest.mark.parametrize("hub", [XS_HUB, XC_HUB])
+@pytest.mark.parametrize("hub", [XC_HUB])
 def test_hub_variants_do_not_include_public_or_default(hub):
     """A name presented as reproducible must resolve inside the wheel, not the Hub."""
     assert hub.isdisjoint({"public", "default"})
@@ -59,37 +56,40 @@ def test_xshot_public_and_default_return_the_same_bundled_object():
 
 def test_xcross_names_no_model_public():
     """No bundled xCross is the public arm, so the name must not serve one."""
-    with pytest.raises(FileNotFoundError, match="'public'"):
+    with pytest.raises(FileNotFoundError, match=r"'public'.*default.*position_only"):
         XCrossAttemptModel.from_variant("public")
+
+
+@pytest.mark.parametrize("variant", ["sc_extended", "sc_extended_position_only"])
+def test_a_retired_xshot_variant_names_the_bundled_ones(variant):
+    from silly_kicks.tracking._xshot_occurrence import XShotOccurrenceModel
+
+    with pytest.raises(FileNotFoundError, match=r"retired.*default.*position_only"):
+        XShotOccurrenceModel.from_variant(variant)
 
 
 # --- ADR-070: sc_extended_position_only is a SEPARATE Hub variant + repo (never overwrites faithful) ---
 
 
 def test_hub_variants_include_faithful_and_position_only_keys():
-    assert XS_HUB == {"sc_extended", "sc_extended_position_only"}
     assert XC_HUB == {"sc_extended", "sc_extended_position_only"}
-    assert XS_HUB.isdisjoint({"public", "default"})  # reproducible-in-wheel rule still holds
+    assert XC_HUB.isdisjoint({"public", "default"})  # reproducible-in-wheel rule still holds
 
 
 def test_hub_repos_map_each_key_to_a_distinct_repo():
     from silly_kicks.tracking._xcross_attempt import _HF_REPO_ID as XC_REPO
     from silly_kicks.tracking._xcross_attempt import _HF_REPO_ID_POSITION_ONLY as XC_REPO_PO
     from silly_kicks.tracking._xcross_attempt import _HUB_REPOS as XC_REPOS
-    from silly_kicks.tracking._xshot_occurrence import _HF_REPO_ID as XS_REPO
-    from silly_kicks.tracking._xshot_occurrence import _HF_REPO_ID_POSITION_ONLY as XS_REPO_PO
-    from silly_kicks.tracking._xshot_occurrence import _HUB_REPOS as XS_REPOS
 
-    assert XS_REPOS == {"sc_extended": XS_REPO, "sc_extended_position_only": XS_REPO_PO}
     assert XC_REPOS == {"sc_extended": XC_REPO, "sc_extended_position_only": XC_REPO_PO}
     # distinct repos -> from_variant("sc_extended") can NEVER return the position-only artifact
-    assert XS_REPO != XS_REPO_PO and XC_REPO != XC_REPO_PO
-    assert "position-only" in XS_REPO_PO and "position-only" in XC_REPO_PO
+    assert XC_REPO != XC_REPO_PO
+    assert "position-only" in XC_REPO_PO
 
 
 @pytest.mark.parametrize(
     "mod_name, cls_name",
-    [("_xshot_occurrence", "XShotOccurrenceModel"), ("_xcross_attempt", "XCrossAttemptModel")],
+    [("_xcross_attempt", "XCrossAttemptModel")],
 )
 def test_from_variant_routes_each_hub_key_to_its_own_repo(monkeypatch, mod_name, cls_name):
     """The whole safety story (ADR-070): a caller asking for `sc_extended` hits the FAITHFUL repo,

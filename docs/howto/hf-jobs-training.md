@@ -270,7 +270,7 @@ artifact is identical and the census verdict of NEW (`NEW/verify.json`) is ok.
   finalized and `publish` uploaded) when it has one, its retrieved files otherwise. The baseline of a parity proof
   is what shipped. Each line names the form and the run key: `(baseline: adopted copy of <run key>)` or
   `(baseline: retrieved files of <run key>)`.
-- The adopted copy is not always equal to the wheel bundle. For xCross `public`, the bundled `metrics.json`
+- The adopted copy is not always equal to the wheel bundle. For xShot `public`, the bundled `metrics.json`
   holds `corpus_match_ids`, and the adopted copy holds their digest and their count.
 
 The rule for one artifact:

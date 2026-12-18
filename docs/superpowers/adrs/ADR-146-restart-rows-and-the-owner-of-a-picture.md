@@ -4,8 +4,8 @@
 |---|---|
 | **Date** | 2026-12-17 |
 | **Status** | Accepted |
-| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, one dribble rule for each provider, each SkillCorner goal as a row before the new fits, and the match file as the source of the own goals and the scorers: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The form of the rows, of the mark and of the links: rulings of the supervisor. Supervisor; reviewers A and B |
-| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer) |
+| **Deciders** | Per point. The throw-in rule, no run from StatsBomb, the coded corner time of Gradient Sports, the seen labels of the ghost outfield, the height source of the Gradient Sports ball, the end of `shape_snapshots`, one dribble rule for each provider, each SkillCorner goal as a row before the new fits, and the match file as the source of the own goals and the scorers: Karsten Nielsen (owner), 2026-12-16 and 2026-12-17. The models: both large xCross models in the wheel without the two-arm test, the released sweepers stay, the new outfield pair with its loss on Sportec, the new corner pair, and the two large xShot models on the Hub retired: Karsten Nielsen (owner), 2026-12-17. The form of the rows, of the mark and of the links, and the bundled xShot pair with its loss of Brier skill on Sportec (2026-12-17): rulings of the supervisor; the owner was told on 2026-12-17, and the commit question named the loss. Supervisor; reviewers A and B |
+| **Amends** | ADR-145 points 1, 7 and 12; ADR-141; ADR-125; ADR-109 and ADR-069 (the list of detection-aware providers); ADR-140 (the retention trainer); ADR-044, ADR-070 and ADR-071 (the names and the place of the xCross models, and the two names of the retired xShot models); ADR-038 and ADR-132 point 4 (an exception for the two bundled xCross models) |
 
 ## Context
 
@@ -223,7 +223,8 @@ and each one gave a value that looks measured and is not.
     - **The held-out error of the goalkeeper models is higher than in their last record** (1.31 m against 1.13 m), because
       other rows count: 328,712 frames with a seen keeper against 1,039,502 frames with estimated ones too. Sportec shows
       all its players, so its rows follow one rule in both fits. There the held-out error goes from 1.67 m to 1.75 m, and
-      for the outfield from 6.33 m to 6.56 m. Nearly all of it is the price of the rows, and not chance (the test below).
+      for the outfield from 6.33 m to 6.56 m. The test below shows how much of it is the price of the rows: all of it for
+      the outfield, and 0.065 m of 0.084 m for the goalkeeper.
     - **Above 30 m from the goal the held-out error of both sweepers rises**, from 1.99 m to 2.44 m, and to 2.46 m with
       positions only. 95% of these 9,280 rows come from the 7 Sportec matches. On the same rows, in sample, the new models
       are not worse there: 1.53 m to 1.43 m, and 1.45 m to 1.43 m.
@@ -233,19 +234,27 @@ and each one gave a value that looks measured and is not.
     - **The new outfield pair ships.** It is better on SkillCorner and Gradient Sports and 0.24 m worse on Sportec, and its
       cards name that number.
     - **A seen player who is far away is not the usual far player.** On the two providers with a detection flag the seen
-      keepers stand 5 m from their goal and 23 m from the ball in the mean, the others 16 m and 48 m. The models learn from
-      the seen ones alone.
-    - **The two `sc_extended` xShot models on the Hub stay the released ones.** Their new fits have the level of
-      SkillCorner, which is 89% of their rows, and are worse than the base rate on Sportec. The released files load.
+      keepers stand 5 m in front of the goal line that they defend and 23 m from the ball in the mean, the others 16 m and
+      48 m (`detection_selection_bias` in `metrics.json` of the `default` model: one frame a second, 260,580 rows of seen
+      keepers and 1,182,845 of the others). The models learn from the seen ones alone.
+    - **The bundled xShot with speed has less Brier skill on Sportec than the released one**, and more skill on SkillCorner
+      (the second test below).
+    - **The two `sc_extended` xShot models on the Hub are retired** (ADR-131 point 9). Their new fits have the level of
+      SkillCorner, which is 89% of their rows, and are worse than the base rate on Sportec. The released files are no better
+      than the bundled pair (the third test below). `from_variant` does not know the two names now, and its error names the
+      two bundled models. The files stay on the Hub for older releases, and `from_hub` loads them by the name of the
+      repository. Their manifest rows, cards and campaign jobs stay, so a later refit can bring them back.
     - **The four released xCross models are no better than a constant guess on the new rows:** their PR-AUC is 0.036 to
       0.046, and the positive rate is 0.041 to 0.042. Which change causes it is not tested: the score per period, the
       frames or the labels.
 
     **The test of the rows.** Two arms had the same new frames, the same folds by match and the same held-out rows of seen
-    players, over three splits. One arm learned from seen players alone, as the new fits do. The other also learned from
+    players. One arm learned from seen players alone, as the new fits do. The other also learned from
     the estimated ones, as 4.158.0 did: from those of Gradient Sports for the keepers, and of both providers for the
     outfield. The limits were written before the fits (sha256 of the two plans: `657fdafcb778bf0b` for the keepers,
-    `94c6b9e6fb9985ca` for the outfield). Mean held-out distance of the models with speed, and the 95% range of the
+    `94c6b9e6fb9985ca` for the outfield). The keepers had three splits by match, and three of the five folds of the third are
+    folds of the first. The outfield had two splits: its third was the first one again, and it is not counted here. Mean
+    held-out distance of the models with speed, and the 95% range of the
     difference over whole matches:
 
     | Model, rows | Seen alone | With estimated ones | Difference |
@@ -254,12 +263,46 @@ and each one gave a value that looks measured and is not.
     | Goalkeeper, SkillCorner | 1.13 m | 1.15 m | -0.027 m (-0.030 to -0.023) |
     | Goalkeeper, Gradient Sports | 1.35 m | 1.37 m | -0.017 m (-0.024 to -0.011) |
     | Sweeper above 30 m, Sportec | 2.46 m | 2.03 m | +0.431 m (0.269 to 0.620) |
-    | Outfield, Sportec | 6.57 m | 6.32 m | +0.242 m (0.202 to 0.280) |
+    | Outfield, Sportec | 6.57 m | 6.32 m | +0.243 m (0.204 to 0.280) |
     | Outfield, SkillCorner | 5.54 m | 5.73 m | -0.197 m (-0.222 to -0.162) |
     | Outfield, Gradient Sports | 5.94 m | 6.13 m | -0.192 m (-0.212 to -0.174) |
 
     Sportec is the one provider that shows every player, and it has 7 matches. On the two others the held-out rows are
     seen players, as the rows of the first arm are. A player whom no camera saw has no true place, so no test covers them.
+
+    **The test of the bundled xShot pair.** In sample the new pair separates the shots of Sportec less well than the released
+    one: the PR-AUC above the base rate goes from 0.388 to 0.312, and from 0.229 to 0.182 with positions only. Both learned
+    from these matches, so a test asked if that is a loss or memory. It judged the new fit against the released recipe (the
+    old rows of the same 17 matches with the old settings) on the same new rows, from matches that neither had seen. It had
+    three splits by match. All 15 sets of held-out matches differ, and 10 of the 15 sets of Sportec matches do, because only
+    7 matches are there (sha256 of the plan: `ea4944060a6973a6`). Released recipe first, new fit second, and the 95% range of
+    the Brier difference over whole matches:
+
+    | Model, rows | PR-AUC above the base rate | Log-loss skill | Brier skill | Brier difference |
+    |---|---:|---:|---:|---:|
+    | With speed, Sportec | 0.055, 0.059 | 0.155, 0.158 | 0.028, 0.015 | -0.014 (-0.024 to -0.004) |
+    | With speed, SkillCorner | 0.153, 0.203 | 0.206, 0.285 | 0.062, 0.109 | +0.047 (0.031 to 0.059) |
+    | Positions only, Sportec | 0.053, 0.059 | 0.153, 0.159 | 0.029, 0.021 | -0.008 (-0.020 to -0.001) |
+    | Positions only, SkillCorner | 0.167, 0.202 | 0.203, 0.281 | 0.059, 0.107 | +0.048 (0.033 to 0.057) |
+
+    The loss in sample was memory: on matches that the fit did not see, the PR-AUC is level. The loss of Brier skill with
+    speed is real by the limit of the plan (0.01), and with positions only it is inside that limit. The settings cause it,
+    and the rows do not: the new rows with the old settings have 0.027 and 0.028. The supervisor ruled that the pair
+    ships, because it beats the base rate on Sportec and gains more on SkillCorner. Sportec has 7 matches, and the plan
+    made 12 readings there with no correction for their number.
+
+    **The test of the two large xShot files on the Hub.** Both scored the 98 SkillCorner matches that they learned from and
+    that the bundled pair never saw (584,234 rows, sha256 of the plan: `f8fe5f5715bd6189`). Hub file first, bundled model
+    second:
+
+    | Model | PR-AUC above the base rate | Log-loss skill | Brier skill |
+    |---|---:|---:|---:|
+    | With speed | 0.187, 0.207 | 0.240, 0.310 | 0.089, 0.123 |
+    | Positions only | 0.199, 0.198 | 0.244, 0.297 | 0.090, 0.115 |
+
+    The bundled model is level or better in all six readings, so nobody has a reason on SkillCorner to use the Hub files.
+    The Hub files learned from older labels (positive rate 0.013, and 0.027 now). That lowers their log-loss and Brier skill
+    here, and the PR-AUC less. Their skill on Sportec matches that they did not see stays unknown.
 
 24. **The two corner models are new, and they ship as a pair.** Their fit ran from `124b3c45`. The zones learned from 8,220
     direct corners (5,837 SkillCorner, 2,330 StatsBomb, 53 Sportec), and the routines from the 5,890 tracked ones. The
@@ -275,9 +318,11 @@ and each one gave a value that looks measured and is not.
     ones (17 public matches). The small new model with speed stopped at its gate, and the released weights are refused
     because they learned another score. So the wheel had no model for frames with speed. The label stays `sc_extended`.
     `XCrossAttemptModel.from_variant("public")` raises now, because no bundled model is the public arm.
-    This stays open:
+    The limits of this choice:
     - **The two-arm test was not run** (ADR-038, ADR-132 point 4). It decides if a larger model takes the place of the public
-      one, and the small positions-only model had passed its gates.
+      one, and the small positions-only model had passed its gates. The owner knew this when he put both large models in, so
+      the test is not planned. A later one needs the `public` job again in a campaign file, where it is out now: the
+      manifest has no model that the job could replace.
     - **The comparison at hand describes and does not test.** On the same 70,561 rows of the 17 public matches, out of fold,
       the two large models have a mean Brier of 0.0387 and a log loss of 0.161, and the small positions-only model has
       0.0389 and 0.164. The fits had other folds. The range over matches holds 0 for both Brier differences.
@@ -296,7 +341,12 @@ and each one gave a value that looks measured and is not.
   reader of the order uses the limit.
 - **ADR-125**: the source of the ball height of Gradient Sports is `estimated`, and not `measured`.
 - **ADR-069 and ADR-109**: the detection-aware providers are `gradientsports` and `skillcorner`.
-- **ADR-070 and ADR-071**: the `sc_extended` xCross models are in the wheel too, and not on the Hub alone.
+- **ADR-044**: `"public"` is not a name of the bundled xCross model any more.
+- **ADR-070**: the two `sc_extended` names of xShot are gone from `from_variant`.
+- **ADR-070 and ADR-071**: the `sc_extended` xCross models are in the wheel too, and not on the Hub alone. ADR-071 kept a
+  model that did not win the two-arm test out of the wheel. For these two that limit does not hold.
+- **ADR-038 and ADR-132 point 4**: the two bundled xCross models are an exception. They ship without the two-arm test, and
+  the rule stays for each other model.
 - **ADR-140**: `gk_retention` is no longer blocked, and its `cohort` stage has one unit for each match.
 
 ## Alternatives considered
