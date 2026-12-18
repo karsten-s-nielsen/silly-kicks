@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-09-10 |
-| **Status** | Accepted |
+| **Status** | Accepted; amended in 4.159.0: the default of `frame_convention` is `match_ltr` in `compute_territorial_defense` and `ReconstructedOptionSet`, because the frames of the bridge have the direction of the match. Frames whose labels contradict the argument are refused (`silly_kicks/_frame_convention.py`; spec 2026-12-16-skillcorner-actions-and-corners-design.md). |
 | **Deciders** | Karsten Nielsen |
 | **Corrects** | ADR-090 (an implicit, undocumented frame-convention assumption in the compute) |
 | **Spec** | `docs/superpowers/specs/2026-09-10-tf54b-per-action-goal-resolution-design.md` |

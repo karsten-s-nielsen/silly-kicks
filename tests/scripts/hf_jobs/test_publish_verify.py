@@ -1,5 +1,5 @@
-"""`publish` (ADR-128 spec 5.7): the sandbox repo is private BEFORE the ADR-088 seam runs; a public target
-needs an owner approval per repo; the post-verification catches every mismatch. Fakes only (no network)."""
+"""`publish` (ADR-128 spec 5.7): every target repo needs an owner approval; the post-verification catches every
+mismatch. Fakes only (no network)."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from scripts.hf_jobs import manifest as M
 
 AID = "hub_ghost_sweeper"
 INST = "cycle1-ccccccc-ghost_gk-owner/sweeper"
+REPO = "silly-kicks/ghost-gk-sweeper-v1"
 
 
 class _Api:
@@ -74,31 +75,36 @@ def _ok_run(*_a, **_k):
     return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 
 
-def test_sandbox_repo_is_created_private_before_the_publish_seam(tmp_path):
-    api = _Api(tmp_path)
-    out = A.publish([AID], sandbox=True, api=api, staging=_staging(tmp_path), run=_ok_run, publisher=_publisher(api))
-    repo = "silly-kicks/sandbox-ghost-gk-sweeper-v1"
-    assert api.calls[:2] == [("create_repo", repo, True), ("publish", repo)]
-    assert out[AID]["repo"] == repo and out[AID]["ok"], out
+def test_publish_has_no_sandbox_option(tmp_path):
+    """ADR-128 amendment 2026-12-18: no trial upload. It made private repos in the org; private storage is in
+    `karstenskyt`."""
+    import inspect
+
+    from scripts.hf_jobs import driver
+
+    assert "sandbox" not in inspect.signature(A.publish).parameters
+    argv = [str(tmp_path / "c.toml"), "publish", "--staging", str(tmp_path), "--sandbox"]
+    with pytest.raises(SystemExit) as stop:
+        driver.main(argv, load=lambda _f: object(), make_api=lambda: (object(), None), head=lambda: "c" * 40)
+    assert stop.value.code == 2
 
 
 def test_a_public_target_needs_an_approval_for_every_repo(tmp_path):
     api = _Api(tmp_path)
     with pytest.raises(A.AdoptionRefusedError, match="owner-approval"):
-        A.publish([AID], sandbox=False, api=api, staging=_staging(tmp_path), run=_ok_run, publisher=_publisher(api))
+        A.publish([AID], api=api, staging=_staging(tmp_path), run=_ok_run, publisher=_publisher(api))
     assert api.calls == []  # nothing was attempted
     out = A.publish(
-        [AID], sandbox=False, api=api, staging=_staging(tmp_path / "b"), run=_ok_run, publisher=_publisher(api),
-        approved=["silly-kicks/ghost-gk-sweeper-v1"],
+        [AID], api=api, staging=_staging(tmp_path / "b"), run=_ok_run, publisher=_publisher(api), approved=[REPO],
     )  # fmt: skip
-    assert out[AID]["repo"] == "silly-kicks/ghost-gk-sweeper-v1"
+    assert out[AID]["repo"] == REPO
 
 
 def _verified(tmp_path, mutate) -> dict:
     api = _Api(tmp_path)
     staging = _staging(tmp_path)
     a = M.load().artifacts[AID]
-    repo = "silly-kicks/sandbox-ghost-gk-sweeper-v1"
+    repo = REPO
     api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
     _publisher(api)(api, str(staging / INST), repo, model_card=str(M.REPO_ROOT / (a.card or "")))
     run = mutate(api, repo) or _ok_run
@@ -154,8 +160,8 @@ def test_publish_uploads_the_finalized_copy(tmp_path):
     s = _staging(tmp_path)
     m = {"probe_sample_matches": [["gradientsports", "gradientsports-10502"]], "probe_sample_in_training_folds": {}}
     (s / INST / "metrics.json").write_text(json.dumps(m), encoding="utf-8")
-    A.publish([AID], sandbox=True, api=api, staging=s, run=_ok_run, publisher=_publisher(api))
-    remote = json.loads(api.remote["silly-kicks/sandbox-ghost-gk-sweeper-v1"]["metrics.json"])
+    A.publish([AID], api=api, staging=s, run=_ok_run, publisher=_publisher(api), approved=[REPO])
+    remote = json.loads(api.remote[REPO]["metrics.json"])
     assert remote["probe_sample_matches"] == [["gradientsports", "10502"]]
 
 
@@ -163,7 +169,7 @@ def test_publish_uploads_the_finalized_copy(tmp_path):
 
 XAID = "hub_xsuccess"
 XINST = "cycle1-ccccccc-xsuccess-public/default"
-XREPO = "silly-kicks/sandbox-xsuccess-v1"
+XREPO = "silly-kicks/xsuccess-v1"
 
 
 def _event_only(tmp_path, rc: int = 0, *, stale: dict[str, bytes] | None = None, lose: str | None = None):
@@ -210,7 +216,7 @@ def _event_only(tmp_path, rc: int = 0, *, stale: dict[str, bytes] | None = None,
 def test_post_verify_uses_the_job_loader_without_a_hub_class(tmp_path):
     api, out, runs, staging = _event_only(tmp_path)
     assert out["ok"], out
-    dest = staging / "_post_verify" / "sandbox-xsuccess-v1"
+    dest = staging / "_post_verify" / "xsuccess-v1"
     assert ("snapshot_download", XREPO, str(dest)) in api.calls
     assert (dest / "model.json").read_bytes() == b"{}"  # the PUBLISHED files are what is loaded
     assert len(runs) == 1 and str(dest) in runs[0]
@@ -220,7 +226,7 @@ def test_post_verify_uses_the_job_loader_without_a_hub_class(tmp_path):
 def test_post_verify_does_not_load_a_stale_local_file(tmp_path):
     """A file that an earlier run left in the folder, and that the Hub no longer holds, is not loaded."""
     _api, out, _runs, staging = _event_only(tmp_path, stale={"model.json": b"{}", "old.bin": b"x"}, lose="model.json")
-    dest = staging / "_post_verify" / "sandbox-xsuccess-v1"
+    dest = staging / "_post_verify" / "xsuccess-v1"
     assert not (dest / "model.json").exists() and not (dest / "old.bin").exists()
     assert not out["ok"] and any(p.startswith("load failed") for p in out["problems"])
 
@@ -242,3 +248,63 @@ def test_post_verify_uses_from_hub_with_a_hub_class(tmp_path):
 
     assert _verified(tmp_path, recorder)["ok"]
     assert len(runs) == 1 and any("from_hub" in x for x in runs[0])
+
+
+# ---- publish stops at the first failed post-check, exits 1, and keeps the results of earlier runs ------
+
+AID2 = "hub_ghost_sweeper_position_only"
+INST2 = "cycle1-ccccccc-ghost_gk-owner/sweeper_position_only"
+REPO2 = "silly-kicks/ghost-gk-sweeper-position-only-v1"
+BOTH = [REPO, REPO2]  # the owner approval for each target
+
+
+def _two(tmp: Path) -> Path:
+    """`_staging` with a second instance and artifact; the plan publishes them in the order of the ids."""
+    s = _staging(tmp)
+    d = s / INST2
+    d.mkdir(parents=True)
+    for name in ("rfcde_weights.npz", "metadata.json", "SHA256SUMS"):
+        (d / name).write_bytes((s / INST / name).read_bytes())
+    v = json.loads((s / "verify.json").read_text(encoding="utf-8"))
+    v["instances"][INST2] = {"ok": True, "artifacts": {AID2: {}}}
+    (s / "verify.json").write_text(json.dumps(v), encoding="utf-8")
+    return s
+
+
+def _failed_load(*_a, **_k):
+    return types.SimpleNamespace(returncode=1, stdout="", stderr="the load failed")
+
+
+def test_publish_stops_at_the_first_failed_post_check(tmp_path):
+    api = _Api(tmp_path)
+    s = _two(tmp_path)
+    out = A.publish([AID, AID2], api=api, staging=s, run=_failed_load, publisher=_publisher(api), approved=BOTH)
+    assert list(out) == [AID] and not out[AID]["ok"], out
+    assert ("publish", REPO2) not in api.calls
+    assert set(json.loads((s / "publish.json").read_text(encoding="utf-8"))) == {AID}
+
+
+def test_publish_json_keeps_the_results_of_earlier_runs(tmp_path):
+    api = _Api(tmp_path)
+    s = _two(tmp_path)
+    A.publish([AID], api=api, staging=s, run=_ok_run, publisher=_publisher(api), approved=BOTH)
+    A.publish([AID2], api=api, staging=s, run=_ok_run, publisher=_publisher(api), approved=BOTH)
+    assert set(json.loads((s / "publish.json").read_text(encoding="utf-8"))) == {AID, AID2}
+
+
+@pytest.mark.parametrize(("ok", "code"), [(True, 0), (False, 1)])
+def test_the_publish_command_exits_1_on_a_failed_post_check(monkeypatch, tmp_path, ok, code):
+    from scripts.hf_jobs import driver
+
+    monkeypatch.setattr(A, "publish", lambda *_a, **_k: {AID: {"ok": ok, "problems": [] if ok else ["x"]}})
+    argv = [str(tmp_path / "c.toml"), "publish", "--staging", str(tmp_path)]
+    assert driver.main(argv, load=lambda _f: object(), make_api=lambda: (object(), None), head=lambda: "c" * 40) == code
+
+
+def test_a_bad_publish_json_stops_publish_before_the_first_upload(tmp_path):
+    api = _Api(tmp_path)
+    s = _staging(tmp_path)
+    (s / "publish.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError):
+        A.publish([AID], api=api, staging=s, run=_ok_run, publisher=_publisher(api), approved=[REPO])
+    assert not any(c[0] == "publish" for c in api.calls), api.calls

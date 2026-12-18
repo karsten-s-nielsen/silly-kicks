@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-06-18 |
-| **Status** | Accepted |
+| **Status** | Accepted; the SkillCorner builder `tracking.skillcorner.convert_to_frames` is removed in 4.158.0 (ADR-145): SkillCorner frames come from `read_skillcorner_match` and `bridge.to_frames`. The Metrica builder stays. |
 | **Deciders** | Karsten Nielsen, Claude (cross-session lakehouse review, 3 rounds) |
 | **Supersedes (in part)** | ADR-029 ("decided against a native metrica/skillcorner.convert_to_frames") |
 | **Harmonizes with** | luxury-lakehouse ADR-053 (geometric frame-LTR net) |

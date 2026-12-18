@@ -76,6 +76,10 @@ SkillCorner.
 | Metrica               | kloppy gateway   | `silly_kicks/tracking/kloppy.py`            |
 | SkillCorner           | kloppy gateway   | `silly_kicks/tracking/kloppy.py`            |
 
+> **Amended in 4.158.0 (ADR-145):** the frames of Sportec (DFL), SkillCorner and Gradient Sports come from the typed
+> readers and `silly_kicks.bridge.to_frames`. `tracking/sportec.py` is removed, and `tracking/gradientsports.py` keeps
+> only `add_gradientsports_player_ids`.
+
 Gradient Sports native is preferred over kloppy's Gradient Sports tracking parser for symmetry
 with `silly_kicks.spadl.gradientsports` (PR-S18) and to share the `direction`
 helper extracted from PR-S18. Sportec must be native because kloppy

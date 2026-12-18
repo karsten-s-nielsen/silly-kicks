@@ -5,7 +5,8 @@
 
 ## Status
 
-Accepted (implemented, 4.94.0).
+Accepted (implemented, 4.94.0). Amended by ADR-146 (2026-12-17): the two `sc_extended` names of xShot are gone from
+`from_variant`, and the `sc_extended` xCross models are in the wheel too.
 
 ## Context
 

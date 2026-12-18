@@ -356,7 +356,7 @@ def main() -> None:
         "--tracking-limit",
         type=int,
         default=None,
-        help="Cap frames loaded per match (passed to the kloppy parsers; bounds memory).",
+        help="Cap frames per match after the loader parses the tracking file (bounds memory, not parse time).",
     )
     ap.add_argument(
         "--cache-dir",

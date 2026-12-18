@@ -4,6 +4,7 @@
 **Date:** 2026-07-20
 **Release:** silly-kicks 4.54.0 (PR-S121)
 **Amends:** ADR-016 (served estimator), ADR-038 (corpus-taxonomy reach)
+**Amended by:** ADR-146 (2026-12-17): `"public"` is not a name of the bundled xCross model any more
 **Spec:** `docs/superpowers/specs/2026-07-20-ghost-gk-parameters-only-artifacts-design.md`
 **Plan:** `docs/superpowers/plans/2026-07-20-ghost-gk-parameters-only-artifacts.md`
 

@@ -92,7 +92,7 @@ The rule starts from the trial patch `rows_in_the_action_table.patch`: 448 lines
 | Seen only | 46 (2%) | 13% | 46% |
 
 - **Each share above, but for the last line, reads all ball rows:** the 71%, the 43 of 186 and the 84%. SkillCorner will read the seen ball only. It shows the ball at a throw-in more often: the older measure found 28% of 2,909 SkillCorner throw-ins with the seen ball. So neither line says how good the rule is on SkillCorner. Section 6 measures that.
-- **Each kind is judged on its own** (section 6). A kind that fails keeps the mark `reception`, unless the owner decides otherwise. He did for the throw-in.
+- **Each kind is judged on its own** (section 6). A kind that fails keeps the mark `reception`, unless the owner decides otherwise. The owner did for the throw-in.
 - The touchline rule takes 38 lines in, 1 out. It is the judged rule, word for word. It gives the answer of the judged script on 4,000 made throw-ins, and on each of the 264 throw-ins that the script timed on the 30 matches. It times two more: they follow a penalty and have no place, so the rule looks at both lines.
 
 **The known failure of the kick rule.** The ball stops a second time 3.5 to 6 m from the flag and is kicked from there (3 of 40 kicks on ten Gradient Sports matches, all ball rows). The repair: a rest that starts within 3 m of a flag, and is followed by a later rest within 6 m of the same flag before the first possession, gives the kick to the later rest. The place stays the flag. The two numbers come from those failures, so only other matches can prove the rule. They did not (section 6), so the failure stays known.

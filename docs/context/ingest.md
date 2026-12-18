@@ -18,8 +18,9 @@ ADR-144 (the off-pitch mark), ADR-145 and ADR-146 (the bridge) and ADR-141 (a mi
 
 - `silly_kicks.bridge.to_frames(tables)` gives the tracking frames of one match: the 20 columns of
   `TRACKING_FRAMES_COLUMNS`, with text ids, 105 x 68 m, the home team from left to right in each period. It is pure. It
-  reads the tables of `FRAME_TABLES`, and it has a rule for `dfl`, `skillcorner`, `gradientsports` and `statsbomb`.
-- **StatsBomb 360:** one frame for each event with a record, and two more columns, `is_actor` and `original_event_id`.
+  reads the tables of `FRAME_TABLES`, and for StatsBomb the events and the 360 tables. It has a rule for `dfl`,
+  `skillcorner`, `gradientsports` and `statsbomb`.
+- **StatsBomb 360:** one frame for each event with a record, and two more columns, `is_actor` and `original_event_id` (22 in all).
   `link_actions_to_frames` joins by that id, so an action gets the picture of its own event, or none. The players have
   no id: their numbers count the rows of the match. A record of another event's picture gets the direction and the teams
   of that event (`direction_team_id`, ADR-146 point 10). A record whose direction is not known is in `left_out` with the

@@ -125,7 +125,6 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         calibration -> xthreat "Fits the frozen exogenous xT grid via" "ExpectedThreat.fit() on a disjoint corpus"
         calibration -> spadl "Converts provider events to SPADL via" "convert_to_actions()"
         calibration -> mlLibs "Trains disposable XGBoost classifiers (deterministic) via" "XGBoost"
-        calibration -> kloppy "Parses SkillCorner/Sportec provider data via" "kloppy.skillcorner / kloppy.sportec"
         calibration -> pining "Loads SkillCorner/IDSSE/Gradient-Sports/SB360 matches from" "Bearer -> 302 -> presigned S3"
         campaignCtl -> hfJobs "launches the jobs (or the --jobs selection), reads labels"
         campaignCtl -> hfHub "reads datasets, publishes models (ADR-088)"
