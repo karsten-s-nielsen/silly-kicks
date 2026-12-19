@@ -9,6 +9,7 @@ decides it.
 
 from __future__ import annotations
 
+import collections
 import copy
 from collections.abc import Mapping
 from pathlib import Path
@@ -23,6 +24,7 @@ from silly_kicks.ingest.schema import TRACKING, TRACKING_ABSENT
 from silly_kicks.ingest.skillcorner._map import map_match
 from silly_kicks.ingest.skillcorner._read import read_match, read_tracking
 from silly_kicks.ingest.skillcorner._spans import HALF_TIME_BAND_US, _Frames
+from tests._typed_matches import SC_OFF_PLAYER, typed_match_with_false_mark
 
 OPEN = Path(__file__).resolve().parents[2] / "datasets" / "skillcorner" / "open_1886347"
 S = 1_000_000
@@ -303,3 +305,13 @@ def test_the_frames_take_each_raw_frames_first_row_in_raw_frame_order():
     assert frames.raw.tolist() == [10, 20]
     assert frames.period.tolist() == [1, 2]
     assert frames.time.tolist() == [1 * S, 5 * S]
+
+
+def test_the_built_match_marks_the_player_who_went_off_false():
+    """The precondition of each test of a false mark (ADR-148): in the built open match the player who went off at
+    frame 30000 of period 2 stays in the tracking, and the reader marks his 216 rows after the band false, and no
+    other row."""
+    t = typed_match_with_false_mark("skillcorner")["tracking"]
+    columns = (t["player_id"].to_pylist(), t["period_id"].to_pylist(), t["on_pitch"].to_pylist())
+    marked = [(player, period) for player, period, mark in zip(*columns, strict=True) if mark is False]
+    assert collections.Counter(marked) == {(str(SC_OFF_PLAYER), 2): 216}

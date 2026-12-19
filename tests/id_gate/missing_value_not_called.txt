@@ -68,8 +68,6 @@ silly_kicks.shot_stopping._compute.compute_shot_stopping	KeyError
 silly_kicks.tracking._cover_shadows.compute_threat_pc_batch	NeedInput
 silly_kicks.tracking._das.get_xc	NeedInput
 silly_kicks.tracking._defensive_line.select_back_line_players	NeedInput
-silly_kicks.tracking._elastic_sync.align_events_to_frames	KeyError
-silly_kicks.tracking._elastic_sync.extract_ball_features	KeyError
 silly_kicks.tracking._ghost_gk.GhostGkModel.fit	NeedInput
 silly_kicks.tracking._ghost_gk.GhostGkModel.predict	NeedInput
 silly_kicks.tracking._ghost_gk.GhostGkModel.predict_density	NeedInput

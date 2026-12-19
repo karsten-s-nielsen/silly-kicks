@@ -8,20 +8,25 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks import bridge
+from silly_kicks.tracking import link_actions_to_frames_elastic
 from silly_kicks.tracking._elastic_sync import (
     Candidate,
     ElasticSyncParams,
     Event,
     _clip_linear,
+    _covered,
     _detect_candidate_frames,
     _enrich_events,
     _FrameLookups,
     _map_category,
     _needleman_wunsch,
+    _period_clocks,
     _score,
     align_events_to_frames,
     extract_ball_features,
 )
+from tests import _typed_matches as T
 
 _StubEvent = namedtuple("_StubEvent", "player_id category")
 
@@ -226,7 +231,7 @@ class TestElasticSyncParams:
         constants and deliberately NOT in this dataclass (see the ``_score`` docstring + NOTICE). So
         the name is scoped to the dataclass, not the whole scorer."""
         p = ElasticSyncParams()
-        assert p.frame_rate == 25
+        assert p.frame_rate is None
         assert p.touch_distance_m == pytest.approx(3.0)
         assert p.ball_height_max_m == pytest.approx(4.0)
         assert p.accel_clip_max == pytest.approx(30.0)
@@ -271,19 +276,16 @@ class TestExtractBallFeatures:
     def test_speed_nonnegative(self):
         frames = _make_tracking_frames()
         bf = extract_ball_features(frames)
-        assert (bf["ball_speed"] >= 0).all()
+        speed = bf["ball_speed"].dropna()
+        assert len(speed) == len(bf) - 1  # each sample but the first of the period has a speed
+        assert (speed >= 0).all()
 
     def test_accel_nonnegative(self):
         frames = _make_tracking_frames()
         bf = extract_ball_features(frames)
-        assert (bf["ball_accel"] >= 0).all()
-
-    def test_first_frame_zero_speed(self):
-        """First frame in a period has zero speed/accel (no prior)."""
-        frames = _make_tracking_frames()
-        bf = extract_ball_features(frames)
-        assert bf.iloc[0]["ball_speed"] == pytest.approx(0.0)
-        assert bf.iloc[0]["ball_accel"] == pytest.approx(0.0)
+        accel = bf["ball_accel"].dropna()
+        assert len(accel) == len(bf) - 2  # each sample but the first and the last of the period has one
+        assert (accel >= 0).all()
 
     def test_empty_frames(self):
         frames = pd.DataFrame(
@@ -314,9 +316,288 @@ class TestExtractBallFeatures:
         frames = pd.concat([f1, f2], ignore_index=True)
         bf = extract_ball_features(frames)
         assert len(bf) == 20
-        # Speed at period boundary should be 0
+        # The first sample of period 2 has no neighbour before it, so it has no speed.
         p2_first = bf[bf["period_id"] == 2].iloc[0]
-        assert p2_first["ball_speed"] == pytest.approx(0.0)
+        assert np.isnan(p2_first["ball_speed"])
+
+
+# ---------------------------------------------------------------------------
+# Tests — the time step, the gap and the period start of the ball kinematics
+# ---------------------------------------------------------------------------
+
+#: The speed of the ball of ``_ball_track``: 3 m/s along x and 4 m/s along y.
+_SPEED = 5.0
+
+
+def _ball_track(
+    rate: float,
+    n: int = 30,
+    *,
+    rate_column: bool = True,
+    times: bool = True,
+    no_ball: tuple[int, ...] = (),
+    blank: tuple[int, ...] = (),
+) -> pd.DataFrame:
+    """One period of ``n`` frames at ``rate`` per second: one player, and a ball at ``_SPEED``.
+
+    ``no_ball`` names the frames (by position) with no ball row, ``blank`` those whose ball row has no position.
+    """
+    rows = []
+    for k in range(n):
+        t = k / rate
+        base: dict[str, object] = {"game_id": 1, "period_id": 1, "frame_id": k}
+        if times:
+            base["time_seconds"] = t
+        if rate_column:
+            base["frame_rate"] = float(rate)
+        rows.append({**base, "player_id": "p1_0", "team_id": 1, "x": 30.0, "y": 30.0, "is_ball": False})
+        if k in no_ball:
+            continue
+        x, y = (np.nan, np.nan) if k in blank else (10.0 + 3.0 * t, 20.0 + 4.0 * t)
+        rows.append({**base, "player_id": None, "team_id": None, "x": x, "y": y, "is_ball": True})
+    return pd.DataFrame(rows)
+
+
+def _features_by_frame(frames: pd.DataFrame, params: ElasticSyncParams | None = None) -> pd.DataFrame:
+    return extract_ball_features(frames, params=params).set_index("frame_id")
+
+
+def test_the_ball_speed_reads_the_frames_rate():
+    at_10 = _features_by_frame(_ball_track(10.0))
+    assert at_10["ball_speed"].iloc[1:].to_numpy() == pytest.approx(_SPEED, rel=1e-9)
+    # The other side: the same motion at 25 per second gives the same speed.
+    at_25 = _features_by_frame(_ball_track(25.0))
+    assert at_25["ball_speed"].iloc[1:].to_numpy() == pytest.approx(_SPEED, rel=1e-9)
+
+
+def test_a_rate_that_contradicts_the_frames_is_refused():
+    frames = _ball_track(10.0)
+    with pytest.raises(ValueError, match=r"25(\.0)?\b.*\b10(\.0)?\b"):
+        extract_ball_features(frames, params=ElasticSyncParams(frame_rate=25))
+    # The other side: a rate that agrees within 1% is taken.
+    taken = _features_by_frame(frames, ElasticSyncParams(frame_rate=10.05))
+    assert taken["ball_speed"].iloc[1:].to_numpy() == pytest.approx(_SPEED * 1.005, rel=1e-9)
+
+
+def test_frames_with_no_rate_and_no_times_are_refused():
+    frames = _ball_track(10.0, rate_column=False, times=False)
+    with pytest.raises(ValueError, match=r"frame_rate.*time_seconds"):
+        extract_ball_features(frames)
+    # The other side: the caller's rate is taken on such frames.
+    taken = _features_by_frame(frames, ElasticSyncParams(frame_rate=10))
+    assert taken["ball_speed"].iloc[1:].to_numpy() == pytest.approx(_SPEED, rel=1e-9)
+
+
+def test_a_sample_after_a_gap_has_no_speed():
+    full = _features_by_frame(_ball_track(25.0))
+    gap = _features_by_frame(_ball_track(25.0, no_ball=(10, 11, 12)))
+    assert np.isnan(gap.at[13, "ball_speed"])
+    assert np.isnan(gap.at[9, "ball_accel"])
+    assert np.isnan(gap.at[13, "ball_accel"])
+    assert not np.isnan(full.at[13, "ball_speed"])  # non-vacuity: with no gap the sample has a speed
+    # The other side: the samples two frames from the gap keep their values.
+    for frame in (8, 14):
+        assert gap.at[frame, "ball_speed"] == full.at[frame, "ball_speed"]
+        assert gap.at[frame, "ball_accel"] == full.at[frame, "ball_accel"]
+    assert gap.at[9, "ball_speed"] == full.at[9, "ball_speed"]
+
+
+def test_a_blank_ball_row_is_a_gap():
+    blank = _features_by_frame(_ball_track(25.0, blank=(10,)))
+    assert np.isnan(blank.at[11, "ball_speed"])
+    assert np.isnan(blank.at[9, "ball_accel"])
+    assert np.isnan(blank.at[11, "ball_accel"])
+    # The other side: the two kinds of "no ball position" give the same values.
+    no_row = _features_by_frame(_ball_track(25.0, no_ball=(10,)))
+    pd.testing.assert_frame_equal(blank, no_row)
+
+
+def test_the_first_sample_of_a_period_has_no_speed():
+    bf = extract_ball_features(_ball_track(25.0))
+    assert np.isnan(bf["ball_speed"].iloc[0])
+    assert np.isnan(bf["ball_accel"].iloc[0])
+    assert np.isnan(bf["ball_accel"].iloc[-1])
+    # The other side: the second sample has both.
+    assert bf["ball_speed"].iloc[1] == pytest.approx(_SPEED, rel=1e-9)
+    assert bf["ball_accel"].iloc[1] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_frames_numbered_in_steps_give_no_speed():
+    stepped = _ball_track(25.0).assign(frame_id=lambda f: f["frame_id"] * 2)
+    bf = extract_ball_features(stepped)
+    assert len(bf) == 30
+    # The samples that the period start leaves a value in steps of 1 (the other side) have none here.
+    assert bf["ball_speed"].iloc[1:].isna().all()
+    assert bf["ball_accel"].iloc[1:-1].isna().all()
+    # The other side: the same frames numbered in steps of 1 give both.
+    dense = extract_ball_features(_ball_track(25.0))
+    assert dense["ball_speed"].iloc[1:].notna().all()
+    assert dense["ball_accel"].iloc[1:-1].notna().all()
+
+
+def test_cover_reads_the_frames_rate_where_frames_have_no_times():
+    actions = pd.DataFrame({"game_id": [1, 1], "period_id": [1, 1], "time_seconds": [2.5, 5.0]})
+    at_10 = _ball_track(10.0, times=False)  # frame ids 0 to 29: 0.0 s to 2.9 s at 10 per second
+    covered = _covered(actions, at_10, clocks=_period_clocks(at_10, ElasticSyncParams()))
+    assert covered.tolist() == [True, False]
+    # The other side: the same frame ids at 25 per second end at 1.16 s, so no action is covered.
+    at_25 = _ball_track(25.0, times=False)
+    covered = _covered(actions, at_25, clocks=_period_clocks(at_25, ElasticSyncParams()))
+    assert covered.tolist() == [False, False]
+
+
+def _spelled_two_ways(frames: pd.DataFrame) -> pd.DataFrame:
+    """The frames with the game id of every second frame spelled as text: 1 and ``"1"`` are one game (ADR-019)."""
+    game = frames["game_id"].astype(object).where(frames["frame_id"] % 2 == 0, "1")
+    return frames.assign(game_id=game)
+
+
+def test_a_game_spelled_two_ways_has_one_clock():
+    frames = _ball_track(25.0, rate_column=False)  # the clock comes from the times: a step of 0.04 s
+    clocks = _period_clocks(_spelled_two_ways(frames), ElasticSyncParams())
+    assert list(clocks) == [("1", 1)]
+    assert clocks[("1", 1)].step == pytest.approx(0.04, rel=1e-9)
+    # The other side: the same frames with one spelling give the same clock.
+    assert _period_clocks(frames, ElasticSyncParams()) == clocks
+
+
+def test_the_clock_reads_the_time_of_a_frame_from_any_of_its_rows():
+    frames = _ball_track(25.0, rate_column=False)  # the clock comes from the times: a step of 0.04 s
+    first = ~frames.duplicated(["game_id", "period_id", "frame_id"]).to_numpy()
+    untimed = frames.assign(time_seconds=frames["time_seconds"].where(~first))
+    assert untimed["time_seconds"].isna().sum() == 30 and untimed["time_seconds"].notna().sum() == 30
+    clocks = _period_clocks(untimed, ElasticSyncParams())
+    assert clocks[("1", 1)].step == pytest.approx(0.04, rel=1e-9)
+    # The other side: the frames with a time in each row give the same clock.
+    assert _period_clocks(frames, ElasticSyncParams()) == clocks
+
+
+def test_a_period_with_one_frame_and_no_rate_is_refused():
+    frames = _ball_track(25.0, rate_column=False)  # period 1: 30 frames, a step of 0.04 s
+    lone = frames[frames["frame_id"] == 0].assign(period_id=2)  # period 2: one frame, so no step of its times
+    two = pd.concat([frames, lone], ignore_index=True)
+    with pytest.raises(ValueError, match=r"period 2 give no frame rate"):
+        _period_clocks(two, ElasticSyncParams())
+    # The other side: with its rate in a frame_rate column the period has a clock.
+    clocks = _period_clocks(two.assign(frame_rate=25.0), ElasticSyncParams())
+    assert clocks[("1", 2)].step == pytest.approx(0.04, rel=1e-9)
+
+
+def test_cover_reads_one_game_spelled_two_ways_as_one_game():
+    actions = pd.DataFrame({"game_id": ["1", 1], "period_id": [1, 1], "time_seconds": [2.5, 5.0]})
+    frames = _ball_track(10.0, times=False)
+    two_ways = _spelled_two_ways(frames)
+    covered = _covered(actions, two_ways, clocks=_period_clocks(two_ways, ElasticSyncParams()))
+    assert covered.tolist() == [True, False]
+    # The other side: the frames with one spelling give the same cover.
+    assert _covered(actions, frames, clocks=_period_clocks(frames, ElasticSyncParams())).tolist() == [True, False]
+
+
+def test_extract_reads_a_game_spelled_two_ways_as_one_game():
+    frames = _ball_track(25.0)
+    one_way = extract_ball_features(frames)
+    assert one_way["ball_speed"].notna().sum() == 29  # a speed at each frame but the first of the period
+    two_ways = extract_ball_features(_spelled_two_ways(frames))
+    # Each row holds the caller's first spelling of the game: the integer 1 of frame 0, not the text "1".
+    assert two_ways["game_id"].tolist() == [1] * 30
+    pd.testing.assert_frame_equal(two_ways.drop(columns="game_id"), one_way.drop(columns="game_id"))
+
+
+def test_align_reads_a_game_spelled_two_ways_as_one_game():
+    frames, actions = _make_alignable()
+    one_way = align_events_to_frames(actions, frames)
+    assert one_way["elastic_frame_id"].tolist() == [10, 30, 50]
+    two_ways = align_events_to_frames(actions.assign(game_id=[1, "1", 1]), _spelled_two_ways(frames))
+    # The result holds no game id, so no spelling of the caller is lost.
+    pd.testing.assert_frame_equal(two_ways, one_way)
+
+
+def _with_a_fourth_action(actions: pd.DataFrame, action_id: float) -> pd.DataFrame:
+    """The three passes of ``_make_alignable`` and a fourth action of ``p1_1`` at 0.8 s with ``action_id``."""
+    fourth = actions.iloc[[1]].assign(time_seconds=20 / 25)
+    return pd.concat([actions, fourth], ignore_index=True).assign(action_id=[0, 1, 2, action_id])
+
+
+def test_an_action_with_no_id_is_no_event_of_the_alignment():
+    frames, actions = _make_alignable()
+    three = align_events_to_frames(actions, frames)
+    # The other side: as an event, the fourth action gets a frame and moves the reception of action 0.
+    with_id = align_events_to_frames(_with_a_fourth_action(actions, 3), frames)
+    assert with_id["action_id"].tolist() == [0, 1, 2, 3]
+    assert three["elastic_receive_error_seconds"].iloc[0] == pytest.approx(0.0, abs=1e-9)
+    assert with_id["elastic_receive_error_seconds"].iloc[0] == pytest.approx(0.2)
+    no_id = align_events_to_frames(_with_a_fourth_action(actions, np.nan), frames)
+    pd.testing.assert_frame_equal(no_id, three)
+
+
+def test_the_linker_links_an_action_with_no_id_to_no_frame():
+    frames, actions = _make_alignable()
+    three, _ = link_actions_to_frames_elastic(actions, frames)
+    # The other side: with an id, the fourth action links.
+    with_id, _ = link_actions_to_frames_elastic(_with_a_fourth_action(actions, 3), frames)
+    assert with_id["frame_id"].tolist() == [10, 30, 50, 30]
+    pointers, report = link_actions_to_frames_elastic(_with_a_fourth_action(actions, np.nan), frames)
+    # Its pointer has no action id and no frame, as in link_actions_to_frames, and keeps its candidate count.
+    assert str(pointers["action_id"].dtype) == "Int64"
+    assert pointers["action_id"].isna().tolist() == [False, False, False, True]
+    assert pd.isna(pointers["frame_id"].iloc[3])
+    assert pointers["n_candidate_frames"].iloc[3] == with_id["n_candidate_frames"].iloc[3] == 2
+    assert report.n_actions_linked == 3
+    # The other pointers do not move.
+    cols = ["action_id", "frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score", "action_row"]
+    pd.testing.assert_frame_equal(pointers.iloc[:3][cols], three[cols], check_dtype=False)
+
+
+def _released_speed_and_accel(x: np.ndarray, y: np.ndarray, rate: float) -> tuple[np.ndarray, np.ndarray]:
+    """The released arithmetic of the ball speed and acceleration on the samples of one period, verbatim: 0.0 at the
+    first sample (speed) and at the first and the last sample (acceleration)."""
+    dt = 1.0 / rate
+    vx, vy = np.zeros_like(x), np.zeros_like(y)
+    vx[1:] = (x[1:] - x[:-1]) / dt
+    vy[1:] = (y[1:] - y[:-1]) / dt
+    ax, ay = np.zeros_like(x), np.zeros_like(y)
+    ax[1:-1] = (x[2:] - 2.0 * x[1:-1] + x[:-2]) / dt**2
+    ay[1:-1] = (y[2:] - 2.0 * y[1:-1] + y[:-2]) / dt**2
+    return np.sqrt(vx**2 + vy**2), np.sqrt(ax**2 + ay**2)
+
+
+def test_a_period_with_no_hold_and_no_gap_keeps_the_released_values():
+    frames = bridge.to_frames(T.tables("dfl"))  # the committed Sportec slice: one period, frame ids in steps of 1
+    ball = frames[frames["is_ball"]].sort_values("frame_id")
+    assert len(ball) == 751 and (np.diff(ball["frame_id"].to_numpy()) == 1).all()
+    speed, accel = _released_speed_and_accel(
+        ball["x"].to_numpy(dtype="float64"), ball["y"].to_numpy(dtype="float64"), 25.0
+    )
+    assert (speed[1:] > 0).any() and (accel[1:-1] > 0).any()  # non-vacuity: the ball moves
+    bf = extract_ball_features(frames)
+    np.testing.assert_array_equal(bf["ball_speed"].to_numpy()[1:], speed[1:])
+    np.testing.assert_array_equal(bf["ball_accel"].to_numpy()[1:-1], accel[1:-1])
+    # The period edges: no neighbour before the first sample, and none after the last.
+    assert np.isnan(bf["ball_speed"].iloc[0]) and np.isnan(bf["ball_accel"].to_numpy()[[0, -1]]).all()
+
+
+def test_each_frame_gets_a_feature_row():
+    frames = _ball_track(25.0, n=12, no_ball=(5,), blank=(9,))
+    bf = extract_ball_features(frames)
+    assert bf[["game_id", "period_id", "frame_id"]].to_numpy().tolist() == [[1, 1, k] for k in range(12)]
+    by_frame = bf.set_index("frame_id")
+    for frame in (5, 9):
+        assert np.isnan(
+            by_frame.loc[frame][["ball_x", "ball_y", "ball_speed", "ball_accel"]].to_numpy(dtype=float)
+        ).all()
+    # The other side: their neighbours keep the values of the rule of the gap.
+    assert by_frame.at[4, "ball_speed"] == pytest.approx(_SPEED, rel=1e-9)
+    assert np.isnan(by_frame.at[4, "ball_accel"])
+    assert np.isnan(by_frame.at[6, "ball_speed"])
+    assert by_frame.at[7, "ball_speed"] == pytest.approx(_SPEED, rel=1e-9)
+    assert by_frame.at[7, "ball_accel"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_frames_with_no_ball_position_get_rows_with_no_values():
+    frames = _ball_track(25.0, n=6, no_ball=(0, 1, 2), blank=(3, 4, 5))
+    bf = extract_ball_features(frames)
+    assert bf["frame_id"].tolist() == list(range(6))
+    assert bf[["ball_x", "ball_y", "ball_speed", "ball_accel"]].isna().all(axis=None)
 
 
 # ---------------------------------------------------------------------------
@@ -392,14 +673,14 @@ class TestScoring:
     def test_outgoing_high_when_ball_departs_after_touch(self):
         cand = Candidate("1", 1, 10, players=("p1_0",))
         ev = _StubEvent(player_id="p1_0", category="outgoing")
-        s = _score(ev, cand, _departing_ball_lookups(), params=ElasticSyncParams())
+        s = _score(ev, cand, _departing_ball_lookups(), params=ElasticSyncParams(frame_rate=25))
         assert 0.0 < s <= 1.0
 
     def test_score_in_unit_interval(self):
         cand = Candidate("1", 1, 10, players=("p1_0",))
         for cat in ("outgoing", "incoming", "minor"):
             ev = _StubEvent(player_id="p1_0", category=cat)
-            s = _score(ev, cand, _touch_lookups(), params=ElasticSyncParams())
+            s = _score(ev, cand, _touch_lookups(), params=ElasticSyncParams(frame_rate=25))
             assert 0.0 <= s <= 1.0
 
 
@@ -743,7 +1024,7 @@ class TestAlignEventsNonZeroFrameOrigin:
     def test_falls_back_when_time_seconds_absent(self):
         """No time_seconds column -> fall back to time*frame_rate (0-based providers)."""
         frames, actions = _make_alignable(frame_offset=0)
-        frames = frames.drop(columns=["time_seconds"])
+        frames = frames.drop(columns=["time_seconds"]).assign(frame_rate=25.0)
         result = align_events_to_frames(actions, frames)
         assert len(result) > 0
         assert (result["elastic_frame_id"].dropna().astype(int) < 100).all()

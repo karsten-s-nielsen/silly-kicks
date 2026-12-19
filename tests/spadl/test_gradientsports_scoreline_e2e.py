@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 import scripts._loader_pining as L
+from silly_kicks.id_compat import ids_match
 
 # The 3 confirmed own goals: match -> (conceding teamId, OG scorer playerId = rebounderPlayerId).
 KNOWN_OWN_GOALS = {"10503": (364, 11856), "3853": (374, 4002), "3855": (368, 4602)}
@@ -63,10 +64,11 @@ def test_real_own_goals_captured_through_converter_no_tripwire_warn():
             f"g{mid}: tripwire reverted a real own goal — inequality likely backwards: "
             f"{[str(w.message) for w in tripped]}"
         )
-        og = actions[(actions["result_id"] == spadlconfig.result_id["owngoal"]) & (actions["team_id"] == team)]
+        # the ids of the typed tables are text (id form 1, ADR-146): compare as ids, never by raw ==
+        og = actions[(actions["result_id"] == spadlconfig.result_id["owngoal"]) & ids_match(actions["team_id"], team)]
         assert len(og) == 1, f"g{mid}: expected exactly 1 owngoal for team {team}, got {len(og)}"
         assert (og["type_id"] == spadlconfig.actiontype_id["bad_touch"]).all()
-        assert (og["player_id"] == scorer).all()
+        assert ids_match(og["player_id"], scorer).all()
 
 
 def test_dribble_ends_derived_on_real_wc2022():

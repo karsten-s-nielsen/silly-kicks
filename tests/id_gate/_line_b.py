@@ -73,8 +73,23 @@ class Order(NamedTuple):
     line: str
 
 
+#: The entries whose output holds one row for each key of the input, where the input holds a key many times
+#: (a row of each frame of frame rows): R's own output row is the row of R's key, with the line that says so.
+KEYED: dict[str, tuple[tuple[str, ...], str]] = {
+    "silly_kicks.tracking._elastic_sync.extract_ball_features": (
+        ("game_id", "period_id", "frame_id"),
+        "tracking/_elastic_sync.py extract_ball_features: one row for each (game, period, frame) of the frames",
+    ),
+}
+
+
 class OrderLostError(AssertionError):
     """An output that ``POSITIONAL`` reads by its row order did not keep the input's order in one call."""
+
+
+class KeyedRowError(AssertionError):
+    """An output of a ``KEYED`` entry did not hold R's key exactly once in one call: the case fails, it never
+    passes by another identity or by the text form."""
 
 
 _STD_FEATURE = "vaep/feature_framework.py gamestates: actions.shift(i), no sort; simple: pd.concat(X, axis=1)"
@@ -333,9 +348,26 @@ def read_order(key: str, order: Order, table: pd.DataFrame, value: Any) -> None:
                 raise OrderLostError(f"{key}: the output's {k} does not follow the input's, row by row")
 
 
-def _rows_of_r(t: Any, path: str, table: pd.DataFrame, r: int, order: Order | None) -> tuple[np.ndarray | None, bool]:
+def _rows_of_r(
+    t: Any, path: str, table: pd.DataFrame, r: int, order: Order | None, keyed: tuple[str, ...] | None = None
+) -> tuple[np.ndarray | None, bool]:
     """(the positions of R's rows in the output table ``t`` (line B), or None when ``t`` holds no identity of R;
-    True where they come from the row order of a ``POSITIONAL`` output)."""
+    True where they come from the row order of a ``POSITIONAL`` output). With ``keyed`` (``KEYED``), R's row is the
+    row of R's key in an output that holds the key once for each row; a missing value equals a missing value."""
+    if keyed is not None:
+        lost = [k for k in keyed if not isinstance(t, pd.DataFrame) or k not in t.columns]
+        if lost:
+            raise KeyedRowError(f"the output {path or '.'!r} has no key column {lost}")
+        if t.duplicated(list(keyed)).any():
+            raise KeyedRowError(f"the output {path or '.'!r} holds a key {keyed} more than once")
+        hit = np.ones(len(t), dtype=bool)
+        for k in keyed:
+            v = table[k].iloc[r]
+            hit &= t[k].isna().to_numpy() if pd.isna(v) else ids_match(t[k], v).to_numpy(dtype=bool)
+        if hit.sum() != 1:
+            at = tuple(table[k].iloc[r] for k in keyed)
+            raise KeyedRowError(f"the output {path or '.'!r} holds R's key {at} {int(hit.sum())} times, not once")
+        return np.flatnonzero(hit), False
     if isinstance(t, pd.DataFrame):
         for keys in IDENTITY:
             if all(k in t.columns and k in table.columns for k in keys) and not table.duplicated(list(keys)).any():
@@ -351,16 +383,19 @@ def _rows_of_r(t: Any, path: str, table: pd.DataFrame, r: int, order: Order | No
 
 
 def own_outputs(
-    value: Any, table: pd.DataFrame, r: int, order: Order | None
+    value: Any, table: pd.DataFrame, r: int, order: Order | None, keyed: tuple[str, ...] | None = None
 ) -> tuple[dict[tuple[str, str], tuple], bool]:
     """({(path, column): the cells of R's rows} for each output table that holds a row of R's own, True where a row
     of R's own was found by the row order of a ``POSITIONAL`` output)."""
     out: dict[tuple[str, str], tuple] = {}
     by_position = False
-    for path, kind, t in RC._leaves(value):
+    leaves = RC._leaves(value)
+    if keyed is not None and not any(kind == "table" for _, kind, _ in leaves):
+        raise KeyedRowError("the output holds no table, so no row of R's key")
+    for path, kind, t in leaves:
         if kind != "table":
             continue
-        at, positional = _rows_of_r(t, path, table, r, order)
+        at, positional = _rows_of_r(t, path, table, r, order, keyed)
         if at is None or not len(at):
             continue
         by_position |= positional
@@ -441,9 +476,10 @@ def judge(
             gots.append(got)
     if len(gots) < 2:
         return "one completion", [], "", [], False
-    owns = [own_outputs(got, t, r, order) for t, got in zip(tables, gots, strict=True)]
+    keyed = KEYED[key][0] if key in KEYED else None
+    owns = [own_outputs(got, t, r, order, keyed) for t, got in zip(tables, gots, strict=True)]
     runs = [own for own, _ in owns]
-    own_ref, ref_by_position = own_outputs(ref, missing, r, order)
+    own_ref, ref_by_position = own_outputs(ref, missing, r, order, keyed)
     by_position = ref_by_position or any(pos for _, pos in owns)
     found = set().union(*runs)
     if not found and not own_ref:

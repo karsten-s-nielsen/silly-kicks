@@ -6862,13 +6862,19 @@ def add_elastic_sync(
     Runs the extended-NW ELASTIC engine (Kim et al. 2026) to align each action to its ball-touch
     frame, returning alternative frame pointers with confidence scores plus the jointly-detected
     reception (event-end) frame. Requires continuous tracking with player identity + ``team_id``.
+    An action with no time, with no ``action_id``, or with no frame of its game and period within
+    1.0 s of its time, gets no frame and is no neighbour of the others (ADR-141, ADR-147; see
+    :func:`~silly_kicks.tracking.align_events_to_frames`). One game spelled two ways (``7`` and
+    ``"7"``) is one game (ADR-019).
 
     Parameters
     ----------
     actions, frames : pd.DataFrame
         SPADL actions and long-form tracking frames.
     params : ElasticSyncParams or None
-        Algorithm parameters (None uses defaults).
+        Algorithm parameters (None uses defaults). The time of one frame comes from the frames'
+        ``frame_rate`` column (any row of a frame), else from their times (ADR-148). A
+        ``frame_rate`` given here must agree with the frames' rate within 1%.
 
     Returns
     -------
@@ -6876,6 +6882,12 @@ def add_elastic_sync(
         Actions enriched with ``elastic_frame_id``, ``elastic_confidence``,
         ``elastic_error_seconds`` (event start) plus ``elastic_receive_frame_id``,
         ``elastic_receive_confidence``, ``elastic_receive_error_seconds`` (event end / reception).
+
+    Raises
+    ------
+    ValueError
+        Where a given ``frame_rate`` differs from the frames' rate by more than 1%, or where the
+        frames of a period give no rate and none is given. The text names the game and the period.
 
     Examples
     --------

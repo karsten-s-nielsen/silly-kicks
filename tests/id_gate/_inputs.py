@@ -184,7 +184,14 @@ def tracking_games() -> pd.DataFrame:
     )
 
 
+#: The ELASTIC entries outside its module read the module's scene: in the liveness frames no ball sample has a
+#: neighbour, so ELASTIC reads no ball speed there (ADR-148).
+_ELASTIC_ENTRIES = frozenset({"add_elastic_sync", "link_actions_to_frames_elastic"})
+
+
 def scene_for(entry: Entry) -> str | None:
+    if entry.name in _ELASTIC_ENTRIES:
+        return SCENES["_elastic_sync"]
     for part, scene in SCENES.items():
         if part in entry.module or (part == "_shot_goalmouth" and entry.name.startswith("shot_")):
             return scene
@@ -250,6 +257,12 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         from tests._typed_matches import tables
 
         return tables("skillcorner") if pname == "tables" else to_frames(tables("skillcorner"))
+    if entry.key == "silly_kicks.bridge.on_pitch_view":  # the tables of one match with a false mark, and its frames
+        from silly_kicks.bridge import to_frames
+        from tests._typed_matches import typed_match_with_false_mark
+
+        marked = typed_match_with_false_mark("gradientsports")
+        return marked if pname == "tables" else to_frames(marked)
     if entry.key == "silly_kicks.bridge.to_visible_area":  # the 360 slice, and the actions of its events
         from tests._typed_matches import tables
 

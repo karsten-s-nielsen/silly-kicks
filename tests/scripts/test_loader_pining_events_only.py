@@ -19,9 +19,15 @@ import json
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 import scripts._loader_pining as lp
+from scripts._typed_store import typed_tables
+from silly_kicks.bridge import to_frames
+from silly_kicks.ingest.dfl import DflFileError
+from silly_kicks.tracking._action_time import sync_action_times
+from tests._typed_matches import dfl_events_with_final_whistle
 
 _DATASETS = Path(__file__).resolve().parents[1] / "datasets"
 _IDSSE = _DATASETS / "sportec" / "idsse_slice"
@@ -82,22 +88,33 @@ def test_artifact_roles_unknown_provider_raises():
 
 # --------------------------------------------------------------------------------------------------
 # Per-provider byte-identity: the events-only build (_build_match_actions) == the full build's actions,
-# with the tracking artifact ABSENT from paths (any tracking read raises KeyError)
+# with the tracking artifact ABSENT from paths (any tracking read raises KeyError). DFL: the full build's actions
+# before the time step, and the step on them gives the full build (ADR-147)
 # --------------------------------------------------------------------------------------------------
 
 
-def test_idsse_events_only_actions_are_byte_identical_to_the_full_build():
+def _assert_the_full_build_is_the_step_on(actions: pd.DataFrame, full_paths, full_actions: pd.DataFrame) -> None:
+    """``actions`` are the actions of the full read before the time step, and the step on them, with the frames of the
+    whole match, gives ``full_actions`` (ADR-147). Both comparisons are exact on the whole table."""
+    tables = typed_tables("idsse", full_paths, store=None)
+    before, _home = lp._idsse_actions(tables)
+    pd.testing.assert_frame_equal(actions, before, check_exact=True)
+    pd.testing.assert_frame_equal(sync_action_times(actions, to_frames(tables)), full_actions, check_exact=True)
+    assert full_actions["time_source"].eq("elastic").any()  # non-vacuity: the step moved rows
+
+
+def test_idsse_events_only_actions_are_the_full_build_before_the_time_step(tmp_path):
     full_paths = {
         "metadata": _IDSSE / "info.xml",
-        "events": _IDSSE / "events.xml",
+        "events": dfl_events_with_final_whistle(tmp_path, 2700.5),  # without positions a period ends at its whistle
         "tracking": _IDSSE / "positions.xml",
     }
     events_paths = {k: v for k, v in full_paths.items() if k != "tracking"}
-    full_actions, full_frames, full_home = lp._build_idsse(full_paths, "DFL-MAT-J03WMX", None)
+    full_actions, full_frames, full_home = lp._build_idsse(full_paths, None)
     actions, home = lp._build_match_actions("idsse", "DFL-MAT-J03WMX", events_paths)
     assert home == full_home
     assert len(full_frames) > 0  # non-vacuity: the full build really did build frames
-    pd.testing.assert_frame_equal(actions, full_actions)
+    _assert_the_full_build_is_the_step_on(actions, full_paths, full_actions)
 
 
 def _gs_match(tmp: Path, *, et_flag) -> dict[str, Path]:
@@ -110,11 +127,9 @@ def _gs_match(tmp: Path, *, et_flag) -> dict[str, Path]:
     return {**paths, "tracking": Path(f"{_GS}tracking.jsonl.bz2")}
 
 
-@pytest.mark.filterwarnings("ignore::UserWarning")  # the documented ET-dropped warning (et-unknown leg)
-@pytest.mark.parametrize("et_flag", [True, False, None], ids=["et-left", "et-right", "et-unknown"])
+@pytest.mark.parametrize("et_flag", [True, False], ids=["et-left", "et-right"])
 def test_gradientsports_events_only_actions_are_byte_identical_to_the_full_build(tmp_path, et_flag):
-    """Both paths resolve the extra-time direction on the events -- including the ``None`` case, where extra
-    time is DROPPED from the actions. The frames keep it: their direction comes from the keepers."""
+    """Both paths read the extra-time direction of the metadata, through the bridge (ADR-146)."""
     full_paths = _gs_match(tmp_path, et_flag=et_flag)
     events_paths = {k: v for k, v in full_paths.items() if k != "tracking"}
     full_actions, full_frames, full_home = lp._build_gradientsports(full_paths, None)
@@ -122,10 +137,32 @@ def test_gradientsports_events_only_actions_are_byte_identical_to_the_full_build
     assert home == full_home
     assert len(full_frames) > 0  # non-vacuity: the full build really did build frames
     pd.testing.assert_frame_equal(actions, full_actions)
-    # non-vacuity on the ET branch: the fixture really carries extra time, and None really drops it.
-    et_present = set(full_actions["period_id"].unique()) & {3, 4}
-    assert bool(et_present) is (et_flag is not None)
-    assert set(full_frames["period_id"].unique()) == {1, 2, 3, 4}
+    assert set(full_actions["period_id"].unique()) == set(full_frames["period_id"].unique()) == {1, 2, 3, 4}
+
+
+def test_the_dfl_full_build_reads_a_match_with_positions_and_no_final_whistle():
+    """The full build reads the typed tables once, with the positions file: each period ends at its last frame.
+
+    The committed slice has no ``FinalWhistle``. The events-only load reads the events alone, where a period ends at
+    its ``FinalWhistle``, so it refuses the same events by name.
+    """
+    full_paths = {role: _IDSSE / name for role, name in (("metadata", "info.xml"), ("events", "events.xml"))}
+    full_paths["tracking"] = _IDSSE / "positions.xml"
+    actions, frames, _home = lp._build_idsse(full_paths, None)
+    assert len(actions) > 5 and len(frames) > 0
+    events_paths = {role: path for role, path in full_paths.items() if role != "tracking"}
+    with pytest.raises(DflFileError, match="FinalWhistle: has no event"):
+        lp._build_match_actions("idsse", "DFL-MAT-J03WMX", events_paths)
+
+
+def test_a_gradientsports_match_with_extra_time_and_no_direction_is_refused(tmp_path):
+    """The converter refuses the events of extra time with no direction (ADR-010); no path drops them."""
+    full_paths = _gs_match(tmp_path, et_flag=None)
+    events_paths = {k: v for k, v in full_paths.items() if k != "tracking"}
+    with pytest.raises(ValueError, match="home_team_start_left_extratime"):
+        lp._build_gradientsports(full_paths, None)
+    with pytest.raises(ValueError, match="home_team_start_left_extratime"):
+        lp._build_match_actions("gradientsports", "99998", events_paths)
 
 
 def test_gradientsports_loader_frames_are_period_relative(tmp_path):
@@ -167,27 +204,25 @@ def _no_full_build(*_a, **_k):
     raise AssertionError("the events-only path must never reach the full (tracking) build")
 
 
-def test_load_match_events_only_yields_frames_none_and_the_full_build_actions(monkeypatch):
+def test_load_match_events_only_yields_frames_none_and_the_full_build_actions(monkeypatch, tmp_path):
     """load_match(events_only=True) end to end (offline; the wrappers no longer carry events_only per
     CDLS-SPEC-29): it requests no tracking artifact, never reaches the full build, and returns
-    frames=None with actions byte-identical to the full build's."""
-    full_actions, full_frames, _home = lp._build_idsse(
-        {"metadata": _IDSSE / "info.xml", "events": _IDSSE / "events.xml", "tracking": _IDSSE / "positions.xml"},
-        "DFL-MAT-J03WMX",
-        None,
-    )
+    frames=None with the full build's actions before the time step (ADR-147)."""
+    events = dfl_events_with_final_whistle(tmp_path, 2700.5)  # without positions a period ends at its whistle
+    full_paths = {"metadata": _IDSSE / "info.xml", "events": events, "tracking": _IDSSE / "positions.xml"}
+    full_actions, full_frames, _home = lp._build_idsse(full_paths, None)
     assert len(full_frames) > 0  # non-vacuity: the full build really did build frames
 
     def _fake_download(provider, match_id, artifacts, token, base_url, tmp_dir, *, use_cache=False, events_only=False):
         assert events_only is True and "tracking" not in lp._artifact_roles(provider, artifacts, events_only=True)
-        return {"metadata": _IDSSE / "info.xml", "events": _IDSSE / "events.xml"}
+        return {"metadata": _IDSSE / "info.xml", "events": events}
 
     monkeypatch.setattr(lp, "_download_artifacts", _fake_download)
     monkeypatch.setattr(lp, "_build_match", _no_full_build)  # events-only must never reach the full build
 
     m = lp.load_match(lp.MatchRef("idsse", "DFL-MAT-J03WMX", {}), events_only=True)
     assert m.frames is None and m.visible_area is None and m.report is None
-    pd.testing.assert_frame_equal(m.actions, full_actions)
+    _assert_the_full_build_is_the_step_on(m.actions, full_paths, full_actions)
 
 
 def test_load_matches_default_is_unchanged_full_path(monkeypatch):
@@ -262,3 +297,28 @@ def test_sb_shot_xg_column_extracts_nested_statsbomb_xg():
     assert xg.iloc[0] == pytest.approx(0.52)  # nested extra.shot.statsbomb_xg
     # non-shot / empty / non-dict -> missing (pandas coerces the mixed list to float64, so None -> NaN)
     assert pd.isna(xg.iloc[1]) and pd.isna(xg.iloc[2]) and pd.isna(xg.iloc[3])
+
+
+def test_the_nested_free_kick_and_penalty_xg_paths_give_the_xg():
+    """A DFL shot's xG sits in its own ``ShotAtGoal``, or in one nested in a free kick or a penalty: each is ``xg``."""
+    from silly_kicks.id_compat import canonical_id_series
+    from tests._typed_matches import tables
+
+    given = dict(tables("dfl"))
+    events = given["events_dfl"]
+    acted = set(canonical_id_series(lp._idsse_actions(given)[0]["original_event_id"]))
+    rows = [i for i, event in enumerate(canonical_id_series(events.column("event_id").to_pandas())) if event in acted]
+    assert len(rows) >= 3  # non-vacuity: three events that are actions
+    values = {"ShotAtGoal@xG": 0.11, "FreeKick/ShotAtGoal@xG": 0.22, "Penalty/ShotAtGoal@xG": 0.33}
+    for row, (path, value) in zip(rows, values.items(), strict=False):
+        column = [value if i == row else None for i in range(events.num_rows)]
+        events = events.set_column(events.schema.get_field_index(path), path, pa.array(column, pa.float64()))
+    given["events_dfl"] = events
+
+    xg = lp._idsse_actions(given)[0]
+
+    ids = canonical_id_series(events.column("event_id").to_pandas()).tolist()
+    wanted = {ids[row]: value for row, value in zip(rows, values.values(), strict=False)}
+    shots = xg.assign(event=canonical_id_series(xg["original_event_id"])).dropna(subset="xg")
+    assert dict(zip(shots["event"], shots["xg"], strict=True)) == wanted
+    assert xg["xg"].dtype == "float64"

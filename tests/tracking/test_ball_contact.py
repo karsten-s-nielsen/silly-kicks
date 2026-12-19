@@ -620,3 +620,61 @@ def test_is_aerial_fail_safe_absent_when_z_source_column_missing():
     out = bc.detect_ball_contacts(_synthetic_match_frames().drop(columns=["z_source"]))
     assert out["is_aerial"].isna().all()
     assert set(out["aerial_source"].unique()) == {"absent"}
+
+
+# --------------------------------------------------------------------------- #
+# The time step of one frame: one reading for the contact detector and ELASTIC
+# --------------------------------------------------------------------------- #
+def test_the_frame_step_reads_a_first_finite_rate_that_is_positive():
+    assert bc._frame_step(np.array([np.nan, 25.0, 10.0]), np.array([0.0, 0.5, 1.0])) == 1.0 / 25.0
+
+
+def test_the_frame_step_reads_the_times_where_the_first_finite_rate_is_not_positive():
+    times = np.array([0.0, 0.1, 0.2, 0.4])
+    assert bc._frame_step(np.array([np.nan, 0.0, 25.0]), times) == float(np.median(np.diff(times)))
+
+
+def test_the_frame_step_reads_the_median_positive_step_where_there_is_no_rate():
+    times = np.array([0.0, 0.1, 0.1, 0.2, np.nan, 0.5, 0.8])
+    steps = np.diff(times)
+    positive = steps[np.isfinite(steps) & (steps > 0)]
+    assert np.median(positive) != np.mean(positive)  # non-vacuity: the steps tell the median from the mean
+    assert bc._frame_step(np.array([]), times) == float(np.median(positive))
+
+
+def test_the_frame_step_is_nan_where_neither_array_gives_a_step():
+    assert np.isnan(bc._frame_step(np.array([np.nan]), np.array([1.0])))
+    assert np.isnan(bc._frame_step(np.array([]), np.array([])))
+    assert np.isnan(bc._frame_step(np.array([-1.0]), np.array([2.0, 2.0])))
+
+
+def _released_frame_period(fr: np.ndarray, tt: np.ndarray) -> float:
+    """The time step that ``detect_ball_contacts`` read in its own body before the shared helper (0.0 where none)."""
+    finite_fr = fr[np.isfinite(fr)] if len(fr) else np.array([])
+    if len(finite_fr) and finite_fr[0] > 0:
+        return 1.0 / float(finite_fr[0])
+    dt = np.diff(tt)
+    dt = dt[np.isfinite(dt) & (dt > 0)]
+    return float(np.median(dt)) if len(dt) else 0.0
+
+
+def _no_rate_column() -> pd.DataFrame:
+    return _synthetic_match_frames().drop(columns="frame_rate")
+
+
+def _rate_not_positive() -> pd.DataFrame:
+    return _synthetic_match_frames().assign(frame_rate=0.0)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [_synthetic_match_frames, _no_rate_column, _rate_not_positive, lambda: _trap_frames(dup=True)],
+    ids=["rate", "no_rate_column", "rate_not_positive", "held_samples"],
+)
+def test_the_contact_detector_keeps_its_values(make, monkeypatch):
+    frames = make()
+    shared = bc.detect_ball_contacts(frames)
+    monkeypatch.setattr(bc, "_frame_step", _released_frame_period)
+    released = bc.detect_ball_contacts(frames)
+    assert len(shared)  # non-vacuity: the input gives contacts
+    pd.testing.assert_frame_equal(shared, released, check_exact=True)

@@ -6,6 +6,7 @@ The slice is 30 s of a first half (frames from 13:30:12.600Z, the zero of ``trac
 
 from __future__ import annotations
 
+import collections
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping
 from datetime import datetime, timedelta
@@ -18,6 +19,7 @@ from silly_kicks.ingest import assert_domain, assert_key, assert_schema
 from silly_kicks.ingest._on_pitch import PROVIDER_CODE, TOLERANCE_US
 from silly_kicks.ingest.dfl import read_dfl_match
 from silly_kicks.ingest.schema import TRACKING, TRACKING_ABSENT
+from tests._typed_matches import typed_match_with_false_mark
 
 SLICE = Path(__file__).resolve().parents[2] / "datasets" / "sportec" / "idsse_slice"
 INFO, EVENTS_XML, POSITIONS = SLICE / "info.xml", SLICE / "events.xml", SLICE / "positions.xml"
@@ -130,3 +132,13 @@ def test_a_red_card_makes_the_player_false_after_the_band_and_a_yellow_does_not(
     rows = _rows(tables, STARTER)
     assert {(m, s) for t, m, s in rows if t > t0 + TOLERANCE_US} == {(after, PROVIDER_CODE)}
     assert {m for t, m, _ in rows if abs(t - t0) <= TOLERANCE_US} == ({None} if color == "red" else {True})
+
+
+def test_the_substitution_cut_marks_two_players_false():
+    """The precondition of each test of a false mark (ADR-148): in the cut ``idsse_substitution/`` two players are in
+    the positions after their substitution, and the reader marks 29 of their rows false, and no other row."""
+    t = typed_match_with_false_mark("dfl")["tracking"]
+    columns = (t["player_id"].to_pylist(), t["period_id"].to_pylist(), t["on_pitch"].to_pylist())
+    marked = [(player, period) for player, period, mark in zip(*columns, strict=True) if mark is False]
+    assert collections.Counter(player for player, _ in marked) == {"DFL-OBJ-002G89": 6, "DFL-OBJ-J015S4": 23}
+    assert {period for _, period in marked} == {2}

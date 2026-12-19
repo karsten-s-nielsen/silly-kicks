@@ -13,14 +13,15 @@ import warnings
 import numpy as np
 import pandas as pd
 
-from silly_kicks.tracking import link_actions_to_frames_elastic
+from silly_kicks.tracking import align_events_to_frames, link_actions_to_frames_elastic
 
 
-def _alignable(extra_unlinkable: bool = False):
+def _alignable(extra_unlinkable: bool = False, last_frame: int = 70):
     """A controlled continuous-tracking scene the NW aligns: four team-1 players at fixed x, ball
     resting at each in turn and hopping between them. Actions = passes at the kick frames (one
     possession -> receptions between). ``extra_unlinkable`` appends a pass by a player absent from
-    the frames (never links) to force low coverage."""
+    the frames (never links) to force low coverage. The frames end at ``last_frame``; the ball rests at
+    the feet of ``p1_3`` from frame 60."""
     xs = {"p1_0": 20.0, "p1_1": 45.0, "p1_2": 70.0, "p1_3": 90.0}
 
     def ball_x(f: int) -> float:
@@ -39,7 +40,7 @@ def _alignable(extra_unlinkable: bool = False):
         return 90.0
 
     rows = []
-    for f in range(71):
+    for f in range(last_frame + 1):
         t = f / 25.0
         rows.append(
             {
@@ -214,3 +215,47 @@ def test_an_action_with_no_time_links_to_no_frame():
     assert got["n_candidate_frames"].iloc[r] == 0
     keep = ["action_id", "frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
     pd.testing.assert_frame_equal(got.drop(index=r)[keep].reset_index(drop=True), absent[keep].reset_index(drop=True))
+
+
+_LAST = 70
+"""The last frame of the scene of ``_alignable``: its frames end at ``_LAST / 25`` seconds."""
+
+
+def _with_a_late_pass(actions: pd.DataFrame, seconds: float) -> pd.DataFrame:
+    """The actions and a pass by ``p1_3``, at whose feet the ball stops (frame 60), ``seconds`` after the last frame."""
+    late = actions.iloc[[-1]].assign(action_id=3, time_seconds=_LAST / 25.0 + seconds, player_id="p1_3")
+    return pd.concat([actions, late], ignore_index=True)
+
+
+def test_an_action_that_no_frame_covers_gets_no_link_and_moves_no_other_link():
+    """ADR-147: an action with no frame of its period within 1.0 s is no event of the alignment. It gets no frame,
+    and it is no neighbour: the other actions get the links of the table without it. (As an event, the late pass
+    takes the touch at frame 60 and gives the pass before it a reception there.)"""
+    frames, actions = _alignable()
+    got = align_events_to_frames(_with_a_late_pass(actions, 1.1), frames)
+    alone = align_events_to_frames(actions, frames)
+    pd.testing.assert_frame_equal(got.reset_index(drop=True), alone.reset_index(drop=True))
+
+
+def test_an_action_that_a_frame_covers_is_an_event_of_the_alignment():
+    """The other side of the band: 0.9 s after the last frame, or 1.1 s after it with frames that go on, the frames
+    cover the late pass, and it takes the touch at frame 60."""
+    for seconds, last in ((0.9, _LAST), (1.1, _LAST + 50)):
+        frames, actions = _alignable(last_frame=last)
+        got = align_events_to_frames(_with_a_late_pass(actions, seconds), frames).set_index("action_id")
+        assert got.at[3, "elastic_frame_id"] == 60, (seconds, last)
+
+
+def test_the_linker_gives_no_frame_to_an_action_that_no_frame_covers():
+    """``link_actions_to_frames_elastic`` reads the alignment: the late pass links to no frame, and the other actions
+    link as in the table without it. Its ``n_candidate_frames`` keeps its meaning: one candidate of ``p1_3`` (the
+    touch at frame 60) lies within 5 s of its time."""
+    frames, actions = _alignable()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # the low-coverage warning is not the subject here
+        got, _ = link_actions_to_frames_elastic(_with_a_late_pass(actions, 1.1), frames)
+        absent, _ = link_actions_to_frames_elastic(actions, frames)
+    assert pd.isna(got["frame_id"].iloc[3]) and np.isnan(got["link_quality_score"].iloc[3])
+    assert got["n_candidate_frames"].iloc[3] == 1
+    keep = ["action_id", "frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
+    pd.testing.assert_frame_equal(got.iloc[:3][keep].reset_index(drop=True), absent[keep].reset_index(drop=True))

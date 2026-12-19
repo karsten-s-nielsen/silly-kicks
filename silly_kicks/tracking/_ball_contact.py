@@ -350,6 +350,20 @@ def _empty_contacts(frames: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _frame_step(frame_rate: np.ndarray, times: np.ndarray) -> float:
+    """The time step of one frame (s), or NaN where neither array gives one (ADR-148).
+
+    ``1 / rate`` where the first finite ``frame_rate`` is positive, else the median positive step of ``times``. Each
+    caller passes the arrays that it reads, and keeps its own answer to NaN.
+    """
+    finite_fr = frame_rate[np.isfinite(frame_rate)] if len(frame_rate) else np.array([])
+    if len(finite_fr) and finite_fr[0] > 0:
+        return 1.0 / float(finite_fr[0])
+    dt = np.diff(times)
+    dt = dt[np.isfinite(dt) & (dt > 0)]
+    return float(np.median(dt)) if len(dt) else float("nan")
+
+
 def _segments(finite: np.ndarray) -> list[tuple[int, int]]:
     """Contiguous ``[lo, hi)`` runs where ``finite`` is True (detection gaps split segments)."""
     segs: list[tuple[int, int]] = []
@@ -446,13 +460,9 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
         # there are no duplicates). Original frame_ids are preserved -> player attribution unchanged.
         keep = trajectory_dedup_mask(bx, by)
         fid, tt, bx, by, bz, zsrc = fid[keep], tt[keep], bx[keep], by[keep], bz[keep], zsrc[keep]
-        finite_fr = fr[np.isfinite(fr)] if len(fr) else np.array([])
-        if len(finite_fr) and finite_fr[0] > 0:
-            frame_period = 1.0 / float(finite_fr[0])
-        else:
-            dt = np.diff(tt)
-            dt = dt[np.isfinite(dt) & (dt > 0)]
-            frame_period = float(np.median(dt)) if len(dt) else 0.0
+        frame_period = _frame_step(fr, tt)
+        if np.isnan(frame_period):
+            frame_period = 0.0
 
         finite = np.isfinite(bx) & np.isfinite(by)
         for lo, hi in _segments(finite):

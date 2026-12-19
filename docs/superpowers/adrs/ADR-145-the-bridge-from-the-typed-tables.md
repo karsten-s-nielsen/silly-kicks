@@ -52,8 +52,10 @@ place had no row, a ball state that the file does not give was "alive", and a sp
    three providers.
 9. **The research loader reads the bridge, and it stores the typed tables.** `typed_tables.zip` lies beside the raw
    files of a match. Its key holds the content of the raw files, the source of the reader, the versions of the packages
-   and the tables. A file with another key is replaced. The store holds the tables and not the frames. No result
-   depends on whether there is a store, so no token names it.
+   and the tables. A file with another key is replaced. The store holds the tables and not the frames: every table of
+   the read, one Parquet file each, with `tables.json` (their names) and `key.json`. So a hit, a miss and a load with
+   no store give the same tables, for the actions as for the frames. No result depends on whether there is a store,
+   so no token names it.
 10. **The form of the frames is a part of each token.** A driver that reads the frames of the loader has
     `frames_form` in its token, and a driver that reads a stored frame tree has the name of the tree's content. So no run
     resumes from a shard that was made on other frames. There is one constant for all providers: a later change of the

@@ -689,6 +689,7 @@ def convert_to_actions(
             actions["cross_native"] = _native_cross_flag(actions["type_id"])
             actions.loc[_synthesized_rows(actions), "cross_native"] = pd.NA  # a synthesized GK row has no DFL label
             actions = classify_deliveries(actions)
+            actions["time_source"] = "event"  # the DFL event clock; to_actions sets it from the frames (ADR-147)
             actions["action_id"] = range(len(actions))
             return _add_dribbles(actions)
 

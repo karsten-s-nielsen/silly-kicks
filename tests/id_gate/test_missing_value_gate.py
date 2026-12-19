@@ -69,7 +69,7 @@ DTYPE_WARNINGS = {
 PANDAS_MAJOR = int(pd.__version__.split(".")[0])
 #: The cases (an entry, a table argument and a column), and the entries that have none: no table of theirs holds one
 #: of the columns, so their two tests compare nothing.
-CASE_COUNT, NO_CASE_COUNT = 897, 10
+CASE_COUNT, NO_CASE_COUNT = 905, 10
 # xgboost logs one UserWarning per process, at its first fit on an empty table. It is spent here, so that no spelling
 # of a case gets it alone.
 with warnings.catch_warnings():
@@ -481,6 +481,16 @@ def _action_that_the_end_of_its_period_would_show(table: pd.DataFrame) -> int | 
     return int(periods[0][len(periods[0]) // 2]) if periods else None
 
 
+#: The entries whose result holds one row for each action that they use, not each action, with the line that
+#: says so. The order check reads such a result in the call with no time at R against the input ids without R.
+SUBSET_RESULTS = {
+    "silly_kicks.tracking._elastic_sync.align_events_to_frames": (
+        "tracking/_elastic_sync.py align_events_to_frames: one row for each action that it aligns; an action "
+        "with no time is no event of the alignment (ADR-141)"
+    ),
+}
+
+
 @functools.cache
 def _order_cases(key: str) -> dict[str, tuple[str, list[int]]]:
     """For each actions table of one entry: the control's class of one action with no time, and for each result table
@@ -507,7 +517,14 @@ def _order_cases(key: str) -> dict[str, tuple[str, list[int]]]:
         ids = table["action_id"].tolist()
         whole, got = ([t for t in _tables(x.value) if "action_id" in getattr(t, "columns", ())] for x in results[:2])
         back = [g for w, g in zip(whole, got, strict=False) if w["action_id"].tolist() == ids]
-        out[name] = (cls, [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back])
+        if key in SUBSET_RESULTS:
+            rest = ids[:r] + ids[r + 1 :]
+            moved = [
+                abs(len(g) - len(rest)) + sum(a != b for a, b in zip(g["action_id"], rest, strict=False)) for g in back
+            ]
+        else:
+            moved = [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back]
+        out[name] = (cls, moved)
     return out
 
 
@@ -523,6 +540,11 @@ def test_an_action_with_no_time_keeps_its_place(key: str) -> None:
         if cls not in RC.HOLDS and (key, name, "time_seconds") not in OTHER_ROWS:
             red.append(f"{name}: {cls}")
     assert not red, "\n".join(red)
+
+
+def test_each_subset_entry_has_an_order_case() -> None:
+    """Each entry of ``SUBSET_RESULTS`` is an entry of the gate with an order case (ADR-056: the map does not rot)."""
+    assert all(_order_cases(key) for key in SUBSET_RESULTS)
 
 
 def test_the_order_gate_reads_the_functions_that_give_the_actions_back() -> None:
@@ -627,6 +649,37 @@ def test_an_output_that_needs_the_missing_value_is_missing(key: str) -> None:
         elif cls not in LB.HOLDS and (declared is None or cls != declared[0]):
             red.append(f"{where}: {cls} {keeps}; " + (f"declared {declared[0]}" if declared else "not declared"))
     assert not red, "\n".join(red)
+
+
+def test_each_keyed_entry_names_a_case() -> None:
+    """Each entry of the map ``LB.KEYED`` is an entry that the line-B test calls, with a key, a line and a case
+    (ADR-056: the map does not rot)."""
+    assert set(LB.KEYED) <= set(LINE_B_KEYS), sorted(set(LB.KEYED) - set(LINE_B_KEYS))
+    for key, (columns, line) in LB.KEYED.items():
+        assert columns and line.strip(), key
+        assert _line_b_cases(key), key
+
+
+_KEY = ("game_id", "period_id", "frame_id")
+_KEYED_INPUT = pd.DataFrame({"game_id": [1, 1, 1], "period_id": [1.0, 1.0, np.nan], "frame_id": [5, 5, 6]})
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        pytest.param(_KEYED_INPUT.iloc[:1], r"holds R's key .* 0 times, not once", id="absent"),
+        pytest.param(_KEYED_INPUT.iloc[[0, 2, 2]], r"holds a key .* more than once", id="twice"),
+        pytest.param(_KEYED_INPUT.drop(columns="frame_id"), r"has no key column \['frame_id'\]", id="no-column"),
+        pytest.param(3.0, r"holds no table", id="no-table"),
+    ],
+)
+def test_a_keyed_output_that_does_not_hold_the_key_once_fails(output: Any, message: str) -> None:
+    """A ``KEYED`` case whose output does not hold R's key exactly once fails with a message; it never passes by
+    another identity or by the text form. The other side: the output with the key once gives R's row, also where
+    R's period is missing (a missing value equals a missing value)."""
+    with pytest.raises(LB.KeyedRowError, match=message):
+        LB.own_outputs(output, _KEYED_INPUT, 2, None, _KEY)
+    assert LB.own_outputs(_KEYED_INPUT.iloc[1:], _KEYED_INPUT, 2, None, _KEY)[0][("", "frame_id")] == (6,)
 
 
 def test_each_declared_line_b_row_names_a_case() -> None:

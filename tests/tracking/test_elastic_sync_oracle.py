@@ -104,7 +104,7 @@ def test_nw_beats_greedy_argmax_baseline(scored):
     0.791 vs greedy 0.224 (+0.567); NW exact 0.493 vs greedy 0.194 (+0.299). A trivial do-nothing
     baseline (nominal clock, no candidate snapping) is asserted ~0% exact as the floor of the range."""
     actions, frames, gt = _load()
-    params = ElasticSyncParams()
+    params = ElasticSyncParams(frame_rate=25)
     cands = _detect_candidate_frames(frames, params=params)
     lookups = _build_frame_lookups(frames, params=params)
     events = _enrich_events(actions, params=params)

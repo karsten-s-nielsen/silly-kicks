@@ -136,3 +136,22 @@ def test_pure_does_not_mutate_input():
     before = acts.copy(deep=True)
     identify_corners(acts, provider="sportec")
     pd.testing.assert_frame_equal(acts, before)
+
+
+def test_a_dfl_corner_with_the_time_source_column_is_identified():
+    """DFL actions carry ``time_source`` too (ADR-147): the mark is no sign of SkillCorner rows, so ``gi`` stays
+    ignored for them, as for DFL actions without the column."""
+    acts = _actions([{"type_id": _CORNER_CROSSED, "start_x": 104.5, "start_y": 0.2, "time_seconds": 100.0}])
+    gi = pd.DataFrame(
+        {
+            "game_id": ["g1"],
+            "period_id": [1],
+            "time_seconds": [100.0],
+            "game_interruption_before": ["corner_for"],
+            "start_type": ["pass_reception"],
+        }
+    )
+    plain = identify_corners(acts, provider="sportec", gi=gi)
+    marked = identify_corners(acts.assign(time_source="elastic"), provider="sportec", gi=gi)
+    pd.testing.assert_frame_equal(marked, plain)
+    assert len(plain) == 1
