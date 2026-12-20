@@ -535,7 +535,7 @@
     "kind": "flat_tc3",
     "n_units": 179,
     "provider_id_kinds": {
-      "gradientsports": "int",
+      "gradientsports": "str",
       "idsse": "str",
       "skillcorner": "str"
     },
@@ -1774,7 +1774,7 @@
     "kind": "pergame",
     "n_units": 2,
     "provider_id_kinds": {
-      "gradientsports": "int"
+      "gradientsports": "str"
     },
     "public_ids": null,
     "recorded_at": "2026-12-17T15:48:23+00:00",

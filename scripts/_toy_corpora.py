@@ -41,7 +41,7 @@ TOY_GENERATION = "0123456789abcdef"
 #: found only on real HF because every toy carried ONE id type (ADR-128). Every toy unit is written through
 #: `staged_frames` / `staged_actions` so the toys reproduce it.
 PROVIDER_ID_KIND: Mapping[str, str] = {
-    "gradientsports": "int",
+    "gradientsports": "str",
     "statsbomb": "int",
     "idsse": "str",
     "sportec": "str",
