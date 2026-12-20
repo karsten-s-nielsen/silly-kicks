@@ -6,7 +6,7 @@ file where given) into the common tables and the GS provider tables.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from silly_kicks.ingest.gradientsports._errors import GradientsportsFileError
@@ -50,7 +50,7 @@ __all__ = [
 def read_gradientsports_match(
     metadata_path: str | Path,
     roster_path: str | Path,
-    tracking_path: str | Path,
+    tracking_path: str | Path | None,
     *,
     events_path: str | Path | None = None,
 ) -> MatchTables:
@@ -59,7 +59,7 @@ def read_gradientsports_match(
     Args:
         metadata_path: The metadata JSON (a list that holds the match object).
         roster_path: The roster JSON.
-        tracking_path: The tracking JSON lines, plain or bz2.
+        tracking_path: The tracking JSON lines, plain or bz2; ``None`` for a match with events only.
         events_path: The events JSON (a list of event records). With none, ``events``, ``events_gradientsports``
             and ``event_players_gradientsports`` have no rows.
 
@@ -93,11 +93,13 @@ def read_gradientsports_match(
     files: Mapping[str, str | Path] = {
         METADATA_SOURCE: metadata_path,
         ROSTER_SOURCE: roster_path,
-        TRACKING_SOURCE: tracking_path,
+        **({TRACKING_SOURCE: tracking_path} if tracking_path is not None else {}),
         **({EVENTS_SOURCE: events_path} if events_path is not None else {}),
     }
     try:
-        records: Iterator[tuple[int, Mapping[str, object]]] = read_tracking(tracking_path)
+        records: Iterable[tuple[int, Mapping[str, object]]] = (
+            read_tracking(tracking_path) if tracking_path is not None else ()
+        )
         events: Sequence[Mapping[str, object]] | None = read_events(events_path) if events_path is not None else None
         return map_match(read_metadata(metadata_path), read_roster(roster_path), records, events)
     except GradientsportsFileError as error:

@@ -1,0 +1,60 @@
+[
+  {
+    "awayTeam": {
+      "id": "200",
+      "name": "Test United",
+      "shortName": "TUN"
+    },
+    "awayTeamKit": {
+      "name": "Away",
+      "primaryColor": "#112233",
+      "primaryTextColor": "#ffffff",
+      "secondaryColor": "#445566",
+      "secondaryTextColor": "#000000"
+    },
+    "competition": {
+      "id": "77",
+      "name": "Synthetic Cup"
+    },
+    "date": "2030-06-01T18:00:00",
+    "endPeriod1": 104.0,
+    "endPeriod2": 2904.0,
+    "fps": 29.97,
+    "halfPeriod": 900.5,
+    "homeTeam": {
+      "id": "100",
+      "name": "Synthetic FC",
+      "shortName": "SFC"
+    },
+    "homeTeamKit": {
+      "name": "Home",
+      "primaryColor": "#112233",
+      "primaryTextColor": "#ffffff",
+      "secondaryColor": "#445566",
+      "secondaryTextColor": "#000000"
+    },
+    "homeTeamStartLeft": true,
+    "homeTeamStartLeftExtraTime": false,
+    "id": "99997",
+    "period1": 0.0666666667,
+    "period2": 0.0666666667,
+    "season": "2030",
+    "stadium": {
+      "id": "501",
+      "name": "Synthetic Park",
+      "pitches": [
+        {
+          "endDate": null,
+          "id": "601",
+          "length": 105.0,
+          "startDate": "2000-01-01",
+          "width": 68.0
+        }
+      ]
+    },
+    "startPeriod1": 100.0,
+    "startPeriod2": 2900.0,
+    "videoUrl": "https://example.invalid/film_room/synthetic",
+    "week": 3
+  }
+]

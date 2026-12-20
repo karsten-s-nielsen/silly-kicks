@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from silly_kicks.corners._zones import RunZoneModel, _within_goal_radius
 
@@ -81,6 +82,24 @@ def test_occupancy_counts_stationary_second_ball_holder():
     assert vec.sum() > 0  # counted despite zero movement
 
 
+def test_the_target_region_is_the_region_of_the_fit():
+    """A place at the goal centre is in the region and a place at the halfway line is not (both sides)."""
+    model = RunZoneModel()
+    xy = np.array([[105.0, 34.0], [105.0 - model.goal_radius_m, 34.0], [52.5, 34.0]])
+    assert model.in_target_region(xy).tolist() == [True, True, False]
+    assert model.in_target_region(xy).tolist() == _within_goal_radius(xy, model.goal_radius_m).tolist()
+
+
+def test_the_run_columns_are_named_by_the_zone_counts():
+    """One name per (initial, target) pair of the fit, in the order of encode_runs: run_1a, run_1b, ..."""
+    model = _toy_model()
+    names = [f"run_{i}{t}" for i in (1, 2) for t in "abc"]
+    assert (model.n_initial_zones, model.n_target_zones) == (2, 3)
+    assert model.run_column_names() == names
+    init, target = _synthetic()
+    assert len(model.encode_runs(init[:3], target[:3])) == len(names)
+
+
 def test_encode_is_non_vacuous():
     m = _toy_model()
     init_xy = np.array([[90.0, 25.0], [90.0, 43.0]])
@@ -88,3 +107,56 @@ def test_encode_is_non_vacuous():
     vec = m.encode_runs(init_xy, target_xy)
     assert vec.sum() > 0
     assert (vec > 1e-6).sum() > 1  # populates more than one run-pair (not degenerate)
+
+
+def _two_runners() -> tuple[np.ndarray, np.ndarray]:
+    """Two players who run into the box: each counts by the occupancy rule."""
+    return np.array([[90.0, 25.0], [90.0, 43.0]]), np.array([[100.0, 28.0], [100.0, 40.0]])
+
+
+def _assert_no_run_vector(snapshot: str, missing: int | slice, mask: np.ndarray | None) -> None:
+    """One aligned player has no position in ``snapshot`` beside a player with one: each run column is NaN. 4.159.0
+    dropped a player with no target position (occupancy) and gave a player with no initial position (or one that a
+    given mask counts) the uniform share of the zones: the runs of the other player read as the runs of the team."""
+    m = _toy_model()
+    init_xy, target_xy = _two_runners()
+    whole = m.encode_runs(init_xy, target_xy, active_mask=mask)
+    alone = m.encode_runs(init_xy[:1], target_xy[:1], active_mask=None if mask is None else mask[:1])
+    assert whole.sum() > alone.sum() > 0  # non-vacuous: the second player's run is in the vector
+    (target_xy if snapshot == "target" else init_xy)[1, missing] = np.nan
+    vec = m.encode_runs(init_xy, target_xy, active_mask=mask)
+    assert vec.shape == whole.shape and np.isnan(vec).all()
+
+
+_MISSING = pytest.mark.parametrize("missing", [slice(None), 0, 1], ids=["x_and_y", "x", "y"])
+_MASK = pytest.mark.parametrize("mask", [None, np.array([True, True])], ids=["occupancy", "given_mask"])
+
+
+@_MISSING
+@_MASK
+def test_a_player_with_no_target_position_gives_no_run_vector(missing, mask):
+    _assert_no_run_vector("target", missing, mask)
+
+
+@_MISSING
+@_MASK
+def test_a_player_with_no_initial_position_gives_no_run_vector(missing, mask):
+    _assert_no_run_vector("initial", missing, mask)
+
+
+def test_a_snapshot_with_no_positions_gives_no_run_vector():
+    """A frame with no positions at all: 4.159.0 gave a vector that is 0 in each column, which reads "no run"."""
+    m = _toy_model()
+    nowhere = np.full((2, 2), np.nan)
+    assert np.isnan(m.encode_runs(nowhere, nowhere)).all()
+    assert m.encode_runs(*_two_runners()).sum() > 0  # the other side: the same players with their positions
+
+
+def test_a_far_finite_point_keeps_the_uniform_share():
+    """The other reason of the uniform share: a finite point so far from each zone that its density sum is 0. It is a
+    place, not a missing one, so the vector stays finite."""
+    m = _toy_model()
+    vec = m.encode_runs(np.array([[1.0e4, 1.0e4]]), np.array([[100.0, 28.0]]))
+    by_initial_zone = vec.reshape(m.n_initial_zones, m.n_target_zones).sum(axis=1)
+    assert np.isfinite(vec).all() and vec.sum() > 0
+    np.testing.assert_allclose(by_initial_zone, np.full(m.n_initial_zones, vec.sum() / m.n_initial_zones))

@@ -1,4 +1,4 @@
-"""CI-safe unit slice for scripts/build_corner_routines.py (the pure fit kernel; corpus pass is e2e)."""
+"""CI-safe unit slice for scripts/train_corner_routines.py (the pure fit kernel; corpus pass is e2e)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.build_corner_routines import _EMITTED_SHARD_COLUMNS, _SHARD_SCHEMA_VERSION, fit_models
+from scripts.train_corner_routines import (
+    _EMITTED_SHARD_COLUMNS,
+    _SHARD_SCHEMA_VERSION,
+    _mean_loglik,
+    acceptance,
+    fit_models,
+)
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -37,6 +43,48 @@ def _snapshots(n_corners=12, players=6, seed=0):
     return pd.DataFrame(rows)
 
 
+def _cv(**scores: float) -> dict:
+    """Out-of-fold scores where both fits beat their baselines; a keyword sets one score."""
+    return {"zone_loglik": -3.0, "zone_loglik_one": -4.0, "routine_recon": 0.2, "routine_recon_one": 0.5, **scores}
+
+
+def test_the_zone_gate_passes_when_the_zones_beat_one_zone():
+    assert acceptance(_cv()) == {"zones_beat_one_zone": True, "routines_beat_rank_one": True}
+
+
+def test_the_zone_gate_fails_when_one_zone_is_as_good():
+    """The baseline is not beaten: an equal held-out density fails the zone gate alone."""
+    assert acceptance(_cv(zone_loglik=-4.0)) == {"zones_beat_one_zone": False, "routines_beat_rank_one": True}
+
+
+def test_the_routine_gate_passes_when_the_routines_beat_rank_one():
+    assert acceptance(_cv(routine_recon=0.49))["routines_beat_rank_one"] is True
+
+
+def test_the_routine_gate_fails_when_rank_one_is_as_good():
+    """The baseline is not beaten: an equal held-out error fails the routine gate alone."""
+    assert acceptance(_cv(routine_recon=0.5)) == {"zones_beat_one_zone": True, "routines_beat_rank_one": False}
+
+
+@pytest.mark.parametrize("score", ["zone_loglik", "zone_loglik_one", "routine_recon", "routine_recon_one"])
+def test_a_gate_with_no_value_fails(score):
+    gate = "zones_beat_one_zone" if score.startswith("zone") else "routines_beat_rank_one"
+    gates = acceptance(_cv(**{score: float("nan")}))
+    assert gates[gate] is False
+    assert all(gates[g] for g in gates if g != gate)  # the other gate keeps its value
+
+
+@pytest.mark.parametrize("n_places", [0, 3])
+def test_the_score_refuses_zones_that_are_not_fitted(n_places):
+    """An unfitted ``RunZoneModel`` holds ``None`` parameters: the score refuses it, with or without places."""
+    from silly_kicks.corners import RunZoneModel
+
+    zones = RunZoneModel()
+    xy = np.full((n_places, 2), 100.0)
+    with pytest.raises(RuntimeError, match="the zones are not fitted"):
+        _mean_loglik(xy, zones.init_means, zones.init_covs, zones.init_weights)
+
+
 def test_emitted_shard_columns_declared():
     assert _EMITTED_SHARD_COLUMNS[0] == "game_id"
     assert tuple(_snapshots().columns) == _EMITTED_SHARD_COLUMNS
@@ -54,6 +102,27 @@ def test_fit_models_writes_loadable_bundles(tmp_path):
     routine = CornerRoutineModel.load(tmp_path / "routine")
     assert zone.n_initial_zones >= 1 and zone.n_target_zones >= 1
     assert routine.rank is not None and routine.rank >= 1
+
+
+def test_the_routine_baseline_is_rank_one_on_the_same_zones(tmp_path, monkeypatch):
+    """Rank 1 of a one-zone term matrix (one column) is exact, so it is no baseline. The baseline is rank 1 on the
+    zones of the fold: each rank-1 fit of a fold reads a term matrix with as many columns as the full fit."""
+    from silly_kicks.corners import CornerRoutineModel
+
+    fits: list[tuple[int | None, int]] = []
+    real_fit = CornerRoutineModel.fit
+
+    def watched(self, term_matrix, *args, **kwargs):
+        fits.append((kwargs.get("rank"), term_matrix.shape[1]))
+        return real_fit(self, term_matrix, *args, **kwargs)
+
+    monkeypatch.setattr(CornerRoutineModel, "fit", watched)
+    snapshots = pd.concat([_snapshots(seed=s).assign(game_id=f"g{s}") for s in range(5)], ignore_index=True)
+    summary = fit_models(snapshots, tmp_path)
+    baseline = [columns for rank, columns in fits if rank == 1]  # the full fit selects its rank: rank is None
+    assert summary["n_runs"] >= 2  # more than one zone pair, so one column would be a different space
+    assert len(baseline) >= summary["cv"]["n_folds"] == 5
+    assert set(baseline) == {summary["n_runs"]}
 
 
 def test_places_with_no_run_feed_the_zones_and_not_the_routines(tmp_path):
@@ -89,7 +158,7 @@ def _method_calls(source: str, function: str) -> set[str]:
     ("path", "function"),
     [
         ("silly_kicks/corners/_encode.py", "_encode_one"),
-        ("scripts/build_corner_routines.py", "_snapshot_rows"),
+        ("scripts/train_corner_routines.py", "_snapshot_rows"),
         ("scripts/validate_corners.py", "_divergence_rows"),
     ],
 )
@@ -111,7 +180,7 @@ def test_a_shard_made_before_the_direction_repair_is_never_resumed():
     assert _SHARD_SCHEMA_VERSION != "corner-snapshots-1"
 
 
-@pytest.mark.parametrize("driver", ["scripts.build_corner_routines", "scripts.validate_corners"])
+@pytest.mark.parametrize("driver", ["scripts.validate_corners"])
 def test_the_result_holds_the_hash_of_its_match_list(driver, tmp_path, monkeypatch):
     """A run with no match left writes its result too, and that shows which list it read."""
     import scripts._loader_pining as lp

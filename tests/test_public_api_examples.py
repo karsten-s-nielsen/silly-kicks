@@ -916,9 +916,6 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/tracking/_ball_contact.py::detect_ball_contacts": (
         "TF-79 candidate-touch detector: ball trajectory -> per-contact table."
     ),
-    "silly_kicks/tracking/_ball_contact.py::first_contact_in_window": (
-        "TF-79 low-level corner-window query: earliest resolved contact in [t0, t1)."
-    ),
     "silly_kicks/tracking/_ball_contact.py::BallContactParams": (
         "TF-79 fixed/pre-registered detection parameters (frozen dataclass)."
     ),

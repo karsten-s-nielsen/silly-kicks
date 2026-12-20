@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> None:
     from huggingface_hub import HfApi
 
     publish_model_with_card(HfApi(), str(art), args.repo_id, model_card=args.model_card)  # create + card + model-only
-    back = XShotOccurrenceModel.from_hub(args.repo_id)
+    back = XShotOccurrenceModel.from_hub(args.repo_id, revision="main")  # the upload above, not the pinned commit
     np.testing.assert_allclose(local_pred, back.predict_proba(sample), rtol=0, atol=0)
     print(f"Published to {args.repo_id} (weights + model card as README) + round-trip verified.")
 

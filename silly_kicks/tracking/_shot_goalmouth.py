@@ -109,11 +109,9 @@ def _collapse_held_samples(t, x, y, z):
     equality only -- a genuinely noisy stationary ball never repeats byte-identically
     (measured <=1% on clean ~30 Hz channels).
     """
-    if len(t) < 2:
-        return t, x, y, z
-    z_same = (z[1:] == z[:-1]) | (np.isnan(z[1:]) & np.isnan(z[:-1]))
-    same = (x[1:] == x[:-1]) & (y[1:] == y[:-1]) & z_same
-    keep = np.concatenate([[True], ~same])
+    from silly_kicks.tracking.preprocess._dedup import repeats_previous  # in the call, as _ball_contact does
+
+    keep = ~repeats_previous(x, y, z)
     return t[keep], x[keep], y[keep], z[keep]
 
 

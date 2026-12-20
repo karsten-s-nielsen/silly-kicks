@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_columns, frame_key, whole_micros
+from silly_kicks._missing import float_columns, frame_key, missing_rows, whole_micros
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 
 from ._link_identity import LinkedFrameRows, pointers_by_action_row, require_links_bound
@@ -91,6 +91,12 @@ def compute_press_commitment(
     resolve the actor's frame row) -- NOT ``start_x``/``start_y`` (the actor and the pressing defender
     both come from the linked FRAME). Velocity contract: ``speed_source`` all-``unavailable`` ->
     NaN + ``velocity_unavailable``; ``vx``/``vy`` absent and NOT declared unavailable -> loud raise.
+
+    The source is ``unlinked`` when the linked frame does not hold a position that the cue reads: no linked frame, no
+    actor row in it, an actor row with no position, or an opponent row with no position (the nearest opponent is
+    then not known). The closing speed is the closing velocity at the window's last sample (the frame nearest
+    the action); when that sample has no velocity the closing speed is missing, and the slope keeps its rule over the
+    finite samples.
     """
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     params = params or PressCommitmentParams()
@@ -135,6 +141,8 @@ def compute_press_commitment(
         actor = fr[ids_match(fr["player_id"], a["player_id"]).to_numpy() & ~_flag(fr["is_ball"]).to_numpy()]
         if actor.empty:
             continue  # actor not tracked in the linked frame -> unlinked (no usable actor)
+        if missing_rows(actor.iloc[:1], "x", "y")[0]:
+            continue  # the linked frame does not hold the actor's position -> unlinked (no usable actor)
         ax = float(actor["x"].iloc[0])
         ay = float(actor["y"].iloc[0])
 
@@ -143,6 +151,8 @@ def compute_press_commitment(
         if opp.empty:
             src[i] = PRESS_COMMITMENT_NO_PRESSING_DEFENDER
             continue
+        if missing_rows(opp, "_px", "_py").any():
+            continue  # an opponent with no position: the nearest opponent is not known -> unlinked
         odx = opp["_px"].to_numpy() - ax
         ody = opp["_py"].to_numpy() - ay
         odist = np.hypot(odx, ody)
@@ -186,7 +196,11 @@ def compute_press_commitment(
             continue
 
         pc[i] = _least_squares_slope(wt[good], v_close[good])
-        cs[i] = float(v_close[good][np.argmax(wt[good])])  # closing speed at the frame nearest the action
+        # closing speed at the frame nearest the action: the window row with the greatest time. When that row has no
+        # velocity the value is not known, so it stays missing: the value of an earlier frame is not the value at the
+        # action
+        end = int(np.argmax(np.where(np.isfinite(wt), wt, -np.inf)))
+        cs[i] = float(v_close[end]) if np.isfinite(v_close[end]) else np.nan
         src[i] = PRESS_COMMITMENT_COMPUTED
 
     return _result(actions, pc, cs, src)

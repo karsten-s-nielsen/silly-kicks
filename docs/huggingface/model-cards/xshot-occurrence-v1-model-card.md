@@ -101,8 +101,8 @@ sibling repo requires **>= 4.94.0**, which introduced its variant key — ADR-07
 > (an x-only mirror at one goal end, identity at the other), so one physical scene scored differently
 > depending which end the attacking team attacked. `load()`'s feature-contract prong is **fail-closed**,
 > so an older silly-kicks refuses these weights with `IntegrityError` rather than serve them against the
-> geometry they were not fit on. `from_hub()` takes no `revision` argument yet, so treat the library
-> version as the pin; prior revisions are addressable by commit SHA in this repo's git history.
+> geometry they were not fit on. The library pins no commit of this retired repo (ADR-149), so
+> `from_hub()` reads `main`; `from_hub(revision=...)` reads a commit of this repo's git history by its SHA.
 
 ## Integrity and load-time guards
 

@@ -71,6 +71,9 @@ class ReachabilityConstraint:
     def is_feasible(self, player_id, candidate_xy: tuple[float, float], frame: pd.DataFrame) -> bool:
         """True iff the player can time-to-intercept ``candidate_xy`` within the horizon.
 
+        In ``compute_positioning_gap`` no movable defender with no position or no velocity reaches this check: the
+        frame is not scored.
+
         Examples
         --------
         Feasibility is judged against the player's REAL position + velocity in ``frame``::

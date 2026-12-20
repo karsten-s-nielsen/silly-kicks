@@ -735,6 +735,16 @@ information files, and a cut of its positions file) is derived, under CC BY
   doi:10.1038/s41597-025-04505-y. (Sportec Open DFL dataset; CC BY 4.0.)
   See that fixture's README for the cut.
 
+The committed DFL fixture with a false on-pitch mark
+(tests/datasets/sportec/idsse_substitution/: match DFL-MAT-J03WMX, its events
+and match information files, and a cut of its positions file around its first
+substitutions) is derived, under CC BY 4.0, from:
+
+- Bassek, M., Rein, R., Weber, H., & Memmert, D. (2025). "An integrated
+  dataset of spatiotemporal and event data in elite soccer." Scientific Data.
+  doi:10.1038/s41597-025-04505-y. (Sportec Open DFL dataset; CC BY 4.0.)
+  See that fixture's README for the cut.
+
 The committed SkillCorner fixture of the typed ingestion format
 (tests/datasets/skillcorner/open_1886347/: match 1886347's match file, its events
 file and a cut of its tracking file) is from SkillCorner Open Data

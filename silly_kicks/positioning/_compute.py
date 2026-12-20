@@ -21,7 +21,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._missing import float_values, frame_times, missing_rows
-from silly_kicks.id_compat import canonical_id, ids_match, same_id
+from silly_kicks.id_compat import canonical_id, ids_isin, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
 
 # Public tracking seams.
@@ -242,9 +242,11 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
 
     # 3) possession (opponent) + defending team
     poss = possession.get((canonical_id(g), canonical_id(p), canonical_id(f)))
-    if poss is None and bool(missing_rows(nonball, "x", "y").any()):
+    ball = grp[_flag(grp["is_ball"])]
+    if poss is None and bool(missing_rows(nonball, "x", "y").any() or missing_rows(ball, "x", "y").any()):
         # A player row with no position gives the frame no carrier (ADR-143 point 7): its geometry is missing, not
-        # out of domain. No possession, so the defending team is not known (team_id NA).
+        # out of domain. No possession, so the defending team is not known (team_id NA). A ball with no position
+        # gives the frame no carrier too, and its geometry is missing in the same way.
         return _drop_row(key, "unresolved_geometry", None)
     if poss is None or not any(same_id(t, poss) for t in teams):
         return _drop_row(key, "excluded_out_of_domain", None)
@@ -262,7 +264,6 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
         return _drop_row(key, "unresolved_geometry", defending)
 
     # 5) alive ball within the danger domain of the defended goal
-    ball = grp[_flag(grp["is_ball"])]
     if len(ball) == 0:
         return _drop_row(key, "excluded_out_of_domain", defending)
     br = ball.iloc[0]
@@ -271,7 +272,9 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
         return _drop_row(key, "excluded_out_of_domain", defending)
     bx, by = float(br["x"]), float(br["y"])
     dist = float(np.hypot(bx - float(defended_x), by - _GOAL_Y))
-    if not np.isfinite(dist) or dist > float(params.domain_ball_to_goal_m):
+    if not np.isfinite(dist):  # the ball has no position: the geometry is missing, not out of the domain
+        return _drop_row(key, "unresolved_geometry", defending)
+    if dist > float(params.domain_ball_to_goal_m):
         return _drop_row(key, "excluded_out_of_domain", defending)
 
     # 6) movable defenders (default: the defending team's outfielders; GK stays a fixed agent)
@@ -286,6 +289,11 @@ def _classify_and_score(grp, key, *, goal_map, possession, params, xt, movable, 
         mov = list(movable)
     if len(mov) == 0:
         return _drop_row(key, "degenerate_no_movable", defending, n_movable=0)
+    # A movable defender with no velocity: the reach of a move is not known, so the gap is not known. The frame is
+    # not scored; its gap needs a velocity that the frame does not hold.
+    movers = nonball[ids_isin(nonball["player_id"], mov).to_numpy(dtype=bool)]
+    if bool(missing_rows(movers, "vx", "vy").any()):
+        return _drop_row(key, "velocity_unavailable", defending, n_movable=len(mov))
 
     # 7) score: one optimise call yields both actual (incumbent-0) and best (path identity)
     obj = objective if objective is not None else ThreatObjective(xt=xt, goal_map=goal_map, attacking_team_id=poss)

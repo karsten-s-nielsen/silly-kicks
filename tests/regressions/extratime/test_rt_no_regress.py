@@ -42,6 +42,10 @@ def test_rt_only_output_value_identical_to_3_30_golden(case):
     current = current.drop(columns=["shot_blocked", "cross_blocked"], errors="ignore")
     # ADR-133 (4.144.0) ADDED `cross_native` (the provider's own cross label); additive, post-dates the golden.
     current = current.drop(columns=["cross_native"], errors="ignore")
+    # ADR-147 ADDED `time_source` to the DFL actions (the event clock); additive, post-dates the golden. A golden that
+    # holds the column keeps comparing it.
+    if "time_source" not in golden.columns:
+        current = current.drop(columns=["time_source"], errors="ignore")
     pd.testing.assert_frame_equal(
         _norm_nulls(current.reset_index(drop=True)),
         _norm_nulls(golden.reset_index(drop=True)),

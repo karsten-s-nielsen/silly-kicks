@@ -6,15 +6,30 @@ The typed tables hold the facts of the file, so the actions must be the same to 
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
+from collections.abc import Mapping
+from datetime import datetime, timezone
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
-from silly_kicks.bridge import to_actions
+from silly_kicks.bridge import _gs_flat, _gs_typed, on_pitch_view, to_actions, to_frames
+from silly_kicks.duels import extract_duels
+from silly_kicks.id_compat import canonical_id_series, ids_differ, ids_equal
+from silly_kicks.ingest.dfl import DflFileError, read_dfl_match
+from silly_kicks.ingest.gradientsports import read_gradientsports_match
 from silly_kicks.ingest.skillcorner import read_skillcorner_match
-from silly_kicks.spadl import skillcorner
+from silly_kicks.providers import sportec as dfl
+from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.spadl import gradientsports, skillcorner, sportec, use_tackle_winner_as_actor
 from silly_kicks.spadl._goals import match_goal_counts
-from tests._typed_matches import FILES, tables
+from silly_kicks.spadl.schema import GRADIENTSPORTS_SPADL_COLUMNS, SKILLCORNER_SPADL_COLUMNS, SPORTEC_SPADL_COLUMNS
+from silly_kicks.tracking._action_time import sync_action_times
+from silly_kicks.tracking.preprocess import derive_velocities, smooth_frames
+from tests._typed_matches import FILES, by_event, dfl_events_with_final_whistle, dfl_slice_with_false_mark, tables
 
 _SC = FILES["skillcorner"]
 _EVENT_TABLES = (
@@ -66,9 +81,237 @@ def test_the_input_is_not_changed():
     assert {name: given[name].to_pydict() for name in _EVENT_TABLES} == before
 
 
-def test_a_provider_with_no_rule_is_refused_by_name():
-    with pytest.raises(ValueError, match=r"to_actions has no rule for the provider 'dfl'"):
-        to_actions(tables("dfl"))
+def test_a_provider_with_no_actions_reader_is_refused():
+    """The refusal names the provider and the three providers that ``to_actions`` reads."""
+    readers = r"it reads \['dfl', 'gradientsports', 'skillcorner'\]"
+    with pytest.raises(ValueError, match=rf"to_actions has no rule for the provider 'statsbomb'; {readers}"):
+        to_actions(tables("statsbomb"))
+
+
+_ID_KIND = {
+    "game_id": "game_id",
+    "team_id": "team_id",
+    "player_id": "player_id",
+    "tackle_winner_player_id": "player_id",
+    "tackle_winner_team_id": "team_id",
+    "tackle_loser_player_id": "player_id",
+    "tackle_loser_team_id": "team_id",
+}
+"""Each id column of the actions, and the column of the frames that holds ids of its kind."""
+
+
+def _dfl_from_the_file() -> pd.DataFrame:
+    """The DFL actions of the events XML, as the released loader made them: the bare DFL MatchId."""
+    files = FILES["dfl"]
+    info = dfl.parse_dfl_match_info(str(files["metadata"]))
+    native = dfl.shape_events_to_native(dfl.parse_dfl_events(str(files["events"]), match_info=info, match_id="J03WMX"))
+    actions, _ = sportec.convert_to_actions(
+        native,
+        home_team_id="home",
+        home_team_start_left=dfl.derive_idsse_home_team_start_left(native, info.home_team_id),
+        home_team_start_left_extratime=dfl.derive_idsse_home_team_start_left_extratime(native, info.home_team_id),
+    )
+    side = {"home": info.home_team_id, "away": info.away_team_id}
+    return actions.assign(team_id=actions["team_id"].map(side).fillna(actions["team_id"]))
+
+
+def _gs_from_the_file() -> pd.DataFrame:
+    """The Gradient Sports actions of the events JSON, as the released loader made them: the converter's integer ids."""
+    files = FILES["gradientsports"]
+    meta = json.loads(files["metadata"].read_text(encoding="utf-8"))[0]
+    roster = json.loads(files["roster"].read_text(encoding="utf-8"))
+    team = {int(r["player"]["id"]): int(r["team"]["id"]) for r in roster}
+    flat = _gs_typed(_gs_flat(json.loads(files["events"].read_text(encoding="utf-8"))), team)
+    return gradientsports.convert_to_actions(
+        flat,
+        home_team_id=int(meta["homeTeam"]["id"]),
+        home_team_start_left=bool(meta.get("homeTeamStartLeft", True)),
+        home_team_start_left_extratime=meta.get("homeTeamStartLeftExtraTime"),
+    )[0]
+
+
+def _assert_equal_but_the_id_form(actions: pd.DataFrame, expected: pd.DataFrame, *, game_id: str) -> None:
+    """Each column exact; the id columns equal as ids (``canonical_id_series``); ``game_id`` is the typed tables'."""
+    ids = [column for column in _ID_KIND if column in expected.columns]
+    pd.testing.assert_frame_equal(actions.drop(columns=ids), expected.drop(columns=ids), check_exact=True)
+    assert set(actions["game_id"]) == {game_id}
+    for column in ids[1:]:
+        given, wanted = canonical_id_series(actions[column]), canonical_id_series(expected[column])
+        assert given.isna().equals(wanted.isna()), column
+        assert given.dropna().tolist() == wanted.dropna().tolist(), column
+
+
+def test_dfl_actions_equal_the_converter_on_the_providers_own_file():
+    """The typed tables give the converter the facts of the events XML; only the game id is new."""
+    expected = _dfl_from_the_file()
+    assert len(expected) > 5
+    assert set(expected["game_id"]) == {"J03WMX"}  # the released form: the bare DFL MatchId
+    _assert_equal_but_the_id_form(to_actions(tables("dfl")), expected, game_id="DFL-MAT-J03WMX")
+
+
+def test_gradientsports_actions_equal_the_converter_on_the_providers_own_file():
+    """The typed tables give the converter the facts of the events JSON; only the id form is new."""
+    expected = _gs_from_the_file()
+    actions = to_actions(tables("gradientsports"))
+    assert len(expected) > 5
+    _assert_equal_but_the_id_form(actions, expected, game_id="99998")
+    assert str(expected["player_id"].dtype) == "Int64"  # the converter keeps its integer contract
+    assert all(isinstance(v, str) for v in actions["player_id"].dropna())  # the bridge gives the typed ids
+
+
+def _events_only(provider: str, folder: Path) -> tuple[Mapping[str, pa.Table], Mapping[str, pa.Table]]:
+    """The tables of one read with no tracking file, and of the full read of the same events."""
+    files = FILES[provider]
+    if provider == "dfl":
+        events = dfl_events_with_final_whistle(folder, 2700.5)  # without positions a period ends at its whistle
+        alone = read_dfl_match(files["metadata"], events, None).tables
+        return alone, read_dfl_match(files["metadata"], events, files["tracking"]).tables
+    alone = read_gradientsports_match(files["metadata"], files["roster"], None, events_path=files["events"]).tables
+    return alone, tables("gradientsports")
+
+
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports"])
+def test_events_only_and_full_read_give_the_same_actions(tmp_path, provider):
+    alone, whole = _events_only(provider, tmp_path)
+    assert alone["tracking"].num_rows == 0 < whole["tracking"].num_rows
+    pd.testing.assert_frame_equal(to_actions(alone), to_actions(whole), check_exact=True)
+
+
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner"])
+def test_the_actions_and_the_frames_of_a_match_have_one_id_form(provider):
+    """Each id of the actions is an id of the frames, as a value and as a type (id form 1, ADR-146), with the frames and
+    without them. The declared dtype is ``object`` on pandas 2 and 3 (``spadl/schema.py``)."""
+    given = tables(provider)
+    frames = to_frames(given)
+    for actions in (to_actions(given), to_actions(given, frames)):
+        assert set(canonical_id_series(actions["game_id"])) == set(canonical_id_series(frames["game_id"]))
+        assert set(actions["game_id"]) == set(frames["game_id"])
+        for column, kind in _ID_KIND.items():
+            if column in actions.columns:
+                assert actions[column].dtype == object, column
+                assert set(actions[column].dropna()) <= set(frames[kind].dropna()), column
+        assert actions["player_id"].notna().any()  # non-vacuity
+
+
+_SCHEMA = {
+    "dfl": SPORTEC_SPADL_COLUMNS,
+    "gradientsports": GRADIENTSPORTS_SPADL_COLUMNS,
+    "skillcorner": SKILLCORNER_SPADL_COLUMNS,
+}
+"""The SPADL schema of each provider's converter."""
+
+
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner"])
+def test_each_text_column_of_the_actions_has_the_dtype_object(provider):
+    """Each column that the schema declares ``object``, and each id column, is ``object`` on pandas 2 and on pandas 3.
+
+    A column that pandas 3 builds from text is ``str`` unless the code gives its dtype. The ids of Gradient Sports are
+    text in the bridge (id form 1, ADR-146), not the ``Int64`` of the converter.
+    """
+    given = tables(provider)
+    schema = _SCHEMA[provider]
+    text = sorted({c for c, dtype in schema.items() if dtype == "object"} | (set(_ID_KIND) & set(schema)))
+    assert "original_event_id" in text  # non-vacuity: an id column that no frame holds
+    for actions in (to_actions(given), to_actions(given, to_frames(given))):
+        assert {c: str(actions[c].dtype) for c in text if actions[c].dtype != object} == {}
+
+
+def _gs_tables_with_a_challenge(folder: Path) -> Mapping[str, pa.Table]:
+    """The made Gradient Sports match, with one home pass in play (``OTB``) made a challenge that an away actor wins."""
+    files = FILES["gradientsports"]
+    events = json.loads(files["events"].read_text(encoding="utf-8"))
+    away = to_actions(tables("gradientsports")).query("team_id == '200'")["player_id"].iloc[0]
+    carried = next(e for e in events if e["gameEvents"]["gameEventType"] == "OTB" and e["gameEvents"]["teamId"] == 100)
+    carried["possessionEvents"].update(
+        possessionEventType="CH", challengerPlayerId=int(away), challengeWinnerPlayerId=int(away)
+    )
+    path = folder / "events.json"
+    path.write_text(json.dumps(events), encoding="utf-8")
+    return read_gradientsports_match(files["metadata"], files["roster"], None, events_path=path).tables
+
+
+def test_the_gradientsports_tackle_ids_have_the_form_of_the_actors(tmp_path):
+    """The duel reader (``duels.extract_duels``) keys a winner by ``tackle_winner_player_id``; it joins the actors."""
+    actions = to_actions(_gs_tables_with_a_challenge(tmp_path))
+    duels, report = extract_duels(actions)
+    assert report.n_native == 1  # non-vacuity: the challenge is a native duel
+    frames = to_frames(tables("gradientsports"))
+    for column, kind in _ID_KIND.items():
+        assert actions[column].dtype == object, column
+        assert set(actions[column].dropna()) <= set(frames[kind].dropna()), column
+    winner = duels[0].winner_player
+    assert winner in set(actions["player_id"])
+    assert int(winner) not in set(actions["player_id"])  # the converter's integer form joins no actor
+
+
+def test_the_tackle_winner_as_actor_keeps_the_id_form_of_the_bridge(tmp_path):
+    """``use_tackle_winner_as_actor`` writes the winner ids into the actor ids; on the bridge both are text."""
+    actions = to_actions(_gs_tables_with_a_challenge(tmp_path))
+    won = actions["tackle_winner_player_id"].notna() & actions["tackle_winner_team_id"].notna()
+    assert won.sum() == 1  # non-vacuity: the made challenge has a winner
+    out = use_tackle_winner_as_actor(actions)
+    for actor, winner in (("player_id", "tackle_winner_player_id"), ("team_id", "tackle_winner_team_id")):
+        assert ids_equal(out.loc[won, actor], actions.loc[won, winner]).all(), actor
+        assert ids_differ(out.loc[won, actor], actions.loc[won, actor]).all(), actor  # the actor changes
+        assert out[actor].dtype == object, actor
+        assert {type(v) for v in out[actor].dropna()} == {str}, actor
+    pd.testing.assert_frame_equal(out.loc[~won], actions.loc[~won], check_exact=True)  # the other rows stay
+
+
+def test_a_reflection_keeps_the_tackle_ids(tmp_path):
+    """``reflect`` copies the four tackle id columns (``invariant``, ``reflection.py:215-218``): text ids stay text."""
+    actions = to_actions(_gs_tables_with_a_challenge(tmp_path))
+    tackle = [c for c in _ID_KIND if c.startswith("tackle_")]
+    assert len(tackle) == 4 and actions[tackle].notna().any().all()  # non-vacuity: the challenge fills each column
+    out = reflect(actions, pd.Series(True, index=actions.index), kinds=SPADL_REFLECTION_KINDS, on_unknown="raise")
+    pd.testing.assert_frame_equal(out[tackle], actions[tackle], check_exact=True)
+    assert not out["start_x"].equals(actions["start_x"])  # the other side: a point column moves
+
+
+def test_a_typed_id_map_that_is_not_one_to_one_is_refused():
+    """Two typed player ids that are one integer ("1001" and "01001") cannot both map back from the converter."""
+    given = dict(tables("gradientsports"))
+    players = given["players"]
+    row = players.slice(0, 1).to_pydict()
+    row["player_id"] = ["0" + row["player_id"][0]]
+    given["players"] = pa.concat_tables([players, pa.table(row, schema=players.schema)])
+    with pytest.raises(ValueError, match="are one integer"):
+        to_actions(given)
+
+
+def test_the_game_id_dtype_is_object():
+    """``object`` on pandas 2 and 3; a plain array of text is ``str`` on pandas 3 (the CI runs both majors)."""
+    for provider in ("dfl", "gradientsports"):
+        actions = to_actions(tables(provider))
+        assert actions["game_id"].dtype == object, provider
+        assert all(isinstance(v, str) for v in actions["game_id"]), provider
+
+
+def _dfl_times_in_utc(source: Path, folder: Path, *, digits: int) -> Path:
+    """The DFL events with each EventTime in UTC with a ``Z`` and ``digits`` fraction digits: the same instants."""
+    root = ET.parse(source).getroot()  # noqa: S314  # a repository fixture
+    for event in root.iter("Event"):
+        moment = datetime.fromisoformat(event.attrib["EventTime"]).astimezone(timezone.utc)
+        event.attrib["EventTime"] = moment.strftime("%Y-%m-%dT%H:%M:%S.%f").ljust(20 + digits, "0") + "Z"
+    path = folder / f"events_utc_{digits}.xml"
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+    return path
+
+
+def test_dfl_event_times_read_on_python_310(tmp_path):
+    """Spec 4 item 8: a time with the offset ``Z`` is read; a time of 7 or more fraction digits refuses the file.
+
+    On Python 3.10 ``datetime.fromisoformat`` rejects both, so the XML parse left such an event out. The typed reader
+    reads ``Z`` on each version, and refuses 7 or more digits on each version (``ingest/_instants.py``: not a whole
+    microsecond). The test means the most on the 3.10 leg of the CI.
+    """
+    files = FILES["dfl"]
+    utc = read_dfl_match(files["metadata"], _dfl_times_in_utc(files["events"], tmp_path, digits=6), files["tracking"])
+    actions = to_actions(utc.tables)
+    assert len(actions) > 5
+    pd.testing.assert_frame_equal(actions, to_actions(tables("dfl")), check_exact=True)
+    with pytest.raises(DflFileError, match="0 to 6 fraction digits"):
+        read_dfl_match(files["metadata"], _dfl_times_in_utc(files["events"], tmp_path, digits=7), files["tracking"])
 
 
 def test_a_read_with_no_tracking_file_gives_the_same_event_tables():
@@ -76,3 +319,94 @@ def test_a_read_with_no_tracking_file_gives_the_same_event_tables():
     assert alone["tracking"].num_rows == 0
     for name in _EVENT_TABLES:
         assert alone[name].equals(tables("skillcorner")[name]), name
+
+
+def test_the_frames_move_the_times_of_dfl_actions():
+    """DFL: each row on the event clock takes the time of its frame (ADR-147); without frames the times stay."""
+    given = tables("dfl")
+    clock, synced = to_actions(given), to_actions(given, to_frames(given))
+    assert clock["time_source"].isin(["event", "derived"]).all()
+    assert synced["time_source"].eq("elastic").sum() == clock["time_source"].eq("event").sum()
+    assert not synced["time_seconds"].equals(clock["time_seconds"])
+
+
+def test_a_dfl_action_that_the_frames_do_not_cover_keeps_its_time_and_mark():
+    """The frames cut at the middle of each period: an action on the event clock with no frame of its period within
+    1.0 s keeps the time of the events file and the mark ``"event"`` (ADR-147); the frames do not reach it. The actions
+    that the frames cover take the times of their frames."""
+    given = tables("dfl")
+    frames = to_frames(given)
+    middle = frames.groupby("period_id")["time_seconds"].transform(lambda t: (t.min() + t.max()) / 2)
+    cut = frames[frames["time_seconds"].le(middle)]
+    clock = to_actions(given).assign(row=lambda a: np.arange(len(a)))
+    synced = sync_action_times(clock, cut).set_index("row").loc[clock["row"]]
+    held = {period: np.sort(t.unique()) for period, t in cut.groupby("period_id")["time_seconds"]}
+    gap = np.array(
+        [
+            np.abs(held[p] - t).min() if p in held else np.inf
+            for p, t in zip(clock["period_id"], clock["time_seconds"], strict=True)
+        ]
+    )
+    far = (gap > 1.0) & clock["time_source"].eq("event").to_numpy()
+    assert far.sum() >= 2 and synced["time_source"].eq("elastic").any()  # non-vacuity: both kinds of rows
+    assert synced["time_source"].to_numpy()[far].tolist() == ["event"] * int(far.sum())
+    np.testing.assert_array_equal(synced["time_seconds"].to_numpy()[far], clock["time_seconds"].to_numpy()[far])
+
+
+@pytest.mark.parametrize("provider", ["skillcorner", "gradientsports"])
+def test_the_frames_do_not_move_the_times_of_skillcorner_and_gradient_sports_actions(provider):
+    """Their times are native kick times (ADR-133): no row gets ``"elastic"``, and a row on the event clock keeps its
+    time. The other side is the DFL test above."""
+    given = tables(provider)
+    clock, framed = to_actions(given), to_actions(given, to_frames(given))
+    if "time_source" not in clock.columns:  # Gradient Sports reads no frames
+        pd.testing.assert_frame_equal(framed, clock)
+        return
+    assert not framed["time_source"].eq("elastic").any()
+    event = [
+        table.loc[table["time_source"].eq("event"), "time_seconds"].reset_index(drop=True) for table in (clock, framed)
+    ]
+    assert len(event[0]) > 0
+    pd.testing.assert_series_equal(event[1], event[0])
+
+
+def test_events_only_actions_equal_the_full_build_before_the_step_and_the_step_gives_the_full_build(tmp_path):
+    """The events-only read gives the actions of the full read before the step; the step on them gives the full
+    build (ADR-147). The slice has no ``FinalWhistle``, so both reads take one."""
+    files = FILES["dfl"]
+    events = dfl_events_with_final_whistle(tmp_path, 30.0)
+    alone = read_dfl_match(files["metadata"], events).tables
+    full = read_dfl_match(files["metadata"], events, files["tracking"]).tables
+    frames = to_frames(full)
+    pd.testing.assert_frame_equal(to_actions(alone), to_actions(full), check_exact=True)
+    pd.testing.assert_frame_equal(
+        sync_action_times(to_actions(alone), frames), to_actions(full, frames), check_exact=True
+    )
+    assert to_actions(full, frames)["time_source"].eq("elastic").any()  # non-vacuity: the step moved rows
+
+
+def test_smoothed_frames_give_the_same_dfl_times():
+    """The step reads ``x`` and ``y``; the smoothing and the velocities of the loader add columns of their own."""
+    given = tables("dfl")
+    frames = to_frames(given)
+    preprocessed = derive_velocities(smooth_frames(frames))
+    assert {"x_smoothed", "y_smoothed", "vx", "vy"} <= set(preprocessed.columns)  # non-vacuity
+    synced = to_actions(given, frames)
+    assert synced["time_source"].eq("elastic").any()  # non-vacuity: the step moved rows
+    pd.testing.assert_frame_equal(to_actions(given, preprocessed), synced, check_exact=True)
+
+
+def _assert_the_seam_moves_a_time_and_a_mark(synced: pd.DataFrame, frames: pd.DataFrame) -> None:
+    """The built DFL input proves itself: against frames with each row kept, the seam moves a time and a mark."""
+    kept = to_actions(tables("dfl"), frames)  # the committed slice holds no false mark, so the seam keeps each row
+    for column in ("time_seconds", "time_source"):
+        assert by_event(synced, column) != by_event(kept, column), column
+
+
+def test_the_dfl_times_do_not_depend_on_whether_the_caller_applied_the_seam():
+    """The DFL branch puts the caller's frames through ``on_pitch_view`` before the time step (ADR-144, ADR-147)."""
+    marked = dfl_slice_with_false_mark()
+    frames = to_frames(marked)
+    synced = to_actions(marked, frames)
+    pd.testing.assert_frame_equal(synced, to_actions(marked, on_pitch_view(frames, marked)), check_exact=True)
+    _assert_the_seam_moves_a_time_and_a_mark(synced, frames)

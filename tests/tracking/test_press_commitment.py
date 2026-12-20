@@ -134,3 +134,86 @@ def test_a_frames_game_id_spelled_two_ways_is_one_game():
     want = fn(**kw)
     assert want["press_commitment_source"].eq("computed").any()  # non-vacuous: a press is computed
     pd.testing.assert_frame_equal(fn(**(kw | {"frames": two})), want)
+
+
+_WINDOW = [(9.6, 1.0), (9.8, 2.0), (10.0, 3.0)]  # the defender closes at 1, 2, 3 m/s; the action is at 10.0 s
+
+
+def _blank(
+    frames: pd.DataFrame, columns: tuple[str, ...], *, time: float, players: tuple[int, ...] = ()
+) -> pd.DataFrame:
+    """``frames`` with ``columns`` missing in the rows at ``time`` (of ``players`` only, when any are named)."""
+    row = frames["time_seconds"].eq(time)
+    if players:
+        row &= frames["player_id"].isin(players)
+    return frames.assign(**{c: frames[c].mask(row) for c in columns})
+
+
+@pytest.mark.parametrize("players", [(5,), ()], ids=["the actor", "each row"])
+def test_an_actor_with_no_position_is_unlinked(players):
+    """The linked frame does not hold the actor's position: the source is `unlinked` (no usable actor) and both values
+    are missing. Fails when a missing distance reads as far and gives `no_pressing_defender` (4.159.0). The shapes:
+    the actor's row alone has no position; no row of the frame has one."""
+    frames = _pc_frames(_WINDOW)
+    assert _row(_pc_action(), frames)["press_commitment_source"] == "computed"  # non-vacuity: with the position
+    r = _row(_pc_action(), _blank(frames, ("x", "y"), time=10.0, players=players))
+    assert r["press_commitment_source"] == "unlinked"
+    assert np.isnan(r["press_commitment"]) and np.isnan(r["press_commitment_closing_speed"])
+
+
+def _with_far_opponent(frames: pd.DataFrame) -> pd.DataFrame:
+    """``frames`` with a second opponent (id 21) that moves as the defender does, 10 m from the actor."""
+    far = frames[frames["player_id"].eq(20).to_numpy(dtype=bool)].assign(player_id=21, x=85.0)
+    return pd.concat([frames, far], ignore_index=True)
+
+
+@pytest.mark.parametrize("players", [(21,), (20,), (20, 21)], ids=["a far opponent", "the presser", "each opponent"])
+def test_an_opponent_with_no_position_beside_an_actor_with_one_makes_the_cue_missing(players):
+    """The linked frame holds the actor's position and not the position of an opponent: the nearest opponent is not
+    known, so both values are missing and the source is `unlinked` (the frame does not hold a position that the cue
+    reads). Fails with the cue of the other opponents (4.159.0: `computed` from the presser when the far opponent has
+    no position; `no_pressing_defender` when the presser has none)."""
+    frames = _with_far_opponent(_pc_frames(_WINDOW))
+    assert _row(_pc_action(), frames)["press_commitment_source"] == "computed"  # non-vacuity: with each position
+    r = _row(_pc_action(), _blank(frames, ("x", "y"), time=10.0, players=players))
+    assert r["press_commitment_source"] == "unlinked"
+    assert np.isnan(r["press_commitment"]) and np.isnan(r["press_commitment_closing_speed"])
+
+
+def test_an_actor_with_a_position_and_no_near_opponent_keeps_no_pressing_defender():
+    """The released token for an actor with a position and no opponent within the distance, from the other side of
+    the guard of the actor's position."""
+    r = _row(_pc_action(), _pc_frames(_WINDOW, def_xy=(85.0, 34.0)))  # 10 m
+    assert r["press_commitment_source"] == "no_pressing_defender"
+    assert np.isnan(r["press_commitment"]) and np.isnan(r["press_commitment_closing_speed"])
+
+
+def test_a_missing_end_sample_gives_no_closing_speed():
+    """The presser's row at the frame nearest the action has no velocity: the closing speed at that frame is not
+    known, so it is missing. The slope keeps its rule over the finite samples, and the source stays `computed`. Fails
+    when the value of an earlier frame is given as the closing speed (4.159.0: 2.0, the value at 9.8 s)."""
+    frames = _pc_frames([(9.6, 1.0), (9.7, 1.5), (9.8, 2.0), (10.0, 3.0)])
+    full = _row(_pc_action(), frames)
+    assert full["press_commitment_closing_speed"] == pytest.approx(3.0)  # non-vacuity: with the end velocity
+    r = _row(_pc_action(), _blank(frames, ("vx", "vy"), time=10.0, players=(20,)))
+    assert r["press_commitment_source"] == "computed"
+    assert np.isnan(r["press_commitment_closing_speed"])
+    assert r["press_commitment"] == pytest.approx(5.0)  # the slope of 1, 1.5, 2 m/s over 9.6 to 9.8 s
+
+
+def test_a_missing_middle_sample_keeps_the_closing_speed():
+    """A middle row of the window has no velocity: the closing speed is the value of the complete window, and the
+    slope keeps its rule over the finite samples."""
+    full = _row(_pc_action(), _pc_frames(_WINDOW))
+    r = _row(_pc_action(), _blank(_pc_frames(_WINDOW), ("vx", "vy"), time=9.8, players=(20,)))
+    assert r["press_commitment_source"] == "computed"
+    assert r["press_commitment_closing_speed"] == full["press_commitment_closing_speed"] == pytest.approx(3.0)
+    assert r["press_commitment"] == pytest.approx(5.0)  # the slope of 1 and 3 m/s over 9.6 to 10.0 s
+
+
+def test_too_few_finite_samples_keep_window_too_short():
+    """Below the floor of two finite samples the released token `window_too_short` stays, before the rule of the end
+    sample: the window of two rows whose end row has no velocity."""
+    r = _row(_pc_action(), _blank(_pc_frames([(9.8, 2.0), (10.0, 3.0)]), ("vx", "vy"), time=10.0, players=(20,)))
+    assert r["press_commitment_source"] == "window_too_short"
+    assert np.isnan(r["press_commitment"]) and np.isnan(r["press_commitment_closing_speed"])

@@ -180,10 +180,11 @@ def _credit_rows_one_game(
     # fid_by_pos); skip the Ward-clustering cost entirely when the rule is disabled (Q8).
     if RULE_FAILED_MARKING_THROUGH_BALL in enabled:
         line_break_between_lines = precompute_line_break_between_lines(
-            # fillna(False) is safe HERE and only here: the actions whose direction is
-            # unresolved are skipped wholesale in the loop below, so their precomputed entry is
-            # never read. Passing the nullable array instead would push the NA into a numpy
-            # boolean context inside the Ward clustering.
+            # fillna(False) is safe HERE and only here: an action whose direction is unresolved
+            # takes the unlinked route in the loop below (linked=False), and the through-ball rule
+            # reads the precomputed entry of a linked action only, so that entry is never read.
+            # Passing the nullable array instead would push the NA into a numpy boolean context
+            # inside the Ward clustering.
             act,
             frames,
             fid_by_pos=fid_by_pos,
@@ -198,19 +199,19 @@ def _credit_rows_one_game(
     rows: list[CreditRow] = []
     undetermined: list = []
     for idx in range(len(act)):
-        if pd.isna(flip_series.iloc[idx]):
-            # Unresolved direction -> this action assigns NO credit. Every geometric rule below
-            # consumes `flip` (lane blocking, proximity, between-lines), so there is no subset
-            # that could still be evaluated honestly. Deliberately NOT the unlinked-frame route
-            # just below, which keeps the action and lets each rule decide: an unlinked action is
-            # missing its frame, whereas this one has a frame it cannot orient.
-            continue
         fid = fid_by_pos[idx]
         fid = None if pd.isna(fid) else int(fid)
+        # An action whose direction does not resolve takes the route of an action with no linked frame. Every
+        # geometric rule reads the direction (lane blocking, proximity, between-lines), so no rule reads its frame: a
+        # rule that needs the defenders or the between-lines signal cannot decide the action and records it in
+        # `undetermined` (ADR-141, line B), and a rule that reads the actions only keeps its rows. The rows keep the
+        # frame that the action links to.
+        oriented = not pd.isna(flip_series.iloc[idx])
+        readable = fid is not None and oriented
         ctx = RuleContext(
             actions=act,
             # an action with no linked frame has no defenders: the frames of the rest of its game are not its own
-            frames=frames if fid is not None else frames.iloc[:0],
+            frames=frames if readable else frames.iloc[:0],
             idx=idx,
             xg_column=xg_column,
             xt=xt,
@@ -218,11 +219,11 @@ def _credit_rows_one_game(
             params=params,
             frame_id=fid,
             acting_team_id=act.iloc[idx]["team_id"],
-            flip=bool(flip_series.iloc[idx]),
+            flip=oriented and bool(flip_series.iloc[idx]),
             line_break_between_lines=line_break_between_lines,
             frame_groups=frame_groups,
             period_id=pid_by_pos[idx],
-            linked=fid is not None,
+            linked=readable,
         )
         for rule_name in enabled:
             rows.extend(RULE_REGISTRY[rule_name](ctx))

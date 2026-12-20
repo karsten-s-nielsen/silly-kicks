@@ -70,6 +70,9 @@ class Artifact:
     #: the adoption PR from the run's recorded ``shipped_variant``. ``tier`` stays the CHANNEL (store key, matching).
     #: Absent -> the entry reads as its ``tier`` (today's meaning; `effective_shipped_arm`).
     shipped_arm: str | None = None
+    #: The folder of this artifact inside its job's output, when one job gives more than one artifact (the two
+    #: corner bundles, ADR-128 amendment). ``None``: the output itself is the artifact (flat).
+    output_dir: str | None = None
 
     @property
     def kind(self) -> str:

@@ -480,8 +480,6 @@ def _parse_events_xml(
     Coordinate system: DFL pitch-origin meters (x 0-105, y 0-68). Staging
     transforms to the shared 120x80 system.
     """
-    canonical_match_id = idsse_native_match_id(match_id)
-
     snapshots: list[_EventSnapshot] = []
     n_no_first_child = 0
     for _ev, elem in ET.iterparse(event_path, events=("end",)):  # noqa: S314
@@ -506,7 +504,21 @@ def _parse_events_xml(
             )
         )
         elem.clear()
+    return _snapshot_rows(snapshots, n_no_first_child, event_path, player_team_map, match_id, logger, metadata)
 
+
+def _snapshot_rows(
+    snapshots: list[_EventSnapshot],
+    n_no_first_child: int,
+    event_path: str,
+    player_team_map: dict[str, str],
+    match_id: str,
+    logger: logging.Logger,
+    metadata: _MatchMetadata = _EMPTY_MATCH_METADATA,
+) -> list[dict[str, object]]:
+    """The bronze rows of the event snapshots: the period rule, the drops and :func:`_build_event_row`. The events
+    XML and the typed tables (:func:`silly_kicks.bridge.to_actions`) both give their events here (ADR-147)."""
+    canonical_match_id = idsse_native_match_id(match_id)
     times = [_parse_event_time(snap.attrs.get("EventTime", "")) for snap in snapshots]
     kickoffs, _skipped, unrecognized, n_restart = _collect_kickoffs(
         [snap.tag for snap in snapshots], [snap.child_attrs.get("GameSection", "") for snap in snapshots], times
@@ -1181,8 +1193,12 @@ def parse_dfl_events(
         logger,
         _match_metadata(match_info),
     )
-    df = pd.DataFrame(rows)
-    df = finalize_bronze_df(df, _IDSSE_EVENTS_BRONZE_COLS, _IDSSE_EVENTS_DTYPE_OVERRIDES)
+    return _events_bronze(rows)
+
+
+def _events_bronze(rows: list[dict[str, object]]) -> SportecEventBronze:
+    """The bronze frame of the event rows, with the columns and dtypes of ``bronze.idsse_events``."""
+    df = finalize_bronze_df(pd.DataFrame(rows), _IDSSE_EVENTS_BRONZE_COLS, _IDSSE_EVENTS_DTYPE_OVERRIDES)
     _validate_bronze_columns(df, _IDSSE_EVENTS_BRONZE_COLS, kind="events")
     return df
 

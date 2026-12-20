@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.corners._encode import FrameSnapshots, _run_column_names, compute_corner_run_encoding
+from silly_kicks.corners._encode import FrameSnapshots, compute_corner_run_encoding
 from silly_kicks.corners._zones import RunZoneModel
 from silly_kicks.tracking import OrientationUnresolvedWarning, snapshot_to_tracking_frames
 
@@ -64,7 +64,7 @@ def _frames():
 def test_direct_corner_encodes_short_is_nan():
     model = _model()
     out = compute_corner_run_encoding(_corners(), _frames(), model=model)
-    run_cols = _run_column_names(model)
+    run_cols = model.run_column_names()
     assert list(out.columns) == ["game_id", "corner_id", *run_cols]
     assert len(run_cols) == model.n_initial_zones * model.n_target_zones  # 2*3 = 6
     direct = out[out["corner_id"] == 0].iloc[0]
@@ -76,7 +76,7 @@ def test_direct_corner_encodes_short_is_nan():
 def test_non_vacuous_spread():
     model = _model()
     out = compute_corner_run_encoding(_corners(), _frames(), model=model)
-    run_cols = _run_column_names(model)
+    run_cols = model.run_column_names()
     direct = out[out["corner_id"] == 0].iloc[0][run_cols].to_numpy(dtype=float)
     assert (direct > 1e-6).sum() > 1  # two players to two zones -> more than one run-pair populated
 
@@ -86,7 +86,7 @@ def test_empty_corners_returns_empty_schema():
     empty = _corners().iloc[0:0]
     out = compute_corner_run_encoding(empty, _frames(), model=model)
     assert out.empty
-    assert list(out.columns) == ["game_id", "corner_id", *_run_column_names(model)]
+    assert list(out.columns) == ["game_id", "corner_id", *model.run_column_names()]
 
 
 def test_a_statsbomb_corner_has_no_run_vector():
@@ -143,7 +143,7 @@ def _turned_by_180_degrees(frames: pd.DataFrame) -> pd.DataFrame:
 
 def _vector(corner: pd.DataFrame, frames: pd.DataFrame, model: RunZoneModel) -> np.ndarray:
     out = compute_corner_run_encoding(corner, frames, model=model)
-    return out[_run_column_names(model)].to_numpy(dtype=float).ravel()
+    return out[model.run_column_names()].to_numpy(dtype=float).ravel()
 
 
 @pytest.mark.parametrize("side", ["left", "right"])

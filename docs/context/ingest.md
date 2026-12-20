@@ -27,9 +27,18 @@ ADR-144 (the off-pitch mark), ADR-145 and ADR-146 (the bridge) and ADR-141 (a mi
   reason `direction_not_known` (2,079 of 814,454 records on 263 matches).
 - `silly_kicks.bridge.to_visible_area(tables, actions)` gives the seen area of each action, with the acting team to the
   right. The frames have the direction of the match, so a reader that compares the two turns the area first.
-- `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a SkillCorner match. With no `frames` the ball is
-  not known, so no restart has the time of its kick. The actions of the other providers come from their converters in
-  `silly_kicks/spadl/`.
+- `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a DFL, Gradient Sports or SkillCorner match, with
+  the ids of the typed tables: DFL `game_id` "DFL-MAT-...", and the Gradient Sports ids (the four tackle id columns
+  among them) as text. SkillCorner: with no `frames` the ball is not known, so no restart has the time of its kick. DFL:
+  with `frames`, each action takes the time of the frame that the elastic alignment gives it, and `time_source` says
+  `"elastic"`, `"event"` or `"derived"` (ADR-147); with no `frames` the times are those of the events file. The
+  StatsBomb actions come from their converter in `silly_kicks/spadl/`.
+- `silly_kicks.bridge.on_pitch_view(frames, tables)` gives the frames without the player rows that the typed `on_pitch`
+  mark puts off the pitch. A null mark and an absent player keep their rows; the ball rows stay. Call it once after
+  `to_frames`: `on_pitch_view(to_frames(tables), tables)` (ADR-148).
+- `to_frames` puts each sample that the feed only copied (a Gradient Sports position held for 2 frames) on the line
+  between the feed sample that it copies and the next one, or keeps the provider's copy where that line does not exist.
+  No column marks a filled row; the typed tracking table keeps the provider's values (ADR-148).
 - A value that the tables do not have is missing in the frames: the ball state of SkillCorner and Gradient Sports, the
   height of a Gradient Sports player, a speed that the file does not give.
 - A ball row with no position stays. A player whom the codes put on the pitch and who has no record gets a row with no

@@ -6,7 +6,9 @@ import pandas as pd
 
 import silly_kicks.atomic.spadl.config as atomicconfig
 import silly_kicks.spadl.config as spadlcfg
-from silly_kicks.atomic.spadl import base
+from silly_kicks.atomic.spadl import base, convert_to_atomic
+from silly_kicks.bridge import to_actions, to_frames
+from tests._typed_matches import tables
 from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
 
@@ -28,3 +30,15 @@ def test_atomic_conversion_uses_goal_mask(monkeypatch):
     assert owngoal in base.convert_to_atomic(_actions())["type_id"].to_numpy()
     monkeypatch.setattr(base, "owngoal_mask", _probe_ignoring_bad_touch(base.owngoal_mask))
     assert owngoal not in base.convert_to_atomic(_actions())["type_id"].to_numpy()
+
+
+def test_atomic_dfl_actions_carry_the_time_source():
+    """Each atomic row of a DFL action keeps its mark; a row made here is ``"derived"`` (ADR-146, ADR-147)."""
+    given = tables("dfl")
+    actions = to_actions(given, to_frames(given))
+    atomic = convert_to_atomic(actions)
+    marks, source = (table["time_source"].value_counts() for table in (atomic, actions))
+    assert atomic["time_source"].notna().all()
+    assert marks["elastic"] == source["elastic"] > 0
+    assert set(marks.index) == {"elastic", "derived"}
+    assert all(type(v) is str for v in atomic["time_source"])  # text on pandas 2 and 3

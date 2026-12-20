@@ -9,7 +9,7 @@ away actions 3 and 4 resolve to players 60 and 63).
 The two geometric outputs ``first_contact_x``/``first_contact_y`` are PITCH-ABSOLUTE
 (frame-LTR ball coordinates, not action-LTR), so under the registry's point reflection they
 flip (x -> FIELD_LENGTH - x, y -> FIELD_WIDTH - y) and are ``mirrored_pitch_absolute``. The
-remaining columns -- time, player id, confidence, aerial flag, source -- are the SAME physical
+remaining columns -- time, player id, confidence, aerial flag, source, state -- are the SAME physical
 contact in both legs, hence ``invariant``.
 """
 
@@ -32,12 +32,13 @@ def register() -> None:
             "first_contact_confidence": "invariant",
             "first_contact_is_aerial": "invariant",
             "first_contact_source": "invariant",
+            "first_contact_state": "invariant",
         },
         tol=1e-9,
         basis=(
             "The contact coordinates are frame-LTR ball positions, so a point reflection is exact "
             "(FIELD_LENGTH - x / FIELD_WIDTH - y). Every other column is the SAME physical contact in "
-            "both legs (same player, time, confidence, aerial flag, source), so it is invariant. "
+            "both legs (same player, time, confidence, aerial flag, source, state), so it is invariant. "
             "Measured max |base - reflected mirror| = 0.0 on canonical_scene, where away actions 3/4 "
             "resolve contacts to players 60/63 (so the comparison is live, not degenerate)."
         ),

@@ -98,7 +98,7 @@ _LEGACY_UNMIGRATED: dict[str, dict[str, str]] = {
             "reason": "TF-46 corners, merged before the gate (spec 12 R8): first Cycle 3+ burn-down item (ruling 10)",
             "approval": _SEED,
         }
-        for n in ("build_corner_routines", "validate_corners")
+        for n in ("validate_corners",)
     },
 }
 
@@ -141,6 +141,12 @@ def test_every_legacy_entry_carries_reason_and_approval(name):
     e = _LEGACY_UNMIGRATED[name]
     assert set(e) == {"reason", "approval"} and e["reason"].strip()
     assert e["approval"] == _SEED or _RULING.match(e["approval"]), e
+
+
+@pytest.mark.parametrize("name", sorted(_LEGACY_UNMIGRATED))
+def test_a_legacy_entry_declares_no_pipeline(name):
+    """A migrated module leaves the list (TODO.md:62): a legacy entry is not compliant."""
+    assert not _declares_pipeline(clr.all_script_trees()[name]), f"{name} declares PIPELINE: take it off the list"
 
 
 @pytest.mark.parametrize("name", sorted(_NOT_A_PIPELINE))
@@ -230,4 +236,5 @@ def test_the_compliant_set_is_the_cycle1_migration():
         "build_cross_definition",  # ADR-133: born ready (scaffolded)
         "validate_shape_graph_roles",  # local-only (owner ruling 2026-11-11)
         "train_gk_retention",
+        "train_corner_routines",  # the first burn-down item (ruling 10)
     }

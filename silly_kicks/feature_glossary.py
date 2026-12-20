@@ -1193,6 +1193,18 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         unit="dimensionless",
         emitting_module=_M_BALL_CONTACT,
     ),
+    FeatureColumn(
+        name="first_contact_state",
+        definition="Whether the first contact of the action's window is known (ADR-124): contact / no_contact / "
+        "not_known. not_known: a ball sample with no position lies at or before the earliest contact found, or the "
+        "window holds such a sample and no contact, or its period has no frame, or it lies before the first frame of "
+        "its period or after the last one, or the frames hold no ball track (freeze frames). A window in a hole of the "
+        "frames keeps its answer. The "
+        "first_contact_* values are set only for contact. <NA> where the action opens no window: the action has no "
+        "time, or its time is a limit and not a measured time.",
+        unit="dimensionless",
+        emitting_module=_M_BALL_CONTACT,
+    ),
     # -- Pressure on actor (TF-2) ---------------------------------------------------------------
     FeatureColumn(
         name="pressure_on_actor",
@@ -1661,7 +1673,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Net signed defensive credit for the defending team on this action (credit minus debit). Missing (NaN) "
             "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
-            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "and where the action has no time or no period (ADR-141). Three other missing inputs still give a "
             "number with no mark (listed in ADR-141)."
         ),
         unit="xT",
@@ -1674,7 +1686,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Sum of positive defensive credit awarded to the defending team on this action. Missing (NaN) "
             "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
-            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "and where the action has no time or no period (ADR-141). Three other missing inputs still give a "
             "number with no mark (listed in ADR-141)."
         ),
         unit="xT",
@@ -1687,7 +1699,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Sum of negative defensive credit (debit) charged to the defending team on this action. Missing (NaN) "
             "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
-            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "and where the action has no time or no period (ADR-141). Three other missing inputs still give a "
             "number with no mark (listed in ADR-141)."
         ),
         unit="xT",
@@ -1699,7 +1711,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Number of defensive credit/debit rows attributed on this action. Missing (<NA>) "
             "where a rule can credit the action but cannot decide it (an input that the rule reads is missing) "
-            "and where the action has no time or no period (ADR-141). Four other missing inputs still give a "
+            "and where the action has no time or no period (ADR-141). Three other missing inputs still give a "
             "number with no mark (listed in ADR-141)."
         ),
         unit="count",

@@ -87,8 +87,10 @@ model = XCrossAttemptModel.from_variant("sc_extended_position_only")  # this rep
 ```
 
 Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.159.0**. These weights learned the score per period
-(ADR-138). An older release loads them with a warning and gives them another score. `from_hub()` takes no `revision`
-argument yet — treat the library version as the pin.
+(ADR-138). An older release loads them with a warning and gives them another score. A release that pins this repo
+(`silly_kicks._hub_revisions`, ADR-149) reads the commit that it was tested with, so a later upload does not change the
+weights of an installed release; `from_hub(revision=...)` reads another commit, branch or tag. Releases up to 4.159.0
+read `main`.
 
 ## Integrity and load-time guards
 

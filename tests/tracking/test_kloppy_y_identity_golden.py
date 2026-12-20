@@ -90,7 +90,7 @@ def _idsse_actions_frames():
         "events": _IDSSE_FIX / "events.xml",
         "tracking": _IDSSE_FIX / "positions.xml",
     }
-    actions, frames, _home = loader._build_idsse(paths, "DFL-MAT-J03WMX", None)
+    actions, frames, _home = loader._build_idsse(paths, None)
     return actions, frames
 
 

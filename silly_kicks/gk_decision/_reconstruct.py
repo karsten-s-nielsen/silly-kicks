@@ -108,15 +108,28 @@ class ReconstructedOptionSet:
         # once (pinned over the whole unit) so windowed scoring does not re-estimate it per window;
         # None -> resolved from frames in option_rows() (byte-identical for a whole-unit caller).
         self._goal_map = goal_map
-        self._drops = {"no_frame": 0, "fov_cropped": 0, "keeper_undetected": 0, "frame_rows_left_out": 0}
+        self._drops = {
+            "no_frame": 0,
+            "fov_cropped": 0,
+            "keeper_undetected": 0,
+            "keeper_position_missing": 0,
+            "player_position_missing": 0,
+            "frame_rows_left_out": 0,
+            "actions_no_player_id": 0,
+        }
         # Per option_rows() call: the linked frame_id of each keeper decision BY ROW, and the positions of
         # the keeper decisions in `actions` (spec 2026-11-08 tracking-batch section 4.9 W9.4).
         self._link_cache: np.ndarray | None = None
         self._gk_rows: np.ndarray = np.empty(0, dtype=np.intp)
 
     def drop_counts(self) -> dict[str, int]:
-        """The adapter's own dropped-and-counted decisions (``no_frame`` / ``fov_cropped``), and the frame rows
-        with no ``period_id`` (``frame_rows_left_out``): each is in no decision's frame (ADR-141).
+        """The adapter's own dropped-and-counted decisions (``no_frame`` / ``fov_cropped``, and a row with no
+        position: ``keeper_position_missing`` / ``player_position_missing``, ADR-143; a keeper that a
+        detection-aware provider did not detect: ``keeper_undetected``, TF-64), and the frame rows with no
+        ``period_id`` (``frame_rows_left_out``): each is in no decision's frame (ADR-141). The actions with no
+        ``player_id`` (``actions_no_player_id``) have no known keeper, so they are no known decision: they are
+        counted beside the census, never in it. The count reads the rows of the given ``actions``: it counts
+        keeper actions with no taker where ``actions`` holds the keeper actions, as in the example of the class.
 
         Examples
         --------
@@ -217,6 +230,11 @@ class ReconstructedOptionSet:
             self._drops["keeper_undetected"] += 1
             return None
         keeper_xy = (float(krow.iloc[0]["x"]), float(krow.iloc[0]["y"]))
+        if not (np.isfinite(keeper_xy[0]) and np.isfinite(keeper_xy[1])):
+            # the keeper is there and its place is not known: no option can be valued, and the field-of-view
+            # check would read the missing place as an under-observed neighbourhood (ADR-143 point 7)
+            self._drops["keeper_position_missing"] += 1
+            return None
         if self._visible_area is not None:  # ADR-077 FOV completeness around the keeper neighbourhood
             poly = self._polygon_for(action_id)
             frac = (
@@ -239,6 +257,13 @@ class ReconstructedOptionSet:
         is_team = ids_match(frame["team_id"], keeper_team).to_numpy(dtype=bool)
         is_keeper = ids_match(frame["player_id"], a["player_id"]).to_numpy(dtype=bool)
         cand = frame[is_team & ~_ball_mask(frame) & ~is_keeper].reset_index(drop=True)
+        # ADR-143 point 7: a row that the valuation reads with no position drops the decision. The valuation reads
+        # x and y of each teammate (the receiver and the alternatives), and the packing reads the x of each
+        # opponent outfield row (its default `include_gk=False`). Any other row is not read.
+        opponents = frame[~is_team & ~_ball_mask(frame) & ~_flag(frame["is_goalkeeper"]).to_numpy()]
+        if cand[["x", "y"]].isna().to_numpy().any() or opponents["x"].isna().to_numpy().any():
+            self._drops["player_position_missing"] += 1
+            return None
         pass_end = (float(a["end_x"]), float(a["end_y"]))
         # receiver-exclusion: the nearest teammate within receiver_exclusion_m of the pass end is the
         # presumed receiver, dropped from the ALTERNATIVES to avoid double-counting the chosen pass.
@@ -302,7 +327,17 @@ class ReconstructedOptionSet:
         """
         is_keeper = ids_isin(self._actions["player_id"], self._keeper_ids).to_numpy()
         acts = self._actions[is_keeper]
-        self._drops = {"no_frame": 0, "fov_cropped": 0, "keeper_undetected": 0, "frame_rows_left_out": 0}
+        self._drops = {
+            "no_frame": 0,
+            "fov_cropped": 0,
+            "keeper_undetected": 0,
+            "keeper_position_missing": 0,
+            "player_position_missing": 0,
+            "frame_rows_left_out": 0,
+            "actions_no_player_id": 0,
+        }
+        # an action with no player_id has no known keeper, so it is no known decision: counted beside the census
+        self._drops["actions_no_player_id"] = int(missing_rows(self._actions, "player_id").sum())
         if "period_id" in self._actions.columns and "period_id" in self._frames.columns:  # the frame's key
             self._drops["frame_rows_left_out"] = int(missing_rows(self._frames, "period_id").sum())
         self._link_cache = None

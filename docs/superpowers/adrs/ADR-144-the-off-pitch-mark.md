@@ -101,3 +101,10 @@ guess.
   are built from the provider adapters, not from the format.
 - The mark adds two nullable columns to three common tables and one table. A reader that selects columns by name is
   not affected; a reader that compares the whole schema sees the new columns (ADR-142's schema test pins them).
+
+## Amendment (2026-12-19): the library reads the mark
+
+The Neutral consequence "no library function reads `on_pitch`" no longer holds. `silly_kicks.bridge.on_pitch_view(frames,
+tables)` drops the player rows whose `on_pitch` is false, one call after `to_frames`. A null mark keeps its row, and the
+rows that `to_frames` adds from `tracking_absent` stay. The loader and the DFL branch of `to_actions` apply it (ADR-147,
+ADR-148). The rows stay in the typed tables.

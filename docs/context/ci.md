@@ -58,9 +58,8 @@ structural guards** (call-count spies; `tests/_perf_structural.py` + the `*_perf
 
 **The repository guards run once, by path, at the end of a build (owner ruling 2026-12-05).** A repository guard
 reads the repository (its files, its CI, its docs), not the library's behaviour, so a change can turn one red that the
-changed test files do not show. A guard file carries `pytestmark = pytest.mark.repo_guard` (47 files). A test function
-or method that reads source text, in a file without that module marker, carries `@pytest.mark.repo_guard` at the
-function (the data-repairs L1a guard set: 162 functions in 87 files; 134 files in all).
+changed test files do not show. A guard file carries `pytestmark = pytest.mark.repo_guard`. A test function or method
+that reads source text, in a file without that module marker, carries `@pytest.mark.repo_guard` at the function.
 `tests/test_repo_guard_marker_wired.py` holds both marker sets equal to their rules in both directions. The module rule:
 a name pattern (case-exact), or a repository-scan token with no import of repository code, or its declared list. The
 function rule: a source-text read (`inspect.getsource(`, a `*.py` glob, `_driver_sources`, or a file read with
