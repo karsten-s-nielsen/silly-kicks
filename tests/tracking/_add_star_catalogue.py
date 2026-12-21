@@ -7,7 +7,7 @@ the call. ``gates`` names the gates that make exactly this call, each on its OWN
 * the purity gate (``tests/test_add_star_purity.py``): fresh copies of the same fixture at each call;
 * the id-dtype gate (``tests/tracking/conftest_id_dtype.py``): its own fixture, with permuted id dtypes;
 * the NaN-safety gate (``tests/test_enrichment_nan_safety.py``): this module's fixture with NaN ids and coordinates,
-  ONE case per ``@nan_safe_enrichment`` function.
+  ONE case per ``@nan_safe_enrichment`` function; a case whose scene the gate reads gets its scene in two games.
 
 A ``scene`` replaces the base pair for the gates in ``scene_gates``. The gates compute ``ENTRIES``, ``PURITY_ENTRIES``,
 ``AGGREGATORS`` and the NaN calls from :data:`CASES`: register a new tracking ``add_*`` here once, one case per
@@ -409,23 +409,26 @@ def _elastic_sync_scene():
     vary). Same pattern as the other scenes. The ball rests at each of four team-1
     players in turn and hops between them at DIFFERENT speeds; players carry small y-offsets and
     the action times are misaligned by different amounts -- so both the start AND reception columns
-    are live and non-constant (confidence/error vary across touches)."""
-    xs = {"e0": 20.0, "e1": 45.0, "e2": 70.0, "e3": 90.0}
+    are live and non-constant (confidence/error vary across touches). The player ids are integers (nullable
+    ``Int64`` in the frames, missing on the ball row), so the NaN gate can lace the actions; the frames carry
+    ``source_provider``, which the id gate's tolerance linker reads. Frame ``f`` is at ``f / 25`` s, a step of
+    0.04 s, and each row carries ``frame_rate`` 25.0, as the bridge writes it: the rate agrees with the times."""
+    xs = {20: 20.0, 21: 45.0, 22: 70.0, 23: 90.0}
     # distinct |y - 34| per receiver so reception confidences (via s_PBD) differ, not just frames
-    ys = {"e0": 34.0, "e1": 33.2, "e2": 35.1, "e3": 33.5}
+    ys = {20: 34.0, 21: 33.2, 22: 35.1, 23: 33.5}
 
     def ball_x(f: int) -> float:
         if f <= 10:
             return 20.0
-        if f <= 18:  # e0 -> e1, fast
+        if f <= 18:  # 20 -> 21, fast
             return 20.0 + (45.0 - 20.0) * (f - 10) / 8.0
         if f <= 28:
             return 45.0
-        if f <= 40:  # e1 -> e2, medium
+        if f <= 40:  # 21 -> 22, medium
             return 45.0 + (70.0 - 45.0) * (f - 28) / 12.0
         if f <= 48:
             return 70.0
-        if f <= 62:  # e2 -> e3, slow
+        if f <= 62:  # 22 -> 23, slow
             return 70.0 + (90.0 - 70.0) * (f - 48) / 14.0
         return 90.0
 
@@ -444,6 +447,8 @@ def _elastic_sync_scene():
                 "y": 34.0,
                 "z": float("nan"),
                 "is_ball": True,
+                "source_provider": "test",
+                "frame_rate": 25.0,
             }
         )
         for p, x in xs.items():
@@ -459,9 +464,11 @@ def _elastic_sync_scene():
                     "y": ys[p],
                     "z": float("nan"),
                     "is_ball": False,
+                    "source_provider": "test",
+                    "frame_rate": 25.0,
                 }
             )
-    frames = pd.DataFrame(rows)
+    frames = pd.DataFrame(rows).astype({"player_id": "Int64"})
     actions = pd.DataFrame(
         {
             "action_id": [0, 1, 2],
@@ -472,7 +479,7 @@ def _elastic_sync_scene():
             # seconds varies. On-grid times (e.g. 0.36/1.20/1.88 == 9/30/47 frames) collapse both
             # receptions to one error value and the non-constant liveness check fails.
             "time_seconds": [0.34, 1.26, 1.82],
-            "player_id": ["e0", "e1", "e2"],
+            "player_id": [20, 21, 22],
             "team_id": [1, 1, 1],
             "type_id": [0, 0, 0],
             "type_name": ["pass"] * 3,
@@ -960,7 +967,7 @@ CASES: tuple[Case, ...] = (
     _va("add_defensive_credit", _CREDIT, _with_credit_columns),
     Case("add_defensive_line", _k(F.add_defensive_line, "visible_area", n=4), variant="no_visible_area"),
     _va("add_defensive_line", _k(F.add_defensive_line, "visible_area", n=4)),
-    Case("add_elastic_sync", _k(F.add_elastic_sync), scene=_elastic_sync_scene),
+    Case("add_elastic_sync", _k(F.add_elastic_sync), scene=_elastic_sync_scene, scene_gates=_LP | _N),
     # add_ghost_gk branches on `"ghost_gk_x" in frames.columns` (a precompute short-circuit that ALIASES
     # `frames`), and `refused` is a third branch: frames that declare velocity unavailable return early,
     # building the output from `actions` directly -- where purity matters most.
@@ -1129,6 +1136,11 @@ def nan_entries() -> dict[str, Callable[[pd.DataFrame, pd.DataFrame], pd.DataFra
     entries = {c.name: functools.partial(_nan_run, c) for c in cases}
     assert len(entries) == len(cases), "the NaN gate runs ONE case per function"
     return entries
+
+
+def nan_scenes() -> dict[str, Callable[[], tuple[pd.DataFrame, pd.DataFrame]]]:
+    """``name -> scene()`` for the NaN calls whose case reads its scene in the NaN gate (``NAN`` in ``scene_gates``)."""
+    return {c.name: c.scene for c in CASES if NAN in c.gates and NAN in c.scene_gates and c.scene is not None}
 
 
 def _nan_run(case: Case, actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:

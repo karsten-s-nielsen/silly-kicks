@@ -94,6 +94,32 @@ def test_pressure_objective_is_negative_of_pressure_on_carrier(one_frame):
     assert PressureObjective(method="bekkers_pi").score(one_frame) == expected
 
 
+@pytest.mark.parametrize("who", ["the ball", "the carrier", "another player"])
+def test_a_ball_with_no_position_gives_a_missing_pressure_score(one_frame, who):
+    """A ball or a player with no position: the carrier (the player nearest the ball) is not known, so the pressure
+    score is missing. Fails with an error for the ball (4.159.0: `KeyError: nan` on pandas 2, `ValueError` on pandas
+    3), and with the pressure on a player that the missing one hides, or on the same carrier, for a player."""
+    import numpy as np
+
+    from silly_kicks.positioning import PressureObjective
+    from silly_kicks.positioning._objectives import _nearest_to_ball_player_id
+
+    obj = PressureObjective(method="bekkers_pi")
+    assert np.isfinite(obj.score(one_frame))  # non-vacuity: with each position
+    carrier = _nearest_to_ball_player_id(one_frame)
+    players, ball = one_frame["player_id"], one_frame["is_ball"].astype(bool)
+    other = one_frame.loc[~ball & players.ne(carrier).fillna(False), "player_id"].iloc[0]
+    rows = {
+        "the ball": ball,
+        "the carrier": players.eq(carrier).fillna(False),
+        "another player": players.eq(other).fillna(False),
+    }[who].to_numpy(dtype=bool)
+    blank = one_frame.assign(x=one_frame["x"].mask(rows), y=one_frame["y"].mask(rows))
+    assert int(rows.sum()) == 1
+    assert _nearest_to_ball_player_id(blank) is None
+    assert np.isnan(obj.score(blank))
+
+
 def test_das_objective_is_frame_to_float(one_frame):
     pytest.importorskip("accessible_space")
     from silly_kicks.positioning import DasObjective

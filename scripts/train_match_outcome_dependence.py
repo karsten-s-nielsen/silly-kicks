@@ -303,6 +303,7 @@ ADAPTER = TrainerAdapter(
     rows_eval=None,
     feature_set_eval=False,
     model_class="silly_kicks.match_outcome:DependenceModel",
+    bundle_classes=None,
     integrity_family=False,
     campaign_params=None,
     card_rows=None,

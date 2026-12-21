@@ -235,3 +235,47 @@ def test_goal_threat_of_an_incomplete_back_line_is_missing():
         params=PackingParams(back_line_n=2),
     )
     assert np.isnan(m["packing_goal_threat"])
+
+
+_PACKING_KEYS = ("packing_made", "packing_net", "packing_goal_threat", "line_x")
+_COMPLETE_PACKING = {"packing_made": 5.0, "packing_net": 5.0, "packing_goal_threat": 4.0, "line_x": 90.0}
+
+
+def _long_pass(players, *, include_gk: bool = False) -> dict[str, float]:
+    """The packing of a home pass from (30, 34) to (95, 34): every away outfielder lies in the interval."""
+    return compute_packing_metrics(
+        _frame(players),
+        attacking_team_id=HOME,
+        goal_map=_GM_DEFENDERS,
+        passer_xy=(30.0, 34.0),
+        receiver_xy=(95.0, 34.0),
+        params=PackingParams(include_gk=include_gk),
+    )
+
+
+@pytest.mark.parametrize("include_gk", [False, True], ids=["without the keeper", "with the keeper"])
+def test_a_defender_with_no_position_makes_the_packing_count_missing(include_gk):
+    """The counts read the x of every eligible defender: a defender with no x may lie in the interval, so the counts
+    and the line are not known (ADR-143 point 7). The goal threat was missing already (4.156.0, the back line). Fails
+    when the counts are made from the other rows (4.159.0: packing_made 4 and packing_net 4 for 5, line_x 90)."""
+    assert _long_pass(DEFENDERS, include_gk=include_gk) == _COMPLETE_PACKING  # non-vacuity
+    blank = [DEFENDERS[0], (AWAY, np.nan, 40.0, False), *DEFENDERS[2:]]  # the outfielder at x 47, with no x
+    m = _long_pass(blank, include_gk=include_gk)
+    assert all(np.isnan(m[k]) for k in _PACKING_KEYS)
+
+
+def test_a_defender_with_no_y_keeps_the_packing_count():
+    """The other side: packing reads the x of a defender only, so a defender with an x and no y keeps the counts."""
+    blank = [DEFENDERS[0], (AWAY, 47.0, np.nan, False), *DEFENDERS[2:]]
+    assert _long_pass(blank) == _COMPLETE_PACKING
+
+
+def test_a_keeper_with_no_position_is_read_only_when_the_keeper_counts():
+    """The other side: the keeper is an eligible defender only with ``include_gk``. Without it, a keeper with no x
+    keeps every value; with it, the counts and the line are missing, and the goal threat (an outfield back line) is
+    kept."""
+    blank = [*DEFENDERS[:5], (AWAY, np.nan, 34.0, True)]
+    assert _long_pass(blank) == _COMPLETE_PACKING
+    m = _long_pass(blank, include_gk=True)
+    assert all(np.isnan(m[k]) for k in ("packing_made", "packing_net", "line_x"))
+    assert m["packing_goal_threat"] == 4.0

@@ -16,13 +16,16 @@ import warnings
 
 import numpy as np
 import pandas as pd
+import pytest
 
-from silly_kicks.gkdv import GkdvParams
+from silly_kicks.gkdv import GkdvParams, build_ghost_frames
 from silly_kicks.gkdv._das_port import team_das
 from silly_kicks.gkdv._probe import _substitute_defending_keeper, paired_vector_controls
-from silly_kicks.tracking import resolve_defended_goals
+from silly_kicks.tracking import infer_ball_carrier, resolve_defended_goals
+from tests.gkdv._fixtures import multi_frame_in_domain
 from tests.gkdv.test_probe_layer1 import _frames_two_defenders, _targets_one_frame
 from tests.tracking.test_das import _keeper_frames
+from tests.tracking.test_ghost_gk import _fitted_model
 
 
 def _defending_outfield(frames: pd.DataFrame) -> pd.DataFrame:
@@ -124,3 +127,47 @@ def test_with_a_defender_row_with_no_position_the_nearest_control_is_missing():
     # Released: 101 (the nearest finite row) was moved to (16, 44) although 102 might be nearer.
     assert not ((near["x"] == 16.0) & (near["y"] == 44.0)).any()
     assert near[["x", "y"]].isna().any(axis=1).sum() == 2  # 102 as given, plus the missing control row
+
+
+# --- the defending keeper of the domain ----------------------------------------------------------------------------
+
+
+def _drop_reason_of_changed_frame(*, coords: tuple[str, ...] | None, give_carrier: bool) -> str:
+    """The drop reason of frame 1 of two in-domain frames whose defending keeper ``p1`` changes in frame 1.
+
+    ``coords`` names the coordinates of ``p1`` that are missing in frame 1; ``None`` takes its row away. The goal map
+    is read from the frames before the change. ``give_carrier`` gives the carrier of the frames before the change, as
+    a caller with its own carrier does; else the function infers it from the changed frames.
+    """
+    frames = multi_frame_in_domain(2)
+    goal_map = resolve_defended_goals(frames)
+    carrier = infer_ball_carrier(frames) if give_carrier else None
+    keeper = (frames["player_id"] == "p1").to_numpy() & (frames["frame_id"] == 1).to_numpy()
+    if coords is None:
+        frames = frames[~keeper].reset_index(drop=True)
+    else:
+        frames.loc[keeper, list(coords)] = np.nan
+    _cf, prov, report = build_ghost_frames(
+        frames, model=_fitted_model()[0], home_team_id=1, goal_map=goal_map, carrier=carrier
+    )
+    reasons = dict(zip(prov["frame_id"], prov["drop_reason"], strict=True))
+    assert pd.isna(reasons[0]), "the frame with a complete keeper row must stay in the domain"
+    assert report.n_frames_scored + sum(report.drop_reasons.values()) == report.n_frames_in
+    return reasons[1]
+
+
+@pytest.mark.parametrize("coords", [("x", "y"), ("x",), ("y",)])
+def test_a_keeper_row_with_no_position_is_dropped_as_position_missing(coords):
+    # Released: the row with no position counted as no keeper, so the frame read as "no_defending_gk".
+    assert _drop_reason_of_changed_frame(coords=coords, give_carrier=True) == "defending_gk_position_missing"
+
+
+@pytest.mark.parametrize("give_carrier", [True, False])
+def test_a_frame_with_no_keeper_row_keeps_no_defending_gk(give_carrier):
+    assert _drop_reason_of_changed_frame(coords=None, give_carrier=give_carrier) == "no_defending_gk"
+
+
+def test_with_the_inferred_carrier_a_keeper_row_with_no_position_has_no_possession():
+    # Since 4.156.0 a player row with no position gives the frame no carrier, so the frame drops before the keeper
+    # check: the possession is not known.
+    assert _drop_reason_of_changed_frame(coords=("x", "y"), give_carrier=False) == "no_possession"

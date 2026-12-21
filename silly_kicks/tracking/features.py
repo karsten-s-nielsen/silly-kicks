@@ -6862,13 +6862,19 @@ def add_elastic_sync(
     Runs the extended-NW ELASTIC engine (Kim et al. 2026) to align each action to its ball-touch
     frame, returning alternative frame pointers with confidence scores plus the jointly-detected
     reception (event-end) frame. Requires continuous tracking with player identity + ``team_id``.
+    An action with no time, with no ``action_id``, or with no frame of its game and period within
+    1.0 s of its time, gets no frame and is no neighbour of the others (ADR-141, ADR-147; see
+    :func:`~silly_kicks.tracking.align_events_to_frames`). One game spelled two ways (``7`` and
+    ``"7"``) is one game (ADR-019).
 
     Parameters
     ----------
     actions, frames : pd.DataFrame
         SPADL actions and long-form tracking frames.
     params : ElasticSyncParams or None
-        Algorithm parameters (None uses defaults).
+        Algorithm parameters (None uses defaults). The time of one frame comes from the frames'
+        ``frame_rate`` column (any row of a frame), else from their times (ADR-148). A
+        ``frame_rate`` given here must agree with the frames' rate within 1%.
 
     Returns
     -------
@@ -6876,6 +6882,12 @@ def add_elastic_sync(
         Actions enriched with ``elastic_frame_id``, ``elastic_confidence``,
         ``elastic_error_seconds`` (event start) plus ``elastic_receive_frame_id``,
         ``elastic_receive_confidence``, ``elastic_receive_error_seconds`` (event end / reception).
+
+    Raises
+    ------
+    ValueError
+        Where a given ``frame_rate`` differs from the frames' rate by more than 1%, or where the
+        frames of a period give no rate and none is given. The text names the game and the period.
 
     Examples
     --------
@@ -7153,16 +7165,19 @@ def add_defensive_credit(
     OBSERVED credits. OPT-IN and additive: the primary net/plus/minus/n columns are byte-identical
     with and without ``visible_area``, and this is NOT an xfns factory (ADR-077).
 
-    A missing credit (``defensive_credit_net``, ``_plus`` and ``_minus`` NaN, ``n_defensive_credits`` ``<NA>``) marks
-    an action that a rule can credit but cannot decide (line B, ADR-141): the action passes each gate of the rule that
-    reads events only, and then an input that the rule reads is missing. The inputs are the linked frame (the action
-    links to no frame), the point at which the rule reads the defenders, the line-break signal of the through-ball
-    rule (only when a shot follows the pass in its possession), and the on-target state of an open-play shot that is
-    not a goal (the two pressure rules). An action with no time or no period also gets a missing credit. The long form
-    of ``compute_defensive_credits`` does not change. Four cases still give a number with no mark: a missing blocked
-    flag reads as "not blocked"; an action whose direction is unresolved gets 0.0 and 0; a defending row with a
-    missing xG or xT adds 0.0 to the credit and 1 to the count; and ``beaten_1v1`` gives no row for a shot with a
-    missing xG.
+    A missing credit (``defensive_credit_net``, ``_plus`` and ``_minus`` NaN, ``n_defensive_credits`` ``<NA>``)
+    marks an action that a rule can credit but cannot decide (line B, ADR-141): the action passes each gate of the
+    rule that reads events only, and then an input that the rule reads is missing. The inputs are the linked frame
+    (the action links to no frame), the point at which the rule reads the defenders, the position of an opponent
+    that the rule reads (the blocker of a lane is never the keeper, so its position is not needed there), the
+    line-break signal of the through-ball rule (only when a shot follows the pass in its possession), and the
+    on-target state of an open-play shot that is not a goal (the two pressure rules). An action with no time or no
+    period also gets a missing credit. An action whose direction does not resolve takes the route of an action with
+    no linked frame: a rule that passes its event gates gives it a missing credit, and an action that no rule could
+    credit keeps 0.0 and 0. The long form of ``compute_defensive_credits`` has no row for a rule that cannot decide,
+    and no mark for it. Three cases still give a number with no mark: a missing blocked flag reads as "not blocked";
+    a defending row with a missing xG or xT adds 0.0 to the credit and 1 to the count; and ``beaten_1v1`` gives no
+    row for a shot with a missing xG.
 
     Examples
     --------

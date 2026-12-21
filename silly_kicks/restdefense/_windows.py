@@ -33,6 +33,8 @@ _STRIDE_SKIP = "stride_skip"
 _UNLINKED = "unlinked"
 _DEAD_BALL = "dead_ball"
 _GOAL_UNRESOLVED = "goal_end_unresolved"
+# the linked ball has no x, so its advance is not known; the token of the counterfactual gate
+_BALL_COORDS = "ball_coordinates_missing"
 _NOT_COMMITTED = "not_committed_forward"
 
 #: Closed vocabulary of ``gate_drop_reason`` values (scored rows carry ``pd.NA``).
@@ -42,6 +44,7 @@ GATE_DROP_REASONS = (
     _UNLINKED,
     _DEAD_BALL,
     _GOAL_UNRESOLVED,
+    _BALL_COORDS,
     _NOT_COMMITTED,
 )
 
@@ -86,6 +89,7 @@ def select_rest_defense_samples(
     in-possession team A on scored rows), ``possession_id``, ``frame_id``, ``ball_x`` (the ball's x in
     the linked frame), ``own_goal_x`` / ``attacked_goal_x`` (from ``goal_map``), ``is_possession_loss``
     (bool), and ``gate_drop_reason`` (``pd.NA`` on scored rows; else a :data:`GATE_DROP_REASONS` token).
+    A linked frame whose ball row has no x, or that has no ball row, gives ``ball_coordinates_missing``.
     """
     order = _chronological_order(actions)  # the re-sort that add_possessions applies
     acts = add_possessions(actions).reset_index(drop=True)
@@ -167,6 +171,7 @@ def select_rest_defense_samples(
         (acts["frame_id"].isna(), _UNLINKED),
         (ball_state.eq("dead"), _DEAD_BALL),
         (acts["own_goal_x"].isna(), _GOAL_UNRESOLVED),
+        (acts["ball_x"].isna(), _BALL_COORDS),
         (~(advance >= params.min_ball_advance_m).fillna(False), _NOT_COMMITTED),
     ]
     for mask, token in ordered:

@@ -39,7 +39,7 @@ DTYPE_WARNINGS = {
 KEYS = [k for k in M.KEYS if k not in M.CONVERTERS]
 #: The cases (an entry, a table argument and a key column), and the entries that have none: no table of theirs holds a
 #: complete key column of a numeric dtype, so their test compares nothing.
-CASE_COUNT, NO_CASE_COUNT = 629, 9
+CASE_COUNT, NO_CASE_COUNT = 639, 9
 
 
 def _cases(key: str) -> list[tuple[str, str]]:
@@ -54,15 +54,22 @@ def _cases(key: str) -> list[tuple[str, str]]:
     ]
 
 
-def _form(x: Any) -> Any:
-    """The missing-value gate's form, with a key field of a one-row result read as its canonical id."""
+def _canonical_keys(x: Any) -> Any:
+    """A one-row result with each key field read as its canonical id; a NamedTuple with each field read so."""
+    if isinstance(x, tuple) and hasattr(x, "_fields"):
+        return type(x)(*map(_canonical_keys, x))
     if isinstance(x, pd.Series) and x.dtype == object and not V.is_id(x.name):
-        x = pd.Series(
+        return pd.Series(
             [str(canonical_id(v)) if V.is_id(k) and not M._is_missing(v) else v for k, v in x.items()],
             index=x.index,
             dtype=object,
         )
-    return M._norm(x)
+    return x
+
+
+def _form(x: Any) -> Any:
+    """The missing-value gate's form, with a key field of a one-row result read as its canonical id."""
+    return M._norm(_canonical_keys(x))
 
 
 def _same_index(a: pd.Index, b: pd.Index) -> bool:
@@ -162,3 +169,14 @@ def test_the_compare_catches_a_key_that_meets_no_row() -> None:
     assert _difference(ref, M._outcome(_by_text_key, {"events": events, "frames": frames}), "frame_id") is None
     spelled = M._outcome(_by_text_key, {"events": events, "frames": _spelled(frames, "frame_id", "float64")})
     assert _difference(ref, spelled, "frame_id") == "the values differ"
+
+
+def test_a_key_in_the_row_of_a_named_result_reads_as_its_canonical_id() -> None:
+    """Two key spellings of one row in a field of a NamedTuple read equal; a row with another key reads different."""
+    row = pd.Series({"game_id": 1, "frame_id": 250, "time_seconds": 10.0, "kind": "rdp"}, dtype=object)
+    spelled = pd.Series({"game_id": "1", "frame_id": 250.0, "time_seconds": 10.0, "kind": "rdp"}, dtype=object)
+    other = row.copy()
+    other["frame_id"] = 251
+    assert M._norm(M._Named("contact", row)) != M._norm(M._Named("contact", spelled))  # non-vacuity: a text key
+    assert _form(M._Named("contact", row)) == _form(M._Named("contact", spelled))
+    assert _form(M._Named("contact", row)) != _form(M._Named("contact", other))

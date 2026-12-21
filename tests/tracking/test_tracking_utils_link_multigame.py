@@ -109,11 +109,11 @@ def test_actions_without_game_id_link_as_one_game():
 
 
 def test_single_game_elastic_pointer_columns():
-    actions, frames = make_single_game_inputs()
+    actions, frames = make_single_game_inputs(dense=True)  # ELASTIC reads ball kinematics: neighbours needed
     new, _ = link_actions_to_frames_elastic(actions, frames, on_low_coverage="ignore")
     assert list(new.columns) == _POINTER_COLUMNS + _NEW_COLUMNS
     assert new["action_row"].tolist() == list(range(len(actions)))
-    assert new["frame_id"].notna().any()  # non-vacuity
+    assert int(new["frame_id"].notna().sum()) == 5  # non-vacuity: 5 of the 7 actions link
 
 
 def _low_coverage_single_game():
@@ -201,8 +201,10 @@ def test_empty_actions_pointers_have_new_columns(linker):  # Review Focus 1
 
 
 def test_elastic_two_games_equal_per_game_calls():
-    actions, frames = make_two_game_inputs()
+    actions, frames = make_two_game_inputs(dense=True)  # ELASTIC reads ball kinematics: neighbours needed
     whole, rep = link_actions_to_frames_elastic(actions, frames, on_low_coverage="ignore")
+    linked = whole.assign(game=actions["game_id"].to_numpy()).groupby("game")["frame_id"].count()
+    assert linked.to_dict() == {GAME_A: 5, GAME_B: 5}  # non-vacuity: no game compares two empty link sets
     for game in (GAME_A, GAME_B):
         mask = (actions["game_id"] == game).to_numpy()
         part, _ = link_actions_to_frames_elastic(

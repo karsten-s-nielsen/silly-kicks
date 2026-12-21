@@ -248,6 +248,8 @@ def test_post_verify_uses_from_hub_with_a_hub_class(tmp_path):
 
     assert _verified(tmp_path, recorder)["ok"]
     assert len(runs) == 1 and any("from_hub" in x for x in runs[0])
+    # The check reads the upload (`main`), not the commit that the library pins (`silly_kicks._hub_revisions`).
+    assert any("revision='main'" in x for x in runs[0])
 
 
 # ---- publish stops at the first failed post-check, exits 1, and keeps the results of earlier runs ------

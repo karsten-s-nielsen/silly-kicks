@@ -192,6 +192,30 @@ class RunZoneModel:
         """
         return 0 if self.active_target_idx is None else int(self.active_target_idx.size)
 
+    def in_target_region(self, xy: np.ndarray) -> np.ndarray:
+        """Boolean mask: the positions within ``goal_radius_m`` of the attacking goal centre (frame-LTR),
+        the region on which the target zones are fit and the runs are counted.
+
+        Examples
+        --------
+        Keep the target positions that the zones describe::
+
+            target_xy = target_xy[model.in_target_region(target_xy)]
+        """
+        return _within_goal_radius(xy, self.goal_radius_m)
+
+    def run_column_names(self) -> list[str]:
+        """The names of the entries of :meth:`encode_runs`, ``run_<i><t>`` (initial zone 1..n, target zone a..g):
+        Shaw's alphanumeric run code.
+
+        Examples
+        --------
+        Name the columns of a matrix of run vectors::
+
+            runs = pd.DataFrame(matrix, columns=model.run_column_names())
+        """
+        return [f"run_{i + 1}{chr(97 + t)}" for i in range(self.n_initial_zones) for t in range(self.n_target_zones)]
+
     def encode_runs(
         self, init_xy: np.ndarray, target_xy: np.ndarray, active_mask: np.ndarray | None = None
     ) -> np.ndarray:
@@ -200,6 +224,11 @@ class RunZoneModel:
         ``active_mask`` selects the attacking players counted (default: OCCUPANCY -- those whose TARGET
         lies in the danger+approach region, within ``goal_radius_m`` of the goal centre). Occupancy, not
         a displacement threshold, so the stationary second-ball / edge holder is counted (spec §6, 2026-10-18).
+
+        A player with no initial or no target position (a coordinate that is not finite) makes the vector NaN in each
+        column (ADR-143), also where ``active_mask`` does not count the player: whether the player runs into a zone is
+        not known, and the runs of the others are not the runs of the team. A finite point far from each zone keeps its
+        uniform share.
 
         Examples
         --------
@@ -217,13 +246,17 @@ class RunZoneModel:
             or self.active_target_idx is None
         ):
             raise RuntimeError("RunZoneModel is not fitted/loaded.")
+        init_xy = np.asarray(init_xy, dtype=np.float64).reshape(-1, 2)
+        target_xy = np.asarray(target_xy, dtype=np.float64).reshape(-1, 2)
+        if not (np.isfinite(init_xy).all() and np.isfinite(target_xy).all()):
+            return np.full(self.n_initial_zones * self.n_target_zones, np.nan)
         r_init = _gaussian_responsibilities(init_xy, self.init_means, self.init_covs, self.init_weights)
         r_tgt = _gaussian_responsibilities(target_xy, self.target_means, self.target_covs, self.target_weights)
         r_tgt_active = r_tgt[:, self.active_target_idx]
         if active_mask is None:
             # Occupancy rule: a player counts iff their TARGET is in the danger+approach region. Deep
             # stay-back players (target at midfield) are excluded; the stationary second-ball holder is not.
-            active_mask = _within_goal_radius(target_xy, self.goal_radius_m)
+            active_mask = self.in_target_region(target_xy)
         active_mask = np.asarray(active_mask, dtype=bool)
         vec = np.zeros((self.n_initial_zones, self.n_target_zones), dtype=np.float64)
         for p in np.flatnonzero(active_mask):

@@ -5,7 +5,9 @@
   flags. The bit-identity gates (spec §5.1) run on it.
 - :func:`make_two_game_inputs`: two games that share ``period_id``, ``frame_id``, and ``action_id``, with game 8's
   clock 2 s later (the spec §4.9 defect shape). The geometry is the aggregator-liveness fixture's, so every registered
-  ``add_*`` aggregator produces real values on it.
+  ``add_*`` aggregator produces real values on it. With ``dense=True`` each track has a row at each frame id inside
+  each run of frames, so that each ball sample has neighbours and ELASTIC reads ball speed and acceleration on it
+  (ADR-148).
 - :func:`spec_4_9_reproduction_inputs`: the exact spec §4.9 probe.
 """
 
@@ -142,7 +144,7 @@ def make_production_frames(
     return f[list(TRACKING_FRAMES_COLUMNS)].astype(dtypes)
 
 
-def make_two_game_inputs(seed: int = 20261108) -> tuple[pd.DataFrame, pd.DataFrame]:
+def make_two_game_inputs(seed: int = 20261108, *, dense: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """``(actions, frames)`` for games 7 and 8.
 
     Both games use the aggregator-liveness geometry, the same ``period_id``, ``frame_id``, and ``action_id`` values,
@@ -151,6 +153,12 @@ def make_two_game_inputs(seed: int = 20261108) -> tuple[pd.DataFrame, pd.DataFra
     its player positions and velocities carry a seeded jitter, and its player ids are offset by
     ``PLAYER_ID_OFFSET``, so a cross-game link changes values and ids. A scalar ``home_team_id`` is therefore valid
     for the whole call and for each game (A3-PLAN-68).
+
+    The frames of one window of the liveness geometry lie 8 or 9 frame ids apart. Two ball samples are neighbours
+    only where their frame ids differ by 1, so on these frames ELASTIC reads no ball speed (ADR-148). With
+    ``dense=True`` each track (a player, or the ball) gets a row at each frame id from the first to the last frame
+    of each run of frames: the times, positions and velocities linear in the frame id, the other columns those of
+    the frame before. The rows of ``dense=False`` stay as they are.
     """
     rng = np.random.default_rng(seed)
     actions_a, frames_a = _with_interception(make_actions()), make_frames()
@@ -174,7 +182,38 @@ def make_two_game_inputs(seed: int = 20261108) -> tuple[pd.DataFrame, pd.DataFra
         actions_b[col] = actions_b[col] + PLAYER_ID_OFFSET
     actions = pd.concat([_complete_spadl(actions_a), _complete_spadl(actions_b)], ignore_index=True)
     frames = pd.concat([_with_possession(frames_a), _with_possession(frames_b)], ignore_index=True)
-    return actions, frames
+    return actions, _dense(frames) if dense else frames
+
+
+#: The frames of one run of the liveness geometry lie fewer frame ids apart than this; two runs lie further apart.
+_RUN_GAP_IDS = 50
+#: The columns that ``_dense`` makes linear in the frame id between two frames of a run.
+_LINEAR_COLUMNS = ["time_seconds", "x", "y", "z", "speed", "vx", "vy"]
+
+
+def _dense(frames: pd.DataFrame) -> pd.DataFrame:
+    """Each track of ``frames`` with a row at each frame id of each run (``make_two_game_inputs(dense=True)``)."""
+    parts = []
+    for _, period in frames.groupby(["game_id", "period_id"], sort=False):
+        ids = np.sort(period["frame_id"].unique())
+        runs = np.split(ids, np.flatnonzero(np.diff(ids) >= _RUN_GAP_IDS) + 1)
+        track = period["player_id"].astype(object).where(~period["is_ball"].to_numpy(), "ball")
+        for _, rows in period.groupby(track.to_numpy(), sort=False):
+            by_frame = rows.set_index("frame_id").sort_index()
+            for run in runs:
+                sub = by_frame[by_frame.index.isin(run)]
+                if sub.empty:
+                    continue
+                full = sub.reindex(pd.RangeIndex(int(sub.index[0]), int(sub.index[-1]) + 1, name="frame_id"))
+                full[_LINEAR_COLUMNS] = full[_LINEAR_COLUMNS].interpolate(method="index", limit_area="inside")
+                rest = [column for column in full.columns if column not in _LINEAR_COLUMNS]
+                # The other columns: the values of the run's last row at or before each frame id (no fill of a
+                # missing value, so no object column is downcast).
+                last = np.searchsorted(sub.index.to_numpy(), full.index.to_numpy(), side="right") - 1
+                full[rest] = sub[rest].iloc[last].set_axis(full.index)
+                parts.append(full.reset_index())
+    out = pd.concat(parts, ignore_index=True).astype(frames.dtypes.to_dict())[frames.columns]
+    return out.sort_values(["game_id", "period_id", "frame_id", "is_ball"], kind="stable").reset_index(drop=True)
 
 
 def _with_interception(actions: pd.DataFrame) -> pd.DataFrame:
@@ -215,9 +254,9 @@ def _with_possession(frames: pd.DataFrame) -> pd.DataFrame:
     return derive_team_in_possession(frames, infer_ball_carrier(frames))
 
 
-def make_single_game_inputs(seed: int = 20261108) -> tuple[pd.DataFrame, pd.DataFrame]:
+def make_single_game_inputs(seed: int = 20261108, *, dense: bool = False) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Game 7 of :func:`make_two_game_inputs`."""
-    actions, frames = make_two_game_inputs(seed)
+    actions, frames = make_two_game_inputs(seed, dense=dense)
     keep_a = actions["game_id"].to_numpy() == GAME_A
     keep_f = frames["game_id"].to_numpy() == GAME_A
     return actions[keep_a].reset_index(drop=True), frames[keep_f].reset_index(drop=True)

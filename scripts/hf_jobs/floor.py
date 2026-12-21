@@ -14,12 +14,12 @@ from typing import Any
 
 
 def regression_check(committed_value: float, fresh_value: float, *, direction: str, delta: float) -> tuple[bool, dict]:
-    if math.isnan(committed_value) or math.isnan(fresh_value):
+    if math.isnan(committed_value) or math.isnan(fresh_value) or math.isnan(delta):
         return (
             False,
             {
                 "regressed": True,
-                "reason": "nan",
+                "reason": "delta not measured" if math.isnan(delta) else "nan",
                 "committed": committed_value,
                 "fresh": fresh_value,
                 "delta": delta,

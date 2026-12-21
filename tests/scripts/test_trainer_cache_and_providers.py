@@ -295,14 +295,17 @@ def test_ghost_shard_pack_unpack_round_trips_features_labels_and_side_arrays():
     feats = pd.DataFrame({"ball_x": [1.0, 2.0], "phase": [0, 1], "a_future_feature": [7.0, 8.0]})
     labs = pd.DataFrame({"gk_x": [3.0, 4.0], "gk_y": [5.0, 6.0]})
 
-    packed = t._pack(feats, labs, game_id="g1", provider="skillcorner", keepers=pd.Series(["k1", "k2"]))
-    out_f, out_l, groups, provs, keepers = t._unpack(packed)
+    packed = t._pack(
+        feats, labs, game_id="g1", provider="skillcorner", keepers=pd.Series(["k1", "k2"]), seen=[True, False]
+    )
+    out_f, out_l, groups, provs, keepers, seen = t._unpack(packed)
 
     pd.testing.assert_frame_equal(out_f, feats)
     pd.testing.assert_frame_equal(out_l, labs)
     assert groups.tolist() == ["g1", "g1"]
     assert provs.tolist() == ["skillcorner", "skillcorner"]
     assert keepers.tolist() == ["k1", "k2"]
+    assert seen.tolist() == [True, False]
     # Dtype, not just contents: `keepers` feeds the keeper-grouped CV domain and `provider_labels`
     # is the stratification target, so a storage decision must not change what they see.
     assert keepers.dtype == object
@@ -317,7 +320,7 @@ def test_ghost_shard_packing_REFUSES_a_feature_that_shadows_a_reserved_column():
     for shadow in ("_provider", "_lab_gk_x"):
         feats = pd.DataFrame({"ball_x": [1.0], shadow: [99.0]})
         with _pytest.raises(ValueError, match="collide"):
-            t._pack(feats, labs, game_id="g", provider="p", keepers=pd.Series(["k"]))
+            t._pack(feats, labs, game_id="g", provider="p", keepers=pd.Series(["k"]), seen=[True])
 
 
 def test_the_collision_GUARD_is_not_decorative():
@@ -330,10 +333,10 @@ def test_the_collision_GUARD_is_not_decorative():
     feats = pd.DataFrame({"ball_x": [1.0], "_provider": [99.0]})
     labs = pd.DataFrame({"gk_x": [3.0], "gk_y": [5.0]})
     unchecked = pd.concat([feats, labs.add_prefix(t._LABEL_PREFIX)], axis=1).assign(
-        _game_id="g", _provider="skillcorner", _keeper="k"
+        _game_id="g", _provider="skillcorner", _keeper="k", _seen=True
     )
 
-    out_f, _, _, provs, _ = t._unpack(unchecked)
+    out_f, _, _, provs, _, _ = t._unpack(unchecked)
 
     assert "_provider" not in out_f.columns, "the shadowed feature survived -- rewrite this test"
     assert provs.tolist() == ["skillcorner"], "and it was read as the side column, not as a feature"

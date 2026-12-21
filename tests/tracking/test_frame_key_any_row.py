@@ -48,6 +48,7 @@ TABLE_ENTRIES = (
 #: off-ball-run kernel, the sample of the positioning gap, the stoppage state): each gives the complete result.
 FRAME_TIME_ENTRIES = (
     "silly_kicks.tracking.utils.slice_around_event",
+    "silly_kicks.tracking.utils.link_actions_to_frames_elastic",
     "silly_kicks.tracking.features.actor_arc_length_pre_window",
     "silly_kicks.tracking.features.actor_displacement_pre_window",
     "silly_kicks.tracking.features.add_actor_pre_window",
@@ -57,6 +58,7 @@ FRAME_TIME_ENTRIES = (
     "silly_kicks.tracking.features.add_off_ball_runs",
     "silly_kicks.tracking.features.add_off_ball_context",
     "silly_kicks.tracking.features.add_off_ball_run_values",
+    "silly_kicks.tracking.features.add_elastic_sync",
     "silly_kicks.tracking._run_values.detect_off_ball_runs",
     "silly_kicks.tracking._run_features.run_tracking_features",
     "silly_kicks.positioning._compute.compute_positioning_gap",

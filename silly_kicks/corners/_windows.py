@@ -2,15 +2,21 @@
 
 Additive enricher on the identification table. The window of a tracking corner starts ``init_lead_s`` before the kick.
 Its target snapshot is ``min(t_firstcontact + target_contact_lead_s, t_kick + target_cap_s)``, with the first contact
-(and its winner) from the shipped TF-79 ``first_contact_in_window``. With no first contact the target is the cap
-``t_kick + target_cap_s`` (winner ``<NA>`` -- NO GI fallback). ``first_possession_time`` is a GI diagnostic (NaN unless
-``gi`` is given). What each provider shows decides the rest:
+(and its winner) from the shipped TF-79 ``first_contact_in_window``. With no contact in the window the target is the
+cap ``t_kick + target_cap_s`` (winner ``<NA>`` -- NO GI fallback). ``first_possession_time`` is a GI diagnostic (NaN
+unless ``gi`` is given). What each provider shows decides the rest:
 
 - **The kicker's own contact is the kick**, so the first contact is another player's. By the Laws the kicker does not
   play the ball again before another player.
 - **DFL:** the event comes before the kick, so the kick is read from the ball, near the event. Where the ball does not
   show it, the window has the time of the event. ``t_outcome`` stays on the event.
-- **A frame in which the ball has no position** hides a contact. A first contact after such a frame is not known.
+- **A frame in which the ball has no position** hides a contact (``ball_gap_samples``). Where such a frame lies in
+  the window at or before the first contact found, or the window holds no contact and such a frame, the first contact
+  is not known: ``target_snapshot_source`` is ``"first_contact_not_known"``, and ``t_target``, the first contact and
+  the winner are missing. Frames with no ``is_ball`` column hold no ball row, so no such frame.
+- **A window that no frame shows** (its period has no frame, or it lies before the first frame of its period or after
+  the last one): the first contact is not known, as above (the rule of ``add_ball_contacts``, ADR-124). No frame
+  shows the window of a corner with no period (ADR-141).
 - **SkillCorner:** who touches the ball first cannot be read from broadcast tracking, so the target is the cap.
 - **StatsBomb 360** (``corner_source == "sb360_event"``) has one picture for an event. ``t_init`` is the picture of the
   kick. ``t_target`` is the later picture of the team that is nearest to the cap, at most 1 s from it. Each is NaN where
@@ -31,7 +37,12 @@ from silly_kicks._missing import by_number, float_values, missing_rows, whole_mi
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl._restart_kicks import _FLAG_M, _release, _to_centre, _to_flag
-from silly_kicks.tracking._ball_contact import first_contact_in_window
+from silly_kicks.tracking._ball_contact import (
+    FirstContact,
+    _no_frame_shows,
+    ball_gap_samples,
+    first_contact_in_window,
+)
 
 from ._columns import CORNER_WINDOW_COLUMNS
 from ._config import CornerWindowParams
@@ -132,6 +143,12 @@ def add_corner_windows(
             key = (canonical_id(g["game_id"]), gi_period[pos], gi_time[pos])  # ADR-019
             gi_lookup[key] = float(gi_time[pos])
 
+    # the ball samples with no position, read once; frames with no is_ball column hold no ball row, so none
+    gaps = (
+        ball_gap_samples(frames)
+        if "is_ball" in frames.columns
+        else pd.DataFrame({"period_id": [], "time_seconds": []}, dtype="float64")
+    )
     src_col = out["corner_source"].astype(object)
     # a stored table of an earlier release does not name the kicker: no contact is then known to be the kick
     kicker = out["kicker_player_id"] if "kicker_player_id" in out.columns else pd.Series(pd.NA, index=out.index)
@@ -139,6 +156,9 @@ def add_corner_windows(
     if {"is_ball", "x", "y"} <= set(frames.columns):
         ball = frames[_flag(frames["is_ball"]).to_numpy()]
     dfl = "source_provider" in frames.columns and bool(frames["source_provider"].eq("sportec").any())
+    # the times that the frames show, each once; a missing period or time column shows none
+    key = [c for c in frames.columns if c == "game_id"] + ["period_id", "time_seconds"]
+    shown = frames.reindex(columns=key).drop_duplicates()
     periods = float_values(out["period_id"])  # a corner with no period stays: no contact and no winner (ADR-141)
     games = canonical_id_series(out["game_id"]).to_numpy()
     for i in range(n):
@@ -157,21 +177,24 @@ def add_corner_windows(
             source[i] = None if np.isnan(t_target[i]) else "sb360_event"
             continue
 
-        contact = None
-        if src_col.iloc[i] not in _SKILLCORNER and contacts is not None and len(contacts):
-            track = _of(ball, period, game).sort_values("time_seconds", key=by_number)
-            if dfl and not np.isnan(at := _kick_at_flag(_of(contacts, period, game), track, t_kick)):
-                t_kick = at
-            others = contacts[~ids_match(contacts["player_id"], kicker.iloc[i]).to_numpy(dtype=bool)]
-            contact = first_contact_in_window(others, period, t_kick, t_kick + params.outcome_window_s, game_id=game)
-            lost = whole_micros(float_values(track.loc[missing_rows(track, "x", "y"), "time_seconds"]))
-            if (
-                contact is not None
-                and ((lost >= whole_micros(t_kick)) & (lost <= whole_micros(contact["time_seconds"]))).any()
-            ):
-                contact = None
+        found = FirstContact("no_contact", None)
+        if src_col.iloc[i] not in _SKILLCORNER:
+            others = contacts
+            if contacts is not None and len(contacts):
+                if dfl:
+                    track = _of(ball, period, game).sort_values("time_seconds", key=by_number)
+                    if not np.isnan(at := _kick_at_flag(_of(contacts, period, game), track, t_kick)):
+                        t_kick = at
+                others = contacts[~ids_match(contacts["player_id"], kicker.iloc[i]).to_numpy(dtype=bool)]
+            window = (period, t_kick, t_kick + params.outcome_window_s)
+            found = first_contact_in_window(others, *window, ball_gaps=gaps, game_id=game)
+            seen = whole_micros(float_values(_of(shown, period, game)["time_seconds"]))
+            if _no_frame_shows(seen, *whole_micros(np.array(window[1:]))):
+                found = FirstContact("not_known", None)
         t_init[i] = t_kick - params.init_lead_s
-        if contact is not None:
+        if found.state == "not_known":  # no target time, no first contact, no winner
+            source[i] = "first_contact_not_known"
+        elif (contact := found.contact) is not None:
             t_fc = float(contact["time_seconds"])
             first_contact_time[i] = t_fc
             t_target[i] = min(t_fc + params.target_contact_lead_s, t_kick + params.target_cap_s)

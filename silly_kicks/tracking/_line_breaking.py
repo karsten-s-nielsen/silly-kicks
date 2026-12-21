@@ -93,6 +93,10 @@ def detect_line_breaking(
         - ``lines_broken__ward`` (Int64, 0-3)
         - ``line_breaking_type__ward`` (object: "between_lines", "around_line", or None)
 
+        An opponent outfielder with no position belongs to no known line, so the three values of a pass at least
+        ``min_pass_length`` long are missing on that frame (ADR-143 point 7). A pass with no start or no end
+        position has no known length and no known path, so its three values are missing on every frame.
+
     Examples
     --------
     Detect line-breaking passes::
@@ -196,8 +200,8 @@ def detect_line_breaking(
             count_arr[pos] = 0
             continue
 
+        # every outfielder of the opponent, a row with no position included: _straddle_core decides (ADR-143 point 7)
         xy = opp_xy[groups.positions(*frame_key, opp_teams[0])]
-        xy = xy[~np.isnan(xy[:, 0]) & ~np.isnan(xy[:, 1])]
         opp_x = np.ascontiguousarray(xy[:, 0])
         opp_y = np.ascontiguousarray(xy[:, 1])
 
@@ -236,6 +240,8 @@ def detect_line_breaking(
         is_break, break_type, n_lines = _straddle_core(
             track_start_x, track_start_y, track_end_x, track_end_y, opp_x, opp_y, params
         )
+        if is_break is None or n_lines is None:
+            continue  # a pass or an opponent with no position: the row stays missing
         lb_arr[pos] = 1.0 if is_break else 0.0
         count_arr[pos] = n_lines
         type_arr[pos] = break_type
@@ -269,7 +275,7 @@ def _straddle_core(
     opp_x: np.ndarray,
     opp_y: np.ndarray,
     params: LineBreakingParams,
-) -> tuple[bool, str | None, int]:
+) -> tuple[bool | None, str | None, int | None]:
     """Ward-cluster opponent x-coords into lines and straddle-test the pass trajectory.
 
     Coordinate-frame agnostic: the pass endpoints AND the opponent points must be in ONE
@@ -279,11 +285,19 @@ def _straddle_core(
     (action-LTR) delegate here. Callers own opponent SELECTION and any coordinate flip.
 
     Returns ``(is_break, break_type, n_lines_broken)``; the min_pass_length / min_opponents /
-    min_x_spread / <2-cluster short-circuits all return ``(False, None, 0)``.
+    min_x_spread / <2-cluster short-circuits all return ``(False, None, 0)``. The callers pass every opponent
+    outfielder, a row with no position included. Such a row belongs to no known line (the lines are clusters of x),
+    so no break is certain: after the min_pass_length short-circuit, which reads no opponent, the result is
+    ``(None, None, None)`` (ADR-143 point 7). A pass with no start or no end position has no known length
+    and no known path: the result is ``(None, None, None)`` before every short-circuit.
     """
     pass_len = np.sqrt((pass_end_x - pass_start_x) ** 2 + (pass_end_y - pass_start_y) ** 2)
+    if not np.isfinite(pass_len):
+        return None, None, None  # a pass with no start or no end position (ADR-143 point 7)
     if pass_len < params.min_pass_length:
         return False, None, 0
+    if not (np.isfinite(opp_x).all() and np.isfinite(opp_y).all()):
+        return None, None, None
     if len(opp_x) < params.min_opponents:
         return False, None, 0
     x_spread = float(np.max(opp_x) - np.min(opp_x))

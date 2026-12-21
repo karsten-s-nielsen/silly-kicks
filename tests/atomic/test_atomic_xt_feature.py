@@ -280,7 +280,7 @@ def test_atomic_vaep_integration(sb_worldcup_data) -> None:
     assert np.isfinite(X["xt__singh_counts_a0"]).any()
 
 
-@pytest.mark.parametrize("game_id", ["J03WMX", "1"])
+@pytest.mark.parametrize("game_id", ["DFL-MAT-J03WMX", "1"])  # the DFL id form of the bridge (ADR-146)
 def test_a_text_game_id_keys_like_its_int_spelling(fitted_xt, game_id: str) -> None:
     """A6: the keys take the canonical game id, so a text game id gives the values of its int spelling."""
     atomic = pd.DataFrame(

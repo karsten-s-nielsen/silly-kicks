@@ -161,7 +161,6 @@ def test_a_reader_stops_on_a_tree_of_two_forms(tmp_path):
 #: Each script that imports ``pining_source`` or ``corpus_source`` and calls ``for_each``.
 _DRIVERS_WITH_FRAMES = {
     "_loader_pining_to_cache",
-    "build_corner_routines",
     "build_gkdv_arm_values",
     "build_layer2_spells",
     "build_rq_pass_scores",

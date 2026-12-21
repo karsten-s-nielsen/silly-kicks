@@ -11,10 +11,13 @@ from typing import get_args
 
 import numpy as np
 import pandas as pd
+import pytest
 
+from silly_kicks.tracking import add_defensive_credit
 from silly_kicks.tracking.defensive_credit import DefensiveCreditParams, compute_defensive_credits
 from silly_kicks.tracking.defensive_credit._resolution import Mode
 from tests.tracking._defensive_credit_fixtures import frame_with_defender, one_action
+from tests.tracking.test_defensive_credit_aggregate import _missing
 
 _SHOT_BLOCK = frozenset({"shot_block"})
 
@@ -129,3 +132,35 @@ def test_anchor_actor_recorded_on_passer_debit(fitted_xt):
     )
     assert (out[out["player_id"] == 5]["resolution"] == "anchor_actor").all()  # -passer
     assert (out[out["player_id"] == 900]["resolution"] == "nearest").all()  # +presser
+
+
+@pytest.mark.parametrize(
+    "defenders",
+    [
+        pytest.param([(86.0, 38.0, False), (np.nan, np.nan, False)], id="the on-lane candidate"),
+        pytest.param([(86.0, 38.0, False), (95.0, np.nan, False)], id="the on-lane candidate, no y"),
+        pytest.param([(np.nan, np.nan, False), (95.0, 34.0, False)], id="the off-lane candidate"),
+    ],
+)
+def test_a_lane_candidate_with_no_position_makes_the_blocker_missing(fitted_xt, defenders):
+    """A candidate of the lane with no position may stand on the lane: the blocker is not known, so no blocker is
+    credited and the four values of the shot are missing (ADR-143 point 7; ADR-141, line B). Fails when the blocker
+    is chosen from the other rows (4.159.0: with the on-lane candidate missing, the off-lane defender as
+    `nearest_fallback`; with the off-lane candidate missing, the on-lane one)."""
+    a = _shot_action(start_x=85.0, start_y=34.0)
+    complete = _shot_block_row(_run(a, _shot_frame([(86.0, 38.0, False), (95.0, 34.0, False)]), fitted_xt))
+    assert complete is not None and complete["player_id"] == 901  # non-vacuity: the complete frame has a blocker
+    f = _shot_frame(defenders)
+    assert _shot_block_row(_run(a, f, fitted_xt)) is None
+    out = add_defensive_credit(a, f, xg_column="xg", xt=fitted_xt, params=DefensiveCreditParams(rules=_SHOT_BLOCK))
+    assert _missing(out, 0)
+
+
+def test_a_keeper_with_no_position_keeps_the_lane_blocker(fitted_xt):
+    """The other side: the lane never credits the keeper, so a keeper with no position is not read, and the on-lane
+    outfielder stays the blocker."""
+    a = _shot_action(start_x=85.0, start_y=34.0)
+    block = _shot_block_row(_run(a, _shot_frame([(np.nan, np.nan, True), (95.0, 34.0, False)]), fitted_xt))
+    assert block is not None
+    assert block["player_id"] == 901
+    assert block["resolution"] == "lane"

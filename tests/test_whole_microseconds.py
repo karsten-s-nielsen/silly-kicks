@@ -17,7 +17,12 @@ from silly_kicks.coordination._signals import _window_ranges
 from silly_kicks.corners import FrameSnapshots
 from silly_kicks.keeper_identity import _keeper_covering
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.tracking import first_contact_in_window, link_actions_to_frames, slice_around_event
+from silly_kicks.tracking import (
+    BALL_HAS_EACH_POSITION,
+    first_contact_in_window,
+    link_actions_to_frames,
+    slice_around_event,
+)
 from silly_kicks.tracking._ghost_gk import _SET_PIECE_DECAY_SECONDS, _build_phase_lookup, _build_score_lookup
 from silly_kicks.tracking._occurrence_labels import _build_occurrence_labels
 from silly_kicks.tracking.utils import _count_within
@@ -103,11 +108,13 @@ def test_a_slice_holds_the_frame_on_its_first_edge():
 
 
 def test_a_contact_at_the_open_end_of_a_window_is_outside():
-    assert first_contact_in_window(_contacts(0.3), 1, 0.0, 0.1 + 0.2) is None
+    found = first_contact_in_window(_contacts(0.3), 1, 0.0, 0.1 + 0.2, ball_gaps=BALL_HAS_EACH_POSITION)
+    assert found.state == "no_contact"
 
 
 def test_a_contact_at_the_start_of_a_window_is_inside():
-    assert first_contact_in_window(_contacts(0.1), 1, 0.8 - 0.7, 1.0) is not None
+    found = first_contact_in_window(_contacts(0.1), 1, 0.8 - 0.7, 1.0, ball_gaps=BALL_HAS_EACH_POSITION)
+    assert found.state == "contact"
 
 
 def test_the_nearest_snapshot_of_two_at_one_distance_is_the_earlier_one():

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 import pytest
 
@@ -152,3 +154,45 @@ def test_the_line_confounders_take_the_nan_of_an_incomplete_line(layer2_fixture)
     frames.loc[frames["player_id"] == 22, ["x", "y"]] = np.nan  # a team-6 (defending) outfielder, on every frame
     blank = join_layer2_confounders(**{**layer2_fixture, "frames": frames})
     assert blank[line].isna().all(axis=None)
+
+
+def _entry_carrier(frames: pd.DataFrame) -> Any:
+    """The player of the action that `_pressure_at_entry` makes for one spell (team 5 enters at frame 10)."""
+    from silly_kicks.causal._confounders import _pressure_at_entry
+
+    seen: list[pd.DataFrame] = []
+
+    def _record(synth, frames, methods):
+        seen.append(synth)
+        return synth.assign(pressure_on_actor__bekkers_pi=float("nan"))
+
+    spells = pd.DataFrame({"game_id": [1], "period_id": [1], "entry_frame_id": [10], "possessing_team": [5],
+                           "entry_time": [0.0]})  # fmt: skip
+    _pressure_at_entry(spells, frames, _record)
+    return seen[0]["player_id"].iloc[0]
+
+
+def _entry_frame(b_xy: tuple[float, float]) -> pd.DataFrame:
+    # player 2 of team 5 comes first, so the released `np.argmin` met its distance first
+    return pd.DataFrame(
+        {
+            "game_id": [1, 1, 1, 1],
+            "period_id": [1, 1, 1, 1],
+            "frame_id": [10, 10, 10, 10],
+            "player_id": pd.array([2, 1, 3, pd.NA], dtype="Int64"),
+            "team_id": pd.array([5, 5, 6, pd.NA], dtype="Int64"),
+            "x": [b_xy[0], 51.0, 60.0, 50.0],
+            "y": [b_xy[1], 30.0, 30.0, 30.0],
+            "is_ball": [False, False, False, True],
+        }
+    )
+
+
+@pytest.mark.parametrize("b_xy", [(float("nan"), float("nan")), (float("nan"), 30.0), (70.0, float("nan"))])
+def test_a_team_row_with_no_position_makes_the_carrier_missing(b_xy):
+    # Released: `np.argmin` returned the first NaN distance, so player 2 (no position) was the carrier.
+    assert pd.isna(_entry_carrier(_entry_frame(b_xy)))
+
+
+def test_a_complete_team_frame_keeps_the_nearest_player_as_the_carrier():
+    assert _entry_carrier(_entry_frame((70.0, 30.0))) == 1

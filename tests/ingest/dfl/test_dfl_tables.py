@@ -29,6 +29,7 @@ from silly_kicks.ingest.schema import (
     TRACKING_UNIDENTIFIED,
     common_tables,
 )
+from tests._typed_matches import dfl_events_with_final_whistle
 
 SLICE = Path(__file__).resolve().parents[2] / "datasets" / "sportec" / "idsse_slice"
 INFO, EVENTS_XML, POSITIONS = SLICE / "info.xml", SLICE / "events.xml", SLICE / "positions.xml"
@@ -223,16 +224,6 @@ def test_t8_each_event_time_is_its_eventtime_minus_the_first_frame_t(match):
         assert row["timestamp"] // _US == expected
 
 
-def _with_final_whistle(tmp_path: Path, seconds_after_kickoff: float) -> Path:
-    """The slice's events with a first-half ``FinalWhistle`` added (the 30 s cut has none)."""
-    root = _root(EVENTS_XML)
-    kickoff = next(e for e in root.iter("Event") if e.find("KickOff") is not None)
-    moment = datetime.fromisoformat(kickoff.attrib["EventTime"]) + timedelta(seconds=seconds_after_kickoff)
-    event = ET.SubElement(root, "Event", {"EventId": "1", "EventTime": moment.isoformat(timespec="milliseconds")})
-    ET.SubElement(event, "FinalWhistle", {"GameSection": "firstHalf", "BreakingOff": "false", "FinalResult": "0:0"})
-    return _write(root, tmp_path / "events.xml")
-
-
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -288,7 +279,7 @@ def test_t8_an_event_can_be_before_its_period_zero_or_past_its_end(match, tmp_pa
 
 
 def test_t8_without_positions_the_zero_is_the_kickoff_and_the_end_the_final_whistle(tmp_path):
-    match = read_dfl_match(INFO, _with_final_whistle(tmp_path, 2700.5))
+    match = read_dfl_match(INFO, dfl_events_with_final_whistle(tmp_path, 2700.5))
     (period,) = match.tables["periods"].to_pylist()
     assert period["zero_source"] == "kickoff"
     assert period["end_timestamp"] == period["duration"] == timedelta(seconds=2700.5)
@@ -299,7 +290,7 @@ def test_t8_without_positions_the_zero_is_the_kickoff_and_the_end_the_final_whis
 
 def test_without_positions_each_event_keeps_the_position_it_has_with_them(tmp_path):
     with_frames = read_dfl_match(INFO, EVENTS_XML, POSITIONS).tables["events"]
-    events_only = read_dfl_match(INFO, _with_final_whistle(tmp_path, 2700.5)).tables["events"]
+    events_only = read_dfl_match(INFO, dfl_events_with_final_whistle(tmp_path, 2700.5)).tables["events"]
     kept = set(with_frames["event_id"].to_pylist())
     rows = events_only.filter(pa.array([event_id in kept for event_id in events_only["event_id"].to_pylist()]))
     assert rows["x"].null_count == rows["y"].null_count == 0

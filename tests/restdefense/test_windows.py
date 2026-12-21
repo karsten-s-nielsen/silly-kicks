@@ -1,5 +1,8 @@
 """select_rest_defense_samples (TF-60, ADR-080) -- action-grid sampling + gates + loss instant."""
 
+from typing import Any
+
+import numpy as np
 import pandas as pd
 
 from silly_kicks.restdefense._config import RestDefenseParams
@@ -94,3 +97,32 @@ def test_purity_does_not_mutate_inputs():
     select_rest_defense_samples(actions, frames, goal_map=gm, params=RestDefenseParams())
     pd.testing.assert_frame_equal(actions, a_before)
     pd.testing.assert_frame_equal(frames, f_before)
+
+
+def _gate_reason_of_a3(ball_coords: tuple[str, ...]) -> Any:
+    """The gate reason of action a3 (advance 30 m, gate 25 m) when its linked ball row loses ``ball_coords``."""
+    actions, frames = make_rest_defense_fixture()
+    gm = resolve_defended_goals(frames)
+    params = RestDefenseParams(min_ball_advance_m=25.0)
+    linked = select_rest_defense_samples(actions, frames, goal_map=gm, params=params)
+    a3 = linked[linked["action_id"] == 3].iloc[0]
+    ball = (
+        frames["is_ball"].astype(bool)
+        & (frames["frame_id"] == a3["frame_id"]).to_numpy()
+        & (frames["period_id"] == a3["period_id"]).to_numpy()
+    )
+    assert ball.sum() == 1
+    frames.loc[ball, list(ball_coords)] = np.nan
+    s = select_rest_defense_samples(actions, frames, goal_map=gm, params=params)
+    return s[s["action_id"] == 3].iloc[0]["gate_drop_reason"]
+
+
+def test_a_ball_with_no_position_is_not_read_as_not_committed():
+    # Released: the advance of a ball with no x is NaN, and the gate read it as "not_committed_forward".
+    assert _gate_reason_of_a3(("x",)) == "ball_coordinates_missing"
+    assert "ball_coordinates_missing" in GATE_DROP_REASONS
+
+
+def test_the_gate_reads_only_the_x_of_the_ball():
+    # The other side: the gate reads the ball's x and not its y, so a ball with an x and no y keeps the action.
+    assert pd.isna(_gate_reason_of_a3(("y",)))

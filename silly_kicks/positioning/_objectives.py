@@ -16,6 +16,7 @@ from typing import Protocol, runtime_checkable
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 
 # Public seams only (compute_threat_pc computes the surface DIRECTLY, never via PitchControlCache;
 # id_compat is the repo-wide dtype-safe id seam, ADR-019).
@@ -101,12 +102,17 @@ class ThreatObjective:
 
 
 def _nearest_to_ball_player_id(frame: pd.DataFrame):
-    """The non-ball player nearest the ball (the presumed carrier), or None."""
+    """The non-ball player nearest the ball (the presumed carrier), or None.
+
+    None also when the ball or a player has no position: the nearest player is then not known.
+    """
     if frame is None or "is_ball" not in frame.columns:
         return None
     ball = frame[_flag(frame["is_ball"])]
-    players = frame[~_flag(frame["is_ball"])].dropna(subset=["x", "y"])
+    players = frame[~_flag(frame["is_ball"])]
     if len(ball) == 0 or len(players) == 0:
+        return None
+    if bool(missing_rows(ball.iloc[:1], "x", "y")[0] or missing_rows(players, "x", "y").any()):
         return None
     bx = float(ball.iloc[0]["x"])
     by = float(ball.iloc[0]["y"])

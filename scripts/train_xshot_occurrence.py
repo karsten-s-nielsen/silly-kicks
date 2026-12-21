@@ -455,6 +455,7 @@ ADAPTER = TrainerAdapter(
     rows_eval=_feature_names,
     feature_set_eval=True,
     model_class="silly_kicks.tracking:XShotOccurrenceModel",
+    bundle_classes=None,
     integrity_family=True,
     campaign_params=None,
     card_rows=None,

@@ -380,3 +380,17 @@ and each one gave a value that looks measured and is not.
 - The actions of DFL and Gradient Sports keep their sources.
 - `snapshot_to_tracking_frames` stays for a user with own snapshots. Its frames need `per_action_ltr`.
 - Not measured: the time of a SkillCorner kick against a coded time, because SkillCorner gives none.
+
+## Amendment (2026-12-19): the actions of DFL and Gradient Sports through the bridge
+
+The Neutral consequence "The actions of DFL and Gradient Sports keep their sources" no longer holds. `bridge.to_actions`
+reads the typed tables of both providers.
+
+- **The id form.** The actions and the frames of one match carry the ids of the typed tables. DFL `game_id` is
+  "DFL-MAT-..." (it was the bare id). The Gradient Sports `game_id`, `team_id`, `player_id` and the four tackle id
+  columns (`tackle_winner_player_id`, `tackle_winner_team_id`, `tackle_loser_player_id`, `tackle_loser_team_id`) are
+  text (they were integers). The Gradient Sports converter called directly keeps its integer ids.
+- **The dtype of the DFL `team_id`.** The bridge maps the `home` and `away` labels of the DFL actions to the club ids and
+  gives the column its declared dtype, `object`. Up to 4.159.0 the loader did the same map after the converter had set
+  the declared dtypes, so on pandas 3 the column was `str`. On pandas 2 nothing changes, and the values are equal.
+- **The DFL times** come from the tracking where frames are given (ADR-147).

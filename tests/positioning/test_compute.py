@@ -209,3 +209,77 @@ def test_a_category_team_id_gives_the_same_result_as_the_fixture_form(mixed_doma
         samples.reset_index(drop=True), plain.reset_index(drop=True), check_dtype=False, check_categorical=False
     )
     assert report == plain_report
+
+
+_RELEASED_GAP = 3.8285714285714505  # the scored gap of `one_frame` and of frame (1, 1, 1) of the mixed fixture
+
+
+def _blank(frame: pd.DataFrame, columns: tuple[str, ...], rows: pd.Series) -> pd.DataFrame:
+    """``frame`` with ``columns`` missing in ``rows``."""
+    mask = rows.fillna(False).to_numpy(dtype=bool)
+    return frame.assign(**{c: frame[c].mask(mask) for c in columns})
+
+
+@pytest.mark.parametrize("players", [[10], [10, 11, 12, 13]], ids=["one movable defender", "each movable defender"])
+def test_a_movable_defender_with_no_velocity_gives_a_missing_gap(one_frame, fitted_xt, players):
+    """A movable defender with a position and no velocity: the reach of a move is not known, so the frame is not
+    scored. The source is `velocity_unavailable` (the gap needs a velocity that the frame does not hold), the gap is
+    missing, `n_movable` keeps its count, and the report counts the frame under that reason. Fails with `scored` and
+    a missing gap (4.159.0: the threat objective reads the velocity)."""
+    complete, _ = compute_positioning_gap(one_frame, xt=fitted_xt)
+    assert complete["positioning_gap_source"].tolist() == ["scored"]  # non-vacuity: with the velocity
+    assert complete["positioning_gap"].iloc[0] == pytest.approx(_RELEASED_GAP, rel=1e-9)
+    frame = _blank(one_frame, ("vx",), one_frame["player_id"].isin(players))
+    samples, report = compute_positioning_gap(frame, xt=fitted_xt)
+    assert samples["positioning_gap_source"].tolist() == ["velocity_unavailable"]
+    assert samples[["positioning_gap", "threat_actual", "threat_optimum"]].isna().to_numpy().all()
+    assert samples["n_movable"].tolist() == [4]
+    assert report.drop_reasons == {"velocity_unavailable": 1}
+    assert report.conserves()
+
+
+def test_a_frame_whose_movable_defenders_all_have_a_velocity_keeps_its_result(mixed_domain_frames, fitted_xt):
+    """Each frame of the mixed fixture whose movable defenders all have a velocity keeps its released source, and the
+    scored frame keeps its released gap (4.159.0)."""
+    samples, _ = compute_positioning_gap(mixed_domain_frames, xt=fitted_xt)
+    got = {
+        (int(g), int(p), int(f)): s
+        for g, p, f, s in zip(
+            samples["game_id"],
+            samples["period_id"],
+            samples["frame_id"],
+            samples["positioning_gap_source"],
+            strict=True,
+        )
+    }
+    assert got == {
+        (1, 1, 1): "scored",
+        (1, 1, 2): "excluded_out_of_domain",
+        (1, 1, 3): "excluded_not_two_teams",
+        (1, 1, 4): "velocity_unavailable",
+        (1, 1, 6): "degenerate_no_movable",
+        (2, 1, 1): "unresolved_geometry",
+    }
+    scored = samples[samples["positioning_gap_source"] == "scored"]
+    assert scored["positioning_gap"].tolist() == pytest.approx([_RELEASED_GAP], rel=1e-9)
+
+
+def test_a_movable_defender_with_no_position_leaves_the_frame_unscored(one_frame, fitted_xt):
+    """A movable defender with no position gives the frame no carrier (ADR-143 point 7), so the frame is
+    `unresolved_geometry` with no defending team, and no search moves the other defenders. Since 4.159.0 a pin of
+    that rule: the frame never reaches the reachability constraint."""
+    frame = _blank(one_frame, ("x", "y"), one_frame["player_id"].eq(10))
+    samples, report = compute_positioning_gap(frame, xt=fitted_xt)
+    assert samples["positioning_gap_source"].tolist() == ["unresolved_geometry"]
+    assert pd.isna(samples["team_id"].iloc[0])
+    assert report.drop_reasons == {"unresolved_geometry": 1}
+
+
+@pytest.mark.parametrize("columns", [("x", "y"), ("x",)], ids=["no x and no y", "no x"])
+def test_a_ball_with_no_position_gives_unresolved_geometry(one_frame, fitted_xt, columns):
+    """A ball with no position: the frame's geometry is missing, so the frame is `unresolved_geometry`, not out of the
+    domain. Fails with `excluded_out_of_domain` (4.159.0: a frame with no carrier and complete players)."""
+    samples, report = compute_positioning_gap(_blank(one_frame, columns, one_frame["is_ball"]), xt=fitted_xt)
+    assert samples["positioning_gap_source"].tolist() == ["unresolved_geometry"]
+    assert pd.isna(samples["team_id"].iloc[0])
+    assert report.drop_reasons == {"unresolved_geometry": 1}

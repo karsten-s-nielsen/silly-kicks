@@ -2667,10 +2667,13 @@ class GhostGkModel:
         raise FileNotFoundError(msg)
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> GhostGkModel:
+    def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> GhostGkModel:
         """Download from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[ghost-gk]``.
+
+        A repository of :data:`silly_kicks._hub_revisions.HUB_REVISIONS` is read at the commit that this release was
+        tested with; ``revision`` reads another commit, branch or tag.
 
         The Hub artifact CARRIES a feature contract (ADR-050) as of the box-constant re-fit, so
         this path no longer emits :class:`MissingFeatureContractWarning` and no longer raises for
@@ -2692,7 +2695,9 @@ class GhostGkModel:
             msg = "Ghost GK full model requires: pip install silly-kicks[ghost-gk]"
             raise ImportError(msg) from None
 
-        local_dir = snapshot_download(repo_id=repo_id)
+        from silly_kicks._hub_revisions import revision_for
+
+        local_dir = snapshot_download(repo_id=repo_id, revision=revision_for(repo_id, revision))
         return cls.load(Path(local_dir))
 
 

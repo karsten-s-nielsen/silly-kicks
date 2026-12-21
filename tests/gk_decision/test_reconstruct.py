@@ -544,3 +544,107 @@ def test_keeper_frame_id_dtype_mismatch_still_scores():
         frame_convention="per_action_ltr",
     ).option_rows()
     assert not rows.empty and rows["is_chosen"].sum() == 1  # keeper matched despite int-vs-str
+
+
+# --- a row with no position that the reconstruction reads (ADR-143 point 7) ---------------------------------------
+
+_SEEN = np.array([[0.0, 0.0], [105.0, 0.0], [105.0, 68.0], [0.0, 68.0]])  # observes the keeper
+_UNSEEN = np.array([[100.0, 60.0], [105.0, 60.0], [105.0, 68.0], [100.0, 68.0]])  # far corner: keeper not observed
+
+
+def _options(frames: pd.DataFrame, *, polygon: np.ndarray | None = None) -> tuple[pd.DataFrame, dict]:
+    """The option rows and drop counts of the one decision at the floor 0.2 (0.85 prunes the receiver 11)."""
+    actions = _one_decision()[0]
+    visible_area = None if polygon is None else pd.DataFrame({"action_id": [1], "polygon": [polygon]})
+    os_ = ReconstructedOptionSet(
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.2),
+        keeper_ids=[99],
+        visible_area=visible_area,
+        frame_convention="per_action_ltr",
+    )
+    return os_.option_rows(), os_.drop_counts()
+
+
+def _no_position(player_id: int, coords: tuple[str, ...], frames: pd.DataFrame | None = None) -> pd.DataFrame:
+    frames = _one_decision()[1] if frames is None else frames
+    frames.loc[frames["player_id"] == player_id, list(coords)] = np.nan
+    return frames
+
+
+def _two_opponents() -> pd.DataFrame:
+    """The one-decision frame with a second, complete opponent 22 far from the pass."""
+    frames = _one_decision()[1]
+    extra = frames[frames["player_id"] == 21].copy()
+    extra[["player_id", "x", "y"]] = [22, 60.0, 10.0]
+    return pd.concat([frames, extra], ignore_index=True)
+
+
+def test_a_complete_frame_keeps_its_options_and_counts_no_position_drop():
+    rows, drops = _options(_one_decision()[1])
+    assert len(rows) == 3
+    assert drops.get("player_position_missing", 0) == 0 and drops.get("keeper_position_missing", 0) == 0
+
+
+@pytest.mark.parametrize(("player_id", "coords"), [(13, ("x", "y")), (12, ("x",)), (13, ("y",))])
+def test_a_teammate_with_no_position_drops_the_decision(player_id, coords):
+    # Released: `np.argmin` met the distance of the row with no position first, so the receiver 11 stayed among the
+    # alternatives (three option rows).
+    rows, drops = _options(_no_position(player_id, coords))
+    assert len(rows) == 0
+    assert drops.get("player_position_missing", 0) == 1
+
+
+def test_a_teammate_with_no_position_is_not_read_as_unreachable():
+    # Released: the receiver 11 with no position had no completion and left the alternatives as "unreachable", so the
+    # decision kept the options of a complete frame.
+    rows, drops = _options(_no_position(11, ("x", "y")))
+    assert len(rows) == 0
+    assert drops.get("player_position_missing", 0) == 1
+
+
+def test_an_opponent_with_a_position_keeps_the_released_options():
+    rows, drops = _options(_two_opponents())
+    assert rows["opponents_bypassed"].tolist() == [1.0, 2.0, 0.0]
+    assert drops.get("player_position_missing", 0) == 0
+
+
+def test_an_opponent_with_no_position_drops_the_decision():
+    # Released: the packing counted the other opponents (made counts); with the packing rule alone, each option held a
+    # missing count and value, and no reason counted the decision.
+    rows, drops = _options(_no_position(21, ("x",), _two_opponents()))
+    assert len(rows) == 0
+    assert drops.get("player_position_missing", 0) == 1
+
+
+@pytest.mark.parametrize("case", ["opponent_y", "opponent_keeper"])
+def test_a_row_that_the_valuation_does_not_read_keeps_the_decision(case):
+    # The packing reads the x of the opponent outfield rows only: an opponent's y and the opponent keeper are not read.
+    frames = _two_opponents()
+    if case == "opponent_y":
+        frames = _no_position(21, ("y",), frames)
+    else:
+        frames.loc[frames["player_id"] == 22, "is_goalkeeper"] = True
+        frames = _no_position(22, ("x", "y"), frames)
+    rows, drops = _options(frames)
+    assert rows["is_chosen"].sum() == 1
+    assert drops.get("player_position_missing", 0) == 0
+
+
+@pytest.mark.parametrize("polygon", [None, _SEEN], ids=["no_visible_area", "visible_area"])
+def test_a_keeper_with_no_position_is_dropped_as_position_missing(polygon):
+    # Released: with no visible area, a chosen row with no completion; with one, the field-of-view check read the
+    # keeper's missing neighbourhood as "fov_cropped".
+    rows, drops = _options(_no_position(99, ("x", "y")), polygon=polygon)
+    assert len(rows) == 0
+    assert drops.get("keeper_position_missing", 0) == 1
+    assert drops["fov_cropped"] == 0
+
+
+def test_an_under_observed_keeper_keeps_fov_cropped():
+    rows, drops = _options(_one_decision()[1], polygon=_UNSEEN)
+    assert len(rows) == 0
+    assert drops["fov_cropped"] == 1
+    assert drops.get("keeper_position_missing", 0) == 0

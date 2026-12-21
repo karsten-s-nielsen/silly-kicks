@@ -15,7 +15,9 @@ fresh). See the design at
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import Enum
 from itertools import pairwise
+from typing import Final, Literal, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,7 @@ from silly_kicks._missing import (
     by_number,
     float_value,
     float_values,
+    frame_times,
     measured_times,
     missing_rows,
     numeric_key,
@@ -32,6 +35,7 @@ from silly_kicks._missing import (
     whole_micros,
 )
 from silly_kicks._nan_safety import nan_safe_enrichment
+from silly_kicks.tracking._velocity_availability import velocity_unavailable_by_design
 from silly_kicks.tracking.schema import Z_SOURCE_VALUES
 
 
@@ -350,6 +354,20 @@ def _empty_contacts(frames: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def _frame_step(frame_rate: np.ndarray, times: np.ndarray) -> float:
+    """The time step of one frame (s), or NaN where neither array gives one (ADR-148).
+
+    ``1 / rate`` where the first finite ``frame_rate`` is positive, else the median positive step of ``times``. Each
+    caller passes the arrays that it reads, and keeps its own answer to NaN.
+    """
+    finite_fr = frame_rate[np.isfinite(frame_rate)] if len(frame_rate) else np.array([])
+    if len(finite_fr) and finite_fr[0] > 0:
+        return 1.0 / float(finite_fr[0])
+    dt = np.diff(times)
+    dt = dt[np.isfinite(dt) & (dt > 0)]
+    return float(np.median(dt)) if len(dt) else float("nan")
+
+
 def _segments(finite: np.ndarray) -> list[tuple[int, int]]:
     """Contiguous ``[lo, hi)`` runs where ``finite`` is True (detection gaps split segments)."""
     segs: list[tuple[int, int]] = []
@@ -446,13 +464,9 @@ def detect_ball_contacts(frames: pd.DataFrame, *, params: BallContactParams = _D
         # there are no duplicates). Original frame_ids are preserved -> player attribution unchanged.
         keep = trajectory_dedup_mask(bx, by)
         fid, tt, bx, by, bz, zsrc = fid[keep], tt[keep], bx[keep], by[keep], bz[keep], zsrc[keep]
-        finite_fr = fr[np.isfinite(fr)] if len(fr) else np.array([])
-        if len(finite_fr) and finite_fr[0] > 0:
-            frame_period = 1.0 / float(finite_fr[0])
-        else:
-            dt = np.diff(tt)
-            dt = dt[np.isfinite(dt) & (dt > 0)]
-            frame_period = float(np.median(dt)) if len(dt) else 0.0
+        frame_period = _frame_step(fr, tt)
+        if np.isnan(frame_period):
+            frame_period = 0.0
 
         finite = np.isfinite(bx) & np.isfinite(by)
         for lo, hi in _segments(finite):
@@ -551,22 +565,203 @@ _FIRST_CONTACT_COLUMNS: tuple[str, ...] = (
     "first_contact_is_aerial",
     "first_contact_aerial_source",
     "first_contact_source",
+    "first_contact_state",
 )
 
 
+#: The three answers of :func:`first_contact_in_window` (ADR-124): the first contact is known, the window holds no
+#: contact and no ball sample with no position, or the first contact is not known.
+FIRST_CONTACT_STATES: tuple[str, ...] = ("contact", "no_contact", "not_known")
+
+
+class FirstContact(NamedTuple):
+    """The answer of :func:`first_contact_in_window`: ``state`` and ``contact``.
+
+    ``state`` is one of :data:`FIRST_CONTACT_STATES`. ``contact`` is the contact row (a Series) when ``state`` is
+    ``"contact"``, and ``None`` for the two other answers. A reader compares ``state``: no answer is missing, so no
+    truth test raises.
+
+    Examples
+    --------
+    >>> from silly_kicks.tracking import FirstContact
+    >>> FirstContact("not_known", None).state
+    'not_known'
+    """
+
+    state: str
+    contact: pd.Series | None
+
+
+class _BallStatement(Enum):
+    """The caller's statement that the ball has a position in each frame (the one member)."""
+
+    BALL_HAS_EACH_POSITION = "ball_has_each_position"
+
+
+#: The caller's explicit statement, in place of the table of :func:`ball_gap_samples`, that the ball has a position in
+#: each frame of the window: :func:`first_contact_in_window` then reads no ball sample with no position.
+BALL_HAS_EACH_POSITION: Final = _BallStatement.BALL_HAS_EACH_POSITION
+
+_GAP_KEYS: tuple[str, ...] = ("period_id", "frame_id")
+
+
+def ball_gap_samples(frames: pd.DataFrame) -> pd.DataFrame:
+    """The ball samples with no position: one row for each ball row of ``frames`` that has no ``x`` or no ``y``.
+
+    Columns ``game_id`` (where ``frames`` holds it), ``period_id``, ``frame_id`` and ``time_seconds``, in the row
+    order of ``frames``. It is the ``ball_gaps`` table of :func:`first_contact_in_window`: a contact can lie in such a
+    sample, where :func:`detect_ball_contacts` finds none. A player row with no position is not a ball sample, and a
+    frame with no ball row holds no ball sample. ``is_ball`` is read as a flag (ADR-139). Frames that declare no
+    temporal history (every row's ``speed_source`` is ``"unavailable"``, the freeze-frame shape) hold no ball track:
+    their table is empty, and a caller must not read "no contact" from it.
+
+    A ball row takes the time of its frame from any row of the frame that holds one (ADR-141). A ball row with no
+    period, or whose frame holds no time, is in no window: it is left out, and a warning gives the count. Frames that
+    lack one of ``is_ball``, ``period_id``, ``frame_id``, ``time_seconds``, ``x`` and ``y`` are refused by a named
+    ``ValueError``. Pure: ``frames`` does not change.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking import ball_gap_samples
+    >>> frames = pd.DataFrame(
+    ...     {"period_id": [1, 1, 1], "frame_id": [1, 2, 2], "time_seconds": [0.04, 0.08, 0.08],
+    ...      "is_ball": [True, True, False], "x": [50.0, np.nan, 40.0], "y": [30.0, np.nan, 20.0]}
+    ... )
+    >>> ball_gap_samples(frames)
+       period_id  frame_id  time_seconds
+    0          1         2          0.08
+    """
+    columns = ("is_ball", *_GAP_KEYS, "time_seconds", "x", "y")
+    missing = [c for c in columns if c not in frames.columns]
+    if missing:
+        raise ValueError(f"ball_gap_samples requires frame columns {missing}")
+    keys = [*(["game_id"] if "game_id" in frames.columns else []), *_GAP_KEYS]
+    times = np.array(float_values(frames["time_seconds"]), dtype=np.float64)  # a copy: float_values is read-only
+    if np.isnan(times).any():  # a row with no time takes the time of its frame (ADR-141); a row with no frame does not
+        placed = ~missing_rows(frames, "frame_id")
+        times[placed] = frame_times(frames.loc[placed], keys, times[placed])
+    gap = _flag(frames["is_ball"]).to_numpy() & missing_rows(frames, "x", "y")
+    lost = gap & (missing_rows(frames, "period_id") | np.isnan(times))
+    warn_left_out(lost, "period_id", "time_seconds", where="ball_gap_samples", what="ball row(s) with no position")
+    keep = gap & ~lost
+    return frames.loc[keep, keys].assign(time_seconds=times[keep]).reset_index(drop=True)
+
+
+def _gap_times(gaps: pd.DataFrame, period: float, t0: float, t1: float, game_id: object) -> np.ndarray:
+    """The times, in whole microseconds, of the samples of ``gaps`` in the game, in ``period`` and in ``[t0, t1)``.
+
+    A table of more than one game with no ``game_id`` is refused, as for the contacts."""
+    from silly_kicks.id_compat import canonical_id_series, ids_match
+
+    missing = [c for c in ("period_id", "time_seconds") if c not in gaps.columns]
+    if missing:
+        raise ValueError(f"first_contact_in_window: ball_gaps requires the columns {missing}")
+    in_game = np.ones(len(gaps), dtype=bool)
+    if "game_id" in gaps.columns:
+        if game_id is not None:
+            in_game = ids_match(gaps["game_id"], game_id).to_numpy(dtype=bool)
+        elif canonical_id_series(gaps["game_id"]).nunique(dropna=False) > 1:  # one game in any spelling
+            raise ValueError("first_contact_in_window: the ball gaps hold more than one game; pass game_id")
+    at = whole_micros(float_values(gaps["time_seconds"]))
+    mask = (
+        (float_values(gaps["period_id"]) == period)  # any spelling of a missing period is in no period
+        & in_game
+        & (at >= whole_micros(t0))
+        & (at < whole_micros(t1))
+    )
+    return at[mask]
+
+
 def first_contact_in_window(
-    contacts: pd.DataFrame, period_id: int, t0: float, t1: float, *, game_id: object = None
-) -> pd.Series | None:
-    """The earliest RESOLVED contact in ``period_id`` with ``t0 <= time_seconds < t1``.
+    contacts: pd.DataFrame,
+    period_id: int,
+    t0: float,
+    t1: float,
+    *,
+    ball_gaps: pd.DataFrame | Literal[_BallStatement.BALL_HAS_EACH_POSITION],
+    game_id: object = None,
+) -> FirstContact:
+    """The first contact in ``period_id`` with ``t0 <= time_seconds < t1``, as one of three answers (ADR-124).
 
-    Returns the contact row (a Series) or ``None`` when no resolved contact falls in
-    the window. The low-level query the TF-46 corner logic calls directly. A table in
-    which no contact has a period and a time is refused by name (ADR-141).
+    ``ball_gaps`` (keyword-only, required) is the table of :func:`ball_gap_samples` for the frames of the contacts,
+    or :data:`BALL_HAS_EACH_POSITION`, the caller's statement that the ball has a position in each frame. A contact
+    can lie in a ball sample with no position, where no contact is found. So the answer is:
 
-    ``game_id`` (keyword-only) names the game whose contacts are read when ``contacts`` holds a ``game_id``
+    - ``"contact"``: the earliest RESOLVED contact of the window, with no ball sample with no position of the window
+      at or before it. ``contact`` is its row (a Series).
+    - ``"not_known"``: such a sample lies at or before the earliest contact, or the window holds no contact and such a
+      sample. ``contact`` is ``None``.
+    - ``"no_contact"``: the window holds no contact and no such sample. ``contact`` is ``None``.
+
+    The function does not get the frames. So the caller must know that the frames show the window: a window outside
+    them gives ``"no_contact"`` here, where :func:`add_ball_contacts` gives ``"not_known"``.
+
+    The low-level query the TF-46 corner logic calls directly. A table in which no contact has a period and a time is
+    refused by name (ADR-141); a gap with no time is in no window.
+
+    ``game_id`` (keyword-only) names the game whose contacts and gaps are read when the table holds a ``game_id``
     column. Such a table of more than one game with no ``game_id`` is refused by a named ``ValueError``: the
     earliest contact of another game is not this game's.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from silly_kicks.tracking import BALL_HAS_EACH_POSITION, first_contact_in_window
+    >>> contacts = pd.DataFrame(
+    ...     {"period_id": [1], "frame_id": [25], "time_seconds": [1.0], "player_id": [7], "contact_source": ["rdp"]}
+    ... )
+    >>> found = first_contact_in_window(contacts, 1, 0.5, 2.0, ball_gaps=BALL_HAS_EACH_POSITION)
+    >>> found.state, int(found.contact["player_id"])
+    ('contact', 7)
+    >>> gaps = pd.DataFrame({"period_id": [1], "frame_id": [20], "time_seconds": [0.8]})
+    >>> first_contact_in_window(contacts, 1, 0.5, 2.0, ball_gaps=gaps).state
+    'not_known'
     """
+    period = float_value(period_id)  # the period that the caller names, read once
+    if ball_gaps is BALL_HAS_EACH_POSITION:
+        gap_at = np.array([], dtype=np.float64)
+    elif isinstance(ball_gaps, pd.DataFrame):
+        gap_at = _gap_times(ball_gaps, period, t0, t1, game_id)
+    else:
+        raise TypeError(
+            "first_contact_in_window: ball_gaps is the table of ball_gap_samples(frames) or BALL_HAS_EACH_POSITION, "
+            f"not {type(ball_gaps).__name__}"
+        )
+    found = _earliest_contact(contacts, period, t0, t1, game_id)
+    first_gap = float(gap_at.min()) if len(gap_at) else np.inf
+    if found is None:
+        return FirstContact(_first_contact_state(None, first_gap), None)
+    contact, contact_at = found
+    state = _first_contact_state(contact_at, first_gap)
+    return FirstContact(state, contact if state == "contact" else None)
+
+
+def _first_contact_state(contact_at: float | None, first_gap_at: float) -> str:
+    """The rule of the three answers of :func:`first_contact_in_window` (ADR-124), in one place.
+
+    ``contact_at`` is the time of the earliest resolved contact of the window, or ``None`` where the window holds
+    none. ``first_gap_at`` is the time of the earliest ball sample with no position in the window, or ``inf`` where
+    the window holds none. Both are in whole microseconds. :func:`add_ball_contacts` reads the same rule."""
+    if contact_at is None:
+        return "no_contact" if first_gap_at == np.inf else "not_known"
+    return "not_known" if first_gap_at <= contact_at else "contact"
+
+
+def _no_frame_shows(seen: np.ndarray, start: np.ndarray | float, end: np.ndarray | float) -> np.ndarray:
+    """Whether no frame shows the window from ``start`` to ``end`` (ADR-124): ``seen``, the times of the frames of its
+    period, is empty, or the window lies before the first one or after the last one. All in whole microseconds."""
+    seen = seen[~np.isnan(seen)]
+    first, last = (seen.min(), seen.max()) if len(seen) else (np.inf, -np.inf)
+    return np.asarray((start > last) | ((start < first) & (end <= first)))
+
+
+def _earliest_contact(
+    contacts: pd.DataFrame, period: float, t0: float, t1: float, game_id: object
+) -> tuple[pd.Series, float] | None:
+    """The earliest RESOLVED contact in ``period`` with ``t0 <= time_seconds < t1`` and its time in whole microseconds,
+    or ``None``: the released query of :func:`first_contact_in_window`, with its two refusals."""
     from silly_kicks.id_compat import canonical_id_series, ids_match
 
     if contacts is None or len(contacts) == 0:
@@ -582,17 +777,19 @@ def first_contact_in_window(
     src = contacts["contact_source"].astype(object)
     at = whole_micros(float_values(contacts["time_seconds"]))
     mask = (
-        (numeric_key(contacts["period_id"]) == float_value(period_id))
+        (numeric_key(contacts["period_id"]) == period)
         & in_game
         & (src != "unresolved")
         & contacts["player_id"].notna()
         & (at >= whole_micros(t0))
         & (at < whole_micros(t1))
     )
-    sub = contacts.loc[mask]
-    if len(sub) == 0:
+    rows = np.flatnonzero(np.asarray(mask, dtype=bool))
+    if len(rows) == 0:
         return None
-    return sub.sort_values("time_seconds", kind="stable", key=by_number).iloc[0]
+    times = contacts["time_seconds"].iloc[rows].reset_index(drop=True)
+    first = int(rows[times.sort_values(kind="stable", key=by_number).index[0]])
+    return contacts.iloc[first], float(at[first])
 
 
 @nan_safe_enrichment
@@ -601,11 +798,23 @@ def add_ball_contacts(
 ) -> pd.DataFrame:
     """Additive action enricher: the first ball contact in each action's window.
 
-    Pure: returns a copy of ``actions`` with the ``first_contact_*`` columns added
-    (all NaN/``<NA>`` where no resolved contact falls in the window). The window is
+    Pure: returns a copy of ``actions`` with the ``first_contact_*`` columns added. The window is
     ``[action.time_seconds, next_action.time_seconds)`` within a period (the last
     action runs to ``+inf``). ``frames`` is positional-or-keyword; ``params`` is
     keyword-only (ADR-078). Fails loud if ``actions`` carries no time base.
+
+    ``first_contact_state`` gives the answer of :func:`first_contact_in_window` for the window, by the same rule:
+    ``"contact"``, ``"no_contact"`` or ``"not_known"`` (:data:`FIRST_CONTACT_STATES`). A contact can lie in a ball
+    sample with no position, where no contact is found. So the first contact is ``"not_known"`` where such a sample
+    of the window lies at or before the earliest contact found, or where the window holds such a sample and no
+    contact. Frames that declare no temporal history (every row's ``speed_source`` is ``"unavailable"``, the
+    freeze-frame shape) hold no ball track, so each window's first contact is ``"not_known"``. So is the first contact
+    of a window that no frame shows: its period has no frame, or it starts before the first frame of its period and
+    ends at or before it, or it starts after the last one. There the query, which does not get the frames, gives
+    ``"no_contact"``. The function reads the ball rows: it does not see a frame that holds no ball row, so such a
+    frame is not a ball sample with no position.
+    The value columns are NaN/``<NA>`` unless the state is ``"contact"``. The state is ``<NA>`` for an action that
+    opens no window: the action has no time, or its time is a limit and not a measured time.
 
     A multi-game input runs one game at a time (spec 2026-11-08 tracking-batch section 4.9 W9.6, the
     game-split property): a period's ball trajectory and an action's window never mix two games.
@@ -632,11 +841,7 @@ def _add_ball_contacts_one_game(
 ) -> pd.DataFrame:
     """The body of :func:`add_ball_contacts` for the actions and frames of ONE game.
 
-    Pure: returns a copy of ``actions`` with the ``first_contact_*`` columns added
-    (all NaN/``<NA>`` where no resolved contact falls in the window). The window is
-    ``[action.time_seconds, next_action.time_seconds)`` within a period (the last
-    action runs to ``+inf``). ``frames`` is positional-or-keyword; ``params`` is
-    keyword-only (ADR-078). Fails loud if ``actions`` carries no time base.
+    Pure: returns a copy of ``actions`` with the ``first_contact_*`` columns added (see :func:`add_ball_contacts`).
     """
     from silly_kicks.id_compat import restore_id_dtype
 
@@ -665,8 +870,15 @@ def _add_ball_contacts_one_game(
     faersrc[:] = pd.NA
     fsrc = np.empty(n, dtype=object)
     fsrc[:] = pd.NA
+    fstate = np.empty(n, dtype=object)
+    fstate[:] = pd.NA
+    gaps = ball_gap_samples(frames)
+    g_per, g_at = float_values(gaps["period_id"]), whole_micros(float_values(gaps["time_seconds"]))
+    # Frames that declare no temporal history hold no ball track: the ball lacks a sample from the start of each window.
+    no_track = velocity_unavailable_by_design(frames)
+    f_per, f_at = float_values(frames["period_id"]), whole_micros(float_values(frames["time_seconds"]))
 
-    if n and len(contacts):
+    if n:
         src = contacts["contact_source"].astype(object)
         res = contacts.loc[(src != "unresolved") & contacts["player_id"].notna()]
         tvals = float_values(out[tcol])
@@ -683,12 +895,21 @@ def _add_ball_contacts_one_game(
             cper = res.loc[numeric_key(res["period_id"]) == period].sort_values(
                 "time_seconds", kind="stable", key=by_number
             )
-            if len(cper) == 0:
-                continue
             c_t = whole_micros(cper["time_seconds"])
+            gp = np.sort(g_at[g_per == period])
+            unseen = no_track | _no_frame_shows(f_at[f_per == period], a_t, a_end)
             for j, ai in enumerate(a_sorted):
+                if not opens[ai]:
+                    continue
                 pos = np.searchsorted(c_t, a_t[j], side="left")
-                if opens[ai] and pos < len(c_t) and c_t[pos] < a_end[j]:
+                g = np.searchsorted(gp, a_t[j], side="left")
+                contact_at = float(c_t[pos]) if pos < len(c_t) and c_t[pos] < a_end[j] else None
+                if unseen[j]:
+                    first_gap = float(a_t[j])
+                else:
+                    first_gap = float(gp[g]) if g < len(gp) and gp[g] < a_end[j] else np.inf
+                fstate[ai] = _first_contact_state(contact_at, first_gap)
+                if fstate[ai] == "contact":
                     row = cper.iloc[pos]
                     ft[ai] = row["time_seconds"]
                     fx[ai] = row["contact_x"]
@@ -712,4 +933,5 @@ def _add_ball_contacts_one_game(
     out["first_contact_is_aerial"] = pd.array(faer, dtype="boolean")
     out["first_contact_aerial_source"] = pd.Categorical(faersrc, categories=Z_SOURCE_VALUES)
     out["first_contact_source"] = pd.Categorical(fsrc, categories=CONTACT_SOURCE_VALUES)
+    out["first_contact_state"] = pd.Categorical(fstate, categories=FIRST_CONTACT_STATES)
     return out

@@ -17,9 +17,13 @@ if TYPE_CHECKING:
     from silly_kicks._frame_index import RowGroups
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_value, numeric_key
+from silly_kicks._missing import float_value, missing_rows, numeric_key
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
-from silly_kicks.tracking._opponent_resolution import opponents_action_ltr, opponents_within
+from silly_kicks.tracking._opponent_resolution import (
+    OpponentPositionMissingError,
+    opponents_action_ltr,
+    opponents_within,
+)
 
 from ._params import (
     RESOLUTION_LANE,
@@ -56,6 +60,9 @@ def resolve_responsible_defenders(
     ``period_id``: the action's period. With ``frame_id`` it names the frame (spec W9.4: a provider can repeat
     ``frame_id`` across periods); None reads ``frame_id`` alone (the single-frame unit-test path).
     ``flip``: the precomputed action-LTR reprojection decision; if None, computed here (unit-test path).
+    Raises ``OpponentPositionMissingError`` when an opponent that ``mode`` reads has no position: any opponent for the
+    three proximity modes, any outfield opponent for ``lane_blocker`` (ADR-143 point 7). ``RuleContext.defenders``
+    catches it and records the action as undetermined.
     ``frame_groups``: an optional ADR-068 ``RowGroups`` prebuilt over ``frames`` keyed on
     ``(period_id, frame_id)`` (passed by ``compute_defensive_credits`` with ``period_id``, to avoid
     re-scanning ``frames`` per action x rule). When ``None`` the per-call boolean filter is used --
@@ -133,6 +140,10 @@ def _lane_blocker(
     shot_dist = float(np.hypot(lane[0], lane[1]))
     if shot_dist < 1e-6:
         return _empty()  # degenerate: shot from the goal line
+    # A candidate with no position may stand in the corridor or near the origin, so the blocker is not known
+    # (ADR-143 point 7). The keeper is never a candidate, so its row is not read.
+    if missing_rows(opp[non_gk], "_px", "_py").any():
+        raise OpponentPositionMissingError("a lane candidate has no position")
     u = lane / shot_dist
     dx = px - origin_x
     dy = py - origin_y

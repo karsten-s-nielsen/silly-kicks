@@ -62,8 +62,11 @@ def _kalman_ca_stack(zs: list[np.ndarray], dt: float, cfg: PreprocessConfig) -> 
     The series are left-aligned on one step axis: series ``i`` occupies steps ``0 .. n_i - 1`` (NaN after, never
     read back). Each step runs every series' predict and update as one ``np.matmul`` over the stack, the update kept
     where the measurement is valid (``np.where``) -- per series the same operations, in the same order, as the
-    one-series pass, so the output is bit-identical (H10). The backward pass updates a series only
-    at its own steps ``k <= n_i - 2`` (its last step keeps the filtered state, as in the one-series pass).
+    one-series pass. The output equals the one-series pass within an absolute 1e-10 (the owner's decision 103),
+    not in each bit: a BLAS kernel can sum a stacked product in another order by where the row sits in memory
+    (numpy 1.26 with OpenBLAS on its generic kernel). The largest difference seen is 2.2e-13. The backward pass
+    updates a series only at its own steps ``k <= n_i - 2`` (its last step keeps the filtered state, as in the
+    one-series pass).
     """
     m = len(zs)
     lengths = np.array([len(z) for z in zs])

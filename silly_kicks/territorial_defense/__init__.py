@@ -3,7 +3,7 @@
 How much a defender's POSITIONING suppresses the attacking team's threat, via a model-free removal
 (marginal-contribution) counterfactual on SB360 freeze-frames. Two arms: Arm A (action-anchored,
 identity-exact) and Arm B (hull-based, attribution-approximate). Tracking-consuming sibling of
-``gkdv`` / ``restdefense`` -- imports ``silly_kicks.tracking`` / ``keeper_identity`` / ``territory``
+``gkdv`` / ``restdefense`` -- imports ``silly_kicks.tracking`` / ``territory`` / ``xthreat`` / ``spadl``
 PUBLIC seams only; NOTHING imports it.
 
 DEMOTED TO EXPERIMENTAL (ADR-090). The owner-run construct-validity battery (321 SB360 matches;

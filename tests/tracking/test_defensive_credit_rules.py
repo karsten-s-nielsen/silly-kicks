@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.tracking.defensive_credit._line_break_signal import precompute_line_break_between_lines
 from silly_kicks.tracking.defensive_credit._params import DefensiveCreditParams
 from silly_kicks.tracking.defensive_credit._rules import RULE_REGISTRY, RuleContext
 from tests.tracking._defensive_credit_fixtures import frame_with_defender, one_action
@@ -421,3 +422,62 @@ def test_registry_covers_every_rule():
     from silly_kicks.tracking.defensive_credit._params import DEFENSIVE_CREDIT_RULES
 
     assert set(RULE_REGISTRY) == set(DEFENSIVE_CREDIT_RULES)
+
+
+def _between_lines(frames, *, end_x=95.0):
+    """The between-lines signal of one successful team-10 pass from (48, 34) to (``end_x``, 34) on the one frame of
+    ``frames`` (a home action: no flip)."""
+    a = one_action(
+        type_name="pass", result_name="success", start_x=48.0, start_y=34.0, end_x=end_x, end_y=34.0, time_seconds=0.0
+    )
+    fid = np.array([float(frames["frame_id"].iloc[0])])
+    return list(precompute_line_break_between_lines(a, frames, fid_by_pos=fid, flip_by_pos=np.array([False])))
+
+
+def _blank(frames, player_id, columns=("x", "y")):
+    out = frames.copy()
+    out.loc[out["player_id"].isin([player_id]).to_numpy(), list(columns)] = np.nan
+    return out
+
+
+@pytest.mark.parametrize("columns", [("x", "y"), ("x",), ("y",)], ids=["no x and no y", "no x", "no y"])
+def test_a_defender_with_no_position_makes_the_between_lines_signal_missing(columns):
+    """The signal reads every team-20 outfielder: the lines are Ward clusters of their x, and the pass is tested
+    between the defenders of a line. A defender with no position belongs to no known line, so the signal is missing
+    (ADR-143 point 7). Fails when the signal is read from the other rows (4.159.0: True)."""
+    frames = _three_line_frame_team20()
+    assert _between_lines(frames) == [True]  # non-vacuity: the complete frame gives the break
+    assert _between_lines(_blank(frames, 904, columns))[0] is pd.NA  # 904: the middle line at (70, 34)
+
+
+def test_a_short_pass_keeps_no_break_beside_a_defender_with_no_position():
+    """The other side: a pass shorter than the minimum length is no break before any defender is read."""
+    assert _between_lines(_blank(_three_line_frame_team20(), 904), end_x=50.0) == [False]
+
+
+@pytest.mark.parametrize("column", ["start_x", "start_y", "end_x", "end_y"])
+def test_a_pass_with_no_start_or_end_position_makes_the_between_lines_signal_missing(column):
+    """The signal reads the pass's own start and end. With one of them missing, the pass has no known length and no
+    known path, so the signal is missing on a complete frame (ADR-143 point 7). Fails when the signal comes from a
+    NaN compare."""
+    frames = _three_line_frame_team20()
+    fid = np.array([float(frames["frame_id"].iloc[0])])
+    a = one_action(
+        type_name="pass", result_name="success", start_x=48.0, start_y=34.0, end_x=95.0, end_y=34.0, time_seconds=0.0
+    )
+
+    def signal(actions):
+        return list(precompute_line_break_between_lines(actions, frames, fid_by_pos=fid, flip_by_pos=np.array([False])))
+
+    assert signal(a) == [True]  # the other side: the same pass, complete
+    assert signal(a.assign(**{column: np.nan}))[0] is pd.NA
+
+
+def test_a_keeper_or_an_acting_player_with_no_position_keeps_the_signal():
+    """The other side: the signal reads the opponent outfielders only. A team-20 keeper or the team-10 player with no
+    position leaves the break of the complete frame."""
+    frames = _three_line_frame_team20()
+    keeper = frames[frames["player_id"].isin([900]).to_numpy()].assign(player_id=950, is_goalkeeper=True, x=104.0)
+    with_keeper = pd.concat([frames, keeper], ignore_index=True)
+    assert _between_lines(_blank(with_keeper, 950)) == [True]
+    assert _between_lines(_blank(frames, 800)) == [True]

@@ -868,10 +868,13 @@ class XCrossAttemptModel:
         return model
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> XCrossAttemptModel:
+    def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> XCrossAttemptModel:
         """Download published weights from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[xcross]``.
+
+        A repository of :data:`silly_kicks._hub_revisions.HUB_REVISIONS` is read at the commit that this release was
+        tested with; ``revision`` reads another commit, branch or tag.
 
         Examples
         --------
@@ -881,7 +884,9 @@ class XCrossAttemptModel:
             from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
         except ImportError:
             raise ImportError("xCrossAttempt Hub weights require: pip install silly-kicks[xcross]") from None
-        local_dir = snapshot_download(repo_id=repo_id)
+        from silly_kicks._hub_revisions import revision_for
+
+        local_dir = snapshot_download(repo_id=repo_id, revision=revision_for(repo_id, revision))
         return cls.load(Path(local_dir))
 
 

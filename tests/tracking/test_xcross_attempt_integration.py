@@ -312,7 +312,7 @@ def test_from_hub_shape_mocked(monkeypatch, tmp_path):
     m = xc.XCrossAttemptModel().fit(X, pd.Series((rng.random(120) > 0.6).astype(int)))
     d = tmp_path / "art"
     m.save(d)
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda repo_id: str(d))
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", lambda repo_id, revision=None: str(d))
     back = xc.XCrossAttemptModel.from_hub("silly-kicks/xcross-attempt-v1")
     np.testing.assert_allclose(m.predict_proba(X), back.predict_proba(X), rtol=1e-9)
 

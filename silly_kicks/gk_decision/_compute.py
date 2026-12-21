@@ -2,7 +2,10 @@
 
 Groups on the RAW option rows so EVERY input decision is counted (ADR-042 dropped-and-counted); NaN-EV
 handling is EXPLICIT (a NaN chosen -> counted ``chosen_unvalued``; NaN alternatives -> finite-subset
-scoring, or ``too_few_options`` if that drops below ``min_options``), never a silent pre-filter.
+scoring, or ``too_few_options`` if that drops below ``min_options``), never a silent pre-filter. The
+finite-subset rule is for an alternative that its option set gives with no value, such as a native SkillCorner
+passing option with no ``xpass_completion``. A player row with no position never reaches it: the reconstruction
+drops that decision (``player_position_missing``, ADR-143 point 7).
 """
 
 from __future__ import annotations
@@ -29,7 +32,9 @@ def compute_gk_decision_value(
 ) -> tuple[pd.DataFrame, GkDecisionReport]:
     """Score each GK build-up decision as chosen-vs-available. Returns (samples, report).
 
-    The reconstruction adapter's ``no_frame`` / ``fov_cropped`` counts (PR2) are folded into the Report
+    The reconstruction adapter's ``no_frame`` / ``fov_cropped`` counts (PR2) and its position drops
+    (``keeper_position_missing`` / ``player_position_missing``, ADR-143) and its ``keeper_undetected`` count
+    (TF-64) are folded into the Report
     AND into ``n_decisions_in`` so the census stays the TRUE decision population -- a decision the adapter
     drops before it yields any option row would otherwise be uncounted. They are pulled from the
     option_set's ``drop_counts()`` automatically (AFTER ``option_rows()`` runs); pass ``extra_drops``
@@ -94,21 +99,33 @@ def compute_gk_decision_value(
     _extra = extra_drops or {}
     n_no_frame = int(_extra.get("no_frame", 0))
     n_fov_cropped = int(_extra.get("fov_cropped", 0))
+    n_keeper_position_missing = int(_extra.get("keeper_position_missing", 0))
+    n_player_position_missing = int(_extra.get("player_position_missing", 0))
+    n_keeper_undetected = int(_extra.get("keeper_undetected", 0))
+    # the decisions that the adapter drops before it yields an option row: each is in the census
+    n_adapter_dropped = (
+        n_no_frame + n_fov_cropped + n_keeper_position_missing + n_player_position_missing + n_keeper_undetected
+    )
     # The frame rows with no period come from the option set on every path: a caller's extra_drops names its
     # adapter drops, and it cannot know the rows that the reconstruction left out (ADR-141).
     _own = _dc() if _dc is not None else _extra
     n_frame_rows_left_out = int(_own.get("frame_rows_left_out", 0))  # frame rows, not decisions: no census
+    n_actions_no_player_id = int(_own.get("actions_no_player_id", 0))  # no known keeper: no census
     samples = pd.DataFrame(out, columns=list(GK_DECISION_SAMPLE_COLUMNS))
     report = GkDecisionReport(
         params,
-        n_decisions_in=n_in + n_no_frame + n_fov_cropped,
+        n_decisions_in=n_in + n_adapter_dropped,
         n_scored=n_scored,
         n_too_few_options=n_few,
         n_no_unique_chosen=n_nochosen,
         n_chosen_unvalued=n_unvalued,
         n_no_frame=n_no_frame,
         n_fov_cropped=n_fov_cropped,
+        n_keeper_position_missing=n_keeper_position_missing,
+        n_player_position_missing=n_player_position_missing,
+        n_keeper_undetected=n_keeper_undetected,
         n_frame_rows_left_out=n_frame_rows_left_out,
+        n_actions_no_player_id=n_actions_no_player_id,
     )
     return samples, report
 

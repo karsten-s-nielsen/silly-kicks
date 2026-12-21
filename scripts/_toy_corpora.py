@@ -1129,6 +1129,132 @@ def scaffold_flat_toy(dataset: str) -> Callable[[pathlib.Path], pathlib.Path]:
     return build
 
 
+# --- the TF-46 corner toy (scripts.train_corner_routines) ------------------------------------------------------------
+
+#: The corner toy's providers: SkillCorner and IDSSE stage str ids and StatsBomb int ids, so the combined snapshots
+#: mix both (`PROVIDER_ID_KIND`), as the real corner corpus does.
+CORNER_TOY_PROVIDERS = ("skillcorner", "idsse", "statsbomb")
+_CORNER_DT = 0.1  # seconds between toy frames
+
+
+def _corner_game(game: str, provider: str, *, n_corners: int, seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """One toy game of ``n_corners`` corners, the two teams by turns: ``(frames, actions)`` with toy ids.
+
+    Team 1 attacks toward x = 105 (``"ltr"``), team 2 toward x = 0 (``"rtl"``), so the frames show team 2's corners
+    turned by 180 degrees. At each corner, 8 of the 10 outfield players of the attacking team move from the edge of the
+    box (2 s before the kick) into the six-yard box (2 s after it); 2 stay back. The frames cover 3 s on each side of
+    each kick, every ``_CORNER_DT`` s. The corner action is at the flag in the action-LTR frame; a SkillCorner corner
+    has ``time_source`` ``"kick"`` (ADR-146)."""
+    from silly_kicks.spadl import SPADL_COLUMNS
+    from silly_kicks.spadl import config as spadlconfig
+
+    rng = np.random.default_rng([seed, int(hashlib.sha256(game.encode("utf-8")).hexdigest()[:8], 16)])
+    source = "sportec" if provider == "idsse" else provider
+    frame_rows: list[dict] = []
+    action_rows: list[dict] = []
+    frame_id = 0
+    for c in range(n_corners):
+        team, other = (1, 2) if c % 2 == 0 else (2, 1)
+        flag_y = 68.0 if c % 3 else 0.0
+        t_kick = 20.0 + 30.0 * c
+        # every place in the attack frame of the corner's team (toward x = 105)
+        start = np.column_stack([rng.uniform(82.0, 95.0, 10), rng.uniform(15.0, 53.0, 10)])
+        end = np.column_stack([rng.uniform(94.0, 104.0, 10), rng.uniform(26.0, 42.0, 10)])
+        end[8:] = start[8:]  # two stay back
+        marks = np.column_stack([rng.uniform(94.0, 104.0, 10), rng.uniform(24.0, 44.0, 10)])
+
+        turned = team == 2
+        for k in range(round(6.0 / _CORNER_DT) + 1):
+            frame_id += 1
+            t = round(t_kick - 3.0 + k * _CORNER_DT, 6)
+            w = min(max((t - (t_kick - 2.0)) / 4.0, 0.0), 1.0)
+            flight = min(max((t - t_kick) / 1.5, 0.0), 1.0)
+            places = [
+                (None, None, False, (105.0 + (98.0 - 105.0) * flight, flag_y + (34.0 - flag_y) * flight)),
+                (team, 1, True, (5.0, 34.0)),
+                *((team, j + 2, False, tuple(start[j] + (end[j] - start[j]) * w)) for j in range(10)),
+                (other, 1, True, (104.0, 34.0)),
+                *((other, j + 2, False, tuple(marks[j])) for j in range(10)),
+            ]
+            for owner, jersey, keeper, (x, y) in places:
+                fx, fy = (105.0 - float(x), 68.0 - float(y)) if turned else (float(x), float(y))
+                frame_rows.append(
+                    {
+                        "game_id": game,
+                        "period_id": 1,
+                        "frame_id": frame_id,
+                        "timestamp": t,
+                        "ball_state": "alive",
+                        "time_seconds": t,
+                        "source_provider": source,
+                        "visibility": True,
+                        "player_id": "ball" if owner is None else f"{'p' if owner == 1 else 'a'}{jersey}",
+                        "team_id": np.nan if owner is None else float(owner),
+                        "x": round(fx, 6),
+                        "y": round(fy, 6),
+                        "vx": 0.0,
+                        "vy": 0.0,
+                        "speed": 0.0,
+                        "is_ball": owner is None,
+                        "is_goalkeeper": keeper,
+                        "team_attacking_direction": None if owner is None else ("ltr" if owner == 1 else "rtl"),
+                    }
+                )
+        action_rows.append(
+            {
+                "game_id": game,
+                "original_event_id": f"{game}-{c}",
+                "action_id": c,
+                "period_id": 1,
+                "time_seconds": t_kick,
+                "team_id": team,
+                "player_id": 9,
+                "start_x": 105.0,
+                "start_y": flag_y,
+                "end_x": 98.0,
+                "end_y": 34.0,
+                "type_id": spadlconfig.actiontype_id["corner_crossed"],
+                "result_id": 1,
+                "bodypart_id": 0,
+                "shot_blocked": pd.NA,
+                "cross_blocked": pd.NA,
+                "cross_native": pd.NA,
+            }
+        )
+    actions = pd.DataFrame(action_rows).astype({c: d for c, d in SPADL_COLUMNS.items() if c != "game_id"})
+    if provider == "skillcorner":
+        actions["time_source"] = "kick"
+    return pd.DataFrame(frame_rows), actions
+
+
+def build_corner_corpus(
+    root: str | pathlib.Path, *, n_games: int = 6, n_corners: int = 4, seed: int = 0
+) -> pathlib.Path:
+    """Write ONE toy flat corner dataset IN ``root`` and return ``root``: games ``100, 101, ...`` of
+    `CORNER_TOY_PROVIDERS` by turns, each with the staged id dtypes of its provider (`PROVIDER_ID_KIND`)."""
+    root = pathlib.Path(root)
+    shards = root / "shards" / TOY_GENERATION
+    actions_dir = root / "_actions"
+    shards.mkdir(parents=True, exist_ok=True)
+    actions_dir.mkdir(parents=True, exist_ok=True)
+    home_teams: dict[str, object] = {}
+    for g in range(n_games):
+        game = str(100 + g)
+        provider = CORNER_TOY_PROVIDERS[g % len(CORNER_TOY_PROVIDERS)]
+        kind = PROVIDER_ID_KIND[provider]
+        frames, actions = _corner_game(game, provider, n_corners=n_corners, seed=seed)
+        staged_frames(frames, kind).to_parquet(shards / f"{provider}__{game}.parquet", index=False)
+        staged_actions(actions, kind).to_parquet(actions_dir / f"{provider}__{game}.parquet", index=False)
+        home_teams[game] = staged_home(1, kind)
+    (root / "home_teams.json").write_text(json.dumps(home_teams, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return root
+
+
+def _corner_toy(root: pathlib.Path) -> pathlib.Path:
+    build_corner_corpus(root / "toycorner")
+    return root
+
+
 #: Module -> the CLI arguments its toy `--run-all` needs (Tasks 10-16 add one entry each).
 
 # --- the W5.7 role-gate toy (scripts.validate_shape_graph_roles): an offline pining tree --------------------------
@@ -1328,6 +1454,7 @@ TOY_PARAMS: dict[str, tuple[str, ...]] = {
     "scripts.build_cross_definition": ("--dataset", "toyxc"),
     "scripts.validate_shape_graph_roles": ("--max-matches", "4", "--n-draws", "200"),
     "scripts.train_gk_retention": ("--dataset", "toygkret", "--provider", "skillcorner", "--variant", "skillcorner"),
+    "scripts.train_corner_routines": ("--dataset", "toycorner"),
     # --- scaffold: toys above ---
 }
 
@@ -1346,6 +1473,7 @@ TOY_BUILDERS: dict[str, Callable[[pathlib.Path], pathlib.Path]] = {
     "scripts.build_cross_definition": _xcross_toy,
     "scripts.validate_shape_graph_roles": _shape_roles_toy,
     "scripts.train_gk_retention": _gk_retention_toy,
+    "scripts.train_corner_routines": _corner_toy,
     # --- scaffold: toy builders above ---
 }
 

@@ -39,6 +39,7 @@ import pytest
 
 import silly_kicks.spadl as sp
 from silly_kicks.atomic import spadl as asp
+from silly_kicks.bridge import on_pitch_view
 from silly_kicks.corners import add_corner_windows
 from silly_kicks.tracking import features as F
 
@@ -117,6 +118,15 @@ def _defending_gk_invoke(inputs):
     return add_defending_gk_player_id(inputs[0], inputs[1])
 
 
+def _view_inputs(provider):
+    """New frames of a typed match and its tables: the inputs of ``on_pitch_view(frames, tables)``."""
+    from silly_kicks.bridge import to_frames
+    from tests._typed_matches import tables, typed_match_with_false_mark
+
+    typed = tables(provider) if provider == "statsbomb" else typed_match_with_false_mark(provider)
+    return [to_frames(typed), typed]
+
+
 # ---------------------------------------------------------------------------
 # The ONE canonical registry. Key = "<package>:<add_name>".
 # Variant = (variant_name, build_inputs: () -> list, invoke: (inputs) -> result_df).
@@ -192,6 +202,14 @@ PURITY_ENTRIES: dict[str, list[tuple]] = {
     ],
     # ---- tracking -----------------------------------------------------------
     "keeper_identity:add_defending_gk_player_id": _one(_defending_gk_inputs, _defending_gk_invoke),
+    # ---- bridge -------------------------------------------------------------
+    # on_pitch_view is no add_*: it drops the rows that the typed mark puts off the pitch, and it must return a new
+    # frame and change neither input all the same. One variant per branch: a match with a false mark, and tables
+    # whose tracking table has no row (StatsBomb 360).
+    "bridge:on_pitch_view": [
+        ("with_marks", lambda: _view_inputs("gradientsports"), lambda i: on_pitch_view(i[0], i[1])),
+        ("no_tracking_rows", lambda: _view_inputs("statsbomb"), lambda i: on_pitch_view(i[0], i[1])),
+    ],
     # TF-46 corners: add_corner_windows(corners, frames, contacts). Two variants -- the TF-79
     # contact-resolved branch and the no-contact fallback branch (conditional VALUES, not columns).
     "corners:add_corner_windows": [
@@ -290,6 +308,8 @@ _PKG_MOD = {
     # TF-46: corners is a tracking-CONSUMING compute family (not in tracking.__all__); its one public
     # add_* (add_corner_windows) is purity-gated here under its own prefix.
     "corners": "silly_kicks.corners",
+    # The seam of the bridge: a public function that is no add_* and that must be pure all the same.
+    "bridge": "silly_kicks.bridge",
 }
 
 

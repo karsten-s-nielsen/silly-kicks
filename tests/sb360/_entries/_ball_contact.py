@@ -6,10 +6,15 @@ Observations are TRANSCRIBED FROM EXECUTION; only a human writes a rationale.
 single SB360 freeze frame resolves NO contact and every ``first_contact_*`` column is all-NaN by
 design (honest-NaN, not a defect). Same data-regime boundary as ``add_elastic_sync``.
 
-Two of the nine columns -- ``first_contact_velocity_change_ms`` and ``first_contact_is_aerial`` --
+Two of the nine value columns -- ``first_contact_velocity_change_ms`` and ``first_contact_is_aerial`` --
 are pure signal columns whose both-leg all-NaN the harness classes ``no_signal`` (which admits only
 ``not_exercised``); the other seven class ``all_nan`` -> ``honest_nan``. Same underlying honest-NaN,
 different harness class (measured; ADR-125 folded ``is_aerial`` onto the z-provenance gate).
+
+The tenth column, ``first_contact_state``, says whether the first contact is known. The freeze-frame leg
+declares no temporal history, so it holds no ball track and each window is ``not_known``; the tracking leg
+gives ``contact`` or ``no_contact``. Measured ``differs`` on each axis; adjudicated ``differs_by_design``
+by the provenance rule of ``_adjudicate.py``: the column reports which answer the input allows.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ _BALL_CONTACT_COLS = (
     "first_contact_is_aerial",
     "first_contact_aerial_source",
     "first_contact_source",
+    "first_contact_state",
 )
 #: The two columns observed ``no_signal`` (both legs all-NaN) rather than ``all_nan`` -- a pure
 #: signal (|Δv|) and the z-gated boolean, which carry no value at all when no contact resolves.
@@ -49,6 +55,13 @@ _BALL_CONTACT_NOT_EXERCISED_RATIONALE = (
     "property; multi-frame tracking would exercise it."
 )
 
+#: The provenance rationale of ``_adjudicate.py``, word for word (the regenerated form).
+_BALL_CONTACT_STATE_RATIONALE = (
+    "A provenance column: its job is to report WHICH path produced the value, so "
+    "reporting a different path on a freeze-frame leg than on a tracking leg is correct "
+    "behaviour. ADR-043 designed das_source to do exactly this."
+)
+
 
 def _bc_hn() -> AxisVerdict:
     return AxisVerdict("all_nan", "honest_nan", rationale=_BALL_CONTACT_HONEST_NAN_RATIONALE)
@@ -58,8 +71,15 @@ def _bc_ne() -> AxisVerdict:
     return AxisVerdict("no_signal", "not_exercised", rationale=_BALL_CONTACT_NOT_EXERCISED_RATIONALE)
 
 
+def _bc_state() -> AxisVerdict:
+    return AxisVerdict("differs", "differs_by_design", rationale=_BALL_CONTACT_STATE_RATIONALE)
+
+
 def _bc_block() -> dict[str, AxisVerdict]:
-    return {c: (_bc_ne() if c in _BALL_CONTACT_NO_SIGNAL_COLS else _bc_hn()) for c in _BALL_CONTACT_COLS}
+    return {
+        c: (_bc_state() if c == "first_contact_state" else _bc_ne() if c in _BALL_CONTACT_NO_SIGNAL_COLS else _bc_hn())
+        for c in _BALL_CONTACT_COLS
+    }
 
 
 _entry(

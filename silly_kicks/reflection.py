@@ -186,6 +186,7 @@ _SPADL_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "first_contact_confidence": "invariant",
     "first_contact_is_aerial": "invariant",
     "first_contact_source": "invariant",
+    "first_contact_state": "invariant",
     # --- canonical identity / typing (SPADL_COLUMNS) ---
     "game_id": "invariant",
     "original_event_id": "invariant",

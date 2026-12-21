@@ -111,7 +111,8 @@ def _packing_setup(
     Everything here is independent of ``passer_xy``/``receiver_xy`` -- the expensive defender
     extraction, the ``goal_map`` lookups and ``select_back_line_players`` -- so the batch hoists it
     out of the per-receiver loop (loop-invariant computation, optimization-audit finding #1). Returns
-    ``(dx_, bx)`` where ``dx_ is None`` means "no eligible defender -> all-NaN metrics" and
+    ``(dx_, bx)`` where ``dx_ is None`` means "no eligible defender with an x -> all-NaN metrics", a NaN in
+    ``dx_`` is an eligible defender with no x (the batch then gives NaN counts and line, ADR-143 point 7), and
     ``bx is None`` means "no back line -> goal_threat NaN" (an EMPTY ``bx`` array is distinct: it
     yields ``goal_threat == 0.0``, matching the scalar). Raises ``GoalEndUnresolvedError`` on an
     unresolvable map -- invariant of the receiver, so it fires once for the whole batch.
@@ -126,8 +127,7 @@ def _packing_setup(
     opp_all = players[~ids_match(players["team_id"], attacking_team_id).to_numpy()]
     opp = opp_all if params.include_gk else opp_all[~_flag(opp_all["is_goalkeeper"]).to_numpy()]
     dx_ = opp["x"].to_numpy(dtype="float64")
-    dx_ = dx_[np.isfinite(dx_)]
-    if dx_.size == 0:
+    if not np.isfinite(dx_).any():
         return None, None
 
     # Direction from the map, never from team IDENTITY (ADR-051 D3). The mirror is needed
@@ -185,6 +185,9 @@ def compute_packing_metrics_batch(
     ``receivers`` is an ``(n, 2)`` array of ``(x, y)`` endpoints. Returns a dict of four length-``n``
     float arrays (``packing_made`` / ``packing_net`` / ``packing_goal_threat`` / ``line_x``). A
     non-finite receiver row is NaN; an empty frame or a non-finite passer makes EVERY row NaN.
+    Packing reads the x of a defender only: an eligible defender with no x makes ``packing_made``,
+    ``packing_net`` and ``line_x`` NaN on every row, because it may lie in any interval (ADR-143
+    point 7); ``packing_goal_threat`` keeps the rule of the back line.
     Raises ``GoalEndUnresolvedError`` on an unresolvable ``goal_map`` (receiver-invariant).
 
     Examples
@@ -236,6 +239,8 @@ def _packing_batch(
     dx_, bx = _packing_setup(frame, attacking_team_id=attacking_team_id, goal_map=goal_map, params=params, fn=fn)
     if dx_ is None:
         return _all_nan()
+    # an eligible defender with no x may lie in any interval: the counts and the line are not known (ADR-143 point 7)
+    counts_known = bool(np.isfinite(dx_).all())
 
     p0, p1 = float(passer_xy[0]), float(passer_xy[1])
     made = np.empty(n)
@@ -248,13 +253,16 @@ def _packing_batch(
             made[i] = net[i] = gt[i] = line_x[i] = np.nan
             continue
         r0, r1 = float(rx), float(ry)
-        sel = (dx_ > p0) & (dx_ <= r0)
-        made[i] = float(np.count_nonzero(sel))
-        bypassed = dx_[sel]
-        line_x[i] = float(bypassed.max()) if bypassed.size else np.nan
-        lo, hi = (p0, r0) if p0 <= r0 else (r0, p0)
-        interval = float(np.count_nonzero((dx_ > lo) & (dx_ <= hi)))
-        net[i] = _direction_multiplier(r0 - p0, r1 - p1, params) * interval
+        if counts_known:
+            sel = (dx_ > p0) & (dx_ <= r0)
+            made[i] = float(np.count_nonzero(sel))
+            bypassed = dx_[sel]
+            line_x[i] = float(bypassed.max()) if bypassed.size else np.nan
+            lo, hi = (p0, r0) if p0 <= r0 else (r0, p0)
+            interval = float(np.count_nonzero((dx_ > lo) & (dx_ <= hi)))
+            net[i] = _direction_multiplier(r0 - p0, r1 - p1, params) * interval
+        else:
+            made[i] = net[i] = line_x[i] = np.nan
         gt[i] = np.nan if bx is None else float(np.count_nonzero((bx > p0) & (bx <= r0)))
     return {"packing_made": made, "packing_net": net, "packing_goal_threat": gt, "line_x": line_x}
 
@@ -271,7 +279,9 @@ def compute_packing_metrics(
     """Per-frame packing metrics for ONE linked frame (pure; schema-agnostic endpoints).
 
     Returns packing_made / packing_net / packing_goal_threat / line_x. NaN when the
-    frame is empty, endpoints are non-finite, or no eligible defender exists. Thin scalar wrapper
+    frame is empty, endpoints are non-finite, or no eligible defender exists. Packing reads the x of a
+    defender only: an eligible defender with no x makes packing_made, packing_net and line_x NaN
+    (ADR-143 point 7), and a defender with an x and no y is read as complete. Thin scalar wrapper
     over the kernel of :func:`compute_packing_metrics_batch` (n=1); the receiver-finiteness guard is retained HERE
     so a non-finite receiver returns NaN WITHOUT triggering the batch's goal_map raise (the scalar
     checked receiver finiteness before the invariant work). Defender extraction + away-mirror

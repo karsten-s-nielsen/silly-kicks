@@ -80,8 +80,8 @@ model = XShotOccurrenceModel.from_hub("silly-kicks/xshot-occurrence-position-onl
 
 Requires `pip install silly-kicks[xshot]` and **silly-kicks >= 4.94.0** (the release that introduced
 this variant key — ADR-070). The `>= 4.74.0` geometry floor (`goal-relative-2`) also applies; `load()`
-is fail-closed on the feature contract + chirality fingerprint (ADR-040). `from_hub()` takes no
-`revision` argument yet — treat the library version as the pin.
+is fail-closed on the feature contract + chirality fingerprint (ADR-040). The library pins no commit
+of this retired repo (ADR-149), so `from_hub()` reads `main`; `from_hub(revision=...)` reads a commit by its SHA.
 
 ## Integrity and load-time guards
 

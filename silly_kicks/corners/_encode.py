@@ -32,11 +32,6 @@ _DEFAULT_ENCODING_PARAMS = RunEncodingParams()
 _FIELD_WIDTH = float(spadlconfig.field_width)
 
 
-def _run_column_names(model: RunZoneModel) -> list[str]:
-    """The ``run_<i><t>`` column names (initial 1..n, target a..g), Shaw's alphanumeric run code."""
-    return [f"run_{i + 1}{chr(97 + t)}" for i in range(model.n_initial_zones) for t in range(model.n_target_zones)]
-
-
 class FrameSnapshots:
     """A match's player snapshots by (period, team), indexed once (ADR-068): the corner run encoder's lookup.
 
@@ -284,7 +279,7 @@ def compute_corner_run_encoding(
         from silly_kicks.corners import compute_corner_run_encoding
         encoding = compute_corner_run_encoding(windowed_corners, frames, model=run_zone_model)
     """
-    run_cols = _run_column_names(model)
+    run_cols = model.run_column_names()
     cols = [*CORNER_KEYS, *run_cols]
     if corners.empty:
         return pd.DataFrame({c: pd.Series(dtype="float64" if c in run_cols else "object") for c in cols})

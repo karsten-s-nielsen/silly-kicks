@@ -988,6 +988,9 @@ class GhostOutfieldModel:
     ) -> GhostOutfieldModel:
         """Download a published variant from the Hugging Face Hub and load it (fail-closed).
 
+        A repository of :data:`silly_kicks._hub_revisions.HUB_REVISIONS` is read at the commit that this release was
+        tested with; ``revision`` reads another commit, branch or tag.
+
         Examples
         --------
         Download and load the published default variant::
@@ -996,7 +999,9 @@ class GhostOutfieldModel:
         """
         from huggingface_hub import snapshot_download
 
-        local = snapshot_download(repo_id=repo_id, revision=revision)
+        from silly_kicks._hub_revisions import revision_for
+
+        local = snapshot_download(repo_id=repo_id, revision=revision_for(repo_id, revision))
         return cls.load(Path(local), legacy_override=legacy_override)
 
 

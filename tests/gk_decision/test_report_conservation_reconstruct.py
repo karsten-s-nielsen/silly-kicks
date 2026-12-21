@@ -178,3 +178,114 @@ def test_reconstruction_report_conserves_across_all_drop_reasons():
         == 4
     )
     assert len(samples) == 1 and samples.iloc[0]["decision_id"] == 1
+
+
+def test_reconstruction_report_conserves_the_position_drops():
+    # Four GK decisions (per_action_ltr: frame_id == action_id), no visible area:
+    #   d1 SCORED; d2 the keeper has no position (keeper_position_missing);
+    #   d3 a teammate has no position, d4 an opponent outfield row has no x (player_position_missing).
+    actions = pd.DataFrame(
+        [
+            dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id=99, team_id=7,
+                 start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0)
+            for fid in (1, 2, 3, 4)
+        ]
+    )  # fmt: skip
+    rows = []
+    for fid in (1, 2, 3, 4):
+        rows += [
+            _keeper_row(fid, x=np.nan if fid == 2 else 10.0),
+            _p(fid, 11, 7, 30.0, 20.0),
+            _p(fid, 12, 7, 30.0, 48.0),
+            _p(fid, 13, 7, np.nan if fid == 3 else 50.0, 34.0),
+            _p(fid, 21, 8, np.nan if fid == 4 else 20.0, 34.0),
+            _ball(fid),
+        ]
+    os_ = ReconstructedOptionSet(
+        actions,
+        pd.DataFrame(rows),
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.0),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
+    )
+    samples, report = compute_gk_decision_value(os_)
+    assert report.n_scored == 1
+    assert report.n_keeper_position_missing == 1
+    assert report.n_player_position_missing == 2
+    assert (
+        report.n_scored
+        + report.n_too_few_options
+        + report.n_no_unique_chosen
+        + report.n_chosen_unvalued
+        + report.n_no_frame
+        + report.n_fov_cropped
+        + report.n_keeper_position_missing
+        + report.n_player_position_missing
+        == report.n_decisions_in
+        == 4
+    )
+    assert samples["decision_id"].tolist() == [1]
+
+
+def test_reconstruction_report_counts_an_undetected_keeper():
+    # A detection-aware provider: d1 SCORED (keeper seen); d2 the keeper is not detected (keeper_undetected).
+    actions = pd.DataFrame(
+        [
+            dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id=99, team_id=7,
+                 start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0)
+            for fid in (1, 2)
+        ]
+    )  # fmt: skip
+    rows = []
+    for fid in (1, 2):
+        rows += [
+            {**_keeper_row(fid), "visibility": fid == 1},
+            {**_p(fid, 11, 7, 30.0, 20.0), "visibility": True},
+            {**_p(fid, 12, 7, 30.0, 48.0), "visibility": True},
+            {**_p(fid, 13, 7, 50.0, 34.0), "visibility": True},
+            {**_p(fid, 21, 8, 20.0, 34.0), "visibility": True},
+            {**_ball(fid), "visibility": True},
+        ]
+    frames = pd.DataFrame(rows).assign(source_provider="skillcorner")
+    os_ = ReconstructedOptionSet(
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.0),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
+    )
+    samples, report = compute_gk_decision_value(os_)
+    assert report.n_scored == 1
+    assert report.n_keeper_undetected == 1
+    assert report.n_decisions_in == 2
+    assert samples["decision_id"].tolist() == [1]
+
+
+def test_an_action_with_no_player_is_counted_beside_the_census():
+    # d1 is a keeper pass; the second action (a restart row with no player_id) has no known keeper, so it is no known
+    # decision: it is counted beside the census, and n_decisions_in does not change.
+    actions = pd.DataFrame(
+        [
+            dict(game_id="g", period_id=1, action_id=1, type_id=22, player_id=99, team_id=7,
+                 start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0),
+            dict(game_id="g", period_id=1, action_id=2, type_id=22, player_id=pd.NA, team_id=7,
+                 start_x=10.0, start_y=34.0, end_x=25.0, end_y=34.0),
+        ]
+    )  # fmt: skip
+    frames = pd.DataFrame(
+        [_keeper_row(1), _p(1, 11, 7, 30.0, 20.0), _p(1, 12, 7, 30.0, 48.0), _p(1, 13, 7, 50.0, 34.0),
+         _p(1, 21, 8, 20.0, 34.0), _ball(1)]
+    )  # fmt: skip
+    os_ = ReconstructedOptionSet(
+        actions,
+        frames,
+        xpass=_FakeXPass(),
+        params=GkDecisionParams(reachability_min_xpass=0.0),
+        keeper_ids=[99],
+        frame_convention="per_action_ltr",
+    )
+    _samples, report = compute_gk_decision_value(os_)
+    assert report.n_actions_no_player_id == 1
+    assert report.n_decisions_in == 1 and report.n_scored == 1
