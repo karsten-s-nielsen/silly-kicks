@@ -51,9 +51,11 @@ place had no row, a ball state that the file does not give was "alive", and a sp
    `validate_keeper_count` warns for a team with 0 or more than 2 keepers. No keeper is derived from positions for these
    three providers.
 9. **The research loader reads the bridge, and it stores the typed tables.** `typed_tables.zip` lies beside the raw
-   files of a match. Its key holds the content of the raw files, the source of the reader, the versions of the packages
-   and the tables. A file with another key is replaced. The store holds the tables and not the frames. No result
-   depends on whether there is a store, so no token names it.
+   files of a match. Its key holds the content of the raw files, the source of the reader and the versions of the
+   packages. A file with another key is replaced. The store holds the tables and not the frames: every table of
+   the read, one Parquet file each, with `tables.json` (their names) and `key.json`. So a hit, a miss and a load with
+   no store give the same tables, for the actions as for the frames. No result depends on whether there is a store,
+   so no token names it.
 10. **The form of the frames is a part of each token.** A driver that reads the frames of the loader has
     `frames_form` in its token, and a driver that reads a stored frame tree has the name of the tree's content. So no run
     resumes from a shard that was made on other frames. There is one constant for all providers: a later change of the
@@ -131,3 +133,13 @@ that shows it. There are fifteen edits. The CHANGELOG entry of the release names
   area from `bridge.to_visible_area`, and a StatsBomb 360 action links to its frame by `original_event_id`.
 - The list of detection-aware providers does not change. `visibility` is filled on Gradient Sports, and no gate reads
   it there yet. *Amended 2026-12-17 (ADR-146).* Gradient Sports is in the list, and each gate reads the flag.
+
+## Amendment (2026-12-19): the actions of three providers; the fill of held samples
+
+- **Point 2, the actions move.** `bridge.to_actions` gives the actions of DFL and Gradient Sports from the typed
+  tables, as it did for SkillCorner. Their ids take the form of the typed tables (ADR-146). The DFL branch with frames
+  sets the times from the tracking (ADR-147).
+- **Decision 3, a held sample.** The bridge makes no ball state, no keeper and no speed. It does make the position, the
+  height and the speed of a held sample: `to_frames` puts each sample that the feed only copied on the line between the
+  feed sample that it copies and the next one, or keeps the provider's copy where that line does not exist (ADR-148).
+  The typed tracking table keeps the provider's values.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -696,3 +697,81 @@ class TestGameIdTypeMismatch:
         # Before fix: line_break__ward would be False with lines_broken=0
         assert row["line_break__ward"] == True  # noqa: E712
         assert row["lines_broken__ward"] == 3
+
+
+def _three_line_pass(*, end_x: float = 100.0):
+    """The three-line frame and one home pass from (10, 34) to (``end_x``, 34)."""
+    frames = _make_three_line_fixture()
+    home = frames[(~frames["is_ball"]) & (frames["team_id"] == 1) & (~frames["is_goalkeeper"])]["player_id"].iloc[0]
+    actions = _make_action_at(
+        time_seconds=1.0, player_id=int(home), team_id=1, start_x=10.0, start_y=34.0, end_x=end_x, end_y=34.0
+    )
+    return frames, actions
+
+
+def _blank_first(frames: pd.DataFrame, mask: pd.Series, columns=("x", "y")) -> pd.DataFrame:
+    """``frames`` with ``columns`` missing in the first row of ``mask``."""
+    out = frames.copy()
+    out.loc[mask[mask].index[0], list(columns)] = np.nan
+    return out
+
+
+def _player(frames: pd.DataFrame, team_id: int, *, keeper: bool = False, x: float | None = None) -> pd.Series:
+    mask = (~frames["is_ball"]) & (frames["team_id"] == team_id) & (frames["is_goalkeeper"] == keeper)
+    return mask if x is None else mask & (frames["x"] == x)
+
+
+def _values(row: pd.Series) -> tuple:
+    return row["line_break__ward"], row["lines_broken__ward"], row["line_breaking_type__ward"]
+
+
+def _detect(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.Series:
+    """The one row of ``detect_line_breaking`` for the one action."""
+    from silly_kicks.tracking._line_breaking import detect_line_breaking
+
+    return detect_line_breaking(actions, frames).iloc[0]
+
+
+@pytest.mark.parametrize("columns", [("x", "y"), ("x",), ("y",)], ids=["no x and no y", "no x", "no y"])
+@pytest.mark.parametrize("line_x", [50.0, 90.0], ids=["the first line", "the back line"])
+def test_a_line_defender_with_no_position_makes_that_line_missing(columns, line_x):
+    """The lines are Ward clusters of the x of the opponent outfielders. A defender with no position belongs to no
+    known line, so no break of the pass is certain: the three values of the action are missing (ADR-143 point 7).
+    Fails when the break is read from the other rows (4.159.0: True, 3, between_lines)."""
+    frames, actions = _three_line_pass()
+    assert _values(_detect(actions, frames)) == (True, 3, "between_lines")  # non-vacuity
+    blank = _blank_first(frames, _player(frames, 2, x=line_x), columns)
+    row = _detect(actions, blank)
+    assert pd.isna(row["line_break__ward"])
+    assert pd.isna(row["lines_broken__ward"])
+    assert pd.isna(row["line_breaking_type__ward"])
+
+
+def test_a_short_pass_keeps_no_break_beside_a_defender_with_no_position():
+    """The other side: a pass shorter than the minimum length is no break before any defender is read."""
+    frames, actions = _three_line_pass(end_x=11.0)
+    blank = _blank_first(frames, _player(frames, 2, x=90.0))
+    assert _values(_detect(actions, blank)) == (False, 0, None)
+
+
+@pytest.mark.parametrize("column", ["start_x", "start_y", "end_x", "end_y"])
+def test_a_pass_with_no_start_or_end_position_has_no_known_break(column):
+    """The break reads the pass's own start and end. With one of them missing, the length and the path of the pass
+    are not known, so the three values are missing on a complete frame (ADR-143 point 7). Fails when the break comes
+    from a NaN compare."""
+    frames, actions = _three_line_pass()
+    assert _values(_detect(actions, frames)) == (True, 3, "between_lines")  # the other side: the same pass, complete
+    row = _detect(actions.assign(**{column: np.nan}), frames)
+    assert pd.isna(row["line_break__ward"])
+    assert pd.isna(row["lines_broken__ward"])
+    assert pd.isna(row["line_breaking_type__ward"])
+
+
+@pytest.mark.parametrize("who", ["the opponent keeper", "a player of the passing team"])
+def test_a_row_that_the_lines_do_not_read_keeps_the_break(who):
+    """The other side: the lines read the opponent outfielders only. The opponent keeper or a player of the passing
+    team with no position leaves the break of the complete frame."""
+    frames, actions = _three_line_pass()
+    mask = _player(frames, 2, keeper=True) if who == "the opponent keeper" else _player(frames, 1)
+    row = _detect(actions, _blank_first(frames, mask))
+    assert _values(row) == (True, 3, "between_lines")

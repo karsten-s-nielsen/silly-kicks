@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import inspect
 import pathlib
 import textwrap
 
@@ -30,10 +31,10 @@ from tests.id_gate import _variants as V
 
 HERE = pathlib.Path(__file__).parent
 #: Rule 3's ceilings: a list longer than its ceiling fails, and raising one shows in the diff of this file.
-STILL_RED_CEILING = 66
+STILL_RED_CEILING = 62
 #: A still_red row with a fourth field holds on that pandas major only (pandas 3's ``astype(str)`` keeps a NaN).
 PANDAS_MAJOR = pd.__version__.split(".")[0]
-NOT_YET_CEILING = 145
+NOT_YET_CEILING = 141
 NON_TABLE_NAMES_CEILING = 68
 #: The entries that take minutes run in the ``slow`` job (ADR-023).
 SLOW = frozenset(
@@ -59,6 +60,13 @@ BY_KEY = {e.key: e for e in POPULATION.entries}
 RUNS = [e for e in POPULATION.entries if P.derived_class(e) is None and e.key not in NOT_YET]
 
 
+def _raised_in(key: str, outcome: str) -> bool:
+    """Whether the raise site of ``outcome`` lies in the source lines of the callable ``key`` itself."""
+    module, _, name = key.rpartition(".")
+    lines, start = inspect.getsourcelines(getattr(importlib.import_module(module), name))
+    return int(outcome.rpartition(":")[2]) in range(start, start + len(lines))
+
+
 def by_contract(key: str, variant: str, outcome: str) -> str | None:
     """Why a case that is not equal is no red case, or None. Each reason is the callable's contract."""
     if key in VALIDATORS and outcome.startswith("R:ValueError@tracking/utils.py:"):
@@ -67,6 +75,9 @@ def by_contract(key: str, variant: str, outcome: str) -> str | None:
     if key == xt_cv and variant == "2g1g" and outcome.startswith("R:ValueError@calibration/_cv.py:"):
         return "its cross-validation over games refuses one game"
     if key == "silly_kicks.bridge.to_actions" and variant == "txt" and outcome.startswith("R:ValueError@spadl/skill"):
+        return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
+    view = "silly_kicks.bridge.on_pitch_view"
+    if key == view and variant == "txt" and outcome.startswith("R:ValueError@bridge.py:") and _raised_in(key, outcome):
         return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
     if variant == "txt" and outcome == "D" and key in TXT_BY_DESIGN:
         return TXT_BY_DESIGN[key]

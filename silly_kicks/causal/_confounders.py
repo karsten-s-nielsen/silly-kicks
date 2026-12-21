@@ -82,6 +82,9 @@ def _pressure_at_entry(spells: pd.DataFrame, frames: pd.DataFrame, add_pressure_
             carriers.append(pd.NA)
             continue
         d2 = (grp["x"].to_numpy(dtype=float) - cx) ** 2 + (grp["y"].to_numpy(dtype=float) - cy) ** 2
+        if np.isnan(d2).any():  # a team row with no position might be nearer: the carrier is not known (ADR-143)
+            carriers.append(pd.NA)
+            continue
         carriers.append(grp["player_id"].to_numpy()[int(np.argmin(d2))])
 
     synth = pd.DataFrame(

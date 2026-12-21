@@ -74,7 +74,7 @@ def test_idsse_native_path_uninverts_y_vs_kloppy_old_path():
 
     # NEW path: the re-routed loader (port -> native converters).
     paths = {"metadata": _FIX / "info.xml", "events": _FIX / "events.xml", "tracking": _FIX / "positions.xml"}
-    new_actions, new_frames, _home = loader._build_idsse(paths, "DFL-MAT-J03WMX", None)
+    new_actions, new_frames, _home = loader._build_idsse(paths, None)
     new_dy = _best_offcentre_reproj_identity_dy(new_actions, new_frames)
 
     assert old_dy is not None, "old path produced no off-centre linked action -- fixture/measurement invalid"

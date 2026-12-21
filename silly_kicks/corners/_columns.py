@@ -45,7 +45,7 @@ CORNER_IDENTIFY_COLUMNS: dict[str, str] = {
 
 # --- window columns (add_corner_windows, additive onto the identification table) -------------
 TARGET_SNAPSHOT_SOURCE = "target_snapshot_source"
-TARGET_SNAPSHOT_SOURCE_VALUES = frozenset({"first_contact", "kick_plus_2s", "sb360_event"})
+TARGET_SNAPSHOT_SOURCE_VALUES = frozenset({"first_contact", "first_contact_not_known", "kick_plus_2s", "sb360_event"})
 
 #: The columns add_corner_windows appends (names only; dtypes in CORNER_WINDOW_COLUMNS).
 CORNER_WINDOW_COLUMNS: dict[str, str] = {

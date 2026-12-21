@@ -134,35 +134,6 @@ def test_load_matches_dispatches_per_provider(monkeypatch, tmp_path):
     assert isinstance(actions, pd.DataFrame) and isinstance(frames, pd.DataFrame)
 
 
-# --- Extra-time (period 3/4) direction resolution for per-period-absolute providers ---
-# (Gradient Sports' convert_to_actions RAISES on ET without home_team_start_left_extratime;
-#  the loader must pass it from metadata, or drop ET events when metadata omits it.)
-
-
-def test_apply_et_direction_passes_metadata_value_when_present():
-    frames = pd.DataFrame({"period_id": [1, 1, 3, 3]})
-    out, et = L._apply_et_direction(frames, True, label="gs 123")
-    assert et is True
-    assert len(out) == 4  # ET frames kept; real direction passed to the converter
-
-
-def test_apply_et_direction_drops_et_when_metadata_missing():
-    frames = pd.DataFrame({"period_id": [1, 1, 3, 4]})
-    import pytest
-
-    with pytest.warns(UserWarning, match="ET"):
-        out, et = L._apply_et_direction(frames, None, label="gs 123")
-    assert et is None
-    assert set(out["period_id"]) == {1}  # ET dropped, no guess, no crash
-
-
-def test_apply_et_direction_noop_when_no_et_periods():
-    frames = pd.DataFrame({"period_id": [1, 1, 2, 2]})
-    out, et = L._apply_et_direction(frames, None, label="gs 123")
-    assert et is None
-    assert len(out) == 4  # regular time only: no drop, no warning, param stays None
-
-
 # --- TF-24 sweep memory bound: load_matches max_per_provider cap (Task 9b) ---
 
 

@@ -1202,6 +1202,7 @@ def export_output(ctx: RunContext, dest: pathlib.Path) -> None:
         raise TypeError(f"{ctx.pipeline.name}: output stage must return a FileSet, got {type(out).__name__}")
     dest.mkdir(parents=True, exist_ok=True)
     for name, data in out.files.items():
+        (dest / name).parent.mkdir(parents=True, exist_ok=True)
         _write_bytes_atomically(dest / name, data)
 
 

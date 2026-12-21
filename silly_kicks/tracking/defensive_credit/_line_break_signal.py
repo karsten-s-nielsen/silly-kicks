@@ -39,7 +39,10 @@ def precompute_line_break_between_lines(
     (not a successful pass, unlinked, NaN-actor, no opponents-of-record) -> ``pd.NA``. A candidate
     that reaches the geometry -> ``True`` iff the pass straddles two adjacent same-line defenders
     (``_straddle_core`` returns ``between_lines``); the min_pass_length / min_opponents /
-    min_x_spread / <2-cluster short-circuits -> ``False``.
+    min_x_spread / <2-cluster short-circuits -> ``False``. A candidate whose frame holds an opponent
+    outfielder with no position -> ``pd.NA`` when the pass is at least min_pass_length long: that
+    defender belongs to no known line (ADR-143 point 7). A candidate with no start or no end position
+    -> ``pd.NA``: the pass has no known length and no known path.
 
     ``fid_by_pos`` / ``flip_by_pos`` are the orchestrator's once-computed per-action linked frame
     id (NaN when unlinked) and action-LTR reprojection decision (``acting_team_attacks_rtl``).
@@ -85,15 +88,16 @@ def precompute_line_break_between_lines(
         opp = fr[is_opp.to_numpy()]
         if opp.empty:
             continue  # no opponents of record -> pd.NA (indistinguishable from unlinked)
+        # every opponent outfielder, a row with no position included: _straddle_core decides (ADR-143 point 7)
         ox = opp["x"].to_numpy(dtype="float64")
         oy = opp["y"].to_numpy(dtype="float64")
-        valid = ~np.isnan(ox) & ~np.isnan(oy)
-        ox, oy = ox[valid], oy[valid]
         # reproject opponents to action-LTR (the family's scalar-flip idiom, _resolution.py:53-54)
         if bool(flip_by_pos[i]):
             ox = _FIELD_LENGTH - ox
             oy = _FIELD_WIDTH - oy
         is_break, break_type, _n = _straddle_core(sx[i], sy[i], ex[i], ey[i], ox, oy, lb_params)
+        if is_break is None:
+            continue  # a pass or an opponent with no position: no break is certain -> pd.NA
         out[i] = bool(is_break and break_type == "between_lines")
 
     return pd.array(out, dtype="boolean")  # type: ignore[return-value]

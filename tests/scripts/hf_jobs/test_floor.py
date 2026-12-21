@@ -1,3 +1,6 @@
+import dataclasses
+import math
+
 import pytest
 
 from scripts.hf_jobs import registry as reg
@@ -34,6 +37,21 @@ def test_nan_is_fail_closed():
     assert ok is False
 
 
+@pytest.mark.parametrize("direction", ["lower_better", "higher_better"])
+def test_a_nan_delta_fails_as_not_measured(direction):
+    """A comparison with a NaN bound is false, so without the refusal a delta with no value passes in silence."""
+    ok, detail = regression_check(0.80, 0.80, direction=direction, delta=float("nan"))
+    assert ok is False
+    assert detail["reason"] == "delta not measured"
+
+
+@pytest.mark.parametrize(("fresh", "ok"), [(0.795, True), (0.785, False)])
+def test_a_measured_delta_passes_inside_its_bound_and_fails_past_it(fresh, ok):
+    passed, detail = regression_check(0.80, fresh, direction="higher_better", delta=0.01)
+    assert passed is ok
+    assert "reason" not in detail
+
+
 def test_read_pair_and_evaluate_spec():
     from scripts.hf_jobs import registry as reg
 
@@ -58,6 +76,8 @@ def test_direction_polarity_per_trainer():
     from scripts.hf_jobs import registry as reg
 
     for spec in reg.trainer_specs().values():
+        if math.isnan(spec.delta):  # not measured (test_registry pins the set): a stand-in pins the direction alone
+            spec = dataclasses.replace(spec, delta=0.01)
         base, m, d = 0.5, spec.primary_metric, spec.delta
         worse = base + 2 * d if spec.metric_direction == "lower_better" else base - 2 * d
         better = base - 2 * d if spec.metric_direction == "lower_better" else base + 2 * d

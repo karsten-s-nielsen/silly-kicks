@@ -27,8 +27,9 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    | SkillCorner | the kick | the cap of 2 s. The first contact cannot be measured there: the best rule named the winner right on 56 corners and wrong on 55. So a corner has no winner |
    | StatsBomb 360 | the picture of the kick | of the later pictures, the nearest to the cap, if it is at most 1 s from it |
 
-   A ball frame with no position between the kick and the contact makes the first contact unknown: the window takes the
-   cap and has no winner. `first_possession_time` is a GI diagnostic.
+   On each source but SkillCorner and StatsBomb 360, the first contact is not known where a ball frame with no position
+   can hide it, or where no frame shows the window (ADR-124). Such a corner has no target time and no winner, and its
+   `target_snapshot_source` is `first_contact_not_known`. `first_possession_time` is a GI diagnostic.
 3. Put every corner in the canonical corner frame, so one orientation: the corner's team attacks toward x = 105
    (ADR-028), and the corner is on the canonical side (Y-flip for right-flag corners). The frames of a match show
    each team in one direction for a period, so one of the two teams attacks toward x = 0 in them. The direction comes
@@ -47,7 +48,7 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    (period, team) index per match, built once per call and only when a corner needs it (ADR-068; short or unclear
    corners alone read no frames). `canonical_pair(period, team_id, side, t_first, t_second)` gives the team's
    players at two times in the canonical corner frame (step 3). It is the one snapshot path: the encoder, the fit
-   script (`scripts/build_corner_routines.py`) and the validity script (`scripts/validate_corners.py`) all call it,
+   script (`scripts/train_corner_routines.py`) and the validity script (`scripts/validate_corners.py`) all call it,
    so a fit reads a corner as the encoder does (`test_the_encoder_and_the_corner_scripts_read_one_snapshot_path`).
    It reads `nearest(period, t, team_id)` per lookup; its answers for a
    missing period or time are ADR-141's; it reads the period and time of every player row once, so a text with no
@@ -82,6 +83,13 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   StatsBomb corner gives places alone. A run vector or a routine number of the older pair (42 columns) means something else,
   so compute stored ones again. The fit script and the validity script read the encoder's own path, and their shard
   versions changed, so a run never resumes from a shard of the old path.
+- **The fit is a trainer** (ADR-128): `scripts/train_corner_routines.py` declares a `PIPELINE` and an `ADAPTER`, and one
+  HF job, `corner_routines`, gives both bundles (`run_zone/` and `routine/`, each named by `output_dir` in
+  `docs/artifacts/manifest.toml`). Its W1N1 against W2N2 parity test is `tests/scripts/test_parity_corner_routines.py`.
+  Two gates judge the fit: the zones against one zone, and the routines at the chosen rank against rank 1 on the same
+  zones. The trainer writes both bundles and records the two answers (`acceptance`); the `verify` step of a refit campaign
+  reads them. They are floors that catch a broken fit; no skill claim rests on them. The parity tolerance of the job is
+  not measured, so a rematerialize run of it refuses with "delta not measured" until the owner gives the number.
 
 ## sportec `corner_crossed` (ADR-127)
 

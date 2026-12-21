@@ -205,7 +205,7 @@ time or no period also has a missing aggregate, whether or not a rule can credit
 missing because the action has no place in its game. The missing inputs that the exceptions below name are read as
 values, so where a rule reads one of them, the action keeps a number with no mark. Each rule records the case where it
 reads the input (`RuleContext.defenders`, the through-ball rule, `_on_target_state`), and one rollup
-(`_rollup_defending_aggregate`) sets the four values missing, standard and atomic. The long form does not change.
+(`_rollup_defending_aggregate`) sets the four values missing, standard and atomic. In 4.155.0 the long form does not change.
 
 **The exceptions to line B that stay in this cycle.**
 - Each case that `tests/id_gate/missing_value_line_b.txt` declares, with its reason. The gate fails when a
@@ -266,3 +266,14 @@ sets missing, and counts it.
   row with no period), ADR-019 (one id, two spellings), ADR-068 (index once, no rescan in a loop), ADR-138 (one goal
   rule: a row with no period is out of the match).
 - `docs/context/conventions-core.md` (the reader), `docs/context/corners.md` (`FrameSnapshots`).
+
+## Amendment (2026-12-19): an action whose direction does not resolve
+
+The exception of 4.155.0 that an action whose direction is unresolved gets 0.0 and 0 in `add_defensive_credit` is
+repaired. Such an action takes the route of an action with no linked frame: its context gets no frame rows and
+`linked=False`, and its rows keep the `frame_id` of the linked frame. On the standing sample 145 actions have a direction
+that does not resolve, all Gradient Sports. The three other missing inputs of that bullet stay as named limits.
+
+The same release adds a fifth missing input to the four of "a rule that cannot decide": the position of an opponent
+that the rule reads (ADR-143 point 7, ADR-148). The long form then changes too: `compute_defensive_credits` gives no row
+for that rule, where 4.159.0 could name a defender from the other opponents.

@@ -52,4 +52,6 @@ def test_closed_vocabularies_are_frozensets():
     assert CORNER_SOURCE_VALUES == frozenset(
         {"skillcorner_gi", "skillcorner_restart_marker", "spadl_corner", "sb360_event"}
     )
-    assert TARGET_SNAPSHOT_SOURCE_VALUES == frozenset({"first_contact", "kick_plus_2s", "sb360_event"})
+    assert TARGET_SNAPSHOT_SOURCE_VALUES == frozenset(
+        {"first_contact", "first_contact_not_known", "kick_plus_2s", "sb360_event"}
+    )

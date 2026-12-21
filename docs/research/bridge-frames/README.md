@@ -173,7 +173,8 @@ python -I -B table.py <out folder>
 python -I -B corners.py <checkout with the bridge> <raw files> skillcorner_corners.json
 ```
 
-Give `corners.py` a checkout of the tag v4.158.0: ADR-146 moved the rule of the kick into the SkillCorner converter.
+Give `run.py` (its second checkout) and `corners.py` a checkout of the tag v4.158.0: ADR-146 moved the rule of the kick
+into the SkillCorner converter, and the corner fit is now `scripts/train_corner_routines.py` (ADR-128).
 
 Each JSON file has the commit of the checkout with the bridge (`run_commit`). The 48 matches take about 100 minutes on a
 machine with 119 GB of memory, eight matches side by side.

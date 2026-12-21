@@ -115,7 +115,8 @@ def compute_structural_pass_metrics(
     Schema-agnostic: passer_xy/receiver_xy passed explicitly (re-exportable to atomic).
     Defenders = opponent outfield (~is_ball FIRST, then ~ids_match(team, attacking)
     & ~is_goalkeeper). Defenders mirrored into the acting-attack-positive frame iff
-    the acting team is AWAY, then handed to _structural_pass_core.
+    the acting team is AWAY, then handed to _structural_pass_core. A defender with no x or
+    no y makes the three metrics NaN: SGM and SDI read every defender (ADR-143 point 7).
 
     See NOTICE for full bibliographic citations.
     """
@@ -139,8 +140,8 @@ def compute_structural_pass_metrics(
     ]
     dx = opp["x"].to_numpy(dtype="float64")
     dy = opp["y"].to_numpy(dtype="float64")
-    ok = np.isfinite(dx) & np.isfinite(dy)
-    dx, dy = dx[ok], dy[ok]
+    if not (np.isfinite(dx).all() and np.isfinite(dy).all()):
+        return dict(nan_out)  # a defender with no position: the metrics are not known (ADR-143 point 7)
     if dx.size == 0:
         return dict(nan_out)
 

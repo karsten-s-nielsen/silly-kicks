@@ -243,6 +243,17 @@ The data-repairs L1a cycle (H10) replaces the per-call covariance memo of W7.1 w
   `tests/tracking/preprocess/test_kalman_batch.py` holds the stack against the single-series recursion.
 - W7.3 (the contiguous sorted slices) stays.
 
+## Amendment (2026-12-20, bridge cycle 3, the owner's decision 103): the batched Kalman pass promises a bound
+
+- `kalman_ca_many` gives each series its one-series values within an absolute 1e-10, with the same missing places.
+  It no longer promises equal bits. numpy 1.26 with OpenBLAS on its generic kernel sums the stacked mat-vec product
+  of the smoother in another order by where the row sits in memory, so a series in a stack can differ in its last
+  bits from the same series alone. Equal bits were measured with numpy 2.4.4 on the default kernel, numpy 2.5.5 on
+  five kernels, and numpy 1.26.4 on the Sandybridge, Haswell and Zen kernels. The largest difference seen is
+  2.2e-13 (acceleration, 8 series of up to 45,000 frames).
+- `tests/tracking/preprocess/test_kalman_batch.py` holds the bound. No line of code and no value changes. The
+  release record above (the L1a two-tree proof of 4.153.0) stays as written.
+
 ## Related
 
 - **Specs:** `docs/superpowers/specs/2026-11-08-tracking-batch-and-dfl-events-design.md`

@@ -150,3 +150,19 @@ def test_summarize_per_keeper_match():
         "decision_pct_mean",
     }.issubset(agg.columns)
     assert agg.iloc[0]["n_decisions"] == 1
+
+
+def test_decision_pct_keeps_the_finite_subset_for_an_option_with_no_value():
+    # The native SkillCorner option set passes the provider's xpass_completion: an option that has none has no value. It
+    # leaves the alternatives, and the decision is scored on the finite subset. A player row with no position is
+    # another case: the reconstruction drops that decision (player_position_missing) before it reaches the engine.
+    recs = [
+        ("g", 1, "d1", 9, 7, True, 1.0, 1.0, "native"),  # EV 2.0
+        ("g", 1, "d1", 9, 7, False, 1.0, 0.0, "native"),  # EV 1.0 (beaten)
+        ("g", 1, "d1", 9, 7, False, 1.0, 3.0, "native"),  # EV 4.0
+        ("g", 1, "d1", 9, 7, False, np.nan, 2.0, "native"),  # no xpass_completion: no value, left out
+    ]
+    samples, report = compute_gk_decision_value(_FakeOptionSet(_rows(recs)))
+    assert report.n_scored == 1
+    assert samples.iloc[0]["n_options"] == 3
+    assert samples.iloc[0]["decision_pct"] == pytest.approx(0.5)  # beats 1 of 2 alternatives

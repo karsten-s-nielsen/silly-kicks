@@ -30,7 +30,7 @@ silly_kicks.tracking._das.get_individual_das	2-game	D@tracking/_das_pack.py:142,
 silly_kicks.tracking._defensive_line.compute_defensive_line	2-game	D@tracking/_defensive_line.py:212
 silly_kicks.tracking._defensive_line.compute_defensive_line	2-team	D@tracking/_defensive_line.py:212
 silly_kicks.tracking._gk_influence.compute_gk_influence	pdna-team	R:TypeError@tracking/_gk_influence.py:396
-silly_kicks.tracking._run_features.run_tracking_features	2-game	D@id_compat.py:168,tracking/_elastic_sync.py:755,tracking/_elastic_sync.py:848,tracking/_off_ball_runs.py:131,spadl/utils.py:1381,spadl/utils.py:1725
+silly_kicks.tracking._run_features.run_tracking_features	2-game	D@id_compat.py:168,tracking/_off_ball_runs.py:131,spadl/utils.py:1381,spadl/utils.py:1725
 silly_kicks.tracking._space_creation.compute_space_created	pdna-player	R:TypeError@tracking/_space_creation.py:414
 silly_kicks.tracking._team_shape.compute_team_shape	2-game	D@tracking/_team_shape.py:95
 silly_kicks.tracking._xshot_occurrence.compute_xshot_occurrence	2-game	D@tracking/_ball_carrier.py:80,tracking/_ball_carrier.py:89,tracking/_ball_carrier.py:94,tracking/_ball_carrier.py:113,tracking/_ball_carrier.py:149,tracking/_ball_carrier.py:530
@@ -40,8 +40,6 @@ silly_kicks.tracking.defensive_credit._bravery.compute_bravery	2-game	D@tracking
 silly_kicks.tracking.defensive_credit._bravery.compute_bravery	2-team	D@tracking/defensive_credit/_bravery.py:158,tracking/defensive_credit/_bravery.py:91
 silly_kicks.tracking.defensive_credit._orchestration.compute_defensive_credits	2-game	D
 silly_kicks.tracking.features.add_defensive_credit	2-game	R:ValueError@tracking/_link_identity.py:332
-silly_kicks.tracking.features.add_elastic_sync	2-game	D@tracking/_elastic_sync.py:755,tracking/_elastic_sync.py:848
-silly_kicks.tracking.features.add_elastic_sync	nan-action	R:ValueError@tracking/_elastic_sync.py:446
 silly_kicks.tracking.features.add_off_ball_context	nan-game	R:KeyError@tracking/_off_ball_runs.py:279
 silly_kicks.tracking.features.add_off_ball_context	pdna-game	R:KeyError@tracking/_off_ball_runs.py:279
 silly_kicks.tracking.features.add_off_ball_runs	nan-game	R:KeyError@tracking/_off_ball_runs.py:279
@@ -52,8 +50,6 @@ silly_kicks.tracking.preprocess._butterworth.resample_frames	2-game	D@tracking/p
 silly_kicks.tracking.preprocess._butterworth.resample_frames	2-player	D@tracking/preprocess/_butterworth.py:388,tracking/preprocess/_butterworth.py:389
 silly_kicks.tracking.preprocess._smoothing.smooth_frames	2-game	D@tracking/preprocess/_smoothing.py:200
 silly_kicks.tracking.preprocess._smoothing.smooth_frames	2-player	D@tracking/preprocess/_smoothing.py:200
-silly_kicks.tracking.utils.link_actions_to_frames_elastic	2-game	D@tracking/_elastic_sync.py:755,tracking/_elastic_sync.py:848,id_compat.py:168
-silly_kicks.tracking.utils.link_actions_to_frames_elastic	nan-action	R:ValueError@tracking/_elastic_sync.py:446
 silly_kicks.tracking.utils.validate_id_dtypes	str	D
 silly_kicks.vaep.features.context.player_possession_time	2-player	D@vaep/features/context.py:45
 silly_kicks.win_probability._compute.compute_win_probability	nan-action	R:ValueError@win_probability/_state.py:84

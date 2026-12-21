@@ -125,3 +125,13 @@ path then.
   set under its old name.
 - The refusal of an unclassified provider names the public set: "unclassified provider ...: add it to
   DETECTION_AWARE_PROVIDERS or ...".
+
+## Amendment (2026-12-19): the sweeper variants train on keepers who are not seen
+
+The rule of `keeper_detection_mask` changes for the two sweeper variants of the ghost-GK alone (`sweeper`,
+`sweeper_position_only`). The extract stage of `scripts/train_ghost_gk.py` keeps each row with its seen flag (the value of
+`keeper_detection_mask`) and skips a match only when it has no row. A variant that is no sweeper filters to the seen rows
+first, so its matrix and its folds do not change. A sweeper adds the rows whose keeper is not seen (an estimated
+position) to the training side of each fold; such a row leaves a fold when its game (or its keeper, with
+`--keeper-grouped`) is held out. The held-out score and the cross-validation score of every variant read the seen rows
+alone. `metrics.json` records `n_unseen_training_rows`. ADR-050 (the shared `validate_provider`) does not change.

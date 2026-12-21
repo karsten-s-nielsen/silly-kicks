@@ -65,7 +65,8 @@ def identify_corners(
     provider: the source provider; sets ``corner_source`` and whether ``gi`` refinement applies.
     gi: optional SkillCorner first-possession tokens with columns ``game_id``, ``period_id``,
         ``time_seconds`` (aligned to the corner action time), ``game_interruption_before``, ``start_type``. Only for
-        actions with no ``time_source``: a corner row of its own has no time in common with a token.
+        SkillCorner actions with no ``time_source``: a corner row of its own has no time in common with a token. Any
+        other provider ignores it.
 
     Returns
     -------
@@ -80,15 +81,16 @@ def identify_corners(
 
     All corners of a SkillCorner match, with the time of each kick that the ball shows::
 
-        from silly_kicks.bridge import to_actions, to_frames
-        actions = to_actions(tables, to_frames(tables))
+        from silly_kicks.bridge import on_pitch_view, to_actions, to_frames
+        actions = to_actions(tables, on_pitch_view(to_frames(tables), tables))
         corners = identify_corners(actions, provider="skillcorner")
     """
     missing = [c for c in _REQUIRED if c not in actions.columns]
     if missing:
         raise KeyError(f"identify_corners: actions is missing required column(s) {missing}.")
 
-    own_rows = "time_source" in actions.columns
+    # SkillCorner's own corner rows; DFL actions carry the mark too, and it changes nothing for them (ADR-147)
+    own_rows = provider == "skillcorner" and "time_source" in actions.columns
     if own_rows and gi is not None:
         raise ValueError("identify_corners: gi does not fit actions with time_source: a corner is a row of its own.")
     is_corner = actions["type_id"].isin(_CORNER_TYPE_IDS)

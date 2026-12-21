@@ -402,3 +402,42 @@ class TestAtomicMirror:
         t = structural_pass_xfns()[0]
         cols = t([atom_state, atom_state, atom_state], self._frame())
         assert cols["structural_lbs_a0"].iloc[0] == 2
+
+
+def _structural(frame: pd.DataFrame) -> dict[str, float]:
+    """The structural metrics of a home pass from (40, 34) to (70, 34) on ``frame``."""
+    return compute_structural_pass_metrics(
+        frame, attacking_team_id=1, attacks_rtl=False, passer_xy=(40.0, 34.0), receiver_xy=(70.0, 34.0)
+    )
+
+
+def _blank_first(frame: pd.DataFrame, mask: pd.Series, columns=("x", "y")) -> pd.DataFrame:
+    out = frame.copy()
+    out.loc[mask[mask].index[0], list(columns)] = np.nan
+    return out
+
+
+def _rows(frame: pd.DataFrame, team_id: int, *, keeper: bool = False, x: float | None = None) -> pd.Series:
+    mask = (~frame["is_ball"]) & (frame["team_id"] == team_id) & (frame["is_goalkeeper"] == keeper)
+    return mask if x is None else mask & (frame["x"] == x)
+
+
+@pytest.mark.parametrize("columns", [("x", "y"), ("x",), ("y",)], ids=["no x and no y", "no x", "no y"])
+@pytest.mark.parametrize("defender_x", [50.0, 80.0], ids=["in the band", "outside the band"])
+def test_a_defender_with_no_position_makes_the_structural_metrics_missing(columns, defender_x):
+    """SGM and SDI read every opponent outfielder, and LBS reads every x: a defender with no position makes the three
+    metrics missing (ADR-143 point 7). Fails when they are made from the other rows (4.159.0: structural_lbs 1 for 2
+    with the defender in the band missing; SGM and SDI of the other defenders with the defender outside it)."""
+    frame = TestComputePrimitive()._frame()
+    assert _structural(frame)["structural_lbs"] == 2.0  # non-vacuity: the complete frame
+    m = _structural(_blank_first(frame, _rows(frame, 2, x=defender_x), columns))
+    assert all(np.isnan(v) for v in m.values())
+
+
+@pytest.mark.parametrize("who", ["the opponent keeper", "a player of the passing team"])
+def test_a_row_that_the_metrics_do_not_read_keeps_them(who):
+    """The other side: the metrics read the opponent outfielders only. The opponent keeper or a player of the passing
+    team with no position leaves the metrics of the complete frame."""
+    frame = TestComputePrimitive()._frame()
+    mask = _rows(frame, 2, keeper=True) if who == "the opponent keeper" else _rows(frame, 1)
+    assert _structural(_blank_first(frame, mask)) == _structural(frame)

@@ -227,7 +227,7 @@ def _live_run(**kw) -> dict:
         listed={m.id for m in api.list_models(author=ORG, token=False)},
         revision=lambda repo_id: api.model_info(repo_id, token=False).sha,
         download=lambda repo_id, f: hf_hub_download(repo_id, f, token=False, force_download=True),
-        load_model=lambda cls_name, repo_id: getattr(tracking, cls_name).from_hub(repo_id),
+        load_model=lambda cls_name, repo_id: getattr(tracking, cls_name).from_hub(repo_id, revision="main"),
         score_for=_score_fn,
         load_refusals=_load_refusals(),
         root=_REPO_ROOT,

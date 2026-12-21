@@ -113,3 +113,20 @@ def frame_with_defender(
         },
     ]
     return pd.DataFrame(rows)
+
+
+NO_DIRECTION_SHAPES = ("no_positions", "acting_team")
+
+
+def no_direction(frames: pd.DataFrame, shape: str, *, acting_team_id=10) -> pd.DataFrame:
+    """``frames`` in which the direction of the acting team does not resolve, in one of two shapes.
+
+    ``"no_positions"``: no row has a position or a direction (a period that the provider did not track).
+    ``"acting_team"``: the rows of the acting team have no direction; the rows of the other team keep theirs.
+    """
+    if shape == "no_positions":
+        return frames.assign(x=np.nan, y=np.nan, team_attacking_direction=None)
+    if shape != "acting_team":
+        raise ValueError(f"unknown shape {shape!r}")
+    acting = frames["team_id"].eq(acting_team_id).fillna(False).to_numpy(dtype=bool)
+    return frames.assign(team_attacking_direction=frames["team_attacking_direction"].mask(acting))

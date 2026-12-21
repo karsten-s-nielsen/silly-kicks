@@ -30,6 +30,9 @@ PROVENANCE_LIKE = {
     ("add_shot_goalmouth", "shot_crossing_confidence"),
     ("add_elastic_sync", "elastic_frame_id"),
     ("add_elastic_sync", "elastic_error_seconds"),
+    # first_contact_state reports which answer the input allows: frames that declare no temporal history hold no
+    # ball track, so a freeze-frame leg reads "not_known" where a tracking leg reads "contact" or "no_contact".
+    ("add_ball_contacts", "first_contact_state"),
 }
 
 # --- pitch-control family --------------------------------------------------------------

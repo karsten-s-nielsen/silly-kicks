@@ -1,7 +1,8 @@
 # Cross definition (ADR-133): native event timing
 
 This memo holds the evidence for the native event timing of Gradient Sports and SkillCorner (ADR-133, decision 6).
-The measurement scripts are read-only and stay off-repo with the author, together with their outputs. The numbers
+The measurement scripts are read-only and stay off-repo with the author, together with their outputs, except
+`kick_point.py` (section 5). The numbers
 come from the staged xshot187 corpus (`run_commit` `0cc07e6c`) and the pining cache, before the native-timing code.
 `native-timing-metrics.json` next to this memo holds them in machine-readable form (its `today` keys are the
 converters on `main`, its `native` keys the native-timing converters). Its `library_commit` `b12c0fd9` is a commit of
@@ -60,3 +61,26 @@ to the kick becomes a synthetic dribble.
   value moves. The owed retrains (caller sweep) carry that.
 - GS game events with more than one record (the shift table): their per-record times are tested in the converter,
   not measured here.
+
+## 5. Make it again
+
+`kick_point.py` in this folder makes the numbers of the block `skillcorner_kick_point` of
+`native-timing-metrics.json`, and the median distance from the release ball to the action start of the doubt rule.
+It holds the release rule of `_release_times` (the branch `feat/cross-definition` at `4490016`), the rows of
+`align_tail_2.py` and the distances of `sc_kick_check.py`, and runs on the library of the checkout that it is given.
+
+```bash
+python -I -B kick_point.py <checkout> <stage> <raw files> <work folder> <out folder> --workers 16 [match ...]
+```
+
+- `<stage>` is the staged xshot187 corpus (`run_commit` `0cc07e6c`), with the SkillCorner rows at the reception.
+  `<raw files>` lie as the pining loader caches them, `skillcorner/<match>/`. With no match, each SkillCorner match
+  of the stage that has a raw events file runs: 98 matches.
+- The rows of each match go to the work folder. The out folder gets `kick_point.json`, with counts and quantiles
+  alone.
+- The reproduction run on a checkout of the tag v4.159.0 (ELASTIC at its default rate of 25 on frames at 10 per
+  second, the instrument of the published numbers), 16 processes: 70 s, peak memory 1.4 GB.
+  - On the 10,315 published rows: 0.86 m, 6.3 m (p95), 93.7 % within 4.67 m and −2 frames, the published
+    numbers. The run has each of the 10,315 rows. The release ball lies a median 2.52 m from the action start.
+  - On all 13,343 rows that the run gives: 0.86 m, 5.7 m (p95), 94.3 % within 4.67 m and −2 frames. The published
+    rows are a part of these rows. The release ball lies a median 2.5 m from the action start. The rule that left out the other 3,028 rows is not recorded.

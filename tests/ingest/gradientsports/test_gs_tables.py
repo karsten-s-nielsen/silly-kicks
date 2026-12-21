@@ -44,6 +44,7 @@ from silly_kicks.ingest.schema import (
     TRACKING_UNIDENTIFIED,
     common_tables,
 )
+from tests._typed_matches import typed_match_with_false_mark
 
 from ._swap_records import AT_BALL, AWAY, HOME, template_of, voters
 
@@ -138,6 +139,23 @@ def test_the_generator_reproduces_the_committed_delivered_form():
     """ADR-056: the committed files are the generator's output, byte for byte."""
     for name, data in GEN.build_delivered().items():
         assert (DELIVERED / name).read_bytes() == data, name
+
+
+def test_the_generator_reproduces_the_committed_substituted_match():
+    """ADR-056: the files of the second made match (ADR-148) are the generator's output, byte for byte."""
+    made = GEN.SUBSTITUTED
+    for name, data in GEN.build_delivered(made).items():
+        assert (made.directory / name).read_bytes() == data, name
+
+
+def test_the_substituted_match_marks_the_player_who_went_off_false():
+    """The precondition of each test of a false mark (ADR-148): the player who went off stays in the tracking for 50
+    frames after the change; the reader marks those after the band of 1 s false, and no other row."""
+    sub = GEN.SUBSTITUTED.substitution
+    t = typed_match_with_false_mark("gradientsports")["tracking"]
+    columns = (t["player_id"].to_pylist(), t["period_id"].to_pylist(), t["on_pitch"].to_pylist())
+    marked = [(player, period) for player, period, mark in zip(*columns, strict=True) if mark is False]
+    assert collections.Counter(marked) == {(str(GEN.delivered_player_id("home", sub.off)), sub.period): 20}
 
 
 def test_the_fixture_holds_each_case_that_the_map_reads():

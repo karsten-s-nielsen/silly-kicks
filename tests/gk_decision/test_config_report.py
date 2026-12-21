@@ -28,16 +28,25 @@ def test_report_conserves():
     # incl. the reconstruction drops (PR2): n_no_frame / n_fov_cropped default 0 (native path).
     r = GkDecisionReport(
         GkDecisionParams(),
-        n_decisions_in=15,
+        n_decisions_in=18,
         n_scored=6,
         n_too_few_options=2,
         n_no_unique_chosen=1,
         n_chosen_unvalued=1,
         n_no_frame=3,
         n_fov_cropped=2,
+        n_keeper_position_missing=2,
+        n_player_position_missing=1,
     )
     assert (
-        r.n_scored + r.n_too_few_options + r.n_no_unique_chosen + r.n_chosen_unvalued + r.n_no_frame + r.n_fov_cropped
+        r.n_scored
+        + r.n_too_few_options
+        + r.n_no_unique_chosen
+        + r.n_chosen_unvalued
+        + r.n_no_frame
+        + r.n_fov_cropped
+        + r.n_keeper_position_missing
+        + r.n_player_position_missing
         == r.n_decisions_in
     )
     # native path: the two reconstruction counters default to 0 (Phase-1 byte-identical shape)
@@ -45,6 +54,7 @@ def test_report_conserves():
         GkDecisionParams(), n_decisions_in=6, n_scored=4, n_too_few_options=1, n_no_unique_chosen=1, n_chosen_unvalued=0
     )
     assert native.n_no_frame == 0 and native.n_fov_cropped == 0
+    assert native.n_keeper_position_missing == 0 and native.n_player_position_missing == 0
 
 
 def test_vocab_closed():
@@ -55,4 +65,7 @@ def test_vocab_closed():
         "chosen_unvalued",
         "no_frame",
         "fov_cropped",
+        "keeper_position_missing",
+        "player_position_missing",
+        "keeper_undetected",
     }

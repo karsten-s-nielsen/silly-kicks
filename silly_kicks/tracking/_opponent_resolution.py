@@ -13,10 +13,21 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 from silly_kicks.id_compat import ids_match
 
 _FIELD_LENGTH = 105.0
 _FIELD_WIDTH = 68.0
+
+
+class OpponentPositionMissingError(Exception):
+    """An opponent row that the resolution reads has no position, so the resolution is not known (ADR-143 point 7).
+
+    Private to the package. ``opponents_within`` and the ``lane_blocker`` mode of
+    ``defensive_credit._resolution.resolve_responsible_defenders`` raise it; ``defensive_credit._rules.RuleContext``
+    catches it in ``defenders`` and records the action as undetermined (ADR-141, line B). It never leaves a public
+    function.
+    """
 
 
 def opponents_action_ltr(
@@ -55,10 +66,15 @@ def opponents_within(
     """Opponents within ``threshold_m`` of the action-LTR ``(anchor_x, anchor_y)``, sorted by distance.
 
     Columns: ``player_id``, ``team_id``, ``distance_m`` (ascending). Empty when none within threshold.
+    Raises ``OpponentPositionMissingError`` when an opponent that it reads has no position (``exclude_goalkeeper``
+    says whether it reads the keeper): that opponent may stand within the threshold, so the opponents within it are
+    not known (ADR-143 point 7).
     """
     opp = opponents_action_ltr(frame_slice, acting_team_id, flip, exclude_goalkeeper=exclude_goalkeeper)
     if opp.empty:
         return _empty()
+    if missing_rows(opp, "_px", "_py").any():
+        raise OpponentPositionMissingError("an opponent has no position")
     dist = np.hypot(opp["_px"].to_numpy() - anchor_x, opp["_py"].to_numpy() - anchor_y)
     within = dist <= threshold_m
     if not within.any():
