@@ -172,6 +172,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   frame tree or a stored result of the form `typed-2` is not read as one of this release.
 - **A script that reads an upload back reads `main`** (ADR-149): the four `scripts/publish_*.py`, the check after an
   upload in `scripts/hf_jobs/adopt.py`, and `scripts/validate_hub_variants.py`.
+- **A staged dataset can mix tracking and StatsBomb freeze-frame units** (ADR-132). `datasets record` refused
+  such a dataset. Now its tracking units give its `public_ids`; its StatsBomb units enter no public arm, so its
+  `provenance` is `extended`. The first such dataset is `corners`.
+- **The refit reads a new data record** (`scripts/hf_jobs/datasets.lock.json`, `scripts/hf_jobs/campaigns/cycle6_refit.toml`).
+  The datasets `tc3`, `xshot17`, `xshot115` and `xcross_probe` are staged again with the frames of the form `typed-3`;
+  the lock names their new revisions. The lock gains the private dataset `corners` (1,229 matches: 7 DFL,
+  895 SkillCorner, 327 StatsBomb). The id kind of Gradient Sports is `str` in the lock and in the toy corpora
+  (`scripts/_toy_corpora.py`). The campaign `cycle6_refit` gains the variant `default` of `gk_retention` and the job
+  `corner_routines`, which reads `corners`.
 
 - **`python -m scripts.hf_jobs publish` stops at the first failed check** (ADR-088, ADR-128). Before, a failed
   post-check did not stop the run: the later artifacts went up, the command exited 0, and each run wrote over

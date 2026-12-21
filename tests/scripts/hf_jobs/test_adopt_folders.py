@@ -3,7 +3,6 @@ manifest artifact names its folder, and retrieve, verify and the wheel copy read
 
 from __future__ import annotations
 
-import dataclasses
 import json
 
 import pytest
@@ -31,19 +30,10 @@ variants = ["default"]
 """
 
 
-def _corner_instance(tmp_path, monkeypatch):
-    """One corner job on a stand-in declaration and lock record of ``corners`` (those of another flat dataset,
-    renamed; a real declaration wins: commit 2 adds it)."""
+def _corner_instance(tmp_path):
+    """One corner job on the committed declaration and lock record of ``corners``."""
     from scripts.hf_jobs import campaign as Camp
-    from scripts.hf_jobs import datasets as D
 
-    declared = D.declared
-    stand_in = dataclasses.replace(declared()["sb360"], name="corners", repo="x/corners")
-    monkeypatch.setattr(D, "declared", lambda: {"corners": stand_in, **declared()})
-    real = D.locked
-    monkeypatch.setattr(
-        D, "locked", lambda name: {**real("sb360"), "repo": "x/corners"} if name == "corners" else real(name)
-    )
     path = tmp_path / "corners_toy.toml"
     path.write_text(_CAMPAIGN, encoding="utf-8")
     c = Camp.load_campaign(path)
@@ -58,7 +48,7 @@ def test_the_two_corner_artifacts_name_their_folders():
 def _retrieve(tmp_path, monkeypatch, files: dict[str, bytes]):
     from scripts._stages import FileSet, LocalStore, write_result
 
-    c, target = _corner_instance(tmp_path, monkeypatch)
+    c, target = _corner_instance(tmp_path)
     store = LocalStore(tmp_path / "bucket")
     write_result(store, "fit/g1/_output", FileSet(files))
 
@@ -96,7 +86,7 @@ def _verified_row(tmp_path, monkeypatch, *, mode: str, gates: dict[str, bool], c
 
     from scripts.hf_jobs import datasets as D
 
-    _, inst = _corner_instance(tmp_path, monkeypatch)
+    _, inst = _corner_instance(tmp_path)
     staging = tmp_path / "staging"
     for aid, folder in _FOLDERS.items():
         assert MAN.artifacts[aid].cv_reference is None  # the precondition: no committed record

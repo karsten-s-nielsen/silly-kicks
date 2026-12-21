@@ -77,9 +77,9 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
 #: sha256 of ``repr(campaign.instances(<campaign>, "0" * 40))`` for each committed campaign.
 _CAMPAIGN: dict[str, str] = {
-    "cycle1.toml": "b6622432a57f263e17614d3a8c87b6f8f15d51f3c3e2ad9823b0f06f470fab47",
-    "cycle6_refit.toml": "5c97c4915847b884033766619b168d1a4c4aad5d601e74eb95aa30dd873fb5df",
-    "tf46_refit.toml": "8659623352adf3ce22a6502e4ee056c6b7c073d8267d17220c54a0e615a8519f",
+    "cycle1.toml": "77bb2efaf97040e342fb33950d51781d466fbb0c171f8c97348d8317674851ec",
+    "cycle6_refit.toml": "09a900db1bacf8678de34f7787c75fbfcd9a8d95d478f1a203eb6e4c5845b28b",
+    "tf46_refit.toml": "32b190c1fedd8dd6183ffec032bbc657063a1f5af877959441de68a552706330",
 }
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {

@@ -60,7 +60,9 @@ that the public xCross `position_only` arm is underpowered at that size. Ten new
    `restricted`) and `provenance` (`public` / `extended`). `datasets record` checks `provenance` for tracking data
    (`public` iff every staged unit is publicly obtainable) and records `public_ids` as the units of the `public` arm.
    A dataset is tracking when its providers are in the registries and non-tracking when they are known non-tracking
-   sources (`arm_policy._NON_TRACKING_PROVIDERS`: `snapshot`, the SB360 shards); a provider in neither set refuses.
+   sources (`arm_policy._NON_TRACKING_PROVIDERS`: `snapshot`, the StatsBomb freeze-frame shards); a provider in
+   neither set refuses. A mixed dataset holds both (`corners`, 4.160.0): its tracking units give its `public_ids`;
+   its non-tracking units are not publicly obtainable, so they enter no public arm and its `provenance` is `extended`.
    Every repo this repo stages must be a private Hub repo; `datasets record` and the campaign preflight refuse
    otherwise, fail-closed on an API error. `receiver_model`'s `--corpus-visibility` maps from `provenance`.
 8. **The adoption contract.** `tier` stays the channel (store key, `Instance.id`, manifest matching). The new manifest
