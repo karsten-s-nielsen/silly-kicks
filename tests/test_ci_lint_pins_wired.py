@@ -38,11 +38,13 @@ _CI = _REPO / ".github" / "workflows" / "ci.yml"
 
 #: Every package whose version can change what pyright REPORTS. numpy belongs here for the same
 #: reason pandas-stubs does: it is where the types come from. scikit-learn too: pyright infers its types from its
-#: source, and a new release can move the verdict in files that no diff touched.
-_TYPING_INPUTS = ("ruff", "pyright", "pandas-stubs", "numpy", "scikit-learn")
+#: source, and a new release can move the verdict in files that no diff touched. xgboost the same (4.160.0: 3.5.0
+#: took `XGBClassifier` out of `__all__`, and pyright reported each `from xgboost import XGBClassifier` in 15
+#: unchanged files).
+_TYPING_INPUTS = ("ruff", "pyright", "pandas-stubs", "numpy", "scikit-learn", "xgboost")
 
 #: The typing inputs that the last install re-resolves (dependencies of the package itself): each must be pinned THERE.
-_RESOLVED_BY_THE_LAST_INSTALL = ("numpy", "scikit-learn")
+_RESOLVED_BY_THE_LAST_INSTALL = ("numpy", "scikit-learn", "xgboost")
 
 
 def _lint_steps() -> list[dict]:

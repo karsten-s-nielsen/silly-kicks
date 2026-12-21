@@ -183,7 +183,10 @@ def test_fit_reduce_does_not_import_xgboost(tmp_path, monkeypatch):
     pooled = _calibrated()
     ctx = _ctx(tmp_path, pooled, best=_STUDY)
     results = _unit_results(ctx)
-    monkeypatch.setitem(sys.modules, "xgboost", None)  # an import of xgboost now raises ImportError
+    # Every import form of xgboost now raises ImportError: the package AND each cached submodule. `from xgboost.sklearn
+    # import XGBClassifier` reads `sys.modules["xgboost.sklearn"]` and never the parent, once the submodule is loaded.
+    for name in sorted({"xgboost", *(m for m in sys.modules if m.startswith("xgboost."))}):
+        monkeypatch.setitem(sys.modules, name, None)
     metrics, files, feature_set = T.fit_reduce(pooled, results, family="xgboost", params=_STUDY)
     assert feature_set == "xgboost" and set(files) == {"model.json", "metadata.json", "SHA256SUMS"}
     assert metrics["n_oof"] == len(pooled) - 2

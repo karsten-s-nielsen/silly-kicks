@@ -58,12 +58,12 @@ def _cv_splits(y, groups) -> list[tuple[np.ndarray, np.ndarray]]:
 
 def _fold_score(X, y, tr, te, params) -> tuple[float, float | None, float] | None:
     """One fold's (log-loss, PR-AUC or None for a one-class test fold, Brier); None for a one-class train fold."""
-    import xgboost as xgb
     from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
+    from xgboost.sklearn import XGBClassifier
 
     if len(np.unique(y[tr])) < 2:
         return None
-    clf = xgb.XGBClassifier(**_pinned(params))
+    clf = XGBClassifier(**_pinned(params))
     clf.fit(X[tr], y[tr])
     p = clf.predict_proba(X[te])[:, 1]
     # PR-AUC from float64 scores: scikit-learn 1.10 computes it in the scores' float32 (XGBoost's), earlier releases

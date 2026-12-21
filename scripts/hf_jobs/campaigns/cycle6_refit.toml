@@ -60,4 +60,11 @@ variants = ["default", "position_only"]
 job = "gk_retention"
 tier = "owner"
 dataset = "tc3"
-variants = ["skillcorner"]
+variants = ["skillcorner", "default"]
+
+[[jobs]]
+# owner decision 89: one job gives both corner bundles (run_zone/, routine/)
+job = "corner_routines"
+tier = "owner"
+dataset = "corners"
+variants = ["default"]

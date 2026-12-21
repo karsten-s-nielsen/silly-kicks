@@ -539,6 +539,7 @@ class XShotOccurrenceModel:
         >>> # XShotOccurrenceModel().fit(X, y)
         """
         import xgboost as xgb
+        from xgboost.sklearn import XGBClassifier
 
         if int(xgb.__version__.split(".")[0]) < 2:
             raise RuntimeError("xShotOccurrence requires xgboost>=2.0 (calibrated base_score / intercept estimation).")
@@ -549,7 +550,7 @@ class XShotOccurrenceModel:
         # P(shot) calibrated without scale_pos_weight" claim does not silently depend on xgboost's
         # auto-intercept behaviour surviving a future pin move.
         params["base_score"] = float(np.asarray(labels, dtype=float).mean())
-        clf = xgb.XGBClassifier(**params)
+        clf = XGBClassifier(**params)
         clf.fit(features.to_numpy(dtype=float), labels.to_numpy(dtype=int))
         booster = clf.get_booster()
         booster.feature_names = list(features.columns)

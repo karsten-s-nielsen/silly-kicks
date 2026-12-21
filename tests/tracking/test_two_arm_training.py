@@ -124,8 +124,8 @@ def test_the_fold_pr_auc_is_the_average_precision_of_float64_scores():
     # scikit-learn 1.10 computes the average precision in the scores' own float32 (XGBoost's): both fold functions read
     # them as float64, as earlier releases did, so the fold PR-AUC does not move with the release
     pytest.importorskip("xgboost")
-    import xgboost as xgb
     from sklearn.metrics import average_precision_score
+    from xgboost.sklearn import XGBClassifier
 
     rng = np.random.default_rng(5)
     a = rng.normal(size=240)
@@ -136,7 +136,7 @@ def test_the_fold_pr_auc_is_the_average_precision_of_float64_scores():
     res, p, _ = cast("tuple[tuple[float, float, float | None], np.ndarray, float]", out)  # the return_oof shape
     assert p.dtype == np.float32  # the precondition: XGBoost's scores are float32 (and the fold returns them so)
     assert res[2] == float(average_precision_score(y[te], p.astype(np.float64)))
-    clf = xgb.XGBClassifier(**tat_lib._pinned_params({})).fit(X.iloc[tr].to_numpy(dtype=float), y[tr])
+    clf = XGBClassifier(**tat_lib._pinned_params({})).fit(X.iloc[tr].to_numpy(dtype=float), y[tr])
     q = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
     fold = tat_lib._eval_fold(X, y, 0, tr, te, {})
     assert fold is not None

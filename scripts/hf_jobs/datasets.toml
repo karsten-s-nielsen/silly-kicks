@@ -56,6 +56,15 @@ read_concurrency = 4  # the tc3 measurement (same mount type)
 home_teams = false
 description = "licensed StatsBomb 360 freeze-frame corpus for receiver_model (no home-team map: unused)"
 
+[datasets.corners]
+repo = "karstenskyt/hf-refit-corners"
+kind = "flat_tc3"
+raw = "restricted"
+provenance = "extended"
+access = "mount"
+read_concurrency = 4  # the tc3 measurement (same mount type)
+description = "the corner corpus (SkillCorner, idsse, StatsBomb 360 open and licensed): corner_routines (owner decision 89)"
+
 [datasets.sb_open]
 # The staged, read-only copy of the pinned revision every sb_open job mounts as its open-data cache (HFU
 # spec 14.7). read_concurrency: the I5 probe (2026-11-08): 7.8 files/s at 1, 29.5 at 4, no gain past 4.

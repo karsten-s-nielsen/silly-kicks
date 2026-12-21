@@ -212,7 +212,7 @@ def fit_study_for_test(spec: TwoArmSpec, X, y, groups, tag, n_trials, seed=42):
     mirroring the shipped fit path so a shared-mmap study can be proven byte-identical to an in-memory one."""
     import tempfile
 
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
     _pinned_params = spec.training.pinned_params
     y = np.asarray(y)
@@ -232,7 +232,7 @@ def fit_study_for_test(spec: TwoArmSpec, X, y, groups, tag, n_trials, seed=42):
     )
     p_ = dict(_pinned_params(params))
     p_["base_score"] = float(y.mean())
-    clf = xgb.XGBClassifier(**p_)
+    clf = XGBClassifier(**p_)
     clf.fit(X.to_numpy(dtype=float), y)
     booster = clf.get_booster()
     booster.feature_names = list(X.columns)

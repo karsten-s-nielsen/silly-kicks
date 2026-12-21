@@ -138,8 +138,8 @@ def _eval_fold(
     ``negative_subsample`` thins negatives in the TRAIN fold only (``subsample_seed + fold_i``); the
     held-out fold ``te`` is never subsampled.
     """
-    import xgboost as xgb
     from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
+    from xgboost.sklearn import XGBClassifier
 
     y = np.asarray(y)
     if len(np.unique(y[tr])) < 2:
@@ -149,7 +149,7 @@ def _eval_fold(
         Xtr, ytr, _ = subsample_negatives(Xtr, ytr, ytr, fraction=negative_subsample, seed=subsample_seed + fold_i)
         if len(np.unique(ytr)) < 2:
             return None
-    clf = xgb.XGBClassifier(**_pinned_params(params))
+    clf = XGBClassifier(**_pinned_params(params))
     clf.fit(Xtr.to_numpy(dtype=float), ytr)
     p = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
     # PR-AUC from float64 scores: scikit-learn 1.10 computes it in the scores' float32 (XGBoost's), earlier releases
@@ -227,8 +227,8 @@ def _gate_fold(
     """One gate fold: ``(log_loss, brier, pr_auc | None)``, or None for a skipped fold. ``pinned_params`` is the
     model's own pinning function (no default). ``seed`` drives ONLY ``negative_subsample`` (``seed + fold_i``). With
     ``return_oof`` (ADR-131): ``(that tuple, held-out predictions, the training rows' TRUE positive rate)``."""
-    import xgboost as xgb
     from sklearn.metrics import average_precision_score, brier_score_loss, log_loss
+    from xgboost.sklearn import XGBClassifier
 
     y = np.asarray(y, dtype=int)
     if len(np.unique(y[tr])) < 2:
@@ -240,7 +240,7 @@ def _gate_fold(
             return None
     p_ = dict(pinned_params(params))
     p_["base_score"] = float(ytr.mean())
-    clf = xgb.XGBClassifier(**p_)
+    clf = XGBClassifier(**p_)
     clf.fit(Xtr.to_numpy(float), ytr)
     p = clf.predict_proba(X.iloc[te].to_numpy(float))[:, 1]
     pr = float(average_precision_score(y[te], p.astype(np.float64))) if len(np.unique(y[te])) == 2 else None
@@ -303,8 +303,8 @@ class TwoArmTraining:
         nan = float("nan")
         if len(np.unique(y_tr)) < 2 or len(np.unique(y_te)) < 2:
             return nan, {name: nan for name in slices}
-        import xgboost as xgb
         from sklearn.metrics import average_precision_score
+        from xgboost.sklearn import XGBClassifier
 
         if negative_subsample:  # TRAIN only; the held-out fold (X_te, y_te) is never subsampled
             X_tr, y_tr, _ = subsample_negatives(X_tr, y_tr, y_tr, fraction=negative_subsample, seed=seed)
@@ -312,7 +312,7 @@ class TwoArmTraining:
                 return nan, {name: nan for name in slices}
         p_ = dict(self.pinned_params(params))
         p_["base_score"] = float(y_tr.mean())  # XGBoost's default base_score is wrong for this balance
-        clf = xgb.XGBClassifier(**p_)
+        clf = XGBClassifier(**p_)
         clf.fit(X_tr.to_numpy(float), y_tr)
         proba = clf.predict_proba(X_te.to_numpy(float))[:, 1].astype(np.float64)  # PR-AUC in float64 (_eval_fold)
         y_te = np.asarray(y_te)

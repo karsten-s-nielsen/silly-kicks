@@ -106,6 +106,13 @@ def test_an_unregistered_non_skillcorner_unit_is_refused():
         compute_arms([_GS, _unit("gradientsports__99999", "gradientsports")])
 
 
+def test_a_statsbomb_freeze_frame_unit_has_no_arm():
+    # ADR-132 amendment (decision 104): the StatsBomb units of a mixed dataset enter no arm, so a visibility-gated
+    # job on it refuses (campaign.py gives every staged unit to compute_arms).
+    with pytest.raises(ValueError, match="no arm"):
+        compute_arms([_SC_PUBLIC, _unit("statsbomb__3986784", "snapshot")])
+
+
 def test_arms_follow_staged_units():
     units = staged_units("tc3")
     full = compute_arms(units)["arms"]

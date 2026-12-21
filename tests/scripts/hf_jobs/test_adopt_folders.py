@@ -3,7 +3,6 @@ manifest artifact names its folder, and retrieve, verify and the wheel copy read
 
 from __future__ import annotations
 
-import dataclasses
 import json
 
 import pytest
@@ -31,19 +30,10 @@ variants = ["default"]
 """
 
 
-def _corner_instance(tmp_path, monkeypatch):
-    """One corner job on a stand-in declaration and lock record of ``corners`` (those of another flat dataset,
-    renamed; a real declaration wins: commit 2 adds it)."""
+def _corner_instance(tmp_path):
+    """One corner job on the committed declaration and lock record of ``corners``."""
     from scripts.hf_jobs import campaign as Camp
-    from scripts.hf_jobs import datasets as D
 
-    declared = D.declared
-    stand_in = dataclasses.replace(declared()["sb360"], name="corners", repo="x/corners")
-    monkeypatch.setattr(D, "declared", lambda: {"corners": stand_in, **declared()})
-    real = D.locked
-    monkeypatch.setattr(
-        D, "locked", lambda name: {**real("sb360"), "repo": "x/corners"} if name == "corners" else real(name)
-    )
     path = tmp_path / "corners_toy.toml"
     path.write_text(_CAMPAIGN, encoding="utf-8")
     c = Camp.load_campaign(path)
@@ -55,10 +45,10 @@ def test_the_two_corner_artifacts_name_their_folders():
     assert all(a.output_dir is None for aid, a in MAN.artifacts.items() if aid not in _FOLDERS)
 
 
-def _retrieve(tmp_path, monkeypatch, files: dict[str, bytes]):
+def _retrieve(tmp_path, files: dict[str, bytes]):
     from scripts._stages import FileSet, LocalStore, write_result
 
-    c, target = _corner_instance(tmp_path, monkeypatch)
+    c, target = _corner_instance(tmp_path)
     store = LocalStore(tmp_path / "bucket")
     write_result(store, "fit/g1/_output", FileSet(files))
 
@@ -70,16 +60,16 @@ def _retrieve(tmp_path, monkeypatch, files: dict[str, bytes]):
     return tmp_path / "staging" / target.id
 
 
-def test_retrieve_writes_each_named_folder(tmp_path, monkeypatch):
-    dest = _retrieve(tmp_path, monkeypatch, {"run_zone/model.npz": b"z", "routine/model.npz": b"r"})
+def test_retrieve_writes_each_named_folder(tmp_path):
+    dest = _retrieve(tmp_path, {"run_zone/model.npz": b"z", "routine/model.npz": b"r"})
     assert (dest / "run_zone" / "model.npz").read_bytes() == b"z"
     assert (dest / "routine" / "model.npz").read_bytes() == b"r"
 
 
 @pytest.mark.parametrize("name", ["other/model.npz", "run_zone/deeper/model.npz"])
-def test_retrieve_refuses_a_folder_that_no_artifact_names(tmp_path, monkeypatch, name):
+def test_retrieve_refuses_a_folder_that_no_artifact_names(tmp_path, name):
     with pytest.raises(A.AdoptionRefusedError, match="no manifest artifact names its folder"):
-        _retrieve(tmp_path, monkeypatch, {name: b"x"})
+        _retrieve(tmp_path, {name: b"x"})
 
 
 def test_each_artifact_loads_with_the_class_of_its_folder():
@@ -96,7 +86,7 @@ def _verified_row(tmp_path, monkeypatch, *, mode: str, gates: dict[str, bool], c
 
     from scripts.hf_jobs import datasets as D
 
-    _, inst = _corner_instance(tmp_path, monkeypatch)
+    _, inst = _corner_instance(tmp_path)
     staging = tmp_path / "staging"
     for aid, folder in _FOLDERS.items():
         assert MAN.artifacts[aid].cv_reference is None  # the precondition: no committed record

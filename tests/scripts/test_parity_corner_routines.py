@@ -8,6 +8,7 @@ import pathlib
 
 from scripts._toy_corpora import TOY_BUILDERS
 from tests.scripts._parity import artifact, fanned_jobs, outputs, plan, run_fanned, run_serial
+from tests.scripts._refit_way import assert_adoptable
 
 MODULE = "scripts.train_corner_routines"
 ARGS = ["--dataset", "toycorner"]
@@ -39,3 +40,4 @@ def test_w1n1_equals_w2n2(tmp_path):
     verdicts = json.loads(zone)["verdicts"]
     assert verdicts["n_corners"] == 24
     assert verdicts["n_corners_with_runs"] == 24
+    assert_adoptable(MODULE, tmp_path / "o1", tmp_path)

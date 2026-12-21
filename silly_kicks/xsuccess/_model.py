@@ -104,9 +104,9 @@ def _xgb_params(params: dict | None, seed: int) -> dict:
 
 def _fit_booster(X, y, p: dict):
     """One xgboost fit; returns the Booster."""
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
-    clf = xgb.XGBClassifier(**p)
+    clf = XGBClassifier(**p)
     clf.fit(X, y)
     return clf.get_booster()
 
@@ -126,9 +126,9 @@ def _calibration_splits(X, y, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
 
 def _calibration_fold_proba(X, y, p: dict, train, test) -> np.ndarray:
     """One calibration split: fit on its train rows, return ``P(success)`` of its test rows (xgboost's dtype)."""
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
-    clf = xgb.XGBClassifier(**p)
+    clf = XGBClassifier(**p)
     clf.fit(X[train], y[train])
     return clf.predict_proba(X[test])[:, 1]
 

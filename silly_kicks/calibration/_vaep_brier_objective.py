@@ -61,9 +61,9 @@ def _xgb_classifier(seed: int):
     Fixed seed + single thread + hist + subsample/colsample EXPLICITLY 1.0 (defend against a
     future default change) => identical features give identical Brier.
     """
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
-    return xgb.XGBClassifier(
+    return XGBClassifier(
         n_estimators=100,
         max_depth=4,
         tree_method="hist",

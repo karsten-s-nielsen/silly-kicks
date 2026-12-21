@@ -102,8 +102,8 @@ def test_fold_map_keeps_a_skipped_fold(monkeypatch):
 def test_the_fold_pr_auc_is_the_average_precision_of_float64_scores():
     # scikit-learn 1.10 computes the average precision in the scores' own float32 (XGBoost's): the fold reads them as
     # float64, as earlier releases did, so its PR-AUC does not move with the release
-    import xgboost as xgb
     from sklearn.metrics import average_precision_score
+    from xgboost.sklearn import XGBClassifier
 
     from silly_kicks.xsuccess import _objective as O
 
@@ -111,7 +111,7 @@ def test_the_fold_pr_auc_is_the_average_precision_of_float64_scores():
     X = rng.normal(size=(240, 3))
     y = (X[:, 0] + 0.8 * rng.normal(size=240) > 0.4).astype(int)
     tr, te = np.arange(160), np.arange(160, 240)
-    p = xgb.XGBClassifier(**O._pinned(_PARAMS)).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
+    p = XGBClassifier(**O._pinned(_PARAMS)).fit(X[tr], y[tr]).predict_proba(X[te])[:, 1]
     assert p.dtype == np.float32  # the precondition: XGBoost's scores are float32
     fold = O._fold_score(X, y, tr, te, _PARAMS)
     assert fold is not None
