@@ -215,7 +215,7 @@ def test_the_cache_combine_stores_a_mixed_provider_corpus_with_the_legacy_groups
     assert _combine_packs([a])["_game_id"].tolist() == [10502, 10502]
 
 
-# --- The sweeper rows (decision 84): the seen flag of the extract, and the rows of each variant -----
+# --- The sweeper rows (ADR-069): the seen flag of the extract, and the rows of each variant -----
 def _toy_extract(*, unseen_games=("gs_1", "gs_2"), all_unseen_game=None):
     """A packed extract of six games over three providers: each game 12 rows of 2 keepers; the games of
     ``unseen_games`` hold 4 rows whose keeper is not seen; ``all_unseen_game`` holds no seen row."""
@@ -309,6 +309,27 @@ def test_a_match_with_no_seen_keeper_gives_rows_to_the_sweepers_only():
     for variant, expected in (("default", False), ("full", False), ("sweeper", True), ("sweeper_position_only", True)):
         _f, _l, groups, _p, _k, _s = t._corpus(_ctx(table, variant=variant))
         assert ("gs_dark" in set(groups.tolist())) is expected, variant
+
+
+def test_a_sweeper_trains_on_the_unseen_rows_of_each_provider():
+    """The estimated keepers of SkillCorner are training targets as those of Gradient Sports are (ADR-069,
+    amendment of 2026-12-22). The toy has four unseen rows in each game of the two providers."""
+    from scripts import train_ghost_gk as t
+
+    table = _toy_extract(unseen_games=("gs_1", "gs_2", "sc_1", "sc_2"))
+    for variant in t._SWEEPER_VARIANTS:
+        ctx = _ctx(table, variant=variant)
+        _f, _l, groups, provs, _k, seen = t._corpus(ctx)
+        unseen = np.flatnonzero(~seen)
+        assert {p: int((provs[unseen] == p).sum()) for p in np.unique(provs)} == {
+            "gradientsports": 8,
+            "skillcorner": 8,
+            "sportec": 0,
+        }, variant
+        folds, _ = t._folds(ctx)
+        for train, test in folds:
+            outside = [int(u) for u in unseen if groups[u] not in _held_out_groups(groups, test)]
+            assert [int(i) for i in train if not seen[i]] == outside, variant
 
 
 def test_a_variant_that_is_not_a_sweeper_has_the_matrix_and_folds_of_the_current_trainer():

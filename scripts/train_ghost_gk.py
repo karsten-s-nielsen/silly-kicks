@@ -80,8 +80,9 @@ _LABEL_PREFIX = "_lab_"
 #: ``_corpus`` selects the rows of each variant (ADR-069).
 _SIDE_COLS = ("_game_id", "_provider", "_keeper", "_seen")
 
-#: The variants that train on the rows whose keeper is not seen (ADR-069): the estimated keeper is a
-#: training target of a sweeper. Every other variant trains on the seen rows alone.
+#: The variants that train on the rows whose keeper is not seen (ADR-069): the estimated keeper of each
+#: provider (Gradient Sports and SkillCorner) is a training target of a sweeper. Every other variant trains
+#: on the seen rows alone.
 _SWEEPER_VARIANTS = ("sweeper", "sweeper_position_only")
 
 
@@ -1046,7 +1047,7 @@ def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> d
         if len(feats) == 0:
             continue
         keep = keeper_detection_mask(meta["gk_visibility"], provider=str(frames["source_provider"].iloc[0]))
-        feats, labs = feats[keep], labs[keep]  # seen keepers alone, as the trainer
+        feats, labs = feats[keep], labs[keep]  # seen keepers alone, as the CV score
         feats_list.append(feats.reset_index(drop=True))
         true_list.append(labs[["gk_x", "gk_y"]].to_numpy(dtype=float))
         groups.append(np.full(len(feats), gid))

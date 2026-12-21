@@ -16,8 +16,11 @@ from scripts.train_corner_routines import (
     _EMITTED_SHARD_COLUMNS,
     _SHARD_SCHEMA_VERSION,
     _mean_loglik,
+    _numbers,
+    _term_matrix,
     acceptance,
     fit_models,
+    keep_numbers,
 )
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -102,6 +105,94 @@ def test_fit_models_writes_loadable_bundles(tmp_path):
     routine = CornerRoutineModel.load(tmp_path / "routine")
     assert zone.n_initial_zones >= 1 and zone.n_target_zones >= 1
     assert routine.rank is not None and routine.rank >= 1
+
+
+def _fitted_pair():
+    from silly_kicks.corners import CornerRoutineModel, RunZoneModel
+
+    s = _snapshots(n_corners=30)
+    init, target = (s[s["moment"] == m] for m in ("init", "target"))
+    zones = RunZoneModel().fit(init[["x", "y"]].to_numpy(), target[["x", "y"]].to_numpy(), init_k=3, target_k=4)
+    runs = init.merge(target, on=["game_id", "corner_id", "player_id"], suffixes=("_i", "_t"))
+    return zones, CornerRoutineModel().fit(_term_matrix(runs, zones), rank=3), runs
+
+
+def test_a_refit_keeps_the_released_numbers():
+    """The same zones and routines in another order get the released numbers back, so the outputs are equal."""
+    (zones, routines, runs), (other, shuffled, _) = _fitted_pair(), _fitted_pair()
+    start, end, routine = [2, 0, 1], [3, 1, 0, 2], [1, 2, 0]
+    for side, order in (("init", start), ("target", end)):
+        for part in ("means", "covs", "weights"):
+            setattr(other, f"{side}_{part}", getattr(other, f"{side}_{part}")[order])
+    shuffled.basis = np.asarray(shuffled.basis).reshape(3, 3, 4)[:, start][:, :, end].reshape(3, 12)[routine]
+    released = _term_matrix(runs, zones)
+    assert not np.allclose(_term_matrix(runs, other), released)  # non-vacuity: the order changes the columns
+    assert keep_numbers(other, shuffled, zones, routines) == {"start_zones": [], "end_zones": [], "routines": []}
+    np.testing.assert_allclose(_term_matrix(runs, other), released, atol=1e-12)
+    np.testing.assert_allclose(shuffled.transform(released), routines.transform(released), atol=1e-9)
+
+
+def test_a_routine_corresponds_by_its_direction():
+    """The length of a basis row does not count, and a partner takes the released length. A routine with no partner
+    takes a free number, which the record names, and keeps its length."""
+    (zones, routines, _), (other, fitted, _) = _fitted_pair(), _fitted_pair()
+    e = np.eye(12)
+    routines.basis, fitted.basis = e[:3], np.array([0.3 * e[1], 4.0 * e[0], e[0] + 0.1 * e[2]])
+    assert keep_numbers(other, fitted, zones, routines)["routines"] == [2]
+    np.testing.assert_allclose(fitted.basis, [e[0], e[1], e[0] + 0.1 * e[2]], atol=1e-15)
+
+
+def test_the_fit_saves_the_pair_with_the_numbers_of_the_wheel(tmp_path, monkeypatch):
+    """``fit_models`` compares the fit with the pair of the wheel, saves the pair in the new order and records the
+    numbers that name a new part."""
+    import silly_kicks.corners
+    from scripts import train_corner_routines as trainer
+    from silly_kicks.corners import CornerRoutineModel, RunZoneModel
+
+    seen = {}
+
+    def turned(zones, routines, released_zones, released_routines):
+        seen.update(zones=released_zones.init_means, routines=released_routines.basis)
+        zones.init_means, routines.basis = zones.init_means[::-1] + 1.0, routines.basis * 2.0
+        seen.update(init=zones.init_means, basis=routines.basis)
+        return {"start_zones": [5], "end_zones": [], "routines": [2]}
+
+    monkeypatch.setattr(trainer, "keep_numbers", turned)
+    summary = fit_models(_snapshots(), tmp_path)
+    wheel = pathlib.Path(silly_kicks.corners.__file__).parent
+    np.testing.assert_array_equal(seen["zones"], RunZoneModel.load(wheel / "_run_zone_weights/default").init_means)
+    np.testing.assert_array_equal(seen["routines"], CornerRoutineModel.load(wheel / "_routine_weights/default").basis)
+    np.testing.assert_array_equal(RunZoneModel.load(tmp_path / "run_zone").init_means, seen["init"])
+    np.testing.assert_array_equal(CornerRoutineModel.load(tmp_path / "routine").basis, seen["basis"])
+    assert summary["new_numbers"] == {"start_zones": [5], "end_zones": [], "routines": [2]}
+
+
+@pytest.mark.parametrize("which", [0, 1], ids=["the fit", "the released pair"])
+def test_an_inactive_end_zone_stops_the_trainer(which):
+    """A run column stands for an active end zone alone, so the numbers of the columns would no longer be those of the
+    zones. The trainer stops, and no zone changes its place."""
+    pairs = [_fitted_pair()[:2], _fitted_pair()[:2]]
+    pairs[which][0].active_target_idx = np.array([0, 1, 3])
+    before = np.array(pairs[0][0].target_means)
+    with pytest.raises(ValueError, match="3 of the 4 end zones are active"):
+        keep_numbers(*pairs[0], *pairs[1])
+    np.testing.assert_array_equal(pairs[0][0].target_means, before)
+
+
+@pytest.mark.parametrize(
+    ("cost", "order", "new"),
+    [
+        ([[5.0, 0.1], [0.2, 5.0]], [1, 0], []),  # each has a partner
+        ([[0.1, 9.0, 9.0], [0.3, 7.0, 8.0], [9.0, 9.0, 0.1]], [0, 1, 2], [1]),  # the second has none: a new number
+        ([[0.1, 0.2], [9.0, 0.3]], [0, 1], [1]),  # the second fitted part is nearer to the first released one
+        ([[0.1, 9.0], [0.2, 0.3]], [0, 1], [1]),  # the second released part is nearer to the first fitted one
+        ([[0.2, 0.1], [9.0, 0.2]], [1, 0], [1]),  # a partner keeps its number at any cost of the rest
+        ([[0.1, 9.0, 9.0], [9.0, 0.1, 9.0]], [0, 1, 2], [0, 1, 2]),  # another count: no number is kept
+    ],
+)
+def test_the_rule_of_the_numbers(cost, order, new):
+    got, names_new = _numbers(np.array(cost))
+    assert (got.tolist(), names_new) == (order, new)
 
 
 def test_the_routine_baseline_is_rank_one_on_the_same_zones(tmp_path, monkeypatch):

@@ -103,3 +103,24 @@ def test_cycle1_runs_the_36_xsuccess_fits_as_twelve_jobs_of_three():
     gib = 1024**3
     for box_ram in (30 * gib, 32 * gib):  # the cgroup figure of a 32 GB cpu-upgrade box
         assert size_workers(c.peak_rss_by_stage["xsuccess/fit"], box_ram, 8, ExecutorConfig().headroom_bytes) == 3
+
+
+def test_each_campaign_that_fits_a_sweeper_runs_three_cv_folds_side_by_side():
+    """One `cv` fold of a sweeper ghost peaks at 7.0 GiB (ADR-069). With no hint the executor starts all five on one
+    box, and the job runs out of memory. The files come from the folder, so a new campaign file is held too."""
+    from scripts._parallel_launch import size_workers
+    from scripts.hf_jobs.executor import ExecutorConfig
+
+    campaigns = {p.name: C.load_campaign(p) for p in sorted(CYCLE1.parent.glob("*.toml"))}
+    fits_a_sweeper = {
+        name: c
+        for name, c in campaigns.items()
+        if any(j.job == "ghost_gk" and any(v.startswith("sweeper") for v in j.variants) for j in c.jobs)
+    }
+    assert {"cycle1.toml", "cycle6_refit.toml"} <= set(fits_a_sweeper)
+    gib = 1024**3
+    for name, c in fits_a_sweeper.items():
+        hint = c.peak_rss_by_stage.get("ghost_gk/cv")
+        assert hint is not None and hint > 7 * gib, name
+        for box_ram in (30 * gib, 32 * gib):  # the cgroup figure of a 32 GB cpu-upgrade box
+            assert size_workers(hint, box_ram, 8, ExecutorConfig().headroom_bytes) == 3, name

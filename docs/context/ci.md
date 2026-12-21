@@ -121,7 +121,7 @@ majors** — assert the behaviour (that `id_compat` comparisons still match), wh
 two-cycle-old `snapshot_to_tracking_frames` question finally answerable.
 
 **A TYPING input is pinned; a BEHAVIOURAL input is not (4.80.0).** The lint job exact-pins
-`ruff`, `pyright`, `pandas-stubs` **and `numpy`** -- numpy ships inline types, so it decides what
+`ruff`, `pyright`, `pandas-stubs`, **`numpy`**, `scikit-learn` and `xgboost` (4.160.0) -- numpy ships inline types, so it decides what
 pyright REPORTS exactly as pandas-stubs does, and leaving it floating made the gate's verdict a
 function of resolution luck (measured: main resolved 2.5.2 then DOWNGRADED to 2.4.6, so a PR whose
 diff could not reach the three offending files went red while main stayed green). **Pin it on the

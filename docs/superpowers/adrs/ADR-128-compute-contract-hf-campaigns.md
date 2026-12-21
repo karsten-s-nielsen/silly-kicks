@@ -618,6 +618,10 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   `PIPELINE` and an `ADAPTER`, and one job (`corner_routines`) gives both corner bundles (`run_zone/`, `routine/`). Its
   W1N1 against W2N2 parity test is `tests/scripts/test_parity_corner_routines.py`. It leaves `_LEGACY_UNMIGRATED`, and a
   test asserts that a legacy entry declares no `PIPELINE`.
+- **A corner refit keeps the released numbers** (2026-12-22). Users store run vectors and routine features, and a column
+  is named by the number of its zone or routine. A fit gives its parts in any order, and it leaves the length of a
+  routine's basis row free, so without a rule each refit gives the columns other meanings and scales. The trainer orders
+  the fit after the pair of the wheel and gives each routine the released length (`docs/context/corners.md`).
 - **A NaN delta is refused.** `regression_check` (`scripts/hf_jobs/floor.py`) refused only a NaN value, so a NaN `delta`
   passed in silence. It now refuses a NaN `delta` with the reason "delta not measured". The parity tolerance of the corner
   job is not measured, so its `ADAPTER` holds `delta=float("nan")`, and a rematerialize run of it fails with that reason

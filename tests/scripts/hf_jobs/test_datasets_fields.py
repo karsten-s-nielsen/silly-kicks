@@ -4,6 +4,7 @@ STAGES is a private Hub repo (record and the campaign mount preflight refuse oth
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import pathlib
 from typing import Any
@@ -89,6 +90,7 @@ def test_committed_declarations_carry_the_spec_values():
         "xshot115": ("restricted", "extended"),
         "xcross_probe": ("restricted", "public"),
         "sb360": ("restricted", "extended"),
+        "corners": ("restricted", "extended"),
         "sb_open": ("redistributable", "public"),
     }
     got = {n: (d.raw, d.provenance) for n, d in D.declared().items()}
@@ -195,10 +197,19 @@ def test_statsbomb_datasets_keep_their_declared_provenance():
     units = [{"stem": "statsbomb__3986784", "game": "3986784", "source_provider": "snapshot"}]
     arm_policy.check_provenance("sb360", D.declared()["sb360"], units)
     assert arm_policy.public_ids(units) is None
-    with pytest.raises(ValueError, match="mixes"):
-        arm_policy.public_ids(
-            [*units, {"stem": "skillcorner__1874553", "game": "1874553", "source_provider": "skillcorner"}]
-        )
+
+
+def test_a_mixed_dataset_classifies_by_its_tracking_units():
+    # ADR-132 point 7, the mixed class (`corners`: tracking units and StatsBomb snapshot units). A snapshot unit is
+    # not publicly obtainable here: it makes the provenance `extended` and enters no public arm.
+    tracking = [{"stem": "idsse__DFL-MAT-J03WMX", "game": "DFL-MAT-J03WMX", "source_provider": "sportec"}]
+    mixed = [*tracking, {"stem": "statsbomb__3986784", "game": "3986784", "source_provider": "snapshot"}]
+    public = dataclasses.replace(D.declared()["corners"], provenance="public")
+    arm_policy.check_provenance("t", public, tracking)  # non-vacuity: the tracking unit alone is public
+    arm_policy.check_provenance("corners", D.declared()["corners"], mixed)
+    with pytest.raises(ValueError, match="'extended'"):
+        arm_policy.check_provenance("corners", public, mixed)
+    assert arm_policy.public_ids(mixed) == arm_policy.public_ids(tracking) == [["idsse", "DFL-MAT-J03WMX"]]
 
 
 def test_an_unregistered_provider_refuses_the_provenance_check():

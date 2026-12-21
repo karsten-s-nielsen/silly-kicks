@@ -84,19 +84,26 @@ def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str |
 
     ``training_commit`` stamps both bundles' metadata so a shipped artifact traces back to a commit
     (ADR-011 provenance; mirrors the tracking trainers). The pipeline passes the run's commit."""
+    import silly_kicks.corners
     from silly_kicks.corners import CornerRoutineModel, RunZoneModel
 
     init, target, runs = _moments(snapshots)
     zone_model = RunZoneModel().fit(init[["x", "y"]].to_numpy(dtype=float), target[["x", "y"]].to_numpy(dtype=float))
     zone_model.training_commit = training_commit
-    zone_model.save(out_dir / "run_zone")
-
     term_matrix = _term_matrix(runs, zone_model)
     routine_model = CornerRoutineModel().fit(term_matrix)
     routine_model.training_commit = training_commit
-    routine_model.save(out_dir / "routine")
 
     cv = cross_validate(snapshots, zone_model, routine_model)
+    bundled = Path(silly_kicks.corners.__file__).parent
+    new_numbers = keep_numbers(
+        zone_model,
+        routine_model,
+        RunZoneModel.load(bundled / "_run_zone_weights/default"),
+        CornerRoutineModel.load(bundled / "_routine_weights/default"),
+    )
+    zone_model.save(out_dir / "run_zone")
+    routine_model.save(out_dir / "routine")
     return {
         "n_corners": int(snapshots[["game_id", "corner_id"]].drop_duplicates().shape[0]),
         "n_corners_with_runs": int(term_matrix.shape[0]),
@@ -104,9 +111,53 @@ def fit_models(snapshots: pd.DataFrame, out_dir: Path, *, training_commit: str |
         "run_zone": zone_model.selected,
         "routine": routine_model.selected,
         "n_runs": len(zone_model.run_column_names()),
+        "new_numbers": new_numbers,
         "cv": cv,
         "acceptance": acceptance(cv),  # ADR-130: a refit is adopted on these
     }
+
+
+def _numbers(cost: np.ndarray) -> tuple[np.ndarray, list[int]]:
+    """For each released part (a row of ``cost``) the fitted part (a column) that takes its number, and the numbers that
+    name a new part. Two parts correspond when each is the nearest of the other. A fitted part with no partner takes a
+    free number. With another count of parts no number is kept: a stored vector has another width then."""
+    from scipy.optimize import linear_sum_assignment
+
+    if cost.shape[0] != cost.shape[1]:
+        return np.arange(cost.shape[1]), list(range(cost.shape[1]))
+    mutual = (cost == cost.min(axis=0)) & (cost == cost.min(axis=1, keepdims=True))
+    order = linear_sum_assignment(np.where(mutual, cost - cost.max() - 1.0, cost))[1]
+    return order, [int(k) for k in np.flatnonzero(~mutual[np.arange(len(order)), order])]
+
+
+def keep_numbers(zones, routines, released_zones, released_routines) -> dict[str, list[int]]:
+    """Give each fitted zone and routine the number of the released one that it corresponds to, in place. A run column
+    and a routine column are numbered by position, so a stored value keeps its meaning over a refit. The fit does not
+    change: this puts its parts in another order, and a routine with a partner takes the length of the partner's basis
+    row (a row c times longer gives values 1/c times as large). Returns the numbers that name a new zone or routine.
+    Refuses a pair with an inactive end zone: the run columns skip it, so a column's place is no longer the number of
+    its zone."""
+    from scipy.spatial.distance import cdist
+
+    for name, model in (("fitted", zones), ("released", released_zones)):
+        if len(model.active_target_idx) != len(model.target_means):
+            raise ValueError(
+                f"the numbers of the released corner pair cannot be kept: {len(model.active_target_idx)} of the "
+                f"{len(model.target_means)} end zones are active in the {name} pair (active_target_idx)"
+            )
+    start, new_start = _numbers(cdist(released_zones.init_means, zones.init_means))
+    end, new_end = _numbers(cdist(released_zones.target_means, zones.target_means))
+    for side, order in (("init", start), ("target", end)):
+        for part in ("means", "covs", "weights"):
+            setattr(zones, f"{side}_{part}", getattr(zones, f"{side}_{part}")[order])
+    basis = routines.basis.reshape(-1, len(start), len(end))[:, start][:, :, end].reshape(len(routines.basis), -1)
+    same_columns = basis.shape[1] == released_routines.basis.shape[1]
+    order, new = _numbers(cdist(released_routines.basis if same_columns else basis[:0], basis, "cosine"))
+    routines.basis = basis[order]
+    kept = np.setdiff1d(np.arange(len(order)), new)  # the length of a basis row is as free as its place
+    lengths = np.linalg.norm(released_routines.basis[kept], axis=1) / np.linalg.norm(routines.basis[kept], axis=1)
+    routines.basis[kept] *= lengths[:, None]
+    return {"start_zones": new_start, "end_zones": new_end, "routines": new}
 
 
 def acceptance(cv: dict) -> dict[str, bool]:

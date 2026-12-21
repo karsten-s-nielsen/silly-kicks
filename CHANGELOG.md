@@ -163,21 +163,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with numpy 2.4.4 on the default kernel, numpy 2.5.5 on five kernels, and numpy 1.26.4 on the Sandybridge,
   Haswell and Zen kernels. No code, value or run time changes. `test_kalman_batch.py` holds the bound.
 
+### Changed (no change of behaviour)
+
+- **`XGBClassifier` is imported from `xgboost.sklearn`** at its 21 uses: 8 modules of `silly_kicks/`, 2 scripts and
+  5 test files. With this import, pyright 1.1.409 gives 0 errors with xgboost 3.5.0 (21 without it) and 0 errors with
+  3.4.1. The test that blocks xgboost (`tests/scripts/test_xsuccess_fit_units.py`) now also blocks each loaded
+  `xgboost.*` submodule.
+
 ### Changed (scripts only)
 
 - **The corner fit is a trainer** (ADR-128). `scripts/build_corner_routines.py` becomes
   `scripts/train_corner_routines.py`; a caller that names the old path must take the new one. One HF job,
-  `corner_routines`, gives both bundles. `regression_check` refuses a NaN `delta` ("delta not measured").
+  `corner_routines`, gives both bundles. `regression_check` refuses a NaN `delta` ("delta not measured"). The trainer
+  gives each zone and each routine of a refit the number of the released one that it corresponds to, and each such
+  routine the length of the released basis row, so a stored run vector or routine feature keeps the meaning and the scale
+  of its columns (`docs/context/corners.md`).
 - **The stored frames have a new form, `typed-3`** (ADR-148). The seam and the fill give other frames, so a stored
   frame tree or a stored result of the form `typed-2` is not read as one of this release.
 - **A script that reads an upload back reads `main`** (ADR-149): the four `scripts/publish_*.py`, the check after an
   upload in `scripts/hf_jobs/adopt.py`, and `scripts/validate_hub_variants.py`.
+- **A staged dataset can mix tracking and StatsBomb freeze-frame units** (ADR-132). `datasets record` refused
+  such a dataset. Now its tracking units give its `public_ids`; its StatsBomb units enter no arm, so its
+  `provenance` is `extended`. The first such dataset is `corners`.
+- **The refit reads a new data record** (`scripts/hf_jobs/datasets.lock.json`, `scripts/hf_jobs/campaigns/cycle6_refit.toml`).
+  The datasets `tc3`, `xshot17`, `xshot115` and `xcross_probe` are staged again with the frames of the form `typed-3`;
+  the lock names their new revisions. The lock gains the private dataset `corners` (1,229 matches: 7 DFL,
+  895 SkillCorner, 327 StatsBomb, of which 291 are open data and 36 are licensed). The id kind of Gradient Sports is `str` in the lock and in the toy corpora
+  (`scripts/_toy_corpora.py`). The campaign `cycle6_refit` gains the variant `default` of `gk_retention` and the job
+  `corner_routines`, which reads `corners`. It and `cycle1`
+  gain a memory limit for the stage `ghost_gk/cv`: one fold of a sweeper ghost, which trains on estimated keepers too
+  (ADR-069), needs 7 GiB.
 
 - **`python -m scripts.hf_jobs publish` stops at the first failed check** (ADR-088, ADR-128). Before, a failed
   post-check did not stop the run: the later artifacts went up, the command exited 0, and each run wrote over
   `publish.json`. Now no later artifact goes up after a failed check, the command exits 1, and `publish.json` keeps
   the results of earlier runs in the staging folder. A `publish.json` that cannot be read stops the run before the
   first upload. The runbook `docs/howto/hf-jobs-training.md` says so. The wheel does not change.
+
+### Changed (CI only)
+
+- **The lint job pins xgboost** (`.github/workflows/ci.yml`; the rule "A TYPING input is pinned" of `docs/context/ci.md`).
+  With xgboost 3.5.0, pyright reported each of the 21 calls of `XGBClassifier` through the module (20 of
+  `xgb.XGBClassifier`, 1 of `xgboost.XGBClassifier`) as not exported (`reportPrivateImportUsage`). xgboost 3.5.0 builds
+  its `__all__` with `*_SKLEARN_ESTIMATORS`, a form that pyright does not read (`reportUnsupportedDunderAll`). The lint
+  job now installs 3.4.1, the version that the uv constraint gives on Python 3.12 and later, which the HF jobs and the
+  3.12 test legs run. `tests/test_ci_lint_pins_wired.py` lists xgboost as a typing input.
 
 ### Removed (scripts only)
 

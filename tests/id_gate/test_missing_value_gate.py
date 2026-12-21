@@ -30,7 +30,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 import pytest
-import xgboost as xgb
+from xgboost.sklearn import XGBClassifier
 
 import silly_kicks
 import tests.id_gate.test_id_gate as G
@@ -75,7 +75,7 @@ CASE_COUNT, NO_CASE_COUNT = 909, 10
 # of a case gets it alone.
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
-    xgb.XGBClassifier(n_estimators=1).fit(np.empty((0, 1)), np.empty(0, dtype=int))
+    XGBClassifier(n_estimators=1).fit(np.empty((0, 1)), np.empty(0, dtype=int))
 
 
 def _spelled(table: pd.DataFrame, col: str, how: str, every: bool, missing: bool = True) -> pd.DataFrame:

@@ -80,11 +80,11 @@ class OracleXSuccessModel(XSuccessModel):
         return self
 
     def _fit_xgboost(self, X, y, *, params, calibrate, seed) -> None:
-        import xgboost as xgb
+        from xgboost.sklearn import XGBClassifier
 
         p = dict(params or _DEFAULT_PARAMS)
         p["random_state"] = seed
-        clf = xgb.XGBClassifier(**p)
+        clf = XGBClassifier(**p)
         clf.fit(X, y)
         self._booster = clf.get_booster()
         self._params = p
@@ -96,7 +96,7 @@ class OracleXSuccessModel(XSuccessModel):
             if n_splits >= 2:
                 oof = np.asarray(
                     cross_val_predict(
-                        xgb.XGBClassifier(**p),
+                        XGBClassifier(**p),
                         X,
                         y,
                         method="predict_proba",

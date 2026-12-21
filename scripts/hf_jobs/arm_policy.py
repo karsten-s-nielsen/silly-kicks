@@ -75,15 +75,18 @@ def compute_arms(units: Sequence[Mapping[str, str]]) -> dict:
     return {"arms": arms, "ship_order": [name for name in ARM_ORDER if name in arms]}
 
 
-#: The staged non-tracking sources, which keep their declared provenance: ``snapshot`` = the SB360 freeze-frame
-#: shards (``sb360``). A provider in neither this set nor the tracking registries cannot be classified (fail closed).
+#: The staged non-tracking sources: ``snapshot`` = the StatsBomb freeze-frame shards (the SB360 shards of ``sb360``;
+#: the StatsBomb 360 units of ``corners``, open data and licensed). A provider in neither this set nor the tracking
+#: registries cannot be classified (fail closed).
 _NON_TRACKING_PROVIDERS = frozenset({"snapshot"})
 
 
-def _is_tracking(name: str, units: Sequence[Mapping[str, str]]) -> bool:
-    """True for a tracking dataset (its providers are in the registries); False for a known non-tracking one (the
-    StatsBomb corpora keep their declared provenance). A dataset that mixes both, or that has a provider in neither
-    set, refuses (ADR-132, spec 3: fail closed; review B CW-IB-03)."""
+def _tracking_units(name: str, units: Sequence[Mapping[str, str]]) -> list[Mapping[str, str]]:
+    """The units whose provider is in the tracking registries (ADR-132 point 7 and its amendment of 2026-12-21): every
+    unit of a tracking dataset; an empty list for a non-tracking dataset (the StatsBomb corpora keep their declared
+    provenance); the tracking units of a MIXED dataset (tracking and non-tracking units: ``corners``). The non-tracking
+    units of a mixed dataset are not publicly obtainable: they enter no arm (`compute_arms` refuses them) and make its
+    provenance ``extended``. A provider in neither set refuses (spec 3: fail closed; review B CW-IB-03)."""
     providers = {unit_identity(u)[0] for u in units}
     unknown = providers - set(PUBLICLY_OBTAINABLE) - _NON_TRACKING_PROVIDERS
     if unknown:
@@ -91,16 +94,14 @@ def _is_tracking(name: str, units: Sequence[Mapping[str, str]]) -> bool:
             f"{name}: cannot classify provider(s) {sorted(unknown)} as tracking or non-tracking. Register them in "
             "scripts/_corpus.py (a licensing decision) or in arm_policy._NON_TRACKING_PROVIDERS."
         )
-    tracking = providers & set(PUBLICLY_OBTAINABLE)
-    if tracking and tracking != providers:
-        raise ValueError(f"{name}: mixes tracking and non-tracking providers {sorted(providers)}")
-    return bool(tracking)
+    return [u for u in units if unit_identity(u)[0] in PUBLICLY_OBTAINABLE]
 
 
 def check_provenance(name: str, declared, units: Sequence[Mapping[str, str]]) -> None:
-    """`datasets record`'s provenance check (ADR-132, spec 6.2): a tracking dataset's ``provenance`` is ``public`` iff
-    every staged unit is publicly obtainable (held-out probe units included), else ``extended``; a mismatch refuses."""
-    if not _is_tracking(name, units):
+    """`datasets record`'s provenance check (ADR-132, spec 6.2): a dataset with tracking units has ``provenance``
+    ``public`` iff every staged unit is publicly obtainable (held-out probe units and the non-tracking units of a
+    mixed dataset included), else ``extended``; a mismatch refuses."""
+    if not _tracking_units(name, units):
         return
     all_obtainable = all(in_registry(PUBLICLY_OBTAINABLE, *unit_identity(u)) for u in units)
     want = "public" if all_obtainable else "extended"
@@ -112,12 +113,13 @@ def check_provenance(name: str, declared, units: Sequence[Mapping[str, str]]) ->
 
 
 def public_ids(units: Sequence[Mapping[str, str]]) -> list[list[str]] | None:
-    """A dataset's ``public_ids`` (spec 6.2, INV-9): the ``[identity, game]`` pairs of the units `compute_arms` puts in
-    the ``public`` arm, sorted; None for a non-tracking dataset or one with no public-arm unit."""
-    if not _is_tracking("dataset", units):
+    """A dataset's ``public_ids`` (spec 6.2, INV-9): the ``[identity, game]`` pairs of the tracking units `compute_arms`
+    puts in the ``public`` arm, sorted; None for a non-tracking dataset or one with no public-arm unit."""
+    tracking = _tracking_units("dataset", units)
+    if not tracking:
         return None
-    public = set(compute_arms(units)["arms"].get("public", []))
-    pairs = sorted([list(unit_identity(u)) for u in units if _injob_key(u) in public])
+    public = set(compute_arms(tracking)["arms"].get("public", []))
+    pairs = sorted([list(unit_identity(u)) for u in tracking if _injob_key(u) in public])
     return pairs or None
 
 

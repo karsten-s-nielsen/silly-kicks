@@ -48,9 +48,9 @@ _SLOPE_TOL = 0.25
 def prepare_retention_training_data(
     actions: pd.DataFrame, *, pressure_column: str = "pressure"
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
-    """Build (features, labels, groups) from a full attack-LTR action stream (marts-native).
+    """Build (features, labels, groups) from a full attack-LTR action stream.
 
-    Domain = **goal-kicks** (the mart-reliable GK-distribution subset) UNION the materialized
+    Domain = **goal-kicks** (the GK-distribution subset that needs no keeper identity) UNION the materialized
     ``is_gk_distribution`` flag (= tracking.gk_distribution_mask, resolve_gk="robust"; NULLs coalesced
     to False -- the rollout population is out of scope, not dropped). ``retains`` is computed on the FULL
     stream then masked. Drops geometry-unscoreable + truncated-window (NaN-label) rows.

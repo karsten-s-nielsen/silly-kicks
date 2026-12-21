@@ -33,15 +33,16 @@ from scripts._parquet_bytes import read_parquet_file
 #: The generation directory name of every toy flat corpus (a staged corpus has exactly one).
 TOY_GENERATION = "0123456789abcdef"
 
-#: The id dtypes each provider's STAGED data really carries, measured from the parquet schemas of the staged
-#: datasets (tc3, xshot17, xshot115, xcross_probe, sb360; 2026-10-20). ``"int"``: ``game_id`` int64; frames
+#: The id dtypes each provider's STAGED data really carries: the ``provider_id_kinds`` that `datasets record` reads
+#: from the staged shards into ``scripts/hf_jobs/datasets.lock.json`` (tc3, xshot17, xshot115, xcross_probe and
+#: corners, 2026-12-21; sb360, 2026-12-17). ``"int"``: ``game_id`` int64; frames
 #: ``player_id`` Int64 (``<NA>`` on the ball row) and ``team_id`` float64 (NaN); actions ids int64.
 #: ``"str"``: ``game_id`` / ``player_id`` str (None on the ball row); frames ``team_id`` a category of str;
 #: actions ids str. So a combined multi-provider output MIXES int and str ids -- the defect class Cycle 1
 #: found only on real HF because every toy carried ONE id type (ADR-128). Every toy unit is written through
 #: `staged_frames` / `staged_actions` so the toys reproduce it.
 PROVIDER_ID_KIND: Mapping[str, str] = {
-    "gradientsports": "int",
+    "gradientsports": "str",
     "statsbomb": "int",
     "idsse": "str",
     "sportec": "str",
@@ -354,8 +355,8 @@ def build_ghost_corpus(
     root: str | pathlib.Path, *, n_games: int = 6, n_frames: int = 40, heavy_frames: int = 400
 ) -> pathlib.Path:
     """ONE toy flat ghost-GK dataset IN ``root``: games ``100..`` alternating
-    ``skillcorner`` (string ids) and ``gradientsports`` (integer ids), the real tc3 id mix. Both have the ``visibility``
-    flag, so the detected-only filter and the selection-bias counters run. The frames are 1 s
+    ``skillcorner`` and ``gradientsports``, both on string ids as staged (`PROVIDER_ID_KIND`). Both have the
+    ``visibility`` flag, so the detected-only filter and the selection-bias counters run. The frames are 1 s
     apart (so ``--subsample-fps 1`` keeps every frame); SPADL actions and ``home_teams.json``. The first
     game is HEAVY (``heavy_frames``)."""
     return build_flat_corpus(
@@ -871,7 +872,7 @@ def build_outfield_corpus(
     root: str | pathlib.Path, *, n_games: int = 6, n_frames: int = 25, heavy_frames: int = 600
 ) -> pathlib.Path:
     """ONE toy flat ghost-outfield dataset IN ``root``: games ``100..`` alternating ``gradientsports``
-    (integer ids) and ``skillcorner`` (string ids) -- the real tc3 id mix, and two providers so
+    and ``skillcorner``, both on string ids as staged (`PROVIDER_ID_KIND`); two providers so
     StratifiedGroupKFold and the per-provider MAE run -- frames + an empty actions table +
     ``home_teams.json``. The first game is HEAVY (``heavy_frames`` frames), so at W >= 2 it finishes last
     in its extract job (the parity non-vacuity)."""

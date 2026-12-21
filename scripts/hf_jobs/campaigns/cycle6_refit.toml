@@ -30,6 +30,9 @@ tc3 = 6
 [campaign.peak_rss_by_stage]
 "ghost_gk/extract" = 8589934592
 "ghost_gk/cache" = 8589934592
+# One `cv` fold of a sweeper trains on the rows whose keeper is not seen too (ADR-069). Alone it peaked at 7.00 GiB
+# (`sweeper`) and 6.69 GiB (`sweeper_position_only`); five side by side do not fit in the box.
+"ghost_gk/cv" = 8589934592
 
 [[jobs]]
 job = "win_probability"
@@ -60,4 +63,11 @@ variants = ["default", "position_only"]
 job = "gk_retention"
 tier = "owner"
 dataset = "tc3"
-variants = ["skillcorner"]
+variants = ["skillcorner", "default"]
+
+[[jobs]]
+# owner decision 89: one job gives both corner bundles (run_zone/, routine/)
+job = "corner_routines"
+tier = "owner"
+dataset = "corners"
+variants = ["default"]

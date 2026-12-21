@@ -90,6 +90,15 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   zones. The trainer writes both bundles and records the two answers (`acceptance`); the `verify` step of a refit campaign
   reads them. They are floors that catch a broken fit; no skill claim rests on them. The parity tolerance of the job is
   not measured, so a rematerialize run of it refuses with "delta not measured" until the owner gives the number.
+- **A refit keeps the released numbers** (since 4.160.0; `keep_numbers` in the trainer). A run column and a routine column
+  are numbered by the place of the zone or the routine in the model, and a fit gives its parts in any order. So the
+  trainer compares the fit with the pair of the wheel. A start zone, an end zone (by its mean) or a routine (by the
+  direction of its basis row) takes the number of the released one when each is the nearest of the other. A part with no
+  partner takes a free number, and `metrics.json` lists that number in `new_numbers`: a stored value of it means something
+  else. With another count of parts no number is kept, because a stored vector then has another width. A routine with a
+  partner also takes the length of the released basis row: the fit leaves this length free, and a row that is c times
+  longer gives values 1/c times as large. The rule changes the order of the parts and these lengths, not the fit. The
+  trainer refuses a pair with an inactive end zone, because the run columns skip it.
 
 ## sportec `corner_crossed` (ADR-127)
 
