@@ -714,8 +714,10 @@ def link_actions_to_frames_elastic(
     Semantics that DIFFER from the time-based linker (documented, deliberate):
 
     - ``link_quality_score`` is the NW match confidence in ``[0, 1]`` (NOT ``1 - |dt|/tolerance``). A match below
-      ``ElasticSyncParams.min_confidence`` (0.5) gives no link. The score orders the links; it is no probability
-      that the frame is the true one. The check of that order, per provider, is in
+      ``ElasticSyncParams.min_confidence`` (0.5) gives no link. The score is no probability that the frame is the
+      true one. On the 48 matches of the check, a link with a higher score lies more often within 0.2 s of the
+      provider's own time (for DFL, of the frame that the feed gives a shot). That order is weak for Gradient
+      Sports. For the exact frame it holds for SkillCorner alone. The numbers are in
       ``docs/research/link-score-order/``.
     - ``n_candidate_frames`` is the per-action count of ball-touch candidate frames in the action's
       time neighbourhood (``+/- 5 s``) that pass the actor-membership gate -- the event's viable

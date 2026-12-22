@@ -72,7 +72,7 @@ driver, its tier, its dataset (plus
 visibility-gated job (xShot/xCross) declares `arms` (ADR-132): `["public", "sc_extended"]` runs the two-arm rule, and
 one arm runs the non-paired branch and must cover every staged unit. Each job of the campaign files has one arm today
 (ADR-146): `["public"]` for the bundled xShot pair; `["sc_extended"]` for the bundled xCross pair and for the two
-xShot models on the Hub, which are retired (`from_variant` does not name them). The
+xShot models on the Hub. The
 registry pins each instance's corpus-scope and search-size args (`base_args`). A trainer's registry fields come from
 its trainer's `ADAPTER` (`scripts/hf_jobs/registry.TrainerAdapter`; ADR-140): the registry finds each trainer by its
 file name, and `registry.py`, `headtohead.py`, `adopt.py`, `campaign.py` and `manifest.py` read the model through the
@@ -204,18 +204,28 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    `training_commit` names that commit. adopt reads each instance from `DIR/_final/<instance>/`, the staging files
    with `metrics.json` finalized off HF (canonical xCross probe ids); `publish` uploads the same copy. A bundle's
    own `metrics.json` is its committed CV record; a manifest `cv_reference` is only for a bundle without one.
-9. Owner gate (commit), then declare the re-fit event in the manifest (version, ADR) and re-render the
-   cards (`tests/test_card_regions.py` flags a stale region).
-10. After the release, `publish --staging DIR --artifacts <id> --i-have-owner-approval <repo>` (owner go), one
-    artifact at a time. The post-verification runs directly after each push (model-only file set, remote
+9. Declare the re-fit event in the manifest (version, ADR) and re-render the cards (`tests/test_card_regions.py`
+   flags a stale region). `publish` uploads the card of the tree, so finish and review the cards before step 10.
+10. Before the commit (ADR-149), `publish --staging DIR --artifacts <id> --i-have-owner-approval <repo>` (owner go),
+    one artifact at a time. The post-verification runs directly after each push (model-only file set, remote
     `SHA256SUMS` = local, README = the rendered card, a load round trip: `from_hub` for an artifact with a Hub
     class; the job loader on the files downloaded to `DIR/_post_verify/<repo>/` for an artifact without one, such
     as `xsuccess-v1`). `publish` stops at the first check that fails and exits 1; `publish.json` keeps the results
     of earlier runs. Read each result before the next push.
-11. **After each public publish and after each release**, run
-    `python scripts/validate_hub_variants.py --out DIR --require-mirrors-match-wheel --require-cards-match` on a clean
-    checkout of the released commit. It loads each public model without a login. A new key of a feature contract can make
-    the library refuse a model on the Hub that it did not change: five ghost models did not load from 4.150.0 to 4.158.0.
+11. After the last upload, write the new head of each repo (`HfApi().model_info(repo).sha`) into
+    `silly_kicks/_hub_revisions.py`. Read `metadata.json` of each repo at that id: its `training_commit` is the campaign
+    commit. Then the owner gate (commit): one commit holds the new weights and the new ids, so the release reads the
+    weights that its gates checked.
+12. Run `python scripts/validate_hub_variants.py --out DIR` three times, each time on a clean checkout (owner go: it
+    downloads the models). It loads each public model without a login.
+    - After the last upload, on the last release, with no flag: do the users of that release read the new files? Its cards
+      and bundles are the old ones, so the two flags cannot hold.
+    - After the commit of step 11 and before the merge, on that commit, with
+      `--require-mirrors-match-wheel --require-cards-match`.
+    - After the release, on the released commit, with both flags. A release with no upload needs this run too.
+
+    A new key of a feature contract can make the library refuse a model on the Hub that it did not change: five ghost
+    models did not load from 4.150.0 to 4.158.0.
 
 ## The DGX as an executor
 

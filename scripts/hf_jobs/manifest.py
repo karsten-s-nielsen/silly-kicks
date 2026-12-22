@@ -224,6 +224,7 @@ _ROW_SLUG: dict[str, str] = {
     "Held-out CV euclidean MAE": "cv-mae",
     "> 30 m high-sweeper stratum MAE": "high-sweeper-mae",
     "Training corpus": "corpus",
+    "Training rows with an estimated keeper": "unseen-rows",
     "Per-possession CV MAE": "possession-mae",
     "Per-slot CV MAE (slots 1&ndash;4)": "slot-mae",
 }

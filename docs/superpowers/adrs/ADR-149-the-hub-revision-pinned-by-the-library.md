@@ -26,19 +26,20 @@ A repo that the release does not name reads `main`.
 
 The private module `silly_kicks/_hub_revisions.py` holds:
 
-- `HUB_REVISIONS`: a read-only map from a repo id to a 40-character commit id. It holds the seven repos that a
+- `HUB_REVISIONS`: a read-only map from a repo id to a 40-character commit id. It holds the nine repos that a
   `from_hub` of the library loads: `ghost-gk-v1`, `ghost-gk-sweeper-v1`, `ghost-gk-sweeper-position-only-v1`,
-  `ghost-outfield-v1`, `ghost-outfield-position-only-v1`, `xcross-attempt-v1` and `xcross-attempt-position-only-v1`
-  (each under `silly-kicks/`).
+  `ghost-outfield-v1`, `ghost-outfield-position-only-v1`, `xcross-attempt-v1`, `xcross-attempt-position-only-v1`,
+  `xshot-occurrence-v1` and `xshot-occurrence-position-only-v1` (each under `silly-kicks/`).
 - `revision_for(repo_id, revision=None)`: the caller's `revision`, else the pinned commit, else `None` (`main`).
 
 The four `from_hub` (`GhostGkModel`, `XCrossAttemptModel`, `XShotOccurrenceModel`, `GhostOutfieldModel`) pass
 `revision_for(repo_id, revision)` to their download. `GhostOutfieldModel.from_hub` had the keyword already; its default
 changes from `main` to the pin.
 
-Three `hub:` repos of the manifest stay out of the map, each with its reason in the test: the two retired xShot repos
-(the library refuses their variants, so it pins no commit of them) and `silly-kicks/xsuccess-v1` (no Hub read of the
-library loads it). These read `main`.
+The two xShot repos joined the map on 2026-12-22, because `from_variant` names their models again (ADR-146, the note of
+that day).
+One `hub:` repo of the manifest stays out of the map, with its reason in the test: `silly-kicks/xsuccess-v1` (no Hub
+read of the library loads it). It reads `main`.
 
 ### The read-back of an upload
 
@@ -61,7 +62,7 @@ last upload. An older head stays on the Hub, and no release names it.
 ### The test of the map
 
 `tests/test_hub_revisions.py` keeps the map equal to the live `hub:` repos of `docs/artifacts/manifest.toml` less the
-three with a reason. It reads the manifest by lines, because `tomllib` is in Python 3.11 and later and the package
+one with a reason. It reads the manifest by lines, because `tomllib` is in Python 3.11 and later and the package
 supports 3.10. Each library read is tested to pass the pin, and a caller's `revision` is tested to win.
 
 ## Alternatives considered

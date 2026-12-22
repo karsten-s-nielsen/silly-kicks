@@ -437,9 +437,12 @@ _VARIANT_CACHE: dict = {}  # P3: memoize bundled loads (default-list serve perf)
 # Resolve the alias BEFORE the cache so the request maps to the reproducible bundled model
 # (spec 2026-07-20 §8).
 _VARIANT_ALIASES = {"public": "default"}
-#: Two Hub fits that a user could name until 4.158.0. Their refit failed a skill gate on Sportec, so they are retired
-#: (ADR-131). The files stay on the Hub for the older wheels, and :meth:`XShotOccurrenceModel.from_hub` loads them.
-_RETIRED_VARIANTS = frozenset({"sc_extended", "sc_extended_position_only"})
+#: The two fits on all 115 matches live on the Hub, each under its own name and repo (ADR-070), so a caller who asks for
+#: ``sc_extended`` never gets the model without speed. The velocity-keyed auto-select serves neither.
+_HUB_REPOS = {
+    "sc_extended": "silly-kicks/xshot-occurrence-v1",
+    "sc_extended_position_only": "silly-kicks/xshot-occurrence-position-only-v1",
+}
 
 
 class IntegrityError(Exception):
@@ -705,7 +708,7 @@ class XShotOccurrenceModel:
     @classmethod
     def from_variant(cls, variant: str = "default") -> XShotOccurrenceModel:
         """Load a bundled variant by name (memoized). ``"public"`` aliases to the bundled
-        ``"default"`` (which IS the public arm).
+        ``"default"`` (which IS the public arm); the ``"sc_extended"`` names come from the Hub.
 
         ``"default"`` is bundled in the wheel and SHA-256 verified on first load, then cached —
         an immutable, inference-only instance is safe to share across calls (P3: avoids reloading
@@ -721,11 +724,8 @@ class XShotOccurrenceModel:
         weights_dir = _XSHOT_WEIGHTS_ROOT / variant
         if (weights_dir / "SHA256SUMS").exists():
             model = cls.load(weights_dir)
-        elif variant in _RETIRED_VARIANTS:
-            raise FileNotFoundError(
-                f"The xShotOccurrence variant {variant!r} is retired: its refit failed the Brier skill gate on "
-                'Sportec. Use "default" or, for frames without speed, "position_only".'
-            )
+        elif variant in _HUB_REPOS:
+            model = cls.from_hub(_HUB_REPOS[variant])
         else:
             raise FileNotFoundError(
                 f"No bundled xShotOccurrence weights for variant {variant!r} at {weights_dir}. "

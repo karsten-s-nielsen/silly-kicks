@@ -78,10 +78,11 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   wheel `MODEL_CARD.md` (receiver pattern — wheel-bundled, not HF-published; the xy-encoder modality
   does not fit the frame-scorer Hub harness). Classified `frame_geometry` in `WEIGHTS_CLASSIFICATION`
   (ADR-106 float32 policy) and carried by the corner-scoped `tests/corners/test_bundled_weights.py`.
-- **Both bundles are the fit of 4.159.0 (`124b3c4`)**, on 895 SkillCorner, 327 StatsBomb and 7 Sportec matches (ADR-146). The
-  zones learned from 8,220 direct corners, and the routines (rank 14 of 78 run columns) from the 5,890 tracked ones. A
-  StatsBomb corner gives places alone. A run vector or a routine number of the older pair (42 columns) means something else,
-  so compute stored ones again. The fit script and the validity script read the encoder's own path, and their shard
+- **Both bundles are the fit of 4.160.0 (`244e1ba`)**, on 895 SkillCorner, 327 StatsBomb and 7 Sportec matches
+  (ADR-146). The zones learned from 8,220 direct corners, and the routines (rank 14 of 78 run columns) from the 5,890
+  tracked ones. A StatsBomb corner gives places alone. A run vector or a routine number of 4.158.0 or earlier (42
+  columns) means something else. Those of 4.159.0 name the same zones and routines, but the values differ, so compute
+  stored ones again for exact work. The fit script and the validity script read the encoder's own path, and their shard
   versions changed, so a run never resumes from a shard of the old path.
 - **The fit is a trainer** (ADR-128): `scripts/train_corner_routines.py` declares a `PIPELINE` and an `ADAPTER`, and one
   HF job, `corner_routines`, gives both bundles (`run_zone/` and `routine/`, each named by `output_dir` in

@@ -60,14 +60,6 @@ def test_xcross_names_no_model_public():
         XCrossAttemptModel.from_variant("public")
 
 
-@pytest.mark.parametrize("variant", ["sc_extended", "sc_extended_position_only"])
-def test_a_retired_xshot_variant_names_the_bundled_ones(variant):
-    from silly_kicks.tracking._xshot_occurrence import XShotOccurrenceModel
-
-    with pytest.raises(FileNotFoundError, match=r"retired.*default.*position_only"):
-        XShotOccurrenceModel.from_variant(variant)
-
-
 # --- ADR-070: sc_extended_position_only is a SEPARATE Hub variant + repo (never overwrites faithful) ---
 
 
@@ -89,7 +81,7 @@ def test_hub_repos_map_each_key_to_a_distinct_repo():
 
 @pytest.mark.parametrize(
     "mod_name, cls_name",
-    [("_xcross_attempt", "XCrossAttemptModel")],
+    [("_xcross_attempt", "XCrossAttemptModel"), ("_xshot_occurrence", "XShotOccurrenceModel")],
 )
 def test_from_variant_routes_each_hub_key_to_its_own_repo(monkeypatch, mod_name, cls_name):
     """The whole safety story (ADR-070): a caller asking for `sc_extended` hits the FAITHFUL repo,
@@ -100,9 +92,8 @@ def test_from_variant_routes_each_hub_key_to_its_own_repo(monkeypatch, mod_name,
     cls = getattr(mod, cls_name)
     captured: list = []
     monkeypatch.setattr(cls, "from_hub", classmethod(lambda c, repo_id=None: (captured.append(repo_id), object())[1]))
-    mod._VARIANT_CACHE.clear()
+    monkeypatch.setattr(mod, "_VARIANT_CACHE", {})  # a cache of its own, so no fake model outlives the test
     cls.from_variant("sc_extended")
-    mod._VARIANT_CACHE.clear()
     cls.from_variant("sc_extended_position_only")
     assert captured == [mod._HUB_REPOS["sc_extended"], mod._HUB_REPOS["sc_extended_position_only"]]
 

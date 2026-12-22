@@ -79,9 +79,12 @@ def test_each_artifact_loads_with_the_class_of_its_folder():
         A.loader_for("corner_routines", "other")
 
 
-def _verified_row(tmp_path, monkeypatch, *, mode: str, gates: dict[str, bool], calls: list[str] | None = None):
-    """The verify row of one corner job whose two folders hold a fresh fit with these acceptance gates. The shipped
-    pair has no ``metrics.json`` and the manifest no ``cv_reference``, so there is no committed record to compare."""
+def _verified_row(
+    tmp_path, monkeypatch, *, mode: str, gates: dict[str, bool], calls: list[str] | None = None, record: bool = False
+):
+    """The verify row of one corner job whose two folders hold a fresh fit with these acceptance gates. Without
+    ``record`` the repository is an empty folder, and the manifest has no ``cv_reference``: there is no committed record
+    to compare, as for the first fit of a trainer. With it the record is the ``metrics.json`` of the bundled pair."""
     import types
 
     from scripts.hf_jobs import datasets as D
@@ -99,6 +102,8 @@ def _verified_row(tmp_path, monkeypatch, *, mode: str, gates: dict[str, bool], c
     read = {"token_inputs": {"u1": {"dataset": {"name": "corners", "revision": "r1"}}}}
     A._record_path(staging, inst.id).write_text(json.dumps(read), encoding="utf-8")
     monkeypatch.setattr(D, "locked", lambda name: {"revision": "r1"})
+    if not record:
+        monkeypatch.setattr(A, "REPO_ROOT", tmp_path / "empty_repo")
 
     def run(argv, **kw):
         if calls is not None:
@@ -130,6 +135,13 @@ def test_a_rematerialize_with_no_committed_record_fails_the_row(tmp_path, monkey
     assert row["ok"] is False  # the comparison is the certification here, and a row with no record fails
 
 
+def test_a_rematerialize_of_the_bundled_pair_fails_on_its_unmeasured_delta(tmp_path, monkeypatch):
+    gates = {"zones_beat_one_zone": True, "routines_beat_rank_one": True}
+    row, _ = _verified_row(tmp_path, monkeypatch, mode="rematerialize", gates=gates, record=True)
+    assert row["certification"]["ok"] is False and "delta not measured" in row["certification"]["reason"]
+    assert row["ok"] is False
+
+
 def test_verify_reads_each_artifact_in_its_folder_and_passes_a_refit_on_its_gates(tmp_path, monkeypatch):
     calls: list[str] = []
     gates = {"zones_beat_one_zone": True}
@@ -139,7 +151,7 @@ def test_verify_reads_each_artifact_in_its_folder_and_passes_a_refit_on_its_gate
     assert sorted(calls) == sorted(str(staging / inst_id / f) for f in _FOLDERS.values())
     assert {aid: v["violations"] for aid, v in row["artifacts"].items()} == {aid: [] for aid in _FOLDERS}
     assert row["certification"]["basis"] == "refit_fresh_acceptance" and row["ok"]
-    # no committed CV record yet (the shipped pair has no metrics.json): the comparison says so, it does not raise
+    # no committed CV record: the comparison says so, it does not raise
     assert row["certification"]["comparison"]["ok"] is False
 
 

@@ -103,8 +103,8 @@ def compute_xt_gk_v2(
 
     The metric's terciles MUST match the surfaces V was fit on: pass ``pressure_levels=`` (or a
     ``possession_value`` exposing ``.pressure_levels``) -- never refit a fresh one.
-    ``retention_features`` must be built the same way rho was trained -- from the gold action marts
-    via ``extract_retention_features`` (geometry + pressure; tracking-frames deprecated)."""
+    ``retention_features`` must be built the same way rho was trained -- with
+    ``extract_retention_features`` on the attack-LTR actions (geometry + pressure; no tracking frames)."""
     pl = pressure_levels if pressure_levels is not None else getattr(possession_value, "pressure_levels", None)
     if pl is None:
         raise ValueError(
@@ -114,7 +114,7 @@ def compute_xt_gk_v2(
     if retention_features is None:
         raise ValueError(
             "compute_xt_gk_v2 needs retention_features= built the same way rho was trained "
-            "(extract_retention_features over the gold action marts); never silently defaulted."
+            "(extract_retention_features over the attack-LTR actions); never silently defaulted."
         )
     # Warn BEFORE raising, so a caller who made both mistakes still sees the actionable warning.
     _warn_if_unattested(actions, domain_column)

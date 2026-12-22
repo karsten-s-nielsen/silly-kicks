@@ -1078,6 +1078,7 @@ _GK_ROWS: dict[str, list[tuple[Any, str]]] = {
     ],
     "> 30 m high-sweeper stratum MAE": [("high_sweeper_stratum_mae_mean", ".2f")],
     "Training corpus": [("n_games", "d"), ("n_samples", "d")],
+    "Training rows with an estimated keeper": [("n_unseen_training_rows", "d")],
 }
 
 

@@ -19,7 +19,7 @@ DFL-MAT-J03WMX its score was then 1.0 on 1,337 of 1,375 rows, which gives no ord
 
 The order check, per provider and linker: the area under the ROC curve of the score against the label, with a 95 %
 interval from 2,000 resamples of the matches (seed 0). The order holds when the lower bound is above 0.5. The share
-of right links in each fifth of the score. No probability is fitted: the score orders the links, and no more.
+of right links in each fifth of the score. No probability is fitted: the check reads the order alone.
 
 Its source: the order check of the link price (``link_rows.py`` and ``lp_fit.py``, off-repo with the author).
 """

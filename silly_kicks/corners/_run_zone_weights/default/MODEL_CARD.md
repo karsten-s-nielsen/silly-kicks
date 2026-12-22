@@ -30,13 +30,27 @@ only**; the serve path is pure numpy.
 ## Training corpus
 
 Pooled multi-provider: SkillCorner (895 matches), StatsBomb SB360 (327) and IDSSE/Sportec (7). 8,220 direct corners:
-5,837, 2,330 and 53. They give 78,119 start places and 60,615 end places in the goal region. Only learned parameters
+5,837, 2,330 and 53. They give 158,927 places of attackers, at the start and at the end of a run. Only learned parameters
 (means, covariances, weights, `goal_radius_m`) are stored &mdash; no raw provider tracking data.
 
 ## Provenance
 
-**Provenance.** `training_commit=124b3c4`. Fit on a clean tree, enforced by the fit driver's
-`require_clean_tree` (ADR-037). The list of matches is a file, and the fit report holds its sha256 (ADR-146).
+**Provenance.** `training_commit=244e1ba`. The trainer refuses a tree with changes (ADR-037). The file
+`scripts/hf_jobs/datasets.lock.json` holds the revision of the data set, and `metrics.json` is the record of the fit.
+
+## The fit and its two gates
+
+One job fits both corner bundles (`scripts/train_corner_routines.py`, ADR-128) on the private data set `corners` (1,229
+matches, revision `139f1d2`). Two gates judge the fit, each on five parts by match, with each part scored by a fit of the
+other four:
+
+| Gate | This fit | Its floor |
+|---|---:|---:|
+| Mean log-likelihood of a place under the zones (higher is better); floor: one start zone and one end zone | -6.39 | -7.29 |
+| Relative error of a corner's runs under the 14 routines (lower is better); floor: one routine | 0.229 | 0.662 |
+
+The gates are floors that catch a broken fit. No skill claim rests on them. The parity tolerance of this job is not
+measured, so a run that makes the bundle again for a comparison stops with "delta not measured" until the owner gives the number.
 
 ## Construct validity
 
@@ -65,13 +79,16 @@ run_vectors = model.encode_runs(init_xy, target_xy)
 
 - Descriptive / unsupervised: the zones are a mechanism encoding, carrying no accuracy claim.
 - Reflected to the canonical corner side; serve on the same reflection convention.
-- **These zones are not those of 4.158.0 or earlier**, so a run column means something else. Compute stored run vectors
-  again. The released zones learned from corners of both directions; here each corner is read with its team attacking
-  toward x = 105. Over five parts by match, each scored by a fit of the four others, the mean log-likelihood of a start
-  place is -6.73 (the released zones: -7.67), and of an end place -6.05 (-6.29).
+- **Compute stored run vectors again.** Each of the 6 start zones and the 13 end zones has the number of the zone of
+  4.159.0 that it corresponds to, so a run column names the same zones. Its values are others: on 305 corners of 48
+  matches no run vector is equal to the one of 4.159.0. The median cosine between the two is 0.997. An entry moves by
+  0.0085 in the mean, and the mean entry is 0.097 (off-repo record `formA/a2_sum.json`, sha256 `28707f9a2088352d`).
+  `new_numbers` in the record of the fit lists each number that names a new zone; here the lists are empty.
+- **A run column of 4.158.0 or earlier means something else.** Those zones learned from corners of both directions; since
+  4.159.0 each corner is read with its team attacking toward x = 105.
 - **StatsBomb corners give places, and no run vector.** A 360 picture names no player (ADR-146). Their start place comes
   from the picture of the kick, and not from 2 s before it. On 577 players of 7 Sportec matches that moves a start place by
-  1.8 m on average, and it changes the most likely start zone of 14%.
+  1.9 m on average, and it changes the most likely start zone of 15%.
 - **A SkillCorner corner enters only when its kick is seen:** 5,837 of 7,757 direct corners. Its end place is at the fixed
   cap of 2 s after the kick, because its first contact is not known.
 
@@ -80,6 +97,7 @@ run_vectors = model.encode_runs(init_xy, target_xy)
 | File | Purpose |
 |---|---|
 | `model.npz` | GMM means / covariances / weights (pickle-free) |
+| `metrics.json` | the record of the fit: counts, scores, gates |
 | `metadata.json` | zone counts, `goal_radius_m`, chirality fingerprint, feature contract, provenance |
 | `SHA256SUMS` | integrity manifest, verified by `load()` |
 | `MODEL_CARD.md` | this card |

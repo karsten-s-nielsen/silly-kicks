@@ -1,9 +1,10 @@
 # TF-46 Arm 1 corner-offence — construct-validity memo
 
 **Corpus:** owner-tier SkillCorner (895 matches) + IDSSE/Sportec (7) + StatsBomb SB360 (327).
-**Provenance:** `metrics.json` in this directory, `run_commit` `e3216c1`, `run_tree_dirty: false`
-(ADR-037). The numbers below are the reading of that file; the file is the source of truth. The models are the pair of
-silly-kicks 4.159.0 (fit on `124b3c4`). This run replaces the study of 2026-10-18, whose SkillCorner corners had a late time
+**Provenance:** `metrics.json` in this directory, `run_commit` `fb65264`, `run_tree_dirty: false`
+(ADR-037). The numbers below are the reading of that file; the file is the source of truth. The models are the pair that
+was fit on `fb65264`. That commit left the branch on 2026-12-22; `244e1ba`, which replaced it, differs from it in no library
+file. This run replaces the one of 4.159.0 (`e3216c1`). The study of 2026-10-18 had SkillCorner corners with a late time
 (ADR-145).
 
 The encoder (`RunZoneModel`, GMM) and the routine basis (`CornerRoutineModel`, NMF) are UNSUPERVISED.
@@ -13,10 +14,11 @@ instrument, not a validated team-quality ranking.
 ## Headline
 
 Corner **shot generation (`n_shots`) separates teams beyond chance and survives netting out the opponent
-faced and the routine mix** (ICC 0.034 vs permutation null 0.026, p < 0.001; opponent-adjusted p = 0.009;
+faced and the routine mix** (ICC 0.033 vs permutation null 0.026, p < 0.001; opponent-adjusted p = 0.009;
 routine-fixed-effect p < 0.001; n = 9,300 corners with a time, 205 teams). This is a real team-level instrument of
-corner shot creation. **The signal is small.** The teams hold 3.4% of the variance, and chance alone gives 2.2% with this
-many teams and corners, so 1.2% is above chance. In the study of 2026-10-18 it was 6.8% against 3.3%, so 3.5%. The pooled
+corner shot creation. **The signal is small.** The teams hold 3.35% of the variance, and chance alone gives 2.19% with
+this many teams and corners, so 1.16% is above chance. In the study of 2026-10-18 it was 6.8% against 3.3%, so 3.5%. The run of
+4.159.0 also split the value by provider, and this run did not repeat the split. There the pooled
 value also holds a difference between the providers: with the mean of each provider taken out, 0.8% is above chance
 (p < 0.001). Inside one provider it is 0.5% for SkillCorner (6,211 corners, 92 teams, p = 0.026) and 1.3% for StatsBomb
 (3,032 corners, 103 teams, p = 0.006).
@@ -38,8 +40,8 @@ value also holds a difference between the providers: with the mean of each provi
 ## The three gates (`docs/howto/construct-validity.md`)
 
 ### 1. Responsiveness — PASS
-The per-corner chance quality moves off its neutral baseline on real data: `n_shots` mean 0.299,
-`n_goals` mean 0.028, `sum_xg` mean 0.032 per corner.
+The per-corner chance quality moves off its neutral baseline on real data: `n_shots` mean 0.300,
+`n_goals` mean 0.028, `sum_xg` mean 0.033 per corner.
 
 ### 2. Discrimination, net of team — PASS for `n_shots`; not for `n_goals` / `sum_xg`
 One-way team ICC vs a 1000-permutation label null, then net of the opponent faced (leave-one-attacker-out
@@ -47,9 +49,12 @@ defending-team residual) and net of the routine mix (dominant-routine fixed effe
 
 | metric | one-way ICC | null p95 | p | opponent-adjusted p | routine-FE p |
 |---|---|---|---|---|---|
-| `n_shots` | 0.034 | 0.026 | 0.000 | 0.009 | 0.000 |
-| `n_goals` | 0.025 | 0.029 | 0.203 | 0.067 | 0.221 |
-| `sum_xg`  | 0.043 | 0.050 | 0.170 | 0.237 | 0.189 |
+| `n_shots` | 0.033 | 0.026 | 0.000 | 0.009 | 0.000 |
+| `n_goals` | 0.025 | 0.029 | 0.203 | 0.067 | 0.208 |
+| `sum_xg`  | 0.042 | 0.050 | 0.196 | 0.238 | 0.191 |
+
+The last column was computed again with the released lengths of the routines (see "What changed since 4.159.0");
+`metrics.json` holds the values from before that step (0.001, 0.224 and 0.194).
 
 `n_shots` clears the null and survives both adjustments — the team shot-generation signal is not merely
 "faced weak defences" nor an artefact of which routine a team favours. `n_goals` and `sum_xg` stay inside
@@ -57,35 +62,69 @@ the null throughout: underpowered, not a team signal at this corpus.
 
 ### 3. Transfer (season to season) — NOT ESTABLISHED
 A team's season residual (team-season mean net of the leave-the-team-out season-league baseline) in its
-two most-sampled seasons, correlated across teams. `n_shots`: 63 teams, sign-agreement 0.52, residual
-correlation 0.09. `n_goals`: 0.56 / -0.02. `sum_xg`: 36 teams, 0.50 / -0.12. Sign-agreement near 0.5 and
+two most-sampled seasons, correlated across teams. `n_shots`: 63 teams, sign-agreement 0.51, residual
+correlation 0.08. `n_goals`: 0.56 / -0.02. `sum_xg`: 36 teams, 0.50 / -0.12. Sign-agreement near 0.5 and
 residual correlation near 0 — season-to-season persistence is not demonstrated. This is a stated
 limitation, not a pass; a longer per-team history is needed to settle it.
 
 ## Reported structural + reliability checks (spec section 12)
 
 - **12.5 cross-provider stability.** Per-provider `n_shots` means differ by provider shot definition
-  (SkillCorner 0.28, IDSSE 0.18, StatsBomb SB360 0.34), so the metric is comparable WITHIN a provider,
+  (SkillCorner 0.28, IDSSE 0.30, StatsBomb SB360 0.34), so the metric is comparable WITHIN a provider,
   not across. Goal rates agree more closely (0.030 / 0.035 / 0.024).
 - **12.6 convergent timing: taken out.** The study of 2026-10-18 compared the time of the first contact with the time of the
   first possession in the SkillCorner event file, and gave a Spearman rho of 0.9997 on 2,965 corners. Both were times of
   the match clock. Two clocks that run from 0 to 45 minutes agree near 1 almost by themselves, so the number did not show
   that the contact was right. A SkillCorner corner has no first contact now (ADR-146), so the check has no corner left.
-  `metrics.json` is the file of a run that still had the check: its `convergent_timing` has n = 0.
 - **12.7 SB360 init divergence.** A StatsBomb corner gives the start zones its picture of the kick, and not one 2 s before it.
-  On IDSSE (continuous tracking at both) the two places differ by 1.84 m mean / 4.88 m p95 over 577 players, and the most
-  likely start zone changes for 14.2% of players. The old study had 1.10 m, 3.35 m and 5.2%; its kick was the time of the event,
+  On IDSSE (continuous tracking at both) the two places differ by 1.92 m mean / 4.99 m p95 over 577 players, and the most
+  likely start zone changes for 14.6% of players (1.84 m, 4.88 m and 14.2% in 4.159.0). The old study had 1.10 m, 3.35 m and 5.2%; its kick was the time of the event,
   and now it comes from the ball. With the models of 4.158.0 the new places change 11.3%.
 - **Non-vacuity, orientation invariance, synthetic recovery, NMF reconstruction curve.** Covered CI
   test-side (`tests/corners/`, `tests/scripts/test_validate_corners.py`) and in the fit summary
-  (fit `metrics.json`: target GMM k = 13, NMF reconstruction 114.5 -> 43.2 at the rank-14 elbow,
+  (fit `metrics.json`: target GMM k = 13, NMF reconstruction 115.1 -> 42.2 at the rank-14 elbow,
   78 run columns).
 - **Fetch integrity.** `n_manifest_listing_failed` = 0: no provider listing was silently swallowed.
 
-## The two pairs of models
+## What changed since 4.159.0
 
-The same 11,640 corners went through the new pair and through the pair of 4.158.0. `metrics.json` holds the new pair alone;
-the numbers of both are in `docs/research/bridge-actions-corners/evidence.json`.
+**The DFL shots.** The same 57 DFL corners have 17 shots in their window, where they had 10. So the mean is 0.298 shots per
+corner (0.175 before), and the mean xG is 0.027 (0.015 before). The cause is measured. The actions hold the same 164 shots.
+Since 4.160.0 the time of a DFL action comes from the tracking, and 162 of the 164 shots move (0.89 s earlier in the
+median). The 7 new shots stood 6.0 s to 8.0 s after the kick, and the window ends at 6 s. The move of the shot is enough for
+each of the 7; the move of the kick alone is enough for 3 of them. No shot leaves a window. This is 57 corners of 7 matches,
+so the number of a single provider stays uncertain (`dflshots/sum.out`, sha256 `56739a662553dcc8`).
+
+**The models.** The refit and the pair of 4.159.0 read the same 11,640 corners. The numbers without a model are equal by
+construction. With a model:
+
+| | This fit, as shipped | This fit, before the lengths | Pair of 4.159.0 |
+|---|---:|---:|---:|
+| `n_shots`: ICC net of the routine mix | 0.0310 (p < 0.001) | 0.0307 (p = 0.001) | 0.0309 (p < 0.001) |
+| `n_goals`: the same | 0.0244 (p = 0.208) | 0.0243 (p = 0.224) | 0.0243 (p = 0.221) |
+| `sum_xg`: the same | 0.0420 (p = 0.191) | 0.0419 (p = 0.194) | 0.0419 (p = 0.193) |
+| Players whose most likely start zone changes (StatsBomb picture, see 12.7) | 14.6% | 14.6% | 14.4% |
+
+The last two columns are the two runs of `validate_corners`: `new.json` (sha256 `33c952b724fadd7a`, `metrics.json` here)
+and `shipped.json` (`0f2141ca90257ddf`), off-repo with the author. The run read the fit before its routines had the
+released numbers and the released lengths of their basis rows. A number does not change a result here. A length changes
+which routine of a corner is the largest, and the rows "net of the routine mix" read that routine. So these three rows
+were computed again from the stored rows of the run, with the lengths (`memo_len.py`, sha256 `b0f5cd193488dce7`; result
+`memo_len.json`, `b4cb63d8dd5ec81f`). The shipped files of `244e1ba` give each of these values again (`memo_len3.json`,
+`cf0da6f93df6e874`). 72.5% of the 5,890 corners with a run vector keep their largest routine in this step. No reading
+changes. The p values come from 1,000 random orders; the script reads the rows in another order than the run, and that
+alone moves a p value by up to 0.004.
+
+**The groups of corners.** `cluster_corner_routines` measures distances over the routine columns. On 305 corners of 48
+matches, the adjusted Rand index between the groups of 4.159.0 and those of this fit is 0.39 at the default parameters. It
+is 0.53 when the routines keep the numbers alone and not the lengths. At 6, 8, 10 and 14 groups it is 0.36, 0.40, 0.41 and
+0.46, and 0.42, 0.51, 0.45 and 0.44 with the numbers alone. So the groups change much in both forms (`clus.out`,
+`b6fbaccab64dd897`). How much they change by a small change of the data is not measured.
+
+## The pairs of 4.159.0 and 4.158.0
+
+This part is of the 4.159.0 run, and its "new pair" is the pair of 4.159.0. The same 11,640 corners went through the new pair
+and through the pair of 4.158.0. The numbers of both are in `docs/research/bridge-actions-corners/evidence.json`.
 
 | | New pair | Pair of 4.158.0 |
 |---|---:|---:|

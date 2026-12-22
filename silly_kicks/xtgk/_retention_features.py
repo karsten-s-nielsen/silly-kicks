@@ -1,9 +1,8 @@
-"""Marts-native feature extractor for the rho retention model (ADR-036 §Part 3).
+"""Feature extractor for the rho retention model (ADR-036 §Part 3).
 
-Sourced from the gold action marts (fct_action_values geometry/type + fct_action_context pressure),
-NOT tracking frames (deprecated as an active source). 8 features: pass geometry + release pressure +
-restart-type flags. The frames-only receiver-density feature is intentionally absent (unavailable in
-the sanctioned marts). ONE code path at train and serve.
+It reads an attack-LTR SPADL action table with a pressure column, and no tracking frames. The trainer makes that
+table from a staged data set (ADR-146). 8 features: pass geometry + release pressure + restart-type flags. A
+receiver-density feature is intentionally absent: it needs frames at serve time. ONE code path at train and serve.
 """
 
 from __future__ import annotations
@@ -57,7 +56,7 @@ def _coord_derived(actions: pd.DataFrame) -> pd.DataFrame:
 
 
 def extract_retention_features(actions: pd.DataFrame, *, pressure_column: str = "pressure") -> pd.DataFrame:
-    """8 mart-derived features from an attack-LTR SPADL action frame carrying start/end coords,
+    """8 features from an attack-LTR SPADL action frame carrying start/end coords,
     ``type_id``, and a pressure column. NaN-coord-tolerant (geometry rows drop downstream).
 
     When ``actions`` carries the ``gk_geometry_source`` stamp (i.e. it came through

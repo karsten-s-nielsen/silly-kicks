@@ -1,0 +1,273 @@
+{
+  "about": "The order check of the two link scores (README.md). Counts, rates and the area under the ROC curve; no result of a single match.",
+  "run_commit": "8caec7b676ded56bbdff8998c658c65ce09c7d3e",
+  "library_commit": "8caec7b676ded56bbdff8998c658c65ce09c7d3e",
+  "run_tree_dirty": false,
+  "scripts": {
+    "link_order.py at run_commit": "e4de4ed0d124a600",
+    "link_order.py of this folder, the same result": "ec480bbbf573a8de"
+  },
+  "corpus": "48 matches: 7 DFL, 31 SkillCorner, 10 Gradient Sports; the raw files as the pining loader caches them",
+  "result_sha256": "cb80534bc8f35d8ec591e27cda177c6481b9142cca0ef632da13ab2be1d513f4",
+  "items": 48,
+  "errors": 0,
+  "order": {
+    "gradientsports|elastic": {
+      "matches": 10,
+      "rows": 14364,
+      "linked": 11198,
+      "labelled_linked": 11198,
+      "right_frame": {
+        "right": 478,
+        "rate": 0.0427,
+        "score_distinct": 3391,
+        "auc": 0.5007,
+        "auc_ci95_by_match": [
+          0.4763,
+          0.5257
+        ],
+        "order_holds": false,
+        "right_by_score_fifth": [
+          0.0312,
+          0.0518,
+          0.0576,
+          0.0335,
+          0.0393
+        ]
+      },
+      "right_02": {
+        "right": 5914,
+        "rate": 0.5281,
+        "score_distinct": 3391,
+        "auc": 0.6037,
+        "auc_ci95_by_match": [
+          0.5915,
+          0.6158
+        ],
+        "order_holds": true,
+        "right_by_score_fifth": [
+          0.3268,
+          0.473,
+          0.6487,
+          0.628,
+          0.5643
+        ]
+      }
+    },
+    "gradientsports|time": {
+      "matches": 10,
+      "rows": 14364,
+      "linked": 14364,
+      "labelled_linked": 14364,
+      "right_frame": {
+        "right": 14364,
+        "rate": 1.0,
+        "score_distinct": 5376,
+        "auc": null,
+        "auc_ci95_by_match": null,
+        "order_holds": false,
+        "right_by_score_fifth": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "right_02": {
+        "right": 14364,
+        "rate": 1.0,
+        "score_distinct": 5376,
+        "auc": null,
+        "auc_ci95_by_match": null,
+        "order_holds": false,
+        "right_by_score_fifth": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "idsse|elastic": {
+      "matches": 7,
+      "rows": 8575,
+      "linked": 7915,
+      "labelled_linked": 154,
+      "right_frame": {
+        "right": 66,
+        "rate": 0.4286,
+        "score_distinct": 145,
+        "auc": 0.56,
+        "auc_ci95_by_match": [
+          0.4689,
+          0.658
+        ],
+        "order_holds": false,
+        "right_by_score_fifth": [
+          0.3226,
+          0.5806,
+          0.4333,
+          0.1935,
+          0.6129
+        ]
+      },
+      "right_02": {
+        "right": 145,
+        "rate": 0.9416,
+        "score_distinct": 145,
+        "auc": 0.813,
+        "auc_ci95_by_match": [
+          0.5582,
+          0.9719
+        ],
+        "order_holds": true,
+        "right_by_score_fifth": [
+          0.7742,
+          1.0,
+          0.9667,
+          1.0,
+          0.9677
+        ]
+      }
+    },
+    "idsse|time": {
+      "matches": 7,
+      "rows": 8575,
+      "linked": 8575,
+      "labelled_linked": 159,
+      "right_frame": {
+        "right": 2,
+        "rate": 0.0126,
+        "score_distinct": 62,
+        "auc": 0.164,
+        "auc_ci95_by_match": [
+          0.078,
+          0.2346
+        ],
+        "order_holds": false,
+        "right_by_score_fifth": [
+          0.0312,
+          0.0312,
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "right_02": {
+        "right": 21,
+        "rate": 0.1321,
+        "score_distinct": 62,
+        "auc": 0.4325,
+        "auc_ci95_by_match": [
+          0.3795,
+          0.4923
+        ],
+        "order_holds": false,
+        "right_by_score_fifth": [
+          0.125,
+          0.2188,
+          0.129,
+          0.0938,
+          0.0938
+        ]
+      }
+    },
+    "skillcorner|elastic": {
+      "matches": 31,
+      "rows": 50567,
+      "linked": 32934,
+      "labelled_linked": 32934,
+      "right_frame": {
+        "right": 12950,
+        "rate": 0.3932,
+        "score_distinct": 4334,
+        "auc": 0.5734,
+        "auc_ci95_by_match": [
+          0.5642,
+          0.5825
+        ],
+        "order_holds": true,
+        "right_by_score_fifth": [
+          0.222,
+          0.3941,
+          0.4882,
+          0.4717,
+          0.3902
+        ]
+      },
+      "right_02": {
+        "right": 27718,
+        "rate": 0.8416,
+        "score_distinct": 4334,
+        "auc": 0.7791,
+        "auc_ci95_by_match": [
+          0.7677,
+          0.79
+        ],
+        "order_holds": true,
+        "right_by_score_fifth": [
+          0.574,
+          0.8169,
+          0.9162,
+          0.949,
+          0.952
+        ]
+      }
+    },
+    "skillcorner|time": {
+      "matches": 31,
+      "rows": 50567,
+      "linked": 48674,
+      "labelled_linked": 48674,
+      "right_frame": {
+        "right": 46954,
+        "rate": 0.9647,
+        "score_distinct": 273,
+        "auc": 0.9964,
+        "auc_ci95_by_match": [
+          0.996,
+          0.9969
+        ],
+        "order_holds": true,
+        "right_by_score_fifth": [
+          0.8233,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "right_02": {
+        "right": 48674,
+        "rate": 1.0,
+        "score_distinct": 273,
+        "auc": null,
+        "auc_ci95_by_match": null,
+        "order_holds": false,
+        "right_by_score_fifth": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "links_more_than_5_s_from_the_provider_time": {
+    "skillcorner": {
+      "links": 32934,
+      "far": 992,
+      "at_5_s": 8,
+      "largest_s": 404.8
+    },
+    "gradientsports": {
+      "links": 11198,
+      "far": 766,
+      "at_5_s": 0,
+      "largest_s": 174.875
+    }
+  }
+}

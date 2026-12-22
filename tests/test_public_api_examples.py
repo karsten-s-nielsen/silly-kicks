@@ -1141,7 +1141,7 @@ _EXAMPLES_DEBT: dict[str, str] = {
         "The bundled logistic rho model, served pure-numpy from a JSON plus SHA256 artifact."
     ),
     "silly_kicks/xtgk/_retention.py::GkRetentionModel.fit": (
-        "Fits rho on marts-native retention features over the is_gk_distribution domain."
+        "Fits rho on the retention features over the is_gk_distribution domain."
     ),
     "silly_kicks/xtgk/_retention.py::GkRetentionModel.predict_proba": (
         "Pure sigmoid scorer; the caller is responsible for not scoring non-finite geometry."
@@ -1155,7 +1155,7 @@ _EXAMPLES_DEBT: dict[str, str] = {
     ),
     # --- xT-GK v2 retention features and labels ---
     "silly_kicks/xtgk/_retention_features.py::extract_retention_features": (
-        "The 8 marts-native rho features, sourced from the gold action marts rather than tracking frames."
+        "The 8 rho features, from the actions and a pressure column; no tracking frames."
     ),
     "silly_kicks/xtgk/_retention_labels.py::retains": (
         "The rho label. Its truncated-window NaN, foul-skip and canonical scan-order rules are "

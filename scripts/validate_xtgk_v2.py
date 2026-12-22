@@ -1,4 +1,4 @@
-"""Owner-run validation suite for xT-GK v2 (ADR-036 SPart 5).
+"""Owner-run validation suite for xT-GK v2 (ADR-036 Part 5).
 
 Construct validity is OUT-OF-SAMPLE (possession-parity split) and reported as LIFT over baselines --
 V is (by construction) the expected first-shot xG, so absolute AUC vs a possession->shot target is

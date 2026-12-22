@@ -16,8 +16,6 @@ from silly_kicks.tracking._xshot_occurrence import XShotOccurrenceModel
 _MANIFEST = Path(__file__).parents[1] / "docs" / "artifacts" / "manifest.toml"
 #: The live Hub repos that no ``from_hub`` of the library loads, each with its reason.
 _NOT_READ = {
-    "silly-kicks/xshot-occurrence-v1": "retired variant: `_xshot_occurrence._RETIRED_VARIANTS` refuses it",
-    "silly-kicks/xshot-occurrence-position-only-v1": "retired variant: `_xshot_occurrence._RETIRED_VARIANTS`",
     "silly-kicks/xsuccess-v1": "the xSuccess model has no Hub read in the library",
 }
 
@@ -60,6 +58,11 @@ def test_each_hub_repo_that_the_library_loads_has_a_pinned_commit():
         (
             lambda: XCrossAttemptModel.from_variant("sc_extended_position_only"),
             "silly-kicks/xcross-attempt-position-only-v1",
+        ),
+        (lambda: XShotOccurrenceModel.from_variant("sc_extended"), "silly-kicks/xshot-occurrence-v1"),
+        (
+            lambda: XShotOccurrenceModel.from_variant("sc_extended_position_only"),
+            "silly-kicks/xshot-occurrence-position-only-v1",
         ),
         (lambda: GhostOutfieldModel.from_hub(), "silly-kicks/ghost-outfield-v1"),
         (lambda: GhostGkModel.from_hub("silly-kicks/ghost-gk-sweeper-v1"), "silly-kicks/ghost-gk-sweeper-v1"),

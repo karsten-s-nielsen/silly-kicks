@@ -1,6 +1,6 @@
 # GK retention (rho) model -- variant `skillcorner`
 
-P(retain | GK distribution) for xT-GK v2 (ADR-036 SPart 3). Logistic, pure-numpy serve.
+P(retain | GK distribution) for xT-GK v2 (ADR-036 Part 3). Logistic, pure-numpy serve.
 
 - Provider: **skillcorner** (108 matches, 6205 GK-distribution actions)
 - Label: `retains(window_seconds=10)` (truncated windows excluded)
