@@ -1,5 +1,10 @@
 # xT-GK v2 construct validity — resolved-origin re-run (4.46.0, ADR-036 / PR-S113)
 
+> **Note, 2026-12-22 (silly-kicks 4.160.0).** The numbers here are of the Gradient Sports keeper-retention weights
+> (`xtgk/_retention_weights/default`) that shipped up to 4.159.0. 4.160.0 refits these weights on the library's own actions
+> and frames (ADR-147, ADR-148). The model card in that folder gives the shift. These files are made again when their scripts
+> no longer read Databricks (the xT-GK v2 row of `TODO.md`).
+
 The 4.45.0 construct-validity run was measured on a **contaminated cohort**: ~24% of the Gradient
 Sports GK-distribution domain and ~18% of SkillCorner's were scored at a **fabricated grid zone**
 (`flat_zones` maps a NaN coordinate to `(0,0)` → zone 176, the own-corner cell, and the scoring seam

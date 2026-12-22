@@ -1,26 +1,280 @@
 {
   "corners_routine": {
-    "adopted_at": "2026-12-17T20:15:38+00:00",
-    "campaign": "build_corner_routines@124b3c4",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
-    "metrics_summary": {},
+    "metrics_summary": {
+      "acceptance": {
+        "routines_beat_rank_one": true,
+        "zones_beat_one_zone": true
+      },
+      "generation": "2db1a604b87ba983",
+      "input_contract": {
+        "digest": "c318a6e75e183f4580d6ba1cfa9a73584f4315884353b0784f20c2ddb18940e6",
+        "driver": "train_corner_routines",
+        "emitted_shard_columns": [
+          "game_id",
+          "corner_id",
+          "player_id",
+          "moment",
+          "x",
+          "y"
+        ],
+        "models": [
+          "RunZoneModel",
+          "CornerRoutineModel"
+        ],
+        "schema_version": "corner-snapshots-4",
+        "version": 1
+      },
+      "n_attempted": 1229,
+      "n_counters_unrecorded": 0,
+      "n_excluded": 0,
+      "n_failed": 0,
+      "n_games": 1229,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+      "run_tree_dirty": false,
+      "run_tree_state": "clean",
+      "verdicts": {
+        "acceptance": {
+          "routines_beat_rank_one": true,
+          "zones_beat_one_zone": true
+        },
+        "cv": {
+          "n_folds": 5,
+          "n_folds_with_value": {
+            "routine_recon": 5,
+            "routine_recon_one": 5,
+            "zone_loglik": 5,
+            "zone_loglik_one": 5
+          },
+          "routine_recon": 0.228571268790953,
+          "routine_recon_one": 0.6616881746464308,
+          "zone_loglik": -6.389195564786905,
+          "zone_loglik_one": -7.285618029454826
+        },
+        "n_corners": 8220,
+        "n_corners_with_runs": 5890,
+        "n_places": 158927,
+        "n_runs": 78,
+        "new_numbers": {
+          "end_zones": [],
+          "routines": [],
+          "start_zones": []
+        },
+        "routine": {
+          "reconstruction": {
+            "10": 61.28565531885609,
+            "11": 55.69186655093851,
+            "12": 51.08901984481963,
+            "13": 46.45326427402306,
+            "14": 42.2003304446922,
+            "15": 39.320005143894804,
+            "16": 36.83421529443157,
+            "17": 34.531733359556796,
+            "18": 32.01778356037522,
+            "19": 29.257253493189687,
+            "2": 115.11710338412551,
+            "20": 26.88618388485725,
+            "21": 24.280457626176137,
+            "22": 21.98310593334656,
+            "23": 20.107973863722073,
+            "24": 19.99503086405995,
+            "25": 18.234016917288635,
+            "26": 16.132062850274913,
+            "27": 14.884376430746503,
+            "28": 13.7092248848424,
+            "29": 12.034428256847654,
+            "3": 102.46667984018069,
+            "30": 11.805198089634555,
+            "4": 93.96121249064558,
+            "5": 87.55011856108686,
+            "6": 82.29968924779268,
+            "7": 76.79738517367663,
+            "8": 71.55930440136626,
+            "9": 66.20753034021591
+          },
+          "selected_rank": 14
+        },
+        "run_zone": {
+          "goal_radius_m": 25.0,
+          "init": {
+            "bic": {
+              "2": 1170266.3041751806,
+              "3": 1097385.1853763394,
+              "4": 1061203.2505640017,
+              "5": 1056772.8253456259,
+              "6": 1051912.0464104693
+            },
+            "selected_k": 6
+          },
+          "n_active_target": 13,
+          "target": {
+            "bic": {
+              "10": 735129.6270732863,
+              "11": 734639.9441326942,
+              "12": 734662.1441563339,
+              "13": 734500.0333291413,
+              "14": 734572.743248249,
+              "15": 734703.1240356411,
+              "16": 734823.9030499528,
+              "4": 738485.479349847,
+              "5": 737781.8459504679,
+              "6": 736516.8474431727,
+              "7": 735402.9397007634,
+              "8": 735310.2885916018,
+              "9": 734929.0511439191
+            },
+            "selected_k": 13
+          }
+        }
+      }
+    },
     "sha256": {
       "MODEL_CARD.md": "c652259fd5e7c96c4424f51d1a83209973cee815b757b033aad0959b34d1631a",
-      "SHA256SUMS": "612af9aaf8135f343502bd17aba6e1501e339098c0874ab32924e1d242e82fef",
-      "metadata.json": "053018057bdb1a7f224b4189569fc0bfc44fdde14f1388f9c8d5414e3adbddf4",
-      "model.npz": "aaae0c56a0ab53fa8e7c245f4ade9c344bcca64a060cb99ccc38e2fa88c0f31f"
+      "SHA256SUMS": "036f293324804928acd2a45f66bfa234fb121c38691df7fa3923a30f8730805e",
+      "metadata.json": "bfca12f40ce8d13e5f4107be4a70ebf026efaa917527a061271f0e3667d54baa",
+      "metrics.json": "194c81f662ae9c6528fbd4147ebd8fd680eb300540d1efc8212b7bdb0d77e395",
+      "model.npz": "2a81340fed94b01f80aae6d32ff144774648f086732892ce70e749d95e004fb6"
     }
   },
   "corners_run_zone": {
-    "adopted_at": "2026-12-17T20:15:38+00:00",
-    "campaign": "build_corner_routines@124b3c4",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
-    "metrics_summary": {},
+    "metrics_summary": {
+      "acceptance": {
+        "routines_beat_rank_one": true,
+        "zones_beat_one_zone": true
+      },
+      "generation": "2db1a604b87ba983",
+      "input_contract": {
+        "digest": "c318a6e75e183f4580d6ba1cfa9a73584f4315884353b0784f20c2ddb18940e6",
+        "driver": "train_corner_routines",
+        "emitted_shard_columns": [
+          "game_id",
+          "corner_id",
+          "player_id",
+          "moment",
+          "x",
+          "y"
+        ],
+        "models": [
+          "RunZoneModel",
+          "CornerRoutineModel"
+        ],
+        "schema_version": "corner-snapshots-4",
+        "version": 1
+      },
+      "n_attempted": 1229,
+      "n_counters_unrecorded": 0,
+      "n_excluded": 0,
+      "n_failed": 0,
+      "n_games": 1229,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+      "run_tree_dirty": false,
+      "run_tree_state": "clean",
+      "verdicts": {
+        "acceptance": {
+          "routines_beat_rank_one": true,
+          "zones_beat_one_zone": true
+        },
+        "cv": {
+          "n_folds": 5,
+          "n_folds_with_value": {
+            "routine_recon": 5,
+            "routine_recon_one": 5,
+            "zone_loglik": 5,
+            "zone_loglik_one": 5
+          },
+          "routine_recon": 0.228571268790953,
+          "routine_recon_one": 0.6616881746464308,
+          "zone_loglik": -6.389195564786905,
+          "zone_loglik_one": -7.285618029454826
+        },
+        "n_corners": 8220,
+        "n_corners_with_runs": 5890,
+        "n_places": 158927,
+        "n_runs": 78,
+        "new_numbers": {
+          "end_zones": [],
+          "routines": [],
+          "start_zones": []
+        },
+        "routine": {
+          "reconstruction": {
+            "10": 61.28565531885609,
+            "11": 55.69186655093851,
+            "12": 51.08901984481963,
+            "13": 46.45326427402306,
+            "14": 42.2003304446922,
+            "15": 39.320005143894804,
+            "16": 36.83421529443157,
+            "17": 34.531733359556796,
+            "18": 32.01778356037522,
+            "19": 29.257253493189687,
+            "2": 115.11710338412551,
+            "20": 26.88618388485725,
+            "21": 24.280457626176137,
+            "22": 21.98310593334656,
+            "23": 20.107973863722073,
+            "24": 19.99503086405995,
+            "25": 18.234016917288635,
+            "26": 16.132062850274913,
+            "27": 14.884376430746503,
+            "28": 13.7092248848424,
+            "29": 12.034428256847654,
+            "3": 102.46667984018069,
+            "30": 11.805198089634555,
+            "4": 93.96121249064558,
+            "5": 87.55011856108686,
+            "6": 82.29968924779268,
+            "7": 76.79738517367663,
+            "8": 71.55930440136626,
+            "9": 66.20753034021591
+          },
+          "selected_rank": 14
+        },
+        "run_zone": {
+          "goal_radius_m": 25.0,
+          "init": {
+            "bic": {
+              "2": 1170266.3041751806,
+              "3": 1097385.1853763394,
+              "4": 1061203.2505640017,
+              "5": 1056772.8253456259,
+              "6": 1051912.0464104693
+            },
+            "selected_k": 6
+          },
+          "n_active_target": 13,
+          "target": {
+            "bic": {
+              "10": 735129.6270732863,
+              "11": 734639.9441326942,
+              "12": 734662.1441563339,
+              "13": 734500.0333291413,
+              "14": 734572.743248249,
+              "15": 734703.1240356411,
+              "16": 734823.9030499528,
+              "4": 738485.479349847,
+              "5": 737781.8459504679,
+              "6": 736516.8474431727,
+              "7": 735402.9397007634,
+              "8": 735310.2885916018,
+              "9": 734929.0511439191
+            },
+            "selected_k": 13
+          }
+        }
+      }
+    },
     "sha256": {
       "MODEL_CARD.md": "9d07ec5e8246f7d50601c7e6980de12506a233896f01ba5569158d6b9de00612",
-      "SHA256SUMS": "6cdc30c766ec756e3db706238bde0c4ed17d9d945f17b158a3d4068f9c2fd38c",
-      "metadata.json": "b5f040bf516018a30d8d0f3f8be7bbb9756abd13e13f62803bd9041de8f00b84",
-      "model.npz": "ca5ccb4510b9944744ff62c76d284055db577bec40516327a05af2df896c2e22"
+      "SHA256SUMS": "aa7aa0c88dc66c4f7c1395ee08fd1cd723732ace3cc29d55069c752498b55980",
+      "metadata.json": "608fb28a51b8385d4fa476c1b838a27fea448ccecb8300e96e5f8a997dd45da1",
+      "metrics.json": "194c81f662ae9c6528fbd4147ebd8fd680eb300540d1efc8212b7bdb0d77e395",
+      "model.npz": "e24484e36a0e43c3d33a2c97a701089930ff04fae31bd5da669a68ad71996b81"
     }
   },
   "expected_passing": {
@@ -378,8 +632,8 @@
     }
   },
   "ghost_default": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -388,27 +642,27 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2317731,
+      "artifact_size_bytes": 2317943,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.3064917109569523,
-      "cv_mae_euclidean_std": 0.036869279255521054,
-      "cv_mae_x_mean": 0.18026272364419366,
-      "cv_mae_x_std": 0.017913429494679015,
-      "cv_mae_y_mean": 1.2462864458098128,
-      "cv_mae_y_std": 0.028959608721037335,
+      "cv_mae_euclidean_mean": 1.3033362408382623,
+      "cv_mae_euclidean_std": 0.03917485914075761,
+      "cv_mae_x_mean": 0.17861207287907632,
+      "cv_mae_x_std": 0.0169602539366178,
+      "cv_mae_y_mean": 1.2434164011890207,
+      "cv_mae_y_std": 0.03206601171325257,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 22.740564368839554,
-        "ball_to_keeper_dist_undetected_mean": 47.62415929503833,
-        "keeper_depth_detected_mean": 5.0781654265848095,
-        "keeper_depth_undetected_mean": 15.659535772353465,
-        "n_detected": 260580,
+        "ball_to_keeper_dist_detected_mean": 22.74124019152921,
+        "ball_to_keeper_dist_undetected_mean": 47.62802583093203,
+        "keeper_depth_detected_mean": 5.076948847953382,
+        "keeper_depth_undetected_mean": 15.660195834833791,
+        "n_detected": 260539,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 1182845,
+        "n_undetected": 1182329,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 30.0,
@@ -419,16 +673,17 @@
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 328712,
+      "n_samples": 328671,
+      "n_unseen_training_rows": 0,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
         "skillcorner": 0.0,
         "sportec": 0.0
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.349513907387103,
-        "skillcorner": 1.123622047887182,
-        "sportec": 1.7519910363412108
+        "gradientsports": 1.3456809126528533,
+        "skillcorner": 1.123201162921475,
+        "sportec": 1.7432491561883328
       },
       "providers": [
         "gradientsports",
@@ -436,24 +691,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "06c585a59cf3e2ad95da7608413a427c2960723b091b0f81c92df33866f56371",
-      "metadata.json": "de06586f0f0134512abcd2ad2416682affad0a543b891393bcf500da4e3ba9c3",
-      "metrics.json": "3bc7160d2596c9fc8844df7e2e4aaaa84c1c53fc190d2ab38766cda7efc82019",
-      "rfcde_weights.npz": "55354fc2a0963fcb3d5d711bf6ae8b0be5231f10cc0a5ed81f2d7cb52f183d89"
+      "SHA256SUMS": "3badc44047a5880ee64aa9f02603a19491a7db881734ec19ec4b31950fbd05b8",
+      "metadata.json": "0f7e98540e221fd7ecfc08a38a672fd94aa677fd15c717d21b07085de26ef1a0",
+      "metrics.json": "4fe9232693f918bbc4a21684b6ce8af96b5105d97d1f20ff830441f7ea97588f",
+      "rfcde_weights.npz": "904de5d7e1a429909e9df6ad522ac137551c863e17d4af2a866cb7fb1233d9a8"
     }
   },
   "ghost_full": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -462,27 +717,27 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2317731,
+      "artifact_size_bytes": 2317943,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.3064917109569523,
-      "cv_mae_euclidean_std": 0.036869279255521054,
-      "cv_mae_x_mean": 0.18026272364419366,
-      "cv_mae_x_std": 0.017913429494679015,
-      "cv_mae_y_mean": 1.2462864458098128,
-      "cv_mae_y_std": 0.028959608721037335,
+      "cv_mae_euclidean_mean": 1.3033362408382623,
+      "cv_mae_euclidean_std": 0.03917485914075761,
+      "cv_mae_x_mean": 0.17861207287907632,
+      "cv_mae_x_std": 0.0169602539366178,
+      "cv_mae_y_mean": 1.2434164011890207,
+      "cv_mae_y_std": 0.03206601171325257,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 22.740564368839554,
-        "ball_to_keeper_dist_undetected_mean": 47.62415929503833,
-        "keeper_depth_detected_mean": 5.0781654265848095,
-        "keeper_depth_undetected_mean": 15.659535772353465,
-        "n_detected": 260580,
+        "ball_to_keeper_dist_detected_mean": 22.74124019152921,
+        "ball_to_keeper_dist_undetected_mean": 47.62802583093203,
+        "keeper_depth_detected_mean": 5.076948847953382,
+        "keeper_depth_undetected_mean": 15.660195834833791,
+        "n_detected": 260539,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 1182845,
+        "n_undetected": 1182329,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 30.0,
@@ -493,16 +748,17 @@
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 328712,
+      "n_samples": 328671,
+      "n_unseen_training_rows": 0,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
         "skillcorner": 0.0,
         "sportec": 0.0
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.349513907387103,
-        "skillcorner": 1.123622047887182,
-        "sportec": 1.7519910363412108
+        "gradientsports": 1.3456809126528533,
+        "skillcorner": 1.123201162921475,
+        "sportec": 1.7432491561883328
       },
       "providers": [
         "gradientsports",
@@ -510,24 +766,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "full"
     },
     "sha256": {
-      "SHA256SUMS": "06c585a59cf3e2ad95da7608413a427c2960723b091b0f81c92df33866f56371",
-      "metadata.json": "de06586f0f0134512abcd2ad2416682affad0a543b891393bcf500da4e3ba9c3",
-      "metrics.json": "198b9d77e2fa48f9fa4d77f0e92d7f2f7b6d6c26af04ad401a8cce799a65fc9d",
-      "rfcde_weights.npz": "55354fc2a0963fcb3d5d711bf6ae8b0be5231f10cc0a5ed81f2d7cb52f183d89"
+      "SHA256SUMS": "3badc44047a5880ee64aa9f02603a19491a7db881734ec19ec4b31950fbd05b8",
+      "metadata.json": "0f7e98540e221fd7ecfc08a38a672fd94aa677fd15c717d21b07085de26ef1a0",
+      "metrics.json": "751ab3b601e5e41999fea96ed086ccfa8cbf4f0281b9c1f4a652d6aad20e357d",
+      "rfcde_weights.npz": "904de5d7e1a429909e9df6ad522ac137551c863e17d4af2a866cb7fb1233d9a8"
     }
   },
   "ghost_position_only": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -536,27 +792,27 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2305250,
+      "artifact_size_bytes": 2306190,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.3501731620061976,
-      "cv_mae_euclidean_std": 0.050104822941226985,
-      "cv_mae_x_mean": 0.18122862318572094,
-      "cv_mae_x_std": 0.017786064005830247,
-      "cv_mae_y_mean": 1.2893396875383547,
-      "cv_mae_y_std": 0.04222835245864529,
+      "cv_mae_euclidean_mean": 1.3511180920587704,
+      "cv_mae_euclidean_std": 0.049553601423306136,
+      "cv_mae_x_mean": 0.17914396198667207,
+      "cv_mae_x_std": 0.01707451345104337,
+      "cv_mae_y_mean": 1.291314457389346,
+      "cv_mae_y_std": 0.042511442948898574,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 22.738315213190738,
-        "ball_to_keeper_dist_undetected_mean": 47.623980131132356,
-        "keeper_depth_detected_mean": 5.0776841372409525,
-        "keeper_depth_undetected_mean": 15.658969421479332,
-        "n_detected": 260822,
+        "ball_to_keeper_dist_detected_mean": 22.73918579384751,
+        "ball_to_keeper_dist_undetected_mean": 47.62722414826431,
+        "keeper_depth_detected_mean": 5.076577481525222,
+        "keeper_depth_undetected_mean": 15.659561746369848,
+        "n_detected": 260779,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 1184712,
+        "n_undetected": 1184188,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 30.0,
@@ -567,16 +823,17 @@
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 329086,
+      "n_samples": 329043,
+      "n_unseen_training_rows": 0,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
         "skillcorner": 0.0,
         "sportec": 0.0
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.4039278903983905,
-        "skillcorner": 1.1740187020002113,
-        "sportec": 1.7723498637721697
+        "gradientsports": 1.3998459791728834,
+        "skillcorner": 1.1747459942209777,
+        "sportec": 1.7751328466570118
       },
       "providers": [
         "gradientsports",
@@ -584,24 +841,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "649777e8b5df9aa92f7d642d5a481602479be041f44c30ace8f935d1760873bd",
-      "metadata.json": "5815c987d27912e33f018b9b3bfdea4c5857041054393485f1cef39768841602",
-      "metrics.json": "517945c6a70f32bb39eacd6065cda18e6dc4ef323cd3a3ce64c6c4e4a7f7fb2d",
-      "rfcde_weights.npz": "dc97d1840cd273362a17f50b5f1a5821039246bdbf17f5b17fdfbdf6e71d984e"
+      "SHA256SUMS": "f407585b51bff30de40dcbec57762e175620ce9a1194d826e44109857b058c0e",
+      "metadata.json": "c94a57100c0bcb7e6c25efd7989e2e515c6b47bfb1c520eff80ace08b65b65b5",
+      "metrics.json": "9444d5b3dd00f2b175bbfddad7141a2f1b16029732b2dea6738ce978f67a2200",
+      "rfcde_weights.npz": "6087f63ff90dd150373a9f3394ff48c44c58707011c3f1d8a6c49c0805f285bc"
     }
   },
   "ghost_sweeper": {
-    "adopted_at": "2026-12-03T20:03:01+00:00",
-    "campaign": "cycle6_refit@6771c1d",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -610,47 +867,48 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2351934,
+      "artifact_size_bytes": 2346599,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1354602986651283,
-      "cv_mae_euclidean_std": 0.030214644128886758,
-      "cv_mae_x_mean": 0.17252607034710776,
-      "cv_mae_x_std": 0.004290972632443789,
-      "cv_mae_y_mean": 1.0810237343579434,
-      "cv_mae_y_std": 0.029136485104452128,
+      "cv_mae_euclidean_mean": 1.3297963216927253,
+      "cv_mae_euclidean_std": 0.04483571326593438,
+      "cv_mae_x_mean": 0.17847710979183343,
+      "cv_mae_x_std": 0.006803953640322397,
+      "cv_mae_y_mean": 1.2776717243953404,
+      "cv_mae_y_std": 0.042953134393759834,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 23.25203532945763,
-        "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
-        "keeper_depth_detected_mean": 5.120190465896483,
-        "keeper_depth_undetected_mean": 16.316629185469324,
-        "n_detected": 184717,
+        "ball_to_keeper_dist_detected_mean": 22.730080885381923,
+        "ball_to_keeper_dist_undetected_mean": 48.00926512959725,
+        "keeper_depth_detected_mean": 5.1264803683078055,
+        "keeper_depth_undetected_mean": 16.1565349073744,
+        "n_detected": 260979,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 770416,
+        "n_undetected": 1217013,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.991004832465022,
+      "high_sweeper_stratum_mae_mean": 1.9124685431806043,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 1048834,
+      "n_samples": 1554964,
+      "n_unseen_training_rows": 1217013,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
-        "skillcorner": 0.002382022228598342,
-        "sportec": 0.11479325079717535
+        "skillcorner": 0.036775899870377625,
+        "sportec": 0.11484695733513485
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0714908079095768,
-        "skillcorner": 1.1656774969767074,
-        "sportec": 1.7161837007085783
+        "gradientsports": 1.3742294335554477,
+        "skillcorner": 1.1629288244243408,
+        "sportec": 1.693439716046926
       },
       "providers": [
         "gradientsports",
@@ -658,24 +916,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "sweeper"
     },
     "sha256": {
-      "SHA256SUMS": "0576b953a78d1c68f7d78d3e1f5560e641d0d59c3397d77f3ae3ff8f301a6427",
-      "metadata.json": "59cba5f12b262db304a443a66e2cf86f3388fa610a96e73f0202141b24b7a3f0",
-      "metrics.json": "9d6fca0bd3ba3bc395b6f761df58a745424fd946719d6b0fe6f4845bfff03520",
-      "rfcde_weights.npz": "48bb18c7b8065ae36d069658ebd294039cd20f0ce6cdaaf66941521193438c1e"
+      "SHA256SUMS": "59e13c60e257a5f101dc60c184c7d231e764bea2e411f36158345eb48be6cc34",
+      "metadata.json": "1dde67f6583d9cf043d0fca49bf86ac98e6d16719c1eb541704e824b4ebacf7a",
+      "metrics.json": "83d6cd5f3bb0720ea3b896a84bbb3324cf46e343320dd980c12ec7c46614921c",
+      "rfcde_weights.npz": "a3977cf6a554aef9c9090b17a628d2ad0e13d4358e96e5aad45be997f313cf2b"
     }
   },
   "ghost_sweeper_position_only": {
-    "adopted_at": "2026-12-03T20:03:01+00:00",
-    "campaign": "cycle6_refit@6771c1d",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -684,47 +942,48 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2343607,
+      "artifact_size_bytes": 2335090,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1565770578717136,
-      "cv_mae_euclidean_std": 0.03137723154164931,
-      "cv_mae_x_mean": 0.17130504023514456,
-      "cv_mae_x_std": 0.0034959613260277106,
-      "cv_mae_y_mean": 1.1029268014330431,
-      "cv_mae_y_std": 0.0304904167620058,
+      "cv_mae_euclidean_mean": 1.3719827382939926,
+      "cv_mae_euclidean_std": 0.042236866140782175,
+      "cv_mae_x_mean": 0.1790830889973581,
+      "cv_mae_x_std": 0.009530613018569537,
+      "cv_mae_y_mean": 1.3193573923834816,
+      "cv_mae_y_std": 0.03796743198504229,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 23.25203532945763,
-        "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
-        "keeper_depth_detected_mean": 5.120190465896483,
-        "keeper_depth_undetected_mean": 16.316629185469324,
-        "n_detected": 184717,
+        "ball_to_keeper_dist_detected_mean": 22.728040200977038,
+        "ball_to_keeper_dist_undetected_mean": 48.00798310557236,
+        "keeper_depth_detected_mean": 5.126064119372414,
+        "keeper_depth_undetected_mean": 16.155237653200693,
+        "n_detected": 261219,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 770416,
+        "n_undetected": 1218877,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.9926893192814785,
+      "high_sweeper_stratum_mae_mean": 1.8839010505214613,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 1048834,
+      "n_samples": 1557217,
+      "n_unseen_training_rows": 1218877,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
-        "skillcorner": 0.002382022228598342,
-        "sportec": 0.11479325079717535
+        "skillcorner": 0.03677697630837844,
+        "sportec": 0.11484550252201087
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0862713085273685,
-        "skillcorner": 1.2145459523981499,
-        "sportec": 1.7335993375780352
+        "gradientsports": 1.4271208917377727,
+        "skillcorner": 1.2091031061287272,
+        "sportec": 1.7121478114305664
       },
       "providers": [
         "gradientsports",
@@ -732,24 +991,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "sweeper_position_only"
     },
     "sha256": {
-      "SHA256SUMS": "5cc12d14076adb77370c40289741867482016f936219d71c1270ec7b1dc65b10",
-      "metadata.json": "471d637f3c8eac1e033161543fd5ef81fcb9039aec51885db66641892f60cc23",
-      "metrics.json": "4de061b279b1ee0554b145bafe48dac3e5a62004113e5b941b7e0627c06ecd87",
-      "rfcde_weights.npz": "da436ca3cf2e222a1af958eb484055b01039c11241b2f26894531a8927ed0546"
+      "SHA256SUMS": "78ce8631f7cf5148b3cbe92a6ce90fb8ee2d0243c295341daa5204ed4d3845f1",
+      "metadata.json": "f781af1bffd4f200657224190a5c17b4b838384fe66447373d5cdd46b902bf0d",
+      "metrics.json": "b238561c5b576af2a45d88423ae14063771e3403f2a29e0ca4387f0cf80d17fa",
+      "rfcde_weights.npz": "cc83a67e3003b9932b77323ae7cac1c841018709b36f6650b27dfc93e5e2ad6d"
     }
   },
   "hub_ghost_sweeper": {
-    "adopted_at": "2026-12-03T20:03:01+00:00",
-    "campaign": "cycle6_refit@6771c1d",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -758,47 +1017,48 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2351934,
+      "artifact_size_bytes": 2346599,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1354602986651283,
-      "cv_mae_euclidean_std": 0.030214644128886758,
-      "cv_mae_x_mean": 0.17252607034710776,
-      "cv_mae_x_std": 0.004290972632443789,
-      "cv_mae_y_mean": 1.0810237343579434,
-      "cv_mae_y_std": 0.029136485104452128,
+      "cv_mae_euclidean_mean": 1.3297963216927253,
+      "cv_mae_euclidean_std": 0.04483571326593438,
+      "cv_mae_x_mean": 0.17847710979183343,
+      "cv_mae_x_std": 0.006803953640322397,
+      "cv_mae_y_mean": 1.2776717243953404,
+      "cv_mae_y_std": 0.042953134393759834,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 23.25203532945763,
-        "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
-        "keeper_depth_detected_mean": 5.120190465896483,
-        "keeper_depth_undetected_mean": 16.316629185469324,
-        "n_detected": 184717,
+        "ball_to_keeper_dist_detected_mean": 22.730080885381923,
+        "ball_to_keeper_dist_undetected_mean": 48.00926512959725,
+        "keeper_depth_detected_mean": 5.1264803683078055,
+        "keeper_depth_undetected_mean": 16.1565349073744,
+        "n_detected": 260979,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 770416,
+        "n_undetected": 1217013,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.991004832465022,
+      "high_sweeper_stratum_mae_mean": 1.9124685431806043,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 1048834,
+      "n_samples": 1554964,
+      "n_unseen_training_rows": 1217013,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
-        "skillcorner": 0.002382022228598342,
-        "sportec": 0.11479325079717535
+        "skillcorner": 0.036775899870377625,
+        "sportec": 0.11484695733513485
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0714908079095768,
-        "skillcorner": 1.1656774969767074,
-        "sportec": 1.7161837007085783
+        "gradientsports": 1.3742294335554477,
+        "skillcorner": 1.1629288244243408,
+        "sportec": 1.693439716046926
       },
       "providers": [
         "gradientsports",
@@ -806,24 +1066,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "sweeper"
     },
     "sha256": {
-      "SHA256SUMS": "0576b953a78d1c68f7d78d3e1f5560e641d0d59c3397d77f3ae3ff8f301a6427",
-      "metadata.json": "59cba5f12b262db304a443a66e2cf86f3388fa610a96e73f0202141b24b7a3f0",
-      "metrics.json": "9d6fca0bd3ba3bc395b6f761df58a745424fd946719d6b0fe6f4845bfff03520",
-      "rfcde_weights.npz": "48bb18c7b8065ae36d069658ebd294039cd20f0ce6cdaaf66941521193438c1e"
+      "SHA256SUMS": "59e13c60e257a5f101dc60c184c7d231e764bea2e411f36158345eb48be6cc34",
+      "metadata.json": "1dde67f6583d9cf043d0fca49bf86ac98e6d16719c1eb541704e824b4ebacf7a",
+      "metrics.json": "83d6cd5f3bb0720ea3b896a84bbb3324cf46e343320dd980c12ec7c46614921c",
+      "rfcde_weights.npz": "a3977cf6a554aef9c9090b17a628d2ad0e13d4358e96e5aad45be997f313cf2b"
     }
   },
   "hub_ghost_sweeper_position_only": {
-    "adopted_at": "2026-12-03T20:03:01+00:00",
-    "campaign": "cycle6_refit@6771c1d",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -832,47 +1092,48 @@
         "overall_mae_lt_2m": true,
         "per_provider_mae_lt_3m": true
       },
-      "artifact_size_bytes": 2343607,
+      "artifact_size_bytes": 2335090,
       "carrier_params": {
         "beta": 0.0,
         "gamma": 0.25,
         "tolerance_m": 3.0
       },
       "cv_folds": 5,
-      "cv_mae_euclidean_mean": 1.1565770578717136,
-      "cv_mae_euclidean_std": 0.03137723154164931,
-      "cv_mae_x_mean": 0.17130504023514456,
-      "cv_mae_x_std": 0.0034959613260277106,
-      "cv_mae_y_mean": 1.1029268014330431,
-      "cv_mae_y_std": 0.0304904167620058,
+      "cv_mae_euclidean_mean": 1.3719827382939926,
+      "cv_mae_euclidean_std": 0.042236866140782175,
+      "cv_mae_x_mean": 0.1790830889973581,
+      "cv_mae_x_std": 0.009530613018569537,
+      "cv_mae_y_mean": 1.3193573923834816,
+      "cv_mae_y_std": 0.03796743198504229,
       "detection_selection_bias": {
-        "ball_to_keeper_dist_detected_mean": 23.25203532945763,
-        "ball_to_keeper_dist_undetected_mean": 48.57551089769249,
-        "keeper_depth_detected_mean": 5.120190465896483,
-        "keeper_depth_undetected_mean": 16.316629185469324,
-        "n_detected": 184717,
+        "ball_to_keeper_dist_detected_mean": 22.728040200977038,
+        "ball_to_keeper_dist_undetected_mean": 48.00798310557236,
+        "keeper_depth_detected_mean": 5.126064119372414,
+        "keeper_depth_undetected_mean": 16.155237653200693,
+        "n_detected": 261219,
         "n_games_counters_unrecorded": 0,
-        "n_undetected": 770416,
+        "n_undetected": 1218877,
         "note": "Detected keeper frames are a SELECTION-BIASED sample (the camera sees the keeper when the ball is near him), so they over-represent the engaged/advanced keeper and under-sample the deep sweeper regime GKDV cares about. Depth = goal-relative x. This is a stated limitation, not a gate -- no rule in this cycle detects it. Both bias axes are measured here: keeper depth AND ball-to-keeper distance (goal-relative; detected frames are expected to show a SMALLER ball-to-keeper distance, which IS the selection mechanism). See spec 4.3 rev 5."
       },
       "grid_x_max": 52.5,
-      "high_sweeper_stratum_mae_mean": 1.9926893192814785,
+      "high_sweeper_stratum_mae_mean": 1.8839010505214613,
       "hyperparameters": {
         "max_depth": 8,
         "n_estimators": 500
       },
       "n_games": 179,
       "n_providers": 3,
-      "n_samples": 1048834,
+      "n_samples": 1557217,
+      "n_unseen_training_rows": 1218877,
       "per_provider_high_sweeper_coverage": {
         "gradientsports": 0.0,
-        "skillcorner": 0.002382022228598342,
-        "sportec": 0.11479325079717535
+        "skillcorner": 0.03677697630837844,
+        "sportec": 0.11484550252201087
       },
       "per_provider_mae_euclidean": {
-        "gradientsports": 1.0862713085273685,
-        "skillcorner": 1.2145459523981499,
-        "sportec": 1.7335993375780352
+        "gradientsports": 1.4271208917377727,
+        "skillcorner": 1.2091031061287272,
+        "sportec": 1.7121478114305664
       },
       "providers": [
         "gradientsports",
@@ -880,24 +1141,24 @@
         "sportec"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit 6771c1d1ab01b0d8155d0d274a9f09959ae57e58 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (gradientsports, skillcorner, sportec) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'restricted'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "subsample_fps": 1.0,
-      "training_commit": "6771c1d1ab01b0d8155d0d274a9f09959ae57e58",
+      "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "variant": "sweeper_position_only"
     },
     "sha256": {
-      "SHA256SUMS": "5cc12d14076adb77370c40289741867482016f936219d71c1270ec7b1dc65b10",
-      "metadata.json": "471d637f3c8eac1e033161543fd5ef81fcb9039aec51885db66641892f60cc23",
-      "metrics.json": "4de061b279b1ee0554b145bafe48dac3e5a62004113e5b941b7e0627c06ecd87",
-      "rfcde_weights.npz": "da436ca3cf2e222a1af958eb484055b01039c11241b2f26894531a8927ed0546"
+      "SHA256SUMS": "78ce8631f7cf5148b3cbe92a6ce90fb8ee2d0243c295341daa5204ed4d3845f1",
+      "metadata.json": "f781af1bffd4f200657224190a5c17b4b838384fe66447373d5cdd46b902bf0d",
+      "metrics.json": "b238561c5b576af2a45d88423ae14063771e3403f2a29e0ca4387f0cf80d17fa",
+      "rfcde_weights.npz": "cc83a67e3003b9932b77323ae7cac1c841018709b36f6650b27dfc93e5e2ad6d"
     }
   },
   "hub_outfield_default": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -905,45 +1166,45 @@
         "per_provider_mae_within_5pct": true
       },
       "coherence": {
-        "min_pairwise_distance_m": 0.6460048949505499,
-        "n_groups": 709383,
-        "ordering_fraction": 0.9999971806485354
+        "min_pairwise_distance_m": 1.164281225586772,
+        "n_groups": 709485,
+        "ordering_fraction": 1.0
       },
-      "cv_mae": 5.70721576689946,
+      "cv_mae": 5.707321164226838,
       "cv_mae_by_possession": {
-        "in_possession": 6.630149300244824,
-        "out_of_possession": 4.698930427421047
+        "in_possession": 6.628126197059979,
+        "out_of_possession": 4.700749357637209
       },
       "cv_mae_by_provider": {
-        "gradientsports": 5.940499746651109,
-        "skillcorner": 5.537227645146866,
-        "sportec": 6.557216144157136
+        "gradientsports": 5.939451298267572,
+        "skillcorner": 5.537957990358131,
+        "sportec": 6.559589910819052
       },
       "cv_mae_by_slot": {
-        "1": 5.639196460518621,
-        "2": 5.778416928101798,
-        "3": 5.752241773961946,
-        "4": 5.662522958480997
+        "1": 5.639552909402162,
+        "2": 5.777227805748359,
+        "3": 5.754552553870273,
+        "4": 5.661556609063645
       },
       "feature_set": "faithful",
       "n_games": 179,
-      "n_rows": 2559734,
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "n_rows": 2560144,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "526882fb1510dd023933e569c14bf534195c6bca1c237faba8b953a7f79d2ba7",
-      "metadata.json": "39fb1b21b9b78cb4ac8f89109543506fcbc382b9401802859697b80c40a6e6ec",
-      "metrics.json": "50e8a5dab69a5d23aa33ef54faf540024f66a7cc27cb2d0d2803a22450b002cd",
-      "model.npz": "0247e93c75ecc6dbb830eca1f374bf221ffa23625fc0b0ba4846dd7ce46779d6"
+      "SHA256SUMS": "649cf17abc77d5a3a6bacc95f963c3fcdd8d058eb6921a5052fcba2e29a09c05",
+      "metadata.json": "29a5858fb8aca97ead9ef7f2171d4a39f309f8b7c089b1ff2beefeb6281576fa",
+      "metrics.json": "9a3b5d2c1c7e3567f87c73b2c513dfc0c54b6c8b7ce31990f6d2569c54bbc56f",
+      "model.npz": "926e660d4ccb0ad493c21fc646418a34203ab4cb13b5220e18773479a76e00e1"
     }
   },
   "hub_outfield_position_only": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -951,45 +1212,45 @@
         "per_provider_mae_within_5pct": true
       },
       "coherence": {
-        "min_pairwise_distance_m": 0.08792799320645239,
-        "n_groups": 710079,
-        "ordering_fraction": 0.9999971834119865
+        "min_pairwise_distance_m": 0.36591981699032083,
+        "n_groups": 710183,
+        "ordering_fraction": 0.9999985919122254
       },
-      "cv_mae": 5.771660780261518,
+      "cv_mae": 5.773029894832796,
       "cv_mae_by_possession": {
-        "in_possession": 6.687362732327244,
-        "out_of_possession": 4.77099109883157
+        "in_possession": 6.687553091506769,
+        "out_of_possession": 4.773696271454149
       },
       "cv_mae_by_provider": {
-        "gradientsports": 5.998275222278899,
-        "skillcorner": 5.603815595713243,
-        "sportec": 6.62499743703916
+        "gradientsports": 5.999978441893222,
+        "skillcorner": 5.605311094817313,
+        "sportec": 6.626770951410917
       },
       "cv_mae_by_slot": {
-        "1": 5.708661609813363,
-        "2": 5.838465035079409,
-        "3": 5.815718407727964,
-        "4": 5.727121525348581
+        "1": 5.708992270182026,
+        "2": 5.838533918274885,
+        "3": 5.819668947345436,
+        "4": 5.728289012739713
       },
       "feature_set": "position_only",
       "n_games": 179,
-      "n_rows": 2562214,
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "n_rows": 2562622,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "position_only"
     },
     "sha256": {
-      "SHA256SUMS": "2b000c16b85d36cb91dd232c0176ce42a368725f38d43032520547b9f6146bb4",
-      "metadata.json": "e963368db4c477ac7525b604aed26d5c17bd9e0866d6c243a2a2f10800cdf416",
-      "metrics.json": "bc91fc8c0fc82b780f0b82e5db5f921684e81e521be84014b797f0966f49c280",
-      "model.npz": "0ed9cf7d4dd6eb8b46d29a39f1573e7d10cf26ee169f9a6ed9d55c98df121947"
+      "SHA256SUMS": "37bf1bb244aac9e37dc860bdddca008ba9fc7477d04c2e3ec0173cbf5130e851",
+      "metadata.json": "4624e74bb9b87ab44783fb9a275f49ad46b4f3687fb68c0ea8d9d63b1b275783",
+      "metrics.json": "72cad1bb492eae5cc885bb17dabe874eca3f839d1a98b9b22381497f2f245476",
+      "model.npz": "9a0592acea52ea892fd9da674ec25e4352c1e13adc6a5a653b78a3f7b8ace900"
     }
   },
   "hub_xcross_sc_extended": {
-    "adopted_at": "2026-12-17T20:24:49+00:00",
-    "campaign": "tf46_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -1004,110 +1265,110 @@
         "provider_brier_skill_gt_0": true,
         "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 348322,
+      "artifact_size_bytes": 678539,
       "candidates": {
         "sc_extended": {
           "metrics": {
-            "base_rate_brier": 0.040102230231407444,
-            "brier": 0.0383756160736084,
+            "base_rate_brier": 0.04208068666313609,
+            "brier": 0.04009546861052513,
             "fold_params": [
               {
-                "learning_rate": 0.03151707480724456,
-                "max_depth": 3.7362110516849074,
-                "min_child_weight": 19.856331085128286,
-                "n_estimators": 309.0748456382567,
-                "reg_lambda": 1.8824181507261981
+                "learning_rate": 0.04314602823725845,
+                "max_depth": 3.030572306830686,
+                "min_child_weight": 15.080396293979422,
+                "n_estimators": 296.6172033638849,
+                "reg_lambda": 2.6334502979444676
               },
               {
-                "learning_rate": 0.02268457572776904,
-                "max_depth": 3.994067386186881,
-                "min_child_weight": 19.257631934233718,
-                "n_estimators": 351.4409274850739,
-                "reg_lambda": 1.887506353564469
+                "learning_rate": 0.026355238768644176,
+                "max_depth": 4.243383063288203,
+                "min_child_weight": 15.624094655750394,
+                "n_estimators": 298.49421041953576,
+                "reg_lambda": 2.1858305280928363
               },
               {
-                "learning_rate": 0.03913615919946109,
-                "max_depth": 2.7818065980710664,
-                "min_child_weight": 12.424830689661544,
-                "n_estimators": 319.84565253261104,
-                "reg_lambda": 3.417210720981697
+                "learning_rate": 0.1702523143932672,
+                "max_depth": 2.6250061207429694,
+                "min_child_weight": 3.473689409556739,
+                "n_estimators": 75.23737198898314,
+                "reg_lambda": 0.6210056425107849
               },
               {
-                "learning_rate": 0.0330304940705137,
-                "max_depth": 3.3975829988931325,
-                "min_child_weight": 19.38103290167979,
-                "n_estimators": 367.913797259809,
-                "reg_lambda": 1.1007084894211663
+                "learning_rate": 0.022528320717436462,
+                "max_depth": 3.992610566145393,
+                "min_child_weight": 15.520127373424334,
+                "n_estimators": 311.47329936337854,
+                "reg_lambda": 0.6510059016501628
               },
               {
-                "learning_rate": 0.04798648581362543,
-                "max_depth": 2.5579754426081673,
-                "min_child_weight": 7.960875022580142,
-                "n_estimators": 264.14851315283283,
-                "reg_lambda": 2.28034992108518
+                "learning_rate": 0.025786129610020258,
+                "max_depth": 3.889039788834302,
+                "min_child_weight": 16.906665591271874,
+                "n_estimators": 292.9787559048683,
+                "reg_lambda": 3.8949279189891315
               }
             ],
-            "log_loss": 0.15478874146938323,
+            "log_loss": 0.15930869579315185,
             "n_usable_folds": 5,
-            "positive_rate": 0.04185398640979909,
-            "pr_auc": 0.12526442787134573,
-            "pr_auc_std": 0.014063078142560761,
+            "positive_rate": 0.04401829714684394,
+            "pr_auc": 0.1327595889052072,
+            "pr_auc_std": 0.016266524273532028,
             "skill": {
               "bootstrap": {
-                "brier_gain_lb": 0.0014986323996196288,
+                "brier_gain_lb": 0.0017540710541700246,
                 "draws": 2000,
                 "frac_brier_gain_le_0": 0.0,
                 "frac_log_loss_gain_le_0": 0.0,
                 "frac_pr_auc_lift_le_0": 0.0,
                 "level": 0.95,
-                "log_loss_gain_lb": 0.0172524874863918,
+                "log_loss_gain_lb": 0.019519693886617652,
                 "n_empty_fold_draws": 0,
                 "n_one_class_fold_draws": 0,
-                "pr_auc_lift_lb": 0.07667628406409108,
+                "pr_auc_lift_lb": 0.08153513997134566,
                 "seed": 0,
                 "unit": "match"
               },
-              "brier_model": 0.038368915582163106,
-              "brier_ref": 0.04010267297109009,
-              "brier_skill": 0.04323296330338988,
+              "brier_model": 0.04007938978892285,
+              "brier_ref": 0.04208159241221284,
+              "brier_skill": 0.047579060309250965,
               "by_provider": {
                 "idsse": {
-                  "brier_skill": 0.008218983425948734,
-                  "log_loss_skill": 0.040117074132836716,
+                  "brier_skill": 0.050567026006673066,
+                  "log_loss_skill": 0.11253601931331325,
                   "n_matches": 7,
                   "n_oof_rows": 44055,
-                  "n_positive": 1680,
-                  "pr_auc_lift": 0.04174831347855814,
+                  "n_positive": 2561,
+                  "pr_auc_lift": 0.11437447564874344,
                   "row_share": 0.10822782011408694
                 },
                 "skillcorner": {
-                  "brier_skill": 0.04704864464181868,
-                  "log_loss_skill": 0.11718219371033345,
+                  "brier_skill": 0.046866503118346614,
+                  "log_loss_skill": 0.11795376316742989,
                   "n_matches": 108,
                   "n_oof_rows": 363003,
                   "n_positive": 15357,
-                  "pr_auc_lift": 0.0892992411005337,
+                  "pr_auc_lift": 0.08810589347600313,
                   "row_share": 0.8917721798859131
                 }
               },
-              "log_loss_model": 0.15477014652550106,
-              "log_loss_ref": 0.1737976443329914,
-              "log_loss_skill": 0.1094807578118504,
+              "log_loss_model": 0.15926363560332854,
+              "log_loss_ref": 0.180521451909013,
+              "log_loss_skill": 0.11775784030586511,
               "n_matches": 115,
               "n_oof_rows": 407058,
               "nested": true,
-              "positive_rate_pooled": 0.04185398640979909,
-              "pr_auc_lift": 0.08335465400144641,
-              "pr_auc_pooled": 0.12254404248396203,
+              "positive_rate_pooled": 0.04401829714684394,
+              "pr_auc_lift": 0.08863638101595632,
+              "pr_auc_pooled": 0.12995075448781532,
               "reference": "train_fold_true_rate"
             }
           },
           "params": {
-            "learning_rate": 0.032057410057796075,
-            "max_depth": 3.212096481582093,
-            "min_child_weight": 17.593490602777965,
-            "n_estimators": 288.6571360130725,
-            "reg_lambda": 2.672259829550969
+            "learning_rate": 0.022191937283131628,
+            "max_depth": 3.5110736552755575,
+            "min_child_weight": 19.13397078362659,
+            "n_estimators": 366.7123394884485,
+            "reg_lambda": 3.0789670156623665
           },
           "providers": [
             "idsse",
@@ -1119,59 +1380,59 @@
       "corpus_n_matches": 115,
       "estimates_are_cv_not_shipped_fit": true,
       "gk_block_ablation": {
-        "delta_log_loss": -0.00017158091068270043,
-        "delta_pr_auc": 0.0011704269284341373,
+        "delta_log_loss": -0.00015245974063873846,
+        "delta_pr_auc": -0.002087897732528876,
         "note": "reported context (marginal predictive value); NOT the tf19_ready gate",
-        "with_gk_log_loss": 0.15477998852729796,
-        "with_gk_pr_auc": 0.1255028389367866,
-        "without_gk_log_loss": 0.15495156943798066,
-        "without_gk_pr_auc": 0.12433241200835246
+        "with_gk_log_loss": 0.1592303305864334,
+        "with_gk_pr_auc": 0.1323457194870641,
+        "without_gk_log_loss": 0.15938279032707214,
+        "without_gk_pr_auc": 0.134433617219593
       },
       "gk_substitution_probe": {
-        "gk_dose_ratio_4m_over_2m": 3.6464666805607955,
-        "gk_mean_abs_delta": 0.008113078459597698,
-        "gk_median_abs_delta": 0.002312224358320236,
-        "gk_median_abs_delta_at_2m": 0.0013897540047764778,
-        "gk_median_abs_delta_at_4m": 0.005067691672593355,
-        "gk_p90_abs_delta": 0.019005812704563165,
-        "gk_zero_fraction": 0.043333333333333335,
+        "gk_dose_ratio_4m_over_2m": 2.254594205666868,
+        "gk_mean_abs_delta": 0.008614432504012559,
+        "gk_median_abs_delta": 0.002533511258661747,
+        "gk_median_abs_delta_at_2m": 0.002028282731771469,
+        "gk_median_abs_delta_at_4m": 0.004572954494506121,
+        "gk_p90_abs_delta": 0.020675130933523196,
+        "gk_zero_fraction": 0.008333333333333333,
         "n_frames_used": 200,
-        "nearest_def_median_abs_delta": 0.0018194285221397877,
+        "nearest_def_median_abs_delta": 0.002132149413228035,
         "note": "responsiveness (necessary for TF-19), NOT causal GK primacy (PR-C); nearest-def control is partially self-limiting (floating identity)",
         "random_band_median_abs_delta": 0.0,
-        "random_band_zero_fraction": 0.8580555555555556,
+        "random_band_zero_fraction": 0.855,
         "tf19_probe_abs_floor": 0.01,
         "tf19_probe_ratio": 2.0,
         "tf19_ready": false,
         "tf19_reason": "GK |\u0394| did not clear ratio>=2.0 x control AND abs-floor>=0.01"
       },
-      "n_positive": 17037,
+      "n_positive": 17918,
       "n_rows": 407058,
       "permutation_importance": {
         "held_out": true,
         "importances": {
-          "ball_r": 0.04350772561442713,
-          "ball_speed": 0.006014176879743146,
-          "ball_theta": 0.006950126623199378,
-          "box_off_def_ratio": 0.014007135767333648,
-          "dist_endline": 0.006592099948141916,
-          "dist_nearest_def": 0.02395666305666861,
-          "dist_nearest_teammate": 0.0036814810888705874,
-          "gk_carrier_side": 0.0013617648447639425,
-          "gk_dist_far_post": 0.0036644269201282246,
-          "gk_dist_near_post": -7.533199124149623e-05,
-          "gk_lateral_offset": 0.0016791510091064491,
-          "gk_r": -0.0004979317523751331,
-          "gk_theta": 0.00018941044803908347,
-          "score_differential": 0.0008564723505477504,
-          "space_controlled": 0.008662469532538172,
-          "ten_minute_warning": 0.0001283112252526933
+          "ball_r": 0.04248084518366135,
+          "ball_speed": 0.01111333074019131,
+          "ball_theta": 0.004624986197408453,
+          "box_off_def_ratio": 0.018776425373913157,
+          "dist_endline": 0.0065555077353267235,
+          "dist_nearest_def": 0.025198031979155232,
+          "dist_nearest_teammate": 0.0035880422503207937,
+          "gk_carrier_side": 0.001000878192889389,
+          "gk_dist_far_post": 0.002934784548864891,
+          "gk_dist_near_post": -0.0008958894173363695,
+          "gk_lateral_offset": 2.8827110404501825e-05,
+          "gk_r": -5.65209203871465e-06,
+          "gk_theta": -0.0006951144637810288,
+          "score_differential": 0.0004087054868379991,
+          "space_controlled": 0.005911162629642621,
+          "ten_minute_warning": -0.0001973173275329873
         },
         "n_folds_used": 5,
         "n_repeats": 10,
         "note": "CV-held-out, architecture-representative; NOT measured on the production weights' own training data. score_differential importance is qualified by coverage.",
         "score_differential_coverage": 1.0,
-        "score_differential_importance": 0.0008564723505477504,
+        "score_differential_importance": 0.0004087054868379991,
         "scoring": "average_precision"
       },
       "probe_gated_on_held_out": false,
@@ -1194,8 +1455,8 @@
         "skillcorner"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "score_differential_range_probe": {
@@ -1222,7 +1483,7 @@
             "frames_dead": 449539,
             "frames_horizon": 0,
             "frames_unknown": 0,
-            "labels_in_dropped": 2,
+            "labels_in_dropped": 1,
             "source_ball_out": 0,
             "source_ball_state": 1002644,
             "source_events": 0,
@@ -1235,15 +1496,15 @@
       "tf19_ready": false
     },
     "sha256": {
-      "SHA256SUMS": "f1187c8cceea57c5c166494650192e8367088de586d068c912adc37805e0d943",
-      "metadata.json": "97bcf6c88901a90ef05d914ffcc11444939bf1be642863d69237f37bb11181d9",
-      "metrics.json": "2ebda9f7879e8970fb5abc507aa8f0ea695e5198781d646014e82900fb5de7a6",
-      "model.json": "22e95f46de8c59a42a7f932c4bc06b77bc3784c2414caa6084828fe12ee112dd"
+      "SHA256SUMS": "baacb0396978d98432521e13083875c851f01b006a203668e77f5aee36c3e8d0",
+      "metadata.json": "3ab11dc02d111e9ac7bffa3fe936ecca55ce8727393b9e5e7661f7c5dd401c6d",
+      "metrics.json": "a38acf57782ac765f1d70a57ce89a2f5dc6abec2f2086c1b20170f8843468523",
+      "model.json": "566336ac04875baa5664c8c4188851514afb8c0123214ea123f7aefeefd7ea7c"
     }
   },
   "hub_xcross_sc_extended_position_only": {
-    "adopted_at": "2026-12-17T20:24:49+00:00",
-    "campaign": "tf46_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -1258,110 +1519,110 @@
         "provider_brier_skill_gt_0": true,
         "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 294946,
+      "artifact_size_bytes": 264232,
       "candidates": {
         "sc_extended": {
           "metrics": {
-            "base_rate_brier": 0.040102230231407444,
-            "brier": 0.03848517760634422,
+            "base_rate_brier": 0.04208068666313609,
+            "brier": 0.040260229259729385,
             "fold_params": [
               {
-                "learning_rate": 0.07883164465352695,
-                "max_depth": 2.022643687631388,
-                "min_child_weight": 16.698359988088658,
-                "n_estimators": 156.77547283645941,
-                "reg_lambda": 4.881303814767733
+                "learning_rate": 0.029923540497825307,
+                "max_depth": 4.389903994728193,
+                "min_child_weight": 14.70782340453329,
+                "n_estimators": 198.5009475925395,
+                "reg_lambda": 4.089725160395327
               },
               {
-                "learning_rate": 0.05644530911065423,
-                "max_depth": 2.3913898031257617,
-                "min_child_weight": 19.34822239104958,
-                "n_estimators": 283.0164490662204,
-                "reg_lambda": 2.8601482160913596
+                "learning_rate": 0.029718313354034236,
+                "max_depth": 4.454015020121334,
+                "min_child_weight": 16.362842136373786,
+                "n_estimators": 191.93591784828195,
+                "reg_lambda": 4.914184910766123
               },
               {
-                "learning_rate": 0.04569582760317243,
-                "max_depth": 2.2119069204972046,
-                "min_child_weight": 16.567849240904994,
-                "n_estimators": 344.02869620185226,
-                "reg_lambda": 4.011901025660686
+                "learning_rate": 0.023985649702317355,
+                "max_depth": 2.76955071306176,
+                "min_child_weight": 18.3693166160648,
+                "n_estimators": 396.019947107872,
+                "reg_lambda": 2.200675252129764
               },
               {
-                "learning_rate": 0.050998398835718536,
-                "max_depth": 2.468730005063017,
-                "min_child_weight": 13.785768601391863,
-                "n_estimators": 291.214925338132,
-                "reg_lambda": 3.9213857031814667
+                "learning_rate": 0.04086917884592381,
+                "max_depth": 2.382549861341267,
+                "min_child_weight": 18.468754661103123,
+                "n_estimators": 293.0303521965609,
+                "reg_lambda": 4.4957432719085855
               },
               {
-                "learning_rate": 0.0600432061841522,
-                "max_depth": 2.234792435466292,
-                "min_child_weight": 16.307902581336815,
-                "n_estimators": 222.06753803339797,
-                "reg_lambda": 4.117020333884948
+                "learning_rate": 0.02823764883336348,
+                "max_depth": 2.6441287943070524,
+                "min_child_weight": 14.503447693253936,
+                "n_estimators": 234.13407437646381,
+                "reg_lambda": 4.109982396360494
               }
             ],
-            "log_loss": 0.1557046353816986,
+            "log_loss": 0.16057758331298827,
             "n_usable_folds": 5,
-            "positive_rate": 0.04185398640979909,
-            "pr_auc": 0.12059199591273288,
-            "pr_auc_std": 0.013869308116340563,
+            "positive_rate": 0.04401829714684394,
+            "pr_auc": 0.1256342319695019,
+            "pr_auc_std": 0.013744205352917819,
             "skill": {
               "bootstrap": {
-                "brier_gain_lb": 0.0014038356514464731,
+                "brier_gain_lb": 0.0016102109625771364,
                 "draws": 2000,
                 "frac_brier_gain_le_0": 0.0,
                 "frac_log_loss_gain_le_0": 0.0,
                 "frac_pr_auc_lift_le_0": 0.0,
                 "level": 0.95,
-                "log_loss_gain_lb": 0.016391384456616302,
+                "log_loss_gain_lb": 0.01831726734312274,
                 "n_empty_fold_draws": 0,
                 "n_one_class_fold_draws": 0,
-                "pr_auc_lift_lb": 0.07225225668108819,
+                "pr_auc_lift_lb": 0.0754568246308648,
                 "seed": 0,
                 "unit": "match"
               },
-              "brier_model": 0.03847842692820622,
-              "brier_ref": 0.04010267297109009,
-              "brier_skill": 0.0405021890699101,
+              "brier_model": 0.04024402565973443,
+              "brier_ref": 0.04208159241221284,
+              "brier_skill": 0.043666758959081564,
               "by_provider": {
                 "idsse": {
-                  "brier_skill": 0.011942680104572223,
-                  "log_loss_skill": 0.045416754383804214,
+                  "brier_skill": 0.045126839488001114,
+                  "log_loss_skill": 0.10385490292756105,
                   "n_matches": 7,
                   "n_oof_rows": 44055,
-                  "n_positive": 1680,
-                  "pr_auc_lift": 0.04414632552998123,
+                  "n_positive": 2561,
+                  "pr_auc_lift": 0.10618692952150456,
                   "row_share": 0.10822782011408694
                 },
                 "skillcorner": {
-                  "brier_skill": 0.043608502838289875,
-                  "log_loss_skill": 0.11073526813050494,
+                  "brier_skill": 0.04320435428500724,
+                  "log_loss_skill": 0.11115170284939924,
                   "n_matches": 108,
                   "n_oof_rows": 363003,
                   "n_positive": 15357,
-                  "pr_auc_lift": 0.08335137698791442,
+                  "pr_auc_lift": 0.08186968577943676,
                   "row_share": 0.8917721798859131
                 }
               },
-              "log_loss_model": 0.15568449884937657,
-              "log_loss_ref": 0.1737976443329914,
-              "log_loss_skill": 0.10421974102773546,
+              "log_loss_model": 0.1605361321935659,
+              "log_loss_ref": 0.180521451909013,
+              "log_loss_skill": 0.11070883545474786,
               "n_matches": 115,
               "n_oof_rows": 407058,
               "nested": true,
-              "positive_rate_pooled": 0.04185398640979909,
-              "pr_auc_lift": 0.07867511671519065,
-              "pr_auc_pooled": 0.11749661374327657,
+              "positive_rate_pooled": 0.04401829714684394,
+              "pr_auc_lift": 0.08153465470236015,
+              "pr_auc_pooled": 0.12344470018874373,
               "reference": "train_fold_true_rate"
             }
           },
           "params": {
-            "learning_rate": 0.03376740106795731,
-            "max_depth": 2.0955420570335366,
-            "min_child_weight": 18.18939333006459,
-            "n_estimators": 378.8767719948771,
-            "reg_lambda": 3.3605466950128
+            "learning_rate": 0.04079104154292803,
+            "max_depth": 2.063629581554545,
+            "min_child_weight": 19.076426218717135,
+            "n_estimators": 341.1968142832854,
+            "reg_lambda": 0.9879356887850301
           },
           "providers": [
             "idsse",
@@ -1373,58 +1634,58 @@
       "corpus_n_matches": 115,
       "estimates_are_cv_not_shipped_fit": true,
       "gk_block_ablation": {
-        "delta_log_loss": -0.00026229619979858954,
-        "delta_pr_auc": 0.0010010744593387244,
+        "delta_log_loss": -0.00038254559040071245,
+        "delta_pr_auc": 0.0010307764842079903,
         "note": "reported context (marginal predictive value); NOT the tf19_ready gate",
-        "with_gk_log_loss": 0.1556421160697937,
-        "with_gk_pr_auc": 0.12098078855967084,
-        "without_gk_log_loss": 0.15590441226959229,
-        "without_gk_pr_auc": 0.11997971410033212
+        "with_gk_log_loss": 0.1604139596223831,
+        "with_gk_pr_auc": 0.1263055311793102,
+        "without_gk_log_loss": 0.16079650521278382,
+        "without_gk_pr_auc": 0.12527475469510221
       },
       "gk_substitution_probe": {
-        "gk_dose_ratio_4m_over_2m": 4.348829349744069,
-        "gk_mean_abs_delta": 0.008273070298722207,
-        "gk_median_abs_delta": 0.0021545588970184326,
-        "gk_median_abs_delta_at_2m": 0.0012772716581821442,
-        "gk_median_abs_delta_at_4m": 0.005554636474698782,
-        "gk_p90_abs_delta": 0.020718917623162313,
-        "gk_zero_fraction": 0.09333333333333334,
+        "gk_dose_ratio_4m_over_2m": 3.707916399819896,
+        "gk_mean_abs_delta": 0.007836692373166443,
+        "gk_median_abs_delta": 0.001888098195195198,
+        "gk_median_abs_delta_at_2m": 0.001332055777311325,
+        "gk_median_abs_delta_at_4m": 0.0049391514621675014,
+        "gk_p90_abs_delta": 0.019092272035777597,
+        "gk_zero_fraction": 0.07083333333333333,
         "n_frames_used": 200,
-        "nearest_def_median_abs_delta": 0.001897488720715046,
+        "nearest_def_median_abs_delta": 0.002258703112602234,
         "note": "responsiveness (necessary for TF-19), NOT causal GK primacy (PR-C); nearest-def control is partially self-limiting (floating identity)",
         "random_band_median_abs_delta": 0.0,
-        "random_band_zero_fraction": 0.8655555555555555,
+        "random_band_zero_fraction": 0.8694444444444445,
         "tf19_probe_abs_floor": 0.01,
         "tf19_probe_ratio": 2.0,
         "tf19_ready": false,
         "tf19_reason": "GK |\u0394| did not clear ratio>=2.0 x control AND abs-floor>=0.01"
       },
-      "n_positive": 17037,
+      "n_positive": 17918,
       "n_rows": 407058,
       "permutation_importance": {
         "held_out": true,
         "importances": {
-          "ball_r": 0.040805101803074686,
-          "ball_theta": 0.006448422749665223,
-          "box_off_def_ratio": 0.012539850263164436,
-          "dist_endline": 0.006359073824197132,
-          "dist_nearest_def": 0.020973286424600703,
-          "dist_nearest_teammate": 0.003108604545901397,
-          "gk_carrier_side": 0.0014071755155983343,
-          "gk_dist_far_post": 0.0020746436243206205,
-          "gk_dist_near_post": 0.00019527636744942568,
-          "gk_lateral_offset": 0.0014757026453427907,
-          "gk_r": -0.0008263541312955333,
-          "gk_theta": -0.000237137449110478,
-          "score_differential": 0.0004365178230395209,
-          "space_controlled": 0.00830949894740739,
-          "ten_minute_warning": -1.8741302687497187e-05
+          "ball_r": 0.039654278897059046,
+          "ball_theta": 0.003743543336369357,
+          "box_off_def_ratio": 0.016960925739293073,
+          "dist_endline": 0.006940371325213543,
+          "dist_nearest_def": 0.02137126827683741,
+          "dist_nearest_teammate": 0.002301384068629704,
+          "gk_carrier_side": 0.0015534563379210285,
+          "gk_dist_far_post": 0.0006475671518214442,
+          "gk_dist_near_post": -0.0006443864601712791,
+          "gk_lateral_offset": 0.001157136674121444,
+          "gk_r": 0.0005957733420714487,
+          "gk_theta": -7.993637040945635e-05,
+          "score_differential": 3.5964323702593054e-05,
+          "space_controlled": 0.005283230449114111,
+          "ten_minute_warning": -5.31302278394566e-05
         },
         "n_folds_used": 5,
         "n_repeats": 10,
         "note": "CV-held-out, architecture-representative; NOT measured on the production weights' own training data. score_differential importance is qualified by coverage.",
         "score_differential_coverage": 1.0,
-        "score_differential_importance": 0.0004365178230395209,
+        "score_differential_importance": 3.5964323702593054e-05,
         "scoring": "average_precision"
       },
       "probe_gated_on_held_out": false,
@@ -1447,8 +1708,8 @@
         "skillcorner"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "score_differential_range_probe": {
@@ -1475,7 +1736,7 @@
             "frames_dead": 449539,
             "frames_horizon": 0,
             "frames_unknown": 0,
-            "labels_in_dropped": 2,
+            "labels_in_dropped": 1,
             "source_ball_out": 0,
             "source_ball_state": 1002644,
             "source_events": 0,
@@ -1488,41 +1749,133 @@
       "tf19_ready": false
     },
     "sha256": {
-      "SHA256SUMS": "ee47d84b83a48f7b7a9be7e64b2eb68e8e9db637027b2304c60513f27c635307",
-      "metadata.json": "78c64dad999e5c032cb1edf6b1b4a3faec453dbba37a9b33b67bdb80ea5bb1bf",
-      "metrics.json": "7c7ce7e5c1d152bdbd345f629590366e507ffba4a55276fa795fd30e1b3e7752",
-      "model.json": "a6af214bf336174d8c722fae6074de7d557d2c579d168afa2e5a409ed7976483"
+      "SHA256SUMS": "ed2bb1bf7f264a9cbd4e4e00491ca4ad014be29af5020cacb13081d7dce64031",
+      "metadata.json": "aad69703fdf4ca9536f934efda2dbe86a6e345d168b5f602859e45d03b858365",
+      "metrics.json": "f6a374a2a1eea9196064bdefdbd863eb654964499f99d366e14b6aadb6b7952c",
+      "model.json": "3af995f95bdd0c6486091c2ce04915cf89d342713edd81bd636a104052ad6046"
     }
   },
   "hub_xshot_sc_extended": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
-        "brier_lt_base_rate_brier": true,
+        "artifact_size_lt_5mb": true,
+        "brier_gain_lb95_gt_0": true,
+        "brier_skill_gt_0": true,
         "enough_usable_folds": true,
-        "log_loss_lt_uniform": true,
-        "pr_auc_gt_base_rate": true
+        "log_loss_gain_lb95_gt_0": true,
+        "log_loss_skill_gt_0": true,
+        "pr_auc_lift_gt_0": true,
+        "pr_auc_lift_lb95_gt_0": true,
+        "provider_brier_skill_gt_0": true,
+        "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 1477077,
+      "artifact_size_bytes": 1744064,
       "candidates": {
         "sc_extended": {
           "metrics": {
-            "base_rate_brier": 0.013182956756163175,
-            "brier": 0.012324642576277255,
-            "log_loss": 0.05413433164358139,
+            "base_rate_brier": 0.027016315928414268,
+            "brier": 0.02160697355866432,
+            "fold_params": [
+              {
+                "learning_rate": 0.04757661696251646,
+                "max_depth": 5.28868589151344,
+                "min_child_weight": 1.5598570935380183,
+                "n_estimators": 255.5225493692302,
+                "reg_lambda": 3.72090523395694
+              },
+              {
+                "learning_rate": 0.06427142114326981,
+                "max_depth": 4.408750079292131,
+                "min_child_weight": 18.204007797890867,
+                "n_estimators": 372.9143651933648,
+                "reg_lambda": 3.0506634833428423
+              },
+              {
+                "learning_rate": 0.06069700073988026,
+                "max_depth": 4.219751098750169,
+                "min_child_weight": 2.7692167008789106,
+                "n_estimators": 383.78548524219536,
+                "reg_lambda": 0.6994808196743643
+              },
+              {
+                "learning_rate": 0.04785866491589714,
+                "max_depth": 4.611187392291965,
+                "min_child_weight": 10.481925981964606,
+                "n_estimators": 391.81828299972574,
+                "reg_lambda": 2.6429587136583823
+              },
+              {
+                "learning_rate": 0.09081051771055385,
+                "max_depth": 4.330980598931803,
+                "min_child_weight": 4.500821488075077,
+                "n_estimators": 296.9844632792593,
+                "reg_lambda": 4.6699915606329965
+              }
+            ],
+            "log_loss": 0.07754307091236115,
             "n_usable_folds": 5,
-            "positive_rate": 0.013361486066056598,
-            "pr_auc": 0.12418024803313799,
-            "pr_auc_std": 0.0033176559335885876
+            "positive_rate": 0.02778851764110423,
+            "pr_auc": 0.33024791031419776,
+            "pr_auc_std": 0.009016129893524518,
+            "skill": {
+              "bootstrap": {
+                "brier_gain_lb": 0.0050439858817322505,
+                "draws": 2000,
+                "frac_brier_gain_le_0": 0.0,
+                "frac_log_loss_gain_le_0": 0.0,
+                "frac_pr_auc_lift_le_0": 0.0,
+                "level": 0.95,
+                "log_loss_gain_lb": 0.04757436632726983,
+                "n_empty_fold_draws": 0,
+                "n_one_class_fold_draws": 0,
+                "pr_auc_lift_lb": 0.2904448944484434,
+                "seed": 0,
+                "unit": "match"
+              },
+              "brier_model": 0.02159715390326017,
+              "brier_ref": 0.027016650087419262,
+              "brier_skill": 0.20059837791224788,
+              "by_provider": {
+                "idsse": {
+                  "brier_skill": 0.19246006301756802,
+                  "log_loss_skill": 0.3498382871375235,
+                  "n_matches": 7,
+                  "n_oof_rows": 80796,
+                  "n_positive": 2792,
+                  "pr_auc_lift": 0.31513819111716257,
+                  "row_share": 0.11359479237696217
+                },
+                "skillcorner": {
+                  "brier_skill": 0.2017489241007493,
+                  "log_loss_skill": 0.3951737027370419,
+                  "n_matches": 108,
+                  "n_oof_rows": 630469,
+                  "n_positive": 16973,
+                  "pr_auc_lift": 0.30250914379218746,
+                  "row_share": 0.8864052076230379
+                }
+              },
+              "log_loss_model": 0.0775166053569966,
+              "log_loss_ref": 0.12697492656173173,
+              "log_loss_skill": 0.38951250096364376,
+              "n_matches": 115,
+              "n_oof_rows": 711265,
+              "nested": true,
+              "positive_rate_pooled": 0.02778851764110423,
+              "pr_auc_lift": 0.3024339002421521,
+              "pr_auc_pooled": 0.3294268859175968,
+              "reference": "train_fold_true_rate"
+            }
           },
           "params": {
-            "learning_rate": 0.04682590864515642,
-            "max_depth": 5.961282620192893,
-            "min_child_weight": 19.571893918406627,
-            "n_estimators": 315.96857308729665,
-            "reg_lambda": 3.511541466546195
+            "learning_rate": 0.04163512288215133,
+            "max_depth": 5.633258863717457,
+            "min_child_weight": 17.376443151876334,
+            "n_estimators": 365.4514818284101,
+            "reg_lambda": 2.3261811031480097
           },
           "providers": [
             "idsse",
@@ -1533,55 +1886,174 @@
       "corpus_match_ids_sha256": "b6c083f2b8b0575afbe153a48c969ab902e757aee211367a5e61da9f7115130b",
       "corpus_n_matches": 115,
       "estimates_are_cv_not_shipped_fit": true,
-      "n_positive": 12884,
-      "n_rows": 964264,
+      "n_positive": 19765,
+      "n_rows": 711265,
       "providers": [
         "idsse",
         "skillcorner"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
-      "shipped_variant": "sc_extended"
+      "shipped_variant": "sc_extended",
+      "stoppage": {
+        "providers": {
+          "skillcorner": {
+            "frames_dead": 2886058,
+            "frames_horizon": 1197,
+            "frames_unknown": 176654,
+            "labels_in_dropped": 1732,
+            "source_ball_out": 58480,
+            "source_ball_state": 0,
+            "source_events": 6324464,
+            "source_no_coverage": 0,
+            "source_period_edge": 50016
+          },
+          "sportec": {
+            "frames_dead": 449539,
+            "frames_horizon": 0,
+            "frames_unknown": 0,
+            "labels_in_dropped": 2,
+            "source_ball_out": 0,
+            "source_ball_state": 1002644,
+            "source_events": 0,
+            "source_no_coverage": 0,
+            "source_period_edge": 0
+          }
+        },
+        "rule_version": 1
+      }
     },
     "sha256": {
-      "SHA256SUMS": "8bc987e506a7e945df8a27c404a6fa9b308e0677d1f5cfbb45dbe5f6668b93ba",
-      "metadata.json": "9bddfefe89c8c90c6f90118197f54dc2968d77f14e6ef5b44b0665bb32ac67b4",
-      "metrics.json": "6589ef99ff8ab4c55974f72e65ca81c433378f32526b8fd7229ad1420aa0e347",
-      "model.json": "061d12184a4bbd6f45a8c05a12cdd738dad868d2beb2bacf9097dece58e37bef"
+      "SHA256SUMS": "04e65fcfcb6e80496175f1c4145461648163203da80ee72fa6d3858a1ae75910",
+      "metadata.json": "ea7cd2554f341f6ba4b56038d2c0a19f8a6b8449e56b0540700c8a267e1fcc81",
+      "metrics.json": "34a55e3e2e1b32c3d49abc7e41e6c8a3a9a56751724dad9f216b196895dd15bb",
+      "model.json": "69f28c4a4bf31809505f2538fcecd39a432ee02a5a5a24111a49a9df8e4cbbd7"
     }
   },
   "hub_xshot_sc_extended_position_only": {
-    "adopted_at": "2026-11-10T04:06:35+00:00",
-    "campaign": "cycle1@a1a3b52",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
-        "brier_lt_base_rate_brier": true,
+        "artifact_size_lt_5mb": true,
+        "brier_gain_lb95_gt_0": true,
+        "brier_skill_gt_0": true,
         "enough_usable_folds": true,
-        "log_loss_lt_uniform": true,
-        "pr_auc_gt_base_rate": true
+        "log_loss_gain_lb95_gt_0": true,
+        "log_loss_skill_gt_0": true,
+        "pr_auc_lift_gt_0": true,
+        "pr_auc_lift_lb95_gt_0": true,
+        "provider_brier_skill_gt_0": true,
+        "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 1821992,
+      "artifact_size_bytes": 1048556,
       "candidates": {
         "sc_extended": {
           "metrics": {
-            "base_rate_brier": 0.013182956756163175,
-            "brier": 0.012404374405741691,
-            "log_loss": 0.05553150773048401,
+            "base_rate_brier": 0.027016315928414268,
+            "brier": 0.021994950994849206,
+            "fold_params": [
+              {
+                "learning_rate": 0.045933264421448974,
+                "max_depth": 5.441620871456554,
+                "min_child_weight": 2.146457163708104,
+                "n_estimators": 316.3980423562309,
+                "reg_lambda": 0.2435620184098668
+              },
+              {
+                "learning_rate": 0.041369677331533676,
+                "max_depth": 5.063170326519772,
+                "min_child_weight": 2.7471487053953303,
+                "n_estimators": 330.77134640946485,
+                "reg_lambda": 3.3252117830323282
+              },
+              {
+                "learning_rate": 0.07521688225525604,
+                "max_depth": 3.2424208666322367,
+                "min_child_weight": 2.129554685762458,
+                "n_estimators": 368.31819841851535,
+                "reg_lambda": 0.05365885908655721
+              },
+              {
+                "learning_rate": 0.04045715789826886,
+                "max_depth": 4.987427472829516,
+                "min_child_weight": 16.97052220620687,
+                "n_estimators": 395.30085474338034,
+                "reg_lambda": 1.7200918157559406
+              },
+              {
+                "learning_rate": 0.05601972893725366,
+                "max_depth": 3.5319637306562512,
+                "min_child_weight": 8.232941246157754,
+                "n_estimators": 358.75847348347713,
+                "reg_lambda": 1.5634027335706695
+              }
+            ],
+            "log_loss": 0.07952186614274978,
             "n_usable_folds": 5,
-            "positive_rate": 0.013361486066056598,
-            "pr_auc": 0.11461240813745346,
-            "pr_auc_std": 0.006264190438488677
+            "positive_rate": 0.02778851764110423,
+            "pr_auc": 0.31002082086828003,
+            "pr_auc_std": 0.006155036383322314,
+            "skill": {
+              "bootstrap": {
+                "brier_gain_lb": 0.004689086680492527,
+                "draws": 2000,
+                "frac_brier_gain_le_0": 0.0,
+                "frac_log_loss_gain_le_0": 0.0,
+                "frac_pr_auc_lift_le_0": 0.0,
+                "level": 0.95,
+                "log_loss_gain_lb": 0.04561637697096735,
+                "n_empty_fold_draws": 0,
+                "n_one_class_fold_draws": 0,
+                "pr_auc_lift_lb": 0.27044020641890054,
+                "seed": 0,
+                "unit": "match"
+              },
+              "brier_model": 0.02198388195914798,
+              "brier_ref": 0.027016650087419262,
+              "brier_skill": 0.18628394386374614,
+              "by_provider": {
+                "idsse": {
+                  "brier_skill": 0.18113710901694824,
+                  "log_loss_skill": 0.34162458220526437,
+                  "n_matches": 7,
+                  "n_oof_rows": 80796,
+                  "n_positive": 2792,
+                  "pr_auc_lift": 0.29864596943724353,
+                  "row_share": 0.11359479237696217
+                },
+                "skillcorner": {
+                  "brier_skill": 0.18694298291746125,
+                  "log_loss_skill": 0.37846385017005235,
+                  "n_matches": 108,
+                  "n_oof_rows": 630469,
+                  "n_positive": 16973,
+                  "pr_auc_lift": 0.28136996665804964,
+                  "row_share": 0.8864052076230379
+                }
+              },
+              "log_loss_model": 0.07949170991254827,
+              "log_loss_ref": 0.12697492656173173,
+              "log_loss_skill": 0.3739574255717205,
+              "n_matches": 115,
+              "n_oof_rows": 711265,
+              "nested": true,
+              "positive_rate_pooled": 0.02778851764110423,
+              "pr_auc_lift": 0.28229202322269903,
+              "pr_auc_pooled": 0.3086262663266754,
+              "reference": "train_fold_true_rate"
+            }
           },
           "params": {
-            "learning_rate": 0.045307673679522174,
-            "max_depth": 5.70638291713359,
-            "min_child_weight": 5.182844454581506,
-            "n_estimators": 326.88626776515673,
-            "reg_lambda": 4.592736779909171
+            "learning_rate": 0.05826187091245876,
+            "max_depth": 5.102528323091951,
+            "min_child_weight": 18.62243225781541,
+            "n_estimators": 343.30356632172413,
+            "reg_lambda": 2.973111697347801
           },
           "providers": [
             "idsse",
@@ -1592,24 +2064,51 @@
       "corpus_match_ids_sha256": "b6c083f2b8b0575afbe153a48c969ab902e757aee211367a5e61da9f7115130b",
       "corpus_n_matches": 115,
       "estimates_are_cv_not_shipped_fit": true,
-      "n_positive": 12884,
-      "n_rows": 964264,
+      "n_positive": 19765,
+      "n_rows": 711265,
       "providers": [
         "idsse",
         "skillcorner"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit a1a3b52fba07be3c21131c11df765cf7105524b3 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "a1a3b52fba07be3c21131c11df765cf7105524b3",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
-      "shipped_variant": "sc_extended"
+      "shipped_variant": "sc_extended",
+      "stoppage": {
+        "providers": {
+          "skillcorner": {
+            "frames_dead": 2886058,
+            "frames_horizon": 1197,
+            "frames_unknown": 176654,
+            "labels_in_dropped": 1732,
+            "source_ball_out": 58480,
+            "source_ball_state": 0,
+            "source_events": 6324464,
+            "source_no_coverage": 0,
+            "source_period_edge": 50016
+          },
+          "sportec": {
+            "frames_dead": 449539,
+            "frames_horizon": 0,
+            "frames_unknown": 0,
+            "labels_in_dropped": 2,
+            "source_ball_out": 0,
+            "source_ball_state": 1002644,
+            "source_events": 0,
+            "source_no_coverage": 0,
+            "source_period_edge": 0
+          }
+        },
+        "rule_version": 1
+      }
     },
     "sha256": {
-      "SHA256SUMS": "00a54b9d5e4be47539a7897cd01b63b9077c17e270f786412ae1902b1709c0d1",
-      "metadata.json": "d9dd4b28c3a8ac8a173ec7432c3afaf18f044b80d5c5b88bf12b898e5eb683d2",
-      "metrics.json": "c7b293428d1352e5f99ec080ddcbc5af4418d7bf23a59afd9a36241f4265cb54",
-      "model.json": "2d625d64874049f72b8ab60a20a2355becb88fb6457a842c6bf899065ca4cc5b"
+      "SHA256SUMS": "6657c9386c6634bcdd906ca1912f5b310d4667d84c400b6fedb73ab2487f5804",
+      "metadata.json": "d386fd03a54cc9881da08cc2199bbc5b9efc626d911680759d4a1031ea537cb0",
+      "metrics.json": "c9bd000283826ce7e47d3e375609b0436a7370ebf93cd59f82ee526779b461ff",
+      "model.json": "c15abb2aedd6d976cebc9bcae8dd3417aa3bfdc10529cf837ae3c787a67a0701"
     }
   },
   "hub_xsuccess": {
@@ -1794,8 +2293,8 @@
     }
   },
   "outfield_default": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -1803,45 +2302,45 @@
         "per_provider_mae_within_5pct": true
       },
       "coherence": {
-        "min_pairwise_distance_m": 0.6460048949505499,
-        "n_groups": 709383,
-        "ordering_fraction": 0.9999971806485354
+        "min_pairwise_distance_m": 1.164281225586772,
+        "n_groups": 709485,
+        "ordering_fraction": 1.0
       },
-      "cv_mae": 5.70721576689946,
+      "cv_mae": 5.707321164226838,
       "cv_mae_by_possession": {
-        "in_possession": 6.630149300244824,
-        "out_of_possession": 4.698930427421047
+        "in_possession": 6.628126197059979,
+        "out_of_possession": 4.700749357637209
       },
       "cv_mae_by_provider": {
-        "gradientsports": 5.940499746651109,
-        "skillcorner": 5.537227645146866,
-        "sportec": 6.557216144157136
+        "gradientsports": 5.939451298267572,
+        "skillcorner": 5.537957990358131,
+        "sportec": 6.559589910819052
       },
       "cv_mae_by_slot": {
-        "1": 5.639196460518621,
-        "2": 5.778416928101798,
-        "3": 5.752241773961946,
-        "4": 5.662522958480997
+        "1": 5.639552909402162,
+        "2": 5.777227805748359,
+        "3": 5.754552553870273,
+        "4": 5.661556609063645
       },
       "feature_set": "faithful",
       "n_games": 179,
-      "n_rows": 2559734,
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "n_rows": 2560144,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "default"
     },
     "sha256": {
-      "SHA256SUMS": "526882fb1510dd023933e569c14bf534195c6bca1c237faba8b953a7f79d2ba7",
-      "metadata.json": "39fb1b21b9b78cb4ac8f89109543506fcbc382b9401802859697b80c40a6e6ec",
-      "metrics.json": "50e8a5dab69a5d23aa33ef54faf540024f66a7cc27cb2d0d2803a22450b002cd",
-      "model.npz": "0247e93c75ecc6dbb830eca1f374bf221ffa23625fc0b0ba4846dd7ce46779d6"
+      "SHA256SUMS": "649cf17abc77d5a3a6bacc95f963c3fcdd8d058eb6921a5052fcba2e29a09c05",
+      "metadata.json": "29a5858fb8aca97ead9ef7f2171d4a39f309f8b7c089b1ff2beefeb6281576fa",
+      "metrics.json": "9a3b5d2c1c7e3567f87c73b2c513dfc0c54b6c8b7ce31990f6d2569c54bbc56f",
+      "model.npz": "926e660d4ccb0ad493c21fc646418a34203ab4cb13b5220e18773479a76e00e1"
     }
   },
   "outfield_position_only": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -1849,40 +2348,40 @@
         "per_provider_mae_within_5pct": true
       },
       "coherence": {
-        "min_pairwise_distance_m": 0.08792799320645239,
-        "n_groups": 710079,
-        "ordering_fraction": 0.9999971834119865
+        "min_pairwise_distance_m": 0.36591981699032083,
+        "n_groups": 710183,
+        "ordering_fraction": 0.9999985919122254
       },
-      "cv_mae": 5.771660780261518,
+      "cv_mae": 5.773029894832796,
       "cv_mae_by_possession": {
-        "in_possession": 6.687362732327244,
-        "out_of_possession": 4.77099109883157
+        "in_possession": 6.687553091506769,
+        "out_of_possession": 4.773696271454149
       },
       "cv_mae_by_provider": {
-        "gradientsports": 5.998275222278899,
-        "skillcorner": 5.603815595713243,
-        "sportec": 6.62499743703916
+        "gradientsports": 5.999978441893222,
+        "skillcorner": 5.605311094817313,
+        "sportec": 6.626770951410917
       },
       "cv_mae_by_slot": {
-        "1": 5.708661609813363,
-        "2": 5.838465035079409,
-        "3": 5.815718407727964,
-        "4": 5.727121525348581
+        "1": 5.708992270182026,
+        "2": 5.838533918274885,
+        "3": 5.819668947345436,
+        "4": 5.728289012739713
       },
       "feature_set": "position_only",
       "n_games": 179,
-      "n_rows": 2562214,
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "n_rows": 2562622,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "subsample_fps": 1.0,
       "training_platform": null,
       "variant": "position_only"
     },
     "sha256": {
-      "SHA256SUMS": "2b000c16b85d36cb91dd232c0176ce42a368725f38d43032520547b9f6146bb4",
-      "metadata.json": "e963368db4c477ac7525b604aed26d5c17bd9e0866d6c243a2a2f10800cdf416",
-      "metrics.json": "bc91fc8c0fc82b780f0b82e5db5f921684e81e521be84014b797f0966f49c280",
-      "model.npz": "0ed9cf7d4dd6eb8b46d29a39f1573e7d10cf26ee169f9a6ed9d55c98df121947"
+      "SHA256SUMS": "37bf1bb244aac9e37dc860bdddca008ba9fc7477d04c2e3ec0173cbf5130e851",
+      "metadata.json": "4624e74bb9b87ab44783fb9a275f49ad46b4f3687fb68c0ea8d9d63b1b275783",
+      "metrics.json": "72cad1bb492eae5cc885bb17dabe874eca3f839d1a98b9b22381497f2f245476",
+      "model.npz": "9a0592acea52ea892fd9da674ec25e4352c1e13adc6a5a653b78a3f7b8ace900"
     }
   },
   "receiver_default": {
@@ -1945,29 +2444,36 @@
     }
   },
   "retention_default": {
-    "adopted_at": "2026-10-19T02:17:38+00:00",
-    "campaign": "bootstrap (shipped before ADR-128)",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
-      "auc": 0.7981415158686122,
-      "ece": 0.030545947004216232,
+      "acceptance": {
+        "ece_within_max": true,
+        "slope_within_tol": true
+      },
+      "auc": 0.7868141042570049,
+      "ece": 0.02974065799430293,
       "ece_max": 0.1,
       "n_games": 64,
-      "n_rows": 3451,
+      "n_rows": 3480,
       "provider": "gradientsports",
-      "reliability_slope": 1.0011414091254551,
+      "reliability_slope": 1.0103274996875533,
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+      "run_tree_dirty": false,
+      "run_tree_state": "clean",
       "slope_tol": 0.25
     },
     "sha256": {
       "MODEL_CARD.md": "0d0a3446b838ed87488d8a4690e714e5c7baf50f3c8806e09f5b2ae525488522",
-      "SHA256SUMS": "42236ef32ea3a232fb39f26a8d4411063df66c9b3cf1507ef4245105af8c0da8",
-      "metrics.json": "bfbcb83da1ad93ca28de5d345502f89972fdc02ced60b851ca64890aa1547e7d",
-      "model.json": "1db36b7e6c0dcb95a5e59c7ca2aefb178e03c035c55e08fbb856e9808524548e"
+      "SHA256SUMS": "f4b4283f26db66c2687f1624e7bb5c099f13853d7e2dab7e1ddade80cfb55201",
+      "metrics.json": "131b4713e4ac9a685d4ee00f660f65b3971c3e08278890c7647b9fb046793e48",
+      "model.json": "6de5b21b14ef7ee3a24f0c8ff43e956f91bfb8eac0608adc361b7948d52ff160"
     }
   },
   "retention_skillcorner": {
-    "adopted_at": "2026-12-17T19:18:12+00:00",
-    "campaign": "cycle6_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:14+00:00",
+    "campaign": "cycle6_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -1981,15 +2487,15 @@
       "n_rows": 6205,
       "provider": "skillcorner",
       "reliability_slope": 0.9900862546681805,
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "slope_tol": 0.25
     },
     "sha256": {
-      "MODEL_CARD.md": "39b8f5519ec6bb1771d21de2ae497399b01a4ca3255d729430a113da3aca835c",
+      "MODEL_CARD.md": "419bcabc64163e41834bdeb0225599a9e40fa3c25fe003d006afe812b4231d8e",
       "SHA256SUMS": "82c80dd406940226c8f6ec45e140f1ff4ef7ffccfa955c7db76725331feb63cc",
-      "metrics.json": "fd43d6ab8c3b98f8abb72579c1fe8b1492c0b53736f30d81351378a70e7a15a4",
+      "metrics.json": "7ed37ea3f24b6f3f96dabb9d0397fdb75eb3d8a27d3f96e0a825bd4c77ad3e70",
       "model.json": "093325f715aaeb9acb04479b0439d0b6b1c3ff92ef5e4b6b264ffceaf6e56a1c"
     }
   },
@@ -2355,8 +2861,8 @@
     }
   },
   "xcross_default": {
-    "adopted_at": "2026-12-17T20:25:25+00:00",
-    "campaign": "tf46_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -2371,110 +2877,110 @@
         "provider_brier_skill_gt_0": true,
         "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 348322,
+      "artifact_size_bytes": 678539,
       "candidates": {
         "sc_extended": {
           "metrics": {
-            "base_rate_brier": 0.040102230231407444,
-            "brier": 0.0383756160736084,
+            "base_rate_brier": 0.04208068666313609,
+            "brier": 0.04009546861052513,
             "fold_params": [
               {
-                "learning_rate": 0.03151707480724456,
-                "max_depth": 3.7362110516849074,
-                "min_child_weight": 19.856331085128286,
-                "n_estimators": 309.0748456382567,
-                "reg_lambda": 1.8824181507261981
+                "learning_rate": 0.04314602823725845,
+                "max_depth": 3.030572306830686,
+                "min_child_weight": 15.080396293979422,
+                "n_estimators": 296.6172033638849,
+                "reg_lambda": 2.6334502979444676
               },
               {
-                "learning_rate": 0.02268457572776904,
-                "max_depth": 3.994067386186881,
-                "min_child_weight": 19.257631934233718,
-                "n_estimators": 351.4409274850739,
-                "reg_lambda": 1.887506353564469
+                "learning_rate": 0.026355238768644176,
+                "max_depth": 4.243383063288203,
+                "min_child_weight": 15.624094655750394,
+                "n_estimators": 298.49421041953576,
+                "reg_lambda": 2.1858305280928363
               },
               {
-                "learning_rate": 0.03913615919946109,
-                "max_depth": 2.7818065980710664,
-                "min_child_weight": 12.424830689661544,
-                "n_estimators": 319.84565253261104,
-                "reg_lambda": 3.417210720981697
+                "learning_rate": 0.1702523143932672,
+                "max_depth": 2.6250061207429694,
+                "min_child_weight": 3.473689409556739,
+                "n_estimators": 75.23737198898314,
+                "reg_lambda": 0.6210056425107849
               },
               {
-                "learning_rate": 0.0330304940705137,
-                "max_depth": 3.3975829988931325,
-                "min_child_weight": 19.38103290167979,
-                "n_estimators": 367.913797259809,
-                "reg_lambda": 1.1007084894211663
+                "learning_rate": 0.022528320717436462,
+                "max_depth": 3.992610566145393,
+                "min_child_weight": 15.520127373424334,
+                "n_estimators": 311.47329936337854,
+                "reg_lambda": 0.6510059016501628
               },
               {
-                "learning_rate": 0.04798648581362543,
-                "max_depth": 2.5579754426081673,
-                "min_child_weight": 7.960875022580142,
-                "n_estimators": 264.14851315283283,
-                "reg_lambda": 2.28034992108518
+                "learning_rate": 0.025786129610020258,
+                "max_depth": 3.889039788834302,
+                "min_child_weight": 16.906665591271874,
+                "n_estimators": 292.9787559048683,
+                "reg_lambda": 3.8949279189891315
               }
             ],
-            "log_loss": 0.15478874146938323,
+            "log_loss": 0.15930869579315185,
             "n_usable_folds": 5,
-            "positive_rate": 0.04185398640979909,
-            "pr_auc": 0.12526442787134573,
-            "pr_auc_std": 0.014063078142560761,
+            "positive_rate": 0.04401829714684394,
+            "pr_auc": 0.1327595889052072,
+            "pr_auc_std": 0.016266524273532028,
             "skill": {
               "bootstrap": {
-                "brier_gain_lb": 0.0014986323996196288,
+                "brier_gain_lb": 0.0017540710541700246,
                 "draws": 2000,
                 "frac_brier_gain_le_0": 0.0,
                 "frac_log_loss_gain_le_0": 0.0,
                 "frac_pr_auc_lift_le_0": 0.0,
                 "level": 0.95,
-                "log_loss_gain_lb": 0.0172524874863918,
+                "log_loss_gain_lb": 0.019519693886617652,
                 "n_empty_fold_draws": 0,
                 "n_one_class_fold_draws": 0,
-                "pr_auc_lift_lb": 0.07667628406409108,
+                "pr_auc_lift_lb": 0.08153513997134566,
                 "seed": 0,
                 "unit": "match"
               },
-              "brier_model": 0.038368915582163106,
-              "brier_ref": 0.04010267297109009,
-              "brier_skill": 0.04323296330338988,
+              "brier_model": 0.04007938978892285,
+              "brier_ref": 0.04208159241221284,
+              "brier_skill": 0.047579060309250965,
               "by_provider": {
                 "idsse": {
-                  "brier_skill": 0.008218983425948734,
-                  "log_loss_skill": 0.040117074132836716,
+                  "brier_skill": 0.050567026006673066,
+                  "log_loss_skill": 0.11253601931331325,
                   "n_matches": 7,
                   "n_oof_rows": 44055,
-                  "n_positive": 1680,
-                  "pr_auc_lift": 0.04174831347855814,
+                  "n_positive": 2561,
+                  "pr_auc_lift": 0.11437447564874344,
                   "row_share": 0.10822782011408694
                 },
                 "skillcorner": {
-                  "brier_skill": 0.04704864464181868,
-                  "log_loss_skill": 0.11718219371033345,
+                  "brier_skill": 0.046866503118346614,
+                  "log_loss_skill": 0.11795376316742989,
                   "n_matches": 108,
                   "n_oof_rows": 363003,
                   "n_positive": 15357,
-                  "pr_auc_lift": 0.0892992411005337,
+                  "pr_auc_lift": 0.08810589347600313,
                   "row_share": 0.8917721798859131
                 }
               },
-              "log_loss_model": 0.15477014652550106,
-              "log_loss_ref": 0.1737976443329914,
-              "log_loss_skill": 0.1094807578118504,
+              "log_loss_model": 0.15926363560332854,
+              "log_loss_ref": 0.180521451909013,
+              "log_loss_skill": 0.11775784030586511,
               "n_matches": 115,
               "n_oof_rows": 407058,
               "nested": true,
-              "positive_rate_pooled": 0.04185398640979909,
-              "pr_auc_lift": 0.08335465400144641,
-              "pr_auc_pooled": 0.12254404248396203,
+              "positive_rate_pooled": 0.04401829714684394,
+              "pr_auc_lift": 0.08863638101595632,
+              "pr_auc_pooled": 0.12995075448781532,
               "reference": "train_fold_true_rate"
             }
           },
           "params": {
-            "learning_rate": 0.032057410057796075,
-            "max_depth": 3.212096481582093,
-            "min_child_weight": 17.593490602777965,
-            "n_estimators": 288.6571360130725,
-            "reg_lambda": 2.672259829550969
+            "learning_rate": 0.022191937283131628,
+            "max_depth": 3.5110736552755575,
+            "min_child_weight": 19.13397078362659,
+            "n_estimators": 366.7123394884485,
+            "reg_lambda": 3.0789670156623665
           },
           "providers": [
             "idsse",
@@ -2486,59 +2992,59 @@
       "corpus_n_matches": 115,
       "estimates_are_cv_not_shipped_fit": true,
       "gk_block_ablation": {
-        "delta_log_loss": -0.00017158091068270043,
-        "delta_pr_auc": 0.0011704269284341373,
+        "delta_log_loss": -0.00015245974063873846,
+        "delta_pr_auc": -0.002087897732528876,
         "note": "reported context (marginal predictive value); NOT the tf19_ready gate",
-        "with_gk_log_loss": 0.15477998852729796,
-        "with_gk_pr_auc": 0.1255028389367866,
-        "without_gk_log_loss": 0.15495156943798066,
-        "without_gk_pr_auc": 0.12433241200835246
+        "with_gk_log_loss": 0.1592303305864334,
+        "with_gk_pr_auc": 0.1323457194870641,
+        "without_gk_log_loss": 0.15938279032707214,
+        "without_gk_pr_auc": 0.134433617219593
       },
       "gk_substitution_probe": {
-        "gk_dose_ratio_4m_over_2m": 3.6464666805607955,
-        "gk_mean_abs_delta": 0.008113078459597698,
-        "gk_median_abs_delta": 0.002312224358320236,
-        "gk_median_abs_delta_at_2m": 0.0013897540047764778,
-        "gk_median_abs_delta_at_4m": 0.005067691672593355,
-        "gk_p90_abs_delta": 0.019005812704563165,
-        "gk_zero_fraction": 0.043333333333333335,
+        "gk_dose_ratio_4m_over_2m": 2.254594205666868,
+        "gk_mean_abs_delta": 0.008614432504012559,
+        "gk_median_abs_delta": 0.002533511258661747,
+        "gk_median_abs_delta_at_2m": 0.002028282731771469,
+        "gk_median_abs_delta_at_4m": 0.004572954494506121,
+        "gk_p90_abs_delta": 0.020675130933523196,
+        "gk_zero_fraction": 0.008333333333333333,
         "n_frames_used": 200,
-        "nearest_def_median_abs_delta": 0.0018194285221397877,
+        "nearest_def_median_abs_delta": 0.002132149413228035,
         "note": "responsiveness (necessary for TF-19), NOT causal GK primacy (PR-C); nearest-def control is partially self-limiting (floating identity)",
         "random_band_median_abs_delta": 0.0,
-        "random_band_zero_fraction": 0.8580555555555556,
+        "random_band_zero_fraction": 0.855,
         "tf19_probe_abs_floor": 0.01,
         "tf19_probe_ratio": 2.0,
         "tf19_ready": false,
         "tf19_reason": "GK |\u0394| did not clear ratio>=2.0 x control AND abs-floor>=0.01"
       },
-      "n_positive": 17037,
+      "n_positive": 17918,
       "n_rows": 407058,
       "permutation_importance": {
         "held_out": true,
         "importances": {
-          "ball_r": 0.04350772561442713,
-          "ball_speed": 0.006014176879743146,
-          "ball_theta": 0.006950126623199378,
-          "box_off_def_ratio": 0.014007135767333648,
-          "dist_endline": 0.006592099948141916,
-          "dist_nearest_def": 0.02395666305666861,
-          "dist_nearest_teammate": 0.0036814810888705874,
-          "gk_carrier_side": 0.0013617648447639425,
-          "gk_dist_far_post": 0.0036644269201282246,
-          "gk_dist_near_post": -7.533199124149623e-05,
-          "gk_lateral_offset": 0.0016791510091064491,
-          "gk_r": -0.0004979317523751331,
-          "gk_theta": 0.00018941044803908347,
-          "score_differential": 0.0008564723505477504,
-          "space_controlled": 0.008662469532538172,
-          "ten_minute_warning": 0.0001283112252526933
+          "ball_r": 0.04248084518366135,
+          "ball_speed": 0.01111333074019131,
+          "ball_theta": 0.004624986197408453,
+          "box_off_def_ratio": 0.018776425373913157,
+          "dist_endline": 0.0065555077353267235,
+          "dist_nearest_def": 0.025198031979155232,
+          "dist_nearest_teammate": 0.0035880422503207937,
+          "gk_carrier_side": 0.001000878192889389,
+          "gk_dist_far_post": 0.002934784548864891,
+          "gk_dist_near_post": -0.0008958894173363695,
+          "gk_lateral_offset": 2.8827110404501825e-05,
+          "gk_r": -5.65209203871465e-06,
+          "gk_theta": -0.0006951144637810288,
+          "score_differential": 0.0004087054868379991,
+          "space_controlled": 0.005911162629642621,
+          "ten_minute_warning": -0.0001973173275329873
         },
         "n_folds_used": 5,
         "n_repeats": 10,
         "note": "CV-held-out, architecture-representative; NOT measured on the production weights' own training data. score_differential importance is qualified by coverage.",
         "score_differential_coverage": 1.0,
-        "score_differential_importance": 0.0008564723505477504,
+        "score_differential_importance": 0.0004087054868379991,
         "scoring": "average_precision"
       },
       "probe_gated_on_held_out": false,
@@ -2561,8 +3067,8 @@
         "skillcorner"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "score_differential_range_probe": {
@@ -2589,7 +3095,7 @@
             "frames_dead": 449539,
             "frames_horizon": 0,
             "frames_unknown": 0,
-            "labels_in_dropped": 2,
+            "labels_in_dropped": 1,
             "source_ball_out": 0,
             "source_ball_state": 1002644,
             "source_events": 0,
@@ -2602,15 +3108,15 @@
       "tf19_ready": false
     },
     "sha256": {
-      "SHA256SUMS": "f1187c8cceea57c5c166494650192e8367088de586d068c912adc37805e0d943",
-      "metadata.json": "97bcf6c88901a90ef05d914ffcc11444939bf1be642863d69237f37bb11181d9",
-      "metrics.json": "2ebda9f7879e8970fb5abc507aa8f0ea695e5198781d646014e82900fb5de7a6",
-      "model.json": "22e95f46de8c59a42a7f932c4bc06b77bc3784c2414caa6084828fe12ee112dd"
+      "SHA256SUMS": "baacb0396978d98432521e13083875c851f01b006a203668e77f5aee36c3e8d0",
+      "metadata.json": "3ab11dc02d111e9ac7bffa3fe936ecca55ce8727393b9e5e7661f7c5dd401c6d",
+      "metrics.json": "a38acf57782ac765f1d70a57ce89a2f5dc6abec2f2086c1b20170f8843468523",
+      "model.json": "566336ac04875baa5664c8c4188851514afb8c0123214ea123f7aefeefd7ea7c"
     }
   },
   "xcross_position_only": {
-    "adopted_at": "2026-12-17T20:25:25+00:00",
-    "campaign": "tf46_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -2625,110 +3131,110 @@
         "provider_brier_skill_gt_0": true,
         "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 294946,
+      "artifact_size_bytes": 264232,
       "candidates": {
         "sc_extended": {
           "metrics": {
-            "base_rate_brier": 0.040102230231407444,
-            "brier": 0.03848517760634422,
+            "base_rate_brier": 0.04208068666313609,
+            "brier": 0.040260229259729385,
             "fold_params": [
               {
-                "learning_rate": 0.07883164465352695,
-                "max_depth": 2.022643687631388,
-                "min_child_weight": 16.698359988088658,
-                "n_estimators": 156.77547283645941,
-                "reg_lambda": 4.881303814767733
+                "learning_rate": 0.029923540497825307,
+                "max_depth": 4.389903994728193,
+                "min_child_weight": 14.70782340453329,
+                "n_estimators": 198.5009475925395,
+                "reg_lambda": 4.089725160395327
               },
               {
-                "learning_rate": 0.05644530911065423,
-                "max_depth": 2.3913898031257617,
-                "min_child_weight": 19.34822239104958,
-                "n_estimators": 283.0164490662204,
-                "reg_lambda": 2.8601482160913596
+                "learning_rate": 0.029718313354034236,
+                "max_depth": 4.454015020121334,
+                "min_child_weight": 16.362842136373786,
+                "n_estimators": 191.93591784828195,
+                "reg_lambda": 4.914184910766123
               },
               {
-                "learning_rate": 0.04569582760317243,
-                "max_depth": 2.2119069204972046,
-                "min_child_weight": 16.567849240904994,
-                "n_estimators": 344.02869620185226,
-                "reg_lambda": 4.011901025660686
+                "learning_rate": 0.023985649702317355,
+                "max_depth": 2.76955071306176,
+                "min_child_weight": 18.3693166160648,
+                "n_estimators": 396.019947107872,
+                "reg_lambda": 2.200675252129764
               },
               {
-                "learning_rate": 0.050998398835718536,
-                "max_depth": 2.468730005063017,
-                "min_child_weight": 13.785768601391863,
-                "n_estimators": 291.214925338132,
-                "reg_lambda": 3.9213857031814667
+                "learning_rate": 0.04086917884592381,
+                "max_depth": 2.382549861341267,
+                "min_child_weight": 18.468754661103123,
+                "n_estimators": 293.0303521965609,
+                "reg_lambda": 4.4957432719085855
               },
               {
-                "learning_rate": 0.0600432061841522,
-                "max_depth": 2.234792435466292,
-                "min_child_weight": 16.307902581336815,
-                "n_estimators": 222.06753803339797,
-                "reg_lambda": 4.117020333884948
+                "learning_rate": 0.02823764883336348,
+                "max_depth": 2.6441287943070524,
+                "min_child_weight": 14.503447693253936,
+                "n_estimators": 234.13407437646381,
+                "reg_lambda": 4.109982396360494
               }
             ],
-            "log_loss": 0.1557046353816986,
+            "log_loss": 0.16057758331298827,
             "n_usable_folds": 5,
-            "positive_rate": 0.04185398640979909,
-            "pr_auc": 0.12059199591273288,
-            "pr_auc_std": 0.013869308116340563,
+            "positive_rate": 0.04401829714684394,
+            "pr_auc": 0.1256342319695019,
+            "pr_auc_std": 0.013744205352917819,
             "skill": {
               "bootstrap": {
-                "brier_gain_lb": 0.0014038356514464731,
+                "brier_gain_lb": 0.0016102109625771364,
                 "draws": 2000,
                 "frac_brier_gain_le_0": 0.0,
                 "frac_log_loss_gain_le_0": 0.0,
                 "frac_pr_auc_lift_le_0": 0.0,
                 "level": 0.95,
-                "log_loss_gain_lb": 0.016391384456616302,
+                "log_loss_gain_lb": 0.01831726734312274,
                 "n_empty_fold_draws": 0,
                 "n_one_class_fold_draws": 0,
-                "pr_auc_lift_lb": 0.07225225668108819,
+                "pr_auc_lift_lb": 0.0754568246308648,
                 "seed": 0,
                 "unit": "match"
               },
-              "brier_model": 0.03847842692820622,
-              "brier_ref": 0.04010267297109009,
-              "brier_skill": 0.0405021890699101,
+              "brier_model": 0.04024402565973443,
+              "brier_ref": 0.04208159241221284,
+              "brier_skill": 0.043666758959081564,
               "by_provider": {
                 "idsse": {
-                  "brier_skill": 0.011942680104572223,
-                  "log_loss_skill": 0.045416754383804214,
+                  "brier_skill": 0.045126839488001114,
+                  "log_loss_skill": 0.10385490292756105,
                   "n_matches": 7,
                   "n_oof_rows": 44055,
-                  "n_positive": 1680,
-                  "pr_auc_lift": 0.04414632552998123,
+                  "n_positive": 2561,
+                  "pr_auc_lift": 0.10618692952150456,
                   "row_share": 0.10822782011408694
                 },
                 "skillcorner": {
-                  "brier_skill": 0.043608502838289875,
-                  "log_loss_skill": 0.11073526813050494,
+                  "brier_skill": 0.04320435428500724,
+                  "log_loss_skill": 0.11115170284939924,
                   "n_matches": 108,
                   "n_oof_rows": 363003,
                   "n_positive": 15357,
-                  "pr_auc_lift": 0.08335137698791442,
+                  "pr_auc_lift": 0.08186968577943676,
                   "row_share": 0.8917721798859131
                 }
               },
-              "log_loss_model": 0.15568449884937657,
-              "log_loss_ref": 0.1737976443329914,
-              "log_loss_skill": 0.10421974102773546,
+              "log_loss_model": 0.1605361321935659,
+              "log_loss_ref": 0.180521451909013,
+              "log_loss_skill": 0.11070883545474786,
               "n_matches": 115,
               "n_oof_rows": 407058,
               "nested": true,
-              "positive_rate_pooled": 0.04185398640979909,
-              "pr_auc_lift": 0.07867511671519065,
-              "pr_auc_pooled": 0.11749661374327657,
+              "positive_rate_pooled": 0.04401829714684394,
+              "pr_auc_lift": 0.08153465470236015,
+              "pr_auc_pooled": 0.12344470018874373,
               "reference": "train_fold_true_rate"
             }
           },
           "params": {
-            "learning_rate": 0.03376740106795731,
-            "max_depth": 2.0955420570335366,
-            "min_child_weight": 18.18939333006459,
-            "n_estimators": 378.8767719948771,
-            "reg_lambda": 3.3605466950128
+            "learning_rate": 0.04079104154292803,
+            "max_depth": 2.063629581554545,
+            "min_child_weight": 19.076426218717135,
+            "n_estimators": 341.1968142832854,
+            "reg_lambda": 0.9879356887850301
           },
           "providers": [
             "idsse",
@@ -2740,58 +3246,58 @@
       "corpus_n_matches": 115,
       "estimates_are_cv_not_shipped_fit": true,
       "gk_block_ablation": {
-        "delta_log_loss": -0.00026229619979858954,
-        "delta_pr_auc": 0.0010010744593387244,
+        "delta_log_loss": -0.00038254559040071245,
+        "delta_pr_auc": 0.0010307764842079903,
         "note": "reported context (marginal predictive value); NOT the tf19_ready gate",
-        "with_gk_log_loss": 0.1556421160697937,
-        "with_gk_pr_auc": 0.12098078855967084,
-        "without_gk_log_loss": 0.15590441226959229,
-        "without_gk_pr_auc": 0.11997971410033212
+        "with_gk_log_loss": 0.1604139596223831,
+        "with_gk_pr_auc": 0.1263055311793102,
+        "without_gk_log_loss": 0.16079650521278382,
+        "without_gk_pr_auc": 0.12527475469510221
       },
       "gk_substitution_probe": {
-        "gk_dose_ratio_4m_over_2m": 4.348829349744069,
-        "gk_mean_abs_delta": 0.008273070298722207,
-        "gk_median_abs_delta": 0.0021545588970184326,
-        "gk_median_abs_delta_at_2m": 0.0012772716581821442,
-        "gk_median_abs_delta_at_4m": 0.005554636474698782,
-        "gk_p90_abs_delta": 0.020718917623162313,
-        "gk_zero_fraction": 0.09333333333333334,
+        "gk_dose_ratio_4m_over_2m": 3.707916399819896,
+        "gk_mean_abs_delta": 0.007836692373166443,
+        "gk_median_abs_delta": 0.001888098195195198,
+        "gk_median_abs_delta_at_2m": 0.001332055777311325,
+        "gk_median_abs_delta_at_4m": 0.0049391514621675014,
+        "gk_p90_abs_delta": 0.019092272035777597,
+        "gk_zero_fraction": 0.07083333333333333,
         "n_frames_used": 200,
-        "nearest_def_median_abs_delta": 0.001897488720715046,
+        "nearest_def_median_abs_delta": 0.002258703112602234,
         "note": "responsiveness (necessary for TF-19), NOT causal GK primacy (PR-C); nearest-def control is partially self-limiting (floating identity)",
         "random_band_median_abs_delta": 0.0,
-        "random_band_zero_fraction": 0.8655555555555555,
+        "random_band_zero_fraction": 0.8694444444444445,
         "tf19_probe_abs_floor": 0.01,
         "tf19_probe_ratio": 2.0,
         "tf19_ready": false,
         "tf19_reason": "GK |\u0394| did not clear ratio>=2.0 x control AND abs-floor>=0.01"
       },
-      "n_positive": 17037,
+      "n_positive": 17918,
       "n_rows": 407058,
       "permutation_importance": {
         "held_out": true,
         "importances": {
-          "ball_r": 0.040805101803074686,
-          "ball_theta": 0.006448422749665223,
-          "box_off_def_ratio": 0.012539850263164436,
-          "dist_endline": 0.006359073824197132,
-          "dist_nearest_def": 0.020973286424600703,
-          "dist_nearest_teammate": 0.003108604545901397,
-          "gk_carrier_side": 0.0014071755155983343,
-          "gk_dist_far_post": 0.0020746436243206205,
-          "gk_dist_near_post": 0.00019527636744942568,
-          "gk_lateral_offset": 0.0014757026453427907,
-          "gk_r": -0.0008263541312955333,
-          "gk_theta": -0.000237137449110478,
-          "score_differential": 0.0004365178230395209,
-          "space_controlled": 0.00830949894740739,
-          "ten_minute_warning": -1.8741302687497187e-05
+          "ball_r": 0.039654278897059046,
+          "ball_theta": 0.003743543336369357,
+          "box_off_def_ratio": 0.016960925739293073,
+          "dist_endline": 0.006940371325213543,
+          "dist_nearest_def": 0.02137126827683741,
+          "dist_nearest_teammate": 0.002301384068629704,
+          "gk_carrier_side": 0.0015534563379210285,
+          "gk_dist_far_post": 0.0006475671518214442,
+          "gk_dist_near_post": -0.0006443864601712791,
+          "gk_lateral_offset": 0.001157136674121444,
+          "gk_r": 0.0005957733420714487,
+          "gk_theta": -7.993637040945635e-05,
+          "score_differential": 3.5964323702593054e-05,
+          "space_controlled": 0.005283230449114111,
+          "ten_minute_warning": -5.31302278394566e-05
         },
         "n_folds_used": 5,
         "n_repeats": 10,
         "note": "CV-held-out, architecture-representative; NOT measured on the production weights' own training data. score_differential importance is qualified by coverage.",
         "score_differential_coverage": 1.0,
-        "score_differential_importance": 0.0004365178230395209,
+        "score_differential_importance": 3.5964323702593054e-05,
         "scoring": "average_precision"
       },
       "probe_gated_on_held_out": false,
@@ -2814,8 +3320,8 @@
         "skillcorner"
       ],
       "reproducibility": "restricted",
-      "reproducibility_note": "Restricted: trained at training_commit e3216c15cc01713bb262b7897f1d49fd390e20e6 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "reproducibility_note": "Restricted: trained at training_commit 244e1badf888a588636ef77cfb4c4aa6089e3978 on a corpus (idsse, skillcorner) that includes matches which cannot be redistributed or carries no public-visibility proof (variant 'sc_extended'), so the weights cannot be reproduced from public data (ADR-067 M4).",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "score_differential_range_probe": {
@@ -2842,7 +3348,7 @@
             "frames_dead": 449539,
             "frames_horizon": 0,
             "frames_unknown": 0,
-            "labels_in_dropped": 2,
+            "labels_in_dropped": 1,
             "source_ball_out": 0,
             "source_ball_state": 1002644,
             "source_events": 0,
@@ -2855,15 +3361,15 @@
       "tf19_ready": false
     },
     "sha256": {
-      "SHA256SUMS": "ee47d84b83a48f7b7a9be7e64b2eb68e8e9db637027b2304c60513f27c635307",
-      "metadata.json": "78c64dad999e5c032cb1edf6b1b4a3faec453dbba37a9b33b67bdb80ea5bb1bf",
-      "metrics.json": "7c7ce7e5c1d152bdbd345f629590366e507ffba4a55276fa795fd30e1b3e7752",
-      "model.json": "a6af214bf336174d8c722fae6074de7d557d2c579d168afa2e5a409ed7976483"
+      "SHA256SUMS": "ed2bb1bf7f264a9cbd4e4e00491ca4ad014be29af5020cacb13081d7dce64031",
+      "metadata.json": "aad69703fdf4ca9536f934efda2dbe86a6e345d168b5f602859e45d03b858365",
+      "metrics.json": "f6a374a2a1eea9196064bdefdbd863eb654964499f99d366e14b6aadb6b7952c",
+      "model.json": "3af995f95bdd0c6486091c2ce04915cf89d342713edd81bd636a104052ad6046"
     }
   },
   "xshot_default": {
-    "adopted_at": "2026-12-17T19:18:09+00:00",
-    "campaign": "tf46_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -2878,110 +3384,110 @@
         "provider_brier_skill_gt_0": true,
         "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 369410,
+      "artifact_size_bytes": 304719,
       "candidates": {
         "public": {
           "metrics": {
-            "base_rate_brier": 0.02163126446995588,
-            "brier": 0.02019747570157051,
+            "base_rate_brier": 0.031947592036621474,
+            "brier": 0.026725294068455696,
             "fold_params": [
               {
-                "learning_rate": 0.037155553993855436,
-                "max_depth": 2.0542571773715768,
-                "min_child_weight": 13.776760418943631,
-                "n_estimators": 235.3869186429731,
-                "reg_lambda": 4.975442718558871
+                "learning_rate": 0.09632829061814165,
+                "max_depth": 3.216968971838151,
+                "min_child_weight": 9.206955354200199,
+                "n_estimators": 114.19157844870183,
+                "reg_lambda": 1.4561457009902097
               },
               {
-                "learning_rate": 0.025430244479536054,
-                "max_depth": 2.35360415471005,
-                "min_child_weight": 9.760943603287,
-                "n_estimators": 391.9244962152989,
-                "reg_lambda": 4.548422883789138
+                "learning_rate": 0.0769354197539517,
+                "max_depth": 2.411788112546256,
+                "min_child_weight": 11.159444156707403,
+                "n_estimators": 251.64813314227308,
+                "reg_lambda": 1.6844529882812227
               },
               {
-                "learning_rate": 0.032188833644653206,
-                "max_depth": 2.4649356529593196,
-                "min_child_weight": 12.502244899500644,
-                "n_estimators": 352.95772800943337,
-                "reg_lambda": 3.804375358608208
+                "learning_rate": 0.06668656647967361,
+                "max_depth": 2.2181890155276816,
+                "min_child_weight": 10.756367984887861,
+                "n_estimators": 274.7351939138058,
+                "reg_lambda": 2.589041180336705
               },
               {
-                "learning_rate": 0.036492586385303755,
-                "max_depth": 2.014217348365759,
-                "min_child_weight": 17.012284188717782,
-                "n_estimators": 327.1777670904476,
-                "reg_lambda": 3.7947810337149748
+                "learning_rate": 0.05662709488231433,
+                "max_depth": 2.9270685447259153,
+                "min_child_weight": 8.021707640628941,
+                "n_estimators": 248.47839903265515,
+                "reg_lambda": 2.5091599342132334
               },
               {
-                "learning_rate": 0.029999793153096244,
-                "max_depth": 2.272492698850456,
-                "min_child_weight": 17.517123224551057,
-                "n_estimators": 302.97736721085295,
-                "reg_lambda": 4.503414061584057
+                "learning_rate": 0.06734271353023505,
+                "max_depth": 2.3973492601129656,
+                "min_child_weight": 7.630628272869909,
+                "n_estimators": 336.80705494896364,
+                "reg_lambda": 1.5222177035140971
               }
             ],
-            "log_loss": 0.08193094283342361,
+            "log_loss": 0.09841456711292267,
             "n_usable_folds": 5,
-            "positive_rate": 0.022120584739158157,
-            "pr_auc": 0.1442278428826961,
-            "pr_auc_std": 0.019109968586555653,
+            "positive_rate": 0.03303917941289922,
+            "pr_auc": 0.3011803300263748,
+            "pr_auc_std": 0.034148122466849035,
             "skill": {
               "bootstrap": {
-                "brier_gain_lb": 0.0010921156135179403,
+                "brier_gain_lb": 0.004403809448448884,
                 "draws": 2000,
                 "frac_brier_gain_le_0": 0.0,
                 "frac_log_loss_gain_le_0": 0.0,
                 "frac_pr_auc_lift_le_0": 0.0,
                 "level": 0.95,
-                "log_loss_gain_lb": 0.02022709122799922,
-                "n_empty_fold_draws": 269,
+                "log_loss_gain_lb": 0.04279053427745433,
+                "n_empty_fold_draws": 375,
                 "n_one_class_fold_draws": 0,
-                "pr_auc_lift_lb": 0.09567066668135178,
+                "pr_auc_lift_lb": 0.24244545706089388,
                 "seed": 0,
                 "unit": "match"
               },
-              "brier_model": 0.020031959449917258,
-              "brier_ref": 0.02163919307155306,
-              "brier_skill": 0.07427419388150269,
+              "brier_model": 0.02671342808640107,
+              "brier_ref": 0.031948614962435874,
+              "brier_skill": 0.16386271774817662,
               "by_provider": {
                 "idsse": {
-                  "brier_skill": 0.0328566428321434,
-                  "log_loss_skill": 0.17341023434015634,
+                  "brier_skill": 0.1752308957879305,
+                  "log_loss_skill": 0.32450969573826915,
                   "n_matches": 7,
                   "n_oof_rows": 80796,
-                  "n_positive": 1405,
-                  "pr_auc_lift": 0.06834820480837649,
+                  "n_positive": 2792,
+                  "pr_auc_lift": 0.3058635243383815,
                   "row_share": 0.6360337240516094
                 },
                 "skillcorner": {
-                  "brier_skill": 0.11290865774892389,
-                  "log_loss_skill": 0.2896730269782415,
+                  "brier_skill": 0.14164374843026706,
+                  "log_loss_skill": 0.3188084634950116,
                   "n_matches": 10,
                   "n_oof_rows": 46235,
                   "n_positive": 1405,
-                  "pr_auc_lift": 0.2304506168743194,
+                  "pr_auc_lift": 0.22975448789675068,
                   "row_share": 0.36396627594839054
                 }
               },
-              "log_loss_model": 0.08144365784795135,
-              "log_loss_ref": 0.10636203044728805,
-              "log_loss_skill": 0.23427883516840153,
+              "log_loss_model": 0.098383861503459,
+              "log_loss_ref": 0.14516892890088842,
+              "log_loss_skill": 0.3222801721528932,
               "n_matches": 17,
               "n_oof_rows": 127031,
               "nested": true,
-              "positive_rate_pooled": 0.022120584739158157,
-              "pr_auc_lift": 0.12129672258041674,
-              "pr_auc_pooled": 0.1420259942889363,
+              "positive_rate_pooled": 0.03303917941289922,
+              "pr_auc_lift": 0.2663143174172388,
+              "pr_auc_pooled": 0.29290333286397224,
               "reference": "train_fold_true_rate"
             }
           },
           "params": {
-            "learning_rate": 0.02679812112301957,
-            "max_depth": 3.2184550766934827,
-            "min_child_weight": 14.00042750373098,
-            "n_estimators": 332.9390718407614,
-            "reg_lambda": 2.2007624686980067
+            "learning_rate": 0.04798648581362543,
+            "max_depth": 2.5579754426081673,
+            "min_child_weight": 7.960875022580142,
+            "n_estimators": 264.14851315283283,
+            "reg_lambda": 2.28034992108518
           },
           "providers": [
             "idsse",
@@ -3060,14 +3566,14 @@
         ]
       ],
       "estimates_are_cv_not_shipped_fit": true,
-      "n_positive": 2810,
+      "n_positive": 4197,
       "n_rows": 127031,
       "providers": [
         "idsse",
         "skillcorner"
       ],
       "reproducibility": "public",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "shipped_variant": "public",
@@ -3088,7 +3594,7 @@
             "frames_dead": 449539,
             "frames_horizon": 0,
             "frames_unknown": 0,
-            "labels_in_dropped": 53,
+            "labels_in_dropped": 2,
             "source_ball_out": 0,
             "source_ball_state": 1002644,
             "source_events": 0,
@@ -3100,15 +3606,15 @@
       }
     },
     "sha256": {
-      "SHA256SUMS": "b3a7635991cd9a9a5f82a278bf6d537d9fd9830ac9042396719dabc61057a686",
-      "metadata.json": "b7e49391ec16b945b09e0bdc48f9a626a94ceb4e89f6b641b4042918457aae36",
-      "metrics.json": "363830c3ddef7567f3fbfa541d8d603ab6d770c9291b8463c780cb07ee438310",
-      "model.json": "f92790368d51cbc517802d2d4c7967bb28591ce5cdc5bd99e1734ba27fb31946"
+      "SHA256SUMS": "5849ffe4a16b03138743e79205dabc685d5a84e392a314c33966451136bbcc29",
+      "metadata.json": "8c46af802105ee0a2e83e56674626f84ba779ada55cafa867e6a6885fd28ec39",
+      "metrics.json": "71487bc2d6fdc2a128e0e64a3fbfd9587082c9f974196fc6d87ed6eed49e2f43",
+      "model.json": "72911eeb8807c103d0c1e92a10a979c8d95f5bcf48b63834283e7ba77a9669ec"
     }
   },
   "xshot_position_only": {
-    "adopted_at": "2026-12-17T19:18:09+00:00",
-    "campaign": "tf46_refit@e3216c1",
+    "adopted_at": "2026-12-22T18:56:25+00:00",
+    "campaign": "tf46_refit@244e1ba",
     "env": {},
     "metrics_summary": {
       "acceptance": {
@@ -3123,110 +3629,110 @@
         "provider_brier_skill_gt_0": true,
         "provider_log_loss_skill_gt_0": true
       },
-      "artifact_size_bytes": 220082,
+      "artifact_size_bytes": 281351,
       "candidates": {
         "public": {
           "metrics": {
-            "base_rate_brier": 0.02163126446995588,
-            "brier": 0.02025091666728258,
+            "base_rate_brier": 0.031947592036621474,
+            "brier": 0.026955728977918626,
             "fold_params": [
               {
-                "learning_rate": 0.026194440117147475,
-                "max_depth": 2.3922041056782266,
-                "min_child_weight": 15.1017487029849,
-                "n_estimators": 332.908445317707,
-                "reg_lambda": 3.370067502487918
+                "learning_rate": 0.02469403459042976,
+                "max_depth": 3.0699621874256353,
+                "min_child_weight": 2.695157701274603,
+                "n_estimators": 396.6710209474743,
+                "reg_lambda": 2.812986712427245
               },
               {
-                "learning_rate": 0.05089930232681763,
-                "max_depth": 2.1960422249193665,
-                "min_child_weight": 11.096637137058336,
-                "n_estimators": 172.2091681543096,
-                "reg_lambda": 1.5569649417554903
+                "learning_rate": 0.07409816358271953,
+                "max_depth": 2.0502254040117456,
+                "min_child_weight": 11.14659347728398,
+                "n_estimators": 269.1617575919669,
+                "reg_lambda": 2.8060282187961914
               },
               {
-                "learning_rate": 0.023430458640884253,
-                "max_depth": 2.0583712732254047,
-                "min_child_weight": 17.452318713556693,
-                "n_estimators": 344.8646325433625,
-                "reg_lambda": 4.768264071988704
+                "learning_rate": 0.07492344522657794,
+                "max_depth": 2.4482813913317427,
+                "min_child_weight": 9.661317775041066,
+                "n_estimators": 265.950293628655,
+                "reg_lambda": 2.1785194752190455
               },
               {
-                "learning_rate": 0.04767022736243081,
-                "max_depth": 2.3274397790898482,
-                "min_child_weight": 16.964905505076814,
-                "n_estimators": 208.5794012888375,
-                "reg_lambda": 2.493048521095802
+                "learning_rate": 0.0338525590495365,
+                "max_depth": 3.1734617830989933,
+                "min_child_weight": 1.4359786267628605,
+                "n_estimators": 329.08750663224714,
+                "reg_lambda": 0.8557414503727504
               },
               {
-                "learning_rate": 0.023563559569994848,
-                "max_depth": 2.2062350095467305,
-                "min_child_weight": 12.953099017902069,
-                "n_estimators": 351.35773325538486,
-                "reg_lambda": 1.9689486759268067
+                "learning_rate": 0.02912871239818019,
+                "max_depth": 2.8494727210849264,
+                "min_child_weight": 13.151277669518233,
+                "n_estimators": 319.9757245001732,
+                "reg_lambda": 3.0661266824149
               }
             ],
-            "log_loss": 0.08239395916461945,
+            "log_loss": 0.09901161193847656,
             "n_usable_folds": 5,
-            "positive_rate": 0.022120584739158157,
-            "pr_auc": 0.14212446575115828,
-            "pr_auc_std": 0.015101803845946627,
+            "positive_rate": 0.03303917941289922,
+            "pr_auc": 0.28837954212095285,
+            "pr_auc_std": 0.035273390578049006,
             "skill": {
               "bootstrap": {
-                "brier_gain_lb": 0.00106344480033485,
+                "brier_gain_lb": 0.004185713650656759,
                 "draws": 2000,
                 "frac_brier_gain_le_0": 0.0,
                 "frac_log_loss_gain_le_0": 0.0,
                 "frac_pr_auc_lift_le_0": 0.0,
                 "level": 0.95,
-                "log_loss_gain_lb": 0.019906698102509654,
-                "n_empty_fold_draws": 269,
+                "log_loss_gain_lb": 0.04214320865593214,
+                "n_empty_fold_draws": 375,
                 "n_one_class_fold_draws": 0,
-                "pr_auc_lift_lb": 0.09444528400884211,
+                "pr_auc_lift_lb": 0.2297675300406286,
                 "seed": 0,
                 "unit": "match"
               },
-              "brier_model": 0.020084268573671255,
-              "brier_ref": 0.02163919307155306,
-              "brier_skill": 0.07185686142455616,
+              "brier_model": 0.026945786605967616,
+              "brier_ref": 0.031948614962435874,
+              "brier_skill": 0.15658983534498816,
               "by_provider": {
                 "idsse": {
-                  "brier_skill": 0.032917683622095684,
-                  "log_loss_skill": 0.17085244005517874,
+                  "brier_skill": 0.16789931091370425,
+                  "log_loss_skill": 0.32334305616401504,
                   "n_matches": 7,
                   "n_oof_rows": 80796,
-                  "n_positive": 1405,
-                  "pr_auc_lift": 0.06754969504397203,
+                  "n_positive": 2792,
+                  "pr_auc_lift": 0.29470187885315047,
                   "row_share": 0.6360337240516094
                 },
                 "skillcorner": {
-                  "brier_skill": 0.10797082904562472,
-                  "log_loss_skill": 0.28319325996763345,
+                  "brier_skill": 0.13448925360199626,
+                  "log_loss_skill": 0.3088748350684274,
                   "n_matches": 10,
                   "n_oof_rows": 46235,
                   "n_positive": 1405,
-                  "pr_auc_lift": 0.22178841578712208,
+                  "pr_auc_lift": 0.21793617762638332,
                   "row_share": 0.36396627594839054
                 }
               },
-              "log_loss_model": 0.08190802913957769,
-              "log_loss_ref": 0.10636203044728805,
-              "log_loss_skill": 0.22991288531135667,
+              "log_loss_model": 0.09898848638418081,
+              "log_loss_ref": 0.14516892890088842,
+              "log_loss_skill": 0.31811519769658503,
               "n_matches": 17,
               "n_oof_rows": 127031,
               "nested": true,
-              "positive_rate_pooled": 0.022120584739158157,
-              "pr_auc_lift": 0.11941800240630945,
-              "pr_auc_pooled": 0.1394189894588314,
+              "positive_rate_pooled": 0.03303917941289922,
+              "pr_auc_lift": 0.2534479757344425,
+              "pr_auc_pooled": 0.2788141488365366,
               "reference": "train_fold_true_rate"
             }
           },
           "params": {
-            "learning_rate": 0.04188046391954644,
-            "max_depth": 2.1126477079490966,
-            "min_child_weight": 18.38523179887805,
-            "n_estimators": 287.0186994883945,
-            "reg_lambda": 3.5840067728428884
+            "learning_rate": 0.06610389599591107,
+            "max_depth": 3.3339475102525347,
+            "min_child_weight": 2.511257917560149,
+            "n_estimators": 236.2392707611412,
+            "reg_lambda": 1.8437630940175818
           },
           "providers": [
             "idsse",
@@ -3305,14 +3811,14 @@
         ]
       ],
       "estimates_are_cv_not_shipped_fit": true,
-      "n_positive": 2810,
+      "n_positive": 4197,
       "n_rows": 127031,
       "providers": [
         "idsse",
         "skillcorner"
       ],
       "reproducibility": "public",
-      "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+      "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
       "run_tree_dirty": false,
       "run_tree_state": "clean",
       "shipped_variant": "public",
@@ -3333,7 +3839,7 @@
             "frames_dead": 449539,
             "frames_horizon": 0,
             "frames_unknown": 0,
-            "labels_in_dropped": 53,
+            "labels_in_dropped": 2,
             "source_ball_out": 0,
             "source_ball_state": 1002644,
             "source_events": 0,
@@ -3345,10 +3851,10 @@
       }
     },
     "sha256": {
-      "SHA256SUMS": "efa2bbe8bb93aba95b6ced82f4578e279caeb35cd7036e26b412dd9465fd5683",
-      "metadata.json": "13f13642c070155283643b07069f168c2651ea6474619ea4189f840de056aa5b",
-      "metrics.json": "926f1d87050634ad20a524caaa49392beb3e4f266745e319661e2a88422a3bb7",
-      "model.json": "b32c6800cf8d4392deaaba6261ccecef3efd4c429e4811547f5cb56d2628edad"
+      "SHA256SUMS": "b6d873a21f9ebc043476ed1175267816d767dff44fa293dee58eee5835c62dfd",
+      "metadata.json": "441e5b9cd4052d9f1e34f6ef66f6f20480583667a7e03c38ba22b8ab19e841f9",
+      "metrics.json": "5efd6f5a0aa766adcc4de82f444bfe6a321279a35d3ca01d90a3e7499b149ff9",
+      "model.json": "63e247b235efc5e07a5e28aa8af098823d65cce01f9ed8f0e545f06b908967ac"
     }
   },
   "xsuccess": {

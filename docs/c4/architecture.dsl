@@ -11,11 +11,11 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         // --- External Systems ---
         kloppy = softwareSystem "kloppy" "PySport event/tracking data normalization library" "External"
         mlLibs = softwareSystem "ML Libraries" "XGBoost, CatBoost, LightGBM gradient boosting frameworks" "External"
-        hfHub = softwareSystem "HuggingFace Hub" "Model artifact hosting for pre-trained xS / xCross / Ghost-GK weights (Hub-only variants)" "External"
+        hfHub = softwareSystem "HuggingFace Hub" "Model artifact hosting for pre-trained xS / xCross / Ghost-GK / ghost-outfield weights (Hub-only variants, and mirrors of bundled models)" "External"
         hfJobs = softwareSystem "HuggingFace Jobs" "cpu-upgrade compute for stage-contract campaigns: typed run_job API, bucket store mount, revision-pinned dataset mounts" "External"
         ruthless = softwareSystem "ruthless-efficiency" "Optuna/evolutionary optimization substrate (OptunaStrategy + CachedObjective)" "External"
         pining = softwareSystem "pining-for-the-data" "Gated mock provider REST API (SkillCorner/IDSSE public, Gradient Sports + SB360 owner-tier) over S3" "External"
-        databricks = softwareSystem "Databricks Lakehouse" "bronze.* SPADL/tracking + spadl_actions xT corpus + dev_gold action/shot marts (fct_action_values/context, fct_shot_xg, dim_matches) for the xT-GK v2 gate + rho retention" "External"
+        databricks = softwareSystem "Databricks Lakehouse" "bronze.* SPADL/tracking + spadl_actions xT corpus + dev_gold action/shot marts (fct_action_values/context, fct_shot_xg, dim_matches) for the xT-GK v2 gate" "External"
 
         // --- The System ---
         sillyKicks = softwareSystem "silly-kicks" "Classifies football actions into SPADL representation and values them via VAEP" {
@@ -61,10 +61,10 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         maintainer -> sillyKicks "Calibrates tracking defaults via the calibration CLI" "scripts/calibrate_tracking_defaults.py"
         sillyKicks -> kloppy "Accepts EventDataset / TrackingDataset from" "kloppy bridge"
         sillyKicks -> mlLibs "Trains and predicts with" "Python API"
-        sillyKicks -> hfHub "Downloads pre-trained xS / xCross / Ghost-GK models from" "huggingface_hub"
+        sillyKicks -> hfHub "Downloads pre-trained xS / xCross / Ghost-GK / ghost-outfield models from" "huggingface_hub"
         sillyKicks -> ruthless "Runs Optuna calibration studies via" "OptunaStrategy"
         sillyKicks -> pining "Loads calibration match data from" "Bearer -> presigned S3"
-        sillyKicks -> databricks "Loads bronze tables + xT corpus + dev_gold action/shot marts (xT-GK v2 gate, rho retention, resolved GK origins xt_gk_origin_x/y) from" "databricks-sql-connector"
+        sillyKicks -> databricks "Loads bronze tables + xT corpus + dev_gold action/shot marts (xT-GK v2 gate, resolved GK origins xt_gk_origin_x/y) from" "databricks-sql-connector"
 
         // --- Relationships: Container level ---
         analyst -> spadl "Converts raw events to SPADL actions and enriches via" "convert_to_actions() + add_*() helper family"

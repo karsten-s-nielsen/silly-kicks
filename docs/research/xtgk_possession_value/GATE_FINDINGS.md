@@ -1,5 +1,10 @@
 # xT-GK v2 — Make-or-Break Gate: Real-Data Result (2026-07-10)
 
+> **Note, 2026-12-22 (silly-kicks 4.160.0).** The numbers here are of the Gradient Sports keeper-retention weights
+> (`xtgk/_retention_weights/default`) that shipped up to 4.159.0. 4.160.0 refits these weights on the library's own actions
+> and frames (ADR-147, ADR-148). The model card in that folder gives the shift. These files are made again when their scripts
+> no longer read Databricks (the xT-GK v2 row of `TODO.md`).
+
 Owner-run of `scripts/validate_xtgk_possession_value.py` against the Databricks gold marts
 (`bronze.spadl_actions` ⋈ `dim_matches` ⋈ `dev_gold.fct_action_context` [pressure] ⋈
 `dev_gold.fct_shot_xg` [calibrated xG]). Pre-registered `GateConfig`: `effect_floor=0.005`,

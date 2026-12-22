@@ -117,7 +117,8 @@ The 7 DFL matches of the standing sample (8,575 actions):
   frames of 4.157.0 said `"alive"` on each row, so there too each period was one run. On the full frames of this
   release on the standing sample, 1,762 of the 44,132 links of these two providers lie more than 5 s from the
   provider's own time: SkillCorner 996 of 32,934 (the largest 404.8 s), Gradient Sports 766 of 11,198 (the largest
-  174.875 s). No code of
+  174.875 s). (Note 2026-12-22: 8 of the SkillCorner links lie at 5.0 s exactly, where the rounding of the clock decides.
+  A rerun gives 992 without them, so 1,758 in the sum.) No code of
   the library reads these links except `align_events_to_frames` and `add_elastic_sync`, and the step does not run on
   these providers. This release builds no repair. A repair is open for the owner's word.
 

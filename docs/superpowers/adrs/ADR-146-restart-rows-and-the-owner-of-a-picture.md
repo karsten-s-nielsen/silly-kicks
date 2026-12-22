@@ -244,6 +244,34 @@ and each one gave a value that looks measured and is not.
       than the bundled pair (the third test below). `from_variant` does not know the two names now, and its error names the
       two bundled models. The files stay on the Hub for older releases, and `from_hub` loads them by the name of the
       repository. Their manifest rows, cards and campaign jobs stay, so a later refit can bring them back.
+      **Note 2026-12-22 (4.160.0): both are back.** Their fits pass each gate. Two exploratory tests each had a rule before
+      the run. The owner decided the return after the test of 98 matches. When its one-club limit was known, the owner
+      chose the test of 100 matches, with the return to stand if the large pair is clearly better. It is. `from_variant`
+      loads each by its name alone; the bundled pair stays the default.
+      - **The test of 100 matches of other clubs scores the shipped files.** They are one random draw from 779 SkillCorner
+        matches that neither pair learned from and that do not have the one club of the 98 below: 42 teams, 527,445 rows,
+        14,310 of them positive. The Brier skill is 0.212 against 0.164 for the bundled model with speed (+0.047, 95% range
+        +0.040 to +0.054) and 0.196 against 0.153 with positions only (+0.043, +0.035 to +0.051). The log-loss skill and
+        the PR-AUC are clearly better too. In 29 of the 100 the large model saw one or both teams in its SkillCorner
+        training matches. In the other 71 it saw neither, and there the differences are +0.047 (+0.038 to +0.056) and
+        +0.041 (+0.031 to +0.049).
+      - What the test of 100 cannot say. It measures SkillCorner alone. The 100 mix matches with and without a seen team; a
+        difference between the 71 and the 100 can also come from other clubs and competitions. It counts seen teams, not
+        seen competitions. The large files are not reproducible from open data; the small pair is. The two pairs differ in
+        the number and in the choice of their training matches, and the test does not say which makes the difference. It is
+        the second test of this question in this cycle, after the three tests below, with no correction for their number.
+        Record, off-repo with the author: `xs100.json` `244bd913d7c12028`, plan `674e5ea6d63ea266`, script
+        `0923a79c96932865`, list of the 100 matches `822c7c3d2bf3584e`.
+      - **The test of 98 matches of one club scores held-out fits** (of `fb652646`). The Brier skill is 0.204 against 0.149
+        with speed (+0.054, +0.047 to +0.061) and 0.189 against 0.134 with positions only (+0.055, +0.047 to +0.063). Its
+        limit: all 98 matches are of one club. Each held-out fit of the large model learned from other matches of that
+        club, and the bundled model saw none, so a part of the difference can come from that; the part is not measured. On
+        7 DFL matches the differences are +0.017 (+0.002 to +0.032) and +0.013 (+0.002 to +0.026). More limits: the large
+        side is scored by its five held-out fits, not by the shipped file; 7 DFL matches are few. Two checks of the test's
+        own script failed first; each was corrected before a score was read, and the plan keeps both. Record, off-repo with
+        the author: `xs98.json` `636a0be2b0ac9c3f`, plan `60326dd1190fa6d1`, script `883d4ae87d846cbd`.
+      - No test says why the fits of 4.159.0 failed their gate. The commit `fb652646` left the branch on 2026-12-22;
+        `244e1bad`, which replaced it, differs from it in no library file.
     - **The four released xCross models are no better than a constant guess on the new rows:** their PR-AUC is 0.036 to
       0.046, and the positive rate is 0.041 to 0.042. Which change causes it is not tested: the score per period, the
       frames or the labels.
@@ -342,7 +370,7 @@ and each one gave a value that looks measured and is not.
 - **ADR-125**: the source of the ball height of Gradient Sports is `estimated`, and not `measured`.
 - **ADR-069 and ADR-109**: the detection-aware providers are `gradientsports` and `skillcorner`.
 - **ADR-044**: `"public"` is not a name of the bundled xCross model any more.
-- **ADR-070**: the two `sc_extended` names of xShot are gone from `from_variant`.
+- **ADR-070**: the two `sc_extended` names of xShot are gone from `from_variant` (back since 4.160.0; see the note above).
 - **ADR-070 and ADR-071**: the `sc_extended` xCross models are in the wheel too, and not on the Hub alone. ADR-071 kept a
   model that did not win the two-arm test out of the wheel. For these two that limit does not hold.
 - **ADR-038 and ADR-132 point 4**: the two bundled xCross models are an exception. They ship without the two-arm test, and

@@ -5,7 +5,7 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.160.0] — 2026-12-20 — the DFL and Gradient Sports actions come from the bridge; missing reads as missing at the bridge; the DFL action times come from the tracking (PR-S226)
+## [4.160.0] — 2026-12-22 — the DFL and Gradient Sports actions come from the bridge; missing reads as missing at the bridge; the DFL action times come from the tracking (PR-S226)
 
 ### Changed (behaviour notice): missing reads as missing at the bridge; the DFL action times from the tracking
 
@@ -132,7 +132,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The DFL event times on each Python version.** The bridge reads them with the typed reader: a time with the offset
   `Z` is read on Python 3.10 too (the XML path dropped such an event there), and a time with 7 or more fraction digits
   is refused (`DflFileError`). 0 of the 11,362 event times of the 7 held DFL matches have either form.
-- **A Hub read takes the commit of the release** (ADR-149). `from_hub()` with no `revision` reads, for each of the seven
+- **A Hub read takes the commit of the release** (ADR-149). `from_hub()` with no `revision` reads, for each of the nine
   repos of the library's map, the commit that the release names, not `main`. `GhostGkModel.from_hub`,
   `XCrossAttemptModel.from_hub` and `XShotOccurrenceModel.from_hub` gain a keyword-only `revision: str | None = None`;
   `GhostOutfieldModel.from_hub` keeps its keyword, and its default now reads the pinned commit. `revision="main"` gives
@@ -162,6 +162,105 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   generic kernel, a series in a stack can differ in its last bits (largest seen 2.2e-13). Equal bits were measured
   with numpy 2.4.4 on the default kernel, numpy 2.5.5 on five kernels, and numpy 1.26.4 on the Sandybridge,
   Haswell and Zen kernels. No code, value or run time changes. `test_kalman_batch.py` holds the bound.
+
+### The models
+
+- **The bundled models are fit again on the data of this release** (ADR-147, ADR-148; `training_commit` `244e1ba`): the
+  four goalkeeper ghosts, both outfield ghosts, both xShot, both xCross and the keeper retention of Gradient Sports.
+  **Stored values of these models are stale** (for the retention: Gradient Sports alone). The keeper retention of
+  SkillCorner is the same model as in 4.159.0.
+- **The ghosts `default` and `position_only`, goalkeeper and outfield, have the held-out errors of 4.159.0:** the
+  goalkeeper 1.303 m and 1.351 m (1.306 m and 1.350 m before), the outfield 5.71 m and 5.77 m (the same before).
+- **The two sweeper ghosts now train on estimated keepers of Gradient Sports and SkillCorner too** (ADR-069; 4.159.0 kept
+  the fit of 4.150.0). `sweeper` learned from 337,951 rows with a seen keeper and 1,217,013 with an estimated one (446,450
+  of Gradient Sports, 770,563 of SkillCorner); `sweeper_position_only` from 338,340 and 1,218,877 (448,218 and 770,659).
+  In a test on the same held-out rows, more than 30 m from the goal on the 7 DFL matches, the error is 1.87 m and 1.85 m
+  with both providers, 1.99 m for both models with Gradient Sports alone, and 2.46 m and 2.48 m with seen keepers alone.
+  On the seen SkillCorner keepers at all distances, both providers and Gradient Sports alone are level, and seen keepers
+  alone have the lowest error: 1.131 m against 1.164 m with both providers, and 1.182 m against 1.208 m for
+  `sweeper_position_only`. So the estimated keepers help far from the goal and cost about 0.03 m on SkillCorner. Limits:
+  7 matches carry the numbers beyond 30 m, and no score exists where the camera did not see the keeper.
+- **The overall errors of the sweepers in 4.150.0 and now do not compare**, because they count different rows (metres):
+
+  | | `sweeper` 4.150.0 | `sweeper` now | `sweeper_position_only` 4.150.0 | now |
+  |---|---|---|---|---|
+  | All | 1.135 (1,048,834 rows) | 1.330 (337,951) | 1.157 (1,048,834) | 1.372 (338,340) |
+  | Gradient Sports | 1.071 | 1.374 (76,460) | 1.086 | 1.427 (76,688) |
+  | SkillCorner | 1.166 | 1.163 (184,519) | 1.215 | 1.209 (184,531) |
+  | Sportec | 1.716 | 1.693 (76,972) | 1.734 | 1.712 (77,121) |
+
+  4.150.0 scored each Gradient Sports keeper (about 787,000 rows, derived), and most of those positions are estimates.
+  This fit scores the seen ones alone.
+- **The DFL labels of xShot and xCross are others, because the DFL action times come from the tracking.** The same 164
+  shots of the 7 DFL matches mark 2,792 of 80,796 rows as positive, where they marked 1,405; 6 shots mark no row, where 73
+  did. The same 114 crosses mark 2,561 of 44,055 rows, where they marked 1,680 (DGX `nc/s6/r2_sum.json`, sha256
+  `76d9dcf201422f31`). SkillCorner has as many positive rows as before. No fit changed the labels alone: the
+  frames changed too.
+- **So the scores of xShot and xCross in 4.159.0 and now read other labels.** The bundled xShot has a PR-AUC of 0.301
+  with speed (0.144 before) and 0.288 with positions only (0.142 before), with 4,197 positive rows of 127,031 (2,810
+  before). Its Brier skill on SkillCorner, with as many positive rows as before, is 0.142 and 0.134 (0.113 and 0.108
+  before). The bundled xCross has 0.133 and 0.126 (0.125 and 0.121 before), with 17,918 positive rows of 407,058
+  (17,037 before). That is no gain: on SkillCorner, with as many positive rows as before (15,357), its Brier skill is
+  0.047 and 0.043 (0.047 and 0.044 before). `tf19_ready` is false for both.
+- **The keeper retention of Gradient Sports has another level.** On 10 matches all 587 keeper distributions get another
+  probability: the median of the difference is 0.059, the largest 0.287, and the mean goes from 0.604 to 0.550. On the 3,480
+  training rows of the 64 matches the ball is kept in 58.8%. The old model says 62.5% and the new one 58.8%, and the Brier
+  score is 0.187 against 0.181. The old model learned from the same matches, so it had the advantage; the new one is scored
+  out of fold. On the 522 labelled rows of the 10 matches the level pointed the other way (kept 59.2%, old 60.2%, new
+  56.2%). It is not measured whether the labels, the rows or the inputs of the old fit were different (DGX
+  `nc/ret64/out/ret64.json`, sha256 `eea80adbbad1ae93`; `nc/s5shift/sum.json`, `98bfc787e6b44307`; `lab_sum.json`,
+  `d1e6b9b0bd1e3185`).
+- **The two large xShot models are back** (ADR-146). `XShotOccurrenceModel.from_variant("sc_extended")` and
+  `from_variant("sc_extended_position_only")` load them from the Hub again; 4.159.0 had retired both. A user gets one only
+  by its name, and the bundled pair stays the default. Their fits of this release pass each gate. An exploratory test scores
+  the shipped files on 100 SkillCorner matches, drawn at random from 779 that neither pair learned from and that do not have
+  the one club of the earlier test. The Brier skill is 0.212 against 0.164 for the bundled `default` (+0.047, 95 % range
+  +0.040 to +0.054), and 0.196 against 0.153 for `position_only` (+0.043, +0.035 to +0.051). On the 71 matches where the
+  large model saw neither team in its SkillCorner training matches, the differences are +0.047 (+0.038 to +0.056) and
+  +0.041 (+0.031 to +0.049).
+  The earlier exploratory test, on 98 SkillCorner matches, gave +0.054 (+0.047 to +0.061) and +0.055 (+0.047 to +0.063), but
+  those matches are all of one club, and the large side had learned from other matches of that club. On the 7 DFL matches
+  the differences are +0.017 (+0.002 to +0.032) and +0.013 (+0.002 to +0.026). Limits: the 100 matches are of SkillCorner
+  alone; the test does not say whether the number or the choice of the training matches makes the difference; the earlier
+  test scores the large side by its five held-out fits, not by the file; 7 matches are few; no test says why the fits of
+  4.159.0 failed their gate (`xs100.json`, sha256 `244bd913d7c12028`; plan `674e5ea6d63ea266`; script `0923a79c96932865`;
+  `xs98.json`, `636a0be2b0ac9c3f`; plan `60326dd1190fa6d1`; script `883d4ae87d846cbd`). A wheel of 4.158.0 or older that names one of the
+  two reads `main`, so it gets the new file; that load is not tested. The old files are the Hub commits
+  `cadd963b759eb70f551bdac27b2af93ba40a66c3` (`silly-kicks/xshot-occurrence-v1`) and
+  `7aa47a1b4e02d95b44f1fe2cd08adf1f014dc0e7` (`silly-kicks/xshot-occurrence-position-only-v1`); each card says how to load one.
+- **The two corner bundles are fit again** (ADR-128, ADR-148), on 8,220 direct corners of 1,229 matches. Each of the 6
+  start zones, 13 end zones and 14 routines keeps the number of the one of 4.159.0 that it corresponds to, and each routine
+  keeps the length of its basis row. **Stored run vectors and routine features are stale all the same:** on 305 corners of
+  48 matches none is equal to the old one, so compute them again for exact work. The median cosine between the old and the
+  new one is 0.997 for a run vector (`formA/a2_sum.json`, sha256 `28707f9a2088352d`) and 0.995 for the routine features.
+  The largest routine is the same on 89.5 % of the corners; the other 10.5 % come from the refit itself
+  (`formA/len.json`, sha256 `3595232bf85a4e1b`). The groups of `cluster_corner_routines` change much (adjusted Rand index
+  0.39 at the default parameters; `formA/clus.out`, sha256 `b6fbaccab64dd897`).
+- **The 57 corners of the 7 DFL matches have 17 shots in their window, where they had 10,** because the DFL action times
+  come from the tracking (0.298 shots per corner, 0.175 before). The same 164 shots are in the actions; the 7 new ones
+  stood 6.0 s to 8.0 s after the kick, and the window ends at 6 s (`dflshots/sum.out`, sha256 `56739a662553dcc8`). The
+  reading of the corner memo does not change (`docs/research/corner_routines/`).
+- **The nine Hub models that the library pins are fit again, and their repositories hold new files.** This release
+  reads them at the commits of its map (ADR-149). 4.159.0 and older read `main`, so they get the new weights at the
+  next download. (For the two xShot models, 4.158.0 and older read them by variant name; 4.159.0 refuses the variant
+  names, but its `from_hub` with the repository id reads the new files.) These weights
+  learned on frames and actions that only this release builds. The table is of 48 matches (10 Gradient Sports, 7 DFL,
+  31 SkillCorner), with the inputs that 4.159.0 builds: how far the served value moves from the old weights to the new
+  ones (for the two xShot models the old weights are the Hub files of 4.140.0), and the share of the served rows with
+  an input that this release changes. For DFL that share is 99 %, for Gradient Sports 77 %, for SkillCorner 0. No
+  limit was set for the step, so it is a fact and not a verdict.
+
+  | Model | Median | 95th percentile | Largest | Rows with a changed input |
+  |---|---|---|---|---|
+  | `ghost-gk-v1` | 0.25 m | 0.95 m | 7.84 m | 26 % of 69,812 |
+  | `ghost-gk-sweeper-v1` | 0.28 m | 0.75 m | 4.26 m | 26 % of 69,812 |
+  | `ghost-gk-sweeper-position-only-v1` | 0.27 m | 0.76 m | 4.40 m | 26 % of 69,848 |
+  | `ghost-outfield-v1` | 0.45 m | 1.15 m | 5.31 m | 23 % of 237,440 |
+  | `ghost-outfield-position-only-v1` | 0.41 m | 1.06 m | 5.01 m | 23 % of 237,556 |
+  | `xcross-attempt-v1` | 0.0007 | 0.0129 | 0.1664 | 20 % of 54,680 |
+  | `xcross-attempt-position-only-v1` | 0.0008 | 0.0084 | 0.1356 | 20 % of 54,691 |
+  | `xshot-occurrence-v1` | 0.0011 | 0.0171 | 0.6739 | 20 % of 54,680 |
+  | `xshot-occurrence-position-only-v1` | 0.0007 | 0.0158 | 0.6534 | 20 % of 54,691 |
 
 ### Changed (no change of behaviour)
 

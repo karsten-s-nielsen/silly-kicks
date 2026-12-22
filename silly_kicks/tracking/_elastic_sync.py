@@ -1025,9 +1025,9 @@ def align_events_to_frames(
     The episodes are the runs of frames whose ``ball_state`` is ``"alive"``. A period with no such frame is one
     episode: each of its actions gets episode 0. The bridge frames of SkillCorner and Gradient Sports hold no ball
     state, so each of their periods is one episode, as with the stored frames of 4.157.0, which said ``"alive"``
-    on each row. On the standing sample, with the frames of this release, 1,762 of 44,132 links of these two providers
-    lie more than 5 s from the provider's own time: SkillCorner 996 of 32,934 (the largest 404.8 s), Gradient Sports
-    766 of 11,198 (the largest 174.875 s).
+    on each row. On the standing sample, with the frames of this release, 1,758 of 44,132 links of these two providers
+    lie more than 5 s from the provider's own time, and 8 more at 5.0 s exactly: SkillCorner 992 of 32,934, and the 8
+    (the largest 404.8 s), Gradient Sports 766 of 11,198 (the largest 174.875 s).
 
     Examples
     --------

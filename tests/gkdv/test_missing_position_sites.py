@@ -5,7 +5,9 @@
   dose of 0);
 * The nearest defender: with no keeper position, or a defender row with no position, the nearest defender is not known,
   so the nearest control frame gets a row with no position (its DAS is missing), never a made pick; each random
-  control with no keeper position moves its defender by an unknown displacement, so that row has no position.
+  control with no keeper position moves its defender by an unknown displacement, so that row has no position;
+* The two arms (``delta_das``, ``delta_threat_suppression``): with one row with no position in both legs, whichever row
+  it is, the delta is missing.
 
 The planted NaN ghost is in ``test_engine.py``.
 """
@@ -18,10 +20,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.gkdv import GkdvParams, build_ghost_frames
+from silly_kicks.gkdv import GkdvParams, build_ghost_frames, delta_das, delta_threat_suppression
 from silly_kicks.gkdv._das_port import team_das
 from silly_kicks.gkdv._probe import _substitute_defending_keeper, paired_vector_controls
 from silly_kicks.tracking import infer_ball_carrier, resolve_defended_goals
+from tests.gkdv import test_arms as arms
 from tests.gkdv._fixtures import multi_frame_in_domain
 from tests.gkdv.test_probe_layer1 import _frames_two_defenders, _targets_one_frame
 from tests.tracking.test_das import _keeper_frames
@@ -171,3 +174,32 @@ def test_with_the_inferred_carrier_a_keeper_row_with_no_position_has_no_possessi
     # Since 4.156.0 a player row with no position gives the frame no carrier, so the frame drops before the keeper
     # check: the possession is not known.
     assert _drop_reason_of_changed_frame(coords=("x", "y"), give_carrier=False) == "no_possession"
+
+
+# --- the two arms --------------------------------------------------------------------------------------------------
+
+
+def _threat(actual: pd.DataFrame, ghost: pd.DataFrame) -> float:
+    return delta_threat_suppression(actual, ghost, attacking_team_id=2, xt=arms._fitted_xt(), goal_map=arms._GOAL_MAP)
+
+
+def _das(actual: pd.DataFrame, ghost: pd.DataFrame) -> float:
+    return delta_das(actual, ghost, attacking_team_id="2")
+
+
+@pytest.mark.parametrize(
+    ("arm", "leg", "keepers"),
+    [
+        (_threat, arms._frame, (arms.GK_ON_LINE, arms.GK_OUT_OF_POSITION)),
+        (_das, arms._das_frames_with_carrier, (10.0, arms._GHOST_GK_X)),
+    ],
+    ids=["threat", "das"],
+)
+def test_an_arm_is_missing_where_one_row_has_no_position(arm, leg, keepers):
+    actual, ghost = (leg(keeper) for keeper in keepers)
+    assert np.isfinite(arm(actual, ghost)), "the complete frame must give a value"
+    for row in range(len(actual)):  # the ball, a keeper or an outfield player, of either team
+        gaps = [actual.copy(), ghost.copy()]
+        for gap in gaps:
+            gap.loc[gap.index[row], ["x", "y"]] = np.nan
+        assert np.isnan(arm(*gaps)), f"row {row} with no position gave a value"

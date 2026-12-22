@@ -1,10 +1,17 @@
 {
-  "auc": 0.7981415158686122,
-  "ece": 0.030545947004216232,
-  "reliability_slope": 1.0011414091254551,
+  "auc": 0.7868141042570049,
+  "ece": 0.02974065799430293,
+  "reliability_slope": 1.0103274996875533,
   "ece_max": 0.1,
   "slope_tol": 0.25,
-  "n_rows": 3451,
+  "acceptance": {
+    "ece_within_max": true,
+    "slope_within_tol": true
+  },
+  "n_rows": 3480,
   "n_games": 64,
-  "provider": "gradientsports"
+  "provider": "gradientsports",
+  "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+  "run_tree_dirty": false,
+  "run_tree_state": "clean"
 }

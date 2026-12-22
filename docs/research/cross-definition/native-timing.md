@@ -6,13 +6,14 @@ The measurement scripts are read-only and stay off-repo with the author, togethe
 come from the staged xshot187 corpus (`run_commit` `0cc07e6c`) and the pining cache, before the native-timing code.
 `native-timing-metrics.json` next to this memo holds them in machine-readable form (its `today` keys are the
 converters on `main`, its `native` keys the native-timing converters). Its `library_commit` `b12c0fd9` is a commit of
-the branch `feat/cross-definition` (draft PR #306), where the measurement ran.
+the branch `feat/cross-definition` (draft PR #306), where the measurement ran. The block `skillcorner_kick_point` has its
+own `library_commit`, `library_tree_dirty`, `corpus` and `scripts` (section 5); for each other block the top-level keys hold.
 
 ## 1. Why the action time was wrong
 
 - **SkillCorner.** The converter placed each `player_possession` row at the possession start (the reception). The
-  kick is at the possession end: the ball leaves the foot a median 0.86 m from the raw end point, 93.7 % within
-  4.67 m (`sc_kick_check.py`, 98 matches, 10,315 rows).
+  kick is at the possession end: the ball leaves the foot a median 1.15 m from the raw end point, 94.4 % within
+  4.67 m (`kick_point.py`, 98 matches, 13,146 rows).
 - **Gradient Sports.** `time_seconds` came from `startGameClock`, a whole-second clock at the start of the on-ball
   sequence, a median 1.59 s before the kick. PFF's own synchronisation (the tracking frames name the possession
   event they start) is ground truth. The events-only time `eventTime − kickoff startTime` matches it within
@@ -84,3 +85,8 @@ python -I -B kick_point.py <checkout> <stage> <raw files> <work folder> <out fol
     numbers. The run has each of the 10,315 rows. The release ball lies a median 2.52 m from the action start.
   - On all 13,343 rows that the run gives: 0.86 m, 5.7 m (p95), 94.3 % within 4.67 m and −2 frames. The published
     rows are a part of these rows. The release ball lies a median 2.5 m from the action start. The rule that left out the other 3,028 rows is not recorded.
+- **The run of 4.160.0** (commit `8caec7b6`, the same 98 matches, 16 processes: 73 s, peak memory 1.5 GB) gives the numbers
+  of the block and of section 1. ELASTIC now takes the rate of the frames, 10 per second, where it took 25. On 13,146 rows:
+  1.15 m, 5.5 m (p95), 94.4 % within 4.67 m and 0 frames, where the median ELASTIC frame lay 2 frames before the end of the
+  possession. The release ball lies a median 2.83 m from the action start. So the claim of section 1 stays: the ball leaves
+  the foot nearer to the end of the possession than to its start. The two runs do not have the same rows.

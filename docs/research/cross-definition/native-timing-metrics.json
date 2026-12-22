@@ -21,11 +21,18 @@
   },
   "skillcorner_kick_point": {
     "matches": 98,
-    "rows": 10315,
-    "release_to_kick_q50_m": 0.86,
-    "release_to_kick_p95_m": 6.3,
-    "within_4_67_m": 0.937,
-    "elastic_minus_frame_end_frames_q50": -2
+    "rows": 13146,
+    "release_to_kick_q50_m": 1.15,
+    "release_to_kick_p95_m": 5.5,
+    "within_4_67_m": 0.944,
+    "elastic_minus_frame_end_frames_q50": 0,
+    "library_commit": "8caec7b676ded56bbdff8998c658c65ce09c7d3e",
+    "library_tree_dirty": false,
+    "corpus": "the staged xshot187 corpus (run_commit 0cc07e6c) and the pining cache",
+    "scripts": {
+      "kick_point.py": "b3ce774ff52bc2f8",
+      "source, off-repo with the author": {"align_tail_2.py": "ffdbf884d17f46e9", "sc_kick_check.py": "7550d47b343b31e6"}
+    }
   },
   "gradientsports_truth": {
     "possession_events": 86067,
