@@ -77,7 +77,7 @@ def _extract_reduce(results, ctx) -> pd.DataFrame:
     parts = [f for f in results.values() if len(f)]
     if not parts:
         raise RuntimeError("No usable training data.")
-    # `_group` mixes kloppy str and Gradient Sports int game ids: stored as the strings the study groups on
+    # `_group` can mix str and int game ids: stored as the strings the study groups on
     return combine_frames(parts, ids=("_group",))
 
 

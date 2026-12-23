@@ -225,7 +225,7 @@ def test_table_id_violations_refuses_a_provider_with_no_declared_forms():
         ("88:12", 5_292_000_000),  # StatsBomb card time
         ("107:17", 6_437_000_000),  # StatsBomb position time: minutes of 3 digits, no hours
         ("01:19:04.589", 4_744_589_000),  # StatsBomb position time with hours
-        ("21:00:00.000", 75_600_000_000),  # StatsBomb kick_off: from local midnight
+        ("21:00:00.000", 75_600_000_000),  # StatsBomb kick_off: the time of day as given, from midnight
         ("00:00:00.123456", 123_456),  # 6 fraction digits
         (None, None),
     ],

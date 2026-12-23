@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from _fake_corpus import make_ref
+from _item_outcome import Load
 
 from silly_kicks.xthreat import ExpectedThreat
 
@@ -59,7 +60,7 @@ def test_counts_to_frame_from_frames_round_trip():
 # ---- Step 2: count pass + reduce == pooled fit ---------------------------------------------------
 
 
-def _pass(tmp_path, seeds, *, allow_failed=False, fail=(), token=None):
+def _pass(tmp_path, seeds, *, allow_failed=False, fail=(), token=None, form=None):
     by_key = {("gs", str(s)): _actions(s) for s in seeds}
     refs = [make_ref("gs", str(s)) for s in seeds]
     fail_keys = {("gs", str(s)) for s in fail}
@@ -72,7 +73,7 @@ def _pass(tmp_path, seeds, *, allow_failed=False, fail=(), token=None):
     res = xc.xt_count_pass(
         refs,
         key=lambda r: r.key,
-        load_actions=_load,
+        load_actions=Load(_load, frames_form=form),
         shard_root=tmp_path / "sh",
         token_inputs=token or {"schema": "xt-corpus-test-1"},
         l=_L,
@@ -90,6 +91,11 @@ def test_pass_then_reduce_equals_pooled_fit(tmp_path):
     assert np.array_equal(xt.xT, xt_pooled.xT, equal_nan=True)
     assert set(prov.fit_keys) == {"gs__1", "gs__2", "gs__3"} and prov.counts_digest
     assert prov.admission_digest is None and prov.allowed_failed is False and prov.unmeasured_admitted == ()
+
+
+def test_a_count_pass_must_name_the_form_of_its_load(tmp_path):
+    with pytest.raises(ValueError, match="the token does not name it"):
+        _pass(tmp_path, [1], form="typed-1")
 
 
 # ---- Step 3: failure policy ----------------------------------------------------------------------
@@ -124,7 +130,7 @@ def test_a_resumed_count_pass_loads_nothing(tmp_path):
         return xc.xt_count_pass(
             [make_ref("gs", str(s)) for s in seeds],
             key=lambda r: r.key,
-            load_actions=_load,
+            load_actions=Load(_load, frames_form=None),
             shard_root=tmp_path / "sh",
             token_inputs={"schema": "xt-corpus-test-1"},
             l=_L,

@@ -235,3 +235,11 @@ def test_oof_brier_is_the_mean_squared_error():
     y, oof = np.array([0, 1, 1, 0]), np.array([0.2, 0.9, 0.5, np.nan])
     got = T._oof_metrics(pd.DataFrame({"type_id": [0, 0, 0, 0]}), y, oof)["brier"]
     assert got == pytest.approx(brier_score_loss(y[:3], oof[:3]))
+
+
+def test_oof_ece_is_the_gap_of_each_bin_by_its_share():
+    # By hand, three finite predictions: two of 0.35 with one hit (0.15 too low), one of 0.95 with none (0.95 too high).
+    # The two bins miss in opposite directions, so one bin over all rows gives another number.
+    y, oof = np.array([0, 1, 0, 0]), np.array([0.35, 0.35, 0.95, np.nan])
+    got = T._oof_metrics(pd.DataFrame({"type_id": [0, 0, 0, 0]}), y, oof)["ece"]
+    assert got == pytest.approx((2 * 0.15 + 0.95) / 3)

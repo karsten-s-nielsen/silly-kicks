@@ -119,25 +119,26 @@ def cross_commit_differences(a: str | Path, b: str | Path, *, commit_file: str |
     - `CARD` is compared after each 40-hex commit is replaced by a token (line endings normalized);
     - every other file is compared byte for byte;
     - a file in only one folder is a difference.
+
+    A job with more than one bundle writes one folder for each; the rule reads the files of all of them.
     """
     da, db = Path(a), Path(b)
     normalized = (*NORMALIZED, *((commit_file,) if commit_file else ()))
-    names_a = {p.name for p in da.iterdir() if p.is_file()}
-    names_b = {p.name for p in db.iterdir() if p.is_file()}
+    names_a, names_b = ({p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()} for d in (da, db))
     diffs = [f"{name}: present in only one artifact" for name in sorted(names_a ^ names_b)]
-    for name in sorted(names_a & names_b):
-        xa, xb = (da / name).read_bytes(), (db / name).read_bytes()
+    for path in sorted(names_a & names_b):
+        xa, xb, name = (da / path).read_bytes(), (db / path).read_bytes(), Path(path).name
         if name in normalized:
             if normalized_json(xa) != normalized_json(xb):
-                diffs.append(f"{name}: differs after removing the provenance keys")
+                diffs.append(f"{path}: differs after removing the provenance keys")
         elif name == SUMS:
             if normalized_sums(xa, normalized) != normalized_sums(xb, normalized):
-                diffs.append(f"{name}: payload lines differ")
+                diffs.append(f"{path}: payload lines differ")
         elif name == CARD:
             if _card(xa) != _card(xb):
-                diffs.append(f"{name}: differs after replacing the commit")
+                diffs.append(f"{path}: differs after replacing the commit")
         elif xa != xb:
-            diffs.append(f"{name}: bytes differ")
+            diffs.append(f"{path}: bytes differ")
     return diffs
 
 

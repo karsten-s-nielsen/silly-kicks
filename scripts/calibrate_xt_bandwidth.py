@@ -258,6 +258,7 @@ def _assemble_corpus(args) -> pd.DataFrame:
             "loader": "pining-events-only",
             "corpus_cols": list(_CORPUS_COLS),
             "game_id_scheme": "provider:match_id",
+            "frames_form": load.frames_form,
         }
         if admission.digest is not None:
             # The events-only fit corpus now DEPENDS on the admission artifact -- it admits the sound

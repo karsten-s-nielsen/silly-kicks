@@ -77,7 +77,12 @@ def _read(provider: str, paths: Mapping[str, str | Path]) -> Mapping[str, pa.Tab
     if provider == "statsbomb":  # read with no store: its tables take a second, and the bridge reads others
         from silly_kicks.ingest.statsbomb import read_statsbomb_match
 
-        return read_statsbomb_match(paths["metadata"], paths["events"], three_sixty_path=paths["freeze_frames"]).tables
+        return read_statsbomb_match(
+            paths["metadata"],
+            paths["events"],
+            lineups_path=paths.get("roster"),
+            three_sixty_path=paths.get("freeze_frames"),
+        ).tables
     raise ValueError(f"no typed reader for the provider {provider!r}")
 
 

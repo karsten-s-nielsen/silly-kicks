@@ -40,7 +40,8 @@ ARGS = [
 
 @pytest.mark.slow  # slow: measured 263 s on the Windows dev box (ADR-023)
 def test_w1n1_equals_w2n2(tmp_path):
-    build_ghost_corpus(tmp_path / "data" / "toygk")
+    # Heavier than the default: this match must end last, also when a busy machine starts the second worker late.
+    build_ghost_corpus(tmp_path / "data" / "toygk", heavy_frames=16_000)
     data = tmp_path / "data"
     run_serial(MODULE, tmp_path / "s1", data, ARGS, tmp_path / "o1")
     run_fanned(MODULE, tmp_path / "s2", data, ARGS, tmp_path / "o2")

@@ -40,7 +40,7 @@ def test_full_open_360_chain_companions_are_honest(tmp_path):
     paths = {"events": tmp_path / "e.json", "freeze_frames": tmp_path / "f.json", "metadata": tmp_path / "m.json"}
     for path, given in zip(paths.values(), (events, frames_raw, matches[match_id]), strict=True):
         path.write_text(json.dumps(given), encoding="utf-8")
-    actions, frames, _home, visible_area, _ = build_statsbomb_match(paths, match_id)
+    actions, frames, _home, visible_area, _ = build_statsbomb_match(paths)
 
     base = add_action_context(actions, frames)
     withva = add_action_context(actions, frames, visible_area=visible_area)

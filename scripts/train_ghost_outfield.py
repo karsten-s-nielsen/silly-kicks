@@ -380,7 +380,7 @@ def _extract_reduce(results, ctx):
     """The legacy combine: NON-EMPTY shards in sorted key order (``res.shard_keys`` order)."""
     from scripts._stages import combine_frames
 
-    # a multi-provider corpus mixes int and str ids (gradientsports vs idsse / skillcorner): stored as the
+    # a multi-provider corpus can mix int and str ids: stored as the
     # canonical strings the legacy grouped on
     return combine_frames([f for f in results.values() if len(f)], ids=("game_id", "player_id", "team_id"))
 
@@ -535,7 +535,6 @@ PIPELINE = Pipeline(
             declare=lambda p: extraction_inputs(p["variant"], p["subsample_fps"]),
             cross_commit_version="ghost-outfield-extract-1",
             uses_dataset=True,
-            max_failures=None,  # legacy WARNs and continues
         ),
         Stage(
             name="cv",

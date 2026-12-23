@@ -52,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts._driver import for_each, read_shards
 from scripts._events_admission import events_only_loader
+from scripts._item_outcome import Load
 from scripts._loader_pining import pining_source, resolve_cache_dir
 from scripts._provenance import git_provenance, require_clean_tree
 from scripts._xt_corpus import fit_xt_from_count_pass, xt_count_pass
@@ -330,9 +331,12 @@ def main() -> int:
     fit_res = xt_count_pass(
         refs,
         key=lambda r: r.key,
-        load_actions=lambda r: ev_load(r).actions,
+        load_actions=Load(lambda r: ev_load(r).actions, ev_load.frames_form),
         shard_root=xt_shard_root,
-        token_inputs={"fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in refs)},
+        token_inputs={
+            "fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in refs),
+            "frames_form": ev_load.frames_form,
+        },
     )
     xt, xt_prov = fit_xt_from_count_pass(fit_res, allow_failed=args.allow_failed, admission=admission)
 

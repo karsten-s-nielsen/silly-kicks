@@ -626,3 +626,28 @@ pinned to the former function by an oracle test; it serves every `infer_ball_car
   passed in silence. It now refuses a NaN `delta` with the reason "delta not measured". The parity tolerance of the corner
   job is not measured, so its `ADAPTER` holds `delta=float("nan")`, and a rematerialize run of it fails with that reason
   until the owner gives the number.
+
+## Amendment (2026-12-23, ADR-150): a failed match stops the fit; two comparisons; the corner number; the card of a fit
+
+- **A failed match stops the fit.** Six trainers set `max_failures=None` at eight stages. So a fit went on without a
+  match that failed, and `verify` counted the listed matches and not the fitted ones. The eight stages now have the
+  default 0. The reduce refuses, and the same command tries the failed match again on the same store. No committed fit
+  has a failed match. The two stages of the ranking census keep `None`, because their own check (`fresh_zero`,
+  `scripts/hf_jobs/registry.py`) refuses a failed match before `adopt`.
+- **`campaign compare` reads each folder of a job.** `cross_commit_differences` read the files at the top of the output
+  alone. The corner job writes two folders, so two different corner fits compared as equal.
+- **The comparison of two receivers takes the label rule of the trainer.** `_owner_eval_receiver` labelled by player id.
+  The frames of StatsBomb 360 hold no player identity, so it found no row and always refused
+  (`EvalDataUnavailableError`). It now calls `labeling_strategy_for_provider` for each file.
+- **The parity number of the corner pair is zero** (owner, 2026-12-23). `delta=0.0` takes the place of
+  `delta=float("nan")`. A value that is worse than the shipped one stops a rematerialize run, and the run goes to the
+  owner. The number does not cover a fit on arm64. `cycle1.toml` holds the corner job.
+- **`adopt` takes the card that the fit wrote** (owner, 2026-12-23). Four trainers write a `MODEL_CARD.md` with the
+  scores, the counts and the commit of the fit: expected success, pass completion, win probability and keeper retention.
+  `adopt` left the old card in the wheel. So the cards of expected success and pass completion named a commit that did
+  not make their weights. A fit with no card leaves the card of the wheel. A note by hand goes into such a card after
+  `adopt`.
+- **Two tests hold the cards.** `tests/test_bundled_card_citations.py` fails for a card in the wheel that names a commit
+  other than that of its own record. `tests/test_model_cards_match_bundles.py` fails for a card that calls its data open
+  when the model is not public, and for the opposite. The card of the receiver failed both.
+- **The card hashes in `docs/artifacts/observed.json` are those of the adoption.** A later edit of a card leaves them.

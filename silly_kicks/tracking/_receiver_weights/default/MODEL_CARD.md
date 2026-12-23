@@ -21,9 +21,9 @@ receiver is instead the teammate nearest the release→next-touch-START ray with
 ambiguous pass is DROPPED (never all-zero, never nearest-guess). Strategy is fixed per frame-set by
 `labeling_strategy_for_provider` (`statsbomb → trajectory`).
 
-**Training corpus + gate.** 30 WC2022 StatsBomb 360 open-data matches (the public open-data corpus,
-`corpus_visibility: public`). Match-stratified 5-fold `GroupKFold`: **top-1 CV 0.510**
-(folds 0.523 / 0.510 / 0.493 / 0.521 / 0.501), n_passes 7229 KEPT of 16635 completed
+**Training corpus + gate.** 30 licensed StatsBomb 360 matches, which cannot be redistributed
+(`corpus_visibility: restricted`). Match-stratified 5-fold `GroupKFold`: **top-1 CV 0.510**
+(folds 0.523 / 0.510 / 0.493 / 0.521 / 0.501), n_passes 7230 KEPT of 16635 completed
 (43.5% label coverage — the drop-on-ambiguous thinning is deliberate and visible); candidate-set size
 mean 6.4 (p10 4 / p50 6 / p90 9). See `metrics.json`.
 
@@ -45,18 +45,18 @@ the SHA (CRLF-normalized, so git line-ending translation is safe), a behavioural
 fingerprint (a y-mirror-mis-served artifact raises), and the **feature contract** (the feature vector +
 geometry constants the extractor consumes). Serve is pure-numpy — sklearn is never imported at inference.
 
-**Provenance + reproduction.** `metrics.json` records `run_commit`
-`08347cd6d6f0451707f29209dc1e4fa73a0f4b90` and `run_tree_dirty: false` (produced from a clean tree).
-Reproduce with:
+**Provenance + reproduction.** `metrics.json` records `run_commit` and `run_tree_dirty: false` (produced
+from a clean tree). The command of the fit, for a holder of the licensed matches:
 
 ```
-python -m scripts.train_receiver_model --feature-set public --provider statsbomb \
-  --out <dir> --shard-root <shards> --cache-dir <cache>
+python -m scripts.train_receiver_model --dataset sb360 --pool-dataset tc3 --pool-provider gradientsports \
+  --corpus-visibility restricted --corpus-n-matches 30 --run-all \
+  --store <STORE> --data-root <ROOT> --out <DIR>
 ```
 
 **Attribution.** Power, Hobbs, Ruiz, Wei & Lucey, "Not All Passes Are Created Equal" (KDD 2017). See
 `NOTICE` for full bibliographic citations.
 
-## Provenance (4.140.0)
+## Provenance
 
 <!-- generated:provenance -->**Provenance (silly-kicks 4.140.0).** `run_commit=a1a3b52` · `corpus_visibility: restricted` · 30 matches<!-- /generated:provenance -->

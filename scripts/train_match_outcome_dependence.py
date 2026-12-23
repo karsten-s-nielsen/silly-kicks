@@ -188,9 +188,8 @@ PIPELINE = Pipeline(
             work=lambda lm, ctx: extract_match_slice(lm.actions, "xg"),
             needs=("refs",),
             reduce=_extract_reduce,
-            cross_commit_version="match-outcome-shard-1",
+            cross_commit_version="match-outcome-shard-2",
             uses_dataset=True,
-            max_failures=None,  # the legacy for_each recorded failures and fit over the rest
         ),
         Stage(
             name="fit",

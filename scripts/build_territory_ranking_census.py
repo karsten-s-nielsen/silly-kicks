@@ -850,7 +850,7 @@ PIPELINE = Pipeline(
             work=lambda item, ctx: _prune_actions_slice(item[2]),
             needs=("refs",),
             declare=_fit_declare,
-            cross_commit_version="census-fit-1",
+            cross_commit_version="census-fit-2",
             uses_dataset=True,
             max_failures=None,  # the legacy for_each recorded failures and fit over the rest
         ),
@@ -869,7 +869,7 @@ PIPELINE = Pipeline(
             work=_score_work,
             needs=("refs", "prefit"),
             declare=_score_declare,
-            cross_commit_version="census-score-1",
+            cross_commit_version="census-score-2",
             uses_dataset=True,
             max_failures=None,  # the legacy for_each recorded failures and censused the rest
         ),

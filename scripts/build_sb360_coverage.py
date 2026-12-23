@@ -29,7 +29,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 from scripts._driver import for_each
 from scripts._item_outcome import Load
 from scripts._provenance import git_provenance, require_clean_tree
-from scripts._sb_raw import flatten_events
 from silly_kicks.providers.statsbomb import (
     acting_side_gk_visible,
     defending_gk_visible,
@@ -63,7 +62,7 @@ GK_DOMAIN_TYPES = ("shot", "shot_penalty", "shot_freekick", "cross", "goalkick",
 #: generation directory, skips every existing shard as already-done, and combines the OLD
 #: schema while reporting a clean pass. ``tests/scripts/test_build_sb360_coverage.py`` pins the
 #: pair, so a column change with a stale token fails CI instead of silently serving old numbers.
-_SHARD_SCHEMA_VERSION = "sb360-coverage-4"  # -4: the keepers of a record with another event's picture
+_SHARD_SCHEMA_VERSION = "sb360-coverage-5"  # -5: the actions and the frames of the typed tables
 _EMITTED_SHARD_COLUMNS = (
     "competition_id",
     "season_id",
@@ -185,21 +184,18 @@ def _load_catalogue() -> list[dict]:
 def measure_match(item):
     """One match -> tidy per-(SPADL action_type) coverage rows. Rates carry denominators.
 
-    ``item`` is ``(ref, events, frames_raw)`` from :func:`load_match_raw`: the events + 360
+    ``item`` is ``(ref, actions, events, frames_raw)`` from :func:`load_match_raw`: the actions, the events + 360
     freeze-frames are fetched (and JSON-cached) by the LOAD step, BEHIND for_each's resume check, so
     a resumed run never re-fetches a finished match (ADR-052 D14). ``measure_match`` itself does no
     network I/O.
     """
     import pandas as pd
 
-    from silly_kicks.spadl.statsbomb import convert_to_actions
-
-    ref, events, frames_raw = item
-    comp_id, season_id, match_id, home_team_id = (
+    ref, actions, events, frames_raw = item
+    comp_id, season_id, match_id = (
         ref.competition_id,
         ref.season_id,
         int(ref.match_id),  # int, matching the pre-migration match_id dtype in the emitted rows
-        ref.home_team_id,
     )
 
     # Frame records carry event_uuid, visible_area and freeze_frame -- NOT the event type.
@@ -207,7 +203,6 @@ def measure_match(item):
     # "per SPADL action type" and StatsBomb's taxonomy cannot express those types; and it
     # exercises the converter -- the path NWSL data will take -- for the same reason Leg A of
     # the synthetic fixture is built by the real producer.
-    actions, _report = convert_to_actions(flatten_events(events, match_id), home_team_id)
     # SPADL emits `type_id`, NOT `type_name` -- the name is a config-table lookup, and
     # `SPADL_COLUMNS` has no `type_name` at all. The synthetic Layer A fixture carries
     # `type_name` as a CONVENIENCE column alongside the schema, and writing this against that
@@ -391,16 +386,16 @@ def _list_match_refs(selected, args):
 
 
 def load_match_raw(ref, *, cache_dir):
-    """Fetch (and JSON-cache) ONE ref's events + 360 freeze-frames -> ``(ref, events, frames_raw)``.
+    """Fetch (and JSON-cache) ONE ref's events + 360 freeze-frames -> ``(ref, actions, events, frames_raw)``.
 
     The per-item load behind for_each's resume check: a resumed run whose shard exists never reaches
     it, so the expensive events+360 pull is paid once (ADR-052 D14). ``--cache-dir`` persists the raw
     JSON so even a first pass over the same corpus twice is a disk read.
     """
-    from scripts._sb_open_data import fetch_open_360_raw
+    from scripts._sb_open_data import fetch_open_360_raw, load_open_data_match
 
     events, frames_raw = fetch_open_360_raw(ref.match_id, cache_dir=cache_dir)
-    return ref, events, frames_raw
+    return ref, load_open_data_match(ref, cache_dir=cache_dir).actions, events, frames_raw
 
 
 def main() -> None:

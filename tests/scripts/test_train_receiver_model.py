@@ -436,3 +436,25 @@ def test_main_labels_the_bundle_from_the_declared_visibility(tmp_path, vis, want
     args = ["--dataset", "sb", "--min-rows", "1", "--min-passes", "1", "--corpus-visibility", vis]
     _ctx, man = _run(tmp_path, *args, "--corpus-n-matches", "2")
     assert man["corpus_visibility"] == want and man["corpus_n_matches"] == 2
+
+
+@pytest.mark.parametrize(("top1", "ok"), [(0.38, True), (0.375, False), (float("nan"), False)])
+def test_the_acceptance_gate_of_a_refit_is_a_random_choice(top1, ok):
+    # one pass with two candidates and one with four: a random choice is right on (1/2 + 1/4) / 2 of the passes
+    rows = pd.DataFrame({"game_id": "g", "action_id": [1] * 2 + [2] * 4, "n_candidates": [2] * 2 + [4] * 4})
+    assert TRM.acceptance(rows, top1) == {"top1_beats_random_choice": ok}
+
+
+@pytest.mark.parametrize(
+    "match", [("statsbomb", 8, *_traj_match(receiver_on_ray=True)), _gs_match(1)], ids=lambda m: m[0]
+)
+def test_the_comparison_tool_gives_the_rows_of_the_trainer(match, tmp_path):
+    """``build_eval`` labels a pass by the rule of the trainer: a StatsBomb picture has no player ids, a Gradient Sports
+    frame has them."""
+    from scripts.hf_jobs.headtohead import build_eval
+
+    data = _stage(tmp_path / "data", "eval", [match])
+    ctx, _man = _run(tmp_path, "--dataset", "eval", "--provider", match[0], *_BASE)
+    rows = build_eval("receiver_model", data / "eval", certification="owner")["rows"]
+    assert rows["label"].sum() > 0
+    pd.testing.assert_frame_equal(rows, ctx.upstream("extract"), check_dtype=False)

@@ -542,7 +542,7 @@ def _cache_work(key, ctx) -> pd.DataFrame:
 
 
 def _combine_packs(parts: list[pd.DataFrame]) -> pd.DataFrame:
-    """The packs concatenated, with ``_game_id`` storable: a multi-provider corpus mixes int and str ids,
+    """The packs concatenated, with ``_game_id`` storable: a multi-provider corpus can mix int and str ids,
     and the legacy grouped on ``np.array(_game_id.tolist())``, which made every id a string -- the same
     strings `_stages.storable_id_column` stores, so the CV folds do not move."""
     from scripts._stages import combine_frames

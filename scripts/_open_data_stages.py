@@ -5,6 +5,8 @@ pass_completion, xsuccess; ADR-128). The parameters mirror the legacy CLIs: ``--
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Mapping
+from typing import Any
 
 from scripts._stages import Param
 
@@ -79,4 +81,17 @@ def pass_fields(ctx) -> dict:
         "n_failed": summary["n_failed"],
         "n_counters_unrecorded": 0,
         "n_excluded": summary["n_excluded"],
+    }
+
+
+def acceptance(metrics: Mapping[str, Any]) -> dict[str, bool]:
+    """The acceptance gates of a refit (ADR-130) of a success probability, on its out-of-fold scores: the Brier score
+    beats a forecast of the base rate, and the calibration error keeps the limit of the win-probability model. They are
+    floors that catch a broken fit, not a claim of skill. A score with no value fails its gate."""
+    from silly_kicks.win_probability import WinProbabilityParams
+
+    base = metrics["base_rate"]
+    return {
+        "brier_beats_base_rate": bool(metrics["brier"] < base * (1 - base)),
+        "ece_within_max": bool(metrics["ece"] <= WinProbabilityParams.default().ece_max),
     }

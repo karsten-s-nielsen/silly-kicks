@@ -43,7 +43,7 @@ CONFIGS: tuple[str, ...] = ("independent", "collapse", "dixon_coles", "both")
 
 #: Emitted shard schema + its generation token; MUST move together (ADR-052 / the 4.77.1 stale-shard
 #: rule) -- the for_each fingerprint digests token_inputs only.
-_SHARD_SCHEMA_VERSION = "match-outcome-calibration-1"
+_SHARD_SCHEMA_VERSION = "match-outcome-calibration-2"
 _EMITTED_SHARD_COLUMNS = [
     "config",
     "game_id",
@@ -258,7 +258,7 @@ def _build_rows(game_id, *, stats: dict, rho: float | None) -> pd.DataFrame:
 
 
 #: The prepass shard: one match's per-team xG arrays + goals (the ADR-052 U-shape prepass, Task 13).
-_STATS_SHARD_SCHEMA_VERSION = "match-outcome-calibration-stats-1"
+_STATS_SHARD_SCHEMA_VERSION = "match-outcome-calibration-stats-2"
 _STATS_SHARD_COLUMNS = [
     "game_id",
     "team0_id",

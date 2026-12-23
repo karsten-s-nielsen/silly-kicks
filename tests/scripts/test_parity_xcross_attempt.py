@@ -33,7 +33,9 @@ MODULE = "scripts.train_xcross_attempt"
 @pytest.mark.parametrize("paired", [False, True], ids=["single", "paired"])
 def test_w1n1_equals_w2n2(tmp_path, paired):
     data = tmp_path / "data"
-    build_xcross_corpus(data / "toyxc")
+    # Heavier than the default: this match must end last, also when a busy machine starts the second worker late.
+    # Not each weight works: at 360 both Gradient Sports matches share one fold, and the trainer's gate refuses the toy.
+    build_xcross_corpus(data / "toyxc", heavy_episodes=400)
     build_xcross_probe_corpus(data / "toyxcprobe")
     arms = xshot_arms(data / "toyxc", paired=paired)
     args = [

@@ -24,8 +24,8 @@ BASE_COMMIT = "0cc07e6c"
 
 
 def _statsbomb_real() -> pd.DataFrame:
-    from scripts._sb_raw import flatten_events
     from silly_kicks.spadl import statsbomb
+    from tests._sb_raw import flatten_events
 
     raw = json.loads(pathlib.Path("tests/datasets/statsbomb/raw/events/7584.json").read_text(encoding="utf-8"))
     events = flatten_events(raw, 7584)

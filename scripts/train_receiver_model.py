@@ -1,4 +1,4 @@
-"""Task 6: train the PUBLIC receiver model on SB360 open-data (D1).
+"""Task 6: train the receiver model (feature set ``public``) on licensed StatsBomb 360 matches (D1).
 
 SB360 freeze frames carry the pre-pass positions with real team ids (ADR-062) but NO velocity, so the
 public model is positions-only (leakage-free everywhere). Trained on COMPLETED passes, where
@@ -128,6 +128,13 @@ def cv_top1(rows: pd.DataFrame, feature_set: str, n_splits: int = 5) -> tuple[fl
         m = ReceiverModel(feature_set).fit(rows.iloc[tr][names], rows.iloc[tr]["label"])
         fold_top1.append(_top1_accuracy(m, rows.iloc[te], feature_set))
     return float(np.nanmean(fold_top1)), fold_top1
+
+
+def acceptance(rows: pd.DataFrame, top1: float) -> dict[str, bool]:
+    """The acceptance gate of a refit (ADR-130): the held-out top-1 accuracy beats a random choice among the candidates
+    of each pass. It is a floor that catches a broken fit, not a claim of skill. A score with no value fails it."""
+    chance = (1 / rows.groupby(["game_id", "action_id"])["n_candidates"].first()).mean()
+    return {"top1_beats_random_choice": bool(top1 > chance)}
 
 
 def pooling_gate(primary: pd.DataFrame, pool: pd.DataFrame, feature_set: str, *, n_splits: int = 5) -> dict:
@@ -392,9 +399,6 @@ def _fit_work(key, ctx):
     fs, provider = p["feature_set"], p["provider"]
     rows = _namespace_game_ids(ctx.upstream("extract"), provider)
     coverage, _missing = item_counters(ctx, "extract")
-    failed = ctx.summary("extract")["n_failed"]
-    if failed:  # a thinned corpus is VISIBLE in metrics.json, never silent (the legacy fit the rest)
-        coverage = {**coverage, "n_failed_matches": failed}
 
     # `reconcile` returns a COLUMN-LESS frame when no shard is non-empty, so guard `both_classes` on
     # `len(rows)` (F2) -- else `rows["label"]` raises KeyError before the vacuity message can fire.
@@ -436,6 +440,7 @@ def _fit_work(key, ctx):
         "n_candidate_rows": len(rows),
         "top1_cv": top1,
         "top1_by_fold": fold_top1,
+        "acceptance": acceptance(rows, top1),
         "candidate_count_distribution": _candidate_count_distribution(rows),  # M2
         "label_coverage": coverage,  # kept vs completed passes -> drop-on-ambiguous thinning is visible
         "visible_area_caveat": "SB360 truncates the negative candidate set; see the train-vs-serve shift (M2).",
@@ -530,7 +535,6 @@ PIPELINE = Pipeline(
             declare=_rows_declare("provider"),
             cross_commit_version="receiver-rows-3",
             uses_dataset=True,
-            max_failures=None,  # faithful: the legacy for_each recorded a failed match and fitted the rest
         ),
         ItemStage(
             name="pool",
@@ -547,7 +551,6 @@ PIPELINE = Pipeline(
             # only), and a download job fetches its units.
             uses_dataset=True,
             dataset_param="pool_dataset",
-            max_failures=None,
         ),
         Stage(
             name="fit",
@@ -580,7 +583,6 @@ PIPELINE = Pipeline(
                 "provider": p["provider"],
                 "columns": _DEPLOY_SHARD_COLUMNS,
             },
-            max_failures=None,
         ),
         Stage(
             name="assemble",
@@ -619,8 +621,9 @@ def _owner_eval_receiver(shards, home, actions_dir) -> dict:
         apath = actions_dir / f.name
         if not apath.exists():
             continue
+        strategy = labeling_strategy_for_provider(f.stem.partition("__")[0])
         rows = extract_candidate_rows(
-            read_parquet_file(apath), read_parquet_file(f), feature_set="public", labeling_strategy="id"
+            read_parquet_file(apath), read_parquet_file(f), feature_set="public", labeling_strategy=strategy
         )
         if len(rows):
             parts.append(rows)

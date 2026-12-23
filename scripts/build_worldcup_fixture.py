@@ -1,7 +1,7 @@
 """Build the WorldCup-2018 SPADL fixture for silly-kicks e2e prediction tests.
 
 Downloads StatsBomb open-data raw events for the 64 FIFA World Cup 2018 matches,
-converts each via :func:`silly_kicks.spadl.statsbomb.convert_to_actions`, and
+converts each via :func:`silly_kicks.bridge.to_actions`, and
 writes a multi-key HDFStore at ``tests/datasets/statsbomb/spadl-WorldCup-2018.h5``
 with the structure expected by ``tests/conftest.py::sb_worldcup_data``:
 
@@ -10,9 +10,8 @@ with the structure expected by ``tests/conftest.py::sb_worldcup_data``:
 - ``actions/game_<game_id>`` keys -- per-match SPADL action DataFrames
 
 Raw event JSONs are cached at ``tests/datasets/statsbomb/raw/.cache/`` (gitignored)
-so re-runs are fast. The cache is keyed by match_id only -- if StatsBomb updates
-a match upstream, the cached file stays stale until ``--no-cache`` or manual
-deletion. Acceptable for a vendored fixture.
+so re-runs are fast. The cache is keyed by match_id only: after a change of the
+pinned open-data revision, run with ``--no-cache``. Run the script on pandas 2.
 
 Usage:
 
@@ -45,7 +44,6 @@ from typing import Any
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts._sb_raw import flatten_events
 
 # Late import to avoid silly-kicks import cost when running --help.
 # Imported lazily inside main().
@@ -53,18 +51,21 @@ from scripts._sb_raw import flatten_events
 # StatsBomb open-data WorldCup-2018: competition_id=43, season_id=3.
 _COMPETITION_ID = 43
 _SEASON_ID = 3
-_OPEN_DATA_BASE = "https://raw.githubusercontent.com/statsbomb/open-data/master/data"
+#: The revision of the campaigns (``sb_open`` in ``scripts/hf_jobs/datasets.toml``): the files of ``master`` change.
+_OPEN_DATA_REVISION = "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb"
+_OPEN_DATA_BASE = f"https://raw.githubusercontent.com/statsbomb/open-data/{_OPEN_DATA_REVISION}/data"
 _MANIFEST_URL = f"{_OPEN_DATA_BASE}/matches/{_COMPETITION_ID}/{_SEASON_ID}.json"
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_OUTPUT = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "spadl-WorldCup-2018.h5"
 _DEFAULT_CACHE_DIR = _REPO_ROOT / "tests" / "datasets" / "statsbomb" / "raw" / ".cache"
 
-_MANIFEST_CACHE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60  # 7 days
 _DOWNLOAD_RETRIES = 3
 _DOWNLOAD_BACKOFF_SECONDS = (1, 2, 4)
 _HDF_COMPLIB = "zlib"
 _HDF_COMPLEVEL = 9
+#: HDF5 stores a creation time in each table and in its query index: without both, two runs give the same bytes.
+_HDF_TABLE: dict[str, Any] = {"format": "table", "index": False, "track_times": False}
 _HDF_SIZE_WARN_BYTES = 50 * 1024 * 1024  # 50 MB
 _MIN_ACTIONS_PER_MATCH = 100  # sanity floor
 
@@ -99,18 +100,11 @@ def _fetch_url(url: str, *, retries: int = _DOWNLOAD_RETRIES) -> bytes:
 
 
 def _fetch_manifest(cache_dir: Path, *, no_cache: bool, verbose: bool, quiet: bool) -> list[dict[str, Any]]:
-    """Fetch the WorldCup-2018 matches manifest. Cached for 7 days unless --no-cache."""
+    """Fetch the WorldCup-2018 matches manifest. Cached indefinitely unless --no-cache."""
     cache_path = cache_dir / "manifest-43-3.json"
     if not no_cache and cache_path.exists():
-        age = time.time() - cache_path.stat().st_mtime
-        if age < _MANIFEST_CACHE_MAX_AGE_SECONDS:
-            _log(
-                f"manifest: cache hit ({cache_path.relative_to(_REPO_ROOT)}, age={age / 3600:.1f}h)",
-                level="debug",
-                verbose=verbose,
-                quiet=quiet,
-            )
-            return json.loads(cache_path.read_text(encoding="utf-8"))
+        _log(f"manifest: cache hit ({cache_path})", level="debug", verbose=verbose, quiet=quiet)
+        return json.loads(cache_path.read_text(encoding="utf-8"))
 
     _log(f"manifest: downloading from {_MANIFEST_URL}", level="info", verbose=verbose, quiet=quiet)
     raw = _fetch_url(_MANIFEST_URL)
@@ -174,15 +168,25 @@ def _convert_match(
     quiet: bool,
 ) -> tuple[int, pd.DataFrame]:
     """Download + convert a single match. Returns (match_id, spadl_actions_df)."""
-    from silly_kicks.spadl import statsbomb
+    from silly_kicks.bridge import to_actions
+    from silly_kicks.ingest.statsbomb import read_statsbomb_match
 
     match_id = int(match["match_id"])
-    home_team_id = int(match["home_team"]["home_team_id"])
+    _fetch_raw_events(match_id, cache_dir, no_cache=no_cache, verbose=verbose, quiet=quiet)
+    events = cache_dir / "events" / f"{match_id}.json"
+    tables = read_statsbomb_match(cache_dir / "manifest-43-3.json", events, match_id=str(match_id)).tables
+    actions = to_actions(tables)
+    possession = tables["events_statsbomb"].select(["event_id", "possession"]).to_pandas().set_index("event_id")
+    actions["possession"] = actions["original_event_id"].map(possession["possession"])
+    return match_id, _storable(actions)
 
-    events = _fetch_raw_events(match_id, cache_dir, no_cache=no_cache, verbose=verbose, quiet=quiet)
-    adapted = flatten_events(events, match_id, surface_native=("possession",))
-    actions, _report = statsbomb.convert_to_actions(adapted, home_team_id=home_team_id, preserve_native=["possession"])
-    return match_id, actions
+
+def _storable(actions: pd.DataFrame) -> pd.DataFrame:
+    """The actions in a form that an HDF table takes: integer ids, and a nullable flag as 1.0, 0.0 or NaN."""
+    flags = [column for column in actions if actions[column].dtype == "boolean"]
+    return actions.astype(
+        {**dict.fromkeys(("game_id", "team_id", "player_id"), "int64"), **dict.fromkeys(flags, "float64")}
+    )
 
 
 def _validate_output(
@@ -245,6 +249,8 @@ def main() -> int:
     parser.add_argument("--verbose", action="store_true", help="Per-match progress logging")
     parser.add_argument("--quiet", action="store_true", help="Errors only")
     args = parser.parse_args()
+    if int(pd.__version__.partition(".")[0]) > 2:
+        parser.error("run this script on pandas 2: pandas 2 cannot read the text columns of an HDF file from pandas 3")
 
     if args.verbose and args.quiet:
         parser.error("--verbose and --quiet are mutually exclusive")
@@ -304,9 +310,9 @@ def main() -> int:
     )
 
     with pd.HDFStore(str(output_path), mode="w", complib=_HDF_COMPLIB, complevel=_HDF_COMPLEVEL) as store:
-        store.put("games", games_df, format="table")
+        store.put("games", games_df, **_HDF_TABLE)
         for game_id, actions_df in actions_by_id.items():
-            store.put(f"actions/game_{game_id}", actions_df, format="table")
+            store.put(f"actions/game_{game_id}", actions_df, **_HDF_TABLE)
 
     _validate_output(games_df, actions_by_id, output_path, verbose=verbose, quiet=quiet)
 

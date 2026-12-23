@@ -422,3 +422,9 @@ reads the typed tables of both providers.
   gives the column its declared dtype, `object`. Up to 4.159.0 the loader did the same map after the converter had set
   the declared dtypes, so on pandas 3 the column was `str`. On pandas 2 nothing changes, and the values are equal.
 - **The DFL times** come from the tracking where frames are given (ADR-147).
+
+## Amendment (2026-12-23, ADR-150): the id form of StatsBomb and Wyscout
+
+`bridge.to_actions` gives the StatsBomb and Wyscout `game_id`, `team_id` and `player_id` as text, as the typed tables
+hold them. So the actions and the frames of one match have one id form for each provider. The two converters called
+directly keep integer ids. A missing player stays missing; the Wyscout player 0 is a missing player.

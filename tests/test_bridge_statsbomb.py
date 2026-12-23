@@ -14,13 +14,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts._sb_raw import flatten_events
 from silly_kicks.bridge import to_frames, to_visible_area
 from silly_kicks.ingest.statsbomb._map import map_match
 from silly_kicks.spadl._sb_coordinates import sb_xy_to_spadl
 from silly_kicks.spadl.statsbomb import convert_to_actions
 from silly_kicks.tracking import add_visible_area_coverage, link_actions_to_frames
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
+from tests._sb_raw import flatten_events
 
 _SLICE = Path(__file__).parent / "datasets" / "statsbomb" / "three-sixty"
 _HOME, _AWAY = "853", "1207"
