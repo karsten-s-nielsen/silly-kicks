@@ -38,13 +38,14 @@ def test_cycle1_covers_the_spec_job_set():
         ("match_outcome_dependence", "public"),
         ("pass_completion", "public"),
         ("xsuccess", "public"),
+        ("corner_routines", "owner"),
     } == jobs
 
 
 def test_instances_carry_dataset_args_and_derived_run_keys():
     c = C.load_campaign(CYCLE1)
     insts = C.instances(c, "abcdef1" + "0" * 33)
-    assert len(insts) == 19
+    assert len(insts) == 20
     xc = next(i for i in insts if i.job == "xcross_attempt" and i.tier == "sc_extended" and i.variant == "default")
     assert ["--dataset", "xshot115"] == list(xc.args[xc.args.index("--dataset") : xc.args.index("--dataset") + 2])
     assert "--probe-dataset" in xc.args and "--arms-json" in xc.args
@@ -78,6 +79,7 @@ def test_a_staged_dataset_instance_fails_loud_without_its_dataset():
         ("xshot_occurrence", "--dataset"),
         ("xcross_attempt", "--dataset"),
         ("xcross_attempt", "--probe-dataset"),
+        ("corner_routines", "--dataset"),
     }
 
 

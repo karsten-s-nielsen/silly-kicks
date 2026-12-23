@@ -32,7 +32,7 @@ from scripts._parquet_bytes import read_parquet_file
 #: END-FREE, leakage-safe input columns a candidate feature-builder may read (spec sec 6.4). NEVER
 #: end_x/end_y (target leakage) NOR result_id (the label).
 _ALLOWED_INPUT_COLUMNS = ["game_id", "period_id", "type_id", "bodypart_id", "start_x", "start_y", "time_seconds"]
-_SHARD_SCHEMA_VERSION = "xsuccess-evolve-shard-1"
+_SHARD_SCHEMA_VERSION = "xsuccess-evolve-shard-2"
 
 
 def onball_inputs_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:

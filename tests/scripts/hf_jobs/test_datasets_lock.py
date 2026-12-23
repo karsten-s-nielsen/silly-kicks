@@ -116,7 +116,7 @@ def test_the_toy_id_profile_matches_every_staged_provider():
             assert provider in PROVIDER_ID_KIND, f"{name}: staged provider {provider!r} has no toy id profile"
             assert PROVIDER_ID_KIND[provider] == kind, (name, provider, kind, PROVIDER_ID_KIND[provider])
             seen[provider] = kind
-    assert {"int", "str"} <= set(seen.values())  # non-vacuity: the staged data really mixes both
+    assert set(seen.values()) == {"str"}  # each staged provider gives text ids
 
 
 @pytest.mark.parametrize(

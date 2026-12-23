@@ -264,7 +264,7 @@ def _prep_work(key, ctx):
     combined = ctx.upstream("extract")
     X = combined[_feature_names(p["feature_set"])]
     y = combined["_y"].to_numpy(int)
-    # game_id dtype is provider-asymmetric (kloppy str vs GS int) -> normalize cross-provider groups to
+    # game_id dtype can differ between providers -> normalize cross-provider groups to
     # str so np.unique / StratifiedGroupKFold can sort them (the model never uses game_id).
     groups = np.asarray(combined["_group"].to_numpy()).astype(str)
     providers = combined["_provider"].to_numpy()

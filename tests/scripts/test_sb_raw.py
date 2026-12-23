@@ -1,4 +1,4 @@
-"""Tests for ``scripts/_sb_raw.py`` -- the single-sourced StatsBomb raw-JSON flattener.
+"""Tests for ``tests/_sb_raw.py`` -- the single-sourced StatsBomb raw-JSON flattener.
 
 ``flatten_events`` is an EXTRACTION of six copies of the same body
 (``build_sb360_coverage.py::_adapt_events``,
@@ -26,7 +26,7 @@ import os
 import pandas as pd
 import pytest
 
-import scripts._sb_raw as raw
+import tests._sb_raw as raw
 from silly_kicks.spadl.statsbomb import EXPECTED_INPUT_COLUMNS, convert_to_actions
 
 _EVENTS_FIXTURE = os.path.join(os.path.dirname(__file__), "..", "datasets", "statsbomb", "raw", "events", "7298.json")
@@ -109,7 +109,7 @@ def test_round_trip_through_convert_to_actions(raw_events):
     assert {"type_id", "start_x", "start_y"}.issubset(actions.columns)
 
 
-# --- The three new parsers (hand-built payloads; no network) ---------------------------------
+# --- The match row (hand-built payloads; no network) ---------------------------------------------------------
 
 
 def test_parse_metadata_single_match_row():
@@ -131,19 +131,3 @@ def test_parse_metadata_says_nothing_where_the_file_states_no_fidelity():
     out = raw.parse_metadata(md)
     assert out["home_team_id"] == 9
     assert out["xy_fidelity_version"] is None and out["shot_fidelity_version"] is None
-
-
-def test_parse_roster_lineups_shape():
-    lineups = [
-        {
-            "team_id": 7,
-            "lineup": [
-                {"player_id": 5, "player_name": "X", "jersey_number": 1, "positions": [{"position": "Goalkeeper"}]}
-            ],
-        }
-    ]
-    out = raw.parse_roster(lineups)
-    assert out[5]["name"] == "X"
-    assert out[5]["team"] == 7
-    assert out[5]["jersey"] == 1
-    assert out[5]["position"] == "Goalkeeper"

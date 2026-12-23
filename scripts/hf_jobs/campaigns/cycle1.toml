@@ -121,3 +121,10 @@ job = "pass_completion"
 tier = "public"
 dataset = "sb_open"
 variants = ["default"]
+
+[[jobs]]
+# one job gives both corner bundles (run_zone/, routine/)
+job = "corner_routines"
+tier = "owner"
+dataset = "corners"
+variants = ["default"]

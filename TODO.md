@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.160.0: the DFL and Gradient Sports actions from the bridge; missing reads as missing at the bridge (ADR-147, ADR-148).** `silly_kicks.bridge.to_actions` makes the DFL and Gradient Sports actions, with the ids of the typed tables. The DFL action times are the times of their frames where the tracking gives one, and the new column `time_source` says where each time comes from. `silly_kicks.bridge.on_pitch_view` gives the frames without the player rows that the typed `on_pitch` mark puts off the pitch. A Gradient Sports match with extra-time events and no extra-time direction is refused by the loader. 13 bundled models and the nine Hub models that the library pins are fit again on this data, so their stored values are stale; the corner zones and routines keep their numbering. The two large xShot models are served by name again.
+**Current — 4.161.0: the StatsBomb and Wyscout actions from the bridge; a failed match stops a fit (ADR-150).** `silly_kicks.bridge.to_actions` makes the actions of the five providers that `silly_kicks.ingest` reads, and the ids of StatsBomb and Wyscout actions are text now. No StatsBomb value differs but the form of the ids. A Wyscout action whose player the file does not name has no player, and a few Wyscout times move by at most 1 ms. A match that fails stops the fit in six more trainers. The fits of expected success, pass completion and the receiver have acceptance gates, and a model card names the commit of its own weights. The World Cup 2018 test file is made again.
 
 ---
 

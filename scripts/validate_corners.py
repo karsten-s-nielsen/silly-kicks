@@ -188,8 +188,8 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     from silly_kicks.id_compat import canonical_id_series
 
     samples = samples.copy()
-    # Team ids are PER-PROVIDER namespaces AND mixed dtype across providers (SkillCorner str,
-    # statsbomb/idsse int). A bare pooled team_id both mis-merges different-provider teams that share a
+    # Team ids are PER-PROVIDER namespaces, and a caller's rows can mix dtypes (the loader gives str, an
+    # older file can hold int). A bare pooled team_id both mis-merges different-provider teams that share a
     # spelling and crashes np.unique's sort (int vs str). Group discrimination on a provider-qualified
     # CANONICAL key (ADR-019): canonical_id normalizes the dtype, the provider prefix keeps the namespace.
     have_team = "team_id" in samples.columns

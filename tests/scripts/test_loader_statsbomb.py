@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 import scripts._loader_pining as L
+from tests._sb_raw import with_a_made_shot, with_shots_with_no_xg
 
 _360 = Path(__file__).resolve().parents[1] / "datasets" / "statsbomb" / "three-sixty"
 _PATHS = {"events": _360 / "events.json", "freeze_frames": _360 / "frames.json", "metadata": _360 / "metadata.json"}
@@ -39,7 +40,7 @@ def _write(tmp: Path, name: str, obj) -> Path:
 
 
 def test_build_statsbomb_match_shapes():
-    actions, frames, home, visible_area, report = L.build_statsbomb_match(_PATHS, _MATCH_ID)
+    actions, frames, home, visible_area, report = L.build_statsbomb_match(_PATHS)
 
     assert len(actions) > 0
     assert home is not None
@@ -57,7 +58,7 @@ def test_build_statsbomb_match_threads_fidelity(tmp_path, stated, cell):
     frames alike. The shots have their own."""
     match = json.loads(_PATHS["metadata"].read_text(encoding="utf-8"))
     match["metadata"] = {"xy_fidelity_version": stated, "shot_fidelity_version": "2"}
-    actions, frames, *_ = L.build_statsbomb_match({**_PATHS, "metadata": _write(tmp_path, "m.json", match)}, _MATCH_ID)
+    actions, frames, *_ = L.build_statsbomb_match({**_PATHS, "metadata": _write(tmp_path, "m.json", match)})
     kick = _events()[0]["location"]
     ball = frames[frames["is_ball"]].iloc[0]
     expected = ((kick[0] - cell / 2) * 105 / 120, 68 - (kick[1] - cell / 2) * 68 / 80)
@@ -65,19 +66,54 @@ def test_build_statsbomb_match_threads_fidelity(tmp_path, stated, cell):
     assert (ball["x"], ball["y"]) == pytest.approx(expected, abs=1e-4)
 
 
-def test_build_statsbomb_match_attaches_roster_identity(tmp_path):
-    events = _events()
+def _with_a_roster(tmp: Path, events: list[dict], *, nameless: int | None = None) -> pd.DataFrame:
+    """The actions of these events, with a made lineup of their players. The name of ``nameless`` is a null."""
     pids = {e["player"]["id"] for e in events if e.get("player")}
     team = _home_from_events()
+    name = next(e["team"]["name"] for e in events if (e.get("team") or {}).get("id") == team)
     lineup = [
-        {"player_id": pid, "player_name": f"P{pid}", "jersey_number": 1, "positions": [{"position": "Midfield"}]}
+        {
+            "player_id": pid,
+            "player_name": None if pid == nameless else f"P{pid}",
+            "jersey_number": 1,
+            "positions": [{"position": "Midfield"}, {"position": "Forward"}],  # the first one counts
+        }
         for pid in pids
     ]
-    roster = _write(tmp_path, "roster.json", [{"team_id": team, "lineup": lineup}])
+    roster = _write(tmp, "roster.json", [{"team_id": team, "team_name": name, "lineup": lineup}])
+    return L.build_statsbomb_match({**_PATHS, "events": _write(tmp, "events.json", events), "roster": roster})[0]
 
-    actions, *_ = L.build_statsbomb_match({**_PATHS, "roster": roster}, _MATCH_ID)
+
+def test_build_statsbomb_match_attaches_roster_identity(tmp_path):
+    actions = _with_a_roster(tmp_path, _events())
     assert "player_name" in actions.columns
     assert actions["player_name"].notna().any()
+    assert set(actions["player_position"].dropna()) == {"Midfield"} and set(actions["player_jersey"].dropna()) == {1}
+
+
+def test_build_statsbomb_match_gives_the_provider_xg(tmp_path):
+    actions = _with_a_roster(tmp_path, with_a_made_shot(_events()))
+    assert actions.set_index("original_event_id")["xg"].dropna().to_dict() == {"made-shot": 0.1}
+
+
+def test_a_file_that_holds_one_shot_two_times_loads(tmp_path):
+    """The first row of the id gives both actions the xG. The names come from the lineup."""
+    *events, shot = with_a_made_shot(_events())
+    actions = _with_a_roster(tmp_path, [*events, shot, shot])
+    shots = actions[actions["original_event_id"] == "made-shot"]
+    assert shots["xg"].tolist() == [0.1, 0.1]
+    assert shots["player_name"].tolist() == [f"P{shot['player']['id']}"] * 2
+
+
+def test_a_shot_with_no_xg_and_a_player_with_no_name(tmp_path):
+    """What the files do not hold is missing in the actions."""
+    events = with_shots_with_no_xg(_events())
+    nameless = events[-1]["player"]["id"]
+    actions = _with_a_roster(tmp_path, events, nameless=nameless)
+    xg = actions.set_index("original_event_id")["xg"]
+    assert xg["made-shot"] == 0.1 and xg[["null-shot", "no-shot"]].isna().all()
+    named = actions["player_name"].notna()
+    assert named.any() and not named[actions["player_id"].eq(str(nameless))].any()
 
 
 def test_load_matches_public_arity_unchanged(monkeypatch):

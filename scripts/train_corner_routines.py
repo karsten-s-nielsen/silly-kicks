@@ -396,9 +396,9 @@ ADAPTER = TrainerAdapter(
         builds=(VariantBuild("default", (), "corners/_run_zone_weights/default", "run_zone"),),
         primary_metric="zone_loglik",
         metric_direction="higher_better",
-        # Not measured: two fits of one staged revision of `corners`, the absolute difference of
-        # verdicts.cv.zone_loglik, give the number, and the owner sets it. Until then the floor refuses it.
-        delta=float("nan"),
+        # Three fits of one staged revision of `corners` on the HF machines (x86) gave equal numbers, so a lower
+        # value is a real change. Not measured: the spread of a fit on another machine (arm64).
+        delta=0.0,
         certification="owner",
         cv_metric="verdicts.cv.zone_loglik",
         pipeline="scripts.train_corner_routines",

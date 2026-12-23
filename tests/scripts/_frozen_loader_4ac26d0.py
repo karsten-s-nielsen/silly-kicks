@@ -69,13 +69,37 @@ def load_statsbomb_matches_4ac26d0(
         yield "statsbomb", match_id, actions, frames, home, visible_area
 
 
+def _player_id_to_name(events: list[dict]) -> dict[int, str]:
+    """``player_id -> player_name`` from the raw StatsBomb events (each event carries ``player``)."""
+    out: dict[int, str] = {}
+    for e in events:
+        p = e.get("player")
+        if isinstance(p, dict) and p.get("id") is not None:
+            out[int(p["id"])] = str(p.get("name")) if p.get("name") is not None else None  # type: ignore[assignment]
+    return out
+
+
+def _event_id_to_xg(events: list[dict]) -> dict[str, float]:
+    """``event_id -> shot.statsbomb_xg`` for every shot event (StatsBomb's own pre-shot xG).
+
+    Nested (``e["shot"]["statsbomb_xg"]``), so it is NOT reachable via ``flatten_events``'s top-level
+    ``surface_native``; the loader joins it onto SPADL actions by ``original_event_id`` instead.
+    """
+    out: dict[str, float] = {}
+    for e in events:
+        shot = e.get("shot")
+        if isinstance(shot, dict) and shot.get("statsbomb_xg") is not None and e.get("id") is not None:
+            out[str(e["id"])] = float(shot["statsbomb_xg"])
+    return out
+
+
 def load_open_data_matches_4ac26d0(
     *, competition_id: int, season_id: int, match_ids=None, max_matches=None, preserve_native=()
 ) -> Iterator[tuple]:
     from statsbombpy import sb  # type: ignore[import-not-found]
 
-    from scripts._sb_raw import flatten_events
     from silly_kicks.spadl import statsbomb as sb_convert
+    from tests._sb_raw import flatten_events
 
     sbod.assert_statsbomb_open_data_mode()
     matches = sb.matches(competition_id=competition_id, season_id=season_id, fmt="dict")
@@ -89,7 +113,7 @@ def load_open_data_matches_4ac26d0(
         m = matches[int(mid)]
         home = int(m["home_team"]["home_team_id"])
         events = sbod._values(sb.events(match_id=int(mid), fmt="dict"))
-        id2name = sbod._player_id_to_name(events)
+        id2name = _player_id_to_name(events)
         flat = flatten_events(events, int(mid), surface_native=preserve_native)
         actions, _report = sb_convert.convert_to_actions(
             flat, home_team_id=home, preserve_native=list(preserve_native) or None
@@ -97,6 +121,6 @@ def load_open_data_matches_4ac26d0(
         actions = actions.copy()
         pid = actions["player_id"]
         actions["player_name"] = [id2name.get(int(x)) if pd.notna(x) else None for x in pid]
-        id2xg = sbod._event_id_to_xg(events)
+        id2xg = _event_id_to_xg(events)
         actions["xg"] = actions["original_event_id"].astype(str).map(id2xg).astype("float64")
         yield "statsbomb", str(mid), actions, pd.DataFrame(), home

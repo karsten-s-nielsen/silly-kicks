@@ -27,7 +27,8 @@ ARGS = ["--dataset", "toyof", "--variant", "default", "--n-estimators", "10", "-
 
 @pytest.mark.slow  # slow: measured 114 s on the Windows dev box (ADR-023)
 def test_w1n1_equals_w2n2(tmp_path):
-    build_outfield_corpus(tmp_path / "data" / "toyof")
+    # Heavier than the default: this match must end last, also when a busy machine starts the second worker late.
+    build_outfield_corpus(tmp_path / "data" / "toyof", heavy_frames=1_200)
     data = tmp_path / "data"
     run_serial(MODULE, tmp_path / "s1", data, ARGS, tmp_path / "o1")
     run_fanned(MODULE, tmp_path / "s2", data, ARGS, tmp_path / "o2")

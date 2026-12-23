@@ -143,3 +143,11 @@ that shows it. There are fifteen edits. The CHANGELOG entry of the release names
   height and the speed of a held sample: `to_frames` puts each sample that the feed only copied on the line between the
   feed sample that it copies and the next one, or keeps the provider's copy where that line does not exist (ADR-148).
   The typed tracking table keeps the provider's values.
+
+## Amendment (2026-12-23, ADR-150): the actions of five providers; the form of a load covers the actions
+
+- **Point 2, the actions move.** `bridge.to_actions` gives the actions of StatsBomb and Wyscout too. So no provider is
+  outside the bridge, and no script calls a converter of these two.
+- **Point 10, the form of a load.** `frames_form` covers the actions as well as the frames. An events-only load of the
+  pining loader names it. A count pass hands it on, and each driver with such a load has it in its token. The
+  open-data loader names no form: its readers have a version by hand.

@@ -734,7 +734,7 @@ def _mixes_types(s: Any) -> bool:
 
 def storable_id_column(s: Any) -> Any:
     """An id column a parquet result can store. Unchanged when its values share one type; when they mix
-    (gradientsports int ids with idsse / skillcorner str ids in one corpus), the canonical strings of
+    (int ids of one provider with str ids of another in one corpus), the canonical strings of
     `silly_kicks.id_compat.canonical_id_series` (missing stays missing) -- exactly what the legacy
     in-memory combines grouped on (``np.array(ids.tolist())`` and ``astype(str)`` both give ``'10502'``)."""
     if not _mixes_types(s):
@@ -759,7 +759,7 @@ def assert_storable(frame: Any) -> None:
 def combine_frames(parts: Sequence[Any], *, ids: Sequence[str]) -> Any:
     """THE combine of unit frames into a stage output (ADR-128). Concatenated in the given order; every
     declared id column present is made storable (`storable_id_column`); any other column that mixes types
-    refuses by name (`assert_storable`). A multi-provider corpus mixes int and str ids, so every reduce that
+    refuses by name (`assert_storable`). A multi-provider corpus can mix int and str ids, so every reduce that
     concatenates unit frames goes through here. No part: an empty frame."""
     import pandas as pd
 

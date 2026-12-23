@@ -80,7 +80,11 @@ def test_the_pining_source_has_one_form_for_each_list_of_providers(monkeypatch, 
 def test_the_other_sources_have_none(monkeypatch):
     monkeypatch.setattr(od, "list_open_data_refs", lambda *a, **k: [])
     assert od.open_data_source([(1, 2)])[1].frames_form is None
-    assert ea.events_only_loader([lp.MatchRef("gradientsports", "1")])[0].frames_form is None
+
+
+def test_an_events_only_load_has_the_form_too():
+    """Its actions come from the bridge, as those of a full load: a result of another form must not stay."""
+    assert ea.events_only_loader([lp.MatchRef("gradientsports", "1")])[0].frames_form == lp.FRAMES_FORM
 
 
 def test_a_pass_through_the_coordination_source_must_name_the_form(monkeypatch, tmp_path):
@@ -158,7 +162,8 @@ def test_a_reader_stops_on_a_tree_of_two_forms(tmp_path):
 # --------------------------------------------------------------------------------------
 # The drivers
 # --------------------------------------------------------------------------------------
-#: Each script that imports ``pining_source`` or ``corpus_source`` and calls ``for_each``.
+#: Each script that imports one of ``_SOURCES`` and calls ``for_each``.
+_SOURCES = {"pining_source", "corpus_source", "events_only_loader"}
 _DRIVERS_WITH_FRAMES = {
     "_loader_pining_to_cache",
     "build_gkdv_arm_values",
@@ -168,11 +173,14 @@ _DRIVERS_WITH_FRAMES = {
     "build_tf56_positioning_validity",
     "build_tf60_layer3_arm_values",
     "calibrate_coordination",
+    "calibrate_tracking_defaults",
+    "calibrate_xt_bandwidth",
     "derive_coordination_params",
     "derive_opengoal_range",
     "materialize_tc3_frames",
     "measure_ball_contact_validation",
     "measure_cover_shadow_argmax_agreement",
+    "measure_gs_shot_distribution",
     "measure_rc4_orientation",
     "run_signoff_power",
     "tune_structural_pass_sigma",
@@ -223,10 +231,10 @@ def _values_of(tree, value) -> str:
     name = value.id if isinstance(value, ast.Name) else getattr(getattr(value, "func", None), "id", None)
     found = [ast.unparse(value)]
     for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(t, ast.Name) and t.id == name for target in node.targets for t in ast.walk(target)
-        ):
-            found.append(ast.unparse(node.value))
+        targets = node.targets if isinstance(node, ast.Assign) else []
+        targets = [node.target] if isinstance(node, ast.AnnAssign) else targets
+        if any(isinstance(t, ast.Name) and t.id == name for target in targets for t in ast.walk(target)):
+            found.append(ast.unparse(node))
         elif isinstance(node, ast.FunctionDef) and node.name == name:
             found.append(ast.unparse(node))
     return "\n".join(found)
@@ -236,9 +244,7 @@ def _values_of(tree, value) -> str:
 def test_each_driver_that_gets_frames_names_the_form_in_each_token():
     trees = _trees()
     drivers = {
-        name
-        for name, tree in trees.items()
-        if _imports(tree, {"pining_source", "corpus_source"}) and next(_passes(tree), None) is not None
+        name for name, tree in trees.items() if _imports(tree, _SOURCES) and next(_passes(tree), None) is not None
     }
     assert drivers == _DRIVERS_WITH_FRAMES
     for name in sorted(drivers):

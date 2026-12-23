@@ -1,22 +1,9 @@
-"""StatsBomb raw-JSON parsers -- the single-sourced, scripts-side shaping layer.
+"""The StatsBomb event file as the input of ``silly_kicks.spadl.statsbomb``: the reference of the tests.
 
-``flatten_events`` is the ONE copy of a body that previously existed six times
-(``build_sb360_coverage.py::_adapt_events``,
-``build_worldcup_fixture.py::_adapt_events_to_silly_kicks_input`` and inline adapters in
-``tests/spadl/test_add_possessions.py``, ``tests/spadl/test_cross_provider_parity.py``,
-``tests/invariants/_loaders.py`` and ``tests/test_xthreat_statsbomb_e2e.py``). It maps raw
-StatsBomb event dicts -- exactly the shape
-``events.json`` carries, and the shape ``statsbombpy.sb.events(fmt="dict")`` returns -- to the
-``silly_kicks.spadl.statsbomb`` converter's ``EXPECTED_INPUT_COLUMNS`` contract.
-
-The three ``parse_*`` helpers shape the other pining ``statsbomb`` artifacts (freeze frames,
-match metadata, roster) for the ``silly_kicks.providers.statsbomb`` port and the loader. They are
-pure (payload in, plain data out) and ``.get()``-tolerant: a missing optional field yields a
-documented default, never a ``KeyError`` mid-corpus.
-
-This lives in ``scripts/`` deliberately: the ``providers/statsbomb`` port is shape-only and takes
-already-loaded payloads (ADR-054), so raw-JSON parsing is a scripts-side concern and adds no
-runtime dependency to the library.
+The library reads the file through ``silly_kicks.ingest.statsbomb`` and ``silly_kicks.bridge.to_actions``. The tests of
+the converter, and the tests that compare the bridge with it, need the converter's own input. ``flatten_events`` is the
+ONE copy of a body that existed six times. It maps raw StatsBomb event dicts -- the shape of ``events.json`` and of
+``statsbombpy.sb.events(fmt="dict")`` -- to the ``EXPECTED_INPUT_COLUMNS`` of the converter.
 """
 
 from __future__ import annotations
@@ -47,10 +34,8 @@ def flatten_events(
         The match id, written to every row's ``game_id``.
     surface_native
         Raw top-level event keys to ALSO surface as dedicated columns, appended after ``extra``
-        (they remain inside ``extra`` too). ``("possession",)`` reproduces the
-        ``build_worldcup_fixture`` variant, whose caller then passes
-        ``convert_to_actions(..., preserve_native=["possession"])``. Empty (the default)
-        reproduces the ``build_sb360_coverage`` variant.
+        (they remain inside ``extra`` too). ``("possession",)`` is for a caller that passes
+        ``convert_to_actions(..., preserve_native=["possession"])``. Empty (the default) adds no column.
     """
     surface = tuple(surface_native)
     rows = []
@@ -108,27 +93,24 @@ def parse_metadata(raw: dict | Sequence[dict]) -> dict:
     }
 
 
-def parse_roster(raw: Sequence[dict]) -> dict[int, dict]:
-    """StatsBomb lineups payload -> ``{player_id: {name, jersey, team, position}}``.
+def with_a_made_shot(events: list[dict]) -> list[dict]:
+    """The events with a made shot at the end (the 360 slice holds none). Its xG is 0.1."""
+    kick = next(e for e in events if e["type"]["name"] == "Pass")
+    shot = {"end_location": [120.0, 41.3, 1.2], "outcome": {"id": 97, "name": "Goal"}, "statsbomb_xg": 0.1}
+    made = {
+        "id": "made-shot",
+        "index": max(e["index"] for e in events) + 1,
+        "type": {"id": 16, "name": "Shot"},
+        "shot": shot,
+    }
+    return [*events, {k: v for k, v in kick.items() if k != "pass"} | made]
 
-    The lineups artifact is a list of team dicts, each with ``team_id`` and a ``lineup`` list of
-    player rows (``player_id``, ``player_name``, ``jersey_number``, and a ``positions`` list whose
-    first entry carries the ``position`` name). Every field is read ``.get()``-tolerantly; a player
-    with no recorded position gets ``position=None``.
-    """
-    out: dict[int, dict] = {}
-    for team in raw or []:
-        team_id = team.get("team_id", team.get("id"))
-        for player in team.get("lineup", []) or []:
-            pid = player.get("player_id", player.get("id"))
-            if pid is None:
-                continue
-            positions = player.get("positions") or []
-            position = positions[0].get("position") if positions else player.get("position")
-            out[int(pid)] = {
-                "name": player.get("player_name", player.get("name")),
-                "jersey": player.get("jersey_number"),
-                "team": int(team_id) if team_id is not None else None,
-                "position": position,
-            }
-    return out
+
+def with_shots_with_no_xg(events: list[dict]) -> list[dict]:
+    """The events with three made shots at the end: ``made-shot`` has the xG 0.1, ``null-shot`` has a null, and
+    ``no-shot`` has no such field."""
+    *given, made = with_a_made_shot(events)
+    bare = {k: v for k, v in made["shot"].items() if k != "statsbomb_xg"}
+    others = {"null-shot": bare | {"statsbomb_xg": None}, "no-shot": bare}
+    at = made["index"]
+    return [*given, made, *(made | {"id": k, "index": at + n, "shot": s} for n, (k, s) in enumerate(others.items(), 1))]

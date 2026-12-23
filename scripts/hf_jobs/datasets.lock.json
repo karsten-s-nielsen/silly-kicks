@@ -17,7 +17,7 @@
     "provider_id_kinds": {
       "idsse": "str",
       "skillcorner": "str",
-      "statsbomb": "int"
+      "statsbomb": "str"
     },
     "public_ids": [
       [
@@ -6296,7 +6296,7 @@
     "kind": "flat_tc3",
     "n_units": 30,
     "provider_id_kinds": {
-      "statsbomb": "int"
+      "statsbomb": "str"
     },
     "public_ids": null,
     "recorded_at": "2026-12-17T15:51:34+00:00",

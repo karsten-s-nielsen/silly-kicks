@@ -4,6 +4,7 @@ manifest artifact names its folder, and retrieve, verify and the wheel copy read
 from __future__ import annotations
 
 import json
+import math
 
 import pytest
 
@@ -80,7 +81,14 @@ def test_each_artifact_loads_with_the_class_of_its_folder():
 
 
 def _verified_row(
-    tmp_path, monkeypatch, *, mode: str, gates: dict[str, bool], calls: list[str] | None = None, record: bool = False
+    tmp_path,
+    monkeypatch,
+    *,
+    mode: str,
+    gates: dict[str, bool],
+    calls: list[str] | None = None,
+    record: bool = False,
+    zone_loglik: float = -3.0,
 ):
     """The verify row of one corner job whose two folders hold a fresh fit with these acceptance gates. Without
     ``record`` the repository is an empty folder, and the manifest has no ``cv_reference``: there is no committed record
@@ -97,7 +105,7 @@ def _verified_row(
         d.mkdir(parents=True)
         version = MAN.artifacts[aid].expect["metadata.json:version"]
         (d / "metadata.json").write_text(json.dumps({"training_commit": C, "version": version}), encoding="utf-8")
-        metrics = {"n_games": 1229, "verdicts": {"cv": {"zone_loglik": -3.0}}, "acceptance": gates}
+        metrics = {"n_games": 1229, "verdicts": {"cv": {"zone_loglik": zone_loglik}}, "acceptance": gates}
         (d / "metrics.json").write_text(json.dumps(metrics), encoding="utf-8")
     read = {"token_inputs": {"u1": {"dataset": {"name": "corners", "revision": "r1"}}}}
     A._record_path(staging, inst.id).write_text(json.dumps(read), encoding="utf-8")
@@ -135,11 +143,16 @@ def test_a_rematerialize_with_no_committed_record_fails_the_row(tmp_path, monkey
     assert row["ok"] is False  # the comparison is the certification here, and a row with no record fails
 
 
-def test_a_rematerialize_of_the_bundled_pair_fails_on_its_unmeasured_delta(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("toward", "ok"), [(-math.inf, False), (None, True), (math.inf, True)])
+def test_a_rematerialize_of_the_bundled_pair_stops_on_the_smallest_loss(tmp_path, monkeypatch, toward, ok):
+    """The tolerance is zero: an equal or a better value passes, and one step of a float64 below the record stops."""
+    bundled = A.REPO_ROOT / MAN.artifacts["corners_run_zone"].path / "metrics.json"
+    shipped = json.loads(bundled.read_text(encoding="utf-8"))["verdicts"]["cv"]["zone_loglik"]
+    fresh = shipped if toward is None else math.nextafter(shipped, toward)
     gates = {"zones_beat_one_zone": True, "routines_beat_rank_one": True}
-    row, _ = _verified_row(tmp_path, monkeypatch, mode="rematerialize", gates=gates, record=True)
-    assert row["certification"]["ok"] is False and "delta not measured" in row["certification"]["reason"]
-    assert row["ok"] is False
+    row, _ = _verified_row(tmp_path, monkeypatch, mode="rematerialize", gates=gates, record=True, zone_loglik=fresh)
+    assert (row["certification"]["committed"], row["certification"]["fresh"]) == (shipped, fresh)
+    assert row["certification"]["ok"] is ok and row["ok"] is ok
 
 
 def test_verify_reads_each_artifact_in_its_folder_and_passes_a_refit_on_its_gates(tmp_path, monkeypatch):

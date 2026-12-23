@@ -16,6 +16,8 @@ import pytest
 
 import scripts.build_sb360_coverage as mod
 import tests.test_bridge_statsbomb as B
+from silly_kicks.spadl import statsbomb
+from tests._sb_raw import flatten_events
 
 
 def test_competition_ids_are_resolved_and_name_asserted():
@@ -194,7 +196,7 @@ def test_measure_match_against_real_open_360():
     row = mod.resolve_competition(44, 107, catalogue=catalogue, expect_name="Major League Soccer")
     assert row["competition_gender"] == "male"
 
-    from scripts._sb_open_data import OpenDataRef, fetch_open_360_raw
+    from scripts._sb_open_data import OpenDataRef
 
     matches = {m["match_id"]: m for m in mod._values(sb.matches(competition_id=44, season_id=107, fmt="dict"))}
     match_id = sorted(matches)[0]
@@ -203,8 +205,7 @@ def test_measure_match_against_real_open_360():
     assert home_id is not None  # the SB manifest always carries a home team; narrows None for int()
 
     ref = OpenDataRef(44, 107, str(match_id), int(home_id))
-    events, frames_raw = fetch_open_360_raw(ref.match_id)
-    out = mod.measure_match((ref, events, frames_raw))
+    out = mod.measure_match(mod.load_match_raw(ref, cache_dir=None))
     assert len(out) > 0, "no freeze-frames returned -- 360 may be absent for this match"
     assert {
         "n_events",
@@ -243,7 +244,7 @@ def test_measure_match_against_real_open_360():
 # served in its place. Nothing in the suite could see it -- the driver's own e2e assertion on
 # the renamed column is `e2e`, which CI does not run.
 _PINNED_SCHEMA = (
-    "sb360-coverage-4",
+    "sb360-coverage-5",
     (
         "competition_id",
         "season_id",
@@ -271,7 +272,8 @@ def test_a_keeper_who_claims_is_on_the_acting_side_in_a_picture_of_the_cross_too
     """ADR-146: the record of the claim shows the picture of the cross, with the marks of either team."""
     records, events = B._one_moment(B._CROSS, B._SAVE, marks=marks)
     ref = SimpleNamespace(competition_id=1, season_id=1, match_id="3893795", home_team_id=853)
-    rows = mod.measure_match((ref, events, records)).set_index("action_type")
+    actions, _ = statsbomb.convert_to_actions(flatten_events(events, 3893795), home_team_id=853)
+    rows = mod.measure_match((ref, actions, events, records)).set_index("action_type")
     claim = rows.loc["keeper_claim"]
     assert mod.defending_gk_visible(records[B._SAVE]["freeze_frame"]) == (marks == "its")  # as the record says it
     assert (claim["n_events"], claim["n_acting_side_gk_visible"], claim["n_defending_gk_visible"]) == (1, 1, 0)

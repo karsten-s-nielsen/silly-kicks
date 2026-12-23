@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -9,7 +11,6 @@ import pytest
 from scripts._sb_open_data import assert_statsbomb_open_data_mode
 from scripts.validate_team_kpi_reliability import (
     _load_wyscout_pappalardo_matches,
-    _shape_pappalardo_event,
     aggregate_possession_ground_truth,
     compare_providers,
     icc1,
@@ -18,6 +19,7 @@ from scripts.validate_team_kpi_reliability import (
     split_half_reliability,
     type_ii_slope,
 )
+from tests.ingest.wyscout import test_wy_tables as wy
 
 
 def _synthetic(seed: int = 0) -> pd.DataFrame:
@@ -119,29 +121,43 @@ def test_compare_providers_poolable_and_not():
     assert compare_providers({"statsbomb": reports["statsbomb"]})["per_kpi"] == {}  # single provider
 
 
-def test_shape_pappalardo_event_matches_wyscout_contract():
-    from silly_kicks.spadl.wyscout import EXPECTED_INPUT_COLUMNS
+def _wyscout_dir(folder):
+    """The made competition of the reader's tests, under the names of two public competitions."""
+    paths = wy._write(folder)
+    for name in ("England", "Italy"):
+        for kind in ("events", "matches"):
+            (folder / f"{kind}_{name}.json").write_bytes(paths[kind].read_bytes())
+    for kind in ("events", "matches"):
+        paths[kind].unlink()
+    return str(folder)
 
-    e = {
-        "matchId": 2576335,
-        "id": 111,
-        "matchPeriod": "2H",
-        "eventSec": 12.5,
-        "teamId": 1609,
-        "playerId": 25413,
-        "eventId": 8,
-        "subEventId": 85,
-        "positions": [{"x": 49, "y": 49}, {"x": 31, "y": 78}],
-        "tags": [{"id": 1801}],
-    }
-    row = _shape_pappalardo_event(e)
-    assert set(row) == EXPECTED_INPUT_COLUMNS  # exactly the wyscout input contract
-    assert row["game_id"] == 2576335 and row["event_id"] == 111
-    assert row["period_id"] == 2 and row["milliseconds"] == 12500
-    assert row["team_id"] == 1609 and row["player_id"] == 25413
-    assert row["type_id"] == 8 and row["subtype_id"] == 85
-    assert row["positions"] == [{"x": 49, "y": 49}, {"x": 31, "y": 78}]
-    assert row["tags"] == [{"id": 1801}]
+
+@pytest.mark.parametrize(
+    ("wanted", "most", "expected"),
+    [
+        (None, None, [wy.M1, wy.M2, wy.M1, wy.M2]),
+        (None, 3, [wy.M1, wy.M2, wy.M1]),
+        (None, 2, [wy.M1, wy.M2]),
+        ([wy.M2], None, [wy.M2, wy.M2]),
+        ([str(wy.M2), "7"], 1, [wy.M2]),
+        ([], None, []),
+    ],
+)
+def test_the_wyscout_matches_come_in_file_order_with_the_actions_of_the_bridge(tmp_path, wanted, most, expected):
+    got = list(_load_wyscout_pappalardo_matches(_wyscout_dir(tmp_path), wanted, max_matches=most))
+    assert [mid for mid, _ in got] == [str(m) for m in expected]
+    for mid, actions in got:
+        assert set(actions["game_id"]) == {mid} and set(actions["team_id"]) <= {str(wy.HOME), str(wy.AWAY)}
+
+
+@pytest.mark.parametrize("name", ["players.json", "teams.json", "competitions.json"])
+def test_a_wyscout_folder_with_a_missing_file_names_the_file(tmp_path, name):
+    """The typed read needs the three files of the set that hold no match."""
+    folder = _wyscout_dir(tmp_path)
+    (tmp_path / name).unlink()
+    with pytest.raises(FileNotFoundError) as refused:
+        list(_load_wyscout_pappalardo_matches(folder))
+    assert Path(refused.value.filename) == tmp_path / name
 
 
 def test_assert_statsbomb_open_data_mode_fails_closed_on_credentials(monkeypatch):

@@ -90,7 +90,8 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   Two gates judge the fit: the zones against one zone, and the routines at the chosen rank against rank 1 on the same
   zones. The trainer writes both bundles and records the two answers (`acceptance`); the `verify` step of a refit campaign
   reads them. They are floors that catch a broken fit; no skill claim rests on them. The parity tolerance of the job is
-  not measured, so a rematerialize run of it refuses with "delta not measured" until the owner gives the number.
+  zero (owner, 2026-12-23): three fits of one data revision on the HF machines gave equal numbers. So a rematerialize
+  run with a worse value stops. The spread of a fit on another machine (arm64) is not measured.
 - **A refit keeps the released numbers** (since 4.160.0; `keep_numbers` in the trainer). A run column and a routine column
   are numbered by the place of the zone or the routine in the model, and a fit gives its parts in any order. So the
   trainer compares the fit with the pair of the wheel. A start zone, an end zone (by its mean) or a routine (by the

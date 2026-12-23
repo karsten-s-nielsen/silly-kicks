@@ -43,7 +43,7 @@ TOY_GENERATION = "0123456789abcdef"
 #: `staged_frames` / `staged_actions` so the toys reproduce it.
 PROVIDER_ID_KIND: Mapping[str, str] = {
     "gradientsports": "str",
-    "statsbomb": "int",
+    "statsbomb": "str",
     "idsse": "str",
     "sportec": "str",
     "skillcorner": "str",

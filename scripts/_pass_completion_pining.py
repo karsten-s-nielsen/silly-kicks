@@ -27,8 +27,7 @@ def pining_events_source(
 ) -> tuple[list[Any], Callable[[Any], Any], str, dict]:
     """The pining corpus as ``(refs, load, corpus_label, source_token)``, EVENTS ONLY.
 
-    PassCompletionModel is event-only, so this parses no tracking. The events-only actions are byte-identical
-    to a full load's, so the shards and the token are unchanged. A SkillCorner ref goes through the admission
+    PassCompletionModel is event-only, so this parses no tracking. A SkillCorner ref goes through the admission
     edge (fail-closed); GS needs no verdict.
     """
     from scripts._events_admission import events_only_loader
@@ -49,7 +48,12 @@ def pining_events_source(
         max_per_provider=args.max_per_provider,
     )
     load, _admission = events_only_loader(refs, cache_dir=args.cache_dir)
-    token = {"source": "pining", "providers": args.providers, "tracking_limit": args.tracking_limit}
+    token = {
+        "source": "pining",
+        "providers": args.providers,
+        "tracking_limit": args.tracking_limit,
+        "frames_form": load.frames_form,
+    }
     return refs, load, f"pining:{args.providers}", token
 
 

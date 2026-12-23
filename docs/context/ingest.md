@@ -1,7 +1,7 @@
 # Ingestion: one typed format
 
 Class-2 context for `silly_kicks/ingest/` and `silly_kicks/bridge.py`. The decisions are in ADR-142 (the format),
-ADR-144 (the off-pitch mark), ADR-145 and ADR-146 (the bridge) and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
+ADR-144 (the off-pitch mark), ADR-145, ADR-146 and ADR-150 (the bridge) and ADR-141 (a missing period or time). The rules of each adapter are in its `_map.py` module docstring.
 
 ## What it is
 
@@ -27,12 +27,15 @@ ADR-144 (the off-pitch mark), ADR-145 and ADR-146 (the bridge) and ADR-141 (a mi
   reason `direction_not_known` (2,079 of 814,454 records on 263 matches).
 - `silly_kicks.bridge.to_visible_area(tables, actions)` gives the seen area of each action, with the acting team to the
   right. The frames have the direction of the match, so a reader that compares the two turns the area first.
-- `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a DFL, Gradient Sports or SkillCorner match, with
-  the ids of the typed tables: DFL `game_id` "DFL-MAT-...", and the Gradient Sports ids (the four tackle id columns
+- `silly_kicks.bridge.to_actions(tables, frames)` gives the actions of a match of each provider, with the ids of the
+  typed tables: DFL `game_id` "DFL-MAT-...", and the Gradient Sports ids (the four tackle id columns
   among them) as text. SkillCorner: with no `frames` the ball is not known, so no restart has the time of its kick. DFL:
   with `frames`, each action takes the time of the frame that the elastic alignment gives it, and `time_source` says
-  `"elastic"`, `"event"` or `"derived"` (ADR-147); with no `frames` the times are those of the events file. The
-  StatsBomb actions come from their converter in `silly_kicks/spadl/`.
+  `"elastic"`, `"event"` or `"derived"` (ADR-147); with no `frames` the times are those of the events file.
+- **StatsBomb and Wyscout actions** (ADR-150): `to_actions(tables)` gives the converter the facts of the typed tables in
+  the form of the provider's file, so the converter keeps each rule. Frames change nothing. An event of `left_out` gives
+  no action. A Wyscout action whose player the file does not name (`playerId` 0) has a missing player. The converters
+  called directly keep their integer ids.
 - `silly_kicks.bridge.on_pitch_view(frames, tables)` gives the frames without the player rows that the typed `on_pitch`
   mark puts off the pitch. A null mark and an absent player keep their rows; the ball rows stay. Call it once after
   `to_frames`: `on_pitch_view(to_frames(tables), tables)` (ADR-148).

@@ -190,6 +190,7 @@ def test_events_only_fit_token_carries_admission_digest_so_a_reverdict_starts_a_
     The fit token must carry the admission digest (the sibling idiom) so an admission change is a NEW
     fit generation. Reproduces the finding's token collision: identical refs, admission A vs B.
     """
+    from scripts._item_outcome import Load
     from scripts._loader_pining import MatchRef
     from scripts._xt_corpus import xt_count_pass
 
@@ -199,7 +200,7 @@ def test_events_only_fit_token_carries_admission_digest_so_a_reverdict_starts_a_
         res = xt_count_pass(
             refs,
             key=lambda r: r.key,
-            load_actions=lambda _r: spadl_actions,
+            load_actions=Load(lambda _r: spadl_actions, frames_form=None),
             shard_root=tmp_path / "fit",
             token_inputs=drv._fit_token_inputs(refs, admission_digest),
         )

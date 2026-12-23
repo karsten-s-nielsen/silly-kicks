@@ -22,7 +22,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from scripts._item_outcome import Load
-from scripts._loader_pining import LoadedMatch, MatchExcluded, MatchRef, load_match
+from scripts._loader_pining import FRAMES_FORM, LoadedMatch, MatchExcluded, MatchRef, load_match
 
 #: The Task-0 verdict artifact (committed at commit 2). Required only when a SkillCorner ref is loaded.
 ADMISSION_ARTIFACT = (
@@ -169,4 +169,4 @@ def events_only_loader(
         check(ref)
         return load_match(ref, events_only=True, cache_dir=cache_dir)
 
-    return Load(load, frames_form=None), record
+    return Load(load, FRAMES_FORM), record

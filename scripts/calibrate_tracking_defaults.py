@@ -248,7 +248,7 @@ def _load_xt_corpus_pining(args, calib_ids) -> tuple[pd.DataFrame, set[str]]:
     # re-downloading a match already on disk because a different match joined the set would be waste.
     # The admission digest joins the token because the events-only corpus now DEPENDS on the artifact
     # (it admits the sound S1-excluded SkillCorner matches); omitted when None (no SkillCorner ref).
-    token_inputs: dict[str, object] = {"xt_cols": list(_XT_COLS)}
+    token_inputs: dict[str, object] = {"xt_cols": list(_XT_COLS), "frames_form": load.frames_form}
     if admission.digest is not None:
         token_inputs["admission_digest"] = admission.digest
 
