@@ -1,10 +1,14 @@
+import contextlib
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.tracking import OrientationUnresolvedWarning, add_defensive_credit
 from silly_kicks.tracking.defensive_credit import (
     DEFENSIVE_CREDIT_RULES,
     DefensiveCreditParams,
+    _orchestration,
     compute_defensive_credits,
 )
 from silly_kicks.tracking.defensive_credit._params import (
@@ -12,7 +16,8 @@ from silly_kicks.tracking.defensive_credit._params import (
     RESOLUTION_VALUES,
     SIZING_VALUES,
 )
-from tests.tracking._defensive_credit_fixtures import frame_with_defender, one_action
+from tests.tracking._defensive_credit_fixtures import NO_DIRECTION_SHAPES, frame_with_defender, no_direction, one_action
+from tests.tracking.test_defensive_credit_aggregate import _missing, _pass_scene, _unlinked_recovery_scene
 
 _LONG_COLS = [
     "game_id",
@@ -295,3 +300,96 @@ def test_a_rule_that_reads_no_frame_keeps_its_rows_for_an_action_with_no_linked_
         out = compute_defensive_credits(actions, frames, xg_column="xg", xt=fitted_xt)
     assert out["rule"].tolist() == ["recovery_double_credit", "recovery_double_credit"]
     assert out["frame_id"].isna().all()
+
+
+@pytest.mark.parametrize("shape", NO_DIRECTION_SHAPES)
+def test_an_action_with_no_direction_and_a_credit_event_has_a_missing_total(fitted_xt, shape):
+    """A failed pass under pressure in a frame whose direction does not resolve: `pressure_pass_fail` passes its event
+    gates and cannot read the defenders, so the three totals are missing and the count is `<NA>` (line B, ADR-141),
+    as for an action with no linked frame. Fails when the action is skipped and gets 0.0 and 0 (4.159.0)."""
+    a, f = _pass_scene(fitted_xt)
+    oriented = add_defensive_credit(a, f, xg_column="xg", xt=fitted_xt)
+    assert oriented["defensive_credit_plus"].iloc[0] > 0  # non-vacuity: with its direction the pass is credited
+    with pytest.warns(OrientationUnresolvedWarning):
+        out = add_defensive_credit(a, no_direction(f, shape), xg_column="xg", xt=fitted_xt)
+    assert _missing(out, 0)
+
+
+@pytest.mark.parametrize("shape", NO_DIRECTION_SHAPES)
+def test_an_action_with_no_direction_and_no_credit_event_keeps_0(fitted_xt, shape):
+    """A successful pass passes no rule's event gate, so with no direction it keeps the released 0 in each total and
+    the count 0: no rule could credit it."""
+    actions, frames = _scene("pass", "success")
+    with pytest.warns(OrientationUnresolvedWarning):
+        out = add_defensive_credit(actions, no_direction(frames, shape), xg_column="xg", xt=fitted_xt)
+    totals = ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]
+    assert out[totals].iloc[0].tolist() == [0.0] * 3
+    assert out["n_defensive_credits"].iloc[0] == 0
+
+
+class _DirectionReadError(Exception):
+    """A rule read the direction of its context."""
+
+
+def _guard_the_direction(monkeypatch: pytest.MonkeyPatch, built: list) -> None:
+    """Give the rules a context whose direction raises when it is read, and record the ``(idx, linked)`` of each
+    context that the orchestration builds."""
+
+    class _Guarded(_orchestration.RuleContext):
+        def __init__(self, **kwargs) -> None:
+            super().__init__(**kwargs)
+            built.append((kwargs["idx"], kwargs["linked"]))
+
+        def __getattribute__(self, name: str):
+            if name == "flip":
+                raise _DirectionReadError
+            return super().__getattribute__(name)
+
+    monkeypatch.setattr(_orchestration, "RuleContext", _Guarded)
+
+
+@pytest.mark.parametrize("shape", NO_DIRECTION_SHAPES)
+def test_no_rule_reads_the_direction_of_an_action_that_has_none(fitted_xt, monkeypatch, shape):
+    """The rules run for an action whose direction does not resolve, and none of them reads its direction. Fails when
+    the action is skipped and gets no context (4.159.0). The same guard raises on the oriented action, whose rules read
+    its direction (non-vacuity)."""
+    a, f = _pass_scene(fitted_xt)
+    built: list = []
+    _guard_the_direction(monkeypatch, built)
+    with pytest.raises(_DirectionReadError):
+        compute_defensive_credits(a, f, xg_column="xg", xt=fitted_xt)
+    built.clear()
+    with pytest.warns(OrientationUnresolvedWarning):
+        compute_defensive_credits(a, no_direction(f, shape), xg_column="xg", xt=fitted_xt)
+    assert built == [(0, False)]
+
+
+def _unresolved_warning(shape: str) -> contextlib.AbstractContextManager:
+    """The check of the direction warning for a scene whose second action is of team 20: the function warns only when
+    no action's direction resolves, and in the shape `acting_team` the action of team 20 keeps its direction."""
+    return pytest.warns(OrientationUnresolvedWarning) if shape == "no_positions" else contextlib.nullcontext()
+
+
+@pytest.mark.parametrize("shape", NO_DIRECTION_SHAPES)
+def test_an_unresolved_direction_takes_the_unlinked_route(fitted_xt, shape):
+    """An action whose direction does not resolve takes the route of an action with no linked frame: the rule that reads
+    no frame (`recovery_double_credit`) gives the failed pass its two rows with the values of the unlinked route, and
+    the rules that read the defenders give none. Each row keeps the frame that the action links to. Fails when the
+    action is skipped and has no row (4.159.0)."""
+    actions, far = _unlinked_recovery_scene()
+    with pytest.warns(UserWarning, match="link_rate 0.00"):
+        unlinked = compute_defensive_credits(actions, far, xg_column="xg", xt=fitted_xt)
+    near = pd.concat(
+        [
+            frame_with_defender(action_time=t, frame_id=fid, defender_x=61.0, defender_y=34.0)
+            for t, fid in ((300.0, 3000), (302.0, 3020))
+        ],
+        ignore_index=True,
+    )
+    oriented = compute_defensive_credits(actions, near, xg_column="xg", xt=fitted_xt)
+    assert "pressure_pass_fail" in set(oriented["rule"])  # non-vacuity: oriented, a rule reads the defenders
+    with _unresolved_warning(shape):
+        out = compute_defensive_credits(actions, no_direction(near, shape), xg_column="xg", xt=fitted_xt)
+    assert out["rule"].tolist() == ["recovery_double_credit", "recovery_double_credit"]
+    pd.testing.assert_frame_equal(out.drop(columns="frame_id"), unlinked.drop(columns="frame_id"))
+    assert out["frame_id"].tolist() == [3000, 3000]

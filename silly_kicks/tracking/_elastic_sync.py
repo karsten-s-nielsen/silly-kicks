@@ -27,7 +27,7 @@ arXiv:2508.09238, with the extended-Needleman-Wunsch alignment + virtual termina
 from __future__ import annotations
 
 from collections import namedtuple
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -39,6 +39,7 @@ from silly_kicks._missing import by_number, float_columns, float_values, numeric
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
+from silly_kicks.tracking._ball_contact import _frame_step
 
 #: A physically-plausible ball-touch candidate frame: ``players`` is the tuple of canonical
 #: player ids within ``touch_distance_m`` of the ball at that frame (the paper's set P_c).
@@ -59,7 +60,12 @@ class ElasticSyncParams:
     0.5
     """
 
-    frame_rate: int = 25
+    #: Frames per second. ``None`` (the default) reads the rate of each game and period from the frames (ADR-148):
+    #: their ``frame_rate`` column, else the median step of their ``time_seconds``. A given rate is taken where it
+    #: agrees with the frames' rate within 1%, or where the frames give none; a rate that differs by more is refused.
+    #: The kloppy and Metrica adapters write 25.0 into ``frame_rate`` where their source gives no rate, and the
+    #: rule reads that column before the times.
+    frame_rate: float | None = None
     #: Feasibility + PBD/KD/OD clip upper bound (m): a candidate (frame, player) is
     #: retained only where player-ball distance <= this.
     touch_distance_m: float = 3.0
@@ -87,6 +93,74 @@ def _col_f64(df: pd.DataFrame, col: str) -> np.ndarray:
     return np.asarray(df[col].values, dtype=np.float64)
 
 
+#: A given ``frame_rate`` agrees with the frames' rate where the two differ by at most this fraction (ADR-148).
+_RATE_AGREEMENT = 0.01
+
+#: The clock of one game and period (ADR-148): ``step`` the time of one frame (s), and ``rate`` the frames per second.
+_Clock = namedtuple("_Clock", "step rate")
+
+
+def _period_clocks(frames: pd.DataFrame, params: ElasticSyncParams) -> dict[tuple, _Clock]:
+    """The clock of each ``(canonical game_id, period_id)`` of ``frames`` (ADR-148).
+
+    The frames' step is the one reading of :func:`_frame_step` over one row per frame: the ``frame_rate`` column, else
+    the median positive step of ``time_seconds``. ``params.frame_rate`` of ``None`` takes it. A given rate is taken
+    where it agrees with the frames' rate within ``_RATE_AGREEMENT``, or where the frames give no step.
+
+    Raises
+    ------
+    ValueError
+        A given rate that differs from the frames' rate by more than ``_RATE_AGREEMENT``, or a period whose frames
+        give no rate when no rate is given.
+    """
+    out: dict[tuple, _Clock] = {}
+    if frames.empty:
+        return out
+    keys = ["game_id", "period_id", "frame_id"]
+    held = keys + [c for c in ("frame_rate", "time_seconds") if c in frames.columns]
+    # One game spelled two ways is one game (ADR-019): the frames of 7 and "7" form one clock.
+    per_frame = frames[held].assign(game_id=canonical_id_series(frames["game_id"]))
+    # A frame's rate and time come from any of its rows that holds one (ADR-141): its first row may hold none.
+    per_frame = per_frame.groupby(keys, sort=False, dropna=False).first().reset_index()
+    per_frame = per_frame.sort_values(keys, key=by_number)
+    given = params.frame_rate
+    for (gid, pid), grp in per_frame.groupby(["game_id", "period_id"], sort=False):
+        key = (gid, int(pid))  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
+        rates = float_values(grp["frame_rate"]) if "frame_rate" in grp.columns else np.array([])
+        times = float_values(grp["time_seconds"]) if "time_seconds" in grp.columns else np.array([])
+        step = _frame_step(rates, times)
+        if given is None:
+            if np.isnan(step):
+                raise ValueError(
+                    f"the frames of game {key[0]!r}, period {key[1]} give no frame rate: no finite positive "
+                    "`frame_rate` and no positive step of `time_seconds`; give ElasticSyncParams(frame_rate=...)"
+                )
+            out[key] = _Clock(step, 1.0 / step)
+            continue
+        if not np.isnan(step) and abs(float(given) * step - 1.0) > _RATE_AGREEMENT:
+            raise ValueError(
+                f"ElasticSyncParams(frame_rate={given!r}) contradicts the rate {1.0 / step!r} of the frames of game "
+                f"{key[0]!r}, period {key[1]}; give a rate within 1% of it, or None to read it from the frames"
+            )
+        out[key] = _Clock(1.0 / float(given), float(given))
+    return out
+
+
+def _rate(params: ElasticSyncParams) -> float:
+    """The frame rate of one game and period, which the caller of a private reader resolves (ADR-148)."""
+    if params.frame_rate is None:
+        raise ValueError("a private reader of ELASTIC needs the frame rate of its game and period: resolve it first")
+    return float(params.frame_rate)
+
+
+def _known_accel(accel: np.ndarray) -> np.ndarray:
+    """The ball acceleration as the alignment reads it (ADR-148).
+
+    A sample with no acceleration reads 0.0, as a frame with no ball sample does.
+    """
+    return np.where(np.isnan(accel), 0.0, accel)
+
+
 def _ball_kinematics(
     frames: pd.DataFrame,
     *,
@@ -94,9 +168,13 @@ def _ball_kinematics(
 ) -> pd.DataFrame:
     """Per-(game_id, period_id, frame_id) ball kinematics + distance to nearest boundary.
 
-    Velocity/speed/acceleration via per-period finite differences; ``boundary_dist`` = distance
-    to the nearest pitch line (``min(x, L-x, y, W-y)``); ``ball_z`` passes through (NaN where the
-    provider has no height). Backs both ``extract_ball_features`` and ``_detect_candidate_frames``.
+    Velocity/speed/acceleration via per-period finite differences over the time of one frame of the game and period
+    (``_period_clocks``); ``boundary_dist`` = distance to the nearest pitch line (``min(x, L-x, y, W-y)``); ``ball_z``
+    passes through (NaN where the provider has no height). Backs both ``extract_ball_features`` and
+    ``_detect_candidate_frames``. One row per ball sample with a position (ADR-148). Two samples are neighbours where
+    their frame ids differ by 1. A sample with no neighbour before it (the first of a period, or the first after a
+    frame with no ball position) has no speed; a sample with no neighbour before it or none after it has no
+    acceleration.
     """
     out_cols = pd.Index(
         [
@@ -124,17 +202,28 @@ def _ball_kinematics(
     if b.empty:
         return pd.DataFrame(columns=out_cols)
 
-    dt = 1.0 / params.frame_rate
+    clocks = _period_clocks(frames, params)
+    dt = np.full(len(b), np.nan)
+    for gp, rows in b.groupby(["game_id", "period_id"], sort=False).indices.items():
+        gid, pid = gp  # type: ignore[misc]  # groupby key Hashable (pandas-stubs)
+        dt[rows] = clocks[(canonical_id(gid), int(pid))].step
     bx = _col_f64(b, "x")
     by = _col_f64(b, "y")
-    game_ids = np.asarray(b["game_id"].values)
+    game_ids = b.groupby("game_id", sort=False, dropna=False).ngroup().to_numpy()  # a missing id is comparable
     period_ids = float_values(b["period_id"])
+    frame_ids = float_values(b["frame_id"])
 
-    vx = np.zeros_like(bx)
-    vy = np.zeros_like(by)
-    same_group = (game_ids[1:] == game_ids[:-1]) & (period_ids[1:] == period_ids[:-1])
-    vx[1:] = np.where(same_group, (bx[1:] - bx[:-1]) / dt, 0.0)
-    vy[1:] = np.where(same_group, (by[1:] - by[:-1]) / dt, 0.0)
+    # Two samples in a row are neighbours where they share the game and the period and their frame ids differ by 1: a
+    # frame id is a frame number. The difference to a sample that is not a neighbour is the mean motion over the frames
+    # between, not the value at this frame, so a sample with no neighbour before it has no speed (ADR-148). Frames
+    # numbered in steps of more than 1 (a kloppy load with a sample rate below 1) give no speed: missing, never wrong.
+    neighbours = (
+        (game_ids[1:] == game_ids[:-1]) & (period_ids[1:] == period_ids[:-1]) & (frame_ids[1:] - frame_ids[:-1] == 1.0)
+    )
+    vx = np.full(len(b), np.nan)
+    vy = np.full(len(b), np.nan)
+    vx[1:] = np.where(neighbours, (bx[1:] - bx[:-1]) / dt[1:], np.nan)
+    vy[1:] = np.where(neighbours, (by[1:] - by[:-1]) / dt[1:], np.nan)
     speed = np.sqrt(vx**2 + vy**2)
     # Acceleration = magnitude of the ball's velocity-VECTOR change, computed as the CENTRAL second
     # difference of position a[i] = (x[i+1] - 2*x[i] + x[i-1]) / dt**2 -- the paper's "acceleration
@@ -146,16 +235,13 @@ def _ball_kinematics(
     #      at i-1, so its peak lands one frame AFTER the true touch. On the CC-BY 3-match corpus the
     #      signed offset (pred-gt) was bimodal at 0 and +1; the central form collapses the +1 spike
     #      into exact-frame (pooled exact 0.335 -> 0.583, W2 0.835 -> 0.845). See ADR-093 / spec 16.
-    ax = np.zeros_like(bx)
-    ay = np.zeros_like(by)
-    same3 = (
-        (game_ids[2:] == game_ids[1:-1])
-        & (game_ids[1:-1] == game_ids[:-2])
-        & (period_ids[2:] == period_ids[1:-1])
-        & (period_ids[1:-1] == period_ids[:-2])
-    )
-    ax[1:-1] = np.where(same3, (bx[2:] - 2.0 * bx[1:-1] + bx[:-2]) / dt**2, 0.0)
-    ay[1:-1] = np.where(same3, (by[2:] - 2.0 * by[1:-1] + by[:-2]) / dt**2, 0.0)
+    # A sample with a neighbour on each side has an acceleration; one with no neighbour before it or none after it
+    # has none (ADR-148).
+    ax = np.full(len(b), np.nan)
+    ay = np.full(len(b), np.nan)
+    both = neighbours[1:] & neighbours[:-1]
+    ax[1:-1] = np.where(both, (bx[2:] - 2.0 * bx[1:-1] + bx[:-2]) / dt[1:-1] ** 2, np.nan)
+    ay[1:-1] = np.where(both, (by[2:] - 2.0 * by[1:-1] + by[:-2]) / dt[1:-1] ** 2, np.nan)
     accel = np.sqrt(ax**2 + ay**2)
 
     length = float(spadlconfig.field_length)
@@ -179,13 +265,27 @@ def extract_ball_features(
 ) -> pd.DataFrame:
     """Extract ball speed + acceleration per (game_id, period_id, frame_id).
 
-    Thin public projection of :func:`_ball_kinematics` (kept for backward compatibility).
+    The public projection of :func:`_ball_kinematics`, with one row for each frame of ``frames`` (ADR-148).
 
     Returns
     -------
     pd.DataFrame
         Columns: ``game_id``, ``period_id``, ``frame_id``, ``ball_x``, ``ball_y``,
-        ``ball_speed``, ``ball_accel``.
+        ``ball_speed``, ``ball_accel``. One row for each ``(game_id, period_id, frame_id)`` of ``frames``,
+        in that order. ``ball_x`` and ``ball_y`` are missing where the frame has no ball position (no ball row,
+        or a ball row with no ``x`` or ``y``). ``ball_speed`` is missing for a sample with no neighbour before
+        it: the first sample of a period, and the first sample after a frame with no ball position. Two samples
+        are neighbours where their frame ids differ by 1 (a frame id is a frame number), so frames numbered in
+        steps of more than 1, as a kloppy load with a sample rate below 1 numbers them, give no speed.
+        ``ball_accel`` is missing for a sample with no neighbour before it or none after it. A game spelled two
+        ways (``7`` and ``"7"``) is one game (ADR-019): each of its rows holds the first spelling of the game
+        in ``frames``.
+
+    Raises
+    ------
+    ValueError
+        ``params.frame_rate`` differs from the rate of the frames of a game and period by more than 1%, or
+        neither gives a rate (no ``frame_rate`` column, and no positive step of ``time_seconds``).
 
     Examples
     --------
@@ -198,10 +298,20 @@ def extract_ball_features(
     if params is None:
         params = ElasticSyncParams()
     cols = pd.Index(["game_id", "period_id", "frame_id", "ball_x", "ball_y", "ball_speed", "ball_accel"])
-    kin = _ball_kinematics(frames, params=params)
-    if kin.empty:
+    if frames.empty:
         return pd.DataFrame(columns=cols)
-    return kin[cols].copy()
+    keys = ["game_id", "period_id", "frame_id"]
+    # One game spelled two ways is one game (ADR-019): the kinematics read the canonical game id, and each row
+    # of the result holds the caller's first spelling of its game.
+    canon = canonical_id_series(frames["game_id"]).to_numpy(dtype=object)
+    kin = _ball_kinematics(frames.assign(game_id=canon), params=params).rename(columns={"game_id": "_g"})
+    inner = ["_g", "period_id", "frame_id"]
+    grain = frames[keys].assign(_g=canon).drop_duplicates(inner)
+    grain = grain.assign(game_id=grain.groupby("_g", sort=False, dropna=False)["game_id"].transform("first"))
+    grain = grain.sort_values(inner, key=by_number).reset_index(drop=True)
+    if kin.empty:
+        return grain.assign(**{c: np.nan for c in cols[3:]})[cols]
+    return grain.merge(kin[["_g", *cols[1:]]], on=inner, how="left", validate="one_to_one")[cols]
 
 
 def _detect_candidate_frames(
@@ -256,7 +366,7 @@ def _detect_candidate_frames(
     for (gid, pid), bgrp in ball.groupby(["game_id", "period_id"], sort=False):
         bgrp = bgrp.sort_values("frame_id", key=by_number)
         fids = numeric_key(bgrp["frame_id"]).to_numpy()
-        accel = bgrp["ball_accel"].to_numpy(dtype=float)
+        accel = _known_accel(bgrp["ball_accel"].to_numpy(dtype=float))
         boundary = bgrp["boundary_dist"].to_numpy(dtype=float)
         gcanon = canonical_id(gid)
         pnum = int(pid)  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
@@ -329,7 +439,7 @@ def _score(event, candidate: Candidate, lookups: _FrameLookups, *, params: Elast
     actor = canonical_id(event.player_id)
     if not isinstance(actor, str) or actor not in candidate.players:
         return 0.0
-    h_frames = max(1, round(params.slope_window_seconds * params.frame_rate))
+    h_frames = max(1, round(params.slope_window_seconds * _rate(params)))
     h = params.slope_window_seconds
 
     s_ba = _clip_linear(lookups.accel.get(tc, 0.0), 0.0, params.accel_clip_max)
@@ -593,6 +703,10 @@ def _fit_frame_time_relationship(
 #: misalignment the sync must correct. Wide enough for the observed offsets, narrow enough to keep
 #: each episode's DP small.
 _WINDOW_MARGIN_SECONDS = 5.0
+#: An action with no frame of its period within this many seconds of its time is not covered by the frames (ADR-147).
+#: Basis: on the full frames of the 48 matches of the standing sample, no DFL or SkillCorner action lies farther from
+#: a frame of its period, and 21 Gradient Sports actions do (each outside the frames, none linked).
+_COVER_SECONDS = 1.0
 
 _ALIGN_COLUMNS = pd.Index(
     [
@@ -648,7 +762,8 @@ def _build_frame_lookups(frames: pd.DataFrame, *, params: ElasticSyncParams) -> 
     for (gid, pid), bgrp in ball.groupby(["game_id", "period_id"], sort=False):
         gcanon = canonical_id(gid)
         pnum = int(pid)  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
-        accel = {int(f): float(a) for f, a in zip(bgrp["frame_id"], bgrp["ball_accel"], strict=True)}
+        known = _known_accel(bgrp["ball_accel"].to_numpy(dtype=float))
+        accel = {int(f): float(a) for f, a in zip(bgrp["frame_id"], known, strict=True)}
         boundary = {int(f): float(b) for f, b in zip(bgrp["frame_id"], bgrp["boundary_dist"], strict=True)}
         dist: dict[tuple, float] = {}
         frame_players: dict[int, list] = {}
@@ -707,9 +822,9 @@ def _aligned_error(frame: int, expected_time: float, fit, params: ElasticSyncPar
     """|aligned frame time - the action's nominal time| (the provider misalignment the sync corrects)."""
     if fit is not None:
         slope, intercept = fit
-        aligned = (frame - intercept) / slope if slope else float(frame) / params.frame_rate
+        aligned = (frame - intercept) / slope if slope else float(frame) / _rate(params)
     else:
-        aligned = float(frame) / params.frame_rate
+        aligned = float(frame) / _rate(params)
     return abs(aligned - expected_time)
 
 
@@ -770,6 +885,52 @@ def _inplay_segments(frames: pd.DataFrame) -> dict[tuple, np.ndarray]:
         out[(canonical_id(gid), int(pid))] = np.array(  # type: ignore[arg-type]  # groupby key Hashable
             [[times[r[0]], times[r[-1]]] for r in runs], dtype=np.float64
         )
+    return out
+
+
+def _covered(actions: pd.DataFrame, frames: pd.DataFrame, *, clocks: dict[tuple, _Clock]) -> np.ndarray:
+    """Whether a frame of the action's game and period lies within ``_COVER_SECONDS`` of its time (ADR-147).
+
+    An action that the frames do not cover (outside them, or in a hole) is no event of the alignment: it gets no frame,
+    and it is no neighbour. An action with no time, or with no frame of its game and period, is not covered. Frames with
+    no ``time_seconds`` give ``frame_id / rate``, with the rate of their game and period (``clocks``, ADR-148), the
+    fallback of the alignment itself.
+    """
+    # One game spelled two ways is one game (ADR-019): the frames are keyed by the canonical game id.
+    held = pd.DataFrame(
+        {
+            "g": canonical_id_series(frames["game_id"]).reset_index(drop=True),
+            "p": float_values(frames["period_id"]),
+        }
+    )
+    if "time_seconds" in frames.columns:
+        held["frame_t"] = float_values(frames["time_seconds"])
+    else:
+        rate = np.full(len(frames), np.nan)
+        for gp, rows in held.groupby(["g", "p"], sort=False).indices.items():
+            gid, pid = gp  # type: ignore[misc]  # groupby key Hashable (pandas-stubs)
+            rate[rows] = clocks[(gid, int(pid))].rate
+        held["frame_t"] = float_values(frames["frame_id"]) / rate
+    held = held.dropna().drop_duplicates()
+    asked = pd.DataFrame(
+        {
+            "g": canonical_id_series(actions["game_id"]).reset_index(drop=True),
+            "p": float_values(actions["period_id"]),
+            "t": float_values(actions["time_seconds"]),
+            "row": np.arange(len(actions)),
+        }
+    ).dropna()
+    nearest = pd.merge_asof(
+        asked.sort_values("t", kind="stable"),
+        held.sort_values("frame_t", kind="stable"),
+        left_on="t",
+        right_on="frame_t",
+        by=["g", "p"],
+        direction="nearest",
+    )
+    gap = (nearest["t"] - nearest["frame_t"]).abs().to_numpy()  # NaN where the game and period have no frame
+    out = np.zeros(len(actions), dtype=bool)
+    out[nearest["row"].to_numpy()] = gap <= _COVER_SECONDS
     return out
 
 
@@ -852,6 +1013,22 @@ def align_events_to_frames(
         ``elastic_receive_error_seconds``. One row per action that matched a start or a reception;
         unmatched actions are absent (callers left-merge and NaN-fill).
 
+    Notes
+    -----
+    A game spelled two ways (``7`` and ``"7"``) in the actions or the frames is one game (ADR-019). An
+    action with no time (ADR-141), with no ``action_id``, or with no frame of its game and period within
+    1.0 s of its time (ADR-147), is no event of the alignment: it gets no frame, and it is no neighbour of the
+    other actions. So an action outside the frames, or in a hole of them, moves no other link. On
+    the full frames of the 48 matches of the standing sample this changes 0 links. Within 30 s of
+    an edge of the frames a link can still differ from the link that more frames give.
+
+    The episodes are the runs of frames whose ``ball_state`` is ``"alive"``. A period with no such frame is one
+    episode: each of its actions gets episode 0. The bridge frames of SkillCorner and Gradient Sports hold no ball
+    state, so each of their periods is one episode, as with the stored frames of 4.157.0, which said ``"alive"``
+    on each row. On the standing sample, with the frames of this release, 1,758 of 44,132 links of these two providers
+    lie more than 5 s from the provider's own time, and 8 more at 5.0 s exactly: SkillCorner 992 of 32,934, and the 8
+    (the largest 404.8 s), Gradient Sports 766 of 11,198 (the largest 174.875 s).
+
     Examples
     --------
     Align a match's actions to frames (start + reception) via ELASTIC-NW::
@@ -884,10 +1061,17 @@ def align_events_to_frames(
     # freeze-frame regime causes a refusal.
     if validate_velocity_regime(frames, on_mismatch="ignore").regime == POSITIONAL_ONLY:
         return _empty_alignment()
+    # One game spelled two ways is one game (ADR-019): the engine reads the canonical game id of both inputs. The
+    # result holds no game id, so no spelling of the caller is lost.
+    actions = actions.assign(game_id=canonical_id_series(actions["game_id"]).to_numpy(dtype=object))
+    frames = frames.assign(game_id=canonical_id_series(frames["game_id"]).to_numpy(dtype=object))
 
     # ``_candidates`` (private) lets a caller that already ran _detect_candidate_frames (e.g.
     # link_actions_to_frames_elastic, which needs them for n_candidate_frames) thread them in to avoid
     # a second full-frame detection pass -- byte-identical to detecting here (same call, same params).
+    # The clock of each game and period: a given rate that contradicts the frames, or frames with no rate, are
+    # refused here, before any work (ADR-148).
+    clocks = _period_clocks(frames, params)
     candidates = _candidates if _candidates is not None else _detect_candidate_frames(frames, params=params)
     if not candidates:
         return _empty_alignment()
@@ -901,10 +1085,13 @@ def align_events_to_frames(
     work = _ensure_type_name(actions)
     # An action with no time is no event of the alignment (ADR-141): it gets no frame, and it is no neighbour.
     work = work[~np.isnan(float_values(work["time_seconds"]))].copy()
+    # An action with no action_id is no event of the alignment either: its result row would have no key.
+    work = work[work["action_id"].notna().to_numpy()]
+    # An action that the frames do not cover is no event of the alignment either (ADR-147): no frame, no neighbour.
+    work = work[_covered(work, frames, clocks=clocks)].copy()
     work["possession_id"] = _inplay_episode_ids(work, frames, params=params)
     start: dict[int, tuple] = {}
     receive: dict[int, tuple] = {}
-    margin = params.frame_rate * _WINDOW_MARGIN_SECONDS
 
     for (gid, pid), agrp in work.groupby(["game_id", "period_id"], sort=False):
         gp = (canonical_id(gid), int(pid))  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
@@ -913,7 +1100,11 @@ def align_events_to_frames(
         if not cand_list or lk is None:
             continue
         fit = fits.get(gp)
-        slope = fit[0] if fit is not None else float(params.frame_rate)
+        # The rate of this game and period, for each reader below (ADR-148).
+        rate = clocks[gp].rate
+        gp_params = replace(params, frame_rate=rate)
+        margin = rate * _WINDOW_MARGIN_SECONDS
+        slope = fit[0] if fit is not None else rate
         intercept = fit[1] if fit is not None else 0.0
 
         agrp = agrp.sort_values(["time_seconds", "action_id"], key=by_number)
@@ -935,7 +1126,7 @@ def align_events_to_frames(
             ep_cands = cand_list[lo:hi]
             if not ep_cands:
                 continue
-            sm = np.array([[_score(ev, c, lk, params=params) for c in ep_cands] for ev in ep], dtype=float)
+            sm = np.array([[_score(ev, c, lk, params=gp_params) for c in ep_cands] for ev in ep], dtype=float)
             if sm.size == 0:
                 continue
             assign = _needleman_wunsch(sm, params=params)
@@ -947,7 +1138,7 @@ def align_events_to_frames(
                     continue
                 ev = ep[k]
                 frame = int(ep_cands[ci].frame_id)
-                err = _aligned_error(frame, ev.expected_time, fit, params)
+                err = _aligned_error(frame, ev.expected_time, fit, gp_params)
                 if ev.kind == "real":
                     start[int(ev.action_id)] = (frame, round(conf, 4), round(err, 4))
                 elif k > 0 and ep[k - 1].kind == "real":

@@ -92,7 +92,7 @@ def main(argv: list[str] | None = None) -> None:
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", MissingFeatureContractWarning)
-        back = GhostGkModel.from_hub(args.repo_id)
+        back = GhostGkModel.from_hub(args.repo_id, revision="main")  # the upload above, not the pinned commit
     np.testing.assert_allclose(local_pred, back.predict_mean(sample), rtol=0, atol=0)
     print(f"Published to {args.repo_id} + round-trip verified (no MissingFeatureContractWarning).")
 

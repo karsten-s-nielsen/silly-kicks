@@ -169,6 +169,10 @@ The scaffolder writes the module, its parity test and its toy input (`TOY_PARAMS
   modules read of the model (scorer, evals, model class, campaign parameters, card rows). The registry finds the
   trainer by its file name, `scripts/train_<name>.py`, so the scaffolder edits no HF job module. A trainer also
   gets a commented `[[artifacts]]` stub in `docs/artifacts/manifest.toml`.
+- A job that gives more than one bundle writes each bundle into a folder of its output. Each manifest entry names its
+  folder (`output_dir`), and the `ADAPTER` names the class that loads each folder (`bundle_classes`, a map from the
+  folder to `module:Class`); `adopt` and `verify` load each folder with its class. The corner fit is the example: one
+  job, `corner_routines`, gives `run_zone/` and `routine/` (`scripts/train_corner_routines.py`; ADR-128).
 - A driver gets its job-registry entry (`DriverSpec` in `scripts/hf_jobs/registry.py`).
 
 Replace the stage bodies; keep the declarations. A shipped artifact needs its manifest entry and a card region set

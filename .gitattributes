@@ -53,3 +53,6 @@ tests/datasets/skillcorner/open_1886347/*.csv binary
 # Gradient Sports delivered-form fixture (made data, id 99998): the generator's output byte for byte (ADR-056,
 # test_the_generator_reproduces_the_committed_delivered_form); a CRLF checkout broke that compare on windows CI.
 tests/datasets/gradientsports/delivered/* binary
+# The second made match (id 99997, a substitution): the same rule
+# (test_the_generator_reproduces_the_committed_substituted_match).
+tests/datasets/gradientsports/delivered_substitution/* binary

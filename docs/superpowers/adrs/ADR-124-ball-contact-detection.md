@@ -99,3 +99,19 @@ Design decisions recorded here and enforced in code/tests:
    > *detected contacts* (a biased sample), not real touches — at real touches the GS ball is sharp
    > (|Δv| ≈ 3 ≈ IDSSE). The real cause is a ~50 % consecutive-duplicate-ball-frame velocity sawtooth;
    > ADR-125's dedup recovers GS to IDSSE's level.
+
+## Amendment (2026-12-19): the three answers of the first contact
+
+A ball sample with no position can hide a contact. So `first_contact_in_window` gives one of three answers
+(`FIRST_CONTACT_STATES`): `contact` (the first contact is known), `no_contact` (the window holds no contact and no ball
+sample with no position), or `not_known`. A contact found only after a ball sample with no position is not reported. The
+caller passes the gap table (`ball_gaps`, from `ball_gap_samples`).
+
+`add_ball_contacts` gives the same answer for each action's window in the new column `first_contact_state`, by one private
+rule that the query and the column both call. The nine value columns hold values only for `contact`. An action that opens
+no window has `<NA>`. Frames that declare no temporal history (every `speed_source` is `"unavailable"`, the freeze-frame
+shape) hold no ball track, so each window gives `not_known`. Two more windows give `not_known`: one whose period has no
+frame (a shoot-out that the tracking does not hold), and one that lies before the first frame of its period or after the
+last one. A window in a hole of the frames keeps its answer. The query does not get the frames, so for the two windows it
+gives `no_contact`: its caller must know that the frames show the window. `add_corner_windows` gets the frames and
+applies the same rule: a corner whose window no frame shows has no target time (`first_contact_not_known`).

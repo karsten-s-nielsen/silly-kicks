@@ -5,7 +5,7 @@
 | **Date** | 2026-08-24 |
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen |
-| **Amended by** | ADR-146 (2026-12-17): Gradient Sports is a detection-aware provider too |
+| **Amended by** | ADR-146 (2026-12-17): Gradient Sports is a detection-aware provider too; the two amendments below of 2026-12-19 and 2026-12-22: the two sweeper variants train on estimated keepers |
 
 ## Context
 
@@ -125,3 +125,76 @@ path then.
   set under its old name.
 - The refusal of an unclassified provider names the public set: "unclassified provider ...: add it to
   DETECTION_AWARE_PROVIDERS or ...".
+
+## Amendment (2026-12-19): the sweeper variants train on keepers who are not seen
+
+The rule of `keeper_detection_mask` changes for the two sweeper variants of the ghost-GK alone (`sweeper`,
+`sweeper_position_only`). The extract stage of `scripts/train_ghost_gk.py` keeps each row with its seen flag (the value of
+`keeper_detection_mask`) and skips a match only when it has no row. A variant that is no sweeper filters to the seen rows
+first, so its matrix and its folds do not change. A sweeper adds each row whose keeper is not seen (an estimated
+position of Gradient Sports or SkillCorner) to the training side of each fold; such a row leaves a fold when its game
+(or its keeper, with `--keeper-grouped`) is held out. The held-out score and the cross-validation score of every variant
+read the seen rows alone. `metrics.json` records `n_unseen_training_rows`. ADR-050 (the shared `validate_provider`) does
+not change.
+
+## Amendment (2026-12-22, bridge cycle 3, the owner's decisions 109 and 110): the test of the estimated keepers
+
+**The decision.** The two sweeper variants train on the seen rows and on every row whose keeper is not seen, of Gradient
+Sports and of SkillCorner. Decision 84 had named the Gradient Sports rows alone, because its test (2026-12-17) held no
+other. The owner asked for a test first (decision 109) and then chose the rows of both providers (decision 110). The
+context above refuses SkillCorner's estimated positions as labels. That stays the rule for every variant that is no
+sweeper.
+
+**The question of the test.** Does a sweeper that also trains on the estimated SkillCorner keepers do better or worse on
+keepers that the camera saw?
+
+**The arms.** 179 matches (64 Gradient Sports, 108 SkillCorner, 7 DFL), the trainer's own rows, folds and settings:
+
+| Arm | Training rows | `sweeper` | `sweeper_position_only` |
+|---|---|---|---|
+| a | the seen rows | 337,951 | 338,340 |
+| b | a, and the Gradient Sports rows that are not seen | 784,401 (+446,450) | 786,558 (+448,218) |
+| c | b, and the SkillCorner rows that are not seen | 1,554,964 (+770,563) | 1,557,217 (+770,659) |
+
+Each arm had three splits of five folds by match (seeds 42, 43 and 44). The arms of a split have the same held-out rows,
+and those are seen keepers alone.
+
+**The main numbers.** The mean distance in metres; c minus b with the 95% range over whole matches. A negative
+difference says that c is better.
+
+| Held-out rows | Variant | a | b | c | c minus b | Range | Reading |
+|---|---|---|---|---|---|---|---|
+| DFL above 30 m (7 matches) | `sweeper` | 2.456 | 1.992 | 1.872 | -0.120 | -0.177 to -0.078 | c clearly better |
+| DFL above 30 m (7 matches) | `sweeper_position_only` | 2.477 | 1.994 | 1.853 | -0.141 | -0.229 to -0.069 | c clearly better |
+| SkillCorner, all distances (108) | `sweeper` | 1.131 | 1.160 | 1.164 | +0.004 | +0.002 to +0.007 | level |
+| SkillCorner, all distances (108) | `sweeper_position_only` | 1.182 | 1.201 | 1.208 | +0.006 | +0.004 to +0.009 | level |
+
+Above 30 m arm c is better in each of the 7 matches and in each split, for both variants. On the seen Gradient Sports
+keepers it is worse by 0.009 m and 0.007 m.
+
+**The reading rule** was fixed before the fits. "Clearly better" or "clearly worse" needs a difference over the limit
+(0.10 m above 30 m, 0.05 m for the SkillCorner rows), a range on one side of 0, the same sign in each split, and above
+30 m the same sign in at least 6 of the 7 matches. "Level" is a difference inside the limit.
+
+**The checks.** Arm c gave the same numbers as the finished cross-validation unit of the campaign run on the same rows
+(difference 0.0). Four units of the trainer's own `cv` stage gave the same numbers as the test script (0.0).
+
+**The released fit.** The sweepers of 4.150.0 (`training_commit` `6771c1d`) trained on the seen SkillCorner rows, the DFL
+rows and the Gradient Sports rows, estimated keepers among them (`n_detected` 184,717 and `n_samples` 1,048,834 in
+`silly_kicks/tracking/_ghost_gk_weights/sweeper/metrics.json`; at that time Gradient Sports counted as fully observed). So
+arm b has the row recipe of the released fit, and arm c is new. The recipe is the same and the row count is not: the
+released fit had 864,117 DFL and Gradient Sports rows (derived), and arm b has 599,882, which is 264,235 fewer. The rule
+of ADR-143 point 7 takes 255,616 of them, counted on the training frames of 4.159.0: a sample whose needed row has no
+position is left out of training. In 252,090 of these the ball of a Gradient Sports frame has no position. The training
+data of 4.160.0 has 557 fewer rows than that of 4.159.0. The cause of the last 8,062 is not checked.
+
+**The limits.**
+- Seven DFL matches carry the reading above 30 m, and the three splits use the same seven.
+- The low end of each range there is under the limit of 0.10 m, so a true gain under 0.10 m is possible.
+- About half of the training rows of a sweeper are positions that SkillCorner estimated. Above 30 m they are 34,684 of
+  43,964 training rows (`sweeper`). Gradient Sports has no row above 30 m.
+- No arm has a score where the camera did not see the keeper: no measured position exists there.
+
+**The files** (DGX `nc/sw109/`): the plan `sweep3_plan.md` (`6799ea596f3fe7ed`), the script `sweep3.py`
+(`2c6cddff1ead1df5`), the results `out/read3.json` (`ff088fbb8679b4b6`) and `out/check.json` (`503667db9dbfea33`), and the
+count of the released rows, `out/gap.json` (`1b7bbbbd63d6a5d1`). They hold counts and means alone.

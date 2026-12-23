@@ -44,8 +44,8 @@
     "gamma": 0.25
   },
   "sklearn_version": "1.9.0",
-  "training_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
-  "training_platform": "Linux-6.12.115-140.210.amzn2023.x86_64-x86_64-with-glibc2.36",
+  "training_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+  "training_platform": "Linux-6.12.116-143.222.amzn2023.x86_64-x86_64-with-glibc2.36",
   "corpus_provenance": {
     "providers": [
       "gradientsports",
@@ -53,7 +53,7 @@
       "sportec"
     ],
     "n_games": 179,
-    "n_rows": 328712
+    "n_rows": 328671
   },
   "serve_estimator": "boosted_mean",
   "version": "1.3.0",
@@ -65,8 +65,8 @@
     "version": "chirality-probe-1",
     "frame_sha256": "60ac605a31b32c94cd56ab8f4d730b65d37f26b3221ad26e9d75d161d817ee89",
     "outputs": [
-      2.0737530295,
-      36.1450507582
+      2.3205872285,
+      36.0003219182
     ]
   },
   "feature_contract": {

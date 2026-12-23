@@ -46,7 +46,7 @@ def test_owner_eval_classifier_threads_feature_set_to_prepare(tmp_path):
 
 
 def test_owner_eval_ghost_gk_scores_seen_keepers_alone(tmp_path, monkeypatch):
-    """The trainer learns from seen keepers, so an estimated keeper is no truth in the evaluation either."""
+    """An estimated keeper is no truth in an evaluation, though a sweeper learns from it (ADR-069)."""
     import silly_kicks.tracking as tracking
     from scripts import train_ghost_gk
 

@@ -76,7 +76,20 @@ _LABEL_PREFIX = "_lab_"
 #: back as the LABEL and the model would be fitted on its own target. The 26 GHOST_GK_FEATURE_NAMES
 #: carry no leading underscore today -- `_assert_no_column_collision` proves that per run rather
 #: than trusting it, because the extractor is free to widen.
-_SIDE_COLS = ("_game_id", "_provider", "_keeper")
+#: ``_seen`` is the value of ``keeper_detection_mask`` per row: the extract keeps every row, and
+#: ``_corpus`` selects the rows of each variant (ADR-069).
+_SIDE_COLS = ("_game_id", "_provider", "_keeper", "_seen")
+
+#: The variants that train on the rows whose keeper is not seen (ADR-069): the estimated keeper of each
+#: provider (Gradient Sports and SkillCorner) is a training target of a sweeper. Every other variant trains
+#: on the seen rows alone.
+_SWEEPER_VARIANTS = ("sweeper", "sweeper_position_only")
+
+
+def _trains_unseen_rows(p) -> bool:
+    """True for a variant that trains on the rows whose keeper is not seen."""
+    return p["variant"] in _SWEEPER_VARIANTS
+
 
 #: The selection-bias diagnostic, carried as (sum, count) pairs through `for_each`'s `counters`
 #: channel. See `_work` in `main` for why it cannot ride the frame, and why a list would be wrong.
@@ -103,16 +116,23 @@ def _assert_no_column_collision(feature_columns) -> None:
         )
 
 
-def _pack(feats: pd.DataFrame, labs: pd.DataFrame, *, game_id, provider: str, keepers: pd.Series) -> pd.DataFrame:
+def _pack(
+    feats: pd.DataFrame, labs: pd.DataFrame, *, game_id, provider: str, keepers: pd.Series, seen: np.ndarray
+) -> pd.DataFrame:
     """One game's features + labels + per-row side data as a single tidy frame."""
     _assert_no_column_collision(feats.columns)
     return pd.concat([feats, labs.add_prefix(_LABEL_PREFIX)], axis=1).assign(
-        _game_id=game_id, _provider=provider, _keeper=keepers.to_numpy()
+        _game_id=game_id, _provider=provider, _keeper=keepers.to_numpy(), _seen=np.asarray(seen, dtype=bool)
     )
 
 
-def _unpack(combined: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray, np.ndarray]:
+def _unpack(
+    combined: pd.DataFrame,
+) -> tuple[pd.DataFrame, pd.DataFrame, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """Invert :func:`_pack` over the combined table.
+
+    Refuses a table with no ``_seen`` column by name: an extract of silly-kicks 4.159.0 or before
+    dropped each row whose keeper is not seen, so it cannot give the rows of a sweeper variant.
 
     The feature frame is reconstructed by REMOVAL, never by selecting ``GHOST_GK_FEATURE_NAMES``:
     the pre-migration code concatenated whatever ``prepare_ghost_gk_training_data`` returned, so a
@@ -124,6 +144,11 @@ def _unpack(combined: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, np.ndar
     ``groups`` and ``provider_labels`` reach ``StratifiedGroupKFold`` and ``keepers`` reaches the
     keeper-domain code, none of which should see a dtype change from a storage decision.
     """
+    if "_seen" not in combined.columns:
+        raise ValueError(
+            "the extract has no `_seen` column: it was written before the extract kept the rows whose keeper "
+            "is not seen. Run the extract stage again."
+        )
     lab_cols = [c for c in combined.columns if str(c).startswith(_LABEL_PREFIX)]
     if not lab_cols:
         raise ValueError(f"no {_LABEL_PREFIX!r} columns in the combined shards -- labels were lost in packing")
@@ -132,7 +157,8 @@ def _unpack(combined: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, np.ndar
     groups = np.array(combined["_game_id"].tolist())
     provider_labels = np.array(combined["_provider"].astype(str).tolist())
     keepers = np.array(combined["_keeper"].astype(str).tolist(), dtype=object)
-    return features, labels, groups, provider_labels, keepers
+    seen = combined["_seen"].to_numpy(dtype=bool)
+    return features, labels, groups, provider_labels, keepers, seen
 
 
 def _mean_from_counters(total: float, n: float) -> float:
@@ -332,6 +358,10 @@ def _model_declare(p) -> dict:
         "subsample_cap": p["subsample_cap"],
         "keeper_grouped": bool(p["keeper_grouped"]),
         "expansion_keepers": p["expansion_keepers"],
+        # A sweeper trains on the rows whose keeper is not seen (ADR-069): its cv, fit and importance
+        # numbers differ from those of a variant that is no sweeper. Derived, so `default` and `full`
+        # still share their work.
+        "trains_unseen_rows": _trains_unseen_rows(p),
     }
 
 
@@ -491,14 +521,11 @@ def _extract_work(item, ctx):
                     "bias_b2k_undetected_n": int((~np.isnan(_b2k[~_vm])).sum()),
                 }.items():
                     totals[k] += v
-        keep = keeper_detection_mask(meta["gk_visibility"], provider=prov)
-        feats = feats[keep].reset_index(drop=True)
-        labs = labs[keep].reset_index(drop=True)
-        meta = meta[keep].reset_index(drop=True)
-        if not len(feats):
-            print(f"  SKIP {prov}/{game_id}: no detected-keeper frames")
-            continue
-        packs.append(_pack(feats, labs, game_id=game_id, provider=prov, keepers=meta["gk_player_id"].astype(str)))
+        # Every row is kept with its seen flag (ADR-069): `_corpus` gives a row whose keeper is not seen
+        # to the sweeper variants alone.
+        seen = keeper_detection_mask(meta["gk_visibility"], provider=prov)
+        keepers = meta["gk_player_id"].astype(str)
+        packs.append(_pack(feats, labs, game_id=game_id, provider=prov, keepers=keepers, seen=seen))
     return pd.concat(packs, ignore_index=True) if packs else None
 
 
@@ -526,30 +553,61 @@ def _combine_packs(parts: list[pd.DataFrame]) -> pd.DataFrame:
 _CORPUS: dict = {}
 
 
+def _take(rows: tuple, idx: np.ndarray) -> tuple:
+    features, labels, groups, provider_labels, keepers = rows
+    return (
+        features.iloc[idx].reset_index(drop=True),
+        labels.iloc[idx].reset_index(drop=True),
+        groups[idx],
+        provider_labels[idx],
+        keepers[idx],
+    )
+
+
 def _corpus(ctx):
-    """``(features, labels, groups, provider_labels, keepers)`` from the cache, with the seeded subsample
-    cap applied (PR-S81) -- loaded ONCE per worker (keyed by the cache token)."""
-    tok = ctx.tokens["cache"]
+    """``(features, labels, groups, provider_labels, keepers, seen)``: the training rows of the variant
+    -- loaded ONCE per worker (keyed by the cache token and the rows of the variant).
+
+    The seen rows come first, with the seeded subsample cap applied (PR-S81), so the rows of a variant
+    that is no sweeper are those of the trainer before the extract kept the rows whose keeper is not
+    seen. A sweeper variant appends each row whose keeper is not seen, with no subsample cap (ADR-069).
+    """
+    tok = (ctx.tokens["cache"], _trains_unseen_rows(ctx.params))
     if tok not in _CORPUS:
-        features, labels, groups, provider_labels, keepers = _unpack(ctx.upstream("cache"))
+        *rows, seen = _unpack(ctx.upstream("cache"))
+        out = _take(tuple(rows), np.flatnonzero(seen))
         cap = ctx.params["subsample_cap"]
-        if cap is not None and len(features) > cap:
+        if cap is not None and len(out[0]) > cap:
             rng = np.random.default_rng(42)
-            keep = rng.choice(len(features), size=cap, replace=False)
+            keep = rng.choice(len(out[0]), size=cap, replace=False)
             keep.sort()
-            features = features.iloc[keep].reset_index(drop=True)
-            labels = labels.iloc[keep].reset_index(drop=True)
-            groups = groups[keep]
-            provider_labels = provider_labels[keep]
-            keepers = keepers[keep]
+            out = _take(out, keep)
+        n_seen = len(out[0])
+        if _trains_unseen_rows(ctx.params):
+            unseen = _take(tuple(rows), np.flatnonzero(~seen))
+            out = (
+                pd.concat([out[0], unseen[0]], ignore_index=True),
+                pd.concat([out[1], unseen[1]], ignore_index=True),
+                *(np.concatenate([a, b]) for a, b in zip(out[2:], unseen[2:], strict=True)),
+            )
+        flags = np.arange(len(out[0])) < n_seen
         _CORPUS.clear()
-        _CORPUS[tok] = (features, labels, groups, provider_labels, keepers)
+        _CORPUS[tok] = (*out, flags)
     return _CORPUS[tok]
 
 
 def _folds(ctx):
-    """The seeded CV split (either regime, spec 4.3) and the keeper-domain report (or None)."""
-    features, _labels, groups, provider_labels, keepers = _corpus(ctx)
+    """The seeded CV split (either regime, spec 4.3) and the keeper-domain report (or None).
+
+    The folds are built on the seen rows alone, so every held-out row is seen (ADR-069). A row whose
+    keeper is not seen (a sweeper variant) joins the training side of each fold whose held-out group
+    (the game; the keeper under ``--keeper-grouped``) is not its own. Under ``--keeper-grouped`` a row
+    of a keeper outside the common domain stays out of every fold, as the seen rows of that keeper do.
+    """
+    all_features, _labels, all_groups, all_provs, all_keepers, seen = _corpus(ctx)
+    on = np.flatnonzero(seen)
+    off = np.flatnonzero(~seen)
+    features, groups, provider_labels, keepers = all_features.iloc[on], all_groups[on], all_provs[on], all_keepers[on]
     p = ctx.params
     if p["keeper_grouped"]:
         from _ghost_domain import common_keeper_domain, keeper_folds
@@ -564,11 +622,25 @@ def _folds(ctx):
         domain, dreport = common_keeper_domain(keepers, expansion_keepers=expansion_keepers, n_splits=p["cv_folds"])
         if set(keepers[domain].tolist()) & expansion_keepers:
             raise RuntimeError("a domain keeper is in the expansion cohort -- the common-domain exclusion failed")
-        return list(keeper_folds(keepers, domain, n_splits=p["cv_folds"])), dreport
+        off_in = off[~np.isin(all_keepers[off], list(expansion_keepers))]
+        folds = [(on[tr], on[te]) for tr, te in keeper_folds(keepers, domain, n_splits=p["cv_folds"])]
+        return _with_unseen(folds, off_in, all_keepers), dreport
     from sklearn.model_selection import StratifiedGroupKFold
 
     cv = StratifiedGroupKFold(n_splits=p["cv_folds"], shuffle=True, random_state=42)
-    return list(cv.split(features, provider_labels, groups)), None
+    folds = [(on[tr], on[te]) for tr, te in cv.split(features, provider_labels, groups)]
+    return _with_unseen(folds, off, all_groups), None
+
+
+def _with_unseen(folds: list, unseen: np.ndarray, group_of: np.ndarray) -> list:
+    """Each fold with the rows of ``unseen`` whose group is not held out added to its training side."""
+    if not len(unseen):
+        return folds
+    out = []
+    for train, test in folds:
+        extra = unseen[~np.isin(group_of[unseen], group_of[test])]
+        out.append((np.sort(np.concatenate([train, extra])), test))
+    return out
 
 
 def _cv_work(key, ctx) -> dict:
@@ -576,7 +648,7 @@ def _cv_work(key, ctx) -> dict:
     from silly_kicks.tracking import GhostGkModel
 
     require_training_sklearn()
-    features, labels, _groups, provider_labels, _keepers = _corpus(ctx)
+    features, labels, _groups, provider_labels, _keepers, _seen = _corpus(ctx)
     folds, _dreport = _folds(ctx)
     train_idx, test_idx = folds[int(key)]
     p = ctx.params
@@ -629,7 +701,7 @@ def _fit_work(key, ctx):
     from silly_kicks.tracking import GhostGkModel
 
     require_training_sklearn()
-    features, labels, groups, provider_labels, _keepers = _corpus(ctx)
+    features, labels, groups, provider_labels, _keepers, _seen = _corpus(ctx)
     p = ctx.params
     cp = _carrier(p)
     final_model = GhostGkModel(
@@ -697,7 +769,7 @@ def _importance_work(key, ctx) -> dict:
     from sklearn.base import BaseEstimator, RegressorMixin
     from sklearn.inspection import permutation_importance
 
-    features, labels, _groups, _provs, _keepers = _corpus(ctx)
+    features, labels, _groups, _provs, _keepers, _seen = _corpus(ctx)
     with tempfile.TemporaryDirectory() as tmp:
         model = GhostGkModel.load(materialize_fileset(ctx, "fit", "_output", Path(tmp)))
     columns = features.columns
@@ -751,7 +823,7 @@ def _assemble_work(key, ctx):
     from scripts._stages import FileSet, item_counters
 
     p = ctx.params
-    features, labels, groups, provider_labels, _keepers = _corpus(ctx)
+    features, labels, groups, provider_labels, _keepers, seen = _corpus(ctx)
     folds_out = ctx.upstream("cv")
     fold_metrics = [folds_out[k] for k in sorted(folds_out)]
     _folds_unused, dreport = _folds(ctx) if p["keeper_grouped"] else (None, None)
@@ -771,9 +843,14 @@ def _assemble_work(key, ctx):
         per_prov_agg[prov] = float(np.nanmean(vals))
     _SHIPPED = ("rfcde_weights.npz", "metadata.json", "SHA256SUMS")
     artifact_bytes = sum(len(fit.files[f]) for f in _SHIPPED if f in fit.files)
+    # The keys of the corpus (`n_games`, `n_samples`, `n_unseen_training_rows`, `n_providers`, `providers`,
+    # `per_provider_high_sweeper_coverage`) read the training rows of the final fit: for a sweeper these
+    # hold the rows whose keeper is not seen. The keys that score the model read the held-out rows of the
+    # folds, which are seen rows alone (ADR-069).
     metrics = {
         "n_games": len(set(groups.tolist())),
         "n_samples": len(features),
+        "n_unseen_training_rows": int((~seen).sum()),
         "n_providers": len(set(provider_labels.tolist())),
         "providers": sorted({str(x) for x in provider_labels.tolist()}),
         "cv_folds": p["cv_folds"],
@@ -878,7 +955,8 @@ PIPELINE = Pipeline(
             counters=lambda _item, _frame: dict(_UNIT_BIAS),
             needs=("validate",),
             declare=_extraction_declare,
-            cross_commit_version="ghost-gk-extract-1",
+            # 2: the extract keeps every row with its `_seen` flag (ADR-069).
+            cross_commit_version="ghost-gk-extract-2",
             uses_dataset=True,
             max_failures=0,  # the legacy raised on any failed game
         ),
@@ -969,7 +1047,7 @@ def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> d
         if len(feats) == 0:
             continue
         keep = keeper_detection_mask(meta["gk_visibility"], provider=str(frames["source_provider"].iloc[0]))
-        feats, labs = feats[keep], labs[keep]  # seen keepers alone, as the trainer
+        feats, labs = feats[keep], labs[keep]  # seen keepers alone, as the CV score
         feats_list.append(feats.reset_index(drop=True))
         true_list.append(labs[["gk_x", "gk_y"]].to_numpy(dtype=float))
         groups.append(np.full(len(feats), gid))
@@ -1000,6 +1078,7 @@ _GK_ROWS: dict[str, list[tuple[Any, str]]] = {
     ],
     "> 30 m high-sweeper stratum MAE": [("high_sweeper_stratum_mae_mean", ".2f")],
     "Training corpus": [("n_games", "d"), ("n_samples", "d")],
+    "Training rows with an estimated keeper": [("n_unseen_training_rows", "d")],
 }
 
 
@@ -1059,6 +1138,7 @@ ADAPTER = TrainerAdapter(
     rows_eval=None,
     feature_set_eval=False,
     model_class="silly_kicks.tracking:GhostGkModel",
+    bundle_classes=None,
     integrity_family=False,
     campaign_params=None,
     card_rows=_GK_ROWS,

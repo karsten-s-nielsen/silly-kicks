@@ -90,6 +90,44 @@ def test_winner_team_comes_from_the_corner_s_own_game():
     assert r["winner_team_id"] == "tW"
 
 
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        ({}, True),
+        ({"period_id": 2}, False),
+        ({"game_id": "g2"}, False),
+        ({"time_seconds": 99.0}, False),
+        ({"time_seconds": 107.0}, False),
+    ],
+    ids=["shown", "no_frame_of_the_period", "no_frame_of_the_game", "frames_end_before_the_kick", "frames_start_after"],
+)
+def test_a_corner_that_no_frame_shows_has_no_target(change, shown):
+    """The window goes from 100 s to 106 s. Where no frame shows it, nothing shows that no player touched the ball."""
+    frames = _frames().assign(**change)
+    r = add_corner_windows(_corner(), frames, _no_contacts()).iloc[0]
+    assert r["target_snapshot_source"] == ("kick_plus_2s" if shown else "first_contact_not_known")
+    assert pd.isna(r["t_target"]) != shown
+    # A SkillCorner target is the cap by rule and not by a contact, so it stays.
+    r = add_corner_windows(_corner(source="skillcorner_gi"), frames, _no_contacts()).iloc[0]
+    assert (r["t_target"], r["target_snapshot_source"]) == (102.0, "kick_plus_2s")
+
+
+@pytest.mark.parametrize(
+    ("corner", "frames"),
+    [
+        (_corner().assign(period_id=np.nan), _frames()),
+        (_corner(), _frames().assign(time_seconds=np.nan)),
+        (_corner(), _frames().drop(columns="time_seconds")),
+        (_corner(), pd.DataFrame()),
+    ],
+    ids=["corner_with_no_period", "frames_with_no_time", "no_time_column", "no_frames"],
+)
+def test_a_window_with_no_time_to_compare_has_no_target(corner, frames):
+    r = add_corner_windows(corner, frames, _no_contacts()).iloc[0]
+    assert r["target_snapshot_source"] == "first_contact_not_known"
+    assert pd.isna(r["t_target"])
+
+
 def test_fallback_to_kick_plus_2s_when_no_contact():
     out = add_corner_windows(_corner(), _frames(), _no_contacts())
     r = out.iloc[0]
@@ -161,12 +199,55 @@ def _ball(times, places, provider="gradientsports"):
 
 @pytest.mark.parametrize(("lost_at", "known"), [(100.2, False), (99.9, True), (100.6, True)])
 def test_a_contact_after_a_frame_with_no_ball_position_is_not_the_first_contact(lost_at, known):
-    """Between the kick and the contact, another contact can be in the frame that the ball is missing from."""
+    """Between the kick and the contact, another contact can be in the frame that the ball is missing from: the first
+    contact is not known, so the corner has no target time (4.159.0 took the cap)."""
     frames = _ball([99.9, 100.0, 100.2, 100.5, 100.6], [(100.0, 10.0)] * 5)
     frames.loc[frames["time_seconds"].eq(lost_at) & frames["is_ball"], ["x", "y"]] = np.nan
     r = add_corner_windows(_corner(), frames, _contacts()).iloc[0]
-    assert r["target_snapshot_source"] == ("first_contact" if known else "kick_plus_2s")
-    assert pd.notna(r["winner_player_id"]) == known and r["t_target"] == (101.5 if known else 102.0)
+    assert r["target_snapshot_source"] == ("first_contact" if known else "first_contact_not_known")
+    assert pd.notna(r["winner_player_id"]) == known
+    np.testing.assert_array_equal(r["t_target"], 101.5 if known else np.nan)
+
+
+def test_frames_with_ball_rows_need_their_positions():
+    """Frames with no is_ball column hold no ball row, so no ball sample with no position: the released answer. Frames
+    with ball rows and no x column are refused: each ball row would have no position, and "no contact" would be a
+    made answer."""
+    assert add_corner_windows(_corner(), _frames(), _no_contacts()).iloc[0]["target_snapshot_source"] == "kick_plus_2s"
+    with pytest.raises(ValueError, match="x"):
+        add_corner_windows(_corner(), _ball([100.0], [(100.0, 10.0)]).drop(columns="x"), _no_contacts())
+
+
+@pytest.mark.parametrize(
+    "lost",
+    [[100.2], [100.0, 100.2, 100.5, 100.6, 101.0, 102.0, 103.0, 105.0]],
+    ids=["one_sample", "no_position_in_the_window"],
+)
+def test_a_corner_whose_first_contact_is_not_known_has_no_target_time(lost):
+    """No contact is found and the ball has no position in the window: the first contact is not known. The corner has
+    no target time and no first contact; a missing target time gives a missing run vector."""
+    frames = _ball([99.9, 100.0, 100.2, 100.5, 100.6, 101.0, 102.0, 103.0, 105.0], [(100.0, 10.0)] * 9)
+    frames.loc[frames["time_seconds"].isin(lost) & frames["is_ball"], ["x", "y"]] = np.nan
+    r = add_corner_windows(_corner(), frames, _no_contacts()).iloc[0]
+    assert r["target_snapshot_source"] == "first_contact_not_known"
+    assert np.isnan(r["t_target"]) and np.isnan(r["first_contact_time"])
+    assert pd.isna(r["winner_player_id"]) and pd.isna(r["winner_team_id"])
+    assert (r["t_init"], r["t_outcome"]) == (98.0, 106.0)  # the window's start and its outcome stay
+
+
+@pytest.mark.parametrize(
+    ("contacts", "expected"),
+    [(_contacts(), ("first_contact", 101.5, 100.5, "pW")), (_no_contacts(), ("kick_plus_2s", 102.0, np.nan, None))],
+    ids=["contact", "no_contact"],
+)
+def test_a_corner_with_a_complete_ball_keeps_its_window(contacts, expected):
+    """The ball has a position in each frame: the released answers, the first contact and the cap."""
+    frames = _ball([99.9, 100.0, 100.2, 100.5, 100.6, 101.0, 102.0, 103.0, 105.0], [(100.0, 10.0)] * 9)
+    r = add_corner_windows(_corner(), frames, contacts).iloc[0]
+    source, t_target, t_fc, winner = expected
+    assert (r["target_snapshot_source"], r["t_target"]) == (source, t_target)
+    np.testing.assert_array_equal(r["first_contact_time"], t_fc)
+    assert (r["winner_player_id"] == winner) if winner else pd.isna(r["winner_player_id"])
 
 
 @pytest.mark.parametrize(

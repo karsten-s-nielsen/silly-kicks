@@ -6,6 +6,9 @@ own repair arrives green and is never observed to work (ADR-051).
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from scripts.render_sb360_matrix import render
 from tests.sb360 import _vocabulary as V
 from tests.sb360._registry import (
     NOT_EXERCISED_BUDGET,
@@ -360,3 +363,13 @@ def test_boundary_entries_declare_admissible_provenance():
                 f"{name}: `structural` requires a non-empty provenance_rationale naming WHY "
                 f"(frame-blind / inherited-from-refusal)."
             )
+
+
+def test_the_committed_behaviour_matrix_equals_its_render():
+    """The document is rendered from the registry; it went stale when an entry changed and nobody rendered it."""
+    path = Path(__file__).resolve().parents[2] / "docs/research/sb360_coverage/behaviour_matrix.md"
+    committed = path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    assert committed == render().replace("\r\n", "\n"), (
+        "behaviour_matrix.md differs from the registry: run "
+        "python scripts/render_sb360_matrix.py --out docs/research/sb360_coverage/behaviour_matrix.md"
+    )

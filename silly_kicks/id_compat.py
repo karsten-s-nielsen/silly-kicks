@@ -125,10 +125,11 @@ def canonical_id_series(s: pd.Series) -> pd.Series:
     ['2', '3']
     """
     s = _decat(pd.Series(s))
+    index, s = s.index, s.reset_index(drop=True)  # by position: the caller's index can repeat a label
     out = pd.Series(pd.NA, index=s.index, dtype="object")
     notna = s.notna()
     if not notna.any():
-        return out
+        return out.set_axis(index)
     vals = s[notna]
     kind = vals.dtype.kind
     if kind == "f":
@@ -167,7 +168,7 @@ def canonical_id_series(s: pd.Series) -> pd.Series:
             out.loc[vals.index] = vals.astype("string").astype("object")
         else:
             out.loc[vals.index] = vals.map(_canonical)
-    return out
+    return out.set_axis(index)
 
 
 def _is_one_type(ids) -> bool:

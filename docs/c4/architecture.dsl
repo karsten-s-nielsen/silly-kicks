@@ -11,11 +11,11 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         // --- External Systems ---
         kloppy = softwareSystem "kloppy" "PySport event/tracking data normalization library" "External"
         mlLibs = softwareSystem "ML Libraries" "XGBoost, CatBoost, LightGBM gradient boosting frameworks" "External"
-        hfHub = softwareSystem "HuggingFace Hub" "Model artifact hosting for pre-trained xS / xCross / Ghost-GK weights (Hub-only variants)" "External"
+        hfHub = softwareSystem "HuggingFace Hub" "Model artifact hosting for pre-trained xS / xCross / Ghost-GK / ghost-outfield weights (Hub-only variants, and mirrors of bundled models)" "External"
         hfJobs = softwareSystem "HuggingFace Jobs" "cpu-upgrade compute for stage-contract campaigns: typed run_job API, bucket store mount, revision-pinned dataset mounts" "External"
         ruthless = softwareSystem "ruthless-efficiency" "Optuna/evolutionary optimization substrate (OptunaStrategy + CachedObjective)" "External"
         pining = softwareSystem "pining-for-the-data" "Gated mock provider REST API (SkillCorner/IDSSE public, Gradient Sports + SB360 owner-tier) over S3" "External"
-        databricks = softwareSystem "Databricks Lakehouse" "bronze.* SPADL/tracking + spadl_actions xT corpus + dev_gold action/shot marts (fct_action_values/context, fct_shot_xg, dim_matches) for the xT-GK v2 gate + rho retention" "External"
+        databricks = softwareSystem "Databricks Lakehouse" "bronze.* SPADL/tracking + spadl_actions xT corpus + dev_gold action/shot marts (fct_action_values/context, fct_shot_xg, dim_matches) for the xT-GK v2 gate" "External"
 
         // --- The System ---
         sillyKicks = softwareSystem "silly-kicks" "Classifies football actions into SPADL representation and values them via VAEP" {
@@ -43,8 +43,8 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
             calibration = container "silly_kicks.calibration + scripts/" "Optuna calibration harness (objectives/CV/gates + frozen exogenous xT) + scripts/: CLI, loaders, trainers (each with an ADAPTER, ADR-140), corpus-driver seam (resumable shards, provenance; ADR-052)." "Python (optional [calibration] extra)" "Library"
             providers = container "silly_kicks.providers" "Raw-data parse ports (bytes -> bronze): Sportec/DFL; the owner of each SB360 picture; keeper-appearance extractors (4 providers) -> KeeperAppearances port. ADR-031/054/084." "Python" "Library"
             ingest = container "silly_kicks.ingest" "One typed format at ingestion: provider files (DFL, Gradient Sports, SkillCorner, StatsBomb, Wyscout) to typed Arrow tables, checked on schema, domain, key and id form. ADR-142." "Python, pyarrow" "Library"
-            bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: tracking frames and StatsBomb 360 pictures, seen areas, SkillCorner actions. Pure; a missing fact stays missing. ADR-145/146." "Python" "Library"
-            glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 541 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
+            bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: frames, StatsBomb 360 pictures, seen areas, and DFL, Gradient Sports and SkillCorner actions. Pure; missing stays missing. ADR-145-148." "Python" "Library"
+            glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 542 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
             keeper_identity = container "silly_kicks.keeper_identity" "Public keeper-identity resolver (event-only or frame-native) + injected KeeperAppearances interval port + per-period builder + defending-GK attribution at the sub minute. ADR-078/084." "Python" "Library"
             positioning = container "silly_kicks.positioning" "TF-56 prescriptive positioning optimiser: SA solver (optimise_positions) for the best REACHABLE shape + measured positioning_gap = threat(actual) - threat(optimum). compute_*; xt injected." "Python" "Library"
             coordination = container "silly_kicks.coordination" "TF-58 team-coordination dynamics: relative phase, cross-correlation, vector coding, spectral, cluster phase, relative stretch between the two teams; per-segment surrogate baselines. ADR-110." "Python" "Library"
@@ -61,10 +61,10 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         maintainer -> sillyKicks "Calibrates tracking defaults via the calibration CLI" "scripts/calibrate_tracking_defaults.py"
         sillyKicks -> kloppy "Accepts EventDataset / TrackingDataset from" "kloppy bridge"
         sillyKicks -> mlLibs "Trains and predicts with" "Python API"
-        sillyKicks -> hfHub "Downloads pre-trained xS / xCross / Ghost-GK models from" "huggingface_hub"
+        sillyKicks -> hfHub "Downloads pre-trained xS / xCross / Ghost-GK / ghost-outfield models from" "huggingface_hub"
         sillyKicks -> ruthless "Runs Optuna calibration studies via" "OptunaStrategy"
         sillyKicks -> pining "Loads calibration match data from" "Bearer -> presigned S3"
-        sillyKicks -> databricks "Loads bronze tables + xT corpus + dev_gold action/shot marts (xT-GK v2 gate, rho retention, resolved GK origins xt_gk_origin_x/y) from" "databricks-sql-connector"
+        sillyKicks -> databricks "Loads bronze tables + xT corpus + dev_gold action/shot marts (xT-GK v2 gate, resolved GK origins xt_gk_origin_x/y) from" "databricks-sql-connector"
 
         // --- Relationships: Container level ---
         analyst -> spadl "Converts raw events to SPADL actions and enriches via" "convert_to_actions() + add_*() helper family"
@@ -80,7 +80,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
 
         spadl -> kloppy "Accepts kloppy EventDataset (derives game_id from dataset metadata) in kloppy converter" "kloppy bridge"
         tracking -> kloppy "Accepts kloppy TrackingDataset in kloppy gateway" "kloppy bridge"
-        tracking -> hfHub "Lazy-downloads xS / xCross / Ghost-GK model weights via" "huggingface_hub"
+        tracking -> hfHub "Lazy-downloads xS / xCross / Ghost-GK / ghost-outfield weights at the commit the release pins (ADR-149) via" "huggingface_hub, _hub_revisions"
 
         vaep -> spadl "Reads SPADL config, schema constants, and action names from" "Python import"
         vaep -> mlLibs "Delegates model training to" "fit() dispatch"
@@ -149,8 +149,10 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         ingest -> spadl "Reads the SkillCorner period start offsets of" "Python import"
         bridge -> ingest "Reads the typed tables of" "MatchTables.tables"
         bridge -> tracking "Gives tracking frames and seen areas in the schema of" "to_frames(), to_visible_area()"
-        bridge -> spadl "Gives the SkillCorner events and ball to the converter of" "to_actions()"
-        analyst -> bridge "Makes tracking frames and SkillCorner actions from the typed tables via" "to_frames(), to_actions()"
+        bridge -> spadl "Gives the DFL, Gradient Sports and SkillCorner events to the converters of" "to_actions()"
+        bridge -> providers "Parses the DFL events with" "silly_kicks.providers.sportec.parse"
+        bridge -> tracking "Gives each DFL action the time of its frame by the ELASTIC alignment of" "to_actions(tables, frames), ADR-147"
+        analyst -> bridge "Makes tracking frames and actions from the typed tables via" "to_frames(), to_actions()"
         calibration -> bridge "Builds the frames of the pining loader via" "to_frames(), tables stored beside the raw files"
 
         // --- Relationships: TF-59 GK shot-stopping (ADR-085) ---
@@ -172,7 +174,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         expected_passing -> spadl "Reads SPADL actions + canonical id helpers from" "Python import"
         analyst -> xsuccess "Fits / serves the event-only action-completion model via" "XSuccessModel"
         xsuccess -> spadl "Reads SPADL actions + canonical id helpers from" "Python import"
-        vaep -> xsuccess "Weights score/concede deltas by completion probability (VAEP_adjusted) via" "Python import"
+        vaep -> xsuccess "Weights score/concede deltas by completion probability (VAEP_adjusted) via" "injected model, predict_success()"
         analyst -> win_probability "Computes in-game win probability + goal leverage via" "compute_win_probability() / goal_leverage()"
         win_probability -> spadl "Reads SPADL actions + canonical id helpers from" "Python import"
         vaep -> win_probability "Weights VAEP_adjusted by goal leverage into xImpact (VAEP.rate_ximpact) via" "lazy import"
@@ -191,8 +193,37 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         # is retained (private code, for the replacement-ghost redesign) with its internal deps below.
         territorial_defense -> tracking "Reads player positions + pitch-control threat, goal map, visibility from" "compute_threat_pc / resolve_defended_goals"
         territorial_defense -> territory "Reuses the trimmed defensive hull (Arm B membership) via" "build_trimmed_hull / Hull"
-        territorial_defense -> keeper_identity "Stamps the acting player's real id onto the SB360 actor row via" "apply_actor_identities_to_frames"
         territorial_defense -> xthreat "Values suppressed threat with an injected fitted xT via" "compute_threat_pc"
+
+        // --- Relationships: the other import edges of the packages and the scripts ---
+        atomic -> xthreat "Checks the injected fitted xT of the atomic xT features with" "require_fitted_xt (lazy import)"
+        vaep -> xthreat "Checks the injected fitted xT of the xT features with" "require_fitted_xt (lazy import)"
+        glossary -> spadl "Builds the one-hot entries from the action, result and body part names of" "Python import"
+        gkdv -> spadl "Reads pitch dimensions from" "Python import"
+        gk_decision -> spadl "Reads SPADL config + action-type ids from" "Python import"
+        gk_decision -> tracking "Rebuilds the keeper's options with linkage, packing, goal map and visibility from" "PUBLIC tracking seams"
+        restdefense -> spadl "Reads pitch dimensions, possessions and chronological order from" "Python import"
+        restdefense -> gkdv "Scores the ghost frames with the physics arms of" "delta_das_batch / delta_threat_suppression_batch"
+        territorial_defense -> spadl "Reads pitch dimensions from" "Python import"
+        territory -> expected_passing "Weights the destinations of opponent passes with an injected model of" "PassCompletionModel (type import)"
+        calibration -> ingest "Reads the provider files into the stored typed tables via" "read_<provider>_match"
+        calibration -> keeper_identity "Resolves the keepers and puts the actor's id on SB360 frames via" "resolve_keeper_identities / apply_actor_identities_to_frames"
+        calibration -> corners "Trains and validates the corner bundles of" "train_corner_routines / validate_corners"
+        calibration -> xtgk "Trains the retention model and validates the surface of" "train_gk_retention / validate_xtgk_*"
+        calibration -> gkdv "Builds the arm values and probes the instruments of" "build_gkdv_arm_values / validate_xs_probe"
+        calibration -> restdefense "Builds the layer-3 arm values of" "build_tf60_layer3_arm_values"
+        calibration -> causal "Runs the sensitivity, power and spell studies with" "validate_*_causal / run_signoff_power"
+        calibration -> coordination "Derives the parameters and validates the measures of" "calibrate_coordination / validate_*"
+        calibration -> positioning "Validates the positioning gap of" "build_tf56_positioning_validity"
+        calibration -> gk_decision "Validates the decision value of" "validate_gk_decision"
+        calibration -> team_metrics "Measures the reliability of the team KPIs of" "validate_team_kpi_reliability"
+        calibration -> territory "Validates the conceded and prevented threat of" "validate_territory_counterfactual"
+        calibration -> territorial_defense "Probes the arms of the demoted metric of" "validate_territorial_defense"
+        calibration -> stageContract "Declares each PIPELINE with the stage classes of" "scripts._stages"
+        calibration -> campaignCtl "Registers each ADAPTER and reads the dataset lock and the gates of" "hf_jobs.registry / datasets / floor"
+        campaignCtl -> stageContract "Reads the stage names, keys and tolerances of" "scripts._stages"
+        campaignCtl -> spadl "Reads the goal rule and the action types for the head-to-head and repackage steps from" "Python import"
+        stageContract -> campaignCtl "Reads the datasets, the store client and the liveness watch of" "hf_jobs.datasets / store / liveness"
 
         // --- Relationships: Agent-support tooling (Phase 1 docs+shims + Phase 2 MCP server, both shipped) ---
         agent -> mcp "Runs the read-only orientation / provider / construct-validity tripwires mid-work (safe on a dirty tree) via" "stdio MCP tools"

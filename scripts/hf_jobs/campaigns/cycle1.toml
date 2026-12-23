@@ -32,6 +32,9 @@ tc3 = 6
 [campaign.peak_rss_by_stage]
 "ghost_gk/extract" = 8589934592
 "ghost_gk/cache" = 8589934592
+# One `cv` fold of a sweeper trains on the rows whose keeper is not seen too (ADR-069). Alone it peaked at 7.00 GiB
+# (`sweeper`) and 6.69 GiB (`sweeper_position_only`); five side by side do not fit in the box.
+"ghost_gk/cv" = 8589934592
 # One xsuccess fit unit is one xgboost fit on up to 8 M rows (HFU fit-units spec 3.4). A whole calibrated fit
 # (6 such fits in one process) peaked at 7.26 GiB (HFU spec 16.7): the bound of one unit, with a margin.
 "xsuccess/fit" = 8589934592

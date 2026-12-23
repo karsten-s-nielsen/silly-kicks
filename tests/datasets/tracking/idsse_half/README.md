@@ -20,8 +20,8 @@ this citation.
 
 | file | rows | size | what |
 |---|---|---|---|
-| `frames.parquet` | 345,000 | 3.14 MB | period 1, `time_seconds < 1200 s`, decimated 25 → 12.5 Hz; `TRACKING_FRAMES_COLUMNS` schema; sorted by `(frame_id, player_id)` |
-| `actions.parquet` | 375 | 0.02 MB | period-1 SPADL actions covering the frame span (loader output) |
+| `frames.parquet` | 345,000 | 3.15 MB | period 1, `time_seconds < 1200 s`, decimated 25 → 12.5 Hz; `TRACKING_FRAMES_COLUMNS` schema; sorted by `(frame_id, player_id)` |
+| `actions.parquet` | 376 | 0.03 MB | period-1 SPADL actions covering the frame span (loader output) |
 
 ## Reduction recipe (reproducible)
 
@@ -33,7 +33,7 @@ this citation.
 3. keeps the `TRACKING_FRAMES_COLUMNS` columns, sorted by `(frame_id, player_id)` (stable, NA last);
 4. keeps period-1 actions whose `time_seconds` lies inside the frame span;
 5. writes both with pinned parquet settings (`engine="pyarrow", compression="zstd", index=False`);
-6. the committed files were written with pandas `3.0.2` and pyarrow `25.0.1`. A parquet footer records both
+6. the committed files were written with pandas `3.1.2` and pyarrow `26.0.1`. A parquet footer records both
    versions, so the bytes reproduce only under that writer: `test_idsse_half_repro.py` checks this line against
    both footers, and the e2e reproduction test refuses another interpreter.
 
@@ -41,5 +41,5 @@ this citation.
 
 - duration ≈ **1199.9 s** (≥ 1,100 s);
 - `ball_state` carries **3** dead intervals > 25 s (max ≈ 51.3 s) (≥ 1);
-- actions span the window with **1 goal** and **16** restart actions (≥ 1 goal, ≥ 5 restarts);
+- actions span the window with **1 goal** and **17** restart actions (≥ 1 goal, ≥ 5 restarts);
 - both teams field **10 outfield players in 100 %** of samples (≥ 90 %).

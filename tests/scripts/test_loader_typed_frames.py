@@ -11,11 +11,12 @@ import pandas as pd
 import pytest
 
 import scripts._loader_pining as lp
-from silly_kicks.bridge import to_actions
+from scripts._typed_store import STORE_FILE
+from silly_kicks.bridge import to_actions, to_frames
 from silly_kicks.id_compat import ids_match
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import GoalkeeperClampWarning, infer_ball_carrier, link_actions_to_frames
-from tests._typed_matches import FILES, tables
+from tests._typed_matches import DFL_OFF_PLAYER, FILES, by_event, dfl_slice_with_false_mark, tables
 
 _FRAME = ["period_id", "frame_id"]
 
@@ -44,7 +45,7 @@ def test_the_ids_of_the_frames_have_the_form_of_the_actions(provider):
     actions, frames, home, *_ = _built(provider)
     assert type(frames["game_id"].iloc[0]) is type(actions["game_id"].iloc[0])
     assert set(frames["game_id"]) == set(actions["game_id"])
-    assert provider == "gradientsports" or frames["game_id"].dtype == object
+    assert frames["game_id"].dtype == object and actions["game_id"].dtype == object  # id form 1 (ADR-146)
     for column in ("team_id", "player_id"):
         of_the_frames, of_the_actions = (set(t[column].dropna()) for t in (frames, actions))
         assert of_the_frames & of_the_actions, column  # equal as values and as types
@@ -205,7 +206,7 @@ def _load_made(monkeypatch, provider, frames) -> tuple:
     if provider == "gradientsports":
         return lp._build_gradientsports({}, None)
     if provider == "idsse":
-        return lp._build_idsse({}, "7", None)
+        return lp._build_idsse({}, None)
     return lp._build_skillcorner({}, "7", None)
 
 
@@ -242,3 +243,61 @@ def test_a_keeper_held_at_one_distance_warns_on_gradient_sports(monkeypatch):
     frames.loc[held, "x"] = frames.loc[held, "x"].add(15.0).clip(upper=27.5)
     with pytest.warns(GoalkeeperClampWarning):
         _load_made(monkeypatch, "gradientsports", frames)
+
+
+def test_a_capped_dfl_load_gives_the_times_of_the_full_match():
+    """The actions take their times from the frames of the whole match, before the cap (ADR-147)."""
+    whole, capped = _built("idsse"), _build("idsse", limit=100)
+    assert capped[1]["frame_id"].nunique() < whole[1]["frame_id"].nunique()  # the cap cut frames
+    pd.testing.assert_frame_equal(capped[0], whole[0], check_exact=True)
+    # the other side: the capped frames themselves give other times
+    assert not to_actions(tables("dfl"), capped[1])["time_seconds"].equals(whole[0]["time_seconds"])
+
+
+@pytest.mark.parametrize("built", [False, True], ids=["real_read", "built_false_mark"])
+def test_the_library_path_and_the_loader_give_the_same_dfl_times(monkeypatch, built):
+    """``to_actions(tables, to_frames(tables))`` is what the loader gives, the DFL ``xg`` of the loader aside: on the
+    real read of the slice, and on the built input with a false mark, where the read alone is replaced (ADR-144)."""
+    real = _built("idsse")[0]  # before the read is replaced: the cache holds the real read only
+    given = dfl_slice_with_false_mark() if built else tables("dfl")
+    if built:
+        monkeypatch.setattr(lp, "typed_tables", lambda provider, paths, *, store: given)
+    loaded = _build("idsse")[0] if built else real
+    library = to_actions(given, to_frames(given))
+    assert loaded["time_source"].eq("elastic").any()  # non-vacuity
+    pd.testing.assert_frame_equal(loaded.drop(columns="xg"), library, check_exact=True)
+    if built:  # the built input proves itself: the seam moves a time and a mark of the loader's actions
+        for column in ("time_seconds", "time_source"):
+            assert by_event(loaded, column) != by_event(real, column), column
+
+
+def test_the_loader_frames_hold_no_row_that_the_mark_puts_off_the_pitch(monkeypatch):
+    """The loader's frames go through ``on_pitch_view`` (ADR-144): a player whom the typed mark puts off the pitch has
+    no row in them. ``_frames_of`` gives the frames of each tracking provider; the read alone is replaced."""
+
+    def loaded_frames(typed):
+        monkeypatch.setattr(lp, "typed_tables", lambda provider, paths, *, store: typed)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return lp._build_idsse(FILES["dfl"], None)[1]
+
+    marked, kept = loaded_frames(dfl_slice_with_false_mark()), loaded_frames(tables("dfl"))
+    his = int(ids_match(kept["player_id"], DFL_OFF_PLAYER).sum())
+    assert his > 0  # the other side: with no false mark the loader's frames hold the player's rows
+    assert not ids_match(marked["player_id"], DFL_OFF_PLAYER).any()
+    assert len(kept) - len(marked) == his  # and no other row goes
+
+
+def test_a_dfl_load_from_a_store_gives_the_actions_of_a_load_without_one(tmp_path):
+    """A miss, a hit and no store give the same actions (``_typed_store.py``: no result depends on whether there is a
+    store). The slice has positions and no ``FinalWhistle``: the hit reads it from its one read too."""
+
+    def load(store):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return lp._build_match("idsse", _MATCH["idsse"], _PATHS["idsse"], None, store=store)[0]
+
+    miss, hit = load(tmp_path), load(tmp_path)
+    assert [file.name for file in tmp_path.iterdir()] == [STORE_FILE]  # the first load stored the tables
+    pd.testing.assert_frame_equal(miss, _built("idsse")[0], check_exact=True)
+    pd.testing.assert_frame_equal(hit, miss, check_exact=True)

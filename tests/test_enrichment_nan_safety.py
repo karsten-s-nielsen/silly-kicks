@@ -25,6 +25,7 @@ import silly_kicks.spadl as std_spadl
 import silly_kicks.spadl.config as spadlcfg
 import silly_kicks.spadl.utils as std_utils
 import silly_kicks.tracking as tracking_pkg
+from tests.id_gate._inputs import two_games
 from tests.tracking import _add_star_catalogue as catalogue
 
 # ADR-041 opt-out: auto-enumerating gate: sweeps EVERY registered aggregator on defaults, so the OBSO family's
@@ -380,10 +381,22 @@ def _has(column: str):
     return check
 
 
+def _linked(column: str):
+    def check(actions: pd.DataFrame, out: pd.DataFrame) -> None:
+        # Each action with a player links; the action with no player_id links to no frame.
+        no_player = actions["player_id"].isna().to_numpy()
+        linked = out[column].notna().to_numpy()
+        assert no_player.any() and linked[~no_player].all(), f"{column}: an action with a player has no frame"
+        assert not linked[no_player].any(), f"{column}: an action with no player_id has a frame"
+
+    return check
+
+
 #: Non-vacuity: the scorer actually ran, or the NaN-identifier assertions mean nothing.
 _NON_VACUITY = {
     "add_das": _das_ran,
     "add_defending_gk_player_id": _keeper_resolved,
+    "add_elastic_sync": _linked("elastic_frame_id"),
     "add_xcross_attempt": _has("xcross_attempt"),
     "add_xshot_occurrence": _has("xshot_occurrence"),
 }
@@ -396,8 +409,12 @@ def test_the_nan_gate_runs_exactly_the_decorated_tracking_helpers() -> None:
 
 @pytest.mark.parametrize("name", sorted(catalogue.nan_entries()))
 def test_tracking_helper_nan_safe(name, tracking_nan_laced_pair) -> None:
-    """Every @nan_safe_enrichment tracking helper survives the NaN-laced pair, through its catalogue call."""
+    """Every @nan_safe_enrichment tracking helper survives the NaN-laced pair, through its catalogue call. A helper
+    whose case reads its scene here gets the scene in two games (the six rows that :func:`_laced` writes), laced."""
     actions, frames = tracking_nan_laced_pair
+    if (scene := catalogue.nan_scenes().get(name)) is not None:
+        scene_actions, scene_frames = scene()
+        actions, frames = _laced(two_games(scene_actions)), two_games(scene_frames)
     out = catalogue.nan_entries()[name](actions, frames)
     assert isinstance(out, pd.DataFrame), f"{name} returned {type(out).__name__}, expected pd.DataFrame"
     assert len(out) == len(actions), f"{name} changed row count on NaN-laced input ({len(actions)} -> {len(out)})"

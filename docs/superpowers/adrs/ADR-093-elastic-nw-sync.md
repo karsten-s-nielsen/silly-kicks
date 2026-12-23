@@ -72,3 +72,12 @@ Replace the greedy MLSA-2025 aligner with a **clean-room NW reimplementation fro
   land within 2 frames of the truth.
 - **Limits:** a provider that freezes the ball at the line when play goes dead gives no leaving frame (2 of 16 goals on
   IDSSE); a termination whose ball does not leave the pitch in its window has no end frame.
+
+## Amendment (2026-12-19): the rate of the frames
+
+`ElasticSyncParams.frame_rate` is `None` by default (it was 25). The alignment reads the rate of each game and period from
+the frames' `frame_rate` column, else from the median step of their `time_seconds`. A given rate is taken where it agrees
+with the frames' rate within 1 %, or where the frames give none, and is refused where it differs by more. Two ball samples
+are neighbours only where their frame ids differ by 1, and the step of a speed is the clock step of the period. With 25 on
+SkillCorner (10 Hz) the median ball speed of a match read 10.5 m/s; with the frames' rate it reads 4.2 m/s. ADR-148 holds
+the rules and their counts.

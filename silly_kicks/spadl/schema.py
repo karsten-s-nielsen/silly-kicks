@@ -62,12 +62,17 @@ SPORTEC_SPADL_COLUMNS: dict[str, str] = {
     "tackle_winner_team_id": "object",
     "tackle_loser_player_id": "object",
     "tackle_loser_team_id": "object",
+    "time_source": "object",
 }
 """Sportec SPADL output schema: KLOPPY_SPADL_COLUMNS + 4 sportec-specific
 qualifier passthrough columns surfacing DFL ``tackle_winner`` /
 ``tackle_winner_team`` / ``tackle_loser`` / ``tackle_loser_team`` qualifier
 values verbatim. NaN on rows where the qualifier is absent in the source;
-always NaN on non-tackle rows. See ADR-001 for the contract rationale."""
+always NaN on non-tackle rows. See ADR-001 for the contract rationale.
+``time_source`` says where the time of a row comes from: ``"event"`` (the DFL
+event clock), ``"elastic"`` (the frame that ELASTIC aligns it to, when
+:func:`silly_kicks.bridge.to_actions` gets the frames of the match),
+``"derived"`` (a dribble between two rows; ADR-147)."""
 
 GRADIENTSPORTS_SPADL_COLUMNS: dict[str, str] = {
     **SPADL_COLUMNS,

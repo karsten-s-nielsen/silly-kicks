@@ -31,7 +31,7 @@ headline gap and the reason this model exists inside the GKDV research arc (TF-1
 
 - **16 features**, `faithful` (velocity-bearing), goal-relative coordinates via the shared `_geometry` helper
 - Domain filter: alive-ball, **wide-area**
-- Fit on IDSSE + SkillCorner, with 98 matches that cannot be redistributed; base rate 4.2% positive.
+- Fit on IDSSE + SkillCorner, with 98 matches that cannot be redistributed; base rate 4.4% positive.
 
 ## Which variant should I use?
 
@@ -53,16 +53,18 @@ under `reproducibility`.
 
 | Metric | Value | Baseline |
 |---|---|---|
-| PR-AUC | 0.1253 (± 0.0141) | base rate 0.0419 |
-| Brier | 0.0384 | base-rate Brier 0.0401 |
-| Log loss | 0.1548 | 0.1738 (the rate of the training folds) |
+| PR-AUC | 0.1328 (± 0.0163) | base rate 0.0440 |
+| Brier | 0.0401 | base-rate Brier 0.0421 |
+| Log loss | 0.1593 | 0.1805 (the rate of the training folds) |
 
-All ten acceptance gates pass. The Brier skill is +0.047 on SkillCorner and +0.008 on IDSSE, which has 7 matches.
+All ten acceptance gates pass. The Brier skill is +0.047 on SkillCorner and +0.051 on IDSSE, which has 7 matches.
 Estimates are **CV, not the shipped fit**.
 
-**Do not compare the PR-AUC with the 0.190 of the last fit** (4.140.0). Its rows had other labels: since 4.144.0 one
-geometric rule says what a cross is (ADR-133), and the positive rate went from 5.0% to 4.2%. On the rows of this fit the last
-file of this repo has a PR-AUC of 0.038, which is no better than the base rate.
+**Do not compare the PR-AUC with the 0.125 of the last fit** (4.159.0), because the DFL labels changed. Since 4.160.0 the time
+of a DFL action comes from the tracking and not from the event clock. The same 114 crosses of the 7 DFL matches now mark
+2,561 of 44,055 rows as positive, where they marked 1,680; 4 crosses mark no row, where 24 did (DGX `nc/s6/r2_sum.json`,
+sha256 `76d9dcf201422f31`). The Brier skill on IDSSE goes from +0.008 to +0.051. SkillCorner has as many positive rows as
+before (15,357), and there it goes from +0.0470 to +0.0469. No fit changed the labels alone: the frames changed too (ADR-147, ADR-148).
 
 ## TF-19 GK-substitution probe
 
@@ -71,13 +73,13 @@ two-prong gate — ratio ≥ 2.0 × the nearest-defender control **and** an abso
 
 | Metric | Value |
 |---|---|
-| `gk_median_abs_delta` | 0.00231 |
-| `nearest_def_median_abs_delta` | 0.00182 |
-| ratio (gk / control) | 1.27× — **misses** (needs ≥ 2.0) |
-| absolute floor | 0.00231 < 0.01 — **misses** |
+| `gk_median_abs_delta` | 0.00253 |
+| `nearest_def_median_abs_delta` | 0.00213 |
+| ratio (gk / control) | 1.19× — **misses** (needs ≥ 2.0) |
+| absolute floor | 0.00253 < 0.01 — **misses** |
 | **`tf19_ready`** | **false** |
 
-Without the GK block the held-out PR-AUC drops by 0.0012, so the keeper adds little here. Do not build a TF-19 consumer on
+Without the GK block the held-out PR-AUC is 0.0021 higher, so the keeper block does not help this score. Do not build a TF-19 consumer on
 this surface. The positions-only model does not clear the gate either.
 
 ## Usage
@@ -89,9 +91,12 @@ model = XCrossAttemptModel.from_variant("default")       # recommended, bundled,
 model = XCrossAttemptModel.from_variant("sc_extended")   # this repo, downloads from the Hub
 ```
 
-Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.159.0**. These weights learned the score per period
-(ADR-138). An older release loads them with a warning and gives them another score. `from_hub()` takes no `revision`
-argument yet, so treat the library version as the pin; prior revisions are addressable by commit SHA.
+Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.160.0**, which builds the inputs of this fit (see the end
+of this page). These weights learned the score per period (ADR-138). A release before 4.159.0 loads them with a warning and
+gives them another score. A release that pins this repo
+(`silly_kicks._hub_revisions`, ADR-149) reads the commit that it was tested with, so a later upload does not change the
+weights of an installed release; `from_hub(revision=...)` reads another commit, branch or tag. Releases up to 4.159.0
+read `main`.
 
 ## Integrity and load-time guards
 
@@ -137,7 +142,19 @@ See the `NOTICE` file in the silly-kicks repository for full bibliographic citat
 
 https://github.com/karsten-s-nielsen/silly-kicks
 
-## Wheel sibling (4.159.0)
+## Wheel sibling (4.160.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.159.0 the wheel's bundled `default` was re-fit on the frames and the actions of the bridge (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.159.0 (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_refit --> The wheel bundles the model of this repo, with the same `model.json`. The frames and the actions come from the typed tables
+<!-- generated:hub_note -->In silly-kicks 4.160.0 the wheel's bundled `default` was re-fit on the repaired frames and actions of the bridge (ADR-147, ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.160.0 (ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_refit --> The wheel bundles the model of this repo, with the same `model.json`. The frames and the actions come from the typed tables
 of the bridge, and the score counts the goals of one period and not of the other half (ADR-146).
+
+**Build the inputs as the fit did.** Read the match with silly-kicks 4.160.0 or later. Take the frames from
+`on_pitch_view(to_frames(tables), tables)`, and the DFL actions from `to_actions(tables, frames)`. 4.159.0 loads these
+weights too, but it builds other inputs: it keeps the players who are not on the pitch, it keeps the positions that the
+Gradient Sports feed only copied, and its DFL action times come from the event clock. On 48 matches, 20 % of the 54,680
+rows that 4.159.0 serves have such an input: 99 % for DFL, 77 % for Gradient Sports and none for SkillCorner. On the
+inputs of 4.159.0, the step from its weights to these moves the served value by 0.0007 (median), 0.0129 (95th
+percentile) and 0.1664 (largest). The mean probability goes from 0.0135 to 0.0131; the held-out Brier score of this
+model is 0.0401. No limit was set for this step, so it is a fact and not a verdict.
+
+**The data.** The training data set is `xshot115` (115 matches, revision `eba11bb`). It is private, and only the learned
+parameters are published.

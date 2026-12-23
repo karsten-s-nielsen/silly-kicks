@@ -49,6 +49,26 @@ def test_canonical_id_series_matches_scalar():
         assert [idc.canonical_id(v) for v in vals] == exp  # scalar entry agrees
 
 
+@pytest.mark.parametrize(
+    "values",
+    [
+        [1, 2, 3],
+        [1.0, 2.5, np.inf],
+        ["a", "b", None],
+        [1.0, "b", None],
+        pd.Categorical(["a", "b", "a"]),
+        [None, None, None],
+    ],
+    ids=["integer", "float", "text", "mixed", "category", "all missing"],
+)
+def test_canonical_id_series_reads_a_repeated_index_label_by_position(values):
+    """Two tables put together by a plain ``pd.concat`` repeat their labels. Each branch of the function writes."""
+    new = pd.Series(values)
+    got = idc.canonical_id_series(new.set_axis([0, 1, 0]))
+    assert got.index.tolist() == [0, 1, 0]
+    pd.testing.assert_series_equal(got.reset_index(drop=True), idc.canonical_id_series(new))
+
+
 def test_canonical_id_series_integral_float_collapse():
     # the str(366.0)->"366.0" trap: must collapse
     out = idc.canonical_id_series(pd.Series([366.0, 366.5, np.nan], dtype="float64"))

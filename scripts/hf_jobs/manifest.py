@@ -70,6 +70,9 @@ class Artifact:
     #: the adoption PR from the run's recorded ``shipped_variant``. ``tier`` stays the CHANNEL (store key, matching).
     #: Absent -> the entry reads as its ``tier`` (today's meaning; `effective_shipped_arm`).
     shipped_arm: str | None = None
+    #: The folder of this artifact inside its job's output, when one job gives more than one artifact (the two
+    #: corner bundles, ADR-128 amendment). ``None``: the output itself is the artifact (flat).
+    output_dir: str | None = None
 
     @property
     def kind(self) -> str:
@@ -221,6 +224,7 @@ _ROW_SLUG: dict[str, str] = {
     "Held-out CV euclidean MAE": "cv-mae",
     "> 30 m high-sweeper stratum MAE": "high-sweeper-mae",
     "Training corpus": "corpus",
+    "Training rows with an estimated keeper": "unseen-rows",
     "Per-possession CV MAE": "possession-mae",
     "Per-slot CV MAE (slots 1&ndash;4)": "slot-mae",
 }

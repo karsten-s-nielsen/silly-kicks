@@ -619,8 +619,10 @@ def test_add_elastic_sync_keeps_the_actions_index_on_two_games():
     # labels, and the producer's index-aligned column assignment raised "cannot reindex ... duplicate labels"
     from silly_kicks.tracking.features import add_elastic_sync
 
-    actions, frames = make_two_game_inputs()
+    actions, frames = make_two_game_inputs(dense=True)  # ELASTIC reads ball kinematics: neighbours needed
     out = add_elastic_sync(actions, frames)
     assert out.index.equals(actions.index)
+    linked = out.groupby(actions["game_id"].to_numpy())["elastic_frame_id"].count()
+    assert linked.to_dict() == {GAME_A: 5, GAME_B: 5}  # non-vacuity: each game aligns actions
     shifted = actions.set_axis(actions.index + 100, axis=0)
     assert add_elastic_sync(shifted, frames).index.equals(shifted.index)

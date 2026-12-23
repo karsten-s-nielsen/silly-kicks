@@ -64,24 +64,29 @@ def assert_adoptable(module: str, out: pathlib.Path, tmp_path: pathlib.Path) -> 
     it; with one acceptance gate that fails, `verify` refuses it. Real data decides the verdict of each gate, so the
     toy's own verdicts do not count here."""
     commit = git_provenance()["commit"]
-    metrics = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
-    gates = metrics["acceptance"]
+    # one metrics.json per artifact: at the top of a flat output, in each folder of a job with more than one bundle
+    names = sorted(p.relative_to(out).as_posix() for p in out.rglob("metrics.json"))
+    docs = {n: json.loads((out / n).read_text(encoding="utf-8")) for n in names}
+    gates = docs[names[0]]["acceptance"]
     assert gates and all(isinstance(v, bool) for v in gates.values())
-    tier = metrics.get("shipped_variant")
+    assert all(d["acceptance"].keys() == gates.keys() for d in docs.values())
+    tier = docs[names[0]].get("shipped_variant")
     c, inst = next((c, i) for c, i in refit_instances(commit) if i.module == module and tier in (None, i.tier))
     targets = A.artifacts_for(inst, M.load())
+    assert names == sorted({f"{a.output_dir}/metrics.json" if a.output_dir else "metrics.json" for a in targets})
     wheels = [a.path for a in targets if a.kind == "wheel"]
     man = _repo(tmp_path / "repo", wheels)
-    if wheels:
-        metrics = _filled(metrics, REPO / wheels[0])
+    if wheels and names == ["metrics.json"]:
+        docs = {"metrics.json": _filled(docs["metrics.json"], REPO / wheels[0])}
     staging = tmp_path / "staging"
     fresh = A._artifact_dir(staging, inst.id)
     shutil.copytree(out, fresh)
     A._record_path(staging, inst.id).write_text("{}", encoding="utf-8")
 
     def verify(**verdicts: bool) -> dict:
-        doc = {**metrics, "acceptance": {**dict.fromkeys(gates, True), **verdicts}}
-        (fresh / "metrics.json").write_text(json.dumps(doc), encoding="utf-8")
+        for name, doc in docs.items():
+            doc = {**doc, "acceptance": {**dict.fromkeys(gates, True), **verdicts}}
+            (fresh / name).write_text(json.dumps(doc), encoding="utf-8")
         row = A._verify_one(inst, 1, 1, commit=commit, staging=staging, man=man, observed={}, run=_run, mode=c.mode)
         assert row is not None
         return row

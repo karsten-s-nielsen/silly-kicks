@@ -184,7 +184,14 @@ def tracking_games() -> pd.DataFrame:
     )
 
 
+#: The ELASTIC entries outside its module read the module's scene: in the liveness frames no ball sample has a
+#: neighbour, so ELASTIC reads no ball speed there (ADR-148).
+_ELASTIC_ENTRIES = frozenset({"add_elastic_sync", "link_actions_to_frames_elastic"})
+
+
 def scene_for(entry: Entry) -> str | None:
+    if entry.name in _ELASTIC_ENTRIES:
+        return SCENES["_elastic_sync"]
     for part, scene in SCENES.items():
         if part in entry.module or (part == "_shot_goalmouth" and entry.name.startswith("shot_")):
             return scene
@@ -241,6 +248,13 @@ def _tracking_value(pname: str, fam: str, entry: Entry) -> Any:
     raise KeyError(pname)
 
 
+def _frames_with_ball_gaps() -> pd.DataFrame:
+    """The tracking fixture with the ball's position gone from 20 s on: ball rows with no position."""
+    frames = fixture("TF")
+    frames.loc[frames["is_ball"].astype(bool) & (frames["time_seconds"] >= 20.0), ["x", "y"]] = np.nan
+    return frames
+
+
 def build_value(pname: str, fam: str, entry: Entry) -> Any:
     """The input for one parameter, or :class:`NeedInput`."""
     import silly_kicks.tracking as T
@@ -250,6 +264,12 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         from tests._typed_matches import tables
 
         return tables("skillcorner") if pname == "tables" else to_frames(tables("skillcorner"))
+    if entry.key == "silly_kicks.bridge.on_pitch_view":  # the tables of one match with a false mark, and its frames
+        from silly_kicks.bridge import to_frames
+        from tests._typed_matches import typed_match_with_false_mark
+
+        marked = typed_match_with_false_mark("gradientsports")
+        return marked if pname == "tables" else to_frames(marked)
     if entry.key == "silly_kicks.bridge.to_visible_area":  # the 360 slice, and the actions of its events
         from tests._typed_matches import tables
 
@@ -268,6 +288,8 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         frames = fixture("TF")
         frames.loc[frames.index[frames["is_ball"].astype(bool)][0], ["x", "y"]] = np.nan
         return frames
+    if pname == "frames" and entry.name == "ball_gap_samples":  # frames that hold ball rows with no position
+        return _frames_with_ball_gaps()
     if pname == "spans" and entry.name == "with_stoppage_state":  # the event spans of that match
         actions = fixture("TA")
         return T.event_stoppage_spans(actions[actions["game_id"] == fixture("TF")["game_id"].dropna().iloc[0]])
@@ -329,6 +351,8 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
         return cat._keeper_map(fixture("TA"), fixture("TF"))[1]
     if pname == "contacts":
         return T.detect_ball_contacts(fixture("TF"))
+    if pname == "ball_gaps":  # a table with rows, after the first contact of the window [t0, t1) that the gate reads
+        return T.ball_gap_samples(_frames_with_ball_gaps())
     if pname == "carrier":
         return T.infer_ball_carrier(fixture("TF"))
     if pname == "gamestates":

@@ -91,6 +91,42 @@ def test_a_pass_with_a_missing_position_gives_no_training_rows():
     pd.testing.assert_frame_equal(left, rows[rows["action_id"] != 2].reset_index(drop=True))
 
 
+def _receiver_of(frame: pd.DataFrame) -> object:
+    """The intended receiver that ``resolve_intended_receiver`` names for the pass of ``_action`` in ``frame``."""
+    actions = pd.DataFrame([{"action_id": 1, **_action().to_dict(), "end_x": 70.0, "end_y": 34.0}])
+    links = pd.DataFrame({"action_id": [1], "frame_id": [100]})
+    return _receiver.resolve_intended_receiver(actions, frame, model=_fitted_public(), links=links).loc[1]
+
+
+def test_a_frame_with_no_positions_gives_no_receiver():
+    """No player row of the frame has a position: no candidate can be ranked, so the ranking is empty and the receiver
+    is missing. Fails when the mean fill gives each candidate one probability and the first is named."""
+    frame = _frame()
+    assert _receiver_of(frame) == "11"  # non-vacuity: with the positions a receiver is named
+    player = ~frame["is_ball"]
+    blank = frame.assign(x=frame["x"].mask(player), y=frame["y"].mask(player))
+    assert _fitted_public().rank(_action(), blank).empty
+    assert _receiver_of(blank) is pd.NA  # the missing receiver of resolve_intended_receiver
+
+
+def test_a_frame_with_no_opponent_outfield_keeps_a_receiver():
+    """With no opponent outfield player, `space` is not finite for any candidate for another reason than a missing
+    position: the mean fill stays, and the released ranking names a receiver."""
+    frame = _frame()
+    alone = frame[frame["player_id"].ne(20).fillna(True).to_numpy(dtype=bool)]
+    ranked = _fitted_public().rank(_action(), alone)
+    assert ranked.to_dict() == pytest.approx(dict.fromkeys(["10", "11", "12"], 0.8144771472673314), rel=1e-9)
+    assert _receiver_of(alone) == "10"
+
+
+def test_a_complete_frame_keeps_the_released_ranking():
+    """The ranking of a complete frame keeps the released values (4.159.0)."""
+    ranked = _fitted_public().rank(_action(), _frame())
+    released = {"11": 0.9911663545106872, "12": 0.9823416328787042, "10": 0.5613299599894238}
+    assert list(ranked.index) == list(released)
+    assert ranked.to_dict() == pytest.approx(released, rel=1e-9)
+
+
 def test_save_load_round_trip_bit_for_bit(tmp_path):
     m = _fitted_public()
     m.save(tmp_path)

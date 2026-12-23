@@ -19,6 +19,7 @@ import pandas as pd
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import _SHOT_TYPE_IDS
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
+from silly_kicks.tracking._opponent_resolution import OpponentPositionMissingError
 
 from ._chaining import recovery_after_pass, resulting_shot_in_possession, with_possessions
 from ._line_break_signal import precompute_line_break_between_lines
@@ -93,7 +94,7 @@ class RuleContext:
     params: DefensiveCreditParams
     frame_id: int | None  # resolved linked frame for this action (None when unlinked)
     acting_team_id: object
-    flip: bool  # precomputed action-LTR reprojection decision (ADR-028)
+    flip: bool  # precomputed action-LTR reprojection decision (ADR-028); False, and never read, when not linked
     # per-action between_lines line-break signal (Item 3); a nullable-boolean array of len(actions),
     # indexed by ctx.idx. True fires rule_failed_marking_through_ball; False / short-circuit-0 / <NA>
     # do not. Typed Any: it is an ExtensionArray whose element type varies (bool / pd.NA).
@@ -105,8 +106,9 @@ class RuleContext:
     # the action's period: with frame_id it names the linked frame (spec W9.4). None on the single-frame
     # unit-test path (build_single), where the one frame is read by frame_id alone.
     period_id: object = None
-    # False when the action links to no frame (frame_id None on the batch path). True on the unit-test path
-    # (build_single), where every action reads the one frame.
+    # False when the action has no frame that the rules can read: it links to no frame (frame_id None on the batch
+    # path), or the direction of its linked frame does not resolve (frame_id names that frame). True on the
+    # unit-test path (build_single), where every action reads the one frame.
     linked: bool = True
     # The inputs that a rule needs after its event gates and that are missing (ADR-141, line B): a rule that could give
     # the action a row and cannot decide it records one entry here, and the action's aggregate credit is missing.
@@ -117,24 +119,29 @@ class RuleContext:
         return self.actions.iloc[self.idx]
 
     def defenders(self, *, anchor_x, anchor_y, mode):
-        """The responsible defenders at the anchor point. With no frame to read or no anchor point, the rule that
-        asks cannot decide: the call records it in ``undetermined`` and gives no defender."""
+        """The responsible defenders at the anchor point. With no frame to read, no anchor point, or an opponent
+        with no position that ``mode`` reads (the defenders are then not known, ADR-143 point 7), the rule that asks
+        cannot decide: the call records it in ``undetermined`` and gives no defender."""
         if not self.linked or pd.isna(anchor_x) or pd.isna(anchor_y):
             self.undetermined.append(f"defenders: {mode}")
             return _empty()
-        return resolve_responsible_defenders(
-            self.actions,
-            self.frames,
-            anchor_x=anchor_x,
-            anchor_y=anchor_y,
-            acting_team_id=self.acting_team_id,
-            mode=mode,
-            params=self.params,
-            frame_id=self.frame_id,
-            flip=self.flip,
-            frame_groups=self.frame_groups,
-            period_id=self.period_id,
-        )
+        try:
+            return resolve_responsible_defenders(
+                self.actions,
+                self.frames,
+                anchor_x=anchor_x,
+                anchor_y=anchor_y,
+                acting_team_id=self.acting_team_id,
+                mode=mode,
+                params=self.params,
+                frame_id=self.frame_id,
+                flip=self.flip,
+                frame_groups=self.frame_groups,
+                period_id=self.period_id,
+            )
+        except OpponentPositionMissingError:
+            self.undetermined.append(f"defenders: {mode}")
+            return _empty()
 
     @classmethod
     def build_single(cls, actions, frames, *, idx, xg_column, xt, blocked_column, params):
@@ -149,7 +156,8 @@ class RuleContext:
             frames,
             fid_by_pos=fid_by_pos,
             # Convenience builder for unit tests, whose fixtures are oriented by construction.
-            # The production path (_orchestration) skips unresolved actions instead; here a
+            # The production path (_orchestration) gives an unresolved action the route of an
+            # action with no linked frame instead; here a
             # fixture that cannot resolve its direction is a fixture defect, and fillna(False)
             # keeps the failure where it belongs -- in the assertion, not in a dtype error.
             flip_by_pos=flip_series.fillna(False).to_numpy(dtype=bool),

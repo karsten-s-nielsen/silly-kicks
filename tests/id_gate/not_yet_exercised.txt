@@ -62,8 +62,6 @@ silly_kicks.spadl.sportec.use_tackle_winner_as_actor	base-raises: ValueError@spa
 silly_kicks.tracking._cover_shadows.compute_threat_pc_batch	needs-input: no builder for 'items'
 silly_kicks.tracking._das.get_xc	needs-input: no builder for 'passes'
 silly_kicks.tracking._defensive_line.select_back_line_players	needs-input: no builder for 'defends_x0'
-silly_kicks.tracking._elastic_sync.align_events_to_frames	needs-input: setup KeyError: "['source_provider'] not in index"
-silly_kicks.tracking._elastic_sync.extract_ball_features	needs-input: setup KeyError: "['source_provider'] not in index"
 silly_kicks.tracking._ghost_gk.GhostGkModel.fit	needs-input: no builder for 'features'
 silly_kicks.tracking._ghost_gk.GhostGkModel.predict	needs-input: no builder for 'features'
 silly_kicks.tracking._ghost_gk.GhostGkModel.predict_density	needs-input: no builder for 'features'

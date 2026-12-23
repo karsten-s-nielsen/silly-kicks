@@ -1,4 +1,4 @@
-"""Train the GK-distribution retention model (rho) for xT-GK v2 (ADR-036 SPart 3).
+"""Train the GK-distribution retention model (rho) for xT-GK v2 (ADR-036 Part 3).
 
 Structured like the house per-variant distribution trainers, but the label is retains() (NOT
 completion) and EVERY shipped variant is calibration-gated (ece<=0.10 AND |reliability_slope-1|<=0.25).
@@ -48,9 +48,9 @@ _SLOPE_TOL = 0.25
 def prepare_retention_training_data(
     actions: pd.DataFrame, *, pressure_column: str = "pressure"
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
-    """Build (features, labels, groups) from a full attack-LTR action stream (marts-native).
+    """Build (features, labels, groups) from a full attack-LTR action stream.
 
-    Domain = **goal-kicks** (the mart-reliable GK-distribution subset) UNION the materialized
+    Domain = **goal-kicks** (the GK-distribution subset that needs no keeper identity) UNION the materialized
     ``is_gk_distribution`` flag (= tracking.gk_distribution_mask, resolve_gk="robust"; NULLs coalesced
     to False -- the rollout population is out of scope, not dropped). ``retains`` is computed on the FULL
     stream then masked. Drops geometry-unscoreable + truncated-window (NaN-label) rows.
@@ -91,7 +91,7 @@ def cross_val_oof(X: pd.DataFrame, y: np.ndarray, groups: np.ndarray) -> np.ndar
 
 # --- the stage-contract pipeline (ADR-128; cycle 3a) ---------------------------------------------------------------
 class CalibrationGateFailedError(RuntimeError):
-    """The out-of-fold calibration gate failed: no bundle is written (ADR-036 SPart 3)."""
+    """The out-of-fold calibration gate failed: no bundle is written (ADR-036 Part 3)."""
 
 
 _PARAMS = (
@@ -151,7 +151,7 @@ def _cv_work(key, ctx) -> pd.DataFrame:
 def _model_card(variant: str, provider: str, n_games: int, n_rows: int, auc: float, metrics: dict) -> str:
     return (
         f"# GK retention (rho) model -- variant `{variant}`\n\n"
-        f"P(retain | GK distribution) for xT-GK v2 (ADR-036 SPart 3). Logistic, pure-numpy serve.\n\n"
+        f"P(retain | GK distribution) for xT-GK v2 (ADR-036 Part 3). Logistic, pure-numpy serve.\n\n"
         f"- Provider: **{provider}** ({n_games} matches, {n_rows} GK-distribution actions)\n"
         f"- Label: `retains(window_seconds=10)` (truncated windows excluded)\n"
         f"- 8 features of the library's actions and frames (geometry + `pressure_on_actor__bekkers_pi`)\n"
@@ -290,6 +290,7 @@ ADAPTER = TrainerAdapter(
     rows_eval=None,
     feature_set_eval=False,
     model_class="silly_kicks.xtgk:GkRetentionModel",
+    bundle_classes=None,
     integrity_family=False,
     campaign_params=None,
     card_rows=None,

@@ -3,33 +3,33 @@
   "feature_set": "position_only",
   "subsample_fps": 1.0,
   "n_games": 179,
-  "n_rows": 2562214,
-  "cv_mae": 5.771660780261518,
+  "n_rows": 2562622,
+  "cv_mae": 5.773029894832796,
   "cv_mae_by_slot": {
-    "1": 5.708661609813363,
-    "2": 5.838465035079409,
-    "3": 5.815718407727964,
-    "4": 5.727121525348581
+    "1": 5.708992270182026,
+    "2": 5.838533918274885,
+    "3": 5.819668947345436,
+    "4": 5.728289012739713
   },
   "cv_mae_by_provider": {
-    "gradientsports": 5.998275222278899,
-    "skillcorner": 5.603815595713243,
-    "sportec": 6.62499743703916
+    "gradientsports": 5.999978441893222,
+    "skillcorner": 5.605311094817313,
+    "sportec": 6.626770951410917
   },
   "cv_mae_by_possession": {
-    "in_possession": 6.687362732327244,
-    "out_of_possession": 4.77099109883157
+    "in_possession": 6.687553091506769,
+    "out_of_possession": 4.773696271454149
   },
   "acceptance": {
     "overall_mae_within_5pct": true,
     "per_provider_mae_within_5pct": true
   },
   "coherence": {
-    "n_groups": 710079,
-    "ordering_fraction": 0.9999971834119865,
-    "min_pairwise_distance_m": 0.08792799320645239
+    "n_groups": 710183,
+    "ordering_fraction": 0.9999985919122254,
+    "min_pairwise_distance_m": 0.36591981699032083
   },
-  "run_commit": "e3216c15cc01713bb262b7897f1d49fd390e20e6",
+  "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
   "run_tree_dirty": false,
   "training_platform": null
 }

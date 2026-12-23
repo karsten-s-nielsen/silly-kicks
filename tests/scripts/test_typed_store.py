@@ -37,7 +37,8 @@ _PATHS = {
 
 
 def _assert_same(got, want):
-    for name in FRAME_TABLES:
+    assert sorted(got) == sorted(want)
+    for name in want:
         assert got[name].schema.equals(want[name].schema, check_metadata=True), name
         assert got[name].equals(want[name], check_metadata=True), name
 
@@ -106,11 +107,11 @@ def _change_a_version(match, monkeypatch, tmp_path):
     monkeypatch.setattr("pyarrow.__version__", "0.0.0")
 
 
-def _change_the_tables(match, monkeypatch, tmp_path):
-    monkeypatch.setattr("silly_kicks.bridge.FRAME_TABLES", (*FRAME_TABLES, "events"))
+def _change_the_layout(match, monkeypatch, tmp_path):
+    monkeypatch.setattr(ts, "_LAYOUT", ts._LAYOUT + 1)
 
 
-@pytest.mark.parametrize("change", [_change_a_raw_file, _change_the_reader, _change_a_version, _change_the_tables])
+@pytest.mark.parametrize("change", [_change_a_raw_file, _change_the_reader, _change_a_version, _change_the_layout])
 def test_a_change_of_what_the_tables_come_from_converts_the_match_again(monkeypatch, tmp_path, match, change):
     change(match, monkeypatch, tmp_path)
     with warnings.catch_warnings():
@@ -147,7 +148,16 @@ def _leave_out_a_column(file: Path):
             held.writestr(name, data)
 
 
-@pytest.mark.parametrize("damage", [_cut, _damage_one_part, _leave_out_a_column])
+def _leave_out_a_table(file: Path):
+    """A whole file without one of the tables that ``tables.json`` names."""
+    with zipfile.ZipFile(file) as held:
+        parts = {name: held.read(name) for name in held.namelist() if name != "players.parquet"}
+    with zipfile.ZipFile(file, "w") as held:
+        for name, data in parts.items():
+            held.writestr(name, data)
+
+
+@pytest.mark.parametrize("damage", [_cut, _damage_one_part, _leave_out_a_column, _leave_out_a_table])
 def test_a_damaged_file_is_not_read_and_is_replaced(match, damage):
     damage(match.file)
     with pytest.warns(UserWarning, match=r"typed_tables\.zip: the stored tables are damaged") as caught:
@@ -272,3 +282,17 @@ def test_the_modules_outside_ingest_bring_no_other_module_into_the_tables():
         and node.value is not None
     ]
     assert not [node for node in ast.walk(value) if isinstance(node, ast.Name | ast.Call)]  # numbers only
+
+
+@pytest.mark.parametrize("provider", sorted(_PATHS))
+def test_a_hit_gives_the_table_names_and_the_tables_of_a_miss(monkeypatch, tmp_path, provider):
+    """No result depends on whether there is a store (the module docstring): a hit gives each table that the reader
+    gave, for the actions as for the frames."""
+    miss = ts.typed_tables(provider, _PATHS[provider], store=tmp_path)
+    monkeypatch.setattr(ts, "_read", lambda *a: pytest.fail("the reader ran although the store has the match"))
+    hit = ts.typed_tables(provider, _PATHS[provider], store=tmp_path)
+    assert sorted(hit) == sorted(miss)
+    assert set(miss) > set(FRAME_TABLES)  # non-vacuity: the reader gives more tables than the frames read
+    for name in miss:
+        assert hit[name].schema.equals(miss[name].schema, check_metadata=True), name
+        assert hit[name].equals(miss[name], check_metadata=True), name

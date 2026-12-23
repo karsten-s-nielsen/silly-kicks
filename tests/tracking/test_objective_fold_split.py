@@ -32,7 +32,7 @@ P = {"n_estimators": 20.0, "max_depth": 3.0, "learning_rate": 0.1, "min_child_we
 
 def _legacy_cv_logloss(pinned, X, y, groups, params, *, negative_subsample=None, subsample_seed=42):  # noqa: N803
     """The pre-ADR-128 `_cv_logloss` loop, verbatim (both objectives shared it; only `_pinned_params` differs)."""
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
     groups = np.asarray(groups).astype(str)
     n_splits = min(5, len(np.unique(groups)))
@@ -48,7 +48,7 @@ def _legacy_cv_logloss(pinned, X, y, groups, params, *, negative_subsample=None,
             Xtr, ytr, _ = subsample_negatives(Xtr, ytr, ytr, fraction=negative_subsample, seed=subsample_seed + fold_i)
             if len(np.unique(ytr)) < 2:
                 continue
-        clf = xgb.XGBClassifier(**pinned(params))
+        clf = XGBClassifier(**pinned(params))
         clf.fit(Xtr.to_numpy(dtype=float), ytr)
         p = clf.predict_proba(X.iloc[te].to_numpy(dtype=float))[:, 1]
         lls.append(log_loss(y[te], p, labels=[0, 1]))
@@ -63,7 +63,7 @@ def _legacy_cv_logloss(pinned, X, y, groups, params, *, negative_subsample=None,
 
 def _legacy_cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42) -> dict:  # noqa: N803
     """The pre-ADR-128 `scripts/train_xshot_occurrence._cv_metrics`, verbatim."""
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
     from silly_kicks.tracking._xshot_occurrence import _pinned_params
 
@@ -80,7 +80,7 @@ def _legacy_cv_metrics(X, y, groups, params, *, negative_subsample=None, seed=42
                 continue
         p_ = dict(_pinned_params(params))
         p_["base_score"] = float(ytr.mean())
-        clf = xgb.XGBClassifier(**p_)
+        clf = XGBClassifier(**p_)
         clf.fit(Xtr.to_numpy(float), ytr)
         p = clf.predict_proba(X.iloc[te].to_numpy(float))[:, 1]
         lls.append(log_loss(y[te], p, labels=[0, 1]))
@@ -192,7 +192,7 @@ def test_return_oof_keeps_the_tuple(ns):
 
 def _legacy_xcross_cv_score(X, y, groups, params, *, seed=42, negative_subsample=None) -> dict:  # noqa: N803
     """The pre-ADR-128 `silly_kicks.tracking._xcross_eval._cv_score`, verbatim."""
-    import xgboost as xgb
+    from xgboost.sklearn import XGBClassifier
 
     from silly_kicks.tracking._xcross_attempt import _pinned_params
 
@@ -211,7 +211,7 @@ def _legacy_xcross_cv_score(X, y, groups, params, *, seed=42, negative_subsample
                 continue
         p_ = dict(_pinned_params(params))
         p_["base_score"] = float(ytr.mean())
-        clf = xgb.XGBClassifier(**p_)
+        clf = XGBClassifier(**p_)
         clf.fit(Xtr.to_numpy(float), ytr)
         p = clf.predict_proba(X.iloc[te].to_numpy(float))[:, 1]
         lls.append(log_loss(y[te], p, labels=[0, 1]))

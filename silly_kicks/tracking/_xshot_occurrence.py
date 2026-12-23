@@ -437,9 +437,12 @@ _VARIANT_CACHE: dict = {}  # P3: memoize bundled loads (default-list serve perf)
 # Resolve the alias BEFORE the cache so the request maps to the reproducible bundled model
 # (spec 2026-07-20 §8).
 _VARIANT_ALIASES = {"public": "default"}
-#: Two Hub fits that a user could name until 4.158.0. Their refit failed a skill gate on Sportec, so they are retired
-#: (ADR-131). The files stay on the Hub for the older wheels, and :meth:`XShotOccurrenceModel.from_hub` loads them.
-_RETIRED_VARIANTS = frozenset({"sc_extended", "sc_extended_position_only"})
+#: The two fits on all 115 matches live on the Hub, each under its own name and repo (ADR-070), so a caller who asks for
+#: ``sc_extended`` never gets the model without speed. The velocity-keyed auto-select serves neither.
+_HUB_REPOS = {
+    "sc_extended": "silly-kicks/xshot-occurrence-v1",
+    "sc_extended_position_only": "silly-kicks/xshot-occurrence-position-only-v1",
+}
 
 
 class IntegrityError(Exception):
@@ -539,6 +542,7 @@ class XShotOccurrenceModel:
         >>> # XShotOccurrenceModel().fit(X, y)
         """
         import xgboost as xgb
+        from xgboost.sklearn import XGBClassifier
 
         if int(xgb.__version__.split(".")[0]) < 2:
             raise RuntimeError("xShotOccurrence requires xgboost>=2.0 (calibrated base_score / intercept estimation).")
@@ -549,7 +553,7 @@ class XShotOccurrenceModel:
         # P(shot) calibrated without scale_pos_weight" claim does not silently depend on xgboost's
         # auto-intercept behaviour surviving a future pin move.
         params["base_score"] = float(np.asarray(labels, dtype=float).mean())
-        clf = xgb.XGBClassifier(**params)
+        clf = XGBClassifier(**params)
         clf.fit(features.to_numpy(dtype=float), labels.to_numpy(dtype=int))
         booster = clf.get_booster()
         booster.feature_names = list(features.columns)
@@ -704,7 +708,7 @@ class XShotOccurrenceModel:
     @classmethod
     def from_variant(cls, variant: str = "default") -> XShotOccurrenceModel:
         """Load a bundled variant by name (memoized). ``"public"`` aliases to the bundled
-        ``"default"`` (which IS the public arm).
+        ``"default"`` (which IS the public arm); the ``"sc_extended"`` names come from the Hub.
 
         ``"default"`` is bundled in the wheel and SHA-256 verified on first load, then cached —
         an immutable, inference-only instance is safe to share across calls (P3: avoids reloading
@@ -720,11 +724,8 @@ class XShotOccurrenceModel:
         weights_dir = _XSHOT_WEIGHTS_ROOT / variant
         if (weights_dir / "SHA256SUMS").exists():
             model = cls.load(weights_dir)
-        elif variant in _RETIRED_VARIANTS:
-            raise FileNotFoundError(
-                f"The xShotOccurrence variant {variant!r} is retired: its refit failed the Brier skill gate on "
-                'Sportec. Use "default" or, for frames without speed, "position_only".'
-            )
+        elif variant in _HUB_REPOS:
+            model = cls.from_hub(_HUB_REPOS[variant])
         else:
             raise FileNotFoundError(
                 f"No bundled xShotOccurrence weights for variant {variant!r} at {weights_dir}. "
@@ -734,10 +735,13 @@ class XShotOccurrenceModel:
         return model
 
     @classmethod
-    def from_hub(cls, repo_id: str) -> XShotOccurrenceModel:
+    def from_hub(cls, repo_id: str, *, revision: str | None = None) -> XShotOccurrenceModel:
         """Download published weights from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[xshot]``.
+
+        A repository of :data:`silly_kicks._hub_revisions.HUB_REVISIONS` is read at the commit that this release was
+        tested with; ``revision`` reads another commit, branch or tag.
 
         Examples
         --------
@@ -747,7 +751,9 @@ class XShotOccurrenceModel:
             from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
         except ImportError:
             raise ImportError("xShotOccurrence Hub weights require: pip install silly-kicks[xshot]") from None
-        local_dir = snapshot_download(repo_id=repo_id)
+        from silly_kicks._hub_revisions import revision_for
+
+        local_dir = snapshot_download(repo_id=repo_id, revision=revision_for(repo_id, revision))
         return cls.load(Path(local_dir))
 
 

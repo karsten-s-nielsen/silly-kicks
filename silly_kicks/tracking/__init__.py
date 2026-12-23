@@ -18,6 +18,7 @@ line_breaking_ward_xfns).
 """
 
 __all__ = [
+    "BALL_HAS_EACH_POSITION",
     "COLLECTIVE_VARIABLES",
     "DAS_SOURCE_COMPUTED",
     "DAS_SOURCE_TEAM_UNRESOLVED",
@@ -30,6 +31,7 @@ __all__ = [
     "DEFENSIVE_CREDIT_RULES",
     "DETECTION_AWARE_PROVIDERS",
     "FAMILY_MODEL_REQUIREMENTS",
+    "FIRST_CONTACT_STATES",
     "FOV_REGIME_VALUES",
     "GHOST_GK_COMPUTED",
     "GHOST_GK_DIRECTION_UNRESOLVED",
@@ -70,6 +72,7 @@ __all__ = [
     "DefensiveCreditParams",
     "ElasticSyncParams",
     "FernandezBornnParams",
+    "FirstContact",
     "FovDiagnosis",
     "GhostClampWarning",
     "GhostGkDensity",
@@ -174,6 +177,7 @@ __all__ = [
     "back_line_high_x",
     "back_n_count",
     "ball_carrier_at_action",
+    "ball_gap_samples",
     "butterworth_lowpass",
     "classify_region_observation",
     "collective_from_positions",
@@ -363,8 +367,12 @@ from ._ball_carrier import (
     infer_ball_carrier,
 )
 from ._ball_contact import (
+    BALL_HAS_EACH_POSITION,
+    FIRST_CONTACT_STATES,
     BallContactParams,
+    FirstContact,
     add_ball_contacts,
+    ball_gap_samples,
     detect_ball_contacts,
     first_contact_in_window,
 )

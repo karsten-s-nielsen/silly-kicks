@@ -36,9 +36,14 @@ HFJOBS_PYTHON = REPO_ROOT / ".venv-hfjobs" / ("Scripts/python.exe" if os.name ==
 VERDICTS = pathlib.Path("docs/research/trained_artifact_integrity/verdicts")
 
 
-def loader_for(job: str) -> str:
-    """The ``module:Class`` that loads an artifact of ``job``: its trainer's adapter (imports that trainer only)."""
-    path = registry.adapter_field(job, "model_class")
+def loader_for(job: str, output_dir: str | None = None) -> str:
+    """The ``module:Class`` that loads an artifact of ``job``: its trainer's adapter (imports that trainer only); for
+    an artifact in a folder of the output, the class of that folder (``bundle_classes``)."""
+    path = (
+        registry.adapter_field(job, "model_class")
+        if output_dir is None
+        else (registry.adapter_field(job, "bundle_classes") or {}).get(output_dir)
+    )
     if path is None:
         raise KeyError(f"{job}: no model loader")
     return path
@@ -81,6 +86,11 @@ def _outside_repo(staging: pathlib.Path, root: pathlib.Path = REPO_ROOT) -> path
 def artifacts_for(inst: Instance, man: mf.Manifest) -> list[mf.Artifact]:
     """The manifest artifacts a campaign instance produces (a wheel bundle and/or its Hub repo)."""
     return [a for a in man.artifacts.values() if (a.job, a.variant, a.tier) == (inst.job, inst.variant, inst.tier)]
+
+
+def artifact_folder(fresh: pathlib.Path, a: mf.Artifact) -> pathlib.Path:
+    """Where artifact ``a`` is in an instance's output: its named folder, else the output itself."""
+    return fresh / a.output_dir if a.output_dir else fresh
 
 
 def _read_json(p: pathlib.Path) -> dict:
@@ -325,10 +335,15 @@ def _retrieve_one(
         raise AdoptionRefusedError(f"{inst.id}: output stage {plan['output']!r} is not a FileSet")
     dest = _artifact_dir(staging, inst.id)
     dest.mkdir(parents=True, exist_ok=True)
+    folders = {a.output_dir for a in artifacts_for(inst, mf.load()) if a.output_dir}
     for name, data in sorted(result.files.items()):
-        if "/" in name or "\\" in name:
-            raise AdoptionRefusedError(f"{inst.id}: nested output path {name!r} (an artifact is flat)")
-        (dest / name).write_bytes(data)
+        parts = name.replace("\\", "/").split("/")
+        if len(parts) > 2 or (len(parts) == 2 and parts[0] not in folders):
+            raise AdoptionRefusedError(
+                f"{inst.id}: nested output path {name!r} (no manifest artifact names its folder)"
+            )
+        (dest.joinpath(*parts)).parent.mkdir(parents=True, exist_ok=True)
+        dest.joinpath(*parts).write_bytes(data)
     inputs = {}
     for name, s in stages.items():
         raw = store.read_bytes(f"{s['generation']}/_inputs.json")
@@ -460,9 +475,11 @@ def _declared() -> Mapping[str, Any]:
     return declared()
 
 
-def load_check(job: str, artifact_dir: pathlib.Path, *, run: Callable[..., Any] = subprocess.run) -> str | None:
+def load_check(
+    job: str, artifact_dir: pathlib.Path, *, output_dir: str | None = None, run: Callable[..., Any] = subprocess.run
+) -> str | None:
     """Load the artifact with its family's ``load`` in ``.venv-hfjobs`` (step 2). None == loads clean."""
-    mod, _, cls = loader_for(job).partition(":")
+    mod, _, cls = loader_for(job, output_dir).partition(":")
     code = f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r}).load(sys.argv[1])"
     p = run(
         [str(HFJOBS_PYTHON), "-c", code, str(artifact_dir)], capture_output=True, text=True, check=False, cwd=REPO_ROOT
@@ -756,6 +773,8 @@ def _certify(
         ok, detail = floor.certify(
             spec, arm, fresh_metrics=fresh_metrics, committed_metrics=_committed_metrics(ref, observed)
         )
+    except AdoptionRefusedError as exc:  # no committed CV record yet (the first fit as a trainer): no parity
+        return {"ok": False, "reason": str(exc)}
     except KeyError as exc:
         return {"ok": False, "reason": f"missing cv metric {exc}"}
     return {"ok": ok, **detail}
@@ -833,11 +852,15 @@ def _verify_one(
         row.update(ok=False, reason="no manifest artifact for this instance")
         _say_verify(i, n, inst.id, row, ["no manifest artifact"], t0)
         return row
-    row["load_error"] = load_check(inst.job, fresh, run=run)
+    errors = {
+        a.output_dir: load_check(inst.job, artifact_folder(fresh, a), output_dir=a.output_dir, run=run) for a in targets
+    }
+    row["load_error"] = next((e for e in errors.values() if e is not None), None)
     # ONE certification per instance, against its committed reference: the wheel bundle when the
     # instance has one (a Hub mirror / sibling shares it), else the Hub artifact's observed metrics.
     ref = next((a for a in targets if a.kind == "wheel"), targets[0])
-    fresh_metrics = _read_json(fresh / "metrics.json") if (fresh / "metrics.json").is_file() else {}
+    own = artifact_folder(fresh, ref) / "metrics.json"
+    fresh_metrics = _read_json(own) if own.is_file() else {}
     comparison = _certify(spec, inst, ref, fresh, fresh_metrics, observed, run=run)
     if mode == "refit":  # ADR-130: the arm passes on its own acceptance gates; the comparison is reported
         gates = fresh_metrics.get("acceptance") or {}
@@ -857,7 +880,7 @@ def _verify_one(
         row["integrity"] = _integrity(ref, fresh, record, _committed_metrics(ref, observed), staging, run=run)
         checks["integrity"] = bool(row["integrity"]["go"])
     for a in targets:
-        row["artifacts"][a.id] = {"violations": expectation_violations(a, fresh, record, commit)}
+        row["artifacts"][a.id] = {"violations": expectation_violations(a, artifact_folder(fresh, a), record, commit)}
         checks[f"expectations {a.id}"] = not row["artifacts"][a.id]["violations"]
     row["ok"] = all(checks.values())
     _say_verify(i, n, inst.id, row, [k for k, ok in checks.items() if not ok], t0)
@@ -948,16 +971,17 @@ def _finalize(staging: pathlib.Path, inst_id: str) -> pathlib.Path:
     if dst.exists():
         shutil.rmtree(dst)
     dst.mkdir(parents=True)
-    for f in sorted(src.iterdir()):
+    for f in sorted(src.rglob("*")):
         if not f.is_file():
             continue
         data = f.read_bytes()
+        (dst / f.relative_to(src)).parent.mkdir(parents=True, exist_ok=True)
         if f.name == "metrics.json":
             m = json.loads(data)
             fin = canonical_probe_ids(m)
             if fin != m:
                 data = (json.dumps(fin, indent=2) + "\n").encode("utf-8")
-        (dst / f.name).write_bytes(data)
+        (dst / f.relative_to(src)).write_bytes(data)
     return dst
 
 
@@ -974,7 +998,7 @@ def _bundle(a: mf.Artifact, fresh: pathlib.Path, root: pathlib.Path) -> list[str
     for name in MODEL_ONLY_ALLOWLIST:
         if name == "README.md":
             continue
-        src, dst = fresh / name, dest / name
+        src, dst = artifact_folder(fresh, a) / name, dest / name
         if src.is_file():
             data = src.read_bytes()
             if name == "metrics.json" and a.corpus == "public_ids":
@@ -1329,7 +1353,11 @@ def post_verify(
         problems.append("README.md differs from card_bytes(card)")
     if a.hub_class:
         mod, _, cls = loader_for(a.job).partition(":")
-        code = f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r}).from_hub(sys.argv[1])"
+        # `main`: the upload that this check verifies, not the commit that the library pins (`_hub_revisions`).
+        code = (
+            f"import importlib,sys; getattr(importlib.import_module({mod!r}), {cls!r})"
+            ".from_hub(sys.argv[1], revision='main')"
+        )
         p = run([str(HFJOBS_PYTHON), "-c", code, repo], capture_output=True, text=True, check=False, cwd=REPO_ROOT)
         if p.returncode != 0:
             problems.append(f"from_hub failed: {(p.stderr or '')[-500:]}")

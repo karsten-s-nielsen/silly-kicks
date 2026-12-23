@@ -6,7 +6,7 @@
 | **Status** | Accepted |
 | **Deciders** | Karsten Nielsen (owner rulings 2026-11-12: Q-A to Q-E, r2, r3, r4, r7); reviewers A and B (spec r1 to r8, plan r1 to r3) |
 | **Supersedes / amends** | amends ADR-038 (the label and the public registry); amends ADR-131 (two per-provider acceptance gates); supersedes the combined-cycle D4 note (no separate non-inferiority gate) |
-| **Amended by** | ADR-146 (2026-12-17): the two bundled xCross models ship without the two-arm test (point 4); the rule stays for each other model |
+| **Amended by** | ADR-146 (2026-12-17): the two bundled xCross models ship without the two-arm test (point 4); the rule stays for each other model. The owner's decision 104 (2026-12-21; section "Amendment" below): a staged dataset can mix tracking and non-tracking units (point 7) |
 | **Source spec** | `docs/superpowers/specs/2026-11-12-corpus-widening-design.md` (r8) |
 
 ## Context
@@ -87,6 +87,25 @@ that the public xCross `position_only` arm is underpowered at that size. Ten new
   adoption release (manifest `shipped_arm`, cards, pins). The committed 17-match bundles, pins, lock entries and
   manifest entries do not change in this cycle.
 - `hf-refit-xshot17` and `hf-refit-xshot115` can be deleted after the refit is adopted (owner go).
+
+## Amendment (2026-12-21, bridge cycle 3, the owner's decision 104): a staged dataset can mix tracking and non-tracking units
+
+- Point 7 above stays as written. It had two classes. A tracking dataset has its providers in the registries. A
+  non-tracking dataset has its providers in `arm_policy._NON_TRACKING_PROVIDERS` (`snapshot`, then the SB360
+  shards only). `datasets record` refused a dataset that held both: "mixes tracking and non-tracking providers".
+- The dataset `corners` (4.160.0) holds both: 7 DFL and 895 SkillCorner tracking units, and 327 StatsBomb
+  freeze-frame units (`snapshot`). Of the 327, 291 are matches of the StatsBomb open data and 36 are licensed NWSL
+  matches. The owner's decision 104 adds a third class, the mixed dataset.
+- The tracking units of a mixed dataset give its `public_ids` (`arm_policy._tracking_units`).
+- Its non-tracking units enter no arm. `public_ids` gives only the tracking units to `compute_arms`. `compute_arms`
+  refuses a unit that is neither publicly obtainable nor licensed SkillCorner
+  (`tests/scripts/hf_jobs/test_arm_policy.py::test_a_statsbomb_freeze_frame_unit_has_no_arm`). A visibility-gated
+  job gives every staged unit of its dataset to `compute_arms` (`scripts/hf_jobs/campaign.py`, `instances`), so it
+  refuses a mixed dataset.
+- A non-tracking unit is not publicly obtainable, so the `provenance` of a mixed dataset is `extended`. A mixed
+  dataset declared `public` refuses
+  (`tests/scripts/hf_jobs/test_datasets_fields.py::test_a_mixed_dataset_classifies_by_its_tracking_units`).
+- A provider in no set still refuses. `scripts/_corpus.py` and `compute_arms` do not change.
 
 ## Related
 

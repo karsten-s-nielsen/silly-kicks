@@ -256,7 +256,7 @@ def _divergence_rows(item, zone_model) -> pd.DataFrame:
     """Section 12.7: per-(corner, attacking player) -2s + kick-frame positions for one IDSSE match, in the
     canonical corner frame.
 
-    Mirrors ``build_corner_routines._snapshot_rows`` (the library's one snapshot path) but the SECOND snapshot is
+    Mirrors ``train_corner_routines._snapshot_rows`` (the library's one snapshot path) but the SECOND snapshot is
     the kick frame, not the target, so the pooled reduce can bound the -2s-vs-kick-frame mismatch of the StatsBomb
     places. The kick is the start of the window plus its lead: a DFL event comes before its kick (ADR-146).
     """

@@ -58,9 +58,8 @@ structural guards** (call-count spies; `tests/_perf_structural.py` + the `*_perf
 
 **The repository guards run once, by path, at the end of a build (owner ruling 2026-12-05).** A repository guard
 reads the repository (its files, its CI, its docs), not the library's behaviour, so a change can turn one red that the
-changed test files do not show. A guard file carries `pytestmark = pytest.mark.repo_guard` (47 files). A test function
-or method that reads source text, in a file without that module marker, carries `@pytest.mark.repo_guard` at the
-function (the data-repairs L1a guard set: 162 functions in 87 files; 134 files in all).
+changed test files do not show. A guard file carries `pytestmark = pytest.mark.repo_guard`. A test function or method
+that reads source text, in a file without that module marker, carries `@pytest.mark.repo_guard` at the function.
 `tests/test_repo_guard_marker_wired.py` holds both marker sets equal to their rules in both directions. The module rule:
 a name pattern (case-exact), or a repository-scan token with no import of repository code, or its declared list. The
 function rule: a source-text read (`inspect.getsource(`, a `*.py` glob, `_driver_sources`, or a file read with
@@ -122,7 +121,7 @@ majors** — assert the behaviour (that `id_compat` comparisons still match), wh
 two-cycle-old `snapshot_to_tracking_frames` question finally answerable.
 
 **A TYPING input is pinned; a BEHAVIOURAL input is not (4.80.0).** The lint job exact-pins
-`ruff`, `pyright`, `pandas-stubs` **and `numpy`** -- numpy ships inline types, so it decides what
+`ruff`, `pyright`, `pandas-stubs`, **`numpy`**, `scikit-learn` and `xgboost` (4.160.0) -- numpy ships inline types, so it decides what
 pyright REPORTS exactly as pandas-stubs does, and leaving it floating made the gate's verdict a
 function of resolution luck (measured: main resolved 2.5.2 then DOWNGRADED to 2.4.6, so a PR whose
 diff could not reach the three offending files went red while main stayed green). **Pin it on the

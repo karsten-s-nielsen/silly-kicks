@@ -84,8 +84,8 @@ def _per_event_rows():
                 "gt": gtf,
                 "true_f": true_f,
                 "dp_f": dp_f,
-                "s_true": _score(ev, by_frame[true_f], lookups, params=ElasticSyncParams()),
-                "s_dp": _score(ev, by_frame[dp_f], lookups, params=ElasticSyncParams()),
+                "s_true": _score(ev, by_frame[true_f], lookups, params=ElasticSyncParams(frame_rate=25)),
+                "s_dp": _score(ev, by_frame[dp_f], lookups, params=ElasticSyncParams(frame_rate=25)),
                 "near_dist": abs(true_f - gtf),
             }
         )

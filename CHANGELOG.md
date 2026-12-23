@@ -5,15 +5,308 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.160.0] — 2026-12-22 — the DFL and Gradient Sports actions come from the bridge; missing reads as missing at the bridge; the DFL action times come from the tracking (PR-S226)
+
+### Changed (behaviour notice): missing reads as missing at the bridge; the DFL action times from the tracking
+
+> Stored DFL and Gradient Sports actions, stored bridge frames of Gradient Sports and of any match with a player off
+> the pitch, and every stored feature built from them are stale (ADR-147, ADR-148). The counts below are of the
+> standing sample: 48 held matches (10 Gradient Sports, 7 DFL, 31 SkillCorner).
+
+- **The DFL action times are the times of their frames** where the tracking gives one (ADR-147).
+  `bridge.to_actions(tables, frames)` gives each DFL action the time of the frame that the elastic alignment gives it,
+  and the new column `time_source` says `"elastic"`; a row that no frame takes keeps the time of the events file and
+  says `"event"`; a dribble made between two rows says `"derived"`. The sort order and `action_id` of the DFL actions
+  change (43 rows at a new place). The step moves 175 of the 7,915 linked rows of the 7 DFL matches by more than 5 s
+  (the largest 21.801 s). The truth check is on the shots: 148 of 155 shots with a `CalculatedFrame` lie within 0.5 s
+  of its frame (34 before), and 7 of the 8 shot links that move more than 5 s lie within 0.5 s of it. 144 shots lie
+  less than 0.2 s from the frame of their `CalculatedFrame`, and 1 shot lies exactly 0.2 s from it (5 frames at 25 Hz).
+  `to_actions(tables)` with no frames keeps the event clock. The time step is private to the DFL branch. With the new
+  times, the time linker `link_actions_to_frames` finds the ELASTIC frame again, so its `link_quality_score` is 1.0 on
+  most DFL rows and gives no order (1,337 of 1,375 rows of one match; 34 on the event clock).
+- **The DFL actions gain the column `time_source`**, and so does the atomic DFL output; a row made in the atomic
+  conversion gets `"derived"`.
+- **The ids of the bridge's DFL and Gradient Sports actions and frames are the ids of the typed tables** (ADR-146):
+  DFL `game_id` "DFL-MAT-..." (was the bare id); Gradient Sports `game_id`, `team_id`, `player_id` and the four tackle
+  id columns `tackle_winner_player_id`, `tackle_winner_team_id`, `tackle_loser_player_id`, `tackle_loser_team_id` are
+  text (were integers). The Gradient Sports converter called directly keeps its integer ids. On pandas 3 the DFL
+  `team_id` of the actions has its declared dtype `object` (4.159.0 gave `str`, because the loader mapped the column
+  after the converter had set the dtypes); on pandas 2 nothing changes, and the values are equal.
+- **A Gradient Sports match with extra-time events and no extra-time direction is refused** by the loader, where it
+  lost its extra time before (ADR-010). 0 of 64 held matches.
+- **`silly_kicks.bridge.on_pitch_view(frames, tables)` is new** (ADR-148): the frames without the player rows that the
+  typed `on_pitch` mark puts off the pitch. A null mark and an absent player keep their rows; the ball rows stay; a row
+  with no period or no frame has no mark and stays; `is_ball` is read as a flag. The loader's frames go through it.
+  Team-frames with more than 11 players: Gradient Sports 41,831 to 2,188 (each of the 2,188 in a substitution band,
+  where the mark is null), DFL 4,105 to 0, SkillCorner 10 and 10. `add_pressure_on_actor` (`bekkers_pi`) gives another
+  value on 3 of the 14,385 Gradient Sports actions.
+- **The Gradient Sports frames of the bridge hold no copied sample** (ADR-148; ADR-145 decision 3 is amended).
+  `to_frames` puts each sample that the feed only copied on the line between the feed sample that it copies and the next
+  one. In the loader's frames (after the seam), x or y moves on 20,562,423 of 44,541,671 Gradient Sports frame rows
+  (46 %), the ball's height on 318,250 rows, and the provider's speed on 3,980,393 rows (median 0.027 m/s, the largest
+  42.65 m/s, measured in the frames of `to_frames`). A copy whose line does not
+  exist keeps the provider's value (1,383 ball rows with a row with no position before the next feed sample; 224 rows
+  after the last feed sample of their track). The fill changes no `speed_source` value, and no column marks a filled
+  row. The typed table keeps the provider's values. DFL and SkillCorner: 0 rows change. The fill comes before the seam;
+  the derived speed of 60 player rows next to a dropped row differs from the order "seam, then fill" by more than
+  0.5 m/s (the largest 7.22 m/s). Each reader of the frames gives another value where it reads a moved row. On the 10
+  Gradient Sports items of the sample, the frames of this release with the fill off against the same frames with the
+  fill on (positions smoothed in both): `nearest_defender_distance` differs on 6,328 of 12,662 actions,
+  `add_pressure_on_actor` (`andrienko_oval`) on 5,012 of 12,784 and `add_pitch_control` on 566 of 12,533;
+  `detect_ball_contacts` gives 60,947 contacts in each (14 contacts are only in one, 14 only in the other).
+  `link_actions_to_frames_elastic` (at the frames' rate) links 10,578 actions with the fill off and 11,198 with the
+  fill on; 9,904 of the 10,308 actions linked in both take another frame, 270 lose their link and 890 gain one. On one
+  Gradient Sports match (1,432 actions), the frames of this release with the fill off link as 4.159.0 does (4 of 1,135
+  links differ). Against 4.159.0 on that match, 1,084 of 1,114 links move (378 by one frame, 183 by 2 to 5 frames,
+  523 by more than 5), 22 go and 121 are new, and the links within 0.2 s of the provider's event time go from 392 of
+  the 1,136 linked actions to 747 of the 1,235; that is agreement with the provider's time, not a measure of the true
+  frame. The compare with 4.159.0 covers one match, and every leg has smoothed positions: a caller of `to_frames` who
+  does not smooth is not measured.
+- **Each site that still read a row with no position gives a missing value** (ADR-143 point 7, ADR-148), with a reason
+  where the function reports reasons. The new tokens: `defending_gk_position_missing` (gkdv), `player_position_missing`,
+  `keeper_position_missing`, `keeper_undetected` (gk_decision), `first_contact_not_known` (the corner target);
+  `GATE_DROP_REASONS` gains the existing `ball_coordinates_missing` (rest defence). The rest defence moves 658 of
+  14,385 Gradient Sports samples from `not_committed_forward` to `ball_coordinates_missing` (0 on SkillCorner and DFL);
+  the carrier of the causal confounders becomes missing on 0 of 24,940 spells. The press cue gives `unlinked` to 88
+  actions with an opponent with no position (38 of them held a computed cue in 4.159.0) and to 845 Gradient Sports actions with an
+  actor with no position. The corner target: 28 of 87 Gradient Sports corners get `first_contact_not_known`, and 17 run
+  vectors become missing. A corner that no frame shows gets it too, with no target time: 10 corners in the extra time
+  of two held matches outside the sample (they had `kick_plus_2s`), and no run vector changes. A corner with no period
+  also gets `first_contact_not_known` and no target time, and so does each corner of a call with empty frames or with
+  frames that hold no time (they had `kick_plus_2s` and a target time). A SkillCorner corner keeps its target. An
+  action whose direction does not resolve takes the route of an action with no linked frame in `add_defensive_credit`
+  and `compute_defensive_credits` (145 such actions, all Gradient Sports; 0 rows of `rule_recovery_double_credit` added
+  on the sample). Positioning: a movable defender with no velocity gives `velocity_unavailable`, a ball with no
+  position `unresolved_geometry`, and `PressureObjective` a missing score where it raised.
+- **Stored values of more functions go missing by the same rule: compute them again.** The counts are of the 48
+  matches of the standing sample, 4.159.0 against this release; DFL has none where the text does not name it.
+  - `detect_line_breaking` and `add_line_break(method="ward")`: the three `__ward` columns of 837 Gradient Sports
+    actions and 1 SkillCorner action. 522 and 1 are passes of 3 m or longer with an opponent outfielder who has no
+    position; 315 are passes with no start or no end position.
+  - `add_packing` (`packing_made`, `packing_net`, and `packing_secured`, which needs `packing_made`), and
+    `compute_packing_metrics` with its batch form (`line_x` too): 44 Gradient Sports actions and 1 SkillCorner action.
+  - `add_structural_pass` (`structural_lbs`, `structural_sgm`, `structural_sdi`): 57 and 1.
+  - `add_defensive_credit` (`defensive_credit_net`, `_plus`, `_minus`, `n_defensive_credits`): a rule that reads an
+    opponent with no position, or the line break of a pass above, cannot decide. With the unresolved directions above,
+    the missing totals go from 110 to 323 of 14,385 actions on Gradient Sports, and stay 351 of 50,671 on SkillCorner.
+    On DFL they go from 77 to 14 of 8,575; the cause is inferred, not measured: the new action times (ADR-147).
+    `compute_defensive_credits` gives no row for such a rule (in 4.159.0, 16 reads of the defenders on Gradient Sports
+    named one from such a frame).
+
+  `add_press_commitment` changes too: `press_commitment_closing_speed` is missing where the last sample of the window has
+  no velocity; 4.159.0 gave the value of an earlier sample. On the frames of this release that is 0 of the 27,981 computed
+  cues (Gradient Sports 5,601, DFL 4,152, SkillCorner 18,228).
+- **The breaking signatures:** `ElasticSyncParams.frame_rate` becomes `float | None` (default `None`, it was 25), with
+  two refusals (a given rate that differs from the frames' rate by more than 1 %; a period whose frames give no rate,
+  with no rate given); `first_contact_in_window` needs `ball_gaps`; `extract_ball_features` gives one row per frame.
+- **The elastic alignment reads the rate of the frames** (ADR-093 amendment). The rate rule moves 1,572 of 3,075
+  SkillCorner start links (3 items) and 2,932 of 11,075 Gradient Sports start links (10 items) that link under both
+  rules; the median SkillCorner ball speed goes from about 10.5 m/s to about 4.2 m/s. Two ball samples are neighbours
+  only where their frame ids differ by 1, so a gap and a period start give no speed. A ball row with no `game_id` has
+  no speed either (4.159.0 gave it one). One game spelled two ways (`7`,
+  `"7"`) is one game; an action with no `action_id` is no event of the alignment, and its pointer from
+  `link_actions_to_frames_elastic` has an `action_id` of `<NA>` (dtype `Int64`). The limits: frames numbered in steps of
+  more than 1 give no speed; a kloppy or Metrica load whose source gives no rate carries a made 25.0, which the rule
+  reads first.
+- **The elastic alignment gives no frame to an action that the frames do not cover** (ADR-147).
+  `align_events_to_frames`, `add_elastic_sync` and `link_actions_to_frames_elastic`: an action with no frame of its game
+  and period within 1.0 s of its time gets no frame, and it moves no other action. On the full frames, measured on the
+  code of the step with and without the rule, 0 links change (DFL 7,915, SkillCorner 32,945, Gradient Sports 11,206);
+  with the frames of this release, 7,915, 32,934 and 11,198 actions take a link. With the frames cut at the middle of each period of the 7
+  DFL matches, the rows after the cut that take a frame go from 801 of 3,823 to 0, and the rows before the cut whose time
+  differs from the full frames go from 78 of 4,006 (the largest 75.4 s) to 0. Within 30 s of an edge of the frames, a
+  time can still differ: 2 of 177 rows, the largest 1.48 s. `link_actions_to_frames_elastic` keeps
+  `n_candidate_frames` for an action that gets no frame.
+- **`add_ball_contacts` gains the column `first_contact_state`** (ADR-124 amendment): `contact`, `no_contact` or
+  `not_known` for each action's window, by the rule of `first_contact_in_window`. A window whose earliest contact lies
+  after a ball sample with no position, or that holds such a sample and no contact, is `not_known`, and its nine value
+  columns are missing (they held the later contact before). Frames that declare no temporal history give `not_known`,
+  and so does a window whose period has no frame, or that lies before the first frame of its period or after the last
+  one (a window in a hole of the frames keeps its answer); an action that opens no window has `<NA>`. Windows that move
+  from a reported contact to `not_known`: Gradient Sports 551, SkillCorner 119; from no contact to `not_known`: 527 and
+  51; DFL 0 and 0.
+- **The census of the keeper decisions.** `GkDecisionReport.n_decisions_in` counts the decisions dropped as
+  `keeper_undetected` (Gradient Sports 257, SkillCorner 238, DFL 0), and the report adds `n_keeper_position_missing`,
+  `n_player_position_missing`, `n_keeper_undetected` and `n_actions_no_player_id` (SkillCorner 459). From the new DFL
+  times, not the census: DFL `n_scored` 359 to 387 (`too_few_options` 243 to 215).
+- **The DFL event times on each Python version.** The bridge reads them with the typed reader: a time with the offset
+  `Z` is read on Python 3.10 too (the XML path dropped such an event there), and a time with 7 or more fraction digits
+  is refused (`DflFileError`). 0 of the 11,362 event times of the 7 held DFL matches have either form.
+- **A Hub read takes the commit of the release** (ADR-149). `from_hub()` with no `revision` reads, for each of the nine
+  repos of the library's map, the commit that the release names, not `main`. `GhostGkModel.from_hub`,
+  `XCrossAttemptModel.from_hub` and `XShotOccurrenceModel.from_hub` gain a keyword-only `revision: str | None = None`;
+  `GhostOutfieldModel.from_hub` keeps its keyword, and its default now reads the pinned commit. `revision="main"` gives
+  the newest upload. A repo that is not in the map is read at `main`. 4.159.0 and older are not changed.
+- **`read_gradientsports_match` takes `tracking_path=None`**: a match with events only, so `to_actions` needs no tracking
+  file.
+- **`id_compat.canonical_id_series` reads its input by position** (ADR-019). With an index that repeats a label (two
+  tables joined by a plain `pd.concat`) it raised an error, or gave a decimal id the value of another row; so
+  `link_actions_to_frames_elastic` raised for such actions. Each row now gets its own id.
+- **`RunZoneModel.in_target_region(xy)` and `RunZoneModel.run_column_names()`** are new public methods; no value and no
+  name changes.
+- **The regression goldens.** `golden_link_elastic_two_games.parquet` reads the dense two-game input and the gap rule:
+  8 links to 10, 3 kept, 5 moved 9 frames earlier, 2 new, 0 lost. `golden_line_breaking.parquet` moves in rows 20, 22,
+  35 and 50 of 120 (`line_break__ward` 4 cells, `lines_broken__ward` 4, `line_breaking_type__ward` 2, each to missing),
+  because the linked frame of each holds 1 or 2 opponent outfielders with no position. The other goldens are
+  byte-equal.
+- **The StatsBomb 360 behaviour matrix is rendered again**: 788 to 792 verdicts (the 4 rows of `first_contact_state`,
+  and 4 rows of `add_xcross_attempt` and `add_xshot_occurrence`); a new test compares the committed document with its
+  render.
+- **The lines of the C4 model are held to the imports of the code.** A new repository guard,
+  `tests/test_c4_import_edges.py`, fails on an import between two containers that has no line in
+  `docs/c4/architecture.dsl`, and on a line that no import backs, unless the test declares it with its reason. The
+  model gains 30 lines (28 of them for imports that 4.159.0 had) and loses one false line.
+- **The batched Kalman pass promises a bound, not equal bits** (the owner's decision 103; ADR-137). `kalman_ca_many`,
+  which `smooth_frames(method="kalman")` and `derive_velocities` use, gives each series its one-series values within
+  an absolute 1e-10, with the same missing places; 4.159.0 stated equal bits. With numpy 1.26 and OpenBLAS on its
+  generic kernel, a series in a stack can differ in its last bits (largest seen 2.2e-13). Equal bits were measured
+  with numpy 2.4.4 on the default kernel, numpy 2.5.5 on five kernels, and numpy 1.26.4 on the Sandybridge,
+  Haswell and Zen kernels. No code, value or run time changes. `test_kalman_batch.py` holds the bound.
+
+### The models
+
+- **The bundled models are fit again on the data of this release** (ADR-147, ADR-148; `training_commit` `244e1ba`): the
+  four goalkeeper ghosts, both outfield ghosts, both xShot, both xCross and the keeper retention of Gradient Sports.
+  **Stored values of these models are stale** (for the retention: Gradient Sports alone). The keeper retention of
+  SkillCorner is the same model as in 4.159.0.
+- **The ghosts `default` and `position_only`, goalkeeper and outfield, have the held-out errors of 4.159.0:** the
+  goalkeeper 1.303 m and 1.351 m (1.306 m and 1.350 m before), the outfield 5.71 m and 5.77 m (the same before).
+- **The two sweeper ghosts now train on estimated keepers of Gradient Sports and SkillCorner too** (ADR-069; 4.159.0 kept
+  the fit of 4.150.0). `sweeper` learned from 337,951 rows with a seen keeper and 1,217,013 with an estimated one (446,450
+  of Gradient Sports, 770,563 of SkillCorner); `sweeper_position_only` from 338,340 and 1,218,877 (448,218 and 770,659).
+  In a test on the same held-out rows, more than 30 m from the goal on the 7 DFL matches, the error is 1.87 m and 1.85 m
+  with both providers, 1.99 m for both models with Gradient Sports alone, and 2.46 m and 2.48 m with seen keepers alone.
+  On the seen SkillCorner keepers at all distances, both providers and Gradient Sports alone are level, and seen keepers
+  alone have the lowest error: 1.131 m against 1.164 m with both providers, and 1.182 m against 1.208 m for
+  `sweeper_position_only`. So the estimated keepers help far from the goal and cost about 0.03 m on SkillCorner. Limits:
+  7 matches carry the numbers beyond 30 m, and no score exists where the camera did not see the keeper.
+- **The overall errors of the sweepers in 4.150.0 and now do not compare**, because they count different rows (metres):
+
+  | | `sweeper` 4.150.0 | `sweeper` now | `sweeper_position_only` 4.150.0 | now |
+  |---|---|---|---|---|
+  | All | 1.135 (1,048,834 rows) | 1.330 (337,951) | 1.157 (1,048,834) | 1.372 (338,340) |
+  | Gradient Sports | 1.071 | 1.374 (76,460) | 1.086 | 1.427 (76,688) |
+  | SkillCorner | 1.166 | 1.163 (184,519) | 1.215 | 1.209 (184,531) |
+  | Sportec | 1.716 | 1.693 (76,972) | 1.734 | 1.712 (77,121) |
+
+  4.150.0 scored each Gradient Sports keeper (about 787,000 rows, derived), and most of those positions are estimates.
+  This fit scores the seen ones alone.
+- **The DFL labels of xShot and xCross are others, because the DFL action times come from the tracking.** The same 164
+  shots of the 7 DFL matches mark 2,792 of 80,796 rows as positive, where they marked 1,405; 6 shots mark no row, where 73
+  did. The same 114 crosses mark 2,561 of 44,055 rows, where they marked 1,680 (DGX `nc/s6/r2_sum.json`, sha256
+  `76d9dcf201422f31`). SkillCorner has as many positive rows as before. No fit changed the labels alone: the
+  frames changed too.
+- **So the scores of xShot and xCross in 4.159.0 and now read other labels.** The bundled xShot has a PR-AUC of 0.301
+  with speed (0.144 before) and 0.288 with positions only (0.142 before), with 4,197 positive rows of 127,031 (2,810
+  before). Its Brier skill on SkillCorner, with as many positive rows as before, is 0.142 and 0.134 (0.113 and 0.108
+  before). The bundled xCross has 0.133 and 0.126 (0.125 and 0.121 before), with 17,918 positive rows of 407,058
+  (17,037 before). That is no gain: on SkillCorner, with as many positive rows as before (15,357), its Brier skill is
+  0.047 and 0.043 (0.047 and 0.044 before). `tf19_ready` is false for both.
+- **The keeper retention of Gradient Sports has another level.** On 10 matches all 587 keeper distributions get another
+  probability: the median of the difference is 0.059, the largest 0.287, and the mean goes from 0.604 to 0.550. On the 3,480
+  training rows of the 64 matches the ball is kept in 58.8%. The old model says 62.5% and the new one 58.8%, and the Brier
+  score is 0.187 against 0.181. The old model learned from the same matches, so it had the advantage; the new one is scored
+  out of fold. On the 522 labelled rows of the 10 matches the level pointed the other way (kept 59.2%, old 60.2%, new
+  56.2%). It is not measured whether the labels, the rows or the inputs of the old fit were different (DGX
+  `nc/ret64/out/ret64.json`, sha256 `eea80adbbad1ae93`; `nc/s5shift/sum.json`, `98bfc787e6b44307`; `lab_sum.json`,
+  `d1e6b9b0bd1e3185`).
+- **The two large xShot models are back** (ADR-146). `XShotOccurrenceModel.from_variant("sc_extended")` and
+  `from_variant("sc_extended_position_only")` load them from the Hub again; 4.159.0 had retired both. A user gets one only
+  by its name, and the bundled pair stays the default. Their fits of this release pass each gate. An exploratory test scores
+  the shipped files on 100 SkillCorner matches, drawn at random from 779 that neither pair learned from and that do not have
+  the one club of the earlier test. The Brier skill is 0.212 against 0.164 for the bundled `default` (+0.047, 95 % range
+  +0.040 to +0.054), and 0.196 against 0.153 for `position_only` (+0.043, +0.035 to +0.051). On the 71 matches where the
+  large model saw neither team in its SkillCorner training matches, the differences are +0.047 (+0.038 to +0.056) and
+  +0.041 (+0.031 to +0.049).
+  The earlier exploratory test, on 98 SkillCorner matches, gave +0.054 (+0.047 to +0.061) and +0.055 (+0.047 to +0.063), but
+  those matches are all of one club, and the large side had learned from other matches of that club. On the 7 DFL matches
+  the differences are +0.017 (+0.002 to +0.032) and +0.013 (+0.002 to +0.026). Limits: the 100 matches are of SkillCorner
+  alone; the test does not say whether the number or the choice of the training matches makes the difference; the earlier
+  test scores the large side by its five held-out fits, not by the file; 7 matches are few; no test says why the fits of
+  4.159.0 failed their gate (`xs100.json`, sha256 `244bd913d7c12028`; plan `674e5ea6d63ea266`; script `0923a79c96932865`;
+  `xs98.json`, `636a0be2b0ac9c3f`; plan `60326dd1190fa6d1`; script `883d4ae87d846cbd`). A wheel of 4.158.0 or older that names one of the
+  two reads `main`, so it gets the new file; that load is not tested. The old files are the Hub commits
+  `cadd963b759eb70f551bdac27b2af93ba40a66c3` (`silly-kicks/xshot-occurrence-v1`) and
+  `7aa47a1b4e02d95b44f1fe2cd08adf1f014dc0e7` (`silly-kicks/xshot-occurrence-position-only-v1`); each card says how to load one.
+- **The two corner bundles are fit again** (ADR-128, ADR-148), on 8,220 direct corners of 1,229 matches. Each of the 6
+  start zones, 13 end zones and 14 routines keeps the number of the one of 4.159.0 that it corresponds to, and each routine
+  keeps the length of its basis row. **Stored run vectors and routine features are stale all the same:** on 305 corners of
+  48 matches none is equal to the old one, so compute them again for exact work. The median cosine between the old and the
+  new one is 0.997 for a run vector (`formA/a2_sum.json`, sha256 `28707f9a2088352d`) and 0.995 for the routine features.
+  The largest routine is the same on 89.5 % of the corners; the other 10.5 % come from the refit itself
+  (`formA/len.json`, sha256 `3595232bf85a4e1b`). The groups of `cluster_corner_routines` change much (adjusted Rand index
+  0.39 at the default parameters; `formA/clus.out`, sha256 `b6fbaccab64dd897`).
+- **The 57 corners of the 7 DFL matches have 17 shots in their window, where they had 10,** because the DFL action times
+  come from the tracking (0.298 shots per corner, 0.175 before). The same 164 shots are in the actions; the 7 new ones
+  stood 6.0 s to 8.0 s after the kick, and the window ends at 6 s (`dflshots/sum.out`, sha256 `56739a662553dcc8`). The
+  reading of the corner memo does not change (`docs/research/corner_routines/`).
+- **The nine Hub models that the library pins are fit again, and their repositories hold new files.** This release
+  reads them at the commits of its map (ADR-149). 4.159.0 and older read `main`, so they get the new weights at the
+  next download. (For the two xShot models, 4.158.0 and older read them by variant name; 4.159.0 refuses the variant
+  names, but its `from_hub` with the repository id reads the new files.) These weights
+  learned on frames and actions that only this release builds. The table is of 48 matches (10 Gradient Sports, 7 DFL,
+  31 SkillCorner), with the inputs that 4.159.0 builds: how far the served value moves from the old weights to the new
+  ones (for the two xShot models the old weights are the Hub files of 4.140.0), and the share of the served rows with
+  an input that this release changes. For DFL that share is 99 %, for Gradient Sports 77 %, for SkillCorner 0. No
+  limit was set for the step, so it is a fact and not a verdict.
+
+  | Model | Median | 95th percentile | Largest | Rows with a changed input |
+  |---|---|---|---|---|
+  | `ghost-gk-v1` | 0.25 m | 0.95 m | 7.84 m | 26 % of 69,812 |
+  | `ghost-gk-sweeper-v1` | 0.28 m | 0.75 m | 4.26 m | 26 % of 69,812 |
+  | `ghost-gk-sweeper-position-only-v1` | 0.27 m | 0.76 m | 4.40 m | 26 % of 69,848 |
+  | `ghost-outfield-v1` | 0.45 m | 1.15 m | 5.31 m | 23 % of 237,440 |
+  | `ghost-outfield-position-only-v1` | 0.41 m | 1.06 m | 5.01 m | 23 % of 237,556 |
+  | `xcross-attempt-v1` | 0.0007 | 0.0129 | 0.1664 | 20 % of 54,680 |
+  | `xcross-attempt-position-only-v1` | 0.0008 | 0.0084 | 0.1356 | 20 % of 54,691 |
+  | `xshot-occurrence-v1` | 0.0011 | 0.0171 | 0.6739 | 20 % of 54,680 |
+  | `xshot-occurrence-position-only-v1` | 0.0007 | 0.0158 | 0.6534 | 20 % of 54,691 |
+
+### Changed (no change of behaviour)
+
+- **`XGBClassifier` is imported from `xgboost.sklearn`** at its 21 uses: 8 modules of `silly_kicks/`, 2 scripts and
+  5 test files. With this import, pyright 1.1.409 gives 0 errors with xgboost 3.5.0 (21 without it) and 0 errors with
+  3.4.1. The test that blocks xgboost (`tests/scripts/test_xsuccess_fit_units.py`) now also blocks each loaded
+  `xgboost.*` submodule.
 
 ### Changed (scripts only)
+
+- **The corner fit is a trainer** (ADR-128). `scripts/build_corner_routines.py` becomes
+  `scripts/train_corner_routines.py`; a caller that names the old path must take the new one. One HF job,
+  `corner_routines`, gives both bundles. `regression_check` refuses a NaN `delta` ("delta not measured"). The trainer
+  gives each zone and each routine of a refit the number of the released one that it corresponds to, and each such
+  routine the length of the released basis row, so a stored run vector or routine feature keeps the meaning and the scale
+  of its columns (`docs/context/corners.md`).
+- **The stored frames have a new form, `typed-3`** (ADR-148). The seam and the fill give other frames, so a stored
+  frame tree or a stored result of the form `typed-2` is not read as one of this release.
+- **A script that reads an upload back reads `main`** (ADR-149): the four `scripts/publish_*.py`, the check after an
+  upload in `scripts/hf_jobs/adopt.py`, and `scripts/validate_hub_variants.py`.
+- **A staged dataset can mix tracking and StatsBomb freeze-frame units** (ADR-132). `datasets record` refused
+  such a dataset. Now its tracking units give its `public_ids`; its StatsBomb units enter no arm, so its
+  `provenance` is `extended`. The first such dataset is `corners`.
+- **The refit reads a new data record** (`scripts/hf_jobs/datasets.lock.json`, `scripts/hf_jobs/campaigns/cycle6_refit.toml`).
+  The datasets `tc3`, `xshot17`, `xshot115` and `xcross_probe` are staged again with the frames of the form `typed-3`;
+  the lock names their new revisions. The lock gains the private dataset `corners` (1,229 matches: 7 DFL,
+  895 SkillCorner, 327 StatsBomb, of which 291 are open data and 36 are licensed). The id kind of Gradient Sports is `str` in the lock and in the toy corpora
+  (`scripts/_toy_corpora.py`). The campaign `cycle6_refit` gains the variant `default` of `gk_retention` and the job
+  `corner_routines`, which reads `corners`. It and `cycle1`
+  gain a memory limit for the stage `ghost_gk/cv`: one fold of a sweeper ghost, which trains on estimated keepers too
+  (ADR-069), needs 7 GiB.
 
 - **`python -m scripts.hf_jobs publish` stops at the first failed check** (ADR-088, ADR-128). Before, a failed
   post-check did not stop the run: the later artifacts went up, the command exited 0, and each run wrote over
   `publish.json`. Now no later artifact goes up after a failed check, the command exits 1, and `publish.json` keeps
   the results of earlier runs in the staging folder. A `publish.json` that cannot be read stops the run before the
   first upload. The runbook `docs/howto/hf-jobs-training.md` says so. The wheel does not change.
+
+### Changed (CI only)
+
+- **The lint job pins xgboost** (`.github/workflows/ci.yml`; the rule "A TYPING input is pinned" of `docs/context/ci.md`).
+  With xgboost 3.5.0, pyright reported each of the 21 calls of `XGBClassifier` through the module (20 of
+  `xgb.XGBClassifier`, 1 of `xgboost.XGBClassifier`) as not exported (`reportPrivateImportUsage`). xgboost 3.5.0 builds
+  its `__all__` with `*_SKLEARN_ESTIMATORS`, a form that pyright does not read (`reportUnsupportedDunderAll`). The lint
+  job now installs 3.4.1, the version that the uv constraint gives on Python 3.12 and later, which the HF jobs and the
+  3.12 test legs run. `tests/test_ci_lint_pins_wired.py` lists xgboost as a typing input.
 
 ### Removed (scripts only)
 

@@ -58,7 +58,7 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 - **Causal** (`causal/`): `att_power_curve`/`placebo_shift`/`OpportunityConfig`/`sensitivity_analysis` (ADR-015). **Atomic-SPADL** (`atomic/`): `convert_to_atomic`/`ATOMIC_SPADL_COLUMNS`. **Calibration** (`calibration/`): `CarrierAccuracyObjective`/`AugmentedVaepBrierObjective`/`FrozenXt`/`select_recommended_point` (ADR-009/060). **Providers** (`providers/`): parse ports `parse_dfl_events`/`shape_events_to_native`/`snapshot_to_tracking_frames` (ADR-031/054); DFL `complete_dfl_event_bronze` (ADR-137). → `docs/context/vaep.md`, `providers.md`.
 
 - **Corners** (`corners/`, TF-46): `identify_corners`/`add_corner_windows`; `RunZoneModel` (GMM) + `CornerRoutineModel` (NMF), ADR-011 params-only weights; `compute_corner_run_encoding`/`compute_corner_chance_quality` (ADR-110); sportec `corner_crossed` via `play_height` (ADR-127). → `docs/context/corners.md`.
-- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); `bridge.to_frames`/`to_actions`/`to_visible_area` (ADR-145/146). → `docs/context/ingest.md`.
+- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); `bridge.to_frames`/`on_pitch_view`/`to_actions`/`to_visible_area` (ADR-145–148). → `docs/context/ingest.md`.
 
 ## Where the history lives
 
@@ -75,7 +75,7 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 
 ## How-to runbooks
 
-Procedural checklists in `docs/howto/` (class-2, sibling to `docs/context`) — read the one the task hits:
+Procedural checklists in `docs/howto/` (class-2) — read the one the task hits:
 
 - **Authoring a metric** — `docs/howto/authoring-a-metric.md`: the `add_*`/`compute_*` checklist (metric_contracts, purity, liveness, `*_xfns`, glossary, release).
 - **Construct validity** — `docs/howto/construct-validity.md`: the three validity gates + GO/NO-GO memo shape + the "what it does NOT measure" caveat.

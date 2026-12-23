@@ -70,9 +70,9 @@ def _assert_end_blind(features_fn, pooled: pd.DataFrame) -> None:
 def evaluate_candidate(features_fn, pooled: pd.DataFrame) -> dict:
     """Held-out fitness of a candidate representation: GroupKFold calibrated log-loss + calibration-in-
     the-large + per-type reliability. Lower ``logloss`` is better. Raises if the candidate leaks the end."""
-    import xgboost as xgb
     from sklearn.metrics import brier_score_loss, log_loss
     from sklearn.model_selection import StratifiedGroupKFold
+    from xgboost.sklearn import XGBClassifier
 
     _assert_end_blind(features_fn, pooled)
     X = np.asarray(features_fn(pooled), dtype=float)
@@ -88,7 +88,7 @@ def evaluate_candidate(features_fn, pooled: pd.DataFrame) -> dict:
     for tr, te in gkf.split(X, y, groups):
         if len(np.unique(y[tr])) < 2:
             continue
-        clf = xgb.XGBClassifier(
+        clf = XGBClassifier(
             n_estimators=200,
             max_depth=4,
             learning_rate=0.1,

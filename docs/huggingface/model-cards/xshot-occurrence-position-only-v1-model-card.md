@@ -13,17 +13,31 @@ library_name: silly-kicks
 
 # xShotOccurrence v1 (`sc_extended_position_only`) &mdash; Shot Propensity for Velocity-less Frames
 
-> **Retired in silly-kicks 4.159.0 (ADR-131, ADR-146). Use the bundled `position_only`.** A new fit of this model is worse than the
-> base rate on Sportec (Brier skill -0.068, 7 matches). And this file is no better than the bundled `position_only` on 98
-> SkillCorner matches that it learned from and the bundled model never saw: PR-AUC above the base rate 0.199 against
-> 0.198, Brier skill 0.090 against 0.115. It learned from older shot labels, which lowers its Brier skill there. The file stays
-> for older releases, which load it by the name `sc_extended_position_only`. From 4.159.0 on, only `from_hub` loads it.
+> **Back in silly-kicks 4.160.0 (ADR-146).** `from_variant("sc_extended_position_only")` loads this repo again. 4.159.0 retired the model,
+> because its fit of that release was worse than the base rate on Sportec. The fit of 4.160.0 passes each gate.
+>
+> **Exploratory test of the file of this repo**, against the bundled `position_only` of 4.160.0, on 100 SkillCorner matches. They are
+> a random draw from 779 matches that neither model learned from and that do not have the one club of the earlier test.
+> Brier skill 0.196 against 0.153, difference +0.043 (95% range +0.035 to +0.051). On the 71 of them where this model saw neither
+> team in its SkillCorner training matches, the difference is +0.041 (+0.031 to +0.049). Limits: SkillCorner alone; the test does not say
+> whether the number or the choice of the training matches makes the difference. Record, off-repo with the author: `xs100.json`
+> `244bd913d7c12028`, plan `674e5ea6d63ea266`, script `0923a79c96932865`.
+>
+> **An earlier exploratory test** on 98 SkillCorner matches gave +0.055 (+0.047 to +0.063), but those matches are all of one club,
+> and this model had learned from other matches of that club. On 7 DFL matches: 0.181 against 0.168, difference +0.013 (+0.002 to +0.026).
+> Limits: this model is scored there by its five held-out fits, not by the file of this repo; 7 DFL matches are few. Two
+> checks of that test's own script failed first and were corrected before a score was read. Record, off-repo with the author:
+> `xs98.json` `636a0be2b0ac9c3f`, plan `60326dd1190fa6d1`, script `883d4ae87d846cbd`. No test says why the earlier fit failed.
+>
+> **The file of before.** A silly-kicks of 4.158.0 or older that names this variant reads the newest commit of this repo, so
+> it gets this file. That load is not tested. The file of 4.140.0 is commit `7aa47a1b4e02d95b44f1fe2cd08adf1f014dc0e7`:
+> `snapshot_download("silly-kicks/xshot-occurrence-position-only-v1", revision=...)` of `huggingface_hub`, then `XShotOccurrenceModel.load(folder)`.
 
 > **Read this first.** This repo serves the **`sc_extended_position_only`** (owner-tier,
 > **position-only**) variant — the owner-tier xShot model with **velocity features dropped**, for
 > scoring **velocity-less** snapshots such as StatsBomb-360 freeze-frames. It is **NOT bundled** with
-> the wheel (restricted owner-tier training data — a **licensing** constraint). Use the bundled
-> `position_only` variant.
+> the wheel (restricted owner-tier training data — a **licensing** constraint). The bundled
+> `position_only` needs no download and no restricted data.
 
 ## Model Description
 
@@ -34,19 +48,20 @@ are **dropped** (not NaN-filled), so the model scores frames that carry no per-p
 
 - **26 features** (`position_only`), goal-relative coordinates via the shared `_geometry` helper
 - Domain filter: alive-ball, **attacking third**
-- Trained on **964,264** rows / **12,884** positives (**1.34%** positive rate) — same owner-tier corpus
+- Trained on **711,265** rows / **19,765** positives (**2.78%** positive rate) — same owner-tier corpus
   as the faithful `sc_extended` variant
 
-> **Re-fit 2026-10-18 (ADR-126 + ADR-120).** The prior artifact (`1ce63ef`, 18.9%, PR-AUC 0.528) was
-> defective — a bypassed `type_name` guard counted any action as a shot. Re-fit on the corrected `type_id`
-> label (1.34%) + corrected velocities; PR-AUC 0.528 → 0.115 because the old number measured the wrong label.
+> **The files before this one.** Do not compare their PR-AUC with the one of this file: each learned from other labels.
+> The first file (`1ce63ef`, positive rate 18.9%, PR-AUC 0.528) was defective: its label counted any action as a shot
+> (ADR-126). The files of 4.138.0 and 4.140.0 had the corrected label (1.34%, PR-AUC 0.115). In this file the shots of the
+> 7 DFL matches have the time of the tracking (ADR-147), and the frames and actions come from the bridge (ADR-148).
 
 ## When to use this vs the bundled `position_only`
 
 | Variant | Corpus | Where it lives | Use it? |
 |---|---|---|---|
 | `position_only` (bundled) | public corpus | **bundled in the wheel** | **Default** for velocity-less frames |
-| `sc_extended_position_only` | **115 matches** — 7 IDSSE + 108 SkillCorner (incl. **98 owner-tier**) | **this repo** (HF-only) | No, retired |
+| `sc_extended_position_only` | **115 matches** — 7 IDSSE + 108 SkillCorner (incl. **98 owner-tier**) | **this repo** (HF-only) | Yes, where a download is possible; it had the higher Brier skill in the test above |
 
 Use a position-only model when your frames genuinely lack velocity. For velocity-bearing tracking, prefer the bundled
 `default` model — velocity features carry real signal.
@@ -56,18 +71,18 @@ Use a position-only model when your frames genuinely lack velocity. For velocity
 HF-only for **licensing**, not quality: trained on **restricted owner-tier SkillCorner data** that
 cannot be redistributed in the wheel (ADR-038). Only learned parameters are published — **no raw
 provider tracking data**. Produced by a two-provider (IDSSE + SkillCorner) single-candidate run; the corpus **is** the
-owner-tier tier. `training_commit`: `4095251`.
+owner-tier tier. The `training_commit` is in `metadata.json`.
 
 ## Held-out CV (5 folds, out-of-fold)
 
 | Metric | Value | Baseline |
 |---|---|---|
-| PR-AUC | 0.1146 (± 0.0063) | base rate 0.0134 |
-| Brier | 0.01240 | base-rate Brier 0.01318 |
-| Log loss | 0.0555 | &mdash; |
+| PR-AUC | 0.3100 (± 0.0062) | positive rate 0.0278 |
+| Brier | 0.0220 | base-rate Brier 0.0270 |
+| Brier skill | +0.186 | 0 |
 
-All four acceptance gates pass. Estimates are **CV, not the shipped fit**. As expected, dropping
-velocity costs some discrimination vs the faithful model (PR-AUC 0.124 → 0.115) — the trade is that
+All ten acceptance gates pass (ADR-131, ADR-132). Estimates are **CV, not the shipped fit**. As expected, dropping
+velocity costs some discrimination vs the faithful model (PR-AUC 0.330 → 0.310) — the trade is that
 this model *runs at all* on velocity-less frames.
 
 ## Usage
@@ -75,13 +90,13 @@ this model *runs at all* on velocity-less frames.
 ```python
 from silly_kicks.tracking import XShotOccurrenceModel
 
-model = XShotOccurrenceModel.from_hub("silly-kicks/xshot-occurrence-position-only-v1")  # this repo, Hub download
+model = XShotOccurrenceModel.from_variant("sc_extended_position_only")  # this repo, Hub download
 ```
 
 Requires `pip install silly-kicks[xshot]` and **silly-kicks >= 4.94.0** (the release that introduced
-this variant key — ADR-070). The `>= 4.74.0` geometry floor (`goal-relative-2`) also applies; `load()`
-is fail-closed on the feature contract + chirality fingerprint (ADR-040). `from_hub()` takes no
-`revision` argument yet — treat the library version as the pin.
+this variant key — ADR-070), and not 4.159.0, which refuses the name. The `>= 4.74.0` geometry floor (`goal-relative-2`) also applies; `load()`
+is fail-closed on the feature contract + chirality fingerprint (ADR-040). A release reads the
+commit of this repo that it was tested with (ADR-149); `from_hub(revision=...)` reads another commit by its SHA.
 
 ## Integrity and load-time guards
 
@@ -96,7 +111,8 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
   lack velocity.
 - No GK measurement exists for the xS arm (the TF-19 xS probe is blocked; unmeasured, not validated).
 - Trained on **115 matches, heavily one-club**; club/style confounding is real and unquantified.
-- Estimates are cross-validated, not a held-out test of the shipped fit.
+- The estimates under "Held-out CV" are cross-validated, not a held-out test of the shipped fit. Only the exploratory test on 100
+  matches at the top of this card scores the shipped file on matches that it did not learn from.
 
 ## References
 
@@ -120,6 +136,23 @@ See the `NOTICE` file in the silly-kicks repository for full bibliographic citat
 
 https://github.com/karsten-s-nielsen/silly-kicks
 
-## Wheel sibling (4.159.0)
+## Wheel sibling (4.160.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.159.0 the wheel's bundled `position_only` was re-fit on the frames and the actions of the bridge (ADR-146, `training_commit=e3216c1`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.140.0 (ADR-128, `training_commit=a1a3b52`).<!-- /generated:hub_refit --> On matches that it did not see, the new bundled `position_only` has less Brier skill on Sportec (0.021 against 0.029 for the recipe of 4.158.0) and more on SkillCorner (0.107 against 0.059; ADR-146). A new fit of this model for 4.159.0 stopped at its gate, because on Sportec it is worse than the base rate (Brier skill -0.068, 7 matches). So this model is retired (ADR-146). This Hub owner-tier `sc_extended_position_only` artifact is re-fit in silly-kicks 4.140.0 (ADR-128 launch 7) with the `type_id` label fix (18.9% → 1.34% positive rate; 4.138.0) and the ADR-120 floor-velocity correction (4.134.0, first applied to this artifact at 4.138.0). The re-fit weights are pushed by the ADR-088 model-publish step; that re-publish is the point at which the Hub artifact state changes.
+<!-- generated:hub_note -->In silly-kicks 4.160.0 the wheel's bundled `position_only` was re-fit on the repaired frames and actions of the bridge (ADR-147, ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.160.0 (ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_refit --> The two models are
+different fits: this one learned from 115 matches, and the bundled one from 17.
+
+**Build the inputs as the fit did.** Read the match with silly-kicks 4.160.0 or later. Take the frames from
+`on_pitch_view(to_frames(tables), tables)`, and the DFL actions from `to_actions(tables, frames)`. 4.159.0 builds other
+inputs: it keeps the players who are not on the pitch, it keeps the positions that the Gradient Sports feed only copied, and
+its DFL action times come from the event clock. On 48 matches, 20 % of the 54,691 served rows have such an
+input: 99 % for DFL, 77 % for Gradient Sports and none for SkillCorner. On the inputs of 4.159.0, the step from
+the file of 4.140.0 to this one moves the served value by 0.0007 (median), 0.0158 (95th percentile) and 0.6534 (largest).
+The mean probability goes from 0.0046 to 0.0073; the held-out Brier score of this model is 0.0220 (lower is
+better; the average rate alone gives 0.0270). No limit was set for
+this step, so it is a fact and not a verdict. The file of 4.140.0 also learned from other labels and other rows. Of the rows,
+809 move by more than 0.1, and 782 of these go up. On the 699 rows with a shot within 1 second the mean goes from 0.087 to 0.205,
+and on all others from 0.0036 to 0.0047. Some of these matches are in the training data, so this is no held-out score. The cause
+of the large steps is not measured.
+
+**The data.** The training data set is `xshot115` (115 matches, revision `eba11bb`). It is private, and only the learned
+parameters are published.

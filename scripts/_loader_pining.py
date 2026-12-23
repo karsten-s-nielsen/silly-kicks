@@ -42,35 +42,7 @@ from scripts._typed_store import typed_tables
 #: The form of the frames that this loader gives. It is in the token of each stored result that comes from them
 #: (``_driver.for_each`` checks it). A change that gives other frames needs a new value: a change of the bridge, of a
 #: typed reader or of the steps after them (ADR-145).
-FRAMES_FORM = "typed-2"
-
-
-def _apply_et_direction(frames: pd.DataFrame, et_value, *, label: str):
-    """Resolve the extra-time start-direction for a per-period-absolute converter.
-
-    Per-period-absolute converters (Gradient Sports, Sportec, Metrica --- tracking
-    and events) RAISE on ET (period 3/4) without ``home_team_start_left_extratime``
-    (silly-kicks 4.0.0, ADR-010). This loader stays correct AND crash-free for
-    calibration sampling:
-
-    * ``et_value`` present (from ``homeTeamStartLeftExtraTime``) -> pass it through
-      (returns ``bool`` + ET frames untouched).
-    * ``et_value`` None but ET periods (3/4) present -> drop the ET frames with a
-      warning, via the public :func:`silly_kicks.tracking.filter_extratime_frames`.
-      Calibration samples regular time; never guess the ET orientation, never crash.
-    * No ET periods -> no-op (param stays ``None``).
-
-    **Calibration only** --- AC-1 production sources ``home_team_start_left_extratime``
-    via ``MatchMeta`` (lakehouse Phase A) and NEVER filters ET.
-
-    Returns ``(frames, et_param)``.
-    """
-    from silly_kicks.tracking.utils import filter_extratime_frames
-
-    et_param = bool(et_value) if et_value is not None else None
-    if et_param is None:
-        frames = filter_extratime_frames(frames, label=label)
-    return frames, et_param
+FRAMES_FORM = "typed-3"
 
 
 _DEFAULT_BASE_URL = "https://ozqgk9a3ji.execute-api.us-east-1.amazonaws.com/v1"
@@ -657,7 +629,7 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
     from silly_kicks.tracking import event_stoppage_spans, skillcorner_stoppage_spans, with_stoppage_state
 
     if provider == "idsse":
-        actions, frames, home = _build_idsse(paths, match_id, tracking_limit, with_velocity=with_velocity, store=store)
+        actions, frames, home = _build_idsse(paths, tracking_limit, with_velocity=with_velocity, store=store)
         return actions, with_stoppage_state(frames, spans=None), home, None, None
     if provider == "skillcorner":
         actions, frames, home, report = _build_skillcorner(
@@ -678,11 +650,13 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
 def _build_match_actions(provider, match_id, paths):
     """Events-only provider dispatch: ``(actions, home_team_id)`` without touching ``paths["tracking"]``.
 
-    Each provider's ACTIONS half is the same function its full builder calls, so the events-only
-    actions are the full build's actions by construction (and test-pinned byte-identical).
+    Each provider's ACTIONS half is the same function its full builder calls. For Gradient Sports and StatsBomb the
+    events-only actions are the full build's actions (test-pinned byte-identical). The full build of DFL and SkillCorner
+    also gives that function the frames: the DFL actions then take their times from ELASTIC (ADR-147), and the
+    SkillCorner restarts the times of their kicks (ADR-146). The events-only actions hold neither.
     """
     if provider == "idsse":
-        return _idsse_actions(paths, match_id)
+        return _idsse_actions(typed_tables("idsse", {role: paths[role] for role in ("metadata", "events")}, store=None))
     if provider == "skillcorner":
         return _skillcorner_actions(paths)
     if provider == "gradientsports":
@@ -829,10 +803,18 @@ def _preprocess(frames: pd.DataFrame, *, with_velocity: bool = True) -> pd.DataF
 
 def _typed_frames(provider, paths, *, store) -> pd.DataFrame:
     """The frames of one whole match from its typed tables (ADR-145), and the warning on its keepers."""
-    from silly_kicks.bridge import to_frames
+    return _frames_of(typed_tables(provider, paths, store=store))
+
+
+def _frames_of(tables) -> pd.DataFrame:
+    """The frames of the typed tables of one whole match (ADR-145), and the warning on its keepers.
+
+    A player row that the typed mark puts off the pitch is not in them (``on_pitch_view``, ADR-144).
+    """
+    from silly_kicks.bridge import on_pitch_view, to_frames
     from silly_kicks.tracking.frame_checks import validate_keeper_count
 
-    frames = to_frames(typed_tables(provider, paths, store=store))
+    frames = on_pitch_view(to_frames(tables), tables)
     validate_keeper_count(frames)
     return frames
 
@@ -840,8 +822,8 @@ def _typed_frames(provider, paths, *, store) -> pd.DataFrame:
 def _with_action_ids(frames: pd.DataFrame, game_id: str | None = None) -> pd.DataFrame:
     """``frames`` (changed in place) with the ids as the actions of the match have them: ``game_id``, or integers.
 
-    The ids of the typed tables are text. With no ``game_id``, each id column becomes an integer column, as the Gradient
-    Sports actions have it. A column has ONE form: an id that is no integer keeps its whole column as text.
+    The ids of the typed tables are text. With no ``game_id``, each id column becomes an integer column, as the
+    StatsBomb actions have it. A column has ONE form: an id that is no integer keeps its whole column as text.
     """
     if game_id is not None:
         frames["game_id"] = pd.Series(game_id, index=frames.index, dtype=object)  # an array becomes `str` on pandas 3
@@ -915,221 +897,64 @@ def _build_skillcorner(paths, match_id, tracking_limit, *, with_velocity: bool =
     return actions, frames, home_team_id, report
 
 
-def _idsse_actions(paths, match_id):
-    """The ACTIONS half of :func:`_build_idsse`: ``(actions, home_team_id)``.
+def _idsse_actions(tables, frames=None):
+    """The ACTIONS half of :func:`_build_idsse`: ``(actions, home_team_id)`` of one DFL match from its typed tables.
 
-    Parses the DFL match info + events XML only (never the positions file) -> native SPADL, with
-    ``home_team_start_left`` (+ extra time) derived from the DFL ``<KickOff>`` events (authoritative).
+    The full build gives the tables of its one read, with the positions file; the events-only load gives the tables of
+    the match information and the events file, so a period ends at its ``FinalWhistle`` there. Both go through the
+    bridge (ADR-146). The actions keep the ids of the typed tables (id form 1, ADR-146): ``game_id`` is ``DFL-MAT-...``.
     """
-    from silly_kicks.providers.sportec import (
-        derive_idsse_home_team_start_left,
-        derive_idsse_home_team_start_left_extratime,
-        parse_dfl_events,
-        parse_dfl_match_info,
-        shape_events_to_native,
-    )
-    from silly_kicks.spadl import sportec as sportec_spadl
+    from silly_kicks.bridge import to_actions
+    from silly_kicks.id_compat import canonical_id_series
 
-    bare_id = str(match_id).removeprefix("DFL-MAT-")  # parser expects the bare DFL MatchId
-    mi = parse_dfl_match_info(str(paths["metadata"]))
-
-    # Events: parse -> shape -> derive direction-of-play from the DFL KickOff -> native SPADL.
-    native_evt = shape_events_to_native(parse_dfl_events(str(paths["events"]), match_info=mi, match_id=bare_id))
-    hsl = derive_idsse_home_team_start_left(native_evt, mi.home_team_id)
-    hsl_et = derive_idsse_home_team_start_left_extratime(native_evt, mi.home_team_id)
-    # Surface the DFL native shot xG (``shot_x_g``) as the uniform ``xg`` where present (older bronze
-    # may omit it) -- the TF-46 corner memo's per-provider xG companion; see _normalize_native_xg.
-    preserve = ["shot_x_g"] if "shot_x_g" in native_evt.columns else None
-    actions, _evt_report = sportec_spadl.convert_to_actions(
-        native_evt,
-        home_team_id="home",  # native_evt.team carries the 'home'/'away' label, not the CLU id
-        home_team_start_left=hsl,
-        home_team_start_left_extratime=hsl_et,
-        preserve_native=preserve,
-    )
-    actions = _normalize_native_xg(actions, "shot_x_g")
-    # The native converter echoes the 'home'/'away' label as the SPADL team_id, but the tracking
-    # frames key team by the DFL CLU id. The ADR-028 per-action LTR re-projection joins actions to
-    # frames on team_id, so they MUST share a namespace -- the retired kloppy path used CLU on both
-    # sides. Remap the action team_id back to the CLU id so away-team tracking geometry re-projects
-    # correctly ('unknown'-team rows keep their label and produce NaN geometry, as before).
-    actions["team_id"] = (
-        actions["team_id"].map({"home": mi.home_team_id, "away": mi.away_team_id}).fillna(actions["team_id"])
-    )
-    return actions, mi.home_team_id
+    actions = to_actions(tables, frames)
+    # The DFL shot xG as the uniform ``xg`` -- the TF-46 corner memo's per-provider companion; see _normalize_native_xg.
+    # Each ShotAtGoal element holds it: a shot's own, and one nested in a free kick or a penalty.
+    events = tables["events_dfl"].to_pandas()
+    paths = [path for path in events.columns if path.endswith("ShotAtGoal@xG")]
+    shots = events.assign(xg=events[paths].bfill(axis=1).iloc[:, 0]).dropna(subset="xg").drop_duplicates("event_id")
+    xg = dict(zip(canonical_id_series(shots["event_id"]), shots["xg"], strict=True))
+    actions["xg"] = canonical_id_series(actions["original_event_id"]).map(xg).astype("float64")
+    return actions, tables["metadata"].to_pylist()[0]["home_team_id"]
 
 
-def _build_idsse(paths, match_id, tracking_limit, *, with_velocity: bool = True, store=None):
+def _build_idsse(paths, tracking_limit, *, with_velocity: bool = True, store=None):
     """IDSSE (DFL/Sportec XML): frames from the typed tables, then preprocessed (smooth + velocities).
 
-    The actions come from :func:`_idsse_actions`, which the events-only load shares. The frames have
-    its ``game_id``: the bare DFL MatchId.
+    One read of the typed tables, with the positions file, gives the frames and the actions: :func:`_idsse_actions`,
+    which the events-only load shares. The frames and the actions have the ids of the typed tables (id form 1, ADR-146).
+    The actions take their times from the frames of the whole match, before the cap and the preprocessing, so a capped
+    load gives the times of the full match (ADR-147).
     """
-    actions, home_team_id = _idsse_actions(paths, match_id)
-    frames = _with_action_ids(_typed_frames("idsse", paths, store=store), str(match_id).removeprefix("DFL-MAT-"))
-    return actions, _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), home_team_id
-
-
-_GS_EVENT_FIELD_MAP = {
-    # possessionEvents.<key> -> flat column
-    "possession_event_type": "possessionEventType",
-    "body_type": "bodyType",
-    "ball_height_type": "ballHeightType",
-    "pass_outcome_type": "passOutcomeType",
-    "pass_type": "passType",
-    "incompletion_reason_type": "incompletionReasonType",
-    "cross_outcome_type": "crossOutcomeType",
-    "cross_type": "crossType",
-    "cross_zone_type": "crossZoneType",
-    "shot_outcome_type": "shotOutcomeType",
-    "nonEvent": "nonEvent",
-    "shot_type": "shotType",
-    "shot_nature_type": "shotNatureType",
-    "shot_initial_height_type": "shotInitialHeightType",
-    "save_height_type": "saveHeightType",
-    "save_rebound_type": "saveReboundType",
-    "carry_type": "carryType",
-    "ball_carry_outcome": "ballCarryOutcome",
-    "carry_intent": "carryIntent",
-    "carry_defender_player_id": "carryDefenderPlayerId",
-    "challenge_type": "challengeType",
-    "challenge_outcome_type": "challengeOutcomeType",
-    "challenger_player_id": "challengerPlayerId",
-    "challenge_winner_player_id": "challengeWinnerPlayerId",
-    "tackle_attempt_type": "tackleAttemptType",
-    "clearance_outcome_type": "clearanceOutcomeType",
-    "rebound_outcome_type": "reboundOutcomeType",
-    "keeper_touch_type": "keeperTouchType",
-    "touch_outcome_type": "touchOutcomeType",
-    "touch_type": "touchType",
-}
-
-
-def _gs_flatten_events(events_json: list[dict], roster: pd.DataFrame) -> pd.DataFrame:
-    """Flatten raw GS gameEvents/possessionEvents JSON -> spadl.gradientsports EXPECTED_INPUT_COLUMNS.
-
-    Ports tests/spadl/test_gradientsports.py::_load_synthetic_events, with the real roster used to
-    fill challenger/winner team ids (player_id -> team_id).
-    """
-    pid_to_team = dict(zip(roster["player_id"], roster["team_id"], strict=False))
-    rows = []
-    for ev in events_json:
-        ge = ev.get("gameEvents") or {}
-        pe = ev.get("possessionEvents") or {}
-        f0 = ev.get("fouls") or {}
-        ball = (ev.get("ball") or [{}])[0] if ev.get("ball") else {}
-        row = {
-            "game_id": ev["gameId"],
-            "event_id": ev["gameEventId"],
-            "possession_event_id": ev.get("possessionEventId"),
-            "period_id": ge.get("period"),
-            # The converter no longer reads time_seconds (ADR-133): it times each action as
-            # event_time minus its period's kickoff start_time. startGameClock stays in the flat frame.
-            "time_seconds": ge.get("startGameClock"),
-            # The game event's start video time: the kickoff anchor and the first sort tiebreak.
-            "start_time": ev.get("startTime"),
-            # The possession event's own video time: the source of the action's time_seconds.
-            "event_time": ev.get("eventTime"),
-            "team_id": ge.get("teamId"),
-            "player_id": ge.get("playerId"),
-            "game_event_type": ge.get("gameEventType"),
-            "set_piece_type": ge.get("setpieceType"),
-            "ball_x": ball.get("x"),
-            "ball_y": ball.get("y"),
-            "foul_type": f0.get("foulType"),
-            "on_field_offense_type": f0.get("onFieldOffenseType"),
-            "final_offense_type": f0.get("finalOffenseType"),
-            "on_field_foul_outcome_type": f0.get("onFieldFoulOutcomeType"),
-            "final_foul_outcome_type": f0.get("finalFoulOutcomeType"),
-            "challenger_team_id": None,
-            "challenge_winner_team_id": None,
-        }
-        for col, key in _GS_EVENT_FIELD_MAP.items():
-            row[col] = pe.get(key)
-        rows.append(row)
-    df = pd.DataFrame(rows)
-
-    def _team_for(pid):
-        if pid is None or pd.isna(pid):
-            return pd.NA
-        return pid_to_team.get(int(pid), pd.NA)
-
-    df["challenger_team_id"] = df["challenger_player_id"].map(_team_for)
-    df["challenge_winner_team_id"] = df["challenge_winner_player_id"].map(_team_for)
-    for col in (
-        "possession_event_id",
-        "player_id",
-        "team_id",
-        "carry_defender_player_id",
-        "challenger_player_id",
-        "challenger_team_id",
-        "challenge_winner_player_id",
-        "challenge_winner_team_id",
-    ):
-        df[col] = df[col].astype("Int64")
-    df["game_id"] = df["game_id"].astype("int64")
-    df["event_id"] = df["event_id"].astype("int64")
-    df["period_id"] = df["period_id"].astype("int64")
-    df["time_seconds"] = df["time_seconds"].astype("float64")
-    df["start_time"] = df["start_time"].astype("float64")
-    df["event_time"] = df["event_time"].astype("float64")
-    df["ball_x"] = df["ball_x"].astype("float64")
-    df["ball_y"] = df["ball_y"].astype("float64")
-    return df
+    tables = typed_tables("idsse", paths, store=store)
+    whole = _frames_of(tables)
+    frames = _preprocess(_capped(whole, tracking_limit), with_velocity=with_velocity)
+    actions, home_team_id = _idsse_actions(tables, whole)
+    return actions, frames, home_team_id
 
 
 def _gradientsports_actions(paths):
-    """The ACTIONS half of :func:`_build_gradientsports`: ``(actions, home_team_id)`` from the metadata,
-    roster and gameEvents JSON only -- never the tracking file.
+    """The ACTIONS half of :func:`_build_gradientsports`: ``(actions, home_team_id)``.
 
-    With no extra-time direction in the metadata, ``_apply_et_direction`` drops the events of extra time.
-    The frames of those periods stay: the typed reader takes their direction from the keepers.
+    The typed tables of the metadata, roster and events files through the bridge (ADR-146): never the tracking file.
     """
-    from silly_kicks.spadl import gradientsports as gs_spadl
+    from silly_kicks.bridge import to_actions
 
-    with open(paths["metadata"], encoding="utf-8") as fh:
-        meta = json.load(fh)
-    meta = meta[0] if isinstance(meta, list) else meta  # GS metadata is a 1-element list (PR-A)
-    home_team_id = int(meta["homeTeam"]["id"])
-    home_start_left = bool(meta.get("homeTeamStartLeft", True))
-    home_start_left_et = meta.get("homeTeamStartLeftExtraTime")
-
-    with open(paths["roster"], encoding="utf-8") as fh:
-        roster_raw = json.load(fh)
-    roster = pd.DataFrame(
-        {
-            "team_id": [int(r["team"]["id"]) for r in roster_raw],
-            "shirt_number": [str(r["shirtNumber"]) for r in roster_raw],
-            "player_id": [int(r["player"]["id"]) for r in roster_raw],
-            "position_group_type": [r.get("positionGroupType") for r in roster_raw],
-        }
+    tables = typed_tables(
+        "gradientsports", {role: paths[role] for role in ("metadata", "roster", "events")}, store=None
     )
-    game_id = int(meta.get("id", meta.get("gameId", 0)) or 0)
-
-    with open(paths["events"], encoding="utf-8") as fh:
-        events_json = json.load(fh)
-    events_df = _gs_flatten_events(events_json, roster)
-    events_df, home_start_left_et = _apply_et_direction(
-        events_df, home_start_left_et, label=f"gradientsports {game_id} events"
-    )
-    actions, _r2 = gs_spadl.convert_to_actions(
-        events_df,
-        home_team_id=home_team_id,
-        home_team_start_left=home_start_left,
-        home_team_start_left_extratime=home_start_left_et,
-    )
-    return actions, str(home_team_id)
+    return to_actions(tables), str(tables["metadata"].to_pylist()[0]["home_team_id"])
 
 
 def _build_gradientsports(paths, tracking_limit=None, *, with_velocity: bool = True, store=None):
-    """Gradient Sports: frames from the typed tables; flatten gameEvents JSON -> SPADL via spadl.gradientsports.
+    """Gradient Sports: the frames and the actions from the typed tables, through the bridge (ADR-145, ADR-146).
 
     The actions come from :func:`_gradientsports_actions`, which the events-only load shares. The frames
-    have their integer ids.
+    and the actions have the ids of the typed tables (id form 1, ADR-146).
     """
     from silly_kicks.tracking import validate_gk_position_clamp
 
     actions, home_team_id = _gradientsports_actions(paths)
-    frames = _with_action_ids(_typed_frames("gradientsports", paths, store=store))
+    frames = _typed_frames("gradientsports", paths, store=store)
     validate_gk_position_clamp(frames)
     return actions, _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), home_team_id

@@ -83,7 +83,7 @@ candidate line, the selected line 75.0, the per-provider medians and the ratio b
 run on xshot187 staged from this release's converters and the pinned StatsBomb open-data snapshot; and the
 native-timing evidence
 (`native-timing.md`, `native-timing-metrics.json`: GS events-only time equal to PFF's frame sync within 0.067 s
-on 86,067 possession events; the SkillCorner kick a median 0.86 m from the raw end point).
+on 86,067 possession events; the SkillCorner kick a median 1.15 m from the raw end point, measured again at 4.160.0).
 
 ## Consequences
 

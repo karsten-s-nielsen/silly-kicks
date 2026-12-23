@@ -1,11 +1,12 @@
 """The typed tables of one match: converted once, then read from the cache folder of the match (ADR-145).
 
 A raw tracking file takes 5 to 50 seconds to convert, and the stored tables a tenth of a second to read. The store is
-one file beside the raw files, ``typed_tables.zip``: ``key.json`` and one Parquet file for each table that the bridge
-reads. It holds the tables and not the frames, so a change of the bridge needs no new store.
+one file beside the raw files, ``typed_tables.zip``: ``key.json``, ``tables.json`` (the names of the tables) and one
+Parquet file for each table of the read. So a hit gives each caller the tables of a miss, for the actions as for the
+frames. It holds the tables and not the frames, so a change of the bridge needs no new store.
 
 A stored file is read only where its key is equal to the key of the load: the content of the raw files, the source of
-the reader, the versions of the packages, the tables. Any other file is replaced. No result depends on whether there is
+the reader, the versions of the packages. Any other file is replaced. No result depends on whether there is
 a store, so no driver's token names it.
 """
 
@@ -28,8 +29,8 @@ if TYPE_CHECKING:
     import pyarrow as pa
 
 STORE_FILE = "typed_tables.zip"
-#: The form of the stored file. Another form gets another number.
-_LAYOUT = 1
+#: The form of the stored file. Another form gets another number. 2: every table of the read, with ``tables.json``.
+_LAYOUT = 2
 #: Each provider's folder in ``silly_kicks/ingest``, and the modules outside ``ingest`` that its reader imports.
 _READER_SOURCE: dict[str, tuple[str, tuple[str, ...]]] = {
     "idsse": ("dfl", ("providers/sportec/_dfl_tables.py", "providers/sportec/_event_derivation.py")),
@@ -62,7 +63,7 @@ def _read(provider: str, paths: Mapping[str, str | Path]) -> Mapping[str, pa.Tab
     if provider == "idsse":
         from silly_kicks.ingest.dfl import read_dfl_match
 
-        return read_dfl_match(paths["metadata"], paths["events"], paths["tracking"]).tables
+        return read_dfl_match(paths["metadata"], paths["events"], paths.get("tracking")).tables
     if provider == "skillcorner":
         from silly_kicks.ingest.skillcorner import read_skillcorner_match
 
@@ -71,7 +72,7 @@ def _read(provider: str, paths: Mapping[str, str | Path]) -> Mapping[str, pa.Tab
         from silly_kicks.ingest.gradientsports import read_gradientsports_match
 
         return read_gradientsports_match(
-            paths["metadata"], paths["roster"], paths["tracking"], events_path=paths.get("events")
+            paths["metadata"], paths["roster"], paths.get("tracking"), events_path=paths.get("events")
         ).tables
     if provider == "statsbomb":  # read with no store: its tables take a second, and the bridge reads others
         from silly_kicks.ingest.statsbomb import read_statsbomb_match
@@ -86,12 +87,9 @@ def _key(provider: str, paths: Mapping[str, str | Path]) -> dict[str, object]:
     import pandas as pd
     import pyarrow as pa
 
-    from silly_kicks.bridge import FRAME_TABLES
-
     return {
         "provider": provider,
         "layout": _LAYOUT,
-        "tables": list(FRAME_TABLES),
         "raw": {role: _sha256(Path(path)) for role, path in sorted(paths.items())},
         "reader": {str(name): _sha256(path) for name, path in _reader_files(provider).items()},
         "versions": {
@@ -125,12 +123,11 @@ def _packed(tables: Mapping[str, pa.Table], key: Mapping[str, object]) -> bytes:
     """The stored file: the ZIP adds a checksum for each part, and no compression (Parquet has its own)."""
     import pyarrow.parquet as pq
 
-    from silly_kicks.bridge import FRAME_TABLES
-
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as file:
         file.writestr("key.json", json.dumps(key))
-        for name in FRAME_TABLES:
+        file.writestr("tables.json", json.dumps(sorted(tables)))
+        for name in sorted(tables):
             part = io.BytesIO()
             pq.write_table(tables[name], part)
             file.writestr(f"{name}.parquet", part.getvalue())
@@ -139,17 +136,19 @@ def _packed(tables: Mapping[str, pa.Table], key: Mapping[str, object]) -> bytes:
 
 def _stored(path: Path, key: Mapping[str, object]) -> dict[str, pa.Table] | None:
     """The tables of the stored file, or ``None``: no file, another key, or a damaged file (with a warning)."""
-    from silly_kicks.bridge import FRAME_TABLES
-    from silly_kicks.ingest.schema import assert_schema, common_tables
+    from silly_kicks.ingest.schema import assert_schema, declared_schemas
 
     if not path.exists():
         return None
-    declared = {table.name: table for table in common_tables()}
+    declared = {table.name: table for table in declared_schemas()}
     try:
         with zipfile.ZipFile(path) as file:
             if json.loads(file.read("key.json")) != key:
                 return None
-            tables = {name: table_from_parquet_bytes(file.read(f"{name}.parquet")) for name in FRAME_TABLES}
+            names = json.loads(file.read("tables.json"))
+            if sorted(n for n in file.namelist() if n.endswith(".parquet")) != sorted(f"{n}.parquet" for n in names):
+                raise ValueError("the parts are not the tables of tables.json")
+            tables = {name: table_from_parquet_bytes(file.read(f"{name}.parquet")) for name in names}
         for name, table in tables.items():
             assert_schema(table, declared[name])
     except Exception as exc:  # whatever is wrong with the file, the raw files give the tables again

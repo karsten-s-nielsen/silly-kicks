@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.tracking import SPEED_SOURCE_UNAVAILABLE
 from silly_kicks.tracking import _ball_contact as bc
 
 
@@ -330,8 +331,8 @@ def test_first_contact_in_window_picks_earliest():
             "contact_source": pd.Categorical(["both", "rdp"], categories=bc.CONTACT_SOURCE_VALUES),
         }
     )
-    s = bc.first_contact_in_window(contacts, 1, 0.5, 1.5)
-    assert s is not None and s["player_id"] == 7
+    s = bc.first_contact_in_window(contacts, 1, 0.5, 1.5, ball_gaps=bc.BALL_HAS_EACH_POSITION)
+    assert s.state == "contact" and s.contact is not None and s.contact["player_id"] == 7
 
 
 def test_first_contact_in_window_reads_one_game():
@@ -347,10 +348,156 @@ def test_first_contact_in_window_reads_one_game():
             "contact_source": pd.Categorical(["both", "both"], categories=bc.CONTACT_SOURCE_VALUES),
         }
     )
+    each = bc.BALL_HAS_EACH_POSITION
     with pytest.raises(ValueError, match="more than one game"):  # 4.154.0 answers with game 2's contact
-        bc.first_contact_in_window(contacts, 1, 0.5, 1.5)
-    s = bc.first_contact_in_window(contacts, 1, 0.5, 1.5, game_id=1)
-    assert s is not None and s["player_id"] == 7
+        bc.first_contact_in_window(contacts, 1, 0.5, 1.5, ball_gaps=each)
+    s = bc.first_contact_in_window(contacts, 1, 0.5, 1.5, ball_gaps=each, game_id=1)
+    assert s.state == "contact" and s.contact is not None and s.contact["player_id"] == 7
+
+
+# --------------------------------------------------------------------------- #
+# first_contact_in_window and the ball samples with no position: the three answers
+# --------------------------------------------------------------------------- #
+def _two_contacts() -> pd.DataFrame:
+    """Two resolved contacts of period 1 of game 1, at 1.0 s (player 7) and 2.0 s (player 9)."""
+    return pd.DataFrame(
+        {
+            "game_id": [1, 1],
+            "period_id": [1, 1],
+            "frame_id": [10, 20],
+            "time_seconds": [1.0, 2.0],
+            "player_id": pd.array([7, 9], dtype="Int64"),
+            "contact_source": pd.Categorical(["both", "rdp"], categories=bc.CONTACT_SOURCE_VALUES),
+        }
+    )
+
+
+def _gaps(*times: float, game_id: object = 1, period_id: int = 1) -> pd.DataFrame:
+    """Ball samples with no position at ``times``, in the form that ``ball_gap_samples`` gives."""
+    return pd.DataFrame(
+        {
+            "game_id": [game_id] * len(times),
+            "period_id": [period_id] * len(times),
+            "frame_id": [round(t * 10) for t in times],
+            "time_seconds": list(times),
+        }
+    )
+
+
+def test_the_three_answers_are_named():
+    assert bc.FIRST_CONTACT_STATES == ("contact", "no_contact", "not_known")
+    assert bc.FirstContact._fields == ("state", "contact")
+
+
+def test_a_contact_before_the_first_gap_is_kept():
+    """Case (i): a contact found before the first ball sample with no position is certain."""
+    found = bc.first_contact_in_window(_two_contacts(), 1, 0.5, 2.5, ball_gaps=_gaps(1.5), game_id=1)
+    assert found.state == "contact"
+    assert found.contact is not None and found.contact["player_id"] == 7 and found.contact["time_seconds"] == 1.0
+
+
+@pytest.mark.parametrize("gap_at", [0.5, 0.8, 1.0])  # at the start of the window, before, at the contact
+def test_a_contact_only_after_a_gap_is_not_known(gap_at):
+    """Case (ii): another contact can lie in the sample with no position, so the contact found is not the first."""
+    found = bc.first_contact_in_window(_two_contacts(), 1, 0.5, 2.5, ball_gaps=_gaps(gap_at), game_id=1)
+    assert found == bc.FirstContact("not_known", None)
+
+
+@pytest.mark.parametrize(
+    "gaps",
+    [
+        _gaps(3.0),  # one sample of the window has no position
+        _gaps(*np.round(np.arange(2.5, 3.5, 0.1), 1)),  # no sample of the window has a position
+    ],
+    ids=["one_gap", "no_position_at_all"],
+)
+@pytest.mark.parametrize("contacts", [_two_contacts(), _two_contacts().iloc[:0]], ids=["contacts", "no_contacts"])
+def test_no_contact_and_a_gap_is_not_known(gaps, contacts):
+    """Case (iii): no contact is found and the ball has no position in the window: missing, not "no contact"."""
+    found = bc.first_contact_in_window(contacts, 1, 2.5, 3.5, ball_gaps=gaps, game_id=1)
+    assert found == bc.FirstContact("not_known", None)
+
+
+def test_no_contact_and_no_gap_is_no_contact():
+    """Case (iv): gaps outside the window (before it, and at its open end) leave "no contact"."""
+    found = bc.first_contact_in_window(_two_contacts(), 1, 2.5, 3.5, ball_gaps=_gaps(2.4, 3.5), game_id=1)
+    assert found == bc.FirstContact("no_contact", None)
+
+
+def test_the_gaps_are_required():
+    with pytest.raises(TypeError, match="ball_gaps"):
+        bc.first_contact_in_window(_two_contacts(), 1, 0.5, 1.5, game_id=1)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="ball_gaps"):  # neither the gap table nor the statement
+        bc.first_contact_in_window(_two_contacts(), 1, 0.5, 1.5, ball_gaps=[1.5], game_id=1)  # type: ignore[arg-type]
+
+
+def test_a_reader_of_the_released_row_form_fails_loud():
+    found = bc.first_contact_in_window(_two_contacts(), 1, 0.5, 1.5, ball_gaps=bc.BALL_HAS_EACH_POSITION, game_id=1)
+    with pytest.raises(TypeError):
+        found["player_id"]  # type: ignore[index]  # the released result was the contact row
+
+
+def test_the_explicit_statement_keeps_the_released_answers():
+    """With the caller's statement that the ball has a position in each frame, the answers of the two released tests:
+    the earliest contact, and "no contact" where the window holds none."""
+    each = bc.BALL_HAS_EACH_POSITION
+    found = bc.first_contact_in_window(_two_contacts(), 1, 0.5, 1.5, ball_gaps=each, game_id=1)
+    assert found.state == "contact" and found.contact is not None and found.contact["player_id"] == 7
+    assert bc.first_contact_in_window(_two_contacts(), 1, 2.5, 3.5, ball_gaps=each, game_id=1) == bc.FirstContact(
+        "no_contact", None
+    )
+
+
+@pytest.mark.parametrize(
+    ("gaps", "state"),
+    [
+        (_gaps(0.8, game_id=2), "contact"),  # another game
+        (_gaps(0.8, period_id=2), "contact"),  # another period
+        (_gaps(0.8), "not_known"),  # the other side: the same gap in the corner's game and period
+        (_gaps(0.8, game_id="1"), "not_known"),  # one game spelled two ways is one game (ADR-019)
+    ],
+    ids=["other_game", "other_period", "same_game", "same_game_as_text"],
+)
+def test_a_gap_of_another_period_or_game_is_not_read(gaps, state):
+    found = bc.first_contact_in_window(_two_contacts(), 1, 0.5, 2.5, ball_gaps=gaps, game_id=1)
+    assert found.state == state
+
+
+def _ball_frames() -> pd.DataFrame:
+    """Two frames of game 1, period 1: frame 1 with the ball's position, frame 2 with a ball row with no position and
+    a player row with no position. Frame 3 holds no ball row; frame 4's ball row has no time, and its player row has
+    one."""
+    return pd.DataFrame(
+        {
+            "game_id": [1] * 7,
+            "period_id": [1] * 7,
+            "frame_id": [1, 1, 2, 2, 3, 4, 4],
+            "time_seconds": [0.04, 0.04, 0.08, 0.08, 0.12, np.nan, 0.16],
+            "is_ball": [True, False, True, False, False, True, False],
+            "player_id": pd.array([pd.NA, 7, pd.NA, 7, 7, pd.NA, 7], dtype="Int64"),
+            "x": [50.0, 40.0, np.nan, np.nan, 41.0, np.nan, 42.0],
+            "y": [30.0, 20.0, np.nan, np.nan, 21.0, np.nan, 22.0],
+        }
+    )
+
+
+def test_the_gap_samples_are_the_ball_rows_with_no_position():
+    """A ball row with no position is a gap at the time of its frame; a player row with no position and a frame with
+    no ball row are not; a ball row with no time takes the time of its frame (ADR-141)."""
+    gaps = bc.ball_gap_samples(_ball_frames())
+    assert list(gaps.columns) == ["game_id", "period_id", "frame_id", "time_seconds"]
+    assert gaps["frame_id"].tolist() == [2, 4] and gaps["time_seconds"].tolist() == [0.08, 0.16]
+    assert bc.ball_gap_samples(_ball_frames().drop(columns="game_id")).columns.tolist() == [
+        "period_id",
+        "frame_id",
+        "time_seconds",
+    ]
+
+
+@pytest.mark.parametrize("column", ["is_ball", "period_id", "frame_id", "time_seconds", "x", "y"])
+def test_the_gap_samples_need_their_columns(column):
+    with pytest.raises(ValueError, match=column):
+        bc.ball_gap_samples(_ball_frames().drop(columns=column))
 
 
 def test_add_ball_contacts_attaches_first_contact_and_is_pure():
@@ -393,6 +540,155 @@ def test_add_ball_contacts_raises_without_time_base():
     frames = _synthetic_match_frames()
     with pytest.raises(ValueError):
         bc.add_ball_contacts(actions, frames)
+
+
+# The state of the first contact in each action's window reads the rule of first_contact_in_window (ADR-124). The
+# fixture's contacts are at 0.4 s and 0.8 s in each period; period 2 holds the ball gap at 0.48 to 0.56 s.
+_FIRST_CONTACT_VALUES = tuple(c for c in bc._FIRST_CONTACT_COLUMNS if c != "first_contact_state")
+
+
+def _contacts_at(*times: float, gap: bool = True, period: int = 2) -> pd.DataFrame:
+    actions = pd.DataFrame(
+        {"game_id": 1, "action_id": range(len(times)), "period_id": period, "time_seconds": list(times)}
+    )
+    return bc.add_ball_contacts(actions, _synthetic_match_frames(gap_period2=gap))
+
+
+def test_add_ball_contacts_keeps_a_contact_before_the_first_gap():
+    """Case (i): the contact at 0.4 s lies before the gap, so it is the first contact of the window."""
+    out = _contacts_at(0.0)
+    assert out["first_contact_state"].tolist() == ["contact"]
+    assert list(out["first_contact_state"].cat.categories) == list(bc.FIRST_CONTACT_STATES)
+    assert out.loc[0, "first_contact_player_id"] == _P_A
+    assert out.loc[0, "first_contact_time"] == pytest.approx(0.4)
+    frames = _synthetic_match_frames()
+    ball = _flag_rows(frames, period=2, frame_id=5)  # the other side: a gap at 0.2 s, before the contact
+    actions = pd.DataFrame({"game_id": 1, "action_id": [0], "period_id": 2, "time_seconds": [0.0]})
+    early = bc.add_ball_contacts(actions, frames.assign(x=frames["x"].mask(ball), y=frames["y"].mask(ball)))
+    assert early["first_contact_state"].tolist() == ["not_known"]
+
+
+def _flag_rows(frames: pd.DataFrame, *, period: int, frame_id: int) -> pd.Series:
+    """The ball row of one frame."""
+    return frames["is_ball"] & (frames["period_id"] == period) & (frames["frame_id"] == frame_id)
+
+
+def test_add_ball_contacts_does_not_report_a_contact_found_only_after_a_gap():
+    """Case (ii): from 0.44 s the next contact found is at 0.8 s, after the gap: a touch can lie in the gap."""
+    out = _contacts_at(0.44)
+    assert out["first_contact_state"].tolist() == ["not_known"]
+    assert out[list(_FIRST_CONTACT_VALUES)].isna().to_numpy().all()
+    whole = _contacts_at(0.44, gap=False)  # the other side: the same window with no gap
+    assert whole["first_contact_state"].tolist() == ["contact"]
+    assert whole.loc[0, "first_contact_player_id"] == _P_B
+
+
+def test_add_ball_contacts_reads_no_contact_and_a_gap_as_not_known():
+    """Case (iii): the window from 0.44 s to 0.6 s holds the gap and no contact found: not "no contact"."""
+    out = _contacts_at(0.44, 0.6)
+    assert out["first_contact_state"].tolist() == ["not_known", "contact"]
+    assert out.loc[[0], list(_FIRST_CONTACT_VALUES)].isna().to_numpy().all()
+    whole = _contacts_at(0.44, 0.6, gap=False)  # the other side: the same windows with no gap
+    assert whole["first_contact_state"].tolist() == ["no_contact", "contact"]
+
+
+@pytest.mark.parametrize(
+    ("times", "states"),
+    [
+        ((0.42, 0.48), ["no_contact", "not_known"]),  # the gap starts at the open end of the first window
+        ((0.6, 0.72), ["no_contact", "contact"]),  # the gap lies before the first window
+        ((0.42, 0.49), ["not_known", "not_known"]),  # the other side: the first window holds the gap at 0.48 s
+    ],
+    ids=["gap_at_the_open_end", "gap_before", "gap_inside"],
+)
+def test_add_ball_contacts_keeps_no_contact_where_no_gap_is_in_the_window(times, states):
+    """Case (iv): no contact and no gap in the window keeps "no contact"; a gap outside the window is not read."""
+    assert _contacts_at(*times)["first_contact_state"].tolist() == states
+
+
+def test_an_action_that_opens_no_window_has_no_state():
+    actions = pd.DataFrame({"game_id": 1, "action_id": [0, 1], "period_id": 2, "time_seconds": [0.0, np.nan]})
+    out = bc.add_ball_contacts(actions, _synthetic_match_frames())
+    assert out["first_contact_state"].iloc[0] == "contact"  # the other side: an action with a time
+    assert out["first_contact_state"].isna().tolist() == [False, True]
+
+
+def test_frames_with_no_temporal_history_give_not_known_for_each_window():
+    """Frames that declare no temporal history (freeze frames) hold no ball track: no first contact is known."""
+    frames = _synthetic_match_frames(gap_period2=False)
+    actions = pd.DataFrame({"game_id": 1, "action_id": [0, 1, 2], "period_id": 1, "time_seconds": [0.0, 0.44, 0.6]})
+    tracked = bc.add_ball_contacts(actions, frames)  # the other side: the same frames with a track
+    assert tracked["first_contact_state"].tolist() == ["contact", "no_contact", "contact"]
+    out = bc.add_ball_contacts(actions, frames.assign(speed_source=SPEED_SOURCE_UNAVAILABLE))
+    assert out["first_contact_state"].tolist() == ["not_known", "not_known", "not_known"]
+    assert out[list(_FIRST_CONTACT_VALUES)].isna().to_numpy().all()
+
+
+def _states(times: list[float], frames: pd.DataFrame, *, period: int = 1) -> pd.DataFrame:
+    actions = pd.DataFrame({"game_id": 1, "action_id": range(len(times)), "period_id": period, "time_seconds": times})
+    return bc.add_ball_contacts(actions, frames)
+
+
+@pytest.mark.parametrize("gone", ["period", "game"])
+def test_a_window_of_a_period_with_no_frame_is_not_known(gone):
+    """A period that the tracking does not hold (a shoot-out): nothing shows that no player touched the ball."""
+    frames = _synthetic_match_frames(gap_period2=False)
+    cut = frames[frames["period_id"] == 1] if gone == "period" else frames.assign(game_id=2)
+    out = _states([0.0, 0.44, 0.6], cut, period=2)
+    assert out["first_contact_state"].tolist() == ["not_known"] * 3
+    assert out[list(_FIRST_CONTACT_VALUES)].isna().to_numpy().all()
+    whole = _states([0.0, 0.44, 0.6], frames, period=2)  # the other side: the frames hold the period
+    assert whole["first_contact_state"].tolist() == ["contact", "no_contact", "contact"]
+
+
+@pytest.mark.parametrize(
+    ("times", "states"),
+    [
+        ([0.0, 0.1, 0.2, 0.24], ["not_known", "not_known", "no_contact", "contact"]),  # two windows end before 0.2 s
+        ([0.1, 0.1, 0.24], ["not_known", "no_contact", "contact"]),  # a window of no length before the frames
+        ([0.1, 0.3, 0.5], ["no_contact", "contact", "contact"]),  # the frames show the first window in part
+        ([0.2, 0.2, 0.24], ["no_contact", "no_contact", "contact"]),  # no length, at the time of the first frame
+        ([0.6, 1.0, 1.2, 1.3], ["contact", "no_contact", "not_known", "not_known"]),  # two windows start after 1.16 s
+        ([0.6, 1.16], ["contact", "no_contact"]),  # the open window of the last action starts at the last frame
+    ],
+    ids=["before", "no_length_before", "part", "no_length_at_the_first_frame", "after", "at_the_last_frame"],
+)
+def test_a_window_outside_the_frames_of_its_period_is_not_known(times, states):
+    """The frames of period 1 go from 0.2 s to 1.16 s, with contacts at 0.4 s and 0.8 s. A window that starts
+    before the first frame and ends at or before it, or that starts after the last one, is not known. Each other window
+    keeps its answer."""
+    frames = _synthetic_match_frames()
+    out = _states(times, frames[frames["frame_id"] >= 5])
+    assert out["first_contact_state"].tolist() == states
+    unseen = out["first_contact_state"] != "contact"
+    assert out.loc[unseen, list(_FIRST_CONTACT_VALUES)].isna().to_numpy().all()
+
+
+def test_a_frame_with_no_time_does_not_change_which_windows_the_frames_show():
+    """The frames end at 1.16 s. One frame with no time says nothing about the first and the last time."""
+    frames = _synthetic_match_frames()
+    frames["time_seconds"] = frames["time_seconds"].mask(frames["frame_id"] == 25)
+    with pytest.warns(UserWarning, match="no time_seconds"):
+        out = _states([0.6, 1.0, 1.2, 1.3], frames)
+    assert out["first_contact_state"].tolist() == ["contact", "no_contact", "not_known", "not_known"]
+
+
+def test_the_state_column_reads_the_rule_of_the_query():
+    """One rule: on every window that the frames show, the column gives the answer of first_contact_in_window."""
+    frames = _synthetic_match_frames()
+    contacts, gaps = bc.detect_ball_contacts(frames), bc.ball_gap_samples(frames)
+    times = [0.0, 0.3, 0.42, 0.44, 0.5, 0.6, 0.72, 0.9]
+    ends = [*times[1:], 1e6]
+    seen: set[str] = set()
+    for period in (1, 2):
+        got = _contacts_at(*times, period=period)["first_contact_state"].tolist()
+        want = [
+            bc.first_contact_in_window(contacts, period, t0, t1, ball_gaps=gaps, game_id=1).state
+            for t0, t1 in zip(times, ends, strict=True)
+        ]
+        assert got == want
+        seen |= set(got)
+    assert seen == set(bc.FIRST_CONTACT_STATES)  # non-vacuity: each of the three answers occurs
 
 
 # --------------------------------------------------------------------------- #
@@ -620,3 +916,61 @@ def test_is_aerial_fail_safe_absent_when_z_source_column_missing():
     out = bc.detect_ball_contacts(_synthetic_match_frames().drop(columns=["z_source"]))
     assert out["is_aerial"].isna().all()
     assert set(out["aerial_source"].unique()) == {"absent"}
+
+
+# --------------------------------------------------------------------------- #
+# The time step of one frame: one reading for the contact detector and ELASTIC
+# --------------------------------------------------------------------------- #
+def test_the_frame_step_reads_a_first_finite_rate_that_is_positive():
+    assert bc._frame_step(np.array([np.nan, 25.0, 10.0]), np.array([0.0, 0.5, 1.0])) == 1.0 / 25.0
+
+
+def test_the_frame_step_reads_the_times_where_the_first_finite_rate_is_not_positive():
+    times = np.array([0.0, 0.1, 0.2, 0.4])
+    assert bc._frame_step(np.array([np.nan, 0.0, 25.0]), times) == float(np.median(np.diff(times)))
+
+
+def test_the_frame_step_reads_the_median_positive_step_where_there_is_no_rate():
+    times = np.array([0.0, 0.1, 0.1, 0.2, np.nan, 0.5, 0.8])
+    steps = np.diff(times)
+    positive = steps[np.isfinite(steps) & (steps > 0)]
+    assert np.median(positive) != np.mean(positive)  # non-vacuity: the steps tell the median from the mean
+    assert bc._frame_step(np.array([]), times) == float(np.median(positive))
+
+
+def test_the_frame_step_is_nan_where_neither_array_gives_a_step():
+    assert np.isnan(bc._frame_step(np.array([np.nan]), np.array([1.0])))
+    assert np.isnan(bc._frame_step(np.array([]), np.array([])))
+    assert np.isnan(bc._frame_step(np.array([-1.0]), np.array([2.0, 2.0])))
+
+
+def _released_frame_period(fr: np.ndarray, tt: np.ndarray) -> float:
+    """The time step that ``detect_ball_contacts`` read in its own body before the shared helper (0.0 where none)."""
+    finite_fr = fr[np.isfinite(fr)] if len(fr) else np.array([])
+    if len(finite_fr) and finite_fr[0] > 0:
+        return 1.0 / float(finite_fr[0])
+    dt = np.diff(tt)
+    dt = dt[np.isfinite(dt) & (dt > 0)]
+    return float(np.median(dt)) if len(dt) else 0.0
+
+
+def _no_rate_column() -> pd.DataFrame:
+    return _synthetic_match_frames().drop(columns="frame_rate")
+
+
+def _rate_not_positive() -> pd.DataFrame:
+    return _synthetic_match_frames().assign(frame_rate=0.0)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [_synthetic_match_frames, _no_rate_column, _rate_not_positive, lambda: _trap_frames(dup=True)],
+    ids=["rate", "no_rate_column", "rate_not_positive", "held_samples"],
+)
+def test_the_contact_detector_keeps_its_values(make, monkeypatch):
+    frames = make()
+    shared = bc.detect_ball_contacts(frames)
+    monkeypatch.setattr(bc, "_frame_step", _released_frame_period)
+    released = bc.detect_ball_contacts(frames)
+    assert len(shared)  # non-vacuity: the input gives contacts
+    pd.testing.assert_frame_equal(shared, released, check_exact=True)

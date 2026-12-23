@@ -74,13 +74,15 @@ def _fit_xgboost(
     """
     if xgboost is None:
         raise ImportError("xgboost is not installed.")
+    from xgboost.sklearn import XGBClassifier
+
     if tree_params is None:
         tree_params = dict(_XGBOOST_DEFAULTS)
     if fit_params is None:
         fit_params = {"verbose": True}
     if eval_set is not None:
         fit_params = {**fit_params, "eval_set": eval_set}
-    model = xgboost.XGBClassifier(**tree_params)
+    model = XGBClassifier(**tree_params)
     return model.fit(X, y, **fit_params)
 
 

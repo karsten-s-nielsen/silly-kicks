@@ -298,10 +298,10 @@ def permutation_importance_report(
     shipped model's own training data). For each fold: fit on K-1, permute+score on fold K with
     scoring='average_precision' (B3); average importances across folds. Also report
     score_differential coverage (non-NaN fraction over the full matrix, B2)."""
-    import xgboost as xgb
     from sklearn.inspection import permutation_importance
     from sklearn.model_selection import StratifiedGroupKFold
     from sklearn.utils import Bunch
+    from xgboost.sklearn import XGBClassifier
 
     # Feature-set-agnostic (see gk_block_ablation): derive columns from X, never hardcode FAITHFUL.
     feature_cols = list(X.columns)
@@ -317,7 +317,7 @@ def permutation_importance_report(
             continue
         p_ = dict(_pinned_params(params))
         p_["base_score"] = float(y[tr].mean())
-        clf = xgb.XGBClassifier(**p_)
+        clf = XGBClassifier(**p_)
         clf.fit(X.iloc[tr].to_numpy(float), y[tr])
         r = permutation_importance(
             clf,

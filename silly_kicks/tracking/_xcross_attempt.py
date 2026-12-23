@@ -706,6 +706,7 @@ class XCrossAttemptModel:
     ) -> XCrossAttemptModel:
         """Fit the classifier. Records ``carrier_params`` into the model (R3)."""
         import xgboost as xgb
+        from xgboost.sklearn import XGBClassifier
 
         if int(xgb.__version__.split(".")[0]) < 2:
             raise RuntimeError("xCrossAttempt requires xgboost>=2.0 (calibrated base_score).")
@@ -713,7 +714,7 @@ class XCrossAttemptModel:
         self.horizon_seconds = horizon_seconds
         params = dict(self._params)
         params["base_score"] = float(np.asarray(labels, dtype=float).mean())  # calibrated intercept
-        clf = xgb.XGBClassifier(**params)
+        clf = XGBClassifier(**params)
         clf.fit(features.to_numpy(dtype=float), np.asarray(labels, dtype=int))  # M1: numpy
         booster = clf.get_booster()
         booster.feature_names = list(features.columns)
@@ -868,10 +869,13 @@ class XCrossAttemptModel:
         return model
 
     @classmethod
-    def from_hub(cls, repo_id: str = _HF_REPO_ID) -> XCrossAttemptModel:
+    def from_hub(cls, repo_id: str = _HF_REPO_ID, *, revision: str | None = None) -> XCrossAttemptModel:
         """Download published weights from HuggingFace Hub and load.
 
         Requires ``pip install silly-kicks[xcross]``.
+
+        A repository of :data:`silly_kicks._hub_revisions.HUB_REVISIONS` is read at the commit that this release was
+        tested with; ``revision`` reads another commit, branch or tag.
 
         Examples
         --------
@@ -881,7 +885,9 @@ class XCrossAttemptModel:
             from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
         except ImportError:
             raise ImportError("xCrossAttempt Hub weights require: pip install silly-kicks[xcross]") from None
-        local_dir = snapshot_download(repo_id=repo_id)
+        from silly_kicks._hub_revisions import revision_for
+
+        local_dir = snapshot_download(repo_id=repo_id, revision=revision_for(repo_id, revision))
         return cls.load(Path(local_dir))
 
 

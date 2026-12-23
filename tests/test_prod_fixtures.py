@@ -102,3 +102,18 @@ def test_spec_4_9_reproduction_shape():
     assert actions["time_seconds"].tolist() == [0.40, 1.20, 2.40, 3.20]
     g8 = frames[frames.game_id == GAME_B]
     assert g8["time_seconds"].iloc[10] == 10 / 25.0 + CLOCK_OFFSET_S
+
+
+def test_two_game_dense_inputs_give_each_ball_sample_neighbours():
+    actions, frames = make_two_game_inputs(dense=True)
+    sparse_actions, sparse = make_two_game_inputs()
+    pd.testing.assert_frame_equal(actions, sparse_actions)
+    keys = ["game_id", "period_id", "frame_id", "is_ball", "player_id"]
+    kept = sparse.merge(frames, on=keys, how="left", suffixes=("", "_dense"), validate="one_to_one")
+    for column in ("time_seconds", "x", "y", "vx", "vy"):
+        np.testing.assert_array_equal(kept[f"{column}_dense"].to_numpy(), kept[column].to_numpy())
+    ball = frames[frames["is_ball"]]
+    steps = ball.groupby(["game_id", "period_id"])["frame_id"].diff()
+    # 5 runs in each of 2 games: each ball sample but the first of its run has a neighbour (frame ids differ by 1)
+    assert (len(ball), int((steps == 1).sum())) == (360, 350)
+    assert frames.groupby(["game_id", "period_id", "frame_id"])["is_ball"].sum().eq(1).all()

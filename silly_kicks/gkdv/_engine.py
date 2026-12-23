@@ -55,10 +55,13 @@ _DROP_NO_GOAL_MAP = "no_goal_map_entry"
 _DROP_GOAL_MAP_DEGENERATE = "goal_map_degenerate"
 _DROP_BALL_FAR = "ball_far_from_attacked_goal"
 _DROP_NO_DEFENDING_GK = "no_defending_gk"
+# A defending keeper row with no position: the keeper is there and its place is not known, so the frame is
+# dropped-and-counted under its own reason, never read as a frame with no keeper (ADR-143 point 7).
+_DROP_DEFENDING_GK_POSITION_MISSING = "defending_gk_position_missing"
 # TF-64: a keeper PRESENT with finite but extrapolated coordinates (visibility False on a
 # detection-aware provider) passes the has_defending_gk finite-coord test; this reason drops-and-
 # counts it so Delta is never scored on an ~80%-extrapolated keeper (E7, ADR-109). Distinct from
-# _DROP_NO_DEFENDING_GK (keeper absent / NaN coords).
+# _DROP_NO_DEFENDING_GK (keeper absent) and _DROP_DEFENDING_GK_POSITION_MISSING (keeper row, no position).
 _DROP_KEEPER_UNDETECTED = "keeper_undetected"
 _DROP_STRIDE = "stride_skipped"
 # The serving seam returned no ghost for the frame, or (ADR-143) it served the DEFENDING keeper a ghost with no
@@ -297,6 +300,16 @@ def _apply_domain(
 
     # --- defending GK presence (finite coordinates) -------------------------------------
     gk_rows = players[_flag(players["is_goalkeeper"])]
+    # a keeper row of the frame, with or without a position: it tells a keeper with no position from no keeper
+    gk_listed = set(
+        zip(
+            _id_key(gk_rows["game_id"]),
+            _id_key(gk_rows["period_id"]),
+            _id_key(gk_rows["frame_id"]),
+            _id_key(gk_rows["team_id"]),
+            strict=True,
+        )
+    )
     gk_ok = gk_rows[gk_rows["x"].notna() & gk_rows["y"].notna()]
     # Canonical keys on BOTH sides (ADR-019) -- a raw tuple-set membership test is a raw
     # `==` in disguise and would silently report "no defending GK" on a dtype mismatch.
@@ -379,7 +392,22 @@ def _apply_domain(
         _DROP_GOAL_MAP_DEGENERATE,
     )
     _mark(~np.isfinite(ball_dist) | (ball_dist > float(params.domain_ball_to_goal_m)), _DROP_BALL_FAR)
-    _mark(~work["has_defending_gk"].to_numpy(dtype=bool), _DROP_NO_DEFENDING_GK)
+    has_gk = work["has_defending_gk"].to_numpy(dtype=bool)
+    has_gk_row = np.array(
+        [
+            key in gk_listed
+            for key in zip(
+                _id_key(work["game_id"]),
+                _id_key(work["period_id"]),
+                _id_key(work["frame_id"]),
+                _id_key(work["defending_team_id"]),
+                strict=True,
+            )
+        ],
+        dtype=bool,
+    )
+    _mark(has_gk_row & ~has_gk, _DROP_DEFENDING_GK_POSITION_MISSING)
+    _mark(~has_gk, _DROP_NO_DEFENDING_GK)
     # TF-64: keeper present (has_defending_gk) but undetected (extrapolated) -> counted drop, after
     # the absent-keeper reason so the two never collide in the first-failing cascade.
     _mark(
@@ -639,7 +667,8 @@ def build_ghost_frames(
 
     Domain (spec §4.1): alive ball, in-possession team attacking, ball within
     ``params.domain_ball_to_goal_m`` of the attacked goal, defending-GK row present.
-    Frames with a missing/NaN GK block are **dropped-and-counted, never scored as
+    Frames with no defending keeper row (``no_defending_gk``), or with such a row that has
+    no position (``defending_gk_position_missing``), are **dropped-and-counted, never scored as
     Delta = 0** -- a zero delta from a missing keeper reads as "no deterrence" and biases
     keeper aggregates toward the null.
 

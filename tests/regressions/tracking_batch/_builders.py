@@ -58,11 +58,16 @@ def _line_breaking_inputs() -> tuple[pd.DataFrame, pd.DataFrame]:
 def link(kind: str, inputs: str) -> pd.DataFrame:
     """The pointer frame of ``link_actions_to_frames`` (``kind="tolerance"``) or ``link_actions_to_frames_elastic``,
     on the 120 seeded single-game actions of the line-breaking fixture (``inputs="line_breaking"``) or on the two-game
-    fixture (``inputs="two_games"``, 14 actions; the elastic linker links 8 of them)."""
+    fixture (``inputs="two_games"``, 14 actions), or on its dense form (``inputs="two_games_dense"``, 14 actions; the
+    elastic linker links 10 of them, 5 in each game). ELASTIC reads ball kinematics, so its case reads the dense form:
+    in the two-game fixture no ball sample has a neighbour."""
     from silly_kicks.tracking.utils import link_actions_to_frames, link_actions_to_frames_elastic
     from tests._prod_fixtures import make_two_game_inputs
 
-    actions, frames = _line_breaking_inputs() if inputs == "line_breaking" else make_two_game_inputs()
+    if inputs == "line_breaking":
+        actions, frames = _line_breaking_inputs()
+    else:
+        actions, frames = make_two_game_inputs(dense=inputs == "two_games_dense")
     fn = link_actions_to_frames if kind == "tolerance" else link_actions_to_frames_elastic
     return _quiet(lambda: fn(actions, frames, on_low_coverage="ignore")[0]).reset_index(drop=True)
 
@@ -133,7 +138,7 @@ CASES: dict[str, Callable[[], pd.DataFrame]] = {
     **{f"preprocess_{m}": (lambda m=m: preprocess(m)) for m in PREPROCESS_METHODS},
     "link_tolerance": lambda: link("tolerance", "line_breaking"),
     "link_tolerance_two_games": lambda: link("tolerance", "two_games"),
-    "link_elastic_two_games": lambda: link("elastic", "two_games"),
+    "link_elastic_two_games": lambda: link("elastic", "two_games_dense"),
     "line_breaking": line_breaking,
     "shape_graph_edges": shape_graph_edges,
     "shape_graph_faces": shape_graph_faces,

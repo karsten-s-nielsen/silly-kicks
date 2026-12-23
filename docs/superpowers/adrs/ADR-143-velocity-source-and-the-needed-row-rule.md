@@ -179,3 +179,17 @@ from `NORMAL_SCENES` to `PLAYER_REASON_SCENES`; `test_das_divergences.py` assert
 ### Neutral
 
 - Butterworth, ema and kalman outputs keep every released value; only the new column is added.
+
+## Amendment (2026-12-19): the sites of point 7 that the bridge still reaches (ADR-148)
+
+After the three causes at the bridge (ADR-148), the sites below still read a needed row with no position on real
+matches, or a named path leads a real match to them. Each gives a missing value by point 7, with a reason where the
+function reports reasons. The sites: the press cue, the defensive credit (the opponents within a radius, the lane
+blocker, the line-break signal, the defending totals of an action whose direction does not resolve),
+`detect_line_breaking`, packing, the structural pass metrics, the expected receiver, positioning, gkdv
+(`defending_gk_position_missing`), gk_decision (`player_position_missing`, `keeper_position_missing`,
+`keeper_undetected`), the rest-defence gate (`ball_coordinates_missing`), the first contact (ADR-124), the causal
+carrier, and the corner run vector: a snapshot row with no position gives a missing run vector (`corners/_zones.py`).
+The release of ADR-148 builds these repairs, except these parts of earlier releases: the drop of an undetected keeper
+(4.135.0), the route of a missing line-break signal to the undetermined ids (4.155.0), `packing_goal_threat` and the
+movable defender with no position (4.156.0), and the expected receiver (4.158.0). ADR-148 holds the table of the sites.

@@ -6,9 +6,9 @@ from tests.xtgk.conftest import three_band_cohort
 
 def test_features_have_expected_columns_and_length():
     actions = three_band_cohort()  # carries start/end coords + a 'pressure' column
-    X = extract_retention_features(actions)  # marts-native: geometry + pressure + type, no frames
+    X = extract_retention_features(actions)  # geometry + pressure + type, no frames
     assert list(X.columns) == RETENTION_FEATURE_NAMES
-    assert len(RETENTION_FEATURE_NAMES) == 8  # frames-only density dropped (tracking deprecated)
+    assert len(RETENTION_FEATURE_NAMES) == 8  # no receiver density: it needs frames at serve time
     assert len(X) == len(actions)
     assert np.isfinite(X["length"].to_numpy()).all()
 

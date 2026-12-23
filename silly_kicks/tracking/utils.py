@@ -476,7 +476,13 @@ def link_actions_to_frames(
         - ``n_candidate_frames`` (int64; frames in the same game and period
           within tolerance)
         - ``link_quality_score`` (float64; ``1 - |dt|/tolerance``;
-          NaN if unlinked)
+          NaN if unlinked). The score orders the links by their distance in
+          time; it is no probability that the frame is the true one. The check
+          of that order, per provider, is in
+          ``docs/research/link-score-order/``; for DFL it is on the event clock.
+          The DFL actions of ``to_actions(tables, frames)`` hold the time of
+          their ELASTIC frame (ADR-147), so the score is 1.0 on most of their
+          rows and gives no order (1,337 of 1,375 rows of one match).
         - ``action_row`` (int64): the action's 0-based row position in
           ``actions``. Join pointers to actions by this position, never by
           ``action_id`` alone (VAEP gamestate slots repeat ``action_id``).
@@ -707,7 +713,12 @@ def link_actions_to_frames_elastic(
 
     Semantics that DIFFER from the time-based linker (documented, deliberate):
 
-    - ``link_quality_score`` is the NW match confidence in ``[0, 1]`` (NOT ``1 - |dt|/tolerance``).
+    - ``link_quality_score`` is the NW match confidence in ``[0, 1]`` (NOT ``1 - |dt|/tolerance``). A match below
+      ``ElasticSyncParams.min_confidence`` (0.5) gives no link. The score is no probability that the frame is the
+      true one. On the 48 matches of the check, a link with a higher score lies more often within 0.2 s of the
+      provider's own time (for DFL, of the frame that the feed gives a shot). That order is weak for Gradient
+      Sports. For the exact frame it holds for SkillCorner alone. The numbers are in
+      ``docs/research/link-score-order/``.
     - ``n_candidate_frames`` is the per-action count of ball-touch candidate frames in the action's
       time neighbourhood (``+/- 5 s``) that pass the actor-membership gate -- the event's viable
       competing candidates. Per-action and non-constant, so ``LinkReport.n_actions_multi_candidate``
@@ -715,6 +726,13 @@ def link_actions_to_frames_elastic(
     - ``LinkReport.tolerance_seconds`` is ``NaN``: elastic linking is confidence-gated, not
       time-tolerance-gated.
     - Pointer rows are in ``actions`` row order (``action_row`` is ``0 .. len(actions) - 1``).
+    - An action with no time, or with no frame of its game and period within 1.0 s of its time,
+      links to no frame and is no neighbour of the others in the alignment (ADR-141, ADR-147).
+      Such an action with a time keeps its ``n_candidate_frames``: the count of the candidates in
+      its window, as for any action.
+    - An action with no ``action_id`` links to no frame and is no neighbour of the others in the
+      alignment. Its pointer's ``action_id`` is ``<NA>`` and the column's dtype is ``Int64``, as in
+      :func:`link_actions_to_frames`.
 
     Shared with the time-based linker (W9): each action links only to frames of its own game,
     the pointers carry ``action_row`` and ``action_fingerprint``, and ``links`` must be built
@@ -740,6 +758,7 @@ def link_actions_to_frames_elastic(
         ElasticSyncParams,
         _detect_candidate_frames,
         _fit_frame_time_relationship,
+        _period_clocks,
         align_events_to_frames,
     )
 
@@ -751,6 +770,9 @@ def link_actions_to_frames_elastic(
             0, 0, 0, 0, {}, 0.0, float("nan"), n_frame_rows_left_out=_frame_rows_left_out(frames)
         )
 
+    # The rate of each game and period (ADR-148): a given rate that contradicts the frames, or frames with no rate,
+    # are refused here, before any work.
+    clocks = _period_clocks(frames, params)
     # Detect candidates ONCE and thread them into the aligner (which would otherwise re-detect
     # internally) -- we need them here anyway for n_candidate_frames. Byte-identical, one fewer pass.
     candidates = _detect_candidate_frames(frames, params=params)
@@ -772,7 +794,6 @@ def link_actions_to_frames_elastic(
         }
     align_idx_by_game = {g: a.set_index("action_id") if len(a) else None for g, a in aligned_by_game.items()}
     fits = _fit_frame_time_relationship(frames)
-    margin = params.frame_rate * _WINDOW_MARGIN_SECONDS
 
     cand_by_gp = {
         gp: (np.array([c.frame_id for c in cl], dtype=np.int64), [c.players for c in cl])
@@ -787,25 +808,29 @@ def link_actions_to_frames_elastic(
 
     rows = []
     for i in range(len(actions)):
-        a_id = int(a_ids[i])
+        # An action with no action_id is no event of the alignment: it links to no frame, as in the time linker.
+        a_id = int(a_ids[i]) if pd.notna(a_ids[i]) else None
         t = float(a_times[i])
         # An action with no period has no candidate list: it stays unlinked.
         gp = (a_games_canon[i], int(a_periods[i])) if a_periods[i] == a_periods[i] else None
         actor = a_players[i]
         fit = fits.get(gp) if gp is not None else None  # the candidates' key (ADR-019)
-        slope = fit[0] if fit is not None else float(params.frame_rate)
+        # The rate of the action's game and period; with no frame of them the action gets no frame and no candidate.
+        clock = clocks.get(gp) if gp is not None else None
+        rate = clock.rate if clock is not None else float("nan")
+        slope = fit[0] if fit is not None else rate
         intercept = fit[1] if fit is not None else 0.0
 
         frame: object = pd.NA
         conf = float("nan")
         offset = float("nan")
         align_idx = align_idx_by_game[action_games[i]]
-        if align_idx is not None and a_id in align_idx.index:
+        if align_idx is not None and a_id is not None and a_id in align_idx.index:
             fv = align_idx.at[a_id, "elastic_frame_id"]
             if pd.notna(fv):
                 frame = int(fv)  # type: ignore[arg-type]  # .at[scalar] Scalar (pandas-stubs)
                 conf = float(align_idx.at[a_id, "elastic_confidence"])  # type: ignore[arg-type]  # .at Scalar
-                aligned = (frame - intercept) / slope if slope else frame / params.frame_rate
+                aligned = (frame - intercept) / slope if slope else frame / rate
                 offset = t - aligned
 
         n_cand = 0
@@ -813,18 +838,19 @@ def link_actions_to_frames_elastic(
         if gp_data is not None and pd.notna(actor):  # no player, no candidate frame (owner ruling 140)
             cf, cplayers = gp_data
             nominal = slope * t + intercept
+            margin = rate * _WINDOW_MARGIN_SECONDS
             lo = int(np.searchsorted(cf, nominal - margin, side="left"))
             hi = int(np.searchsorted(cf, nominal + margin, side="right"))
             for k in range(lo, hi):
                 if actor in cplayers[k]:
                     n_cand += 1
-        rows.append((a_id, frame, offset, n_cand, conf))
+        rows.append((pd.NA if a_id is None else a_id, frame, offset, n_cand, conf))
 
     ptr = pd.DataFrame(
         rows,
         columns=["action_id", "frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"],
     )
-    ptr["action_id"] = ptr["action_id"].astype("int64")
+    ptr["action_id"] = ptr["action_id"].astype("int64" if ptr["action_id"].notna().all() else "Int64")
     ptr["frame_id"] = ptr["frame_id"].astype("Int64")
     ptr["time_offset_seconds"] = ptr["time_offset_seconds"].astype("float64")
     ptr["n_candidate_frames"] = ptr["n_candidate_frames"].astype("int64")

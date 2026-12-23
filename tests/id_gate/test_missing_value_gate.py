@@ -22,14 +22,15 @@ import dataclasses
 import functools
 import inspect
 import pickle
+import traceback
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
 import pytest
-import xgboost as xgb
+from xgboost.sklearn import XGBClassifier
 
 import silly_kicks
 import tests.id_gate.test_id_gate as G
@@ -69,12 +70,12 @@ DTYPE_WARNINGS = {
 PANDAS_MAJOR = int(pd.__version__.split(".")[0])
 #: The cases (an entry, a table argument and a column), and the entries that have none: no table of theirs holds one
 #: of the columns, so their two tests compare nothing.
-CASE_COUNT, NO_CASE_COUNT = 897, 10
+CASE_COUNT, NO_CASE_COUNT = 909, 10
 # xgboost logs one UserWarning per process, at its first fit on an empty table. It is spent here, so that no spelling
 # of a case gets it alone.
 with warnings.catch_warnings():
     warnings.simplefilter("ignore")
-    xgb.XGBClassifier(n_estimators=1).fit(np.empty((0, 1)), np.empty(0, dtype=int))
+    XGBClassifier(n_estimators=1).fit(np.empty((0, 1)), np.empty(0, dtype=int))
 
 
 def _spelled(table: pd.DataFrame, col: str, how: str, every: bool, missing: bool = True) -> pd.DataFrame:
@@ -105,6 +106,7 @@ def _outcome(fn: Any, kw: dict[str, Any]) -> _Outcome:
         try:
             value = fn(**{k: V._fresh(v) for k, v in kw.items()})
         except Exception as exc:
+            traceback.print_exc()  # shown for a red test alone
             return _Outcome(type(exc).__name__, None, ())
     return _Outcome(None, value, tuple(sorted({type(w.message).__name__ for w in caught})), _marks(caught, value))
 
@@ -136,11 +138,29 @@ def _one_missing(x: Any, col: str, name: Any = None, depth: int = 0) -> Any:
 
 
 def _norm(x: Any) -> Any:
+    if isinstance(x, tuple) and hasattr(x, "_fields"):
+        # a NamedTuple: a Series field reads as a one-row result; each other field as ``V.norm`` reads it
+        fields = getattr(x, "_fields")  # noqa: B009 - a NamedTuple, which the type checker sees as a tuple
+        return (
+            "nt",
+            type(x).__name__,
+            tuple(
+                (f, _norm(v) if isinstance(v, pd.Series) else V._id_or_norm(f, v, 0))
+                for f, v in zip(fields, x, strict=True)
+            ),
+        )
     if isinstance(x, pd.Series) and x.dtype == object and not V.is_id(x.name):
         # a one-row result as a Series of mixed types: each number as a float, not as text
         numbers = (int, float, np.integer, np.floating)
         return tuple("nan" if _is_missing(v) else V._num(float(v)) if isinstance(v, numbers) else str(v) for v in x)
     return V.norm(x)
+
+
+class _Named(NamedTuple):
+    """A result of named fields, with a one-row Series in one field (as ``first_contact_in_window`` gives)."""
+
+    state: str
+    row: pd.Series | None
 
 
 def _same_numbers(ref: _Outcome, got: _Outcome) -> bool:
@@ -401,6 +421,7 @@ def _counted(fn: Any, kw: dict[str, Any]) -> tuple[str | None, Any, tuple[int, .
         try:
             value = fn(**{k: V._fresh(v) for k, v in kw.items()})
         except Exception as exc:
+            traceback.print_exc()  # shown for a red test alone
             return type(exc).__name__, None, ()
     return None, value, _marks(caught, value)
 
@@ -481,6 +502,16 @@ def _action_that_the_end_of_its_period_would_show(table: pd.DataFrame) -> int | 
     return int(periods[0][len(periods[0]) // 2]) if periods else None
 
 
+#: The entries whose result holds one row for each action that they use, not each action, with the line that
+#: says so. The order check reads such a result in the call with no time at R against the input ids without R.
+SUBSET_RESULTS = {
+    "silly_kicks.tracking._elastic_sync.align_events_to_frames": (
+        "tracking/_elastic_sync.py align_events_to_frames: one row for each action that it aligns; an action "
+        "with no time is no event of the alignment (ADR-141)"
+    ),
+}
+
+
 @functools.cache
 def _order_cases(key: str) -> dict[str, tuple[str, list[int]]]:
     """For each actions table of one entry: the control's class of one action with no time, and for each result table
@@ -507,7 +538,14 @@ def _order_cases(key: str) -> dict[str, tuple[str, list[int]]]:
         ids = table["action_id"].tolist()
         whole, got = ([t for t in _tables(x.value) if "action_id" in getattr(t, "columns", ())] for x in results[:2])
         back = [g for w, g in zip(whole, got, strict=False) if w["action_id"].tolist() == ids]
-        out[name] = (cls, [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back])
+        if key in SUBSET_RESULTS:
+            rest = ids[:r] + ids[r + 1 :]
+            moved = [
+                abs(len(g) - len(rest)) + sum(a != b for a, b in zip(g["action_id"], rest, strict=False)) for g in back
+            ]
+        else:
+            moved = [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back]
+        out[name] = (cls, moved)
     return out
 
 
@@ -523,6 +561,11 @@ def test_an_action_with_no_time_keeps_its_place(key: str) -> None:
         if cls not in RC.HOLDS and (key, name, "time_seconds") not in OTHER_ROWS:
             red.append(f"{name}: {cls}")
     assert not red, "\n".join(red)
+
+
+def test_each_subset_entry_has_an_order_case() -> None:
+    """Each entry of ``SUBSET_RESULTS`` is an entry of the gate with an order case (ADR-056: the map does not rot)."""
+    assert all(_order_cases(key) for key in SUBSET_RESULTS)
 
 
 def test_the_order_gate_reads_the_functions_that_give_the_actions_back() -> None:
@@ -629,6 +672,37 @@ def test_an_output_that_needs_the_missing_value_is_missing(key: str) -> None:
     assert not red, "\n".join(red)
 
 
+def test_each_keyed_entry_names_a_case() -> None:
+    """Each entry of the map ``LB.KEYED`` is an entry that the line-B test calls, with a key, a line and a case
+    (ADR-056: the map does not rot)."""
+    assert set(LB.KEYED) <= set(LINE_B_KEYS), sorted(set(LB.KEYED) - set(LINE_B_KEYS))
+    for key, (columns, line) in LB.KEYED.items():
+        assert columns and line.strip(), key
+        assert _line_b_cases(key), key
+
+
+_KEY = ("game_id", "period_id", "frame_id")
+_KEYED_INPUT = pd.DataFrame({"game_id": [1, 1, 1], "period_id": [1.0, 1.0, np.nan], "frame_id": [5, 5, 6]})
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        pytest.param(_KEYED_INPUT.iloc[:1], r"holds R's key .* 0 times, not once", id="absent"),
+        pytest.param(_KEYED_INPUT.iloc[[0, 2, 2]], r"holds a key .* more than once", id="twice"),
+        pytest.param(_KEYED_INPUT.drop(columns="frame_id"), r"has no key column \['frame_id'\]", id="no-column"),
+        pytest.param(3.0, r"holds no table", id="no-table"),
+    ],
+)
+def test_a_keyed_output_that_does_not_hold_the_key_once_fails(output: Any, message: str) -> None:
+    """A ``KEYED`` case whose output does not hold R's key exactly once fails with a message; it never passes by
+    another identity or by the text form. The other side: the output with the key once gives R's row, also where
+    R's period is missing (a missing value equals a missing value)."""
+    with pytest.raises(LB.KeyedRowError, match=message):
+        LB.own_outputs(output, _KEYED_INPUT, 2, None, _KEY)
+    assert LB.own_outputs(_KEYED_INPUT.iloc[1:], _KEYED_INPUT, 2, None, _KEY)[0][("", "frame_id")] == (6,)
+
+
 def test_each_declared_line_b_row_names_a_case() -> None:
     """Each row of missing_value_line_b.txt names an entry that the line-B test calls, a pick that it makes, and a
     reason (ADR-056: the list does not rot); and each entry of the map ``LB.POSITIONAL`` is an entry that it calls."""
@@ -637,3 +711,16 @@ def test_each_declared_line_b_row_names_a_case() -> None:
     assert {key for key, _, _, _ in LINE_B} <= set(LINE_B_KEYS)
     assert {pick for _, _, _, pick in LINE_B} <= {"third", "goal", "card"}
     assert all(reason.strip() for _, reason in LINE_B.values())
+
+
+def test_a_row_in_a_named_result_reads_by_the_one_row_rule() -> None:
+    """Two spellings of one row in a field of a NamedTuple read equal; another row or another state reads different."""
+    row = pd.Series({"game_id": 1, "period_id": 1, "time_seconds": 10.0, "kind": "rdp"}, dtype=object)
+    spelled = pd.Series({"game_id": 1.0, "period_id": 1.0, "time_seconds": 10.0, "kind": "rdp"}, dtype=object)
+    other = spelled.copy()
+    other["time_seconds"] = 18.6
+    assert V.norm(row) != V.norm(spelled)  # non-vacuity: read raw, the two spellings differ
+    assert _norm(_Named("contact", row)) == _norm(_Named("contact", spelled))
+    assert _norm(_Named("contact", row)) != _norm(_Named("contact", other))
+    assert _norm(_Named("contact", row)) != _norm(_Named("not_known", row))
+    assert _norm(_Named("no_contact", None)) == V.norm(_Named("no_contact", None))  # a field with no row: as before

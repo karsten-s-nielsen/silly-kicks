@@ -9,6 +9,9 @@ GK_DECISION_DROP_REASONS: tuple[str, ...] = (
     "chosen_unvalued",
     "no_frame",  # reconstruction: no linked freeze-frame / unresolvable frame (PR2)
     "fov_cropped",  # reconstruction: keeper neighbourhood under-observed (PR2; ADR-077)
+    "keeper_position_missing",  # reconstruction: the keeper row has no position (ADR-143)
+    "player_position_missing",  # reconstruction: a row that the valuation reads has no position (ADR-143)
+    "keeper_undetected",  # reconstruction: a detection-aware keeper that the provider did not detect (TF-64)
 )
 
 #: uniform option-rows schema (every OptionSet adapter yields exactly these)

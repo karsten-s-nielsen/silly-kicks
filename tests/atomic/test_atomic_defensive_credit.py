@@ -205,6 +205,28 @@ def test_an_unlinked_atom_at_a_rule_that_reads_its_defenders_has_a_missing_credi
     assert out.loc[row, "n_defensive_credits"].isna().all()
 
 
+@pytest.mark.parametrize("shape", ["no_positions", "acting_team"])
+def test_the_atomic_entry_gives_the_same_missing_total(fitted_xt, shape):
+    """The atomic twin shares the standard rows (ADR-096): the failed pass atom in a frame whose direction does not
+    resolve has its four values missing, as the standard entry gives for the same actions. Fails when the atom is
+    skipped and gets 0.0 and 0 (4.159.0). With its direction, the same atom is credited (non-vacuity)."""
+    from silly_kicks.tracking import add_defensive_credit as standard_credit
+    from tests.tracking._defensive_credit_fixtures import no_direction
+    from tests.tracking.test_defensive_credit_orchestration import _unresolved_warning
+
+    a, f = _pressured_failed_pass_atomic()
+    cols = ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus", "n_defensive_credits"]
+    oriented = atf.add_defensive_credit(a, f, xg_column="xg", xt=fitted_xt)
+    assert oriented.loc[oriented["action_id"] == 0, "defensive_credit_net"].iloc[0] > 0
+    with _unresolved_warning(shape):  # the interception of team 20 keeps its direction in one shape
+        out = atf.add_defensive_credit(a, no_direction(f, shape), xg_column="xg", xt=fitted_xt)
+    with _unresolved_warning(shape):
+        base = standard_credit(A(a, DefensiveCreditParams()), no_direction(f, shape), xg_column="xg", xt=fitted_xt)
+    row = (out["action_id"] == 0).to_numpy()
+    assert out.loc[row, cols].isna().to_numpy().all()
+    pd.testing.assert_frame_equal(out[cols].reset_index(drop=True), base[cols].reset_index(drop=True))
+
+
 def test_visible_area_companion_additive(fitted_xt):
     a, f = _pressured_failed_pass_atomic()
     polygons = _full_pitch_visible(a)

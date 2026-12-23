@@ -213,3 +213,228 @@ def test_the_cache_combine_stores_a_mixed_provider_corpus_with_the_legacy_groups
     back = read_result(store, "s/_output")
     assert np.array(back["_game_id"].tolist()).tolist() == legacy.tolist()
     assert _combine_packs([a])["_game_id"].tolist() == [10502, 10502]
+
+
+# --- The sweeper rows (ADR-069): the seen flag of the extract, and the rows of each variant -----
+def _toy_extract(*, unseen_games=("gs_1", "gs_2"), all_unseen_game=None):
+    """A packed extract of six games over three providers: each game 12 rows of 2 keepers; the games of
+    ``unseen_games`` hold 4 rows whose keeper is not seen; ``all_unseen_game`` holds no seen row."""
+    import pandas as pd
+
+    from scripts.train_ghost_gk import _pack
+
+    rng = np.random.default_rng(7)
+    games = [("gs_1", "gradientsports"), ("gs_2", "gradientsports"), ("sc_1", "skillcorner"),
+             ("sc_2", "skillcorner"), ("dfl_1", "sportec"), ("dfl_2", "sportec")]  # fmt: skip
+    if all_unseen_game is not None:
+        games.append((all_unseen_game, "gradientsports"))
+    packs = []
+    for g, prov in games:
+        n = 12
+        feats = pd.DataFrame({"ball_x": rng.random(n) * 50, "ball_y": rng.random(n) * 68})
+        labs = pd.DataFrame({"gk_x": rng.random(n) * 40, "gk_y": rng.random(n) * 68})
+        keepers = pd.Series([f"{g}_k{i % 2}" for i in range(n)])
+        seen = np.ones(n, dtype=bool)
+        if g in unseen_games:
+            seen[[1, 4, 7, 10]] = False
+        if g == all_unseen_game:
+            seen[:] = False
+        packs.append(_pack(feats, labs, game_id=g, provider=prov, keepers=keepers, seen=seen))
+    return pd.concat(packs, ignore_index=True)
+
+
+def _ctx(table, *, variant, cap=None, folds=3, keeper_grouped=False, expansion_keepers=None, token="t"):
+    from types import SimpleNamespace
+
+    from scripts import train_ghost_gk as t
+
+    t._CORPUS.clear()
+    params = {"subsample_cap": cap, "variant": variant, "cv_folds": folds, "keeper_grouped": keeper_grouped,
+              "expansion_keepers": expansion_keepers}  # fmt: skip
+    return SimpleNamespace(params=params, tokens={"cache": token}, upstream=lambda name: table)
+
+
+def _released_corpus_and_folds(table, *, cap, folds):
+    """The rows and folds of the trainer of 4e655c1f on the same extract: the unseen rows dropped at the
+    extract, then the seeded subsample cap, then the seeded StratifiedGroupKFold."""
+    from sklearn.model_selection import StratifiedGroupKFold
+
+    kept = table[table["_seen"].to_numpy(dtype=bool)].drop(columns="_seen").reset_index(drop=True)
+    lab_cols = [c for c in kept.columns if str(c).startswith("_lab_")]
+    features = kept.drop(columns=[*lab_cols, "_game_id", "_provider", "_keeper"])
+    groups = np.array(kept["_game_id"].tolist())
+    provs = np.array(kept["_provider"].astype(str).tolist())
+    if cap is not None and len(features) > cap:
+        keep = np.random.default_rng(42).choice(len(features), size=cap, replace=False)
+        keep.sort()
+        features, groups, provs = features.iloc[keep].reset_index(drop=True), groups[keep], provs[keep]
+    cv = StratifiedGroupKFold(n_splits=folds, shuffle=True, random_state=42)
+    return features, list(cv.split(features, provs, groups))
+
+
+def test_the_extract_keeps_each_row_with_its_seen_flag(monkeypatch):
+    from types import SimpleNamespace
+
+    import pandas as pd
+
+    import silly_kicks.tracking as trk
+    from scripts import train_ghost_gk as t
+
+    vis = pd.Series([True, False, True, None], dtype="object")
+
+    def fake_prepare(frames, **kw):
+        feats = pd.DataFrame({"ball_x": [1.0, 2.0, 3.0, 4.0], "ball_y": [5.0, 6.0, 7.0, 8.0]})
+        labs = pd.DataFrame({"gk_x": [1.0, 2.0, 3.0, 4.0], "gk_y": [30.0, 31.0, 32.0, 33.0]})
+        meta = pd.DataFrame({"gk_visibility": vis, "gk_x_gr": [1.0, 2.0, 3.0, 4.0], "gk_y_gr": [0.0] * 4,
+                             "gk_player_id": ["k"] * 4})  # fmt: skip
+        return feats, labs, meta
+
+    monkeypatch.setattr(trk, "prepare_ghost_gk_training_data", fake_prepare)
+    monkeypatch.setattr(t, "_home_map", lambda ctx: {"m1": "home"})
+    frames = pd.DataFrame({"game_id": ["m1"], "source_provider": ["skillcorner"]})
+    ctx = SimpleNamespace(params={"subsample_fps": 1.0, "feature_set": "faithful", "grid_x_max": 52.5,
+                                  "carrier_beta": None, "carrier_gamma": None, "carrier_tolerance": None,
+                                  "with_actions": False})  # fmt: skip
+    out = t._extract_work((None, frames, None), ctx)
+    assert out is not None
+    assert len(out) == 4  # every row kept, the unseen ones among them
+    expected = trk.keeper_detection_mask(vis, provider="skillcorner")
+    assert out["_seen"].tolist() == list(expected) == [True, False, True, False]
+
+
+def test_a_match_with_no_seen_keeper_gives_rows_to_the_sweepers_only():
+    from scripts import train_ghost_gk as t
+
+    table = _toy_extract(all_unseen_game="gs_dark")
+    for variant, expected in (("default", False), ("full", False), ("sweeper", True), ("sweeper_position_only", True)):
+        _f, _l, groups, _p, _k, _s = t._corpus(_ctx(table, variant=variant))
+        assert ("gs_dark" in set(groups.tolist())) is expected, variant
+
+
+def test_a_sweeper_trains_on_the_unseen_rows_of_each_provider():
+    """The estimated keepers of SkillCorner are training targets as those of Gradient Sports are (ADR-069,
+    amendment of 2026-12-22). The toy has four unseen rows in each game of the two providers."""
+    from scripts import train_ghost_gk as t
+
+    table = _toy_extract(unseen_games=("gs_1", "gs_2", "sc_1", "sc_2"))
+    for variant in t._SWEEPER_VARIANTS:
+        ctx = _ctx(table, variant=variant)
+        _f, _l, groups, provs, _k, seen = t._corpus(ctx)
+        unseen = np.flatnonzero(~seen)
+        assert {p: int((provs[unseen] == p).sum()) for p in np.unique(provs)} == {
+            "gradientsports": 8,
+            "skillcorner": 8,
+            "sportec": 0,
+        }, variant
+        folds, _ = t._folds(ctx)
+        for train, test in folds:
+            outside = [int(u) for u in unseen if groups[u] not in _held_out_groups(groups, test)]
+            assert [int(i) for i in train if not seen[i]] == outside, variant
+
+
+def test_a_variant_that_is_not_a_sweeper_has_the_matrix_and_folds_of_the_current_trainer():
+    from scripts import train_ghost_gk as t
+
+    table = _toy_extract()
+    for cap in (None, 50):
+        want_features, want_folds = _released_corpus_and_folds(table, cap=cap, folds=3)
+        ctx = _ctx(table, variant="default", cap=cap)
+        features, _l, _g, _p, _k, seen = t._corpus(ctx)
+        folds, _report = t._folds(ctx)
+        assert seen.all()
+        assert features.equals(want_features)
+        assert [(a.tolist(), b.tolist()) for a, b in folds] == [(a.tolist(), b.tolist()) for a, b in want_folds]
+
+
+def _held_out_groups(groups_or_keepers, test_idx):
+    return set(groups_or_keepers[test_idx].tolist())
+
+
+def test_a_sweeper_trains_on_the_unseen_rows_outside_the_held_out_group(tmp_path):
+    from scripts import train_ghost_gk as t
+
+    table = _toy_extract()
+    # game folds (the default regime)
+    ctx = _ctx(table, variant="sweeper", cap=50)
+    _f, _l, groups, _p, keepers, seen = t._corpus(ctx)
+    unseen = np.flatnonzero(~seen)
+    assert len(unseen) == 8  # no subsample cap on the unseen rows
+    folds, _ = t._folds(ctx)
+    for train, test in folds:
+        held = _held_out_groups(groups, test)
+        assert set(train.tolist()).isdisjoint(test.tolist())
+        assert {int(u) for u in unseen if groups[u] not in held} <= set(train.tolist())
+        assert not any(groups[u] in held for u in train if not seen[u])
+    # keeper folds: a keeper outside the common domain keeps no row on either side
+    expansion = tmp_path / "expansion.npy"
+    np.save(expansion, np.array(["gs_1_k0"], dtype=object))
+    ctx = _ctx(table, variant="sweeper", keeper_grouped=True, expansion_keepers=str(expansion), folds=2, token="k")
+    _f, _l, groups, _p, keepers, seen = t._corpus(ctx)
+    folds, _ = t._folds(ctx)
+    unseen = np.flatnonzero(~seen)
+    for train, test in folds:
+        held = _held_out_groups(keepers, test)
+        for u in unseen:
+            k = keepers[u]
+            inside = k == "gs_1_k0"
+            assert (int(u) in set(train.tolist())) is (not inside and k not in held), (k, held)
+        assert "gs_1_k0" not in held
+
+
+def test_every_score_reads_seen_rows_alone(tmp_path):
+    from scripts import train_ghost_gk as t
+
+    table = _toy_extract()
+    expansion = tmp_path / "expansion.npy"
+    np.save(expansion, np.array(["sc_1_k1"], dtype=object))
+    for variant in ("default", "sweeper"):
+        for kg in (False, True):
+            ctx = _ctx(table, variant=variant, keeper_grouped=kg, expansion_keepers=str(expansion),
+                       folds=2 if kg else 3, token=f"{variant}{kg}")  # fmt: skip
+            *_rest, seen = t._corpus(ctx)
+            folds, _ = t._folds(ctx)
+            for _train, test in folds:
+                assert len(test) and seen[test].all(), (variant, kg)
+
+
+def test_an_extract_without_the_seen_column_is_refused():
+    from scripts import train_ghost_gk as t
+
+    old = _toy_extract().drop(columns="_seen")  # a cached extract of 4.159.0 has no flag
+    with pytest.raises(ValueError, match="_seen"):
+        t._unpack(old)
+
+
+def test_the_extract_and_model_tokens_key_the_seen_rows():
+    from scripts import train_ghost_gk as t
+
+    versions = {s.name: getattr(s, "cross_commit_version", None) for s in t.PIPELINE.stages}
+    assert versions["extract"] == "ghost-gk-extract-2"  # a 4.159.0 extract held no unseen row
+    base = {"feature_set": "faithful", "grid_x_max": 52.5, "carrier_beta": None, "carrier_gamma": None,
+            "carrier_tolerance": None, "n_estimators": 5, "max_depth": 3, "cv_folds": 5, "subsample_cap": None,
+            "keeper_grouped": False, "expansion_keepers": None}  # fmt: skip
+    sweeper = t._model_declare({**base, "variant": "sweeper"})
+    assert sweeper["trains_unseen_rows"] is True
+    assert t._model_declare({**base, "variant": "default"}) == t._model_declare({**base, "variant": "full"})
+    assert t._model_declare({**base, "variant": "default"})["trains_unseen_rows"] is False
+
+
+def test_the_record_counts_the_unseen_training_rows(monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    import scripts._stages as stages
+    from scripts import train_ghost_gk as t
+
+    monkeypatch.setattr(stages, "item_counters", lambda ctx, name: ({}, 0))
+    table = _toy_extract()
+    fold = {"mae_x": 1.0, "mae_y": 1.0, "mae_euclidean": 1.5, "per_provider": {"sportec": 1.5}, "high_sweeper_mae": 2.0}
+    for variant, unseen, n_samples in (("default", 0, 64), ("full", 0, 64), ("sweeper", 8, 72)):
+        ctx = _ctx(table, variant=variant)
+        ctx.params.update({"grid_x_max": 52.5, "subsample_fps": 1.0, "n_estimators": 5, "max_depth": 3,
+                           "carrier_beta": None, "carrier_gamma": None, "carrier_tolerance": None})  # fmt: skip
+        ups = {"cache": table, "cv": {0: fold}, "fit": SimpleNamespace(files={})}
+        ctx.upstream = ups.__getitem__
+        ctx.prov = {"commit": "unknown", "dirty": False, "tree_state": "clean"}
+        metrics = json.loads(t._assemble_work("only", ctx).files["metrics.json"])
+        assert (metrics["n_unseen_training_rows"], metrics["n_samples"]) == (unseen, n_samples), variant

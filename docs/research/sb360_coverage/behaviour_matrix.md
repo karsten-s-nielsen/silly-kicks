@@ -6,13 +6,13 @@ Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frame
 
 ## Summary
 
-788 verdicts across 40 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
+792 verdicts across 40 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
 
 | Adjudication | Count | Meaning |
 |---|---|---|
-| `differs_by_design` | 143 | Differs, but coherently -- a weaker model, not an invented value. |
-| `not_exercised` | 75 | The fixture does not reach this column on this axis. |
-| `honest_nan` | 166 | Declines cleanly. Absence stays visible downstream. |
+| `differs_by_design` | 145 | Differs, but coherently -- a weaker model, not an invented value. |
+| `not_exercised` | 79 | The fixture does not reach this column on this axis. |
+| `honest_nan` | 164 | Declines cleanly. Absence stays visible downstream. |
 | `works` | 404 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
@@ -30,7 +30,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_pre_shot_gk_angle` | works x3 | not_exercised x3 |
 | `add_ghost_gk` | differs_by_design x2, works x1 | not_exercised x2, differs_by_design x1 |
 | `add_shot_goalmouth` | honest_nan x9, differs_by_design x2 | honest_nan x9, differs_by_design x2 |
-| `add_xshot_occurrence` | differs_by_design x1 | differs_by_design x1 |
+| `add_xshot_occurrence` | differs_by_design x1 | not_exercised x1 |
 
 ## Full matrix
 
@@ -69,6 +69,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_ball_contacts` | `first_contact_is_aerial` | velocity | `no_signal` | `not_exercised` | no_support |
 | `add_ball_contacts` | `first_contact_aerial_source` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_source` | velocity | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_state` | velocity | `differs` | `differs_by_design` | no_support |
 | `add_ball_contacts` | `first_contact_time` | gk_absent | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_player_id` | gk_absent | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_x` | gk_absent | `all_nan` | `honest_nan` | no_support |
@@ -78,6 +79,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_ball_contacts` | `first_contact_is_aerial` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_ball_contacts` | `first_contact_aerial_source` | gk_absent | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_source` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_state` | gk_absent | `differs` | `differs_by_design` | no_support |
 | `add_ball_contacts` | `first_contact_time` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_player_id` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_x` | defender_absent | `all_nan` | `honest_nan` | no_support |
@@ -87,6 +89,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_ball_contacts` | `first_contact_is_aerial` | defender_absent | `no_signal` | `not_exercised` | no_support |
 | `add_ball_contacts` | `first_contact_aerial_source` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_source` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_state` | defender_absent | `differs` | `differs_by_design` | no_support |
 | `add_ball_contacts` | `first_contact_time` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_player_id` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_x` | gk_one_end | `all_nan` | `honest_nan` | no_support |
@@ -96,6 +99,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_ball_contacts` | `first_contact_is_aerial` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_ball_contacts` | `first_contact_aerial_source` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `add_ball_contacts` | `first_contact_source` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_ball_contacts` | `first_contact_state` | gk_one_end | `differs` | `differs_by_design` | no_support |
 | `add_cover_shadows` | `n_blocked_receivers` | velocity | `differs` | `differs_by_design` | no_support |
 | `add_cover_shadows` | `n_potential_receivers` | velocity | `identical` | `works` | no_support |
 | `add_cover_shadows` | `blocking_score` | velocity | `differs` | `differs_by_design` | no_support |
@@ -649,13 +653,13 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_visible_area_coverage` | `visible_area_fraction` | gk_one_end | `identical` | `works` | no_support |
 | `add_visible_area_coverage` | `visible_area_source` | gk_one_end | `identical` | `works` | no_support |
 | `add_xcross_attempt` | `xcross_attempt` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_xcross_attempt` | `xcross_attempt` | gk_absent | `differs` | `differs_by_design` | no_support |
+| `add_xcross_attempt` | `xcross_attempt` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_xcross_attempt` | `xcross_attempt` | defender_absent | `all_nan` | `honest_nan` | no_support |
-| `add_xcross_attempt` | `xcross_attempt` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_xcross_attempt` | `xcross_attempt` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `add_xshot_occurrence` | `xshot_occurrence` | velocity | `differs` | `differs_by_design` | no_support |
-| `add_xshot_occurrence` | `xshot_occurrence` | gk_absent | `differs` | `differs_by_design` | no_support |
+| `add_xshot_occurrence` | `xshot_occurrence` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_xshot_occurrence` | `xshot_occurrence` | defender_absent | `all_nan` | `honest_nan` | no_support |
-| `add_xshot_occurrence` | `xshot_occurrence` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `add_xshot_occurrence` | `xshot_occurrence` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `corners.add_corner_windows` | `t_init` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_target` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_outcome` | velocity | `identical` | `works` | no_support |
