@@ -92,18 +92,6 @@ def test_the_actor_of_an_action_joins_the_carrier_of_its_frame_by_value(provider
     assert 0 < same_team.mean() < 1
 
 
-def test_an_id_column_has_one_form():
-    """Integers where each id of the column is one; text in the whole column where one id is not."""
-    frames = pd.DataFrame(
-        {"game_id": ["7", "7", "7"], "player_id": ["10", "x-11", None], "team_id": ["1", "2", None]}, dtype=object
-    ).astype({"team_id": "category"})
-    out = lp._with_action_ids(frames)
-    assert out["game_id"].tolist() == [7, 7, 7]
-    assert out["player_id"].tolist() == ["10", "x-11", None]
-    assert str(out["team_id"].dtype) == "category" and out["team_id"].cat.categories.tolist() == [1, 2]
-    assert out["team_id"].isna().tolist() == [False, False, True]
-
-
 @pytest.mark.repo_guard
 @pytest.mark.parametrize("provider", _PROVIDERS)
 def test_each_player_row_has_a_direction_and_no_converter_is_called(provider):

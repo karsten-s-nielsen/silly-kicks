@@ -5,6 +5,76 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.161.0] — 2026-12-23 — the StatsBomb and Wyscout actions come from the bridge; a failed match stops a fit (PR-S227)
+
+### Changed (behaviour notice): StatsBomb and Wyscout actions from the bridge
+
+> The bridge gives the ids of StatsBomb and Wyscout actions as text. The converters called directly keep integer ids.
+> A result that a script stored with integer ids has an old key, so the script makes it again (ADR-150).
+
+- **`silly_kicks.bridge.to_actions` reads StatsBomb and Wyscout** (ADR-150). It read DFL, Gradient Sports and
+  SkillCorner before. It gives the converter the facts of the typed tables in the form of the provider's file, and the
+  converter keeps each rule. Frames change nothing for the two. No StatsBomb value differs from 4.160.0 but the form of
+  the ids. This was counted on the 3,961 matches of a snapshot of the StatsBomb open data (7,964,268 actions) and on
+  327 stored matches (670,241 actions).
+- **The ids of these actions are text:** `game_id`, `team_id` and `player_id`, as the typed tables hold them. So the
+  actions and the frames of one match have one form for each provider. The two StatsBomb loaders of `scripts/` return
+  `home_team_id` as text too.
+- **A Wyscout action whose player the file does not name has no player.** The file writes the player 0. The driver of
+  4.160.0 made a player with the id 0: 435 of the 90,856 actions of 70 matches.
+- **An event that the typed tables leave out gives no action** (ADR-142): an event with no period or no time, of an
+  unknown type, or with an id that has no integer form. The StatsBomb and Wyscout converters called directly keep their
+  behaviour. 0 of the 13,911,986 events of the 3,961 open matches and 0 of the 116,822 events of the 70 Wyscout matches
+  are such events.
+- **A failed match stops a fit.** Six trainers went on without a match that failed, at eight stages
+  (`max_failures=None`), and `verify` counted the listed matches. The trainers are match outcome, pass completion,
+  receiver, win probability, expected success and outfield ghost. Their stages have the default 0 now. The same
+  command tries the failed match again on the same store. No committed fit has a failed match.
+- **The Wyscout driver `validate_team_kpi_reliability.py` reads the typed tables.**
+  - The matches come in the order of the matches file, so `--max-matches N` can take other matches.
+  - The folder of `--wyscout-dir` must hold `players.json`, `teams.json` and `competitions.json` too.
+  - It refuses a match with no event, and an event of a match that the matches file does not hold.
+  - 55 of 90,856 times move by at most 1 ms. 16 of 6,160 team numbers move, by at most 0.0000014 of their value. The
+    committed study keeps its numbers and its run commit.
+- **The fit record of the expected-success model holds an `ece`** (`metrics.json`), as the other event models do.
+- The error of an id with no typed id names no provider any more; it said "Gradient Sports" for each.
+
+### Fixed: tools of the model runs
+
+No weight and no score of a released model is wrong because of one of these.
+
+- **Three trainers had no acceptance gates,** so `verify` refused each refit of them. Expected success and pass
+  completion: the Brier score is below that of a constant guess, and the ECE is at most 0.10. The receiver: the top-1
+  rate is above that of a random choice among the candidates. The gates are floors that catch a broken fit, and they
+  claim no skill (ADR-130).
+- **`campaign compare` did not see the files of the corner job.** The job writes two folders, and the command read the
+  files at the top alone. So two different corner fits compared as equal. It reads each folder now.
+- **The parity number of the corner pair is zero** (ADR-128). It was not set. The two corner cards say so. The corner
+  job is in `cycle1.toml`, and the jobs of expected success, pass completion and the receiver are in
+  `cycle6_refit.toml`.
+- **An events-only load names the form of its actions.** Eight scripts stored results of such a load under a key that
+  did not say with which rules the actions were made. `FRAMES_FORM` is `"typed-4"`.
+- **The comparison of two receivers found no row on StatsBomb 360 data** and refused each time. It takes the label rule
+  of the trainer now.
+- **Three model cards named a commit that did not make their weights** (pass completion, expected success, receiver).
+  `adopt` left the old card in the wheel, and it takes the card of the fit now. Two tests fail for a card that names
+  another commit, or that gives its data the wrong class.
+- **The card of the receiver called its 30 matches open data.** They are licensed StatsBomb 360 matches that cannot be
+  redistributed, as `metrics.json` says (`corpus_visibility: restricted`). The card also gave 7,229 passes for 7,230,
+  and a command with two options that the trainer does not have.
+
+### Tests
+
+- **The World Cup 2018 test file is made again** (`tests/datasets/statsbomb/spadl-WorldCup-2018.h5`): 128,484 actions
+  before, 128,363 now. The file was from 3.0.0. Its script failed since 4.56.0 and runs again. It reads the open data at
+  the revision of the campaigns, refuses pandas 3, and writes the same bytes in each run. A test compares one match of
+  the file with the converter.
+- **The `kick_off` of 62 of the 64 matches of that file is two hours earlier than before,** as the match list of that
+  revision gives it. The field states no zone. So the text of `match_information_statsbomb` calls it the time of day as
+  given, and no longer the local time.
+- `scripts/_sb_raw.py` is `tests/_sb_raw.py`: the reference that leads from the file to the converter without the
+  bridge. `scripts/_sb_roster.py` and `parse_roster` are gone, because `read_statsbomb_match` gives the lineups.
+
 ## [4.160.0] — 2026-12-22 — the DFL and Gradient Sports actions come from the bridge; missing reads as missing at the bridge; the DFL action times come from the tracking (PR-S226)
 
 ### Changed (behaviour notice): missing reads as missing at the bridge; the DFL action times from the tracking

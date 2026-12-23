@@ -29,6 +29,14 @@ _HUB = {
 _MIRRORS = {name: a for name, a in _HUB.items() if a.mirror_of}
 _HF_ONLY = {name: a for name, a in _HUB.items() if a.wheel_sibling}
 _WHEEL_CARDS = sorted(a.card for a in MAN.artifacts.values() if a.kind == "wheel" and a.card)
+# The card of each entry: the one that it names, else the ``MODEL_CARD.md`` of its wheel folder.
+_OWN_CARD = {
+    aid: card
+    for aid, a in MAN.artifacts.items()
+    if (card := Path(a.card or (f"{a.path}/MODEL_CARD.md" if a.kind == "wheel" else ""))).is_file()
+}
+# What a card says of open data. A model that is not public learned from matches that cannot be redistributed.
+_OPEN_DATA = re.compile(r"open[- ]data|statsbomb-open|corpus_visibility: public", re.IGNORECASE)
 
 
 def _card_path(a: M.Artifact) -> str:
@@ -90,6 +98,19 @@ def test_wheel_model_card_states_its_provenance_line(card):
     text = M.strip_markers(Path(card).read_text(encoding="utf-8").replace("\r\n", "\n"))
     assert text.count("**Provenance (silly-kicks") == 1
     assert M.render_region("provenance", card, MAN) in text
+
+
+def test_each_card_belongs_to_an_entry():
+    """The population of the test below is every card in the tree."""
+    cards = {*Path("silly_kicks").rglob("MODEL_CARD.md"), *_CARDS.glob("*-model-card.md")}
+    assert set(_OWN_CARD.values()) == cards and len(_OWN_CARD) == 18
+
+
+@pytest.mark.parametrize("aid", sorted(_OWN_CARD))
+def test_a_card_calls_its_data_open_exactly_for_a_public_model(aid):
+    """The tier of the entry is the record: a public model learned from open matches alone."""
+    says_open = _OPEN_DATA.search(_OWN_CARD[aid].read_text(encoding="utf-8")) is not None
+    assert says_open == (MAN.artifacts[aid].tier == "public")
 
 
 def test_a_stale_table_cell_fails_even_when_the_right_number_is_elsewhere():

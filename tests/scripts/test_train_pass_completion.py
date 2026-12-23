@@ -225,3 +225,20 @@ def test_cross_val_brier_is_the_mean_squared_error(monkeypatch):
     pooled = pd.DataFrame({"game_id": [1, 1, 2, 2], "result_id": [1, 0, 1, 1], **xy})
     want = brier_score_loss(pooled["result_id"] == spadlconfig.result_id["success"], pooled["end_x"] / 105.0)
     assert TPC.cross_val_metrics(pooled)["brier"] == pytest.approx(want)
+
+
+@pytest.mark.parametrize(
+    ("change", "failed"),
+    [
+        ({}, set()),
+        ({"brier": 0.8 * 0.2}, {"brier_beats_base_rate"}),  # the score of a forecast of the base rate
+        ({"ece": 0.11}, {"ece_within_max"}),
+        ({"brier": float("nan"), "ece": float("nan")}, {"brier_beats_base_rate", "ece_within_max"}),
+    ],
+)
+def test_the_acceptance_gates_of_a_success_probability(change, failed):
+    """The gates of the pass-completion and of the xSuccess refit (`_open_data_stages.acceptance`)."""
+    from scripts._open_data_stages import acceptance
+
+    gates = acceptance({"brier": 0.13, "base_rate": 0.8, "ece": 0.01, **change})
+    assert {name for name, ok in gates.items() if not ok} == failed

@@ -146,6 +146,24 @@ def test_a_widened_public_bundle_gets_its_dataset_locked_public_ids(tmp_path, mo
     assert "corpus_match_ids_sha256" not in m and "corpus_n_matches" not in m
 
 
+def test_adopt_takes_the_card_that_the_fit_wrote(tmp_path):
+    """Four trainers write a card with the scores and the commit of the fit (ADR-128). The card of the wheel gets that
+    text and keeps its line ends. A fit with no card leaves it."""
+    a = MAN.artifacts["expected_passing"]
+    fresh, root = tmp_path / "f", tmp_path / "repo"
+    card = root / a.path / "MODEL_CARD.md"
+    for folder in (fresh, card.parent):
+        folder.mkdir(parents=True)
+    card.write_bytes(b"# an older fit\r\n")
+    (fresh / "model.json").write_bytes(b"{}")
+    assert A._bundle(a, fresh, root) == [f"{a.path}/model.json"]
+    assert card.read_bytes() == b"# an older fit\r\n"
+    (fresh / "MODEL_CARD.md").write_bytes(b"# this fit\nAUC 0.9\n")
+    assert A._bundle(a, fresh, root) == [f"{a.path}/MODEL_CARD.md"]
+    assert card.read_bytes() == b"# this fit\r\nAUC 0.9\r\n"
+    assert A._bundle(a, fresh, root) == []
+
+
 # ---- guards + the allowlisted diff + idempotence (a temp git repo) ----------------------------------
 
 _TOY_MANIFEST = """# toy manifest
@@ -1284,6 +1302,12 @@ def _bound_world(tmp_path: Path):
     return c, store, plan_fn
 
 
+def _n_instances() -> int:
+    from scripts.hf_jobs import campaign as Camp
+
+    return len(Camp.instances(Camp.load_campaign(Path("scripts/hf_jobs/campaigns/cycle1.toml")), C))
+
+
 def _records(staging: Path) -> dict:
     return {
         p.relative_to(staging).as_posix(): json.loads(p.read_text())["counters"]
@@ -1322,7 +1346,7 @@ def test_retrieve_never_reads_more_than_eight_at_once(tmp_path):
     serial = _SlowStore(tmp_path / "bucket")
     A.retrieve(c, C, staging=tmp_path / "s1", plan_fn=plan_fn, store_fn=lambda _uri: serial, read_workers=1)
     assert serial.peak == 1
-    assert _records(tmp_path / "s8") == _records(tmp_path / "s1") and len(_records(tmp_path / "s8")) == 19
+    assert _records(tmp_path / "s8") == _records(tmp_path / "s1") and len(_records(tmp_path / "s8")) == _n_instances()
 
 
 # ---- F2: retrieve waits out a rate limit (HFU launch top-up spec §22.2) -----------------------------------------
@@ -1376,13 +1400,15 @@ def test_retrieve_retries_a_rate_limited_read(tmp_path, capsys):
     """A read that is not a counters batch (`_inputs.json` of a stage): `_BoundedReads.read_bytes` retries it."""
     slept, records = _flaky_retrieve(tmp_path, "read_bytes", "extract/g0/_inputs.json", 2)
     assert slept == [30.0, 60.0]
-    assert len(records) == 19 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
+    assert len(records) == _n_instances() and all(
+        r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values()
+    )
     assert "[retrieve] rate-limited (read extract/g0/_inputs.json); retry 1/4 in 30 s" in capsys.readouterr().err
 
 
 def test_retrieve_retries_a_rate_limited_listing(tmp_path):
     slept, records = _flaky_retrieve(tmp_path, "names", "extract/g0", 1)
-    assert slept == [30.0] and len(records) == 19
+    assert slept == [30.0] and len(records) == _n_instances()
 
 
 def test_retrieve_retries_a_rate_limited_plan(tmp_path):
@@ -1400,7 +1426,7 @@ def test_retrieve_retries_a_rate_limited_plan(tmp_path):
     A.retrieve(
         c, C, staging=tmp_path / "s", plan_fn=flaky_plan, store_fn=lambda _uri: store, workers=1, sleep=slept.append
     )
-    assert slept == [30.0] and len(_records(tmp_path / "s")) == 19
+    assert slept == [30.0] and len(_records(tmp_path / "s")) == _n_instances()
 
 
 def test_retrieve_raises_when_the_rate_limit_outlasts_the_waits(tmp_path):
@@ -1449,7 +1475,9 @@ def test_retrieve_retries_a_rate_limited_batch(tmp_path, capsys):
     )
     assert slept == [30.0, 60.0]
     records = _records(tmp_path / "s")
-    assert len(records) == 19 and all(r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values())
+    assert len(records) == _n_instances() and all(
+        r["totals"] == {"n_events": sum(range(1, 41))} for r in records.values()
+    )
     assert "[retrieve] rate-limited (read_many 40 files); retry 1/4 in 30 s" in capsys.readouterr().err
 
 

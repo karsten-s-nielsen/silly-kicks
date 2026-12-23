@@ -26,7 +26,7 @@ from silly_kicks.xsuccess import XSUCCESS_TRAINING as XS
 #: The columns one match's on-ball-row shard carries (the fit corpus for that match). END-BLIND:
 #: no end_x/end_y (xSuccess never reads the realized end). ``non_action`` rows are dropped here.
 _SHARD_COLUMNS = ["game_id", "period_id", "type_id", "result_id", "bodypart_id", "start_x", "start_y", "time_seconds"]
-_SHARD_SCHEMA_VERSION = "xsuccess-shard-1"
+_SHARD_SCHEMA_VERSION = "xsuccess-shard-2"
 
 
 def onball_rows_for_match(actions: pd.DataFrame, match_id: object) -> pd.DataFrame:
@@ -214,6 +214,7 @@ def _fit_reduce(results, ctx):
     refs = ctx.upstream("refs")
     out = {
         **metrics,
+        "acceptance": od.acceptance(metrics),
         "n_rows": len(pooled),
         "n_matches": int(pooled["game_id"].nunique()),
         "providers": "statsbomb-open " + ", ".join(f"(comp {c}, season {s})" for c, s in refs["competitions"]),
@@ -263,9 +264,8 @@ PIPELINE = Pipeline(
                 "schema": _SHARD_SCHEMA_VERSION,
                 "feature_names": list(XS.feature_names),
             },
-            cross_commit_version="xsuccess-shard-1",
+            cross_commit_version="xsuccess-shard-2",
             uses_dataset=True,
-            max_failures=None,  # the legacy for_each recorded failures and fit over the rest
         ),
         Stage(
             name="hpo",

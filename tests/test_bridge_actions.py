@@ -22,16 +22,26 @@ from silly_kicks.id_compat import canonical_id_series, ids_differ, ids_equal
 from silly_kicks.ingest.dfl import DflFileError, read_dfl_match
 from silly_kicks.ingest.gradientsports import read_gradientsports_match
 from silly_kicks.ingest.skillcorner import read_skillcorner_match
+from silly_kicks.ingest.statsbomb import read_statsbomb_match
+from silly_kicks.ingest.wyscout import read_wyscout_matches
 from silly_kicks.providers import sportec as dfl
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
-from silly_kicks.spadl import gradientsports, skillcorner, sportec, use_tackle_winner_as_actor
+from silly_kicks.spadl import gradientsports, skillcorner, sportec, statsbomb, use_tackle_winner_as_actor, wyscout
 from silly_kicks.spadl._goals import match_goal_counts
-from silly_kicks.spadl.schema import GRADIENTSPORTS_SPADL_COLUMNS, SKILLCORNER_SPADL_COLUMNS, SPORTEC_SPADL_COLUMNS
+from silly_kicks.spadl.schema import (
+    GRADIENTSPORTS_SPADL_COLUMNS,
+    SKILLCORNER_SPADL_COLUMNS,
+    SPADL_COLUMNS,
+    SPORTEC_SPADL_COLUMNS,
+)
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess import derive_velocities, smooth_frames
+from tests._sb_raw import flatten_events, parse_metadata
 from tests._typed_matches import FILES, by_event, dfl_events_with_final_whistle, dfl_slice_with_false_mark, tables
+from tests.ingest.wyscout import test_wy_tables as wy
 
 _SC = FILES["skillcorner"]
+_SB = Path(__file__).parent / "datasets" / "statsbomb" / "three-sixty"
 _EVENT_TABLES = (
     "metadata",
     "teams",
@@ -82,10 +92,11 @@ def test_the_input_is_not_changed():
 
 
 def test_a_provider_with_no_actions_reader_is_refused():
-    """The refusal names the provider and the three providers that ``to_actions`` reads."""
-    readers = r"it reads \['dfl', 'gradientsports', 'skillcorner'\]"
-    with pytest.raises(ValueError, match=rf"to_actions has no rule for the provider 'statsbomb'; {readers}"):
-        to_actions(tables("statsbomb"))
+    """The refusal names the provider and the five providers that ``to_actions`` reads."""
+    given = {"metadata": pa.Table.from_pylist([{"provider": "metrica"}])}
+    readers = r"it reads \['dfl', 'gradientsports', 'skillcorner', 'statsbomb', 'wyscout'\]"
+    with pytest.raises(ValueError, match=rf"to_actions has no rule for the provider 'metrica'; {readers}"):
+        to_actions(given)
 
 
 _ID_KIND = {
@@ -128,6 +139,201 @@ def _gs_from_the_file() -> pd.DataFrame:
         home_team_start_left=bool(meta.get("homeTeamStartLeft", True)),
         home_team_start_left_extratime=meta.get("homeTeamStartLeftExtraTime"),
     )[0]
+
+
+def _sb_match(folder: Path, change) -> tuple[Mapping[str, pa.Table], pd.DataFrame]:
+    """The typed tables of a StatsBomb match, and its actions from the events file: the converter's integer ids."""
+    events, match = (json.loads((_SB / f"{name}.json").read_text(encoding="utf-8")) for name in ("events", "metadata"))
+    change(events, match)
+    paths = [folder / "match.json", folder / "events.json"]
+    for path, content in zip(paths, (match, events), strict=True):
+        path.write_text(json.dumps(content), encoding="utf-8")
+    given = parse_metadata(match)
+    expected, _ = statsbomb.convert_to_actions(
+        flatten_events(events, int(match["match_id"])),
+        home_team_id=given["home_team_id"],
+        xy_fidelity_version=given["xy_fidelity_version"],
+        shot_fidelity_version=given["shot_fidelity_version"],
+    )
+    return read_statsbomb_match(*paths).tables, expected
+
+
+def _as_given(events, match) -> None:
+    """The match as the slice holds it."""
+
+
+def _with_no_fidelity(events, match) -> None:
+    """A match file of data version 1.0: it states no fidelity, and the places are whole numbers."""
+    for name in ("xy_fidelity_version", "shot_fidelity_version"):
+        match.pop(name, None)
+        match.get("metadata", {}).pop(name, None)
+    for event in events:
+        for record in (event, *(event.get(kind, {}) for kind in ("pass", "carry", "shot", "goalkeeper"))):
+            for name in {"location", "end_location"} & set(record):
+                record[name] = [round(value) for value in record[name]]
+
+
+def _with_an_away_shot_that_has_a_height(events, match) -> None:
+    """The first pass becomes a shot of the away team with an end of three values, in a match file of data version 1.0.
+    There the converter reads the finer cell for that end alone, so a lost height moves it."""
+    event = next(e for e in events if e["type"]["name"] == "Pass")
+    event["team"] = {"id": match["away_team"]["away_team_id"], "name": "away"}
+    event["type"] = {"id": 16, "name": "Shot"}
+    event["shot"] = {"end_location": [120.0, 41.3, 1.2], "outcome": {"id": 97, "name": "Goal"}, "statsbomb_xg": 0.1}
+    del event["pass"]
+    _with_no_fidelity(events, match)
+
+
+def _with_a_stated_shot_fidelity(events, match) -> None:
+    """The match file states the fidelity of the shots alone, and the start of the shot does not show it."""
+    _with_an_away_shot_that_has_a_height(events, match)
+    match.setdefault("metadata", {})["shot_fidelity_version"] = "2"
+
+
+def _with_two_passes_at_one_time(events, match) -> None:
+    """The place in the file is then the one order of the two."""
+    first, second = [e for e in events if e["type"]["name"] == "Pass"][:2]
+    second["timestamp"] = first["timestamp"]
+
+
+_SB_CHANGES = [
+    _as_given,
+    _with_no_fidelity,
+    _with_an_away_shot_that_has_a_height,
+    _with_a_stated_shot_fidelity,
+    _with_two_passes_at_one_time,
+]
+
+
+def _turned(given: Mapping[str, pa.Table]) -> Mapping[str, pa.Table]:
+    """The same match with the rows of each table in the other order."""
+    return {name: t.take(pa.array(range(t.num_rows)[::-1], pa.int64())) for name, t in given.items()}
+
+
+@pytest.mark.parametrize("change", _SB_CHANGES)
+def test_statsbomb_actions_equal_the_converter_on_the_providers_own_file(tmp_path, change):
+    """The typed tables give the converter the facts of the events file; only the id form is new. The order of the rows
+    is no fact: ``sequence`` is."""
+    given, expected = _sb_match(tmp_path, change)
+    assert len(expected) > 2
+    for match in (given, _turned(given)):
+        _assert_equal_but_the_id_form(to_actions(match), expected, game_id=given["metadata"]["game_id"][0].as_py())
+
+
+@pytest.mark.parametrize("fields", [{"type": {"id": 999, "name": "New"}}, {"period": None}])
+def test_a_statsbomb_event_that_the_tables_leave_out_gives_no_action(tmp_path, fields):
+    """The actions are those of a file with no such event, and ``left_out`` names it (ADR-142)."""
+
+    def the_pass(events):
+        return [e for e in events if e["type"]["name"] == "Pass"][1]
+
+    given, _ = _sb_match(tmp_path, lambda events, match: the_pass(events).update(fields))
+    _, expected = _sb_match(tmp_path, lambda events, match: events.remove(the_pass(events)))
+    assert given["left_out"].num_rows == 1
+    _assert_equal_but_the_id_form(to_actions(given), expected, game_id=given["metadata"]["game_id"][0].as_py())
+
+
+def test_statsbomb_actions_do_not_depend_on_the_frames():
+    """A 360 record holds the time of its event, so it moves none."""
+    given = tables("statsbomb")
+    pd.testing.assert_frame_equal(to_actions(given, to_frames(given)), to_actions(given), check_exact=True)
+
+
+def _wy_from_the_file(events, *, home: int) -> pd.DataFrame:
+    """The actions of the events of one Wyscout match, as the released reader of the file made them. The player that the
+    file does not name (``playerId`` 0) is missing, as in the typed tables."""
+    flat = [
+        {
+            "game_id": e["matchId"],
+            "event_id": e["id"],
+            "period_id": {"1H": 1, "2H": 2, "E1": 3, "E2": 4, "P": 5}[e["matchPeriod"]],
+            "milliseconds": round(e["eventSec"] * 1000),
+            "team_id": e["teamId"],
+            "player_id": e["playerId"],
+            "type_id": e["eventId"],
+            "subtype_id": e["subEventId"] or None,
+            "positions": e["positions"],
+            "tags": e["tags"],
+        }
+        for e in events
+    ]
+    actions = wyscout.convert_to_actions(pd.DataFrame(flat), home)[0]
+    return actions.assign(player_id=actions["player_id"].astype("Int64").mask(actions["player_id"].eq(0)))
+
+
+def _wy_events() -> list:
+    """A made match with each place of the percent grid on each axis, as a start and as an end, for the two teams."""
+    events = []
+    for step in range(202):
+        at, team, player = step // 2, (wy.HOME, wy.AWAY)[step % 2], (102, 201)[step % 2]
+        places = [{"x": at, "y": 100 - at}, {"x": 100 - at, "y": at}]
+        period = "1H" if step < 101 else "2H"
+        events.append(wy._event(step + 1, wy.M1, period, step + 0.25, team, player, 8, 85, positions=places))
+    events[7]["playerId"] = 0  # the file's word for "not known"
+    events[8].update(eventId=10, subEventId=100, tags=[{"id": 101}, {"id": 1801}])
+    events[9].update(eventId=1, subEventId=11, tags=[{"id": 503}, {"id": 701}])
+    events[10].update(eventId=5, subEventId=50, positions=[{"x": -1, "y": 101}, {"x": 0, "y": 0}])  # placeholders
+    events[12]["eventSec"] = events[11]["eventSec"]  # the place in the file is then the one order of the two
+    events[13]["eventSec"] += 0.0006  # between two milliseconds: a time is rounded, not cut
+    return events
+
+
+def _wy_tables(folder: Path, events: list, change=lambda files: None) -> Mapping[str, pa.Table]:
+    """The typed tables of the made match with these events. ``change`` edits the records of the other files."""
+
+    def write(files) -> None:
+        files["events"] = [*events, *wy._events()[5:]]
+        change(files)
+
+    paths = wy._write(folder, write)
+    names = ("matches", "events", "players", "teams", "competitions")
+    (match,) = read_wyscout_matches(*(paths[name] for name in names), match_ids=[str(wy.M1)])
+    return match.tables
+
+
+def test_wyscout_actions_equal_the_converter_on_the_providers_own_file(tmp_path):
+    """The typed tables give the converter the facts of the events file; only the ids are new: they are text, and the
+    player that the file does not name is missing. The order of the rows is no fact: ``sequence`` is."""
+    events = _wy_events()
+    given, expected = _wy_tables(tmp_path, events), _wy_from_the_file(events, home=wy.HOME)
+    assert len(expected) > 190 and expected["player_id"].isna().sum() == 1 and expected["type_id"].nunique() > 2
+    for match in (given, _turned(given)):
+        _assert_equal_but_the_id_form(to_actions(match), expected, game_id=str(wy.M1))
+
+
+@pytest.mark.parametrize("fields", [{"eventId": 99, "subEventId": 990}, {"matchPeriod": None}])
+def test_a_wyscout_event_that_the_tables_leave_out_gives_no_action(tmp_path, fields):
+    """The actions are those of a file with no such event, and ``left_out`` names it (ADR-142)."""
+    before, event, after = (events := _wy_events())[:20], events[20], events[21:]
+    given = _wy_tables(tmp_path, [*before, event | fields, *after])
+    assert given["left_out"].num_rows == 1
+    expected = _wy_from_the_file([*before, *after], home=wy.HOME)
+    _assert_equal_but_the_id_form(to_actions(given), expected, game_id=str(wy.M1))
+
+
+def test_a_wyscout_match_with_extra_time_and_a_shootout_equals_the_converter(tmp_path):
+    """The five periods of the file keep their numbers, and a kick of the shoot-out is an action."""
+    sides = ((wy.HOME, 102), (wy.AWAY, 201))
+    play = [
+        wy._event(10 * at + k, wy.M1, period, 5.5 + k, *side, 8, 85)
+        for at, period in enumerate(("1H", "2H", "E1", "E2"), start=1)
+        for k, side in enumerate(sides)
+    ]
+    kick = {"positions": [{"x": 88, "y": 50}, {"x": 100, "y": 100}], "tags": [{"id": 101}, {"id": 1801}]}
+    events = [*play, *(wy._event(50 + k, wy.M1, "P", 5.5 + k, *side, 3, 35, **kick) for k, side in enumerate(sides))]
+    given = _wy_tables(tmp_path, events, lambda files: files["matches"][0].update(duration="Penalties"))
+    actions, expected = to_actions(given), _wy_from_the_file(events, home=wy.HOME)
+    assert set(actions["period_id"]) == {1, 2, 3, 4, 5}
+    _assert_equal_but_the_id_form(actions, expected, game_id=str(wy.M1))
+
+
+def test_a_wyscout_player_with_no_record_keeps_the_text_id(tmp_path):
+    """The players file does not hold each player of an event. The id then comes from the event."""
+
+    def without_201(files) -> None:
+        files["players"] = [p for p in files["players"] if p["wyId"] != 201]
+
+    assert "201" in set(to_actions(_wy_tables(tmp_path, _wy_events(), without_201))["player_id"])
 
 
 def _assert_equal_but_the_id_form(actions: pd.DataFrame, expected: pd.DataFrame, *, game_id: str) -> None:
@@ -177,19 +383,21 @@ def test_events_only_and_full_read_give_the_same_actions(tmp_path, provider):
     pd.testing.assert_frame_equal(to_actions(alone), to_actions(whole), check_exact=True)
 
 
-@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner"])
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner", "statsbomb"])
 def test_the_actions_and_the_frames_of_a_match_have_one_id_form(provider):
     """Each id of the actions is an id of the frames, as a value and as a type (id form 1, ADR-146), with the frames and
     without them. The declared dtype is ``object`` on pandas 2 and 3 (``spadl/schema.py``)."""
     given = tables(provider)
     frames = to_frames(given)
+    no_player = provider == "statsbomb"  # a 360 record names no player
     for actions in (to_actions(given), to_actions(given, frames)):
         assert set(canonical_id_series(actions["game_id"])) == set(canonical_id_series(frames["game_id"]))
         assert set(actions["game_id"]) == set(frames["game_id"])
         for column, kind in _ID_KIND.items():
             if column in actions.columns:
                 assert actions[column].dtype == object, column
-                assert set(actions[column].dropna()) <= set(frames[kind].dropna()), column
+                if not (no_player and kind == "player_id"):
+                    assert set(actions[column].dropna()) <= set(frames[kind].dropna()), column
         assert actions["player_id"].notna().any()  # non-vacuity
 
 
@@ -197,11 +405,12 @@ _SCHEMA = {
     "dfl": SPORTEC_SPADL_COLUMNS,
     "gradientsports": GRADIENTSPORTS_SPADL_COLUMNS,
     "skillcorner": SKILLCORNER_SPADL_COLUMNS,
+    "statsbomb": SPADL_COLUMNS,
 }
 """The SPADL schema of each provider's converter."""
 
 
-@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner"])
+@pytest.mark.parametrize("provider", ["dfl", "gradientsports", "skillcorner", "statsbomb"])
 def test_each_text_column_of_the_actions_has_the_dtype_object(provider):
     """Each column that the schema declares ``object``, and each id column, is ``object`` on pandas 2 and on pandas 3.
 
@@ -281,7 +490,7 @@ def test_a_typed_id_map_that_is_not_one_to_one_is_refused():
 
 def test_the_game_id_dtype_is_object():
     """``object`` on pandas 2 and 3; a plain array of text is ``str`` on pandas 3 (the CI runs both majors)."""
-    for provider in ("dfl", "gradientsports"):
+    for provider in ("dfl", "gradientsports", "statsbomb"):
         actions = to_actions(tables(provider))
         assert actions["game_id"].dtype == object, provider
         assert all(isinstance(v, str) for v in actions["game_id"]), provider

@@ -43,7 +43,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
             calibration = container "silly_kicks.calibration + scripts/" "Optuna calibration harness (objectives/CV/gates + frozen exogenous xT) + scripts/: CLI, loaders, trainers (each with an ADAPTER, ADR-140), corpus-driver seam (resumable shards, provenance; ADR-052)." "Python (optional [calibration] extra)" "Library"
             providers = container "silly_kicks.providers" "Raw-data parse ports (bytes -> bronze): Sportec/DFL; the owner of each SB360 picture; keeper-appearance extractors (4 providers) -> KeeperAppearances port. ADR-031/054/084." "Python" "Library"
             ingest = container "silly_kicks.ingest" "One typed format at ingestion: provider files (DFL, Gradient Sports, SkillCorner, StatsBomb, Wyscout) to typed Arrow tables, checked on schema, domain, key and id form. ADR-142." "Python, pyarrow" "Library"
-            bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: frames, StatsBomb 360 pictures, seen areas, and DFL, Gradient Sports and SkillCorner actions. Pure; missing stays missing. ADR-145-148." "Python" "Library"
+            bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: frames, StatsBomb 360 pictures, seen areas, and the actions of five providers. Pure; missing stays missing. ADR-145-148, 150." "Python" "Library"
             glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 542 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
             keeper_identity = container "silly_kicks.keeper_identity" "Public keeper-identity resolver (event-only or frame-native) + injected KeeperAppearances interval port + per-period builder + defending-GK attribution at the sub minute. ADR-078/084." "Python" "Library"
             positioning = container "silly_kicks.positioning" "TF-56 prescriptive positioning optimiser: SA solver (optimise_positions) for the best REACHABLE shape + measured positioning_gap = threat(actual) - threat(optimum). compute_*; xt injected." "Python" "Library"
@@ -123,7 +123,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         calibration -> match_outcome "Fits the Dixon-Coles team dependence (rho) via" "MATCH_OUTCOME_DEPENDENCE_TRAINING"
         calibration -> vaep "Computes held-out scores/concedes labels via" "vaep.labels"
         calibration -> xthreat "Fits the frozen exogenous xT grid via" "ExpectedThreat.fit() on a disjoint corpus"
-        calibration -> spadl "Converts provider events to SPADL via" "convert_to_actions()"
+        calibration -> spadl "Reads the action types, the goal rule and the action helpers of" "spadl.config, match_goal_counts(), add_possessions()"
         calibration -> mlLibs "Trains disposable XGBoost classifiers (deterministic) via" "XGBoost"
         calibration -> pining "Loads SkillCorner/IDSSE/Gradient-Sports/SB360 matches from" "Bearer -> 302 -> presigned S3"
         campaignCtl -> hfJobs "launches the jobs (or the --jobs selection), reads labels"
@@ -134,7 +134,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         calibration -> databricks "Loads bronze tables + the spadl_actions xT corpus from" "databricks-sql-connector"
 
         // --- Relationships: DFL parse port (ADR-031 T3) ---
-        calibration -> providers "Parses IDSSE/Sportec DFL events + shapes to native converter input via" "parse_dfl_events / shape_events_to_native"
+        calibration -> providers "Reads the StatsBomb picture teams and the SkillCorner passing options via" "picture_teams / parse_passing_options"
         providers -> spadl "Emits silly_kicks.spadl.sportec convert_to_actions input via" "shape_events_to_native (DataFrame contract)"
 
         // --- Relationships: SB360 parse port (ADR-054) ---
@@ -149,11 +149,11 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         ingest -> spadl "Reads the SkillCorner period start offsets of" "Python import"
         bridge -> ingest "Reads the typed tables of" "MatchTables.tables"
         bridge -> tracking "Gives tracking frames and seen areas in the schema of" "to_frames(), to_visible_area()"
-        bridge -> spadl "Gives the DFL, Gradient Sports and SkillCorner events to the converters of" "to_actions()"
+        bridge -> spadl "Gives the events of each provider to the converters of" "to_actions()"
         bridge -> providers "Parses the DFL events with" "silly_kicks.providers.sportec.parse"
         bridge -> tracking "Gives each DFL action the time of its frame by the ELASTIC alignment of" "to_actions(tables, frames), ADR-147"
         analyst -> bridge "Makes tracking frames and actions from the typed tables via" "to_frames(), to_actions()"
-        calibration -> bridge "Builds the frames of the pining loader via" "to_frames(), tables stored beside the raw files"
+        calibration -> bridge "Builds the frames and the actions of its loaders via" "to_frames(), to_actions(); the pining tables are stored beside the raw files"
 
         // --- Relationships: TF-59 GK shot-stopping (ADR-085) ---
         analyst -> shot_stopping "Computes Goals Prevented / GSAA from an injected per-shot Post-Shot xG via" "compute_shot_stopping()"

@@ -48,7 +48,9 @@ module to read only staged datasets (the I1 gate, below).
   (decision P9); every other stage recomputes after a code change.
 - Failure rule: `max_failures` (default 0) is a REDUCE-time tolerance (`_stages.exceeds_tolerance`): a run job
   records a failed unit, runs its other units and exits 0; the reduce, the reduce trigger and the driver refuse
-  over it. `abort_first_k` (the first k completed units all failed = a systematic bug) aborts the job, exit 3.
+  over it. `abort_first_k` (the first k completed units all failed = a systematic bug) aborts the job, exit 3. Each
+  trainer keeps the default: a failed unit stops the fit, and the same command tries the unit again on the same store
+  (ADR-128, 2026-12-23).
 - Reduce reads: a reduce site lists its generation ONCE and reads each file once. A unit work that loops over
   another stage's unit keys calls `_stages.done_results(ctx, stage)` (or `read_listed` on one listing it holds),
   never `read_result` per key: on the HF bucket mount a listing per key is quadratic (ADR-128 amendment
@@ -144,8 +146,14 @@ equal, and assert non-vacuity -- `completion_out_of_order` for a fanned ItemStag
 an inner pool, `ran_concurrently` for a stage that must overlap. Mark it `@pytest.mark.slow` with its
 measured cost (ADR-023). Build the toy input through `_toy_corpora`: it writes each provider's REAL id
 dtypes (`PROVIDER_ID_KIND`, held to `datasets.lock.json` `provider_id_kinds` by a test), so a toy run meets
-the int / str id mix a real multi-provider corpus has. A reduce that concatenates unit frames uses
+the id forms of the staged data sets. A reduce that concatenates unit frames uses
 `_stages.combine_frames(ids=...)`, naming its id columns.
+
+`completion_out_of_order` holds by itself on a stage with many units in a job (the xsuccess `fit` has 18). A
+stage with few units needs one heavy unit, with a light one behind it in the key order of its job. Its
+`wall_s` (in the unit's `.ledger.json`) is at least 1.5 s above that of the other worker's first unit, which
+holds a start cost. Measure this with no other load, on pandas 2 and on pandas 3. A busy machine can start
+the second worker 1 s late or more, and a smaller heavy unit then ends first.
 
 ## Sizing
 

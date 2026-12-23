@@ -807,14 +807,14 @@ class TestBoundaryAgainstStatsBombNative:
                 f"see tests/datasets/statsbomb/README.md for vendoring details."
             )
 
-        from scripts._sb_raw import flatten_events
         from silly_kicks.spadl import statsbomb
+        from tests._sb_raw import flatten_events
 
         with open(fixture_path, encoding="utf-8") as f:
             events_raw = json.load(f)
 
         # Adapter: StatsBomb open data top-level keys → silly-kicks EXPECTED_INPUT_COLUMNS,
-        # single-sourced via scripts/_sb_raw.py (surface `possession` for preserve_native).
+        # single-sourced via tests/_sb_raw.py (surface `possession` for preserve_native).
         adapted = flatten_events(events_raw, match_id, surface_native=("possession",))
 
         actions, _report = statsbomb.convert_to_actions(

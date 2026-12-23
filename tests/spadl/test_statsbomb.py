@@ -431,8 +431,8 @@ def test_open_play_cross_mask_equals_inline_predicate():
     import json
     import pathlib
 
-    from scripts._sb_raw import flatten_events
     from silly_kicks.spadl.statsbomb import _flatten_extra, _open_play_cross_mask
+    from tests._sb_raw import flatten_events
 
     raw = json.loads(pathlib.Path("tests/datasets/statsbomb/raw/events/7584.json").read_text(encoding="utf-8"))
     events = flatten_events(raw, 7584)

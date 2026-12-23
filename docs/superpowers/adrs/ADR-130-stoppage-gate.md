@@ -67,3 +67,15 @@ lines (SkillCorner restart and goal rows) and a kick-time resolver. It never mer
   Sports the trainers refuse it.
 - Not done here: the converter recut, a kick-time resolver, the other tracking corrections of TF-46, the corner
   drivers, the research regeneration.
+
+## Amendment (2026-12-23, ADR-150): the gates of three more trainers
+
+In `refit` mode `verify` passes a model on the `acceptance` block of its trainer (point 5). The trainers of expected
+success, pass completion and the receiver wrote no such block, so `verify` refused each refit of them. They have these
+gates now (owner, 2026-12-23):
+
+- Expected success and pass completion: the Brier score is below that of a constant guess at the base rate
+  (`brier_beats_base_rate`). The ECE is at most 0.10, the limit of the win-probability model (`ece_within_max`).
+- The receiver: the top-1 rate is above that of a random choice among the candidates (`top1_beats_random_choice`).
+
+These gates are floors that catch a broken fit. They claim no skill. `cycle6_refit.toml` holds the three jobs.

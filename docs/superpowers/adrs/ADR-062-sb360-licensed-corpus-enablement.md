@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Date** | 2026-08-17 |
-| **Status** | Accepted; amended in 4.159.0 (ADR-146): `shape_snapshots` is removed, and `bridge.to_frames` makes the SB360 frames in the direction of the match. |
+| **Status** | Accepted; amended in 4.159.0 (ADR-146): `shape_snapshots` is removed, and `bridge.to_frames` makes the SB360 frames in the direction of the match; amended 2026-12-23 (ADR-150): the actions come from the bridge, and `_sb_raw` is a reference of the tests. |
 | **Deciders** | Karsten S. Nielsen (owner); drafted with Claude (Opus 4.8) |
 
 ## Context
@@ -91,3 +91,11 @@ model consumes SB360 snapshot frames.
 - **Player identity via roster, not freeze-frames** — SB360 freeze-frame rows stay anonymous
   (`snapshot_to_tracking_frames` numbers them), but `roster` + `events` give per-keeper identity.
 - Decision 4 reinterprets §9 of the design spec; the reinterpretation is routed back to review.
+
+## Amendment (2026-12-23, ADR-150): the raw helper is a reference of the tests
+
+- `flatten_events` and `parse_metadata` are in `tests/_sb_raw.py`. No script reads them. `parse_roster` and
+  `scripts/_sb_roster.py` are gone, because `read_statsbomb_match` gives the lineups.
+- The loader of the stored matches takes its actions from `bridge.to_actions`, as it takes the frames and the seen areas
+  from the bridge (ADR-146). `build_statsbomb_match(paths)` has no `match_id`: the typed tables name the match.
+- The ids of the actions are text.

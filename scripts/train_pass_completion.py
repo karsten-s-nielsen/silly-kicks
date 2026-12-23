@@ -153,6 +153,7 @@ def fit_bundle(pooled: pd.DataFrame, *, prov: dict, corpus_label: str, extra: di
         files = {f.name: f.read_bytes() for f in sorted(Path(tmp).iterdir()) if f.is_file()}
     out = {
         **metrics,
+        "acceptance": od.acceptance(metrics),
         "n_pass_rows": len(pooled),
         "n_matches": int(pooled["game_id"].nunique()),
         "providers": corpus_label,
@@ -215,9 +216,8 @@ PIPELINE = Pipeline(
                 "model": "PassCompletionModel",
                 "feature_names": list(PASS_COMPLETION_TRAINING.feature_names),
             },
-            cross_commit_version="pass-completion-shard-1",
+            cross_commit_version="pass-completion-shard-2",
             uses_dataset=True,
-            max_failures=None,  # the legacy for_each recorded failures and fit over the rest
         ),
         Stage(
             name="fit",

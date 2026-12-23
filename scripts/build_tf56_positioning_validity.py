@@ -379,6 +379,7 @@ def main() -> None:
 
     from scripts._driver import for_each
     from scripts._events_admission import events_only_loader
+    from scripts._item_outcome import Load
     from scripts._loader_pining import list_match_refs, pining_source, resolve_cache_dir
     from scripts._partition import providers_for_slice, worker_tag
     from scripts._xt_corpus import fit_xt_from_count_pass, xt_count_pass
@@ -414,9 +415,12 @@ def main() -> None:
         fit_res = xt_count_pass(
             fit_refs,
             key=lambda r: r.key,
-            load_actions=lambda r: ev_load(r).actions,
+            load_actions=Load(lambda r: ev_load(r).actions, ev_load.frames_form),
             shard_root=fit_shard_root,
-            token_inputs=_fit_token_inputs(fit_refs, admission.digest),  # admission digest joins (TF56V2-IMPL-01)
+            token_inputs={
+                **_fit_token_inputs(fit_refs, admission.digest),  # admission digest joins (TF56V2-IMPL-01)
+                "frames_form": ev_load.frames_form,
+            },
         )
         xt_fit, _prov_xt = fit_xt_from_count_pass(fit_res, allow_failed=args.allow_failed, admission=admission)
         return xt_fit

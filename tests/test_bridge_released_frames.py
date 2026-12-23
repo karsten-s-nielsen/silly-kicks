@@ -129,7 +129,7 @@ def test_the_counts_above_are_the_counts_of_one_form():
     """Other counts are other frames: give ``FRAMES_FORM`` a new value with them, so that no stored result stays."""
     from scripts._loader_pining import FRAMES_FORM
 
-    assert FRAMES_FORM == "typed-3"
+    assert FRAMES_FORM == "typed-4"
 
 
 def test_the_match_has_its_text_id(match):

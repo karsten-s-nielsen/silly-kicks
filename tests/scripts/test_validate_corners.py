@@ -98,7 +98,7 @@ def test_each_mean_stands_with_the_number_of_its_corners():
 
 
 def test_reduce_samples_handles_mixed_dtype_team_ids_across_providers():
-    # Real corpus: SkillCorner team_id is str, statsbomb/idsse int -> pooled mixed dtype. A bare
+    # Pooled rows can mix str and int team ids (the loader gives str, an older file can hold int). A bare
     # np.unique(team_id) sort crashes ("'<' not supported between 'int' and 'str'"); reduce must
     # canonicalize + provider-qualify the team key (ADR-019), and never merge same-spelling ids.
     from scripts.validate_corners import reduce_samples

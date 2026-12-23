@@ -1,6 +1,3 @@
-import dataclasses
-import math
-
 import pytest
 
 from scripts.hf_jobs import registry as reg
@@ -76,9 +73,7 @@ def test_direction_polarity_per_trainer():
     from scripts.hf_jobs import registry as reg
 
     for spec in reg.trainer_specs().values():
-        if math.isnan(spec.delta):  # not measured (test_registry pins the set): a stand-in pins the direction alone
-            spec = dataclasses.replace(spec, delta=0.01)
-        base, m, d = 0.5, spec.primary_metric, spec.delta
+        base, m, d = 0.5, spec.primary_metric, spec.delta or 0.01  # a tolerance of zero: any step decides
         worse = base + 2 * d if spec.metric_direction == "lower_better" else base - 2 * d
         better = base - 2 * d if spec.metric_direction == "lower_better" else base + 2 * d
         ok_worse, _ = evaluate_spec(spec, {f"committed_{m}": base, f"fresh_{m}": worse})

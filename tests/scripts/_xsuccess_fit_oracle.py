@@ -75,6 +75,7 @@ def oracle_fit_work(key, ctx):
     refs = ctx.upstream("refs")
     out = {
         **metrics,
+        "acceptance": od.acceptance(metrics),
         "n_rows": len(pooled),
         "n_matches": int(pooled["game_id"].nunique()),
         "providers": "statsbomb-open " + ", ".join(f"(comp {c}, season {s})" for c, s in refs["competitions"]),

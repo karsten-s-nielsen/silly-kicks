@@ -327,8 +327,8 @@ def main() -> None:
         # run", present-and-empty means "run, scored nothing". Conflating them would make a resume
         # silently recompute.
         df = pd.DataFrame(match_rows, columns=["keeper_key", "game_id", "period_id", "frame_id", "arm", "arm_value"])
-        # Canonical (string) provider-identity columns (ADR-019): game_id / keeper_key mix int (GS) /
-        # str (SC/IDSSE) across providers, an unwritable mixed-dtype object column on the parquet combine.
+        # Canonical (string) provider-identity columns (ADR-019): game_id / keeper_key can mix int
+        # and str across providers, an unwritable mixed-dtype object column on the parquet combine.
         for _idc in ("game_id", "keeper_key"):
             df[_idc] = canonical_id_series(df[_idc])
         return df

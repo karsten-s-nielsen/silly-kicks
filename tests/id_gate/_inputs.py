@@ -121,10 +121,8 @@ def _wc() -> tuple[pd.DataFrame, pd.DataFrame]:
     with pd.HDFStore(_WC2018, "r") as store:
         games = cast(pd.DataFrame, store["games"])
         a = pd.concat([store[f"actions/game_{g}"] for g in _WC_GAMES], ignore_index=True)
-    a = a.drop(columns=["possession"], errors="ignore")
-    for c in ("shot_blocked", "cross_blocked", "cross_native"):
-        if c not in a.columns:
-            a[c] = pd.array([pd.NA] * len(a), dtype="boolean")
+    # The file holds a flag as a number.
+    a = a.drop(columns=["possession"]).astype({c: "boolean" for c in ("shot_blocked", "cross_blocked", "cross_native")})
     shots = a["type_id"].isin([cfg.actiontype_id[n] for n in ("shot", "shot_penalty", "shot_freekick")])
     a["xg"] = np.where(shots, np.where(a["type_id"].eq(cfg.actiontype_id["shot_penalty"]), 0.76, 0.1), np.nan)
     a = a.sort_values(["game_id", "period_id", "time_seconds", "action_id"], kind="mergesort").reset_index(drop=True)

@@ -43,7 +43,7 @@ def test_territorial_dominance_counterfactual_runs_on_statsbomb_open():
     pytest.importorskip("statsbombpy")
     from statsbombpy import sb  # type: ignore[import-not-found]
 
-    from scripts._sb_raw import flatten_events
+    from tests._sb_raw import flatten_events
 
     try:
         matches = sb.matches(competition_id=_COMPETITION_ID, season_id=_SEASON_ID, fmt="dict")

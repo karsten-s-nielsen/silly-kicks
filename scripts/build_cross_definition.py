@@ -245,7 +245,7 @@ PIPELINE = Pipeline(
             work=_sb_work,
             reduce=_concat,
             needs=("refs",),
-            cross_commit_version="cross-def-sb-1",
+            cross_commit_version="cross-def-sb-2",
             uses_dataset=True,
             dataset_param="sb_dataset",
         ),

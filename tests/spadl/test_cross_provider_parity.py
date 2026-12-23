@@ -23,8 +23,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from scripts._sb_raw import flatten_events
 from silly_kicks.spadl import coverage_metrics
+from tests._sb_raw import flatten_events
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _KEEPER_TYPE_NAMES = frozenset({"keeper_save", "keeper_claim", "keeper_punch", "keeper_pick_up"})

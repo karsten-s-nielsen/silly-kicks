@@ -22,14 +22,17 @@ import json
 import os
 import re
 import sys
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
 import pandas as pd
 
+from scripts._driver import _write_bytes_atomically
 from scripts._driver_sources import LoadedMatch, resolve_cache_dir
 from scripts._item_outcome import Load
+from scripts._write_confirm import forget
 
 #: FIFA World Cup 2022 (male) -- the spec's corpus; the locked elite-defender prior matches it.
 WORLD_CUP_2022 = (43, 106)
@@ -133,30 +136,6 @@ def _values(payload) -> list:
     return list(payload.values()) if isinstance(payload, dict) else list(payload)
 
 
-def _player_id_to_name(events: list[dict]) -> dict[int, str]:
-    """``player_id -> player_name`` from the raw StatsBomb events (each event carries ``player``)."""
-    out: dict[int, str] = {}
-    for e in events:
-        p = e.get("player")
-        if isinstance(p, dict) and p.get("id") is not None:
-            out[int(p["id"])] = str(p.get("name")) if p.get("name") is not None else None  # type: ignore[assignment]
-    return out
-
-
-def _event_id_to_xg(events: list[dict]) -> dict[str, float]:
-    """``event_id -> shot.statsbomb_xg`` for every shot event (StatsBomb's own pre-shot xG).
-
-    Nested (``e["shot"]["statsbomb_xg"]``), so it is NOT reachable via ``flatten_events``'s top-level
-    ``surface_native``; the loader joins it onto SPADL actions by ``original_event_id`` instead.
-    """
-    out: dict[str, float] = {}
-    for e in events:
-        shot = e.get("shot")
-        if isinstance(shot, dict) and shot.get("statsbomb_xg") is not None and e.get("id") is not None:
-            out[str(e["id"])] = float(shot["statsbomb_xg"])
-    return out
-
-
 @dataclasses.dataclass(frozen=True)
 class OpenDataRef:
     """A cheap reference to one StatsBomb open-data match (ADR-052 D14).
@@ -215,8 +194,8 @@ def _cached_json(root: Path | None, rel: str, fetch) -> list:
     """``fetch()`` through the JSON cache file ``<root>/<rel>``: read it when present, else fetch and write it
     atomically.
 
-    With no root this fetches every time (today's behaviour). The first fetch is written atomically
-    (temp + ``os.replace``) so a killed run never leaves a torn cache entry; the JSON round-trip of
+    With no root this fetches every time (today's behaviour). The first fetch is written atomically, under a temp name
+    of its own, so a killed run never leaves a torn cache entry and two loads may write one file; the JSON round-trip of
     a JSON-parsed StatsBomb payload is the identity, so a cached load builds what a fetched one does.
     In an HF job the root is the read-only snapshot mount: a miss raises :class:`OpenDataSnapshotMissError`.
     Off-HF with ``$SILLY_KICKS_OPEN_DATA_SNAPSHOT`` set, a miss downloads the file from the snapshot.
@@ -236,9 +215,8 @@ def _cached_json(root: Path | None, rel: str, fetch) -> list:
     payload = fetch()
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(f"{path.name}.partial")
-        tmp.write_text(json.dumps(payload), encoding="utf-8")
-        os.replace(tmp, path)
+        _write_bytes_atomically(path, json.dumps(payload).encode("utf-8"))
+        forget(path)  # no result: a lost cache file is fetched again, and the folder can be gone when the process ends
     return payload
 
 
@@ -313,24 +291,28 @@ def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] =
     under ``cache_dir`` (else ``$SILLY_KICKS_CORPUS_CACHE_DIR``, else not at all) so resumes and repeat
     battery runs stop re-fetching from GitHub. Fail-closed public-only before any fetch.
     """
-    from scripts._sb_raw import flatten_events
-    from silly_kicks.spadl import statsbomb as sb_convert
+    from silly_kicks.bridge import to_actions
+    from silly_kicks.ingest.statsbomb import read_statsbomb_match
 
     assert_statsbomb_open_data_mode()
-    events = _open_events(ref.match_id, resolve_cache_dir(cache_dir))
-    id2name = _player_id_to_name(events)
-    flat = flatten_events(events, int(ref.match_id), surface_native=preserve_native)
-    actions, _report = sb_convert.convert_to_actions(
-        flat, home_team_id=ref.home_team_id, preserve_native=list(preserve_native) or None
-    )
-    actions = actions.copy()
-    pid = actions["player_id"]
-    actions["player_name"] = [id2name.get(int(x)) if pd.notna(x) else None for x in pid]
-    # StatsBomb's own pre-shot xG, joined onto shot rows by original_event_id (NaN elsewhere) so a
-    # consumer can pass xg_column="xg" -- e.g. the reliability study's high_opportunity_shots KPI.
-    id2xg = _event_id_to_xg(events)
-    actions["xg"] = actions["original_event_id"].astype(str).map(id2xg).astype("float64")
-    return LoadedMatch("statsbomb", str(ref.match_id), actions, pd.DataFrame(), ref.home_team_id, None, None)
+    with tempfile.TemporaryDirectory() as scratch:
+        root = resolve_cache_dir(cache_dir) or Path(scratch)  # with no cache, the files live for this one load
+        _open_matches(ref.competition_id, ref.season_id, root)
+        _open_events(ref.match_id, root)
+        files = root / "statsbomb_open"
+        matches = files / "matches" / f"{ref.competition_id}_{ref.season_id}.json"
+        tables = read_statsbomb_match(matches, files / f"{ref.match_id}.json", match_id=ref.match_id).tables
+    actions = to_actions(tables)
+    native = tables["events_statsbomb"].to_pandas().drop_duplicates("event_id").set_index("event_id")
+    # StatsBomb's own pre-shot xG on the shot rows (NaN elsewhere) so a consumer can pass xg_column="xg" -- e.g. the
+    # reliability study's high_opportunity_shots KPI -- and the native columns that the caller names.
+    for name in preserve_native:
+        actions[name] = actions["original_event_id"].map(native[name])
+    players = tables["events"].select(["event_id", "player_id"]).to_pandas().drop_duplicates("event_id")
+    names = native["player.name"].groupby(players.set_index("event_id")["player_id"].reindex(native.index)).last()
+    actions["player_name"] = actions["player_id"].map(names)
+    actions["xg"] = actions["original_event_id"].map(native["shot.statsbomb_xg"]).astype("float64")
+    return LoadedMatch("statsbomb", str(ref.match_id), actions, pd.DataFrame(), str(ref.home_team_id), None, None)
 
 
 def open_data_source(
@@ -365,7 +347,7 @@ def load_open_data_matches(
     match_ids: list[str] | None = None,
     max_matches: int | None = None,
     preserve_native: tuple[str, ...] = (),
-) -> Iterator[tuple[str, str, pd.DataFrame, pd.DataFrame, int]]:
+) -> Iterator[tuple[str, str, pd.DataFrame, pd.DataFrame, str]]:
     """Yield ``(provider, match_id, actions, frames, home_team_id)`` for one open-data competition.
 
     A byte-identical wrapper over ``list_open_data_refs`` + ``load_open_data_match`` (ADR-052 D14).
@@ -375,4 +357,4 @@ def load_open_data_matches(
     """
     for ref in list_open_data_refs([(competition_id, season_id)], match_ids=match_ids, max_matches=max_matches):
         m = load_open_data_match(ref, preserve_native=preserve_native)
-        yield m.provider, m.match_id, m.actions, cast("pd.DataFrame", m.frames), ref.home_team_id
+        yield m.provider, m.match_id, m.actions, cast("pd.DataFrame", m.frames), str(m.home_team_id)

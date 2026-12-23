@@ -48,8 +48,8 @@ other four:
 | Mean log-likelihood of a place under the zones (higher is better); floor: one start zone and one end zone | -6.39 | -7.29 |
 | Relative error of a corner's runs under the 14 routines (lower is better); floor: one routine | 0.229 | 0.662 |
 
-The gates are floors that catch a broken fit. No skill claim rests on them. The parity tolerance of this job is not
-measured, so a run that makes the bundle again for a comparison stops with "delta not measured" until the owner gives the number.
+The gates are floors that catch a broken fit. No skill claim rests on them. The parity tolerance of this job is zero:
+a run that makes the bundle again for a comparison stops when its value is worse than that of this fit.
 
 ## Construct validity
 

@@ -191,6 +191,25 @@ def test_card_commit_is_normalized(tmp_path):
     assert diffs == ["MODEL_CARD.md: differs after replacing the commit"]
 
 
+def test_the_files_of_every_bundle_of_a_job_are_compared(tmp_path):
+    """The corner job writes two bundles in two folders, and no file beside them."""
+    from scripts.hf_jobs.identity import cross_commit_differences
+
+    for side, commit, weights, auc in (("a", C1, b"W", 0.9), ("b", C2, b"W", 0.9), ("c", C2, b"X", 0.8)):
+        _bundle(tmp_path / side / "run_zone", commit, weights=weights, auc=auc)
+        _bundle(tmp_path / side / "routine", commit)
+    assert cross_commit_differences(tmp_path / "a", tmp_path / "b") == []
+    assert cross_commit_differences(tmp_path / "a", tmp_path / "c") == [
+        "run_zone/SHA256SUMS: payload lines differ",
+        "run_zone/metrics.json: differs after removing the provenance keys",
+        "run_zone/model.npz: bytes differ",
+    ]
+    (tmp_path / "b/routine/extra.bin").write_bytes(b"x")
+    assert cross_commit_differences(tmp_path / "a", tmp_path / "b") == [
+        "routine/extra.bin: present in only one artifact"
+    ]
+
+
 def test_a_file_in_one_folder_is_a_difference(tmp_path):
     from scripts.hf_jobs.identity import cross_commit_differences
 

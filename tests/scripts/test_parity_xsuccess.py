@@ -22,6 +22,7 @@ from tests.scripts._parity import (
     run_fanned,
     run_serial,
 )
+from tests.scripts._refit_way import assert_adoptable
 
 MODULE = "scripts.train_xsuccess"
 ARGS = ["--competition-id", "43", "--season-id", "106", "--hpo-trials", "3"]
@@ -40,6 +41,7 @@ def test_w1n1_equals_w2n2(tmp_path):
         }
     assert outputs(tmp_path / "s1") == outputs(tmp_path / "s2")
     assert artifact(tmp_path / "o1") == artifact(tmp_path / "o2")
+    assert_adoptable(MODULE, tmp_path / "o1", tmp_path)
     assert {"model.json", "SHA256SUMS", "metadata.json", "metrics.json", "MODEL_CARD.md"} <= set(
         artifact(tmp_path / "o1")
     )

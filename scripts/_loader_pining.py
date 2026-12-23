@@ -24,7 +24,6 @@ from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Literal, cast, overload
 
-import numpy as np
 import pandas as pd
 
 from scripts._driver_sources import (  # noqa: F401 -- re-exported (docs/PRIVATE_CONSUMERS.md)
@@ -39,10 +38,10 @@ from scripts._item_outcome import (
 from scripts._parquet_bytes import read_parquet_file
 from scripts._typed_store import typed_tables
 
-#: The form of the frames that this loader gives. It is in the token of each stored result that comes from them
-#: (``_driver.for_each`` checks it). A change that gives other frames needs a new value: a change of the bridge, of a
-#: typed reader or of the steps after them (ADR-145).
-FRAMES_FORM = "typed-3"
+#: The form of the frames and of the actions that this loader gives. It is in the token of each stored result that
+#: comes from them (``_driver.for_each`` checks it). A change that gives other frames or other actions needs a new
+#: value: a change of the bridge, of a typed reader or of the steps after them (ADR-145).
+FRAMES_FORM = "typed-4"
 
 
 _DEFAULT_BASE_URL = "https://ozqgk9a3ji.execute-api.us-east-1.amazonaws.com/v1"
@@ -643,7 +642,7 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
     if provider == "statsbomb":
         # SB360 freeze-frames carry no per-player temporal history, so `tracking_limit` (a frame
         # cap for continuous tracking) is inapplicable and deliberately ignored.
-        return build_statsbomb_match(paths, match_id)
+        return build_statsbomb_match(paths)
     raise ValueError(f"unknown pining provider {provider!r}")
 
 
@@ -662,8 +661,7 @@ def _build_match_actions(provider, match_id, paths):
     if provider == "gradientsports":
         return _gradientsports_actions(paths)
     if provider == "statsbomb":
-        actions, home = _statsbomb_actions(paths, match_id)
-        return actions, home
+        return _statsbomb_actions(typed_tables("statsbomb", paths, store=None))
     raise ValueError(f"unknown pining provider {provider!r}")
 
 
@@ -675,27 +673,6 @@ def _read_json(path):
     opener = gzip.open if p.suffix == ".gz" else open
     with opener(p, "rt", encoding="utf-8") as f:
         return json.load(f)
-
-
-def _attach_roster_identity(actions: pd.DataFrame, roster: dict[int, dict]) -> pd.DataFrame:
-    """Add ``player_name``/``player_position``/``player_jersey`` to ``actions`` by SPADL ``player_id``.
-
-    NaN-tolerant: SPADL ``player_id`` is null for goal-kicks by design, and any unmatched id maps to
-    NaN identity (never a crash). Returns a NEW frame; ``actions`` is not mutated.
-    """
-    from silly_kicks.id_compat import canonical_id
-
-    out = actions.copy()
-    keyed = {canonical_id(pid): rec for pid, rec in roster.items()}
-
-    def _field(pid, field):
-        rec = keyed.get(canonical_id(pid)) if pd.notna(pid) else None
-        return rec.get(field) if rec is not None else None
-
-    out["player_name"] = [_field(p, "name") for p in out["player_id"]]
-    out["player_position"] = [_field(p, "position") for p in out["player_id"]]
-    out["player_jersey"] = [_field(p, "jersey") for p in out["player_id"]]
-    return out
 
 
 def _normalize_native_xg(actions: pd.DataFrame, native_col: str) -> pd.DataFrame:
@@ -714,66 +691,30 @@ def _normalize_native_xg(actions: pd.DataFrame, native_col: str) -> pd.DataFrame
     return actions
 
 
-def _sb_shot_xg_column(flat: pd.DataFrame) -> pd.Series:
-    """Per-event StatsBomb shot xG, pulled from the nested ``extra['shot']['statsbomb_xg']``.
-
-    ``flatten_events`` keeps every non-top-level key inside the ``extra`` dict, so the shot xG is not a
-    top-level ``surface_native`` key -- extract it here, then pass as a ``preserve_native`` column so it
-    rides the converter's filter/sort/dribble transforms onto the shot action rows (NaN elsewhere)."""
-    return pd.Series(
-        [(ex.get("shot") or {}).get("statsbomb_xg") if isinstance(ex, dict) else None for ex in flat["extra"]],
-        index=flat.index,
-    )
-
-
-def _statsbomb_actions(paths, match_id):
-    """The actions half of :func:`build_statsbomb_match` -- events + metadata + roster identity,
-    NEVER ``freeze_frames``.
-
-    Single-sourced so an events-only StatsBomb load is byte-identical to the full build's returned
-    actions (the contract every provider's events-only path holds). Returns ``(actions, home_team_id)``.
+def _statsbomb_actions(tables):
+    """The actions half of :func:`build_statsbomb_match`: the actions of the typed tables, with the shot xG and the
+    identity of the lineup. Returns ``(actions, home_team_id)``.
     """
-    from scripts._sb_raw import flatten_events, parse_metadata, parse_roster
-    from silly_kicks.spadl.statsbomb import convert_to_actions
+    from silly_kicks.bridge import to_actions
 
-    events = _read_json(paths["events"])
-    if isinstance(events, dict):
-        events = list(events.values())
-
-    home = xy_fidelity = shot_fidelity = None
-    if paths.get("metadata") is not None:
-        md = parse_metadata(_read_json(paths["metadata"]))
-        home, xy_fidelity, shot_fidelity = (
-            md["home_team_id"],
-            md["xy_fidelity_version"],
-            md["shot_fidelity_version"],
-        )
-
-    flat = flatten_events(events, match_id)
-    if home is None:
-        home = int(flat["team_id"].dropna().iloc[0])
-
-    flat = flat.copy()
-    flat["_sk_shot_xg"] = _sb_shot_xg_column(flat)  # native SB360 shot xG -> preserved onto shot actions
-    actions, _report = convert_to_actions(
-        flat,
-        home_team_id=home,
-        xy_fidelity_version=xy_fidelity,
-        shot_fidelity_version=shot_fidelity,
-        preserve_native=["_sk_shot_xg"],
-    )
-    actions = _normalize_native_xg(actions, "_sk_shot_xg")
-    if paths.get("roster") is not None:
-        actions = _attach_roster_identity(actions, parse_roster(_read_json(paths["roster"])))
-    return actions, home
+    actions = to_actions(tables)
+    shots = tables["events_statsbomb"].select(["event_id", "shot.statsbomb_xg"]).to_pandas().drop_duplicates("event_id")
+    xg = shots.set_index("event_id")["shot.statsbomb_xg"]
+    actions["xg"] = actions["original_event_id"].map(xg).astype("float64")
+    who = tables["players"].select(["player_id", "name", "jersey_number"]).to_pandas()
+    position = tables["player_positions_statsbomb"].select(["player_id", "position"]).to_pandas()
+    who = who.merge(position.drop_duplicates("player_id"), on="player_id", how="left").set_index("player_id")
+    for column, field in (("player_name", "name"), ("player_position", "position"), ("player_jersey", "jersey_number")):
+        actions[column] = actions["player_id"].map(who[field]).astype(object)
+    return actions, tables["metadata"].column("home_team_id")[0].as_py()
 
 
-def build_statsbomb_match(paths, match_id):
+def build_statsbomb_match(paths):
     """Build one SB360 match from its pining artifacts into the widened 5-tuple.
 
     ``paths`` maps the normalised roles ``events``, ``freeze_frames`` and ``metadata`` (required) plus
-    ``roster`` (optional) to files -- ``.json`` or ``.json.gz``. The frames and the seen areas come from the
-    typed tables (ADR-146). Roster, when present, adds identity columns to ``actions``.
+    ``roster`` (optional) to files -- ``.json`` or ``.json.gz``. The actions, the frames and the seen areas come from
+    the typed tables (ADR-146). The roster gives the identity columns of ``actions``.
 
     Returns ``(actions, frames, home_team_id, visible_area, report=None)``. The frames show the home team to
     the right, and each area the acting team. ``_preprocess`` is NOT
@@ -781,9 +722,9 @@ def build_statsbomb_match(paths, match_id):
     """
     from silly_kicks.bridge import to_frames, to_visible_area
 
-    actions, home = _statsbomb_actions(paths, match_id)
     tables = typed_tables("statsbomb", paths, store=None)
-    return actions, _with_action_ids(to_frames(tables)), home, to_visible_area(tables, actions), None
+    actions, home = _statsbomb_actions(tables)
+    return actions, to_frames(tables), home, to_visible_area(tables, actions), None
 
 
 def _preprocess(frames: pd.DataFrame, *, with_velocity: bool = True) -> pd.DataFrame:
@@ -819,23 +760,6 @@ def _frames_of(tables) -> pd.DataFrame:
     return frames
 
 
-def _with_action_ids(frames: pd.DataFrame, game_id: str | None = None) -> pd.DataFrame:
-    """``frames`` (changed in place) with the ids as the actions of the match have them: ``game_id``, or integers.
-
-    The ids of the typed tables are text. With no ``game_id``, each id column becomes an integer column, as the
-    StatsBomb actions have it. A column has ONE form: an id that is no integer keeps its whole column as text.
-    """
-    if game_id is not None:
-        frames["game_id"] = pd.Series(game_id, index=frames.index, dtype=object)  # an array becomes `str` on pandas 3
-        return frames
-    nullable = pd.Int64Dtype()
-    for column, dtype in (("game_id", np.dtype("int64")), ("player_id", nullable), ("team_id", nullable)):
-        if all(text.isdigit() for text in frames[column].dropna().unique()):
-            frames[column] = pd.to_numeric(frames[column]).astype(dtype)
-    frames["team_id"] = frames["team_id"].astype("category")
-    return frames
-
-
 def _capped(frames: pd.DataFrame, limit: int | None) -> pd.DataFrame:
     """The first ``limit`` frames, by period and frame, that hold a player record; all of them with no limit.
 
@@ -859,7 +783,8 @@ def build_skillcorner_frames(paths, match_id, tracking_limit, *, with_velocity: 
     """
     from silly_kicks.tracking.frame_checks import geometry_rate_gate, validate_off_pitch_rows
 
-    frames = _with_action_ids(_typed_frames("skillcorner", paths, store=store), str(match_id))
+    frames = _typed_frames("skillcorner", paths, store=store)
+    frames["game_id"] = pd.Series(str(match_id), index=frames.index, dtype=object)  # an array becomes `str` on pandas 3
     validate_off_pitch_rows(frames)
     report = geometry_rate_gate(frames)
     return _preprocess(_capped(frames, tracking_limit), with_velocity=with_velocity), report

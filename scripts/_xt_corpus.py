@@ -24,6 +24,7 @@ from silly_kicks.xthreat import ExpectedThreat, XtZoneCounts
 
 if TYPE_CHECKING:
     from scripts._driver import CorpusPassResult
+    from scripts._item_outcome import Load
     from scripts._loader_pining import MatchRef
 
 
@@ -128,7 +129,7 @@ def xt_count_pass(
     refs: Sequence[MatchRef],
     *,
     key: Callable[[MatchRef], object],
-    load_actions: Callable[[MatchRef], pd.DataFrame],
+    load_actions: Load[pd.DataFrame],
     shard_root,
     token_inputs: Mapping[str, object],
     tag: str = "all",
@@ -145,14 +146,13 @@ def xt_count_pass(
     schema version join the token (the 4.77.1 schema/token pair).
     """
     from scripts._driver import for_each
-    from scripts._item_outcome import Load
 
     model = ExpectedThreat(l=l, w=w)
     token = {**dict(token_inputs), "events_only": True, "count_schema": COUNT_SHARD_SCHEMA_VERSION, "l": l, "w": w}
     return for_each(
         refs,
         key=key,
-        load=Load(load_actions, frames_form=None),
+        load=load_actions,
         work=lambda actions: counts_to_frame(model.zone_counts(actions)),
         shard_root=shard_root,
         token_inputs=token,

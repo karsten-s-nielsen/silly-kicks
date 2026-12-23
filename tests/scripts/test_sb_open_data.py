@@ -17,31 +17,6 @@ import scripts._sb_open_data as loader
 # --- pure helpers (offline) ------------------------------------------------------------------
 
 
-def test_player_id_to_name_builds_the_join_and_tolerates_missing():
-    events = [
-        {"player": {"id": 3097, "name": "Virgil van Dijk"}},
-        {"player": {"id": 3097, "name": "Virgil van Dijk"}},  # dedup: same id, kept once
-        {"player": {"id": 5487, "name": "Josko Gvardiol"}},
-        {"player": None},  # a team/formation event with no actor -- skipped
-        {"type": {"name": "Half Start"}},  # no player key at all -- skipped
-        {"player": {"id": 99, "name": None}},  # id present, name missing -> None value
-    ]
-    got = loader._player_id_to_name(events)
-    assert got == {3097: "Virgil van Dijk", 5487: "Josko Gvardiol", 99: None}
-
-
-def test_event_id_to_xg_extracts_nested_statsbomb_xg():
-    events = [
-        {"id": "e1", "shot": {"statsbomb_xg": 0.35}},
-        {"id": "e2", "shot": {"statsbomb_xg": None}},  # shot without an xg value -> excluded
-        {"id": "e3", "pass": {"length": 12}},  # not a shot -> excluded
-        {"id": "e4", "shot": {"statsbomb_xg": 0.08}},
-        {"shot": {"statsbomb_xg": 0.5}},  # no event id -> excluded (nothing to join on)
-    ]
-    got = loader._event_id_to_xg(events)
-    assert got == {"e1": 0.35, "e4": 0.08}
-
-
 def test_assert_statsbomb_open_data_mode_fails_closed_on_credentials(monkeypatch):
     monkeypatch.delenv("SB_USERNAME", raising=False)
     monkeypatch.delenv("SB_PASSWORD", raising=False)
@@ -76,7 +51,7 @@ def test_load_open_data_matches_yields_named_event_only_tuples():
         seen += 1
         assert provider == "statsbomb"
         assert isinstance(match_id, str)
-        assert isinstance(home, int)
+        assert home in set(actions["team_id"])
         assert frames.empty, "event-only: frames must be an empty DataFrame"
         assert "player_name" in actions.columns
         # Every acting row on a real match has a resolved surname (the elite-prior join target).

@@ -188,7 +188,7 @@ def test_statsbomb_events_only_actions_are_byte_identical_to_the_full_build():
     # freeze_frames artifact ABSENT from paths (any read of it would KeyError, not pass unnoticed).
     events_paths = {"events": _SB360 / "events.json", "metadata": _SB360 / "metadata.json"}
     full_paths = {**events_paths, "freeze_frames": _SB360 / "frames.json"}
-    full_actions, full_frames, _home, _va, _report = lp.build_statsbomb_match(full_paths, _SB360_MATCH_ID)
+    full_actions, full_frames, _home, _va, _report = lp.build_statsbomb_match(full_paths)
     actions, home = lp._build_match_actions("statsbomb", _SB360_MATCH_ID, events_paths)
     assert len(full_frames) > 0  # non-vacuity: the full build really did build snapshot frames
     pd.testing.assert_frame_equal(actions, full_actions)
@@ -289,14 +289,6 @@ def test_normalize_native_xg_renames_coerces_and_no_ops_when_absent():
     assert pd.isna(out["xg"].iloc[1])  # missing native -> NaN, never fabricated
     # absent native column -> no-op; no xg column invented
     assert "xg" not in lp._normalize_native_xg(pd.DataFrame({"type_id": [11]}), "shot_x_g").columns
-
-
-def test_sb_shot_xg_column_extracts_nested_statsbomb_xg():
-    flat = pd.DataFrame({"extra": [{"shot": {"statsbomb_xg": 0.52}}, {"pass": {}}, {}, None]})
-    xg = lp._sb_shot_xg_column(flat)
-    assert xg.iloc[0] == pytest.approx(0.52)  # nested extra.shot.statsbomb_xg
-    # non-shot / empty / non-dict -> missing (pandas coerces the mixed list to float64, so None -> NaN)
-    assert pd.isna(xg.iloc[1]) and pd.isna(xg.iloc[2]) and pd.isna(xg.iloc[3])
 
 
 def test_the_nested_free_kick_and_penalty_xg_paths_give_the_xg():
