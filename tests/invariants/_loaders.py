@@ -27,7 +27,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from scripts._sb_raw import flatten_events
+from tests._sb_raw import flatten_events
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _KLOPPY_FIXTURES_DIR = _REPO_ROOT / "tests" / "datasets" / "kloppy"
@@ -43,7 +43,7 @@ LoaderResult = tuple[pd.DataFrame, "int | str"]
 
 
 def _adapt_statsbomb_raw(raw: list[dict[str, object]], game_id: int) -> pd.DataFrame:
-    # Single-sourced flattener (scripts/_sb_raw.py) -- the one copy of this body.
+    # Single-sourced flattener (tests/_sb_raw.py) -- the one copy of this body.
     return flatten_events(raw, game_id)
 
 

@@ -13,7 +13,6 @@ import pandas as pd
 import pytest
 
 import silly_kicks.spadl as spadl
-from scripts._sb_raw import flatten_events
 from silly_kicks.spadl import statsbomb
 from silly_kicks.xthreat import (
     GridSpec,
@@ -23,6 +22,7 @@ from silly_kicks.xthreat import (
     kde_smoothed_transition_matrix,
     singh_transition_matrix,
 )
+from tests._sb_raw import flatten_events
 
 # FIFA World Cup 2022 — a full open-data tournament (64 matches), distinct from the committed
 # WC2018 fixture so this is genuinely independent.

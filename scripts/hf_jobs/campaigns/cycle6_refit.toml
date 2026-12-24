@@ -33,6 +33,31 @@ tc3 = 6
 # One `cv` fold of a sweeper trains on the rows whose keeper is not seen too (ADR-069). Alone it peaked at 7.00 GiB
 # (`sweeper`) and 6.69 GiB (`sweeper_position_only`); five side by side do not fit in the box.
 "ghost_gk/cv" = 8589934592
+# One xsuccess fit unit is one xgboost fit on up to 8 M rows, and its 36 units run three wide (cycle1.toml).
+"xsuccess/fit" = 8589934592
+
+[campaign.units_per_job_by_stage]
+"xsuccess/fit" = 3
+
+# The rules of 4.144.0 (one cross definition) and of 4.159.0 (dribbles) changed the training rows of these three.
+[[jobs]]
+job = "xsuccess"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+[[jobs]]
+job = "pass_completion"
+tier = "public"
+dataset = "sb_open"
+variants = ["default"]
+
+[[jobs]]
+job = "receiver_model"
+tier = "owner"
+dataset = "sb360"
+pool_dataset = "tc3"
+variants = ["default"]
 
 [[jobs]]
 job = "win_probability"

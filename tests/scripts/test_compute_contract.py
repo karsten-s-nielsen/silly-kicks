@@ -154,6 +154,12 @@ def test_not_a_pipeline_names_an_existing_file_with_a_reason(name):
     assert pathlib.Path(f"scripts/{name}.py").is_file() and len(_NOT_A_PIPELINE[name]) > 40
 
 
+#: The one member that goes on after a failed match: its own check refuses the pass before `adopt`.
+_GOES_ON_AFTER_A_FAILURE = {
+    "build_territory_ranking_census": "`fresh_zero` (`scripts/hf_jobs/registry.py`) wants `n_failed` = 0",
+}
+
+
 @pytest.mark.parametrize("name", _compliant())
 def test_member_declares_a_valid_pipeline(name):
     assert _declares_pipeline(clr.all_script_trees()[name]), (
@@ -162,6 +168,8 @@ def test_member_declares_a_valid_pipeline(name):
     mod = importlib.import_module(f"scripts.{name}")
     mod.PIPELINE.validate()
     assert mod.PIPELINE.module == f"scripts.{name}"
+    tolerant = [stage.name for stage in mod.PIPELINE.stages if stage.max_failures != 0]
+    assert bool(tolerant) == (name in _GOES_ON_AFTER_A_FAILURE), f"{name}: {tolerant} go on after a failed unit"
 
 
 @pytest.mark.parametrize("name", _compliant())

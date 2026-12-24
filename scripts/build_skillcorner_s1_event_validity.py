@@ -318,9 +318,9 @@ def _events_pass(
         refs,
         key=lambda ref: ref.key,
         work=_events_work,
-        load=Load(lambda ref: load_match(ref, events_only=True, cache_dir=cache_dir), frames_form=None),
+        load=Load(lambda ref: load_match(ref, events_only=True, cache_dir=cache_dir), FRAMES_FORM),
         shard_root=shard_root,
-        token_inputs=token_inputs,
+        token_inputs={**token_inputs, "frames_form": FRAMES_FORM},
         tag=tag,
         label="events",
     )

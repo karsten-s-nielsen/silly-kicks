@@ -70,6 +70,14 @@ def test_measure_match_tidy_schema_and_kinds():
     } <= kinds
 
 
+def test_each_helper_of_the_battery_gives_its_value_with_the_ids_of_the_loader():
+    """The battery stores a raise as a row, so a run ends green without the value of that helper."""
+    frame = drv.measure_match(next(drv._fixture_items()))
+    raised = frame.loc[frame["kind"].eq("battery_raises"), ["subject", "detail"]]
+    assert raised.empty, raised.to_dict("records")
+    assert "add_gradientsports_player_ids.gs_jersey_resolution_rate" in set(frame["subject"])
+
+
 def test_honest_degradation_vocabulary_is_exercised_on_real_data():
     """On the real WWC2023 slice the companions must genuinely degrade, not classify everything
     ``observed`` -- otherwise the whole coverage feature is a rubber stamp."""

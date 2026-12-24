@@ -1,4 +1,3 @@
-import math
 import pathlib
 
 import pytest
@@ -34,16 +33,16 @@ def test_every_weights_path_has_a_loadable_committed_model():
             )
 
 
-#: The trainers whose parity tolerance is not measured: their ``delta`` is NaN, and the floor refuses it.
-_UNMEASURED_DELTA = frozenset({"corner_routines"})
+#: The trainers with a parity tolerance of zero: two fits of one data revision give equal numbers.
+_ZERO_DELTA = frozenset({"corner_routines"})
 
 
 def test_floor_config_is_sane_and_has_a_scorer():
     from scripts.hf_jobs.headtohead import scorer_for  # one head-to-head scorer per launchable trainer
 
     specs = reg.trainer_specs()
-    assert {name for name, spec in specs.items() if math.isnan(spec.delta)} == _UNMEASURED_DELTA
+    assert {name for name, spec in specs.items() if spec.delta == 0} == _ZERO_DELTA
     for spec in specs.values():
         assert spec.metric_direction in {"lower_better", "higher_better"}
-        assert spec.delta > 0 or spec.name in _UNMEASURED_DELTA
+        assert spec.delta >= 0  # a NaN fails here
         assert scorer_for(spec.name) is not None, f"{spec.name}: no head-to-head scorer registered"

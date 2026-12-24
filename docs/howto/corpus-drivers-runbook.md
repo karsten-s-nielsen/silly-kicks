@@ -36,9 +36,10 @@ for_each(items, *, key=, work=, shard_root=, token_inputs=, load=..., token_reas
   deletes the shard and redoes the item.
 - **An empty result STILL writes a shard** — absent means "not yet run", present-and-empty means "ran,
   produced nothing". Conflating them recomputes every barren item forever.
-- **`load=` says the form of its frames** (`Load`, ADR-145). `pining_source` gives such a load. Put
-  `"frames_form": load.frames_form` in `token_inputs`; `for_each` refuses a load whose form is not there. Your
-  own load is `Load(fn, frames_form=None)` when it gives no frames of the pining loader.
+- **`load=` says the form of its frames and actions** (`Load`, ADR-145, ADR-150). `pining_source` gives such a
+  load, also when it reads the events alone. Put `"frames_form": load.frames_form` in `token_inputs`; `for_each`
+  refuses a load whose form is not there. Your own load is `Load(fn, frames_form=None)` when it gives neither
+  frames nor actions of the pining loader.
 - `token_inputs={}` means "this pass has no staleness risk" and REQUIRES `token_reason` — a silent
   omission and a considered decision must not look identical in source.
 

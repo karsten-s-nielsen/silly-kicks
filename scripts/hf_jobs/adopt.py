@@ -458,7 +458,8 @@ def _say_verify(i: int, n: int, inst_id: str, row: Mapping[str, Any], failed: Se
 
 def coverage_note(*, cv_ok: bool) -> str:
     """The verify note of an ``sb_open`` instance (HFU spec 14.3): the committed event-only artifacts record
-    no match ids, so the evidence is the count, the competition set and CV parity."""
+    no match ids, so the evidence is the count, the competition set and CV parity. A refit gets no note,
+    because it gives another model."""
     from scripts.hf_jobs.datasets import locked
 
     rec = locked("sb_open")
@@ -874,7 +875,7 @@ def _verify_one(
     else:
         row["certification"] = comparison
     checks = {"load": row["load_error"] is None, "certification": bool(row["certification"]["ok"])}
-    if _dataset_kind_of(inst) == "statsbomb_open":  # the committed side has no ids (HFU spec 14.3)
+    if _dataset_kind_of(inst) == "statsbomb_open" and mode != "refit":  # no committed ids (HFU spec 14.3)
         row["coverage_note"] = coverage_note(cv_ok=bool(row["certification"].get("cv_parity", {}).get("ok")))
     if integrity_family(inst.job) and mode != "refit":  # a refit does not reproduce the committed model
         row["integrity"] = _integrity(ref, fresh, record, _committed_metrics(ref, observed), staging, run=run)
@@ -987,8 +988,9 @@ def _finalize(staging: pathlib.Path, inst_id: str) -> pathlib.Path:
 
 def _bundle(a: mf.Artifact, fresh: pathlib.Path, root: pathlib.Path) -> list[str]:
     """Step 5: the allowlisted files into the wheel destination in canonical shape (an allowlisted file the
-    fresh artifact lacks is removed; the wheel MODEL_CARD.md stays and is re-rendered in step 7). A public
-    bundle's ``metrics.json`` is rehydrated with the canonical public ids (its digest was verified first)."""
+    fresh artifact lacks is removed), and the ``MODEL_CARD.md`` that the fit wrote. A fit with no card leaves the card
+    of the wheel. Step 7 renders the regions of the card. A public bundle's ``metrics.json`` is rehydrated with the
+    canonical public ids (its digest was verified first)."""
     from scripts._corpus import rehydrate_public_corpus_ids
     from scripts._hub_publish import MODEL_ONLY_ALLOWLIST
 
@@ -1013,6 +1015,9 @@ def _bundle(a: mf.Artifact, fresh: pathlib.Path, root: pathlib.Path) -> list[str
         elif dst.is_file():
             dst.unlink()
             written.append(dst.relative_to(root).as_posix())
+    card = artifact_folder(fresh, a) / "MODEL_CARD.md"
+    if card.is_file() and _write_text_keep_eol(dest / card.name, card.read_text(encoding="utf-8")):
+        written.append((dest / card.name).relative_to(root).as_posix())
     return written
 
 

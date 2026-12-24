@@ -164,7 +164,7 @@ def _cluster_key(opp: pd.DataFrame) -> np.ndarray:
     """The match-level cluster key, distinguishing providers that share a ``game_id`` value.
 
     This arm POOLS providers, and `game_id` is only unique WITHIN one. Two providers using the
-    same value -- gradientsports int ``123`` and skillcorner str ``"123"`` -- would land in one
+    same value -- gradientsports ``"123"`` and skillcorner ``"123"`` -- would land in one
     cluster under a `game_id`-only key, fusing two unrelated matches and corrupting the
     cluster-exchangeable null. The composite is built only when `provider` is present, so a
     single-provider caller (and every existing test) keeps the previous key exactly.

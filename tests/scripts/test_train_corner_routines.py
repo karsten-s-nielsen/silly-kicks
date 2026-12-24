@@ -142,6 +142,33 @@ def test_a_routine_corresponds_by_its_direction():
     np.testing.assert_allclose(fitted.basis, [e[0], e[1], e[0] + 0.1 * e[2]], atol=1e-15)
 
 
+@pytest.mark.parametrize("change", [0.0, 1e-13])
+def test_a_refit_on_equal_data_gives_the_released_rows_bit_for_bit(change):
+    """The scale step rounds. On its own it gives other last digits, so a refit on equal data would change the file."""
+    (zones, routines, _), (other, fitted, _) = _fitted_pair(), _fitted_pair()
+    released = np.array(routines.basis)
+    fitted.basis = released * np.array([[0.3], [1.7], [7.0]])  # the same routines with other lengths
+    fitted.basis[:, 0] *= 1.0 + change
+    lengths = np.linalg.norm(released, axis=1) / np.linalg.norm(fitted.basis, axis=1)
+    assert (fitted.basis * lengths[:, None] != released).any()  # non-vacuity: the step alone changes a digit
+    assert keep_numbers(other, fitted, zones, routines)["routines"] == []
+    np.testing.assert_array_equal(fitted.basis, released)
+
+
+@pytest.mark.parametrize("change", [1e-11, 1e-3])
+def test_a_routine_that_changed_keeps_its_own_direction(change):
+    """Above the limit of 1e-12 a row takes the released length and nothing else of the released row."""
+    (zones, routines, _), (other, fitted, _) = _fitted_pair(), _fitted_pair()
+    released = np.array(routines.basis)
+    own = released.copy()
+    own[0, np.argmax(own[0])] *= 1.0 + change
+    fitted.basis = 3.0 * own
+    assert keep_numbers(other, fitted, zones, routines)["routines"] == []
+    row, length = np.asarray(fitted.basis)[0], np.linalg.norm(released[0])
+    np.testing.assert_allclose(row, own[0] * (length / np.linalg.norm(own[0])), rtol=1e-14, atol=0.0)
+    assert not np.allclose(row, released[0], rtol=1e-12, atol=0.0)
+
+
 def test_the_fit_saves_the_pair_with_the_numbers_of_the_wheel(tmp_path, monkeypatch):
     """``fit_models`` compares the fit with the pair of the wheel, saves the pair in the new order and records the
     numbers that name a new part."""

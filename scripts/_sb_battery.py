@@ -170,7 +170,8 @@ def gradientsports_player_ids(fn):
     def call(actions, frames, links, home_team_id):
         jersey = frames[~frames["is_ball"].astype(bool)].copy()
         teams = jersey["team_id"].drop_duplicates().tolist()
-        away = next(t for t in teams if str(t) != str(home_team_id))
+        # The helper takes the integer team ids of its provider; the StatsBomb loaders give text.
+        home, away = int(home_team_id), int(next(t for t in teams if str(t) != str(home_team_id)))
 
         # It consumes GS-shaped tracking: `team_side` ("home"/"away") plus `jersey_number`,
         # NOT the SPADL id columns. Jersey numbers are synthesised from player_id.
@@ -180,12 +181,12 @@ def gradientsports_player_ids(fn):
         # this join deliberately use different names.
         roster = pd.DataFrame(
             {
-                "team_id": [home_team_id] * 11 + [away] * 11,
+                "team_id": [home] * 11 + [away] * 11,
                 "shirt_number": [str(i) for i in range(10, 21)] * 2,
                 "player_id": list(range(10, 21)) + list(range(20, 31)),
             }
         )
-        out, _report = fn(jersey, roster, home_team_id=home_team_id, away_team_id=away)
+        out, _report = fn(jersey, roster, home_team_id=home, away_team_id=away)
 
         # It returns FRAMES, not actions, so the per-action comparison is structurally
         # inapplicable -- and a raw resolved COUNT would differ trivially between a 132-row

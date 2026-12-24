@@ -20,7 +20,7 @@ import pyarrow as pa
 
 from silly_kicks._flags import _flag
 from silly_kicks._missing import float_values
-from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
+from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.ingest.dfl._event_paths import EVENT_ATTRIBUTE_PATHS, FLAG_ELEMENT_PATHS
 from silly_kicks.ingest.dfl._map import _EVENTS_SOURCE as _DFL_EVENTS_SOURCE
 from silly_kicks.ingest.gradientsports._read import EVENTS_SOURCE as _GS_EVENTS_SOURCE
@@ -39,6 +39,8 @@ from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl import gradientsports as _gradientsports
 from silly_kicks.spadl import skillcorner as _skillcorner
 from silly_kicks.spadl import sportec as _sportec
+from silly_kicks.spadl import statsbomb as _statsbomb
+from silly_kicks.spadl import wyscout as _wyscout
 from silly_kicks.spadl._sb_coordinates import SB_FIELD_LENGTH, SB_FIELD_WIDTH, cell_side
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess._dedup import fill_held_samples
@@ -116,6 +118,12 @@ _GS_ID_KINDS = {
     "tackle_loser_team_id": "team",
 }
 """Each id column of the Gradient Sports actions, and the kind of id that it holds (id form 1, ADR-146)."""
+
+_EVENT_ID_KINDS = {"team_id": "team", "player_id": "player"}
+_SB_ENDS = {"Pass": "pass", "Carry": "carry", "Shot": "shot", "Goal Keeper": "goalkeeper"}
+"""The StatsBomb event types with an end, and the field that holds it."""
+
+_WY_FACTS = ("sequence", "period_id", "timestamp", "team_id", "player_id", "x", "y", "end_x", "end_y")
 
 __all__ = ["FRAME_TABLES", "on_pitch_view", "to_actions", "to_frames", "to_visible_area"]
 
@@ -351,10 +359,10 @@ def to_visible_area(tables: Mapping[str, pa.Table], actions: pd.DataFrame) -> pd
 def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = None) -> pd.DataFrame:
     """Return the SPADL actions of one match from its typed tables.
 
-    The converter of the provider holds the rules: :func:`silly_kicks.spadl.skillcorner.convert_to_actions`,
-    :func:`silly_kicks.spadl.sportec.convert_to_actions` (DFL) or
-    :func:`silly_kicks.spadl.gradientsports.convert_to_actions`. This function gives it the facts of the tables in
-    the form of the provider's file.
+    The converter of the provider holds the rules (``convert_to_actions`` of :mod:`silly_kicks.spadl.skillcorner`,
+    :mod:`~silly_kicks.spadl.sportec` for DFL, :mod:`~silly_kicks.spadl.gradientsports`,
+    :mod:`~silly_kicks.spadl.statsbomb` or :mod:`~silly_kicks.spadl.wyscout`). This function gives it the facts of the
+    tables in the form of the provider's file.
 
     An event that a typed table leaves out (``left_out``) is read from its record where the provider's file gives the
     converter that event: a SkillCorner event with no period or no start time (its possession took place, ADR-141),
@@ -362,7 +370,8 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
 
     Args:
         tables: The tables of :class:`~silly_kicks.ingest.MatchTables`: ``metadata``, ``players``, ``events``,
-            ``left_out`` and the provider's event tables. They are not changed.
+            ``left_out`` and the provider's event tables. They are not changed. A StatsBomb or Wyscout event of
+            ``left_out`` gives no action (ADR-142).
         frames: The frames of the match (:func:`to_frames`). SkillCorner: the ball then gives the time of each restart
             that it shows, and the side of a corner; without them each restart has the mark ``"reception"``, or no
             time. DFL: each action then takes the time of the frame that ELASTIC aligns it to in the frames of
@@ -373,14 +382,15 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
 
     Returns:
         A new DataFrame with the columns and dtypes of the provider's SPADL schema (``SKILLCORNER_SPADL_COLUMNS``,
-        ``SPORTEC_SPADL_COLUMNS`` or ``GRADIENTSPORTS_SPADL_COLUMNS``), except that the ids of Gradient Sports
-        (``game_id``, ``team_id``, ``player_id`` and the four tackle columns) are text of dtype ``object``, the id
-        form of the frames (ADR-146).
+        ``SPORTEC_SPADL_COLUMNS``, ``GRADIENTSPORTS_SPADL_COLUMNS``, or ``SPADL_COLUMNS`` for StatsBomb and Wyscout),
+        except that the ids of Gradient Sports, StatsBomb and Wyscout (``game_id``, ``team_id``, ``player_id`` and the
+        four tackle columns of Gradient Sports) are text of dtype ``object``, the id form of the frames (ADR-146). An
+        action of a player whom the Wyscout file does not name (``playerId`` 0) has no ``player_id``.
 
     Raises:
-        ValueError: for a provider whose actions do not come from the typed tables yet. SkillCorner and DFL: if
-            ``frames`` are not the frames of the match. Gradient Sports: if a typed id and the integer id of the
-            converter are not one to one; if a player has two teams; if a period has no kickoff event; if an event has
+        ValueError: for a provider with no rule here. SkillCorner and DFL: if ``frames`` are not the frames of the
+            match. Gradient Sports, StatsBomb and Wyscout: if a typed id and the integer id of the converter are not
+            one to one. Gradient Sports: if a player has two teams; if a period has no kickoff event; if an event has
             no event time or lies before the kickoff of its period; if the match has extra-time events and no
             extra-time direction (ADR-010).
         RuntimeError: DFL, if no kickoff event gives the side of the home team, in the first half or in extra time.
@@ -558,10 +568,119 @@ def _gradientsports_actions(
         home_team_start_left=True if info["home_team_start_left"] is None else bool(info["home_team_start_left"]),
         home_team_start_left_extratime=info["home_team_start_left_extra_time"],
     )
-    return _gs_with_typed_ids(actions, tables, meta)
+    return _with_typed_ids(actions, tables, meta, _GS_ID_KINDS)
 
 
-def _gs_with_typed_ids(actions: pd.DataFrame, tables: Mapping[str, pa.Table], meta: Mapping[str, Any]) -> pd.DataFrame:
+def _statsbomb_actions(
+    tables: Mapping[str, pa.Table], meta: Mapping[str, Any], frames: pd.DataFrame | None
+) -> pd.DataFrame:
+    """The StatsBomb actions: the rows of ``events_statsbomb`` as the converter reads the events file."""
+    own = _sb_nested(tables["events_statsbomb"])
+    records = []
+    for event in sorted(tables["events"].to_pylist(), key=lambda row: row["sequence"]):
+        extra = own[event["event_id"], event["copy_index"]]
+        away = same_id(event["team_id"], meta["away_team_id"])
+        end = _sb_location(event["end_x"], event["end_y"], away)
+        if end is not None:  # a third value is the height of a shot: the converter then reads the finer cell
+            part = extra.setdefault(_SB_ENDS[event["type"]], {})
+            part["end_location"] = [*end, *part.get("end_location", {}).values()]
+        records.append(
+            {
+                "game_id": int(meta["game_id"]),
+                "event_id": event["event_id"],
+                "period_id": event["period_id"],
+                "timestamp": event["timestamp"],
+                "team_id": None if event["team_id"] is None else int(event["team_id"]),
+                "player_id": None if event["player_id"] is None else int(event["player_id"]),
+                "type_name": event["type"],
+                "location": _sb_location(event["x"], event["y"], away),
+                "extra": extra,
+            }
+        )
+    info = tables["match_information_statsbomb"].to_pylist()[0]
+    actions, _ = _statsbomb.convert_to_actions(
+        pd.DataFrame(records),
+        home_team_id=int(meta["home_team_id"]),
+        xy_fidelity_version=info["xy_fidelity_version"],
+        shot_fidelity_version=info["shot_fidelity_version"],
+    )
+    return _with_typed_ids(actions, tables, meta, _EVENT_ID_KINDS)
+
+
+def _sb_nested(table: pa.Table) -> dict[tuple[str, int], dict[str, Any]]:
+    """The fields of each event as the nested record of the file. A location is in the common columns, but for the
+    height of a shot. Most fields are null on most events, so the walk is by column over the values that are there."""
+    records: list[dict[str, Any]] = [{} for _ in range(table.num_rows)]
+    for path in table.drop_columns(["game_id", *_EVENT]).column_names:
+        column = table.column(path)
+        *parents, leaf = path.split(".")
+        for row, value in zip(np.flatnonzero(column.is_valid()), column.drop_null().to_pylist(), strict=True):
+            at = records[row]
+            for parent in parents:
+                at = at.setdefault(parent, {})
+            at[leaf] = value
+    return dict(zip(zip(*(table.column(key).to_pylist() for key in _EVENT), strict=True), records, strict=True))
+
+
+def _sb_location(x: float | None, y: float | None, away: bool) -> list[float] | None:
+    """A typed position as the file gives it: the grid of 120 x 80, ``y`` down, the acting team to the right.
+
+    The way back is rounded. A match file that states no fidelity leaves it to the converter, and the converter reads
+    it from whole numbers.
+    """
+    if x is None or y is None:
+        return None
+    x, y = (-x, -y) if away else (x, y)
+    return [
+        round((x / spadlconfig.field_length + 0.5) * SB_FIELD_LENGTH, 6),
+        round((0.5 - y / spadlconfig.field_width) * SB_FIELD_WIDTH, 6),
+    ]
+
+
+def _wyscout_actions(
+    tables: Mapping[str, pa.Table], meta: Mapping[str, Any], frames: pd.DataFrame | None
+) -> pd.DataFrame:
+    """The Wyscout actions: the rows of ``events_wyscout`` as the converter reads the events file."""
+    facts = tables["events"].select([*_EVENT, *_WY_FACTS]).to_pandas()
+    rows = facts.merge(tables["events_wyscout"].to_pandas(), on=_EVENT, validate="one_to_one")
+    rows = rows.sort_values("sequence", ignore_index=True)
+    tags: dict[tuple[str, int], list[dict[str, int]]] = {}
+    for tag in tables["events_wyscout_tags"].to_pylist():
+        tags.setdefault((tag["event_id"], tag["copy_index"]), []).append({"id": int(tag["tag_id"])})
+    turned = np.where(ids_match(rows["team_id"], meta["away_team_id"]), -1.0, 1.0)
+    places = [_wy_places(rows, side, turned) for side in ("start", "end")]
+    flat = pd.DataFrame(
+        {
+            "game_id": int(meta["game_id"]),
+            "event_id": rows["event_id"].astype("int64"),
+            "period_id": rows["period_id"],
+            "milliseconds": (rows["timestamp"] / pd.Timedelta(milliseconds=1)).round().astype("int64"),
+            "team_id": rows["team_id"].astype("int64"),
+            "player_id": pd.to_numeric(rows["player_id"]).fillna(0).astype("int64"),  # the file's own word for none
+            "type_id": pd.to_numeric(rows["eventId"]),
+            "subtype_id": pd.to_numeric(rows["subEventId"]),
+            "positions": [[place for place in pair if place is not None] for pair in zip(*places, strict=True)],
+            "tags": [tags.get(event, []) for event in zip(rows["event_id"], rows["copy_index"], strict=True)],
+        }
+    )
+    actions, _ = _wyscout.convert_to_actions(flat, int(meta["home_team_id"]))
+    actions["player_id"] = actions["player_id"].astype("Int64").mask(actions["player_id"].eq(0))
+    return _with_typed_ids(actions, tables, meta, _EVENT_ID_KINDS)
+
+
+def _wy_places(rows: pd.DataFrame, side: str, turned: np.ndarray) -> list[dict[str, float] | None]:
+    """The start or the end of each event in the percent of the file: the given numbers of a placeholder slot, else
+    the typed position, the acting team to the right."""
+    prefix = "" if side == "start" else "end_"
+    x = (rows[f"{prefix}x"] * turned / spadlconfig.field_length + 0.5) * 100
+    y = (0.5 - rows[f"{prefix}y"] * turned / spadlconfig.field_width) * 100
+    x, y = (rows[f"given_{side}_{axis}"].fillna(way.round(6)) for axis, way in (("x", x), ("y", y)))
+    return [None if pd.isna(a) else {"x": a, "y": b} for a, b in zip(x, y, strict=True)]
+
+
+def _with_typed_ids(
+    actions: pd.DataFrame, tables: Mapping[str, pa.Table], meta: Mapping[str, Any], kinds: Mapping[str, str]
+) -> pd.DataFrame:
     """The actions with the ids of the typed tables in place of the converter's integers (id form 1, ADR-146).
 
     The converter keeps its integer contract for its direct callers. The actions of the bridge carry the ids of its
@@ -579,11 +698,11 @@ def _gs_with_typed_ids(actions: pd.DataFrame, tables: Mapping[str, pa.Table], me
         "player": _typed_id_map("player", [*players["player_id"], *events["player_id"]]),
     }
     actions["game_id"] = pd.Series(meta["game_id"], index=actions.index, dtype=object)  # an array is `str` on pandas 3
-    for column, kind in _GS_ID_KINDS.items():
+    for column, kind in kinds.items():
         values = actions[column]
         unknown = sorted(set(values.dropna().astype("int64")) - typed[kind].keys())
         if unknown:
-            raise ValueError(f"to_actions: {column} holds Gradient Sports {kind} ids with no typed id: {unknown[:5]}")
+            raise ValueError(f"to_actions: {column} holds {kind} ids with no typed id: {unknown[:5]}")
         typed_ids = values.astype(object).map(typed[kind]).to_numpy(dtype=object)
         actions[column] = pd.Series(typed_ids, index=actions.index, dtype=object)  # an array is `str` on pandas 3
     return actions
@@ -598,9 +717,7 @@ def _typed_id_map(kind: str, texts: Sequence[str | None]) -> dict[int, str]:
         except ValueError:
             continue
         if typed.setdefault(number, text) != text:
-            raise ValueError(
-                f"to_actions: the Gradient Sports {kind} ids {typed[number]!r} and {text!r} are one integer, {number}"
-            )
+            raise ValueError(f"to_actions: the {kind} ids {typed[number]!r} and {text!r} are one integer, {number}")
     return typed
 
 
@@ -653,7 +770,13 @@ def _gs_typed(flat: pd.DataFrame, team: Mapping[int, int]) -> pd.DataFrame:
     return out
 
 
-_ACTIONS = {"dfl": _dfl_actions, "gradientsports": _gradientsports_actions, "skillcorner": _skillcorner_actions}
+_ACTIONS = {
+    "dfl": _dfl_actions,
+    "gradientsports": _gradientsports_actions,
+    "skillcorner": _skillcorner_actions,
+    "statsbomb": _statsbomb_actions,
+    "wyscout": _wyscout_actions,
+}
 
 
 def _clock_text(times: pd.Series) -> pd.Series:

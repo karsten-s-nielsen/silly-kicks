@@ -252,9 +252,8 @@ PIPELINE = Pipeline(
             needs=("refs",),
             reduce=_extract_reduce,
             declare=lambda p: {"model": "WinProbabilityModel", "cols": list(_SHARD_COLUMNS)},
-            cross_commit_version="win-probability-shard-1",
+            cross_commit_version="win-probability-shard-2",
             uses_dataset=True,
-            max_failures=None,  # legacy for_each recorded failures and fit over the rest
         ),
         Stage(
             name="fit",

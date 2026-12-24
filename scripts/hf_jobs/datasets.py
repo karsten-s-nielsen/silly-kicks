@@ -136,8 +136,8 @@ def _source_provider(fs: Any, path: str) -> str:
         return str(col[0].as_py()) if len(col) else "unknown"
 
 
-#: The id columns whose dtype differs across providers in the staged data (measured, ADR-128): a combined
-#: multi-provider stage output mixes int and str values in them.
+#: The id columns whose dtype can differ across providers in staged data (measured, ADR-128): a combined
+#: multi-provider stage output then mixes int and str values in them.
 _ID_COLUMNS = ("game_id", "player_id", "team_id")
 
 

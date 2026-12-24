@@ -156,6 +156,7 @@ def main() -> None:
         "providers": sorted(args.providers),
         "thresholds": [_DEFAULT_HIGH, _DEFAULT_MEDIUM],
         "schema": "gs-shot-distribution-1",
+        "frames_form": load.frames_form,
     }
     # The admission digest joins the token ONLY when a SkillCorner ref was requested (interp 8), so a
     # GS-only pass keeps its generation byte-identical.

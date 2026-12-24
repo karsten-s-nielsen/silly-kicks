@@ -267,8 +267,8 @@ MATCH_INFORMATION_STATSBOMB: TableSchema = register_provider_table(
         key=("game_id",),
     )
 )
-"""One row per match: each field of the match object that no common table holds. ``kick_off`` is the local time of day
-(zone not stated) as a time from local midnight; ``last_updated`` and ``last_updated_360`` are dates and times with
+"""One row per match: each field of the match object that no common table holds. ``kick_off`` is the time of day as
+given (zone not stated), as a time from midnight; ``last_updated`` and ``last_updated_360`` are dates and times with
 no zone (the no-zone kind: no held value states a zone), and a value written to the minute reads with seconds 0.
 ``last_updated_precision`` and ``last_updated_360_precision`` state the precision to which each is written:
 ``minute``, ``second``, or ``fraction_1`` to ``fraction_6`` (the count of fraction digits), null where the field is

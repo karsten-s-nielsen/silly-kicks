@@ -101,8 +101,8 @@ def input_contract() -> dict:
 def _keeper_for(keeper_map, game, period, team):
     """A's resolved keeper id for (game, period, team), or NA (ADR-078; dtype-safe keys).
 
-    Returns the CANONICAL (string) id, never the raw ``gk_id``: raw ids are int for Gradient Sports
-    and str for SkillCorner/IDSSE, so a mixed-provider ``keeper_key`` column is an unwritable
+    Returns the CANONICAL (string) id, never the raw ``gk_id``: raw ids can be int for one provider
+    and str for another, and a mixed-provider ``keeper_key`` column is then an unwritable
     mixed-dtype object (pyarrow ``ArrowInvalid`` on the parquet combine). ``canonical_id`` yields a
     consistent string ("12248" / "DFL-OBJ-...") -- the ADR-019 convention -- so the combine succeeds.
     """
@@ -201,8 +201,8 @@ def measure_match(
             merged[col] = pd.NA
 
     out = merged[list(_EMITTED_SHARD_COLUMNS)].copy()
-    # CANONICAL (string) provider-identity columns: game_id / team_id / keeper_key are int for
-    # Gradient Sports and str for SkillCorner/IDSSE, so a mixed-provider shard set is an unwritable
+    # CANONICAL (string) provider-identity columns: game_id / team_id / keeper_key can be int for
+    # one provider and str for another, and a mixed-provider shard set is then an unwritable
     # mixed-dtype object column (pyarrow ArrowInvalid on the combine, which also loses the run_commit
     # manifest). canonical_id_series yields a consistent string (ADR-019); the int-indexed columns
     # (period_id / action_id) stay numeric.
@@ -351,6 +351,7 @@ def main() -> None:
     import pandas as pd
 
     from scripts._events_admission import events_only_loader
+    from scripts._item_outcome import Load
     from scripts._loader_pining import list_match_refs, pining_source, resolve_cache_dir
     from scripts._provenance import git_provenance, require_clean_tree
     from scripts._xt_corpus import fit_xt_from_count_pass, xt_count_pass
@@ -393,9 +394,12 @@ def main() -> None:
         fit_res = xt_count_pass(
             fit_refs,
             key=lambda r: r.key,
-            load_actions=lambda r: ev_load(r).actions,
+            load_actions=Load(lambda r: ev_load(r).actions, ev_load.frames_form),
             shard_root=Path(args.out) / "xt_fit_shards",
-            token_inputs={"fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in fit_refs)},
+            token_inputs={
+                "fit_corpus": sorted(f"{r.provider}__{r.match_id}" for r in fit_refs),
+                "frames_form": ev_load.frames_form,
+            },
         )
         xt, prov_xt = fit_xt_from_count_pass(fit_res, allow_failed=args.allow_failed, admission=admission)
         ids = sorted(k.split("__", 1)[1] for k in prov_xt.fit_keys)

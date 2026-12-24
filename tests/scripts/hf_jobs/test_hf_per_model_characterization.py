@@ -13,9 +13,9 @@ a fixed toy input, so the move must keep it:
 - the rows of each mirror card.
 
 The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). A new fit of a bundled model moves its
-scorer value alone: the two ghosts and the keeper retention have the values of the 4.160.0 fit. The rows of the ghost_gk
-cards hold the count of the training rows with an estimated keeper since 4.160.0. Each test was shown to fail against a
-mutant of the line that it pins.
+scorer value alone: the two ghosts and the keeper retention have the values of the 4.160.0 fit, and expected success and
+pass completion have those of the 4.161.0 fit. The rows of the ghost_gk cards hold the count of the training rows with
+an estimated keeper since 4.160.0. Each test was shown to fail against a mutant of the line that it pins.
 """
 
 from __future__ import annotations
@@ -39,12 +39,12 @@ _SCORER: dict[str, dict[str, float]] = {
     "ghost_outfield": {"committed_cv_mae": 2.0534644638484325, "fresh_cv_mae": 2.0534644638484325},
     "gk_retention": {"committed_ece": 0.02883464092441468, "fresh_ece": 0.02883464092441468},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
-    "pass_completion": {"committed_ece": 0.294413178098185, "fresh_ece": 0.294413178098185},
+    "pass_completion": {"committed_ece": 0.2967759347108141, "fresh_ece": 0.2967759347108141},
     "receiver_model": {"committed_top1": 0.0, "fresh_top1": 0.0},
     "win_probability": {"committed_ece": 0.2892921001134723, "fresh_ece": 0.2892921001134723},
     "xcross_attempt": {"committed_pr_auc": 1.0, "fresh_pr_auc": 1.0},
     "xshot_occurrence": {"committed_pr_auc": 1.0, "fresh_pr_auc": 1.0},
-    "xsuccess": {"committed_ece": 0.2717413119971752, "fresh_ece": 0.2717413119971752},
+    "xsuccess": {"committed_ece": 0.061370085924863774, "fresh_ece": 0.061370085924863774},
 }
 #: sha256 of each spec's fields (``_spec_digest``).
 _SPEC: dict[str, str] = {
@@ -78,8 +78,8 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
 #: sha256 of ``repr(campaign.instances(<campaign>, "0" * 40))`` for each committed campaign.
 _CAMPAIGN: dict[str, str] = {
-    "cycle1.toml": "77bb2efaf97040e342fb33950d51781d466fbb0c171f8c97348d8317674851ec",
-    "cycle6_refit.toml": "09a900db1bacf8678de34f7787c75fbfcd9a8d95d478f1a203eb6e4c5845b28b",
+    "cycle1.toml": "17b83a2381be433cb41c9dcfbbb04d96ea5060d0ad224a6510ab56c74dfe348b",
+    "cycle6_refit.toml": "4162e1b72d6895238bda82b3a73f480c3333e0861335676c68fb4bca54b7ce65",
     "tf46_refit.toml": "32b190c1fedd8dd6183ffec032bbc657063a1f5af877959441de68a552706330",
 }
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.

@@ -22,7 +22,7 @@ Three legs (each pre-registered, aggregate-only), all wired into the run:
    compared across providers; a KPI is flagged POOLABLE only where both report finite same-sign ICC
    within a tolerance -- so a KPI is never pooled across providers whose distributions disagree.
 
-The pure stat + shaping kernels are unit-tested (``tests/scripts/test_team_kpi_reliability.py``); the
+The pure stat kernels and the Wyscout read are unit-tested (``tests/scripts/test_team_kpi_reliability.py``); the
 corpus orchestration is owner-run (it needs the public corpora downloaded) and is NOT exercised in CI
 beyond those kernels + the provenance gate.
 
@@ -37,7 +37,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -54,9 +53,6 @@ from scripts._reliability import (  # repo root joined sys.path just above
     split_half_reliability,
     type_ii_slope,  # noqa: F401  re-exported: tests import this kernel from the driver's namespace
 )
-
-#: Wyscout ``matchPeriod`` -> SPADL period id (Pappalardo public data set).
-_WS_PERIOD = {"1H": 1, "2H": 2, "E1": 3, "E2": 4, "P": 5}
 
 #: The seven PUBLIC Wyscout competitions in the Pappalardo 2019 release (Scientific Data 6:236). The
 #: Wyscout leg fails closed if a ``--wyscout-dir`` file names a competition OUTSIDE this set, so a
@@ -137,30 +133,6 @@ def possession_boundary_vs_native(actions: pd.DataFrame, *, native_possession_co
     return {"recall": bm["recall"], "precision": bm["precision"], "f1": bm["f1"]}
 
 
-def _shape_pappalardo_event(e: dict) -> dict:
-    """One raw public-Wyscout (Pappalardo 2019) event -> the ``spadl.wyscout`` input contract. Pure."""
-    return {
-        "game_id": e["matchId"],
-        "event_id": e["id"],
-        "period_id": _WS_PERIOD.get(str(e.get("matchPeriod", "")), 1),
-        "milliseconds": round(float(e.get("eventSec", 0.0)) * 1000),
-        "team_id": e["teamId"],
-        "player_id": e.get("playerId"),
-        "type_id": e["eventId"],
-        "subtype_id": e.get("subEventId"),
-        "positions": e.get("positions", []),
-        "tags": e.get("tags", []),
-    }
-
-
-def _pappalardo_home_team(match: dict) -> int:
-    """Home team id from a Pappalardo ``matches_*.json`` record (``teamsData[tid].side == 'home'``)."""
-    for tid, td in match.get("teamsData", {}).items():
-        if td.get("side") == "home":
-            return int(tid)
-    raise ValueError(f"no home side in Pappalardo match {match.get('wyId')}")
-
-
 # --------------------------------------------------------------------------- corpus loaders (owner-run)
 def _statsbomb_source(competitions, match_ids=None, *, max_matches=None, cache_dir=None):
     """The StatsBomb open-data corpus as ``(refs, load)`` (Task 8.5; owner-run; needs statsbombpy).
@@ -191,15 +163,16 @@ def _statsbomb_source(competitions, match_ids=None, *, max_matches=None, cache_d
 def _load_wyscout_pappalardo_matches(wyscout_dir, match_ids=None, *, max_matches=None):
     """Yield ``(match_id, actions)`` for the public Wyscout data set (Pappalardo 2019; owner-run).
 
-    Reads the published ``events_<competition>.json`` + ``matches_<competition>.json`` files from
-    ``wyscout_dir``, groups events by ``matchId``, shapes each raw event to the ``spadl.wyscout`` input
-    contract (``_shape_pappalardo_event``), and converts to SPADL. NOT exercised in CI (the shaper is).
+    ``silly_kicks.ingest.wyscout`` reads the published ``events_<competition>.json`` and ``matches_<competition>.json``
+    with the ``players.json``, ``teams.json`` and ``competitions.json`` of the set, all in ``wyscout_dir``, and
+    ``silly_kicks.bridge.to_actions`` makes the actions. The matches come in the order of each matches file.
     """
-    from silly_kicks.spadl import wyscout as wy_convert
+    from silly_kicks.bridge import to_actions
+    from silly_kicks.ingest.wyscout import read_wyscout_matches
 
     root = Path(wyscout_dir)
     wanted = {str(m) for m in match_ids} if match_ids is not None else None
-    seen = 0
+    left = max_matches
     for events_file in sorted(root.glob("events_*.json")):
         competition = events_file.stem[len("events_") :]
         if competition not in _PAPPALARDO_PUBLIC_COMPETITIONS:
@@ -211,20 +184,16 @@ def _load_wyscout_pappalardo_matches(wyscout_dir, match_ids=None, *, max_matches
         matches_file = root / f"matches_{competition}.json"
         if not matches_file.exists():
             continue
-        matches = {int(m["wyId"]): m for m in json.loads(matches_file.read_text(encoding="utf-8"))}
-        by_match: dict[int, list] = defaultdict(list)
-        for e in json.loads(events_file.read_text(encoding="utf-8")):
-            by_match[int(e["matchId"])].append(e)
-        for mid, evs in by_match.items():
-            if (wanted is not None and str(mid) not in wanted) or mid not in matches:
-                continue
-            home = _pappalardo_home_team(matches[mid])
-            shaped = pd.DataFrame([_shape_pappalardo_event(e) for e in evs])
-            actions, _report = wy_convert.convert_to_actions(shaped, home)
-            yield str(mid), actions
-            seen += 1
-            if max_matches is not None and seen >= max_matches:
-                return
+        ids = [str(m["wyId"]) for m in json.loads(matches_file.read_text(encoding="utf-8"))]
+        ids = [mid for mid in ids if wanted is None or mid in wanted][:left]
+        if not ids:
+            continue
+        shared = [root / f"{name}.json" for name in ("players", "teams", "competitions")]
+        matches = read_wyscout_matches(matches_file, events_file, *shared, match_ids=ids)
+        for mid, match in zip(ids, matches, strict=True):
+            yield mid, to_actions(match.tables)
+        if left is not None:
+            left -= len(ids)
 
 
 def _item_key(item):
@@ -282,7 +251,9 @@ def main() -> None:
     ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
     ap.add_argument("--provider", default="statsbomb", choices=["statsbomb", "wyscout"], help="public event provider")
     ap.add_argument(
-        "--wyscout-dir", default=None, help="dir of the public Wyscout (Pappalardo) events_*/matches_* JSON"
+        "--wyscout-dir",
+        default=None,
+        help="dir of the public Wyscout (Pappalardo) JSON: events_*, matches_*, players, teams, competitions",
     )
     ap.add_argument("--match-ids-json", default=None, help="JSON [<id>, ...] pinning WHICH matches (parallel split)")
     ap.add_argument(
@@ -357,7 +328,7 @@ def main() -> None:
         load=load,
         work=_measure_match,
         shard_root=dest / "shards",
-        token_inputs={"metric": "team_kpi_reliability", "provider": args.provider, "schema": "team-kpi-3"},
+        token_inputs={"metric": "team_kpi_reliability", "provider": args.provider, "schema": "team-kpi-4"},
         label="match",
     )
     shard_files = sorted(res.shard_dir.glob("*.parquet"))

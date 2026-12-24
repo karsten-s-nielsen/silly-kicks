@@ -50,8 +50,8 @@ _Item = TypeVar("_Item")
 class Load(Generic[_Item]):
     """A ``load`` for ``_driver.for_each``, with the form of the frames that it gives (ADR-145).
 
-    ``frames_form`` is ``_loader_pining.FRAMES_FORM`` for the frames of the pining loader. It is ``None`` for a source
-    that gives no frames, or frames that another loader makes.
+    ``frames_form`` is ``_loader_pining.FRAMES_FORM`` for the frames and the actions of the pining loader. It is
+    ``None`` for a source that another loader makes.
     """
 
     read: Callable[[Any], _Item]

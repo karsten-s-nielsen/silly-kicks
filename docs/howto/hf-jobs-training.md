@@ -191,10 +191,11 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    (`"within_tolerance": true`). An `sb_open` artifact's corpus check is the lock digest (`identity.open`); each
    `sb_open` head-to-head caches its open data in `DIR/_open_data/<instance>`. 4 instances run at once. Prints
    `[verify] <i>/<n> <instance> ok|FAIL (<checks>) in <s> s` when each instance ends (an `sb_open` line ends with its
-   coverage note) and writes `DIR/verify.json` (instances in campaign order in the returned report).
+   coverage note, but not for a refit) and writes `DIR/verify.json` (instances in campaign order in the returned report).
 8. `adopt --staging DIR` -- on a clean tree at the campaign commit (the provenance check and the root's own
    `git status`): bundles the verified files into the
-   wheel dirs (a public bundle is rehydrated with the canonical public ids), writes
+   wheel dirs (a public bundle is rehydrated with the canonical public ids), takes the `MODEL_CARD.md` that the
+   fit wrote (a note by hand goes into such a card after this step), writes
    `docs/artifacts/observed.json`, copies the campaign commit into the `training_commit` of each adopted artifact
    with a `commit_field` (the one field a tool writes in `docs/artifacts/manifest.toml`), re-renders the generated card
    regions, writes the verdict JSONs and a CHANGELOG draft, runs the full local gate, and STOPS at the
@@ -211,7 +212,9 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
     `SHA256SUMS` = local, README = the rendered card, a load round trip: `from_hub` for an artifact with a Hub
     class; the job loader on the files downloaded to `DIR/_post_verify/<repo>/` for an artifact without one, such
     as `xsuccess-v1`). `publish` stops at the first check that fails and exits 1; `publish.json` keeps the results
-    of earlier runs. Read each result before the next push.
+    of earlier runs. Read each result before the next push. A repository with no id in `silly_kicks/_hub_revisions.py`
+    (`silly-kicks/xsuccess-v1`) can go up after the commit, because no release names its revision. If its card alone
+    changes: `python scripts/publish_model_card.py --repo-id <repo>`.
 11. After the last upload, write the new head of each repo (`HfApi().model_info(repo).sha`) into
     `silly_kicks/_hub_revisions.py`. Read `metadata.json` of each repo at that id: its `training_commit` is the campaign
     commit. Then the owner gate (commit): one commit holds the new weights and the new ids, so the release reads the
@@ -300,6 +303,8 @@ The rule for one artifact:
   provenance keys (`identity.PROVENANCE_KEYS`).
 - `SHA256SUMS`: equal on the lines of the other files. `MODEL_CARD.md`: equal after each commit is replaced.
 - Every other file: byte for byte.
+- An artifact with more than one folder (the corner job: `run_zone/` and `routine/`): each folder is compared, and a
+  folder or a file that one side does not have is a difference.
 
 A launch that changes no model is a parity proof: when `compare` passes against the shipped launch, adopt and
 publish nothing. A difference is a defect of the change. Keep the staging folder of the shipped launch, with its

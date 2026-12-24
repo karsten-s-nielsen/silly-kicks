@@ -31,7 +31,9 @@ MODULE = "scripts.train_xshot_occurrence"
 @pytest.mark.slow  # slow: measured 262 s (single) + 303 s (paired) on the Windows dev box (ADR-023)
 @pytest.mark.parametrize("paired", [False, True], ids=["single", "paired"])
 def test_w1n1_equals_w2n2(tmp_path, paired):
-    build_xshot_corpus(tmp_path / "data" / "toyxs")
+    # Heavier than the default: this match must end last, also when a busy machine starts the second worker late.
+    # Not each weight works: at 360 both Gradient Sports matches share one fold, and the trainer's gate refuses the toy.
+    build_xshot_corpus(tmp_path / "data" / "toyxs", heavy_episodes=400)
     data = tmp_path / "data"
     args = ["--dataset", "toyxs", "--arms-json", xshot_arms(data / "toyxs", paired=paired), "--n-trials", "4"]
     run_serial(MODULE, tmp_path / "s1", data, args, tmp_path / "o1")

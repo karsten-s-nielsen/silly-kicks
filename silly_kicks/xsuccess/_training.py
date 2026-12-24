@@ -92,6 +92,8 @@ def _oof_metrics(pooled: pd.DataFrame, y: np.ndarray, oof: np.ndarray) -> dict:
     """Out-of-fold AUC / Brier / calibration-in-the-large + per-type reliability (pure)."""
     from sklearn.metrics import roc_auc_score
 
+    from silly_kicks.calibration_metrics import ece
+
     keep = np.isfinite(oof)
     yk, ok = y[keep], oof[keep]
     auc = float(cast(float, roc_auc_score(yk, ok))) if len(np.unique(yk)) > 1 else float("nan")
@@ -107,6 +109,7 @@ def _oof_metrics(pooled: pd.DataFrame, y: np.ndarray, oof: np.ndarray) -> dict:
     return {
         "auc": auc,
         "brier": brier,
+        "ece": ece(yk, ok) if len(ok) else float("nan"),
         "base_rate": float(yk.mean()) if len(yk) else float("nan"),
         "calibration_in_the_large": {"sum_pred": float(ok.sum()), "n_success": int(yk.sum())},
         "per_type_reliability": per_type,

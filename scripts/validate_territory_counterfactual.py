@@ -750,6 +750,7 @@ def main() -> None:
         shard_root=dest / "shards",
         token_inputs={
             "metric": "territory_counterfactual",
+            "schema": "territory-counterfactual-2",
             "xt_method": "singh_counts",
             "n_folds": args.n_folds,
             # Corpus marker (the 4.77.1 stale-shard rule): a broad-corpus generation must not collide

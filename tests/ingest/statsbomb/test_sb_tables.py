@@ -373,7 +373,7 @@ def test_t4_metadata_teams_and_match_information(match):
     info = match.tables["match_information_statsbomb"].to_pylist()[0]
     assert (info["xy_fidelity_version"], info["shot_fidelity_version"], info["data_version"]) == (2, 2, "1.1.0")
     assert info["stadium_name"] == "Made Park"
-    assert info["kick_off"] == timedelta(hours=21)  # local time of day, from local midnight
+    assert info["kick_off"] == timedelta(hours=21)  # the time of day as given, from midnight
     assert info["last_updated"] == datetime(2020, 7, 29, 5, 0)  # written to the minute: seconds 0, no zone
     assert info["last_updated_360"] is None
     assert info["last_updated_precision"] == "minute"  # the precision as written, kept beside the value

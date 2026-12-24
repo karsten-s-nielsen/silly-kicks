@@ -5,6 +5,133 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.161.0] — 2026-12-24 — the StatsBomb and Wyscout actions come from the bridge; a failed match stops a fit (PR-S227)
+
+### Changed (behaviour notice): StatsBomb and Wyscout actions from the bridge
+
+> The bridge gives the ids of StatsBomb and Wyscout actions as text. The converters called directly keep integer ids.
+> A result that a script stored with integer ids has an old key, so the script makes it again (ADR-150).
+
+- **`silly_kicks.bridge.to_actions` reads StatsBomb and Wyscout** (ADR-150). It read DFL, Gradient Sports and
+  SkillCorner before. It gives the converter the facts of the typed tables in the form of the provider's file, and the
+  converter keeps each rule. Frames change nothing for the two. No value of a StatsBomb action differs from 4.160.0 but
+  the form of the ids. This was counted on the 3,961 matches of a snapshot of the StatsBomb open data (7,964,268
+  actions) and on 327 stored matches (670,241 actions).
+- **The ids of these actions are text:** `game_id`, `team_id` and `player_id`, as the typed tables hold them. So the
+  actions and the frames of one match have one form for each provider. The two StatsBomb loaders of `scripts/` return
+  `home_team_id` as text too.
+- **A Wyscout action whose player the file does not name has no player.** The file writes the player 0. The driver of
+  4.160.0 made a player with the id 0: 435 of the 90,856 actions of 70 matches.
+- **An event that the typed tables leave out gives no action** (ADR-142): an event with no period or no time, of an
+  unknown type, or with an id that has no integer form. The StatsBomb and Wyscout converters called directly keep their
+  behaviour. 0 of the 13,911,986 events of the 3,961 open matches and 0 of the 116,822 events of the 70 Wyscout matches
+  are such events.
+- **A failed match stops a fit.** Six trainers went on without a match that failed, at eight stages
+  (`max_failures=None`), and `verify` counted the listed matches. The trainers are match outcome, pass completion,
+  receiver, win probability, expected success and outfield ghost. Their stages have the default 0 now. The same
+  command tries the failed match again on the same store. No committed fit has a failed match.
+- **The Wyscout driver `validate_team_kpi_reliability.py` reads the typed tables.**
+  - The matches come in the order of the matches file, so `--max-matches N` can take other matches.
+  - The folder of `--wyscout-dir` must hold `players.json`, `teams.json` and `competitions.json` too.
+  - It refuses a match with no event, and an event of a match that the matches file does not hold.
+  - 55 of 90,856 times move by at most 1 ms. 16 of 6,160 team numbers move, by at most 0.0000014 of their value. The
+    committed study keeps its numbers and its run commit.
+- **The fit record of the expected-success model holds an `ece`** (`metrics.json`), as the other event models do.
+- The error of an id with no typed id names no provider any more; it said "Gradient Sports" for each.
+
+### The models
+
+- **Three bundled models are fit again on the data of this release** (ADR-150; `training_commit` `12df2a9`): expected
+  success, pass completion and the receiver. **Values that were stored with the bundled file of one of them are stale.**
+  A stored value is not made again by itself. The functions that take these models:
+  - `XSuccessModel`: the VAEP ratings `rate_adjusted` and `rate_ximpact`.
+  - `PassCompletionModel`: the goalkeeper decision value (`gk_decision.ReconstructedOptionSet`), and
+    `compute_territorial_dominance` with `method="counterfactual"`.
+  - `ReceiverModel`: `resolve_intended_receiver` and `intended_receiver_positions`.
+- **The old files were the fits of 4.140.0, and the data moved since then.** An open-play cross has one definition
+  (4.144.0), and no dribble leads to a restart (4.159.0). The receiver learns from the StatsBomb 360 frames of the typed
+  tables (4.159.0). Its old frames were made before 4.136.0 (see `sb360` below).
+- **The scores.** A lower Brier score or ECE is better, and a higher receiver rate is better. "Held out" is the
+  cross-validated score of each fit on its own data, so these two columns count other rows. The last three columns score
+  both files on the same rows, of matches that neither file learned from: 36 licensed StatsBomb matches, and 297 for the
+  receiver. The number after ± is half of the 95 % range of the difference over whole matches.
+
+  | Model and score | 4.160.0, held out | 4.161.0, held out | New matches: 4.160.0 | New matches: 4.161.0 | Difference |
+  |---|---|---|---|---|---|
+  | Expected success, Brier score | 0.0838 | 0.0843 | 0.0915 | 0.0914 | −0.0001 ± 0.0001 |
+  | Expected success, ECE | not recorded | 0.0002 | 0.0126 | 0.0110 | −0.0016 ± 0.0007 |
+  | Pass completion, Brier score | 0.1293 | 0.1310 | 0.1502 | 0.1500 | −0.0002 ± 0.0002 |
+  | Pass completion, ECE | 0.0064 | 0.0044 | 0.0365 | 0.0340 | −0.0025 ± 0.0019 |
+  | Receiver, right player in first place | 0.5097 | 0.5097 | 0.4969 | 0.4968 | −0.0001 ± 0.0001 |
+
+- **What changes for a user:** the ECE of expected success and of pass completion is lower, so a stated chance lies
+  nearer to what happens. The Brier scores and the rate of the receiver do not move by more than their range.
+- **Pass completion gains on one kind of ball and loses on the others.** A ball that StatsBomb calls a cross and the
+  library calls a pass was not in the old training data. On the passes that were, the new file is worse: Brier score
+  +0.0004 ± 0.0002 on 25,665 passes of the same 36 matches.
+- **The held-out Brier score of expected success moves by +0.0005.** 0.0001 of it comes from the 10,168 dribbles that
+  left the data. Each of them was a certain success, so it had the score 0.
+- **Win probability, match outcome and the corner pair are fit again too, and their files stay.** The new parameters of
+  the first two are the shipped ones. The new corner routines differ in their last digits alone (see the tools below).
+  So no stored value of these models is stale.
+- **`silly-kicks/xsuccess-v1` on the Hub holds the new expected-success file.** The library does not load that
+  repository by itself.
+
+### Fixed: tools of the model runs
+
+No weight and no score of a released model is wrong because of one of these.
+
+- **Three trainers had no acceptance gates,** so `verify` refused each refit of them. Expected success and pass
+  completion: the Brier score is below that of a constant guess, and the ECE is at most 0.10. The receiver: the top-1
+  rate is above that of a random choice among the candidates. The gates are floors that catch a broken fit, and they
+  claim no skill (ADR-130).
+- **`campaign compare` did not see the files of the corner job.** The job writes two folders, and the command read the
+  files at the top alone. So two different corner fits compared as equal. It reads each folder now.
+- **The parity number of the corner pair is zero** (ADR-128). It was not set. The two corner cards say so. The corner
+  job is in `cycle1.toml`, and the jobs of expected success, pass completion and the receiver are in
+  `cycle6_refit.toml`.
+- **A corner refit on equal data gives the released file again.** The trainer gives each routine the length of the
+  released one, and that step rounds. So a refit on equal data gave a file with other last digits, and
+  `campaign compare` called it different. The shipped corner pair does not change.
+- **`verify` no longer says "CV parity FAIL" for a refit** on the StatsBomb open data. That note is the evidence that a
+  run gives the committed model again, and a refit gives another one. No verdict was wrong.
+- **An events-only load names the form of its actions.** Eight scripts stored results of such a load under a key that
+  did not say with which rules the actions were made. `FRAMES_FORM` is `"typed-4"`.
+- **The comparison of two receivers found no row on StatsBomb 360 data** and refused each time. It takes the label rule
+  of the trainer now.
+- **Three model cards named a commit that did not make their weights** (pass completion, expected success, receiver).
+  `adopt` left the old card in the wheel, and it takes the card of the fit now. Two tests fail for a card that names
+  another commit, or that gives its data the wrong class.
+- **The card of the receiver called its 30 matches open data.** They are licensed StatsBomb 360 matches that cannot be
+  redistributed, as `metrics.json` says (`corpus_visibility: restricted`). The card also gave 7,229 passes for the 7,230
+  of that fit, and a command with two options that the trainer does not have. The new fit has 7,229 passes.
+- **The card of pass completion said that no shipped feature reads the model.** Two do: the goalkeeper decision value
+  (ADR-092) and the counterfactual territory metric (ADR-099).
+
+### Changed (scripts only)
+
+- **The stored data sets `sb360` and `corners` are made again from the bridge** (`scripts/hf_jobs/datasets.lock.json`).
+  The ids of their StatsBomb matches are text now. So each staged data set has one form of ids, and the toy corpora of
+  the tests have that form too. Both data sets are private.
+  - `corners` (1,229 matches): in the 327 StatsBomb matches the form of the ids is the only difference. The 902
+    SkillCorner and DFL matches are equal byte for byte.
+  - `sb360` (30 matches): the old files were made before 4.136.0, and the new ones hold the repairs since then. The
+    places move by half a cell of the grid. The pictures have the direction of the match, and they stand for each event
+    with a record, not for the actions alone: 83,880 pictures, before 47,709. No dribble leads to a restart (all of
+    this 4.159.0). An open-play cross has one definition (4.144.0).
+
+### Tests
+
+- **The World Cup 2018 test file is made again** (`tests/datasets/statsbomb/spadl-WorldCup-2018.h5`): 128,484 actions
+  before, 128,363 now. The file was from 3.0.0. Its script failed since 4.56.0 and runs again. It reads the open data at
+  the revision of the campaigns, refuses pandas 3, and writes the same bytes in each run. A test compares one match of
+  the file with the converter.
+- **The `kick_off` of 62 of the 64 matches of that file is two hours earlier than before,** as the match list of that
+  revision gives it. The field states no zone. So the text of `match_information_statsbomb` calls it the time of day as
+  given, and no longer the local time.
+- `scripts/_sb_raw.py` is `tests/_sb_raw.py`: the reference that leads from the file to the converter without the
+  bridge. `scripts/_sb_roster.py` and `parse_roster` are gone, because `read_statsbomb_match` gives the lineups.
+
 ## [4.160.0] — 2026-12-22 — the DFL and Gradient Sports actions come from the bridge; missing reads as missing at the bridge; the DFL action times come from the tracking (PR-S226)
 
 ### Changed (behaviour notice): missing reads as missing at the bridge; the DFL action times from the tracking

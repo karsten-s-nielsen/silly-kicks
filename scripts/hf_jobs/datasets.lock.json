@@ -1,6 +1,6 @@
 {
   "corners": {
-    "generation": "c747fbd1adad1b0d",
+    "generation": "60abc1a34f56117f",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -17,7 +17,7 @@
     "provider_id_kinds": {
       "idsse": "str",
       "skillcorner": "str",
-      "statsbomb": "int"
+      "statsbomb": "str"
     },
     "public_ids": [
       [
@@ -129,9 +129,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-21T13:52:15+00:00",
+    "recorded_at": "2026-12-24T00:25:20+00:00",
     "repo": "karstenskyt/hf-refit-corners",
-    "revision": "139f1d27e81f75a8d862bc35234c9b3df4ba162e",
+    "revision": "6a37b75dadd71d01ced0a5f9342c0666bccb4631",
     "units": [
       {
         "game": "DFL-MAT-J03WMX",
@@ -6281,7 +6281,7 @@
     ]
   },
   "sb360": {
-    "generation": "g",
+    "generation": "68ec96cdee1f32ec",
     "home_teams": false,
     "identity": {
       "flat": {
@@ -6296,12 +6296,12 @@
     "kind": "flat_tc3",
     "n_units": 30,
     "provider_id_kinds": {
-      "statsbomb": "int"
+      "statsbomb": "str"
     },
     "public_ids": null,
-    "recorded_at": "2026-12-17T15:51:34+00:00",
+    "recorded_at": "2026-12-24T00:25:06+00:00",
     "repo": "karstenskyt/hf-refit-sb360",
-    "revision": "44b89fddf7c4dab4043c86f6d9f050f2b76e5b09",
+    "revision": "1b5ded3d4888b2c0bc4a331be98ca9e72fa9fb57",
     "units": [
       {
         "game": "3986784",

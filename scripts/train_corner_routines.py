@@ -135,6 +135,9 @@ def keep_numbers(zones, routines, released_zones, released_routines) -> dict[str
     and a routine column are numbered by position, so a stored value keeps its meaning over a refit. The fit does not
     change: this puts its parts in another order, and a routine with a partner takes the length of the partner's basis
     row (a row c times longer gives values 1/c times as large). Returns the numbers that name a new zone or routine.
+    A row that then equals its partner in each cell within 1e-12 of the value is the partner, bit for bit: a refit on
+    equal data gives the released file again. The limit lies between two sizes. The step rounds by less than 2e-14 (the
+    length sums 78 cells), and the refit of 4.160.0 on other data moved each row by at least 0.8 % of its length.
     Refuses a pair with an inactive end zone: the run columns skip it, so a column's place is no longer the number of
     its zone."""
     from scipy.spatial.distance import cdist
@@ -157,6 +160,9 @@ def keep_numbers(zones, routines, released_zones, released_routines) -> dict[str
     kept = np.setdiff1d(np.arange(len(order)), new)  # the length of a basis row is as free as its place
     lengths = np.linalg.norm(released_routines.basis[kept], axis=1) / np.linalg.norm(routines.basis[kept], axis=1)
     routines.basis[kept] *= lengths[:, None]
+    for k in kept:
+        if np.allclose(routines.basis[k], released_routines.basis[k], rtol=1e-12, atol=0.0):
+            routines.basis[k] = released_routines.basis[k]
     return {"start_zones": new_start, "end_zones": new_end, "routines": new}
 
 
@@ -396,9 +402,9 @@ ADAPTER = TrainerAdapter(
         builds=(VariantBuild("default", (), "corners/_run_zone_weights/default", "run_zone"),),
         primary_metric="zone_loglik",
         metric_direction="higher_better",
-        # Not measured: two fits of one staged revision of `corners`, the absolute difference of
-        # verdicts.cv.zone_loglik, give the number, and the owner sets it. Until then the floor refuses it.
-        delta=float("nan"),
+        # Three fits of one staged revision of `corners` on the HF machines (x86) gave equal numbers, so a lower
+        # value is a real change. Not measured: the spread of a fit on another machine (arm64).
+        delta=0.0,
         certification="owner",
         cv_metric="verdicts.cv.zone_loglik",
         pipeline="scripts.train_corner_routines",
