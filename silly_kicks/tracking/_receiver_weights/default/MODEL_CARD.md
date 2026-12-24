@@ -23,18 +23,18 @@ ambiguous pass is DROPPED (never all-zero, never nearest-guess). Strategy is fix
 
 **Training corpus + gate.** 30 licensed StatsBomb 360 matches, which cannot be redistributed
 (`corpus_visibility: restricted`). Match-stratified 5-fold `GroupKFold`: **top-1 CV 0.510**
-(folds 0.523 / 0.510 / 0.493 / 0.521 / 0.501), n_passes 7230 KEPT of 16635 completed
+(folds 0.522 / 0.485 / 0.520 / 0.521 / 0.500), n_passes 7229 KEPT of 16635 completed
 (43.5% label coverage — the drop-on-ambiguous thinning is deliberate and visible); candidate-set size
 mean 6.4 (p10 4 / p50 6 / p90 9). See `metrics.json`.
 
 **Provider strategy — SB360-primary; GS earned neither pooling nor a separate bundle.** A held-out
-`pooling_gate` tested pooling Gradient Sports into this model: **REJECTED** (pooled top-1 0.488 <
-primary 0.510, margin −0.022), so the default stays SB360-only. The `owner` (GS, +velocity) variant was
+`pooling_gate` tested pooling Gradient Sports into this model: **REJECTED** (pooled top-1 0.493 <
+primary 0.510, margin −0.017), so the default stays SB360-only. The `owner` (GS, +velocity) variant was
 trained on 64 GS matches (top-1 CV 0.403) and put through the M-A(ii) deployment gate on GS-failed
-passes: **non-decisive** (owner 0.299 vs public 0.266, margin +0.033 < the 0.05 `MIN_RECEIVER_MARGIN`
-floor; velocity added only +0.34 pp on completed passes). Per the pre-registered gate the GS variant is
-NOT bundled — the honest-null the design anticipated. A future cycle that earns `gs_owner` simply ships
-that dir and `from_variant` uses it automatically.
+passes, against the public file of 4.91.0: **non-decisive** (owner 0.299 vs public 0.266, margin +0.033 <
+the 0.05 `MIN_RECEIVER_MARGIN` floor; velocity added only +0.34 pp on completed passes). Per the
+pre-registered gate the GS variant is NOT bundled — the honest-null the design anticipated. A future cycle
+that earns `gs_owner` simply ships that dir and `from_variant` uses it automatically.
 
 **Missing-value policy.** Features are standardized (stored `mean`/`std`); a NaN feature on a linked
 frame mean-imputes to the neutral post-standardization value. A pass with no usable frame link is not
@@ -59,4 +59,4 @@ python -m scripts.train_receiver_model --dataset sb360 --pool-dataset tc3 --pool
 
 ## Provenance
 
-<!-- generated:provenance -->**Provenance (silly-kicks 4.140.0).** `run_commit=a1a3b52` · `corpus_visibility: restricted` · 30 matches<!-- /generated:provenance -->
+<!-- generated:provenance -->**Provenance (silly-kicks 4.161.0).** `run_commit=12df2a9` · `corpus_visibility: restricted` · 30 matches<!-- /generated:provenance -->

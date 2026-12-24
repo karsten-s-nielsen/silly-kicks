@@ -99,8 +99,9 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   partner takes a free number, and `metrics.json` lists that number in `new_numbers`: a stored value of it means something
   else. With another count of parts no number is kept, because a stored vector then has another width. A routine with a
   partner also takes the length of the released basis row: the fit leaves this length free, and a row that is c times
-  longer gives values 1/c times as large. The rule changes the order of the parts and these lengths, not the fit. The
-  trainer refuses a pair with an inactive end zone, because the run columns skip it.
+  longer gives values 1/c times as large. A row that then equals the released one within 1e-12 is the released row, so a
+  refit on equal data gives the released file again (since 4.161.0). The rule changes the order of the parts and these
+  lengths, not the fit. The trainer refuses a pair with an inactive end zone, because the run columns skip it.
 
 ## sportec `corner_crossed` (ADR-127)
 

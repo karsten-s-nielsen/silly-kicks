@@ -5,7 +5,7 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.161.0] — 2026-12-23 — the StatsBomb and Wyscout actions come from the bridge; a failed match stops a fit (PR-S227)
+## [4.161.0] — 2026-12-24 — the StatsBomb and Wyscout actions come from the bridge; a failed match stops a fit (PR-S227)
 
 ### Changed (behaviour notice): StatsBomb and Wyscout actions from the bridge
 
@@ -14,9 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`silly_kicks.bridge.to_actions` reads StatsBomb and Wyscout** (ADR-150). It read DFL, Gradient Sports and
   SkillCorner before. It gives the converter the facts of the typed tables in the form of the provider's file, and the
-  converter keeps each rule. Frames change nothing for the two. No StatsBomb value differs from 4.160.0 but the form of
-  the ids. This was counted on the 3,961 matches of a snapshot of the StatsBomb open data (7,964,268 actions) and on
-  327 stored matches (670,241 actions).
+  converter keeps each rule. Frames change nothing for the two. No value of a StatsBomb action differs from 4.160.0 but
+  the form of the ids. This was counted on the 3,961 matches of a snapshot of the StatsBomb open data (7,964,268
+  actions) and on 327 stored matches (670,241 actions).
 - **The ids of these actions are text:** `game_id`, `team_id` and `player_id`, as the typed tables hold them. So the
   actions and the frames of one match have one form for each provider. The two StatsBomb loaders of `scripts/` return
   `home_team_id` as text too.
@@ -39,6 +39,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The fit record of the expected-success model holds an `ece`** (`metrics.json`), as the other event models do.
 - The error of an id with no typed id names no provider any more; it said "Gradient Sports" for each.
 
+### The models
+
+- **Three bundled models are fit again on the data of this release** (ADR-150; `training_commit` `12df2a9`): expected
+  success, pass completion and the receiver. **Values that were stored with the bundled file of one of them are stale.**
+  A stored value is not made again by itself. The functions that take these models:
+  - `XSuccessModel`: the VAEP ratings `rate_adjusted` and `rate_ximpact`.
+  - `PassCompletionModel`: the goalkeeper decision value (`gk_decision.ReconstructedOptionSet`), and
+    `compute_territorial_dominance` with `method="counterfactual"`.
+  - `ReceiverModel`: `resolve_intended_receiver` and `intended_receiver_positions`.
+- **The old files were the fits of 4.140.0, and the data moved since then.** An open-play cross has one definition
+  (4.144.0), and no dribble leads to a restart (4.159.0). The receiver learns from the StatsBomb 360 frames of the typed
+  tables (4.159.0). Its old frames were made before 4.136.0 (see `sb360` below).
+- **The scores.** A lower Brier score or ECE is better, and a higher receiver rate is better. "Held out" is the
+  cross-validated score of each fit on its own data, so these two columns count other rows. The last three columns score
+  both files on the same rows, of matches that neither file learned from: 36 licensed StatsBomb matches, and 297 for the
+  receiver. The number after ± is half of the 95 % range of the difference over whole matches.
+
+  | Model and score | 4.160.0, held out | 4.161.0, held out | New matches: 4.160.0 | New matches: 4.161.0 | Difference |
+  |---|---|---|---|---|---|
+  | Expected success, Brier score | 0.0838 | 0.0843 | 0.0915 | 0.0914 | −0.0001 ± 0.0001 |
+  | Expected success, ECE | not recorded | 0.0002 | 0.0126 | 0.0110 | −0.0016 ± 0.0007 |
+  | Pass completion, Brier score | 0.1293 | 0.1310 | 0.1502 | 0.1500 | −0.0002 ± 0.0002 |
+  | Pass completion, ECE | 0.0064 | 0.0044 | 0.0365 | 0.0340 | −0.0025 ± 0.0019 |
+  | Receiver, right player in first place | 0.5097 | 0.5097 | 0.4969 | 0.4968 | −0.0001 ± 0.0001 |
+
+- **What changes for a user:** the ECE of expected success and of pass completion is lower, so a stated chance lies
+  nearer to what happens. The Brier scores and the rate of the receiver do not move by more than their range.
+- **Pass completion gains on one kind of ball and loses on the others.** A ball that StatsBomb calls a cross and the
+  library calls a pass was not in the old training data. On the passes that were, the new file is worse: Brier score
+  +0.0004 ± 0.0002 on 25,665 passes of the same 36 matches.
+- **The held-out Brier score of expected success moves by +0.0005.** 0.0001 of it comes from the 10,168 dribbles that
+  left the data. Each of them was a certain success, so it had the score 0.
+- **Win probability, match outcome and the corner pair are fit again too, and their files stay.** The new parameters of
+  the first two are the shipped ones. The new corner routines differ in their last digits alone (see the tools below).
+  So no stored value of these models is stale.
+- **`silly-kicks/xsuccess-v1` on the Hub holds the new expected-success file.** The library does not load that
+  repository by itself.
+
 ### Fixed: tools of the model runs
 
 No weight and no score of a released model is wrong because of one of these.
@@ -52,6 +90,11 @@ No weight and no score of a released model is wrong because of one of these.
 - **The parity number of the corner pair is zero** (ADR-128). It was not set. The two corner cards say so. The corner
   job is in `cycle1.toml`, and the jobs of expected success, pass completion and the receiver are in
   `cycle6_refit.toml`.
+- **A corner refit on equal data gives the released file again.** The trainer gives each routine the length of the
+  released one, and that step rounds. So a refit on equal data gave a file with other last digits, and
+  `campaign compare` called it different. The shipped corner pair does not change.
+- **`verify` no longer says "CV parity FAIL" for a refit** on the StatsBomb open data. That note is the evidence that a
+  run gives the committed model again, and a refit gives another one. No verdict was wrong.
 - **An events-only load names the form of its actions.** Eight scripts stored results of such a load under a key that
   did not say with which rules the actions were made. `FRAMES_FORM` is `"typed-4"`.
 - **The comparison of two receivers found no row on StatsBomb 360 data** and refused each time. It takes the label rule
@@ -60,8 +103,10 @@ No weight and no score of a released model is wrong because of one of these.
   `adopt` left the old card in the wheel, and it takes the card of the fit now. Two tests fail for a card that names
   another commit, or that gives its data the wrong class.
 - **The card of the receiver called its 30 matches open data.** They are licensed StatsBomb 360 matches that cannot be
-  redistributed, as `metrics.json` says (`corpus_visibility: restricted`). The card also gave 7,229 passes for 7,230,
-  and a command with two options that the trainer does not have.
+  redistributed, as `metrics.json` says (`corpus_visibility: restricted`). The card also gave 7,229 passes for the 7,230
+  of that fit, and a command with two options that the trainer does not have. The new fit has 7,229 passes.
+- **The card of pass completion said that no shipped feature reads the model.** Two do: the goalkeeper decision value
+  (ADR-092) and the counterfactual territory metric (ADR-099).
 
 ### Changed (scripts only)
 

@@ -219,7 +219,7 @@ def test_train_ghost_outfield_main_smoke(tmp_path, monkeypatch, variant):
     m = json.loads((out / "metrics.json").read_text())
     assert "cv_mae" in m and "coherence" in m
     assert m["acceptance"]["overall_mae_within_5pct"] is (variant == "position_only")  # refit mode certifies by it
-    # Per-provider MAE (spec §6): both toy providers appear as keys (the real tc3 int / str id mix).
+    # Per-provider MAE (spec §6): both toy providers appear as keys.
     assert set(m["cv_mae_by_provider"]) == {"gradientsports", "skillcorner"}
     # Possession-conditioned (Option 2): both regimes reported, so the rest-defense (in-possession)
     # MAE is separable from the out-of-possession line.

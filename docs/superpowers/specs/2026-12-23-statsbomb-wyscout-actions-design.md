@@ -26,7 +26,7 @@
 3. **Wyscout: a player that the file does not name is missing.** The file writes the player 0 there. In 70 public matches this is 435 of 90,856 actions. 55 times move by at most 1 ms. No other value changes, and the ids are text.
 4. **A direct caller of a converter sees no change.** `silly_kicks.spadl.statsbomb.convert_to_actions` and `silly_kicks.spadl.wyscout.convert_to_actions` keep each line and their integer ids.
 5. **Two models learn from the crosses and dribbles of today.** The pass-completion model and the expected-success model are older than the one cross rule (4.144.0) and the dribble repair (4.159.0). In the 64 matches of the World Cup 2018, 519 balls that they learned as crosses are passes today, and 442 passes are crosses.
-6. **The expected-receiver model learns from its data made again.** Its data set `sb360` still holds the frames of 4.157.0.
+6. **The expected-receiver model learns from its data made again.** Its data set `sb360` still holds frames that were made before 4.136.0.
 7. **Three models are checked and are expected to stay:** win probability, match outcome and the corner pair. A shipped file changes only where the fit differs.
 8. **The World Cup 2018 test file holds what the converter gives today**, and a test holds it there.
 
@@ -282,8 +282,8 @@ A corpus driver stores one result for each match under a key. A result with inte
 |---|---|---|
 | Live revision | `karstenskyt/hf-refit-sb360@44b89fdd` | `karstenskyt/hf-refit-corners@139f1d27` |
 | Units | 30 StatsBomb matches | 1,229: 895 SkillCorner, 327 StatsBomb, 7 DFL |
-| Why again | the frames are of 4.157.0; the ids are integers | the StatsBomb ids are integers; the data set has one generation, so all units are made again |
-| Size | 20.6 MB | 28.98 GB |
+| Why again | the frames were made before 4.136.0; the ids are integers | the StatsBomb ids are integers; the data set has one generation, so all units are made again |
+| Size | 11.6 MB; 21.4 MB made again | 28.98 GB |
 | Read by | the receiver model | the corner pair |
 
 - Both stay private in `karstenskyt`. The licence class of the units does not change. No match id of a licensed unit is in this file.
@@ -385,7 +385,7 @@ This table is written before any fit runs. "Nothing" means: the code turns the i
 
 | Model | Shipped fit | Expected | Cause |
 |---|---|---|---|
-| receiver | 4.140.0 | other parameters | the frames of 4.158.0 and later; no training row where a position is missing (4.145.0, 4.155.0) |
+| receiver | 4.140.0 | other parameters | the frames of 4.159.0 and later |
 | expected success | 4.140.0 | other parameters | the cross rule (4.144.0), the dribble repair (4.159.0) |
 | pass completion | 4.140.0 | other parameters | the same. On 64 matches the rows go from 56,439 to 56,516 |
 | win probability | 4.150.0 | equal parameters, other held-out numbers | the held-out numbers are over the action rows. 114 dribbles fewer in 64 matches (4.159.0) change the rows, and the text ids change the folds |
@@ -594,6 +594,9 @@ The draft stays as reviewed. The build starts from it and makes these changes, e
 | 7 | The end-to-end test demands a text id | `tests/scripts/test_sb_open_data.py:54` | not tried |
 | 8 | An event id that stands two times no longer stops a load. The first row of each id gives both actions their xG. Three calls of `drop_duplicates("event_id")` | `scripts/_loader_pining.py`, `scripts/_sb_open_data.py` | not tried |
 | 9 | The tests that say "new in the build" in section 8 | the files named there | not tried |
+| 10 | A corner refit on equal data gives the released file again. The scale step of `keep_numbers` rounds, so the refit of this cycle gave other last digits: 384 of 1,092 cells, at most 5.8e-16 of the value. A row that equals the released one within 1e-12 is now the released row | `scripts/train_corner_routines.py` | found at step 17, tried on a scratch copy before the edit; no fit runs again, and the shipped pair stays |
+| 11 | The card of pass completion names its two readers. It said that no shipped feature reads the model | `scripts/train_pass_completion.py` and the card | text, found at step 17 |
+| 12 | `verify` writes no coverage note for a refit. The note said "CV parity FAIL" for each refit on the open data, and no check had failed | `scripts/hf_jobs/adopt.py`, the runbook | found at step 17; one test, red before and green after |
 
 `maxfail.txt` shows five red parity tests. The cause is the copy of that run: it had no git tree. `maxfail2.txt` is the measure. There the five tests pass in a copy with a git tree, with the change and without it.
 
@@ -617,7 +620,7 @@ Each goes into the CHANGELOG with its count.
 **Who reads the three models:**
 
 - `XSuccessModel`: the VAEP ratings `rate_adjusted` and `rate_ximpact`.
-- `PassCompletionModel`: the goalkeeper decision value and the two territory metrics.
+- `PassCompletionModel`: the goalkeeper decision value and the counterfactual territory metric.
 - `ReceiverModel`: `resolve_intended_receiver` and `intended_receiver_positions`.
 
 The CHANGELOG names them and gives the shift of the held-out numbers. A stored rating is not made again by itself.
