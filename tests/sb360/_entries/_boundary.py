@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl as spadl
+from silly_kicks.corners._columns import CORNER_GK_COLUMNS, CORNER_IDENTIFY_COLUMNS
 from silly_kicks.gkdv import GkdvParams, build_ghost_frames
 from silly_kicks.id_compat import canonical_id, ids_equal, same_id
 from silly_kicks.restdefense import RD_LAYER1_COLUMNS, RD_LAYER2_COLUMNS
@@ -505,18 +506,10 @@ _entry(
 
 
 # --- TF-46 Arm 1 corners (ADR-053 boundary): add_corner_windows ------------------------------
-def _call_corner_windows(actions, frames, links, home_team_id):
-    """``add_corner_windows`` on a corner synthesized from the first action (the SB360 fixture carries
-    no corner action, so the anchor is synthesized; the audit measures the FRAME-COUPLING of the window
-    columns, not identify_corners' event-only path). Returns the corners table + the 8 window columns."""
-    import pandas as pd
-
-    from silly_kicks.corners import add_corner_windows as _acw
-    from silly_kicks.corners._columns import CORNER_IDENTIFY_COLUMNS
-    from silly_kicks.tracking._ball_contact import detect_ball_contacts
-
-    a0 = actions.iloc[0]
-    corners = pd.DataFrame(
+def _action_as_corner(actions, row):
+    """A corner table of one row from the action at ``row``: the SB360 fixture carries no corner action."""
+    a0 = actions.iloc[row]
+    return pd.DataFrame(
         [
             {
                 "game_id": a0["game_id"],
@@ -531,37 +524,46 @@ def _call_corner_windows(actions, frames, links, home_team_id):
                 "corner_kind": "direct",
                 "corner_source": "spadl_corner",
             }
-        ]
+        ],
+        columns=list(CORNER_IDENTIFY_COLUMNS),
     ).astype(CORNER_IDENTIFY_COLUMNS)
+
+
+def _call_corner_windows(actions, frames, links, home_team_id):
+    """``add_corner_windows`` on a corner synthesized from the first action (the SB360 fixture carries
+    no corner action, so the anchor is synthesized; the audit measures the FRAME-COUPLING of the window
+    columns, not identify_corners' event-only path). Returns the corners table + the 8 window columns."""
+    from silly_kicks.corners import add_corner_windows as _acw
+    from silly_kicks.tracking._ball_contact import detect_ball_contacts
+
+    corners = _action_as_corner(actions, 1)
     contacts = detect_ball_contacts(frames)
-    return _acw(corners, frames, contacts)
+    token = corners[["game_id", "period_id"]].assign(time_seconds=corners["t_kick"])
+    return _acw(corners, frames, contacts, gi=token)
 
 
-# t_init/t_target/t_outcome/target_snapshot_source are computed from the action's own t_kick scalar
-# (frame-blind) -> `identical` across both velocity legs and all three visibility rosters. The first
-# contact + winner come from the TF-79 continuous ball-contact primitive, and first_possession_time
-# from the GI feed -- both STRUCTURALLY absent on SB360 freeze frames -> both-NaN -> no_signal ->
-# not_exercised (measured 2026-10-16 via run_axis over all four legs). A frame-coupling tripwire.
-_CW_LIVE = ("t_init", "t_target", "t_outcome", "target_snapshot_source")
-_CW_DARK = ("first_contact_time", "first_possession_time", "winner_team_id", "winner_player_id")
-_CW_ALL = (*_CW_LIVE, *_CW_DARK)
-_CW_DARK_RATIONALE = (
-    "TF-79 continuous ball-contact (first_contact/winner) and the GI first_possession diagnostic are "
-    "structurally unavailable on an SB360 freeze frame, so both legs are all-NaN -> no_signal, "
-    "unexercisable on this fixture. The window times are frame-blind (computed from the action's "
-    "t_kick), so they observe `identical`. [measured cause=n/a]"
+# The corner is the fixture's cross, whose ball meets a player in the tracking leg on each roster. A picture has no ball
+# track, so the contact, its winner and the mark of the target time are where the legs part.
+_CW_LIVE = ("t_init", "t_target", "t_outcome", "first_possession_time")
+_CW_CONTACT = ("first_contact_time", "winner_team_id", "winner_player_id")
+_CW_ALL = (*_CW_LIVE, *_CW_CONTACT, "target_snapshot_source")
+_CW_SOURCE_RATIONALE = (
+    "Tracking shows the first contact and the mark names it. A picture shows none, so the mark names the time 2 s "
+    "after the kick. Here the target time is the same on both legs, because 2 s after the kick is its limit. "
+    "[measured cause=frame_count]"
 )
 _CW_PROVENANCE = (
-    "Timing columns are frame-blind (derived from the action's t_kick scalar) -> `identical`/`works`; "
-    "the TF-79-contact winner + GI possession columns are continuous-only/GI-only and honest-dark on "
-    "freeze frames (not_exercised). A frame-coupling regression tripwire, not degradation coverage."
+    "The window times come from the action's t_kick and the possession token comes from the events, so both work on a "
+    "picture. The first contact and its winner need a ball track and are missing there."
 )
 
 
 def _cw_axis() -> dict:
-    out = {c: AxisVerdict("identical", _WORKS) for c in _CW_LIVE}
-    out.update({c: AxisVerdict("no_signal", "not_exercised", rationale=_CW_DARK_RATIONALE) for c in _CW_DARK})
-    return out
+    return (
+        dict.fromkeys(_CW_LIVE, AxisVerdict("identical", _WORKS))
+        | dict.fromkeys(_CW_CONTACT, AxisVerdict("all_nan", "honest_nan"))
+        | {"target_snapshot_source": AxisVerdict("differs", "differs_by_design", rationale=_CW_SOURCE_RATIONALE)}
+    )
 
 
 _entry(
@@ -572,6 +574,77 @@ _entry(
     visibility={r: _cw_axis() for r in ("gk_absent", "defender_absent", "gk_one_end")},
     applicability={c: "no_support" for c in _CW_ALL},
     applicability_deltas={c: {"extreme": 0.0, "near": 0.0} for c in _CW_ALL},
-    verdict_provenance="structural",
+    verdict_provenance="substantive",
     provenance_rationale=_CW_PROVENANCE,
+)
+
+
+# --- TF-46 Arm 2 (ADR-053 boundary): add_corner_gk ---------------------------------------------
+def _call_corner_gk(actions, frames, links, home_team_id):
+    """``add_corner_gk`` on a corner of the away team, so the keeper that ``gk_one_end`` keeps defends it, with a
+    first touch 1 s after it and a claim of the other team. The frames get the direction of each team, as
+    ``bridge.to_frames`` states it."""
+    from silly_kicks.corners import add_corner_gk
+    from silly_kicks.spadl.config import actiontype_id
+
+    corners = _action_as_corner(actions, 5)
+    t_kick, team = float(corners["t_kick"].to_numpy()[0]), corners["attacking_team_id"].iat[0]
+    corners = corners.assign(
+        t_kick_latest=t_kick + 1.0, touch_x=99.0, touch_y=40.0, t_outcome=t_kick + 6.0, source_provider="statsbomb"
+    )
+    others = [t for t in frames["team_id"].dropna().unique() if not same_id(t, team)]
+    claim = actions.head(1).assign(team_id=others[0], type_id=actiontype_id["keeper_claim"], time_seconds=t_kick + 2.0)
+    home = ids_equal(frames["team_id"], pd.Series(home_team_id, index=frames.index)).to_numpy()
+    direction = pd.Series(np.where(home, "ltr", "rtl"), index=frames.index).where(frames["team_id"].notna())
+    return add_corner_gk(corners, frames.assign(team_attacking_direction=direction), actions=claim)
+
+
+_CGK_PLACES = ("gk_setup_depth_m", "gk_setup_lateral_m", "gk_setup_nearest_attacker_m", "gk_setup_to_contact_m")
+_CGK_COUNT = "gk_setup_n_attackers_within_2m"
+_CGK_EVENTS = ("gk_intervention", "gk_intervention_type")
+_CGK_TOUCH = tuple(
+    c
+    for c in CORNER_GK_COLUMNS
+    if c not in (*_CGK_PLACES, _CGK_COUNT, *_CGK_EVENTS, "gk_setup_source", "gk_touch_source")
+)
+_CGK_ONE_PICTURE = (
+    "Tracking gives the median place of the frames around the kick. An event has one picture, so the reading is that "
+    "picture, and a first touch has none. [measured cause=n/a]"
+)
+_CGK_NO_KEEPER = (
+    "The roster holds no row of a keeper, so neither leg has a reading. The collapse is the finding: the "
+    "columns need the keeper in the picture. [measured cause=n/a]"
+)
+
+
+def _cgk_axis(*, keeper: bool) -> dict:
+    by_design = AxisVerdict("differs", "differs_by_design", rationale=_CGK_ONE_PICTURE)
+    out = {c: AxisVerdict("identical", _WORKS) for c in ("gk_setup_source", *_CGK_EVENTS)}
+    out["gk_touch_source"] = by_design
+    if keeper:
+        out |= dict.fromkeys(_CGK_PLACES, by_design) | {_CGK_COUNT: AxisVerdict("identical", _WORKS)}
+        out |= dict.fromkeys(_CGK_TOUCH, AxisVerdict("all_nan", "honest_nan"))
+    else:
+        dark = AxisVerdict("no_signal", "not_exercised", rationale=_CGK_NO_KEEPER)
+        out |= dict.fromkeys((*_CGK_PLACES, _CGK_COUNT, *_CGK_TOUCH), dark)
+    return out
+
+
+_entry(
+    "corners.add_corner_gk",
+    _call_corner_gk,
+    columns=tuple(CORNER_GK_COLUMNS),
+    velocity=_cgk_axis(keeper=True),
+    visibility={
+        "gk_absent": _cgk_axis(keeper=False),
+        "defender_absent": _cgk_axis(keeper=True),
+        "gk_one_end": _cgk_axis(keeper=True),
+    },
+    applicability={c: "no_support" for c in CORNER_GK_COLUMNS},
+    applicability_deltas={c: {"extreme": 0.0, "near": 0.0} for c in CORNER_GK_COLUMNS},
+    verdict_provenance="substantive",
+    provenance_rationale=(
+        "The function reads places and no velocity: the axes reach it through the number of frames alone. The reading "
+        "at the kick works on one picture; the readings at the touch are missing there."
+    ),
 )

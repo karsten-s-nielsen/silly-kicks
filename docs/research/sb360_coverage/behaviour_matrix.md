@@ -6,14 +6,14 @@ Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frame
 
 ## Summary
 
-792 verdicts across 40 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
+872 verdicts across 41 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
 
 | Adjudication | Count | Meaning |
 |---|---|---|
-| `differs_by_design` | 145 | Differs, but coherently -- a weaker model, not an invented value. |
+| `differs_by_design` | 165 | Differs, but coherently -- a weaker model, not an invented value. |
 | `not_exercised` | 79 | The fixture does not reach this column on this axis. |
-| `honest_nan` | 164 | Declines cleanly. Absence stays visible downstream. |
-| `works` | 404 | Identical with or without velocity. |
+| `honest_nan` | 209 | Declines cleanly. Absence stays visible downstream. |
+| `works` | 419 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
 
@@ -660,38 +660,118 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_xshot_occurrence` | `xshot_occurrence` | gk_absent | `no_signal` | `not_exercised` | no_support |
 | `add_xshot_occurrence` | `xshot_occurrence` | defender_absent | `all_nan` | `honest_nan` | no_support |
 | `add_xshot_occurrence` | `xshot_occurrence` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_source` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention_type` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_touch_source` | velocity | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_depth_m` | velocity | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_lateral_m` | velocity | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | velocity | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_to_contact_m` | velocity | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_depth_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_lateral_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_to_contact_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_change_depth_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_change_lateral_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_displacement_m` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_detected_fraction` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_setup_source` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention_type` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_touch_source` | gk_absent | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_depth_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_lateral_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_to_contact_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_depth_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_lateral_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_touch_to_contact_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_change_depth_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_change_lateral_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_displacement_m` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_detected_fraction` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_gk` | `gk_setup_source` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention_type` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_touch_source` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_depth_m` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_lateral_m` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_to_contact_m` | defender_absent | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_depth_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_lateral_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_to_contact_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_change_depth_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_change_lateral_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_displacement_m` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_detected_fraction` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_setup_source` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_intervention_type` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_touch_source` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_depth_m` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_lateral_m` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_nearest_attacker_m` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_to_contact_m` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_gk` | `gk_setup_n_attackers_within_2m_max` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_depth_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_lateral_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_n_attackers_within_2m_max` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_nearest_attacker_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_touch_to_contact_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_change_depth_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_change_lateral_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_displacement_m` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_gk` | `gk_detected_fraction` | gk_one_end | `all_nan` | `honest_nan` | no_support |
 | `corners.add_corner_windows` | `t_init` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_target` | velocity | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_outcome` | velocity | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `target_snapshot_source` | velocity | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `first_contact_time` | velocity | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `first_possession_time` | velocity | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_team_id` | velocity | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_player_id` | velocity | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | velocity | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | velocity | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | velocity | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_windows` | `t_init` | gk_absent | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_target` | gk_absent | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_outcome` | gk_absent | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `target_snapshot_source` | gk_absent | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `first_contact_time` | gk_absent | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `first_possession_time` | gk_absent | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_team_id` | gk_absent | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_player_id` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | gk_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | gk_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | gk_absent | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_windows` | `t_init` | defender_absent | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_target` | defender_absent | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_outcome` | defender_absent | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `target_snapshot_source` | defender_absent | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `first_contact_time` | defender_absent | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `first_possession_time` | defender_absent | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_team_id` | defender_absent | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_player_id` | defender_absent | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | defender_absent | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | defender_absent | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | defender_absent | `differs` | `differs_by_design` | no_support |
 | `corners.add_corner_windows` | `t_init` | gk_one_end | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_target` | gk_one_end | `identical` | `works` | no_support |
 | `corners.add_corner_windows` | `t_outcome` | gk_one_end | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `target_snapshot_source` | gk_one_end | `identical` | `works` | no_support |
-| `corners.add_corner_windows` | `first_contact_time` | gk_one_end | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `first_possession_time` | gk_one_end | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_team_id` | gk_one_end | `no_signal` | `not_exercised` | no_support |
-| `corners.add_corner_windows` | `winner_player_id` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `corners.add_corner_windows` | `first_possession_time` | gk_one_end | `identical` | `works` | no_support |
+| `corners.add_corner_windows` | `first_contact_time` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_team_id` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `winner_player_id` | gk_one_end | `all_nan` | `honest_nan` | no_support |
+| `corners.add_corner_windows` | `target_snapshot_source` | gk_one_end | `differs` | `differs_by_design` | no_support |
 | `gkdv.build_ghost_frames` | `ghost_x` | velocity | `differs` | `differs_by_design` | region_support |
 | `gkdv.build_ghost_frames` | `ghost_y` | velocity | `differs` | `differs_by_design` | region_support |
 | `gkdv.build_ghost_frames` | `displacement_m` | velocity | `differs` | `differs_by_design` | region_support |

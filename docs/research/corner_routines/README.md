@@ -121,6 +121,72 @@ is 0.53 when the routines keep the numbers alone and not the lengths. At 6, 8, 1
 0.46, and 0.42, 0.51, 0.45 and 0.44 with the numbers alone. So the groups change much in both forms (`clus.out`,
 `b6fbaccab64dd897`). How much they change by a small change of the data is not measured.
 
+## The two forms of the corner fit (exploratory)
+
+`scripts/train_corner_routines.py` can learn from each place (`--places all`, the default) or from the detected places
+(`--places detected`). SkillCorner estimates the place of a player whom no camera sees: 41,352 of the 131,201 places of the
+fit are such estimates. Both forms were fit on the same staged files (895 SkillCorner, 327 StatsBomb and 7 DFL matches).
+**This is one exploratory run. It shows where the two forms differ, and it names no better form.** The owner chose `all`,
+the form of the released pair. `detected` is an option of the script, and no file of the comparison ships.
+
+| | `all` | `detected` |
+|---|---:|---:|
+| Corners with a run vector in the fit | 3,367 | 2,471 |
+| Start zones / end zones / routines | 6 / 13 / 14 | 6 / 13 / 15 |
+| Gate `zones_beat_one_zone` | pass | pass |
+| Gate `routines_beat_rank_one` | pass | pass |
+| Gate `no_zone_is_a_point` | pass | pass |
+| Narrowest spread of a zone, m (the gate asks for 0.1 m) | 0.82 | 1.47 |
+| Held-out zone score, all places; higher is better (one zone alone) | -6.36 (-7.28) | -6.83 (-8.26) |
+| Held-out zone score, detected places; higher is better | -6.26 | -6.19 |
+| Held-out error of the routines; lower is better (one routine alone) | 0.28 (0.69) | 0.32 (0.74) |
+
+**Why no number here chooses.** Each zone score favours the form that learned from the places it reads. On made corners with
+a known answer, each of the two scores named its own form in 64 of 64 runs, right or wrong. The two routine errors do not
+compare, because each form counts the runs in zones of its own. Nobody knows where the hidden SkillCorner players stood. DFL
+shows each player, but it cannot judge: the players who stay back decide such a vote, and no run vector counts them.
+
+**Where the zones differ.** Each cell has the number of zones and their share of the places. The near side is the side of the
+corner kick.
+
+| Area | Starts, `all` | Starts, `detected` | Ends, `all` | Ends, `detected` |
+|---|---|---|---|---|
+| Goal area, near half | 0 | 1 (28%) | 2 (27%) | 2 (26%) |
+| Goal area, far half | 0 | 0 | 1 (11%) | 1 (11%) |
+| Penalty area, middle | 2 (62%) | 1 (40%) | 3 (25%) | 3 (25%) |
+| Penalty area, near side | 0 | 0 | 2 (10%) | 2 (11%) |
+| Penalty area, far side | 0 | 0 | 1 (7%) | 1 (7%) |
+| Edge: outside the penalty area, at most 25 m from the middle of the goal | 1 (15%) | 2 (24%) | 4 (21%) | 4 (19%) |
+| Deeper | 3 (23%) | 2 (7%) | 0 | 0 |
+
+- **The ends of the runs hardly depend on the form.** Each of the 13 end zones has one of the other form within 0.7 m
+  (median 0.2 m).
+- **The starts do.** The median distance from a start zone to the nearest one of the other form is 5.2 m. `detected` has the
+  players in front of the goal inside the goal area, and `all` has the same group just outside it.
+- **The players far from the goal make the largest difference.** `all` has a zone for the corner taker, one for the players
+  who stay back, and one for the own keeper of the attacking team. The camera seldom shows the last two groups. `detected`
+  has a wide zone near the corner flag, a small one near the halfway line (0.5% of the places), and none for the own keeper.
+
+**The coded place.** StatsBomb codes the corner taker at one and the same place, 0.06 m from the flag, in 1,666 of the
+1,667 StatsBomb corners with a start place (1,667 places, because one corner has two). No camera measured it. In a first
+run, `detected` spent one of its six start zones on that point: the zone had a spread of 0.001 m, and the two gates of
+that time passed. The owner chose the repair with a gate:
+
+- `detected` leaves out a place within 0.1 m of the flag. The rule took the 1,667 coded start places of StatsBomb. It took
+  no place of SkillCorner or DFL, and no end place. The lead of `detected` on the detected places went from 0.14 to 0.07.
+- The gate `no_zone_is_a_point` fails a fit with a zone that spreads less than 0.1 m in one direction. The 0.1 m of the rule
+  and of the gate are constants of the training script; no published source.
+- `all` keeps the coded place. Its zone at the flag also holds the estimated places of SkillCorner, and it is 1.0 m by 1.9 m
+  wide.
+
+**What this does not show.** Each form was fit with one random start, so the spread from start to start is not known. The
+encoder and `scripts/validate_corners.py` read all places in both forms. The comparison says nothing about the value of a
+routine.
+
+The run used the tree of this change before its commit (`8331b036a464`), so its record says `run_tree_dirty: true`. The
+report (sha256 `96089e1b8c8b209f`), the record of each command and output (`44326e457fe74db6`) and the count of the rule
+(`3ec45fab444727c3`) are off-repo with the author.
+
 ## The pairs of 4.159.0 and 4.158.0
 
 This part is of the 4.159.0 run, and its "new pair" is the pair of 4.159.0. The same 11,640 corners went through the new pair

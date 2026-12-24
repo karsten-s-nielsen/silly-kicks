@@ -20,12 +20,17 @@ from __future__ import annotations
 from ._columns import (
     CORNER_CHANCE_COLUMNS,
     CORNER_CHANCE_METRIC_COLUMNS,
+    CORNER_GK_COLUMNS,
+    CORNER_GK_COVERAGE_COLUMNS,
+    CORNER_GK_COVERAGE_KEYS,
+    CORNER_GK_COVERAGE_METRIC_COLUMNS,
     CORNER_IDENTIFY_COLUMNS,
     CORNER_KEYS,
     CORNER_WINDOW_COLUMNS,
 )
 from ._config import (
     ChanceQualityParams,
+    CornerKeeperParams,
     CornerWindowParams,
     RoutineParams,
     RunEncodingParams,
@@ -33,6 +38,7 @@ from ._config import (
 from ._effectiveness import aggregate_chance_quality_by_feature, compute_corner_chance_quality
 from ._encode import FrameSnapshots, compute_corner_run_encoding
 from ._identify import identify_corners
+from ._keeper import add_corner_gk, compute_corner_gk_coverage
 from ._reflect import reflect_corners_to_canonical_side
 from ._report import CornersReport
 from ._routines import (
@@ -46,10 +52,15 @@ from ._zones import RunZoneModel
 __all__ = [
     "CORNER_CHANCE_COLUMNS",
     "CORNER_CHANCE_METRIC_COLUMNS",
+    "CORNER_GK_COLUMNS",
+    "CORNER_GK_COVERAGE_COLUMNS",
+    "CORNER_GK_COVERAGE_KEYS",
+    "CORNER_GK_COVERAGE_METRIC_COLUMNS",
     "CORNER_IDENTIFY_COLUMNS",
     "CORNER_KEYS",
     "CORNER_WINDOW_COLUMNS",
     "ChanceQualityParams",
+    "CornerKeeperParams",
     "CornerRoutineModel",
     "CornerWindowParams",
     "CornersReport",
@@ -57,10 +68,12 @@ __all__ = [
     "RoutineParams",
     "RunEncodingParams",
     "RunZoneModel",
+    "add_corner_gk",
     "add_corner_windows",
     "aggregate_chance_quality_by_feature",
     "cluster_corner_routines",
     "compute_corner_chance_quality",
+    "compute_corner_gk_coverage",
     "compute_corner_routine_features",
     "compute_corner_run_encoding",
     "identify_corners",

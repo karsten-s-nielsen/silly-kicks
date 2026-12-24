@@ -70,7 +70,7 @@ DTYPE_WARNINGS = {
 PANDAS_MAJOR = int(pd.__version__.split(".")[0])
 #: The cases (an entry, a table argument and a column), and the entries that have none: no table of theirs holds one
 #: of the columns, so their two tests compare nothing.
-CASE_COUNT, NO_CASE_COUNT = 909, 10
+CASE_COUNT, NO_CASE_COUNT = 920, 11
 # xgboost logs one UserWarning per process, at its first fit on an empty table. It is spent here, so that no spelling
 # of a case gets it alone.
 with warnings.catch_warnings():
@@ -215,6 +215,23 @@ def _interruptions(fn: Any, kw: dict[str, Any]) -> dict[str, Any]:
     return {"provider": "skillcorner", "gi": tokens.assign(start_type="pass")}
 
 
+def _corner_tables(name: str) -> Any:
+    """The restart rows of the made SkillCorner match for ``identify_corners``, and one of its two optional tables."""
+
+    def passed(fn: Any, kw: dict[str, Any]) -> dict[str, Any]:
+        from silly_kicks.bridge import to_estimated_corner_kicks, to_possession_starts
+        from tests.spadl.test_restart_kicks import _GAP, _actions, _frames, _tables
+
+        frames, tables = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)), _tables(_GAP)
+        given = {
+            "possessions": to_possession_starts(tables),
+            "estimated_kicks": to_estimated_corner_kicks(tables, frames),
+        }
+        return {"actions": _actions(_GAP, frames), "provider": "skillcorner", name: given[name]}
+
+    return passed
+
+
 #: An optional table that holds one of the columns, by its argument name: the argument that it is built from, and
 #: the keyword arguments that pass it, built from the entry's complete inputs as a caller builds them. Each is a case
 #: of its own; an entry's other cases keep the default. An entry that does not take the source argument has no such
@@ -223,7 +240,9 @@ OPTIONAL_TABLES = {
     "actions_for_context": ("actions", lambda fn, kw: {"actions_for_context": kw["actions"]}),
     "appearances": ("actions", _appearances),
     "carrier": ("frames", lambda fn, kw: {"carrier": infer_ball_carrier(kw["frames"])}),
+    "estimated_kicks": ("actions", _corner_tables("estimated_kicks")),
     "gi": ("actions", _interruptions),
+    "possessions": ("actions", _corner_tables("possessions")),
     "scored_frame_keys": ("frames", lambda fn, kw: {"scored_frame_keys": select_gkdv_scored_frames(kw["frames"])}),
     "windows": ("frames", lambda fn, kw: {"windows": period_windows(kw["frames"])}),
 }

@@ -90,6 +90,12 @@ _PKG: dict[str, tuple[str, str, str, str | None]] = {
         "COORDINATION_RSI_COLUMNS",
     ),
     "corners": ("silly_kicks.corners", "CORNER_KEYS", "CORNER_CHANCE_METRIC_COLUMNS", "CORNER_CHANCE_COLUMNS"),
+    "corner_gk_coverage": (
+        "silly_kicks.corners",
+        "CORNER_GK_COVERAGE_KEYS",
+        "CORNER_GK_COVERAGE_METRIC_COLUMNS",
+        "CORNER_GK_COVERAGE_COLUMNS",
+    ),
 }
 
 #: xsuccess is a VAEP rating method (TF-61) with no mart column-set -> deliberately not in the registry.

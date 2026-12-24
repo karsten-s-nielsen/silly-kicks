@@ -1068,6 +1068,29 @@ METRIC_CONTRACTS: dict[str, MetricContract] = {
             "chance_quality_source": "category",
         },
     },
+    "corner_gk_coverage": {
+        "keys": ("game_id",),
+        "metric_columns": (
+            "n_corners",
+            "n_corners_with_fraction",
+            "gk_detected_fraction_median",
+            "gk_detected_corner_share",
+        ),
+        "columns": (
+            "game_id",
+            "n_corners",
+            "n_corners_with_fraction",
+            "gk_detected_fraction_median",
+            "gk_detected_corner_share",
+        ),
+        "column_types": {
+            "game_id": "object",
+            "n_corners": "int64",
+            "n_corners_with_fraction": "int64",
+            "gk_detected_fraction_median": "float64",
+            "gk_detected_corner_share": "float64",
+        },
+    },
 }
 
 __all__ = ["METRIC_CONTRACTS", "MetricContract"]
