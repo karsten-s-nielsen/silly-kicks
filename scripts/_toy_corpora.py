@@ -34,16 +34,17 @@ from scripts._parquet_bytes import read_parquet_file
 TOY_GENERATION = "0123456789abcdef"
 
 #: The id dtypes each provider's STAGED data really carries: the ``provider_id_kinds`` that `datasets record` reads
-#: from the staged shards into ``scripts/hf_jobs/datasets.lock.json`` (tc3, xshot17, xshot115, xcross_probe and
-#: corners, 2026-12-21; sb360, 2026-12-17). ``"int"``: ``game_id`` int64; frames
-#: ``player_id`` Int64 (``<NA>`` on the ball row) and ``team_id`` float64 (NaN); actions ids int64.
-#: ``"str"``: ``game_id`` / ``player_id`` str (None on the ball row); frames ``team_id`` a category of str;
-#: actions ids str. So a combined multi-provider output MIXES int and str ids -- the defect class Cycle 1
-#: found only on real HF because every toy carried ONE id type (ADR-128). Every toy unit is written through
-#: `staged_frames` / `staged_actions` so the toys reproduce it.
+#: from the staged shards into ``scripts/hf_jobs/datasets.lock.json`` (tc3, xshot17, xshot115 and xcross_probe,
+#: 2026-12-21; sb360 and corners, 2026-12-24). Each staged provider has ``"str"`` since 4.161.0 (ADR-150):
+#: ``game_id`` / ``player_id`` str (None on the ball row); frames ``team_id`` a category of str; actions ids str.
+#: ``"int"`` is the form that Gradient Sports and StatsBomb units had before: ``game_id`` int64; frames
+#: ``player_id`` Int64 (``<NA>`` on the ball row) and ``team_id`` float64 (NaN); actions ids int64. A combined
+#: multi-provider output mixed int and str ids then -- the defect class Cycle 1 found only on real HF because
+#: every toy carried ONE id type (ADR-128). `tests/scripts/test_combine_frames.py` keeps that case. Every toy unit
+#: is written through `staged_frames` / `staged_actions`, so the toys have the staged form.
 PROVIDER_ID_KIND: Mapping[str, str] = {
     "gradientsports": "str",
-    "statsbomb": "int",
+    "statsbomb": "str",
     "idsse": "str",
     "sportec": "str",
     "skillcorner": "str",
@@ -1132,8 +1133,7 @@ def scaffold_flat_toy(dataset: str) -> Callable[[pathlib.Path], pathlib.Path]:
 
 # --- the TF-46 corner toy (scripts.train_corner_routines) ------------------------------------------------------------
 
-#: The corner toy's providers: SkillCorner and IDSSE stage str ids and StatsBomb int ids, so the combined snapshots
-#: mix both (`PROVIDER_ID_KIND`), as the real corner corpus does.
+#: The corner toy's providers. Each one stages text ids (`PROVIDER_ID_KIND`), as the real corner corpus does.
 CORNER_TOY_PROVIDERS = ("skillcorner", "idsse", "statsbomb")
 _CORNER_DT = 0.1  # seconds between toy frames
 
