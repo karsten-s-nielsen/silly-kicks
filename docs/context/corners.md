@@ -3,20 +3,30 @@
 The `silly_kicks/corners/` family implements the Shaw & Gopaladesikan corner-kick playbook ("Routine
 Inspection", 42 Analytics) as **raw primitives** (ADR-110): tactical blends, archetype naming and
 which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, label-free); Arms 2
-(defence coupling) and 3 (role-conditioned valuation) are later cycles.
+(defence coupling) and 3 (role-conditioned valuation) are later cycles. The keeper of Arm 2 is here (step 7, ADR-151).
 
 ## Pipeline
 
 1. `identify_corners(actions, provider=)` — the direct/short/unclear corner table, from the corner rows of the actions
-   (ADR-146). `corner_id` is a within-table per-match chronological `int64` grain key — join cross-table on the stable
-   natural key `(game_id, period_id, t_kick)`, never on `corner_id`. `kicker_player_id` comes from the row.
+   (ADR-146). `corner_id` is a within-table per-match chronological `int64` grain key. **The keys across tables:** in one
+   build of the actions `(game_id, action_id)` names the row of a corner. Across builds
+   `(game_id, original_event_id, action_provenance)` names it, after the reader takes the corner rows alone. `corner_id`
+   and `t_kick` are no such key: with `estimated_kicks` a corner can get a time and another number. `kicker_player_id`
+   comes from the row.
    **SkillCorner:** its files have no corner event, so the converter makes a row from each restart marker and takes the
    time of the kick from the ball. On 30 matches 205 of 275 corners have a kick (118 in 4.158.0). Where the ball does
    not show the kick, the corner stays with no `t_kick`, place, side or window, and its shot and goal counts are
-   `<NA>`. A corner with no `t_kick` has no natural key: leave it out before a join, because pandas pairs a missing key
-   with each missing key. `kicker_player_id` is missing there, because the files do not name the taker. A table with no
+   `<NA>`. `kicker_player_id` is missing there, because the files do not name the taker. A table with no
    column `time_source` is of an older release: its corners are the first possession after the corner, and a
    `UserWarning` says so. `corner_source` tells the two apart (`skillcorner_restart_marker`, `skillcorner_gi`).
+   **What the table says of a SkillCorner kick** (ADR-146, the amendment of 2026-12-24). `kick_time_source` is `kick` (the
+   detected ball shows it), `kick_estimated`, `reception` (no kick is seen, and the time of the row is a limit) or
+   missing. `t_kick_earliest` is the end of the possession before such a corner, and `t_kick_latest` is the first touch.
+   `touch_x`, `touch_y` are the place of that touch. Two tables of the bridge add more, and each is optional:
+   `possessions=to_possession_starts(tables)` gives the first touch after a detected kick, and
+   `estimated_kicks=to_estimated_corner_kicks(tables, frames)` gives a kick that only the provider's estimate of the ball
+   shows. The second one is coarse: on Gradient Sports the same rule lies within 0.5 s of the coded kick on 0.744 of 125
+   corners. It has no mark in the encoding, so read `kick_time_source` before you use a run vector that rests on it.
 2. `add_corner_windows(corners, frames, contacts)` — per-corner timing: `t_init`, `t_target`
    (`min(first_contact + lead, t_kick + cap)`) and the winner of the first contact of another player than the kicker.
 
@@ -29,7 +39,8 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
 
    On each source but SkillCorner and StatsBomb 360, the first contact is not known where a ball frame with no position
    can hide it, or where no frame shows the window (ADR-124). Such a corner has no target time and no winner, and its
-   `target_snapshot_source` is `first_contact_not_known`. `first_possession_time` is a GI diagnostic.
+   `target_snapshot_source` is `first_contact_not_known`. `first_possession_time` is a GI diagnostic. `t_kick_ball` is the
+   kick that the ball shows on DFL; `t_kick` stays the time of the event there.
 3. Put every corner in the canonical corner frame, so one orientation: the corner's team attacks toward x = 105
    (ADR-028), and the corner is on the canonical side (Y-flip for right-flag corners). The frames of a match show
    each team in one direction for a period, so one of the two teams attacks toward x = 0 in them. The direction comes
@@ -46,7 +57,10 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    (`goal_radius_m = 25.0`: box + top-of-box + second-ball edge) contribute (spec §16; a stationary
    second-ball holder counts, no displacement threshold). The snapshots come from the public `FrameSnapshots`: one
    (period, team) index per match, built once per call and only when a corner needs it (ADR-068; short or unclear
-   corners alone read no frames). `canonical_pair(period, team_id, side, t_first, t_second)` gives the team's
+   corners alone read no frames). **A run needs a frame within 0.2 s of its start and of its end**; else its vector is
+   missing. `init_frame_time`, `init_detected_share` and `target_detected_share` say which frame gave the start, and how
+   many of the team's players the camera saw at each end. An estimated place stays in the vector.
+   `canonical_pair(period, team_id, side, t_first, t_second)` gives the team's
    players at two times in the canonical corner frame (step 3). It is the one snapshot path: the encoder, the fit
    script (`scripts/train_corner_routines.py`) and the validity script (`scripts/validate_corners.py`) all call it,
    so a fit reads a corner as the encoder does (`test_the_encoder_and_the_corner_scripts_read_one_snapshot_path`).
@@ -66,6 +80,12 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
 6. `compute_corner_chance_quality(windowed, actions, xg_column=)` — descriptive per-corner `n_shots` /
    `n_goals` (model-free, always) + provider-native `sum_xg` (honest-NaN where absent — silly-kicks
    ships no xG model, ADR-110).
+7. `add_corner_gk(windowed, frames, actions=)` — where the defending keeper stands at the kick (`gk_setup_*`) and at the
+   first touch (`gk_touch_*`), how many attackers are within 2 m (a lower and an upper bound), how far the keeper moved,
+   and if the keeper claimed or punched the ball (ADR-151). Only a place that the camera saw is read, and
+   `gk_*_source` says why a reading is missing. `compute_corner_gk_coverage` gives the camera's share for each match. On
+   16 SkillCorner matches 71 of 155 corners have a reading at the kick, 120 at the first touch and 62 at both
+   (exploratory). It does not measure the quality of a position. The settings are in `CornerKeeperParams`.
 
 ## Fitted models (ADR-011 params-only, bundled in the wheel)
 
@@ -84,11 +104,17 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   columns) means something else. Those of 4.159.0 name the same zones and routines, but the values differ, so compute
   stored ones again for exact work. The fit script and the validity script read the encoder's own path, and their shard
   versions changed, so a run never resumes from a shard of the old path.
+- **The form of a fit:** `--places all` (the default) learns from each place, and `--places detected` from the detected
+  places. `detected` leaves out the one place that StatsBomb codes for the corner taker, 0.06 m from the flag: no camera
+  measured it, and it made a start zone that was a point. `metrics.json` holds `fit_on_detected_places_alone`,
+  `n_places_estimated`, `n_places_left_out` and `cv.zone_loglik_detected`.
+  On 467 SkillCorner matches the camera saw 9,083 of 20,380 start places and 22,392 of 35,118 end places.
 - **The fit is a trainer** (ADR-128): `scripts/train_corner_routines.py` declares a `PIPELINE` and an `ADAPTER`, and one
   HF job, `corner_routines`, gives both bundles (`run_zone/` and `routine/`, each named by `output_dir` in
   `docs/artifacts/manifest.toml`). Its W1N1 against W2N2 parity test is `tests/scripts/test_parity_corner_routines.py`.
-  Two gates judge the fit: the zones against one zone, and the routines at the chosen rank against rank 1 on the same
-  zones. The trainer writes both bundles and records the two answers (`acceptance`); the `verify` step of a refit campaign
+  Three gates judge the fit: the zones against one zone, the routines at the chosen rank against rank 1 on the same
+  zones, and no zone that is a point (each spreads at least 0.1 m in each direction; `cv.narrowest_zone_m`). The trainer
+  writes both bundles and records the three answers (`acceptance`); the `verify` step of a refit campaign
   reads them. They are floors that catch a broken fit; no skill claim rests on them. The parity tolerance of the job is
   zero (owner, 2026-12-23): three fits of one data revision on the HF machines gave equal numbers. So a rematerialize
   run with a worse value stops. The spread of a fit on another machine (arm64) is not measured.
@@ -125,5 +151,6 @@ shows which division into routines is better.
 - Spec: `docs/superpowers/specs/2026-10-16-tf46-corner-offence-design.md`.
 - Plan: `docs/superpowers/plans/2026-10-16-tf46-corner-offence.md`.
 - ADRs: ADR-110 (raw primitives), ADR-011 (trained-model lifecycle), ADR-037 (clean-tree provenance),
-  ADR-127 (sportec corner-crossed), ADR-146 (the restart rows, the window, no run from StatsBomb). `NOTICE`: Shaw & Gopaladesikan
+  ADR-127 (sportec corner-crossed), ADR-146 (the restart rows, the window, no run from StatsBomb), ADR-151 (the keeper).
+  `NOTICE`: Shaw & Gopaladesikan
   attribution (ADR-005).

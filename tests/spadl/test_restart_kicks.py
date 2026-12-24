@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
+from silly_kicks.bridge import to_estimated_corner_kicks, to_possession_starts
 from silly_kicks.corners import add_corner_windows, compute_corner_chance_quality, identify_corners
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.skillcorner import convert_to_actions
@@ -15,10 +17,13 @@ _META = {"id": 7, "pitch_length": 105, "pitch_width": 68, "home_team": {"id": _H
 _TYPE = spadlconfig.actiontype_id
 
 
+_CORNER_IDS = [spadlconfig.actiontype_id[t] for t in ("corner_crossed", "corner_short")]
+
+
 def _clock(frame, period):
     """The match clock of a frame: each period of the frames starts 600 frames after the one before."""
     seconds = (frame - 600 * (period - 1)) / 10
-    return f"{45 * (period - 1) + int(seconds // 60):02d}:{seconds % 60:04.1f}"
+    return f"{(0, 45, 90, 105)[period - 1] + int(seconds // 60):02d}:{seconds % 60:04.1f}"
 
 
 def _possession(start, end, team, *, before=None, after=None, period=1, first=(52.5, 34.0), last=(52.5, 34.0)):
@@ -110,6 +115,173 @@ def test_a_corner_whose_kick_is_not_seen_has_no_time_no_window_and_no_count(ball
 
 def test_a_rest_in_frames_without_a_detected_ball_is_no_kick():
     assert _corners(_GAP, _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)))["t_kick"].isna().all()
+
+
+@pytest.mark.parametrize(
+    ("ball", "expected"),
+    [({(150, 180): (104.6, 0.4)}, (18.0, "kick", None, None)), ({}, (None, "reception", 10.0, 20.0))],
+)
+def test_the_corner_table_says_where_the_kick_comes_from_and_bounds_one_that_is_not_seen(ball, expected):
+    actions = _actions(_GAP, _frames(ball))
+    row = identify_corners(actions, provider="skillcorner").iloc[0]
+    names = ("t_kick", "kick_time_source", "t_kick_earliest", "t_kick_latest")
+    assert tuple(None if pd.isna(row[c]) else row[c] for c in names) == expected
+    own = actions.set_index("action_id").loc[row["action_id"], ["original_event_id", "action_provenance"]].tolist()
+    assert own == row[["original_event_id", "action_provenance"]].tolist() == [own[0], "derived"]
+
+
+def test_the_possessions_change_the_latest_kick_alone():
+    actions, starts = _actions(_GAP, _frames({(150, 180): (104.6, 0.4)})), to_possession_starts(_tables(_GAP))
+    without = identify_corners(actions, provider="skillcorner")
+    given = identify_corners(actions, provider="skillcorner", possessions=starts)
+    assert (without["t_kick_latest"].tolist(), given["t_kick_latest"].tolist()) == (
+        [pytest.approx(np.nan, nan_ok=True)],
+        [20.0],
+    )
+    pd.testing.assert_frame_equal(without.drop(columns="t_kick_latest"), given.drop(columns="t_kick_latest"))
+
+
+def test_the_limit_in_the_row_comes_before_the_possessions():
+    late = to_possession_starts(_tables(_GAP)).assign(time_seconds=25.0)
+    row = identify_corners(_actions(_GAP, _frames({})), provider="skillcorner", possessions=late).iloc[0]
+    assert (row["kick_time_source"], row["t_kick_latest"]) == ("reception", 20.0)
+
+
+def test_each_match_reads_its_own_possessions():
+    """The two matches have the same event ids and other times."""
+    actions = _actions(_GAP, _frames({(150, 180): (104.6, 0.4)}))
+    starts = to_possession_starts(_tables(_GAP))
+    later = starts.assign(game_id="8", time_seconds=starts["time_seconds"] + 1)
+    both = pd.concat([actions, actions.assign(game_id="8")])
+    corners = identify_corners(both, provider="skillcorner", possessions=pd.concat([later, starts]))
+    assert dict(zip(corners["game_id"].astype(str), corners["t_kick_latest"], strict=True)) == {"7": 20.0, "8": 21.0}
+
+
+@pytest.mark.parametrize("touch", [(95.0, 40.0), (105.0, 40.0)], ids=["in the box", "on the goal line"])
+def test_the_first_touch_is_where_the_possession_starts(touch):
+    possessions = [_GAP[0], _possession(200, 230, _HOME, before="corner_for", first=touch, last=(60.0, 10.0))]
+    corner = _corners(possessions, _frames({(150, 180): (104.6, 0.4)})).iloc[0]
+    assert (corner["touch_x"], corner["touch_y"]) == touch
+
+
+@pytest.mark.parametrize("rests", [{}, {(120, 135): (104.6, 0.4), (150, 170): (60.0, 0.0)}], ids=["no kick", "seen"])
+def test_a_corner_with_no_touch_of_its_own_has_no_first_touch(rests):
+    """A throw-in follows the first corner before a touch, so the next possession is not its own."""
+    possessions = [
+        _possession(0, 100, _HOME, after="corner_for"),
+        _possession(200, 230, _HOME, before="throw_in_for", after="corner_for"),
+        _possession(400, 430, _HOME, before="corner_for", first=(95.0, 40.0)),
+    ]
+    actions, starts = _actions(possessions, _frames(rests)), to_possession_starts(_tables(possessions))
+    corners = identify_corners(actions, provider="skillcorner", possessions=starts).set_index("original_event_id")
+    names = ["touch_x", "touch_y", "t_kick_latest", "kick_time_source"]
+    assert corners.loc[["e200"], names[:3]].isna().all(axis=None)
+    assert corners.loc["e200", "kick_time_source"] == "kick" if rests else pd.isna(corners.loc["e200", "t_kick"])
+    assert corners.loc[["e400"], names].to_numpy().tolist() == [[95.0, 40.0, 40.0, "reception"]]
+
+
+def test_the_start_of_the_possession_gives_the_first_touch_after_a_kick():
+    actions = _actions(_GAP, _frames({(150, 180): (104.6, 0.4)}))
+    event = actions.loc[actions["type_id"].isin(_CORNER_IDS), "original_event_id"].iloc[0]
+    starts = pd.DataFrame({"game_id": actions["game_id"].iloc[0], "original_event_id": [event], "time_seconds": [20.0]})
+    corner = identify_corners(actions, provider="skillcorner", possessions=starts).iloc[0]
+    assert (corner["t_kick"], corner["t_kick_latest"]) == (18.0, 20.0)
+
+
+def _tables(possessions, **meta):
+    """The typed tables of the possessions that the readers of the bridge take."""
+    rows = pd.DataFrame(possessions).assign(copy_index=0)
+    rows = rows.astype({"team_id": "Int64", "player_id": "Int64"}).astype({"team_id": "string", "player_id": "string"})
+    rows = rows.assign(sequence=range(len(rows)), type=rows["event_type"], period_id=rows["period"])
+    for column in ("time_start", "time_end"):
+        rows[column] = pd.to_timedelta("00:" + rows[column])
+    key, facts = ["event_id", "copy_index"], ["sequence", "period_id", "type", "team_id", "player_id"]
+    pitch = {"pitch_length": 105.0, "pitch_width": 68.0}
+    meta = {"game_id": "7", "provider": "skillcorner", "home_team_id": "1", "away_team_id": "2"} | pitch | meta
+    own = rows.drop(columns=[*facts, "event_type", "period"])
+    none = pd.DataFrame(columns=["source", "reason", "record", "record_index"], dtype=object)
+    return {
+        "metadata": pa.Table.from_pylist([meta]),
+        "events": pa.Table.from_pandas(rows[[*key, *facts]], preserve_index=False),
+        "events_skillcorner": pa.Table.from_pandas(own, preserve_index=False),
+        "left_out": pa.Table.from_pandas(none, preserve_index=False),
+    }
+
+
+@pytest.mark.parametrize("undetected", [range(150, 181), range(153, 178)], ids=["the whole rest", "a hole in it"])
+def test_a_rest_that_only_the_estimated_ball_shows_is_an_estimated_kick_of_the_corner_table(undetected):
+    """0.3 s of detected rest on each side of a hole is no rest, so the kick rests on the estimate there too."""
+    frames, tables = _frames({(150, 180): (104.6, 0.4)}, undetected=undetected), _tables(_GAP)
+    actions, kicks = _actions(_GAP, frames), to_estimated_corner_kicks(tables, frames)
+    pd.testing.assert_frame_equal(actions, _actions(_GAP, _frames({})))  # the actions hold no estimate
+    names = ["t_kick", "corner_side", "kick_time_source", "t_kick_earliest", "t_kick_latest"]
+    for starts in (None, to_possession_starts(tables)):  # both bounds stay, also with no possessions
+        given = identify_corners(actions, provider="skillcorner", possessions=starts, estimated_kicks=kicks)
+        assert given[names].iloc[0].tolist() == [18.0, "right", "kick_estimated", 10.0, 20.0]
+    without = identify_corners(actions, provider="skillcorner", possessions=starts)[names].iloc[0]
+    assert without[["t_kick", "corner_side"]].isna().all() and without["kick_time_source"] == "reception"
+
+
+def test_a_corner_whose_kick_the_estimated_ball_does_not_show_has_no_estimated_kick():
+    """The search gives such a corner its latest time for a kick, and that time is no kick."""
+    given = _given(_frames({}))
+    row = identify_corners(_actions(_GAP, _frames({})), **given).iloc[0]
+    assert given["estimated_kicks"].empty and pd.isna(row["t_kick"]) and row["kick_time_source"] == "reception"
+
+
+def test_a_detected_kick_comes_before_an_estimated_one():
+    """The estimate has a later rest at the flag. The kick stays where the detected ball shows it."""
+    frames = _frames({(130, 150): (104.6, 0.4), (170, 185): (104.6, 0.4)}, undetected=range(166, 200))
+    assert to_estimated_corner_kicks(_tables(_GAP), frames).empty
+    late = pd.DataFrame({"game_id": ["7"], "original_event_id": ["e200"], "time_seconds": [18.5], "start_y": [68.0]})
+    row = identify_corners(_actions(_GAP, frames), provider="skillcorner", estimated_kicks=late).iloc[0]
+    assert (row["t_kick"], row["corner_side"], row["kick_time_source"]) == (15.0, "right", "kick")
+
+
+def _with_a_corner_with_no_time():
+    """Actions and estimated kicks. A throw-in follows the first corner, so its row has no touch and no time."""
+    possessions = [
+        _possession(0, 100, _HOME, after="corner_for"),
+        _possession(200, 230, _HOME, before="throw_in_for", after="corner_for"),
+        _possession(400, 430, _HOME, before="corner_for"),
+    ]
+    rests = {(120, 135): (104.6, 0.4), (150, 170): (60.0, 0.0), (330, 360): (104.6, 67.6)}
+    frames = _frames(rests, undetected=range(110, 200))
+    return _actions(possessions, frames), to_estimated_corner_kicks(_tables(possessions), frames)
+
+
+def test_a_corner_with_no_time_gets_its_place_in_the_order_from_the_estimated_kick():
+    actions, kicks = _with_a_corner_with_no_time()
+    corners = identify_corners(actions, provider="skillcorner", estimated_kicks=kicks)
+    assert corners[["t_kick", "kick_time_source"]].to_numpy().tolist() == [[13.5, "kick_estimated"], [36.0, "kick"]]
+
+
+def test_the_key_names_the_same_corners_with_an_estimated_kick():
+    """``corner_id`` counts in the order of the time, so an estimated kick moves it. The key of the action does not."""
+    actions, kicks = _with_a_corner_with_no_time()
+    key = ["game_id", "original_event_id", "action_provenance"]
+    tables = [identify_corners(actions, provider="skillcorner", **given) for given in ({}, {"estimated_kicks": kicks})]
+    without, given = (corners.set_index(key, verify_integrity=True).sort_index() for corners in tables)
+    pd.testing.assert_series_equal(without["action_id"], given["action_id"])
+    assert (without["corner_id"].tolist(), given["corner_id"].tolist()) == ([1, 0], [0, 1])
+
+
+def test_the_estimated_kicks_of_another_match_are_refused():
+    with pytest.raises(ValueError, match="not those of the match"):
+        to_estimated_corner_kicks(_tables(_GAP), _frames({}).assign(game_id=8))
+
+
+def test_the_first_corner_of_a_match_has_no_lower_bound_from_another_match():
+    first = _actions([_possession(200, 230, _HOME, before="corner_for")], _frames({})).assign(game_id="8")
+    both = pd.concat([_actions(_GAP, _frames({})), first])
+    corners = identify_corners(both, provider="skillcorner").set_index("game_id")
+    assert corners.loc["7", "t_kick_earliest"] == 10.0 and pd.isna(corners.loc["8", "t_kick_earliest"])
+
+
+def test_the_first_corner_of_a_period_has_no_lower_bound():
+    possessions = [_possession(0, 100, _HOME), _possession(800, 830, _HOME, before="corner_for", period=2)]
+    corner = _corners(possessions, _frames({}, periods=(1, 2))).iloc[0]
+    assert pd.isna(corner["t_kick_earliest"]) and corner["t_kick_latest"] == 20.0
 
 
 def test_a_rest_with_a_hole_in_it_is_no_rest():
@@ -371,3 +543,91 @@ def test_the_actions_stay_in_the_order_of_their_time():
         range(len(actions))
     )
     assert actions["time_source"].tolist()[:2] == ["event", "kick"] and actions["time_seconds"].tolist()[1] == 18.0
+
+
+_BOUNDS = ["t_kick", "kick_time_source", "t_kick_earliest", "t_kick_latest", "touch_x", "touch_y"]
+
+
+def _given(frames):
+    tables = _tables(_GAP)
+    starts, kicks = to_possession_starts(tables), to_estimated_corner_kicks(tables, frames)
+    return {"provider": "skillcorner", "possessions": starts, "estimated_kicks": kicks}
+
+
+@pytest.mark.parametrize("change", ["turned", "two matches", "number ids", "action ids out of order"])
+def test_the_corner_table_does_not_depend_on_the_form_of_its_inputs(change):
+    frames = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))
+    actions, given = _actions(_GAP, frames), _given(frames)
+    names = [c for c in _BOUNDS if c in identify_corners(actions, **given).columns]
+    expected = identify_corners(actions, **given)[names]
+    if change == "turned":
+        actions = actions.iloc[::-1]
+    elif change == "two matches":
+        actions = pd.concat([actions, actions.assign(game_id="8")])  # each index label two times
+    elif change == "action ids out of order":  # a table stored before ADR-065
+        actions = actions.assign(action_id=actions["action_id"].to_numpy()[::-1])
+    else:
+        given |= {k: given[k].assign(game_id=7) for k in ("possessions", "estimated_kicks")}
+    got = identify_corners(actions, **given)
+    pd.testing.assert_frame_equal(got[got["game_id"].astype(str) == "7"][names], expected)
+    assert expected["t_kick_earliest"].tolist() == [10.0] and expected["t_kick_latest"].tolist() == [20.0]
+
+
+@pytest.mark.parametrize("change", ["no column", "no value"])
+@pytest.mark.parametrize("column", ["action_id", "action_provenance"])
+def test_actions_with_no_order_or_no_provenance_give_no_lower_bound(column, change):
+    actions = _actions(_GAP, _frames({})).drop(columns=column)
+    actions = actions if change == "no column" else actions.assign(**{column: None})
+    row = identify_corners(actions, provider="skillcorner").iloc[0]
+    assert row[["t_kick_earliest", column]].isna().all() and row["t_kick_latest"] == 20.0
+
+
+def test_actions_with_no_end_place_give_no_first_touch():
+    """The end place is no required column, so such a table still gives its corners."""
+    frames = _frames({(150, 180): (104.6, 0.4)})
+    corners = identify_corners(_actions(_GAP, frames).drop(columns=["end_x", "end_y"]), **_given(frames))
+    assert corners["t_kick"].tolist() == [18.0]
+    assert corners[["touch_x", "touch_y", "t_kick_latest"]].isna().all(axis=None)
+
+
+@pytest.mark.parametrize("name", ["possessions", "estimated_kicks"])
+@pytest.mark.parametrize("change", ["another provider", "an older table"])
+def test_a_table_for_restart_rows_is_refused_with_other_actions(name, change):
+    actions, given = _actions(_GAP, _frames({})), _given(_frames({}))
+    other = {"provider": "sportec"} if change == "another provider" else {"provider": "skillcorner"}
+    actions = actions if change == "another provider" else actions.drop(columns="time_source")
+    with pytest.raises(ValueError, match="possessions and estimated_kicks fit SkillCorner actions with time_source"):
+        identify_corners(actions, **other, **{name: given[name]})
+
+
+@pytest.mark.parametrize("read", [to_possession_starts, lambda t: to_estimated_corner_kicks(t, _frames({}))])
+def test_the_readers_of_the_possessions_refuse_another_provider(read):
+    with pytest.raises(ValueError, match=r"has no rule for the provider 'dfl'; it reads \['skillcorner'\]"):
+        read(_tables(_GAP, provider="dfl"))
+
+
+def test_only_a_possession_with_a_player_gives_a_start():
+    others = [
+        {**_possession(40, 60, _HOME), "event_type": "passing_option"},
+        {**_possession(70, 90, _HOME), "player_id": None},
+    ]
+    assert to_possession_starts(_tables([*_GAP, *others]))["original_event_id"].tolist() == ["e0", "e200"]
+
+
+def test_the_possession_starts_are_relative_to_each_period():
+    possessions = [_possession(600 * k + 50, 600 * k + 80, _HOME, period=k + 1) for k in range(4)]
+    starts = to_possession_starts(_tables(possessions))
+    assert starts[["period_id", "time_seconds"]].to_numpy().tolist() == [[1, 5.0], [2, 5.0], [3, 5.0], [4, 5.0]]
+
+
+def test_a_match_with_no_possession_gives_an_empty_table():
+    starts = to_possession_starts(_tables([{**p, "event_type": "passing_option"} for p in _GAP]))
+    assert starts.empty and list(starts) == ["game_id", "original_event_id", "period_id", "time_seconds"]
+
+
+def test_the_possession_starts_are_those_of_the_native_rows():
+    frames = _frames({})
+    starts, actions = to_possession_starts(_tables(_GAP)), _actions(_GAP, frames)
+    native = actions[actions["action_provenance"].eq("native")]
+    assert starts["original_event_id"].tolist() == native["original_event_id"].tolist()
+    assert starts["time_seconds"].tolist() == [0.0, 20.0]

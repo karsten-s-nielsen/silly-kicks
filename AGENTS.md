@@ -57,8 +57,8 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 - **Coordination** (`coordination/`, TF-58): `compute_team_coordination`/`build_coordination_signals` + 7 family computes with seeded surrogate nulls (spec 7.9 identities; `SILLY_KICKS_COORDINATION_REFERENCE_NUMERICS` = as-built oracle); tracking-only; windows `period_windows`/`possession_windows_from_*`; `compute_collective_variables` single-sources team shape + back line; resample run edges via `grid_span` (ADR-111). → `docs/context/tracking-metrics.md`.
 - **Causal** (`causal/`): `att_power_curve`/`placebo_shift`/`OpportunityConfig`/`sensitivity_analysis` (ADR-015). **Atomic-SPADL** (`atomic/`): `convert_to_atomic`/`ATOMIC_SPADL_COLUMNS`. **Calibration** (`calibration/`): `CarrierAccuracyObjective`/`AugmentedVaepBrierObjective`/`FrozenXt`/`select_recommended_point` (ADR-009/060). **Providers** (`providers/`): parse ports `parse_dfl_events`/`shape_events_to_native`/`snapshot_to_tracking_frames` (ADR-031/054); DFL `complete_dfl_event_bronze` (ADR-137). → `docs/context/vaep.md`, `providers.md`.
 
-- **Corners** (`corners/`, TF-46): `identify_corners`/`add_corner_windows`; `RunZoneModel` (GMM) + `CornerRoutineModel` (NMF), ADR-011 params-only weights; `compute_corner_run_encoding`/`compute_corner_chance_quality` (ADR-110); sportec `corner_crossed` via `play_height` (ADR-127). → `docs/context/corners.md`.
-- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); `bridge.to_frames`/`on_pitch_view`/`to_actions`/`to_visible_area` (ADR-145–148/150). → `docs/context/ingest.md`.
+- **Corners** (`corners/`, TF-46): `identify_corners`/`add_corner_windows`/`add_corner_gk` (ADR-146/151); `RunZoneModel` + `CornerRoutineModel` (ADR-011); `compute_corner_run_encoding`/`compute_corner_chance_quality` (ADR-110); sportec `corner_crossed` (ADR-127). → `docs/context/corners.md`.
+- **Ingest** (`ingest/`): one typed Arrow format, `read_<provider>_match` (ADR-142/144); `bridge.to_frames`/`on_pitch_view`/`to_actions`/`to_visible_area`/`to_possession_starts` (ADR-145–148/150). → `docs/context/ingest.md`.
 
 ## Where the history lives
 

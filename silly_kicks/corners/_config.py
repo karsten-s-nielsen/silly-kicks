@@ -118,6 +118,47 @@ class RunEncodingParams:
 
 
 @dataclass(frozen=True)
+class CornerKeeperParams:
+    """How :func:`add_corner_gk` reads a place around a moment.
+
+    Each value is a default of the library; no published source. What supports three of them, on 16 SkillCorner, 7 DFL
+    and 10 Gradient Sports matches: at 113 detected kicks of SkillCorner, 3 of 6 frames give 71 places of the keeper and
+    the nearest frame alone gives 65. With a margin of 1, 2 or 3 m the two bounds are equal on 65, 55 or 45 of these 71.
+    Of 219 places at the first touch, 5 lie more than 4 m from the goal line; at the kick none does.
+
+    Attributes
+    ----------
+    window_frames: The number of frames nearest to the moment that a reading takes.
+    window_s: The farthest that such a frame can lie from the moment, in seconds.
+    min_frames: The camera must detect a player in this many of them, else the player has no place.
+    near_m: An attacker at most this far from the keeper is near.
+    hidden_margin_m: An attacker whom the camera does not show counts in the upper bound when the provider's estimate
+        lies at most ``near_m`` and this margin from the keeper.
+    off_line_m: A keeper farther than this from the goal line has the mark ``computed_off_line``: at a corner the
+        provider's keeper can be another player.
+    detected_before_s, detected_after_s: The window around the first touch, in seconds, in which
+        ``gk_detected_fraction`` counts the frames that show the keeper.
+    no_touch_s: A corner with no first touch has this window around the time this many seconds after its kick.
+
+    Examples
+    --------
+    >>> from silly_kicks.corners import CornerKeeperParams
+    >>> CornerKeeperParams().min_frames
+    3
+    """
+
+    window_frames: int = 6
+    window_s: float = 0.5
+    min_frames: int = 3
+    near_m: float = 2.0
+    hidden_margin_m: float = 2.0
+    off_line_m: float = 4.0
+    detected_before_s: float = 3.0
+    detected_after_s: float = 1.0
+    no_touch_s: float = 2.0
+
+
+@dataclass(frozen=True)
 class RoutineParams:
     """Settings for the agglomerative routine-clustering primitive.
 

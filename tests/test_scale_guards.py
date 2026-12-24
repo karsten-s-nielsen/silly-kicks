@@ -1615,6 +1615,27 @@ def test_frame_snapshots_is_subquadratic():
     assert_subquadratic_growth(measure, sizes=(64, 256, 1024), label="FrameSnapshots")
 
 
+def test_add_corner_gk_is_subquadratic():
+    """Fails when a corner rescans the frame table: the games, the periods and the corners grow with the frames, so
+    a mask over the table for each of them would be O(corners * frames)."""
+    from silly_kicks.corners import add_corner_gk
+
+    def measure(n):
+        frames = _corner_frames(n).assign(source_provider="sportec")
+        frames["game_id"], frames["period_id"] = frames["frame_id"] // 6, frames["frame_id"] // 3 % 2 + 1
+        frames["is_goalkeeper"] = frames["player_id"].isin([0, 11])
+        frames["team_attacking_direction"] = np.where(frames["team_id"].eq("h"), "ltr", "rtl")
+        at = frames.drop_duplicates("frame_id").iloc[1::3]  # one corner in each period of each game
+        corners = at[["game_id", "period_id"]].assign(corner_id=range(len(at)), t_kick=at["time_seconds"])
+        corners = corners.assign(attacking_team_id="h", corner_side="left")
+        with rows_scanned_counter() as c:
+            out = add_corner_gk(corners, frames)
+        assert out["gk_setup_source"].astype(str).str.startswith("computed").all()  # the guard measures real readings
+        return c["n"]
+
+    assert_subquadratic_growth(measure, sizes=(60, 240, 960), label="add_corner_gk")
+
+
 def test_frame_snapshots_copies_no_frame_table():
     """Fails when the build copies the frame table (L1A-IMPL-08: the form before kept two copies of the player rows,
     about twice the table). The build keeps a reference to the frames and its own arrays: a key frame of period and

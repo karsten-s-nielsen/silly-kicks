@@ -586,10 +586,22 @@ def _corners_columns() -> set[str]:
 
     A ``compute_*`` missed by the name-shape discovery; run on a tiny fixture. The run-encoding and
     routine-feature columns are DATA-DRIVEN width (not fixed names) and the window/identify columns are
-    structural, so only the fixed per-routine chance-quality metrics are documented features here."""
+    structural, so neither has an entry. Six window/identify columns have one, because they derive when a corner was
+    kicked or where it was first touched, and their names do not say how. The chance-quality metrics, the marks of
+    the encoding and the keeper columns are documented too."""
     import pandas as pd
 
-    from silly_kicks.corners import CORNER_CHANCE_METRIC_COLUMNS, compute_corner_chance_quality
+    from silly_kicks.corners import (
+        CORNER_CHANCE_METRIC_COLUMNS,
+        CORNER_GK_COVERAGE_METRIC_COLUMNS,
+        compute_corner_chance_quality,
+    )
+    from silly_kicks.corners._columns import (
+        CORNER_ENCODING_MARKS,
+        CORNER_GK_COLUMNS,
+        CORNER_IDENTIFY_COLUMNS,
+        CORNER_WINDOW_COLUMNS,
+    )
     from silly_kicks.spadl import config as spadlconfig
 
     corners = pd.DataFrame(
@@ -606,7 +618,10 @@ def _corners_columns() -> set[str]:
         }
     )
     samples = compute_corner_chance_quality(corners, actions, xg_column="xg")
-    return set(CORNER_CHANCE_METRIC_COLUMNS) & set(samples.columns)
+    keeper = set(CORNER_GK_COLUMNS) | set(CORNER_GK_COVERAGE_METRIC_COLUMNS)
+    kick = {"kick_time_source", "t_kick_earliest", "t_kick_latest", "touch_x", "touch_y", "t_kick_ball"}
+    assert kick <= {*CORNER_IDENTIFY_COLUMNS, *CORNER_WINDOW_COLUMNS}
+    return set(CORNER_CHANCE_METRIC_COLUMNS) & set(samples.columns) | set(CORNER_ENCODING_MARKS) | keeper | kick
 
 
 def emitted_columns() -> set[str]:

@@ -21,15 +21,17 @@ from silly_kicks._frame_index import group_rows
 from silly_kicks._missing import float_values, missing_rows, whole_micros
 from silly_kicks.id_compat import canonical_id, canonical_id_series
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.tracking import detected_mask, detection_aware_provider
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl, reproject_to_action_ltr
 from silly_kicks.tracking._warnings import OrientationUnresolvedWarning
 
-from ._columns import CORNER_KEYS
+from ._columns import CORNER_ENCODING_MARKS, CORNER_KEYS
 from ._config import RunEncodingParams
 from ._zones import RunZoneModel
 
 _DEFAULT_ENCODING_PARAMS = RunEncodingParams()
 _FIELD_WIDTH = float(spadlconfig.field_width)
+_SNAPSHOT_S = 0.2  # the farthest frame that still shows a snapshot's time: the tolerance of link_actions_to_frames
 
 
 class FrameSnapshots:
@@ -87,19 +89,45 @@ class FrameSnapshots:
 
     def nearest(self, period: int, t: float, team_id: object) -> pd.DataFrame | None:
         """``team_id``'s players (``player_id``, ``x``, ``y``) at its frame nearest ``t`` in ``period``; None when
-        there is no such frame or ``t`` is missing (NaN, None or ``pd.NA``).
+        there is no such frame or ``t`` is missing (NaN, None or ``pd.NA``). SkillCorner and Gradient Sports: no
+        ``visibility`` column raises a ``KeyError``, a frame with positions and no value in it a ``ValueError``.
 
         Examples
         --------
         >>> import pandas as pd
         >>> from silly_kicks.corners import FrameSnapshots
         >>> frames = pd.DataFrame(
-        ...     {"period_id": [1], "frame_id": [1], "time_seconds": [0.0], "team_id": [7], "player_id": [3],
-        ...      "x": [90.0], "y": [30.0]}
+        ...     {"period_id": [1], "frame_id": 1, "time_seconds": 0.0, "team_id": 7, "player_id": 3, "x": 90, "y": 30}
         ... )
         >>> FrameSnapshots(frames).nearest(1, None, 7) is None
         True
         """
+        found = self._at(period, t, team_id)
+        return None if found is None else found[1].drop(columns="detected")
+
+    def shown(self, period: int, t: float, team_id: object) -> tuple[float, float]:
+        """The time of ``team_id``'s frame nearest ``t``, and the share of its players there whom the camera detected.
+
+        Both are NaN where :meth:`nearest` is None. The share is 1.0 for a provider that gives no detection flag.
+
+        Examples
+        --------
+        >>> import pandas as pd
+        >>> from silly_kicks.corners import FrameSnapshots
+        >>> frames = pd.DataFrame(
+        ...     {"period_id": 1, "frame_id": 1, "time_seconds": 0.0, "team_id": 7, "player_id": [3, 4],
+        ...      "x": [90.0, 95.0], "y": 30.0, "source_provider": "skillcorner", "visibility": [True, False]}
+        ... )
+        >>> FrameSnapshots(frames).shown(1, 0.5, 7)
+        (0.0, 0.5)
+        """
+        found = self._at(period, t, team_id)
+        if found is None:
+            return np.nan, np.nan
+        return found[0], float(found[1]["detected"].mean())
+
+    def _at(self, period: int, t: float, team_id: object) -> tuple[float, pd.DataFrame] | None:
+        """The time and the snapshot of ``team_id``'s frame nearest ``t``, with the mark ``detected``; or None."""
         if canonical_id(team_id) is pd.NA or pd.isna(t):  # every missing spelling of the team or the time
             return None
         pos = self._groups.positions(period, team_id)
@@ -109,13 +137,16 @@ class FrameSnapshots:
         at = timed[np.abs(whole_micros(self._time[timed]) - whole_micros(t)).argmin()]
         if self._frame[at] < 0:  # the nearest row has no frame id: no snapshot, as 4.153.0
             return None
-        rows = pos[self._frame[pos] == self._frame[at]]  # the frame's rows, a timeless row included
-        return self._frames.iloc[rows][["player_id", "x", "y"]].reset_index(drop=True)
+        rows = self._frames.iloc[pos[self._frame[pos] == self._frame[at]]]  # a timeless row included
+        provider = detection_aware_provider(rows)
+        seen = True if provider is None else detected_mask(rows["visibility"], provider=provider, x=rows["x"])
+        return float(self._time[at]), rows[["player_id", "x", "y"]].assign(detected=seen).reset_index(drop=True)
 
     def canonical(self, period: int, team_id: object, side: str, t: float) -> pd.DataFrame | None:
         """``team_id``'s players at its frame nearest ``t``, in the canonical corner frame of :meth:`canonical_pair`.
 
-        None where :meth:`nearest` is None, where a player has no position, or where the direction is not known.
+        None where :meth:`nearest` is None, where that frame lies more than 0.2 s from ``t``, where a player has no
+        position, or with no direction. It raises as :meth:`nearest`. ``detected`` is False for an estimated place.
 
         Examples
         --------
@@ -126,11 +157,14 @@ class FrameSnapshots:
         ...      "x": [15.0], "y": [40.0], "team_attacking_direction": ["rtl"]}
         ... )
         >>> FrameSnapshots(frames).canonical(1, 7, "left", 0.0)
-           player_id     x     y
-        0          3  90.0  28.0
+           player_id     x     y  detected
+        0          3  90.0  28.0      True
         """
-        snap = self.nearest(period, t, team_id)
-        if snap is None or missing_rows(snap, "x", "y").any():
+        found = self._at(period, t, team_id)
+        if found is None or abs(whole_micros(found[0]) - whole_micros(t)) > whole_micros(_SNAPSHOT_S):
+            return None
+        snap = found[1]
+        if missing_rows(snap, "x", "y").any():
             return None
         rtl = self._attacks_rtl(period, team_id)
         if rtl is None:
@@ -144,7 +178,8 @@ class FrameSnapshots:
         x = 105 and the corner is on the canonical side (a ``"right"`` corner is Y-flipped).
 
         One row for each player who is in both snapshots: ``player_id``, ``x_i``, ``y_i`` (at ``t_first``), ``x_t``,
-        ``y_t`` (at ``t_second``). The frames may show the team in either direction: where the frames'
+        ``y_t`` (at ``t_second``), and ``detected_i`` and ``detected_t`` as in :meth:`canonical`. The frames may show
+        the team in either direction: where the frames'
         ``team_attacking_direction`` says that the team attacks right to left, both snapshots are turned by 180
         degrees first (ADR-028). None when a snapshot is missing, when no player is in both, or when the frames do
         not say in which direction the team attacks: no label, or one label for both teams of the period, as in
@@ -163,8 +198,8 @@ class FrameSnapshots:
         ...      "player_id": [3, 3], "x": [15.0, 5.0], "y": [40.0, 30.0], "team_attacking_direction": ["rtl", "rtl"]}
         ... )
         >>> FrameSnapshots(frames).canonical_pair(1, 7, "left", 0.0, 2.0)
-           player_id   x_i   y_i    x_t   y_t
-        0          3  90.0  28.0  100.0  38.0
+           player_id   x_i   y_i  detected_i    x_t   y_t  detected_t
+        0          3  90.0  28.0        True  100.0  38.0        True
         """
         first, second = (self.canonical(period, team_id, side, t) for t in (t_first, t_second))
         if first is None or second is None:
@@ -272,6 +307,9 @@ def compute_corner_run_encoding(
     (``tracking.snapshot_to_tracking_frames``) give a NaN row with the same warning: each one is in the direction of its
     own event's team, and both teams carry one label, so they do not say where the corner's team attacks.
 
+    A corner has a NaN run vector where no frame lies within 0.2 s of the start or of the end. ``init_frame_time``,
+    ``init_detected_share`` and ``target_detected_share`` say what the frames show; they stand for such a corner too.
+
     Examples
     --------
     Encode corner routines once a RunZoneModel is fitted::
@@ -280,9 +318,9 @@ def compute_corner_run_encoding(
         encoding = compute_corner_run_encoding(windowed_corners, frames, model=run_zone_model)
     """
     run_cols = model.run_column_names()
-    cols = [*CORNER_KEYS, *run_cols]
+    cols = [*CORNER_KEYS, *CORNER_ENCODING_MARKS, *run_cols]
     if corners.empty:
-        return pd.DataFrame({c: pd.Series(dtype="float64" if c in run_cols else "object") for c in cols})
+        return pd.DataFrame({c: pd.Series(dtype="object" if c in CORNER_KEYS else "float64") for c in cols})
     periods = float_values(corners["period_id"])  # each time and period read once (ADR-141)
     # a corner that needs frames; a corner with no period is in no frame, so its row is NaN
     needs = ~corners["corner_kind"].astype(str).isin(("short", "unclear")).to_numpy() & np.isfinite(periods)
@@ -303,6 +341,13 @@ def compute_corner_run_encoding(
             if skip or snapshots is None
             else _encode_one(c, snapshots, model, params, int(periods[i]), init_ts[i], target_ts[i])
         )
+        marks = (np.nan, np.nan, np.nan)
+        if not skip and snapshots is not None:
+            first, second = (
+                snapshots.shown(int(periods[i]), t, c["attacking_team_id"]) for t in (init_ts[i], target_ts[i])
+            )
+            marks = (*first, second[1])
+        row.update(zip(CORNER_ENCODING_MARKS, marks, strict=True))
         if vec is None:
             row.update(dict.fromkeys(run_cols, np.nan))
         else:

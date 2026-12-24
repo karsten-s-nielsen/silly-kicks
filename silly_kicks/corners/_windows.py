@@ -9,7 +9,8 @@ unless ``gi`` is given). What each provider shows decides the rest:
 - **The kicker's own contact is the kick**, so the first contact is another player's. By the Laws the kicker does not
   play the ball again before another player.
 - **DFL:** the event comes before the kick, so the kick is read from the ball, near the event. Where the ball does not
-  show it, the window has the time of the event. ``t_outcome`` stays on the event.
+  show it, the window has the time of the event. ``t_outcome`` stays on the event. ``t_kick_ball`` is that kick, and
+  missing where no ball is read.
 - **A frame in which the ball has no position** hides a contact (``ball_gap_samples``). Where such a frame lies in
   the window at or before the first contact found, or the window holds no contact and such a frame, the first contact
   is not known: ``target_snapshot_source`` is ``"first_contact_not_known"``, and ``t_target``, the first contact and
@@ -128,6 +129,7 @@ def add_corner_windows(
     t_outcome = np.full(n, np.nan)
     first_contact_time = np.full(n, np.nan)
     first_possession_time = np.full(n, np.nan)
+    t_kick_ball = np.full(n, np.nan)
     winner_team: list[object] = [pd.NA] * n
     winner_player: list[object] = [pd.NA] * n
     source: list[object] = [None] * n
@@ -184,7 +186,7 @@ def add_corner_windows(
                 if dfl:
                     track = _of(ball, period, game).sort_values("time_seconds", key=by_number)
                     if not np.isnan(at := _kick_at_flag(_of(contacts, period, game), track, t_kick)):
-                        t_kick = at
+                        t_kick = t_kick_ball[i] = at
                 others = contacts[~ids_match(contacts["player_id"], kicker.iloc[i]).to_numpy(dtype=bool)]
             window = (period, t_kick, t_kick + params.outcome_window_s)
             found = first_contact_in_window(others, *window, ball_gaps=gaps, game_id=game)
@@ -209,6 +211,7 @@ def add_corner_windows(
     out["t_target"] = t_target
     out["t_outcome"] = t_outcome
     out["first_contact_time"] = first_contact_time
+    out["t_kick_ball"] = t_kick_ball
     out["first_possession_time"] = first_possession_time
     out["winner_team_id"] = pd.array(winner_team, dtype="object")
     out["winner_player_id"] = pd.array(winner_player, dtype="object")

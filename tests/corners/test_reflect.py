@@ -14,6 +14,8 @@ def _df():
             "corner_side": ["left", "right"],
             "kick_x": [104.0, 104.0],
             "kick_y": [60.0, 8.0],
+            "touch_x": [99.0, 99.0],
+            "touch_y": [40.0, 28.0],
         }
     )
 
@@ -22,6 +24,7 @@ def test_right_side_y_flips_left_unchanged():
     out = reflect_corners_to_canonical_side(_df())
     assert out.loc[0, "kick_y"] == 60.0  # left: unchanged
     assert out.loc[1, "kick_y"] == 60.0  # right: 68 - 8 = 60
+    assert out["touch_y"].tolist() == [40.0, 40.0]
 
 
 def test_a_corner_with_no_side_is_not_reflected():
@@ -31,7 +34,7 @@ def test_a_corner_with_no_side_is_not_reflected():
 
 def test_x_is_invariant():
     out = reflect_corners_to_canonical_side(_df())
-    assert list(out["kick_x"]) == [104.0, 104.0]
+    assert out[["kick_x", "touch_x"]].to_numpy().tolist() == [[104.0, 99.0]] * 2
 
 
 def test_pure_returns_new_frame():

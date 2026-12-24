@@ -22,14 +22,19 @@ from silly_kicks.corners import (
     CornerRoutineModel,
     RoutineParams,
     RunZoneModel,
+    add_corner_gk,
     add_corner_windows,
     aggregate_chance_quality_by_feature,
     cluster_corner_routines,
     compute_corner_chance_quality,
+    compute_corner_gk_coverage,
     compute_corner_routine_features,
     compute_corner_run_encoding,
     identify_corners,
 )
+from silly_kicks.corners._columns import CORNER_ENCODING_MARKS, CORNER_GK_COLUMNS, CORNER_GK_COVERAGE_COLUMNS
+from silly_kicks.spadl.config import actiontype_id
+from tests.corners.test_keeper import corner_table, keeper_frames
 
 _CORNER_CROSSED = 5
 _SHOT = 11
@@ -40,7 +45,9 @@ _EMITTER_PREFIXES = ("add_", "compute_", "cluster_", "aggregate_")
 #: Every exported emitter must appear here (the per-emitter liveness case names below mirror it).
 _COVERED = frozenset(
     {
+        "add_corner_gk",
         "add_corner_windows",
+        "compute_corner_gk_coverage",
         "compute_corner_run_encoding",
         "compute_corner_routine_features",
         "cluster_corner_routines",
@@ -159,6 +166,32 @@ def _encoding_frames():
     return corners, frames
 
 
+def test_live_add_corner_gk():
+    corners = pd.concat([corner_table(), corner_table(t_kick=11.0, touch=11.6)], ignore_index=True)
+    corners = corners.assign(source_provider="sportec", t_outcome=[16.0, 17.0])
+    row = {"game_id": 7, "action_id": 3, "period_id": 1, "team_id": "B", "time_seconds": 16.5}
+    actions = pd.DataFrame([row | {"type_id": actiontype_id["keeper_claim"]}])
+    # the keeper is hidden once, in the window of one corner alone
+    out = add_corner_gk(corners, keeper_frames(hide={"gk": [87]}), actions=actions)
+    for column in CORNER_GK_COLUMNS:
+        assert out[column].notna().any(), column
+        if CORNER_GK_COLUMNS[column] == "float64":
+            assert out[column].nunique() > 1, column
+
+
+def test_live_compute_corner_gk_coverage():
+    """Three matches: 1.0 and 0.4, 0.5 alone (the limit itself counts), and none."""
+    keeper = pd.DataFrame(
+        {"game_id": ["1", "1", "2", "2", "3"], "gk_detected_fraction": [1.0, 0.4, 0.5, np.nan, np.nan]}
+    )
+    out = compute_corner_gk_coverage(keeper)
+    assert list(out.columns) == list(CORNER_GK_COVERAGE_COLUMNS)
+    assert out["n_corners"].tolist() == [2, 2, 1] and out["n_corners_with_fraction"].tolist() == [2, 1, 0]
+    assert out["gk_detected_fraction_median"].tolist()[:2] == [0.7, 0.5]
+    assert out["gk_detected_corner_share"].tolist()[:2] == [0.5, 1.0]
+    assert out[["gk_detected_fraction_median", "gk_detected_corner_share"]].iloc[2].isna().all()
+
+
 def _chance_inputs():
     corners = pd.DataFrame(
         {
@@ -207,6 +240,7 @@ def test_run_encoding_live():
     vals = enc[run_cols].to_numpy(dtype=float)
     assert not np.isnan(vals).all(), "run-encoding is 100%-null"
     assert np.unique(vals[~np.isnan(vals)]).size > 1, "run-encoding is vacuous (one distinct value)"
+    assert enc[CORNER_ENCODING_MARKS].notna().any().all(), "a mark of the run encoding is 100%-null"
 
 
 def test_routine_features_live():

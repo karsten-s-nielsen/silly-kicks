@@ -475,6 +475,7 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/corners/_config.py",
     "silly_kicks/corners/_report.py",
     "silly_kicks/corners/_identify.py",
+    "silly_kicks/corners/_keeper.py",
     "silly_kicks/corners/_windows.py",
     "silly_kicks/corners/_reflect.py",
     "silly_kicks/corners/_zones.py",

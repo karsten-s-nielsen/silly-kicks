@@ -129,6 +129,7 @@ SCALE_GUARDED: dict[str, str] = {
     ),
     # L1a (the corner lookup): the corner encoders read each snapshot through ONE (period, team) index per match.
     "silly_kicks.corners._encode.__init__": "test_frame_snapshots_is_subquadratic",
+    "silly_kicks.corners._keeper.add_corner_gk": "test_add_corner_gk_is_subquadratic",
 }
 
 #: entries degenerate-by-design (zero counted work IS the guarantee) -> their MANDATORY companion.

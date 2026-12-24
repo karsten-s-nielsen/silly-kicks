@@ -11,9 +11,9 @@ parity guard. The one registered mart is the fixed-width per-routine CHANCE-QUAL
 from __future__ import annotations
 
 #: Grain: one row per (game_id, corner_id). game_id is SPADL-native; corner_id is a per-game
-#: chronological positional index (NOT a cross-table FK -- join cross-table on the stable natural
-#: key (game_id, period_id, t_kick); spec §13 / plan Task 2). A corner with no t_kick has no such key (ADR-145):
-#: leave it out before a join, because pandas pairs a missing key with each missing key.
+#: chronological positional index (NOT a cross-table FK). Inside one build, ``(game_id, action_id)`` joins a corner to
+#: its action row. Across builds, ``(game_id, original_event_id, action_provenance)`` names it among the corner rows
+#: alone: ``action_id`` moves when a converter adds rows (ADR-065), and a corner with no seen kick has no ``t_kick``.
 CORNER_KEYS = ["game_id", "corner_id"]
 
 # --- identification table (identify_corners) -------------------------------------------------
@@ -41,6 +41,18 @@ CORNER_IDENTIFY_COLUMNS: dict[str, str] = {
     "kick_y": "float64",
     CORNER_KIND: "category",
     CORNER_SOURCE: "category",
+    # where t_kick comes from (the action's ``time_source``), and the bounds of a kick that no detected ball shows
+    "kick_time_source": "object",
+    "t_kick_earliest": "float64",
+    "t_kick_latest": "float64",
+    # where the first possession after a SkillCorner corner starts, in the direction of the corner's team
+    "touch_x": "float64",
+    "touch_y": "float64",
+    # the action row of the corner
+    "action_id": "Int64",
+    "original_event_id": "object",
+    "action_provenance": "object",
+    "source_provider": "object",
 }
 
 # --- window columns (add_corner_windows, additive onto the identification table) -------------
@@ -53,10 +65,71 @@ CORNER_WINDOW_COLUMNS: dict[str, str] = {
     "t_target": "float64",
     "t_outcome": "float64",
     "first_contact_time": "float64",
+    "t_kick_ball": "float64",
     "first_possession_time": "float64",
     "winner_team_id": "object",
     "winner_player_id": "object",
     TARGET_SNAPSHOT_SOURCE: "category",
+}
+
+# --- run encoding (compute_corner_run_encoding): what the frames show of the two places of each run ---
+#: The time of the frame that gives the start, and the share of the team's players there and at the end whom the camera
+#: detected. The run columns after them have the width of the model.
+CORNER_ENCODING_MARKS = ["init_frame_time", "init_detected_share", "target_detected_share"]
+
+# --- the defending keeper (add_corner_gk, additive) -------------------------------------------
+GK_INTERVENTION_VALUES = frozenset({"claim", "punch", "pick_up", "none"})
+CORNER_GK_SOURCE_VALUES = frozenset(
+    {
+        "computed",
+        "computed_off_line",
+        "keeper_undetected",
+        "keeper_absent",
+        "keeper_ambiguous",
+        "keeper_clamped",
+        "moment_not_known",
+        "direction_unresolved",
+        "no_tracking",
+    }
+)
+
+#: The columns add_corner_gk appends: one reading at the kick (setup), one at the first touch, and the change.
+CORNER_GK_COLUMNS: dict[str, str] = {
+    **{
+        f"gk_{moment}_{name}": dtype
+        for moment in ("setup", "touch")
+        for name, dtype in (
+            ("depth_m", "float64"),
+            ("lateral_m", "float64"),
+            ("n_attackers_within_2m", "Int64"),
+            ("n_attackers_within_2m_max", "Int64"),
+            ("nearest_attacker_m", "float64"),
+            ("to_contact_m", "float64"),
+            ("source", "category"),
+        )
+    },
+    "gk_change_depth_m": "float64",
+    "gk_change_lateral_m": "float64",
+    "gk_displacement_m": "float64",
+    "gk_detected_fraction": "float64",
+    "gk_intervention": "boolean",
+    "gk_intervention_type": "category",
+}
+
+# --- how well the camera shows the keeper in a match (compute_corner_gk_coverage) -- a registered mart -------
+CORNER_GK_COVERAGE_KEYS = ["game_id"]
+CORNER_GK_COVERAGE_METRIC_COLUMNS = [
+    "n_corners",
+    "n_corners_with_fraction",
+    "gk_detected_fraction_median",
+    "gk_detected_corner_share",
+]
+CORNER_GK_COVERAGE_COLUMNS: dict[str, str] = {
+    "game_id": "object",
+    "n_corners": "int64",
+    "n_corners_with_fraction": "int64",
+    "gk_detected_fraction_median": "float64",
+    "gk_detected_corner_share": "float64",
 }
 
 # --- per-routine chance quality (compute_corner_chance_quality) -- the registered mart -------

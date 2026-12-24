@@ -267,6 +267,7 @@ def test_the_window_of_a_dfl_corner_starts_at_the_kick_of_the_ball(provider, kic
     r = add_corner_windows(corner, frames, contacts).iloc[0]
     assert (r["t_init"], r["t_target"]) == pytest.approx(expected)
     assert r["t_outcome"] == 106.0  # the shots of a corner are counted from the event
+    np.testing.assert_array_equal(r["t_kick_ball"], kick if expected[0] == 100.0 else np.nan)
 
 
 def test_a_ball_that_stays_at_the_flag_shows_no_kick():

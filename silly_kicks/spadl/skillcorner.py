@@ -205,6 +205,42 @@ def _native_completion_result(
     return rid, src
 
 
+def _possessions(events: pd.DataFrame) -> pd.DataFrame:
+    """The possessions of a player and a team, in the order of their start.
+
+    A possession runs from the reception (``time_start``, ``x_start``) to the on-ball action at its end (``time_end``,
+    ``x_end``): the pass, shot, clearance, foul or loss. The SPADL row is that action, so ``time_seconds`` is the end
+    (ADR-133), and ``start_seconds`` is the reception. Both are relative to the period (ADR-017). An end that the file
+    does not give is NaN.
+    """
+    pp = events[events["event_type"] == "player_possession"]
+    pp = pp[pp["player_id"].notna() & pp["team_id"].notna()].copy()
+    pp["team_id"], pp["player_id"] = canonical_id_series(pp["team_id"]), canonical_id_series(pp["player_id"])
+    pp["start_seconds"] = _to_period_relative(_parse_time_start(pp["time_start"]), pp["period"])
+    time_end = pp["time_end"].astype("string")
+    has_end = time_end.notna() & (time_end.str.len() > 0)
+    end_seconds = pd.Series(np.nan, index=pp.index, dtype="float64")
+    if has_end.any():
+        end_seconds[has_end] = _to_period_relative(
+            _parse_time_start(time_end[has_end].astype(str)), pp.loc[has_end, "period"]
+        )
+    pp["time_seconds"] = end_seconds
+    # The order of the input counts nowhere (ADR-065): the possession order is the order of the receptions, which are
+    # always known. A possession never ends after the next one starts (measured).
+    return sort_actions_chronologically(pp, by=("period", "start_seconds"))
+
+
+def _places(pp: pd.DataFrame, pitch_length: float, pitch_width: float) -> pd.DataFrame:
+    """What :func:`infer_restarts` reads of the possessions, with the places in SPADL metres."""
+    place = pp[["event_id", "period", "start_seconds", "team_id"]].assign(end_seconds=pp["time_seconds"])
+    for at in ("start", "end"):
+        x, y = (pp[f"{axis}_{at}"].astype("float64") for axis in "xy")
+        place[f"x_{at}"], place[f"y_{at}"] = _transform_coords(x, y, pitch_length, pitch_width)
+    for optional in ("game_interruption_before", "game_interruption_after", "team_score", "opponent_team_score"):
+        place[optional] = pp[optional] if optional in pp.columns else np.nan
+    return place
+
+
 def convert_to_actions(
     events: pd.DataFrame,
     match_metadata: dict,
@@ -289,31 +325,14 @@ def convert_to_actions(
             "at the possession END (time_end, x_end, y_end), not the reception at its start (ADR-133)."
         )
 
-    # --- Filter to player_possession rows with valid actors ---
-    pp = events[events["event_type"] == "player_possession"].copy()
-    pp = pp[pp["player_id"].notna() & pp["team_id"].notna()].copy()
-    pp["team_id"], pp["player_id"] = canonical_id_series(pp["team_id"]), canonical_id_series(pp["player_id"])
+    pp = _possessions(events)
 
     # OBE rows for tackle enrichment
     obe = events[events["event_type"] == "on_ball_engagement"].copy()
     if len(obe) > 0:
         obe["team_id"], obe["player_id"] = canonical_id_series(obe["team_id"]), canonical_id_series(obe["player_id"])
 
-    # --- Time parsing --- (re-base the continuous broadcast clock to period-relative; ADR-017)
-    # A player_possession row runs from the reception (time_start, x_start) to the on-ball action at its END
-    # (time_end, x_end): the pass, shot, clearance, set-piece delivery, foul or loss. The native SPADL row is that
-    # action, so it takes the end (ADR-133). `start_seconds` keeps the reception time for the
-    # possession order and for the rows that happen at the start (start-type interceptions, keeper saves).
-    pp["start_seconds"] = _to_period_relative(_parse_time_start(pp["time_start"]), pp["period"])
-    time_end = pp["time_end"].astype("string")
-    has_end = time_end.notna() & (time_end.str.len() > 0)
-    end_seconds = pd.Series(np.nan, index=pp.index, dtype="float64")
-    if has_end.any():
-        end_seconds[has_end] = _to_period_relative(
-            _parse_time_start(time_end[has_end].astype(str)), pp.loc[has_end, "period"]
-        )
-    pp["time_seconds"] = end_seconds
-    n_missing_end = int((~has_end).sum())
+    n_missing_end = int((pp["time_end"].isna() | pp["time_end"].eq("")).sum())
     if n_missing_end:
         warnings.warn(
             f"skillcorner: {n_missing_end} player_possession row(s) without time_end; their time_seconds is NaN "
@@ -324,24 +343,9 @@ def convert_to_actions(
     if len(obe) > 0 and "time_start" in obe.columns and "period" in obe.columns:
         obe["time_seconds"] = _to_period_relative(_parse_time_start(obe["time_start"]), obe["period"])
 
-    # Order-insensitivity (chronological-action_id invariant): sort pp chronologically NOW --
-    # before the sx/sy transforms and the .shift(-1)-based same_team_next / is_short lookups
-    # below, whose results (and thus type_id/result_id and the derived-row times) otherwise
-    # depend on raw input order. The possession order is the reception order (`start_seconds`,
-    # always known); a possession never ends after the next one starts (measured).
-    # mergesort keeps any co-timestamped rows in native order (§3a inter-timestamp scope). pp
-    # carries `period` (not `period_id`) at this stage. The final combined sort
-    # (period_id, time_seconds) at the end still runs to interleave the defensive/goalkick rows.
-    pp = sort_actions_chronologically(pp, by=("period", "start_seconds"))
-
     total_pp = len(pp)
 
-    place = pp[["event_id", "period", "start_seconds", "team_id"]].assign(end_seconds=pp["time_seconds"])
-    for at in ("start", "end"):
-        x, y = (pp[f"{axis}_{at}"].astype("float64") for axis in "xy")
-        place[f"x_{at}"], place[f"y_{at}"] = _transform_coords(x, y, pitch_length, pitch_width)
-    for optional in ("game_interruption_before", "game_interruption_after", "team_score", "opponent_team_score"):
-        place[optional] = pp[optional] if optional in pp.columns else np.nan
+    place = _places(pp, pitch_length, pitch_width)
     restarts = infer_restarts(place)
     if frames is not None:
         if {canonical_id(g) for g in frames["game_id"].dropna().unique()} != {canonical_id(match_metadata.get("id"))}:

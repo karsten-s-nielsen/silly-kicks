@@ -24,6 +24,8 @@ from silly_kicks.reflection import ReflectionKind, reflect_columns
 CORNER_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "kick_x": "invariant",
     "kick_y": "point_y",
+    "touch_x": "invariant",
+    "touch_y": "point_y",
 }
 
 _CANONICAL_SIDE = "left"
