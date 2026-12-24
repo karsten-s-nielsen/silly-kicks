@@ -63,6 +63,18 @@ No weight and no score of a released model is wrong because of one of these.
   redistributed, as `metrics.json` says (`corpus_visibility: restricted`). The card also gave 7,229 passes for 7,230,
   and a command with two options that the trainer does not have.
 
+### Changed (scripts only)
+
+- **The stored data sets `sb360` and `corners` are made again from the bridge** (`scripts/hf_jobs/datasets.lock.json`).
+  The ids of their StatsBomb matches are text now. So each staged data set has one form of ids, and the toy corpora of
+  the tests have that form too. Both data sets are private.
+  - `corners` (1,229 matches): in the 327 StatsBomb matches the form of the ids is the only difference. The 902
+    SkillCorner and DFL matches are equal byte for byte.
+  - `sb360` (30 matches): the old files were made before 4.136.0, and the new ones hold the repairs since then. The
+    places move by half a cell of the grid. The pictures have the direction of the match, and they stand for each event
+    with a record, not for the actions alone: 83,880 pictures, before 47,709. No dribble leads to a restart (all of
+    this 4.159.0). An open-play cross has one definition (4.144.0).
+
 ### Tests
 
 - **The World Cup 2018 test file is made again** (`tests/datasets/statsbomb/spadl-WorldCup-2018.h5`): 128,484 actions
