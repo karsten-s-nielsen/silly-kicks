@@ -168,6 +168,16 @@ def test_verify_reads_each_artifact_in_its_folder_and_passes_a_refit_on_its_gate
     assert row["certification"]["comparison"]["ok"] is False
 
 
+@pytest.mark.parametrize(("mode", "noted"), [("refit", False), ("rematerialize", True)])
+def test_a_refit_gets_no_note_on_a_faithful_migration(tmp_path, monkeypatch, mode, noted):
+    """The note is the evidence that a run gives the committed model again. A refit gives another one, and the note
+    said "CV parity FAIL" for each refit on the StatsBomb open data."""
+    monkeypatch.setattr(A, "_dataset_kind_of", lambda inst: "statsbomb_open")
+    monkeypatch.setattr(A, "coverage_note", lambda *, cv_ok: "the note")
+    row, _ = _verified_row(tmp_path, monkeypatch, mode=mode, gates={"zones_beat_one_zone": True})
+    assert ("coverage_note" in row) is noted
+
+
 def test_the_wheel_copy_reads_the_folder_of_each_artifact(tmp_path):
     final = tmp_path / "final"
     for folder in _FOLDERS.values():

@@ -22,9 +22,10 @@ class GkDecisionParams:
     reachability_min_xpass: The reachability floor (min xPass) for the reconstruction tiers -- a candidate
         is a genuine ALTERNATIVE only if its completion probability is at least this. The native tier never
         filters (its options are curated), so this is inert there. Default 0.85 ("reachable =
-        high-completion"): the SB360 reachability sweep found the metric INVERTS at 0.5 (the bundled WC2022
-        xPass runs generous on SB360 -- ~95% of reconstructed options >= 0.5, so a 0.5 floor cannot bite)
-        and is responsive at ~0.85, so 0.5 is a useless default. See NOTICE / the construct-validity report.
+        high-completion"): the SB360 reachability sweep of 4.113.0 found the metric INVERTS at 0.5 (the xPass
+        weights of 4.112.0, fit on the WC2022, run generous on SB360 -- ~95% of reconstructed options >= 0.5,
+        so a 0.5 floor cannot bite) and is responsive at ~0.85, so 0.5 is a useless default. An exploratory
+        sweep with the weights of 4.161.0 gives the same floor. See NOTICE / the construct-validity report.
     fov_radius_m: Reconstruction FOV-completeness disk radius (m) around the keeper (PR2; ADR-077).
     fov_min_observed_fraction: Reconstruction FOV floor -- a decision whose keeper neighbourhood is
         observed below this is dropped ``fov_cropped`` (PR2; ADR-077).

@@ -458,7 +458,8 @@ def _say_verify(i: int, n: int, inst_id: str, row: Mapping[str, Any], failed: Se
 
 def coverage_note(*, cv_ok: bool) -> str:
     """The verify note of an ``sb_open`` instance (HFU spec 14.3): the committed event-only artifacts record
-    no match ids, so the evidence is the count, the competition set and CV parity."""
+    no match ids, so the evidence is the count, the competition set and CV parity. A refit gets no note,
+    because it gives another model."""
     from scripts.hf_jobs.datasets import locked
 
     rec = locked("sb_open")
@@ -874,7 +875,7 @@ def _verify_one(
     else:
         row["certification"] = comparison
     checks = {"load": row["load_error"] is None, "certification": bool(row["certification"]["ok"])}
-    if _dataset_kind_of(inst) == "statsbomb_open":  # the committed side has no ids (HFU spec 14.3)
+    if _dataset_kind_of(inst) == "statsbomb_open" and mode != "refit":  # no committed ids (HFU spec 14.3)
         row["coverage_note"] = coverage_note(cv_ok=bool(row["certification"].get("cv_parity", {}).get("ok")))
     if integrity_family(inst.job) and mode != "refit":  # a refit does not reproduce the committed model
         row["integrity"] = _integrity(ref, fresh, record, _committed_metrics(ref, observed), staging, run=run)

@@ -17,6 +17,25 @@ fidelity-faithful** to native at the shipped reachability default.
 >   type. On 30 matches 286 goal kicks become 442, so a new run reads other actions.
 > - *The native leg* reads the provider's own options. Nothing changes there.
 
+> **Note of 2026-12-24 (ADR-150). The sweep of this study has the pass-completion weights of 4.112.0. An exploratory sweep
+> of 4.161.0 measures the floor again.** It reads the 327 stored StatsBomb matches with pictures, and not the 60 of this
+> study. The pictures changed in 4.159.0. 326 of the matches have a scored decision. Each cell holds the mean of
+> `decision_pct`, its 95 % range over draws of whole matches, its t against 0.5, the mean of `sel_efficiency` and the
+> count of decisions. The run read the tree `dc4ec192`.
+>
+> | Limit | Weights of 4.112.0 (WC2022) | Weights of 4.140.0 to 4.160.0 | Weights of 4.161.0 |
+> |---|---|---|---|
+> | 0.00 | 0.425 (0.416 to 0.434), t -22.9, 0.589, 11,287 | 0.425 (0.416 to 0.434), t -23.1, 0.595, 11,287 | 0.424 (0.415 to 0.433), t -23.5, 0.593, 11,287 |
+> | 0.50 | 0.431 (0.423 to 0.440), t -20.9, 0.593, 11,249 | 0.432 (0.423 to 0.441), t -20.7, 0.599, 11,222 | 0.432 (0.423 to 0.440), t -20.8, 0.598, 11,240 |
+> | 0.70 | 0.459 (0.451 to 0.468), t -11.8, 0.619, 10,872 | 0.476 (0.467 to 0.485), t -6.8, 0.641, 10,615 | 0.469 (0.460 to 0.477), t -8.9, 0.635, 10,723 |
+> | 0.85 | 0.561 (0.550 to 0.571), t +14.7, 0.734, 8,631 | 0.583 (0.571 to 0.594), t +17.4, 0.770, 6,921 | 0.596 (0.584 to 0.606), t +20.6, 0.785, 7,246 |
+> | 0.90 | 0.608 (0.596 to 0.620), t +20.8, 0.799, 5,889 | 0.643 (0.629 to 0.658), t +22.5, 0.835, 3,924 | 0.668 (0.654 to 0.681), t +27.2, 0.859, 4,122 |
+> | 0.95 | 0.718 (0.699 to 0.736), t +25.0, 0.896, 2,011 | 0.735 (0.703 to 0.764), t +16.4, 0.915, 769 | 0.764 (0.735 to 0.792), t +20.8, 0.943, 904 |
+>
+> A floor holds if it is the lowest limit with a mean above 0.5, and if the lower end of its range is above 0.5. The rule
+> was fixed before the run. 0.85 holds for each of the three sets of weights. The comparison with the native tier
+> (Spearman below) has the weights of 4.112.0 and was not measured again.
+
 - **run_commit:** `22575debf4e36baa063db49de8d914d9c4dea87d` (tree clean, `run_tree_dirty: false` — the TF-62
   library commit; the report is the ADR-092 §12.7 clean-tree second commit). Input-contract digest
   `c345986c6dbfba87905ecfda698ef7633b2c4a1d95469a118ddd327f2638ba69`.

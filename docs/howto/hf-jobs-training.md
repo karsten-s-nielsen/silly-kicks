@@ -191,7 +191,7 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    (`"within_tolerance": true`). An `sb_open` artifact's corpus check is the lock digest (`identity.open`); each
    `sb_open` head-to-head caches its open data in `DIR/_open_data/<instance>`. 4 instances run at once. Prints
    `[verify] <i>/<n> <instance> ok|FAIL (<checks>) in <s> s` when each instance ends (an `sb_open` line ends with its
-   coverage note) and writes `DIR/verify.json` (instances in campaign order in the returned report).
+   coverage note, but not for a refit) and writes `DIR/verify.json` (instances in campaign order in the returned report).
 8. `adopt --staging DIR` -- on a clean tree at the campaign commit (the provenance check and the root's own
    `git status`): bundles the verified files into the
    wheel dirs (a public bundle is rehydrated with the canonical public ids), takes the `MODEL_CARD.md` that the

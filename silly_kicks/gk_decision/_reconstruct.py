@@ -66,7 +66,8 @@ class ReconstructedOptionSet:
     as in the frames of ``silly_kicks.bridge.to_frames``, the StatsBomb 360 ones too) or ``"per_action_ltr"`` (the
     frames of ``snapshot_to_tracking_frames``). The reachability floor
     (``GkDecisionParams.reachability_min_xpass``, default 0.85) prunes unreachable ALTERNATIVES; on SB360
-    the metric INVERTS below ~0.85 (the bundled WC2022 xPass runs generous there), so the default is the
+    the metric INVERTS below ~0.85 (the xPass weights of 4.112.0, fit on the WC2022, run generous there; an
+    exploratory sweep with the weights of 4.161.0 gives the same floor), so the default is the
     responsive value, not 0.5. ``drop_counts()`` returns the
     adapter's own ``no_frame`` / ``fov_cropped`` counts -- pass them to ``compute_gk_decision_value(...,
     extra_drops=option_set.drop_counts())`` so the Report census stays the TRUE decision population.

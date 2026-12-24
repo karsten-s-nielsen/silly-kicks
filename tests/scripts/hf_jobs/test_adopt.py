@@ -573,13 +573,13 @@ def test_a_bundle_metrics_is_its_committed_cv_record():
         own = json.loads((Path(a.path) / "metrics.json").read_text(encoding="utf-8"))
         assert A._committed_metrics(a, {}) == own, aid
     ep = A._committed_metrics(MAN.artifacts["expected_passing"], {})
-    assert (round(ep["auc"], 3), round(ep["ece"], 3), round(ep["brier"], 3)) == (0.794, 0.006, 0.129)
+    assert (round(ep["auc"], 3), round(ep["ece"], 3), round(ep["brier"], 3)) == (0.791, 0.004, 0.131)
     card = Path("silly_kicks/xsuccess/weights/MODEL_CARD.md").read_text(encoding="utf-8").splitlines()[17]
     m = re.search(r"AUC (\d\.\d+), Brier (\d\.\d+)", card)
     assert m is not None
     auc, brier = float(m.group(1)), float(m.group(2))
     xs = A._committed_metrics(MAN.artifacts["xsuccess"], {})
-    assert (round(xs["auc"], 3), round(xs["brier"], 3)) == (auc, brier) == (0.895, 0.084)
+    assert (round(xs["auc"], 3), round(xs["brier"], 3)) == (auc, brier) == (0.894, 0.084)
     model = json.loads(Path("silly_kicks/match_outcome/weights/model.json").read_text(encoding="utf-8"))
     assert A._committed_metrics(MAN.artifacts["match_outcome"], {})["rho"] == model["rho"]
 

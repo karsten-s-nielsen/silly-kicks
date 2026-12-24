@@ -107,10 +107,10 @@ def render_model_card(metrics: dict) -> str:
 
 **What it is.** An event-only pass-completion probability `P(complete | origin -> target geometry)`,
 shipped as a reusable seam. Logistic regression; sklearn at fit, pure-numpy `sigmoid(Xb)` at serve
-(no runtime sklearn). Loaded via `silly_kicks.expected_passing.PassCompletionModel.bundled()`. Carried
-from the unmerged `ab9001c` alongside `xthreat.destination_profiles`; the event-only "threat prevented"
-counterfactual cone it was built to weight was not carried into the TF-54b cycle, so no shipped feature
-consumes it yet -- it is library infrastructure for a future consumer.
+(no runtime sklearn). Loaded via `silly_kicks.expected_passing.PassCompletionModel.bundled()`. Two
+features read it when the caller gives it to them: the goalkeeper decision value
+(`gk_decision.ReconstructedOptionSet`, ADR-092) and the counterfactual territory metric
+(`territory.compute_territorial_dominance` with `method="counterfactual"`, ADR-099).
 
 **Label construct.** SPADL `result_id == success` = the pass reached a teammate. Completed passes are
 labelled at their real end; failed passes at their SPADL death/recovery location (the field-standard
