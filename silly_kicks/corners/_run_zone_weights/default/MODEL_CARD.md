@@ -61,11 +61,10 @@ a run that makes the bundle again for a comparison stops when its value is worse
 
 ## Construct validity
 
-The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). Headline: corner shot
-generation (`n_shots`) separates teams beyond a permutation null and survives netting out the opponent faced.
-Whether it survives the routine mix is open: 36% of the corners have a routine, and on those alone the signal
-is not shown. This is an **instrument of corner shot creation, not a team-quality ranking**;
-`n_goals`/`sum_xg` are underpowered and season-to-season transfer is not established.
+The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). Headline: it is not shown that
+teams differ in the shots after their corners (`n_shots`) net of the opponent faced (p = 0.166). The card of 4.162.0 said
+that the signal survives the opponent; its test also finds an effect on made data with none. The table describes corners. It
+is **no team ranking**, and season-to-season transfer is not established.
 
 ## Integrity and load-time guards
 

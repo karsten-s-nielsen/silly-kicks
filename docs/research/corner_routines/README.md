@@ -1,9 +1,9 @@
 # TF-46 Arm 1 corner-offence — construct-validity memo
 
 **Corpus:** owner-tier SkillCorner (895 matches) + IDSSE/Sportec (7) + StatsBomb SB360 (327).
-**Provenance:** `metrics.json` in this directory, `run_commit` `519ef0b`, `run_tree_dirty: false`
+**Provenance:** `metrics.json` in this directory, `run_commit` `de6f6d7`, `run_tree_dirty: false`
 (ADR-037). The numbers below are the reading of that file; the file is the source of truth. **Each number of this memo is
-exploratory.** The models are the pair of 4.162.0, fit on `519ef0b`. This run replaces the one of 4.160.0 (`fb65264`). The
+exploratory.** The models are the pair of 4.162.0, fit on `519ef0b`. This run replaces the one of 4.162.0 (`519ef0b`). The
 study of 2026-10-18 had SkillCorner corners with a late time (ADR-145).
 
 The encoder (`RunZoneModel`, GMM) and the routine basis (`CornerRoutineModel`, NMF) are UNSUPERVISED.
@@ -12,28 +12,33 @@ instrument, not a validated team-quality ranking.
 
 ## Headline
 
-Corner **shot generation (`n_shots`) separates teams beyond chance and survives netting out the opponent
-faced** (ICC 0.033 vs permutation null 0.026, p < 0.001; opponent-adjusted p = 0.009;
-routine-fixed-effect p < 0.001; n = 9,300 corners with a time, 205 teams). **Whether it survives the
-routine mix is open:** the routine is known for 36% of these corners, and on those alone the signal is not shown (see gate
-2). This is a real team-level instrument of
-corner shot creation. **The signal is small.** The teams hold 3.35% of the variance, and chance alone gives 2.19% with
-this many teams and corners, so 1.16% is above chance. In the study of 2026-10-18 it was 6.8% against 3.3%, so 3.5%. The run of
-4.159.0 also split the value by provider, and this run did not repeat the split. There the pooled
-value also holds a difference between the providers: with the mean of each provider taken out, 0.8% is above chance
-(p < 0.001). Inside one provider it is 0.5% for SkillCorner (6,211 corners, 92 teams, p = 0.026) and 1.3% for StatsBomb
-(3,032 corners, 103 teams, p = 0.006).
+**It is not shown that teams differ in the shots after their corners, net of the opponent.** Inside one season of the opponent
+`n_shots` has p = 0.166 (ICC 0.003, chance limit 0.007; 9,300 corners with a time, 200 of 205 teams with a part in this leg).
+
+**This takes back the headline of 4.162.0,** which said that the signal survives the opponent (p = 0.009). The old test took the
+mean of the other attacking teams from each corner. All corners of a team share the error of that mean, and the null did not
+hold it. On made values with no effect the old test found one in 47 of 100 runs. The new test is
+`scripts/_reliability.icc_test`: it moves whole matches, and only inside one season of the opponent.
+
+"Not shown" does not mean that the teams are alike. On made values with the structure of this run (a shot or none at a rate
+of 0.30, 1,000 orders) and with no effect, this leg finds one in 142 of 4,000 runs at the limit 0.04, and in 184 at the
+level 0.05. At the limit 0.04 it finds a spread of the attacking teams' rate of 0.05 in 392 of 400 runs, and a spread of
+0.025 in 184 of 400.
+
+The likeness numbers of the earlier runs, also those for one provider, are from the old test. They are no evidence.
 
 ## What it does NOT measure
 
 - **Causal routine value.** Per-routine chance quality is an outcome ASSOCIATION, not a causal valuation
   of the routine (that is Arm 3). It does not control for finishing skill.
-- **Goal / xG ranking.** The team signal holds for `n_shots` only. `n_goals` and `sum_xg` do not clear
-  the permutation null at this corpus (rare events: 0.028 goals per corner; xG defined on 3089 corners).
+- **A ranking of teams.** No count and no xG is shown to separate teams net of the opponent here (see gate 2). Goals are rare:
+  0.028 for each corner.
 - **Season-to-season skill.** Transfer is not established (see gate 3).
-- **Defender position beyond the opponent mean.** The net-of-opponent leg removes defending-team strength
-  only as a leave-one-attacker-out mean, not per setup.
-- **SkillCorner xG.** SkillCorner ships no shot xG, so `sum_xg` is honest-NaN there, never imputed.
+- **Defender position beyond the opponent mean.** The net-of-opponent leg compares teams inside one season of the defending
+  team that they faced, not per setup.
+- **The xG after a SkillCorner corner.** SkillCorner ships no shot xG. This run gives its shots one from
+  `silly_kicks.xg.out_of_fold_xg`. The level of the own xG after a corner is not shown to be right, so this memo reads no
+  `sum_xg` of SkillCorner.
 - **Which division into routines is better.** See "What changed since 4.161.0" and "The pairs of 4.159.0 and 4.158.0".
 - **A corner whose kick is not seen.** 2,340 of the 8,551 SkillCorner corners have no time, so they have no counts.
   Nobody checked if they differ from the others.
@@ -42,40 +47,54 @@ value also holds a difference between the providers: with the mean of each provi
 
 ### 1. Responsiveness — PASS
 The per-corner chance quality moves off its neutral baseline on real data: `n_shots` mean 0.300,
-`n_goals` mean 0.028, `sum_xg` mean 0.033 per corner.
+`n_goals` mean 0.028 per corner. `sum_xg` has the mean 0.033 on StatsBomb and 0.027 on DFL, each with the xG of the provider.
 
-### 2. Discrimination — `n_shots`: PASS net of the opponent, open net of the routine mix; no pass for `n_goals` / `sum_xg`
-One-way team ICC vs a 1000-permutation label null, then net of the opponent faced (leave-one-attacker-out
-defending-team residual) and net of the routine mix (dominant-routine fixed effect).
+### 2. Discrimination — not shown net of the opponent
+The claim rests on one leg: the team against 1,000 orders of whole matches, inside one season of the defending team that it
+faced. The two other legs describe and get no word. One way (inside the provider) also finds a level of the opponents. The last
+leg takes the mean of each routine out of the leg one way.
 
-| metric | one-way ICC | null p95 | p | opponent-adjusted p | routine-FE p |
-|---|---|---|---|---|---|
-| `n_shots` | 0.033 | 0.026 | 0.000 | 0.009 | 0.000 |
-| `n_goals` | 0.025 | 0.029 | 0.203 | 0.067 | 0.228 |
-| `sum_xg`  | 0.042 | 0.050 | 0.196 | 0.238 | 0.182 |
+| Metric | Net of the opponent: word | ICC | Chance limit | p | One way, p | Routine out, p |
+|---|---|---:|---:|---:|---:|---:|
+| `n_shots` | **not shown** | 0.003 | 0.007 | 0.166 | 0.034 | 0.023 |
+| `n_goals` | **open** | 0.010 | 0.007 | 0.017 | 0.042 | 0.058 |
+| `sum_xg`, StatsBomb | **not shown** | -0.032 | 0.036 | 0.931 | 0.300 | 0.300 |
+
+The chance limit is the 95th percentile of the orders. Each p has one side. With the mean of a stratum out, chance alone can
+give an ICC below 0, so compare an ICC with its own chance limit alone.
+
+**The limits of the words were set after the numbers were read.** They are those of the keeper memo
+(`docs/research/corner_gk_construct_validity/`): 0.04 for the column with the released claim, `n_shots`, and 0.004 for each
+other column. A p from there to 0.06 is "open". `n_shots` and `sum_xg` are "not shown" with either limit. **With the limit
+0.04 the word of `n_goals` would be "shown".** The divisor ten is that of the keeper memo and has no ground of its own here.
+This memo reads no claim from `n_goals`.
+
+**`sum_xg` is read for each provider alone.** The released line pooled StatsBomb and DFL, whose xG are two models.
+- **StatsBomb:** on made values, at p < 0.05, the leg finds a spread of the attacking teams' rate of 0.05 in 19 of 100 runs,
+  and a spread of 0.10 in 64 of 100. So "not shown" says little here.
+- **SkillCorner:** The level of the own xG after a corner is not shown to be right, so this memo reads no `sum_xg` of
+  SkillCorner.
+- **DFL:** 7 matches are too few. The file can hold a number, and no claim is read from it.
 
 **The last column reads the routine of 3,367 of the 9,300 corners (36%):** 3,314 of SkillCorner and 53 of DFL. The other
 5,933 have no run vector, so they count as one group: 3,032 of StatsBomb, whose picture names no player; 2,523 of
 SkillCorner, where no frame shows the start of the run; and 378 short or unclear corners. For these the column takes no
 routine out.
 
-**On the 3,367 corners alone the `n_shots` signal is not shown (exploratory).** They are of 100 teams, with a median of 10
+**On the 3,367 corners alone the `n_shots` signal is not shown (exploratory).** These numbers are from the old test. They
+are no evidence for a signal and none against it. The corners are of 100 teams, with a median of 10
 corners. The ICC is 0.032 before the routine is taken out (p = 0.269) and 0.031 after it (p = 0.316), and the null p95 is
 0.036 both times. A third of the corners does not show that the signal is absent: here a value must lie 0.7% above chance to
 pass, and SkillCorner alone had 0.5% in the run of 4.159.0. The part is not random either: it is the corners whose start a
 frame shows. The pair of 4.161.0 gives the same reading (p = 0.256 after the routine; `known_routine.out`, sha256
 `6a34f93827e20523`).
 
-`n_shots` clears the null and survives the opponent adjustment — the team shot-generation signal is not merely
-"faced weak defences". The routine row clears the null too, but 64% of its corners have no routine. So it does not
-show that the signal is no artefact of which routine a team favours.
-`n_goals` and `sum_xg` stay inside
-the null throughout: underpowered, not a team signal at this corpus.
+The routine leg says nothing beyond this: 64% of its corners have no routine, and it takes no opponent out.
 
 ### 3. Transfer (season to season) — NOT ESTABLISHED
 A team's season residual (team-season mean net of the leave-the-team-out season-league baseline) in its
 two most-sampled seasons, correlated across teams. `n_shots`: 63 teams, sign-agreement 0.51, residual
-correlation 0.08. `n_goals`: 0.56 / -0.02. `sum_xg`: 36 teams, 0.50 / -0.12. Sign-agreement near 0.5 and
+correlation 0.08. `n_goals`: 0.56 / -0.02. `sum_xg` of StatsBomb: 36 teams, 0.50 / -0.12. Sign-agreement near 0.5 and
 residual correlation near 0 — season-to-season persistence is not demonstrated. This is a stated
 limitation, not a pass; a longer per-team history is needed to settle it.
 
@@ -100,6 +119,42 @@ limitation, not a pass; a longer per-team history is needed to settle it.
   78 run columns).
 - **Fetch integrity.** `n_manifest_listing_failed` = 0: no provider listing was silently swallowed.
 
+## The level of the own xG on SkillCorner
+
+After a corner, the xG less the goals, with its interval from 1,000 draws of whole matches. The far end is the end of the
+interval that lies farther from 0, as a share of the goals.
+
+| Form and group | Shots | Goals | xG less goals | Interval | Far end |
+|---|---:|---:|---:|---|---:|
+| Place, all shots | 1,732 | 186 | +16.5 | -7.6 to 39.2 | 21.1 % |
+| Place, headers | 847 | 103 | +5.8 | -12.3 to 23.2 | 22.6 % |
+| Place, the others | 885 | 83 | +10.7 | -4.2 to 25.6 | 30.9 % |
+| Players, all shots | 1,555 | 155 | +7.6 | -16.7 to 29.5 | 19.0 % |
+| Players, headers | 742 | 86 | +1.9 | -16.2 to 18.0 | 20.9 % |
+| Players, the others | 813 | 69 | +5.7 | -7.9 to 19.1 | 27.6 % |
+
+The rule stood before the run: the headers and the others both have an interval that holds 0, and no far end of theirs lies
+over 25 %. The lines of all shots are no part of it. The 25 % is a choice, and no measure gives it. The headers pass, and
+the others do not. The level of the own xG after a corner is not shown to be right, so this memo reads no `sum_xg` of
+SkillCorner. The numbers of its legs stand in the result file and carry no claim. The xG of StatsBomb is the provider's own,
+so this does not touch it.
+
+| Provider | Shots | Goals | Headers | Free kicks | Penalties | With known players |
+|---|---:|---:|---:|---:|---:|---:|
+| SkillCorner | 20,843 | 2,577 | 3,218 | 42 | 220 | 19,264 |
+| StatsBomb | 8,478 | 858 | 1,551 | 210 | 113 | 7,713 |
+| DFL | 164 | 16 | 30 | 0 | 0 | 164 |
+
+These are all shots of the matches, without the shoot-out. A mark that a converter does not give stands there as 0.
+
+## What changed since 4.162.0
+
+- The likeness test of gate 2 is new, and its numbers replace those of 4.162.0. The counts, their means, gate 3 and the
+  check of 12.7 are the same numbers.
+- `sum_xg` has one block for each provider, and SkillCorner has an xG of its own.
+- The `metrics.json` of 4.162.0 is in the tag `v4.162.0`. The parts below are the texts of the earlier runs. **Each ICC and
+  each p in them is from the old test,** which finds too many effects.
+
 ## What changed since 4.161.0 (exploratory)
 
 The pair of 4.161.0 is the fit of 4.160.0. Both pairs read the same 11,640 corners with the encoder of 4.162.0. The numbers
@@ -114,7 +169,7 @@ without a model are equal with both pairs, and equal to those of the last run.
 
 The two pairs give the same readings, and no number here shows which pair is better. One reading of the last memo is taken
 back: it said that the `n_shots` signal survives the routine mix, and that is open now (see gate 2). The columns are two
-runs of `validate_corners`, on `519ef0b`: `new.json` (sha256 `40671308260cf7a4`, `metrics.json` here) and `shipped.json`
+runs of `validate_corners`, on `519ef0b`: `new.json` (sha256 `40671308260cf7a4`, the file of 4.162.0) and `shipped.json`
 (`717202d98b648167`), off-repo with the author.
 
 **Fewer corners have a run vector.** The encoder gives one only when a frame lies within 0.2 s of the start of the run and
@@ -232,7 +287,7 @@ are read in one direction, from the kick on.
 
 ## Reading (GO / NO-GO)
 
-GO as a corner **shot-generation** instrument, net of the opponent. Net of the routine it is open: 36% of the corners have
-one, and on those alone the signal is not shown. NO-GO for a goal- or xG-based team ranking, and NO-GO for a
-season-predictive claim, at this corpus. Use within-provider.
+**NO-GO as an instrument that separates teams net of the opponent, at this corpus.** The difference is not shown. NO-GO also
+for a goal- or xG-based team ranking, and for a season-predictive claim. The counts and their means describe corners, within
+one provider.
 Arm 3 (causal routine valuation) remains a later cycle.

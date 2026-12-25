@@ -63,7 +63,7 @@ raw = "restricted"
 provenance = "extended"
 access = "mount"
 read_concurrency = 4  # the tc3 measurement (same mount type)
-description = "the corner corpus (SkillCorner, idsse, StatsBomb 360 open and licensed): corner_routines (owner decision 89)"
+description = "the corner corpus (SkillCorner, idsse, StatsBomb 360 open and licensed): corner_routines, validate_corner_gk (owner decision 89)"
 
 [datasets.sb_open]
 # The staged, read-only copy of the pinned revision every sb_open job mounts as its open-data cache (HFU

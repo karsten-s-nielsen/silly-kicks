@@ -54,9 +54,9 @@ a run that makes the bundle again for a comparison stops when its value is worse
 
 ## Construct validity
 
-The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). The routine features
-take part in one check of the team signal of the shots: does it survive when the routine is taken out? That is
-open: 36% of the corners have a routine, and on those alone the signal is not shown. This is an **instrument
+The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). It is not shown that teams differ
+in the shots after their corners net of the opponent faced (p = 0.166). The leg that takes the routine out describes and
+gets no word. This is an **instrument
 of corner routine structure, not a which-routine-wins ranking** (that is Arm 3).
 
 ## Integrity and load-time guards
@@ -89,9 +89,9 @@ coeffs = model.transform(term_matrix)   # (n_corners, rank), non-negative
   of 4.161.0 and those of this fit is -0.10 at the default parameters, and 0.07 to 0.12 at 6 to 14 groups (1 is the same
   groups, 0 is chance). How much the groups change by a small change of the data is not measured.
 - **A routine number of 4.158.0 or earlier means something else.** The zones were others (42 run columns, 78 now).
-- **No check shows that one division into routines is better than another.** On all 9,300 corners with a time, the team
-  signal of the shots (ICC) is 0.0335. With the routine taken out where a corner has one, it is 0.0324 with this fit, and
-  0.0325 with the one of 4.161.0 (exploratory; `docs/research/corner_routines/`).
+- **No check shows that one division into routines is better than another.** The team signal
+  that the card of 4.162.0 gave here is from a test that also finds an effect on made data with none. It is no evidence
+  (`docs/research/corner_routines/`).
 - **98% of the corners are SkillCorner corners.** A corner enters only when its kick is seen, and when a frame shows the start
   of the run within 0.2 s: 3,314 of 7,794 direct corners. Their run ends at the fixed cap of 2 s after the kick, not at the
   first contact.

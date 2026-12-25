@@ -2,8 +2,8 @@
 
 **Reported-not-gated.** This battery promotes no default and flips no gate (ADR-092); it records whether
 the `silly_kicks.gk_decision` chosen-vs-available metric is construct-valid **as an instrument**. The
-verdict is **positive on the native tier** — the metric is responsive, discriminating, and carries a real
-net-of-team keeper signal at owner-tier scale — with the standing honest limit that it is validated **as an
+verdict is **positive on the native tier** — the metric is responsive, and two of its three columns separate the keepers of
+one team in one season at owner-tier scale — with the standing honest limit that it is validated **as an
 instrument, NOT as a per-keeper ranking**. The reconstruction (SB360 + full-tracking) tier is **moderately
 fidelity-faithful** to native at the shipped reachability default.
 
@@ -53,24 +53,45 @@ fidelity-faithful** to native at the shipped reachability default.
   (chosen − mean available), `sel_efficiency` (chosen / max), `decision_pct` (fraction of alternatives beaten,
   ties split half → random = 0.5).
 
+> **Note of 2026-12-25. The likeness legs have a new test and new numbers.** The run is of `de6f6d7` (tree clean) on the same 909
+> matches and the same 22,934 decisions. The means and the transfer leg are the same numbers. The reconstruction block is that
+> of the run below, and the result file names it. The `metrics.json` of the first run is in the tag `v4.162.0`.
+
 ## Headline — native tier VALIDATED as an instrument
 
 | Leg | Result | Verdict |
 |---|---|---|
 | Responsiveness | `decision_pct` 0.565 vs 0.5 (**t = +26.96**); `decision_value` 0.274 vs 0 (**t = +27.26**) | **responsive** |
-| Discrimination (one-way keeper ICC vs a keeper-label permutation null) | `decision_value` **0.039**, `sel_efficiency` **0.037**, `decision_pct` **0.028** — all vs null p95 ~0.0012, **p = 0.000** (n_keepers 149, n 22,921) | **discriminating** |
-| Net of team (club-adjusted leave-one-keeper-out keeper ICC) | `decision_value` **0.061**, `sel_efficiency` **0.073**, `decision_pct` **0.053** — all **p = 0.000** (n_keepers 113 multi-keeper-team, n 17,879) | **real net of team** |
+| One way (the keeper against orders of the matches) | `decision_value` 0.251, `sel_efficiency` 0.243, `decision_pct` 0.215 — chance limit 0.008 to 0.009, each p < 0.001 (149 keepers, n 22,921) | **shown; can be the teams alone** |
+| Inside one season of the team | `decision_value` -0.013 (chance limit -0.017, p < 0.001), `sel_efficiency` -0.013 (chance limit -0.017, p < 0.001), `decision_pct` -0.016 (chance limit -0.017, p = 0.010) — 156 keepers of a team, n 22,913 | **shown, shown, open** |
 | Transfer (crossing-keeper residual sign-agreement / correlation) | 11 usable crossing keepers; sign-agreement 0.64/0.55/0.45, resid-corr 0.05/−0.10/−0.18 | **inconclusive → ranking not licensed** |
 
 **Interpretation.** The metric moves the right way (keepers beat a random-choice baseline by ~27 σ), and
-*which* keeper is making the decision explains variance beyond a permutation null (one-way ICC ~0.03–0.04,
-p=0). The team component is of similar magnitude (team one-way ICC ~0.026–0.036), so the raw signal is
-**largely-but-not-entirely team** — but a **leave-one-keeper-out club-adjusted** ICC of **0.05–0.07 (p=0)**
-shows a genuine within-club keeper signal survives team removal. (The naive team-fixed-effect residual ICC
-collapses to ~0.002–0.003 because subtracting a team mean that *includes* the keeper absorbs a
-single-dominant-keeper team's own signal into its baseline — which is exactly why the leave-one-keeper-out
-club-adjusted estimator is the correct net-of-team measure, following Eyestone.) This reproduces the Eyestone
-collaboration's "real, modest, largely-but-not-entirely-team" verdict at 906-match scale. The **transfer leg
+the keepers differ beyond the orders of whole matches. One way, this can be a difference of their teams alone. **Inside one
+season of the team `decision_value` and `sel_efficiency` separate the keepers.** The keeper counts there with 5 decisions or
+more for one team, over all seasons, and one time for each team. An order changes nothing in a season in which a team had
+one keeper, and such keepers are in the 156 too. Two keepers or more played in 62 of the 137 seasons of a team, with 1,219
+of the 1,839 keeper matches (counted from the metadata of the matches, off-repo record `gkd_check.out`, sha256
+`34636a5a6bda26a7`). The mean of the season of the team is out, so chance alone gives an ICC below 0. Compare an ICC with
+its own chance limit, and not with 0 or with that of another leg. The leg shows that a difference exists, and it measures no
+size of it.
+
+**The limits of the words were set after the numbers were read.** They are those of
+`docs/research/corner_gk_construct_validity/`: 0.04 for the column with the released claim, `decision_value`, and 0.004 for
+each other column. A p from there to 0.06 is "open". **With the limit 0.04 the word of `decision_pct` would be "shown".**
+The divisor ten is that of the other memo and has no ground of its own here. This memo reads no claim from `decision_pct`.
+
+**The leg of the first run is withdrawn.** It took the mean of the other keepers of the team from each decision. All
+decisions of a keeper share the error of that mean, and the null did not hold it: on made values with no effect, on the
+matches of this memo, that test found one in each of 100 runs.
+
+**The check of the new leg.** On made values with no keeper effect, on the matches of this memo, it found one in 0.0400 to
+0.0522 of 4,000 runs in 11 of 12 conditions (limits 0.040 and 0.060). The other one (even counts, rows alike, no effect)
+gave 0.0390: **not passed by the rule that stood before the run; accepted by the owner.** There the leg finds too few.
+**Two more numbers are out.** The one-way ICC of the team (~0.026–0.036) has no check on made values, and it cannot tell a
+team from its keepers. The team-fixed-effect ICC (~0.002–0.003, and p = 0.318 for `decision_pct`) takes out a mean that holds
+the keeper's own decisions. On made values with no effect, on the matches of the corner
+keepers, it found one in 0 of 100 runs, and its middle value lay below zero. The **transfer leg
 is underpowered** (only 11 keepers change clubs in this corpus) and is **inconclusive**, so a per-keeper
 **ranking is NOT licensed**.
 
@@ -113,8 +134,8 @@ xPass recalibration for SB360 is a future ADR-009 refinement (not required for r
 
 ## Honest limit (load-bearing)
 
-Validated as an **instrument**, **NOT** player-attributable. The net-of-team signal is real *within*
-multi-keeper teams, but the transfer-robust keeper-intrinsic component is underpowered/unconfirmed (11 crossing
+Validated as an **instrument**, **NOT** player-attributable. Two columns separate the keepers inside
+one season of one team, and the transfer-robust keeper-intrinsic component is underpowered/unconfirmed (11 crossing
 keepers), so **per-keeper numbers are NOT a ranking**. Ranking is a future ADR-009 gated on a crossed
 keeper+team ICC over a larger multi-club transfer corpus (same posture as ADR-090). The metric is also
 **value-function dependent**: `completion × progression` penalises deliberately-direct keepers even net of
@@ -129,6 +150,5 @@ team; the pluggable typed value-fn seam is the hook for xT-/retention-based vari
   = 1.6% dropped by the loader geometry gate) — the *right* conservatism for a fidelity comparison (a
   geometrically-broken match's reconstructed tracking would corrupt the comparison), recorded here so the
   number is not misread as "all 889".
-- **Native leg is bit-reproducible:** the native verdicts reduce over the same 909 for_each shards under a
-  fixed RNG seed, so this run's native block is byte-identical to the earlier capped run's — only the
-  reconstruction corpus differs.
+- **The run of 2026-12-25 gives each count of the first run again.** Two means differ in the last digit
+  (`decision_pct_mean` by 2.0e-16 of its size, its t by 1.6e-15), because the rows are summed in another order.
