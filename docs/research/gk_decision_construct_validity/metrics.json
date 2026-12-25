@@ -1,5 +1,5 @@
 {
-  "run_commit": "22575debf4e36baa063db49de8d914d9c4dea87d",
+  "run_commit": "de6f6d7310f011d4e4f07ad0cd68aa8c01f371af",
   "run_tree_dirty": false,
   "input_contract": {
     "version": 1,
@@ -25,102 +25,72 @@
     "n_teams": 92,
     "n_crossing_keepers": 17,
     "responsiveness": {
-      "decision_pct_mean": 0.5651355068849516,
-      "decision_pct_t_vs_0.5": 26.958182320520685,
+      "decision_pct_mean": 0.5651355068849515,
+      "decision_pct_t_vs_0.5": 26.958182320520642,
       "decision_value_mean": 0.2738089372866205,
       "decision_value_t_vs_0": 27.255771442344308
     },
     "discrimination_one_way": {
       "decision_value": {
-        "icc": 0.0392312222881301,
-        "null_p95": 0.0012793614939240808,
-        "p": 0.0,
-        "n_keepers": 149,
-        "n": 22921
+        "icc": 0.251358696663372,
+        "null_p95": 0.00834349644645499,
+        "p": 0.000999000999000999,
+        "n": 22921,
+        "n_units": 1829,
+        "n_groups": 149,
+        "likeness_in_a_unit": 0.08491333390875086
       },
       "sel_efficiency": {
-        "icc": 0.03678195808446405,
-        "null_p95": 0.0012112039123026936,
-        "p": 0.0,
-        "n_keepers": 149,
-        "n": 22921
+        "icc": 0.2430263943858684,
+        "null_p95": 0.008811628267919156,
+        "p": 0.000999000999000999,
+        "n": 22921,
+        "n_units": 1829,
+        "n_groups": 149,
+        "likeness_in_a_unit": 0.08069668396792568
       },
       "decision_pct": {
-        "icc": 0.02822105273285598,
-        "null_p95": 0.0013077755885996922,
-        "p": 0.0,
-        "n_keepers": 149,
-        "n": 22921
+        "icc": 0.214649750016105,
+        "null_p95": 0.00873396256992471,
+        "p": 0.000999000999000999,
+        "n": 22921,
+        "n_units": 1829,
+        "n_groups": 149,
+        "likeness_in_a_unit": 0.0588910007807845
       }
     },
     "net_of_team": {
       "decision_value": {
-        "club_adjusted": {
-          "icc": 0.0607459588362619,
-          "null_p95": 0.0014993894155638538,
-          "p": 0.0,
-          "n_keepers": 113,
-          "n": 17879
-        },
-        "team_fixed_effect": {
-          "icc": 0.002625541361638428,
-          "null_p95": 0.001365186117013912,
-          "p": 0.0,
-          "n_keepers": 149,
-          "n": 22921
-        },
-        "team_one_way": {
-          "icc": 0.03577853519254902,
-          "null_p95": 0.0010641420488839437,
-          "p": 0.0,
-          "n_keepers": 91,
-          "n": 22930
+        "keeper_inside_team_season": {
+          "icc": -0.013313759069437292,
+          "null_p95": -0.0171385769001248,
+          "p": 0.000999000999000999,
+          "n": 22913,
+          "n_units": 1813,
+          "n_groups": 156,
+          "likeness_in_a_unit": 0.03893778043031623
         }
       },
       "sel_efficiency": {
-        "club_adjusted": {
-          "icc": 0.07295144377792914,
-          "null_p95": 0.0013620147672441909,
-          "p": 0.0,
-          "n_keepers": 113,
-          "n": 17879
-        },
-        "team_fixed_effect": {
-          "icc": 0.0023496411318613504,
-          "null_p95": 0.0013491180329766427,
-          "p": 0.004,
-          "n_keepers": 149,
-          "n": 22921
-        },
-        "team_one_way": {
-          "icc": 0.03338495355918984,
-          "null_p95": 0.001116437454864459,
-          "p": 0.0,
-          "n_keepers": 91,
-          "n": 22930
+        "keeper_inside_team_season": {
+          "icc": -0.012871969530602144,
+          "null_p95": -0.01713257048562549,
+          "p": 0.000999000999000999,
+          "n": 22913,
+          "n_units": 1813,
+          "n_groups": 156,
+          "likeness_in_a_unit": 0.03893774718531382
         }
       },
       "decision_pct": {
-        "club_adjusted": {
-          "icc": 0.05257335205858051,
-          "null_p95": 0.001417148871874142,
-          "p": 0.0,
-          "n_keepers": 113,
-          "n": 17879
-        },
-        "team_fixed_effect": {
-          "icc": 0.00031941883849456916,
-          "null_p95": 0.0012858095260610835,
-          "p": 0.318,
-          "n_keepers": 149,
-          "n": 22921
-        },
-        "team_one_way": {
-          "icc": 0.026088504730310297,
-          "null_p95": 0.0010819059968925789,
-          "p": 0.0,
-          "n_keepers": 91,
-          "n": 22930
+        "keeper_inside_team_season": {
+          "icc": -0.015840516246225664,
+          "null_p95": -0.017479934534930575,
+          "p": 0.00999000999000999,
+          "n": 22913,
+          "n_units": 1813,
+          "n_groups": 156,
+          "likeness_in_a_unit": 0.024355435010902527
         }
       }
     },
@@ -141,7 +111,9 @@
         "resid_corr": -0.18181818181818182
       }
     },
+    "n_gi_unavailable": 0,
     "reconstruction": {
+      "run_commit": "22575debf4e36baa063db49de8d914d9c4dea87d",
       "fidelity": {
         "decision_value": {
           "rho": 0.24686487720732028,

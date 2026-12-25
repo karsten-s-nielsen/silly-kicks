@@ -117,6 +117,30 @@ does not say whom it leaves out.
 
 The quality of a position, a deterrence, or the skill to claim a cross. No validity gate ran on these columns.
 
+## Amendment (2026-12-25): a validity check of the keeper columns
+
+"No validity gate ran on these columns" is the state of 4.162.0. `scripts/validate_corner_gk.py` now asks four questions for
+each provider alone. The memo with each word, each count and the limits is `docs/research/corner_gk_construct_validity/`.
+
+**On SkillCorner the depth at the kick (`gk_setup_depth_m`) separates the keepers of one team in one season.** This is the
+main claim, named before the run.
+
+| Reading | One way | Inside one season of the team | Another season |
+|---|---|---|---|
+| All readings, the main one | **shown** (ICC 0.127, chance limit 0.009; p < 0.001; 68) | **shown** (ICC 0.008, chance limit -0.010; p = 0.002; 33) | **shown** (rank correlation 0.54; p = 0.004; 22) |
+| Without the marks | **shown** (ICC 0.262, chance limit 0.011; p < 0.001; 66) | **shown** (ICC 0.019, chance limit -0.012; p < 0.001; 33) | **shown** (rank correlation 0.67; p < 0.001; 22) |
+| Without the Premier League 2024/25 | **shown** (ICC 0.168, chance limit 0.018; p < 0.001; 56) | **shown**† (ICC -0.001, chance limit -0.005; p = 0.039; 15) | too few (2) |
+
+The last number in each cell is the count of keepers. The chance limit is the 95th percentile of 1,000 orders of whole matches.
+Compare an ICC with its own chance limit alone. The mark † says that the p lies near its limit (0.04), so another set of orders
+could give the other word. One way, the difference can be one of the teams alone. "Too few" is fewer than 5 keepers. The third
+reading is no reading on unseen matches.
+
+> The start depth of the keeper is the main claim because of an earlier analysis of the owner on one league season. 369 of the 895 SkillCorner matches of the memo are of that season. The analysis also read a part of the next season, by team, and 267 of the matches are of that one. So the answer of the memo on the difference between keepers, and on the same keeper in another season, is a repeat in part.
+
+It shows a difference between keepers. It does not show that the keeper is its cause, and not that one depth is better. It
+measures no size of the difference inside one season.
+
 ## Related
 
 - **ADRs:** ADR-146 (the corner table, the first touch, the estimated kick), ADR-109 (`detected_mask`), ADR-110 (raw

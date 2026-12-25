@@ -1,5 +1,5 @@
 {
-  "run_commit": "519ef0b8446d07ca078e098fa30f91057374b11f",
+  "run_commit": "de6f6d7310f011d4e4f07ad0cd68aa8c01f371af",
   "run_tree_dirty": false,
   "match_list_sha256": "ea1b67fd4004df75e0b0853c3172ecc3c6e72fa2380173e5a9734737cea51064",
   "input_contract": {
@@ -9,102 +9,99 @@
     "seams": [
       "RunZoneModel",
       "CornerRoutineModel",
-      "compute_corner_chance_quality"
+      "compute_corner_chance_quality",
+      "out_of_fold_xg"
     ],
-    "digest": "bcf31a61352b98f956bd97adc4ff95bc73d19fe3c3bffb36db992ff1f04ef5d4"
+    "digest": "36958128c8853853d7d3fdda7c5d35cc14a0857b451e8694793516fc25c3976f"
   },
   "verdicts": {
     "n_corners": 11640,
     "n_teams": 205,
     "n_behind_the_means": {
       "n_goals": 9300,
-      "n_shots": 9300,
-      "sum_xg": 3089
+      "n_shots": 9300
     },
     "responsiveness": {
       "n_goals_mean": 0.028172043010752688,
-      "n_shots_mean": 0.29989247311827955,
-      "sum_xg_mean": 0.03254300480012949
+      "n_shots_mean": 0.29989247311827955
     },
     "discrimination_one_way": {
       "n_goals": {
-        "icc": 0.024602363147971134,
-        "null_p95": 0.02852721951990363,
-        "p": 0.203,
-        "n": 9300
+        "icc": 0.00873125704958529,
+        "null_p95": 0.008124957698413407,
+        "p": 0.04195804195804196,
+        "n": 9300,
+        "n_units": 2298,
+        "n_groups": 205,
+        "likeness_in_a_unit": 0.03524889921393524
       },
       "n_shots": {
-        "icc": 0.033497598368226314,
-        "null_p95": 0.02587140882523067,
-        "p": 0.0,
-        "n": 9300
-      },
-      "sum_xg": {
-        "icc": 0.04181322803689066,
-        "null_p95": 0.0503316781634571,
-        "p": 0.196,
-        "n": 3089
+        "icc": 0.007580483615853369,
+        "null_p95": 0.006211694231363794,
+        "p": 0.03396603396603397,
+        "n": 9300,
+        "n_units": 2298,
+        "n_groups": 205,
+        "likeness_in_a_unit": 0.015649739330017277
       }
     },
     "net_of_team": {
       "n_goals": {
         "team_one_way": {
-          "icc": 0.024602363147971134,
-          "null_p95": 0.02852721951990363,
-          "p": 0.203,
-          "n": 9300
+          "icc": 0.00873125704958529,
+          "null_p95": 0.008124957698413407,
+          "p": 0.04195804195804196,
+          "n": 9300,
+          "n_units": 2298,
+          "n_groups": 205,
+          "likeness_in_a_unit": 0.03524889921393524
         },
-        "opponent_adjusted": {
-          "icc": 0.027876723083481197,
-          "null_p95": 0.028796181225858627,
-          "p": 0.067,
-          "n": 8818
+        "net_of_opponent_season": {
+          "icc": 0.010126527352778126,
+          "null_p95": 0.007422684087929508,
+          "p": 0.016983016983016984,
+          "n": 9300,
+          "n_units": 2249,
+          "n_groups": 200,
+          "likeness_in_a_unit": 0.0
         },
         "routine_fixed_effect": {
-          "icc": 0.02418794689391169,
-          "null_p95": 0.02853088667744222,
-          "p": 0.228,
-          "n": 9300
+          "icc": 0.007416958777707149,
+          "null_p95": 0.008294616500002495,
+          "p": 0.057942057942057944,
+          "n": 9300,
+          "n_units": 2298,
+          "n_groups": 205,
+          "likeness_in_a_unit": 0.0347843109504969
         }
       },
       "n_shots": {
         "team_one_way": {
-          "icc": 0.033497598368226314,
-          "null_p95": 0.02587140882523067,
-          "p": 0.0,
-          "n": 9300
+          "icc": 0.007580483615853369,
+          "null_p95": 0.006211694231363794,
+          "p": 0.03396603396603397,
+          "n": 9300,
+          "n_units": 2298,
+          "n_groups": 205,
+          "likeness_in_a_unit": 0.015649739330017277
         },
-        "opponent_adjusted": {
-          "icc": 0.028921039410283577,
-          "null_p95": 0.026499904164925897,
-          "p": 0.009,
-          "n": 8818
-        },
-        "routine_fixed_effect": {
-          "icc": 0.03239845576789232,
-          "null_p95": 0.025883646094127168,
-          "p": 0.0,
-          "n": 9300
-        }
-      },
-      "sum_xg": {
-        "team_one_way": {
-          "icc": 0.04181322803689066,
-          "null_p95": 0.0503316781634571,
-          "p": 0.196,
-          "n": 3089
-        },
-        "opponent_adjusted": {
-          "icc": 0.04135894191214162,
-          "null_p95": 0.05110350080194615,
-          "p": 0.238,
-          "n": 2883
+        "net_of_opponent_season": {
+          "icc": 0.0030175903707451678,
+          "null_p95": 0.006806741764331404,
+          "p": 0.16583416583416583,
+          "n": 9300,
+          "n_units": 2249,
+          "n_groups": 200,
+          "likeness_in_a_unit": 0.0
         },
         "routine_fixed_effect": {
-          "icc": 0.04227933964074697,
-          "null_p95": 0.050538319200598286,
-          "p": 0.182,
-          "n": 3089
+          "icc": 0.008849041416277934,
+          "null_p95": 0.006314293392154009,
+          "p": 0.022977022977022976,
+          "n": 9300,
+          "n_units": 2298,
+          "n_groups": 205,
+          "likeness_in_a_unit": 0.015498316570405034
         }
       }
     },
@@ -118,11 +115,6 @@
         "n_transfer_teams": 63,
         "sign_agreement": 0.5079365079365079,
         "resid_corr": 0.08405741443041619
-      },
-      "sum_xg": {
-        "n_transfer_teams": 36,
-        "sign_agreement": 0.5,
-        "resid_corr": -0.12020592020592022
       }
     },
     "cross_provider": {
@@ -130,34 +122,285 @@
         "n": 57,
         "n_behind_the_means": {
           "n_goals": 57,
-          "n_shots": 57,
-          "sum_xg": 57
+          "n_shots": 57
         },
         "n_goals_mean": 0.03508771929824561,
-        "n_shots_mean": 0.2982456140350877,
-        "sum_xg_mean": 0.026803508771929822
+        "n_shots_mean": 0.2982456140350877
       },
       "skillcorner": {
         "n": 8551,
         "n_behind_the_means": {
           "n_goals": 6211,
-          "n_shots": 6211,
-          "sum_xg": 0
+          "n_shots": 6211
         },
         "n_goals_mean": 0.029946868459185316,
-        "n_shots_mean": 0.27886008694252135,
-        "sum_xg_mean": NaN
+        "n_shots_mean": 0.27886008694252135
       },
       "statsbomb": {
         "n": 3032,
         "n_behind_the_means": {
           "n_goals": 3032,
-          "n_shots": 3032,
-          "sum_xg": 3032
+          "n_shots": 3032
         },
         "n_goals_mean": 0.024406332453825858,
-        "n_shots_mean": 0.34300791556728233,
-        "sum_xg_mean": 0.032650904296701845
+        "n_shots_mean": 0.34300791556728233
+      }
+    },
+    "sum_xg_of_each_provider": {
+      "idsse": {
+        "n_corners": 57,
+        "n_teams": 10,
+        "n_behind_the_means": {
+          "sum_xg": 57
+        },
+        "responsiveness": {
+          "sum_xg_mean": 0.026803508771929822
+        },
+        "discrimination_one_way": {
+          "sum_xg": {
+            "icc": -0.3831823139420787,
+            "null_p95": 0.297019572856846,
+            "p": 0.919080919080919,
+            "n": 57,
+            "n_units": 14,
+            "n_groups": 10,
+            "likeness_in_a_unit": 0.0
+          }
+        },
+        "net_of_team": {
+          "sum_xg": {
+            "team_one_way": {
+              "icc": -0.3831823139420787,
+              "null_p95": 0.297019572856846,
+              "p": 0.919080919080919,
+              "n": 57,
+              "n_units": 14,
+              "n_groups": 10,
+              "likeness_in_a_unit": 0.0
+            },
+            "net_of_opponent_season": {
+              "icc": NaN,
+              "null_p95": NaN,
+              "p": NaN,
+              "n": 57,
+              "n_units": 5,
+              "n_groups": 5,
+              "likeness_in_a_unit": 0.0
+            },
+            "routine_fixed_effect": {
+              "icc": -0.13766745645266074,
+              "null_p95": 0.37484195391195596,
+              "p": 0.5754245754245755,
+              "n": 57,
+              "n_units": 14,
+              "n_groups": 10,
+              "likeness_in_a_unit": 0.0
+            }
+          }
+        },
+        "transfer": {
+          "sum_xg": {
+            "n_transfer_teams": 0,
+            "sign_agreement": NaN,
+            "resid_corr": NaN
+          }
+        }
+      },
+      "skillcorner": {
+        "n_corners": 8551,
+        "n_teams": 92,
+        "n_behind_the_means": {
+          "sum_xg": 6211
+        },
+        "responsiveness": {
+          "sum_xg_mean": 0.032596204869365264
+        },
+        "discrimination_one_way": {
+          "sum_xg": {
+            "icc": 0.010083517957849421,
+            "null_p95": 0.008383028626628502,
+            "p": 0.026973026973026972,
+            "n": 6211,
+            "n_units": 1669,
+            "n_groups": 92,
+            "likeness_in_a_unit": 0.02236663783204395
+          }
+        },
+        "net_of_team": {
+          "sum_xg": {
+            "team_one_way": {
+              "icc": 0.010083517957849421,
+              "null_p95": 0.008383028626628502,
+              "p": 0.026973026973026972,
+              "n": 6211,
+              "n_units": 1669,
+              "n_groups": 92,
+              "likeness_in_a_unit": 0.02236663783204395
+            },
+            "net_of_opponent_season": {
+              "icc": 0.004982384143435878,
+              "null_p95": 0.007219169840665709,
+              "p": 0.11488511488511488,
+              "n": 6211,
+              "n_units": 1652,
+              "n_groups": 92,
+              "likeness_in_a_unit": 0.0
+            },
+            "routine_fixed_effect": {
+              "icc": 0.006244298780509257,
+              "null_p95": 0.008276009665705318,
+              "p": 0.0919080919080919,
+              "n": 6211,
+              "n_units": 1669,
+              "n_groups": 92,
+              "likeness_in_a_unit": 0.02062111566486818
+            }
+          }
+        },
+        "transfer": {
+          "sum_xg": {
+            "n_transfer_teams": 27,
+            "sign_agreement": 0.6666666666666666,
+            "resid_corr": 0.39133089133089133
+          }
+        }
+      },
+      "statsbomb": {
+        "n_corners": 3032,
+        "n_teams": 103,
+        "n_behind_the_means": {
+          "sum_xg": 3032
+        },
+        "responsiveness": {
+          "sum_xg_mean": 0.032650904296701845
+        },
+        "discrimination_one_way": {
+          "sum_xg": {
+            "icc": 0.0060332055215463224,
+            "null_p95": 0.030725438000035285,
+            "p": 0.2997002997002997,
+            "n": 3032,
+            "n_units": 615,
+            "n_groups": 103,
+            "likeness_in_a_unit": 0.019695628899034673
+          }
+        },
+        "net_of_team": {
+          "sum_xg": {
+            "team_one_way": {
+              "icc": 0.0060332055215463224,
+              "null_p95": 0.030725438000035285,
+              "p": 0.2997002997002997,
+              "n": 3032,
+              "n_units": 615,
+              "n_groups": 103,
+              "likeness_in_a_unit": 0.019695628899034673
+            },
+            "net_of_opponent_season": {
+              "icc": -0.03188815319193796,
+              "null_p95": 0.03576201922405955,
+              "p": 0.9310689310689311,
+              "n": 3032,
+              "n_units": 592,
+              "n_groups": 103,
+              "likeness_in_a_unit": 0.0
+            },
+            "routine_fixed_effect": {
+              "icc": 0.0060332055215463025,
+              "null_p95": 0.030725438000035285,
+              "p": 0.2997002997002997,
+              "n": 3032,
+              "n_units": 615,
+              "n_groups": 103,
+              "likeness_in_a_unit": 0.019695628899034673
+            }
+          }
+        },
+        "transfer": {
+          "sum_xg": {
+            "n_transfer_teams": 36,
+            "sign_agreement": 0.5,
+            "resid_corr": -0.12175032175032177
+          }
+        }
+      }
+    },
+    "level_of_the_own_xg": {
+      "skillcorner": {
+        "place": {
+          "all": {
+            "n_shots": 1732,
+            "n_goals": 186,
+            "xg_minus_goals": 16.455028443627654,
+            "low": -7.595327743197808,
+            "high": 39.244513517488
+          },
+          "headers": {
+            "n_shots": 847,
+            "n_goals": 103,
+            "xg_minus_goals": 5.755868418461085,
+            "low": -12.300542362988695,
+            "high": 23.24328690527261
+          },
+          "foot": {
+            "n_shots": 885,
+            "n_goals": 83,
+            "xg_minus_goals": 10.699160025166572,
+            "low": -4.18663202035017,
+            "high": 25.632433297757885
+          },
+          "may_be_read": false
+        },
+        "players": {
+          "all": {
+            "n_shots": 1555,
+            "n_goals": 155,
+            "xg_minus_goals": 7.6318656231436925,
+            "low": -16.7390847384694,
+            "high": 29.50505445256353
+          },
+          "headers": {
+            "n_shots": 742,
+            "n_goals": 86,
+            "xg_minus_goals": 1.9050695777611613,
+            "low": -16.20352950766548,
+            "high": 17.974889111216196
+          },
+          "foot": {
+            "n_shots": 813,
+            "n_goals": 69,
+            "xg_minus_goals": 5.726796045382529,
+            "low": -7.8823908059352625,
+            "high": 19.066128049740172
+          },
+          "may_be_read": false
+        }
+      }
+    },
+    "xg_coverage": {
+      "idsse": {
+        "n_shots": 164,
+        "n_goals": 16,
+        "n_headers": 30,
+        "n_free_kicks": 0,
+        "n_penalties": 0,
+        "n_with_the_players": 164
+      },
+      "skillcorner": {
+        "n_shots": 20843,
+        "n_goals": 2577,
+        "n_headers": 3218,
+        "n_free_kicks": 42,
+        "n_penalties": 220,
+        "n_with_the_players": 19264
+      },
+      "statsbomb": {
+        "n_shots": 8478,
+        "n_goals": 858,
+        "n_headers": 1551,
+        "n_free_kicks": 210,
+        "n_penalties": 113,
+        "n_with_the_players": 7713
       }
     },
     "n_manifest_listing_failed": 0,

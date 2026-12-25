@@ -46,10 +46,18 @@ def test_the_two_corner_artifacts_name_their_folders():
     assert all(a.output_dir is None for aid, a in MAN.artifacts.items() if aid not in _FOLDERS)
 
 
-def _retrieve(tmp_path, files: dict[str, bytes]):
+def _xg_instance():
+    """The xG fit of the committed campaign file: the library ships no fitted model, so the manifest has no artifact."""
+    from scripts.hf_jobs import campaign as Camp
+
+    c = Camp.load_campaign(A.REPO_ROOT / "scripts/hf_jobs/campaigns/xg_fit.toml")
+    return c, next(i for i in Camp.instances(c, C) if (i.job, i.variant) == ("xg", "default"))
+
+
+def _retrieve(tmp_path, files: dict[str, bytes], job=None):
     from scripts._stages import FileSet, LocalStore, write_result
 
-    c, target = _corner_instance(tmp_path)
+    c, target = job or _corner_instance(tmp_path)
     store = LocalStore(tmp_path / "bucket")
     write_result(store, "fit/g1/_output", FileSet(files))
 
@@ -71,6 +79,27 @@ def test_retrieve_writes_each_named_folder(tmp_path):
 def test_retrieve_refuses_a_folder_that_no_artifact_names(tmp_path, name):
     with pytest.raises(A.AdoptionRefusedError, match="no manifest artifact names its folder"):
         _retrieve(tmp_path, {name: b"x"})
+
+
+def test_an_output_with_no_artifact_brings_one_level_of_folders(tmp_path):
+    job = _xg_instance()
+    assert A.artifacts_for(job[1], MAN) == []
+    files = {"place/model.json": b"p", "players/model.json": b"q"}
+    dest = _retrieve(tmp_path, files, job)
+    assert {f.relative_to(dest).as_posix(): f.read_bytes() for f in dest.rglob("*") if f.is_file()} == files
+    with pytest.raises(A.AdoptionRefusedError, match="nested output path"):
+        _retrieve(tmp_path / "deeper", {"place/deeper/model.json": b"p"}, job)
+
+
+@pytest.mark.parametrize("name", ["Q:/model.json", "Q:model.json", "place/model.json:x"])
+def test_retrieve_refuses_a_name_with_a_colon(tmp_path, monkeypatch, name):
+    """A job on Linux can store it. On Windows it is a stream, or a drive, which leaves the folder of the result."""
+    from scripts._stages import FileSet
+
+    monkeypatch.setattr("scripts._stages.read_result", lambda _store, _base: FileSet({name: b"x"}))
+    for job in (_xg_instance(), None):
+        with pytest.raises(A.AdoptionRefusedError, match="has a colon"):
+            _retrieve(tmp_path, {"model.json": b"x"}, job)
 
 
 def test_each_artifact_loads_with_the_class_of_its_folder():

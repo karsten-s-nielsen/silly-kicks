@@ -38,7 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Four error texts** name the two sources of an xG column, or say PSxG.
 - **`scripts/validate_corners.py` reads `sum_xg` for each provider alone.** It pooled the xG of StatsBomb and DFL, which
   are two models. A provider with no xG of its own gets one from its own shots inside the run, and the result file says
-  if its sums may be read. The run of the memo follows in this release.
+  if its sums may be read. In the run of this release they may not: the level of the own xG after a corner is not shown to
+  be right, so the memo reads no `sum_xg` of SkillCorner.
 - **The likeness test of `scripts/validate_corners.py` and `scripts/validate_gk_decision.py`** takes whole matches as
   its units, and orders them inside a season of one team where it asks about the team or the keeper. The old test
   ordered single corners and decisions, but those of one match are alike.
@@ -57,7 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   beside it.
 - **`scripts/train_xg.py`** fits both variants on the public StatsBomb data: the matches of men, or with `--women` those
   of women. It leaves out youth football and the FIFA World Cup 2022. The campaign file is
-  `scripts/hf_jobs/campaigns/xg_fit.toml`.
+  `scripts/hf_jobs/campaigns/xg_fit.toml`. The memo `docs/research/xg_model/` has the scores and the checksums of its one fit.
 - **`bridge.to_shot_frames(tables)`:** the players around each StatsBomb shot, from the freeze frame of the shot in the
   events file.
 - **`spadl.goal_mask`** is public: which actions are goals, by the one goal rule (ADR-138).
@@ -69,7 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   asks four questions for each provider: does the keeper answer to the corner, does a column differ between keepers,
   does it also separate the keepers inside one season of one team, and is it the same for a keeper in another season.
   The unit is all corners of one keeper in one match. The main claim is the depth at the kick on SkillCorner. It has a
-  third reading, without the Premier League 2024/25. No number of this check is known yet.
+  third reading, without the Premier League 2024/25. **On SkillCorner the depth at the kick separates the keepers of one
+  team in one season.** This does not show that the keeper is the cause, and not that one depth is better. The start depth
+  of the keeper is the main claim because of an earlier analysis of the owner on one league season. 369 of the 895
+  SkillCorner matches of the memo are of that season. The analysis also read a part of the next season, by team, and 267 of
+  the matches are of that one. So the answer of the memo on the difference between keepers, and on the same keeper in
+  another season, is a repeat in part. The memo is `docs/research/corner_gk_construct_validity/`.
 - **`scripts/_reliability.icc_test` and `correlation_test`:** a likeness of whole matches against orders of whole
   matches, also inside a stratum. `scripts/stage_corner_gk_inputs.py` stages what the check reads beside the frames.
 
@@ -77,6 +83,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A driver job of a campaign gets the name of its second data set** (`scripts/hf_jobs/campaign.py`). Until now only a
   trainer got it. No released run had this gap.
+- **`campaign ... retrieve` brings back a result with folders when the manifest has no artifact of that job.** It refused
+  the result of the xG fit.
+- **The corner memo takes back a claim of 4.162.0:** that the team signal in the shots after a corner (`n_shots`) survives
+  the opponent. It is not shown now (p = 0.166, and it was 0.009). `n_goals` is open (p = 0.017, limit 0.004). With the
+  limit 0.04 it would be "shown", and the memo reads no claim from it. The cards of both corner models in the wheel of
+  4.162.0 have the old text.
+- **The memo of the keeper decisions (`gk_decision`) keeps two of its three claims inside one season of one team:**
+  `decision_value` (p < 0.001) and `sel_efficiency` (p < 0.001). `decision_pct` is open (p = 0.010, limit 0.004). With the
+  limit 0.04 it would be "shown", and the memo reads no claim from it.
+- **The reason for both:** the old leg took the mean of the other teams, or of the other keepers, from each row. All rows of
+  a group share the error of that mean, and the null did not hold it. On made values with no effect the leg of the corner
+  memo found one in 47 of 100 runs, and the leg of the keeper decisions in each of 100. Both scripts now use
+  `scripts/_reliability.icc_test`. The limits of the words in both memos were set after the numbers were read, and the memos
+  say so.
+- **Two legs of the keeper decisions go out.** The ICC of the team, one way, has no check on made values, and it cannot tell
+  a team from its keepers. `team_fixed_effect` takes out a mean that holds the keeper's own decisions.
+- **The keys of the two `metrics.json` change:** `net_of_opponent_season` for `opponent_adjusted`, and
+  `keeper_inside_team_season` for `club_adjusted` and `team_fixed_effect`. No function of the library changes.
 
 ## [4.162.0] — 2026-12-24 — the start of a corner run has a limit in time; the keeper at corners (PR-S228)
 
