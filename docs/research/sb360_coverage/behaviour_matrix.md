@@ -6,14 +6,14 @@ Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frame
 
 ## Summary
 
-872 verdicts across 41 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
+884 verdicts across 42 entry points, on four axes (velocity; visibility with both keepers removed; visibility with an outfielder removed; visibility with one keeper removed).
 
 | Adjudication | Count | Meaning |
 |---|---|---|
 | `differs_by_design` | 165 | Differs, but coherently -- a weaker model, not an invented value. |
-| `not_exercised` | 79 | The fixture does not reach this column on this axis. |
+| `not_exercised` | 85 | The fixture does not reach this column on this axis. |
 | `honest_nan` | 209 | Declines cleanly. Absence stays visible downstream. |
-| `works` | 419 | Identical with or without velocity. |
+| `works` | 425 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
 
@@ -888,6 +888,18 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `spadl.add_restart_coordinates` | `enriched_end_y` | gk_one_end | `identical` | `works` | no_support |
 | `spadl.add_restart_coordinates` | `end_coord_source` | gk_one_end | `identical` | `works` | no_support |
 | `spadl.add_restart_coordinates` | `end_coord_confidence` | gk_one_end | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg` | velocity | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg_source` | velocity | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg_reads_estimate` | velocity | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `xg.add_xg` | `xg_source` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `xg.add_xg` | `xg_reads_estimate` | gk_absent | `no_signal` | `not_exercised` | no_support |
+| `xg.add_xg` | `xg` | defender_absent | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg_source` | defender_absent | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg_reads_estimate` | defender_absent | `identical` | `works` | no_support |
+| `xg.add_xg` | `xg` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `xg.add_xg` | `xg_source` | gk_one_end | `no_signal` | `not_exercised` | no_support |
+| `xg.add_xg` | `xg_reads_estimate` | gk_one_end | `no_signal` | `not_exercised` | no_support |
 | `xtgk.compute_xt_gk_v2` | `xt_gk_v2_position` | velocity | `identical` | `works` | no_support |
 | `xtgk.compute_xt_gk_v2` | `xt_gk_v2_pev` | velocity | `identical` | `works` | no_support |
 | `xtgk.compute_xt_gk_v2` | `xt_gk_v2_retention_loss` | velocity | `identical` | `works` | no_support |

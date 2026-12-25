@@ -624,6 +624,33 @@ def _corners_columns() -> set[str]:
     return set(CORNER_CHANCE_METRIC_COLUMNS) & set(samples.columns) | set(CORNER_ENCODING_MARKS) | keeper | kick
 
 
+def _registered_enricher_columns() -> set[str]:
+    """What each ``add_*`` of the purity gate adds. That gate derives its population, so no new package is left out."""
+    import pandas as pd
+
+    from tests.test_add_star_purity import PURITY_ENTRIES
+
+    cols: set[str] = set()
+    for variants in PURITY_ENTRIES.values():
+        for _, build, invoke in variants:
+            inputs = build()
+            out = invoke(inputs)
+            if isinstance(out, pd.DataFrame):
+                cols |= set(out.columns).difference(*(i.columns for i in inputs if isinstance(i, pd.DataFrame)))
+    return cols
+
+
+def no_entry_by_decision() -> set[str]:
+    """Columns with no entry: the companions of a visible area (ADR-077, N1), and the structural columns of the corner
+    windows (:func:`_corners_columns`)."""
+    from silly_kicks.tracking._fov_registry import OBSERVABILITY_REGISTRY
+
+    seen = {e.column for entries in OBSERVABILITY_REGISTRY.values() for e in entries} | {"defensive_credit"}
+    windows = {"t_init", "t_target", "t_outcome", "first_possession_time", "target_snapshot_source"}
+    companions = {f"{name}_observed_{end}" for name in seen for end in ("fraction", "source")}
+    return companions | windows | {"winner_team_id", "winner_player_id"}
+
+
 def emitted_columns() -> set[str]:
     """Base-normalised union of DERIVED columns emitted by every default-config producer."""
     raw = (
@@ -642,9 +669,10 @@ def emitted_columns() -> set[str]:
         | _positioning_columns()
         | _coordination_columns()
         | _corners_columns()
+        | _registered_enricher_columns()
         | _shape_graph_batch_columns()
     )
-    return {_base(c) for c in raw} - _base_schema_and_provenance()
+    return {_base(c) for c in raw} - _base_schema_and_provenance() - no_entry_by_decision()
 
 
 def _shape_graph_batch_columns() -> set[str]:

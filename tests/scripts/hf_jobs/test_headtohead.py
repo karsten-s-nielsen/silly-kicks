@@ -16,7 +16,12 @@ from tests.spadl.test_goals import _SHOOTOUT_MATCH, _match_rows
 REPO = pathlib.Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.parametrize("name", sorted(reg.trainer_specs()))
+def test_the_xg_alone_has_no_committed_model():
+    # The library ships no fitted xG model (ADR-152), so there is nothing to compare a new fit with.
+    assert [n for n, spec in reg.trainer_specs().items() if not spec.weights_paths] == ["xg"]
+
+
+@pytest.mark.parametrize("name", sorted(n for n, spec in reg.trainer_specs().items() if spec.weights_paths))
 def test_every_trainer_has_a_feasible_scorer(name):
     # Scoring PATH proof: load the COMMITTED model as BOTH operands on an injected synthetic bundle ->
     # finite, equal paired scalar. Proves load + predict + metric + fold is feasible per trainer at build
@@ -141,3 +146,6 @@ def test_match_outcome_eval_row_reads_the_library_rule_and_the_match_rows():
     assert home_win == 0.0  # 1-1: no home win, whatever the shoot-out
     k = np.arange(16)
     assert np.isclose(float((k * home_pmf).sum()), 0.4, atol=1e-3)  # the Poisson mean is the match xG (0.4)
+    unknown = _match_rows(_SHOOTOUT_MATCH)
+    unknown.loc[0, "xg"] = np.nan
+    assert _match_outcome_eval_row(unknown, home=1) is None  # a shot with no xG is no shot of 0 (ADR-152)

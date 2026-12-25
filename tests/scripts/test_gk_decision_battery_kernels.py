@@ -1,12 +1,13 @@
 """Known-truth tests for the pure stat kernels of the owner-run gk_decision battery.
 
 The battery's corpus ORCHESTRATION is owner-run (needs the owner-tier corpus) and is NOT exercised
-here -- only its pure kernels (icc1 / club_adjusted_residuals / transfer_signs), plus the module loads.
+here -- only its pure kernels (separates / transfer_signs), plus the module loads.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import pathlib
 
 import numpy as np
@@ -19,33 +20,6 @@ _spec = importlib.util.spec_from_file_location(
 assert _spec is not None and _spec.loader is not None
 vgd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(vgd)
-
-
-def test_icc1_no_positive_signal_when_group_means_identical():
-    # identical group means -> between-group variance 0 -> ICC(1) is NON-POSITIVE (msb < msw), i.e. no
-    # positive discrimination signal (the property the permutation-null gate relies on: obs !> null).
-    v = np.array([1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 1.0, 2.0, 3.0])
-    g = np.repeat([0, 1, 2], 3)
-    assert vgd.icc1(v, g) < 0.05
-
-
-def test_icc1_high_when_groups_separated():
-    v = np.array([0.0, 0.1, 0.0, 5.0, 5.1, 4.9, 10.0, 10.1, 9.9])
-    g = np.repeat([0, 1, 2], 3)
-    assert vgd.icc1(v, g) > 0.9
-
-
-def test_club_adjusted_removes_team_level():
-    # two teams, constant per-team offset -> leave-one-keeper-out residuals center at 0
-    df = pd.DataFrame(
-        {
-            "team": ["a"] * 4 + ["b"] * 4,
-            "keeper": [1, 1, 2, 2, 3, 3, 4, 4],
-            "x": [10, 10, 12, 12, 20, 20, 22, 22],
-        }
-    )
-    r = vgd.club_adjusted_residuals(df, "x")
-    assert abs(r.dropna().mean()) < 1e-9
 
 
 def test_transfer_signs_guard_below_three_crossing_keepers():
@@ -77,16 +51,41 @@ def test_transfer_signs_all_travel_when_ranks_consistent():
     assert out["resid_corr"] == pytest.approx(1.0)
 
 
-def test_icc_vs_permutation_detects_separated_keepers():
-    # two keepers whose values are cleanly separated -> observed ICC exceeds the permutation null p95.
-    df = pd.DataFrame(
+def _decisions(*, keeper_step: float, team_step: float, season_step: float = 0.0) -> pd.DataFrame:
+    """Two keepers in each of six teams, eight matches each, three decisions in a match. The first keeper has six of the
+    eight matches in the first season, and the second keeper six in the second one."""
+    rng = np.random.default_rng(0)
+    rows = [
         {
-            "keeper": ["A"] * 6 + ["B"] * 6,
-            "m": [0.0, 0.1, -0.1, 0.05, -0.05, 0.0, 5.0, 5.1, 4.9, 5.05, 4.95, 5.0],
+            "team": f"t{t}",
+            "keeper": f"k{t}{k}",
+            "game_id": f"{t}{k}{m}",
+            "season": f"s{late}",
+            "x": team_step * t + keeper_step * k + season_step * late + e,
         }
-    )
-    out = vgd.icc_vs_permutation(df, "m", n_perm=300)
-    assert out["n_keepers"] == 2
+        for t in range(6)
+        for k in range(2)
+        for m in range(8)
+        for late in [int((m < 6) == (k == 1))]
+        for e in rng.normal(0, 0.3, 3)
+    ]
+    return pd.DataFrame(rows)
+
+
+def test_a_team_effect_is_no_keeper_effect_inside_the_team():
+    df = _decisions(keeper_step=0.0, team_step=1.0)
+    assert vgd.separates(df, "x")["p"] < 0.05 < vgd.separates(df, "x", net_of_team=True)["p"]
+
+
+def test_a_team_that_changes_between_seasons_is_no_keeper():
+    df = _decisions(keeper_step=0.0, team_step=0.0, season_step=1.0)
+    assert vgd.separates(df, "x", net_of_team=True)["p"] > 0.05
+    assert vgd.separates(df.assign(season="s0"), "x", net_of_team=True)["p"] < 0.05  # with no season it is
+
+
+def test_a_keeper_effect_is_found_inside_the_team():
+    out = vgd.separates(_decisions(keeper_step=1.0, team_step=1.0), "x", net_of_team=True)
+    assert out["n_groups"] == 12 and out["n_units"] == 96
     assert out["icc"] > out["null_p95"] and out["p"] < 0.05
 
 
@@ -97,12 +96,13 @@ def test_reduce_samples_verdict_structure_and_counts():
         for i in range(6):  # >= _MIN_PER_KEEPER so the ICC filter keeps every keeper
             rows.append(
                 dict(
-                    game_id="g",
+                    game_id=f"g{i // 2}",
                     period_id=1,
                     decision_id=f"{keeper}{i}",
                     keeper=keeper,
                     keeper_raw=keeper,
                     team_id=team,
+                    season="2024/2025",
                     decision_value=base - 0.5,
                     chosen_ev=1.0,
                     best_ev=2.0,
@@ -123,7 +123,7 @@ def test_reduce_samples_verdict_structure_and_counts():
     }
     for col in ("decision_value", "sel_efficiency", "decision_pct"):
         assert "icc" in v["discrimination_one_way"][col]
-        assert {"club_adjusted", "team_fixed_effect", "team_one_way"} <= set(v["net_of_team"][col])
+        assert {"keeper_inside_team_season"} == set(v["net_of_team"][col])
 
 
 def test_fidelity_spearman_perfect_reversed_and_shared_key_join():
@@ -199,3 +199,14 @@ def test_list_gi_refs_respects_match_ids_and_max(monkeypatch):
 
     assert [r.match_id for r in refs] == ["m_role"]  # match_ids order, then capped to 1
     assert unavailable == []
+
+
+def test_a_kept_block_names_the_run_that_made_it(tmp_path):
+    """A block that is kept two times still names its own run, and not the run that kept it."""
+    path = tmp_path / "metrics.json"
+    block = {"fidelity": {"decision_value": {"rho": 0.25}}}
+    path.write_text(json.dumps({"run_commit": "a1", "verdicts": {"reconstruction": block}}), encoding="utf-8")
+    kept = vgd.kept_reconstruction(str(path))
+    assert kept == {"run_commit": "a1", **block}
+    path.write_text(json.dumps({"run_commit": "b2", "verdicts": {"reconstruction": kept}}), encoding="utf-8")
+    assert vgd.kept_reconstruction(str(path)) == kept

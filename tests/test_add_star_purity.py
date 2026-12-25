@@ -42,12 +42,15 @@ from silly_kicks.atomic import spadl as asp
 from silly_kicks.bridge import on_pitch_view, to_estimated_corner_kicks
 from silly_kicks.corners import add_corner_gk, add_corner_windows
 from silly_kicks.tracking import features as F
+from silly_kicks.xg import add_xg
 
 # The tracking and atomic tracking entries come from the catalogue (tests/tracking/_add_star_catalogue.py),
 # whose builders return NEW objects at each call: a cached object passed to a mutating helper would poison
 # the shared cache (cross-test contamination + a nondeterministic purity result).
 from tests.corners.test_keeper import corner_table, keeper_frames
+from tests.invariants.glossary_discovery import exported_add_stars
 from tests.tracking._add_star_catalogue import _atomic_actions, make_actions, make_frames, purity_entries
+from tests.xg.test_xg import KEEPER, fitted_model, made_actions, made_frame
 
 # ADR-041 opt-out: auto-enumerating gate -- it sweeps EVERY registered aggregator on defaults, so the OBSO
 # family's synthetic-EPV notice is expected here and unrelated to what this gate asserts.
@@ -220,6 +223,14 @@ PURITY_ENTRIES: dict[str, list[tuple]] = {
     ],
     # It assigns columns to the frames that it is given, for a second search on each ball row.
     "bridge:to_estimated_corner_kicks": _one(_estimate_inputs, lambda i: to_estimated_corner_kicks(i[0], i[1])),
+    "xg:add_xg": [
+        ("place", lambda: [made_actions({})], lambda i: add_xg(i[0], model=fitted_model("place"))),
+        (
+            "players",
+            lambda: [made_actions({}), made_frame(KEEPER)],
+            lambda i: add_xg(i[0], i[1], model=fitted_model("players")),
+        ),
+    ],
     # TF-46 corners: add_corner_windows(corners, frames, contacts). Two variants -- the TF-79
     # contact-resolved branch and the no-contact fallback branch (conditional VALUES, not columns).
     "corners:add_corner_gk": [
@@ -329,6 +340,7 @@ _PKG_MOD = {
     # TF-46: corners is a tracking-CONSUMING compute family (not in tracking.__all__); its one public
     # add_* (add_corner_windows) is purity-gated here under its own prefix.
     "corners": "silly_kicks.corners",
+    "xg": "silly_kicks.xg",
     # The seam of the bridge: a public function that is no add_* and that must be pure all the same.
     "bridge": "silly_kicks.bridge",
 }
@@ -405,12 +417,20 @@ def test_meta_registration_complete_per_package():
         ("atomic.tracking", ATOMIC_TRACKING_REGISTERED),
         ("keeper_identity", KEEPER_IDENTITY_REGISTERED),
         ("corners", CORNERS_REGISTERED),
+        ("xg", _registered_for("xg")),
     ):
         exported = _exported_add_surface(prefix)
         assert exported == registered_subset, (
             f"{prefix}: purity-gate surface != public add_* exports "
             f"(unwired: {exported - registered_subset}, stale: {registered_subset - exported})"
         )
+
+
+def test_meta_every_exported_add_star_is_registered():
+    """Also in a package that ``_PKG_MOD`` does not name yet."""
+    registered = {inspect.unwrap(_resolve_fn(key)) for key in PURITY_ENTRIES}
+    missing = sorted(name for fn, name in exported_add_stars().items() if fn not in registered)
+    assert not missing, f"public add_* with no purity entry: {missing}"
 
 
 def test_meta_all_public_add_defs_are_exported():

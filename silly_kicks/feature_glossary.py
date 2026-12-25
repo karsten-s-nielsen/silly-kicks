@@ -193,6 +193,7 @@ _A_POSITIONING = (
     "Pleuler TTI (Soccer Analytics Handbook)"  # TF-56
 )
 
+_M_XG = "silly_kicks.xg._compute"
 _M_RESTDEFENSE = "silly_kicks.restdefense._structure"  # TF-60 rest-defense Layer-1 structure metrics
 _M_RESTDEFENSE_DANGER = "silly_kicks.restdefense._danger"  # TF-60 PR2 Layer-2 danger valuation
 _M_SHOT_STOPPING = "silly_kicks.shot_stopping._compute"  # TF-59 PR2 GK shot-stopping (GP / GSAA)
@@ -1593,6 +1594,12 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         ),
         unit="dimensionless",
         emitting_module=_M_GK_RESOLVE,
+    ),
+    FeatureColumn(
+        name="defending_gk_team_id",
+        definition="Team of the goalkeeper in defending_gk_player_id; missing if no keeper is known.",
+        unit="dimensionless",
+        emitting_module="silly_kicks.keeper_identity",
     ),
     # -- GK role + pre-shot GK context (spadl enrichers) ----------------------------------------
     FeatureColumn(
@@ -3893,6 +3900,33 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         unit="seconds",
         emitting_module=_M_CORNER_WINDOWS,
         higher_is_better=None,
+    ),
+    # --- the xG of a shot (silly_kicks.xg) ----------------------------------------------------------
+    FeatureColumn(
+        name="xg",
+        definition=(
+            "The probability that a shot is a goal, from a model that the user fits: from the place of the shot, or "
+            "from the place and the players around it. A penalty gets the rate of the penalties of the fit. NaN for an "
+            "action that is no shot and for a shot whose features are not known."
+        ),
+        unit="xG",
+        emitting_module=_M_XG,
+        higher_is_better=True,
+    ),
+    FeatureColumn(
+        name="xg_source",
+        definition="What gave the xG: the variant of the model (place or players), or penalty_rate.",
+        unit="dimensionless",
+        emitting_module=_M_XG,
+    ),
+    FeatureColumn(
+        name="xg_reads_estimate",
+        definition=(
+            "True where the xG of a shot reads the place of a defender whom the provider estimated and no camera saw: "
+            "without that place the shot has other features. <NA> where the xG reads no player."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_XG,
     ),
     # --- TF-46 Arm 1 corner per-routine chance quality (descriptive outcome-association) ----------
     FeatureColumn(

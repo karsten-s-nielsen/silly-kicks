@@ -18,6 +18,8 @@ from tests.invariants.link_population_registry import (
     REFERENCE_ONLY,
 )
 
+pytestmark = pytest.mark.repo_guard
+
 #: Owner ruling 2026-11-09: the derived population (284) is accepted over the spec's 150 stop line. Growth beyond it
 #: goes back to the owner (the spec stop rule), so the bound is the accepted size. Owner ruling 2026-11-09 (later):
 #: raised to 287 for three private stage functions of the W0 driver itself (spec R21-R23 rework); no package member.

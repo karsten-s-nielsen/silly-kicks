@@ -37,6 +37,12 @@ from scripts._write_confirm import forget
 #: FIFA World Cup 2022 (male) -- the spec's corpus; the locked elite-defender prior matches it.
 WORLD_CUP_2022 = (43, 106)
 
+#: The source and the logo, which the README of the open data asks of each publication that is based on the data. It
+#: stands on the card of each model that is fit on them. The logo is a link to StatsBomb's own file, not a copy.
+STATSBOMB_CREDIT = """**Data source: StatsBomb.** The fit uses [StatsBomb Open Data](https://github.com/statsbomb/open-data).
+
+![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)"""
+
 #: ADR-128 decision P6: the statsbomb/open-data COMMIT every open-data read uses. Set by the HF launcher in
 #: every open-data job (and by `datasets record sb_open`); unset, open data floats on `master` as before.
 OPEN_DATA_REVISION_ENV = "SILLY_KICKS_OPEN_DATA_REVISION"
@@ -284,14 +290,8 @@ def fetch_open_360_raw(match_id, *, cache_dir=None) -> tuple[list[dict], list[di
     return _open_events(str(match_id), root), _open_frames(str(match_id), root)
 
 
-def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] = (), cache_dir=None) -> LoadedMatch:
-    """Load ONE open-data match: SPADL actions + ``player_name`` + StatsBomb's own shot ``xg``.
-
-    Inherently event-only: ``frames`` is the empty DataFrame it always was. The raw events are cached
-    under ``cache_dir`` (else ``$SILLY_KICKS_CORPUS_CACHE_DIR``, else not at all) so resumes and repeat
-    battery runs stop re-fetching from GitHub. Fail-closed public-only before any fetch.
-    """
-    from silly_kicks.bridge import to_actions
+def load_open_data_tables(ref: OpenDataRef, *, cache_dir=None):
+    """The typed tables of ONE open-data match, through the cache of :func:`load_open_data_match`."""
     from silly_kicks.ingest.statsbomb import read_statsbomb_match
 
     assert_statsbomb_open_data_mode()
@@ -301,7 +301,19 @@ def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] =
         _open_events(ref.match_id, root)
         files = root / "statsbomb_open"
         matches = files / "matches" / f"{ref.competition_id}_{ref.season_id}.json"
-        tables = read_statsbomb_match(matches, files / f"{ref.match_id}.json", match_id=ref.match_id).tables
+        return read_statsbomb_match(matches, files / f"{ref.match_id}.json", match_id=ref.match_id).tables
+
+
+def load_open_data_match(ref: OpenDataRef, *, preserve_native: tuple[str, ...] = (), cache_dir=None) -> LoadedMatch:
+    """Load ONE open-data match: SPADL actions + ``player_name`` + StatsBomb's own shot ``xg``.
+
+    Inherently event-only: ``frames`` is the empty DataFrame it always was. The raw events are cached
+    under ``cache_dir`` (else ``$SILLY_KICKS_CORPUS_CACHE_DIR``, else not at all) so resumes and repeat
+    battery runs stop re-fetching from GitHub. Fail-closed public-only before any fetch.
+    """
+    from silly_kicks.bridge import to_actions
+
+    tables = load_open_data_tables(ref, cache_dir=cache_dir)
     actions = to_actions(tables)
     native = tables["events_statsbomb"].to_pandas().drop_duplicates("event_id").set_index("event_id")
     # StatsBomb's own pre-shot xG on the shot rows (NaN elsewhere) so a consumer can pass xg_column="xg" -- e.g. the

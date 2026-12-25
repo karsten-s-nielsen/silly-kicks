@@ -29,6 +29,7 @@ import pandas as pd
 import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
 from scripts._parquet_bytes import read_parquet_file
+from scripts._sb_open_data import STATSBOMB_CREDIT
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
 from scripts.hf_jobs.headtohead import _public_actions, ece
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
@@ -134,6 +135,8 @@ bundle was produced from a clean tree). Pickle-free JSON + SHA256 envelope (`mod
 `SHA256SUMS`) with a feature contract + chirality probe; `load()` is fail-closed
 (ADR-011/016/040/044/050). Every bundled model carries a card (ADR-088). Attribution:
 expected-passing / pass-completion modelling -- see NOTICE.
+
+{STATSBOMB_CREDIT}
 """
 
 

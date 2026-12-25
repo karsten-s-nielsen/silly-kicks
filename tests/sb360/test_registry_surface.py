@@ -6,9 +6,11 @@ own repair arrives green and is never observed to work (ADR-051).
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 
 from scripts.render_sb360_matrix import render
+from tests.invariants.glossary_discovery import exported_add_stars
 from tests.sb360 import _vocabulary as V
 from tests.sb360._registry import (
     NOT_EXERCISED_BUDGET,
@@ -54,6 +56,24 @@ def test_every_boundary_entry_point_is_registered():
 
     missing = set(BOUNDARY_ENTRY_POINTS) - set(SB360_ENTRIES)
     assert not missing, f"frame-consuming boundary entry point(s) carry no SB360 verdict: {sorted(missing)}"
+
+
+#: An ``add_*`` with frames that has no verdict of its own, and the reason.
+COVERED_ELSEWHERE = {
+    "silly_kicks.spadl.utils.add_pre_shot_gk_context": "its columns of the frames: tracking.add_pre_shot_gk_position",
+}
+
+
+def test_every_add_star_that_takes_frames_has_a_verdict():
+    """The population is derived, so an ``add_*`` of a new package cannot stay out. The atomic twins call the standard
+    code (ADR-096)."""
+    audited = {name.rsplit(".", 1)[-1] for name in audited_surface()}
+    takes_frames = {
+        name
+        for fn, name in exported_add_stars().items()
+        if "frames" in inspect.signature(fn).parameters and not name.startswith("silly_kicks.atomic.")
+    }
+    assert {name for name in takes_frames if name.rsplit(".", 1)[-1] not in audited} == set(COVERED_ELSEWHERE)
 
 
 def test_uncovered_boundary_points_each_carry_a_reason():

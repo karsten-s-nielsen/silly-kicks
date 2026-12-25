@@ -161,12 +161,13 @@ EXPECTED_INPUT_COLUMNS: frozenset[str] = frozenset(
 def _dispatch_bodypart(body_type: pd.Series) -> np.ndarray:
     """Map Gradient Sports body_type codes to SPADL bodypart_id (vectorized).
 
-    Mapping: L → foot_left, R → foot_right, H → head, O → other, null → foot.
+    Mapping: L → foot_left, R → foot_right, HE and H → head, O → other, null → foot.
     """
     mapping: dict[object, str] = {
         "L": "foot_left",
         "R": "foot_right",
         "H": "head",
+        "HE": "head",
         "O": "other",
     }
     name_series = body_type.map(mapping).fillna("foot")

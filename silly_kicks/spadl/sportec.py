@@ -956,6 +956,8 @@ def _build_raw_actions(
 
     # --- Shot ---
     is_shot = et == "ShotAtGoal"
+    is_header = is_shot & _opt("shot_type_of_shot", "").fillna("").eq("head").to_numpy(dtype=bool)
+    bodypart_ids[is_header] = spadlconfig.bodypart_id["head"]
     after_fk = _opt("shot_after_free_kick", "").fillna("").astype(str).str.lower().eq("true").to_numpy()
     has_penalty = (_opt("penalty_team", None).notna() | _opt("penalty_causing_player", None).notna()).to_numpy()
     is_shot_penalty = is_shot & has_penalty

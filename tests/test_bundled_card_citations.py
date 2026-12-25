@@ -34,8 +34,9 @@ _EXPECTED_CARDS: tuple[str, ...] = (
 #: A back-ticked token that is a bare bundle file name: ``SHA256SUMS`` or a name with a bundle extension.
 _CITED = re.compile(r"`((?:SHA256SUMS)|(?:[A-Za-z0-9_.-]+\.(?:json|npz|md)))`")
 
-#: A commit in a card: 40 digits, or the 7 digits after ``_commit=`` in a generated provenance line.
-_COMMIT = re.compile(r"\b[0-9a-f]{40}\b|(?<=_commit=)[0-9a-f]{7}\b")
+#: A commit in a card: 40 digits, or the 7 digits after ``_commit=`` in a generated provenance line. The revision in an
+#: address of the StatsBomb open data is no commit of this repository.
+_COMMIT = re.compile(r"(?<!statsbomb/open-data/)\b[0-9a-f]{40}\b|(?<=_commit=)[0-9a-f]{7}\b")
 
 #: ``{card posix path: {file name: reason}}``: a name that a card cites from ANOTHER place. Empty today.
 _CITED_ELSEWHERE: dict[str, dict[str, str]] = {}
@@ -110,3 +111,14 @@ def test_a_card_with_the_commit_of_another_fit_fails(tmp_path):
     assert foreign_commits(card) == set()
     card.write_text(f"Trained at `{other}`. `run_commit={other[:7]}`, `{own}`\n", encoding="utf-8")
     assert foreign_commits(card) == {other, other[:7]}
+
+
+def test_the_address_of_the_open_data_is_no_commit_of_a_fit(tmp_path):
+    """The credit links the logo at the revision of the data. The same digits outside of that address are refused."""
+    revision = "c3" * 20
+    (tmp_path / "metrics.json").write_text(json.dumps({"run_commit": "a1" * 20}), encoding="utf-8")
+    card, address = tmp_path / "MODEL_CARD.md", f"https://raw.githubusercontent.com/statsbomb/open-data/{revision}/img"
+    card.write_text(f"![StatsBomb]({address})\n", encoding="utf-8")
+    assert foreign_commits(card) == set()
+    card.write_text(f"![StatsBomb]({address})\nTrained at `{revision}`\n", encoding="utf-8")
+    assert foreign_commits(card) == {revision}

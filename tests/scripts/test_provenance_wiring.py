@@ -109,6 +109,8 @@ ARTIFACT_DRIVERS = (
     # seam). Writes parameters-only bundled weights + metrics.json stamping training_commit -- the same
     # class as the other weight trainers (train_receiver_model / train_ghost_gk / train_ghost_outfield).
     "train_pass_completion",
+    # ADR-152: the xG models of the open data; the metrics that the xG page cites.
+    "train_xg",
     # TF-63 WinProbabilityModel weight trainer (ADR-101). Fits on the PUBLIC StatsBomb open-data corpus
     # and writes parameters-only bundled weights + metrics.json stamping training_commit -- the same
     # class as the other weight trainers (train_pass_completion / train_ghost_gk / train_ghost_outfield).
@@ -250,6 +252,9 @@ ARTIFACT_DRIVERS = (
     # per-provider ratio bar) -- the numbers that fix the shipped CROSS_START_X, over external data, so
     # provenance.
     "build_cross_definition",
+    # The keeper battery of the corners and the staging of its inputs (ADR-151).
+    "validate_corner_gk",
+    "stage_corner_gk_inputs",
     # W5.7 of the 2026-11-08 tracking-batch cycle (spec section 4.5, owner ruling R15). A local-only stage pipeline
     # over the 20 public SkillCorner matches (pining) that writes docs/research/shape-graph-positions/metrics.json --
     # the role gate verdict over external data, so provenance (the scoped code identity).
