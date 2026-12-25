@@ -8,18 +8,21 @@ unmoved functions before the extraction).
 
 from __future__ import annotations
 
+import itertools
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from scripts import _reliability as r
+from scripts import validate_corners as c
 from scripts import validate_gk_decision as g
 from scripts import validate_team_kpi_reliability as v
 
 
 def test_reliability_functions_are_shared():
     assert v.icc1 is r.icc1
-    assert g.icc1 is r.icc1
+    assert g.icc_test is c.icc_test is r.icc_test
     assert v.split_half_reliability is r.split_half_reliability
     assert v.type_ii_slope is r.type_ii_slope
     assert v.compare_providers is r.compare_providers
@@ -110,11 +113,87 @@ def test_reliability_values_unchanged():
     assert cmp["per_kpi"]["k2"]["icc_spread"] == pytest.approx(0.30)
 
 
-def test_shared_icc1_matches_both_drivers_numerically():
-    """Non-vacuity: the shared icc1 reproduces the gk_decision leg's numbers too (not only team-KPI)."""
-    rng = np.random.default_rng(7)
-    groups = np.repeat(np.arange(6), 8)
-    eff = rng.normal(0, 1, 6)
-    vals = eff[groups] + rng.normal(0, 0.5, groups.size)
-    # both driver namespaces expose the SAME object, so this is one value, asserted from both bindings.
-    assert v.icc1(vals, groups) == g.icc1(vals, groups) == r.icc1(vals, groups)
+def _made(seed: int, *, group_sd: float = 0.0, stratum_sd: float = 0.0, unit_sd: float = 0.4) -> tuple:
+    """Rows of 60 groups of unequal size, crossed with 20 strata; the rows of one unit are alike."""
+    rng = np.random.default_rng(seed)
+    size = rng.integers(2, 16, 60)
+    group = np.repeat(np.arange(60), size)
+    stratum = rng.integers(0, 20, len(group))
+    rows = rng.integers(1, 9, len(group))
+    level = rng.normal(0, group_sd, 60)[group] + rng.normal(0, stratum_sd, 20)[stratum]
+    level += rng.normal(0, unit_sd, len(group))
+    unit = np.repeat(np.arange(len(group)), rows)
+    return level[unit] + rng.normal(0, 1, len(unit)), group[unit], unit, stratum[unit]
+
+
+@pytest.mark.parametrize("unit_sd", [0.0, 0.8])
+def test_no_effect_of_the_group_is_found_as_often_as_the_level_says(unit_sd):
+    """The defect of the leave-one-out residual: it found an effect in about half of the made sets that had none."""
+    found = 0
+    for seed in range(400):
+        values, groups, units, strata = _made(seed, stratum_sd=1.0, unit_sd=unit_sd)
+        found += r.icc_test(values, groups, units, strata=strata, n_orders=100, seed=seed)["p"] < 0.05
+    assert 8 <= found <= 34  # 20 are expected; the limits hold in 998 of 1,000 such tests
+
+
+def test_a_real_effect_of_the_group_is_found():
+    held = [
+        r.icc_test(*_made(s, group_sd=0.6)[:3], strata=_made(s, group_sd=0.6)[3], n_orders=100, seed=s)
+        for s in range(20)
+    ]
+    assert sum(h["p"] < 0.05 for h in held) >= 18
+    assert min(h["p"] for h in held) == pytest.approx(1 / 101)  # no order reaches it, and p is never 0
+    assert np.mean([h["icc"] for h in held]) > np.mean([h["null_p95"] for h in held])
+
+
+def test_the_level_of_a_stratum_changes_nothing():
+    values, groups, units, strata = _made(3)
+    level = np.random.default_rng(0).normal(0, 5, 20)[strata]
+    one, two = (r.icc_test(v, groups, units, strata=strata, n_orders=50, seed=0) for v in (values, values + level))
+    assert two["icc"] == pytest.approx(one["icc"]) and two["p"] == one["p"]
+
+
+def test_the_icc_is_the_mean_product_of_two_units_of_one_group():
+    """Again with loops: each unit is one residual, scaled by its effective number of rows in its stratum."""
+    values, groups, units, strata = _made(5, unit_sd=0.8)
+    got = r.icc_test(values, groups, units, strata=strata, n_orders=5, seed=0)
+    of_unit: dict[int, list[float]] = {}
+    for value, u in zip(values, units, strict=True):
+        of_unit.setdefault(u, []).append(value)
+    n = {u: len(v) / (1 + (len(v) - 1) * got["likeness_in_a_unit"]) for u, v in of_unit.items()}
+    group, stratum = dict(zip(units, groups, strict=True)), dict(zip(units, strata, strict=True))
+    by_group: dict[int, list[float]] = {}
+    for s in set(strata):
+        inside = [u for u in of_unit if stratum[u] == s]
+        whole = sum(n[u] for u in inside)
+        middle = sum(n[u] * np.mean(of_unit[u]) for u in inside) / whole
+        for u in inside:
+            scaled = (np.mean(of_unit[u]) - middle) / np.sqrt(1 / n[u] - 1 / whole)
+            by_group.setdefault(group[u], []).append(scaled)
+    products = [a * b for held in by_group.values() for a, b in itertools.combinations(held, 2)]
+    square = np.mean([z * z for held in by_group.values() for z in held])
+    assert got["icc"] == pytest.approx(np.mean(products) / square)
+
+
+def test_an_order_stays_inside_its_stratum():
+    values, groups, units, _strata = _made(5)
+    got = r.icc_test(values, groups, units, strata=groups, n_orders=20, seed=0)
+    assert got["null_p95"] == pytest.approx(got["icc"])  # with one group in each stratum no order can move a label
+
+
+def test_a_unit_alone_in_its_stratum_has_no_residual():
+    values, groups, units, strata = _made(3)
+    strata = np.where(units == 0, 99, strata)
+    held = units != 0
+    got = r.icc_test(values, groups, units, strata=strata, n_orders=20, seed=0)
+    assert (
+        got["n_units"]
+        == r.icc_test(values[held], groups[held], units[held], strata=strata[held], n_orders=20, seed=0)["n_units"]
+    )
+
+
+def test_a_unit_with_two_groups_is_refused_and_no_row_gives_no_number():
+    with pytest.raises(ValueError, match="two groups"):
+        r.icc_test([1.0, 2.0], ["a", "b"], ["u", "u"], n_orders=5, seed=0)
+    empty = r.icc_test([], [], [], n_orders=5, seed=0)
+    assert empty["n"] == 0 and np.isnan(empty["p"])

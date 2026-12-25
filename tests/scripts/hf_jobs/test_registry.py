@@ -45,4 +45,5 @@ def test_floor_config_is_sane_and_has_a_scorer():
     for spec in specs.values():
         assert spec.metric_direction in {"lower_better", "higher_better"}
         assert spec.delta >= 0  # a NaN fails here
-        assert scorer_for(spec.name) is not None, f"{spec.name}: no head-to-head scorer registered"
+        # a head-to-head reads a committed model, and xg has none (ADR-152)
+        assert (scorer_for(spec.name) is not None) == bool(spec.weights_paths), f"{spec.name}: its head-to-head scorer"

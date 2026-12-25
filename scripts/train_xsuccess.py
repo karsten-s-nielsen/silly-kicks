@@ -18,6 +18,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from scripts import _open_data_stages as od
+from scripts._sb_open_data import STATSBOMB_CREDIT
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, main
 from scripts.hf_jobs.headtohead import _public_actions, ece
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
@@ -146,6 +147,8 @@ reliability + calibration-in-the-large in `metrics.json`.{identity}
 bundle). Pickle-free booster-JSON + metadata + SHA256 envelope with a feature contract + chirality
 probe; `load()` is fail-closed (ADR-011/016/040/050). Every bundled model carries a card (ADR-088).
 Attribution: Paul/Klemp/Memmert 2025; XGBoost (Chen & Guestrin 2016) -- see NOTICE.
+
+{STATSBOMB_CREDIT}
 """
 
 

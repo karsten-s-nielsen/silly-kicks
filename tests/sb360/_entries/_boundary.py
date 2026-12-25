@@ -13,6 +13,7 @@ from silly_kicks.corners._columns import CORNER_GK_COLUMNS, CORNER_IDENTIFY_COLU
 from silly_kicks.gkdv import GkdvParams, build_ghost_frames
 from silly_kicks.id_compat import canonical_id, ids_equal, same_id
 from silly_kicks.restdefense import RD_LAYER1_COLUMNS, RD_LAYER2_COLUMNS
+from silly_kicks.xg import XG_COLUMNS
 from silly_kicks.xtgk import DeltaV, PressureLevels, State, compute_xt_gk_v2
 from tests.sb360._registry import AxisVerdict, _entry
 
@@ -579,6 +580,13 @@ _entry(
 )
 
 
+def _with_directions(frames, home_team_id):
+    """The frames with the direction of each team, as ``bridge.to_frames`` states it."""
+    home = ids_equal(frames["team_id"], pd.Series(home_team_id, index=frames.index)).to_numpy()
+    direction = pd.Series(np.where(home, "ltr", "rtl"), index=frames.index).where(frames["team_id"].notna())
+    return frames.assign(team_attacking_direction=direction)
+
+
 # --- TF-46 Arm 2 (ADR-053 boundary): add_corner_gk ---------------------------------------------
 def _call_corner_gk(actions, frames, links, home_team_id):
     """``add_corner_gk`` on a corner of the away team, so the keeper that ``gk_one_end`` keeps defends it, with a
@@ -594,9 +602,7 @@ def _call_corner_gk(actions, frames, links, home_team_id):
     )
     others = [t for t in frames["team_id"].dropna().unique() if not same_id(t, team)]
     claim = actions.head(1).assign(team_id=others[0], type_id=actiontype_id["keeper_claim"], time_seconds=t_kick + 2.0)
-    home = ids_equal(frames["team_id"], pd.Series(home_team_id, index=frames.index)).to_numpy()
-    direction = pd.Series(np.where(home, "ltr", "rtl"), index=frames.index).where(frames["team_id"].notna())
-    return add_corner_gk(corners, frames.assign(team_attacking_direction=direction), actions=claim)
+    return add_corner_gk(corners, _with_directions(frames, home_team_id), actions=claim)
 
 
 _CGK_PLACES = ("gk_setup_depth_m", "gk_setup_lateral_m", "gk_setup_nearest_attacker_m", "gk_setup_to_contact_m")
@@ -647,4 +653,40 @@ _entry(
         "The function reads places and no velocity: the axes reach it through the number of frames alone. The reading "
         "at the kick works on one picture; the readings at the touch are missing there."
     ),
+)
+
+
+# --- the xG of a shot (ADR-053 boundary): add_xg -----------------------------------------------
+def _call_xg(actions, frames, links, home_team_id):
+    """``add_xg`` with a model of the players, on frames with the direction of each team."""
+    from silly_kicks.xg import add_xg
+    from tests.xg.test_xg import fitted_model
+
+    return add_xg(actions, _with_directions(frames, home_team_id), model=fitted_model("players"))
+
+
+def _xg_axis(*, keeper: bool) -> dict:
+    seen = AxisVerdict("identical", _WORKS)
+    dark = AxisVerdict("no_signal", "not_exercised", rationale=_XG_NO_KEEPER)
+    return dict.fromkeys(XG_COLUMNS, seen if keeper else dark)
+
+
+_XG_NO_KEEPER = (
+    "The roster holds no row of the keeper who defends the one shot, so a model of the players gives it no value. "
+    "[measured cause=n/a]"
+)
+_entry(
+    "xg.add_xg",
+    _call_xg,
+    columns=tuple(XG_COLUMNS),
+    velocity=_xg_axis(keeper=True),
+    visibility={
+        "gk_absent": _xg_axis(keeper=False),
+        "defender_absent": _xg_axis(keeper=True),
+        "gk_one_end": _xg_axis(keeper=False),
+    },
+    applicability={c: "no_support" for c in XG_COLUMNS},
+    applicability_deltas={c: {"extreme": 0.0, "near": 0.0} for c in XG_COLUMNS},
+    verdict_provenance="structural",
+    provenance_rationale="It reads the places of the players at the shot and no velocity. One picture is enough.",
 )

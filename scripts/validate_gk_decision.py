@@ -10,13 +10,15 @@ Clean-tree guard runs FIRST (ADR-037); the input contract declares which symbols
 
 Legs (native tier; each pre-registered, aggregate-only):
 - Responsiveness: ``decision_pct`` vs the random-choice baseline 0.5, and ``decision_value`` vs 0.
-- Discrimination: one-way keeper ICC(1) vs a keeper-label permutation null.
-- Net of team: leave-one-keeper-out (club-adjusted) + team-fixed-effect residual keeper ICC.
+- Discrimination: the keeper against orders of the matches of all keepers.
+- Net of team: the keeper against orders inside one season of the team. The ICC of the team, one way, is no leg: it has
+  no check on made values, and it cannot tell a team from its keepers.
 - Transfer: crossing-keeper residual sign-agreement + correlation.
 
-The pure stat kernels (``icc1`` / ``club_adjusted_residuals`` / ``transfer_signs``) are unit-tested
-(``tests/scripts/test_gk_decision_battery_kernels.py``); the corpus orchestration is owner-run
-(it needs the owner-tier corpus) and is NOT exercised in CI beyond those kernels + the provenance gate.
+The pure stat kernels (``icc_test`` / ``transfer_signs``) are unit-tested
+(``tests/scripts/test_reliability_module.py``, ``test_gk_decision_battery_kernels.py``); the corpus
+orchestration is owner-run (it needs the owner-tier corpus) and is NOT exercised in CI beyond those
+kernels + the provenance gate.
 
 Usage (owner):
     python scripts/validate_gk_decision.py --out docs/research/gk_decision_construct_validity
@@ -36,52 +38,27 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts._parquet_bytes import read_parquet_file
-from scripts._reliability import icc1  # repo root joined sys.path just above
+from scripts._reliability import icc_test  # repo root joined sys.path just above
+from scripts.validate_corners import derive_season
 
-_RNG = np.random.default_rng(20260912)
+_SEED = 20260912
+_N_ORDERS = 1000
 _MIN_PER_KEEPER = 5
 _DECISION_METRICS = ("decision_value", "sel_efficiency", "decision_pct")
 
 
 # --------------------------------------------------------------------------- pure stat kernels
-def icc_vs_permutation(df: pd.DataFrame, col: str, *, n_perm: int = 1000) -> dict:
-    """Observed keeper ICC(1) + a keeper-label permutation null (p95, p-value)."""
-    s = df.dropna(subset=[col]).groupby("keeper").filter(lambda g: len(g) >= _MIN_PER_KEEPER)
-    if s["keeper"].nunique() < 2:
-        return {
-            "icc": float("nan"),
-            "null_p95": float("nan"),
-            "p": float("nan"),
-            "n_keepers": int(s["keeper"].nunique()),
-            "n": len(s),
-        }
-    g_arr = s["keeper"].to_numpy()
-    v_arr = s[col].to_numpy(dtype="float64")
-    obs = icc1(v_arr, g_arr)
-    perm = np.array([icc1(v_arr, _RNG.permutation(g_arr)) for _ in range(n_perm)])
-    perm = perm[~np.isnan(perm)]
-    return {
-        "icc": obs,
-        "null_p95": float(np.nanpercentile(perm, 95)) if perm.size else float("nan"),
-        "p": float(np.mean(perm >= obs)) if perm.size else float("nan"),
-        "n_keepers": int(s["keeper"].nunique()),
-        "n": len(s),
-    }
-
-
-def club_adjusted_residuals(df: pd.DataFrame, col: str) -> pd.Series:
-    """Net-of-team residual: value minus the LEAVE-ONE-KEEPER-OUT team mean (Eyestone's method).
-
-    Defined only within multi-keeper teams (a single-keeper team has no leave-one-out baseline -> NaN).
-    """
-    s = df.dropna(subset=[col]).copy()
-    team_sum = s.groupby("team")[col].transform("sum")
-    team_cnt = s.groupby("team")[col].transform("count")
-    ks = s.groupby(["team", "keeper"])[col].transform("sum")
-    kc = s.groupby(["team", "keeper"])[col].transform("count")
-    denom = team_cnt - kc
-    loo = (team_sum - ks) / denom.where(denom > 0)
-    return s[col] - loo
+def separates(df: pd.DataFrame, col: str, *, net_of_team: bool = False) -> dict:
+    """The keeper against orders of the matches. The decisions of one match stay together (``_reliability.icc_test``).
+    With ``net_of_team`` the orders stay inside one season of one team: a team that changes between two seasons is no
+    keeper."""
+    s = df.dropna(subset=[col, "season"] if net_of_team else [col])
+    s = s.astype({"keeper": str, "team": str, "game_id": str})
+    label = s["team"] + " " + s["keeper"] if net_of_team else s["keeper"]
+    often = label.groupby(label).transform("size") >= _MIN_PER_KEEPER
+    s, label = s[often], label[often]
+    held = s["team"] + " " + s["season"].astype(str) if net_of_team else None
+    return icc_test(s[col], label, s["game_id"] + " " + label, strata=held, n_orders=_N_ORDERS, seed=_SEED)
 
 
 def transfer_signs(df: pd.DataFrame, col: str, *, min_per_team: int = _MIN_PER_KEEPER) -> dict:
@@ -139,18 +116,12 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
             "decision_value_mean": float(df["decision_value"].mean()),
             "decision_value_t_vs_0": _one_sample_t(df["decision_value"].to_numpy(), 0.0),
         },
-        "discrimination_one_way": {c: icc_vs_permutation(df, c) for c in _DECISION_METRICS},
-        "net_of_team": {},
+        "discrimination_one_way": {c: separates(df, c) for c in _DECISION_METRICS},
+        "net_of_team": {
+            c: {"keeper_inside_team_season": separates(df, c, net_of_team=True)} for c in _DECISION_METRICS
+        },
         "transfer": {c: transfer_signs(df, c) for c in _DECISION_METRICS},
     }
-    for c in _DECISION_METRICS:
-        club = df.assign(resid=club_adjusted_residuals(df, c))
-        team_fe = df.assign(resid=df[c] - df.groupby("team")[c].transform("mean"))
-        out["net_of_team"][c] = {
-            "club_adjusted": icc_vs_permutation(club.dropna(subset=["resid"]), "resid"),
-            "team_fixed_effect": icc_vs_permutation(team_fe.dropna(subset=["resid"]), "resid"),
-            "team_one_way": icc_vs_permutation(df.rename(columns={"keeper": "_k", "team": "keeper"}), c),
-        }
     return out
 
 
@@ -308,7 +279,7 @@ def list_gi_refs(*, token, match_ids, max_matches):
 
 
 def load_gi_match(ref, *, token, cache_dir):
-    """Download ONE GI ref's small artifacts (events csv/parquet + roster json) -> (mid, gi, gk_ids).
+    """Download ONE GI ref's small artifacts (events csv/parquet + roster json) -> (mid, gi, gk_ids, season).
 
     The per-item load behind `for_each`'s resume check (ADR-052 D14). Raw data stays in the
     (gitignored) cache and is never committed; aggregate outputs only are shareable. RAISES if an
@@ -330,7 +301,7 @@ def load_gi_match(ref, *, token, cache_dir):
         )
     gi = read_parquet_file(ev_path) if ev_path.suffix == ".parquet" else pd.read_csv(ev_path, low_memory=False)
     meta = json.loads(md_path.read_text(encoding="utf-8"))
-    return ref.match_id, gi, _gk_ids_from_meta(meta)
+    return ref.match_id, gi, _gk_ids_from_meta(meta), derive_season(meta["date_time"])
 
 
 def _measure_match(item) -> pd.DataFrame:
@@ -338,10 +309,10 @@ def _measure_match(item) -> pd.DataFrame:
     from silly_kicks.gk_decision import SkillCornerGIOptionSet, compute_gk_decision_value
     from silly_kicks.providers.skillcorner import parse_passing_options
 
-    mid, gi, gk_ids = item
+    mid, gi, gk_ids, season = item
     parsed = parse_passing_options(gi, game_id=mid)
     samples, _report = compute_gk_decision_value(SkillCornerGIOptionSet(parsed, keeper_ids=gk_ids))
-    return samples
+    return samples.assign(season=season)
 
 
 def _recon_samples(actions, frames, *, xpass, convention, reachability, visible_area=None, apply_bridge=False):
@@ -503,6 +474,12 @@ def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids
     return out
 
 
+def kept_reconstruction(path: str) -> dict:
+    """The ``reconstruction`` block of the report at ``path``, with the commit of the run that made it."""
+    report = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {"run_commit": report["run_commit"], **report["verdicts"]["reconstruction"]}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", default=None, help="output dir (not needed with --list-matches)")
@@ -517,6 +494,7 @@ def main() -> None:
         action="store_true",
         help="ALSO run the owner-run reconstruction legs (SkillCorner fidelity + SB360 sweep)",
     )
+    ap.add_argument("--keep-reconstruction", default=None, help="a report whose reconstruction block this run keeps")
     ap.add_argument("--sb-match-ids-json", default=None, help='JSON ["<id>", ...] pinning SB360 matches for the sweep')
     args = ap.parse_args()
 
@@ -556,7 +534,7 @@ def main() -> None:
         load=Load(lambda r: load_gi_match(r, token=args.token, cache_dir=args.cache_dir), frames_form=None),
         work=_measure_match,
         shard_root=dest / "shards",
-        token_inputs={"metric": "gk_decision_native", "schema": "gk-decision-native-1"},
+        token_inputs={"metric": "gk_decision_native", "schema": "gk-decision-native-2"},
         label="match",
     )
     samples = _combine_shards(res)
@@ -578,6 +556,8 @@ def main() -> None:
             max_matches=args.max_matches,
             dest=dest,
         )
+    elif args.keep_reconstruction:
+        verdicts["reconstruction"] = kept_reconstruction(args.keep_reconstruction)
 
     contract = declare_inputs(
         driver="validate_gk_decision",

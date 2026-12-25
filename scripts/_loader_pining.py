@@ -678,7 +678,7 @@ def _read_json(path):
 def _normalize_native_xg(actions: pd.DataFrame, native_col: str) -> pd.DataFrame:
     """Rename a preserved provider-native shot-xG column to the uniform ``xg`` (float, NaN off-shot).
 
-    silly-kicks ships NO xG model by design (ADR-110 raw primitives; ADR-085 injected PSxG) -- xG is a
+    silly-kicks ships NO fitted xG model (ADR-152; ADR-085 injects PSxG) -- xG is a
     consumer-injected column. The pining corpus surfaces each provider's OWN shot xG as ``xg`` so the
     TF-46 corner chance-quality memo can read a per-provider, variance-reduced companion to the
     model-free n_goals / n_shots. Per-provider by construction (statsbomb ``statsbomb_xg``, sportec

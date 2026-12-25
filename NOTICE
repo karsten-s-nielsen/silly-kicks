@@ -19,6 +19,11 @@ See: https://github.com/statsbomb/open-data
 silly-kicks reads this data via silly_kicks.providers.statsbomb, which adds no
 runtime dependency: `statsbombpy` is used only by scripts/ and is not required to
 import or use the library.
+Data source: StatsBomb. These models of the package are fit on this data:
+silly_kicks/expected_passing/weights, silly_kicks/match_outcome/weights,
+silly_kicks/win_probability/weights, silly_kicks/xsuccess/weights and, with other data,
+silly_kicks/corners/_run_zone_weights/default. The logo of StatsBomb:
+https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png
 
 Wyscout v2 public data set --- soccer match events, matches, players, teams,
 competitions, coaches and referees, released under the CC BY 4.0 License
@@ -143,6 +148,11 @@ silly_kicks/tracking/features.py and silly_kicks/atomic/tracking/features.py
   based on synchronized positional and event data in football and futsal."
   Frontiers in Sports and Active Living, 3, 624475.
   (player_speed, distance-to-defender, and defending-GK-position as xG features)
+
+The xG model (silly_kicks/xg/, ADR-152) uses the distance, the goal angle and the
+features of the two works above in one logistic regression. Its open-goal fraction
+is the openGoal construction of Pipping, Feng & Sabin (2026) below. The package
+ships no fitted xG model.
 
 - Pipping, J., Feng, T., & Sabin, P. (2026). "Beyond Expected Goals: A
   Probabilistic Framework for Shot Occurrences in Soccer." arXiv:2512.00203.
@@ -405,7 +415,7 @@ silly_kicks/tracking/features.py and silly_kicks/atomic/tracking/features.py
   Analysis GSAA is the shots-faced aggregation).
   Used by: silly_kicks.shot_stopping._compute (TF-59 PR2).
   Goals Prevented == GSAA = sum(PSxG faced) - goals conceded, per (goalkeeper,
-  match). silly-kicks ships NO xG/PSxG model -- PSxG is INJECTED (port pattern,
+  match). silly-kicks ships NO PSxG model -- PSxG is INJECTED (port pattern,
   cf. xg_column in vaep/labels.py). The formula is standard; own goals, blocked
   shots and the penalty shootout are excluded, penalties reported both ways.
 
@@ -1134,7 +1144,7 @@ within is originally from metrica-sports/sample-data Sample Game 2
   likelihood from incomplete data via the EM algorithm", JRSS-B 1977). The topic
   model uses non-negative matrix factorization (Lee & Seung, NIPS 2000; Kuang,
   Choo & Park 2015; Hoyer, JMLR 2004; Fevotte & Idier, Neural Computation 2011).
-  Used by: silly_kicks.corners (TF-46 Arm 1). silly-kicks ships NO xG model; the
+  Used by: silly_kicks.corners (TF-46 Arm 1). silly-kicks ships NO fitted xG model; the
   per-routine chance-quality primitive takes an INJECTED xG column (port pattern).
   The paper's supervised defensive-role arm (XGBoost; 83.4% vs a 70% logistic
   floor) is an Arm-2 reference benchmark, not implemented or gated here.

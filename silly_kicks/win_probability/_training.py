@@ -57,7 +57,7 @@ def _chronological_strength(pooled: pd.DataFrame) -> dict:
         teams = list(spellings)
         date = str(g["match_date"].iloc[0])
         shots = g[g["type_id"].isin(_SHOT_IDS).to_numpy() & in_match_mask(g)]  # no shoot-out shot
-        xg_for = {t: float(shots[ids_match(shots["team_id"], t).to_numpy()]["xg"].fillna(0.0).sum()) for t in teams}
+        xg_for = {t: float(shots[ids_match(shots["team_id"], t).to_numpy()]["xg"].sum(skipna=False)) for t in teams}
         for t in teams:
             opp = [x for x in teams if not same_id(x, t)]
             xa = xg_for.get(opp[0], 0.0) if len(opp) == 1 else 0.0
@@ -78,7 +78,7 @@ def _chronological_strength(pooled: pd.DataFrame) -> dict:
             s, n = running.get(r["team"], (0.0, 0))
             for raw in r["spellings"]:
                 out[(r["game_id"], raw)] = s / n if n else 0.0
-        for _, r in block.iterrows():
+        for _, r in block[block["supremacy"].notna()].iterrows():  # a match with a shot of no xG is in no mean
             s, n = running.get(r["team"], (0.0, 0))
             running[r["team"]] = (s + float(r["supremacy"]), n + 1)
     return out

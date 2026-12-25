@@ -228,9 +228,10 @@ def instances(c: Campaign, commit: str, *, replica: int | None = None) -> list[I
         spec = spec_for(j.job)
         rk = run_key(c, commit, j.job, j.tier, replica=replica)
         mounts = _mounts(j.datasets)
+        pool = () if j.pool_dataset is None else ("--pool-dataset", j.pool_dataset)
         if isinstance(spec, DriverSpec):
             for v in j.variants:
-                args = (*spec.base_args, "--dataset", j.dataset)
+                args = (*spec.base_args, "--dataset", j.dataset, *pool)
                 out.append(Instance(j.job, j.tier, v, spec.module, args, mounts, rk))
             continue
         if spec.databricks_blocked:  # Q9: refused by name, before any launch
@@ -241,8 +242,7 @@ def instances(c: Campaign, commit: str, *, replica: int | None = None) -> list[I
             args = (*spec.base_args, *b.run_args, "--dataset", j.dataset)
             if j.probe_dataset is not None:
                 args += ("--probe-dataset", j.probe_dataset)
-            if j.pool_dataset is not None:
-                args += ("--pool-dataset", j.pool_dataset)
+            args += pool
             if spec.visibility_gated:
                 if j.arms is None:
                     raise ValueError(

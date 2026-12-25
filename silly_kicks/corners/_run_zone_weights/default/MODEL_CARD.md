@@ -33,6 +33,11 @@ Pooled multi-provider: SkillCorner (895 matches), StatsBomb SB360 (327) and IDSS
 5,837, 2,330 and 53. They give 131,201 places of attackers, at the start and at the end of a run. For 41,352 of them, all of
 SkillCorner, no camera saw the player, and the place is the provider's estimate. Only learned parameters (means,
 covariances, weights, `goal_radius_m`) are stored &mdash; no raw provider tracking data.
+Of the 327 StatsBomb matches, 291 are open data.
+
+**Data source: StatsBomb.** The fit uses [StatsBomb Open Data](https://github.com/statsbomb/open-data).
+
+![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)
 
 ## Provenance
 

@@ -227,10 +227,11 @@ def _score_match_outcome(committed_dir: Path, fresh_dir: Path, bundle: dict) -> 
 def _match_outcome_eval_row(actions: pd.DataFrame, home) -> tuple | None:
     """One open match's ``(home goal pmf, away goal pmf, home_win)`` from its match rows: the summed xG of
     each team over the match rows (no shoot-out shot) and the realized result by the library rule (a match decided
-    on penalties is no home win). ``None`` when the match has no xG or no second team."""
+    on penalties is no home win). ``None`` when the match has no second team or a shot with no xG."""
     from scipy.stats import poisson
 
     from silly_kicks.id_compat import ids_match, same_id
+    from silly_kicks.spadl import config as spadlconfig
     from silly_kicks.spadl import in_match_mask, match_goal_counts
 
     teams = [t for t in pd.unique(actions["team_id"].dropna())]
@@ -238,6 +239,9 @@ def _match_outcome_eval_row(actions: pd.DataFrame, home) -> tuple | None:
     if away is None or "xg" not in actions.columns:
         return None
     rows = actions.loc[in_match_mask(actions)]
+    shots = [spadlconfig.actiontype_id[name] for name in ("shot", "shot_freekick", "shot_penalty")]
+    if rows.loc[rows["type_id"].isin(shots), "xg"].isna().any():
+        return None
     home_xg = float(rows.loc[ids_match(rows["team_id"], home).to_numpy(), "xg"].sum())
     away_xg = float(rows.loc[ids_match(rows["team_id"], away).to_numpy(), "xg"].sum())
     goals = match_goal_counts(actions)

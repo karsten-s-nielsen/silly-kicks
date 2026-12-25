@@ -536,6 +536,8 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.tracking.utils:validate_fov",
         "silly_kicks.vaep.features.expected_threat:xt_xfns",
         "silly_kicks.vaep.features.expected_threat:xt_xfns.<locals>._xt",
+        "silly_kicks.xg._features:_players",
+        "silly_kicks.xg._features:xg_features",
     }
 )
 

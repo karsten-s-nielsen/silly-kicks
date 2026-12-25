@@ -13,7 +13,11 @@ IgnoredSurfaceInputsWarning error-filter at module level (ADR-041), like the oth
 import pytest
 
 from silly_kicks.feature_glossary import FEATURE_GLOSSARY, emitting_module_is_importable
-from tests.invariants.glossary_emitted_columns import emitted_columns
+from tests.invariants.glossary_emitted_columns import (
+    _registered_enricher_columns,
+    emitted_columns,
+    no_entry_by_decision,
+)
 
 pytestmark = [
     pytest.mark.filterwarnings("ignore::silly_kicks.tracking.SyntheticEPVWarning"),
@@ -31,6 +35,10 @@ _FEATURES_HOMED_ALLOWLIST: set[str] = set()
 def test_no_undocumented_columns():
     missing = emitted_columns() - set(FEATURE_GLOSSARY)
     assert not missing, f"emitted columns with no glossary entry: {sorted(missing)}"
+
+
+def test_each_column_with_no_entry_exists():
+    assert no_entry_by_decision() <= _registered_enricher_columns()
 
 
 def test_no_stale_entries():

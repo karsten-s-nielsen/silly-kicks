@@ -434,16 +434,18 @@ def _build_raw_actions(
         gk_str_set = {str(g) for g in goalkeeper_ids}
         is_gk_player = rows["player"].astype(str).isin(gk_str_set).to_numpy()
 
+    # A header: the subtype is HEAD or starts with it (HEAD-CLEARANCE, HEAD-ON TARGET-GOAL)
+    is_header = np.isin(typ, ("PASS", "BALL LOST", "SHOT")) & np.array([s.startswith("HEAD") for s in sub_raw])
+    bodypart_ids[is_header] = spadlconfig.bodypart_id["head"]
+
     # --- PASS ---
     is_pass = typ == "PASS"
     is_pass_cross = is_pass & (sub_raw == "CROSS")
     is_pass_goalkick = is_pass & (sub_raw == "GOAL KICK")
-    is_pass_head = is_pass & (sub_raw == "HEAD")
     is_pass_default = is_pass & ~is_pass_cross & ~is_pass_goalkick
     type_ids[is_pass_default] = spadlconfig.actiontype_id["pass"]
     type_ids[is_pass_cross] = spadlconfig.actiontype_id["cross"]
     type_ids[is_pass_goalkick] = spadlconfig.actiontype_id["goalkick"]
-    bodypart_ids[is_pass_head] = spadlconfig.bodypart_id["head"]
 
     # GK distribution (Bug 3 fix): PASS by GK → keeper_pick_up; the
     # synthesized pass second-action is added below in the synthesis block.

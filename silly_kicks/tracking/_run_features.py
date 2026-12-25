@@ -54,7 +54,7 @@ from .utils import _require_a_timed_frame, link_actions_to_frames
 #: - ``"xt_positional"`` -- a fitted ``ExpectedThreat`` as the 3rd POSITIONAL argument.
 #: - ``"xt_keyword"`` -- a fitted ``ExpectedThreat`` as a KEYWORD ``xt=`` (a ``None`` default takes the
 #:   synthetic-EPV path and emits ``SyntheticEPVWarning``, so it is passed explicitly).
-#: - ``"xg"`` -- an injected ``xg_column`` (silly-kicks ships no xG model) plus a fitted ``ExpectedThreat``.
+#: - ``"xg"`` -- an injected ``xg_column`` (silly-kicks ships no fitted xG model) plus a fitted ``ExpectedThreat``.
 #: - ``"gk_prereq"`` -- needs the ``defending_gk_player_id`` action stamp (supplied by the keeper bridge).
 #: - ``"link"`` -- the link-consumer family (TF-6): ``add_sync_score(actions, links)``, no frames.
 #: - ``"visible_area"`` -- needs an injected ``visible_area`` polygon table; takes no frames.
@@ -246,7 +246,7 @@ def run_tracking_features(
     xt
         A fitted ``ExpectedThreat`` (duck-typed). Families that need it are SKIPPED when it is ``None``.
     xg_column
-        Name of a per-shot xG column on ``actions`` (silly-kicks ships no xG model). ``add_defensive_credit``
+        Name of a per-shot xG column on ``actions`` (silly-kicks ships no fitted xG model). ``add_defensive_credit``
         is skipped when it is ``None``.
     roster
         The injected ``{team_id: gk_id}`` map for ``identity="roster"`` (SB360). Ignored on the native path.

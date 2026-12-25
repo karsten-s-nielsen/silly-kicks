@@ -20,12 +20,14 @@ and passing three gates.
    distinguished from its baseline measures nothing.
 
 2. **Discrimination** — the metric SEPARATES subjects (keepers / teams / players) beyond chance.
-   Evidence: an intra-class correlation (`icc`) compared against a **permutation null** (`null_p95`,
-   the 95th percentile of the shuffled-label null) with a p-value — `icc` must clear `null_p95`, not
-   merely be non-zero. Report it NET OF TEAM too (`net_of_team`: `club_adjusted` /
-   `team_fixed_effect` / `team_one_way`), because a metric that only re-discovers team strength is not
-   a player skill. A near-zero `team_fixed_effect` ICC with high p (e.g. `decision_pct` p≈0.318) is
-   the honest "does not survive team adjustment" reading — report it, do not hide it.
+   Evidence: `scripts/_reliability.icc_test`, the likeness of two matches of one subject (`icc`) against orders of the
+   matches (`null_p95`, `p`) — `icc` must clear `null_p95`, not merely be non-zero. Report it NET OF TEAM too
+   (`strata=` one season of the team: the orders stay inside it), because a metric that only re-discovers team strength
+   is not a player skill. A high p there is the honest "does not survive team adjustment" reading — report it, do not
+   hide it. Three traps. The mean of the OTHER subjects of a team is no baseline: all rows of a subject share its error,
+   and the test then finds effects that are not there. The mean of the whole team is none either: it holds the subject.
+   Rows of one match are alike, so the unit is the match. Check a new form on made values with no effect first: it must
+   find one in 5 of 100 runs.
 
 3. **Predictive / transfer** — the metric predicts out of sample or transfers across a split.
    Evidence: season/transfer sign-agreement + residual correlation (`transfer`), and, where the
@@ -44,7 +46,7 @@ is the documented READING of them. Match this shape:
   digest}` — the digest is what the numbers depend on (ADR-056; see the corpus-drivers runbook).
 - **`verdicts`:** the population counts (`n_decisions`, `n_keepers`, `n_teams`, …) then one block per
   gate: `responsiveness` (means + `*_t_vs_*`), `discrimination_one_way` (per metric: `icc`,
-  `null_p95`, `p`, `n`), `net_of_team`, `transfer`, and any `reconstruction` block.
+  `null_p95`, `p`, `n`, `n_units`), `net_of_team`, `transfer`, and any `reconstruction` block.
 
 **Read the verdict as:** responsiveness `|t|` clears significance, discrimination `icc > null_p95`
 with `p` below α AND survives `net_of_team`, transfer sign-agreement/`rho` significant on adequate n.

@@ -20,7 +20,7 @@ def test_no_unexpected_import_failures():
 def test_all_less_module_is_discovered(monkeypatch):
     # META, red-first: the __all__-less fallback must actually DISCOVER an add_*-named producer in a
     # module that declares no __all__.
-    mod = types.ModuleType("silly_kicks.tracking._planted_glossary_probe")
+    mod = types.ModuleType("silly_kicks.tracking.planted_glossary_probe")
 
     def add_planted(actions, frames):  # add_* name shape; module has no __all__
         return actions
@@ -30,4 +30,6 @@ def test_all_less_module_is_discovered(monkeypatch):
     vars(mod)["add_planted"] = add_planted  # module __dict__ assign (pyright-clean AND ruff-B010-clean)
     monkeypatch.setitem(sys.modules, mod.__name__, mod)
     found = G.discover_public_column_producers(extra_modules=[mod])
-    assert "silly_kicks.tracking._planted_glossary_probe.add_planted" in found
+    assert "silly_kicks.tracking.planted_glossary_probe.add_planted" in found
+    monkeypatch.setattr(G, "_iter_modules", lambda _package: [mod])
+    assert G.exported_add_stars() == {add_planted: "silly_kicks.tracking.planted_glossary_probe.add_planted"}

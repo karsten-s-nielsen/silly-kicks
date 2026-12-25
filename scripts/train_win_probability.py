@@ -39,6 +39,7 @@ import numpy as np
 import pandas as pd
 
 from scripts import _open_data_stages as od
+from scripts._sb_open_data import STATSBOMB_CREDIT
 from scripts._stages import FileSet, ItemStage, Pipeline, Stage, main
 from scripts.hf_jobs.headtohead import _final_winner, ece
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
@@ -144,6 +145,8 @@ calibration `ece<=0.10` and `|slope-1|<=0.25`. A refit passes on its own `accept
 JSON + SHA256 + feature-contract probe; `load()` is fail-closed (chirality N/A -- no geometric
 features). Every bundled model carries a card (ADR-088). Attribution: Paul, Klemp & Memmert (2025);
 Dixon & Robinson (1998); Robberechts, Van Haaren & Davis (2019) -- see NOTICE.
+
+{STATSBOMB_CREDIT}
 """
 
 

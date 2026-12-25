@@ -32,6 +32,7 @@ __all__ = [
     "coverage_metrics",
     "detect_input_convention",
     "diagnose_coordinates",
+    "goal_mask",
     "gradientsports",
     "in_match_mask",
     "kloppy",
@@ -59,7 +60,7 @@ from ._coordinate_diagnosis import (
     CoordinateTableDiagnosis,
     diagnose_coordinates,
 )
-from ._goals import SHOOTOUT_PERIOD, in_match_mask, match_goal_counts
+from ._goals import SHOOTOUT_PERIOD, goal_mask, in_match_mask, match_goal_counts
 from .config import actiontypes_df, bodyparts_df, results_df
 from .orientation import (
     ABSOLUTE_FRAME_HOME_RIGHT,
