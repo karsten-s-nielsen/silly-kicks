@@ -30,35 +30,37 @@ only**; the serve path is pure numpy.
 ## Training corpus
 
 Pooled multi-provider: SkillCorner (895 matches), StatsBomb SB360 (327) and IDSSE/Sportec (7). 8,220 direct corners:
-5,837, 2,330 and 53. They give 158,927 places of attackers, at the start and at the end of a run. Only learned parameters
-(means, covariances, weights, `goal_radius_m`) are stored &mdash; no raw provider tracking data.
+5,837, 2,330 and 53. They give 131,201 places of attackers, at the start and at the end of a run. For 41,352 of them, all of
+SkillCorner, no camera saw the player, and the place is the provider's estimate. Only learned parameters (means,
+covariances, weights, `goal_radius_m`) are stored &mdash; no raw provider tracking data.
 
 ## Provenance
 
-**Provenance.** `training_commit=244e1ba`. The trainer refuses a tree with changes (ADR-037). The file
+**Provenance.** `training_commit=519ef0b`. The trainer refuses a tree with changes (ADR-037). The file
 `scripts/hf_jobs/datasets.lock.json` holds the revision of the data set, and `metrics.json` is the record of the fit.
 
-## The fit and its two gates
+## The fit and its three gates
 
 One job fits both corner bundles (`scripts/train_corner_routines.py`, ADR-128) on the private data set `corners` (1,229
-matches, revision `139f1d2`). Two gates judge the fit, each on five parts by match, with each part scored by a fit of the
-other four:
+matches, revision `6a37b75`), with the default form `--places all`. Three gates judge the fit. The first two score five
+parts by match, each part by a fit of the other four:
 
 | Gate | This fit | Its floor |
 |---|---:|---:|
-| Mean log-likelihood of a place under the zones (higher is better); floor: one start zone and one end zone | -6.39 | -7.29 |
-| Relative error of a corner's runs under the 14 routines (lower is better); floor: one routine | 0.229 | 0.662 |
+| Mean log-likelihood of a place under the zones (higher is better); floor: one start zone and one end zone | -6.36 | -7.28 |
+| Relative error of a corner's runs under the 14 routines (lower is better); floor: one routine | 0.283 | 0.694 |
+| Narrowest spread of a zone in one direction, in metres (higher is better); floor: a zone is no point | 0.82 | 0.10 |
 
 The gates are floors that catch a broken fit. No skill claim rests on them. The parity tolerance of this job is zero:
 a run that makes the bundle again for a comparison stops when its value is worse than that of this fit.
 
 ## Construct validity
 
-The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). Headline:
-corner shot generation (`n_shots`) separates teams beyond a permutation null and survives netting out
-the opponent faced and the routine mix. This is an **instrument of corner shot creation, not a
-team-quality ranking**; `n_goals`/`sum_xg` are underpowered and season-to-season transfer is not
-established.
+The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). Headline: corner shot
+generation (`n_shots`) separates teams beyond a permutation null and survives netting out the opponent faced.
+Whether it survives the routine mix is open: 36% of the corners have a routine, and on those alone the signal
+is not shown. This is an **instrument of corner shot creation, not a team-quality ranking**;
+`n_goals`/`sum_xg` are underpowered and season-to-season transfer is not established.
 
 ## Integrity and load-time guards
 
@@ -79,18 +81,20 @@ run_vectors = model.encode_runs(init_xy, target_xy)
 
 - Descriptive / unsupervised: the zones are a mechanism encoding, carrying no accuracy claim.
 - Reflected to the canonical corner side; serve on the same reflection convention.
-- **Compute stored run vectors again.** Each of the 6 start zones and the 13 end zones has the number of the zone of
-  4.159.0 that it corresponds to, so a run column names the same zones. Its values are others: on 305 corners of 48
-  matches no run vector is equal to the one of 4.159.0. The median cosine between the two is 0.997. An entry moves by
-  0.0085 in the mean, and the mean entry is 0.097 (off-repo record `formA/a2_sum.json`, sha256 `28707f9a2088352d`).
-  `new_numbers` in the record of the fit lists each number that names a new zone; here the lists are empty.
+- **Compute stored run vectors again.** The 13 end zones are equal to those of 4.161.0. Each of the 6 start zones has the
+  number of the zone of 4.161.0 that it corresponds to, and its middle moves by 0.3 m to 3.7 m. So a run column names the
+  same zones, and its values are others. On 191 corners with a run vector, of 47 matches, no vector is equal to the one of
+  4.161.0. The median cosine between the two is 0.935. An entry moves by 0.036 in the mean, and the mean entry is 0.096
+  (exploratory; off-repo record `vec/vec_sum_digits.json`, sha256 `38205ff971982fc1`). `new_numbers` in the record of the
+  fit lists each number that names a new zone; here the lists are empty.
 - **A run column of 4.158.0 or earlier means something else.** Those zones learned from corners of both directions; since
   4.159.0 each corner is read with its team attacking toward x = 105.
 - **StatsBomb corners give places, and no run vector.** A 360 picture names no player (ADR-146). Their start place comes
   from the picture of the kick, and not from 2 s before it. On 577 players of 7 Sportec matches that moves a start place by
-  1.9 m on average, and it changes the most likely start zone of 15%.
-- **A SkillCorner corner enters only when its kick is seen:** 5,837 of 7,757 direct corners. Its end place is at the fixed
-  cap of 2 s after the kick, because its first contact is not known.
+  1.9 m on average, and it changes the most likely start zone of 7%.
+- **A SkillCorner corner enters only when its kick is seen:** 5,837 of 7,794 direct corners. Its start places enter only when
+  a frame shows them within 0.2 s of the start: 3,314 corners. Its end place is at the fixed cap of 2 s after the kick,
+  because its first contact is not known.
 
 ## Model Files
 

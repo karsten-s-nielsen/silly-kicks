@@ -2,7 +2,7 @@
 
 Quick-reference action items. Architectural decisions live in [docs/superpowers/adrs/](docs/superpowers/adrs/).
 
-**Current — 4.162.0: the start of a corner run has a limit in time, and the keeper at corners (ADR-146, ADR-151).** A run vector needs a frame within 0.2 s of its start, so 1,341 of 3,196 SkillCorner vectors of 467 matches are missing now; the others are equal. Each place says if the camera saw it, and the corner fit can leave the estimated places out. The corner table names the source of the kick, its two bounds and the first touch, and it leads back to the action row. `bridge.to_possession_starts` and `bridge.to_estimated_corner_kicks` give two tables beside the actions. `corners.add_corner_gk` reads where the defending keeper stands at the kick and at the first touch. No action changes.
+**Current — 4.162.0: the start of a corner run has a limit in time, and the keeper at corners (ADR-146, ADR-151).** A run vector needs a frame within 0.2 s of its start, so 1,341 of 3,196 SkillCorner vectors of 467 matches are missing now. The corner pair is fit again with this limit, so each stored run vector, routine feature and group of corners is stale. Each place says if the camera saw it, and the corner fit can leave the estimated places out. The corner table names the source of the kick, its two bounds and the first touch, and it leads back to the action row. `bridge.to_possession_starts` and `bridge.to_estimated_corner_kicks` give two tables beside the actions. `corners.add_corner_gk` reads where the defending keeper stands at the kick and at the first touch. No action changes.
 
 ---
 

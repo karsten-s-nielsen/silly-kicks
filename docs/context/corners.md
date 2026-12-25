@@ -98,12 +98,14 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   wheel `MODEL_CARD.md` (receiver pattern — wheel-bundled, not HF-published; the xy-encoder modality
   does not fit the frame-scorer Hub harness). Classified `frame_geometry` in `WEIGHTS_CLASSIFICATION`
   (ADR-106 float32 policy) and carried by the corner-scoped `tests/corners/test_bundled_weights.py`.
-- **Both bundles are the fit of 4.160.0 (`244e1ba`)**, on 895 SkillCorner, 327 StatsBomb and 7 Sportec matches
-  (ADR-146). The zones learned from 8,220 direct corners, and the routines (rank 14 of 78 run columns) from the 5,890
-  tracked ones. A StatsBomb corner gives places alone. A run vector or a routine number of 4.158.0 or earlier (42
-  columns) means something else. Those of 4.159.0 name the same zones and routines, but the values differ, so compute
-  stored ones again for exact work. The fit script and the validity script read the encoder's own path, and their shard
-  versions changed, so a run never resumes from a shard of the old path.
+- **Both bundles are the fit of 4.162.0 (`519ef0b`)**, on 895 SkillCorner, 327 StatsBomb and 7 Sportec matches
+  (ADR-146). The zones learned from 8,220 direct corners, and the routines (rank 14 of 78 run columns) from the 3,367
+  tracked ones whose start a frame shows. A StatsBomb corner gives places alone. **Compute each stored run vector, routine
+  feature and group again.** Since 4.159.0 the end zones have the same numbers, and here they are equal to those of
+  4.161.0. The start zones move by 0.3 m to 3.7 m. Routines 2, 11 and 13 are new, and 5 and 12 keep their number with a
+  weak match (cosine 0.77 and 0.71). A column of 4.158.0 or earlier (42 columns) means something else. The fit script
+  and the validity script read the encoder's own path, and their shard versions changed, so a run never resumes from a
+  shard of the old path.
 - **The form of a fit:** `--places all` (the default) learns from each place, and `--places detected` from the detected
   places. `detected` leaves out the one place that StatsBomb codes for the corner taker, 0.06 m from the flag: no camera
   measured it, and it made a start zone that was a point. `metrics.json` holds `fit_on_detected_places_alone`,
@@ -117,7 +119,8 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
   writes both bundles and records the three answers (`acceptance`); the `verify` step of a refit campaign
   reads them. They are floors that catch a broken fit; no skill claim rests on them. The parity tolerance of the job is
   zero (owner, 2026-12-23): three fits of one data revision on the HF machines gave equal numbers. So a rematerialize
-  run with a worse value stops. The spread of a fit on another machine (arm64) is not measured.
+  run with a worse value stops. One fit on another kind of machine (arm64) gave each weight of 4.162.0 within 3e-12, so
+  its score can be worse in the last digits.
 - **A refit keeps the released numbers** (since 4.160.0; `keep_numbers` in the trainer). A run column and a routine column
   are numbered by the place of the zone or the routine in the model, and a fit gives its parts in any order. So the
   trainer compares the fit with the pair of the wheel. A start zone, an end zone (by its mean) or a routine (by the
@@ -139,12 +142,13 @@ retrain.
 
 ## Construct validity (§12)
 
-`docs/research/corner_routines/` (README + `metrics.json`): the per-routine chance-quality metric
-**discriminates teams on `n_shots` (p = 0) and survives net-of-team** (opponent leave-one-out +
-routine fixed-effect) — a corner shot-generation instrument, not a team-quality ranking. `n_goals` /
-`sum_xg` are underpowered; season-to-season transfer is not established. Reported, not gated; §12.7 says how far the
-StatsBomb start places are from those of a tracked corner. The check of §12.6 is out: it compared two match clocks. No check
-shows which division into routines is better.
+`docs/research/corner_routines/` (README + `metrics.json`): the per-routine chance-quality metric **discriminates
+teams on `n_shots` (p < 0.001) and survives netting out the opponent** (leave-one-out). **Whether it survives the
+routine mix is open:** 36% of the corners have a routine, and on those alone the signal is not shown. It
+is a corner shot-generation instrument, not a team-quality ranking. `n_goals` / `sum_xg` are underpowered;
+season-to-season transfer is not established. Reported, not gated; §12.7 says how far the StatsBomb start places are
+from those of a tracked corner. The check of §12.6 is out: it compared two match clocks. No check shows which division
+into routines is better.
 
 ## References
 

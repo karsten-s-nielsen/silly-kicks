@@ -29,6 +29,13 @@ title = "Re-fit on the StatsBomb actions and frames of the bridge"
 basis = "on the StatsBomb actions and frames of the bridge"
 cite = "ADR-150, "
 
+[events.corner_start_limit]
+version = "4.162.0"
+adr = "ADR-146"
+title = "Re-fit with a limit in time for the start of a corner run"
+basis = "with a limit in time for the start of a corner run"
+cite = "ADR-146, "
+
 [roots."silly_kicks/tracking/_xshot_weights"]
 classification = "frame_geometry"
 reason = "xShot features from frame positions"
@@ -358,9 +365,9 @@ certification = "owner"
 output_dir = "run_zone"
 dataset = "corners"
 naming = "flat"
-training_commit = "244e1badf888a588636ef77cfb4c4aa6089e3978"
+training_commit = "519ef0b8446d07ca078e098fa30f91057374b11f"
 commit_field = "metadata.json:training_commit"
-refit_event = "bridge"
+refit_event = "corner_start_limit"
 [artifacts.expect]
 "metadata.json:version" = "run-zone-1"
 "metrics.json:n_games" = 1229
@@ -375,9 +382,9 @@ certification = "owner"
 output_dir = "routine"
 dataset = "corners"
 naming = "flat"
-training_commit = "244e1badf888a588636ef77cfb4c4aa6089e3978"
+training_commit = "519ef0b8446d07ca078e098fa30f91057374b11f"
 commit_field = "metadata.json:training_commit"
-refit_event = "bridge"
+refit_event = "corner_start_limit"
 [artifacts.expect]
 "metadata.json:version" = "corner-routine-1"
 "metrics.json:n_games" = 1229
