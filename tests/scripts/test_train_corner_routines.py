@@ -5,23 +5,32 @@ from __future__ import annotations
 import ast
 import hashlib
 import importlib
+import inspect
 import json
 import pathlib
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from scripts._stages import compute_tokens
 from scripts.train_corner_routines import (
     _EMITTED_SHARD_COLUMNS,
     _SHARD_SCHEMA_VERSION,
+    PIPELINE,
     _mean_loglik,
+    _moments,
     _numbers,
+    _snapshot_rows,
     _term_matrix,
     acceptance,
+    cross_validate,
     fit_models,
     keep_numbers,
 )
+from silly_kicks.spadl.config import actiontype_id
+from tests.corners.test_bundled_weights import _record_violations
 
 _REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -41,6 +50,7 @@ def _snapshots(n_corners=12, players=6, seed=0):
                         "moment": moment,
                         "x": float(rng.normal(x, 1.5)),
                         "y": float(rng.normal(34.0, spread)),
+                        "detected": bool(p % 3),
                     }
                 )
     return pd.DataFrame(rows)
@@ -48,16 +58,21 @@ def _snapshots(n_corners=12, players=6, seed=0):
 
 def _cv(**scores: float) -> dict:
     """Out-of-fold scores where both fits beat their baselines; a keyword sets one score."""
-    return {"zone_loglik": -3.0, "zone_loglik_one": -4.0, "routine_recon": 0.2, "routine_recon_one": 0.5, **scores}
+    beat = {"zone_loglik": -3.0, "zone_loglik_one": -4.0, "routine_recon": 0.2, "routine_recon_one": 0.5}
+    return {**beat, "narrowest_zone_m": 0.8, **scores}
+
+
+def _gates(**failed: bool) -> dict:
+    return {"zones_beat_one_zone": True, "routines_beat_rank_one": True, "no_zone_is_a_point": True, **failed}
 
 
 def test_the_zone_gate_passes_when_the_zones_beat_one_zone():
-    assert acceptance(_cv()) == {"zones_beat_one_zone": True, "routines_beat_rank_one": True}
+    assert acceptance(_cv()) == _gates()
 
 
 def test_the_zone_gate_fails_when_one_zone_is_as_good():
     """The baseline is not beaten: an equal held-out density fails the zone gate alone."""
-    assert acceptance(_cv(zone_loglik=-4.0)) == {"zones_beat_one_zone": False, "routines_beat_rank_one": True}
+    assert acceptance(_cv(zone_loglik=-4.0)) == _gates(zones_beat_one_zone=False)
 
 
 def test_the_routine_gate_passes_when_the_routines_beat_rank_one():
@@ -66,7 +81,7 @@ def test_the_routine_gate_passes_when_the_routines_beat_rank_one():
 
 def test_the_routine_gate_fails_when_rank_one_is_as_good():
     """The baseline is not beaten: an equal held-out error fails the routine gate alone."""
-    assert acceptance(_cv(routine_recon=0.5)) == {"zones_beat_one_zone": True, "routines_beat_rank_one": False}
+    assert acceptance(_cv(routine_recon=0.5)) == _gates(routines_beat_rank_one=False)
 
 
 @pytest.mark.parametrize("score", ["zone_loglik", "zone_loglik_one", "routine_recon", "routine_recon_one"])
@@ -75,6 +90,25 @@ def test_a_gate_with_no_value_fails(score):
     gates = acceptance(_cv(**{score: float("nan")}))
     assert gates[gate] is False
     assert all(gates[g] for g in gates if g != gate)  # the other gate keeps its value
+
+
+@pytest.mark.parametrize(("spread", "passes"), [(0.099, False), (0.1, True), (float("nan"), False)])
+def test_the_point_gate_reads_the_narrowest_zone(spread, passes):
+    assert acceptance(_cv(narrowest_zone_m=spread)) == _gates(no_zone_is_a_point=passes)
+
+
+@pytest.mark.parametrize("moment", ["init", "target"])
+@pytest.mark.parametrize(("along", "across", "passes"), [(0.0, 0.0, False), (1.0, 0.0, False), (1.0, 0.2, True)])
+def test_a_fit_with_a_point_zone_fails_its_gate(tmp_path, moment, along, across, passes):
+    """One coded place that many corners share makes a zone with no spread, at the start or at the end of the runs. A
+    zone that is a line fails too. ``across`` is the narrowest spread in metres, and the fit gives it back."""
+    snapshots = _snapshots(n_corners=60)
+    first = snapshots["player_id"].eq("p0") & snapshots["moment"].eq(moment)
+    x, y = np.random.default_rng(1).normal([100.0, 56.0], [along, across], size=(len(snapshots), 2)).T
+    coded = snapshots.assign(x=snapshots["x"].mask(first, x), y=snapshots["y"].mask(first, y))
+    fit = fit_models(coded, tmp_path)
+    assert fit["acceptance"]["no_zone_is_a_point"] is passes
+    assert fit["cv"]["narrowest_zone_m"] == pytest.approx(across, abs=0.05)
 
 
 @pytest.mark.parametrize("n_places", [0, 3])
@@ -253,6 +287,85 @@ def test_places_with_no_run_feed_the_zones_and_not_the_routines(tmp_path):
     assert both["run_zone"] != alone["run_zone"]
 
 
+@pytest.mark.parametrize(("first", "starts"), [(98.2, 2), (98.3, 0)])
+def test_a_corner_with_no_start_frame_keeps_its_end_places(first, starts):
+    """The kick is at 100 s, so the start is at 98 s and the end at 102 s. The fit reads each of the two by itself."""
+    corner = {"game_id": 7, "action_id": 0, "period_id": 1, "time_seconds": 100.0, "team_id": "A", "player_id": "k"}
+    corner |= {
+        "start_x": 105.0,
+        "start_y": 68.0,
+        "end_x": 98.0,
+        "end_y": 36.0,
+        "type_id": actiontype_id["corner_crossed"],
+    }
+    actions = pd.DataFrame([corner | {"original_event_id": "e", "action_provenance": "native", "time_source": "kick"}])
+    frame = pd.DataFrame({"player_id": ["a", "b", pd.NA], "team_id": ["A", "A", None], "x": [95.0, 97.0, 104.0]})
+    frame = frame.assign(
+        y=[30.0, 38.0, 66.0], z=0.0, is_ball=[False, False, True], visibility=True, game_id=7, period_id=1
+    )
+    frame = frame.assign(
+        is_goalkeeper=False, team_attacking_direction="ltr", source_provider="skillcorner", frame_rate=10.0
+    )
+    times = np.round(np.arange(first, 103.0, 0.1), 1)
+    frames = pd.concat([frame.assign(frame_id=k, time_seconds=t) for k, t in enumerate(times)], ignore_index=True)
+    rows = _snapshot_rows(SimpleNamespace(provider="skillcorner", actions=actions, frames=frames))
+    assert rows["moment"].value_counts().to_dict() == ({"init": starts} if starts else {}) | {"target": 2}
+
+
+def test_a_fit_on_detected_places_leaves_the_estimated_ones_out_and_says_so(tmp_path):
+    """The estimated places are moved far away, and each corner gets the coded place at the flag. Both change the fit
+    on all places and not the fit on detected ones."""
+    games = [_snapshots(seed=s).assign(game_id=f"g{s}") for s in range(5)]
+    snapshots = pd.concat(games, ignore_index=True)
+    taker = snapshots[snapshots["player_id"].eq("p1") & snapshots["moment"].eq("init")]
+    taker = taker.assign(player_id="taker", x=104.956, y=67.958, detected=True)
+    moved = pd.concat([snapshots.assign(x=snapshots["x"].where(snapshots["detected"], 60.0)), taker], ignore_index=True)
+    fits = {
+        (name, places): fit_models(s, tmp_path / name / places, places=places)
+        for name, s in (("as_is", snapshots), ("moved", moved))
+        for places in ("all", "detected")
+    }
+    assert fits["as_is", "detected"]["run_zone"] == fits["moved", "detected"]["run_zone"]
+    assert fits["as_is", "all"]["run_zone"] != fits["moved", "all"]["run_zone"]
+    seen = [fits["as_is", places]["cv"]["zone_loglik_detected"] for places in ("all", "detected")]
+    # the held-out places of ``zone_loglik`` are all places in this form too, so the moved ones lower it
+    assert fits["moved", "detected"]["cv"]["zone_loglik"] < fits["as_is", "detected"]["cv"]["zone_loglik"]
+    assert np.isfinite(seen).all() and seen[0] != seen[1]
+    left_out = [fits["moved", places]["n_places_left_out"] for places in ("all", "detected")]
+    assert left_out == [0, int((~snapshots["detected"]).sum()) + len(taker)]
+    assert fits["moved", "detected"]["cv"]["zone_loglik_detected"] == seen[1]  # neither of the two is in this score
+    assert fits["as_is", "detected"]["n_places_estimated"] == int((~snapshots["detected"]).sum()) > 0
+    assert [fits["as_is", places]["fit_on_detected_places_alone"] for places in ("all", "detected")] == [False, True]
+    assert not _record_violations({"verdicts": fits["as_is", "detected"]})  # counts and truth values alone
+
+
+def test_the_coded_place_of_a_corner_taker_is_not_a_detected_place(tmp_path):
+    """StatsBomb gives the corner taker one coded place at the flag. With it a zone of the fit would be a point."""
+    snapshots = _snapshots(n_corners=60).assign(detected=True)
+    first = snapshots["player_id"].eq("p0") & snapshots["moment"].eq("init")
+    coded = snapshots.assign(x=snapshots["x"].mask(first, 104.956), y=snapshots["y"].mask(first, 67.958))
+    near = snapshots.assign(x=snapshots["x"].mask(first, 104.89), y=snapshots["y"].mask(first, 68.0))  # 0.11 m away
+    n = [len(_moments(s, places)[0]) for s in (coded, near) for places in ("all", "detected")]
+    assert n == [360, 300, 360, 360]
+    fit_models(coded, tmp_path, places="detected")
+    covs = np.load(tmp_path / "run_zone/model.npz")["init_covs"]
+    assert np.sqrt(np.linalg.eigvalsh(covs).min()) > 0.1
+
+
+def test_the_default_of_the_places_is_one_choice():
+    """The choice of the form changes one word here. The default of ``_moments`` is no part of it and stays ``all``."""
+    given = [{param.name: param.default for param in PIPELINE.params}["places"]]
+    given += [inspect.signature(fit).parameters["places"].default for fit in (fit_models, cross_validate)]
+    assert given == ["all"] * 3
+
+
+def test_the_two_forms_of_a_fit_share_the_places_and_not_the_result():
+    """The key of the fit names the form: with one key, the second fit would read the result of the first."""
+    keys = [compute_tokens(PIPELINE, {"dataset": "d", "places": p}, "code", None)[1] for p in ("all", "detected")]
+    assert keys[0]["snapshots"] == keys[1]["snapshots"]
+    assert keys[0]["fit"] != keys[1]["fit"]
+
+
 def test_fit_models_stamps_training_commit(tmp_path):
     # ADR-011 provenance: a bundled artifact must trace back to a commit. The corpus run passes the
     # clean-HEAD commit; here a sentinel confirms both bundles carry it in metadata.
@@ -295,7 +408,8 @@ def test_the_snapshot_path_check_sees_a_reader_with_its_own_snapshots():
 
 def test_a_shard_made_before_the_direction_repair_is_never_resumed():
     # Version 1 holds a right-to-left team's positions as the frames show them. The version is in the shard token.
-    assert _SHARD_SCHEMA_VERSION != "corner-snapshots-1"
+    # Version 4 holds the places of a late start, and it does not say which place is an estimate.
+    assert _SHARD_SCHEMA_VERSION not in ("corner-snapshots-1", "corner-snapshots-4")
 
 
 @pytest.mark.parametrize("driver", ["scripts.validate_corners"])

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.corners._columns import CORNER_ENCODING_MARKS
 from silly_kicks.corners._encode import FrameSnapshots, compute_corner_run_encoding
 from silly_kicks.corners._zones import RunZoneModel
 from silly_kicks.tracking import OrientationUnresolvedWarning, snapshot_to_tracking_frames
@@ -65,7 +66,7 @@ def test_direct_corner_encodes_short_is_nan():
     model = _model()
     out = compute_corner_run_encoding(_corners(), _frames(), model=model)
     run_cols = model.run_column_names()
-    assert list(out.columns) == ["game_id", "corner_id", *run_cols]
+    assert list(out.columns) == ["game_id", "corner_id", *CORNER_ENCODING_MARKS, *run_cols]
     assert len(run_cols) == model.n_initial_zones * model.n_target_zones  # 2*3 = 6
     direct = out[out["corner_id"] == 0].iloc[0]
     short = out[out["corner_id"] == 1].iloc[0]
@@ -86,7 +87,7 @@ def test_empty_corners_returns_empty_schema():
     empty = _corners().iloc[0:0]
     out = compute_corner_run_encoding(empty, _frames(), model=model)
     assert out.empty
-    assert list(out.columns) == ["game_id", "corner_id", *model.run_column_names()]
+    assert list(out.columns) == ["game_id", "corner_id", *CORNER_ENCODING_MARKS, *model.run_column_names()]
 
 
 def test_a_statsbomb_corner_has_no_run_vector():
@@ -190,6 +191,64 @@ def test_a_corner_whose_team_has_no_direction_in_the_frames_has_no_run_vector():
     assert np.isnan(no_label).all()
 
 
+@pytest.mark.parametrize("moment", ["t_init", "t_target"])
+@pytest.mark.parametrize("sign", [-1, 1])
+def test_a_frame_more_than_0_2_s_from_the_time_gives_no_run_vector(moment, sign):
+    """Both sides of the limit, at each end of the window. The marks stand on both sides: they say why."""
+    model, frames, corner = _model(), _match_frames(), _one_corner("left")
+    inside, outside = (corner.assign(**{moment: corner[moment] + sign * d}) for d in (0.2, 0.201))
+    np.testing.assert_allclose(_vector(inside, frames, model), _vector(corner, frames, model))
+    out = compute_corner_run_encoding(outside, frames, model=model)
+    assert out[model.run_column_names()].isna().all(axis=None)
+    assert out["init_frame_time"].tolist() == [98.0]
+
+
+def test_the_marks_say_what_the_camera_saw_at_each_end():
+    model, frames, corner = _model(), _match_frames(), _one_corner("left")
+    hidden = frames["frame_id"].eq(1) & frames["player_id"].isin(["pa", "pb"]) | frames["player_id"].eq("d1")
+    seen = frames.assign(source_provider="skillcorner", visibility=~hidden)
+    marks = compute_corner_run_encoding(corner, seen, model=model).iloc[0]
+    assert marks[CORNER_ENCODING_MARKS].tolist() == pytest.approx([98.0, 1 / 3, 1.0])  # the defender takes no part
+    np.testing.assert_allclose(_vector(corner, seen, model), _vector(corner, frames, model))  # a mark, not a filter
+
+    pair = FrameSnapshots(seen).canonical_pair(1, "tA", "left", 98.0, 101.5)
+    assert pair is not None  # each place of a run says if the camera detected it
+    assert pair.set_index("player_id")[["detected_i", "detected_t"]].to_dict("index") == {
+        "pa": {"detected_i": False, "detected_t": True},
+        "pb": {"detected_i": False, "detected_t": True},
+        "ga": {"detected_i": True, "detected_t": True},
+    }
+
+    no_flag = compute_corner_run_encoding(corner, frames.assign(source_provider="sportec"), model=model).iloc[0]
+    assert no_flag[CORNER_ENCODING_MARKS].tolist() == [98.0, 1.0, 1.0]
+
+    short = compute_corner_run_encoding(_corners(), _frames(), model=model).iloc[1]
+    assert short[CORNER_ENCODING_MARKS].isna().all()
+
+
+@pytest.mark.parametrize("provider", ["skillcorner", "gradientsports"])
+@pytest.mark.parametrize(
+    "read",
+    [
+        lambda frames: FrameSnapshots(frames).nearest(1, 98.0, "tA"),
+        lambda frames: FrameSnapshots(frames).canonical(1, "tA", "left", 98.0),
+        lambda frames: compute_corner_run_encoding(_one_corner("left"), frames, model=_model()),
+    ],
+    ids=["nearest", "canonical", "encoding"],
+)
+def test_frames_that_do_not_say_whom_the_camera_saw_are_refused(read, provider):
+    frames = _match_frames().assign(source_provider=provider)
+    with pytest.raises(KeyError, match="visibility"):
+        read(frames)
+    first = frames["frame_id"].eq(1)  # one frame with places and no flag is enough
+    flag = pd.Series(True, index=frames.index, dtype="boolean").mask(first)
+    for visibility in (None, flag):
+        with pytest.raises(ValueError, match="visibility"):
+            read(frames.assign(visibility=visibility))
+    read(frames.assign(visibility=flag, x=frames["x"].mask(first)))  # nobody saw a player who has no place
+    assert read(frames.assign(visibility=True)) is not None
+
+
 def _without_position(rows: pd.Series) -> pd.DataFrame:
     frames = _match_frames()
     return frames.assign(x=frames["x"].mask(rows), y=frames["y"].mask(rows))
@@ -265,8 +324,9 @@ def test_freeze_frames_do_not_say_where_a_team_attacks(event_team):
     event = {"action_id": 0, "game_id": 1, "period_id": 1, "time_seconds": 100.0, "start_x": 105.0, "start_y": 0.0}
     frames, _ = snapshot_to_tracking_frames(snapshots, pd.DataFrame([event]))
     assert set(frames.loc[~frames["is_ball"], "team_attacking_direction"]) == {"ltr"}
+    corner = _one_corner("left").assign(t_init=100.0, t_target=100.0)  # the time of the one picture
     with pytest.warns(OrientationUnresolvedWarning, match="one direction"):
-        assert np.isnan(_vector(_one_corner("left"), frames, _model())).all()
+        assert np.isnan(_vector(corner, frames, _model())).all()
 
 
 def test_one_direction_for_both_teams_in_one_period_leaves_the_other_period_alone():

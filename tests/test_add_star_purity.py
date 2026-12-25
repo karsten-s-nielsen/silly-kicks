@@ -39,13 +39,14 @@ import pytest
 
 import silly_kicks.spadl as sp
 from silly_kicks.atomic import spadl as asp
-from silly_kicks.bridge import on_pitch_view
-from silly_kicks.corners import add_corner_windows
+from silly_kicks.bridge import on_pitch_view, to_estimated_corner_kicks
+from silly_kicks.corners import add_corner_gk, add_corner_windows
 from silly_kicks.tracking import features as F
 
 # The tracking and atomic tracking entries come from the catalogue (tests/tracking/_add_star_catalogue.py),
 # whose builders return NEW objects at each call: a cached object passed to a mutating helper would poison
 # the shared cache (cross-test contamination + a nondeterministic purity result).
+from tests.corners.test_keeper import corner_table, keeper_frames
 from tests.tracking._add_star_catalogue import _atomic_actions, make_actions, make_frames, purity_entries
 
 # ADR-041 opt-out: auto-enumerating gate -- it sweeps EVERY registered aggregator on defaults, so the OBSO
@@ -125,6 +126,13 @@ def _view_inputs(provider):
 
     typed = tables(provider) if provider == "statsbomb" else typed_match_with_false_mark(provider)
     return [to_frames(typed), typed]
+
+
+def _estimate_inputs():
+    """The tables of a made match and its frames, with a rest at the flag that only the estimated ball shows."""
+    from tests.spadl.test_restart_kicks import _GAP, _frames, _tables
+
+    return [_tables(_GAP), _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))]
 
 
 # ---------------------------------------------------------------------------
@@ -210,8 +218,21 @@ PURITY_ENTRIES: dict[str, list[tuple]] = {
         ("with_marks", lambda: _view_inputs("gradientsports"), lambda i: on_pitch_view(i[0], i[1])),
         ("no_tracking_rows", lambda: _view_inputs("statsbomb"), lambda i: on_pitch_view(i[0], i[1])),
     ],
+    # It assigns columns to the frames that it is given, for a second search on each ball row.
+    "bridge:to_estimated_corner_kicks": _one(_estimate_inputs, lambda i: to_estimated_corner_kicks(i[0], i[1])),
     # TF-46 corners: add_corner_windows(corners, frames, contacts). Two variants -- the TF-79
     # contact-resolved branch and the no-contact fallback branch (conditional VALUES, not columns).
+    "corners:add_corner_gk": [
+        ("detected_and_hidden", lambda: [corner_table(), keeper_frames()], lambda i: add_corner_gk(i[0], i[1])),
+        (
+            "one_picture",
+            lambda: [
+                corner_table().assign(original_event_id="corner"),
+                keeper_frames().query("frame_id == 100").assign(source_provider="snapshot", original_event_id="corner"),
+            ],
+            lambda i: add_corner_gk(i[0], i[1]),
+        ),
+    ],
     "corners:add_corner_windows": [
         (
             "contact_resolved",

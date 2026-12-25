@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pandas as pd
+import pytest
 
 from silly_kicks.corners import CORNER_IDENTIFY_COLUMNS, identify_corners
 
@@ -115,6 +119,22 @@ def test_gi_reception_stays_direct():
     assert out.iloc[0]["corner_kind"] == "direct"
 
 
+def test_each_corner_has_the_keys_of_its_action_row():
+    """``action_id`` joins inside one build; the event id is text, so two builds with other id dtypes agree."""
+    rows = [{"type_id": _PASS}, {"type_id": _CORNER_CROSSED, "time_seconds": 9.0, "original_event_id": 71.0}]
+    row = identify_corners(_actions(rows), provider="sportec").iloc[0]
+    assert (row["action_id"], row["original_event_id"]) == (1, "71")
+    assert row["source_provider"] == "sportec" and pd.isna(row["action_provenance"])
+    assert pd.isna(row["kick_time_source"]) and pd.isna(row["t_kick_earliest"]) and pd.isna(row["t_kick_latest"])
+
+
+def test_a_table_without_the_optional_columns_gives_missing_values():
+    acts = _actions([{"type_id": _CORNER_CROSSED}]).drop(columns=["action_id", "original_event_id"])
+    out = identify_corners(acts, provider="sportec")
+    assert out[["action_id", "original_event_id"]].isna().all(axis=None)
+    assert list(out.columns) == list(CORNER_IDENTIFY_COLUMNS)
+
+
 def test_no_corners_returns_empty_schema():
     out = identify_corners(_actions([{"type_id": _PASS}]), provider="sportec")
     assert out.empty
@@ -153,5 +173,19 @@ def test_a_dfl_corner_with_the_time_source_column_is_identified():
     )
     plain = identify_corners(acts, provider="sportec", gi=gi)
     marked = identify_corners(acts.assign(time_source="elastic"), provider="sportec", gi=gi)
-    pd.testing.assert_frame_equal(marked, plain)
+    assert marked["kick_time_source"].tolist() == ["elastic"]  # the one difference: the source of the time
+    pd.testing.assert_frame_equal(marked.drop(columns="kick_time_source"), plain.drop(columns="kick_time_source"))
     assert len(plain) == 1
+
+
+@pytest.mark.repo_guard
+def test_no_script_gives_an_estimated_kick():
+    """The fit and the memo read the kick that the detected ball shows. ``None`` is the name of a ``**`` argument."""
+    calls = [
+        node
+        for path in sorted((Path(__file__).parents[2] / "scripts").rglob("*.py"))
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "identify_corners"
+    ]
+    assert len(calls) == 3
+    assert not {keyword.arg for call in calls for keyword in call.keywords} & {"estimated_kicks", None}

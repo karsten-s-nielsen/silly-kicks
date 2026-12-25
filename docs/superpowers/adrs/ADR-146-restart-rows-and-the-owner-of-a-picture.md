@@ -428,3 +428,42 @@ reads the typed tables of both providers.
 `bridge.to_actions` gives the StatsBomb and Wyscout `game_id`, `team_id` and `player_id` as text, as the typed tables
 hold them. So the actions and the frames of one match have one id form for each provider. The two converters called
 directly keep integer ids. A missing player stays missing; the Wyscout player 0 is a missing player.
+
+## Amendment (2026-12-24): the start of a corner run, and what the corner table says of its kick
+
+Points 7 and 8 stay. The counts are exploratory. They come from 16 SkillCorner matches with 155 corners, where no other
+number of matches stands.
+
+- **A run vector needs a frame within 0.2 s of its start and of its end.** 0.2 s is the tolerance of
+  `link_actions_to_frames` (ADR-004). Before, the encoder took the nearest frame at any distance. SkillCorner often has
+  no player row between the end of play and the corner, so the "start" was often a place from near the kick, and the run
+  was too short. 1,341 of 3,196 vectors of 467 SkillCorner matches are missing now. With the same model file, a vector
+  that stays is equal. The corner pair of 4.162.0 is fit again with the limit, so the shipped files give each vector new
+  values. DFL and Gradient Sports lose none, and StatsBomb has none (point 9). `FrameSnapshots.nearest` has no limit.
+- **Each place says if the camera saw it.** `FrameSnapshots.canonical` gives `detected`, from `detected_mask` (ADR-109).
+  The encoding gives `init_frame_time`, `init_detected_share` and `target_detected_share` before the run columns. An
+  estimated place stays in the vector. SkillCorner or Gradient Sports frames with no `visibility` column raise a
+  `KeyError` in `FrameSnapshots` and in the encoder, and a frame with positions and no value in it a `ValueError`: a
+  missing flag never reads as a seen player.
+- **The fit has an option.** `scripts/train_corner_routines.py --places all|detected` learns from each place, or from the
+  detected ones alone. `all` is the default (the owner, 2026-12-24). `metrics.json` says which form ran, how many
+  places were estimated and how many the fit left out. The encoder and the validity script read each place in both forms.
+- **`detected` leaves out one coded place, and a third gate refuses a point.** StatsBomb codes one place for the corner
+  taker, 0.06 m from the flag, in 1,666 of the 1,667 corners with a start place, and no camera measured it. In a fit on
+  1,229 matches these places made one of the six start zones of `detected` a point (a spread of 0.001 m). `all` keeps
+  these places, because the zones that ship learned from them, and its zone at the flag spreads 1.0 m by 1.9 m.
+  `no_zone_is_a_point` holds for both forms: each zone spreads at least 0.1 m in each direction. The two limits of 0.1 m
+  are constants of the training script; no published source.
+- **The corner table names the source of the kick.** `kick_time_source` is `kick`, `kick_estimated`, `reception` or
+  missing on SkillCorner. A corner whose kick no detected ball shows has two bounds: `t_kick_earliest`, the end of the
+  possession before it, and `t_kick_latest`, the first touch after it.
+- **The first touch after a detected kick comes from `bridge.to_possession_starts`.** The row of a possession has the time
+  of its end (ADR-133), so the actions do not hold it. No action column is new. 150 of 155 corners have a first touch;
+  another restart follows the other 5.
+- **The estimated kick stands outside the action table.** SkillCorner gives the ball a place also where no camera saw it.
+  `bridge.to_estimated_corner_kicks` searches the kick there by the same rules, and `identify_corners(...,
+  estimated_kicks=)` reads it when a caller asks. 134 of 155 corners have a kick time with it, and 113 without it. Its
+  accuracy cannot be measured on SkillCorner, which codes no kick. On Gradient Sports the rule lies within 0.5 s of the
+  coded kick on 0.744 of 125 corners, and within 1 s on 0.920. The corner fit and the validity script never read it.
+- **The table leads back to the action row** by `action_id`, `original_event_id`, `action_provenance` and
+  `source_provider`.

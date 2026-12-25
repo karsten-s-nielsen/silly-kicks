@@ -41,7 +41,9 @@ from silly_kicks.spadl import skillcorner as _skillcorner
 from silly_kicks.spadl import sportec as _sportec
 from silly_kicks.spadl import statsbomb as _statsbomb
 from silly_kicks.spadl import wyscout as _wyscout
+from silly_kicks.spadl._restart_kicks import restart_kicks
 from silly_kicks.spadl._sb_coordinates import SB_FIELD_LENGTH, SB_FIELD_WIDTH, cell_side
+from silly_kicks.spadl._skillcorner_inference import infer_restarts
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess._dedup import fill_held_samples
 from silly_kicks.tracking.schema import KLOPPY_TRACKING_FRAMES_COLUMNS, SPEED_SOURCE_UNAVAILABLE
@@ -125,7 +127,15 @@ _SB_ENDS = {"Pass": "pass", "Carry": "carry", "Shot": "shot", "Goal Keeper": "go
 
 _WY_FACTS = ("sequence", "period_id", "timestamp", "team_id", "player_id", "x", "y", "end_x", "end_y")
 
-__all__ = ["FRAME_TABLES", "on_pitch_view", "to_actions", "to_frames", "to_visible_area"]
+__all__ = [
+    "FRAME_TABLES",
+    "on_pitch_view",
+    "to_actions",
+    "to_estimated_corner_kicks",
+    "to_frames",
+    "to_possession_starts",
+    "to_visible_area",
+]
 
 #: The typed tables that :func:`to_frames` reads for a provider with tracking data.
 FRAME_TABLES = ("metadata", "players", "periods", "tracking", "tracking_absent", "tracking_unidentified")
@@ -412,10 +422,74 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
     return read(tables, meta, frames)
 
 
-def _skillcorner_actions(
-    tables: Mapping[str, pa.Table], meta: Mapping[str, Any], frames: pd.DataFrame | None
-) -> pd.DataFrame:
-    """The SkillCorner actions: the rows of ``events_skillcorner`` as the converter reads the events file."""
+def to_possession_starts(tables: Mapping[str, pa.Table]) -> pd.DataFrame:
+    """The start of each possession of one SkillCorner match. Its row in :func:`to_actions` has the time of its end.
+
+    One row has ``game_id``, ``original_event_id``, ``period_id`` and ``time_seconds`` from the start of the period.
+    ``identify_corners(..., possessions=...)`` reads this table for the first touch after a corner.
+
+    Raises:
+        ValueError: if the match is of another provider.
+
+    Examples
+    --------
+    Give each corner its first touch::
+
+        from silly_kicks.bridge import to_possession_starts
+        corners = identify_corners(actions, provider="skillcorner", possessions=to_possession_starts(match.tables))
+    """
+    rows = _skillcorner_possessions(tables, "to_possession_starts")
+    names = {"event_id": "original_event_id", "period": "period_id", "start_seconds": "time_seconds"}
+    return rows[["game_id", *names]].rename(columns=names)
+
+
+def to_estimated_corner_kicks(tables: Mapping[str, pa.Table], frames: pd.DataFrame) -> pd.DataFrame:
+    """The kick of each SkillCorner corner that the provider's estimate of the ball alone shows (ADR-146).
+
+    A corner whose kick no detected ball of ``frames`` shows is searched again on each ball row, by the same rules.
+    :func:`to_actions` holds no such kick; ``identify_corners(..., estimated_kicks=...)`` reads this table. SkillCorner
+    codes no kick, so the accuracy is not measured there. On Gradient Sports the rule lies within 0.5 s of the coded
+    kick on 74% of 125 corners, and within 1 s on 92% (exploratory).
+
+    Returns:
+        ``game_id``, ``original_event_id`` of the corner row, ``period_id`` and ``time_seconds`` of the kick, and
+        ``start_y``, the side of the corner in the direction of its team.
+
+    Raises:
+        ValueError: if the match is of another provider, or ``frames`` are not the frames of the match.
+
+    Examples
+    --------
+    Give a corner the kick that only the estimated ball shows::
+
+        from silly_kicks.bridge import to_estimated_corner_kicks
+        kicks = to_estimated_corner_kicks(match.tables, frames)
+        corners = identify_corners(actions, provider="skillcorner", estimated_kicks=kicks)
+    """
+    rows, meta = _skillcorner_possessions(tables, "to_estimated_corner_kicks"), tables["metadata"].to_pylist()[0]
+    if {canonical_id(g) for g in frames["game_id"].dropna().unique()} != {canonical_id(meta["game_id"])}:
+        raise ValueError("to_estimated_corner_kicks: the frames are not those of the match of the tables.")
+    restarts = restart_kicks(
+        infer_restarts(_skillcorner._places(rows, meta["pitch_length"], meta["pitch_width"])), frames
+    )
+    corner = restarts["type_id"].isin([spadlconfig.actiontype_id[t] for t in ("corner_crossed", "corner_short")])
+    unseen = restarts[corner & restarts["time_source"].ne("kick")]
+    estimate = frames[["period_id", "time_seconds", "x", "y", "is_ball", "frame_rate"]].assign(visibility=True)
+    found = restart_kicks(unseen, estimate).query("time_source == 'kick'").assign(game_id=str(meta["game_id"]))
+    return found[["game_id", "original_event_id", "period_id", "time_seconds", "start_y"]].reset_index(drop=True)
+
+
+def _skillcorner_possessions(tables: Mapping[str, pa.Table], reader: str) -> pd.DataFrame:
+    """The possessions of one SkillCorner match as the converter reads them, with the id of the match."""
+    meta = tables["metadata"].to_pylist()[0]
+    if meta["provider"] != "skillcorner":
+        raise ValueError(f"{reader} has no rule for the provider {meta['provider']!r}; it reads ['skillcorner']")
+    rows = _skillcorner._possessions(_skillcorner_events(tables, meta))
+    return rows.assign(game_id=str(meta["game_id"])).reset_index(drop=True)
+
+
+def _skillcorner_events(tables: Mapping[str, pa.Table], meta: Mapping[str, Any]) -> pd.DataFrame:
+    """The rows of ``events_skillcorner`` as the converter reads the events file, in the order of the file."""
     key = ["event_id", "copy_index"]
     facts = tables["events"].select([*key, "sequence", "period_id", "type", "team_id", "player_id"]).to_pandas()
     rows = facts.merge(tables["events_skillcorner"].to_pandas(), on=key, validate="one_to_one")
@@ -430,6 +504,13 @@ def _skillcorner_actions(
     untimed = left_out[left_out["source"].eq(EVENTS_SOURCE) & left_out["reason"].isin(["no_period", "no_time"])]
     if len(untimed):
         rows = pd.concat([rows, _as_file(untimed)], ignore_index=True)
+    return rows.sort_values("sequence", ignore_index=True)
+
+
+def _skillcorner_actions(
+    tables: Mapping[str, pa.Table], meta: Mapping[str, Any], frames: pd.DataFrame | None
+) -> pd.DataFrame:
+    """The SkillCorner actions of one match."""
     result = tables["match_information_skillcorner"].to_pylist()[0]
     team = dict(zip(*tables["players"].select(["player_id", "team_id"]).to_pydict().values(), strict=True))
     own_goals = tables["players_skillcorner"].select(["player_id", "goal", "own_goal"]).to_pylist()
@@ -437,7 +518,7 @@ def _skillcorner_actions(
     for side in ("home", "away"):
         match |= {f"{side}_team": {"id": meta[f"{side}_team_id"]}, f"{side}_team_score": result[f"{side}_score"]}
     match["players"] = [p | {"id": p["player_id"], "team_id": team[p["player_id"]]} for p in own_goals]
-    actions, _ = _skillcorner.convert_to_actions(rows.sort_values("sequence", ignore_index=True), match, frames=frames)
+    actions, _ = _skillcorner.convert_to_actions(_skillcorner_events(tables, meta), match, frames=frames)
     return actions
 
 

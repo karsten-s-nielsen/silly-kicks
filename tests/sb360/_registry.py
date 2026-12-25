@@ -77,6 +77,7 @@ BOUNDARY_ENTRY_POINTS: frozenset[str] = frozenset(
         # TF-46 Arm 1: add_corner_windows enriches the per-corner table with TF-79 timing + winner;
         # it lives in corners/ (outside tracking.__all__), so it is a boundary entry (ADR-053).
         "corners.add_corner_windows",
+        "corners.add_corner_gk",
         # territorial_defense.compute_territorial_defense was DEMOTED to experimental (ADR-090:
         # instrument_void) -- no longer a PUBLIC boundary entry, so it carries no SB360 verdict
         # (mirrors the TF-60 Layer-3 arms).
@@ -313,6 +314,12 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: gk_absent and `all_nan` on gk_one_end) = 2 columns x 2 rosters. The values they lose were not
 #: evidence (no keeper row behind them). Both columns stay `all_nan` on `defender_absent` and
 #: `differs` on the velocity axis, so neither goes dark.
+#:
+#: 79 -> 95 (+16): `corners.add_corner_gk` (boundary entry) on `gk_absent` ONLY. With no row of a keeper neither leg
+#: has a reading of him: 16 columns. The corner is the away team's, so `gk_one_end` exercises each of them.
+#:
+#: 95 -> 79 (-16): the corner of the `corners.add_corner_windows` entry is the fixture's cross, whose ball meets a
+#: player, and the call has a possession token. So its four dark columns are exercised on all four axes.
 NOT_EXERCISED_BUDGET = 79
 
 

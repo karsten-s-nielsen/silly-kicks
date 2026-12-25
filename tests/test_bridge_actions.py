@@ -16,7 +16,7 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from silly_kicks.bridge import _gs_flat, _gs_typed, on_pitch_view, to_actions, to_frames
+from silly_kicks.bridge import _gs_flat, _gs_typed, on_pitch_view, to_actions, to_frames, to_possession_starts
 from silly_kicks.duels import extract_duels
 from silly_kicks.id_compat import canonical_id_series, ids_differ, ids_equal
 from silly_kicks.ingest.dfl import DflFileError, read_dfl_match
@@ -82,6 +82,18 @@ def test_a_possession_with_no_period_or_no_start_keeps_its_action(tmp_path, miss
 
     assert len(actions) > 1000
     pd.testing.assert_frame_equal(actions, _from_the_file(path), check_exact=True)
+
+
+def test_the_possession_starts_of_the_typed_match_are_its_native_rows():
+    given = tables("skillcorner")
+    starts, actions = to_possession_starts(given), to_actions(given)
+    names = ["game_id", "original_event_id", "period_id"]
+    native = actions.loc[actions["action_provenance"].eq("native"), names].reset_index(drop=True)
+    pd.testing.assert_frame_equal(starts[names], native, check_dtype=False)
+    at = given["events"].to_pandas().set_index("event_id")["timestamp"]  # the row of the action has the end (ADR-133)
+    np.testing.assert_allclose(
+        starts["time_seconds"], at.loc[starts["original_event_id"]].dt.total_seconds(), atol=1e-9
+    )
 
 
 def test_the_input_is_not_changed():

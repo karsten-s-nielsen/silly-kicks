@@ -198,6 +198,10 @@ _M_RESTDEFENSE_DANGER = "silly_kicks.restdefense._danger"  # TF-60 PR2 Layer-2 d
 _M_SHOT_STOPPING = "silly_kicks.shot_stopping._compute"  # TF-59 PR2 GK shot-stopping (GP / GSAA)
 _M_TERRITORY = "silly_kicks.territory._compute"  # TF-54 territorial dominance (trimmed hull x injected xT)
 _M_TERRITORY_CF = "silly_kicks.territory._counterfactual"  # TF-54b counterfactual q*c*xT prevented-valuation
+_M_CORNER_TABLE = "silly_kicks.corners._identify"  # TF-46 Arm 1 corner table: the kick, its bounds, the touch
+_M_CORNER_WINDOWS = "silly_kicks.corners._windows"  # TF-46 Arm 1 windows: the kick of the ball
+_M_CORNER_RUNS = "silly_kicks.corners._encode"  # TF-46 Arm 1 run encoding: the marks of its two frames
+_M_CORNER_KEEPER = "silly_kicks.corners._keeper"  # the defending keeper at a corner
 _M_CORNERS = "silly_kicks.corners._effectiveness"  # TF-46 Arm 1 per-routine chance quality (descriptive)
 _M_DUELS = "silly_kicks.duels._compute"  # TF-55 Glicko-2 duel ratings (per-match rating period)
 _M_GK_DECISION = "silly_kicks.gk_decision._compute"  # TF-62 GK build-up decision-quality (chosen-vs-available)
@@ -3590,6 +3594,305 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         unit="dimensionless",
         emitting_module=_M_COORDINATION,
         attribution=_A_TF58_MOURA_2016,
+    ),
+    # --- TF-46 corners: the defending keeper, and what the frames show of the two places of each run --
+    FeatureColumn(
+        name="gk_setup_depth_m",
+        definition="Distance of the defending keeper from the goal line at the kick of the corner.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_setup_lateral_m",
+        definition=(
+            "Distance of the defending keeper from the middle of the goal at the kick of the corner, "
+            "positive toward the near post."
+        ),
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_setup_n_attackers_within_2m",
+        definition=(
+            "Attackers at most 2 m from the defending keeper at the kick of the corner whom the camera "
+            "shows: a lower bound."
+        ),
+        unit="count",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_setup_n_attackers_within_2m_max",
+        definition=(
+            "Upper bound of the attackers at most 2 m from the defending keeper at the kick of the corner: "
+            "it adds each hidden one whom the provider estimates near it."
+        ),
+        unit="count",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_setup_nearest_attacker_m",
+        definition=(
+            "Distance from the defending keeper to the nearest attacker whom the camera shows, at the kick "
+            "of the corner."
+        ),
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_depth_m",
+        definition="Distance of the defending keeper from the goal line at the first touch after the kick.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_lateral_m",
+        definition=(
+            "Distance of the defending keeper from the middle of the goal at the first touch after the kick, "
+            "positive toward the near post."
+        ),
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_n_attackers_within_2m",
+        definition=(
+            "Attackers at most 2 m from the defending keeper at the first touch after the kick whom the "
+            "camera shows: a lower bound."
+        ),
+        unit="count",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_n_attackers_within_2m_max",
+        definition=(
+            "Upper bound of the attackers at most 2 m from the defending keeper at the first touch after the "
+            "kick: it adds each hidden one whom the provider estimates near it."
+        ),
+        unit="count",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_nearest_attacker_m",
+        definition=(
+            "Distance from the defending keeper to the nearest attacker whom the camera shows, at the first "
+            "touch after the kick."
+        ),
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_change_depth_m",
+        definition="Depth of the defending keeper at the first touch less the depth at the kick.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_change_lateral_m",
+        definition="Lateral place of the defending keeper at the first touch less the one at the kick.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_displacement_m",
+        definition="Distance between the places of the defending keeper at the kick and at the first touch.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_detected_fraction",
+        definition=(
+            "Share of the frames from 3 s before the first touch of a corner to 1 s after it in which the "
+            "camera shows the defending keeper. A frame with no player row counts as one that does not. "
+            "With no first touch the window lies around the time 2 s after the kick."
+        ),
+        unit="ratio",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="n_corners",
+        definition="Corners of the match.",
+        unit="count",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="n_corners_with_fraction",
+        definition="Corners of the match that have a ``gk_detected_fraction``: the base of its median.",
+        unit="count",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_detected_fraction_median",
+        definition="Median over the corners of a match of ``gk_detected_fraction``.",
+        unit="ratio",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_detected_corner_share",
+        definition=(
+            "Of the corners of a match that have a ``gk_detected_fraction``, the share in which it is at least "
+            "``min_fraction`` (by default half)."
+        ),
+        unit="ratio",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_setup_to_contact_m",
+        definition="Distance from the defending keeper at the kick of the corner to the place of the first touch.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_to_contact_m",
+        definition="Distance from the defending keeper to the place of the first touch, at that touch.",
+        unit="metres",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_setup_source",
+        definition=(
+            "Why the reading of the defending keeper at the kick of a corner is there or missing: computed / "
+            "computed_off_line (a reading, more than 4 m from the goal line) / keeper_undetected / keeper_absent / "
+            "keeper_ambiguous / keeper_clamped / moment_not_known (no kick time or no period) / "
+            "direction_unresolved / no_tracking (no frame at the moment)."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_source",
+        definition=(
+            "Why the reading of the defending keeper at the first touch of a corner is there or missing: computed / "
+            "computed_off_line (a reading, more than 4 m from the goal line) / keeper_undetected / keeper_absent / "
+            "keeper_ambiguous / keeper_clamped / moment_not_known (no first touch time or no period) / "
+            "direction_unresolved / no_tracking (no frame at the moment)."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_intervention",
+        definition=(
+            "True when the defending keeper claims, punches or picks up the ball from the kick of the corner to the "
+            "end of its outcome window; a save is none. False only where the provider names each of them."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_intervention_type",
+        definition=(
+            "The kind of the first such action: claim, punch or pick_up; none where the provider names each of them "
+            "and there is none."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_KEEPER,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="init_frame_time",
+        definition=(
+            "The time of the frame that gives the start of the runs of a corner. A frame more than 0.2 s from the "
+            "start of the window gives no run vector."
+        ),
+        unit="seconds",
+        emitting_module=_M_CORNER_RUNS,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="init_detected_share",
+        definition="Share of the corner team's players whom the camera detected in the frame of the start (0 to 1).",
+        unit="ratio",
+        emitting_module=_M_CORNER_RUNS,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="target_detected_share",
+        definition="Share of the corner team's players whom the camera detected in the frame of the end (0 to 1).",
+        unit="ratio",
+        emitting_module=_M_CORNER_RUNS,
+        higher_is_better=None,
+    ),
+    # --- TF-46 Arm 1 corner table: where the kick comes from, its bounds, and the first touch ----------
+    FeatureColumn(
+        name="kick_time_source",
+        definition=(
+            "Where the kick time of a corner comes from. SkillCorner: kick (the detected ball shows it), "
+            "kick_estimated (only the estimated ball shows it), reception (no kick is seen: the time is a limit), or "
+            "missing. Other providers: the time_source of the action row, where it has one."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_TABLE,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="t_kick_earliest",
+        definition=(
+            "Earliest time of a SkillCorner corner kick that no detected ball shows: the end of the possession "
+            "before it. Seconds from the start of the period."
+        ),
+        unit="seconds",
+        emitting_module=_M_CORNER_TABLE,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="t_kick_latest",
+        definition=(
+            "Latest time of a SkillCorner corner kick: the first touch after it. Seconds from the start of the period."
+        ),
+        unit="seconds",
+        emitting_module=_M_CORNER_TABLE,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="touch_x",
+        definition=(
+            "Place of the first touch after a SkillCorner corner along the pitch. The corner's team attacks x = 105."
+        ),
+        unit="metres",
+        emitting_module=_M_CORNER_TABLE,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="touch_y",
+        definition=(
+            "Place of the first touch after a SkillCorner corner across the pitch. The corner's team attacks x = 105."
+        ),
+        unit="metres",
+        emitting_module=_M_CORNER_TABLE,
+        higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="t_kick_ball",
+        definition=(
+            "Time of the corner kick that the ball shows, for DFL alone: the event comes before the kick there. "
+            "Missing where the ball shows none. Seconds from the start of the period."
+        ),
+        unit="seconds",
+        emitting_module=_M_CORNER_WINDOWS,
+        higher_is_better=None,
     ),
     # --- TF-46 Arm 1 corner per-routine chance quality (descriptive outcome-association) ----------
     FeatureColumn(

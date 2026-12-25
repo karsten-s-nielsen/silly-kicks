@@ -275,6 +275,31 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
             return tables("statsbomb")
         events = tables("statsbomb")["events"].select(["event_id", "team_id", "player_id"]).to_pandas()
         return events.rename(columns={"event_id": "original_event_id"}).assign(game_id="3893795", action_id=range(6))
+    if entry.key == "silly_kicks.bridge.to_estimated_corner_kicks":  # a made match: the committed one has no such kick
+        from tests.spadl.test_restart_kicks import _GAP, _frames, _tables
+
+        rest = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))
+        return _tables(_GAP) if pname == "tables" else rest
+    if entry.name == "compute_corner_gk_coverage":  # two matches, one with a corner that has no fraction
+        return pd.DataFrame({"game_id": [7, 7, 8], "corner_id": [0, 1, 0], "gk_detected_fraction": [0.9, 0.4, np.nan]})
+    if entry.name == "add_corner_gk":  # two corners a minute apart, and the frames around them, with number ids
+        from silly_kicks.spadl.config import actiontype_id
+        from tests.corners.test_keeper import corner_table, keeper_frames
+
+        if pname == "corners":
+            two = pd.concat([corner_table(t, t + 2) for t in (10.5, 70.5)], ignore_index=True)
+            two = two.assign(t_outcome=[16.5, 76.5], source_provider="statsbomb")
+            return two.assign(game_id=7, corner_id=[0, 1], attacking_team_id=1)
+        if pname == "actions":  # a claim of the keeper of the other team, after each kick
+            claim = {"period_id": 1, "team_id": 2, "type_id": actiontype_id["keeper_claim"]}
+            return pd.DataFrame({"game_id": 7, "action_id": [0, 1], "time_seconds": [11.0, 71.0], **claim})
+        near = keeper_frames()
+        later = near.assign(frame_id=near["frame_id"] + 600, time_seconds=near["time_seconds"] + 60)
+        frames = pd.concat([near, later], ignore_index=True)
+        players = {name: k for k, name in enumerate(frames["player_id"].unique(), 10)}
+        return frames.assign(
+            game_id=7, team_id=frames["team_id"].map({"A": 1, "B": 2}), player_id=frames["player_id"].map(players)
+        )
     if pname == "frames" and entry.name == "prepare_ghost_outfield_training_data":
         frames = _tracking_value(pname, fam, entry)
         frames["team_in_possession"] = frames["team_id"].dropna().iloc[0]  # a training cohort records possession

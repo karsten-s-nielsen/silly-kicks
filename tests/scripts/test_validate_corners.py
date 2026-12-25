@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
+from scripts import validate_corners
 from scripts.validate_corners import icc_vs_permutation, sb360_init_divergence
+from tests.scripts._script_population import string_literals
 
 
 def test_icc_detects_team_structure_vs_null():
@@ -226,3 +231,11 @@ def test_injection_firewall_no_outcome_vector():
     params = set(inspect.signature(att_power_curve).parameters)
     assert "injection" in params
     assert "Y" not in params and "outcomes" not in params  # observed outcome is structurally unrepresentable
+
+
+@pytest.mark.repo_guard
+def test_a_row_made_before_the_limit_of_the_start_is_never_read_again():
+    """The key of a stored row holds the name of its schema and not the commit, so a new meaning needs a new name."""
+    held = string_literals(ast.parse(Path(validate_corners.__file__).read_text(encoding="utf-8")))
+    names = {s for s in held if s.startswith(("corner-validity-", "corner-divergence-"))}
+    assert len(names) == 2 and names.isdisjoint({"corner-validity-6", "corner-divergence-2"})
