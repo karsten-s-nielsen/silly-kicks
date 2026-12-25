@@ -18,8 +18,20 @@ mount_cap = 25
 storage_limit_bytes = 1000000000000
 storage_headroom_bytes = 20000000000
 
+# As in cycle1.toml: tc3 is private, and a storm of mounts breaks its sidecar.
+[campaign.mount_cap_by_dataset]
+tc3 = 6
+
 [[jobs]]
 job = "xg"
 tier = "public"
 dataset = "sb_open"
 variants = ["default", "women"]
+
+# What the keeper columns of the corner table show (`corners` with the staged keeper inputs). A memo, no model.
+[[jobs]]
+job = "validate_corner_gk"
+tier = "owner"
+dataset = "corners"
+pool_dataset = "tc3"
+variants = ["default"]
