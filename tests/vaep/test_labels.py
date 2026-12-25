@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 import silly_kicks.atomic.spadl.utils as aspu
 import silly_kicks.atomic.vaep.labels as alab
@@ -147,3 +148,29 @@ def test_the_action_window_xg_label_holds_an_action_with_no_team_id() -> None:
     assert lab.scores(actions, 3, xg_column="xg")["scores"].iloc[2] == pytest.approx(0.40)
     assert bool(lab.concedes(actions, 3)["concedes"].iloc[4])
     assert lab.concedes(actions, 3, xg_column="xg")["concedes"].iloc[4] == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize("window", ["action", "possession", "time"])
+def test_a_goal_with_no_xg_makes_the_xg_labels_that_see_it_missing(window) -> None:
+    """With 0 for the unknown value, the label says that no chance came (ADR-152). An own goal is no shot: it has 0."""
+    game = {
+        "game_id": 1,
+        "period_id": 1,
+        "possession_id": 1,
+        "time_seconds": [1.0, 2.0, 3.0, 4.0],
+        "team_id": [2, 1, 1, 1],
+    }
+    kinds = {"type_id": [0, 11, 11, 0], "result_id": [1, 1, 1, 3], "xg": [np.nan, np.nan, 0.4, np.nan]}
+    actions = pd.DataFrame({"action_id": range(4), **game, **kinds})
+    np.testing.assert_array_equal(lab.scores(actions, xg_column="xg", window=window)["scores"], [0, np.nan, 0.4, 0])
+    np.testing.assert_array_equal(lab.concedes(actions, xg_column="xg", window=window)["concedes"], [np.nan, 0, 0, 0])
+
+
+@pytest.mark.parametrize("window", ["action", "possession", "time"])
+def test_an_absent_xg_column_raises(window) -> None:
+    """With labels of 0 for a misspelled name, a model learns that no action leads to a goal (ADR-152)."""
+    same = {"game_id": 1, "period_id": 1, "possession_id": 1, "time_seconds": 1.0, "team_id": 1}
+    actions = pd.DataFrame({"action_id": [0], **same, "type_id": 11, "result_id": 1})
+    for label in (lab.scores, lab.concedes):
+        with pytest.raises(KeyError, match="no_such_xg"):
+            label(actions, xg_column="no_such_xg", window=window)

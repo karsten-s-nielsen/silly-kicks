@@ -40,6 +40,13 @@ def _require_column(actions: pd.DataFrame, col: str, window: str) -> None:
         )
 
 
+def _label_xg(actions: pd.DataFrame, xg_column: str, goal: pd.Series | np.ndarray) -> pd.Series:
+    """The xG that a label reads. A goal with no xG keeps the missing value, so each label that sees it is missing (with
+    0 the label would say that no chance came); any other row with none, an own goal too, has 0."""
+    xg = pd.Series(float_values(actions[xg_column]), index=actions.index)
+    return xg.where(xg.notna() | np.asarray(goal, dtype=bool), 0.0)
+
+
 def scores(
     actions: pd.DataFrame,
     nr_actions: int = 10,
@@ -76,7 +83,7 @@ def scores(
         A dataframe with a column 'scores' and a row for each action set to
         True if a goal was scored by the team possessing the ball within the
         next window; otherwise False. If xg_column is provided, the column
-        contains the maximum xG value instead of a boolean.
+        contains the maximum xG value instead of a boolean, and is missing where a goal in the window has no xG.
 
     Examples
     --------
@@ -181,7 +188,7 @@ def concedes(
         A dataframe with a column 'concedes' and a row for each action set to
         True if a goal was conceded by the team possessing the ball within the
         next window; otherwise False. If xg_column is provided, the column
-        contains the maximum xG value instead of a boolean.
+        contains the maximum xG value instead of a boolean, and is missing where a goal in the window has no xG.
 
     Examples
     --------
@@ -242,7 +249,7 @@ def _scores_xg(
     The atomic twin passes its own ``goal``/``owngoal`` masks (atomic SPADL has goal and own-goal atoms)."""
     goal = _is_goal(actions) if goal is None else goal
     owngoal = _is_owngoal(actions) if owngoal is None else owngoal
-    xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0)  # type: ignore[reportOptionalMemberAccess]
+    xg = _label_xg(actions, xg_column, goal)
     team_id = actions["team_id"]
 
     # i = 0 is the row itself, whatever its team id: its own goal is in its window, as in the boolean label
@@ -250,13 +257,13 @@ def _scores_xg(
     for i in range(1, nr_actions):
         shifted_goal = goal.shift(-i, fill_value=False)
         shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_xg = xg.shift(-i).fillna(0.0)
+        shifted_xg = xg.shift(-i, fill_value=0.0)
         shifted_team = team_id.shift(-i)
         same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
         other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
         score_xg = shifted_xg.where(shifted_goal & same_team, 0.0)
         owngoal_xg = shifted_xg.where(shifted_owngoal & other_team, 0.0)
-        result = result.combine(score_xg + owngoal_xg, max, fill_value=0.0)  # type: ignore[reportArgumentType]
+        result = np.maximum(result, score_xg + owngoal_xg)
     return pd.DataFrame({"scores": result})
 
 
@@ -273,7 +280,7 @@ def _concedes_xg(
     The atomic twin passes its own ``goal``/``owngoal`` masks (atomic SPADL has goal and own-goal atoms)."""
     goal = _is_goal(actions) if goal is None else goal
     owngoal = _is_owngoal(actions) if owngoal is None else owngoal
-    xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0)  # type: ignore[reportOptionalMemberAccess]
+    xg = _label_xg(actions, xg_column, goal)
     team_id = actions["team_id"]
 
     # i = 0 is the row itself, whatever its team id: its own own goal is in its window, as in the boolean label
@@ -281,13 +288,13 @@ def _concedes_xg(
     for i in range(1, nr_actions):
         shifted_goal = goal.shift(-i, fill_value=False)
         shifted_owngoal = owngoal.shift(-i, fill_value=False)
-        shifted_xg = xg.shift(-i).fillna(0.0)
+        shifted_xg = xg.shift(-i, fill_value=0.0)
         shifted_team = team_id.shift(-i)
         same_team = pd.Series(ids_equal(team_id, shifted_team).to_numpy(), index=team_id.index)
         other_team = pd.Series(ids_differ(team_id, shifted_team).to_numpy(), index=team_id.index)
         concede_xg = shifted_xg.where(shifted_goal & other_team, 0.0)
         owngoal_xg = shifted_xg.where(shifted_owngoal & same_team, 0.0)
-        result = result.combine(concede_xg + owngoal_xg, max, fill_value=0.0)  # type: ignore[reportArgumentType]
+        result = np.maximum(result, concede_xg + owngoal_xg)
     return pd.DataFrame({"concedes": result})
 
 
@@ -306,7 +313,7 @@ def _suffix_after(ev: np.ndarray) -> np.ndarray:
 
 def _possession_labels(
     actions: pd.DataFrame,
-    xg_column: str | None,
+    xg: np.ndarray | None,
     *,
     col_name: str,
     same_event: np.ndarray,
@@ -330,11 +337,9 @@ def _possession_labels(
     # visited it and its self-event never applied. Gate the GLOBAL self-event init the same way, or a
     # NaN-key goal/owngoal would score itself where the old loop left it 0.0/False (byte-identity).
     valid_key = actions[group_cols].notna().all(axis=1).to_numpy()
-    if xg_column is not None:
-        xg = actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0).to_numpy(dtype=float)
+    if xg is not None:
         out = np.where(self_event & valid_key, xg, 0.0)  # self-scoring / self-conceding pass
     else:
-        xg = None
         out = self_event & valid_key  # bool
     for pos_idx in actions.groupby(group_cols, sort=False).indices.values():
         if len(pos_idx) < 2:
@@ -352,7 +357,7 @@ def _possession_labels(
             ev = np.where(eligible, xg[pos_idx], 0.0) if xg is not None else eligible
             rev = _suffix_after(ev)
             local = pos_idx[same_team]  # global positions of this team
-            if xg_column is not None:
+            if xg is not None:
                 out[local] = np.maximum(out[local], rev[same_team])
             else:
                 out[local] = out[local] | rev[same_team]
@@ -364,19 +369,19 @@ def _scores_possession(actions: pd.DataFrame, xg_column: str | None) -> pd.DataF
     """Possession-chain windowed scoring labels."""
     goal = _is_goal(actions).to_numpy()
     owngoal = _is_owngoal(actions).to_numpy()
+    xg = None if xg_column is None else _label_xg(actions, xg_column, goal).to_numpy()
     # scores: downstream same-team GOAL, or downstream opponent OWNGOAL; self = a goal action.
-    return _possession_labels(
-        actions, xg_column, col_name="scores", same_event=goal, other_event=owngoal, self_event=goal
-    )
+    return _possession_labels(actions, xg, col_name="scores", same_event=goal, other_event=owngoal, self_event=goal)
 
 
 def _concedes_possession(actions: pd.DataFrame, xg_column: str | None) -> pd.DataFrame:
     """Possession-chain windowed conceding labels."""
     goal = _is_goal(actions).to_numpy()
     owngoal = _is_owngoal(actions).to_numpy()
+    xg = None if xg_column is None else _label_xg(actions, xg_column, goal).to_numpy()
     # concedes: downstream opponent GOAL, or downstream same-team OWNGOAL; self = an owngoal action.
     return _possession_labels(
-        actions, xg_column, col_name="concedes", same_event=owngoal, other_event=goal, self_event=owngoal
+        actions, xg, col_name="concedes", same_event=owngoal, other_event=goal, self_event=owngoal
     )
 
 
@@ -407,9 +412,7 @@ def _scores_time(
     no_place = _no_place(actions, time_s)
 
     if xg_column is not None:
-        xg = np.asarray(
-            actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0).values, dtype=np.float64
-        )  # type: ignore[reportOptionalMemberAccess]
+        xg = _label_xg(actions, xg_column, goal).to_numpy()
 
     result = np.zeros(len(actions), dtype=float) if xg_column else np.zeros(len(actions), dtype=bool)
 
@@ -450,14 +453,14 @@ def _scores_time(
                 if g[local_j]:
                     if _same_team_scalar(tid[local_i], tid[local_j]):
                         if xg_column:
-                            result[global_i] = max(float(result[global_i]), float(xg[idx[local_j]]))
+                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
                         else:
                             result[global_i] = True
                             break
                 if og[local_j]:
                     if _other_team_scalar(tid[local_i], tid[local_j]):
                         if xg_column:
-                            result[global_i] = max(float(result[global_i]), float(xg[idx[local_j]]))
+                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
                         else:
                             result[global_i] = True
                             break
@@ -465,7 +468,7 @@ def _scores_time(
             # The goal action itself
             if g[local_i]:
                 if xg_column:
-                    result[global_i] = max(float(result[global_i]), float(xg[idx[local_i]]))
+                    result[global_i] = np.maximum(result[global_i], xg[idx[local_i]])
                 else:
                     result[global_i] = True
 
@@ -485,9 +488,7 @@ def _concedes_time(
     no_place = _no_place(actions, time_s)
 
     if xg_column is not None:
-        xg = np.asarray(
-            actions.get(xg_column, pd.Series(0.0, index=actions.index)).fillna(0.0).values, dtype=np.float64
-        )  # type: ignore[reportOptionalMemberAccess]
+        xg = _label_xg(actions, xg_column, goal).to_numpy()
 
     result = np.zeros(len(actions), dtype=float) if xg_column else np.zeros(len(actions), dtype=bool)
 
@@ -524,14 +525,14 @@ def _concedes_time(
                 if g[local_j]:
                     if _other_team_scalar(tid[local_i], tid[local_j]):
                         if xg_column:
-                            result[global_i] = max(float(result[global_i]), float(xg[idx[local_j]]))
+                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
                         else:
                             result[global_i] = True
                             break
                 if og[local_j]:
                     if _same_team_scalar(tid[local_i], tid[local_j]):
                         if xg_column:
-                            result[global_i] = max(float(result[global_i]), float(xg[idx[local_j]]))
+                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
                         else:
                             result[global_i] = True
                             break
@@ -539,7 +540,7 @@ def _concedes_time(
             # The owngoal action itself concedes
             if og[local_i]:
                 if xg_column:
-                    result[global_i] = max(float(result[global_i]), float(xg[idx[local_i]]))
+                    result[global_i] = np.maximum(result[global_i], xg[idx[local_i]])
                 else:
                     result[global_i] = True
 

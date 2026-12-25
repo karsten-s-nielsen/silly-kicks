@@ -759,6 +759,35 @@ class TestMetricaShotCompoundSubtypes:
         assert actions["type_id"].iloc[0] == spadlconfig.actiontype_id["shot"]
         assert actions["result_id"].iloc[0] == spadlconfig.result_id["fail"]
 
+    @pytest.mark.parametrize(
+        ("event", "subtype", "part"),
+        [
+            ("SHOT", "HEAD-ON TARGET-GOAL", "head"),
+            ("SHOT", "OFF TARGET-OUT", "foot"),
+            ("PASS", "HEAD", "head"),
+            ("PASS", "HEAD-CLEARANCE", "head"),
+            ("PASS", "CLEARANCE", "foot"),
+            ("BALL LOST", "HEAD", "head"),
+            ("BALL LOST", "HEAD-INTERCEPTION", "head"),
+            ("BALL LOST", "INTERCEPTION", "foot"),
+        ],
+    )
+    def test_a_header_has_the_head_as_its_body_part(self, event, subtype, part):
+        actions, _ = metrica_mod.convert_to_actions(
+            _df_metrica(event, subtype), home_team_id="Home", home_team_start_left=True
+        )
+        assert actions["bodypart_id"].tolist() == [spadlconfig.bodypart_id[part]]
+
+    @pytest.mark.parametrize(
+        ("subtype", "types"),
+        [("HEAD-INTERCEPTION", ["pass", "bad_touch"]), ("INTERCEPTION", ["pass", "dribble", "bad_touch"])],
+    )
+    def test_a_header_has_no_dribble_before_it(self, subtype, types):
+        later = {"event_id": 2, "start_time_s": 14.0, "end_time_s": 15.0, "start_x": 65.0, "end_x": 70.0}
+        events = pd.concat([_df_minimal_pass(), _df_metrica("BALL LOST", subtype, **later)], ignore_index=True)
+        actions, _ = metrica_mod.convert_to_actions(events, home_team_id="Home", home_team_start_left=True)
+        assert actions["type_id"].tolist() == [spadlconfig.actiontype_id[name] for name in types]
+
 
 # ---------------------------------------------------------------------------
 # Block-detection columns (TF-51 prereq): shot_blocked from BLOCKED subtype;

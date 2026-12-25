@@ -9,6 +9,13 @@ from silly_kicks.id_compat import ids_differ, ids_equal
 from silly_kicks.vaep.labels import _concedes_xg, _scores_xg
 
 
+def _xg_on_the_goal(actions: pd.DataFrame, xg_column: str, end: pd.Series) -> pd.DataFrame:
+    """The actions with the xG of the shot on its goal: ``convert_to_atomic`` writes the goal as the row after the shot,
+    and the xG stands on the shot."""
+    xg = actions[xg_column]
+    return actions.assign(**{xg_column: xg.where(xg.notna() | ~end, xg.shift(1))})
+
+
 def scores(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None = None) -> pd.DataFrame:
     """Determine whether the team possessing the ball scored a goal within the next x actions.
 
@@ -44,6 +51,7 @@ def scores(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None = 
     goal = actions["type_id"] == atomicspadl.actiontype_id["goal"]
     owngoal = actions["type_id"] == atomicspadl.actiontype_id["owngoal"]
     if xg_column is not None:
+        actions = _xg_on_the_goal(actions, xg_column, goal | owngoal)
         return _scores_xg(actions, nr_actions, xg_column, goal=goal, owngoal=owngoal)
     team_id = actions["team_id"]
 
@@ -94,6 +102,7 @@ def concedes(actions: pd.DataFrame, nr_actions: int = 10, xg_column: str | None 
     goal = actions["type_id"] == atomicspadl.actiontype_id["goal"]
     owngoal = actions["type_id"] == atomicspadl.actiontype_id["owngoal"]
     if xg_column is not None:
+        actions = _xg_on_the_goal(actions, xg_column, goal | owngoal)
         return _concedes_xg(actions, nr_actions, xg_column, goal=goal, owngoal=owngoal)
     team_id = actions["team_id"]
 

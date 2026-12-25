@@ -1229,10 +1229,15 @@ def _corner_game(game: str, provider: str, *, n_corners: int, seed: int) -> tupl
 
 
 def build_corner_corpus(
-    root: str | pathlib.Path, *, n_games: int = 6, n_corners: int = 4, seed: int = 0
+    root: str | pathlib.Path,
+    *,
+    n_games: int = 6,
+    n_corners: int = 4,
+    seed: int = 0,
+    providers: tuple[str, ...] = CORNER_TOY_PROVIDERS,
 ) -> pathlib.Path:
     """Write ONE toy flat corner dataset IN ``root`` and return ``root``: games ``100, 101, ...`` of
-    `CORNER_TOY_PROVIDERS` by turns, each with the staged id dtypes of its provider (`PROVIDER_ID_KIND`)."""
+    ``providers`` by turns, each with the staged id dtypes of its provider (`PROVIDER_ID_KIND`)."""
     root = pathlib.Path(root)
     shards = root / "shards" / TOY_GENERATION
     actions_dir = root / "_actions"
@@ -1241,7 +1246,7 @@ def build_corner_corpus(
     home_teams: dict[str, object] = {}
     for g in range(n_games):
         game = str(100 + g)
-        provider = CORNER_TOY_PROVIDERS[g % len(CORNER_TOY_PROVIDERS)]
+        provider = providers[g % len(providers)]
         kind = PROVIDER_ID_KIND[provider]
         frames, actions = _corner_game(game, provider, n_corners=n_corners, seed=seed)
         staged_frames(frames, kind).to_parquet(shards / f"{provider}__{game}.parquet", index=False)
@@ -1253,6 +1258,31 @@ def build_corner_corpus(
 
 def _corner_toy(root: pathlib.Path) -> pathlib.Path:
     build_corner_corpus(root / "toycorner")
+    return root
+
+
+def _corner_gk_toy(root: pathlib.Path) -> pathlib.Path:
+    """The corner toy with what ``scripts/stage_corner_gk_inputs.py`` adds: the start of a possession 1.5 s after each
+    kick (SkillCorner), the two keepers by time (StatsBomb), and the seasons. A second dataset has Gradient Sports."""
+    build_corner_corpus(root / "toypool", n_games=1, providers=("gradientsports",))
+    data = build_corner_corpus(root / "toycorner")
+    (data / "_corner_gk").mkdir()
+    for path in sorted((data / "_actions").iterdir()):
+        provider, _, game = path.stem.partition("__")
+        corners = read_parquet_file(path)
+        if provider == "skillcorner":
+            table = corners[["game_id", "original_event_id", "period_id", "time_seconds"]].copy()
+            table["time_seconds"] += 1.5
+        elif provider == "statsbomb":
+            ends = {"period_id": 1, "start_time_seconds": 0.0, "end_time_seconds": np.nan, "source": "starting_xi"}
+            table = pd.DataFrame(
+                [{"game_id": game, "team_id": t, "player_id": k, **ends} for t, k in ((1, 11), (2, 21))]
+            )
+        else:
+            continue
+        table.to_parquet(data / "_corner_gk" / path.name, index=False)
+    seasons = {p.stem: ("a league", "2024/2025") for p in (data / "_actions").iterdir()}
+    (data / "seasons.json").write_text(json.dumps(seasons, sort_keys=True), encoding="utf-8")
     return root
 
 
@@ -1384,6 +1414,7 @@ TOY_PARAMS: dict[str, tuple[str, ...]] = {
     "scripts.train_win_probability": ("--competition-id", "43", "--season-id", "106"),
     "scripts.train_match_outcome_dependence": (),  # every release the served toy manifest lists
     "scripts.train_pass_completion": ("--competition-id", "43", "--season-id", "106"),
+    "scripts.train_xg": ("--competition-id", "43", "--season-id", "106"),
     "scripts.train_xsuccess": ("--competition-id", "43", "--season-id", "106"),
     "scripts.train_receiver_model": (
         "--dataset",
@@ -1456,6 +1487,7 @@ TOY_PARAMS: dict[str, tuple[str, ...]] = {
     "scripts.validate_shape_graph_roles": ("--max-matches", "4", "--n-draws", "200"),
     "scripts.train_gk_retention": ("--dataset", "toygkret", "--provider", "skillcorner", "--variant", "skillcorner"),
     "scripts.train_corner_routines": ("--dataset", "toycorner"),
+    "scripts.validate_corner_gk": ("--dataset", "toycorner", "--pool-dataset", "toypool", "--n-orders", "50"),
     # --- scaffold: toys above ---
 }
 
@@ -1464,6 +1496,7 @@ TOY_BUILDERS: dict[str, Callable[[pathlib.Path], pathlib.Path]] = {
     "scripts.train_win_probability": _open_data_toy,
     "scripts.train_match_outcome_dependence": _open_data_toy,
     "scripts.train_pass_completion": _open_data_toy,
+    "scripts.train_xg": _open_data_toy,
     "scripts.train_xsuccess": _xsuccess_toy,
     "scripts.train_receiver_model": _receiver_toy,
     "scripts.train_ghost_outfield": _outfield_toy,
@@ -1475,6 +1508,7 @@ TOY_BUILDERS: dict[str, Callable[[pathlib.Path], pathlib.Path]] = {
     "scripts.validate_shape_graph_roles": _shape_roles_toy,
     "scripts.train_gk_retention": _gk_retention_toy,
     "scripts.train_corner_routines": _corner_toy,
+    "scripts.validate_corner_gk": _corner_gk_toy,
     # --- scaffold: toy builders above ---
 }
 
@@ -1484,6 +1518,7 @@ TOY_OPEN_DATA: frozenset[str] = frozenset(
         "scripts.train_win_probability",
         "scripts.train_match_outcome_dependence",
         "scripts.train_pass_completion",
+        "scripts.train_xg",
         "scripts.train_xsuccess",
         "scripts.build_territory_ranking_census",
     }

@@ -25,3 +25,7 @@ Corpus identity: 3961 matches, sha256 f0446a673cf837060ea5f282414547411a6869536e
 bundle). Pickle-free booster-JSON + metadata + SHA256 envelope with a feature contract + chirality
 probe; `load()` is fail-closed (ADR-011/016/040/050). Every bundled model carries a card (ADR-088).
 Attribution: Paul/Klemp/Memmert 2025; XGBoost (Chen & Guestrin 2016) -- see NOTICE.
+
+**Data source: StatsBomb.** The fit uses [StatsBomb Open Data](https://github.com/statsbomb/open-data).
+
+![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)

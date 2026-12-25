@@ -25,3 +25,7 @@ calibration `ece<=0.10` and `|slope-1|<=0.25`. A refit passes on its own `accept
 JSON + SHA256 + feature-contract probe; `load()` is fail-closed (chirality N/A -- no geometric
 features). Every bundled model carries a card (ADR-088). Attribution: Paul, Klemp & Memmert (2025);
 Dixon & Robinson (1998); Robberechts, Van Haaren & Davis (2019) -- see NOTICE.
+
+**Data source: StatsBomb.** The fit uses [StatsBomb Open Data](https://github.com/statsbomb/open-data).
+
+![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)

@@ -5,6 +5,7 @@
 | **Date** | 2026-07-09 |
 | **Status** | Accepted |
 | **Deciders** | Karsten S. Nielsen; Eyestone (xT-GK v2 collaboration); silly-kicks + analysis sessions |
+| **Amended by** | ADR-152 (2026-12-25): the library has the code and the trainer of an xG now. It still ships no fitted xG model, so the column stays an input |
 
 ## Context
 

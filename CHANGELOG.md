@@ -5,6 +5,79 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.163.0] — 2026-12-25 — the xG of a shot; a validity check of the keeper at corners (PR-S229)
+
+### Changed (behaviour notice)
+
+> **Headers of DFL, Gradient Sports and Metrica are headers now, and a missing xG is no longer 0.** Compute the stored
+> actions of these three providers again, and each table that reads their body part. On Metrica an action can go out: the
+> converters put no `dribble` before a header, so the one before a headed pass or a headed lost ball goes, and each later
+> `action_id` of that match moves. Compute each table that is joined on it again too. No model file, no frame and no
+> other provider's action changes.
+
+- **`bodypart_id` is `head` for a header of DFL (a shot with `TypeOfShot="head"`), Gradient Sports (each action with the
+  code `HE`) and Metrica (each pass, lost ball and shot whose subtype starts with `HEAD`).** It was `foot`, but for a
+  headed pass of DFL and a Metrica pass with the subtype `HEAD`. On 7 DFL and 10 Gradient Sports matches 30 of 8,575 and
+  960 of 14,385 actions change, and 34 on the two public Metrica files of the tests, with no row in or out. The event
+  definitions of Metrica name `HEAD` as the body part of a pass, a lost ball and a shot. `XSuccessModel`, the body-part
+  features of VAEP and `silly_kicks.calibration` give other values for them.
+- **`compute_corner_chance_quality`:** a corner with a shot of no xG has no `sum_xg`. The shot counted as 0.
+- **`aggregate_chance_quality_by_feature`:** a corner with an unknown metric is not in the mean of that metric. It made
+  the mean missing.
+- **`xg_scoring_prob`,** and so `MarkovPossessionValue.fit`: a shot with no xG is not in the mean of its cell. It
+  counted as 0.
+- **`EmpiricalPossessionValue`:** the actions before a shot with no xG are in no mean. They counted as actions with no
+  shot after them.
+- **`EmpiricalTurnoverValue`:** a loss before a shot with no xG is in no mean. It counted as a loss that cost nothing.
+- **The VAEP labels with `xg_column`,** standard and atomic: a goal with no xG gives a missing label to each action that
+  sees it. The label was 0.
+- **The atomic VAEP labels with `xg_column`:** a goal has the xG of its shot. The label of each goal of
+  `convert_to_atomic` was 0, also with a known xG. Fit an atomic model that used the column again.
+- **The VAEP labels, standard and atomic: a named column that does not exist raises a `KeyError`.** Each label was 0.
+- **`WIN_PROBABILITY_TRAINING.chronological_strength`:** a match with a shot of no xG is in no strength of its teams.
+- **Four error texts** name the two sources of an xG column, or say PSxG.
+- **`scripts/validate_corners.py` reads `sum_xg` for each provider alone.** It pooled the xG of StatsBomb and DFL, which
+  are two models. A provider with no xG of its own gets one from its own shots inside the run, and the result file says
+  if its sums may be read. The run of the memo follows in this release.
+- **The likeness test of `scripts/validate_corners.py` and `scripts/validate_gk_decision.py`** takes whole matches as
+  its units, and orders them inside a season of one team where it asks about the team or the keeper. The old test
+  ordered single corners and decisions, but those of one match are alike.
+
+### Added
+
+- **`silly_kicks.xg`, the xG of a shot** (ADR-152): `add_xg(actions, frames=None, *, model)` adds `xg`, `xg_source` and
+  `xg_reads_estimate`. `XGModel("place")` reads where the shot is and what kind it is. `XGModel("players")` also reads
+  the keeper and the defenders, and gives no value where it does not know them. **The library ships no fitted model.**
+  `out_of_fold_xg` gives a provider with goals its own xG, and no shot is valued by a model that saw its match. A fit on
+  another provider has the wrong level: a fit on the public StatsBomb data gives all SkillCorner shots together 513
+  goals too few (exploratory).
+- **An estimated keeper gives a shot no xG with `XGModel("players")`. An estimated defender counts, and
+  `xg_reads_estimate` marks the shot.** On ten Gradient Sports matches 17 of 174 shots have the mark, and their
+  estimated defenders change the sum of the xG by 2.6% (exploratory). Keep these shots in a sum, and give their number
+  beside it.
+- **`scripts/train_xg.py`** fits both variants on the public StatsBomb data: the matches of men, or with `--women` those
+  of women. It leaves out youth football and the FIFA World Cup 2022. The campaign file is
+  `scripts/hf_jobs/campaigns/xg_fit.toml`.
+- **`bridge.to_shot_frames(tables)`:** the players around each StatsBomb shot, from the freeze frame of the shot in the
+  events file.
+- **`spadl.goal_mask`** is public: which actions are goals, by the one goal rule (ADR-138).
+- **The feature glossary has an entry for `defending_gk_team_id`,** and its gate reads each public `add_*` now, also in
+  a new package.
+- **The cards of four bundled models and `NOTICE` name StatsBomb as the source of their data,** with its logo. No model
+  file changes.
+- **`scripts/validate_corner_gk.py`, a validity check of the keeper columns of `corners.add_corner_gk`** (ADR-151). It
+  asks four questions for each provider: does the keeper answer to the corner, does a column differ between keepers,
+  does it also separate the keepers inside one season of one team, and is it the same for a keeper in another season.
+  The unit is all corners of one keeper in one match. The main claim is the depth at the kick on SkillCorner. It has a
+  third reading, without the Premier League 2024/25. No number of this check is known yet.
+- **`scripts/_reliability.icc_test` and `correlation_test`:** a likeness of whole matches against orders of whole
+  matches, also inside a stratum. `scripts/stage_corner_gk_inputs.py` stages what the check reads beside the frames.
+
+### Fixed
+
+- **A driver job of a campaign gets the name of its second data set** (`scripts/hf_jobs/campaign.py`). Until now only a
+  trainer got it. No released run had this gap.
+
 ## [4.162.0] — 2026-12-24 — the start of a corner run has a limit in time; the keeper at corners (PR-S228)
 
 ### Changed (behaviour notice): the corner tables

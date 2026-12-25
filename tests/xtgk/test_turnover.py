@@ -230,3 +230,18 @@ def test_an_action_with_no_period_or_no_time_is_no_next_action_of_a_turnover(col
     assert [str(w.message) for w in caught if "left out" in str(w.message)] == [
         "EmpiricalTurnoverValue.fit: 1 row(s) have no period_id or no time_seconds, so they are left out."
     ]
+
+
+def test_a_turnover_before_a_shot_with_no_xg_is_in_no_mean():
+    """With 0 for the unknown value, the loss reads like one that cost nothing (ADR-152)."""
+    from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
+
+    loss = {"type_id": spadlconfig.actiontype_id["pass"], "result_id": 0, "start_x": 5.0, "team_id": 10, "xg": np.nan}
+    shot = {"type_id": spadlconfig.actiontype_id["shot"], "result_id": 0, "start_x": 100.0, "team_id": 20}
+    rows = [{**loss, "possession_id": 0}, {**shot, "possession_id": 1, "xg": np.nan}]
+    rows += [{**loss, "possession_id": 2}, {**shot, "possession_id": 3, "xg": 0.4}]
+    same = {"game_id": 1, "period_id": 1, "player_id": 1, "bodypart_id": 0, "pressure": 0.1}
+    actions = pd.DataFrame(rows).assign(**same, start_y=34.0, end_x=50.0, end_y=34.0)
+    actions = actions.assign(action_id=range(4), time_seconds=[0.0, 1.0, 100.0, 101.0])
+    etv = EmpiricalTurnoverValue(min_support=1).fit(actions, xg_column="xg", pressure_column="pressure")
+    assert etv.value(zone_of(5.0, 34.0), 1) == pytest.approx(0.4)

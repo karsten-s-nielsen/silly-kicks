@@ -1,7 +1,7 @@
 """silly-kicks GK shot-stopping metrics -- Goals Prevented / GSAA (TF-59 PR2).
 
 Event-only, per-(goalkeeper, match): from SPADL ``actions`` + an INJECTED per-shot Post-Shot xG
-(``psxg_column``; silly-kicks ships no xG model) + the PR1-stamped ``defending_gk_player_id`` /
+(``psxg_column``; silly-kicks ships no PSxG model) + the PR1-stamped ``defending_gk_player_id`` /
 ``defending_gk_team_id`` columns, compute Goals Prevented (== GSAA = sum(PSxG faced) - goals conceded),
 reported with and without in-play penalties. Own goals / blocked shots / the penalty shootout are
 excluded (spec §6.2).

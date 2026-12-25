@@ -482,6 +482,10 @@ _PUBLIC_MODULE_FILES = (
     "silly_kicks/corners/_routines.py",
     "silly_kicks/corners/_encode.py",
     "silly_kicks/corners/_effectiveness.py",
+    # the xG of a shot (ADR-152)
+    "silly_kicks/xg/_compute.py",
+    "silly_kicks/xg/_features.py",
+    "silly_kicks/xg/_model.py",
     # cycle 3a: the training layer's public ports (ADR-128). Exporting a function or class from these files makes
     # each file public (rule P1), so every public-by-name symbol in it carries a real Examples section: the link
     # identity seam (linked_frame_rows, pointers_by_action_row; its 16 other symbols have consumers in 22 package

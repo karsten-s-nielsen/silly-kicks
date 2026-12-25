@@ -78,6 +78,7 @@ BOUNDARY_ENTRY_POINTS: frozenset[str] = frozenset(
         # it lives in corners/ (outside tracking.__all__), so it is a boundary entry (ADR-053).
         "corners.add_corner_windows",
         "corners.add_corner_gk",
+        "xg.add_xg",
         # territorial_defense.compute_territorial_defense was DEMOTED to experimental (ADR-090:
         # instrument_void) -- no longer a PUBLIC boundary entry, so it carries no SB360 verdict
         # (mirrors the TF-60 Layer-3 arms).
@@ -320,7 +321,11 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #:
 #: 95 -> 79 (-16): the corner of the `corners.add_corner_windows` entry is the fixture's cross, whose ball meets a
 #: player, and the call has a possession token. So its four dark columns are exercised on all four axes.
-NOT_EXERCISED_BUDGET = 79
+#:
+#: 79 -> 85 (+6): `xg.add_xg` (boundary entry) with a model of the players. Its one shot is the home team's, so the
+#: rosters `gk_absent` and `gk_one_end` hold no row of the keeper who defends it: no value, no source and no mark of an
+#: estimate, by contract.
+NOT_EXERCISED_BUDGET = 85
 
 
 def _entry(

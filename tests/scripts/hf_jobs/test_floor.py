@@ -189,6 +189,7 @@ def test_every_public_certified_trainer_names_a_cv_metric():
         "match_outcome_dependence": "rho",
         "xshot_occurrence": "candidates.{shipped_variant}.metrics.pr_auc",
         "xcross_attempt": "candidates.{shipped_variant}.metrics.pr_auc",
+        "xg": "log_loss",
     }
     public = {
         s.name: s.cv_metric

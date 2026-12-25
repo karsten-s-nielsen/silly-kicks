@@ -14,13 +14,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.bridge import to_frames, to_visible_area
+from silly_kicks.bridge import to_actions, to_frames, to_shot_frames, to_visible_area
 from silly_kicks.ingest.statsbomb._map import map_match
+from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._sb_coordinates import sb_xy_to_spadl
 from silly_kicks.spadl.statsbomb import convert_to_actions
 from silly_kicks.tracking import add_visible_area_coverage, link_actions_to_frames
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
 from tests._sb_raw import flatten_events
+from tests._typed_matches import tables as typed_tables
 
 _SLICE = Path(__file__).parent / "datasets" / "statsbomb" / "three-sixty"
 _HOME, _AWAY = "853", "1207"
@@ -202,3 +204,36 @@ def test_a_published_area_is_not_clipped_and_one_with_no_use_is_not_an_absent_on
     given = add_visible_area_coverage(actions, visible_area=to_visible_area(tables, actions))
     tokens = given["visible_area_source"].tolist()
     assert tokens == ["observed", "degenerate_polygon", "degenerate_polygon", "no_polygon", "observed", "observed"]
+
+
+_SHOTS = Path(__file__).parent / "datasets" / "statsbomb" / "raw" / "events" / "7298.json"  # 34 shots, whole cells
+
+
+@pytest.mark.parametrize(("stated", "shift"), [({}, 0.0), ({}, 0.3), ({"shot_fidelity_version": "2"}, 0.0)])
+def test_each_shot_gives_a_frame_of_its_own_freeze_frame(stated, shift):
+    """The places take the cell that the file states for the shots, or the one that they show if it states none."""
+    events = json.loads(_SHOTS.read_text(encoding="utf-8"))
+    shots = [e for e in events if e["type"]["name"] == "Shot"]
+    for player in (p for e in shots for p in e["shot"]["freeze_frame"]):
+        player["location"][0] += shift
+    match = _file("metadata") | {"match_id": 7298, "metadata": stated}
+    match["home_team"]["home_team_id"], match["away_team"]["away_team_id"] = 746, 971
+    tables = map_match(match, events, None, None).tables
+    frames, fine = to_shot_frames(tables), 2 if stated or shift else 1
+    assert frames["original_event_id"].nunique() == len(shots) == 34
+    assert not frames["is_actor"].any()  # the list of a shot does not hold the shooter
+    for event in shots:
+        shown, players, home = event["shot"]["freeze_frame"], _players(frames, event), event["team"]["id"] == 746
+        assert players["team_id"].eq("746").tolist() == [p["teammate"] == home for p in shown]
+        assert players["is_goalkeeper"].tolist() == [p["position"]["name"] == "Goalkeeper" for p in shown]
+        places = sb_xy_to_spadl(np.array([p["location"] for p in shown], dtype=float), fidelity_version=fine)
+        np.testing.assert_allclose(players[["x", "y"]], places if home else _PITCH - places, atol=1e-4)
+    actions = to_actions(tables)
+    actions = actions[actions["type_id"].map(dict(enumerate(spadlconfig.actiontypes))).eq("shot")]
+    links, _ = link_actions_to_frames(actions, frames)
+    assert links["frame_id"].notna().all()
+
+
+def test_the_shot_frames_are_those_of_statsbomb_alone():
+    with pytest.raises(ValueError, match="to_shot_frames"):
+        to_shot_frames(typed_tables("dfl"))

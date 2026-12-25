@@ -25,6 +25,17 @@ def _is_producer_name(name: str) -> bool:
     return name.startswith("add_") or name.endswith("_xfns")
 
 
+def exported_add_stars() -> dict:
+    """``{function: public name}`` of each public ``add_*`` of a public module, with an ``__all__`` or without one
+    (:func:`_public_names`). No list of packages decides, so no new package is outside a gate that reads this."""
+    out = {}
+    for mod in _iter_modules("silly_kicks"):
+        if not any(part.startswith("_") for part in mod.__name__.split(".")):
+            names = [n for n in _public_names(mod) if n.startswith("add_")]
+            out |= {inspect.unwrap(getattr(mod, n)): f"{mod.__name__}.{n}" for n in names}
+    return out
+
+
 # NOTE: deliberate COPY of tests/invariants/conftest_id_scalar.py::_public_names (a conftest is awkward
 # to import cross-directory). Keep the two in sync -- both encode the __all__-else-vars rule.
 def _public_names(mod) -> list[str]:

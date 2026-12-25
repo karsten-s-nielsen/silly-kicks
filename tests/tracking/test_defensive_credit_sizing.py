@@ -17,7 +17,7 @@ def test_xg_of_shot_nan_passes_through():
 
 def test_xg_of_shot_fails_loud_when_column_absent():
     actions = pd.DataFrame({"action_id": [7]})
-    with pytest.raises(ValueError, match="xg_column"):
+    with pytest.raises(ValueError, match="ships no fitted xG model"):
         xg_of_shot(actions.iloc[0], xg_column="xg")
 
 

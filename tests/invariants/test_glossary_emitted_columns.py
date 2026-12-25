@@ -35,6 +35,7 @@ def test_each_leg_is_non_vacuous():
     assert "packing_made" in {_base(c) for c in E._tracking_add_star_columns()}
     assert "pitch_control_at_target__spearman" in {_base(c) for c in E._xfns_columns()}
     assert "start_coord_source" in {_base(c) for c in E._spadl_enricher_columns()}  # add_restart_coordinates
+    assert "xg" in E._registered_enricher_columns()  # silly_kicks.xg, a package of no other leg
     assert E._vaep_columns(), "vaep leg empty (stubbed?) -- anchor with a real xfns_default column"
     assert "rd_num_superiority" in {_base(c) for c in E._restdefense_columns()}  # TF-60 compute_rest_defense
     assert "decision_value" in {_base(c) for c in E._gk_decision_columns()}  # TF-62 compute_gk_decision_value

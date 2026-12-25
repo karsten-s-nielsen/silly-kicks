@@ -27,13 +27,15 @@ def _weighted_cell_sum(x: pd.Series, y: pd.Series, w: pd.Series, l: int, ww: int
 
 
 def xg_scoring_prob(actions: pd.DataFrame, *, xg_column: str, l: int = N, w: int = M) -> npt.NDArray[np.float64]:
-    """E[xG|shot] per grid cell, shape (w, l), same layout as xthreat _scoring_prob."""
+    """E[xG|shot] per grid cell over the shots with an xG, shape (w, l), same layout as xthreat _scoring_prob. A cell
+    with no such shot has 0, also where it has shots whose xG nobody knows."""
     if xg_column not in actions.columns:
         raise ValueError(
             f"xg_column {xg_column!r} not found. Supply a calibrated per-shot xG column "
-            f"(silly-kicks ships no xG model; see ADR-036 §6)."
+            f"(silly-kicks ships no fitted xG model; see ADR-036 §6, ADR-152)."
         )
-    shots = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]].dropna(subset=["start_x", "start_y"])
+    shots = actions[actions["type_id"] == spadlconfig.actiontype_id["shot"]]
+    shots = shots.dropna(subset=["start_x", "start_y", xg_column])
     shotmatrix = _count(shots.start_x, shots.start_y, l, w)
     xgsum = _weighted_cell_sum(shots.start_x, shots.start_y, shots[xg_column], l, w)
     return _safe_divide(xgsum, shotmatrix)

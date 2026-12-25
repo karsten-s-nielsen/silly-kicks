@@ -5,8 +5,8 @@ zonal-config-effectiveness primitive: shots / goals / summed xG inside each corn
 ``[t_kick, t_outcome]``, and a soft-weighted (by NMF coefficient) mean of those per routine feature.
 
 DESCRIPTIVE only -- an outcome-association, NOT a causal routine valuation (that is Arm 3): it controls
-for neither the defensive setup nor finishing skill. xG is an INJECTED port (silly-kicks ships no xG
-model). Each corner keeps its row (ADR-042): with zeros where its window holds no shot,
+for neither the defensive setup nor finishing skill. xG is an INJECTED port (silly-kicks ships no fitted xG
+model, ADR-152). Each corner keeps its row (ADR-042): with zeros where its window holds no shot,
 and with ``<NA>`` where it has no window.
 """
 
@@ -38,9 +38,10 @@ def compute_corner_chance_quality(
 
     ``n_shots`` and ``n_goals`` are MODEL-FREE (fully observed) and need no injected column. A corner with no period or
     no ``t_kick`` has no window: its counts are ``<NA>``, never 0. ``sum_xg`` needs
-    an injected xG column (silly-kicks ships no xG model, ADR-110/ADR-085): pass ``xg_column`` to populate
-    it, else ``sum_xg`` is honest-NaN (never a fabricated 0.0). A NAMED-but-absent ``xg_column`` still
-    raises -- that is a caller error, distinct from "this provider supplies no xG".
+    an injected xG column (the provider's own, or :func:`silly_kicks.xg.add_xg` with a fitted model): pass
+    ``xg_column`` to populate it, else ``sum_xg`` is honest-NaN (never a fabricated 0.0). It is also NaN for a corner
+    with a shot that has no xG. A NAMED-but-absent ``xg_column`` still raises -- that is a caller error, distinct from
+    "this provider supplies no xG".
 
     Examples
     --------
@@ -51,10 +52,10 @@ def compute_corner_chance_quality(
     """
     if xg_column is not None and xg_column not in actions.columns:
         raise KeyError(
-            f"xg_column {xg_column!r} is not in actions -- silly-kicks ships no xG model. Inject an xG "
-            "column (port pattern; cf. xg_column in vaep/labels.py), or omit xg_column for n_shots/n_goals only."
+            f"xg_column {xg_column!r} is not in actions. Inject an xG column (the provider's own, or "
+            "silly_kicks.xg.add_xg with a fitted model), or omit xg_column for n_shots/n_goals only."
         )
-    xg = pd.to_numeric(actions[xg_column], errors="coerce") if xg_column is not None else None
+    xg = float_values(actions[xg_column]) if xg_column is not None else None
     is_shot = actions["type_id"].isin(_SHOT_TYPE_IDS).to_numpy()
     is_goal = goal_mask(actions).to_numpy(dtype=bool)
     # the actions' period and time, read once: a shot counts for a corner of its game and period (ADR-019, ADR-141)
@@ -77,7 +78,7 @@ def compute_corner_chance_quality(
         if xg is None or period != period:
             sum_xg = float("nan")  # no xG injected, or no window -> honest-NaN, never a fabricated 0.0
         else:
-            sum_xg = float(np.nansum(xg.to_numpy(dtype=float)[shot_win])) if shot_win.any() else 0.0
+            sum_xg = float(xg[shot_win].sum())  # a shot with no xG makes the sum of its corner unknown
         rows.append(
             {
                 "game_id": c["game_id"],
@@ -116,7 +117,9 @@ def aggregate_chance_quality_by_feature(features: pd.DataFrame, chance_quality: 
         wsum = float(w[valid].sum())
         row: dict = {"routine_feature": fc, "weight_sum": wsum}
         for m in metrics:
-            vals = joined[m].to_numpy(dtype=float)
-            row[f"weighted_mean_{m}"] = float((w[valid] * vals[valid]).sum() / wsum) if wsum > 0 else np.nan
+            vals = float_values(joined[m])
+            known = valid & ~np.isnan(vals)  # a corner with an unknown metric is not in the mean of that metric
+            weight = float(w[known].sum())
+            row[f"weighted_mean_{m}"] = float((w[known] * vals[known]).sum() / weight) if weight > 0 else np.nan
         out_rows.append(row)
     return pd.DataFrame(out_rows, columns=["routine_feature", "weight_sum", *[f"weighted_mean_{m}" for m in metrics]])
