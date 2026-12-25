@@ -9,15 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (behaviour notice): the corner tables
 
-> A SkillCorner run vector whose start no frame shows is missing now. The tables of `silly_kicks.corners` have new
-> columns, so read them by name. No action and no frame changes, and no stored data set is made again (ADR-146, the
-> amendment of 2026-12-24).
+> A SkillCorner run vector whose start no frame shows is missing now, and each other run vector has new values, because
+> the corner pair is fit again. **Compute each stored run vector, routine feature and group of corners again.** The
+> tables of `silly_kicks.corners` have new columns, so read them by name. No action and no frame changes, and no stored
+> data set is made again (ADR-146, the amendment of 2026-12-24).
 
 - **A run vector needs a frame within 0.2 s of its start and of its end.** The encoder took the nearest frame at any
-  distance. SkillCorner often has no player row between the end of play and the corner, so the "start" was a place from
-  near the kick and the run was too short. 1,341 of 3,196 vectors of 467 SkillCorner matches are missing now. A vector
-  that stays is equal to the one of 4.161.0. DFL and Gradient Sports lose none. `FrameSnapshots.canonical` gives `None`
-  there. `FrameSnapshots.nearest` has no limit, as before.
+  distance. SkillCorner often has no player row between the end of play and the corner, so the "start" was often a place
+  from near the kick, and the run was too short. 1,341 of 3,196 vectors of 467 SkillCorner matches are missing now. The
+  limit changes no vector that stays; the new pair does ("The models", below). DFL and Gradient Sports lose none.
+  `FrameSnapshots.canonical` gives `None` there. `FrameSnapshots.nearest` has no limit, as before.
 - **`compute_corner_run_encoding` has three more columns** after the two keys: `init_frame_time`, `init_detected_share`
   and `target_detected_share`. They say which frame gave the start, and how many of the team's players the camera saw at
   each end.
@@ -53,6 +54,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   holds it, and the corner fit does not read it. Its accuracy cannot be measured on SkillCorner. On Gradient Sports the
   rule lies within 0.5 s of the coded kick on 74% of 125 corners, and within 1 s on 92% (exploratory).
 - **`corners.CornerKeeperParams`** holds the settings of the keeper reading.
+
+### The models
+
+- **The corner pair, `RunZoneModel` and `CornerRoutineModel`, is fit again with the limit of 0.2 s** (`training_commit`
+  `519ef0b`; the same 1,229 matches). **Each run vector, routine feature and group of corners that was stored with an
+  earlier file is stale.** A stored value is not made again by itself. The functions that read the pair:
+  `compute_corner_run_encoding` and `compute_corner_routine_features`; `cluster_corner_routines` reads their output.
+- **The routines learned from 3,367 corners, and from 5,890 before:** 3,314 of SkillCorner and 53 of DFL. A run whose start
+  no frame shows is not in the fit now.
+- **The counts stay:** 6 start zones, 13 end zones and 14 routines, so a stored vector keeps its width. The end zones are
+  equal to those of 4.161.0. The start zones move by 0.3 m to 3.7 m.
+- **Routines 2, 11 and 13 are new.** Nine routines are almost the same (cosine of the two basis rows 0.965 to 0.999).
+  Routines 5 and 12 keep their number with a weak match (0.77 and 0.71).
+- **How far a stored value is off (exploratory).** On 191 corners with a run vector, of 47 matches, the median cosine between
+  the old value and the new one is 0.935 for a run vector and 0.852 for the routine features. The largest routine of a
+  corner is the same on 48% of them. The groups of `cluster_corner_routines` are others: the adjusted Rand index is -0.10
+  at the default parameters, and 0.07 to 0.12 at 6 to 14 groups (1 is the same groups, 0 is chance).
+- **The held-out scores (exploratory).** Each fit is scored on its own places and corners, so the two columns count other
+  rows, and the difference names no better pair.
+
+  | Score | 4.161.0 | 4.162.0 |
+  |---|---:|---:|
+  | Zone score of a place; higher is better (one zone alone) | -6.39 (-7.29) | -6.36 (-7.28) |
+  | Error of the routines; lower is better (one routine alone) | 0.229 (0.662) | 0.283 (0.694) |
+
+- **What the validity memo says with the new pair (exploratory):** teams differ in the shots after their corners by more
+  than chance (ICC 0.0335 on 9,300 corners), and also with the strength of the opponent taken out (p = 0.009). **The
+  memo takes one claim back: whether the signal survives the routine mix is open.** Only 3,367 of the 9,300 corners
+  (36%) have a routine now, and 5,890 had one before. On these corners alone the signal is not shown, before the routine
+  is taken out (p = 0.27) or after it (p = 0.32); they are of 100 teams, with a median of 10 corners, so this does not
+  show that the signal is absent. The pair of 4.161.0 gives the same reading. With the picture of the kick in place of
+  the one 2 s before it, the most likely start zone changes for 7% of 577 DFL players, and for 15% with the pair of
+  4.161.0. That does not show better zones.
 
 ## [4.161.0] — 2026-12-24 — the StatsBomb and Wyscout actions come from the bridge; a failed match stops a fit (PR-S227)
 

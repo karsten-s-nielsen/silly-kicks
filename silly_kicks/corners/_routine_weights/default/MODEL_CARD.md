@@ -28,34 +28,36 @@ orientation-neutral run vectors (the reflection / y-handedness is already resolv
 
 ## Training corpus
 
-The run vectors of 5,890 direct corners: 5,837 of SkillCorner (895 matches) and 53 of IDSSE/Sportec (7 matches). Only the
-learned basis is stored &mdash; no raw provider tracking data. The reconstruction error decreases from 115.1 to 42.2
+The run vectors of 3,367 direct corners: 3,314 of SkillCorner (895 matches) and 53 of IDSSE/Sportec (7 matches). Only the
+learned basis is stored &mdash; no raw provider tracking data. The reconstruction error decreases from 88.2 to 39.6
 across ranks 2&ndash;14 (the elbow).
 
 ## Provenance
 
-**Provenance.** `training_commit=244e1ba`. The trainer refuses a tree with changes (ADR-037). The file
+**Provenance.** `training_commit=519ef0b`. The trainer refuses a tree with changes (ADR-037). The file
 `scripts/hf_jobs/datasets.lock.json` holds the revision of the data set, and `metrics.json` is the record of the fit.
 
-## The fit and its two gates
+## The fit and its three gates
 
 One job fits both corner bundles (`scripts/train_corner_routines.py`, ADR-128) on the private data set `corners` (1,229
-matches, revision `139f1d2`). Two gates judge the fit, each on five parts by match, with each part scored by a fit of the
-other four:
+matches, revision `6a37b75`), with the default form `--places all`. Three gates judge the fit. The first two score five
+parts by match, each part by a fit of the other four:
 
 | Gate | This fit | Its floor |
 |---|---:|---:|
-| Mean log-likelihood of a place under the zones (higher is better); floor: one start zone and one end zone | -6.39 | -7.29 |
-| Relative error of a corner's runs under the 14 routines (lower is better); floor: one routine | 0.229 | 0.662 |
+| Mean log-likelihood of a place under the zones (higher is better); floor: one start zone and one end zone | -6.36 | -7.28 |
+| Relative error of a corner's runs under the 14 routines (lower is better); floor: one routine | 0.283 | 0.694 |
+| Narrowest spread of a zone in one direction, in metres (higher is better); floor: a zone is no point | 0.82 | 0.10 |
 
 The gates are floors that catch a broken fit. No skill claim rests on them. The parity tolerance of this job is zero:
 a run that makes the bundle again for a comparison stops when its value is worse than that of this fit.
 
 ## Construct validity
 
-The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). The routine
-features participate in the net-of-team discrimination check (routine fixed-effect leg). This is an
-**instrument of corner routine structure, not a which-routine-wins ranking** (that is Arm 3).
+The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). The routine features
+take part in one check of the team signal of the shots: does it survive when the routine is taken out? That is
+open: 36% of the corners have a routine, and on those alone the signal is not shown. This is an **instrument
+of corner routine structure, not a which-routine-wins ranking** (that is Arm 3).
 
 ## Integrity and load-time guards
 
@@ -75,23 +77,24 @@ coeffs = model.transform(term_matrix)   # (n_corners, rank), non-negative
 
 - Descriptive / unsupervised: the basis is a mechanism decomposition, carrying no accuracy claim.
 - Archetype naming / which-routine-beats-which ranking stay consumer-side (ADR-110).
-- **Compute stored routine features again for exact work.** Each of the 14 routines has the number of the routine of
-  4.159.0 that it corresponds to, and the length of that routine's basis row. Its values are others: on 305 corners of 48
-  matches no feature row is equal to the one of 4.159.0. The median cosine between the two is 0.995. An entry moves by
-  0.0040 in the mean, and the mean entry is 0.039. For a corner that is exactly one routine of 4.159.0, the value in its
-  own column was 1.0 and is now between 0.97 and 1.00. The largest routine of a corner is the same on 89.5% of the
-  corners. The other 10.5% come from the refit itself. With the numbers alone, and the lengths that the fit gives, these
-  numbers are 0.988, 0.0057, 0.68 to 1.43, and 74.1% (off-repo record `formA/len.json`, sha256 `3595232bf85a4e1b`).
-  `new_numbers` in the record of the fit lists each number that names a new routine; here the list is empty.
-- **The groups of `cluster_corner_routines` change much with a refit.** On the same 305 corners, the adjusted Rand index
-  between the groups of 4.159.0 and those of this fit is 0.39 at the default parameters, and 0.36 to 0.46 at 6 to 14
-  groups (1 is the same groups, 0 is chance). With the numbers alone it is 0.53, and 0.42 to 0.51 (off-repo record
-  `formA/clus.out`, sha256 `b6fbaccab64dd897`). How much the groups change by a small change of the data is not measured.
+- **Compute stored routine features again.** Routines 2, 11 and 13 are new: a stored value of one of them means something
+  else. `new_numbers` in the record of the fit lists them. The other 11 have the number of the routine of 4.161.0 that they
+  correspond to, and the length of its basis row. Nine of them are almost the same routine (cosine of the two basis rows
+  0.965 to 0.999). Routines 5 and 12 are the nearest ones, but not the same (0.77 and 0.71).
+- **How far a stored feature is off (exploratory).** On 191 corners with a run vector, of 47 matches, no feature row is equal
+  to the one of 4.161.0. The median cosine between the two is 0.852. An entry moves by 0.020 in the mean, and the mean
+  entry is 0.039. The largest routine of a corner is the same on 48% of the corners (off-repo record
+  `vec/vec_sum_digits.json`, sha256 `38205ff971982fc1`).
+- **The groups of `cluster_corner_routines` are others.** On the same 191 corners, the adjusted Rand index between the groups
+  of 4.161.0 and those of this fit is -0.10 at the default parameters, and 0.07 to 0.12 at 6 to 14 groups (1 is the same
+  groups, 0 is chance). How much the groups change by a small change of the data is not measured.
 - **A routine number of 4.158.0 or earlier means something else.** The zones were others (42 run columns, 78 now).
-- **No check shows that one division into routines is better than another.** With the routine mix taken out, the team
-  signal of the shots (ICC) is 0.031 with this fit and with the one of 4.159.0 (`docs/research/corner_routines/`).
-- **99% of the corners are SkillCorner corners.** A corner enters only when its kick is seen: 5,837 of 7,757 direct
-  corners. Their run ends at the fixed cap of 2 s after the kick, not at the first contact.
+- **No check shows that one division into routines is better than another.** On all 9,300 corners with a time, the team
+  signal of the shots (ICC) is 0.0335. With the routine taken out where a corner has one, it is 0.0324 with this fit, and
+  0.0325 with the one of 4.161.0 (exploratory; `docs/research/corner_routines/`).
+- **98% of the corners are SkillCorner corners.** A corner enters only when its kick is seen, and when a frame shows the start
+  of the run within 0.2 s: 3,314 of 7,794 direct corners. Their run ends at the fixed cap of 2 s after the kick, not at the
+  first contact.
 - **A StatsBomb corner has no run vector**, so `transform` has no input for it (ADR-146).
 
 ## Model Files

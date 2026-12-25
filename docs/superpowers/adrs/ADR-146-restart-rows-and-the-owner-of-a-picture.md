@@ -436,9 +436,10 @@ number of matches stands.
 
 - **A run vector needs a frame within 0.2 s of its start and of its end.** 0.2 s is the tolerance of
   `link_actions_to_frames` (ADR-004). Before, the encoder took the nearest frame at any distance. SkillCorner often has
-  no player row between the end of play and the corner, so the "start" was a place from near the kick and the run was too
-  short. 1,341 of 3,196 vectors of 467 SkillCorner matches are missing now. A vector that stays is equal. DFL and
-  Gradient Sports lose none, and StatsBomb has none (point 9). `FrameSnapshots.nearest` has no limit.
+  no player row between the end of play and the corner, so the "start" was often a place from near the kick, and the run
+  was too short. 1,341 of 3,196 vectors of 467 SkillCorner matches are missing now. With the same model file, a vector
+  that stays is equal. The corner pair of 4.162.0 is fit again with the limit, so the shipped files give each vector new
+  values. DFL and Gradient Sports lose none, and StatsBomb has none (point 9). `FrameSnapshots.nearest` has no limit.
 - **Each place says if the camera saw it.** `FrameSnapshots.canonical` gives `detected`, from `detected_mask` (ADR-109).
   The encoding gives `init_frame_time`, `init_detected_share` and `target_detected_share` before the run columns. An
   estimated place stays in the vector. SkillCorner or Gradient Sports frames with no `visibility` column raise a
