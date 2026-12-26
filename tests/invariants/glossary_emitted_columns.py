@@ -175,13 +175,14 @@ def _restdefense_columns() -> set[str]:
     sample keys are subtracted by ``_base_schema_and_provenance``; possession_id / is_possession_loss /
     rd_geometry_source are structural/provenance, not features). A NEW emitted metric appears here and
     fails the coverage gate until documented (the run-and-diff anti-rot property)."""
-    from silly_kicks.restdefense._compute import compute_rest_defense
+    from silly_kicks.restdefense._compute import compute_rest_defense, summarize_rest_defense
     from tests.restdefense._fixtures import make_rest_defense_fixture
 
     actions, frames = make_rest_defense_fixture()
     samples, _report = compute_rest_defense(actions, frames)
     structural = {"possession_id", "is_possession_loss", "rd_geometry_source"}
-    return set(samples.columns) - structural
+    marks = {"n_losses_open"} & set(summarize_rest_defense(samples).columns)
+    return (set(samples.columns) - structural) | marks
 
 
 def _shot_stopping_columns() -> set[str]:
@@ -419,7 +420,7 @@ def _team_metrics_columns() -> set[str]:
     actions["end_y"] = 34.0
     actions["action_id"] = range(len(actions))
     samples, _ = compute_team_kpis(actions, xg_column="xg")
-    return set(TEAM_KPI_METRIC_COLUMNS) & set(samples.columns)
+    return {*TEAM_KPI_METRIC_COLUMNS, "n_open_spells"} & set(samples.columns)
 
 
 def _match_outcome_columns() -> set[str]:
@@ -454,7 +455,7 @@ def _match_outcome_columns() -> set[str]:
     actions["end_y"] = 34.0
     actions["action_id"] = range(len(actions))
     samples, _ = compute_match_outcome(actions, xg_column="xg")
-    return set(MATCH_OUTCOME_METRIC_COLUMNS) & set(samples.columns)
+    return {*MATCH_OUTCOME_METRIC_COLUMNS, "n_open_shots"} & set(samples.columns)
 
 
 def _win_probability_columns() -> set[str]:

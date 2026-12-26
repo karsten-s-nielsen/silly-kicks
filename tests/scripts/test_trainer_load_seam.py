@@ -34,7 +34,7 @@ def test_xshot_extract_walks_refs_via_load_and_resumes(tmp_path, monkeypatch):
     def _prep(frames, shots, **kw):
         calls.append(frames["game_id"].iloc[0])
         x = pd.DataFrame({name: [0.0] for name in xo.XSHOT_FEATURE_NAMES_FAITHFUL})
-        return x, np.array([1]), np.array(["g0"])
+        return x, np.array([1]), np.array(["g0"]), {}
 
     monkeypatch.setattr(xo, "prepare_xshot_training_data", _prep)
     build_xshot_corpus(tmp_path / "d" / "toyxs", providers=("gradientsports",) * 2, episodes=1, heavy_episodes=None)

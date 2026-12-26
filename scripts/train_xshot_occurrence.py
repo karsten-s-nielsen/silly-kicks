@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `f
 
 from scripts import _two_arm_trainer as _tat
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
+from scripts._time_sources import actions_by_mark, only_named_times, record_unit
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
     _build_candidate_masks,
@@ -99,6 +100,7 @@ SPEC = _tat.TwoArmSpec(
     extractor="prepare_xshot_training_data",
     region_flag="attacking_third_only",
     extra_metrics=None,
+    time_sources=("event", "derived", "kick", "reception", "elastic", "kick_estimated"),
 )
 
 
@@ -190,19 +192,19 @@ def _extract_refs(ctx) -> list[_PergameRef]:
 
 
 def _extract_load(ref: _PergameRef, ctx):
-    """``(prov, mid, shots, frames, home)`` exactly as `repackage` + the legacy `_iter_matches_from_dir`
-    built it: shots = the SPADL shot actions of the unit's ``_actions`` shard; home = the first non-null
-    ``team_id`` of the frames (the legacy rule)."""
+    """``(prov, mid, actions, frames, home)``: the whole ``_actions`` shard of the unit, because an action beside a
+    shot with no time bounds its time; home = the first non-null ``team_id`` of the frames (the legacy rule). An
+    action whose time source the trainer does not name has no time."""
     from scripts._driver_sources import dataset_dir, read_dataset_parquet
-    from scripts.hf_jobs.repackage import _id_to_name, _shot_type_ids, _shots_frame
 
     root = dataset_dir(ctx.data_root, ctx.params["dataset"])
     frames = read_dataset_parquet(root / ref.files[0])
     XSHOT_TRAINING.require_stoppage_state(frames, ref.prov)  # ADR-130: fail closed on a dataset staged without it
     apath = root / ref.files[1]
-    actions = read_dataset_parquet(apath) if apath.exists() else pd.DataFrame(columns=["type_id"])
-    shots = _shots_frame(actions, _shot_type_ids(), _id_to_name())
-    return ref.prov, ref.mid, shots, frames, frames["team_id"].dropna().iloc[0]
+    actions = pd.DataFrame(columns=["type_id"])
+    if apath.exists():
+        actions, _ = only_named_times(read_dataset_parquet(apath), SPEC.time_sources, provider=ref.prov)
+    return ref.prov, ref.mid, actions, frames, frames["team_id"].dropna().iloc[0]
 
 
 def _extract_work(item, ctx) -> pd.DataFrame | None:
@@ -211,23 +213,27 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
     collision = set(_SIDE_COLS) & set(XSHOT_TRAINING.feature_names["faithful"])
     if collision:
         raise ValueError(f"side columns {sorted(collision)} collide with feature names")
-    prov, mid, shots, frames, home = item
+    prov, mid, actions, frames, home = item
     from scripts._study_shared import stoppage_side_columns
+    from silly_kicks.spadl import config as spc
 
+    shots = actions[actions["type_id"].isin([spc.actiontype_id[t] for t in XSHOT_TRAINING.default_action_types])]
     side = stoppage_side_columns(
         frames,
         horizon_seconds=ctx.params["horizon_seconds"],
         label_times=shots.reindex(columns=["period_id", "time_seconds"]),
     )
-    X, y, groups = XSHOT_TRAINING.prepare_training_data(
+    X, y, groups, left_out = XSHOT_TRAINING.prepare_training_data(
         frames,
-        shots,
+        actions,
         home_team_id=home,
         feature_set=ctx.params["feature_set"],
         horizon_seconds=ctx.params["horizon_seconds"],
         attacking_third_only=True,
         carrier_params=XSHOT_TRAINING.carrier_params,  # 4.7.0 values; shared constant (anti-drift)
+        return_left_out=True,
     )
+    record_unit(actions_by_mark(actions), left_out)
     if not len(X):
         return None
     return X.assign(
@@ -386,7 +392,7 @@ PIPELINE = Pipeline(
             name="assemble",
             units=lambda ctx: ["only"],
             work=_assemble_work,
-            needs=("prep", "select", "fit"),
+            needs=("extract", "prep", "select", "fit"),  # `extract`: its counters
             reduce=lambda r, ctx: r["only"],
         ),
     ),
@@ -411,7 +417,9 @@ def _score_xshot(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
 def _owner_eval_xshot(shards, home, actions_dir, feature_set: str = "faithful") -> dict:
     from silly_kicks.tracking import prepare_xshot_training_data
 
-    return _tat._owner_eval_classifier(shards, home, actions_dir, prepare_xshot_training_data, feature_set)
+    return _tat._owner_eval_classifier(
+        shards, home, actions_dir, prepare_xshot_training_data, feature_set, time_sources=SPEC.time_sources
+    )
 
 
 def _synthetic_bundle_xshot_occurrence(committed_dir: Path) -> dict:
@@ -459,6 +467,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=True,
     campaign_params=None,
     card_rows=None,
+    time_sources=SPEC.time_sources,
 )
 
 if __name__ == "__main__":

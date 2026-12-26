@@ -120,9 +120,10 @@ SKILLCORNER_SPADL_COLUMNS: dict[str, str] = {
 stopgap = ``same_team_next`` residual. D-S8/G1: only ``native`` trains the GK-completion
 model). Derived actions include ``start_type``-based interceptions/recoveries, OBE-enriched
 tackles, keeper saves, and synthetic dribbles. See spec §6. ``time_source`` says where the time of a row comes
-from: ``"event"`` (the event of the provider), ``"kick"`` (a restart whose kick the ball shows), ``"reception"`` (a
-restart whose kick is not seen: its time is the limit that the first touch sets), ``"derived"`` (a dribble between two
-rows). A row with no time has none (ADR-146)."""
+from: ``"event"`` (the event of the provider), ``"kick"`` (a restart whose kick the detected ball shows),
+``"kick_estimated"`` (a corner whose kick only the provider's estimate of the ball shows), ``"reception"`` (a restart
+whose kick is not seen: its time is the limit that the first touch sets), ``"derived"`` (a dribble between two rows).
+A row with no time has none (ADR-146)."""
 
 
 @dataclasses.dataclass(frozen=True)

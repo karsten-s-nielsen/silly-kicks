@@ -10,7 +10,7 @@ from __future__ import annotations
 
 WIN_PROBABILITY_KEYS = ("game_id", "action_id")
 
-# win_prob_source closed vocabulary: {"scored", "unresolved_state", "excluded_not_two_teams"}
+# win_prob_source closed vocabulary: {"scored", "scored_end_unknown", "unresolved_state", "excluded_not_two_teams"}
 WIN_PROBABILITY_COLUMNS: dict[str, str] = {
     "game_id": "object",
     "action_id": "int64",

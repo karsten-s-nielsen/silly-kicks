@@ -22,6 +22,7 @@ import dataclasses
 import functools
 import inspect
 import pickle
+import re
 import traceback
 import warnings
 from pathlib import Path
@@ -50,6 +51,7 @@ from tests.id_gate import _inputs as I
 from tests.id_gate import _line_b as LB
 from tests.id_gate import _row_control as RC
 from tests.id_gate import _variants as V
+from tests.invariants import test_action_with_no_time as NO_TIME
 from tests.spadl._converter_cases import CONVERTER_CASES
 
 COLUMNS = ("period_id", "time_seconds")
@@ -70,7 +72,7 @@ DTYPE_WARNINGS = {
 PANDAS_MAJOR = int(pd.__version__.split(".")[0])
 #: The cases (an entry, a table argument and a column), and the entries that have none: no table of theirs holds one
 #: of the columns, so their two tests compare nothing.
-CASE_COUNT, NO_CASE_COUNT = 930, 14
+CASE_COUNT, NO_CASE_COUNT = 926, 14
 # xgboost logs one UserWarning per process, at its first fit on an empty table. It is spent here, so that no spelling
 # of a case gets it alone.
 with warnings.catch_warnings():
@@ -215,21 +217,14 @@ def _interruptions(fn: Any, kw: dict[str, Any]) -> dict[str, Any]:
     return {"provider": "skillcorner", "gi": tokens.assign(start_type="pass")}
 
 
-def _corner_tables(name: str) -> Any:
-    """The restart rows of the made SkillCorner match for ``identify_corners``, and one of its two optional tables."""
+def _possession_starts(fn: Any, kw: dict[str, Any]) -> dict[str, Any]:
+    """The restart rows of the made SkillCorner match for ``identify_corners``, and the starts of its possessions. The
+    corner has a kick: with a limit in its row the function would not read the starts."""
+    from silly_kicks.bridge import to_possession_starts
+    from tests.spadl.test_restart_kicks import _GAP, _actions, _frames, _tables
 
-    def passed(fn: Any, kw: dict[str, Any]) -> dict[str, Any]:
-        from silly_kicks.bridge import to_estimated_corner_kicks, to_possession_starts
-        from tests.spadl.test_restart_kicks import _GAP, _actions, _frames, _tables
-
-        frames, tables = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)), _tables(_GAP)
-        given = {
-            "possessions": to_possession_starts(tables),
-            "estimated_kicks": to_estimated_corner_kicks(tables, frames),
-        }
-        return {"actions": _actions(_GAP, frames), "provider": "skillcorner", name: given[name]}
-
-    return passed
+    actions = _actions(_GAP, _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)))
+    return {"actions": actions, "provider": "skillcorner", "possessions": to_possession_starts(_tables(_GAP))}
 
 
 #: An optional table that holds one of the columns, by its argument name: the argument that it is built from, and
@@ -240,9 +235,8 @@ OPTIONAL_TABLES = {
     "actions_for_context": ("actions", lambda fn, kw: {"actions_for_context": kw["actions"]}),
     "appearances": ("actions", _appearances),
     "carrier": ("frames", lambda fn, kw: {"carrier": infer_ball_carrier(kw["frames"])}),
-    "estimated_kicks": ("actions", _corner_tables("estimated_kicks")),
     "gi": ("actions", _interruptions),
-    "possessions": ("actions", _corner_tables("possessions")),
+    "possessions": ("actions", _possession_starts),
     "scored_frame_keys": ("frames", lambda fn, kw: {"scored_frame_keys": select_gkdv_scored_frames(kw["frames"])}),
     "windows": ("frames", lambda fn, kw: {"windows": period_windows(kw["frames"])}),
 }
@@ -421,7 +415,7 @@ def test_frames_with_no_time_are_refused_by_name(key: str, how: str) -> None:
 
 
 #: The declared list of the control (7.6): (entry, table, column) -> its class, for each case of the one-row variant
-#: whose other rows the rule does not hold yet (L2 owes them). A fifth field names the one pandas major of a row.
+#: whose class is not in ``RC.HOLDS``. A fifth field names the one pandas major of a row.
 OTHER_ROWS = {
     (row[0], row[1], row[2]): row[3]
     for row in G._read("missing_value_other_rows.txt")
@@ -489,23 +483,34 @@ def _control_classes(key: str) -> dict[tuple[str, str], str]:
     return {case: found[0] for case, found in _control_cases(key).items()}
 
 
+def _holds(key: str, name: str, col: str, cls: str) -> bool:
+    """Whether a class holds the rule for the other rows. An action with no time can take a value of another row away,
+    where its place decides it. The registry of such actions holds the rule there: a value is the one of each place."""
+    lost = cls in ("lose only", "to read") and name in I.ACTIONS_PARAMS and col == "time_seconds"
+    return cls in RC.HOLDS or (lost and key in NO_TIME.HELD | NO_TIME.THROUGH.keys())
+
+
 @pytest.mark.parametrize("key", [pytest.param(k, marks=pytest.mark.slow) if k in G.SLOW else k for k in KEYS])
 def test_a_missing_value_changes_no_other_row(key: str) -> None:
     """The control of the rule (ADR-141): one row with a missing value changes no other row, or the case is a
     row of the declared list with its class; and each counted mark counts that one row. Fails when a case leaves the
     classes that hold the rule and is not declared, when a declared case holds the rule (remove its row: the list only
-    shrinks), when a counted mark of the call counts other than one row, or when the complete call emits one."""
+    shrinks), when a counted mark of the call counts other than one row, when the complete call emits one, or when one
+    action with no time changes another row of a function that the registry of such actions does not know."""
     red = []
     for (name, col), (cls, ref_counts, full_counts) in _control_cases(key).items():
         declared = OTHER_ROWS.get((key, name, col))
-        if cls in RC.HOLDS and declared:
+        if _holds(key, name, col, cls) and declared:
             red.append(f"{name}.{col}: {cls}; its row in missing_value_other_rows.txt ({declared}) is to be removed")
-        elif cls not in RC.HOLDS and cls != declared:
+        elif not _holds(key, name, col, cls) and cls != declared:
             red.append(f"{name}.{col}: {cls}; " + (f"declared {declared}" if declared else "not declared"))
         if any(n != 1 for n in ref_counts):
             red.append(f"{name}.{col}: the counted marks count {list(ref_counts)} rows, not the one row")
         if full_counts:
             red.append(f"{name}.{col}: the complete call emits counted marks {list(full_counts)}")
+        if (name in I.ACTIONS_PARAMS, col) == (True, "time_seconds") and cls not in ("equal", "row only"):
+            if key not in NO_TIME.KNOWN:
+                red.append(f"{name}.{col}: {cls}; no entry of {NO_TIME.__name__} holds it")
     assert not red, "\n".join(red)
 
 
@@ -519,16 +524,6 @@ def _action_that_the_end_of_its_period_would_show(table: pd.DataFrame) -> int | 
         if len(other):
             return int(other[len(other) // 2])
     return int(periods[0][len(periods[0]) // 2]) if periods else None
-
-
-#: The entries whose result holds one row for each action that they use, not each action, with the line that
-#: says so. The order check reads such a result in the call with no time at R against the input ids without R.
-SUBSET_RESULTS = {
-    "silly_kicks.tracking._elastic_sync.align_events_to_frames": (
-        "tracking/_elastic_sync.py align_events_to_frames: one row for each action that it aligns; an action "
-        "with no time is no event of the alignment (ADR-141)"
-    ),
-}
 
 
 @functools.cache
@@ -557,34 +552,22 @@ def _order_cases(key: str) -> dict[str, tuple[str, list[int]]]:
         ids = table["action_id"].tolist()
         whole, got = ([t for t in _tables(x.value) if "action_id" in getattr(t, "columns", ())] for x in results[:2])
         back = [g for w, g in zip(whole, got, strict=False) if w["action_id"].tolist() == ids]
-        if key in SUBSET_RESULTS:
-            rest = ids[:r] + ids[r + 1 :]
-            moved = [
-                abs(len(g) - len(rest)) + sum(a != b for a, b in zip(g["action_id"], rest, strict=False)) for g in back
-            ]
-        else:
-            moved = [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back]
-        out[name] = (cls, moved)
+        out[name] = (cls, [sum(a != b for a, b in zip(g["action_id"], ids, strict=False)) for g in back])
     return out
 
 
 @pytest.mark.parametrize("key", [pytest.param(k, marks=pytest.mark.slow) if k in G.SLOW else k for k in KEYS])
 def test_an_action_with_no_time_keeps_its_place(key: str) -> None:
     """ADR-141 for the rows that a converter makes with no time: each function that gives the caller's actions back
-    leaves the action at its place, and each other row is as in the table without it. The action is one that starts a
-    possession at the end of its period, where a sort by time puts it."""
+    leaves the action at its place, and each other row is as in the table without it or as the registry holds it. The
+    action is one that starts a possession at the end of its period, where a sort by time puts it."""
     red = []
     for name, (cls, moved) in _order_cases(key).items():
         if any(moved):
             red.append(f"{name}: {moved} rows stand at another place")
-        if cls not in RC.HOLDS and (key, name, "time_seconds") not in OTHER_ROWS:
+        if not _holds(key, name, "time_seconds", cls) and (key, name, "time_seconds") not in OTHER_ROWS:
             red.append(f"{name}: {cls}")
     assert not red, "\n".join(red)
-
-
-def test_each_subset_entry_has_an_order_case() -> None:
-    """Each entry of ``SUBSET_RESULTS`` is an entry of the gate with an order case (ADR-056: the map does not rot)."""
-    assert all(_order_cases(key) for key in SUBSET_RESULTS)
 
 
 def test_the_order_gate_reads_the_functions_that_give_the_actions_back() -> None:
@@ -596,9 +579,10 @@ def test_the_order_gate_reads_the_functions_that_give_the_actions_back() -> None
 
 
 @pytest.mark.parametrize("key", [k for k in KEYS if ".spadl.utils.add_" in k])
-def test_an_action_with_no_time_is_not_the_previous_action_of_another_row(key: str) -> None:
-    """ADR-141 (2c), with five throw-ins that have no time before EACH action: a lookback over the rows (at most five)
-    does not count them, so each action has the values of the table without them."""
+def test_an_action_with_no_time_is_a_previous_action_of_the_next_rows(key: str) -> None:
+    """Five throw-ins that have no time stand before EACH action. A lookback over the rows (at most five) counts them,
+    so each action has the values of the table in which they have its time. The number of a possession is a name, and it
+    is missing where one of the five can start it: the actions that have one stand together as in that table."""
     fn, complete = _call_of(key)
     matches = _call_of(key.rsplit(".", 1)[0] + ".add_possessions")[1]["actions"]  # whole matches, for each function
     table = matches.reset_index(drop=True)
@@ -606,10 +590,16 @@ def test_an_action_with_no_time_is_not_the_previous_action_of_another_row(key: s
     both = pd.concat([*[table.assign(**restart)] * 5, table]).sort_index(kind="stable").reset_index(drop=True)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        alone = fn(**complete | {"actions": table.assign(action_id=6 * table.index + 5)})
-        got = fn(**complete | {"actions": both.assign(action_id=both.index)})
-    got = got[got["action_id"] % 6 == 5].reset_index(drop=True)
-    pd.testing.assert_frame_equal(got, alone.reset_index(drop=True), check_dtype=False, check_categorical=False)
+        both = both.assign(action_id=both.index)
+        timed = both.assign(time_seconds=both["time_seconds"].bfill())
+        got, true = (fn(**complete | {"actions": t}) for t in (both, timed))
+    got, true = (t[t["action_id"] % 6 == 5].reset_index(drop=True) for t in (got, true))
+    if key.endswith(".add_possessions"):
+        names = true[["game_id"]].assign(got=got.pop("possession_id"), true=true.pop("possession_id")).dropna()
+        names = names.drop_duplicates()
+        assert len(names) > 1
+        assert not any(names.duplicated(["game_id", name]).any() for name in ("got", "true"))
+    pd.testing.assert_frame_equal(got, true, check_dtype=False, check_categorical=False)
 
 
 def test_each_declared_other_row_names_a_case() -> None:
@@ -730,6 +720,16 @@ def test_each_declared_line_b_row_names_a_case() -> None:
     assert {key for key, _, _, _ in LINE_B} <= set(LINE_B_KEYS)
     assert {pick for _, _, _, pick in LINE_B} <= {"third", "goal", "card"}
     assert all(reason.strip() for _, reason in LINE_B.values())
+
+
+@pytest.mark.parametrize("name", ["missing_value_line_b.txt", "missing_value_other_rows.txt"])
+def test_no_declared_reason_names_a_cycle(name: str) -> None:
+    """A declared case stands on a reason of its own. Fails when a row waits for a cycle ("L2", "owes"): a cycle ends,
+    and the row stays."""
+    rows = G._read(name)
+    assert rows  # non-vacuity: the file declares cases
+    waits = [row for row in rows if re.search(r"\bL\d\b|\bowes?\b", " ".join(row[3:]))]
+    assert not waits, f"{len(waits)} rows of {name}: {waits}"
 
 
 def test_a_row_in_a_named_result_reads_by_the_one_row_rule() -> None:

@@ -10,7 +10,8 @@ Coincidence band: first_shot EXCLUDES the action's own shot, so at shot-origin (
 cells it undercounts vs the Markov gs immediate term — harmless BECAUSE the gate compares only
 on BUILD-UP cells, exactly the region where the two coincide. Never compare on final-third cells.
 
-An action before a shot with no xG is in no mean. A cell with no other action has 0, as an empty cell.
+An action before a shot with no xG is in no mean, and neither is one whose possession can hold a shot and can hold
+none, because an action in it has no known possession. A cell with no other action has 0, as an empty cell.
 
 O(n) per possession via a right-to-left scan.
 """
@@ -25,7 +26,7 @@ import pandas as pd
 from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_values, in_each_reading
 from silly_kicks.xtgk._possession_value import PressureLevel
 from silly_kicks.xthreat._grid import M, N, _get_flat_indexes, _rows_in_cells
 
@@ -85,7 +86,9 @@ class EmpiricalPossessionValue:
 
             zones = flat_zones(a.start_x, a.start_y, self.l, self.w)
         a["_p_level"] = pl.apply(a[pressure_column], zones=zones)
-        a["_outcome"] = _possession_outcomes(a, xg_column, aggregation)
+        a["_outcome"] = in_each_reading(
+            a, lambda table: pd.Series(_possession_outcomes(table, xg_column, aggregation), index=table.index)
+        )
         for p in _LEVELS:
             sub = _rows_in_cells(a[(a["_p_level"] == p) & a["_outcome"].notna()], "start_x", "start_y")
             flat = _get_flat_indexes(sub.start_x, sub.start_y, self.l, self.w).to_numpy()

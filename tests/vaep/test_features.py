@@ -385,3 +385,12 @@ def test_team_is_float64_for_a_plain_int64_team_id(features) -> None:
     out = features.team(features.gamestates(actions, nb_prev_actions=2))["team_1"]
     assert out.dtype == "float64"
     assert out.tolist() == [1.0, 1.0, 1.0, 0.0]
+
+
+@pytest.mark.parametrize(("feature", "side"), [(fs.startpolar, "start"), (fs.endpolar, "end")])
+def test_an_action_with_no_place_has_no_angle_to_the_goal(feature, side) -> None:
+    """No y, no x, the centre of the goal (0 / 0), the goal line beside it, and a place in the field."""
+    places = {f"{side}_x": [50.0, np.nan, 105.0, 105.0, 94.0], f"{side}_y": [np.nan, 34.0, 34.0, 30.0, 20.0]}
+    out = feature(pd.DataFrame(places))[f"{side}_angle_to_goal_a0"]
+    assert out.isna().tolist() == [True, True, False, False, False]
+    assert out.tolist()[2:] == [0.0, np.pi / 2, np.arctan(14.0 / 11.0)]

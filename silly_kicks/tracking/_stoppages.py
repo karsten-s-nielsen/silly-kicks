@@ -30,7 +30,16 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, frame_times, numeric_key, whole_micros
+from silly_kicks._missing import (
+    by_number,
+    float_value,
+    float_values,
+    frame_times,
+    numeric_key,
+    scan_rows,
+    time_range,
+    whole_micros,
+)
 from silly_kicks.id_compat import canonical_id_series
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
@@ -61,7 +70,8 @@ class StoppageSpans:
     ``key`` is the frame column that ``start``/``end`` refer to: ``"frame_id"`` (SkillCorner; frame ids run on across
     the periods) or ``"time_seconds"`` (Gradient Sports; period-relative, so both tables carry ``period_id``).
     ``spans``: ``start``, ``end`` (half-open ``[start, end)``), ``state`` (``"dead"``/``"unknown"``).
-    ``anchors``: ``start``, ``end`` of each on-ball event in time order (``end`` = the end of its own span).
+    ``anchors``: ``start``, ``end`` of each on-ball event in time order (``end`` = the end of its own span), and
+    ``open`` where an event with no time stands before it (Gradient Sports). An event with no time has neither second.
 
     Examples
     --------
@@ -130,6 +140,10 @@ def event_stoppage_spans(actions: pd.DataFrame) -> StoppageSpans:
     ``success``, or result ``owngoal``) makes ``[goal time, next action time)`` ``dead``. Times are period-relative.
     An anchor with no period has no end: its ``end`` is NaN (ADR-141).
 
+    An action with no time lies between the actions beside it. A span with such an edge is ``unknown`` from the
+    earliest to the latest moment that it can cover, and so is the range of such an action at the edge of its period.
+    Its anchor has no ``start`` and no ``end``, and ``open`` marks the anchor that follows it.
+
     Examples
     --------
     >>> import silly_kicks.spadl.config as c
@@ -139,34 +153,37 @@ def event_stoppage_spans(actions: pd.DataFrame) -> StoppageSpans:
     >>> event_stoppage_spans(acts).spans.to_dict("records")
     [{'period_id': 1, 'start': 10.0, 'end': 20.0, 'state': 'dead'}]
     """
-    a = actions.sort_values(["period_id", "time_seconds"], kind="mergesort", key=by_number)
+    first, last = time_range(actions)
+    a = actions.assign(_first=first, _last=last)
+    if first is last:
+        a = a.sort_values(["period_id", "time_seconds"], kind="mergesort", key=by_number)
+    else:
+        a = a.iloc[scan_rows(actions, first)]
     raw = a["period_id"].to_numpy()  # the result carries the period in the caller's own dtype
     per = float_values(a["period_id"])
-    t = float_values(a["time_seconds"])
-    type_id = a["type_id"].to_numpy()
-    same_prev = np.r_[False, per[1:] == per[:-1]]
+    first, last = a["_first"].to_numpy(), a["_last"].to_numpy()
+    timed = first == last
     same_next = np.r_[per[:-1] == per[1:], False]
-    t_prev, t_next = np.r_[np.nan, t[:-1]], np.r_[t[1:], np.nan]
-    # An action with no time has no place in the order (ADR-141): it is the next action of no other one, and it
-    # restarts nothing.
-    same_next &= ~np.isnan(t_next)
-    same_prev &= ~np.isnan(t)
-    restart = np.isin(type_id, [spadlconfig.actiontype_id[n] for n in _RESTART_TYPES]) & same_prev
+    same_prev = np.r_[False, same_next[:-1]]
+    after = np.r_[last[1:], np.nan]
+    is_restart = a["type_id"].isin([spadlconfig.actiontype_id[n] for n in _RESTART_TYPES]).to_numpy()
+    restart = np.r_[is_restart[1:], False] & same_next
     goal = (goal_mask(a).to_numpy(dtype=bool) | owngoal_mask(a).to_numpy(dtype=bool)) & same_next  # the library rule
+    edge = np.isfinite(first) & ~timed & ~(same_prev & same_next)
+    # Each row is the span from an action to the next one.
+    state = np.where(timed & np.r_[timed[1:], False], "dead", "unknown")
+    to_next = pd.DataFrame({"period_id": raw, "start": first, "end": after, "state": state})
+    at_edge = to_next.assign(end=last, state="unknown")
     spans = (
-        pd.concat(
-            [
-                pd.DataFrame({"period_id": raw[restart], "start": t_prev[restart], "end": t[restart], "state": "dead"}),
-                pd.DataFrame({"period_id": raw[goal], "start": t[goal], "end": t_next[goal], "state": "dead"}),
-            ],
-            ignore_index=True,
-        )
+        pd.concat([to_next[restart], to_next[goal], at_edge[edge]], ignore_index=True)
         .sort_values(["period_id", "start"], kind="mergesort", key=by_number)
         .reset_index(drop=True)
     )
-    end = np.where(same_next, t_next, t)
-    end[np.isnan(per)] = np.nan  # the end is the next action's time in the row's period (ADR-141, line B)
-    anchors = pd.DataFrame({"period_id": raw, "start": t, "end": end})
+    end = np.where(same_next, after, last)
+    end[np.isnan(per) | ~timed] = np.nan  # the end is the next action's time in the row's period (ADR-141, line B)
+    start = np.where(timed, first, np.nan)
+    anchors = pd.DataFrame({"period_id": raw, "start": start, "end": end, "open": same_prev & ~np.r_[True, timed[:-1]]})
+    anchors = anchors.sort_values(["period_id", "start"], kind="mergesort", key=by_number, ignore_index=True)
     return StoppageSpans("time_seconds", spans, anchors)
 
 
@@ -220,6 +237,7 @@ def with_stoppage_state(
             if spans.key == "frame_id"
             else spans.anchors[numeric_key(spans.anchors["period_id"]) == per_n]
         )
+        an = an[an["start"].notna()]
         if spans.key == "frame_id":  # anchors that fall inside this period's frames
             an = an[(an["start"] >= pos[0]) & (an["start"] <= pos[-1])]
         if an.empty:
@@ -230,6 +248,7 @@ def with_stoppage_state(
             _mark(code, src, idx[lo:hi], _DEAD if st == "dead" else _UNKNOWN, 0)
         a_start = an["start"].to_numpy(dtype="float64")
         a_end = an["end"].to_numpy(dtype="float64")
+        a_open = an["open"].to_numpy(dtype=bool) if "open" in an.columns else np.zeros(len(an), dtype=bool)
         _mark(code, src, idx[pos < a_start.min()], _DEAD, 2)
         # After the last on-ball event: SkillCorner ends are exclusive frame ids; a Gradient Sports action is an
         # instant, so the frames after the last action's own time are dead.
@@ -255,7 +274,7 @@ def with_stoppage_state(
                     _mark(code, src, idx[k:], _DEAD, 1)
                     continue
                 hi = np.searchsorted(pos, a_start[nxt], "left")
-                _mark(code, src, idx[k:hi], _DEAD, 1)
+                _mark(code, src, idx[k:hi], _UNKNOWN if a_open[nxt] else _DEAD, 1)
                 _mark(code, src, idx[hi : np.searchsorted(pos, a_end[nxt], "left")], _UNKNOWN, 1)
             _mark(code, src, idx[out_], _DEAD, 1)
     uniq["stoppage_state"] = np.asarray(STOPPAGE_STATES)[code]
@@ -356,6 +375,7 @@ STOPPAGE_SUMMARY_KEYS = (
     "frames_unknown",
     "frames_horizon",
     "labels_in_dropped",
+    "labels_no_time",
     *(f"source_{s}" for s in STOPPAGE_SOURCES),
 )
 
@@ -363,7 +383,8 @@ STOPPAGE_SUMMARY_KEYS = (
 def stoppage_summary(frames: pd.DataFrame, *, horizon_seconds: float, label_times: pd.DataFrame) -> dict[str, int]:
     """Per-match counts for a trained model's records: frames dropped as ``dead``, as ``unknown`` and by the label
     horizon (:func:`training_frame_mask`), the labels (``label_times``: ``period_id``, ``time_seconds``) whose own
-    frame is dropped, and the frames per ``stoppage_source``. All zero without a ``stoppage_state`` column.
+    frame is dropped, the labels with no time, and the frames per ``stoppage_source``. All zero without a
+    ``stoppage_state`` column.
 
     Examples
     --------
@@ -396,7 +417,9 @@ def stoppage_summary(frames: pd.DataFrame, *, horizon_seconds: float, label_time
             out[f"source_{s}"] = int(n)
     dropped = 0
     one_per = numeric_key(one["period_id"]).to_numpy(dtype="float64")  # read once, as numbers (ADR-141)
-    for per, lt in label_times.groupby("period_id", sort=False):
+    known = ~np.isnan(float_values(label_times["time_seconds"]))
+    out["labels_no_time"] = int((~known).sum())
+    for per, lt in label_times[known].groupby("period_id", sort=False):
         rows = one_per == float_value(per)  # the label group's period, as its number
         fr = one[rows]
         if fr.empty:

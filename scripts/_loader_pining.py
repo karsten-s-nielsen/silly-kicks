@@ -35,7 +35,6 @@ from scripts._item_outcome import (
     ItemExcluded,  # leaf module; MatchExcluded subclasses it
     Load,
 )
-from scripts._parquet_bytes import read_parquet_file
 from scripts._typed_store import typed_tables
 
 #: The form of the frames and of the actions that this loader gives. It is in the token of each stored result that
@@ -634,7 +633,7 @@ def _build_match(provider, match_id, paths, tracking_limit, *, with_velocity: bo
         actions, frames, home, report = _build_skillcorner(
             paths, match_id, tracking_limit, with_velocity=with_velocity, store=store
         )
-        spans = skillcorner_stoppage_spans(_read_skillcorner_events(paths))
+        spans = skillcorner_stoppage_spans(skillcorner_events(_skillcorner_event_tables(paths)))
         return actions, with_stoppage_state(frames, spans=spans), home, None, report
     if provider == "gradientsports":
         actions, frames, home = _build_gradientsports(paths, tracking_limit, with_velocity=with_velocity, store=store)
@@ -663,16 +662,6 @@ def _build_match_actions(provider, match_id, paths):
     if provider == "statsbomb":
         return _statsbomb_actions(typed_tables("statsbomb", paths, store=None))
     raise ValueError(f"unknown pining provider {provider!r}")
-
-
-def _read_json(path):
-    """Decode a pining JSON artifact, transparently gunzipping a ``.json.gz`` file."""
-    import gzip
-
-    p = Path(path)
-    opener = gzip.open if p.suffix == ".gz" else open
-    with opener(p, "rt", encoding="utf-8") as f:
-        return json.load(f)
 
 
 def _normalize_native_xg(actions: pd.DataFrame, native_col: str) -> pd.DataFrame:
@@ -798,16 +787,21 @@ def _skillcorner_actions(paths, frames=None):
     """
     from silly_kicks.bridge import to_actions
 
-    tables = typed_tables("skillcorner", {role: paths[role] for role in ("metadata", "events")}, store=None)
+    tables = _skillcorner_event_tables(paths)
     return to_actions(tables, frames), tables["metadata"].to_pylist()[0]["home_team_id"]
 
 
-def _read_skillcorner_events(paths) -> pd.DataFrame:
-    """The SkillCorner dynamic-events table (CSV, or parquet in the newer artifact schema)."""
-    ev_path = paths["events"]
-    if str(ev_path).endswith(".parquet"):
-        return read_parquet_file(ev_path)
-    return pd.read_csv(ev_path, low_memory=False)
+def _skillcorner_event_tables(paths):
+    """The typed tables of the match file and the events file, with no tracking."""
+    return typed_tables("skillcorner", {role: paths[role] for role in ("metadata", "events")}, store=None)
+
+
+def skillcorner_events(tables) -> pd.DataFrame:
+    """The SkillCorner events by the names of their file, in the order of the file. The ids are text."""
+    key, names = ["event_id", "copy_index"], {"period_id": "period", "type": "event_type", "frame_id": "frame_start"}
+    rows = tables["events"].select([*key, "sequence", "team_id", "player_id", *names]).to_pandas()
+    rows = rows.merge(tables["events_skillcorner"].to_pandas(), on=key, validate="one_to_one")
+    return rows.sort_values("sequence", ignore_index=True).rename(columns=names)
 
 
 def _build_skillcorner(paths, match_id, tracking_limit, *, with_velocity: bool = True, store=None):

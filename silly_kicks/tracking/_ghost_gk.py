@@ -39,11 +39,14 @@ from silly_kicks._missing import (
     frame_time,
     id_set,
     numeric_key,
+    scan_rows,
+    time_range,
     whole_micros,
+    without_open,
 )
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.spadl._goals import score_times, scoring_team_keys
+from silly_kicks.spadl._goals import scoring_team_keys
 from silly_kicks.tracking._feature_contract import REVISION_CONTRACT_KEYS
 
 from . import _geometry as _geo
@@ -511,6 +514,8 @@ GHOST_GK_DIRECTION_UNRESOLVED = "direction_unresolved"
 #: point 7). The frame shows which: a null ``x``/``y``, or a null ball ``vx``/``vy``. Distinct from
 #: ``velocity_unavailable``, which names a provider or call with no velocity at all.
 GHOST_GK_INCOMPLETE_FRAME = "incomplete_frame"
+#: The score or the phase at the frame hangs on an action with no time, so the model is not served.
+GHOST_GK_CONTEXT_UNKNOWN = "score_or_phase_unknown"
 GHOST_GK_SOURCE_VALUES: tuple[str, ...] = (
     GHOST_GK_COMPUTED,
     GHOST_GK_VELOCITY_UNAVAILABLE,
@@ -519,6 +524,7 @@ GHOST_GK_SOURCE_VALUES: tuple[str, ...] = (
     GHOST_GK_GOAL_END_UNRESOLVED,
     GHOST_GK_DIRECTION_UNRESOLVED,
     GHOST_GK_INCOMPLETE_FRAME,
+    GHOST_GK_CONTEXT_UNKNOWN,
 )
 
 
@@ -529,8 +535,8 @@ class _GhostVelocityUnavailableError(Exception):
     allows -- NaN rows with provenance for the two column-emitting seams, NO rows for
     ``serve_ghost_gk_positions``, its released shape. Its consumers read a frame with no served row as
     unserved: ``gkdv/_engine.py`` drops and counts it as ``no_ghost_served``. A NaN row from that seam
-    means one other thing only: an incomplete frame (ADR-143 point 7), which ``gkdv/_engine.py`` drops
-    the same way, never a raise.
+    means a frame that the model refuses: an incomplete one (ADR-143 point 7), which ``gkdv/_engine.py`` drops
+    the same way, never a raise, or one whose score or phase is not known, which needs a caller that gives actions.
     """
 
 
@@ -576,7 +582,7 @@ GHOST_GK_FEATURE_NAMES_POSITION_ONLY = [f for f in GHOST_GK_FEATURE_NAMES if f n
 # ---------------------------------------------------------------------------
 
 
-#: One score change of a match: the period and the whole microsecond from which ``home - away`` holds.
+#: The score changes of a match: the period and the whole microsecond from which each ``home - away`` holds.
 _ScoreChanges = tuple[list[tuple[int, float]], list[float]]
 
 
@@ -587,19 +593,22 @@ def _goal_row_changes(match: pd.DataFrame, home_team_id: int | str) -> _ScoreCha
     home team adds one, any other team's goal subtracts one. Team ids match through ``ids_match`` (ADR-019): a naive
     ``str(t) == str(home_team_id)`` renders a float-backed id as "366.0" against "366", so every goal would fall to the
     away side (a four-goal swing on a 3-goal fixture, measured).
-    ``_at`` is the whole microsecond of ``score_times``, read once by the caller: a goal with no time counts from the
-    place of its row.
+    ``_first`` and ``_last`` are the whole microseconds of ``time_range``, read once by the caller. The score is NaN
+    from the first to the last moment of a goal with no time.
     """
     scorer = scoring_team_keys(match)
     hit = scorer.notna().to_numpy()
     if not hit.any():
         return [], []
-    goals = match.loc[hit, ["period_id", "_at"]].assign(_by=scorer[hit].to_numpy())
-    goals = goals.sort_values(["period_id", "_at"], kind="mergesort")
-    is_home = ids_match(goals["_by"], home_team_id).to_numpy(dtype=bool)
-    diffs = np.cumsum(np.where(is_home, 1.0, -1.0))
-    keys = list(zip(goals["period_id"].astype(float).astype(int).tolist(), goals["_at"].tolist(), strict=True))
-    return keys, diffs.tolist()
+    goals = match[hit]
+    goal = np.where(ids_match(scorer[hit], home_team_id).to_numpy(dtype=bool), 1.0, -1.0)
+    # Each goal opens the score at its first moment, and it closes it and counts at its last one.
+    period = np.tile(goals["period_id"].astype(float).astype(int), 2)
+    at = np.concatenate([goals["_first"], goals["_last"]])
+    order = np.lexsort((at, period))
+    n_open = np.cumsum(np.repeat([1, -1], len(goal))[order])
+    diffs = np.cumsum(np.concatenate([np.zeros(len(goal)), goal])[order])
+    return list(zip(period[order].tolist(), at[order].tolist(), strict=True)), np.where(n_open, np.nan, diffs).tolist()
 
 
 def _build_score_lookup(
@@ -612,7 +621,8 @@ def _build_score_lookup(
     same period counts from its time, one of a later period does not (ADR-138). The **caller** must negate for
     away-team GKs. An unknown game scores 0. Each goal counts for the team the library rule names
     (``scoring_team_keys``); a shoot-out row (period 5) is no goal, so a period-5 frame takes the score at the end of
-    period 4.
+    period 4. A goal with no time counts from the next action with a time. Between the two actions beside it the score
+    is NaN.
 
     Examples
     --------
@@ -622,7 +632,8 @@ def _build_score_lookup(
         fn("100", 2, 30.0)  # e.g. 1.0
     """
     lookup: dict[str, _ScoreChanges] = {}
-    actions = actions.assign(_at=whole_micros(score_times(actions)))
+    first, last = time_range(actions)
+    actions = actions.assign(_first=whole_micros(first), _last=whole_micros(last))
     for gid, match in actions.groupby(canonical_id_series(actions["game_id"]).to_numpy(), sort=False):
         lookup[str(gid)] = _goal_row_changes(match, home_team_id)
 
@@ -644,12 +655,13 @@ _PHASE_SET_PIECES = ("freekick_crossed", "freekick_short", "corner_crossed", "co
 
 def _build_phase_lookup(
     actions: pd.DataFrame,
-) -> Callable[[Any, int, float], int]:
+) -> Callable[[Any, int, float], float]:
     """Build the ``(game_id, period_id, time_seconds) -> phase`` callback.
 
     Returns 0 (open_play), 1 (set_piece), or 2 (goal_kick). A set-piece row opens a window that decays to open play
     after _SET_PIECE_DECAY_SECONDS, inside its own period only (ADR-138); the next set-piece row of the period ends
-    it. throw_in is excluded --- it does not alter GK positioning expectations.
+    it. throw_in is excluded --- it does not alter GK positioning expectations. Beside a set piece with no time the
+    phase is NaN, unless each time that it can have gives the same one.
 
     Examples
     --------
@@ -659,7 +671,10 @@ def _build_phase_lookup(
         fn("100", 1, 33.0)  # e.g. 1 (set_piece)
     """
     goal_kick = "goalkick"
-    kept = actions
+    first, last = time_range(actions)
+    kept = actions.assign(_first=whole_micros(first), _last=whole_micros(last))
+    if first is not last:  # a row with no time stands at the time of the row before it, so the order decides
+        kept = kept.iloc[scan_rows(actions, first)]
     if "type_name" in kept.columns:
         types = kept["type_name"].to_numpy(dtype=object)
         is_gk = types == goal_kick
@@ -669,25 +684,32 @@ def _build_phase_lookup(
         is_gk = type_ids == spadlconfig.actiontype_id[goal_kick]
         is_sp = np.isin(type_ids, [spadlconfig.actiontype_id[t] for t in _PHASE_SET_PIECES])
     codes = np.where(is_gk, 2, np.where(is_sp, 1, 0))
-    sp = kept.loc[codes > 0, ["game_id", "period_id", "time_seconds"]].assign(_code=codes[codes > 0])
-    sp = sp.assign(_game=canonical_id_series(sp["game_id"]).to_numpy(), time_seconds=float_values(sp["time_seconds"]))
-    sp = sp.sort_values(["_game", "period_id", "time_seconds"], kind="mergesort")
-    lookup: dict[tuple[str, int], tuple[np.ndarray, np.ndarray]] = {}
+    sp = kept.loc[codes > 0, ["game_id", "period_id", "_first", "_last"]].assign(_code=codes[codes > 0])
+    sp = sp.assign(_game=canonical_id_series(sp["game_id"]).to_numpy())
+    sp = sp.sort_values(["_game", "period_id", "_first"], kind="mergesort")
+    lookup: dict[tuple[str, int], tuple[np.ndarray, ...]] = {}
     for (gid, pid), grp in sp.groupby(["_game", "period_id"], sort=False):
-        times = whole_micros(grp["time_seconds"])
-        lookup[(str(gid), int(np.asarray(pid).item()))] = (times, grp["_code"].to_numpy(dtype=np.int64))
+        lookup[(str(gid), int(np.asarray(pid).item()))] = tuple(
+            grp[column].to_numpy() for column in ("_first", "_last", "_code")
+        )
+    decay = whole_micros(_SET_PIECE_DECAY_SECONDS)
 
-    def _phase(game_id: Any, period_id: int, time_s: float) -> int:
+    def _phase(game_id: Any, period_id: int, time_s: float) -> float:
         key = canonical_id(game_id)
         entry = lookup.get((key, int(period_id))) if isinstance(key, str) else None
         if entry is None:
             return 0
-        times, phase_codes = entry
+        first, last, phase_codes = entry
         at = whole_micros(time_s)
-        idx = int(np.searchsorted(times, at, side="right")) - 1
-        if idx < 0 or at - times[idx] > whole_micros(_SET_PIECE_DECAY_SECONDS):
-            return 0
-        return int(phase_codes[idx])
+        # The set pieces that can be the last one before `at`: from the last sure one to the last possible one.
+        sure, possible = (int(np.searchsorted(edge, at, side="right")) - 1 for edge in (last, first))
+        found = {0} if sure < 0 else set()
+        for idx in range(max(sure, 0), possible + 1):
+            if not at - min(last[idx], at) > decay:
+                found.add(int(phase_codes[idx]))
+            if at - first[idx] > decay:
+                found.add(0)
+        return found.pop() if len(found) == 1 else np.nan
 
     return _phase
 
@@ -722,7 +744,7 @@ def _ghost_feature_row(
     time0: Any,
     goal_x: float,
     score_diff: float,
-    phase: int,
+    phase: float,
     ball_carrier_team_id: Any,
     gk_team_id: Any,
     prev_defensive_line_x: float | None,
@@ -992,7 +1014,7 @@ def _extract_all_ghost_gk_features(
     home_team_id: str | int,
     carrier: pd.DataFrame | None = None,
     score_at_time: Callable[[Any, int, float], float] | None = None,
-    phase_at_time: Callable[[Any, int, float], int] | None = None,
+    phase_at_time: Callable[[Any, int, float], float] | None = None,
     subsample_fps: float | None = None,
     link_frame_ids: set[int] | None = None,
     feature_set: GhostFeatureSet = "faithful",
@@ -1300,6 +1322,7 @@ def prepare_ghost_gk_training_data(
     feature_set: GhostFeatureSet = ...,
     grid_spec: GhostGridSpec = ...,
     return_meta: Literal[False] = ...,
+    return_left_out: Literal[False] = ...,
 ) -> tuple[pd.DataFrame, pd.DataFrame]: ...
 
 
@@ -1314,7 +1337,23 @@ def prepare_ghost_gk_training_data(
     feature_set: GhostFeatureSet = ...,
     grid_spec: GhostGridSpec = ...,
     return_meta: Literal[True],
+    return_left_out: Literal[False] = ...,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]: ...
+
+
+@overload
+def prepare_ghost_gk_training_data(
+    frames: pd.DataFrame,
+    *,
+    home_team_id: str | int,
+    actions: pd.DataFrame | None = ...,
+    subsample_fps: float | None = ...,
+    carrier_params: dict | None = ...,
+    feature_set: GhostFeatureSet = ...,
+    grid_spec: GhostGridSpec = ...,
+    return_meta: bool = ...,
+    return_left_out: Literal[True],
+) -> tuple[Any, ...]: ...
 
 
 def prepare_ghost_gk_training_data(
@@ -1327,7 +1366,8 @@ def prepare_ghost_gk_training_data(
     feature_set: GhostFeatureSet = "faithful",
     grid_spec: GhostGridSpec = DEFAULT_GHOST_GRID,
     return_meta: bool = False,
-) -> tuple[pd.DataFrame, pd.DataFrame] | tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    return_left_out: bool = False,
+) -> tuple[Any, ...]:
     """Assemble training features + labels from one game's tracking frames.
 
     Parameters
@@ -1355,6 +1395,9 @@ def prepare_ghost_gk_training_data(
         filtered by the SAME masks as ``features``/``labels`` so its rows stay
         aligned. Default False keeps the documented ``(features, labels)`` shape
         the four existing call sites depend on.
+    return_left_out : bool, default False
+        When True, the last element is a dict with the count of the samples left out because their
+        ``score`` or their ``phase`` hangs on an action with no time. One warning gives the count too.
 
     Returns
     -------
@@ -1417,9 +1460,8 @@ def prepare_ghost_gk_training_data(
         )
         empty_labels = pd.DataFrame(columns=["gk_x", "gk_y"])
         # `meta` here is the 8-column empty frame from _extract_all_ghost_gk_features.
-        if return_meta:
-            return empty_features, empty_labels, meta
-        return empty_features, empty_labels
+        out: tuple[Any, ...] = (empty_features, empty_labels, *([meta] if return_meta else []))
+        return (*out, {"score": 0, "phase": 0}) if return_left_out else out
 
     # Extract labels
     labels = meta[["gk_x_gr", "gk_y_gr"]].rename(columns={"gk_x_gr": "gk_x", "gk_y_gr": "gk_y"})
@@ -1458,9 +1500,11 @@ def prepare_ghost_gk_training_data(
         labels = labels[in_domain.values].reset_index(drop=True)
         meta = meta[in_domain.values].reset_index(drop=True)
 
-    if return_meta:
-        return features, labels, meta
-    return features, labels
+    kept, left_out = without_open(
+        "prepare_ghost_gk_training_data", score=features["score_diff"].isna(), phase=features["phase"].isna()
+    )
+    out = tuple(t[kept].reset_index(drop=True) for t in (features, labels, *([meta] if return_meta else [])))
+    return (*out, left_out) if return_left_out else out
 
 
 # ---------------------------------------------------------------------------
@@ -2806,7 +2850,7 @@ def compute_ghost_gk(
             "team_id": meta["gk_team_id"].values,
             "ghost_gk_x": positions[:, 0],
             "ghost_gk_y": positions[:, 1],
-            "incomplete": meta["incomplete"].to_numpy(dtype=bool),
+            "source": meta["source"].values,
         }
     )
 
@@ -2820,12 +2864,9 @@ def compute_ghost_gk(
     )
     out.loc[gk_mask, "ghost_gk_x"] = gk_rows_df["ghost_gk_x"].values
     out.loc[gk_mask, "ghost_gk_y"] = gk_rows_df["ghost_gk_y"].values
-    incomplete = gk_rows_df["incomplete"].eq(True).to_numpy()
-    # By position, never by label: frames joined with pd.concat repeat their labels. A numpy boolean
-    # mask in .loc selects by position.
-    mark = np.zeros(len(out), dtype=bool)
-    mark[np.flatnonzero(gk_mask.to_numpy(dtype=bool))[incomplete]] = True
-    out.loc[mark, "ghost_gk_source"] = GHOST_GK_INCOMPLETE_FRAME
+    # By position, never by label: frames joined with pd.concat repeat their labels, and a numpy boolean mask in .loc
+    # selects by position.
+    out.loc[gk_mask.to_numpy(dtype=bool), "ghost_gk_source"] = gk_rows_df["source"].fillna(GHOST_GK_COMPUTED).to_numpy()
 
     return out
 
@@ -2936,8 +2977,15 @@ def _serve_positions_core(
 
     # Batch predict: position = served boosted mean (cheap leaf-value traversal). An incomplete sample is NaN, never
     # the booster's learned missing branch (ADR-143 point 7); NaN compares False, so the clamp below never marks it.
+    # So is a sample whose score or phase is not known.
     positions = resolved.predict_mean(batch_features)
-    positions[meta["incomplete"].to_numpy(dtype=bool)] = np.nan
+    unknown = batch_features[["score_diff", "phase"]].isna().any(axis=1)
+    meta["source"] = np.select(
+        [meta["incomplete"].to_numpy(dtype=bool), unknown.to_numpy()],
+        [GHOST_GK_INCOMPLETE_FRAME, GHOST_GK_CONTEXT_UNKNOWN],
+        GHOST_GK_COMPUTED,
+    )
+    positions[meta["source"].ne(GHOST_GK_COMPUTED).to_numpy()] = np.nan
 
     # 4.22.1 (lakehouse report 2026-06-11 item 2): clamp the served position to the
     # PHYSICAL pitch in goal-relative coords (x = distance from the defended goal

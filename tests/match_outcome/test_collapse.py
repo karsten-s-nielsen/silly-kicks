@@ -67,3 +67,22 @@ def test_compute_collapse_identical_when_all_distinct():
         .reset_index(drop=True)
     )
     pd.testing.assert_frame_equal(indep, coll)
+
+
+def test_a_shot_with_no_possession_is_an_opportunity_of_its_own():
+    shots = pd.DataFrame({"xg": [0.3, 0.4, 0.2, 0.1], "possession_id": pd.array([1, None, None, 1], dtype="Int64")})
+    np.testing.assert_allclose(np.sort(collapse_team_xgs(shots, xg_column="xg")), [0.2, 0.37, 0.4])
+
+
+def test_the_xg_of_a_shot_with_no_time_counts():
+    rows = [
+        {"team_id": 10, "type_id": SHOT, "xg": 0.5, "time_seconds": 0.0},
+        {"team_id": 20, "type_id": PASS, "time_seconds": 1.0},
+        {"team_id": 10, "type_id": SHOT, "xg": 0.4, "time_seconds": 15.0},
+        {"team_id": 20, "type_id": SHOT, "xg": 0.3, "time_seconds": 30.0},
+    ]
+    timed = make_actions(rows)
+    untimed = timed.assign(time_seconds=timed["time_seconds"].where(timed["time_seconds"] != 15.0))
+    assert untimed["time_seconds"].isna().sum() == 1
+    want, got = (compute_match_outcome(t, xg_column="xg", params=_COLLAPSE_ONLY)[0] for t in (timed, untimed))
+    pd.testing.assert_frame_equal(got, want)

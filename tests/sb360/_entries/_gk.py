@@ -79,15 +79,8 @@ _entry(
                     "[measured cause=n/a]"
                 ),
             ),
-            "ghost_gk_source": AxisVerdict(
-                "differs",
-                "differs_by_design",
-                rationale=(
-                    "A provenance column: its job is to report WHICH path produced the value, so reporting a "
-                    "different path on a freeze-frame leg than on a tracking leg is correct behaviour. ADR-043 "
-                    "designed das_source to do exactly this. [measured cause=velocity]"
-                ),
-            ),
+            # A frame with no keeper reads `no_keeper` on both legs: a variant was served on each one.
+            "ghost_gk_source": AxisVerdict("identical", "works"),
         },
         "defender_absent": {
             "ghost_gk_x": AxisVerdict("differs", "differs_by_design", rationale=_PO_GHOST_UNLOCK_RATIONALE),
@@ -97,15 +90,7 @@ _entry(
         "gk_one_end": {
             "ghost_gk_x": AxisVerdict("differs", "differs_by_design", rationale=_PO_GHOST_UNLOCK_RATIONALE),
             "ghost_gk_y": AxisVerdict("differs", "differs_by_design", rationale=_PO_GHOST_UNLOCK_RATIONALE),
-            "ghost_gk_source": AxisVerdict(
-                "differs",
-                "differs_by_design",
-                rationale=(
-                    "A provenance column: its job is to report WHICH path produced the value, so reporting a "
-                    "different path on a freeze-frame leg than on a tracking leg is correct behaviour. ADR-043 "
-                    "designed das_source to do exactly this. [measured cause=velocity]"
-                ),
-            ),
+            "ghost_gk_source": AxisVerdict("identical", "works"),
         },
     },
     applicability={

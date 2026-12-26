@@ -25,7 +25,7 @@ import pandas as pd
 from sklearn.exceptions import NotFittedError
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks._missing import float_values, with_values
+from silly_kicks._missing import _places, float_values, possession_ends, time_range, with_values
 from silly_kicks.spadl.utils import _sort_actions_chronological_or_action_id, add_possessions
 from silly_kicks.xtgk._moves import _is_turnover
 from silly_kicks.xtgk._possession_value import M, N, PossessionValue, PressureLevel, mirror_zone
@@ -40,8 +40,7 @@ def _equality_codes(series: pd.Series) -> np.ndarray:
     equal codes; the one place it would diverge from a raw ``==`` is NA -- factorize collapses every
     NA to a single ``-1`` (so ``-1 == -1`` would read as "same"), but raw ``NaN == NaN`` is False.
     So each NA gets a DISTINCT negative code, reproducing NaN-never-equals-NaN (GS null-actor teams,
-    ADR-027). game_id is NA-free (fit's input guard) and possession_id is an int; only team_id hits
-    this in practice."""
+    ADR-027). A row with no known possession is in none of the others either."""
     codes, _ = pd.factorize(series, use_na_sentinel=True)
     codes = np.asarray(codes, dtype=np.int64).copy()
     na = codes == -1
@@ -53,39 +52,47 @@ def _equality_codes(series: pd.Series) -> np.ndarray:
 
 def _opp_first_shot_scan(
     turn: np.ndarray,
-    game_c: np.ndarray,
+    place_c: np.ndarray,
     poss_c: np.ndarray,
+    first_end: np.ndarray,
+    last_end: np.ndarray,
     team_c: np.ndarray,
     typ: np.ndarray,
     xg: np.ndarray,
-    t: np.ndarray,
+    first_t: np.ndarray,
+    last_t: np.ndarray,
     shot_id: int,
     window: float,
 ) -> np.ndarray:
-    """Per turnover, the xG of the opponent's first post-turnover shot. VERBATIM arithmetic of the
-    prior nested loop, on equality-preserving int codes: match boundary (``game_c``) always bounds
-    the scan; ``poss_c`` skips the loser's own possession; ``team_c`` equal = ball back (break); a
-    finite window is passed as-is and ``window=inf`` reproduces ``window_seconds is None`` (the
-    ``t[j]-t[i] > inf`` test is always False). @njit-compiled when numba is present."""
+    """Per turnover, the xG of the opponent's first post-turnover shot, on equality-preserving int codes: the game
+    and period (``place_c``) always bound the scan; ``poss_c`` skips the loser's own possession; ``team_c`` equal =
+    ball back (break); a finite window is passed as-is and ``window=inf`` reproduces ``window_seconds is None`` (no
+    time is above ``inf``). The scan starts at each row at which the loser's possession can have
+    ended (``first_end`` to ``last_end``, one row where the end is sure). ``first_t`` and ``last_t`` are the earliest
+    and the latest second of each row: the window can stop before a row that only the shortest time holds in it, and
+    then its answer is 0. Different answers give NaN. @njit-compiled when numba is present."""
     n = turn.shape[0]
     out = np.zeros(n, dtype=np.float64)
     for i in range(n):
         if not turn[i]:
             continue
-        gi = game_c[i]
-        pi = poss_c[i]
-        team_i = team_c[i]
-        ti = t[i]
-        for j in range(i + 1, n):
-            if game_c[j] != gi or (t[j] - ti) > window:
-                break  # out of the match boundary / bounded window
-            if poss_c[j] == pi:
-                continue  # still the loser's own (briefly interrupted) possession
-            if team_c[j] == team_i:
-                break  # ball back with the loser -> no opponent-threat credit
-            if typ[j] == shot_id:
-                out[i] = xg[j]
-                break
+        for end in range(first_end[i], last_end[i] + 1):
+            answer, can_stop = 0.0, False
+            for j in range(end, n):
+                if place_c[j] != place_c[i] or (first_t[j] - last_t[i]) > window:
+                    break  # out of the period / bounded window
+                can_stop |= (last_t[j] - first_t[i]) > window
+                if poss_c[j] == poss_c[i]:
+                    continue  # still the loser's own (briefly interrupted) possession
+                if team_c[j] == team_c[i]:
+                    break  # ball back with the loser -> no opponent-threat credit
+                if typ[j] == shot_id:
+                    answer = xg[j]
+                    break
+            if end == first_end[i]:
+                out[i] = answer
+            if out[i] != answer or (can_stop and answer != 0.0):
+                out[i] = np.nan
     return out
 
 
@@ -170,8 +177,11 @@ class EmpiricalTurnoverValue:
     p-level from different per-band cutpoints, so a block's ``p=2`` can mix different absolute pressures
     (second-order — a coarse block is a spatial neighborhood, usually one band).
 
-    Requires a non-null ``game_id`` (or ``match_key``): possession-bound scope uses the match boundary as
-    the only scan bound, so a missing/null id would let the scan cross matches (ADR-017/019 input guard).
+    Requires a non-null ``game_id`` (or ``match_key``): possession-bound scope ends the scan with the period of a
+    match, so a missing/null id would let the scan cross matches (ADR-017/019 input guard).
+
+    A turnover whose answer hangs on the possession of an action with no time is in no mean, as one before a shot
+    with no xG. So is one whose finite window holds the shot at some seconds of an action with no time alone.
     """
 
     def __init__(
@@ -189,14 +199,14 @@ class EmpiricalTurnoverValue:
     def fit(self, actions: pd.DataFrame, *, xg_column: str, pressure_column: str, pressure_levels=None):
         from silly_kicks.xtgk._pressure_levels import PressureLevels
 
-        # A row with no period or no time has no place in the time order that the scan reads: it is no turnover
-        # and no next action of one.
-        a = with_values(actions, "period_id", "time_seconds", where="EmpiricalTurnoverValue.fit")
+        # A row with no period has no place in the order that the scan reads: it is no turnover and no next action of
+        # one. A row with no time has its place between its neighbours.
+        a = with_values(actions, "period_id", where="EmpiricalTurnoverValue.fit")
         a = a.reset_index(drop=True).copy()
         if "game_id" not in a.columns or a["game_id"].isna().any():
             raise ValueError(
                 "EmpiricalTurnoverValue.fit requires a non-null game_id (or match_key) on every row: the "
-                "possession-bound scope (window_seconds=None) uses the match boundary as the only scan bound, "
+                "possession-bound scope (window_seconds=None) ends the scan with the period of a match, "
                 "so a missing/null game_id lets the scan charge a turnover with an opponent shot from a "
                 "different match. (ADR-017/019 input guard.)"
             )
@@ -215,7 +225,8 @@ class EmpiricalTurnoverValue:
         a["_p_level"] = pl.apply(a[pressure_column], zones=zones)
         a["_turnover"] = _is_turnover(a)
         a["_opp_shot_xg"] = self._opp_first_shot_after_turnover(a, xg_column, window_seconds=self.window_seconds)
-        # a turnover before a shot with no xG has no known cost: it is in no mean
+        # a turnover before a shot with no xG, or before a possession that is not known, has no known cost: it is in
+        # no mean
         turnovers = _rows_in_cells(a[a["_turnover"] & a["_opp_shot_xg"].notna()], "start_x", "start_y")
         ncell, cf = self.w * self.l, self.coarsen
         lb, wb = (self.l + cf - 1) // cf, (self.w + cf - 1) // cf  # coarse cols, rows
@@ -252,27 +263,28 @@ class EmpiricalTurnoverValue:
         self, a: pd.DataFrame, xg_column: str, *, window_seconds: float | None
     ) -> np.ndarray:
         """Per turnover, the xG of the OPPONENT's first shot over their won possession (possession-bound,
-        ``window_seconds=None``) or within a bounded window (a finite ``window_seconds``). Bounds: the match
-        boundary (``game_id``) always; the ball returning to the loser always; the time cap only if finite.
+        ``window_seconds=None``) or within a bounded window (a finite ``window_seconds``). Bounds: the end of the
+        period always (a time counts from the start of its period); the ball returning to the loser always; the time
+        cap only if finite. NaN where the possession can end at rows that give different answers.
 
         ADR-068: the O(n*k) forward scan runs in :func:`_opp_first_shot_scan` on equality-preserving int
         codes (numba-compiled by default; the byte-identical pure-Python reference only under
         ``SILLY_KICKS_XTGK_FORCE_NUMPY=1``). ``a`` is
         pre-sorted chronologically by ``fit`` (item A), which the scan relies on."""
         xg = float_values(a[xg_column])
-        t = float_values(a["time_seconds"])
         turn = a["_turnover"].to_numpy(dtype=bool)
         typ = a["type_id"].to_numpy(dtype=np.int64)
-        # window_seconds=None => inf, so `(t[j]-t[i]) > inf` is always False (== the None branch).
+        # window_seconds=None => inf, so no time is above it (== the None branch).
         window = np.inf if window_seconds is None else float(window_seconds)
         return _turnover_scan()(
             turn,
-            _equality_codes(a["game_id"]),
+            _places(a),
             _equality_codes(a["possession_id"]),
+            *possession_ends(a),
             _equality_codes(a["team_id"]),
             typ,
             xg,
-            t,
+            *time_range(a),
             _SHOT,
             window,
         )

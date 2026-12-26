@@ -27,7 +27,7 @@ FROZEN_GROUP_ROWS_CALLERS = frozenset(
         "silly_kicks.corners._encode.__init__",
         "silly_kicks.corners._keeper.add_corner_gk",
         "silly_kicks.gkdv._probe.paired_vector_controls",
-        "silly_kicks.match_outcome._compute.compute_match_outcome",
+        "silly_kicks.match_outcome._compute._figures",
         "silly_kicks.restdefense._compute._score_samples",
         "silly_kicks.restdefense._counting.count_goalside_by_sample",
         "silly_kicks.restdefense._probe.paired_vector_controls",

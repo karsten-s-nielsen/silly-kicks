@@ -4,11 +4,12 @@ One case is a callable, its complete inputs, a table argument, a column (``perio
 R of that table: the row at a third of the table, and in an actions table also the first goal and the first card
 (``picks``). The value of R is made missing (``ref``, NaN in a float64 column) and, in each completion, set to a value
 that R can take (``value_set``): for a period, each period that holds a row of R's game other than R (R's own
-period too, when another row of R's game is in it) and one period that no row of R's game has; for a time, both
-ends of six ranges between the other times of R's period (the first, the
-last, R's own, and those at a quarter, a half and three quarters), 1 ms inside each end. A case with fewer than two
-values takes more: another period that no row of R's game has, or both ends of the range from 0 s to 600 s after the
-last time of R's period. R keeps its row place in each completion.
+period too, when another row of R's game is in it) and one period that no row of R's game has; for the time of an
+action, both ends of the range between its neighbours in the order of the actions (``_missing.time_range``): its place
+in that order is known. For the time of a row of another table, both ends of six ranges between the other times of R's
+period (the first, the last, R's own, and those at a quarter, a half and three quarters). An end is 1 ms inside. A case
+with fewer than two values takes more: another period that no row of R's game has, or both ends of the range from 0 s
+to 600 s after the last time of R's period. R keeps its row place in each completion.
 
 R's own outputs (line B): the rows that the function derives from R's input row, found by identity
 (``own_outputs``): by ``action_id`` (with ``game_id`` where both tables hold it), or by (``game_id``, ``frame_id``,
@@ -20,9 +21,9 @@ output's key columns follow the input's row by row, or the ``anchors`` follow th
 whose order read fails fails the case (``OrderLostError``). An entry where no read can run is read by position on the
 line of the map alone, with its reason. An output with no such identity has no row that the check can name as R's
 own. An output of R's own whose value differs between two completions needs R's value; in ``ref`` it is missing, or a
-mark (a ``*_source`` column, or ``n_candidate_frames`` 0), or R's row is not there. Where no output has such an
-identity, the text form holds: each cell of the whole output (each table by column and row position, each
-other value whole) that differs between two completions is missing in ``ref``, or a mark, or not there in ``ref``.
+mark (a ``*_source`` column, or ``n_candidate_frames`` 0 for a missing period), or R's row is not there. Where no
+output has such an identity, the text form holds: each cell of the whole output (each table by column and row
+position, each other value whole) that differs between two completions is missing in ``ref``, or a mark, or not there.
 
 The class of a case:
   ``holds``            each output of R's own that needs R's value is missing in ``ref``
@@ -43,6 +44,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pandas as pd
 
+from silly_kicks._missing import time_range
 from silly_kicks.id_compat import ids_match
 from tests.id_gate import _row_control as RC
 
@@ -94,7 +96,7 @@ class KeyedRowError(AssertionError):
 
 _STD_FEATURE = "vaep/feature_framework.py gamestates: actions.shift(i), no sort; simple: pd.concat(X, axis=1)"
 _ATOMIC_FEATURE = "atomic/vaep/features.py on vaep/feature_framework.py gamestates (actions.shift(i), no sort)"
-_STD_LABEL = "vaep/labels.py: the labels on actions.index (_time_labels; pd.Series(..., index=team_id.index))"
+_STD_LABEL = "vaep/labels.py: the labels on actions.index (_possession_labels, _in_each_window, a shift)"
 _ATOMIC_LABEL = "atomic/vaep/labels.py: the labels from actions' own columns, no sort"
 _FEATURES = (
     "actiontype.actiontype actiontype.actiontype_onehot bodypart.bodypart bodypart.bodypart_detailed "
@@ -273,6 +275,9 @@ def value_set(table: pd.DataFrame, col: str, r: int) -> list[float]:
         fresh = [float(k) for k in range(1, 8) if float(k) not in present and float(k) != per[r]]
         values = sorted(present) + fresh[:1]
         return values + fresh[1 : 1 + max(0, 2 - len(values))]
+    if "type_id" in table.columns:
+        first, last = (float(end[r]) for end in time_range(missing_at(table, col, r)))
+        return _ends(first, last if np.isfinite(last) else first + AFTER_LAST_S)
     tim = _numbers(table["time_seconds"])
     block = game & (per == per[r]) & ~np.isnan(tim)
     block[r] = False
@@ -405,8 +410,10 @@ def own_outputs(
     return out, by_position
 
 
-def _is_mark(col: str, cells: tuple) -> bool:
-    return col.endswith("_source") or (col == "n_candidate_frames" and all(c == 0 for c in cells))
+def _is_mark(out: str, cells: tuple, col: str) -> bool:
+    """True where ``cells`` of the output column ``out`` say that R has no value in ``col``."""
+    no_candidate = out == "n_candidate_frames" and all(c == 0 for c in cells)
+    return out.endswith("_source") or (no_candidate and col == "period_id")
 
 
 def whole_outputs(value: Any) -> dict[tuple[str, str, int], Any]:
@@ -424,7 +431,9 @@ def whole_outputs(value: Any) -> dict[tuple[str, str, int], Any]:
     return out
 
 
-def text_keeps(runs: list[dict[tuple[str, str, int], Any]], ref: dict[tuple[str, str, int], Any]) -> list[str]:
+def text_keeps(
+    runs: list[dict[tuple[str, str, int], Any]], ref: dict[tuple[str, str, int], Any], col: str
+) -> list[str]:
     """The text form of a "no identity" case: each cell of the whole output that differs between two completions is
     missing in ``ref``, or a mark, or not there in ``ref``. The cells that ``ref`` keeps present (the first 3 listed
     in the class file by the caller)."""
@@ -433,7 +442,7 @@ def text_keeps(runs: list[dict[tuple[str, str, int], Any]], ref: dict[tuple[str,
         if len({run.get(k, ABSENT) for run in runs}) < 2 or k not in ref:
             continue
         cell = ref[k]
-        if cell == RC.MISSING or _is_mark(k[1], (cell,)):
+        if cell == RC.MISSING or _is_mark(k[1], (cell,), col):
             continue
         keeps.append(f"{k[0] or '.'}.{k[1]}[{k[2]}]={cell}")
     return keeps
@@ -485,14 +494,14 @@ def judge(
     if not found and not own_ref:
         if not text:
             return "no identity", [], "", [], by_position
-        kept = text_keeps([whole_outputs(g) for g in gots], whole_outputs(ref))
+        kept = text_keeps([whole_outputs(g) for g in gots], whole_outputs(ref), col)
         return "no identity", [], ("keeps" if kept else "holds"), kept, by_position
     keeps = []
     for k in sorted(found):
         if len({run.get(k, ABSENT) for run in runs}) < 2 or k not in own_ref:
             continue  # the same in every completion, or R's row is not there in ref
         cells = own_ref[k]
-        if all(c == RC.MISSING for c in cells) or _is_mark(k[1], cells):
+        if all(c == RC.MISSING for c in cells) or _is_mark(k[1], cells, col):
             continue
         keeps.append(f"{k[0] or '.'}.{k[1]}={list(cells)[:3]}")
     return ("keeps", keeps, "", [], by_position) if keeps else ("holds", [], "", [], by_position)

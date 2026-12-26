@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -18,7 +18,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number, float_value, float_values, missing_rows, warn_left_out, with_values
+from silly_kicks._missing import by_number, float_value, float_values, missing_rows, time_range, with_values
 from silly_kicks.coordination._columns import COORD_WINDOW_COLUMNS, COORD_WINDOW_KINDS, COORD_WINDOW_SOURCES
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._report import CoordinationCoverageWarning
@@ -245,6 +245,9 @@ def possession_windows_from_actions(
 ) -> pd.DataFrame:
     """Possession windows from event data: one window per possession, ending at the event that ends it.
 
+    A possession that can start or end at an action with no time has no window, and one warning counts such actions.
+    A ``window_id`` is a name: it is equal only within one call, because it counts the windows of that call.
+
     Examples
     --------
     Possession-scoped windows from SPADL actions + frames (needs a real match)::
@@ -253,12 +256,12 @@ def possession_windows_from_actions(
         # windows.window_kind == "possession"; each row spans one team's possession
     """
     from silly_kicks.spadl import add_possessions
-    from silly_kicks.spadl.base import sort_actions_chronologically
+    from silly_kicks.spadl.utils import _possession_starts
 
     check_n_phases(n_phases, where="possession_windows_from_actions")
     caller_actions = actions
     if links is not None:
-        # W9.5: `links` bind to the row order of the caller's `actions`. The filter and the two sorts below
+        # W9.5: `links` bind to the row order of the caller's `actions`. The filter and the sort below
         # change it, so each row carries its original position, and the links are remapped through it.
         actions = actions.assign(**{_CALLER_ROW: np.arange(len(actions), dtype=np.int64)})
     actions, skipped = _actions_with_tracking(actions, frames)
@@ -269,18 +272,17 @@ def possession_windows_from_actions(
             CoordinationCoverageWarning,
             stacklevel=2,
         )
-    # an action with no time is in no possession window (ADR-141): the caller is told how many
-    warn_left_out(
-        missing_rows(actions, "time_seconds"),
-        "time_seconds",
-        where="possession_windows_from_actions",
-        category=CoordinationCoverageWarning,
-    )
-    # ADR-065 §3d: the robust (game, period, time_seconds, action_id) order, never action_id alone -- a persisted mart
-    # may carry a non-chronological action_id (a no-op on converter output, whose ids are chronological)
-    ctx = sort_actions_chronologically(
-        add_possessions(actions, **(possession_kwargs or {})), tiebreak=("action_id",)
-    ).reset_index(drop=True)
+    if untimed := int(missing_rows(actions, "time_seconds").sum()):
+        warnings.warn(
+            f"possession_windows_from_actions: {untimed} action(s) have no time_seconds; a possession that can start "
+            "or end at one gets no window",
+            CoordinationCoverageWarning,
+            stacklevel=2,
+        )
+    # add_possessions gives its rows in the robust order (game, period, time_seconds, action_id; ADR-065), and an action
+    # with no time keeps its place there
+    ctx = add_possessions(actions, **(possession_kwargs or {})).reset_index(drop=True)
+    sure, possible = _possession_starts(ctx, **(possession_kwargs or {}))
     times = float_values(ctx["time_seconds"]).copy()
     if links is not None:
         time_of = _frame_time_lookup(frames)
@@ -303,24 +305,23 @@ def possession_windows_from_actions(
     period_end = {_period_key(b.game_id, b.period_id): _f(b.end) for b in bounds}
     period_last = {_period_key(b.game_id, b.period_id): _f(b.last) for b in bounds}
     types = spadlconfig.actiontypes
-    # per-possession summary in possession order (first-action time)
+    # per-possession summary in possession order: a possession is the rows from one start that is possible to the next.
+    # Each value is read per COLUMN (an `iloc` row of a mixed-dtype frame upcasts an int game_id to float).
     summary = []
-    # add_possessions restarts its counter per game, so a possession is (game, possession_id) -- never possession_id
-    # alone, which would merge possession k of every game. Rows keep ctx's chronological order within each group; each
-    # value is read per COLUMN (an `iloc` row of a mixed-dtype frame upcasts an int game_id to float).
-    for _key, grp in ctx.groupby(["game_id", "possession_id"], sort=False, observed=True):
+    for _key, grp in ctx.groupby(np.cumsum(possible), sort=False):
         summary.append(
             {
                 "game_id": grp["game_id"].iloc[0],
                 "period_id": _i(grp["period_id"].iloc[0]),
                 "att_team": grp["team_id"].iloc[0],
-                "start": _f(grp["_t"].iloc[0]),
+                "sure": bool(sure[grp.index[0]]),
+                "start": _f(grp["_t"].iloc[0]) if sure[grp.index[0]] else np.nan,
                 "first_type": types[_i(grp["type_id"].iloc[0])],
                 "last_type": types[_i(grp["type_id"].iloc[-1])],
                 "last_t": _f(grp["_t"].iloc[-1]),
             }
         )
-    summary.sort(key=lambda s: (*_period_key(s["game_id"], s["period_id"]), s["start"]))
+    summary.sort(key=lambda s: _period_key(s["game_id"], s["period_id"]))  # stable: the order within a period stays
     rows: list[dict[str, Any]] = []
     late: list[tuple[str, int | None]] = []  # the (game, period) of each possession that starts after its last frame
     for idx, s in enumerate(summary):
@@ -333,7 +334,8 @@ def possession_windows_from_actions(
             continue
         nxt = summary[idx + 1] if idx + 1 < len(summary) else None
         if s["last_type"] in SHOT_TYPES:
-            end, term_action, term_team = s["last_t"], s["last_type"], s["att_team"]
+            end = s["last_t"] if nxt is None or nxt["sure"] else np.nan
+            term_action, term_team = s["last_type"], s["att_team"]
         elif nxt is not None and same_id(nxt["game_id"], s["game_id"]) and nxt["period_id"] == s["period_id"]:
             # the next possession's FIRST action (the regaining tackle, interception, ...) is what ended this one
             end, term_action, term_team = nxt["start"], nxt["first_type"], nxt["att_team"]
@@ -489,6 +491,9 @@ def validate_windows(windows: pd.DataFrame) -> str:
 
 
 # --------------------------------------------------------------------------- stoppage evidence
+_Intervals = dict[tuple[object, object], np.ndarray]  # (game, period) -> (S, 2) [start, end)
+
+
 @dataclass(frozen=True)
 class StoppageEvidence:
     """Dead-ball intervals (longer than the threshold) that split a coordination window.
@@ -500,12 +505,17 @@ class StoppageEvidence:
         ev = resolve_stoppages(frames, actions=None, provider="sportec", max_stoppage_s=25.0)
         ev.source        # "ball_state" / "events" / "unavailable"
         ev.intervals[(game_id, period_id)]   # (S, 2) array of [start, end) dead spans > threshold
+
+    ``open_intervals`` has the form of ``intervals``. It holds each interval that starts or ends at an action with no
+    time, from the earliest second of its start to the latest second of its end, where that is longer than the
+    threshold. ``intervals``, ``dead_seconds`` and ``n_splits`` hold the sure intervals alone.
     """
 
     source: Literal["ball_state", "events", "unavailable"]
     intervals: Mapping[tuple[object, object], np.ndarray]  # (game, period) -> (S, 2) [start, end)
     dead_seconds: float
     n_splits: int
+    open_intervals: Mapping[tuple[object, object], np.ndarray] = field(default_factory=dict)
 
 
 def _runs_longer_than(intervals: list[tuple[float, float]], threshold: float) -> np.ndarray:
@@ -541,36 +551,39 @@ def _ball_state_intervals(frames: pd.DataFrame, max_stoppage_s: float) -> dict[t
     return out
 
 
-def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> dict[tuple[object, object], np.ndarray]:
-    types = spadlconfig.actiontypes
-    out: dict[tuple[object, object], np.ndarray] = {}
-    from silly_kicks.spadl.base import sort_actions_chronologically
+def _event_intervals(actions: pd.DataFrame, max_stoppage_s: float) -> tuple[_Intervals, _Intervals]:
+    """The sure and the open intervals of :class:`StoppageEvidence`, from the actions."""
+    from silly_kicks.spadl.utils import _chronological_order
 
+    types = spadlconfig.actiontypes
+    sure: _Intervals = {}
+    opened: _Intervals = {}
     # The time read once (ADR-141): each group takes its rows of it, in its chronological order.
-    actions = actions.assign(_time_value=float_values(actions["time_seconds"]))
+    first, last = time_range(actions)
+    actions = actions.assign(_first=first, _last=last)
     for (game, period), grp in actions.groupby(["game_id", "period_id"], sort=True, observed=True):
         # ADR-065: the robust chronological order (time then action_id), never an unstable sort on time alone -- a
         # persisted mart may carry tied times whose action_id breaks the tie (review A-49).
-        grp = sort_actions_chronologically(grp, tiebreak=("action_id",)).reset_index(drop=True)
-        t = grp["_time_value"].to_numpy()
+        grp = grp.iloc[_chronological_order(grp)]
+        first, last = grp["_first"].to_numpy(), grp["_last"].to_numpy()
         name = [types[_i(x)] for x in grp["type_id"]]
         scored = (goal_mask(grp) | owngoal_mask(grp)).to_numpy(dtype=bool)
-        raw: list[tuple[float, float]] = []
-        for i in range(len(grp)):
-            if name[i] in RESTART_TYPES and i > 0:
-                raw.append((float(t[i - 1]), float(t[i])))
-            if scored[i] and i + 1 < len(grp):
-                raw.append((float(t[i]), float(t[i + 1])))
-        kept = _runs_longer_than(raw, max_stoppage_s)
-        if len(kept):
-            out[(game, period)] = kept
-    return out
+        raw: dict[bool, list[tuple[float, float]]] = {True: [], False: []}
+        for i in range(1, len(grp)):
+            span = (float(first[i - 1]), float(last[i]))
+            known = bool(first[i - 1] == last[i - 1] and first[i] == last[i])
+            raw[known] += [span] * ((name[i] in RESTART_TYPES) + bool(scored[i - 1]))
+        for out, known in ((sure, True), (opened, False)):
+            kept = _runs_longer_than(raw[known], max_stoppage_s)
+            if len(kept):
+                out[(game, period)] = kept
+    return sure, opened
 
 
-def _evidence(source, intervals) -> StoppageEvidence:
+def _evidence(source, intervals: _Intervals, open_intervals: _Intervals | None = None) -> StoppageEvidence:
     dead = float(sum(float((arr[:, 1] - arr[:, 0]).sum()) for arr in intervals.values()))
     n = int(sum(len(arr) for arr in intervals.values()))
-    return StoppageEvidence(source=source, intervals=intervals, dead_seconds=dead, n_splits=n)
+    return StoppageEvidence(source, intervals, dead_seconds=dead, n_splits=n, open_intervals=open_intervals or {})
 
 
 def resolve_stoppages(
@@ -599,7 +612,7 @@ def resolve_stoppages(
             raise ValueError(f"mode='ball_state' cannot be honoured for provider {provider!r} (no dead-ball signal)")
     if mode in ("auto", "events"):
         if actions is not None:
-            return _evidence("events", _event_intervals(actions, max_stoppage_s))
+            return _evidence("events", *_event_intervals(actions, max_stoppage_s))
         if mode == "events":
             raise ValueError("mode='events' requires actions")
     return StoppageEvidence("unavailable", {}, 0.0, 0)

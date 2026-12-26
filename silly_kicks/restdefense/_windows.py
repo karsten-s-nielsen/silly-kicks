@@ -13,10 +13,12 @@ All orientation comes from the ``GoalMap`` (ADR-055), never team identity; ids c
 
 from __future__ import annotations
 
+from functools import reduce
+
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import by_number
+from silly_kicks._missing import agreed, possession_readings
 from silly_kicks.id_compat import align_join_keys, canonical_id_series, ids_equal
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl.utils import _chronological_order
@@ -75,6 +77,30 @@ def _possession_owner(team_ids: pd.Series):
     return modes.iloc[0] if not modes.empty else pd.NA
 
 
+def _ownership(acts: pd.DataFrame, possession: pd.Series) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """The rows whose team owns their possession, their number in it, and the last of them: the loss of the ball.
+
+    A possession is (game, possession_id): add_possessions restarts its counter per game, so possession_id alone
+    merges possession k of every game (spec 2026-11-08 tracking-batch section 4.9, the W9.6 game-split property). The
+    game key is the canonical id (ADR-019). A row with no possession has no owner, and a table with none gives no
+    group (ADR-141)."""
+    key = [canonical_id_series(acts["game_id"]), possession]
+    owner = acts["team_id"].groupby(key, sort=False).transform(_possession_owner).reindex(acts.index)
+    own = ids_equal(acts["team_id"], owner)
+    count = own.groupby(key, sort=False)
+    nth = count.cumsum()
+    return own, nth, own & nth.eq(count.transform("sum"))
+
+
+def _several_can_join(readings: tuple[pd.Series, pd.Series, pd.Series], values: pd.Series) -> pd.Series:
+    """The rows of a possession that open rows of more than one of the ``values`` can join, and those rows. ``values``
+    has a value at each row with no number: its place in the table, or its team. The readings do not hold each owner
+    and each last row of such a possession."""
+    _, one, other = readings
+    held = pd.concat([values, values]).groupby(pd.concat([one, other])).nunique()
+    return one.map(held).gt(1) | other.map(held).gt(1)
+
+
 def select_rest_defense_samples(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -88,41 +114,30 @@ def select_rest_defense_samples(
     Columns: ``game_id, period_id, team_id, action_id`` (``team_id`` is the actor's team, which is the
     in-possession team A on scored rows), ``possession_id``, ``frame_id``, ``ball_x`` (the ball's x in
     the linked frame), ``own_goal_x`` / ``attacked_goal_x`` (from ``goal_map``), ``is_possession_loss``
-    (bool), and ``gate_drop_reason`` (``pd.NA`` on scored rows; else a :data:`GATE_DROP_REASONS` token).
+    (bool; nullable ``boolean`` where the possession of an action is not known and the loss hangs on it), and
+    ``gate_drop_reason`` (``pd.NA`` on scored rows; else a :data:`GATE_DROP_REASONS` token).
     A linked frame whose ball row has no x, or that has no ball row, gives ``ball_coordinates_missing``.
+
+    ``not_in_possession`` says that the action's team does not own its possession, or that the owner is not known: the
+    action has no ``possession_id``, or the actions with no time that can join its possession can change the owner.
     """
     order = _chronological_order(actions)  # the re-sort that add_possessions applies
     acts = add_possessions(actions).reset_index(drop=True)
 
     # --- team in possession (the possession owner) + moment-of-loss flag ------------------------
-    # A possession is (game, possession_id): add_possessions restarts its counter per game, so
-    # possession_id alone merges possession k of every game (spec 2026-11-08 tracking-batch section 4.9,
-    # the W9.6 game-split property). The game key is the canonical id (ADR-019).
-    poss_key = acts[["possession_id"]].assign(_game=canonical_id_series(acts["game_id"]).to_numpy())
-    poss_cols = ["_game", "possession_id"]
-    owner = (
-        acts.groupby([poss_key["_game"], poss_key["possession_id"]], sort=False)["team_id"]
-        .transform(_possession_owner)
-        .reindex(acts.index)  # a row with no possession has no owner, and a table with none gives no group (ADR-141)
-    )
-    in_possession = ids_equal(acts["team_id"], owner)
-
-    is_loss = pd.Series(False, index=acts.index)
-    inposs_order = acts.assign(_game=poss_key["_game"])[in_possession.to_numpy()].sort_values(
-        [*poss_cols, "time_seconds", "action_id"], key=by_number
-    )
-    if not inposs_order.empty:
-        terminal_idx = inposs_order.groupby(poss_cols, sort=False).tail(1).index
-        is_loss.loc[terminal_idx] = True
+    in_possession, nth, is_loss = _ownership(acts, acts["possession_id"])
+    readings = possession_readings(acts)
+    if readings is not None:
+        numbered = acts["possession_id"].notna()
+        owns, _, losses = zip(*(_ownership(acts, numbers) for numbers in readings), strict=True)
+        row, team = acts.index.to_series(), canonical_id_series(acts["team_id"])
+        is_loss = reduce(agreed, losses).astype("boolean").mask(_several_can_join(readings, row.mask(numbered)))
+        owned = reduce(agreed, owns).astype("boolean").mask(_several_can_join(readings, team.mask(numbered)))
+        in_possession = numbered & owned.fillna(False).astype(bool)
 
     # --- stride subsampling (cost control): keep every Nth in-possession action, but always keep
     #     the possession's terminal loss snapshot ------------------------------------------------
-    stride_skip = pd.Series(False, index=acts.index)
-    if params.possession_stride > 1 and not inposs_order.empty:
-        ordinal = inposs_order.groupby(poss_cols, sort=False).cumcount()
-        skip_idx = inposs_order.index[(ordinal % params.possession_stride) != 0]
-        stride_skip.loc[skip_idx] = True
-        stride_skip &= ~is_loss
+    stride_skip = in_possession & (nth - 1).mod(params.possession_stride).ne(0) & ~is_loss.fillna(True).astype(bool)
 
     # --- link each action to its frame ----------------------------------------------------------
     # W9.5: the caller's links bind to the row order of `actions`; map them through the re-sort. Each
@@ -135,7 +150,6 @@ def select_rest_defense_samples(
     acts = acts.merge(link_cols, left_index=True, right_index=True, how="left").reset_index(drop=True)
     # merge re-orders nothing (how="left" preserves left order) but recompute the row-aligned masks
     in_possession = in_possession.to_numpy()
-    is_loss = is_loss.to_numpy()
     stride_skip = stride_skip.to_numpy()
 
     # --- ball x + ball_state from the linked frame ----------------------------------------------
@@ -178,6 +192,6 @@ def select_rest_defense_samples(
         cond = reason.isna() & mask.fillna(False).to_numpy()
         reason = reason.mask(cond, token)
 
-    acts["is_possession_loss"] = pd.Series(is_loss, index=acts.index).astype(bool)
+    acts["is_possession_loss"] = (is_loss if is_loss.isna().any() else is_loss.astype(bool)).set_axis(acts.index)
     acts["gate_drop_reason"] = reason
     return acts[_OUTPUT_COLS].reset_index(drop=True)

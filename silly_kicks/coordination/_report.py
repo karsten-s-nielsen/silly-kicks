@@ -16,8 +16,10 @@ if TYPE_CHECKING:
 
 #: Drop-reason precedence for a window with no scored row in any method (deterministic attribution, spec 7.13).
 DROP_REASON_PRECEDENCE = (
+    "stoppage_open",  # first: the window had a score before its open rows lost theirs
     "goal_end_unresolved",
     "insufficient_detection",
+    "incomplete_frame",
     "insufficient_players",
     "too_short",
     "no_possession_role",
@@ -110,6 +112,7 @@ class CoordinationReport:
     )  # family -> surr token -> rows
     dead_seconds: float = 0.0
     n_stoppage_splits: int = 0
+    n_open_stoppages: int = 0  # dead-ball intervals that start or end at an action with no time (ADR-141)
     iaaft_nonconverged: int = 0
     n_frame_rows_left_out: int = 0  # frame rows with no period or no time: in no frame, no sample (ADR-141)
     n_periods_one_team: int = 0  # periods whose frame rows hold one team: left out; their windows are no_row
@@ -160,6 +163,7 @@ class CoordinationReport:
             surrogate_rows_by_source=_sum_nested(self.surrogate_rows_by_source, other.surrogate_rows_by_source),
             dead_seconds=self.dead_seconds + other.dead_seconds,
             n_stoppage_splits=self.n_stoppage_splits + other.n_stoppage_splits,
+            n_open_stoppages=self.n_open_stoppages + other.n_open_stoppages,
             iaaft_nonconverged=self.iaaft_nonconverged + other.iaaft_nonconverged,
             n_frame_rows_left_out=self.n_frame_rows_left_out + other.n_frame_rows_left_out,
             n_periods_one_team=self.n_periods_one_team + other.n_periods_one_team,

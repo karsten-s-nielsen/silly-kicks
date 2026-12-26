@@ -32,10 +32,10 @@ ADR-144 (the off-pitch mark), ADR-145, ADR-146 and ADR-150 (the bridge) and ADR-
   among them) as text. SkillCorner: with no `frames` the ball is not known, so no restart has the time of its kick. DFL:
   with `frames`, each action takes the time of the frame that the elastic alignment gives it, and `time_source` says
   `"elastic"`, `"event"` or `"derived"` (ADR-147); with no `frames` the times are those of the events file.
-- **Two more tables of a SkillCorner match** (ADR-146), which `identify_corners` reads. They change no action:
-  - `silly_kicks.bridge.to_possession_starts(tables)`: the start of each possession. Its action row has the time of its end.
-  - `silly_kicks.bridge.to_estimated_corner_kicks(tables, frames)`: the kick of a corner that only the provider's estimate
-    of the ball shows. Its accuracy cannot be measured on SkillCorner.
+- **One more table of a SkillCorner match** (ADR-146), which `identify_corners` reads. It changes no action:
+  `silly_kicks.bridge.to_possession_starts(tables)`, the start of each possession. Its action row has the time of its end.
+- **The kick of a SkillCorner corner that only the provider's estimate of the ball shows** is in the action row, with
+  `time_source` `"kick_estimated"`. Its accuracy cannot be measured on SkillCorner.
 - **StatsBomb and Wyscout actions** (ADR-150): `to_actions(tables)` gives the converter the facts of the typed tables in
   the form of the provider's file, so the converter keeps each rule. Frames change nothing. An event of `left_out` gives
   no action. A Wyscout action whose player the file does not name (`playerId` 0) has a missing player. The converters

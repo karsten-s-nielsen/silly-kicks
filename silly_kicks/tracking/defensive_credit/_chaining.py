@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pandas as pd
 
+from silly_kicks._missing import possession_readings
 from silly_kicks.id_compat import same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.utils import add_possessions
@@ -14,6 +15,12 @@ _SHOT_TYPE_IDS = frozenset(spadlconfig.actiontype_id[t] for t in ("shot", "shot_
 def with_possessions(actions: pd.DataFrame) -> pd.DataFrame:
     """Attach possession_id (int64), sorted (game_id, period_id, action_id). Pure -- returns a copy."""
     return add_possessions(actions)
+
+
+def possession_tables(actions: pd.DataFrame) -> tuple[pd.DataFrame, ...]:
+    """``actions`` by each reading of its possessions: the table alone where each row has a number."""
+    readings = possession_readings(actions)
+    return (actions,) if readings is None else tuple(actions.assign(possession_id=numbers) for numbers in readings)
 
 
 def resulting_shot_in_possession(actions, anchor_idx, *, attacking_team_id, max_actions):

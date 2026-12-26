@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import pandas as pd
-import pytest
 
 from silly_kicks.corners import CORNER_IDENTIFY_COLUMNS, identify_corners
 
@@ -178,14 +174,9 @@ def test_a_dfl_corner_with_the_time_source_column_is_identified():
     assert len(plain) == 1
 
 
-@pytest.mark.repo_guard
-def test_no_script_gives_an_estimated_kick():
-    """The fit and the memos read the kick that the detected ball shows. ``None`` is the name of a ``**`` argument."""
-    calls = [
-        node
-        for path in sorted((Path(__file__).parents[2] / "scripts").rglob("*.py"))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
-        if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "identify_corners"
-    ]
-    assert len(calls) == 4
-    assert not {keyword.arg for call in calls for keyword in call.keywords} & {"estimated_kicks", None}
+def test_a_corner_with_no_time_has_the_number_of_its_place():
+    times = [10.0, None, 60.0]
+    corners = identify_corners(
+        _actions([{"type_id": _CORNER_CROSSED, "time_seconds": t} for t in times]), provider="sportec"
+    )
+    assert corners.set_index("corner_id")["t_kick"].fillna(-1.0).to_dict() == {0: 10.0, 1: -1.0, 2: 60.0}

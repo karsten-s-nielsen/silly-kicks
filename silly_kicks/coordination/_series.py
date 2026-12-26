@@ -16,7 +16,8 @@ from silly_kicks.coordination._catalog import METHODS_BY_LEVEL, PairSpec, resolv
 from silly_kicks.coordination._columns import DEFAULT_LEVELS
 from silly_kicks.coordination._compute import _amplitude_series, _cid, _cluster_inputs, _cluster_kernels, _context
 from silly_kicks.coordination._kernels._vector_coding import coupling_angle_deg, stationary_mask
-from silly_kicks.coordination._signals import CoordinationSignals
+from silly_kicks.coordination._signals import CoordinationSignals, _sure_runs
+from silly_kicks.id_compat import same_id
 
 _PAIR_COLUMNS = (
     "game_id",
@@ -44,6 +45,9 @@ def compute_coordination_series(
     pairs: Sequence[PairSpec] | None = None,
 ) -> pd.DataFrame:
     """A long time-series table for one ``kind`` (raw primitive; no output contract, spec 7.12).
+
+    A part that an action with no time can change gives no row, as in :func:`rsi_switch_times`, which says where a
+    caller finds these samples. A ``segment_id`` is equal only within one call.
 
     Examples
     --------
@@ -88,7 +92,7 @@ def _pair_series(signals, kind, pairs) -> pd.DataFrame:
             for b in binds:
                 ctx = _context(ps, spec, b, 0, t.size)
                 seg_id = ps.segment_id[b.team_a_id] if spec.level != "dyad" else None
-                for lo, hi in ctx.runs:
+                for lo, hi in _sure_runs(ps, ctx.runs, (b.team_a_id, b.player_a_id), (b.team_b_id, b.player_b_id)):
                     if kind == "relative_phase":
                         z = (ctx.sa * ctx.sb) * ctx.pha[lo:hi] * np.conj(ctx.phb[lo:hi])
                         vals = np.degrees(np.angle(z))
@@ -134,12 +138,13 @@ def _cluster_amplitude_series(signals) -> pd.DataFrame:
     rows: list[dict[str, Any]] = []
     for ps in signals.periods:
         for tm in ps.team_ids:
+            segments = _sure_runs(ps, ps.segments[tm], *(part for part in ps.open_samples if same_id(part[0], tm)))
             for axis in ("x", "y"):
                 z, valid, _pids, _on = _cluster_inputs(ps, tm, axis, params)
                 if z.shape[1] == 0:
                     continue
                 _q, rel, usable = kern.cluster_phase(z, valid, params.min_players)
-                amp = _amplitude_series(rel, valid, usable, ps.segments[tm], kern.window_cluster_stats)
+                amp = _amplitude_series(rel, valid, usable, segments, kern.window_cluster_stats)
                 seg_id = ps.segment_id[tm]
                 for i in np.flatnonzero(np.isfinite(amp)):
                     rows.append(

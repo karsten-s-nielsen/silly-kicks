@@ -233,3 +233,46 @@ def test_one_type_ids_fit_by_their_raw_ids(monkeypatch, sample_two_match_actions
         monkeypatch.setattr(mod, "canonical_id_series", lambda s: pytest.fail("keyed"), raising=False)
     for frame in (sample_two_match_actions, _two_spellings(sample_two_match_actions, mixed=False)):
         WinProbabilityModel(params=_P).fit(frame, games=sample_games)
+
+
+def _with_a_pass(actions, place, period_id, time_seconds=np.nan):
+    """``g1`` with one more pass of team A, with no time by default, before the row ``place`` of its table."""
+    g1 = actions[actions["game_id"] == "g1"]
+    row = g1.iloc[[0]].assign(period_id=period_id, time_seconds=time_seconds, type_id=PASS, result_id=SUCC)
+    g1 = pd.concat([g1.iloc[:place], row, g1.iloc[place:]]).assign(action_id=range(len(g1) + 1))
+    return pd.concat([g1, actions[actions["game_id"] != "g1"]], ignore_index=True)
+
+
+@pytest.mark.parametrize("period_id", [2, 3])
+def test_a_match_with_no_known_end_says_so(sample_two_match_actions, sample_games, period_id):
+    """The last pass of ``g1`` has no time, in the last period or in one of its own. Each other row keeps the
+    probabilities that the rows with a time give, and the mark says that the end of the match is not known."""
+    m = _fitted(sample_two_match_actions, sample_games)
+    known, _ = compute_win_probability(sample_two_match_actions, model=m, games=sample_games)
+    actions = _with_a_pass(sample_two_match_actions, 5, period_id)
+    got, _ = compute_win_probability(actions, model=m, games=sample_games)
+    old = got.drop(index=got.index[actions["time_seconds"].isna().to_numpy()]).reset_index(drop=True)
+    figures = ["p_win", "p_draw", "p_loss", "win_prob_leverage"]
+    pd.testing.assert_frame_equal(old[figures], known[figures])
+    assert old.groupby("game_id")["win_prob_source"].unique().map(list).to_dict() == {
+        "g1": ["scored_end_unknown"],
+        "g2": ["scored"],
+    }
+
+
+def test_the_end_of_a_match_is_known_beside_other_actions_with_no_time(sample_two_match_actions, sample_games):
+    """A pass with no time at the end of the first half, and one that a pass with a time follows."""
+    m = _fitted(sample_two_match_actions, sample_games)
+    for place, period_id in ((3, 1), (4, 2)):
+        actions = _with_a_pass(sample_two_match_actions, place, period_id)
+        got, _ = compute_win_probability(actions, model=m, games=sample_games)
+        timed = got[~actions["time_seconds"].isna().to_numpy()]
+        assert timed["win_prob_source"].eq("scored").all()
+
+
+def test_a_row_of_the_shoot_out_does_not_hang_on_the_end(sample_two_match_actions, sample_games):
+    """No minute is left there, whenever the match ended."""
+    m = _fitted(sample_two_match_actions, sample_games)
+    actions = _with_a_pass(_with_a_pass(sample_two_match_actions, 5, 2), 6, 5, time_seconds=10.0)
+    got, _ = compute_win_probability(actions, model=m, games=sample_games)
+    assert got["win_prob_source"].tolist()[4:7] == ["scored_end_unknown", "scored_end_unknown", "scored"]

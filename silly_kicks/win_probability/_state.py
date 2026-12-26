@@ -8,9 +8,10 @@ yellow). No ``add_names``, no ``vaep`` import -- the id-based goal rule mirrors 
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_values, time_range
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spadl
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
@@ -50,6 +51,10 @@ def derive_match_states(
     A shoot-out row (period 5) is no part of the match: it moves no score, adds no card and sets no
     final minute, and its state is the end state of the match: the final score, 0 minutes remaining, and its clock at
     the final minute.
+
+    An action with no time has no ``absolute_minute``. Its state is resolved where its earliest and its latest moment
+    are in one interval of the model, and ``minutes_remaining`` is then that of its earliest moment. Where such an
+    action comes after the last one with a time, ``end_unknown`` is true: the minutes are those to that last action.
     """
     home_map = _home_team_map(actions, games)
     # One game per canonical id (ADR-019). A game spelled two ways sorts by its canonical key, so it stays one block;
@@ -59,7 +64,7 @@ def derive_match_states(
     a = actions.assign(_cg=cg.to_numpy())
     a = a.iloc[_chronological_order(a.assign(game_id=a[by]))].reset_index(drop=True)
     # The period and the time read once (ADR-141): each game takes its rows of them by position.
-    period_all, time_all = float_values(a["period_id"]), float_values(a["time_seconds"])
+    period_all, (first_all, last_all) = float_values(a["period_id"]), time_range(a)
 
     rows: list[dict] = []
     for game_key, g in a.groupby("_cg", sort=False):
@@ -73,42 +78,53 @@ def derive_match_states(
         og_np = owngoal_mask(g).to_numpy(dtype=bool)
         g_pos = g.index.to_numpy()
         period_np = period_all[g_pos]
-        time_np = time_all[g_pos]
+        first_np, last_np = first_all[g_pos], last_all[g_pos]
         in_match = in_match_mask(g)
-        timed = in_match & (time_np == time_np)  # a row with no time sets no clock (ADR-141)
+        timed = in_match & (first_np == last_np)  # a row with no time sets no clock (ADR-141)
         if timed.any():
             last_period = int(period_np[timed].max())
-            last_time = float(time_np[timed & (period_np == last_period)].max())
+            last_time = float(first_np[timed & (period_np == last_period)].max())
             final_min = _PERIOD_OFFSET_MIN.get(last_period, 90) + last_time / 60.0
         else:
             final_min = 0.0
         final_min = max(final_min, params.regulation_minutes)
+        # an action with no time in the last period with one, or in a later period, and no action with a time after it
+        end_unknown = bool((in_match & np.isinf(last_np) & ~(period_np < period_np[timed].max(initial=0))).any())
         for j, (_, r) in enumerate(g.iterrows()):
             t = r["team_id"]
             key = canonical_id(t)  # the tallies key the team canonically (ADR-019); the row keeps its spelling
             opp_candidates = [x for x in teams if not same_id(x, t)]
             opp = opp_candidates[0] if len(opp_candidates) == 1 else None
             shootout = not bool(in_match[j])
-            abs_min = final_min if shootout else _PERIOD_OFFSET_MIN.get(int(period_np[j]), 0) + float(time_np[j]) / 60.0
+            minutes = [final_min] * 2  # the earliest and the latest minute of the row
+            if not shootout:
+                offset = _PERIOD_OFFSET_MIN.get(int(period_np[j]), 0)
+                minutes = [offset + float(edge[j]) / 60.0 for edge in (first_np, last_np)]
+            left = [max(final_min - minute, 0.0) for minute in minutes]
+            # The model reads the minute through the number of its interval alone.
+            one_interval = bool(
+                np.ceil(left[0] / params.interval_minutes) == np.ceil(left[1] / params.interval_minutes)
+            )
             own_s = goals.get(key, 0)
             opp_s = goals.get(opp, 0) if opp is not None else 0
             man = (reds.get(opp, 0) - reds.get(key, 0)) if opp is not None else 0
-            # no time or no period: no minute, so the state is not resolved (ADR-141)
-            resolved = home_id is not None and opp is not None and abs_min == abs_min and period_np[j] == period_np[j]
+            # no one interval or no period: the state is not resolved (ADR-141)
+            resolved = home_id is not None and opp is not None and one_interval and period_np[j] == period_np[j]
             rows.append(
                 {
                     "game_id": game_ids[j],
                     "action_id": int(r["action_id"]),
                     "period_id": int(period_np[j]) if period_np[j] == period_np[j] else pd.NA,
                     "team_id": t,
-                    "absolute_minute": abs_min,
-                    "minutes_remaining": max(final_min - abs_min, 0.0),
+                    "absolute_minute": minutes[0] if minutes[0] == minutes[1] else np.nan,
+                    "minutes_remaining": left[0] if one_interval else np.nan,
                     "own_score": own_s,
                     "opp_score": opp_s,
                     "score_diff": own_s - opp_s,
                     "home": (home_id is not None and same_id(t, home_id)),
                     "man_advantage": int(man),
                     "state_source": "resolved" if resolved else "unresolved",
+                    "end_unknown": end_unknown and not shootout,
                 }
             )
             # advance running tallies AFTER recording the pre-action state; a shoot-out row advances none

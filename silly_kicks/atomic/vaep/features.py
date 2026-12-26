@@ -28,6 +28,7 @@ from silly_kicks.vaep.features.bodypart import (
     bodypart_onehot,
 )
 from silly_kicks.vaep.features.context import _goalscore, player_possession_time, team
+from silly_kicks.vaep.features.spatial import _angle_to_goal
 from silly_kicks.vaep.features.temporal import speed, time, time_delta
 
 __all__ = [
@@ -235,7 +236,7 @@ def polar(actions: Actions) -> Features:
     Returns
     -------
     Features
-        The 'dist_to_goal' and 'angle_to_goal' of each action.
+        The 'dist_to_goal' and 'angle_to_goal' of each action; both are missing with no location.
 
     Examples
     --------
@@ -251,8 +252,7 @@ def polar(actions: Actions) -> Features:
     dx = (_goal_x - actions["x"]).abs().to_numpy()
     dy = (_goal_y - actions["y"]).abs().to_numpy()
     polardf["dist_to_goal"] = np.sqrt(dx**2 + dy**2)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        polardf["angle_to_goal"] = np.nan_to_num(np.arctan(dy / dx))
+    polardf["angle_to_goal"] = _angle_to_goal(dx, dy)
     return polardf
 
 

@@ -5,7 +5,6 @@ silly_kicks.gkdv._arms.delta_das	ghost_frame	period_id	refuses
 silly_kicks.gkdv._arms.delta_threat_suppression	actual_frame	period_id	refuses
 silly_kicks.gkdv._arms.delta_threat_suppression	ghost_frame	period_id	refuses
 silly_kicks.restdefense._compute.compute_rest_defense	actions	period_id	to read
-silly_kicks.restdefense._compute.compute_rest_defense	actions	time_seconds	to read
 silly_kicks.tracking._gk_resolve.resolve_defended_goals	frames	period_id	no table: differs
 silly_kicks.tracking._link_identity.linked_frame_rows	actions	period_id	refuses
 silly_kicks.tracking._link_identity.linked_frame_rows	actions	time_seconds	refuses

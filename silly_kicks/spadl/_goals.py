@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values, numeric_key
+from silly_kicks._missing import numeric_key
 
 from . import config as spadlconfig
 
@@ -119,39 +119,6 @@ def match_goal_counts(match: pd.DataFrame) -> dict:
     for key in out[pd.notna(out)]:
         counts[key] += 1
     return {first[k]: n for k, n in counts.items()}
-
-
-def score_times(actions: pd.DataFrame) -> np.ndarray:
-    """The second of its period from which each row counts in a score by time, as float64, for any number of matches.
-
-    A row with a time counts from it. A goal can have no time: a SkillCorner penalty with no possession of its own
-    (ADR-146). Its row counts from the next row of its period, in ``action_id`` order, that has a time; from the last
-    one before it when none follows; and from the start of a period that has no time at all. The value is for the score
-    alone, and it goes into no table: the time of the row stays missing.
-
-    Examples
-    --------
-    The penalty has no time, so its goal counts from the kick-off after it:
-
-    >>> import pandas as pd
-    >>> m = pd.DataFrame({"game_id": 7, "period_id": 1, "action_id": [0, 1, 2], "time_seconds": [60.0, None, 125.0]})
-    >>> score_times(m).tolist()
-    [60.0, 125.0, 125.0]
-    """
-    from silly_kicks.id_compat import _id_keys
-
-    from .utils import _chronological_order
-
-    times = float_values(actions["time_seconds"])
-    if not np.isnan(times).any():
-        return times
-    game = _id_keys(actions["game_id"])  # a match spelled two ways is one match (ADR-019)
-    order = _chronological_order(actions.assign(game_id=game))
-    period = [game.to_numpy()[order], numeric_key(actions["period_id"]).to_numpy()[order]]
-    placed = pd.Series(times[order]).groupby(period, dropna=False)
-    out = np.empty(len(actions))
-    out[order] = placed.bfill().fillna(placed.ffill()).fillna(0.0)
-    return out
 
 
 def _scorers(match: pd.DataFrame) -> tuple[np.ndarray, dict]:

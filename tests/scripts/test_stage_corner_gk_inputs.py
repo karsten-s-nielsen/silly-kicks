@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 
+import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from scripts import stage_corner_gk_inputs as S
@@ -28,6 +31,61 @@ def staged(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(S, "side_table", lambda ref, _root: pd.DataFrame({"game_id": [ref.match_id]}))
     return out, listed
+
+
+def _statsbomb_tables():
+    """Team 1: its keeper 11 is replaced by 12 after 60.5 s of period 2. Team 2: its keeper 21 goes off after 100 s of
+    period 1, and a tactical shift after 130.25 s names player 25 as the keeper. The rows are not in time order."""
+    events = [
+        ("off", 5, 1, 100.0, "2", "21", "Player Off"),
+        ("shift", 6, 1, 130.25, "2", None, "Tactical Shift"),
+        ("one", 1, 1, 0.0, "1", None, "Starting XI"),
+        ("two", 2, 1, 0.0, "2", None, "Starting XI"),
+        ("pass", 3, 1, 1.0, "1", "11", "Pass"),
+        ("out", 8, 2, 60.0, "1", "15", "Substitution"),  # no keeper
+        ("change", 9, 2, 60.5, "1", "11", "Substitution"),
+    ]
+    names = ("event_id", "sequence", "period_id", "timestamp", "team_id", "player_id", "type")
+    rows = [dict(zip(names, e, strict=True)) | {"copy_index": 0, "timestamp": timedelta(seconds=e[3])} for e in events]
+    replaced = {"out": "16", "change": "12"}
+    lineup = [
+        ("one", 2, "15", "Left Back"),
+        ("one", 1, "11", "Goalkeeper"),
+        ("two", 1, "21", "Goalkeeper"),
+        ("two", 2, "25", "Left Back"),
+        ("shift", 1, "25", "Goalkeeper"),
+    ]
+    slots = ("event_id", "index", "player.id", "position.name")
+    return {
+        "events": pa.Table.from_pylist(rows),
+        "events_statsbomb": pa.Table.from_pylist(
+            [{"event_id": e[0], "copy_index": 0, "substitution.replacement.id": replaced.get(e[0])} for e in events]
+        ),
+        "tactics_lineup_players_statsbomb": pa.Table.from_pylist(
+            [dict(zip(slots, slot, strict=True)) | {"copy_index": 0} for slot in lineup]
+        ),
+    }
+
+
+def test_the_keepers_of_a_statsbomb_match_come_from_its_typed_tables(monkeypatch, tmp_path):
+    asked = []
+    monkeypatch.setattr(S.lp, "_resolve_token", lambda _t: "none")
+    monkeypatch.setattr(S.lp, "_download_artifacts", lambda *_a, **_k: {"events": "e", "metadata": "m"})
+    monkeypatch.setattr(
+        S.lp, "typed_tables", lambda provider, paths, *, store: asked.append(provider) or _statsbomb_tables()
+    )
+    got = S.side_table(S.lp.MatchRef("statsbomb", "9", {}), tmp_path)
+    assert asked == ["statsbomb"]
+    columns = ["team_id", "player_id", "period_id", "start_time_seconds", "end_time_seconds", "source"]
+    assert sorted(got[columns].to_numpy().tolist()) == [
+        ["1", "11", 1, 0.0, np.inf, "starting_xi"],
+        ["1", "11", 2, 0.0, 60.5, "starting_xi"],
+        ["1", "12", 2, 60.5, np.inf, "sub_events"],
+        ["2", "21", 1, 0.0, 100.0, "starting_xi"],
+        ["2", "25", 1, 130.25, np.inf, "emergency_keeper"],
+        ["2", "25", 2, 0.0, np.inf, "emergency_keeper"],
+    ]
+    assert set(got["game_id"]) == {"9"}
 
 
 def _run(out, tmp_path):

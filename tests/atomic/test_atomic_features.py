@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 from pandas import testing as tm
@@ -101,3 +102,11 @@ def test_atomic_goalscore_is_missing_on_a_teamless_atom(kind) -> None:
     out = fs.goalscore([actions])
     assert out.isna().all(axis=1).tolist() == [True, True, True, False, False, False]
     assert out.iloc[3:].astype("int64").to_numpy().tolist() == [[0, 0, 0], [0, 0, 0], [0, 1, -1]]
+
+
+def test_an_action_with_no_place_has_no_angle_to_the_goal() -> None:
+    """No y, no x, the centre of the goal (0 / 0), the goal line beside it, and a place in the field."""
+    places = {"x": [50.0, np.nan, 105.0, 105.0, 94.0], "y": [np.nan, 34.0, 34.0, 30.0, 20.0]}
+    out = fs.polar([pd.DataFrame(places)])["angle_to_goal_a0"]
+    assert out.isna().tolist() == [True, True, False, False, False]
+    assert out.tolist()[2:] == [0.0, np.pi / 2, np.arctan(14.0 / 11.0)]

@@ -76,7 +76,7 @@ def by_contract(key: str, variant: str, outcome: str) -> str | None:
         return "its cross-validation over games refuses one game"
     if key == "silly_kicks.bridge.to_actions" and variant == "txt" and outcome.startswith("R:ValueError@spadl/skill"):
         return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
-    own = key in ("silly_kicks.bridge.on_pitch_view", "silly_kicks.bridge.to_estimated_corner_kicks")
+    own = key == "silly_kicks.bridge.on_pitch_view"
     if own and variant == "txt" and outcome.startswith("R:ValueError@bridge.py:") and _raised_in(key, outcome):
         return "it refuses the frames of another match, and its typed tables keep their ids in this variant"
     if variant == "txt" and outcome == "D" and key in TXT_BY_DESIGN:

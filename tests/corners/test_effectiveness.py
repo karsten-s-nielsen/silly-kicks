@@ -136,3 +136,19 @@ def test_a_missing_game_id_matches_no_game():
     actions.loc[0, "game_id"] = None  # the goal at 101 s has no game
     out = compute_corner_chance_quality(_corners(), actions, xg_column="xg")
     assert (out.loc[0, "n_shots"], out.loc[0, "n_goals"]) == (1, 0)  # the shot at 103 s alone
+
+
+@pytest.mark.parametrize(
+    ("times", "n_shots", "n_goals", "sum_xg"),
+    [
+        ([101.0, np.nan, 105.0, 201.0], 3, 1, 1.6),  # the shot with no time is before the end of the window
+        ([101.0, np.nan, 150.0, 201.0], pd.NA, 1, np.nan),  # it can be in the window, and it is no goal
+        ([90.0, np.nan, 150.0, 201.0], pd.NA, 0, np.nan),
+        ([120.0, np.nan, 150.0, 201.0], 0, 0, 0.0),
+    ],
+)
+def test_a_shot_with_no_time_can_be_in_the_window_of_a_corner(times, n_shots, n_goals, sum_xg):
+    out = compute_corner_chance_quality(_corners(), _actions().assign(time_seconds=times), xg_column="xg").iloc[0]
+    assert out["n_shots"] is pd.NA if n_shots is pd.NA else out["n_shots"] == n_shots
+    assert out["n_goals"] == n_goals
+    assert out["sum_xg"] == pytest.approx(sum_xg, nan_ok=True)

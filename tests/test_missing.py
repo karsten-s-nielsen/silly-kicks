@@ -6,11 +6,14 @@ reader's semantics here. Each test names, in its docstring, the production chang
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from silly_kicks._missing import (
+    agreed,
     float_columns,
     float_value,
     float_values,
@@ -18,7 +21,10 @@ from silly_kicks._missing import (
     frame_key,
     frame_time,
     in_incomplete_group,
+    in_the_middle,
     missing_rows,
+    scan_rows,
+    time_range,
 )
 
 SPELLINGS = {
@@ -350,3 +356,128 @@ def test_missing_rows_of_an_empty_table_is_empty_and_a_lost_column_raises():
     assert missing_rows(table, "x").tolist() == []
     with pytest.raises(KeyError):
         missing_rows(table, "y")
+
+
+# ---- the range of an action with no time -------------------------------------------------------------------------
+
+INF = float("inf")
+
+
+def _timed(*times: float | None, **columns: Any) -> pd.DataFrame:
+    """One period of one game: the rows in ``action_id`` order with these times. ``columns`` replaces a column."""
+    table = pd.DataFrame({"game_id": 7, "period_id": 1, "action_id": range(len(times)), "time_seconds": times})
+    return table.assign(time_seconds=table["time_seconds"].astype("float64"), **columns)
+
+
+_RANGES = {
+    "between two rows": (_timed(10.0, None, 40.0), [(10.0, 10.0), (10.0, 40.0), (40.0, 40.0)]),
+    "two in one gap": (_timed(10.0, None, None, 40.0), [(10.0, 10.0), (10.0, 40.0), (10.0, 40.0), (40.0, 40.0)]),
+    "the first row": (_timed(None, 40.0), [(0.0, 40.0), (40.0, 40.0)]),
+    "the first row before a time below 0": (_timed(None, -2.0, 5.0), [(-2.0, -2.0), (-2.0, -2.0), (5.0, 5.0)]),
+    "the last row": (_timed(10.0, None), [(10.0, 10.0), (10.0, INF)]),
+    "a period with no time": (_timed(None, None), [(0.0, INF), (0.0, INF)]),
+    "each period alone": (
+        _timed(10.0, None, None, 5.0, period_id=[1, 1, 2, 2]),
+        [(10.0, 10.0), (10.0, INF), (0.0, 5.0), (5.0, 5.0)],
+    ),
+    "a game in two spellings": (
+        _timed(10.0, None, None, 5.0, None, 9.0, game_id=[7, "7", 8, "8", 7, 8], action_id=[0, 1, 0, 1, 2, 2]),
+        [(10.0, 10.0), (10.0, INF), (0.0, 5.0), (5.0, 5.0), (10.0, INF), (9.0, 9.0)],
+    ),
+    "a repeated index": (
+        _timed(10.0, None, 40.0).set_axis([3, 3, 3]),
+        [(10.0, 10.0), (10.0, 40.0), (40.0, 40.0)],
+    ),
+    "rows out of their order": (
+        _timed(40.0, None, 10.0, action_id=[2, 1, 0]),
+        [(40.0, 40.0), (10.0, 40.0), (10.0, 10.0)],
+    ),
+    "a time that is a limit": (
+        _timed(10.0, 20.0, None, 40.0, time_source=["native", "reception", None, "native"]),
+        [(10.0, 10.0), (20.0, 20.0), (20.0, 40.0), (40.0, 40.0)],
+    ),
+    "no action id": (
+        _timed(10.0, None, 40.0).drop(columns="action_id"),
+        [(10.0, 10.0), (10.0, 40.0), (40.0, 40.0)],
+    ),
+    "no missing time": (_timed(10.0, 40.0), [(10.0, 10.0), (40.0, 40.0)]),
+}
+
+
+@pytest.mark.parametrize("case", list(_RANGES))
+def test_time_range(case):
+    """Fails when an action with no time takes a limit from another row than its neighbours in its own period, or when
+    an open end is a number."""
+    table, want = _RANGES[case]
+    before = table.copy(deep=True)
+    first, last = time_range(table)
+    assert list(zip(first.tolist(), last.tolist(), strict=True)) == want
+    pd.testing.assert_frame_equal(table, before)
+
+
+def test_ids_that_do_not_run_in_time_keep_the_limits_in_their_order():
+    """The ids run against the time. Fails when the earliest second comes after the latest one: the neighbours are the
+    ones of the library's order, where the row stands beside the row before it by ``action_id``."""
+    table = _timed(50.0, None, 20.0, 30.0)
+    first, last = time_range(table)
+    assert (first <= last).all()
+    assert (first[1], last[1]) == (50.0, INF)
+
+
+def test_a_row_with_no_period_has_no_range():
+    """Fails when a row of no period takes the times of other rows of no period. A row with a time keeps it."""
+    first, last = time_range(_timed(10.0, None, 40.0, period_id=pd.array([None, None, 1], dtype="Int64")))
+    np.testing.assert_array_equal(first, [10.0, np.nan, 40.0])
+    np.testing.assert_array_equal(last, [10.0, np.nan, 40.0])
+
+
+def test_a_table_of_one_game_or_one_period_has_its_ranges():
+    """The labels take a table with none of the two columns."""
+    first, last = time_range(_timed(10.0, None, 40.0).drop(columns=["game_id", "period_id"]))
+    assert (first.tolist(), last.tolist()) == ([10.0, 10.0, 40.0], [10.0, 40.0, 40.0])
+
+
+def test_the_rows_of_a_scan_stand_in_the_order_of_their_ranges():
+    """Fails when an action with no time stands at the end of its period, or when two games mix."""
+    table = _timed(None, 50.0, 20.0, 20.0, 5.0).assign(action_id=[2, 3, 1, 0, 0], game_id=[7, 7, 7, 7, 8])
+    assert scan_rows(table, time_range(table)[0]).tolist() == [3, 2, 0, 1, 4]
+    assert scan_rows(table.drop(columns="action_id"), np.arange(5.0)[::-1]).tolist() == [3, 2, 1, 0, 4]
+
+
+_AGREED = {
+    "float": ([1.5, 2.5, np.nan, np.nan], [1.5, 3.5, np.nan, 4.0], "float64", "float64"),
+    "int": ([1, 2, 3, 4], [1, 5, 3, 6], "int64", "Int64"),
+    "bool": ([True, False, True, False], [True, True, True, True], "bool", "boolean"),
+    "text": (["a", "b", None, None], ["a", "c", None, "d"], object, object),
+}
+
+
+@pytest.mark.parametrize("case", list(_AGREED))
+def test_agreed_keeps_the_values_that_are_equal(case):
+    """Fails when a value that differs is kept, when two missing values read as a difference, or when an int turns
+    into a float."""
+    one, two, dtype, want_dtype = _AGREED[case]
+    index = [4, 4, 5, 6]
+    first, second = pd.Series(one, index, dtype=dtype, name="v"), pd.Series(two, index, dtype=dtype, name="v")
+    got = agreed(first, second)
+    assert got.isna().tolist() == [False, True, pd.isna(one[2]), True]
+    assert got.iloc[0] == one[0]
+    assert (got.dtype, got.name, got.index.tolist()) == (want_dtype, "v", index)
+
+
+@pytest.mark.parametrize("case", list(_AGREED))
+def test_agreed_with_no_difference_gives_the_first_as_it_is(case):
+    """Fails when a table with nothing open gets another dtype."""
+    one, _, dtype, _ = _AGREED[case]
+    first = pd.Series(one, dtype=dtype, name="v")
+    pd.testing.assert_series_equal(agreed(first, first.copy()), first)
+
+
+def test_an_action_with_no_time_stands_in_the_middle_of_its_range():
+    """Fails when a row with a time moves, when an open end is read as a number, or when a match with no time at all
+    gets one: such a match has no possession (``add_possessions``)."""
+    table = _timed(None, 4.0, None, None, 10.0, None, None, None, game_id=[7] * 6 + [8] * 2)
+    got = in_the_middle(table)["time_seconds"].tolist()
+    np.testing.assert_array_equal(got, [2.0, 4.0, 7.0, 7.0, 10.0, 10.0, np.nan, np.nan])
+    whole = _timed(4.0, 10.0)
+    assert in_the_middle(whole) is whole

@@ -105,3 +105,11 @@ one module-level `ADAPTER`, which the HF job modules read through functions.
   `tests/scripts/test_no_private_library_import.py`, `tests/scripts/test_compute_contract.py`,
   `tests/test_cycle3a_public_surface.py`.
 - **Howto:** `docs/howto/compute-pipelines.md` ("Scaffold and register").
+
+## Amendment (2026-12-26): a trainer names its time sources
+
+`TrainerAdapter` has a twelfth field, `time_sources`: the marks of `time_source` whose actions the trainer learns
+from, or `None` for a corpus with no mark. It has no default, so a new trainer must name them. An action with another
+mark has no time for the fit and for the owner evaluation (`scripts/_time_sources.py`), and the one rule for an action
+with no time then holds (ADR-141, the amendment of the same day). A SkillCorner or DFL table with no `time_source` is
+refused. `metrics.json` holds the sources, the actions by mark and the rows left out by cause.

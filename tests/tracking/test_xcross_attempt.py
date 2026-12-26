@@ -599,3 +599,23 @@ def test_prepare_with_an_all_live_stoppage_column_keeps_every_frame_of_main():
     frames, actions = _mini_match()
     X, y, g = xc.prepare_xcross_training_data(frames.assign(stoppage_state="live"), actions, home_team_id="A")
     assert _xc_digest(X, y, g) == _XC_MAIN_DIGEST
+
+
+def test_compute_gives_no_value_where_the_score_is_open():
+    """A goal with no time stands between 0.3 and 1.0 s: the frames at 0.4 and 0.8 s have no value, and one warning
+    counts them. With no actions, each frame has the value of its missing score."""
+    frames, _, model = _fit_on_mini()
+    at = {"game_id": "g", "period_id": 1}
+    table = pd.DataFrame(
+        [
+            {**at, "team_id": "A", "time_seconds": 0.3, "type_id": 0, "result_id": 1},
+            {**at, "team_id": "A", "time_seconds": np.nan, "type_id": xc._spc.actiontype_id["shot"], "result_id": 1},
+            {**at, "team_id": "B", "time_seconds": 1.0, "type_id": 0, "result_id": 1},
+        ]
+    )
+    with pytest.warns(UserWarning, match="2/4 frame-groups not scored.*the score is not known") as seen:
+        out = xc.compute_xcross_attempt(frames, model=model, home_team_id="A", actions=table)
+    assert sum("frame-groups" in str(one.message) for one in seen) == 1
+    assert out.groupby("frame_id")["xcross_attempt"].max().isna().tolist() == [False, True, True, False]
+    plain = xc.compute_xcross_attempt(frames, model=model, home_team_id="A")
+    assert plain.groupby("frame_id")["xcross_attempt"].max().notna().all()

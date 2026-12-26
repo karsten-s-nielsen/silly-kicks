@@ -21,14 +21,15 @@ from __future__ import annotations
 import inspect
 import os
 import warnings
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from functools import reduce
 
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike
 
 from silly_kicks._flags import _flag
-from silly_kicks.id_compat import canonical_id_series
+from silly_kicks.id_compat import _id_keys, canonical_id_series
 
 
 def float_values(values: pd.Series) -> np.ndarray:
@@ -104,6 +105,135 @@ def measured_times(actions: pd.DataFrame) -> pd.Series:
     if "time_source" not in actions.columns:
         return times
     return times.mask(actions["time_source"].eq("reception").fillna(False).to_numpy(dtype=bool))
+
+
+def time_range(actions: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """The earliest and the latest second of each row, as float64 in row order. A row with a time has it as both.
+
+    A row with no time lies between the nearest rows with a time before and after it in its game and period, in the
+    library's order (``spadl.utils._chronological_order``; the row order where the table has no ``action_id``). With
+    none before it, the earliest second is 0.0, or the latest one if that is below 0. With none after it, the latest
+    is ``inf``, which is no time of a table. A row with no period and no time has no range: NaN twice. A time that is
+    a limit (``time_source`` is ``"reception"``) is a time here.
+
+    The range is not proven for a table whose ``action_id`` does not run in time; each converter refuses such a table.
+    """
+    times = float_values(actions["time_seconds"])
+    if not np.isnan(times).any():
+        return times, times
+    from silly_kicks.spadl.utils import _chronological_order
+
+    ids = actions["action_id"] if "action_id" in actions.columns else np.arange(len(actions))
+    one = {c: 0 for c in ("game_id", "period_id") if c not in actions.columns}  # a table of one game or period
+    keyed = actions.assign(**one, action_id=ids)
+    keyed["game_id"] = _id_keys(keyed["game_id"])  # one game in two spellings (ADR-019)
+    order = _chronological_order(keyed)
+    placed = keyed.iloc[order]
+    period = float_values(placed["period_id"])
+    beside = pd.Series(times[order]).groupby([placed["game_id"].to_numpy(), period], dropna=False)
+    last = beside.bfill().fillna(np.inf).to_numpy()
+    first = beside.ffill().fillna(pd.Series(np.minimum(last, 0.0))).to_numpy()
+    lost = np.isnan(period) & np.isnan(times[order])
+    out = np.empty((2, len(actions)))
+    out[:, order] = np.where(lost, np.nan, [first, last])
+    return out[0], out[1]
+
+
+def agreed(first: pd.Series, second: pd.Series) -> pd.Series:
+    """The values that are equal in two answers of one function; each other value is missing.
+
+    A missing value equals a missing value. With a difference an int column comes back as ``Int64`` and a bool column
+    as ``boolean``; with none, ``first`` comes back as it is."""
+    same = (first.eq(second).fillna(False).astype(bool) | (first.isna() & second.isna())).to_numpy(dtype=bool)
+    if same.all():
+        return first
+    nullable = {"b": pd.BooleanDtype(), "i": pd.Int64Dtype(), "u": pd.Int64Dtype()}.get(first.dtype.kind)
+    return (first.astype(nullable) if nullable else first).where(same)
+
+
+def _places(actions: pd.DataFrame) -> np.ndarray:
+    """A code for the game and the period of each row; the rows with none of the two columns stand in one place."""
+    by = [c for c in ("game_id", "period_id") if c in actions.columns]
+    if not by:
+        return np.zeros(len(actions), dtype=np.int64)
+    return actions.groupby(by, dropna=False, observed=True, sort=False).ngroup().to_numpy()
+
+
+def scan_rows(actions: pd.DataFrame, first: np.ndarray) -> np.ndarray:
+    """The row positions of ``actions`` in the order of a scan: each game and period together, and in it the order of
+    :func:`time_range`, which gives ``first``."""
+    ids = {c: actions[c].array for c in ("action_id",) if c in actions.columns}
+    keys = pd.DataFrame({"place": _places(actions), "time_seconds": first, **ids})
+    return keys.sort_values(["place", "time_seconds", *ids], kind="stable").index.to_numpy()
+
+
+def possession_readings(actions: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.Series] | None:
+    """Three readings of the column ``possession_id`` in which each row has a possession; ``None`` where no number is
+    missing, so a reader of the column runs once.
+
+    A row with no number can belong to the possession before it, to the one after it or to none of them. The rows
+    stand in the order of ``add_possessions``, and those with no number that stand together in a game and period are a
+    run. In the first reading each such row is a possession of its own, so each row has its shortest possession. In
+    the second one the first run joins the possession before it, the second run the one after it, and so on in turn;
+    in the third one the other way round. So each row has its longest possession in one of the two. A run with no
+    possession on its side is one possession of its own. A row with no period is in no possession (ADR-141).
+    """
+    codes, numbers = pd.factorize(actions["possession_id"])
+    placed = ~np.isnan(float_values(actions["period_id"])) if "period_id" in actions.columns else True
+    lost = pd.Series((codes == -1) & placed)
+    if not lost.any():
+        return None
+    place, own = _places(actions), pd.Series(len(numbers) + np.arange(len(actions)))
+    known = pd.Series(codes).where(codes != -1).astype("Int64")
+    start = lost & ~lost.groupby(place).shift(fill_value=False)
+    run = own.where(start).astype("Int64").groupby(place).ffill().where(lost)
+    before, after = known.groupby(place).ffill().fillna(run), known.groupby(place).bfill().fillna(run)
+    odd = start.groupby(place).cumsum() % 2 == 1
+    apart, one, other = (
+        known.fillna(joined.where(lost)).set_axis(actions.index)
+        for joined in (own.astype("Int64"), before.where(odd, after), after.where(odd, before))
+    )
+    return apart, one, other
+
+
+def in_each_reading(actions: pd.DataFrame, answer: Callable[[pd.DataFrame], pd.Series]) -> pd.Series:
+    """``answer`` of ``actions`` where the possession of a row can be open: the values that the three readings of
+    ``possession_id`` agree on (:func:`possession_readings`), each other value missing. With each number known it is
+    one call of ``answer``."""
+    readings = possession_readings(actions)
+    if readings is None:
+        return answer(actions)
+    return reduce(agreed, [answer(actions.assign(possession_id=numbers)) for numbers in readings])
+
+
+def possession_ends(actions: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """For each row the first and the last row position at which its possession can have ended: the position of the row
+    after its last one. The two are equal where the end is sure.
+
+    The rows stand in their order with each game and period together. The possession of a row with a number ends after
+    the last row with that number, or after a row with no number that follows it. A row with no number can end its own
+    possession, and it can belong to the possession after it."""
+    place, row = _places(actions), pd.Series(np.arange(len(actions)))
+    codes, _ = pd.factorize(actions["possession_id"])
+    sure = pd.Series(codes != -1)
+    held = pd.Series(codes).where(sure).groupby(place).ffill()
+    begins = sure & held.ne(held.groupby(place).shift())
+    end = row.groupby(place).transform("max") + 1
+    last = row.where(begins).groupby(place).shift(-1).groupby(place).bfill().fillna(end)
+    last = last.where(sure).groupby(place).bfill().fillna(end).to_numpy(dtype=np.int64)
+    own = row.where(sure).groupby(place).ffill().to_numpy()
+    first = np.where(sure, own[last - 1], row) + 1
+    return first.astype(np.int64), last
+
+
+def in_the_middle(actions: pd.DataFrame) -> pd.DataFrame:
+    """``actions`` with each action that has no time in the middle of its :func:`time_range`, and at its earliest second
+    where the range has no end. A match with no time at all stays as it is: its actions are in no possession."""
+    first, last = time_range(actions)
+    if first is last:
+        return actions
+    timed = pd.Series(first == last).groupby(_id_keys(actions["game_id"]).to_numpy()).transform("any")
+    return actions.assign(time_seconds=np.where(timed, np.where(np.isinf(last), first, (first + last) / 2), np.nan))
 
 
 def float_value(value: object) -> float:
@@ -293,6 +423,19 @@ def warn_left_out(
             f"{where}: {n} {what} have no {names}, so they are left out.", category, stacklevel=_outside_stacklevel()
         )
     return n
+
+
+def without_open(where: str, **is_open: ArrayLike) -> tuple[np.ndarray, dict[str, int]]:
+    """The samples that the training call ``where`` keeps, and the count of those that it leaves out by cause.
+
+    ``is_open`` marks for each cause the samples whose value hangs on an action with no time. A sample with two causes
+    counts under the first. One warning gives the caller the count."""
+    kept, left_out = np.True_, {}
+    for cause, lost in is_open.items():
+        left_out[cause] = int(np.count_nonzero(kept & np.asarray(lost, dtype=bool)))
+        kept = kept & ~np.asarray(lost, dtype=bool)
+    warn_left_out(sum(left_out.values()), *(f"known {cause}" for cause in is_open), where=where, what="sample(s)")
+    return np.asarray(kept), left_out
 
 
 def _one_raw_value(values: pd.Series) -> tuple[object, bool]:

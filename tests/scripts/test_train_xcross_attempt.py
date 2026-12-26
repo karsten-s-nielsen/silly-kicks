@@ -39,9 +39,8 @@ def _write_game(
     if stoppage:  # ADR-130: a dataset staged with the stoppage columns (tc3-frames-4)
         frames = frames.assign(stoppage_state="live", stoppage_source="events")
     frames.to_parquet(shards / f"{provider}__{game_id}.parquet")
-    pd.DataFrame({"game_id": [game_id], "type_name": ["cross"]}).to_parquet(
-        root / "_actions" / f"{provider}__{game_id}.parquet"
-    )
+    cross = {"game_id": [game_id], "type_name": ["cross"], "time_seconds": [1.0], "time_source": ["event"]}
+    pd.DataFrame(cross).to_parquet(root / "_actions" / f"{provider}__{game_id}.parquet")
     if home_map is not None:
         (root / "home_teams.json").write_text(json.dumps(home_map), encoding="utf-8")
 

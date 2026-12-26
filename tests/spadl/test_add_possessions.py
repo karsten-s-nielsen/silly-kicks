@@ -1046,6 +1046,14 @@ class TestBoundaryMetricsCorrectness:
         assert m["recall"] == 1.0
         assert abs(m["f1"] - 0.8) < 1e-9
 
+    @pytest.mark.parametrize("swap", [False, True])
+    def test_a_pair_with_a_missing_number_counts_in_no_figure(self, swap):
+        """The pairs at idx 3 and 4 hold the missing number. The others are those of the table above."""
+        h = pd.Series([0, 1, 2, None, 2, 2, 3], dtype="Int64")
+        n = pd.Series([0, 1, 1, 1, 1, 1, 2])
+        m = boundary_metrics(heuristic=n, native=h) if swap else boundary_metrics(heuristic=h, native=n)
+        assert sorted([m["precision"], m["recall"]]) == [2 / 3, 1.0]
+
 
 class TestBoundaryMetricsDegenerate:
     def test_empty_sequences_returns_zeros(self):

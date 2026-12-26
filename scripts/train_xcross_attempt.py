@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `f
 from scripts import _two_arm_trainer as _tat
 from scripts._driver_sources import home_map_or_none
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, join_key, main
+from scripts._time_sources import actions_by_mark, only_named_times, record_unit
 from scripts._two_arm_trainer import AcceptanceGatesFailedError as AcceptanceGatesFailedError
 from scripts._two_arm_trainer import (
     _build_candidate_masks,
@@ -158,6 +159,7 @@ SPEC = _tat.TwoArmSpec(
     extractor="prepare_xcross_training_data",
     region_flag="wide_area_only",
     extra_metrics=_tf19_metrics,
+    time_sources=("event", "derived", "kick", "reception", "elastic", "kick_estimated"),
 )
 
 
@@ -300,14 +302,15 @@ def _load_match(ref: _PergameRef, ctx):
     """``(prov, mid, actions, frames, home)`` exactly as the legacy `_iter_matches_from_dir` built it.
 
     xcross USES home to sign score_differential (PA-H1), so the training dataset's ``home_teams.json``
-    overrides the first-team heuristic (keyed by game_id; TF-65 C2). The probe pass never had a map."""
+    overrides the first-team heuristic (keyed by game_id; TF-65 C2). The probe pass never had a map.
+    An action whose time source the trainer does not name has no time, for the extract and for the probe."""
     from scripts._driver_sources import dataset_dir, read_dataset_parquet
 
     root = dataset_dir(ctx.data_root, ctx.params[ref.dataset_param])
     frames = read_dataset_parquet(root / ref.files[0])
     # ADR-130: fail closed on a dataset staged without it; this load serves the extract and the probe stages.
     XCROSS_TRAINING.require_stoppage_state(frames, ref.prov)
-    actions = read_dataset_parquet(root / ref.files[1])
+    actions, _ = only_named_times(read_dataset_parquet(root / ref.files[1]), SPEC.time_sources, provider=ref.prov)
     home = None
     home_map = home_map_or_none(ctx) if ref.dataset_param == "dataset" else None
     if home_map is not None:
@@ -332,6 +335,7 @@ def _prepare(item, ctx):
         horizon_seconds=ctx.params["horizon_seconds"],
         wide_area_only=True,
         carrier_params=XCROSS_TRAINING.carrier_params,  # 4.7.0 values; shared constant (anti-drift)
+        return_left_out=True,
     )
 
 
@@ -347,7 +351,8 @@ def _extract_work(item, ctx) -> pd.DataFrame | None:
         horizon_seconds=ctx.params["horizon_seconds"],
         label_times=crosses.reindex(columns=["period_id", "time_seconds"]),
     )
-    X, y, groups = _prepare(item, ctx)
+    X, y, groups, left_out = _prepare(item, ctx)
+    record_unit(actions_by_mark(actions), left_out)
     if not len(X):
         return None  # "ran, produced no usable row"
     return X.assign(
@@ -377,7 +382,7 @@ def _probe_work(item, ctx) -> pd.DataFrame | None:
     prov, mid, *_rest = item
     if prov not in _csv(ctx.params["probe_providers"]):
         return None
-    X, _y, groups = _prepare(item, ctx)
+    X, _y, groups, _left_out = _prepare(item, ctx)
     if not len(X):
         return None
     return _capture_record(prov, mid, groups)
@@ -725,7 +730,7 @@ PIPELINE = Pipeline(
             name="assemble",
             units=lambda ctx: ["only"],
             work=_assemble_work,
-            needs=("prep", "select", "fit", "probe", "probe_comparison"),
+            needs=("extract", "prep", "select", "fit", "probe", "probe_comparison"),
             reduce=lambda r, ctx: r["only"],
         ),
     ),
@@ -750,7 +755,9 @@ def _score_xcross(committed_dir: Path, fresh_dir: Path, bundle: dict) -> dict:
 def _owner_eval_xcross(shards, home, actions_dir, feature_set: str = "faithful") -> dict:
     from silly_kicks.tracking import prepare_xcross_training_data
 
-    return _tat._owner_eval_classifier(shards, home, actions_dir, prepare_xcross_training_data, feature_set)
+    return _tat._owner_eval_classifier(
+        shards, home, actions_dir, prepare_xcross_training_data, feature_set, time_sources=SPEC.time_sources
+    )
 
 
 def _synthetic_bundle_xcross_attempt(committed_dir: Path) -> dict:
@@ -802,6 +809,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=True,
     campaign_params=None,
     card_rows=None,
+    time_sources=SPEC.time_sources,
 )
 
 if __name__ == "__main__":

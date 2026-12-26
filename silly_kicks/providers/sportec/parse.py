@@ -322,7 +322,8 @@ def _parse_float_or_none(raw: str) -> float | None:
 @dataclass(frozen=True)
 class _EventSnapshot:
     """One DFL ``<Event>`` captured during the single XML pass (spec 2026-11-08 tracking-batch W8.5): its attributes,
-    its first child's tag and attributes, and the first child's children, so the element can be cleared at once."""
+    its first child's tag and attributes, and the first child's children, so the element can be cleared at once. The
+    children of a nested ``ShotAtGoal`` (the outcome of a penalty or a direct free kick) stand in ``nested`` too."""
 
     attrs: dict[str, str]
     tag: str
@@ -434,8 +435,8 @@ def _build_event_row(
             continue
         for attr_name, attr_val in nested_attrs.items():
             row[f"{nested_prefix}_{_to_snake_case(attr_name)}"] = attr_val
-        # Disambiguator for ShotAtGoal's six mutually-exclusive outcome tags.
-        if event_type == "ShotAtGoal" and nested_tag in _SHOT_OUTCOME_NAMES:
+        # Disambiguator for the six mutually-exclusive outcome tags of a ShotAtGoal, the event's own or a nested one.
+        if nested_tag in _SHOT_OUTCOME_NAMES:
             row["shot_outcome_type"] = _SHOT_OUTCOME_NAMES[nested_tag]
 
     return row
@@ -500,7 +501,9 @@ def _parse_events_xml(
                 attrs=dict(elem.attrib),
                 tag=first_child.tag,
                 child_attrs=dict(first_child.attrib),
-                nested=[(c.tag, dict(c.attrib)) for c in first_child],
+                nested=[
+                    (e.tag, dict(e.attrib)) for c in first_child for e in (c, *(c if c.tag == "ShotAtGoal" else ()))
+                ],
             )
         )
         elem.clear()
@@ -624,6 +627,7 @@ _TEAM_QUALIFIER_PRIORITY: list[str] = [
 # -- DFL qualifier column priority for player resolution ------------------
 _PLAYER_QUALIFIER_PRIORITY: list[str] = [
     "play_player",
+    "shot_player",
     "foul_fouler",
 ]
 
@@ -661,7 +665,7 @@ def _resolve_idsse_player_from_qualifiers(df: pd.DataFrame) -> None:
     """Fill ``player_id`` from qualifier columns where it is empty/null.
 
     DFL XML set-piece events store the acting player's OBJ id in
-    qualifier columns (``play_player``, ``foul_fouler``).
+    qualifier columns (``play_player``, ``shot_player``, ``foul_fouler``).
 
     Mutates *df* in place.
     """

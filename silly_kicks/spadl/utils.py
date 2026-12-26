@@ -3,13 +3,14 @@
 import os
 import warnings
 from collections.abc import Callable
+from itertools import product
 from types import ModuleType
-from typing import Final, TypedDict
+from typing import Any, Final, TypedDict
 
 import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import by_number, float_values, missing_rows
+from silly_kicks._missing import agreed, by_number, float_values, missing_rows, possession_ends, time_range
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
@@ -209,8 +210,8 @@ def add_gk_role(
 
     type_id = sorted_actions["type_id"].to_numpy()
     start_x = sorted_actions["start_x"].to_numpy(dtype=np.float64)
-    # A row with no period or no time is not the previous action of another row (ADR-141): the lookback leaves it out.
-    placed = ~missing_rows(sorted_actions, *(c for c in ("period_id", "time_seconds") if c in sorted_actions))
+    # A row with no period is not the previous action of another row (ADR-141): the lookback leaves it out.
+    placed = ~missing_rows(sorted_actions, "period_id")
     player_id = sorted_actions["player_id"][placed]
     game_id = sorted_actions["game_id"][placed]
 
@@ -715,9 +716,12 @@ def _add_pre_shot_gk_context(
     sorted_actions = actions.iloc[order].reset_index(drop=True)
 
     n = len(sorted_actions)
-    gk_was_distributing = np.zeros(n, dtype=bool)
-    gk_was_engaged = np.zeros(n, dtype=bool)
-    gk_actions_in_possession = np.zeros(n, dtype=np.int64)
+    first, last = time_range(sorted_actions)
+    # Beside a row with no time each shot gets two answers: with the longest and the shortest time to it (ADR-141).
+    answers = 1 if first is last else 2
+    gk_was_distributing = np.zeros((answers, n), dtype=bool)
+    gk_was_engaged = np.zeros((answers, n), dtype=bool)
+    gk_actions_in_possession = np.zeros((answers, n), dtype=np.int64)
 
     # defending_gk_player_id preserves the input ``player_id`` dtype: numeric input -> float64
     # NaN-coded; object/string input (Sportec / KLOPPY_SPADL_COLUMNS variant) -> object/None.
@@ -726,33 +730,32 @@ def _add_pre_shot_gk_context(
     _pid = sorted_actions["player_id"]
     player_id_is_object = _pid.dtype == object or pd.api.types.is_string_dtype(_pid)
     if player_id_is_object:
-        defending_gk_player_id: np.ndarray = np.full(n, None, dtype=object)
+        defending_gk_player_id: np.ndarray = np.full((answers, n), None, dtype=object)
     else:
-        defending_gk_player_id = np.full(n, np.nan, dtype=np.float64)
+        defending_gk_player_id = np.full((answers, n), np.nan, dtype=np.float64)
 
     if n == 0:
-        sorted_actions["gk_was_distributing"] = gk_was_distributing
-        sorted_actions["gk_was_engaged"] = gk_was_engaged
-        sorted_actions["gk_actions_in_possession"] = gk_actions_in_possession
-        sorted_actions["defending_gk_player_id"] = defending_gk_player_id
+        sorted_actions["gk_was_distributing"] = gk_was_distributing[0]
+        sorted_actions["gk_was_engaged"] = gk_was_engaged[0]
+        sorted_actions["gk_actions_in_possession"] = gk_actions_in_possession[0]
+        sorted_actions["defending_gk_player_id"] = defending_gk_player_id[0]
         return sorted_actions
 
     type_id = sorted_actions["type_id"].to_numpy()
     team_id = _raw_ids(sorted_actions["team_id"])
     player_id = _raw_ids(sorted_actions["player_id"])
-    time_seconds_arr = float_values(sorted_actions["time_seconds"])
     game_id = _raw_ids(sorted_actions["game_id"])
     period_id = float_values(sorted_actions["period_id"])
 
     is_shot = np.isin(type_id, list(shot_type_ids))
     is_keeper = np.isin(type_id, list(keeper_type_ids))
 
-    # A row with no period or no time is not a previous action of the shot (ADR-141).
-    placed = np.flatnonzero(~missing_rows(sorted_actions, "period_id", "time_seconds"))
+    # A row with no period is not a previous action of the shot (ADR-141).
+    placed = np.flatnonzero(~missing_rows(sorted_actions, "period_id"))
     shot_indices = np.where(is_shot)[0]
-    for shot_idx in shot_indices:
+    for shortest, shot_idx in product(range(answers), shot_indices):
         shooter_team = team_id[shot_idx]
-        shot_time = time_seconds_arr[shot_idx]
+        shot_time, times = (first[shot_idx], last) if shortest else (last[shot_idx], first)
         shot_game = game_id[shot_idx]
         shot_period = period_id[shot_idx]
 
@@ -760,7 +763,7 @@ def _add_pre_shot_gk_context(
         win = placed[max(0, before - lookback_actions) : before]
 
         same_game_period = (game_id[win] == shot_game) & (period_id[win] == shot_period)
-        within_time = (shot_time - time_seconds_arr[win]) <= lookback_seconds
+        within_time = (shot_time - times[win]) <= lookback_seconds
         in_window = same_game_period & within_time
         defending_in_window = in_window & (team_id[win] != shooter_team)
 
@@ -791,15 +794,21 @@ def _add_pre_shot_gk_context(
         gk_keeper_actions_count = int((same_gk_in_window & is_keeper[win]).sum())
         gk_was_distributing_in_window = bool((same_gk_in_window & ~is_keeper[win]).any())
 
-        gk_was_engaged[shot_idx] = True
-        gk_was_distributing[shot_idx] = gk_was_distributing_in_window
-        gk_actions_in_possession[shot_idx] = gk_keeper_actions_count
-        defending_gk_player_id[shot_idx] = gk_id_for_assign
+        gk_was_engaged[shortest, shot_idx] = True
+        gk_was_distributing[shortest, shot_idx] = gk_was_distributing_in_window
+        gk_actions_in_possession[shortest, shot_idx] = gk_keeper_actions_count
+        defending_gk_player_id[shortest, shot_idx] = gk_id_for_assign
 
-    sorted_actions["gk_was_distributing"] = gk_was_distributing
-    sorted_actions["gk_was_engaged"] = gk_was_engaged
-    sorted_actions["gk_actions_in_possession"] = gk_actions_in_possession
-    sorted_actions["defending_gk_player_id"] = defending_gk_player_id
+    sorted_actions["gk_was_distributing"] = agreed(
+        pd.Series(gk_was_distributing[0]), pd.Series(gk_was_distributing[-1])
+    )
+    sorted_actions["gk_was_engaged"] = agreed(pd.Series(gk_was_engaged[0]), pd.Series(gk_was_engaged[-1]))
+    sorted_actions["gk_actions_in_possession"] = agreed(
+        pd.Series(gk_actions_in_possession[0]), pd.Series(gk_actions_in_possession[-1])
+    )
+    sorted_actions["defending_gk_player_id"] = agreed(
+        pd.Series(defending_gk_player_id[0]), pd.Series(defending_gk_player_id[-1])
+    )
 
     # Fallback: fill NaN defending_gk_player_id from tracking frames.
     # DFL/Sportec events rarely produce keeper_save actions, so the
@@ -811,7 +820,7 @@ def _add_pre_shot_gk_context(
 
         gk_series = defending_gk_from_frames(sorted_actions, frames)
         orig_dtype = sorted_actions["defending_gk_player_id"].dtype
-        filled = sorted_actions["defending_gk_player_id"].fillna(gk_series)
+        filled = agreed(*(pd.Series(defending_gk_player_id[i]).fillna(gk_series) for i in (0, -1)))
         # pandas >=3.0 no longer silently downcasts an object fill back to the numeric column
         # dtype (the 2.x FutureWarning became the behaviour). `defending_gk_from_frames` returns
         # an object Series, so for the numeric-id contract ("float, NaN-coded int") the fill would
@@ -937,9 +946,13 @@ def add_restart_coordinates(
 
 def _compute_possession_boundaries(
     sorted_actions: pd.DataFrame,
+    since: np.ndarray,
+    until: np.ndarray,
     *,
     max_gap_seconds: float,
     retain_on_set_pieces: bool,
+    type_ids: dict[str, int],
+    set_pieces: frozenset[str],
     defensive_transition_types: tuple[str, ...] = (),
     merge_brief_opposing_actions: int = 0,
     brief_window_seconds: float = 0.0,
@@ -947,14 +960,22 @@ def _compute_possession_boundaries(
     """Return a boolean mask: ``True`` at rows that start a new possession.
 
     Operates on a pre-sorted ``(game_id, period_id, action_id)`` DataFrame.
-    Vectorized; no row-level Python iteration. Shared logic for
-    :func:`add_possessions` and any future variants.
+    Vectorized; no row-level Python iteration. Shared logic of the standard
+    and the atomic ``add_possessions``.
 
     Parameters
     ----------
     sorted_actions : pd.DataFrame
-        SPADL action stream, already sorted. Must contain ``game_id``,
-        ``period_id``, ``team_id``, ``time_seconds``, ``type_id``.
+        Action stream, already sorted. Must contain ``game_id``,
+        ``period_id``, ``team_id``, ``type_id``.
+    since, until : np.ndarray
+        The time from row ``i`` to a later row ``j`` is ``until[j] - since[i]``:
+        the time of each action, twice. For an action with no time, the ends of
+        its range (``silly_kicks._missing.time_range``) give the shortest times
+        and so the starts that are sure, or the longest times and so the starts
+        that are possible.
+    type_ids, set_pieces
+        The ids of the action types, and the names of the set-piece restarts.
     max_gap_seconds : float
         Time-gap threshold (seconds) above which a new possession starts
         regardless of team.
@@ -977,20 +998,19 @@ def _compute_possession_boundaries(
     game_id = _raw_ids(sorted_actions["game_id"])
     period_id = float_values(sorted_actions["period_id"])
     team_id = _raw_ids(sorted_actions["team_id"])
-    time_seconds = float_values(sorted_actions["time_seconds"])
     type_id = sorted_actions["type_id"].to_numpy()
 
     prev_period = np.empty(n, dtype=period_id.dtype)
     prev_team = np.empty(n, dtype=team_id.dtype)
-    prev_time = np.empty(n, dtype=time_seconds.dtype)
+    prev_time = np.empty(n, dtype=since.dtype)
     prev_type = np.empty(n, dtype=type_id.dtype)
     prev_period[0] = period_id[0]
     prev_team[0] = team_id[0]
-    prev_time[0] = time_seconds[0]
+    prev_time[0] = since[0]
     prev_type[0] = type_id[0]
     prev_period[1:] = period_id[:-1]
     prev_team[1:] = team_id[:-1]
-    prev_time[1:] = time_seconds[:-1]
+    prev_time[1:] = since[:-1]
     prev_type[1:] = type_id[:-1]
 
     game_change = np.empty(n, dtype=bool)
@@ -998,15 +1018,18 @@ def _compute_possession_boundaries(
     game_change[1:] = game_id[1:] != game_id[:-1]
 
     period_change_within_game = (~game_change) & (period_id != prev_period)
-    gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
+    in_play = ~(game_change | period_change_within_game)
+    # A range that nothing ends is no gap for a caller who sets no limit (inf).
+    gap_timeout = in_play & (max_gap_seconds < np.inf) & ((until - prev_time) >= max_gap_seconds)
     # A team spelled two ways (366 and "366") is one team (ADR-019). A missing id reads as NaN and matches no team.
     # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
     one_type = _is_one_type(sorted_actions["team_id"])
     same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()
-    team_change = (~game_change) & (team_id != prev_team) & ~same_team
+    # The first row of a period starts a possession by itself: the last row before the break is no row before it.
+    team_change = in_play & (team_id != prev_team) & ~same_team
 
-    set_piece_ids = {spadlconfig.actiontype_id[name] for name in _SET_PIECE_RESTART_TYPE_NAMES}
-    foul_id = spadlconfig.actiontype_id["foul"]
+    set_piece_ids = {type_ids[name] for name in set_pieces}
+    foul_id = type_ids["foul"]
     is_set_piece = np.isin(type_id, list(set_piece_ids))
     prev_is_foul = prev_type == foul_id
     set_piece_carve_out = retain_on_set_pieces & team_change & is_set_piece & prev_is_foul
@@ -1016,7 +1039,7 @@ def _compute_possession_boundaries(
     # Rule 2 (PR-S12, 2.1.0): defensive_transition_types — listed types do
     # not trigger team-change boundaries on their own.
     if defensive_transition_types:
-        defensive_ids = {spadlconfig.actiontype_id[name] for name in defensive_transition_types}
+        defensive_ids = {type_ids[name] for name in defensive_transition_types}
         is_defensive = np.isin(type_id, list(defensive_ids))
         boundary = boundary & ~is_defensive
 
@@ -1031,12 +1054,12 @@ def _compute_possession_boundaries(
         for k in range(1, merge_brief_opposing_actions + 1):
             # Aligned look-ahead: index i sees row i+k; sentinels for last k positions.
             team_at_k = np.empty(n, dtype=team_id.dtype)
-            time_at_k = np.empty(n, dtype=time_seconds.dtype)
+            time_at_k = np.empty(n, dtype=until.dtype)
             game_at_k = np.empty(n, dtype=game_id.dtype)
             period_at_k = np.empty(n, dtype=period_id.dtype)
             if n > k:
                 team_at_k[: n - k] = team_id[k:]
-                time_at_k[: n - k] = time_seconds[k:]
+                time_at_k[: n - k] = until[k:]
                 game_at_k[: n - k] = game_id[k:]
                 period_at_k[: n - k] = period_id[k:]
             # Sentinels for last k positions: time=+inf forces window check to fail;
@@ -1047,7 +1070,7 @@ def _compute_possession_boundaries(
             period_at_k[n - k :] = -1
 
             same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
-            within_time = (time_at_k - time_seconds) <= brief_window_seconds
+            within_time = (time_at_k - since) <= brief_window_seconds
             team_back = team_at_k == prev_team
             if not one_type:
                 team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()
@@ -1136,6 +1159,10 @@ def add_possessions(
     |   brief_window_seconds=3.0`` (R_min < 0.85)      |        |        |      |        |
     +--------------------------------------------------+--------+--------+------+--------+
 
+    The table is older than a repair of the merge rule: it no longer takes away
+    the start of the first possession of a period. That is at most one start at
+    a break, and the table was not measured again.
+
     See :func:`boundary_metrics` for downstream measurement.
 
     NaN values in caller-supplied identifier columns (e.g. ``team_id``)
@@ -1185,8 +1212,15 @@ def add_possessions(
         A copy of ``actions`` with an additional ``possession_id: int64``
         column, in the sort order above; a game spelled two ways sorts by its
         canonical key (ADR-019), so such a frame's games come in that key's order.
-        A row with no period or no time has no possession: its ``possession_id``
-        is ``<NA>``, and the column is ``Int64`` for such a table only (ADR-141).
+        A number is a name: it is equal only within one call, because a time that
+        another call lacks can move it. Compare which rows belong together.
+
+        An action with no time has the possession that its place in the order
+        gives. Where one time between its neighbours starts a possession and
+        another does not, the possession is missing, up to the next start that is
+        sure. A row with no period has none, and so has each row of a game with
+        no time at all. A missing one is ``<NA>``, and the column is ``Int64``
+        for such a table only (ADR-141).
 
     Raises
     ------
@@ -1211,6 +1245,32 @@ def add_possessions(
         actions = add_possessions(actions)
         # Compare actions["possession_id"] (heuristic) to actions["possession"] (native).
     """
+    return _add_possessions(
+        actions,
+        max_gap_seconds=max_gap_seconds,
+        retain_on_set_pieces=retain_on_set_pieces,
+        merge_brief_opposing_actions=merge_brief_opposing_actions,
+        brief_window_seconds=brief_window_seconds,
+        defensive_transition_types=defensive_transition_types,
+        type_ids=spadlconfig.actiontype_id,
+        set_pieces=_SET_PIECE_RESTART_TYPE_NAMES,
+    )
+
+
+def _add_possessions(
+    actions: pd.DataFrame,
+    *,
+    max_gap_seconds: float,
+    retain_on_set_pieces: bool,
+    merge_brief_opposing_actions: int,
+    brief_window_seconds: float,
+    defensive_transition_types: tuple[str, ...],
+    type_ids: dict[str, int],
+    set_pieces: frozenset[str],
+    transparent: frozenset[str] = frozenset(),
+) -> pd.DataFrame:
+    """The one body of the standard and the atomic ``add_possessions``. A row of a ``transparent`` type starts no
+    possession and is no previous row of another one: it has the possession of the row before it."""
     missing = [c for c in _ADD_POSSESSIONS_REQUIRED_COLUMNS if c not in actions.columns]
     if missing:
         raise ValueError(
@@ -1231,11 +1291,11 @@ def add_possessions(
             f"Got merge_brief_opposing_actions={merge_brief_opposing_actions}, "
             f"brief_window_seconds={brief_window_seconds}."
         )
-    invalid_defensive = [t for t in defensive_transition_types if t not in spadlconfig.actiontype_id]
+    invalid_defensive = [t for t in defensive_transition_types if t not in type_ids]
     if invalid_defensive:
         raise ValueError(
             f"add_possessions: defensive_transition_types contains unknown action types: "
-            f"{sorted(invalid_defensive)}. Valid types: {sorted(spadlconfig.actiontype_id.keys())}"
+            f"{sorted(invalid_defensive)}. Valid types: {sorted(type_ids.keys())}"
         )
 
     # Sort by canonical SPADL order. Stable sort preserves original-row order on ties. A game spelled two ways is one
@@ -1247,36 +1307,109 @@ def add_possessions(
         sorted_actions["possession_id"] = pd.Series([], dtype=np.int64)
         return sorted_actions
 
-    # ADR-141: a row with no period or no time is not the previous action of another row, and it starts no possession.
-    placed = ~missing_rows(sorted_actions, "period_id", "time_seconds")
-    new_possession_mask = np.zeros(n, dtype=bool)
-    new_possession_mask[placed] = _compute_possession_boundaries(
-        sorted_actions[placed],
-        max_gap_seconds=max_gap_seconds,
-        retain_on_set_pieces=retain_on_set_pieces,
-        defensive_transition_types=defensive_transition_types,
-        merge_brief_opposing_actions=merge_brief_opposing_actions,
-        brief_window_seconds=brief_window_seconds,
-    )
+    first, last = time_range(sorted_actions)
+    game = sorted_actions.groupby("game_id", sort=False, dropna=False).ngroup().to_numpy()
+    timed = ~missing_rows(sorted_actions, "time_seconds")
+    placed = ~missing_rows(sorted_actions, "period_id")
+    if not timed.all():  # in a game with no time at all no gap can be read, so none of its rows has a possession
+        placed &= pd.Series(timed).groupby(game).transform("any").to_numpy()
+    passed_over = np.isin(sorted_actions["type_id"].to_numpy(), [type_ids[name] for name in transparent])
+    rows = np.flatnonzero(placed & ~passed_over)
+
+    def starts(since: np.ndarray, until: np.ndarray) -> np.ndarray:
+        return _compute_possession_boundaries(
+            sorted_actions if len(rows) == n else sorted_actions.iloc[rows],
+            since[rows],
+            until[rows],
+            max_gap_seconds=max_gap_seconds,
+            retain_on_set_pieces=retain_on_set_pieces,
+            type_ids=type_ids,
+            set_pieces=set_pieces,
+            defensive_transition_types=defensive_transition_types,
+            merge_brief_opposing_actions=merge_brief_opposing_actions,
+            brief_window_seconds=brief_window_seconds,
+        )
+
+    sure = starts(last, first)
+    missing_number = np.zeros(len(rows), dtype=bool)
+    if first is not last:
+        sure[_with_a_start_between(sure, timed[rows], first[rows], max_gap_seconds)[1]] = True
+        missing_number = _in_no_sure_possession(sure, starts(first, last), timed[rows])
 
     # Per-game cumulative count of new-possession events; subtract 1 so the first row of each
     # game is possession_id=0 (game_change is True there → cumsum starts at 1 → -1 = 0).
-    sorted_actions["_new_possession"] = new_possession_mask.astype(np.int64)
-    sorted_actions["possession_id"] = (
-        sorted_actions.groupby("game_id", sort=False, dropna=False)["_new_possession"].cumsum() - 1
-    ).astype(np.int64)
-    sorted_actions = sorted_actions.drop(columns=["_new_possession"])
+    number = np.full(n, np.nan)
+    number[rows] = np.where(missing_number, np.nan, pd.Series(sure).groupby(game[rows]).cumsum() - 1)
+    if passed_over.any():
+        beside = pd.Series(rows, index=rows).reindex(range(n)).groupby(game)
+        near = beside.ffill().fillna(beside.bfill()).fillna(n).to_numpy(dtype=np.int64)
+        carried = placed & passed_over
+        number[carried] = np.append(number, 0.0)[near[carried]]  # 0: a game of such rows alone
+    whole = not np.isnan(number).any()
+    sorted_actions["possession_id"] = number.astype(np.int64) if whole else pd.array(number, dtype="Int64")
+    return own_spelling(sorted_actions)
 
-    return own_spelling(_no_possession_without_place(sorted_actions))
+
+def _possession_starts(ordered: pd.DataFrame, **rules: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Whether each row of ``add_possessions(actions, **rules)`` starts a possession at each place of the actions with
+    no time, and whether it starts one at some place. The two are equal where each action has a time."""
+    first, last = time_range(ordered)
+    given = {**(add_possessions.__kwdefaults__ or {}), **rules}
+    given.update(type_ids=spadlconfig.actiontype_id, set_pieces=_SET_PIECE_RESTART_TYPE_NAMES)
+    sure = _compute_possession_boundaries(ordered, last, first, **given)
+    return sure, sure if first is last else _compute_possession_boundaries(ordered, first, last, **given)
 
 
-def _no_possession_without_place(actions: pd.DataFrame) -> pd.DataFrame:
-    """ADR-141, line B: a row with no period or no time has no possession (``<NA>``, so the column becomes ``Int64``).
-    A table with no such row keeps ``int64``. ``actions`` is the caller's own sorted copy."""
-    lost = missing_rows(actions, "period_id", "time_seconds")
-    if lost.any():
-        actions["possession_id"] = actions["possession_id"].astype("Int64").mask(lost)
-    return actions
+def _with_a_start_between(
+    sure: np.ndarray, timed: np.ndarray, seconds: np.ndarray, max_gap_seconds: float
+) -> tuple[np.ndarray, np.ndarray]:
+    """The pairs of neighbours with a time, by row, that have a start between them at each place of the rows with no
+    time, though none of these rows starts a possession at each place: one of the k gaps reaches the limit h for
+    certain when their sum reaches k * h."""
+    at, block = np.flatnonzero(timed), np.cumsum(sure)
+    found = (np.diff(block[at]) == 0) & (np.diff(seconds[at]) >= np.diff(at) * max_gap_seconds)
+    return at[:-1][found], at[1:][found]
+
+
+def _other_possession(ordered: pd.DataFrame, **rules: Any) -> Callable[[int, int], tuple[bool, bool]]:
+    """A reader of two rows ``i < j`` of one game and period: can ``j`` be in another possession than ``i``, and is it
+    in another one at each place of the rows with no time?
+
+    ``ordered`` stands in the order of :func:`silly_kicks._missing.scan_rows`. Two rows with a number of the table are
+    compared by it. Else the answer hangs on the row at which the possession of ``i`` can have ended: by
+    :func:`silly_kicks._missing.possession_ends` where the table has numbers, and by the starts of
+    ``add_possessions(..., **rules)`` where it has none."""
+    n = len(ordered)
+    if "possession_id" in ordered.columns:
+        number, _ = pd.factorize(ordered["possession_id"])
+        first, last = possession_ends(ordered)
+    else:
+        number, rows = np.full(n, -1), np.arange(n + 1)
+        sure, possible = _possession_starts(ordered, **rules)
+        timed = ~missing_rows(ordered, "time_seconds")
+        limit = {**(add_possessions.__kwdefaults__ or {}), **rules}["max_gap_seconds"]
+        before, after = _with_a_start_between(sure, timed, float_values(ordered["time_seconds"]), limit)
+        starts = np.where(np.append([possible, sure], [[True], [True]], axis=1), rows, n)
+        starts[1, before + 1] = np.minimum(starts[1, before + 1], after)
+        first, last = np.minimum.accumulate(starts[:, ::-1], axis=1)[:, ::-1][:, 1:]  # the next start after each row
+
+    def read(i: int, j: int) -> tuple[bool, bool]:
+        if number[i] != -1 and number[j] != -1:
+            return (number[i] != number[j],) * 2
+        return j >= first[i], j >= last[i]
+
+    return read
+
+
+def _in_no_sure_possession(sure: np.ndarray, possible: np.ndarray, timed: np.ndarray) -> np.ndarray:
+    """The rows whose possession is another one at another time of an action with no time.
+
+    Between two sure starts, the first row with a time has the number. A row with a possible start between it and that
+    row can be in another possession. Where no row has a time, one possible start leaves the number of each row open."""
+    block, opened = np.cumsum(sure), pd.Series(np.cumsum(possible & ~sure))
+    held = opened.where(timed).groupby(block).transform("first")
+    low, high = (held.fillna(opened.groupby(block).transform(end)) for end in ("min", "max"))
+    return (opened.ne(low) | opened.ne(high)).to_numpy()
 
 
 class BoundaryMetrics(TypedDict):
@@ -1332,6 +1465,9 @@ def boundary_metrics(
         Provider-native possession-id sequence (e.g. StatsBomb
         ``possession``). Same length and row order as ``heuristic``.
 
+        A pair of neighbours with a missing id in one of the two sequences
+        counts in no figure.
+
     Returns
     -------
     BoundaryMetrics
@@ -1370,8 +1506,10 @@ def boundary_metrics(
     if n < 2:
         return BoundaryMetrics(precision=0.0, recall=0.0, f1=0.0)
 
-    h_changes = heuristic.ne(heuristic.shift(1)).iloc[1:].to_numpy()
-    n_changes = native.ne(native.shift(1)).iloc[1:].to_numpy()
+    known = (heuristic.notna().to_numpy() & native.notna().to_numpy()).astype(bool)
+    known = known[1:] & known[:-1]
+    h_changes = heuristic.ne(heuristic.shift(1)).iloc[1:].fillna(False).to_numpy(dtype=bool) & known
+    n_changes = native.ne(native.shift(1)).iloc[1:].fillna(False).to_numpy(dtype=bool) & known
 
     tp = int((h_changes & n_changes).sum())
     fp = int((h_changes & ~n_changes).sum())
@@ -1400,18 +1538,10 @@ def _resolve_next_touch_positions(actions: pd.DataFrame) -> pd.Series:
 
     a = a.assign(game_id=_id_keys(a["game_id"]))  # ADR-019: a game spelled two ways is one game for the sort and groups
 
-    # Chronological order for the positional next-touch .shift (spec §3d): key on time_seconds when
-    # present with action_id as tiebreak (a mart may carry non-chronological action_id), NOT
-    # action_id alone. kind="stable" + NO reset_index -- the index mapping back to `a`'s positions
-    # below relies on `a`'s 0..n-1 index surviving the sort.
-    _sort_cols = ["game_id", "period_id"]
-    if "time_seconds" in a.columns:
-        _sort_cols.append("time_seconds")
-    _sort_cols.append("action_id")
-    s = a.sort_values(_sort_cols, kind="stable", key=by_number)
+    # Chronological order for the positional next-touch .shift (spec §3d); a row with no time keeps its place in it
+    # (ADR-141). NO reset_index -- the index mapping back to `a`'s positions below relies on `a`'s 0..n-1 index.
+    s = a.iloc[_chronological_order(a)]
     s_touch = s[~np.isin(s["type_id"].to_numpy(), non_touch_ids)]
-    if "time_seconds" in s.columns:
-        s_touch = s_touch[s_touch["time_seconds"].notna()]  # no time: the next touch of no action (ADR-141)
     grp = [s_touch["game_id"].to_numpy(), s_touch["period_id"].to_numpy()]
 
     pos = pd.Series(s_touch.index.to_numpy(), index=s_touch.index)  # labels == positions
@@ -2111,8 +2241,8 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
         Input actions with an additional ``game_state`` column containing
         one of ``"winning"``, ``"losing"``, or ``"drawing"``. A row with no
         team has no side: its ``game_state`` is missing (ruling 143; ADR-003).
-        A row with no period or no time has no place in the score: its
-        ``game_state`` is missing (ADR-141).
+        A row with no period has no place in the score: its ``game_state``
+        is missing. A row with no time has the state at its place (ADR-141).
 
     Notes
     -----
@@ -2164,8 +2294,8 @@ def add_game_state(actions: pd.DataFrame) -> pd.DataFrame:
     df.loc[(diff < 0) & known_team, "game_state"] = "losing"
     if (missing := key.isna().to_numpy()).any():
         df.loc[missing, "game_state"] = None
-    # The state is the score at the row's place: a row with no period or no time has no place (ADR-141).
-    if (unplaced := missing_rows(df, "period_id", "time_seconds")).any():
+    # The state is the score at the row's place: a row with no period has no place (ADR-141).
+    if (unplaced := missing_rows(df, "period_id")).any():
         df.loc[unplaced, "game_state"] = None
 
     return df

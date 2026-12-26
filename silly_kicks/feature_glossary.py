@@ -283,7 +283,10 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="start_angle_to_goal",
-        definition="Angle (radians) of the action's start location relative to the opponent goal centre.",
+        definition=(
+            "Angle (radians) of the action's start location relative to the opponent goal centre. Missing where the "
+            "action has no start location."
+        ),
         unit="radians",
         emitting_module=_M_SPATIAL,
     ),
@@ -295,7 +298,10 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     ),
     FeatureColumn(
         name="end_angle_to_goal",
-        definition="Angle (radians) of the action's end location relative to the opponent goal centre.",
+        definition=(
+            "Angle (radians) of the action's end location relative to the opponent goal centre. Missing where the "
+            "action has no end location."
+        ),
         unit="radians",
         emitting_module=_M_SPATIAL,
     ),
@@ -1672,7 +1678,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
             "structurally cannot carry kinematics, so the model is refused rather than served "
             "imputed features) / no_keeper (the action reached a frame carrying no defending "
             "goalkeeper) / unlinked (the action reached no frame) / incomplete_frame (a row the model "
-            "reads has no position, or the ball has no velocity, so the position is missing)."
+            "reads has no position, or the ball has no velocity, so the position is missing) / "
+            "score_or_phase_unknown (the score or the phase of the frame hangs on an action with no time)."
         ),
         unit="dimensionless",
         emitting_module=_M_GHOST_GK,
@@ -1951,6 +1958,12 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         unit="m^2",
         emitting_module=_M_RESTDEFENSE_DANGER,
         higher_is_better=True,
+    ),
+    FeatureColumn(
+        name="n_losses_open",
+        definition="Of n_losses, the samples that can be no loss: the end of their possession hangs on a missing time.",
+        unit="count",
+        emitting_module="silly_kicks.restdefense._compute",
     ),
     # TF-60 Layer-3 counterfactual deterrent arms (restdefense._arms; ADR-089) are DELIBERATELY not
     # glossaried: an out-of-sample validity study found the outfield arms confounded with attacking
@@ -2684,6 +2697,12 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         attribution=_A_TEAM_METRICS,
         higher_is_better=None,
     ),
+    FeatureColumn(
+        name="n_open_spells",
+        definition="Possessions of the match, of both teams, that change with the possible times of a missing time.",
+        unit="count",
+        emitting_module=_M_TEAM_COMPUTE,
+    ),
     # --- TF-53 match outcome: win/draw/loss + xPoints (silly_kicks.match_outcome._compute) ---
     FeatureColumn(
         name="p_win",
@@ -2739,6 +2758,12 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         emitting_module=_M_MATCH_OUTCOME,
         attribution=_A_MATCH_OUTCOME,
         higher_is_better=True,
+    ),
+    FeatureColumn(
+        name="n_open_shots",
+        definition="Shots of the match, of both teams, that share a possession with another shot at some times alone.",
+        unit="count",
+        emitting_module=_M_MATCH_OUTCOME,
     ),
     # --- TF-63 in-game win probability / xImpact leverage (silly_kicks.win_probability._compute) ---
     FeatureColumn(
@@ -3723,7 +3748,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         definition=(
             "Share of the frames from 3 s before the first touch of a corner to 1 s after it in which the "
             "camera shows the defending keeper. A frame with no player row counts as one that does not. "
-            "With no first touch the window lies around the time 2 s after the kick."
+            "With no first touch the window lies around the time 2 s after the kick, and ``gk_touch_source`` of the "
+            "row is ``moment_not_known``."
         ),
         unit="ratio",
         emitting_module=_M_CORNER_KEEPER,
@@ -3867,7 +3893,9 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     FeatureColumn(
         name="t_kick_latest",
         definition=(
-            "Latest time of a SkillCorner corner kick: the first touch after it. Seconds from the start of the period."
+            "Latest time of a SkillCorner corner kick: the first touch after it. For a corner with a kick time it "
+            "comes from the ``possessions`` that the caller gives, and is missing without them. Seconds from the start "
+            "of the period."
         ),
         unit="seconds",
         emitting_module=_M_CORNER_TABLE,

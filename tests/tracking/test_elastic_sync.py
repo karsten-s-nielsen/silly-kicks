@@ -1199,3 +1199,97 @@ def test_no_goal_gets_a_virtual_goal_event(type_name, result_name):
     events = _enrich_events(acts)
     assert [e.kind for e in events] == ["real", "real"]
     assert not any(getattr(e, "category", None) == "goal" for e in events)
+
+
+# ---------------------------------------------------------------------------
+# An action with no time (ADR-141): three places
+# ---------------------------------------------------------------------------
+
+#: The ball rests at each player from the first second to the second one, and goes to the next player between.
+_RESTS = [(20, 0.0, 1.0), (21, 1.6, 2.4), (22, 3.0, 4.0), (23, 4.8, 6.0), (24, 6.6, 7.4), (25, 8.2, 9.0)]
+_PLACE_OF = {20: 15.0, 21: 30.0, 22: 48.0, 23: 62.0, 24: 80.0, 25: 95.0}
+_KEPT = ["elastic_frame_id", "elastic_confidence", "elastic_error_seconds"]
+_KEPT += [c.replace("elastic_", "elastic_receive_") for c in _KEPT]
+
+
+def _six_players(*, dead: tuple[float, float] = (0.0, 0.0), hole: tuple[float, float] = (0.0, 0.0), period: int = 1):
+    """Ten seconds of one team: the ball is dead in ``dead``, and no frame stands in ``hole``."""
+    seconds, places = zip(*((second, _PLACE_OF[p]) for p, *rest in _RESTS for second in rest), strict=True)
+    rows = []
+    for frame in range(251):
+        second = frame / 25.0
+        if hole[0] <= second < hole[1]:
+            continue
+        ball = float(np.interp(second, seconds, places))
+        same = {"game_id": 1, "period_id": period, "frame_id": frame, "time_seconds": second, "frame_rate": 25.0}
+        same |= {"z": np.nan, "ball_state": "dead" if dead[0] <= second < dead[1] else "alive"}
+        rows.append(same | {"player_id": None, "team_id": None, "x": ball, "y": 34.0, "is_ball": True})
+        rows += [
+            same | {"player_id": player, "team_id": 1, "x": x, "y": 34.3, "is_ball": False}
+            for player, x in _PLACE_OF.items()
+        ]
+    return pd.DataFrame(rows).astype({"player_id": "Int64", "team_id": "Int64"})
+
+
+def _six_passes(second: float, *, row: int = 2, period: int = 1) -> pd.DataFrame:
+    """Six passes, the one of ``row`` at ``second``."""
+    passes = pd.DataFrame(
+        {
+            "game_id": 1,
+            "period_id": period,
+            "action_id": np.arange(6) + 6 * (period - 1),
+            "time_seconds": [1.0, 2.4, 4.0, 6.0, 7.4, 9.0],
+            "player_id": list(_PLACE_OF),
+            "team_id": 1,
+            "type_id": 0,
+            "type_name": "pass",
+            "result_id": 1,
+            "result_name": "success",
+        }
+    )
+    passes.loc[row, "time_seconds"] = second
+    return passes
+
+
+def _links(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
+    return align_events_to_frames(actions, frames).set_index("action_id").reindex(actions["action_id"])[_KEPT]
+
+
+@pytest.mark.parametrize(
+    ("picture", "row", "moved"),
+    [
+        pytest.param({}, 2, set(), id="each place agrees"),
+        pytest.param({"dead": (4.2, 4.6)}, 2, {(1, "receive_"), (2, "receive_")}, id="dead"),
+        pytest.param({"hole": (3.2, 5.6)}, 2, {(1, "receive_"), (2, ""), (2, "receive_")}, id="hole"),
+        pytest.param({}, 5, {(4, "receive_"), (5, "")}, id="no action after it, so it can be outside the frames"),
+    ],
+)
+def test_a_row_keeps_the_link_that_each_place_of_an_action_with_no_time_gives(picture, row, moved):
+    """One pass has no time. The sweep puts it at each tenth of a second of its range. A row on which the places agree
+    has that link; a row on which they differ has no frame and a missing confidence."""
+    frames = _six_players(**picture)
+    sweep = np.linspace(2.4, 6.0, 37) if row == 2 else [*np.linspace(7.4, 10.0, 27), 12.0]
+    places = [_links(_six_passes(second, row=row), frames) for second in sweep]
+    one = places[0]
+    same = pd.DataFrame(True, index=one.index, columns=one.columns)
+    for other in places:
+        same &= other.eq(one).fillna(False).astype(bool) | (other.isna() & one.isna())
+    for end in ("", "receive_"):  # a row with no frame has no confidence
+        same.loc[~same[f"elastic_{end}frame_id"], [f"elastic_{end}confidence", f"elastic_{end}error_seconds"]] = False
+    assert {(i, end) for end in ("", "receive_") for i in same.index[~same[f"elastic_{end}frame_id"]]} == moved
+    pd.testing.assert_frame_equal(_links(_six_passes(np.nan, row=row), frames), one.where(same))
+
+
+def test_only_the_period_of_the_action_with_no_time_is_aligned_again(monkeypatch):
+    from silly_kicks.tracking import _elastic_sync
+
+    frames = pd.concat([_six_players(), _six_players(period=2)], ignore_index=True)
+    complete = pd.concat([_six_passes(4.0), _six_passes(4.0, period=2)], ignore_index=True)
+    solve, calls = _elastic_sync._needleman_wunsch, []
+    monkeypatch.setattr(_elastic_sync, "_needleman_wunsch", lambda *a, **k: calls.append(1) or solve(*a, **k))
+    whole = _links(complete, frames)
+    assert len(calls) == 2
+    calls.clear()
+    got = _links(complete.assign(time_seconds=complete["time_seconds"].mask(complete["action_id"].eq(2))), frames)
+    assert len(calls) == 4
+    pd.testing.assert_frame_equal(got.iloc[6:], whole.iloc[6:])

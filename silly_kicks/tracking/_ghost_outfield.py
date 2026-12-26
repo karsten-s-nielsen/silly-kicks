@@ -39,13 +39,13 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, overload
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_columns, frame_time, missing_rows
+from silly_kicks._missing import float_columns, frame_time, missing_rows, without_open
 from silly_kicks._polygon import as_polygon
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match, same_id
 from silly_kicks.spadl import config as spadlconfig
@@ -55,6 +55,7 @@ from ._chirality import verify_chirality
 from ._defensive_line import select_back_line_players
 from ._feature_contract import REVISION_CONTRACT_KEYS, verify_feature_contract
 from ._ghost_gk import (
+    GHOST_GK_CONTEXT_UNKNOWN,
     _build_phase_lookup,
     _build_score_lookup,
     _flatten_trees,
@@ -183,7 +184,7 @@ def _rows_for_team(
     *,
     home_team_id: int | str,
     gmap: GoalMap,
-    phase_at: Callable[[Any, int, float], int] | None,
+    phase_at: Callable[[Any, int, float], float] | None,
     score_at: Callable[[Any, int, float], float] | None,
     has_vel: bool,
     n_rearguard: int,
@@ -380,7 +381,7 @@ def _extract_all_ghost_outfield_features(
     score_at: Callable[[Any, int, float], float] | None = (
         _build_score_lookup(actions, home_team_id) if actions is not None and len(actions) else None
     )
-    phase_at: Callable[[Any, int, float], int] | None = (
+    phase_at: Callable[[Any, int, float], float] | None = (
         _build_phase_lookup(actions) if actions is not None and len(actions) else None
     )
     has_vel = "vx" in frames.columns and "vy" in frames.columns
@@ -446,6 +447,36 @@ def _extract_all_ghost_outfield_features(
     return data.loc[data["seen"] & ~data["incomplete"], out_cols].reset_index(drop=True)
 
 
+@overload
+def prepare_ghost_outfield_training_data(
+    frames: pd.DataFrame,
+    actions: pd.DataFrame | None,
+    *,
+    home_team_id: int | str,
+    carrier: pd.DataFrame | None = ...,
+    feature_set: GhostOutfieldFeatureSet = ...,
+    goal_map: GoalMap | None = ...,
+    n_rearguard: int = ...,
+    both_teams: bool = ...,
+    return_left_out: Literal[False] = ...,
+) -> pd.DataFrame: ...
+
+
+@overload
+def prepare_ghost_outfield_training_data(
+    frames: pd.DataFrame,
+    actions: pd.DataFrame | None,
+    *,
+    home_team_id: int | str,
+    carrier: pd.DataFrame | None = ...,
+    feature_set: GhostOutfieldFeatureSet = ...,
+    goal_map: GoalMap | None = ...,
+    n_rearguard: int = ...,
+    both_teams: bool = ...,
+    return_left_out: Literal[True],
+) -> tuple[pd.DataFrame, dict[str, int]]: ...
+
+
 def prepare_ghost_outfield_training_data(
     frames: pd.DataFrame,
     actions: pd.DataFrame | None,
@@ -456,7 +487,8 @@ def prepare_ghost_outfield_training_data(
     goal_map: GoalMap | None = None,
     n_rearguard: int = 4,
     both_teams: bool = False,
-) -> pd.DataFrame:
+    return_left_out: bool = False,
+) -> pd.DataFrame | tuple[pd.DataFrame, dict[str, int]]:
     """The ghost-outfield model's training rows: per-(frame, team, rearguard-slot) features and targets.
 
     The public port of the feature extraction that :class:`GhostOutfieldModel` trains on (ADR-087). A
@@ -485,6 +517,9 @@ def prepare_ghost_outfield_training_data(
         The number of deepest outfield players per team (the slots).
     both_teams : bool
         ``True`` for training (both teams per frame); ``False`` for the ball-carrier team only.
+    return_left_out : bool
+        With ``True`` the answer is ``(rows, left_out)``: the count of the rows left out because their ``score`` or
+        their ``phase`` hangs on an action with no time. One warning gives the count too.
 
     Returns
     -------
@@ -505,7 +540,7 @@ def prepare_ghost_outfield_training_data(
         )
         targets = rows[["target_x", "target_y"]]
     """
-    return _extract_all_ghost_outfield_features(
+    rows = _extract_all_ghost_outfield_features(
         frames,
         actions,
         home_team_id=home_team_id,
@@ -515,6 +550,10 @@ def prepare_ghost_outfield_training_data(
         n_rearguard=n_rearguard,
         both_teams=both_teams,
     )
+    unknown = {"score": rows["score_diff"].isna(), "phase": rows["phase"].isna()}
+    kept, left_out = without_open("prepare_ghost_outfield_training_data", **unknown)
+    rows = rows[kept].reset_index(drop=True)
+    return (rows, left_out) if return_left_out else rows
 
 
 # ---------------------------------------------------------------------------
@@ -717,7 +756,7 @@ class GhostOutfieldModel:
             model = GhostOutfieldModel(n_estimators=500, max_depth=8)
             model.fit(frames, actions, home_team_id=home_id)
         """
-        data = _extract_all_ghost_outfield_features(
+        data = prepare_ghost_outfield_training_data(
             frames,
             actions,
             home_team_id=home_team_id,
@@ -1014,8 +1053,9 @@ class GhostOutfieldModel:
 #: the deepest-n VISIBLE players would be a promoted (fabricated) rearguard -> honest-NaN (spec 8).
 #: ``incomplete_frame`` = a row the model reads (the ball, an opponent) has no position, or no velocity for a model
 #: that reads it, so the ghost is NaN, never the model's learned missing branch (ADR-143 point 7).
+#: ``score_or_phase_unknown`` = the score or the phase hangs on an action with no time, so the ghost is NaN too.
 GHOST_OUTFIELD_SOURCE_VALUES: frozenset[str] = frozenset(
-    {"computed", "variant_unavailable", "fov_cropped", "incomplete_frame"}
+    {"computed", "variant_unavailable", "fov_cropped", "incomplete_frame", GHOST_GK_CONTEXT_UNKNOWN}
 )
 
 #: The rearguard region (A's defensive third) must be at least this fraction observed for the visible
@@ -1217,7 +1257,9 @@ def serve_ghost_outfield_positions(
         out["ghost_outfield_source"] = "computed"
         if len(data):
             incomplete = data["incomplete"].to_numpy(dtype=bool)
-            out.loc[incomplete, ["ghost_gr_x", "ghost_gr_y"]] = np.nan
+            unknown = data[["score_diff", "phase"]].isna().any(axis=1).to_numpy()
+            out.loc[incomplete | unknown, ["ghost_gr_x", "ghost_gr_y"]] = np.nan
+            out.loc[unknown, "ghost_outfield_source"] = GHOST_GK_CONTEXT_UNKNOWN
             out.loc[incomplete, "ghost_outfield_source"] = "incomplete_frame"
         # FOV honest-NaN (spec 8): only meaningful on computed rows -- a cropped rearguard region
         # means the deepest-n VISIBLE selection is untrustworthy, so override those ghosts to NaN.

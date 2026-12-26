@@ -14,7 +14,7 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import float_values, frame_times, measured_times, numeric_key, warn_left_out
+from silly_kicks._missing import float_values, frame_times, measured_times, numeric_key, time_range, warn_left_out
 from silly_kicks.id_compat import (
     align_join_keys,
     canonical_id,
@@ -92,7 +92,8 @@ def _off_ball_runs_kernel(
 ) -> pd.DataFrame:
     """Per-action off-ball-run metrics for attacking teammates.
 
-    Returns DataFrame aligned with actions.index, columns: _OFF_BALL_RUNS_COLS.
+    Returns DataFrame aligned with actions.index, columns: _OFF_BALL_RUNS_COLS. An action with no time has the
+    values that are the same at each moment of its range (ADR-141).
     """
     from .utils import _slice_periods
 
@@ -100,9 +101,9 @@ def _off_ball_runs_kernel(
     # a frame row whose frame holds no time is no sample of a run (ADR-141): the caller is told how many. A row
     # with no time in a frame whose other rows hold one takes the frame's time.
     frame_keys = [c for c in ("game_id", "period_id", "frame_id") if c in frames.columns]
+    seconds = frame_times(frames, frame_keys, float_values(frames["time_seconds"]))
     warn_left_out(
-        ~_flag(frames["is_ball"]).to_numpy()
-        & np.isnan(frame_times(frames, frame_keys, float_values(frames["time_seconds"]))),
+        ~_flag(frames["is_ball"]).to_numpy() & np.isnan(seconds),
         "time_seconds",
         where="the off-ball runs",
     )
@@ -305,7 +306,26 @@ def _off_ball_runs_kernel(
     if not results:
         return empty
 
-    return pd.concat(results).loc[actions.index]
+    out = pd.concat(results).loc[actions.index]
+    first, last = time_range(actions)
+    for r in np.flatnonzero(np.isnan(float_values(actions["time_seconds"])) & ~np.isnan(first)):
+        near = frame_groups.positions(actions["game_id"].iloc[r])
+        near = near[(f_periods[near] == a_periods[r]) & (seconds[near] <= last[r])]
+        near = near[seconds[near] >= first[r] - pre_seconds]
+        # The window holds other frames only from a moment at which it gains one, or just after it loses one.
+        moments = np.unique(np.concatenate([[first[r]], seconds[near], seconds[near] + pre_seconds + 1e-6]))
+        moments = moments[(moments >= first[r]) & (moments <= last[r])]
+        for at in (moments[::64], moments):  # a few first: most ranges hold two that differ
+            there = actions.iloc[np.full(len(at), r)].assign(action_id=np.arange(len(at)), time_seconds=at)
+            there = there.reset_index(drop=True)
+            runs = _off_ball_runs_kernel(
+                there, frames.iloc[near], pre_seconds=pre_seconds, min_displacement_m=min_displacement_m
+            )
+            same = np.flatnonzero(runs.nunique(dropna=False) == 1)
+            if not len(same):
+                break
+        out.iloc[r, same] = runs.iloc[0, same]
+    return out
 
 
 def _line_break_kernel(

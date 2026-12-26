@@ -105,6 +105,25 @@ def test_a_shot_in_the_ten_seconds_after_a_set_piece_of_its_team_is_marked(kick,
     assert f["after_set_piece"].tolist() == [after]
 
 
+@pytest.mark.parametrize(
+    ("times", "after"),
+    [
+        ([35.0, 95.0, None, 100.0], 1),  # the second free kick is 0 to 5 s before the shot
+        ([35.0, 80.0, None, 100.0], np.nan),  # 0 to 20 s
+        ([35.0, 60.0, 80.0, None], 0),  # the shot is 20 s after it, or more
+        ([35.0, 60.0, 65.0, None], np.nan),  # 5 s or more
+    ],
+)
+def test_a_set_piece_or_a_shot_with_no_time_gives_the_mark_where_each_place_agrees(times, after):
+    """The free kick at 35 s is the last one with a time, and no answer to the question."""
+    kick, clear = {"type_id": "freekick_crossed"}, {"type_id": "clearance", "team_id": "B"}
+    second = [kick, clear, kick, {}] if times[2] is None else [kick, kick, clear, {}]
+    table = made_actions(*second).assign(time_seconds=np.array(times, dtype=float))
+    f = xg_features(table)["after_set_piece"]
+    np.testing.assert_array_equal(f, [after])
+    assert add_xg(table, model=fitted_model("place"))["xg"].notna().iloc[-1] == (after == after)
+
+
 @pytest.mark.parametrize("way", ["ltr", "rtl"])
 def test_the_players_around_the_shot_give_the_keeper_the_view_and_the_pressure(way):
     f = xg_features(made_actions({}), made_frame(KEEPER, _IN, _OUT, way=way)).iloc[0]
@@ -227,8 +246,8 @@ def test_an_out_of_fold_value_does_not_read_the_goals_of_its_own_match():
 
 
 @pytest.mark.parametrize("dtype", ["float64", "Float64"])
-@pytest.mark.parametrize("unknown", ["team_id", "time_seconds", "bodypart_id", "start_x"])
-def test_a_shot_with_an_unknown_team_time_body_part_or_place_has_no_value(unknown, dtype):
+@pytest.mark.parametrize("unknown", ["team_id", "bodypart_id", "start_x"])
+def test_a_shot_with_an_unknown_team_body_part_or_place_has_no_value(unknown, dtype):
     actions = made_actions({}, {}).astype({unknown: object})
     actions.loc[0, unknown] = None
     if unknown != "team_id":

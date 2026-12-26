@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.spadl import config as C
-from silly_kicks.win_probability import WinProbabilityParams
+from silly_kicks.win_probability import WinProbabilityModel, WinProbabilityParams
 from silly_kicks.win_probability._model import _build_interval_training
 from silly_kicks.win_probability._state import derive_match_states
 
@@ -63,11 +63,16 @@ def _states(actions: pd.DataFrame) -> pd.DataFrame:
 
 
 def _training(actions: pd.DataFrame) -> tuple[dict, list[str]]:
-    """The training rows of the game, keyed by (minutes remaining, home); and the warnings of the call."""
+    """The training rows of the game with no open value, keyed by (minutes remaining, home); and the warnings of the
+    call."""
     with warnings.catch_warnings(record=True) as seen:
         warnings.simplefilter("always")
         x, y, _ = _build_interval_training(actions, _GAMES, None, _P)
-    rows = {(round(float(r[1]), 6), float(r[3])): (tuple(r), int(v)) for r, v in zip(x, y, strict=True)}
+    rows = {
+        (round(float(r[1]), 6), float(r[3])): (tuple(r), int(v))
+        for r, v in zip(x, y, strict=True)
+        if not np.isnan([*r, v]).any()
+    }
     return rows, [str(w.message) for w in seen]
 
 
@@ -134,3 +139,64 @@ def test_the_fit_keeps_training_rows_with_a_goal_with_no_minute(column):
         actions.assign(**{column: actions[column].astype("float64").mask(actions["action_id"] == _GOAL)})
     )
     assert rows
+
+
+def _keys(rows: dict) -> set:
+    """The training rows by the minute at which the interval begins, and the team: 90 minutes less those that remain."""
+    return {(round(90 - left), home) for left, home in rows}
+
+
+@pytest.mark.parametrize(
+    ("kind", "result", "lost"),
+    [
+        # A's action has no time: it is between 14:30 and 16:30, so it can be in each interval from the minute 14 on
+        ("shot", "success", {(14, 1.0), (15, 0.0), (15, 1.0), (16, 0.0), (16, 1.0)}),
+        ("foul", "red_card", {(15, 0.0), (15, 1.0), (16, 0.0), (16, 1.0)}),
+    ],
+)
+def test_the_fit_leaves_out_the_intervals_that_hang_on_an_action_with_no_time(kind, result, lost):
+    """A goal is the label of its own interval, and from the next one on it moves the score for both teams. A red card
+    is no label. Each row that stays equals the row of the complete table."""
+    actions = _actions()
+    own = actions["action_id"] == _GOAL
+    actions = actions.assign(
+        type_id=actions["type_id"].mask(own, C.actiontype_id[kind]),
+        result_id=actions["result_id"].mask(own, C.result_id[result]),
+    )
+    complete, _ = _training(actions)
+    got, _ = _training(_untimed(actions))
+    assert _keys(complete) - _keys(got) == lost
+    assert all(complete[key] == row for key, row in got.items())
+
+
+def test_the_fit_reads_no_open_row_and_counts_them():
+    from sklearn.linear_model import LogisticRegression
+
+    x, y, _ = _build_interval_training(_two_goals(), _GAMES, None, _P)
+    minute = np.round(90 - x[:, 1])
+    known = ~(np.isin(minute, [15, 16]) | (minute == 14) & (x[:, 3] == 1))
+    want = LogisticRegression(max_iter=1000).fit(x[known], y[known])
+    with pytest.warns(UserWarning, match=r"^WinProbabilityModel\.fit: 5 sample\(s\) have no known score") as seen:
+        model = WinProbabilityModel(params=_P).fit(_untimed(_two_goals()), games=_GAMES)
+    assert len(seen) == 1
+    np.testing.assert_array_equal(model._beta, want.coef_[0])
+
+
+def test_the_fit_leaves_out_a_match_whose_end_has_no_time():
+    actions = _actions()
+    last = actions["action_id"].eq(actions["action_id"].max())
+    rows, told = _training(actions.assign(time_seconds=actions["time_seconds"].mask(last)))
+    assert not rows and any("1 game(s)" in one for one in told)
+
+
+def test_the_own_state_of_an_action_with_no_time_needs_one_interval():
+    """The minute of the action is from 14:30 to 16:30. With neighbours at 15:10 and 15:50 it is in one interval."""
+    actions = _untimed(_actions())
+    assert _states(actions).at[_GOAL, "state_source"] == "unresolved"
+    close = actions.assign(
+        time_seconds=actions["time_seconds"].mask(actions["action_id"].eq(_GOAL - 1), 910.0)
+        .mask(actions["action_id"].eq(_GOAL + 1), 950.0)
+    )  # fmt: skip
+    got = _states(close)
+    assert got.at[_GOAL, "state_source"] == "resolved"
+    assert int(np.ceil(got.at[_GOAL, "minutes_remaining"])) == 75

@@ -21,7 +21,7 @@ from silly_kicks.tracking._link_identity import (
 )
 from silly_kicks.tracking.utils import link_actions_to_frames
 
-from ._chaining import with_possessions
+from ._chaining import possession_tables, with_possessions
 from ._line_break_signal import precompute_line_break_between_lines
 from ._params import DEFENSIVE_CREDIT_RULES, RULE_FAILED_MARKING_THROUGH_BALL, DefensiveCreditParams
 from ._rules import RULE_REGISTRY, CreditRow, RuleContext
@@ -196,6 +196,7 @@ def _credit_rows_one_game(
     # ADR-068: build the per-frame lookup ONCE (keyed on (period_id, frame_id), spec W9.4, matching
     # resolve_responsible_defenders' filter exactly) instead of re-scanning `frames` per action x per rule.
     frame_groups = group_rows(frames, ("period_id", "frame_id"))
+    chains = possession_tables(act)
     rows: list[CreditRow] = []
     undetermined: list = []
     for idx in range(len(act)):
@@ -224,6 +225,7 @@ def _credit_rows_one_game(
             frame_groups=frame_groups,
             period_id=pid_by_pos[idx],
             linked=readable,
+            chains=chains,
         )
         for rule_name in enabled:
             rows.extend(RULE_REGISTRY[rule_name](ctx))

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import warnings
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadl
-from silly_kicks._missing import float_values
-from silly_kicks.id_compat import ids_differ, ids_equal, ids_match, same_id
+from silly_kicks._missing import agreed, float_values, in_each_reading, missing_rows, scan_rows, time_range
+from silly_kicks.id_compat import ids_differ, ids_equal, ids_match
 from silly_kicks.spadl._goals import goal_mask as _is_goal
 from silly_kicks.spadl._goals import owngoal_mask as _is_owngoal
 
@@ -84,6 +84,7 @@ def scores(
         True if a goal was scored by the team possessing the ball within the
         next window; otherwise False. If xg_column is provided, the column
         contains the maximum xG value instead of a boolean, and is missing where a goal in the window has no xG.
+        A label by possession that hangs on an action with no ``possession_id`` is missing too.
 
     Examples
     --------
@@ -119,25 +120,6 @@ def scores(
         return _scores_time(actions, window_seconds, xg_column)
     else:
         raise ValueError(f"Unknown window mode: {window!r}")
-
-
-def _same_team_scalar(a, b) -> bool:
-    """Scalar id equality for the groupby loops. NA is never equal to anything."""
-    return same_id(a, b)
-
-
-def _other_team_scalar(a, b) -> bool:
-    """Scalar OPPONENT test: both ids present AND different -- the scalar sibling of `ids_differ`.
-
-    `not same_id(a, b)` is NOT this. `same_id` is False when either id is NA, so negating it
-    promotes every NULL-team row to "opponent", which is the silent defect this fix exists to
-    remove: in a concedes label that charges an unknown-team row with the other side's goal.
-
-    Deliberately a module-local helper rather than a new `id_compat` export: ADR-027 fixed the
-    identical shape in `_line_breaking.py` with `same_id` plus an explicit `pd.isna` route at the
-    call site, and following that precedent keeps the public id surface unchanged.
-    """
-    return not (pd.isna(a) or pd.isna(b)) and not same_id(a, b)
 
 
 def _scores_action(actions: pd.DataFrame, nr_actions: int) -> pd.DataFrame:
@@ -189,6 +171,7 @@ def concedes(
         True if a goal was conceded by the team possessing the ball within the
         next window; otherwise False. If xg_column is provided, the column
         contains the maximum xG value instead of a boolean, and is missing where a goal in the window has no xG.
+        A label by possession that hangs on an action with no ``possession_id`` is missing too.
 
     Examples
     --------
@@ -365,13 +348,18 @@ def _possession_labels(
     return pd.DataFrame({col_name: out}, index=actions.index)
 
 
+def _in_each_possession(name: str, actions: pd.DataFrame, **events: Any) -> pd.DataFrame:
+    """:func:`_possession_labels` where the possession of a row can be open: a label that hangs on it is missing."""
+    return in_each_reading(actions, lambda table: _possession_labels(table, col_name=name, **events)[name]).to_frame()
+
+
 def _scores_possession(actions: pd.DataFrame, xg_column: str | None) -> pd.DataFrame:
     """Possession-chain windowed scoring labels."""
     goal = _is_goal(actions).to_numpy()
     owngoal = _is_owngoal(actions).to_numpy()
     xg = None if xg_column is None else _label_xg(actions, xg_column, goal).to_numpy()
     # scores: downstream same-team GOAL, or downstream opponent OWNGOAL; self = a goal action.
-    return _possession_labels(actions, xg, col_name="scores", same_event=goal, other_event=owngoal, self_event=goal)
+    return _in_each_possession("scores", actions, xg=xg, same_event=goal, other_event=owngoal, self_event=goal)
 
 
 def _concedes_possession(actions: pd.DataFrame, xg_column: str | None) -> pd.DataFrame:
@@ -380,171 +368,73 @@ def _concedes_possession(actions: pd.DataFrame, xg_column: str | None) -> pd.Dat
     owngoal = _is_owngoal(actions).to_numpy()
     xg = None if xg_column is None else _label_xg(actions, xg_column, goal).to_numpy()
     # concedes: downstream opponent GOAL, or downstream same-team OWNGOAL; self = an owngoal action.
-    return _possession_labels(
-        actions, xg, col_name="concedes", same_event=owngoal, other_event=goal, self_event=owngoal
-    )
+    return _in_each_possession("concedes", actions, xg=xg, same_event=owngoal, other_event=goal, self_event=owngoal)
 
 
-def _no_place(actions: pd.DataFrame, time_s: np.ndarray) -> np.ndarray:
-    """The rows with no period or no time: such a row has no time-window label and is in no window (ADR-141)."""
-    period = float_values(actions["period_id"]) if "period_id" in actions.columns else np.zeros(len(actions))
-    return np.isnan(time_s) | np.isnan(period)
+def _in_each_window(
+    name: str,
+    actions: pd.DataFrame,
+    window_seconds: float,
+    *,
+    xg: np.ndarray | None,
+    same_event: np.ndarray,
+    other_event: np.ndarray,
+    self_event: np.ndarray,
+) -> pd.DataFrame:
+    """Time-windowed labels: a later event at less than ``window_seconds`` in the same game and period, a
+    ``same_event`` of the action's own team or an ``other_event`` of the other team, or a ``self_event`` of the action.
 
-
-def _time_labels(name: str, result: np.ndarray, no_place: np.ndarray, index: pd.Index) -> pd.DataFrame:
-    """The labels on the caller's index. A row with no place has a missing label: ``<NA>``, or ``NaN`` for xG."""
-    labels = pd.Series(result, index=index, name=name)
+    An action with no time stands in the order of its neighbours. The largest event of the rows that are in the window
+    at each second between them is the label where it is also the largest one of the rows that can be in it; else the
+    label is missing, and so is that of an action with no period (ADR-141): ``<NA>``, or ``NaN`` for xG."""
+    first, last = time_range(actions)
+    keys = [c for c in ("game_id", "period_id") if c in actions.columns]
+    no_place = np.isnan(first) | (missing_rows(actions, "period_id") if "period_id" in keys else False)
+    team, worth = actions["team_id"].to_numpy(), np.ones(len(actions)) if xg is None else xg
+    place = np.arange(len(actions)) if first is last else np.argsort(scan_rows(actions, first))
+    sure, possible = np.zeros(len(actions)), np.zeros(len(actions))
+    for pos in actions.groupby(keys).indices.values() if keys else [place]:
+        rows = np.asarray(pos, dtype=np.intp)
+        rows = rows[~no_place[rows]]
+        if not (np.diff(first[rows][first[rows] == last[rows]]) >= -1e-9).all():
+            raise ValueError(
+                "time_seconds must be non-decreasing within each (game_id, period_id) group. "
+                "Sort actions by (game_id, period_id, time_seconds) before calling."
+            )
+        rows = rows[np.argsort(place[rows])]
+        for k in np.flatnonzero(same_event[rows] | other_event[rows]):
+            at, before = rows[k], rows[:k]
+            same = np.asarray(ids_match(team[before], team[at]))
+            other = pd.notna(team[before]) & pd.notna(team[at]) & ~same
+            hit = (same_event[at] & same) | (other_event[at] & other)
+            for label, since, until in ((sure, first, last), (possible, last, first)):
+                near = before[hit & (until[at] < since[before] + window_seconds)]
+                label[near] = np.maximum(label[near], worth[at])
+        own = rows[self_event[rows]]
+        for label in (sure, possible):
+            label[own] = np.maximum(label[own], worth[own])
+    kind = bool if xg is None else float
+    labels = agreed(*(pd.Series(label.astype(kind), actions.index, name=name) for label in (sure, possible)))
     if no_place.any():
-        labels = labels.astype("boolean" if result.dtype == bool else "float64").mask(no_place)
+        labels = labels.astype("boolean" if xg is None else "float64").mask(no_place)
     return labels.to_frame()
 
 
-def _scores_time(
-    actions: pd.DataFrame,
-    window_seconds: float,
-    xg_column: str | None,
-) -> pd.DataFrame:
-    """Time-windowed scoring labels using searchsorted for strict inequality."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
-    team_id = np.asarray(actions["team_id"].values)
-    time_s = float_values(actions["time_seconds"])
-    no_place = _no_place(actions, time_s)
-
-    if xg_column is not None:
-        xg = _label_xg(actions, xg_column, goal).to_numpy()
-
-    result = np.zeros(len(actions), dtype=float) if xg_column else np.zeros(len(actions), dtype=bool)
-
-    # Group by (game_id, period_id) for boundary isolation
-    group_keys: list[str] = []
-    if "game_id" in actions.columns:
-        group_keys.append("game_id")
-    if "period_id" in actions.columns:
-        group_keys.append("period_id")
-
-    # The scan reads positions in the caller's row order (ADR-141): a row with no period is in no group, and a row
-    # with no period or no time is in no window.
-    groups = actions.groupby(group_keys).indices.values() if group_keys else [np.arange(len(actions))]
-
-    for pos in groups:
-        rows = np.asarray(pos, dtype=np.intp)
-        idx = rows[~no_place[rows]]
-        t = time_s[idx]
-        g = goal.values[idx]
-        og = owngoal.values[idx]
-        tid = team_id[idx]
-
-        # Precondition: time_seconds must be non-decreasing within each period
-        if len(t) > 1 and not (np.diff(t) >= -1e-9).all():
-            raise ValueError(
-                "time_seconds must be non-decreasing within each (game_id, period_id) group. "
-                "Sort actions by (game_id, period_id, time_seconds) before calling."
-            )
-
-        # searchsorted with side="left": boundary = first index where t >= t[i] + window_seconds
-        # This gives strict inequality: only actions j where t[j] < t[i] + window_seconds
-        boundaries = np.searchsorted(t, t + window_seconds, side="left")
-
-        for local_i in range(len(idx)):
-            global_i = idx[local_i]
-            end = boundaries[local_i]
-            for local_j in range(local_i + 1, min(end, len(idx))):
-                if g[local_j]:
-                    if _same_team_scalar(tid[local_i], tid[local_j]):
-                        if xg_column:
-                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
-                        else:
-                            result[global_i] = True
-                            break
-                if og[local_j]:
-                    if _other_team_scalar(tid[local_i], tid[local_j]):
-                        if xg_column:
-                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
-                        else:
-                            result[global_i] = True
-                            break
-
-            # The goal action itself
-            if g[local_i]:
-                if xg_column:
-                    result[global_i] = np.maximum(result[global_i], xg[idx[local_i]])
-                else:
-                    result[global_i] = True
-
-    return _time_labels("scores", result, no_place, actions.index)
+def _scores_time(actions: pd.DataFrame, window_seconds: float, xg_column: str | None) -> pd.DataFrame:
+    """Time-windowed scoring labels, with the events of :func:`_scores_possession`."""
+    goal, owngoal = _is_goal(actions), _is_owngoal(actions).to_numpy()
+    xg = None if xg_column is None else _label_xg(actions, xg_column, goal).to_numpy()
+    goal = goal.to_numpy()
+    events = {"same_event": goal, "other_event": owngoal, "self_event": goal}
+    return _in_each_window("scores", actions, window_seconds, xg=xg, **events)
 
 
-def _concedes_time(
-    actions: pd.DataFrame,
-    window_seconds: float,
-    xg_column: str | None,
-) -> pd.DataFrame:
-    """Time-windowed conceding labels using searchsorted for strict inequality."""
-    goal = _is_goal(actions)
-    owngoal = _is_owngoal(actions)
-    team_id = np.asarray(actions["team_id"].values)
-    time_s = float_values(actions["time_seconds"])
-    no_place = _no_place(actions, time_s)
-
-    if xg_column is not None:
-        xg = _label_xg(actions, xg_column, goal).to_numpy()
-
-    result = np.zeros(len(actions), dtype=float) if xg_column else np.zeros(len(actions), dtype=bool)
-
-    group_keys: list[str] = []
-    if "game_id" in actions.columns:
-        group_keys.append("game_id")
-    if "period_id" in actions.columns:
-        group_keys.append("period_id")
-
-    # The scan reads positions in the caller's row order (ADR-141): a row with no period is in no group, and a row
-    # with no period or no time is in no window.
-    groups = actions.groupby(group_keys).indices.values() if group_keys else [np.arange(len(actions))]
-
-    for pos in groups:
-        rows = np.asarray(pos, dtype=np.intp)
-        idx = rows[~no_place[rows]]
-        t = time_s[idx]
-        g = goal.values[idx]
-        og = owngoal.values[idx]
-        tid = team_id[idx]
-
-        if len(t) > 1 and not (np.diff(t) >= -1e-9).all():
-            raise ValueError(
-                "time_seconds must be non-decreasing within each (game_id, period_id) group. "
-                "Sort actions by (game_id, period_id, time_seconds) before calling."
-            )
-
-        boundaries = np.searchsorted(t, t + window_seconds, side="left")
-
-        for local_i in range(len(idx)):
-            global_i = idx[local_i]
-            end = boundaries[local_i]
-            for local_j in range(local_i + 1, min(end, len(idx))):
-                if g[local_j]:
-                    if _other_team_scalar(tid[local_i], tid[local_j]):
-                        if xg_column:
-                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
-                        else:
-                            result[global_i] = True
-                            break
-                if og[local_j]:
-                    if _same_team_scalar(tid[local_i], tid[local_j]):
-                        if xg_column:
-                            result[global_i] = np.maximum(result[global_i], xg[idx[local_j]])
-                        else:
-                            result[global_i] = True
-                            break
-
-            # The owngoal action itself concedes
-            if og[local_i]:
-                if xg_column:
-                    result[global_i] = np.maximum(result[global_i], xg[idx[local_i]])
-                else:
-                    result[global_i] = True
-
-    return _time_labels("concedes", result, no_place, actions.index)
+def _concedes_time(actions: pd.DataFrame, window_seconds: float, xg_column: str | None) -> pd.DataFrame:
+    """Time-windowed conceding labels, with the events of :func:`_concedes_possession`."""
+    goal, owngoal = _is_goal(actions), _is_owngoal(actions).to_numpy()
+    xg = None if xg_column is None else _label_xg(actions, xg_column, goal).to_numpy()
+    events = {"same_event": owngoal, "other_event": goal.to_numpy(), "self_event": owngoal}
+    return _in_each_window("concedes", actions, window_seconds, xg=xg, **events)
 
 
 def goal_from_shot(actions: pd.DataFrame) -> pd.DataFrame:

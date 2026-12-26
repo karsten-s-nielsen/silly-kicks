@@ -88,7 +88,8 @@ def _xshot_load(tmp_path, provider: str, *, stoppage: bool):
     if stoppage:
         frames = frames.assign(stoppage_state="live", stoppage_source="events")
     frames.to_parquet(root / "shards" / TOY_GENERATION / f"{provider}__g7.parquet")
-    pd.DataFrame({"game_id": ["g7"], "type_id": [0]}).to_parquet(root / "_actions" / f"{provider}__g7.parquet")
+    actions = pd.DataFrame({"game_id": ["g7"], "type_id": [0], "time_seconds": [1.0], "time_source": ["event"]})
+    actions.to_parquet(root / "_actions" / f"{provider}__g7.parquet")
     (root / "home_teams.json").write_text(json.dumps({"g7": "HOME"}), encoding="utf-8")
     args = ["--dataset", "toy", "--arms-json", '{"arms": {"public": ["x"]}}']
     ctx = make_context(

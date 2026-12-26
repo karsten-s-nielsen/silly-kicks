@@ -7,6 +7,8 @@ Dixon-Coles dependence). See ``docs/superpowers/specs/2026-09-16-tf53-match-outc
 
 from __future__ import annotations
 
+from silly_kicks._open_figures import OpenFigure
+
 from ._columns import MATCH_OUTCOME_COLUMNS, MATCH_OUTCOME_KEYS, MATCH_OUTCOME_METRIC_COLUMNS
 from ._compute import compute_match_outcome
 from ._config import MatchOutcomeParams
@@ -25,6 +27,7 @@ __all__ = [
     "MatchOutcomeIntegrityError",
     "MatchOutcomeParams",
     "MatchOutcomeReport",
+    "OpenFigure",
     "apply_dependence",
     "compute_match_outcome",
     "dixon_coles_tau",

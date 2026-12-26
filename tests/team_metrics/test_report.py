@@ -27,3 +27,7 @@ def test_report_carries_params():
     p = TeamKpiParams.default()
     r = TeamKpiReport(p, 1, 1, 0, 0, 0, 0)
     assert r.params is p
+
+
+def test_without_a_range_the_report_says_that_nobody_asked():
+    assert TeamKpiReport(TeamKpiParams(), 1, 1, 0, 0, 0, 0).open_figures is None

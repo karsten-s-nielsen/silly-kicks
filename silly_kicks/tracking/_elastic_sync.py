@@ -27,6 +27,7 @@ arXiv:2508.09238, with the extended-Needleman-Wunsch alignment + virtual termina
 from __future__ import annotations
 
 from collections import namedtuple
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -35,7 +36,7 @@ from scipy.signal import argrelextrema, find_peaks
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import by_number, float_columns, float_values, numeric_key
+from silly_kicks._missing import _places, by_number, float_columns, float_values, numeric_key, time_range
 from silly_kicks.id_compat import canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
@@ -888,14 +889,9 @@ def _inplay_segments(frames: pd.DataFrame) -> dict[tuple, np.ndarray]:
     return out
 
 
-def _covered(actions: pd.DataFrame, frames: pd.DataFrame, *, clocks: dict[tuple, _Clock]) -> np.ndarray:
-    """Whether a frame of the action's game and period lies within ``_COVER_SECONDS`` of its time (ADR-147).
-
-    An action that the frames do not cover (outside them, or in a hole) is no event of the alignment: it gets no frame,
-    and it is no neighbour. An action with no time, or with no frame of its game and period, is not covered. Frames with
-    no ``time_seconds`` give ``frame_id / rate``, with the rate of their game and period (``clocks``, ADR-148), the
-    fallback of the alignment itself.
-    """
+def _frame_seconds(frames: pd.DataFrame, *, clocks: dict[tuple, _Clock]) -> pd.DataFrame:
+    """Each second ``frame_t`` that a frame of a game ``g`` and a period ``p`` has. Frames with no ``time_seconds`` give
+    ``frame_id / rate``, with the rate of their game and period (``clocks``, ADR-148), the fallback of the alignment."""
     # One game spelled two ways is one game (ADR-019): the frames are keyed by the canonical game id.
     held = pd.DataFrame(
         {
@@ -911,7 +907,16 @@ def _covered(actions: pd.DataFrame, frames: pd.DataFrame, *, clocks: dict[tuple,
             gid, pid = gp  # type: ignore[misc]  # groupby key Hashable (pandas-stubs)
             rate[rows] = clocks[(gid, int(pid))].rate
         held["frame_t"] = float_values(frames["frame_id"]) / rate
-    held = held.dropna().drop_duplicates()
+    return held.dropna().drop_duplicates()
+
+
+def _covered(actions: pd.DataFrame, frames: pd.DataFrame, *, clocks: dict[tuple, _Clock]) -> np.ndarray:
+    """Whether a frame of the action's game and period lies within ``_COVER_SECONDS`` of its time (ADR-147).
+
+    An action that the frames do not cover (outside them, or in a hole) is no event of the alignment: it gets no frame,
+    and it is no neighbour. An action with no time, or with no frame of its game and period, is not covered.
+    """
+    held = _frame_seconds(frames, clocks=clocks)
     asked = pd.DataFrame(
         {
             "g": canonical_id_series(actions["game_id"]).reset_index(drop=True),
@@ -981,6 +986,86 @@ def _inplay_episode_ids(actions: pd.DataFrame, frames: pd.DataFrame, *, params: 
     return pd.Series(ids, index=actions.index, dtype="int64")
 
 
+def _agreed_links(places: Sequence[dict[int, tuple]]) -> dict[int, tuple]:
+    """The links whose frame is the same at each place. A confidence or an error that differs is missing."""
+    out = {}
+    for aid in places[0]:
+        if not all(aid in links for links in places):
+            continue
+        frame, *rest = (set(values) for values in zip(*(links[aid] for links in places), strict=True))
+        if len(frame) == 1:
+            out[aid] = (*frame, *(value.pop() if len(value) == 1 else np.nan for value in rest))
+    return out
+
+
+def _align_periods(
+    work: pd.DataFrame, frames: pd.DataFrame, *, clocks, candidates, lookups, fits, params
+) -> dict[tuple, tuple[dict, dict]]:
+    """The start link and the reception link of each action of ``work`` that has one, for each game and period. Each
+    action has a time here (:func:`align_events_to_frames` places those with none)."""
+    # Episodes = consecutive in-play (ball_state=="alive") segments (arXiv:2608.30227), assigned via
+    # _inplay_episode_ids and carried on ``possession_id`` so both the episode partition
+    # (_partition_episodes) and the same-episode reception rule (_virtual_between) key on it. The
+    # copy guards the caller's DataFrame (ADR-033).
+    # An action that the frames do not cover is no event of the alignment (ADR-147): no frame, no neighbour.
+    work = work[_covered(work, frames, clocks=clocks)].copy()
+    work["possession_id"] = _inplay_episode_ids(work, frames, params=params)
+    out: dict[tuple, tuple[dict, dict]] = {}
+    for (gid, pid), agrp in work.groupby(["game_id", "period_id"], sort=False):
+        gp = (canonical_id(gid), int(pid))  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
+        cand_list = candidates.get(gp)
+        lk = lookups.get(gp)
+        if not cand_list or lk is None:
+            continue
+        fit = fits.get(gp)
+        # The rate of this game and period, for each reader below (ADR-148).
+        rate = clocks[gp].rate
+        gp_params = replace(params, frame_rate=rate)
+        margin = rate * _WINDOW_MARGIN_SECONDS
+        slope = fit[0] if fit is not None else rate
+        intercept = fit[1] if fit is not None else 0.0
+
+        agrp = agrp.sort_values(["time_seconds", "action_id"], key=by_number)
+        events = _enrich_events(agrp, params=params)
+        real_poss = [
+            getattr(r, "possession_id", 0)
+            for r in agrp.itertuples()
+            if _map_category(getattr(r, "type_name", None)) is not None
+        ]
+        episodes = _partition_episodes(events, real_poss)
+        start, receive = out[gp] = ({}, {})
+        cand_frames = np.array([c.frame_id for c in cand_list], dtype=np.int64)
+
+        for ep in episodes:
+            times = [ev.expected_time for ev in ep]
+            f_lo = slope * min(times) + intercept - margin
+            f_hi = slope * max(times) + intercept + margin
+            lo = int(np.searchsorted(cand_frames, f_lo, side="left"))
+            hi = int(np.searchsorted(cand_frames, f_hi, side="right"))
+            ep_cands = cand_list[lo:hi]
+            if not ep_cands:
+                continue
+            sm = np.array([[_score(ev, c, lk, params=gp_params) for c in ep_cands] for ev in ep], dtype=float)
+            if sm.size == 0:
+                continue
+            assign = _needleman_wunsch(sm, params=params)
+            for k, ci in enumerate(assign):
+                if ci is None:
+                    continue
+                conf = float(sm[k, ci])
+                if conf < params.min_confidence:
+                    continue
+                ev = ep[k]
+                frame = int(ep_cands[ci].frame_id)
+                err = _aligned_error(frame, ev.expected_time, fit, gp_params)
+                if ev.kind == "real":
+                    start[int(ev.action_id)] = (frame, round(conf, 4), round(err, 4))
+                elif k > 0 and ep[k - 1].kind == "real":
+                    receive[int(ep[k - 1].action_id)] = (frame, round(conf, 4), round(err, 4))
+        _end_terminations(agrp, start, receive, lk.boundary or {}, slope, intercept, margin)
+    return out
+
+
 def align_events_to_frames(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -1016,11 +1101,17 @@ def align_events_to_frames(
     Notes
     -----
     A game spelled two ways (``7`` and ``"7"``) in the actions or the frames is one game (ADR-019). An
-    action with no time (ADR-141), with no ``action_id``, or with no frame of its game and period within
+    action with no ``action_id``, or with no frame of its game and period within
     1.0 s of its time (ADR-147), is no event of the alignment: it gets no frame, and it is no neighbour of the
     other actions. So an action outside the frames, or in a hole of them, moves no other link. On
     the full frames of the 48 matches of the standing sample this changes 0 links. Within 30 s of
     an edge of the frames a link can still differ from the link that more frames give.
+
+    An action with no time lies between the actions beside it (ADR-141). Its period is aligned three times, with the
+    action at its earliest second, in the middle and at its latest one. A row keeps a frame that the three give; else
+    it has no frame and no confidence. An error in seconds that differs is missing. With no action after it, it can
+    also be after the last frame, so it has no frame itself. Three places show that the alignment agrees there. They
+    do not prove it for each second between them.
 
     The episodes are the runs of frames whose ``ball_state`` is ``"alive"``. A period with no such frame is one
     episode: each of its actions gets episode 0. The bridge frames of SkillCorner and Gradient Sports hold no ball
@@ -1078,72 +1169,31 @@ def align_events_to_frames(
     lookups = _build_frame_lookups(frames, params=params)
     fits = _fit_frame_time_relationship(frames)
 
-    # Episodes = consecutive in-play (ball_state=="alive") segments (arXiv:2608.30227), assigned via
-    # _inplay_episode_ids and carried on ``possession_id`` so both the episode partition
-    # (_partition_episodes) and the same-episode reception rule (_virtual_between) key on it. The
-    # copy guards the caller's DataFrame (ADR-033); _ensure_type_name may return the input unchanged.
     work = _ensure_type_name(actions)
-    # An action with no time is no event of the alignment (ADR-141): it gets no frame, and it is no neighbour.
-    work = work[~np.isnan(float_values(work["time_seconds"]))].copy()
-    # An action with no action_id is no event of the alignment either: its result row would have no key.
-    work = work[work["action_id"].notna().to_numpy()]
-    # An action that the frames do not cover is no event of the alignment either (ADR-147): no frame, no neighbour.
-    work = work[_covered(work, frames, clocks=clocks)].copy()
-    work["possession_id"] = _inplay_episode_ids(work, frames, params=params)
-    start: dict[int, tuple] = {}
-    receive: dict[int, tuple] = {}
+    keyed = work["action_id"].notna().to_numpy()  # an action with no action_id is no event: its row would have no key
+    first, last = time_range(work)
+    place, period = _places(work), float_values(work["period_id"])
+    opened = np.isin(place, place[keyed & (first < last)])  # the periods with an action with no time (ADR-141)
 
-    for (gid, pid), agrp in work.groupby(["game_id", "period_id"], sort=False):
-        gp = (canonical_id(gid), int(pid))  # type: ignore[arg-type]  # groupby key Hashable (pandas-stubs)
-        cand_list = candidates.get(gp)
-        lk = lookups.get(gp)
-        if not cand_list or lk is None:
-            continue
-        fit = fits.get(gp)
-        # The rate of this game and period, for each reader below (ADR-148).
-        rate = clocks[gp].rate
-        gp_params = replace(params, frame_rate=rate)
-        margin = rate * _WINDOW_MARGIN_SECONDS
-        slope = fit[0] if fit is not None else rate
-        intercept = fit[1] if fit is not None else 0.0
+    def links_at(at: np.ndarray, rows: np.ndarray, seen: pd.DataFrame) -> dict[tuple, tuple[dict, dict]]:
+        rows = rows & keyed & np.isfinite(at)  # an action after the last frame is no event
+        placed = work[rows].assign(time_seconds=at[rows])
+        return _align_periods(
+            placed, seen, clocks=clocks, candidates=candidates, lookups=lookups, fits=fits, params=params
+        )
 
-        agrp = agrp.sort_values(["time_seconds", "action_id"], key=by_number)
-        events = _enrich_events(agrp, params=params)
-        real_poss = [
-            getattr(r, "possession_id", 0)
-            for r in agrp.itertuples()
-            if _map_category(getattr(r, "type_name", None)) is not None
-        ]
-        episodes = _partition_episodes(events, real_poss)
-        cand_frames = np.array([c.frame_id for c in cand_list], dtype=np.int64)
-
-        for ep in episodes:
-            times = [ev.expected_time for ev in ep]
-            f_lo = slope * min(times) + intercept - margin
-            f_hi = slope * max(times) + intercept + margin
-            lo = int(np.searchsorted(cand_frames, f_lo, side="left"))
-            hi = int(np.searchsorted(cand_frames, f_hi, side="right"))
-            ep_cands = cand_list[lo:hi]
-            if not ep_cands:
-                continue
-            sm = np.array([[_score(ev, c, lk, params=gp_params) for c in ep_cands] for ev in ep], dtype=float)
-            if sm.size == 0:
-                continue
-            assign = _needleman_wunsch(sm, params=params)
-            for k, ci in enumerate(assign):
-                if ci is None:
-                    continue
-                conf = float(sm[k, ci])
-                if conf < params.min_confidence:
-                    continue
-                ev = ep[k]
-                frame = int(ep_cands[ci].frame_id)
-                err = _aligned_error(frame, ev.expected_time, fit, gp_params)
-                if ev.kind == "real":
-                    start[int(ev.action_id)] = (frame, round(conf, 4), round(err, 4))
-                elif k > 0 and ep[k - 1].kind == "real":
-                    receive[int(ep[k - 1].action_id)] = (frame, round(conf, 4), round(err, 4))
-        _end_terminations(agrp, start, receive, lk.boundary or {}, slope, intercept, margin)
+    links = links_at(first, ~opened, frames)
+    if opened.any():
+        seen = frames[np.isin(float_values(frames["period_id"]), period[opened])]
+        end = _frame_seconds(seen, clocks=clocks).groupby(["g", "p"])["frame_t"].max()
+        end = end.reindex(pd.MultiIndex.from_arrays([work["game_id"], period])).to_numpy()
+        middle = (first + np.where(np.isinf(last), np.fmax(first, end), last)) / 2  # of the frames, with no end
+        three = [links_at(at, opened, seen) for at in (first, middle, last)]
+        for gp in three[0]:
+            starts, receptions = zip(*(found.get(gp, ({}, {})) for found in three), strict=True)
+            links[gp] = (_agreed_links(starts), _agreed_links(receptions))
+    start = {aid: link for found, _ in links.values() for aid, link in found.items()}
+    receive = {aid: link for _, found in links.values() for aid, link in found.items()}
 
     if not start and not receive:
         return _empty_alignment()

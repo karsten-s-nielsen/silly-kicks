@@ -7,8 +7,13 @@ import pandas as pd
 import pyarrow as pa
 import pytest
 
-from silly_kicks.bridge import to_estimated_corner_kicks, to_possession_starts
-from silly_kicks.corners import add_corner_windows, compute_corner_chance_quality, identify_corners
+from silly_kicks.bridge import to_possession_starts
+from silly_kicks.corners import (
+    CORNER_IDENTIFY_COLUMNS,
+    add_corner_windows,
+    compute_corner_chance_quality,
+    identify_corners,
+)
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.skillcorner import convert_to_actions
 
@@ -113,10 +118,6 @@ def test_a_corner_whose_kick_is_not_seen_has_no_time_no_window_and_no_count(ball
     assert quality[["n_shots", "n_goals"]].isna().all(axis=None)
 
 
-def test_a_rest_in_frames_without_a_detected_ball_is_no_kick():
-    assert _corners(_GAP, _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)))["t_kick"].isna().all()
-
-
 @pytest.mark.parametrize(
     ("ball", "expected"),
     [({(150, 180): (104.6, 0.4)}, (18.0, "kick", None, None)), ({}, (None, "reception", 10.0, 20.0))],
@@ -130,8 +131,11 @@ def test_the_corner_table_says_where_the_kick_comes_from_and_bounds_one_that_is_
     assert own == row[["original_event_id", "action_provenance"]].tolist() == [own[0], "derived"]
 
 
-def test_the_possessions_change_the_latest_kick_alone():
-    actions, starts = _actions(_GAP, _frames({(150, 180): (104.6, 0.4)})), to_possession_starts(_tables(_GAP))
+@pytest.mark.parametrize("undetected", [(), range(150, 181)], ids=["kick", "estimated kick"])
+def test_the_possessions_change_the_latest_kick_alone(undetected):
+    """A corner with a kick has its first touch from the possessions alone, also when the kick is an estimate."""
+    actions = _actions(_GAP, _frames({(150, 180): (104.6, 0.4)}, undetected=undetected))
+    starts = to_possession_starts(_tables(_GAP))
     without = identify_corners(actions, provider="skillcorner")
     given = identify_corners(actions, provider="skillcorner", possessions=starts)
     assert (without["t_kick_latest"].tolist(), given["t_kick_latest"].tolist()) == (
@@ -209,66 +213,105 @@ def _tables(possessions, **meta):
 
 
 @pytest.mark.parametrize("undetected", [range(150, 181), range(153, 178)], ids=["the whole rest", "a hole in it"])
-def test_a_rest_that_only_the_estimated_ball_shows_is_an_estimated_kick_of_the_corner_table(undetected):
+def test_a_rest_that_only_the_estimated_ball_shows_is_the_estimated_kick_of_the_row(undetected):
     """0.3 s of detected rest on each side of a hole is no rest, so the kick rests on the estimate there too."""
-    frames, tables = _frames({(150, 180): (104.6, 0.4)}, undetected=undetected), _tables(_GAP)
-    actions, kicks = _actions(_GAP, frames), to_estimated_corner_kicks(tables, frames)
-    pd.testing.assert_frame_equal(actions, _actions(_GAP, _frames({})))  # the actions hold no estimate
-    names = ["t_kick", "corner_side", "kick_time_source", "t_kick_earliest", "t_kick_latest"]
-    for starts in (None, to_possession_starts(tables)):  # both bounds stay, also with no possessions
-        given = identify_corners(actions, provider="skillcorner", possessions=starts, estimated_kicks=kicks)
-        assert given[names].iloc[0].tolist() == [18.0, "right", "kick_estimated", 10.0, 20.0]
-    without = identify_corners(actions, provider="skillcorner", possessions=starts)[names].iloc[0]
-    assert without[["t_kick", "corner_side"]].isna().all() and without["kick_time_source"] == "reception"
+    actions, limit = (_actions(_GAP, _frames(ball, undetected=undetected)) for ball in ({(150, 180): (104.6, 0.4)}, {}))
+    corner, names = actions["type_id"].isin(_CORNER_IDS), ["time_seconds", "start_y", "time_source"]
+    assert actions.loc[corner, names].to_numpy().tolist() == [[18.0, 0.0, "kick_estimated"]]
+    pd.testing.assert_frame_equal(actions[~corner], limit[~corner])
+    pd.testing.assert_frame_equal(actions.drop(columns=names), limit.drop(columns=names))
 
 
-def test_a_corner_whose_kick_the_estimated_ball_does_not_show_has_no_estimated_kick():
-    """The search gives such a corner its latest time for a kick, and that time is no kick."""
-    given = _given(_frames({}))
-    row = identify_corners(_actions(_GAP, _frames({})), **given).iloc[0]
-    assert given["estimated_kicks"].empty and pd.isna(row["t_kick"]) and row["kick_time_source"] == "reception"
+def test_a_corner_whose_kick_the_estimated_ball_does_not_show_keeps_its_limit():
+    actions = _actions(_GAP, _frames({(150, 180): (100.0, 8.0)}, undetected=range(150, 181)))
+    row = actions[actions["type_id"].isin(_CORNER_IDS)].iloc[0]
+    assert (row["time_seconds"], row["time_source"]) == (19.98, "reception") and pd.isna(row["start_y"])
 
 
 def test_a_detected_kick_comes_before_an_estimated_one():
     """The estimate has a later rest at the flag. The kick stays where the detected ball shows it."""
-    frames = _frames({(130, 150): (104.6, 0.4), (170, 185): (104.6, 0.4)}, undetected=range(166, 200))
-    assert to_estimated_corner_kicks(_tables(_GAP), frames).empty
-    late = pd.DataFrame({"game_id": ["7"], "original_event_id": ["e200"], "time_seconds": [18.5], "start_y": [68.0]})
-    row = identify_corners(_actions(_GAP, frames), provider="skillcorner", estimated_kicks=late).iloc[0]
+    frames = _frames({(130, 150): (104.6, 0.4), (170, 185): (104.6, 67.6)}, undetected=range(166, 200))
+    row = _corners(_GAP, frames).iloc[0]
     assert (row["t_kick"], row["corner_side"], row["kick_time_source"]) == (15.0, "right", "kick")
 
 
-def _with_a_corner_with_no_time():
-    """Actions and estimated kicks. A throw-in follows the first corner, so its row has no touch and no time."""
-    possessions = [
-        _possession(0, 100, _HOME, after="corner_for"),
-        _possession(200, 230, _HOME, before="throw_in_for", after="corner_for"),
-        _possession(400, 430, _HOME, before="corner_for"),
+#: A throw-in follows the first corner before a touch, so the row of that corner has no touch.
+_NO_TOUCH = [
+    _possession(0, 100, _HOME, after="corner_for"),
+    _possession(200, 230, _HOME, before="throw_in_for", after="corner_for"),
+    _possession(400, 430, _HOME, before="corner_for"),
+]
+_NO_TOUCH_RESTS = {(120, 135): (104.6, 0.4), (150, 170): (60.0, 0.0), (330, 360): (104.6, 67.6)}
+
+
+def test_an_estimated_kick_gives_a_corner_with_no_touch_its_time_and_the_side_of_its_two_ends():
+    actions = _actions(_NO_TOUCH, _frames(_NO_TOUCH_RESTS, undetected=range(110, 200)))
+    names = ["time_seconds", "time_source", "start_x", "start_y", "end_x", "end_y"]
+    assert actions.loc[actions["type_id"].isin(_CORNER_IDS), names].to_numpy().tolist() == [
+        [13.5, "kick_estimated", 105.0, 0.0, 105.0, 0.0],
+        [36.0, "kick", 105.0, 68.0, 52.5, 34.0],
     ]
-    rests = {(120, 135): (104.6, 0.4), (150, 170): (60.0, 0.0), (330, 360): (104.6, 67.6)}
-    frames = _frames(rests, undetected=range(110, 200))
-    return _actions(possessions, frames), to_estimated_corner_kicks(_tables(possessions), frames)
 
 
-def test_a_corner_with_no_time_gets_its_place_in_the_order_from_the_estimated_kick():
-    actions, kicks = _with_a_corner_with_no_time()
-    corners = identify_corners(actions, provider="skillcorner", estimated_kicks=kicks)
-    assert corners[["t_kick", "kick_time_source"]].to_numpy().tolist() == [[13.5, "kick_estimated"], [36.0, "kick"]]
+#: The corners of :data:`_GAP` and of :data:`_NO_TOUCH` as 4.163.0 gave them, with the kicks as a table of their own.
+_CORNER = {
+    "game_id": "7",
+    "corner_id": 0,
+    "period_id": 1,
+    "attacking_team_id": "1",
+    "kicker_player_id": pd.NA,
+    "corner_side": "right",
+    "kick_x": 105.0,
+    "kick_y": 0.0,
+    "corner_kind": "direct",
+    "corner_source": "skillcorner_restart_marker",
+    "kick_time_source": "kick_estimated",
+    "t_kick_earliest": 10.0,
+    "action_id": 1,
+    "original_event_id": "e200",
+    "action_provenance": "derived",
+    "source_provider": "skillcorner",
+}
+_TOUCH, _NO_TOUCH_PLACE = {"touch_x": 52.5, "touch_y": 34.0}, {"touch_x": np.nan, "touch_y": np.nan}
+_SEEN = {"kick_time_source": "kick", "t_kick_earliest": np.nan, "corner_side": "left", "kick_y": 68.0}
+_SECOND = {"corner_id": 1, "action_id": 4, "original_event_id": "e400"}
 
 
-def test_the_key_names_the_same_corners_with_an_estimated_kick():
-    """``corner_id`` counts in the order of the time, so an estimated kick moves it. The key of the action does not."""
-    actions, kicks = _with_a_corner_with_no_time()
+@pytest.mark.parametrize(
+    ("possessions", "frames", "expected"),
+    [
+        (
+            _GAP,
+            _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181)),
+            [_CORNER | _TOUCH | {"t_kick": 18.0, "t_kick_latest": 20.0}],
+        ),
+        (
+            _NO_TOUCH,
+            _frames(_NO_TOUCH_RESTS, undetected=range(110, 200)),
+            [
+                _CORNER | _NO_TOUCH_PLACE | {"t_kick": 13.5, "t_kick_latest": np.nan},
+                _CORNER | _TOUCH | _SEEN | _SECOND | {"t_kick": 36.0, "t_kick_latest": 40.0},
+            ],
+        ),
+    ],
+    ids=["a touch of its own", "no touch"],
+)
+def test_the_corner_table_with_the_possessions_is_that_of_the_kicks_as_a_table_of_their_own(
+    possessions, frames, expected
+):
+    starts = to_possession_starts(_tables(possessions))
+    corners = identify_corners(_actions(possessions, frames), provider="skillcorner", possessions=starts)
+    expected = pd.DataFrame(expected, columns=list(CORNER_IDENTIFY_COLUMNS)).astype(CORNER_IDENTIFY_COLUMNS)
+    pd.testing.assert_frame_equal(corners, expected)
+
+
+def test_the_key_names_the_same_corners_with_the_frames_and_without_them():
+    """The kick gives a corner a time, so ``t_kick`` is no key across two builds. The key of the action is one."""
+    frames = _frames(_NO_TOUCH_RESTS, undetected=range(110, 200))
     key = ["game_id", "original_event_id", "action_provenance"]
-    tables = [identify_corners(actions, provider="skillcorner", **given) for given in ({}, {"estimated_kicks": kicks})]
-    without, given = (corners.set_index(key, verify_integrity=True).sort_index() for corners in tables)
-    pd.testing.assert_series_equal(without["action_id"], given["action_id"])
-    assert (without["corner_id"].tolist(), given["corner_id"].tolist()) == ([1, 0], [0, 1])
-
-
-def test_the_estimated_kicks_of_another_match_are_refused():
-    with pytest.raises(ValueError, match="not those of the match"):
-        to_estimated_corner_kicks(_tables(_GAP), _frames({}).assign(game_id=8))
+    tables = [identify_corners(_actions(_NO_TOUCH, given), provider="skillcorner") for given in (frames, None)]
+    seen, unseen = (corners.set_index(key, verify_integrity=True) for corners in tables)
+    assert set(seen.index) == set(unseen.index) and seen["t_kick"].notna().all() and unseen["t_kick"].isna().all()
 
 
 def test_the_first_corner_of_a_match_has_no_lower_bound_from_another_match():
@@ -282,11 +325,6 @@ def test_the_first_corner_of_a_period_has_no_lower_bound():
     possessions = [_possession(0, 100, _HOME), _possession(800, 830, _HOME, before="corner_for", period=2)]
     corner = _corners(possessions, _frames({}, periods=(1, 2))).iloc[0]
     assert pd.isna(corner["t_kick_earliest"]) and corner["t_kick_latest"] == 20.0
-
-
-def test_a_rest_with_a_hole_in_it_is_no_rest():
-    hole = _frames({(150, 180): (104.6, 0.4)}, undetected=range(153, 178))  # 0.3 s of rest on each side of it
-    assert _corners(_GAP, hole)["t_kick"].isna().all()
 
 
 def test_the_gap_of_the_first_possession_of_a_period_starts_with_the_period():
@@ -363,8 +401,9 @@ def test_a_corner_with_another_restart_in_its_gap_has_the_first_rest():
     assert _corners(gap, _frames(before))["t_kick"].isna().all()  # the first rest of the gap is not at a flag
 
 
-def test_a_corner_is_short_when_its_team_receives_near_the_flag_of_the_kick():
-    frames = _frames({(150, 180): (104.6, 0.4)})
+@pytest.mark.parametrize("undetected", [(), range(150, 181)], ids=["kick", "estimated kick"])
+def test_a_corner_is_short_when_its_team_receives_near_the_flag_of_the_kick(undetected):
+    frames = _frames({(150, 180): (104.6, 0.4)}, undetected=undetected)
     for first, team, marker, kind in (
         ((98.0, 6.0), _HOME, "corner_for", "short"),
         ((94.0, 34.0), _HOME, "corner_for", "direct"),
@@ -424,8 +463,9 @@ def test_the_corners_of_the_actions_come_with_a_warning(recwarn):
     assert not len(recwarn)
 
 
-def test_the_inputs_stay_as_they_are():
-    events, frames = pd.DataFrame(_GAP), _frames({(150, 180): (104.6, 0.4)})
+@pytest.mark.parametrize("undetected", [(), range(150, 181)], ids=["kick", "estimated kick"])
+def test_the_inputs_stay_as_they_are(undetected):
+    events, frames = pd.DataFrame(_GAP), _frames({(150, 180): (104.6, 0.4)}, undetected=undetected)
     before = events.copy(deep=True), frames.copy(deep=True)
     convert_to_actions(events, _META, frames=frames)
     pd.testing.assert_frame_equal(events, before[0])
@@ -447,6 +487,15 @@ def test_the_flight_gives_the_kick_when_no_frame_shows_the_rest():
     assert _corners(_GAP, _frames(far, undetected=range(101, 197)))["t_kick"].isna().all()
     slow = _flight(180, seen=range(190, 196), speed=4.0)  # no kick leaves the flag so slowly
     assert _corners(_GAP, _frames(slow, undetected=[*range(101, 190), 196, 197, 198, 199]))["t_kick"].isna().all()
+
+
+def test_a_stay_at_the_flag_before_the_kick_leaves_it_to_the_flight():
+    """The camera leaves while the ball waits at the flag. It shows the ball there again for three frames, which is no
+    rest, and then in the flight of the kick at 18.0 s."""
+    ball = {(120, 150): (104.6, 0.4), (176, 178): (104.4, 0.6)} | _flight(180, seen=range(184, 190))
+    unseen = [*range(101, 120), *range(151, 176), *range(179, 184), *range(190, 200)]
+    corner = _corners(_GAP, _frames(ball, undetected=unseen)).iloc[0]
+    assert abs(corner["t_kick"] - 18.0) < 0.2 and corner["kick_time_source"] == "kick"
 
 
 def test_a_flight_from_before_the_gap_is_no_kick_of_the_corner():
@@ -535,6 +584,17 @@ def test_a_throw_in_that_the_ball_does_not_show_keeps_its_limit(ball, undetected
     assert (row["time_seconds"], row["time_source"]) == (19.98, "reception")
 
 
+@pytest.mark.parametrize(
+    ("possessions", "ball"),
+    [(_FREE_KICK, {(150, 180): (60.0, 20.0)}), (_THROW_IN, {(155, 170): (60.0, -0.5)})],
+    ids=["free kick", "throw-in"],
+)
+def test_the_estimated_ball_gives_a_kick_to_a_corner_alone(possessions, ball):
+    seen, unseen = (_actions(possessions, _frames(ball, undetected=u)) for u in ((), range(150, 181)))
+    assert "kick" in seen["time_source"].tolist()
+    pd.testing.assert_frame_equal(unseen, _actions(possessions))
+
+
 def test_the_actions_stay_in_the_order_of_their_time():
     """An engagement in the gap lies after the kick and before the limit: the row of the corner moves before it."""
     frames = _frames({(150, 180): (104.6, 0.4)})
@@ -548,16 +608,14 @@ def test_the_actions_stay_in_the_order_of_their_time():
 _BOUNDS = ["t_kick", "kick_time_source", "t_kick_earliest", "t_kick_latest", "touch_x", "touch_y"]
 
 
-def _given(frames):
-    tables = _tables(_GAP)
-    starts, kicks = to_possession_starts(tables), to_estimated_corner_kicks(tables, frames)
-    return {"provider": "skillcorner", "possessions": starts, "estimated_kicks": kicks}
+def _given():
+    return {"provider": "skillcorner", "possessions": to_possession_starts(_tables(_GAP))}
 
 
 @pytest.mark.parametrize("change", ["turned", "two matches", "number ids", "action ids out of order"])
 def test_the_corner_table_does_not_depend_on_the_form_of_its_inputs(change):
     frames = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))
-    actions, given = _actions(_GAP, frames), _given(frames)
+    actions, given = _actions(_GAP, frames), _given()
     names = [c for c in _BOUNDS if c in identify_corners(actions, **given).columns]
     expected = identify_corners(actions, **given)[names]
     if change == "turned":
@@ -567,7 +625,7 @@ def test_the_corner_table_does_not_depend_on_the_form_of_its_inputs(change):
     elif change == "action ids out of order":  # a table stored before ADR-065
         actions = actions.assign(action_id=actions["action_id"].to_numpy()[::-1])
     else:
-        given |= {k: given[k].assign(game_id=7) for k in ("possessions", "estimated_kicks")}
+        given |= {"possessions": given["possessions"].assign(game_id=7)}
     got = identify_corners(actions, **given)
     pd.testing.assert_frame_equal(got[got["game_id"].astype(str) == "7"][names], expected)
     assert expected["t_kick_earliest"].tolist() == [10.0] and expected["t_kick_latest"].tolist() == [20.0]
@@ -585,25 +643,23 @@ def test_actions_with_no_order_or_no_provenance_give_no_lower_bound(column, chan
 def test_actions_with_no_end_place_give_no_first_touch():
     """The end place is no required column, so such a table still gives its corners."""
     frames = _frames({(150, 180): (104.6, 0.4)})
-    corners = identify_corners(_actions(_GAP, frames).drop(columns=["end_x", "end_y"]), **_given(frames))
+    corners = identify_corners(_actions(_GAP, frames).drop(columns=["end_x", "end_y"]), **_given())
     assert corners["t_kick"].tolist() == [18.0]
     assert corners[["touch_x", "touch_y", "t_kick_latest"]].isna().all(axis=None)
 
 
-@pytest.mark.parametrize("name", ["possessions", "estimated_kicks"])
 @pytest.mark.parametrize("change", ["another provider", "an older table"])
-def test_a_table_for_restart_rows_is_refused_with_other_actions(name, change):
-    actions, given = _actions(_GAP, _frames({})), _given(_frames({}))
-    other = {"provider": "sportec"} if change == "another provider" else {"provider": "skillcorner"}
+def test_the_possessions_are_refused_with_other_actions(change):
+    actions, starts = _actions(_GAP, _frames({})), to_possession_starts(_tables(_GAP))
+    provider = "sportec" if change == "another provider" else "skillcorner"
     actions = actions if change == "another provider" else actions.drop(columns="time_source")
-    with pytest.raises(ValueError, match="possessions and estimated_kicks fit SkillCorner actions with time_source"):
-        identify_corners(actions, **other, **{name: given[name]})
+    with pytest.raises(ValueError, match="possessions fits SkillCorner actions with time_source"):
+        identify_corners(actions, provider=provider, possessions=starts)
 
 
-@pytest.mark.parametrize("read", [to_possession_starts, lambda t: to_estimated_corner_kicks(t, _frames({}))])
-def test_the_readers_of_the_possessions_refuse_another_provider(read):
+def test_the_possession_starts_of_another_provider_are_refused():
     with pytest.raises(ValueError, match=r"has no rule for the provider 'dfl'; it reads \['skillcorner'\]"):
-        read(_tables(_GAP, provider="dfl"))
+        to_possession_starts(_tables(_GAP, provider="dfl"))
 
 
 def test_only_a_possession_with_a_player_gives_a_start():

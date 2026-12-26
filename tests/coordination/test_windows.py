@@ -460,6 +460,37 @@ def test_explicit_mode_that_cannot_be_honoured_raises():
         resolve_stoppages(sk, actions=None, provider="skillcorner", max_stoppage_s=25.0, mode="ball_state")
 
 
+def _stoppages_of(*rows, max_stoppage_s=5.0):
+    frames = make_coordination_match(seconds=20.0, hz=10.0, provider="skillcorner")
+    actions = pd.DataFrame([_action(1, 1, i, *row) for i, row in enumerate(rows)])
+    return resolve_stoppages(
+        frames, actions=actions, provider="skillcorner", max_stoppage_s=max_stoppage_s, mode="events"
+    )
+
+
+def test_a_dead_ball_interval_at_an_action_with_no_time_is_open():
+    """It is open from the earliest second of its start to the latest second of its end, and it is no sure interval."""
+    play, sure = [(2.0, 1, "pass"), (4.0, 1, "pass")], [(20.0, 1, "foul"), (30.0, 2, "freekick_short")]
+    whole = _stoppages_of(*play, *sure)
+    assert (whole.open_intervals, whole.intervals[1, 1].tolist(), whole.dead_seconds) == ({}, [[20.0, 30.0]], 10.0)
+
+    for name, rows, want in (
+        ("the restart", [(40.0, 1, "foul"), (np.nan, 2, "freekick_short"), (52.0, 2, "pass")], [[40.0, 52.0]]),
+        ("the stop", [(38.0, 1, "pass"), (np.nan, 1, "foul"), (50.0, 2, "freekick_short")], [[38.0, 50.0]]),
+        ("both", [(38.0, 1, "pass"), (np.nan, 1, "foul"), (np.nan, 2, "throw_in"), (50.0, 2, "pass")], [[38.0, 50.0]]),
+        ("a goal", [(38.0, 1, "pass"), (np.nan, 1, "shot"), (50.0, 2, "pass")], [[38.0, 50.0]]),
+        ("the last action", [(40.0, 1, "foul"), (np.nan, 2, "freekick_short")], [[40.0, np.inf]]),
+        ("not longer than the limit", [(40.0, 1, "foul"), (np.nan, 2, "freekick_short"), (45.0, 2, "pass")], None),
+        ("one known second", [(40.0, 1, "foul"), (46.0, 1, "foul"), (np.nan, 2, "throw_in"), (46.0, 2, "pass")], None),
+    ):
+        got = _stoppages_of(*play, *sure, *rows)
+        assert {key: spans.tolist() for key, spans in got.open_intervals.items()} == ({(1, 1): want} if want else {}), (
+            name
+        )
+        np.testing.assert_array_equal(got.intervals[1, 1], whole.intervals[1, 1], err_msg=name)
+        assert (got.source, got.dead_seconds, got.n_splits) == ("events", whole.dead_seconds, whole.n_splits), name
+
+
 # --------------------------------------------------------------------------- phase assignment (C5)
 def test_phase_assignment_rank_rule():
     assert list(phase_assignment(9, 3)) == [1, 1, 1, 2, 2, 2, 3, 3, 3]
@@ -480,9 +511,9 @@ def test_coordination_event_windows_use_goal_mask(monkeypatch):
             "result_id": [spadlconfig.result_id["owngoal"], spadlconfig.result_id["success"]],
         }
     )  # fmt: skip
-    assert _windows._event_intervals(acts, 0.0)[(1, 1)].tolist() == [[10.0, 70.0]]
+    assert _windows._event_intervals(acts, 0.0)[0][(1, 1)].tolist() == [[10.0, 70.0]]
     monkeypatch.setattr(_windows, "owngoal_mask", _probe_ignoring_bad_touch(_windows.owngoal_mask))
-    assert (1, 1) not in _windows._event_intervals(acts, 0.0)
+    assert (1, 1) not in _windows._event_intervals(acts, 0.0)[0]
 
 
 @pytest.mark.parametrize("column", ["period_id", "time_seconds"])
@@ -503,9 +534,52 @@ def test_a_frame_row_with_no_period_or_time_bounds_no_window_and_is_counted(buil
     assert {c: str(d) for c, d in none.dtypes.items()} == dict(COORD_WINDOW_COLUMNS)
 
 
+def test_the_windows_stand_in_the_order_of_their_possessions():
+    """The tackle with no time is a possession of its own. It stands between its neighbours, so the pass before it ends
+    at no known second, and the pass of team 1 after it ends at the tackle of team 2 at 12 s."""
+    frames = make_coordination_match(seconds=30.0, hz=10.0)
+    rows = [(0.0, 1, "pass"), (np.nan, 2, "tackle"), (8.0, 1, "pass"), (12.0, 2, "tackle"), (15.0, 1, "pass")]
+    actions = pd.DataFrame([_action(1, 1, i, *row) for i, row in enumerate(rows)])
+    with pytest.warns(
+        CoordinationCoverageWarning, match=r": 1 action\(s\) have no time_seconds; a possession that can"
+    ):
+        got = possession_windows_from_actions(actions, frames)
+    columns = ["window_id", "start_time_s", "end_time_s", "attacking_team_id", "terminal_team_id"]
+    assert got[columns].iloc[:2].to_numpy().tolist() == [[0, 8.0, 12.0, 1, 2], [1, 12.0, 15.0, 2, 1]]
+    assert got["start_time_s"].tolist()[2:] == [15.0]
+
+
+@pytest.mark.parametrize(
+    ("rows", "starts"),
+    [
+        # the tackle at 12 s starts a possession wherever the pass with no time stands: the first one alone has no end
+        ([(0.0, 1, "pass"), (np.nan, 1, "pass"), (12.0, 2, "tackle"), (15.0, 1, "pass")], [12.0, 15.0]),
+        # the tackle with no time is in the possession of the pass at 9 s or before it, so that one has no start
+        ([(0.0, 1, "pass"), (np.nan, 2, "tackle"), (9.0, 2, "pass"), (15.0, 1, "pass")], [15.0]),
+        # the last action of the first possession is the shot or the pass with no time; the goal kick ends it for sure
+        (
+            [(0.0, 1, "pass"), (2.0, 1, "shot"), (np.nan, 1, "pass"), (12.0, 2, "tackle"), (15.0, 1, "pass")],
+            [12.0, 15.0],
+        ),
+        (
+            [(0.0, 1, "pass"), (2.0, 1, "shot"), (np.nan, 2, "goalkick"), (12.0, 2, "pass"), (15.0, 1, "pass")],
+            [0.0, 15.0],
+        ),
+        # 20 s hold a start, and it is at the pass with no time or after it
+        ([(0.0, 1, "pass"), (np.nan, 1, "pass"), (20.0, 1, "pass"), (22.0, 2, "tackle")], [22.0]),
+    ],
+)
+def test_a_window_with_an_open_edge_is_left_out_and_no_other_one(rows, starts):
+    frames = make_coordination_match(seconds=30.0, hz=10.0)
+    actions = pd.DataFrame([_action(1, 1, i, *row) for i, row in enumerate(rows)])
+    with pytest.warns(CoordinationCoverageWarning, match="can start or end at one gets no window"):
+        assert possession_windows_from_actions(actions, frames)["start_time_s"].tolist() == starts
+
+
 def test_possession_windows_count_an_action_with_no_time():
-    """ADR-141: an action with no time is in no possession window, and one warning counts it. The other
-    side of the band: the complete actions warn nothing of the kind."""
+    """A possession that starts or ends at an action with no time has no window, and one warning counts it. The pass
+    with no time can be in the possession that the shot ends, so that one has no end. The other side of the band: the
+    complete actions warn nothing of the kind."""
     frames = make_coordination_match(seconds=60.0, hz=10.0)
     actions = pd.DataFrame(
         [
@@ -518,13 +592,13 @@ def test_possession_windows_count_an_action_with_no_time():
     with warnings.catch_warnings(record=True) as got:
         warnings.simplefilter("always")
         complete = possession_windows_from_actions(actions, frames)
-    assert not [w for w in got if "left out" in str(w.message)]
+    assert not [w for w in got if "no time" in str(w.message)]
     actions["time_seconds"] = actions["time_seconds"].astype("float64")
     actions.loc[2, "time_seconds"] = np.nan
-    count = r"^possession_windows_from_actions: 1 row\(s\) have no time_seconds, so they are left out\.$"
+    count = r"^possession_windows_from_actions: 1 action\(s\) have no time_seconds; a possession that can start or end"
     with pytest.warns(CoordinationCoverageWarning, match=count):
         windows = possession_windows_from_actions(actions, frames)
-    assert (len(complete), len(windows)) == (3, 2)  # as without the action (probe W)
+    assert (len(complete), windows["start_time_s"].tolist()) == (3, [25.0])
 
 
 def test_the_count_warning_of_the_signals_names_the_callers_line():

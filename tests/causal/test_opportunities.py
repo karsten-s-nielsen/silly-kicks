@@ -1,9 +1,12 @@
+import warnings
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.causal import opportunities as O
 from silly_kicks.spadl import config as _c
-from tests.causal._fixtures import CENTRAL, META, NEAR0, WIDE, actions, frames, spell
+from tests.causal._fixtures import CENTRAL, META, NEAR0, WIDE, actions, frames, simple_actions, spell
 
 
 def test_single_spell_one_row():
@@ -145,3 +148,56 @@ def test_int64_id_frames_resolve_carrier_and_gk_features():
     ]
     for c in must_resolve:
         assert opp[c].notna().all(), f"{c} must resolve (not NaN) on Int64-id frames"
+
+
+_LOST = float("nan")
+
+
+@pytest.mark.parametrize(
+    ("rows", "answer"),
+    [
+        # the spell is from 10 to 12 s; the outcome of a control is a shot up to 16 s
+        ([("pass", 9.0), ("cross", _LOST), ("pass", 11.0)], None),  # the cross can be before the spell
+        ([("pass", 10.5), ("cross", _LOST), ("pass", 11.0)], (1, 0)),  # it is in the window at each place
+        ([("cross", 10.5), ("cross", _LOST), ("pass", 11.0)], (1, 0)),  # the first cross is sure
+        ([("pass", 11.5), ("cross", _LOST), ("pass", 13.0)], None),  # it can be after the end of the spell
+        ([("pass", 13.0), ("shot", _LOST, 0), ("pass", 15.0)], (0, 1)),  # the shot is in the window at each place
+        ([("pass", 13.0), ("shot", _LOST, 0), ("pass", 17.0)], None),
+        ([("pass", 13.0), ("shot", 14.0, 0), ("shot", _LOST, 0), ("pass", 17.0)], (0, 1)),
+        ([("pass", 17.0), ("shot", _LOST, 0), ("pass", 18.0)], (0, 0)),
+        # the outcome window begins at the cross, from 10.5 to 11 s: it ends between 16.5 and 17 s
+        ([("pass", 10.5), ("cross", _LOST), ("pass", 11.0), ("shot", 16.0, 0)], (1, 1)),
+        ([("pass", 10.5), ("cross", _LOST), ("pass", 11.0), ("shot", 16.8, 0)], None),
+        ([("pass", 9.0), ("shot", _LOST), ("pass", 11.0)], None),  # a goal: the score at 10 s is open
+    ],
+)
+def test_a_spell_whose_answer_hangs_on_an_action_with_no_time_is_no_opportunity(rows, answer):
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        opp = O.build_opportunities(spell(5, 10.0, 12.0), simple_actions(rows), home_team_id=5, model_metadata=META)
+    told = [str(one.message) for one in seen if "left out" in str(one.message)]
+    assert list(zip(opp["Z"], opp["Y"], strict=True)) == ([] if answer is None else [answer])
+    assert len(told) == (answer is None) and all(" 1 spell(s) " in one for one in told)
+
+
+@pytest.mark.parametrize(
+    ("result", "later", "answer"),
+    [
+        ("success", None, (1, 1)),  # its own goal is in its window at each place of the shot
+        ("fail", None, (1, 0)),
+        ("fail", 16.4, (1, 1)),  # the goal of a rebound: the window ends between 16.5 and 17 s
+        ("fail", 16.8, None),
+    ],
+)
+def test_the_own_goal_of_a_shot_with_no_time_is_in_its_window(result, later, answer):
+    """The shot arm: the shot is between 10.5 and 11 s, in a spell from 10 to 12 s."""
+    rows = [("pass", 10.5, 0), ("shot", _LOST, _c.result_id[result]), ("pass", 11.0, 0)]
+    rows += [] if later is None else [("shot", later, _c.result_id["success"])]
+    cfg = O.shot_arm_config(META)
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        opp = O.build_opportunities(
+            spell(5, 10.0, 12.0), simple_actions(rows), home_team_id=5, model_metadata=META, config=cfg
+        )
+    assert list(zip(opp["Z"], opp["Y"], strict=True)) == ([] if answer is None else [answer])
+    assert sum(" 1 spell(s) " in str(one.message) for one in seen) == (answer is None)

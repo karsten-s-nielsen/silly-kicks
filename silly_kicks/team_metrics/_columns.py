@@ -91,4 +91,5 @@ TEAM_KPI_COLUMNS: dict[str, str] = {
     **PROGRESSION_COLUMNS,
     **BUILDUP_COLUMNS,
     **POST_RECOVERY_COLUMNS,
+    "n_open_spells": "Int64",  # a mark, no figure
 }

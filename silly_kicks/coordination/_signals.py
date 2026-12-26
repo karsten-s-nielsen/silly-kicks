@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 import numpy as np
@@ -141,6 +141,8 @@ class PeriodSignals:
     possession_team: np.ndarray
     window_ranges: np.ndarray
     players: Mapping[tuple[object, object], PlayerSeries]
+    #: The samples that an open dead-ball interval can change (:func:`_open_samples`); empty with no such interval.
+    open_samples: Mapping[tuple[object, object], np.ndarray] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -403,61 +405,68 @@ def _prepare_period(
     ref_goal = goal_x[team_a]
     reference_flip = ref_goal == 105.0
 
-    dead = _period_stoppages(stoppage, game, period)
-
-    def xy_of(pg: pd.DataFrame, best_estimate: bool) -> _PlayerXY:
-        return _player_xy(
-            pg,
-            fs,
-            fs_native,
-            cutoff,
-            order,
-            grid_n,
-            ref_goal,
-            params,
-            counters,
-            dead=dead,
-            apply_filter=apply_filter,
-            best_estimate=best_estimate,
-        )
+    dead = _period_stoppages(stoppage.intervals, game, period)
 
     # include_goalkeeper is per method (spec 7.14): the player series hold the keeper when the cluster OR the dyads
     # use it (each filters by its own flag downstream); the team signals take it per their own flag (spec 7.5).
     gk = params.include_goalkeeper
     players_with_gk = gk["cluster"] or gk["dyad"]
-    # Each player's rows are filtered + resampled ONCE per distinct row set: a player without goalkeeper rows has the
-    # same rows with or without the keeper filter (the same arrays), so the player series and the team signals share
-    # them; only a player WITH goalkeeper rows gets its outfield rows resampled on their own when one side drops them.
-    # Spec 7.11 (review A-02): the player series read the DETECTED samples, the team signals every present row's
-    # best-estimate position; a player detected on every row has one series serving both.
-    players: dict[tuple[object, object], PlayerSeries] = {}
-    team_xy: dict[object, dict[object, _PlayerXY]] = {}
-    for tm in (team_a, team_b):
-        team_rows = non_ball[(non_ball["team_id"] == tm).to_numpy(dtype=bool, na_value=False)]  # NA team -> not tm
-        outfield_rows = team_rows[~_flag(team_rows["is_goalkeeper"]).to_numpy()]
-        resampled: dict[tuple[object, bool, bool], _PlayerXY] = {}
 
-        def xy_for(
-            pid: object,
-            pg: pd.DataFrame,
-            *,
-            best: bool,
-            cache: dict[tuple[object, bool, bool], _PlayerXY] = resampled,
-        ) -> _PlayerXY:
-            best = best and not bool(pg["_detected"].all())  # every row detected: one series serves both
-            key = (pid, bool(_flag(pg["is_goalkeeper"]).any()), best)  # (player, holds keeper rows, best-estimate rows)
-            if key not in cache:
-                cache[key] = xy_of(pg, best)
-            return cache[key]
+    def positions(dead: np.ndarray, counters: dict[str, int]) -> tuple[_ByPlayer, _ByTeam]:
+        """The positions outside the intervals ``dead``: of each player series, and of each player of a team signal."""
 
-        roster = team_rows if players_with_gk else outfield_rows
-        for pid, pg in roster.groupby("player_id", sort=True, observed=True):
-            players[(tm, pid)] = _player_series(xy_for(pid, pg, best=False), tm, pid, fs, params)
-        team_src = team_rows if gk["team_signals"] else outfield_rows
-        team_xy[tm] = {
-            pid: xy_for(pid, pg, best=True) for pid, pg in team_src.groupby("player_id", sort=True, observed=True)
-        }
+        def xy_of(pg: pd.DataFrame, best_estimate: bool) -> _PlayerXY:
+            return _player_xy(
+                pg,
+                fs,
+                fs_native,
+                cutoff,
+                order,
+                grid_n,
+                ref_goal,
+                params,
+                counters,
+                dead=dead,
+                apply_filter=apply_filter,
+                best_estimate=best_estimate,
+            )
 
+        # Each player's rows are filtered + resampled ONCE per distinct row set: a player without goalkeeper rows has
+        # the same rows with or without the keeper filter (the same arrays), so the player series and the team signals
+        # share them; only a player WITH goalkeeper rows gets its outfield rows resampled on their own when one side
+        # drops them. Spec 7.11 (review A-02): the player series read the DETECTED samples, the team signals every
+        # present row's best-estimate position; a player detected on every row has one series serving both.
+        player_xy: dict[tuple[object, object], _PlayerXY] = {}
+        team_xy: dict[object, dict[object, _PlayerXY]] = {}
+        for tm in (team_a, team_b):
+            team_rows = non_ball[(non_ball["team_id"] == tm).to_numpy(dtype=bool, na_value=False)]  # NA team -> not tm
+            outfield_rows = team_rows[~_flag(team_rows["is_goalkeeper"]).to_numpy()]
+            resampled: dict[tuple[object, bool, bool], _PlayerXY] = {}
+
+            def xy_for(
+                pid: object,
+                pg: pd.DataFrame,
+                *,
+                best: bool,
+                cache: dict[tuple[object, bool, bool], _PlayerXY] = resampled,
+            ) -> _PlayerXY:
+                best = best and not bool(pg["_detected"].all())  # every row detected: one series serves both
+                key = (pid, bool(_flag(pg["is_goalkeeper"]).any()), best)  # (player, keeper rows, best-estimate rows)
+                if key not in cache:
+                    cache[key] = xy_of(pg, best)
+                return cache[key]
+
+            roster = team_rows if players_with_gk else outfield_rows
+            for pid, pg in roster.groupby("player_id", sort=True, observed=True):
+                player_xy[(tm, pid)] = xy_for(pid, pg, best=False)
+            team_src = team_rows if gk["team_signals"] else outfield_rows
+            team_xy[tm] = {
+                pid: xy_for(pid, pg, best=True) for pid, pg in team_src.groupby("player_id", sort=True, observed=True)
+            }
+        return player_xy, team_xy
+
+    player_xy, team_xy = positions(dead, counters)
+    players = {(tm, pid): _player_series(xy, tm, pid, fs, params) for (tm, pid), xy in player_xy.items()}
     stoppage_mask = _in_intervals(t, dead)
     team_signal, team_phasor, team_inst_freq_pos, observed_fraction, team_detection, segments = _team_signals(
         team_xy, team_a, team_b, goal_x, fs, grid_n, ref_goal, params, stoppage_mask, counters=counters
@@ -465,6 +474,11 @@ def _prepare_period(
     segment_id = {
         tm: _segment_id_array(segments.get(tm, np.empty((0, 2), dtype=np.int64)), grid_n) for tm in (team_a, team_b)
     }
+    opened = _period_stoppages(stoppage.open_intervals, game, period)
+    open_samples: dict[tuple[object, object], np.ndarray] = {}
+    if len(opened):  # the positions once more, outside the open intervals too
+        again = positions(np.concatenate([dead, opened]), dict(counters))
+        open_samples = _open_samples(player_xy, team_xy, segments, *again, _in_intervals(t, opened))
     possession_team = _possession_series(windows_gp, t, grid_n)
     window_ranges = _window_ranges(windows_gp, t)
     return PeriodSignals(
@@ -484,6 +498,7 @@ def _prepare_period(
         possession_team=possession_team,
         window_ranges=window_ranges,
         players=players,
+        open_samples=open_samples,
     )
 
 
@@ -524,6 +539,51 @@ class _PlayerXY:
     observed: np.ndarray
     is_goalkeeper: bool  # the earliest row's flag
     blank: np.ndarray  # (grid_n,) the grid points a row with no position takes away (:func:`_blank_grid`)
+
+
+_ByPlayer = Mapping[tuple[object, object], _PlayerXY]  # (team, player)
+_ByTeam = Mapping[object, Mapping[object, _PlayerXY]]  # team -> player
+
+
+def _open_samples(
+    player_xy: _ByPlayer,
+    team_xy: _ByTeam,
+    segments: Mapping[object, np.ndarray],
+    player_again: _ByPlayer,
+    team_again: _ByTeam,
+    cut: np.ndarray,
+) -> dict[tuple[object, object], np.ndarray]:
+    """The samples of each part that an open dead-ball interval can change: of the runs of a player, by (team, player),
+    and of the segments of a team, by (team, ``None``); the ids are canonical.
+
+    The filter and the phase read a part at once, so a part is open as a whole. ``player_again`` and ``team_again``
+    hold the positions outside the open intervals too. A run is open if they have no run with its two edges. A segment
+    is open if an open interval holds one of its samples (``cut``) or if it reads an open run of its team."""
+
+    def of_runs(xy: _PlayerXY, again: _PlayerXY) -> np.ndarray:
+        mask = np.zeros(cut.size, dtype=bool)
+        for lo, hi in set(xy.runs) - set(again.runs):
+            mask[lo:hi] = True
+        return mask
+
+    out: dict[tuple[object, object], np.ndarray] = {
+        (canonical_id(tm), canonical_id(pid)): of_runs(xy, player_again[tm, pid]) for (tm, pid), xy in player_xy.items()
+    }
+    for tm, by_pid in team_xy.items():
+        touched = np.any([cut, *(of_runs(xy, team_again[tm][pid]) for pid, xy in by_pid.items())], axis=0)
+        mask = np.zeros(cut.size, dtype=bool)
+        for lo, hi in segments.get(tm, ()):
+            mask[lo:hi] = touched[lo:hi].any()
+        out[canonical_id(tm), None] = mask
+    return out
+
+
+def _sure_runs(ps: PeriodSignals, runs, *parts: tuple[Any, Any]) -> list[tuple[int, int]]:
+    """``runs`` without each one that an open dead-ball interval can change. ``parts`` names what a run reads, by
+    (team, player), or by (team, ``None``) for the segments of a team."""
+    keys = [(canonical_id(team), None if pd.isna(player) else canonical_id(player)) for team, player in parts]
+    masks = [ps.open_samples[key] for key in keys if key in ps.open_samples]
+    return [(int(lo), int(hi)) for lo, hi in runs if not any(mask[lo:hi].any() for mask in masks)]
 
 
 def _player_xy(
@@ -717,12 +777,12 @@ def _segments_with_count(
     return np.array(segs, dtype=np.int64).reshape(-1, 2)
 
 
-def _period_stoppages(stoppage: Any, game: object, period: int) -> np.ndarray:
+def _period_stoppages(intervals: Mapping[Any, np.ndarray], game: object, period: int) -> np.ndarray:
     """This period's long-stoppage ``[start, end)`` intervals, ``(S, 2)`` -- the ONE source that splits both the player
     runs and the team segments (spec 7.4 step 2)."""
     parts = [
         np.asarray(arr, dtype=np.float64).reshape(-1, 2)
-        for (g, p), arr in stoppage.intervals.items()
+        for (g, p), arr in intervals.items()
         if same_id(g, game) and int(p) == period
     ]
     return np.concatenate(parts) if parts else np.empty((0, 2), dtype=np.float64)

@@ -134,6 +134,19 @@ def test_summarize_possession_and_match():
     assert t1["rd_num_superiority"] == 3.0
 
 
+def test_a_sample_that_can_be_a_loss_is_counted_apart():
+    """``n_losses`` counts each sample that is a loss or can be one. Less ``n_losses_open`` it is the lowest number."""
+    actions, frames = make_rest_defense_fixture()
+    samples, _ = compute_rest_defense(actions, frames)
+    samples["is_possession_loss"] = pd.array([True, pd.NA, False], dtype="boolean")
+    got = summarize_rest_defense(samples, by="match").set_index("team_id")
+    assert got.columns[-1] == "n_losses_open"
+    assert got[["n_losses", "n_losses_open"]].to_dict("index") == {
+        1: {"n_losses": 2, "n_losses_open": 1},
+        2: {"n_losses": 0, "n_losses_open": 0},
+    }
+
+
 def test_rd_width_is_rearguard_lateral_not_whole_team():
     """Option B (owner-ratified 2026-08-30): rd_width is the BACK-LINE lateral width
     (compute_defensive_line.lateral_width), NOT the whole-team width. The fixture's wide forwards make

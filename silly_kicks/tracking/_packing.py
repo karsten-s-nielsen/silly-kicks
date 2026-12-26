@@ -24,7 +24,7 @@ import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_values, frame_key
+from silly_kicks._missing import _places, frame_key, missing_rows, scan_rows, time_range
 from silly_kicks.id_compat import ids_match, same_id
 
 from ._defensive_line import select_back_line_players
@@ -352,9 +352,9 @@ def secured_reception(
     ``_resolve_next_touch_positions`` resolves anchors in (spec 2026-08-20 §3d,
     ADR-065) -- so a persisted mart with a non-chronological ``action_id`` is
     ordered robustly, not rejected (mart reads bypass the ``_finalize_output``
-    guard). NaN ``time_seconds`` sorts last and resolves ``<NA>``. A caller-supplied
-    ``possession_id`` with missing values never decides the boundary test (NA-routed,
-    the ADR-027 discipline).
+    guard). A row with no time stands in the order of its neighbours: the window can hold
+    it or stop before it, and a row with no ``possession_id`` can be in the possession
+    before it or in another one. Where these give more than one answer it is ``<NA>`` (ADR-141).
 
     Examples
     --------
@@ -366,7 +366,7 @@ def secured_reception(
     """
     if params is None:
         params = PackingParams()
-    from silly_kicks.spadl.utils import _resolve_next_touch_positions, add_possessions
+    from silly_kicks.spadl.utils import _other_possession, _resolve_next_touch_positions
 
     # POSITIONAL WORLD at entry (round-2 plan-review minor 2 -- the blocker-1 bug class):
     # reset ALL inputs positionally; line_x arrives carrying actions.index, receiver_pos
@@ -384,87 +384,68 @@ def secured_reception(
         out.index = actions.index
         return out
 
-    if "possession_id" not in a.columns:
-        # add_possessions returns a SORTED copy -- realign its ids to a's positional
-        # order via a carried position column (robust to non-canonical input order).
-        healed = add_possessions(a.assign(_pos_tf49=np.arange(len(a))))
-        poss = healed.sort_values("_pos_tf49")["possession_id"].to_numpy()
-    else:
-        poss = a["possession_id"].to_numpy()
-
+    # The ROBUST CHRONOLOGICAL order -- (time_seconds, action_id) with action_id as the tiebreak -- is the SAME key
+    # _resolve_next_touch_positions resolves the reception anchor in (spec 2026-08-20 §3d, ADR-065). A persisted mart
+    # may carry a non-chronological action_id (the _finalize_output guard only removes that for FRESH conversions).
+    first, last = time_range(a)
+    rows = scan_rows(a, first)
+    a, first, last = a.iloc[rows], first[rows], last[rows]
+    rank = np.argsort(rows)
     team = np.asarray(a["team_id"].values)
     typ = a["type_id"].to_numpy()
-    time_s = float_values(a["time_seconds"])
     start_x = np.asarray(a["start_x"].values, dtype=np.float64)
-    lx_arr = lx.to_numpy(dtype="float64")
-    rp_arr = rp.to_numpy(dtype="object")
-    poss_na = pd.isna(poss)  # NA possession never decides (execution-review D6, ADR-027 class)
+    lx_arr = lx.to_numpy(dtype="float64")[rows]
+    rp_arr = rp.to_numpy(dtype="object")[rows]
     window = params.secured_window_seconds
+    other_possession = _other_possession(a)
+    place = _places(a)
+    end = np.searchsorted(place, place, side="right")
+    keys = [k for k in ("game_id", "period_id") if k in a.columns]
+    labeled = np.isfinite(lx_arr) & ~(pd.isna(rp_arr) | pd.isna(team) | missing_rows(a, *keys))
 
     labels = np.full(len(a), np.nan, dtype=float)  # 1.0 / 0.0 / NaN tri-state
-    group_keys = [k for k in ("game_id", "period_id") if k in a.columns]
-    groups = a.groupby(group_keys) if group_keys else [(None, a)]
-    for _key, grp in groups:
-        # Scan in the ROBUST CHRONOLOGICAL order -- (time_seconds, action_id) with action_id
-        # as the tiebreak -- the SAME key _resolve_next_touch_positions resolves the reception
-        # anchor in (spec 2026-08-20 §3d, ADR-065). A persisted mart may carry a
-        # non-chronological action_id (the _finalize_output guard only removes that for FRESH
-        # conversions; mart-reading consumers must re-establish order by time_seconds, NOT
-        # action_id alone). Scanning action_id-alone diverged from the anchor helper's order and
-        # mislabeled non-chronological marts (then raised). The action_id tiebreak keeps
-        # time-tied rows in action_id order (execution-review D4 preserved). Mirrors
-        # _resolve_next_touch_positions's stable, no-reset sort so `idx` maps into `a`'s positions;
-        # NaN time_seconds sorts last (resolves <NA>, never a violation -- finite-only, matching
-        # _assert_chronological_action_id).
-        _order_cols = [c for c in ("time_seconds", "action_id") if c in grp.columns]
-        sorted_grp = grp.sort_values(_order_cols, kind="stable") if _order_cols else grp
-        idx = np.asarray(sorted_grp.index)
-        t = time_s[idx]
-        t_finite = t[np.isfinite(t)]
-        t_last = float(t_finite[-1]) if len(t_finite) else 0.0
-        rank = {int(p): i for i, p in enumerate(idx)}
-        for li in range(len(idx)):
-            gi = idx[li]
-            if not np.isfinite(lx_arr[gi]) or pd.isna(rp_arr[gi]) or pd.isna(team[gi]):
-                continue
-            r_pos = int(rp_arr[gi])
-            lr_opt = rank.get(r_pos)
-            if lr_opt is None:
-                continue  # defensive: reception outside this group (helper never emits this)
-            lr = lr_opt
-            t_r = time_s[r_pos]
-            deadline = t_r + window
-            label: float | None = None
-            if typ[r_pos] in _SHOT_TYPES and same_id(team[r_pos], team[gi]):
-                label = 1.0  # first-time shot IS the reception -> decisive retain
-            saw_in_window = False
-            if label is None:
-                for lj in range(lr + 1, len(idx)):
-                    gj = idx[lj]
-                    if typ[gj] in _SKIP_TYPES or pd.isna(team[gj]):
-                        continue  # fouls / non_action / GS null-actor rows never decide
-                    in_window = time_s[gj] <= deadline + 1e-9
-                    if not in_window and saw_in_window:
-                        label = 1.0  # full window observed, no contrary evidence
-                        break
-                    if typ[gj] in _SHOT_TYPES and same_id(team[gj], team[gi]):
-                        label = 1.0
-                        break
-                    if not same_id(team[gj], team[gi]) and not poss_na[gj] and not poss_na[gi] and poss[gj] != poss[gi]:
-                        label = 0.0  # opponent possession boundary (retains() rule; NA never decides)
-                        break
-                    if in_window:
-                        saw_in_window = True
-                        if same_id(team[gj], team[gi]) and start_x[gj] < lx_arr[gi]:
-                            label = 0.0  # bounce-pass: back behind the line inside the window
-                            break
-                    else:
-                        break  # first event beyond an EMPTY window, undecisive -> arithmetic
-            if label is None:
-                # retains() truncation arithmetic, reception-anchored.
-                label = 1.0 if (t_last - t_r) >= window - 1e-9 else np.nan
-            labels[gi] = label
+    for i in np.flatnonzero(labeled).tolist():
+        k = rank[int(rp_arr[i])]  # the reception
+        # retains() truncation arithmetic, reception-anchored
+        whole = 1.0 if first[end[i] - 1] - last[k] >= window - 1e-9 else np.nan
+        answers: set[float] = set()  # each answer that a second of the actions with no time can give (ADR-141)
+        seen = False  # a row of the window was scanned
+        if typ[k] in _SHOT_TYPES and same_id(team[k], team[i]):
+            labels[i] = 1.0  # first-time shot IS the reception -> decisive retain
+            continue
+        for j in range(k + 1, end[i]):
+            if typ[j] in _SKIP_TYPES or pd.isna(team[j]):
+                continue  # fouls / non_action / GS null-actor rows never decide
+            inside = first[j] <= last[k] + window + 1e-9
+            outside = not last[j] <= first[k] + window + 1e-9
+            if outside and seen:
+                answers.add(1.0)  # full window observed, no contrary evidence
+                if not inside:
+                    break
+            mine = same_id(team[j], team[i])
+            if mine and typ[j] in _SHOT_TYPES:
+                answers.add(1.0)
+                break
+            if not mine:
+                can, sure = other_possession(i, j)
+                if can:
+                    answers.add(0.0)  # opponent possession boundary (retains() rule)
+                if sure:
+                    break
+            if outside and not seen:
+                answers.add(whole)  # first event beyond an EMPTY window, undecisive -> arithmetic
+                if not inside:
+                    break
+            seen = True
+            if mine and start_x[j] < lx_arr[i]:
+                answers.add(0.0)  # bounce-pass: back behind the line inside the window
+                break
+        else:
+            answers.add(whole)
+        if len(answers) == 1:
+            (labels[i],) = answers
 
+    labels = labels[rank]
     resolved = np.isfinite(labels)
     out.loc[resolved] = labels[resolved] == 1.0
     out.index = actions.index  # positional reattach; duplicate-safe

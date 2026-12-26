@@ -108,14 +108,18 @@ def role_side(acronym: str) -> str | None:
 def scored_population(roster: Sequence[Mapping[str, Any]], *, labelled: set[str]) -> frozenset[str]:
     """The spec predicate (A7-SPEC-86): role not GK and not SUB, a non-null ``start_time``, and at least one
     labelled outfield row (``labelled``: player ids as strings)."""
-    out = set()
-    for p in roster:
-        acronym = (p.get("player_role") or {}).get("acronym")
-        pid = str(p["id"])
-        if acronym in ("GK", "SUB") or p.get("start_time") is None or pid not in labelled:
-            continue
-        out.add(pid)
-    return frozenset(out)
+    return frozenset(
+        p["player_id"]
+        for p in roster
+        if p["position"] not in ("GK", "SUB") and p["start_time"] is not None and p["player_id"] in labelled
+    )
+
+
+def roster_of(tables) -> list[dict]:
+    """Per player of the typed tables: ``player_id``, ``team_id``, the role ``position`` and ``start_time``."""
+    start = {p["player_id"]: p["start_time"] for p in tables["players_skillcorner"].to_pylist()}
+    players = tables["players"].select(["player_id", "team_id", "position"]).to_pylist()
+    return [{**p, "start_time": start[p["player_id"]]} for p in players]
 
 
 def _mode(values: Sequence[str]) -> str:
@@ -287,7 +291,7 @@ def _refs(ctx) -> list[str]:
 
 def _load(match_id: str, ctx):
     """Resume-before-load (ADR-052): the artifacts of one match through pining, the native frames (no velocity),
-    and its ``match.json``."""
+    the roster and the home team."""
     from scripts import _loader_pining as lp
     from scripts._driver_sources import resolve_cache_dir
 
@@ -301,7 +305,8 @@ def _load(match_id: str, ctx):
         PROVIDER, match_id, _manifest()[match_id]["artifacts"], tok, base, dest, use_cache=True
     )
     frames, _report = lp.build_skillcorner_frames(paths, match_id, None, with_velocity=False, store=dest)
-    return match_id, frames, lp._read_json(paths["metadata"])
+    tables = lp.typed_tables(PROVIDER, {"metadata": paths["metadata"]}, store=None)
+    return match_id, frames, roster_of(tables), tables["metadata"].column("home_team_id")[0].as_py()
 
 
 def _sample(frames: pd.DataFrame) -> pd.DataFrame:
@@ -317,11 +322,9 @@ def _work(item, ctx) -> pd.DataFrame:
     from silly_kicks.id_compat import canonical_id
     from silly_kicks.tracking import compute_shape_graph, compute_shape_graphs, infer_positions
 
-    match_id, frames, meta = item
+    match_id, frames, roster, home = item
     frames = _sample(frames)
-    home = str(meta["home_team"]["id"])
-    roster = meta["players"]
-    by_id = {str(p["id"]): p for p in roster}
+    by_id = {p["player_id"]: p for p in roster}
 
     final_batch = compute_shape_graphs(frames)
     mirror_batch = compute_shape_graphs(reflect_frames(frames))
@@ -344,15 +347,15 @@ def _work(item, ctx) -> pd.DataFrame:
     base_ok = base[base["vertical"].notna()]
     base_pid = base_ok["player_id"].map(lambda p: str(canonical_id(p)))
     for pid in sorted(scored):
-        acronym = by_id[pid]["player_role"]["acronym"]
+        acronym = by_id[pid]["position"]
         mine = ok[final_pid.to_numpy() == pid]
         theirs = base_ok[base_pid.to_numpy() == pid]
         verticals, horizontals = mine["vertical"].tolist(), mine["horizontal"].tolist()
         players.append(
             {
                 "match_id": match_id,
-                "team_id": str(by_id[pid]["team_id"]),
-                "side": "home" if str(by_id[pid]["team_id"]) == home else "away",
+                "team_id": by_id[pid]["team_id"],
+                "side": "home" if by_id[pid]["team_id"] == home else "away",
                 "player_id": pid,
                 "acronym": acronym,
                 "truth_vertical": role_group(acronym),

@@ -28,6 +28,7 @@ import pandas as pd
 from scripts._driver_sources import StagedRef, dataset_dir, read_dataset_parquet, staged_flat_refs
 from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
+from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _fold_frame, _synthetic_feature_frame
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.calibration_metrics import ece, reliability_slope
@@ -41,31 +42,48 @@ from silly_kicks.tracking import (
 )
 from silly_kicks.xtgk import GkRetentionModel, apply_resolved_gk_geometry, extract_retention_features, retains
 
+#: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
+TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
 _ECE_MAX = 0.10
 _SLOPE_TOL = 0.25
+_WINDOW_S = 10.0  # the seconds of play that decide the label
 
 
 def prepare_retention_training_data(
-    actions: pd.DataFrame, *, pressure_column: str = "pressure"
-) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    actions: pd.DataFrame, *, pressure_column: str = "pressure", return_left_out: bool = False
+) -> tuple:
     """Build (features, labels, groups) from a full attack-LTR action stream.
 
     Domain = **goal-kicks** (the GK-distribution subset that needs no keeper identity) UNION the materialized
     ``is_gk_distribution`` flag (= tracking.gk_distribution_mask, resolve_gk="robust"; NULLs coalesced
     to False -- the rollout population is out of scope, not dropped). ``retains`` is computed on the FULL
-    stream then masked. Drops geometry-unscoreable + truncated-window (NaN-label) rows.
+    stream then masked. Drops geometry-unscoreable + truncated-window (NaN-label) rows, and a row whose own action
+    has no time: its label can be sure, but its pressure is not known.
+
+    ``return_left_out=True`` adds the number of rows that go because an action has no time, by cause: ``time`` for the
+    row's own action, ``label`` for an open label where the period goes on for the whole window.
     """
     mask = actions["type_id"].to_numpy() == spadlconfig.actiontype_id["goalkick"]
     if "is_gk_distribution" in actions.columns:
         mask = mask | actions["is_gk_distribution"].fillna(False).to_numpy(dtype=bool)
     X_full = extract_retention_features(actions, pressure_column=pressure_column)
-    y_full = retains(actions).to_numpy(dtype=float)  # 1.0 / 0.0 / NaN (truncated windows)
+    y_full = retains(actions, window_seconds=_WINDOW_S).to_numpy(dtype=float)  # 1.0 / 0.0 / NaN (truncated windows)
+    seconds = actions["time_seconds"].astype("float64")
+    keys = [actions[k] for k in ("game_id", "period_id") if k in actions.columns]
+    last = seconds.groupby(keys).transform("max") if keys else seconds.max()
+    whole_window = (last - seconds >= _WINDOW_S).to_numpy(dtype=bool)
     domain = np.asarray(mask, dtype=bool)
     X = X_full.loc[domain].reset_index(drop=True)
     y = y_full[domain]
     groups = (actions["game_id"].to_numpy() if "game_id" in actions.columns else np.zeros(len(actions)))[domain]
-    keep = np.isfinite(X["length"].to_numpy()) & np.isfinite(X["dest_x"].to_numpy()) & np.isfinite(y)
-    return X.loc[keep].reset_index(drop=True), y[keep].astype(int), groups[keep]
+    placed = np.isfinite(X["length"].to_numpy()) & np.isfinite(X["dest_x"].to_numpy())
+    timed = np.isfinite(seconds.to_numpy()[domain])
+    keep = placed & timed & np.isfinite(y)
+    rows = X.loc[keep].reset_index(drop=True), y[keep].astype(int), groups[keep]
+    if not return_left_out:
+        return rows
+    open_label = placed & timed & ~np.isfinite(y) & whole_window[domain]
+    return *rows, {"time": int((placed & ~timed).sum()), "label": int(open_label.sum())}
 
 
 def calibration_gate(y: np.ndarray, oof: np.ndarray) -> tuple[bool, dict]:
@@ -128,8 +146,13 @@ def retention_cohort(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFram
 
 
 def _cohort_work(item, ctx) -> pd.DataFrame:
-    """The training rows of one match: the features, the label ``_y`` and the match ``_group``."""
-    X, y, groups = prepare_retention_training_data(retention_cohort(*item))
+    """The training rows of one match: the features, the label ``_y`` and the match ``_group``. An action whose time
+    source the trainer does not name has no time, for the fit and for the owner evaluation."""
+    actions, frames = item
+    actions, by_mark = only_named_times(actions, TIME_SOURCES, provider=str(frames["source_provider"].iloc[0]))
+    cohort = retention_cohort(actions, frames)
+    X, y, groups, left_out = prepare_retention_training_data(cohort, return_left_out=True)
+    record_unit(by_mark, left_out)
     return X.assign(_y=y, _group=groups)
 
 
@@ -149,11 +172,14 @@ def _cv_work(key, ctx) -> pd.DataFrame:
 
 
 def _model_card(variant: str, provider: str, n_games: int, n_rows: int, auc: float, metrics: dict) -> str:
+    left_out = metrics["n_rows_left_out"]
     return (
         f"# GK retention (rho) model -- variant `{variant}`\n\n"
         f"P(retain | GK distribution) for xT-GK v2 (ADR-036 Part 3). Logistic, pure-numpy serve.\n\n"
         f"- Provider: **{provider}** ({n_games} matches, {n_rows} GK-distribution actions)\n"
         f"- Label: `retains(window_seconds=10)` (truncated windows excluded)\n"
+        f"- Left out because an action has no time: {left_out.get('time', 0)} distributions with no time of their own, "
+        f"{left_out.get('label', 0)} with an open label\n"
         f"- 8 features of the library's actions and frames (geometry + `pressure_on_actor__bekkers_pi`)\n"
         f"- Out-of-fold (GroupKFold by match): **AUC {auc:.3f}**, **ECE {metrics['ece']:.3f}**, "
         f"reliability slope {metrics['reliability_slope']:.2f}\n"
@@ -180,6 +206,7 @@ def _fit_work(key, ctx) -> FileSet:
     model = GkRetentionModel().fit(X, pd.Series(y))
     model.shipped_variant = variant
     model.provider_list = [provider]
+    metrics |= time_source_metrics(ctx, "cohort", TIME_SOURCES)
     prov = ctx.prov
     doc = {
         "auc": auc,
@@ -217,8 +244,10 @@ PIPELINE = Pipeline(
             key=lambda ref: ref.stem,
             load=_load,
             work=_cohort_work,
+            counters=lambda _item, _frame: unit_counts(),
             reduce=_cohort_reduce,
             params=("provider",),
+            declare=lambda _params: {"time_sources": list(TIME_SOURCES)},
             uses_dataset=True,
         ),
         Stage(name="cv", units=_only, work=_cv_work, needs=("cohort",), reduce=lambda r, ctx: r["only"]),
@@ -294,6 +323,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=False,
     campaign_params=None,
     card_rows=None,
+    time_sources=TIME_SOURCES,
 )
 
 if __name__ == "__main__":

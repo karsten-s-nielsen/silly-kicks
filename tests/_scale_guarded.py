@@ -69,7 +69,7 @@ SCALE_GUARDED: dict[str, str] = {
     "silly_kicks.team_metrics._buildup.compute_buildup_kpis": "test_compute_buildup_kpis_is_subquadratic",
     # TF-53 match-outcome: compute_match_outcome builds group_rows ONCE over game_id and .get per game;
     # the growth fixture scales the GAME dimension so a per-game full-table rescan would go O(games^2).
-    "silly_kicks.match_outcome._compute.compute_match_outcome": "test_compute_match_outcome_is_subquadratic",
+    "silly_kicks.match_outcome._compute._figures": "test_compute_match_outcome_is_subquadratic",
     # ADR-103 F2: compute_pitch_control_batch groups the frames ONCE over (game_id,period_id,frame_id)
     # and .get per request; the growth fixture scales the DISTINCT-frame (loop-iteration) dimension so a
     # per-request `frames[frames.frame_id==fid]` rescan would be O(requests*frames) == quadratic.

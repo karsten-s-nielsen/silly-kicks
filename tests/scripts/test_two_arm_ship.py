@@ -269,6 +269,7 @@ def test_assembled_acceptance_carries_the_size_gate(monkeypatch):
     fit = FileSet({"booster.json": b"x" * 10})
     up = {"select": sel, "fit": fit}
     monkeypatch.setattr(tat, "inputs", lambda spec, ctx: (None, inp))
+    monkeypatch.setattr(tat, "time_source_metrics", lambda *_: {})  # it reads the counters of a real run
     ctx = SimpleNamespace(upstream=lambda name: up[name])
     out = mod._assemble_work("only", ctx)
     metrics = json.loads(out.files["metrics.json"])

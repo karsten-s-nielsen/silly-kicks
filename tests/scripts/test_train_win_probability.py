@@ -320,6 +320,25 @@ def test_model_goals_per_match_runs_each_match_over_its_length_and_its_strengths
     assert abs(got - WIN_PROBABILITY_TRAINING.model_expected_goals(model, params)) > 1e-3
 
 
+def test_model_goals_per_match_keeps_each_interval_beside_a_goal_with_no_time():
+    """The fit leaves out a row of one team where the goal is its label, and of both where it is their score. The
+    minutes left, the strength and the side of such a row are known, so the expected goals are those of the match."""
+    from silly_kicks.win_probability import WIN_PROBABILITY_TRAINING
+
+    params = WinProbabilityParams.default()
+    model = WinProbabilityModel(params=params)
+    model._beta, model._intercept, model._fitted = np.array([0.1, -0.005, 0.6, 0.8, 0.3]), -4.0, True
+    pooled = _two_length_corpus()
+    goal = pooled["type_id"].eq(SHOT) & pooled["result_id"].eq(SUCC)
+    untimed = pooled.assign(time_seconds=pooled["time_seconds"].mask(goal.cumsum().eq(1) & goal))
+    assert untimed["time_seconds"].isna().sum() == 1
+    complete, got = (
+        WIN_PROBABILITY_TRAINING.model_goals_per_match(model, table, _games_frame(table), params)
+        for table in (pooled, untimed)
+    )
+    assert got == complete
+
+
 @pytest.mark.parametrize(
     ("change", "gate", "ok"),
     [

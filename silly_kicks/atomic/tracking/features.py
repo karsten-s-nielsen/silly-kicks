@@ -922,7 +922,7 @@ def add_pre_shot_gk_position(
         - frame_id (Int64; NaN if unlinked)
         - time_offset_seconds (float64; NaN if unlinked)
         - link_quality_score (float64; NaN if unlinked)
-        - n_candidate_frames (int64)
+        - n_candidate_frames (int64; Int64 with a missing count)
 
     Raises
     ------

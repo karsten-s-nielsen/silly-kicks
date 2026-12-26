@@ -677,3 +677,39 @@ def test_one_type_team_ids_take_the_fast_path(monkeypatch, rules):
     one = _df([_make_atomic_action(action_id=i, time_seconds=float(i), team_id=t) for i, t in enumerate(teams)])
     for types in ({}, {"team_id": str}, {"team_id": object}, {"team_id": float}):  # int64, str, object ints, float
         add_possessions(one.astype(types), **rules)
+
+
+_NO_TIME = float("nan")
+
+
+@pytest.mark.parametrize(
+    ("rows", "want"),
+    [
+        # a card with no time has the possession of the row before it, and it opens nothing
+        ([("pass", 1.0), ("yellow_card", _NO_TIME), ("pass", 3.0)], [0, 0, 0]),
+        # the gap of 8 s holds a start or none, by the place of the pass with no time: the card beside it is open too
+        ([("pass", 1.0), ("pass", _NO_TIME), ("yellow_card", _NO_TIME), ("pass", 9.0)], [0, None, None, None]),
+        ([("pass", 1.0), ("yellow_card", 2.0), ("pass", _NO_TIME), ("pass", 9.0)], [0, 0, None, None]),
+        # the card at 5 s ends the range of the pass before it, so the gap of 7 s can stand only at the pass at 9 s, and
+        # the start at 40 s is sure again
+        (
+            [
+                ("pass", 1.0),
+                ("pass", _NO_TIME),
+                ("yellow_card", 5.0),
+                ("pass", 9.0),
+                ("yellow_card", 30.0),
+                ("pass", 40.0),
+            ],
+            [0, 0, 0, None, None, 1],
+        ),
+    ],
+)
+def test_a_card_beside_an_action_with_no_time_has_the_possession_of_the_row_before_it(rows, want):
+    kinds, times = zip(*rows, strict=True)
+    actions = [
+        _make_atomic_action(action_id=i, time_seconds=t, type_name=kind)
+        for i, (kind, t) in enumerate(zip(kinds, times, strict=True))
+    ]
+    got = add_possessions(_df(actions))["possession_id"]
+    assert [None if pd.isna(v) else int(v) for v in got] == want

@@ -159,6 +159,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=False,
     campaign_params=None,
     card_rows=None,
+    time_sources=None,  # the marks of `time_source` it learns from, when it reads SkillCorner or DFL actions
 )
 """
 _DRIVER_ENTRY = """    "{name}": DriverSpec("{name}", "scripts.{module}", "rebaseline", "docs/research/{name}"),

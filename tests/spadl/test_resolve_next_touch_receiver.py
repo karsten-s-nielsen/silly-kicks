@@ -143,3 +143,10 @@ def test_dtype_trio_no_float_upcast(dtype):
     assert out.dtype == ("object" if dtype == "object" else "Int64")
     assert out.iloc[0] == (11 if dtype != "object" else a["player_id"].iloc[1])
     assert pd.isna(out.iloc[1])  # opponent next
+
+
+def test_an_action_with_no_time_is_the_next_touch_of_the_action_before_it():
+    """Its place in the order is known, so it is a receiver, and it has one."""
+    rows = [{"action_id": i, "team_id": 1, "player_id": 10 + i, "type_id": _PASS} for i in range(3)]
+    out = resolve_next_touch_receiver(_actions(rows).assign(time_seconds=[0.0, float("nan"), 5.0]))
+    assert out.tolist() == [11, 12, pd.NA]

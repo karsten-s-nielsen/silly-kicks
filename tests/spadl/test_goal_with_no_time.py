@@ -1,8 +1,8 @@
 """A goal with no time (ADR-146): each function that reads the goal rule has one answer for it.
 
-A SkillCorner penalty with no possession of its own is a row with no time. When it is a goal, a score by time counts it
-from the place of its row (``score_times``), and a count or a reader of the row order counts it as any other goal.
-A window or a span by time does not see it (ADR-141, part 2).
+A SkillCorner penalty with no possession of its own is a row with no time. When it is a goal, a score by time is not
+known between the rows beside it, and a count or a reader of the row order counts it as any other goal. A window by
+time holds it where each second between the rows beside it is in the window (ADR-141).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import pandas as pd
 import pytest
 
 from silly_kicks.spadl import config as C
-from silly_kicks.spadl._goals import match_goal_counts, score_times
+from silly_kicks.spadl._goals import match_goal_counts
 
 _T, _R = C.actiontype_id, C.result_id
 _PENALTY = 3  # the action id of the goal with no time
@@ -51,44 +51,7 @@ def _rows(time_of_the_penalty: float = np.nan) -> pd.DataFrame:
     )
 
 
-# ---- the rule ------------------------------------------------------------------------------------------------
-
-
-def test_a_row_with_no_time_counts_from_the_next_row_of_its_period():
-    assert score_times(_rows()).tolist() == [10.0, 100.0, 1000.0, 1060.0, 1060.0, 1500.0, 5.0, 2700.0]
-
-
-def test_the_row_order_of_the_table_does_not_matter():
-    table = _rows()
-    for mixed in (table.iloc[::-1], table.sort_values("time_seconds"), table.sample(frac=1.0, random_state=1)):
-        got = pd.Series(score_times(mixed), index=mixed["action_id"]).sort_index()
-        assert got.tolist() == score_times(table).tolist()
-
-
-def test_the_last_row_of_a_period_counts_from_the_row_before_it():
-    table = _rows().drop(index=[4, 5])
-    assert score_times(table)[3] == 1000.0  # never a time of period 2
-
-
-def test_a_period_with_no_time_counts_from_its_start():
-    table = _rows()
-    table.loc[table["period_id"] == 1, "time_seconds"] = np.nan
-    assert score_times(table).tolist() == [0.0] * 6 + [5.0, 2700.0]
-
-
-def test_each_game_of_a_table_gives_its_own_times():
-    """The second game is an hour later and has no row after its penalty: it takes no time of the first game."""
-    one, two = _rows(), _rows().drop(index=[4, 5]).assign(game_id=8)
-    two["time_seconds"] += 3600.0
-    alone = score_times(one).tolist() + score_times(two).tolist()
-    table = pd.concat([one, two], ignore_index=True)
-    mixed = table.sample(frac=1.0, random_state=1)
-    assert score_times(table).tolist() == alone
-    assert pd.Series(score_times(mixed), index=mixed.index).sort_index().tolist() == alone
-    assert score_times(table.assign(game_id=[7, "7"] * 4 + [8, "8"] * 3)).tolist() == alone  # one id in two spellings
-
-
-# ---- the readers that count a goal in a score by time ----------------------------------------------------------
+# ---- the readers of a score by time ----------------------------------------------------------
 
 
 def _score_lookup():
@@ -96,7 +59,7 @@ def _score_lookup():
 
     score = _build_score_lookup(_rows(), home_team_id=1)
     at = [(1, 99.0), (1, 100.0), (1, 1059.9), (1, 1060.0), (1, 1499.0), (1, 1500.0), (2, 0.0)]
-    assert [score(7, p, t) for p, t in at] == [0.0, 1.0, 1.0, 2.0, 2.0, 1.0, 1.0]
+    np.testing.assert_array_equal([score(7, p, t) for p, t in at], [0.0, 1.0, np.nan, 2.0, 2.0, 1.0, 1.0])
 
 
 def _win_probability_fit():
@@ -105,11 +68,16 @@ def _win_probability_fit():
 
     games = pd.DataFrame({"game_id": [7], "home_team_id": [1]})
     params = WinProbabilityParams.default()
-    got = _build_interval_training(_rows(), games, None, params)
-    want = _build_interval_training(_rows(1060.0), games, None, params)
-    for a, b in zip(got, want, strict=True):
-        np.testing.assert_array_equal(a, b)
-    assert got[1].sum() == 3  # each of the three goals is in an interval of its team
+    (x, y, _), (want_x, want_y, _) = (
+        _build_interval_training(table, games, None, params) for table in (_rows(), _rows(1060.0))
+    )
+    # The penalty is between 16:40 and 17:40. It can be the goal of team 1 in the minute 16, and it can move the score
+    # of both teams at 17:00. Each other row equals the row of a penalty at 1,060 s.
+    lost = np.isnan(x).any(axis=1) | np.isnan(y)
+    assert {(90 - left, home) for left, home in x[lost][:, [1, 3]]} == {(16.0, 1.0), (17.0, 0.0), (17.0, 1.0)}
+    np.testing.assert_array_equal(x[~lost], want_x[~lost])
+    np.testing.assert_array_equal(y[~lost], want_y[~lost])
+    assert (want_y.sum(), y[~lost].sum()) == (3, 2)
 
 
 # ---- the readers of the row order --------------------------------------------------------------------------------
@@ -149,24 +117,27 @@ def _labels():
         pd.testing.assert_frame_equal(function(_rows()), function(_rows(1030.0)))
 
 
+def _missing_where_the_ends_differ(function, n_open):
+    """The answer of the goal at its earliest and at its latest second, for each row where the two are the same."""
+    got, earliest, latest = (function(t).tolist() for t in (_rows(), _rows(1000.0), _rows(1060.0)))
+    want = [one if one == other else None for one, other in zip(earliest, latest, strict=True)]
+    assert [None if pd.isna(value) else value for value in got] == want
+    assert want.count(None) == n_open
+
+
 def _labels_by_time():
     from silly_kicks.vaep.labels import _concedes_time, _scores_time
 
-    for function in (_scores_time, _concedes_time):
-        got, without = (function(t, 45.0, None) for t in (_rows(), _rows().drop(index=[_PENALTY])))
-        # the goal is in no window of 45 s; its own label is missing, so the column is nullable
-        pd.testing.assert_frame_equal(got.drop(index=_PENALTY).astype(bool), without)
-    assert _scores_time(_rows(1030.0), 45.0, None).iloc[2].all()
+    _missing_where_the_ends_differ(lambda t: _scores_time(t, 45.0, None)["scores"], 1)  # the row before the goal
+    _missing_where_the_ends_differ(lambda t: _concedes_time(t, 45.0, None)["concedes"], 0)
 
 
 def _value_after_the_goal():
     from silly_kicks.vaep.formula import defensive_value, offensive_value
 
     p = pd.Series(np.linspace(0.1, 0.8, 8))
-    for function in (offensive_value, defensive_value):
-        got, want = (function(t, p, p / 2) for t in (_rows(), _rows(1060.0)))
-        assert np.isnan(got[_PENALTY])
-        pd.testing.assert_series_equal(got.drop(_PENALTY), want.drop(_PENALTY))
+    _missing_where_the_ends_differ(lambda t: offensive_value(t, p, p / 2), 0)  # a penalty reads no gap
+    _missing_where_the_ends_differ(lambda t: defensive_value(t, p, p / 2), 1)
 
 
 def _atomic_goal():
@@ -180,13 +151,13 @@ def _atomic_goal():
     assert atoms["type_id"].tolist()[int(untimed.argmax()) - 1] == A.actiontype_id["shot_penalty"]
 
 
-# ---- the readers of a window or a span: the goal is in none --------------------------------------------------------
+# ---- the readers of a window or a span ------------------------------------------------------------------------------
 
 
 def _coordination_spans():
     from silly_kicks.coordination._windows import _event_intervals
 
-    spans, others = (_event_intervals(t, 30.0) for t in (_rows(), _rows().drop(index=[_PENALTY])))
+    spans, others = (_event_intervals(t, 30.0)[0] for t in (_rows(), _rows().drop(index=[_PENALTY])))
     assert spans.keys() == others.keys() == {(7, 1)}
     np.testing.assert_array_equal(spans[7, 1], others[7, 1])
 
@@ -194,19 +165,17 @@ def _coordination_spans():
 def _stoppage_spans():
     from silly_kicks.tracking._stoppages import event_stoppage_spans
 
-    got, others = (event_stoppage_spans(t).spans for t in (_rows(), _rows().drop(index=[_PENALTY])))
-    pd.testing.assert_frame_equal(got, others)
+    # From the first goal to the next action the ball is dead. Before the penalty and after it the ball can be dead.
+    spans = event_stoppage_spans(_rows()).spans.drop_duplicates()
+    assert spans.drop(columns="period_id").to_numpy().tolist() == [[100.0, 1000.0, "dead"], [1000.0, 1060.0, "unknown"]]
 
 
 def _corner_window():
     from silly_kicks.corners import compute_corner_chance_quality
 
-    corner = pd.DataFrame(
-        {"game_id": [7], "corner_id": [0], "period_id": [1], "t_kick": [999.0], "t_outcome": [1100.0]}
-    )
-    counts = [compute_corner_chance_quality(corner, t).iloc[0] for t in (_rows(), _rows(1030.0))]
-    goals = next(c for c in counts[0].index if c.endswith("n_goals"))
-    assert [c[goals] for c in counts] == [0, 1]
+    corners = pd.DataFrame({"game_id": 7, "corner_id": [0, 1], "period_id": 1, "t_kick": 999.0})
+    counts = compute_corner_chance_quality(corners.assign(t_outcome=[1100.0, 1030.0]), _rows())
+    assert counts["n_goals"].fillna(-1).tolist() == [1, -1]
 
 
 def _end_frames():

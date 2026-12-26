@@ -275,11 +275,6 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
             return tables("statsbomb")
         events = tables("statsbomb")["events"].select(["event_id", "team_id", "player_id"]).to_pandas()
         return events.rename(columns={"event_id": "original_event_id"}).assign(game_id="3893795", action_id=range(6))
-    if entry.key == "silly_kicks.bridge.to_estimated_corner_kicks":  # a made match: the committed one has no such kick
-        from tests.spadl.test_restart_kicks import _GAP, _frames, _tables
-
-        rest = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))
-        return _tables(_GAP) if pname == "tables" else rest
     if entry.name == "add_xg" and pname == "actions":  # it refuses actions that hold an xG
         return fixture("TA").drop(columns="xg")
     if entry.module.startswith("silly_kicks.xg.") and pname in ("model", "features", "goals", "game_ids", "variant"):

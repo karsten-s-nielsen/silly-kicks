@@ -31,7 +31,7 @@ import pandas as pd
 MISSING = "<missing>"
 NUMBERING = ("action_id", "action_row")
 CONTAINERS = (list, tuple, dict, set, np.ndarray, pd.Series, pd.DataFrame)
-#: The classes that hold the rule for the other rows until L2 (line C1 and the kept row; ADR-141).
+#: The classes that hold the rule for the other rows (line C1 and the kept row; ADR-141).
 HOLDS = ("equal", "row only", "as absent")
 #: The report fields that count the rows a function leaves out for a missing value (the mark, ADR-141). The control
 #: reads each as a counted mark (``left_out_counts``), never as a scalar of the compare: a count of R is the mark.

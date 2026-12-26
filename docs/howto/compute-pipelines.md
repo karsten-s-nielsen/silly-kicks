@@ -174,7 +174,9 @@ The scaffolder writes the module, its parity test and its toy input (`TOY_PARAMS
 `scripts/_toy_corpora.py`).
 
 - A trainer declares `ADAPTER = TrainerAdapter(...)` in its own module: its `TrainerSpec` and what the HF job
-  modules read of the model (scorer, evals, model class, campaign parameters, card rows). The registry finds the
+  modules read of the model (scorer, evals, model class, campaign parameters, card rows). `time_sources` names the
+  marks of `time_source` whose actions the fit learns from, or is `None` for a corpus with no mark. The extract and
+  the owner evaluation pass the actions through `only_named_times` (`scripts/_time_sources.py`). The registry finds the
   trainer by its file name, `scripts/train_<name>.py`, so the scaffolder edits no HF job module. A trainer also
   gets a commented `[[artifacts]]` stub in `docs/artifacts/manifest.toml`.
 - A job that gives more than one bundle writes each bundle into a folder of its output. Each manifest entry names its

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_values
+from silly_kicks._missing import time_range
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._kernels import _defenders_in_triangle_to_goal, _nearest_defender_distance
 from silly_kicks.tracking._provider_visibility import detected_mask, detection_aware_provider
@@ -55,7 +55,8 @@ def xg_features(actions: pd.DataFrame, frames: pd.DataFrame | None = None) -> pd
     goal line and from the line between the ball and the centre of the goal, the share of the goal that no defender
     covers, the number of defenders between the ball and the two posts, and the distance of the nearest one.
 
-    A shot with no time or no body part has NaN in the mark that reads it. A shot whose players are not known has NaN
+    A shot with no body part has NaN in the mark that reads it, and so has a shot that the 10 seconds after a set piece
+    hold at some seconds of an action with no time alone (ADR-141). A shot whose players are not known has NaN
     there: no frame, not one keeper whom the provider saw, a defender with no place, or a shot from the goal line. The
     estimated place of a defender counts as the place, and ``xg_reads_estimate`` is true where the shot has other
     features without it, also for a penalty and for a shot whose keeper is not known. :func:`add_xg` marks neither.
@@ -77,8 +78,13 @@ def xg_features(actions: pd.DataFrame, frames: pd.DataFrame | None = None) -> pd
         rows = pd.concat([xg_features(actions, frames) for actions, frames in matches])
     """
     own = [actions[key] for key in ("game_id", "period_id", "team_id")]
-    time = pd.Series(float_values(actions["time_seconds"]), index=actions.index)
-    kicked = time.where(actions["type_id"].isin(_SET_PIECES)).groupby(own, observed=True).ffill()
+    first, last = (pd.Series(ends, index=actions.index) for ends in time_range(actions))
+    is_kick = actions["type_id"].isin(_SET_PIECES)
+    # the set piece before each action, at the shortest and at the longest time before it
+    near, far = (
+        (at - kick.where(is_kick).groupby(own, observed=True).ffill()).le(SET_PIECE_SECONDS)
+        for at, kick in ((first, last), (last, first))
+    )
     is_shot = actions["type_id"].isin(SHOTS)
     shots = actions[is_shot]
     x = spadlconfig.field_length - shots["start_x"].to_numpy(dtype=float)
@@ -92,7 +98,7 @@ def xg_features(actions: pd.DataFrame, frames: pd.DataFrame | None = None) -> pd
             "distance_x_angle": distance * angle,
             "is_header": _mark(shots["bodypart_id"].isin(_HEADERS), shots["bodypart_id"].notna()),
             "is_free_kick": shots["type_id"].eq(_TYPE["shot_freekick"]).astype(float),
-            "after_set_piece": _mark((time - kicked).le(SET_PIECE_SECONDS), time.notna())[is_shot],
+            "after_set_piece": _mark(near, first.notna() & near.eq(far))[is_shot],
             "is_penalty": shots["type_id"].eq(_TYPE["shot_penalty"]),
             "xg_reads_estimate": pd.array([pd.NA] * len(shots), dtype="boolean"),
         },

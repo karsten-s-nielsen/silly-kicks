@@ -32,6 +32,7 @@ from silly_kicks.coordination._signals import build_coordination_signals
 from silly_kicks.coordination._windows import period_windows, phase_assignment, possession_windows_from_actions
 from silly_kicks.tracking import GoalMap
 from tests.coordination._fixtures import make_coordination_actions, make_coordination_match
+from tests.coordination.test_windows import _action
 
 pytestmark = pytest.mark.filterwarnings("ignore:vx/vy columns not found")
 _FAST = dataclasses.replace(CoordinationParams(), n_surrogates=5, welch_segment_s=20.0)
@@ -1385,3 +1386,87 @@ def test_a_blank_on_pitch_player_voids_the_cluster_sample_and_only_that_sample()
     assert not ctx0.incomplete.any()
     others = np.setdiff1d(np.flatnonzero(ctx0.usable), blank_idx)
     np.testing.assert_array_equal(ctx.usable[others], ctx0.usable[others])
+
+
+# --------------------------------------------------------------------------- an open dead-ball interval (ADR-141)
+_COUNTS = ["coord_duration_s", "coord_n_samples", "coord_n_segments"]
+#: What the detection gives: no dead-ball interval changes it.
+_SURE_AT_EACH_PLACE = ("coord_detected_share", "coord_observed_fraction", "coord_on_pitch_s")
+#: The five windows, in seconds. A red card at 60 s ends a segment and no run of the other players. The open interval
+#: goes from 100 to 112 s, and a sure one from 160 to 172 s ends each segment and each run.
+_FIVE_WINDOWS = {
+    "holds the interval": (92.0, 128.0),
+    "before it in the same segment": (62.0, 90.0),
+    "a segment with the same edges and players with another run": (10.0, 50.0),
+    "no score": (130.0, 130.2),
+    "equal in both": (175.0, 230.0),
+}
+
+
+def _five_windows(*between):
+    """The result for the actions ``between`` the two passes at 90 and 112 s, with the five windows."""
+    f = make_coordination_match(seconds=240.0, hz=10.0, provider="sportec", red_card=(60.0, 3))
+    rows = [(90.0, 1, "pass"), *between, (112.0, 2, "pass"), (160.0, 1, "foul"), (172.0, 2, "freekick_short")]
+    actions = pd.DataFrame([_action(1, 1, i, *row) for i, row in enumerate(rows)])
+    starts, ends = zip(*_FIVE_WINDOWS.values(), strict=True)
+    one = period_windows(f).assign(window_source="caller", n_phases=2)
+    windows = pd.concat([one] * 5, ignore_index=True).assign(window_id=range(5), start_time_s=starts, end_time_s=ends)
+    params = dataclasses.replace(_FAST, max_stoppage_s=5.0, band_low_cpm=10.0, band_high_cpm=20.0, welch_segment_s=8.0)
+    signals = build_coordination_signals(f, windows=windows, params=params, actions=actions, stoppage_evidence="events")
+    return _compute._result_from_signals(signals, levels=("team_team", "dyad"))
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        [(100.0, 1, "foul"), (np.nan, 2, "freekick_short")],
+        [(100.0, 1, "pass"), (np.nan, 1, "foul"), (np.nan, 2, "freekick_short")],
+    ],
+    ids=["the restart has no time", "the stop and the restart have no time"],
+)
+def test_a_row_that_reads_a_segment_an_open_interval_can_cut_has_no_score(between):
+    """The filter and the phase read a whole part at once, so the interval reaches each window that lies in a part that
+    it can cut. The table with no such action holds the sure interval alone, and it gives each other value."""
+    sure, got = _five_windows((100.0, 1, "pass")), _five_windows(*between)
+    names = list(_FIVE_WINDOWS)
+    assert (sure.report.n_open_stoppages, got.report.n_open_stoppages) == (0, 1)
+    assert (sure.report.n_stoppage_splits, got.report.n_stoppage_splits) == (1, 1)
+    for table in ("pair", "pair_phase", "spectral", "cluster_team", "cluster_player", "team_sync", "rsi"):
+        want, have = getattr(sure, table), getattr(got, table)
+        tokens = [
+            c for c in want if c.endswith("_source") and c not in ("coord_detection_source", "coord_stoppage_source")
+        ]
+        values = [c for c in want if c.startswith("coord_") and not c.endswith("_source")]
+        for number, name in enumerate(names):
+            rows = want["window_id"].eq(number).to_numpy(dtype=bool)
+            before, after = want[rows], have[have["window_id"].eq(number).to_numpy(dtype=bool)]
+            scored = before[tokens].eq("scored").fillna(False).any(axis=1).to_numpy(dtype=bool)
+            # The case holds what its name says; a cluster has a score from one sample on.
+            assert scored.any() == (name != "no score" or table.startswith("cluster")), (table, name)
+            # The one pair of the two players of the red card has no run after it: no place changes what it reads.
+            same = np.full(len(before), name == "equal in both")
+            if "player_a_id" in before and name != "equal in both":
+                same = (before["player_a_id"].eq("104") & before["player_b_id"].eq("204")).to_numpy(
+                    dtype=bool, na_value=False
+                )
+                assert same.any(), (table, name)
+            pd.testing.assert_frame_equal(after[same], before[same])
+            before, after, scored = before[~same], after[~same], scored[~same]
+            if name == "equal in both":
+                continue
+            assert set(after["coord_stoppage_source"]) == {"events_open"}, (table, name)
+            kept = [c for c in values if c.startswith(_SURE_AT_EACH_PLACE)]
+            pd.testing.assert_frame_equal(after[kept], before[kept])
+            assert after[[c for c in values if c not in kept]].isna().all(axis=None), (table, name)
+            for token in tokens:
+                had, has = before[token].astype(object), after[token].astype(object)
+                if token.endswith("_surrogate_source"):
+                    assert set(has.dropna()) <= {"not_scored"}, (table, name, token)
+                elif token.endswith("_sampen_source"):
+                    own = before[token.replace("_sampen_source", "_source")].eq("scored").fillna(False).astype(bool)
+                    pd.testing.assert_series_equal(has, had.mask(own, "stoppage_open"))
+                else:
+                    pd.testing.assert_series_equal(has, had.replace("scored", "stoppage_open"))
+        if table in ("pair", "spectral"):  # non-vacuity: a row with no score holds counts, and they go
+            held = want["window_id"].eq(names.index("no score")).to_numpy(dtype=bool)
+            assert want.loc[held, [c for c in _COUNTS if c in want]].notna().any(axis=None), table

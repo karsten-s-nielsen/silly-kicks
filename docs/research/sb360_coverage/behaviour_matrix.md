@@ -10,10 +10,10 @@ Linkage-provenance columns (`frame_id`, `link_quality_score`, `n_candidate_frame
 
 | Adjudication | Count | Meaning |
 |---|---|---|
-| `differs_by_design` | 165 | Differs, but coherently -- a weaker model, not an invented value. |
+| `differs_by_design` | 163 | Differs, but coherently -- a weaker model, not an invented value. |
 | `not_exercised` | 85 | The fixture does not reach this column on this axis. |
 | `honest_nan` | 209 | Declines cleanly. Absence stays visible downstream. |
-| `works` | 425 | Identical with or without velocity. |
+| `works` | 427 | Identical with or without velocity. |
 
 ## Findings -- every `silent_degrade`
 
@@ -28,7 +28,7 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_gk_influence` | honest_nan x3, differs_by_design x1 | not_exercised x4 |
 | `add_pre_shot_gk_position` | works x5 | not_exercised x5 |
 | `add_pre_shot_gk_angle` | works x3 | not_exercised x3 |
-| `add_ghost_gk` | differs_by_design x2, works x1 | not_exercised x2, differs_by_design x1 |
+| `add_ghost_gk` | differs_by_design x2, works x1 | not_exercised x2, works x1 |
 | `add_shot_goalmouth` | honest_nan x9, differs_by_design x2 | honest_nan x9, differs_by_design x2 |
 | `add_xshot_occurrence` | differs_by_design x1 | not_exercised x1 |
 
@@ -213,13 +213,13 @@ The collaboration's question, in two columns: what each GK entry point does on a
 | `add_ghost_gk` | `ghost_gk_source` | velocity | `identical` | `works` | no_support |
 | `add_ghost_gk` | `ghost_gk_x` | gk_absent | `no_signal` | `not_exercised` | region_support |
 | `add_ghost_gk` | `ghost_gk_y` | gk_absent | `no_signal` | `not_exercised` | region_support |
-| `add_ghost_gk` | `ghost_gk_source` | gk_absent | `differs` | `differs_by_design` | no_support |
+| `add_ghost_gk` | `ghost_gk_source` | gk_absent | `identical` | `works` | no_support |
 | `add_ghost_gk` | `ghost_gk_x` | defender_absent | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_y` | defender_absent | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_source` | defender_absent | `identical` | `works` | no_support |
 | `add_ghost_gk` | `ghost_gk_x` | gk_one_end | `differs` | `differs_by_design` | region_support |
 | `add_ghost_gk` | `ghost_gk_y` | gk_one_end | `differs` | `differs_by_design` | region_support |
-| `add_ghost_gk` | `ghost_gk_source` | gk_one_end | `differs` | `differs_by_design` | no_support |
+| `add_ghost_gk` | `ghost_gk_source` | gk_one_end | `identical` | `works` | no_support |
 | `add_gk_influence` | `gk_pitch_control_share_weighted` | velocity | `differs` | `differs_by_design` | support_data_defined |
 | `add_gk_influence` | `gk_reachable_area_m2` | velocity | `all_nan` | `honest_nan` | no_support |
 | `add_gk_influence` | `gk_closing_time_min_s__six_yard_box` | velocity | `all_nan` | `honest_nan` | no_support |

@@ -499,6 +499,8 @@ _PUBLIC_MODULE_FILES = (
     # cycle 3a, Q5 (a): the extra-free calibration metrics (ece, reliability_slope), renamed from the private
     # _calibration_metrics.py to a public module (no copy, no alias). Documented on promotion.
     "silly_kicks/calibration_metrics.py",
+    # the figures with more than one possible value: team_metrics and match_outcome export OpenFigure
+    "silly_kicks/_open_figures.py",
 )
 
 

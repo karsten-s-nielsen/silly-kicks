@@ -449,14 +449,17 @@ def measure_turnover_scan(n):
 
     f = _turnover_fixture(n, window=5.0)  # FINITE window -> breaks bind -> O(n)
     counts = {"n": 0}
-    # Wrap the array read on every inner iteration (game_c[j] != game_c[i] is the first inner check).
+    # Wrap the array read on every inner iteration (place_c[j] != place_c[i] is the first inner check).
     args = (
         f["turn"],
         _CountingArray(f["game"], counts),
         f["poss"],
+        np.arange(n) + 1,
+        np.arange(n) + 1,
         f["team"],
         f["typ"],
         f["xg"],
+        f["t"],
         f["t"],
         f["shot"],
         f["window"],
@@ -1782,7 +1785,7 @@ def _reader_loops():
     def restart_periods(n):  # n periods of one game, each with a 30 s dead span before a throw-in
         rows = [(p, t, ty, "success") for p in range(1, n + 1) for t, ty in ((10.0, "pass"), (40.0, "throw_in"))]
         acts = _acts(rows)
-        return len(_event_intervals(acts.assign(game_id=1, action_id=range(len(acts))), 5.0))
+        return len(_event_intervals(acts.assign(game_id=1, action_id=range(len(acts))), 5.0)[0])
 
     def loss_periods(n):  # n periods, each with a loss at 10 s and the team's defensive action at 15 s
         acts = pd.DataFrame({"type_id": 1, "period_id": range(1, n + 1), "time_seconds": 15.0})

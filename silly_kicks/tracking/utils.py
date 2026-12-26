@@ -474,7 +474,9 @@ def link_actions_to_frames(
         - ``time_offset_seconds`` (float64; ``action_time - frame_time``;
           NaN if unlinked)
         - ``n_candidate_frames`` (int64; frames in the same game and period
-          within tolerance)
+          within tolerance. An action with no time, or with a time that is a
+          limit (``time_source`` ``"reception"``), was not searched for: its
+          count is missing, and the column is ``Int64``)
         - ``link_quality_score`` (float64; ``1 - |dt|/tolerance``;
           NaN if unlinked). The score orders the links by their distance in
           time; it is no probability that the frame is the true one. The check
@@ -606,7 +608,7 @@ def link_actions_to_frames(
             "action_id": merged_all["action_id"].astype("int64" if merged_all["action_id"].notna().all() else "Int64"),
             "frame_id": merged_all["frame_id"].astype("Int64"),
             "time_offset_seconds": time_offset.astype("float64"),
-            "n_candidate_frames": n_cand.astype("int64"),
+            "n_candidate_frames": _counts(n_cand, merged_all["time_seconds"].notna()),
             "link_quality_score": quality.astype("float64"),
             "action_row": rows,
             "action_fingerprint": _cached_fingerprints(actions)[rows],
@@ -652,6 +654,11 @@ def link_actions_to_frames(
         on_low_coverage=on_low_coverage,
     )
     return pointers, report
+
+
+def _counts(found: pd.Series, searched: pd.Series) -> pd.Series:
+    """The count of candidate frames: missing where no frame was searched, and ``int64`` where each action was."""
+    return found.astype("int64") if searched.all() else found.astype("Int64").where(searched)
 
 
 #: The pointer schema (W9.2): the five pre-W9 columns, then ``action_row`` and ``action_fingerprint``.
@@ -722,14 +729,17 @@ def link_actions_to_frames_elastic(
     - ``n_candidate_frames`` is the per-action count of ball-touch candidate frames in the action's
       time neighbourhood (``+/- 5 s``) that pass the actor-membership gate -- the event's viable
       competing candidates. Per-action and non-constant, so ``LinkReport.n_actions_multi_candidate``
-      stays meaningful (it is NOT the canonical "frames within a time tolerance").
+      stays meaningful (it is NOT the canonical "frames within a time tolerance"). A 0 does not mean
+      "no frame": the action has no player, or no candidate holds the player. An action with no time
+      has no count, and the column is then ``Int64``.
     - ``LinkReport.tolerance_seconds`` is ``NaN``: elastic linking is confidence-gated, not
       time-tolerance-gated.
     - Pointer rows are in ``actions`` row order (``action_row`` is ``0 .. len(actions) - 1``).
-    - An action with no time, or with no frame of its game and period within 1.0 s of its time,
-      links to no frame and is no neighbour of the others in the alignment (ADR-141, ADR-147).
-      Such an action with a time keeps its ``n_candidate_frames``: the count of the candidates in
-      its window, as for any action.
+    - An action with no frame of its game and period within 1.0 s of its time links to no frame
+      and is no neighbour of the others in the alignment (ADR-147). It keeps its
+      ``n_candidate_frames``: the count of the candidates in its window, as for any action.
+    - An action with no time is aligned at three places (ADR-141, :func:`align_events_to_frames`).
+      A row links to the frame on which the three agree. The offset of the action itself is missing.
     - An action with no ``action_id`` links to no frame and is no neighbour of the others in the
       alignment. Its pointer's ``action_id`` is ``<NA>`` and the column's dtype is ``Int64``, as in
       :func:`link_actions_to_frames`.
@@ -853,7 +863,7 @@ def link_actions_to_frames_elastic(
     ptr["action_id"] = ptr["action_id"].astype("int64" if ptr["action_id"].notna().all() else "Int64")
     ptr["frame_id"] = ptr["frame_id"].astype("Int64")
     ptr["time_offset_seconds"] = ptr["time_offset_seconds"].astype("float64")
-    ptr["n_candidate_frames"] = ptr["n_candidate_frames"].astype("int64")
+    ptr["n_candidate_frames"] = _counts(ptr["n_candidate_frames"], pd.Series(~np.isnan(a_times)))
     ptr["link_quality_score"] = ptr["link_quality_score"].astype("float64")
     ptr["action_row"] = np.arange(len(actions), dtype=np.int64)  # input order: row i is actions.iloc[i]
     ptr["action_fingerprint"] = _cached_fingerprints(actions)

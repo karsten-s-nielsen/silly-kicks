@@ -12,6 +12,7 @@ import pathlib
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 _spec = importlib.util.spec_from_file_location(
@@ -199,6 +200,42 @@ def test_list_gi_refs_respects_match_ids_and_max(monkeypatch):
 
     assert [r.match_id for r in refs] == ["m_role"]  # match_ids order, then capped to 1
     assert unavailable == []
+
+
+def test_a_gi_match_gives_its_options_its_keepers_and_its_season(monkeypatch, tmp_path):
+    """One possession of a keeper with three options, from the typed tables."""
+    import scripts._loader_pining as lp
+
+    key = {"event_id": ["1_0", "2_0", "3_0", "4_0"], "copy_index": [0] * 4}
+    facts = {"period_id": [1] * 4, "team_id": ["7"] * 4, "player_id": ["70", "71", "72", "73"]}
+    kinds = {"type": ["player_possession", *["passing_option"] * 3], "frame_id": [10, 12, 12, 12]}
+    option = {
+        "associated_player_possession_event_id": [None, "1_0", "1_0", "1_0"],
+        "player_in_possession_id": [None, "70", "70", "70"],
+        "x_start": [-45.0, -20.0, 5.0, 10.0],
+        "y_start": [0.0, 10.0, -3.0, 20.0],
+        "targeted": [None, False, True, False],
+        "xpass_completion": [None, 0.9, 0.5, 0.2],
+        "n_opponents_bypassed": [None, 1, 6, 6],
+    }
+    people = {"player_id": ["70", "71", "72"], "team_id": ["7"] * 3, "position": ["GK", "LB", None]}
+    tables = {
+        "events": pa.table({**key, "sequence": [0, 1, 2, 3], **facts, **kinds}),
+        "events_skillcorner": pa.table({**key, "game_id": ["m"] * 4, **option}),
+        "players": pa.table(people),
+        "match_information_skillcorner": pa.table({"date_time": [pd.Timestamp("2025-03-02 18:00", tz="UTC")]}),
+    }
+    asked = []
+    monkeypatch.setattr(vgd, "_download_first", lambda dest, artifacts, tries, **_k: dest / tries[0][0])
+    monkeypatch.setattr(lp, "_resolve_token", lambda _t: "none")
+    monkeypatch.setattr(lp, "typed_tables", lambda provider, paths, *, store: asked.append((provider, store)) or tables)
+    item = vgd.load_gi_match(lp.MatchRef("skillcorner", "m", {}), token=None, cache_dir=tmp_path)
+    assert asked == [("skillcorner", None)]
+    assert item[0] == "m" and item[2:] == (["70"], "2024/2025")
+    got = vgd._measure_match(item)
+    assert got[["decision_id", "keeper", "team_id", "n_options", "season"]].to_numpy().tolist() == [
+        ["1_0", "70", "7", 3, "2024/2025"]
+    ]
 
 
 def test_a_kept_block_names_the_run_that_made_it(tmp_path):

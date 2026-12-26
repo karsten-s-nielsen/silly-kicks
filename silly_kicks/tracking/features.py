@@ -552,7 +552,7 @@ def add_action_context(
         - frame_id (Int64; NaN if unlinked)
         - time_offset_seconds (float64; NaN if unlinked)
         - link_quality_score (float64; NaN if unlinked)
-        - n_candidate_frames (int64)
+        - n_candidate_frames (int64; Int64 with a missing count)
 
     When ``visible_area`` (an ``action_id`` -> polygon table, e.g. from
     ``silly_kicks.bridge.to_visible_area``) is supplied, SIX additional columns are
@@ -752,7 +752,7 @@ def add_pre_shot_gk_position(
         - frame_id (Int64; NaN if unlinked)
         - time_offset_seconds (float64; NaN if unlinked)
         - link_quality_score (float64; NaN if unlinked)
-        - n_candidate_frames (int64)
+        - n_candidate_frames (int64; Int64 with a missing count)
 
     All 4 GK columns are NaN for non-shot / unlinked / pre-engagement /
     GK-absent-from-frame rows.
@@ -1029,7 +1029,7 @@ def add_actor_pre_window(
         - actor_displacement_pre_window (float64, m)
         - frame_id (Int64; NaN if unlinked)
         - time_offset_seconds (float64; NaN if unlinked)
-        - n_candidate_frames (int64)
+        - n_candidate_frames (int64; Int64 with a missing count)
         - link_quality_score (float64; NaN if unlinked)
 
     Examples
@@ -5174,6 +5174,7 @@ def add_ghost_gk(
     require_links_bound(actions, links)  # W9.5: caller links bind to `actions`
     from ._ghost_gk import (
         GHOST_GK_COMPUTED,
+        GHOST_GK_CONTEXT_UNKNOWN,
         GHOST_GK_DIRECTION_UNRESOLVED,
         GHOST_GK_GOAL_END_UNRESOLVED,
         GHOST_GK_INCOMPLETE_FRAME,
@@ -5246,22 +5247,23 @@ def add_ghost_gk(
             link_frame_ids=link_frame_ids,
         )
 
-    # Extract ghost predictions from GK rows; a keeper row of an incomplete frame (ADR-143 point 7) is kept with NaN
-    # coordinates, so its action reads `incomplete_frame` below, not `no_keeper`.
-    # Positional masks, never a label-aligned Series: frames joined with pd.concat repeat their labels.
-    incomplete_gk = (
-        ghost_frames["ghost_gk_source"].eq(GHOST_GK_INCOMPLETE_FRAME).to_numpy(dtype=bool)
+    # Extract ghost predictions from GK rows; a keeper row that the model refuses (an incomplete frame, ADR-143
+    # point 7, or an unknown score or phase) is kept with NaN coordinates, so its action reads that reason below, not
+    # `no_keeper`. Positional masks, never a label-aligned Series: frames joined with pd.concat repeat their labels.
+    row_source = (
+        ghost_frames["ghost_gk_source"].to_numpy()
         if "ghost_gk_source" in ghost_frames.columns
-        else np.zeros(len(ghost_frames), dtype=bool)
+        else np.full(len(ghost_frames), GHOST_GK_COMPUTED)
     )
+    refused = {token: row_source == token for token in (GHOST_GK_INCOMPLETE_FRAME, GHOST_GK_CONTEXT_UNKNOWN)}
     keep_gk = (
         _flag(ghost_frames["is_goalkeeper"]).to_numpy(dtype=bool)
         & ~_flag(ghost_frames["is_ball"]).to_numpy(dtype=bool)
-        & (ghost_frames["ghost_gk_x"].notna().to_numpy(dtype=bool) | incomplete_gk)
+        & (ghost_frames["ghost_gk_x"].notna().to_numpy(dtype=bool) | np.logical_or.reduce([*refused.values()]))
     )
     gk_ghost = ghost_frames.loc[
         keep_gk, ["game_id", "period_id", "frame_id", "team_id", "ghost_gk_x", "ghost_gk_y"]
-    ].assign(incomplete=incomplete_gk[keep_gk])
+    ].assign(source=row_source[keep_gk])
 
     # Build linked lookup: each pointer reads its action's game, period, and team BY POSITION (W9.4)
     linked = pointers_with_action_columns(actions, pointers, ["game_id", "period_id", "team_id"])
@@ -5284,8 +5286,9 @@ def add_ghost_gk(
 
     # Join back to the action rows by position
     out = append_columns_by_action_row(out, deduped.set_index("action_row")[["ghost_gk_x", "ghost_gk_y"]])
-    incomplete_frame = np.zeros(len(out), dtype=bool)
-    incomplete_frame[deduped.loc[deduped["incomplete"].eq(True), "action_row"].to_numpy(dtype=np.int64)] = True
+    refused = {
+        token: np.isin(np.arange(len(out)), deduped.loc[deduped["source"].eq(token), "action_row"]) for token in refused
+    }
 
     # ADR-028 + ADR-089: emit in action-LTR. The model now serves BOTH-AXES goal-relative coords
     # (defended goal at x=0, AND y point-reflected for a high-x defended goal per ADR-089 -- gr_y is
@@ -5313,9 +5316,10 @@ def add_ghost_gk(
     #
     # `no_keeper` and `unlinked` are distinct facts with distinct remedies: an action that reached
     # a frame carrying no DEFENDING keeper did reach a frame, and calling it "unlinked" states
-    # something the data refutes. They separate on frame linkage.
+    # something the data refutes. They separate on frame linkage: an action that met no frame has a pointer too, with
+    # no `frame_id`.
     has_frame = np.zeros(len(out), dtype=bool)
-    has_frame[linked["action_row"].to_numpy()] = True
+    has_frame[linked.loc[linked["frame_id"].notna(), "action_row"].to_numpy()] = True
 
     # ADR-055 third branch: a DEFENDING keeper was present but its end does not resolve, so the
     # goal-relative frame the model is fitted in does not exist for that row. Decided by RE-ASKING
@@ -5345,31 +5349,18 @@ def add_ghost_gk(
     # `direction_unresolved` is tested BEFORE the goal-end branch: a row can satisfy both, and
     # this one describes what actually stopped it. The ghost WAS computed; it simply cannot be
     # expressed in action-LTR, so "no keeper" / "goal end unresolved" would both misname it.
-    out["ghost_gk_source"] = np.where(
-        out["ghost_gk_x"].notna(),
-        GHOST_GK_COMPUTED,
-        np.where(
-            # declared-velocity-unavailable frames whose ghost is NaN == no bundled position_only
-            # variant served (the honest velocity degrade), NOT a missing keeper. Tested FIRST among
-            # the NaN branches because on a declared freeze frame every row is in this state.
-            declared,
-            GHOST_GK_VELOCITY_UNAVAILABLE,
-            np.where(
-                # The ghost was not served: a needed row of the keeper's frame has no position or no velocity.
-                incomplete_frame,
-                GHOST_GK_INCOMPLETE_FRAME,
-                np.where(
-                    direction_unresolved,
-                    GHOST_GK_DIRECTION_UNRESOLVED,
-                    np.where(
-                        goal_end_unresolved,
-                        GHOST_GK_GOAL_END_UNRESOLVED,
-                        np.where(has_frame, GHOST_GK_NO_KEEPER, GHOST_GK_UNLINKED),
-                    ),
-                ),
-            ),
-        ),
-    )
+    # The first reason that holds names the row, from the widest to the narrowest: the whole call was served no model
+    # (a declared velocity-less table with no bundled position_only variant marks each frame row so); the action met no
+    # frame; the model refused the keeper's frame.
+    reasons = {
+        GHOST_GK_COMPUTED: out["ghost_gk_x"].notna().to_numpy(),
+        GHOST_GK_VELOCITY_UNAVAILABLE: np.full(len(out), (row_source == GHOST_GK_VELOCITY_UNAVAILABLE).any()),
+        GHOST_GK_UNLINKED: ~has_frame,
+        **refused,
+        GHOST_GK_DIRECTION_UNRESOLVED: direction_unresolved,
+        GHOST_GK_GOAL_END_UNRESOLVED: goal_end_unresolved,
+    }
+    out["ghost_gk_source"] = np.select([*reasons.values()], [*reasons], GHOST_GK_NO_KEEPER)
 
     # Closed-vocabulary post-condition (the _das.py DAS_SOURCE_VALUES pattern). A vocabulary
     # described as closed but unenforced is a comment, not a contract -- and consumers are told to
@@ -6862,8 +6853,9 @@ def add_elastic_sync(
     Runs the extended-NW ELASTIC engine (Kim et al. 2026) to align each action to its ball-touch
     frame, returning alternative frame pointers with confidence scores plus the jointly-detected
     reception (event-end) frame. Requires continuous tracking with player identity + ``team_id``.
-    An action with no time, with no ``action_id``, or with no frame of its game and period within
-    1.0 s of its time, gets no frame and is no neighbour of the others (ADR-141, ADR-147; see
+    An action with no ``action_id``, or with no frame of its game and period within 1.0 s of its
+    time, gets no frame and is no neighbour of the others (ADR-147). An action with no time is
+    aligned at three places, and a row keeps a frame on which they agree (ADR-141; see
     :func:`~silly_kicks.tracking.align_events_to_frames`). One game spelled two ways (``7`` and
     ``"7"``) is one game (ADR-019).
 

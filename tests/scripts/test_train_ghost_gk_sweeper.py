@@ -287,7 +287,7 @@ def test_the_extract_keeps_each_row_with_its_seen_flag(monkeypatch):
         labs = pd.DataFrame({"gk_x": [1.0, 2.0, 3.0, 4.0], "gk_y": [30.0, 31.0, 32.0, 33.0]})
         meta = pd.DataFrame({"gk_visibility": vis, "gk_x_gr": [1.0, 2.0, 3.0, 4.0], "gk_y_gr": [0.0] * 4,
                              "gk_player_id": ["k"] * 4})  # fmt: skip
-        return feats, labs, meta
+        return feats, labs, meta, {}
 
     monkeypatch.setattr(trk, "prepare_ghost_gk_training_data", fake_prepare)
     monkeypatch.setattr(t, "_home_map", lambda ctx: {"m1": "home"})

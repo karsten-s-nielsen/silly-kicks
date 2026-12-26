@@ -4,6 +4,10 @@
 > (`xtgk/_retention_weights/default`) that shipped up to 4.159.0. 4.160.0 refits these weights on the library's own actions
 > and frames (ADR-147, ADR-148). The model card in that folder gives the shift. These files are made again when their scripts
 > no longer read Databricks (the xT-GK v2 row of `TODO.md`).
+>
+> **Note, 2026-12-26.** The cross-check here is older than the rule for an action with no time (ADR-141, the amendment of
+> this date). It rests on a fit of 134,192 SkillCorner actions, and the report does not say how many of them had no
+> possession. How much the rule would change the cross-check is not known.
 
 Owner-run of `scripts/validate_xtgk_possession_value.py` against the Databricks gold marts
 (`bronze.spadl_actions` ⋈ `dim_matches` ⋈ `dev_gold.fct_action_context` [pressure] ⋈

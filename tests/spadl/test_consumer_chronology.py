@@ -61,8 +61,8 @@ def test_add_possessions_is_action_id_order_insensitive():
 
 def _with_a_restart_that_has_no_time() -> pd.DataFrame:
     """Two possessions, with a throw-in of the second team between the two passes of the first one. Nobody knows the
-    time of the throw-in. It belongs to another team than the row before it and the row after it, so a boundary that
-    counted it would give a wrong number to the rows after it."""
+    time of the throw-in. It belongs to another team than the row before it and the row after it, so it is a possession
+    of its own at each time that it can have."""
     table = pd.concat([_base().iloc[:1], _base().iloc[2:3], _base().iloc[1:]], ignore_index=True)
     table.loc[1, ["time_seconds", "player_id"]] = np.nan
     table.loc[1, "type_id"] = spadlconfig.actiontype_id["throw_in"]
@@ -90,13 +90,33 @@ def test_a_row_with_no_time_keeps_its_place(utils, name):
 
 
 @pytest.mark.parametrize("atomic", [False, True])
-def test_a_row_with_no_time_changes_no_possession_of_another_row(atomic):
-    """The throw-in has no possession, and each other row has the number that it has in a table without the throw-in."""
+def test_a_row_with_no_time_has_the_possession_of_its_place(atomic):
+    """The throw-in is a possession between the two passes, as in the table that has its time."""
     table = _with_a_restart_that_has_no_time()
-    table = convert_to_atomic(table) if atomic else table
+    known = table.fillna({"time_seconds": 10.5})
+    if atomic:
+        table, known = convert_to_atomic(table), convert_to_atomic(known)
     possessions = atomic_utils.add_possessions if atomic else add_possessions
-    timed = table["time_seconds"].notna()
-    out = possessions(table)["possession_id"]
-    assert out[~timed].isna().all()
-    assert out[timed].tolist() == possessions(table[timed])["possession_id"].tolist()
+    out = possessions(table)
+    assert out["possession_id"].tolist() == possessions(known)["possession_id"].tolist()
+    events = out.dropna(subset=["original_event_id"]).drop_duplicates("original_event_id")
+    assert events["possession_id"].tolist() == [0, 1, 2, 3, 3]
     assert possessions(table.assign(time_seconds=np.nan))["possession_id"].isna().all()  # no time at all
+
+
+@pytest.mark.parametrize("atomic", [False, True])
+@pytest.mark.parametrize(("before", "known"), [(20.0, True), (0.0, False)])
+def test_a_keeper_action_with_no_time_counts_in_the_look_back_of_a_shot(atomic, before, known):
+    """It lies between the actions beside it: within the 10 s for certain after a pass at 20 s, and open after one at
+    0 s. An open answer is missing, in a column that keeps its kind."""
+    table = _base().iloc[[0, 2, 1]].assign(time_seconds=[before, np.nan, 25.0], action_id=range(3), result_id=0)
+    table["type_id"] = [spadlconfig.actiontype_id[name] for name in ("pass", "keeper_pick_up", "shot")]
+    table = table.assign(bodypart_id=0, original_event_id=["a", "b", "c"]).reset_index(drop=True)
+    table = convert_to_atomic(table) if atomic else table
+    out = (atomic_utils if atomic else spadl_utils).add_pre_shot_gk_context(table)
+    shot = out[out["original_event_id"].eq("c")].iloc[0]
+    names = ["gk_was_engaged", "gk_actions_in_possession", "gk_was_distributing", "defending_gk_player_id"]
+    assert shot[names].tolist() == [True, 1, False, 12.0] if known else shot[names[:2] + names[3:]].isna().all()
+    assert not shot["gk_was_distributing"]  # the same at each place
+    kinds = ["bool", "int64"] if known else ["boolean", "Int64"]
+    assert out[names[:2]].dtypes.astype(str).tolist() == kinds

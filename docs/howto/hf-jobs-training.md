@@ -206,7 +206,9 @@ step's launches, as a launch 429 does; a lost per-job manifest prints `[driver] 
    with `metrics.json` finalized off HF (canonical xCross probe ids); `publish` uploads the same copy. A bundle's
    own `metrics.json` is its committed CV record; a manifest `cv_reference` is only for a bundle without one.
 9. Declare the re-fit event in the manifest (version, ADR) and re-render the cards (`tests/test_card_regions.py`
-   flags a stale region). `publish` uploads the card of the tree, so finish and review the cards before step 10.
+   flags a stale region). The first re-fit whose `metrics.json` counts the rows left out because an action has no
+   time (a key that ends in `_left_out`) also gets that count as a row in the `card_rows` of its trainer, in the same
+   commit. `publish` uploads the card of the tree, so finish and review the cards before step 10.
 10. Before the commit (ADR-149), `publish --staging DIR --artifacts <id> --i-have-owner-approval <repo>` (owner go),
     one artifact at a time. The post-verification runs directly after each push (model-only file set, remote
     `SHA256SUMS` = local, README = the rendered card, a load round trip: `from_hub` for an artifact with a Hub

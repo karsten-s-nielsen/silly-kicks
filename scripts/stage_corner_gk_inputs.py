@@ -2,8 +2,8 @@
 
 For a SkillCorner match its possession starts (``identify_corners`` takes the first touch from them), and for a
 StatsBomb match its keepers by time (a freeze frame names no player): ``_corner_gk/<unit>.parquet``. For all matches the
-competition and the season: ``seasons.json``. A DGX tool, as ``materialize_tc3_frames`` is: it reads the raw events
-files through pining.
+competition and the season: ``seasons.json``. A DGX tool, as ``materialize_tc3_frames`` is: it reads the events files
+through pining, as typed tables.
 
     python -m scripts.stage_corner_gk_inputs --out <the staged tree of corners> --cache-dir <the raw files>
 """
@@ -25,6 +25,32 @@ from scripts._provenance import git_provenance, require_clean_tree
 from scripts.validate_corner_gk import SEASONS, SIDE, SIDE_PROVIDERS
 
 
+def keeper_events(tables) -> list[dict]:
+    """What ``extract_keeper_appearances`` reads of the StatsBomb events, in the form of their file. Ids are text."""
+
+    def key(row: dict) -> tuple:
+        return row["event_id"], row["copy_index"]
+
+    lineup: dict[tuple, list[dict]] = {}
+    for slot in sorted(tables["tactics_lineup_players_statsbomb"].to_pylist(), key=lambda s: s["index"]):
+        player = {"player": {"id": slot["player.id"]}, "position": {"name": slot["position.name"]}}
+        lineup.setdefault(key(slot), []).append(player)
+    change = tables["events_statsbomb"].select(["event_id", "copy_index", "substitution.replacement.id"])
+    comes_on = {key(row): row["substitution.replacement.id"] for row in change.to_pylist()}
+    return [
+        {
+            "type": {"name": row["type"]},
+            "period": row["period_id"],
+            "timestamp": str(row["timestamp"]),
+            "team": {"id": row["team_id"]},
+            "player": {"id": row["player_id"]},
+            "substitution": {"replacement": {"id": comes_on[key(row)]}},
+            "tactics": {"lineup": lineup.get(key(row), [])},
+        }
+        for row in sorted(tables["events"].to_pylist(), key=lambda e: e["sequence"])
+    ]
+
+
 def side_table(ref: lp.MatchRef, cache_dir: pathlib.Path) -> pd.DataFrame:
     """The possession starts of a SkillCorner match, or the keepers of a StatsBomb match by time."""
     from silly_kicks.bridge import to_possession_starts
@@ -34,9 +60,10 @@ def side_table(ref: lp.MatchRef, cache_dir: pathlib.Path) -> pd.DataFrame:
     paths = lp._download_artifacts(
         ref.provider, ref.match_id, ref.artifacts, token, lp._base_url(), folder, use_cache=True, events_only=True
     )
+    tables = lp.typed_tables(ref.provider, paths, store=None)
     if ref.provider == "statsbomb":
-        return extract_keeper_appearances(lp._read_json(paths["events"]), game_id=ref.match_id)
-    return to_possession_starts(lp.typed_tables("skillcorner", paths, store=None))
+        return extract_keeper_appearances(keeper_events(tables), game_id=ref.match_id)
+    return to_possession_starts(tables)
 
 
 def season_of_each(units: list) -> dict[str, tuple[str | None, str | None]]:
@@ -74,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
         load=Load(lambda ref: (ref, side_table(ref, args.cache_dir)), None),  # no frames
         work=work,
         shard_root=args.out.parent / "corner_gk_inputs_shards",
-        token_inputs={"schema": "corner-gk-inputs-1"},
+        token_inputs={"schema": "corner-gk-inputs-2"},
         label="match",
     )
     missing = [u.stem for u in units if u.provider in SIDE_PROVIDERS and not (side / f"{u.stem}.parquet").exists()]

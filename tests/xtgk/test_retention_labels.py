@@ -4,6 +4,7 @@ import pytest
 
 import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.xtgk._retention_labels import retains
+from tests.invariants._no_time import actions
 
 PASS = spadlconfig.actiontype_id["pass"]
 SHOT = spadlconfig.actiontype_id["shot"]
@@ -239,3 +240,19 @@ def test_a_complete_input_gets_each_label_on_its_own_row(shape):
     got = retains(table, window_seconds=1.5)
     assert got.index.equals(table.index)  # each label is on the caller's index label ...
     np.testing.assert_array_equal(got.to_numpy(), want)  # ... and at the caller's row position
+
+
+def test_a_table_with_its_own_possessions():
+    """The trainer brings its numbers. A row with none can be in the possession before it or in another one, so a row of
+    the opponent with no number is no sign that the ball was kept."""
+    others = (_row(1, 4.0, 20, PASS, SUCCESS, 1), _row(2, 20.0, 20, PASS, FAIL, 1))
+    table = pd.DataFrame([_row(0, 0.0, 10, GOALKICK, SUCCESS, 0), *others])
+    assert retains(table).tolist()[0] == 0.0
+    table["possession_id"] = pd.array([0, pd.NA, 1], dtype="Int64")
+    assert np.isnan(retains(table).iloc[0])
+
+
+def test_the_open_end_of_a_period_is_no_observed_time():
+    """The last action can be 3 s after the first one, so nobody saw the 10 s in which the team kept the ball."""
+    assert retains(actions("1 goalkick 0", "1 pass 2", "1 pass 3", "1 pass ?")).isna().all()
+    assert retains(actions("1 goalkick 0", "1 pass 2", "1 pass 12", "1 pass ?")).tolist()[:2] == [1.0, 1.0]

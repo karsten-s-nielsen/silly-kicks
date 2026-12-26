@@ -83,6 +83,9 @@ def compute_win_probability(
 ) -> tuple[pd.DataFrame, WinProbabilityReport]:
     """Per-action win/draw/loss + goal leverage. Returns ``(samples, report)``.
 
+    Where an action with no time comes after the last one with a time, the end of the match is not known. The
+    probabilities then count to that last action, and ``win_prob_source`` is ``scored_end_unknown``.
+
     Examples
     --------
     A fitted :class:`~silly_kicks.win_probability.WinProbabilityModel` scores each action's pre-action
@@ -132,7 +135,7 @@ def compute_win_probability(
         states = derive_match_states(a_scored, games=games, params=params)
         states = states.reset_index(drop=True)
         states["_pos"] = np.arange(len(states))
-        resolved = states["state_source"].to_numpy() == "resolved"
+        resolved, end_unknown = states["state_source"].to_numpy() == "resolved", states["end_unknown"].to_numpy()
         pw, pd_, pl, lev = _score_states(states, model, strength, params)
         # map state rows back to `rows` by (canonical game_id, action_id)
         rows_cg = canonical_id_series(rows["game_id"]).to_numpy()
@@ -154,6 +157,8 @@ def compute_win_probability(
                 src_col[ri] = "unresolved_state"
                 n_actions_unresolved += 1
                 continue
+            if end_unknown[sp]:
+                src_col[ri] = "scored_end_unknown"
             pw_col[ri] = pw[sp]
             pd_col[ri] = pd_[sp]
             pl_col[ri] = pl[sp]
@@ -187,6 +192,9 @@ def goal_leverage(
     params: WinProbabilityParams = _DEFAULT_PARAMS,
 ) -> pd.Series:
     """``ΔP(win | goal)`` per action, aligned to ``actions.index`` (honest-NaN where unresolved).
+
+    A Series holds no mark: ``win_prob_source`` of :func:`compute_win_probability` names the actions whose leverage
+    counts to an end of the match that is not known (``scored_end_unknown``).
 
     Examples
     --------

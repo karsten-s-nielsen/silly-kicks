@@ -41,3 +41,7 @@ def test_report_conservation_identities():
     r = MatchOutcomeReport(MatchOutcomeParams(), 10, 9, 1, 240, 235, 5, 3)
     assert r.n_matches_scored + r.n_matches_excluded_not_two_teams == r.n_matches_in
     assert r.n_shots_with_xg + r.n_shots_null_xg == r.n_shots
+
+
+def test_without_a_range_the_report_says_that_nobody_asked():
+    assert MatchOutcomeReport(MatchOutcomeParams(), 1, 1, 0, 0, 0, 0, 0).open_figures is None

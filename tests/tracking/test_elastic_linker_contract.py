@@ -201,9 +201,9 @@ def test_an_action_with_no_player_gets_no_candidate_frame():
     assert any(n > 0 for n in counts[:3])  # non-vacuous: the actions with a player count candidates
 
 
-def test_an_action_with_no_time_links_to_no_frame():
-    """ADR-141, line 2b: an action with no time links to no frame (4.154.0 kept the frame of its alignment, a link with
-    no source). It is no event of the alignment, so the other actions get the links of the table without it."""
+def test_an_action_with_no_time_links_to_the_frame_that_three_places_give():
+    """ADR-141: the pass with no time is between its neighbours, and the alignment gives the same frames at each place.
+    So it links as with its time, but its offset is not known. The links of the other actions are the complete ones."""
     frames, actions = _alignable()
     r = 1
     untimed = actions.assign(time_seconds=actions["time_seconds"].astype("float64").where(actions.index != r))
@@ -211,12 +211,14 @@ def test_an_action_with_no_time_links_to_no_frame():
         warnings.simplefilter("ignore")  # the low-coverage warning is not the subject here
         complete, _ = link_actions_to_frames_elastic(actions, frames)
         got, _ = link_actions_to_frames_elastic(untimed, frames)
-        absent, _ = link_actions_to_frames_elastic(actions.drop(index=r), frames)
-    assert pd.notna(complete["frame_id"].iloc[r])  # non-vacuous: the timed action links
-    assert pd.isna(got["frame_id"].iloc[r]) and np.isnan(got["link_quality_score"].iloc[r])
-    assert got["n_candidate_frames"].iloc[r] == 0
-    keep = ["action_id", "frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
-    pd.testing.assert_frame_equal(got.drop(index=r)[keep].reset_index(drop=True), absent[keep].reset_index(drop=True))
+    assert complete["frame_id"].notna().all()  # non-vacuous: each action links
+    keep = ["action_id", "frame_id", "link_quality_score"]
+    pd.testing.assert_frame_equal(got[keep], complete[keep])
+    assert np.isnan(got["time_offset_seconds"].iloc[r])
+    assert pd.isna(got["n_candidate_frames"].iloc[r])
+    keep += ["time_offset_seconds", "n_candidate_frames"]
+    others = complete.drop(index=r).astype({"n_candidate_frames": "Int64"})
+    pd.testing.assert_frame_equal(got.drop(index=r)[keep], others[keep])
 
 
 @pytest.mark.parametrize("rows", ["some", "all"])
@@ -234,7 +236,8 @@ def test_an_action_with_no_time_links_to_no_frame():
 )
 def test_a_row_with_a_missing_key_gives_no_link_and_moves_no_other_link(table, key, rows):
     """The first third of a table, or each row of it, has no value in one key column. The first action is the one that
-    such a row takes out of the alignment; the two others keep their frames."""
+    such a row takes out of the alignment; the two others keep their frames. A first action with no time stays in it
+    (ADR-141): it is before the next one, and each place there gives it its frame."""
     frames, actions = _alignable()
     tables = {"actions": actions, "frames": frames}
     df = tables[table]
@@ -245,7 +248,7 @@ def test_a_row_with_a_missing_key_gives_no_link_and_moves_no_other_link(table, k
         links, _ = link_actions_to_frames_elastic(tables["actions"], tables["frames"])
         aligned = align_events_to_frames(tables["actions"], tables["frames"])
     assert align_events_to_frames(actions, frames)["elastic_frame_id"].tolist() == [10, 30, 50]  # non-vacuous
-    expected = [30, 50] if rows == "some" else []
+    expected = [] if rows == "all" else [10, 30, 50] if key == "time_seconds" else [30, 50]
     assert len(links) == len(actions)
     assert links["frame_id"].dropna().tolist() == expected
     assert aligned["elastic_frame_id"].dropna().tolist() == expected

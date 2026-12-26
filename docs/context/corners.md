@@ -11,22 +11,25 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    (ADR-146). `corner_id` is a within-table per-match chronological `int64` grain key. **The keys across tables:** in one
    build of the actions `(game_id, action_id)` names the row of a corner. Across builds
    `(game_id, original_event_id, action_provenance)` names it, after the reader takes the corner rows alone. `corner_id`
-   and `t_kick` are no such key: with `estimated_kicks` a corner can get a time and another number. `kicker_player_id`
-   comes from the row.
-   **SkillCorner:** its files have no corner event, so the converter makes a row from each restart marker and takes the
-   time of the kick from the ball. On 30 matches 205 of 275 corners have a kick (118 in 4.158.0). Where the ball does
-   not show the kick, the corner stays with no `t_kick`, place, side or window, and its shot and goal counts are
-   `<NA>`. `kicker_player_id` is missing there, because the files do not name the taker. A table with no
-   column `time_source` is of an older release: its corners are the first possession after the corner, and a
-   `UserWarning` says so. `corner_source` tells the two apart (`skillcorner_restart_marker`, `skillcorner_gi`).
-   **What the table says of a SkillCorner kick** (ADR-146, the amendment of 2026-12-24). `kick_time_source` is `kick` (the
-   detected ball shows it), `kick_estimated`, `reception` (no kick is seen, and the time of the row is a limit) or
-   missing. `t_kick_earliest` is the end of the possession before such a corner, and `t_kick_latest` is the first touch.
-   `touch_x`, `touch_y` are the place of that touch. Two tables of the bridge add more, and each is optional:
-   `possessions=to_possession_starts(tables)` gives the first touch after a detected kick, and
-   `estimated_kicks=to_estimated_corner_kicks(tables, frames)` gives a kick that only the provider's estimate of the ball
-   shows. The second one is coarse: on Gradient Sports the same rule lies within 0.5 s of the coded kick on 0.744 of 125
-   corners. It has no mark in the encoding, so read `kick_time_source` before you use a run vector that rests on it.
+   and `t_kick` are no such key: `corner_id` is the place of the corner in the order of its game, and in another build a
+   corner can have a time and another number. `kicker_player_id` comes from the row.
+   **SkillCorner:** its files have no corner event, so the converter makes a row from each restart marker and takes
+   the time of the kick from the ball. On 30 matches the detected ball shows the kick of 205 of 275 corners (118 in
+   4.158.0), and the provider's estimate of the ball alone shows 33 more. With no kick the corner stays with no
+   `t_kick`, place, side or window, and its shot and goal counts are `<NA>`. `kicker_player_id` is missing there,
+   because the files do not name the taker. A table with no column `time_source` is of an older release: its corners
+   are the first possession after the corner, and a `UserWarning` says so. `corner_source` tells the two apart
+   (`skillcorner_restart_marker`, `skillcorner_gi`).
+   **What the table says of a SkillCorner kick** (ADR-146, the amendment of 2026-12-24). `kick_time_source` is `kick`
+   (the detected ball shows it), `kick_estimated` (only the provider's estimate of the ball shows it), `reception` (no
+   kick is seen, and the time of the row is a limit) or missing. `t_kick_earliest` is the end of the possession before
+   such a corner, and `t_kick_latest` is the first touch. `touch_x`, `touch_y` are the place of that touch. For a
+   corner with a kick, detected or estimated, the first touch comes from `possessions=to_possession_starts(tables)`
+   alone: without it none of the 238 corners with a kick has a `t_kick_latest`, and `add_corner_gk` then says
+   `moment_not_known`. The estimated kick stands in the action row (ADR-146, the amendment of 2026-12-26). It is
+   coarse: on Gradient Sports the same rule lies within 0.5 s of the coded kick on 0.744 of 125 corners. It has no
+   mark in the encoding, so read `kick_time_source` before you use a run vector that rests on it. `corner_routines`
+   does not learn from it.
 2. `add_corner_windows(corners, frames, contacts)` — per-corner timing: `t_init`, `t_target`
    (`min(first_contact + lead, t_kick + cap)`) and the winner of the first contact of another player than the kicker.
 

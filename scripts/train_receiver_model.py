@@ -692,6 +692,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=False,
     campaign_params=_receiver_campaign_params,
     card_rows=None,
+    time_sources=None,
 )
 
 if __name__ == "__main__":

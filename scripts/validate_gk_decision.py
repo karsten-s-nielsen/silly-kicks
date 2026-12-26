@@ -37,7 +37,6 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts._parquet_bytes import read_parquet_file
 from scripts._reliability import icc_test  # repo root joined sys.path just above
 from scripts.validate_corners import derive_season
 
@@ -206,10 +205,6 @@ def reachability_sweep(
 
 
 # --------------------------------------------------------------------------- owner-run orchestration
-def _gk_ids_from_meta(meta: dict) -> list:
-    return [p["id"] for p in meta.get("players", []) if (p.get("player_role") or {}).get("acronym") == "GK"]
-
-
 def _download_first(dest, artifacts, tries, *, tok, base, mid):
     """First artifact path matching any (suffix, role) in ``tries``, downloaded if absent (or None)."""
     from scripts._loader_pining import _artifact_key, _download_to_temp
@@ -286,7 +281,7 @@ def load_gi_match(ref, *, token, cache_dir):
     artifact `list_gi_refs` resolved in the manifest cannot actually be fetched -- a recorded failure
     `for_each` retries, never a silent skip.
     """
-    from scripts._loader_pining import _base_url, _resolve_token
+    from scripts._loader_pining import _base_url, _resolve_token, skillcorner_events, typed_tables
 
     tok = _resolve_token(token)
     base = _base_url()
@@ -299,9 +294,10 @@ def load_gi_match(ref, *, token, cache_dir):
         raise RuntimeError(
             f"skillcorner {ref.match_id}: GI events/metadata resolved in the manifest but did not download"
         )
-    gi = read_parquet_file(ev_path) if ev_path.suffix == ".parquet" else pd.read_csv(ev_path, low_memory=False)
-    meta = json.loads(md_path.read_text(encoding="utf-8"))
-    return ref.match_id, gi, _gk_ids_from_meta(meta), derive_season(meta["date_time"])
+    tables = typed_tables("skillcorner", {"metadata": md_path, "events": ev_path}, store=None)
+    keepers = [p["player_id"] for p in tables["players"].to_pylist() if p["position"] == "GK"]
+    date = tables["match_information_skillcorner"].column("date_time")[0].as_py()
+    return ref.match_id, skillcorner_events(tables), keepers, derive_season(date)
 
 
 def _measure_match(item) -> pd.DataFrame:
@@ -534,7 +530,7 @@ def main() -> None:
         load=Load(lambda r: load_gi_match(r, token=args.token, cache_dir=args.cache_dir), frames_form=None),
         work=_measure_match,
         shard_root=dest / "shards",
-        token_inputs={"metric": "gk_decision_native", "schema": "gk-decision-native-2"},
+        token_inputs={"metric": "gk_decision_native", "schema": "gk-decision-native-3"},
         label="match",
     )
     samples = _combine_shards(res)
