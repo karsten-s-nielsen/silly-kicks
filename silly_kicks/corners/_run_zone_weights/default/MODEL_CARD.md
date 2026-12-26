@@ -33,6 +33,11 @@ Pooled multi-provider: SkillCorner (895 matches), StatsBomb SB360 (327) and IDSS
 5,837, 2,330 and 53. They give 131,201 places of attackers, at the start and at the end of a run. For 41,352 of them, all of
 SkillCorner, no camera saw the player, and the place is the provider's estimate. Only learned parameters (means,
 covariances, weights, `goal_radius_m`) are stored &mdash; no raw provider tracking data.
+Of the 327 StatsBomb matches, 291 are open data.
+
+**Data source: StatsBomb.** The fit uses [StatsBomb Open Data](https://github.com/statsbomb/open-data).
+
+![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)
 
 ## Provenance
 
@@ -56,11 +61,10 @@ a run that makes the bundle again for a comparison stops when its value is worse
 
 ## Construct validity
 
-The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). Headline: corner shot
-generation (`n_shots`) separates teams beyond a permutation null and survives netting out the opponent faced.
-Whether it survives the routine mix is open: 36% of the corners have a routine, and on those alone the signal
-is not shown. This is an **instrument of corner shot creation, not a team-quality ranking**;
-`n_goals`/`sum_xg` are underpowered and season-to-season transfer is not established.
+The construct-validity memo is `docs/research/corner_routines/` (README + metrics.json). Headline: it is not shown that
+teams differ in the shots after their corners (`n_shots`) net of the opponent faced (p = 0.166). The card of 4.162.0 said
+that the signal survives the opponent; its test also finds an effect on made data with none. The table describes corners. It
+is **no team ranking**, and season-to-season transfer is not established.
 
 ## Integrity and load-time guards
 

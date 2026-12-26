@@ -43,7 +43,8 @@ _REPO_IMPORT = re.compile(r"^\s*(from|import)\s+(silly_kicks|scripts|tests|_(?!_
 _LOADS_BY_PATH = "spec_from_file_location"
 # The command in docs/context/ci.md lists the module- and function-marked files with this pattern.
 _LIST_LINE = re.compile(r"^(pytestmark = .*\b| *@pytest\.mark\.)repo_guard\b", re.MULTILINE)
-_DECLARED_IN = frozenset({"tests/scripts/test_script_population_call_graph.py"})  # imports scripts; reads the repo
+# Each one imports repository code and reads the call graph of the repository.
+_DECLARED_IN = frozenset({"tests/scripts/test_script_population_call_graph.py", "tests/test_link_population.py"})
 _DECLARED_OUT: frozenset[str] = frozenset()
 _STRONG = re.compile(r"inspect\.getsource\(|\.r?glob\(\s*[\"'][^\"']*\*\.py[\"']|_driver_sources")
 _READ = re.compile(r"\.read_text\(|\.read_bytes\(|\bopen\(")

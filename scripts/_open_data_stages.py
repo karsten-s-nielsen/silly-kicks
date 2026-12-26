@@ -71,12 +71,12 @@ def corpus_label(params, comps) -> str:
     return f"statsbomb-open (competition {comps[0][0]}, season {comps[0][1]})"
 
 
-def pass_fields(ctx) -> dict:
+def pass_fields(ctx, stage: str = "extract") -> dict:
     """The extract pass in ``metrics.json`` (decision P4, ADR-128): corpus-scoped counters, never pass-scoped
     ones, so resume history cannot change the file (INV-1); ``generation`` is the stage token."""
-    summary = ctx.summary("extract")
+    summary = ctx.summary(stage)
     return {
-        "generation": ctx.tokens["extract"],
+        "generation": ctx.tokens[stage],
         "n_attempted": summary["n_units"],
         "n_failed": summary["n_failed"],
         "n_counters_unrecorded": 0,

@@ -215,7 +215,8 @@ class EmpiricalTurnoverValue:
         a["_p_level"] = pl.apply(a[pressure_column], zones=zones)
         a["_turnover"] = _is_turnover(a)
         a["_opp_shot_xg"] = self._opp_first_shot_after_turnover(a, xg_column, window_seconds=self.window_seconds)
-        turnovers = _rows_in_cells(a[a["_turnover"]], "start_x", "start_y")
+        # a turnover before a shot with no xG has no known cost: it is in no mean
+        turnovers = _rows_in_cells(a[a["_turnover"] & a["_opp_shot_xg"].notna()], "start_x", "start_y")
         ncell, cf = self.w * self.l, self.coarsen
         lb, wb = (self.l + cf - 1) // cf, (self.w + cf - 1) // cf  # coarse cols, rows
         xi = np.arange(ncell) % self.l
@@ -258,7 +259,7 @@ class EmpiricalTurnoverValue:
         codes (numba-compiled by default; the byte-identical pure-Python reference only under
         ``SILLY_KICKS_XTGK_FORCE_NUMPY=1``). ``a`` is
         pre-sorted chronologically by ``fit`` (item A), which the scan relies on."""
-        xg = a[xg_column].fillna(0.0).to_numpy(dtype=float)
+        xg = float_values(a[xg_column])
         t = float_values(a["time_seconds"])
         turn = a["_turnover"].to_numpy(dtype=bool)
         typ = a["type_id"].to_numpy(dtype=np.int64)

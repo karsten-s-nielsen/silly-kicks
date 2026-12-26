@@ -140,6 +140,19 @@ at the cycle commit), exactly as ADR-090's territorial_defense battery did — i
 dirty-tree commit as the code. The validation figures above are from that run (the metric code is
 behaviour-identical between the dev and clean runs).
 
+## Amendment (2026-12-25): the net-of-team result is withdrawn and measured again
+
+The club-adjusted ICC (0.09 to 0.15 in the spike, 0.07 in the battery, "p = 0") is no evidence. It took the mean of the
+other keepers of the team from each decision. All decisions of a keeper share the error of that mean, and the null, an
+order of single decisions, did not hold it. On made values with no keeper effect, on the matches of the battery, that test
+found one in each of 100 runs.
+
+The battery now uses `scripts/_reliability.icc_test`. The unit is a keeper in one match, and the orders stay inside one
+season of the team. There `decision_value` (p < 0.001) and `sel_efficiency` (p < 0.001) separate the keepers. `decision_pct`
+(p = 0.010) is open. The limits, 0.04 for `decision_value` and 0.004 for the others, were set after the numbers were read; with
+0.04 `decision_pct` would be "shown". One way each p is < 0.001, and this can be a difference of the teams alone. The legs
+`team_fixed_effect` and `team_one_way` are out. "Ranking not licensed" stands.
+
 ## CLAUDE.md Amendment
 
 None required. This ADR is additive: it adds a `gk_decision` durable-contract bullet and does not except any

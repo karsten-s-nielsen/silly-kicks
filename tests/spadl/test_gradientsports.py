@@ -509,6 +509,7 @@ class TestGradientsportsBodyPart:
             ("L", "foot_left"),
             ("R", "foot_right"),
             ("H", "head"),
+            ("HE", "head"),  # the code of the delivered files
             ("O", "other"),
             (None, "foot"),
         ],

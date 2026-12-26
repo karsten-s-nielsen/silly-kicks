@@ -335,10 +335,13 @@ def _retrieve_one(
         raise AdoptionRefusedError(f"{inst.id}: output stage {plan['output']!r} is not a FileSet")
     dest = _artifact_dir(staging, inst.id)
     dest.mkdir(parents=True, exist_ok=True)
-    folders = {a.output_dir for a in artifacts_for(inst, mf.load()) if a.output_dir}
+    shipped = artifacts_for(inst, mf.load())  # with none, nothing is adopted: each folder may come back
+    folders = {a.output_dir for a in shipped if a.output_dir}
     for name, data in sorted(result.files.items()):
+        if ":" in name:  # on Windows a drive, which leaves ``dest``, or a stream
+            raise AdoptionRefusedError(f"{inst.id}: the output path {name!r} has a colon")
         parts = name.replace("\\", "/").split("/")
-        if len(parts) > 2 or (len(parts) == 2 and parts[0] not in folders):
+        if len(parts) > 2 or (len(parts) == 2 and shipped and parts[0] not in folders):
             raise AdoptionRefusedError(
                 f"{inst.id}: nested output path {name!r} (no manifest artifact names its folder)"
             )

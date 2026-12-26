@@ -39,6 +39,67 @@ def icc1(values: np.ndarray, groups: np.ndarray) -> float:
     return (msb - msw) / denom if denom > 0 else float("nan")
 
 
+def icc_test(values, groups, units, *, strata=None, n_orders: int, seed: int) -> dict:
+    """How alike two units of one group are, against ``n_orders`` orders of the group labels of the units.
+
+    A unit is a set of rows that can be alike, for example all corners of one keeper in one match. With ``strata`` the
+    mean of each stratum is out, and an order moves a label inside its stratum. Each unit has the same expected spread:
+    its residual goes with the root of its effective count of rows, ``n / (1 + (n - 1) r)``, with ``r`` the
+    :func:`icc1` of the rows by unit. ``icc`` is the mean product of two different units of one group over the mean
+    square: the score statistic of the variance of the group in a mixed model. ``p = (1 + n(null >= icc)) / (1 +
+    n_orders)``.
+
+    The mean of the OTHER groups of a stratum is no baseline: all rows of a group share its error.
+    """
+    v, u = np.asarray(values, dtype="float64"), pd.factorize(np.asarray(units, dtype=object))[0]
+    g = pd.factorize(np.asarray(groups, dtype=object))[0]
+    s = np.zeros(len(g), dtype=int) if strata is None else pd.factorize(np.asarray(strata, dtype=object))[0]
+    out = {"icc": float("nan"), "null_p95": float("nan"), "p": float("nan"), "n": len(v), "n_units": 0, "n_groups": 0}
+    if not len(v):
+        return out
+    n, first = np.bincount(u), np.unique(u, return_index=True)[1]
+    if (g[first][u] != g).any() or (s[first][u] != s).any():
+        raise ValueError("icc_test: a unit has two groups or two strata")
+    g, s, v = g[first], s[first], v - (np.bincount(s, weights=v) / np.bincount(s))[s]
+    likeness = icc1(v, u)
+    likeness = max(likeness, 0.0) if np.isfinite(likeness) else 0.0
+    weight, mean = n / (1 + (n - 1) * likeness), np.bincount(u, weights=v) / n
+    whole = np.bincount(s, weights=weight)
+    spread = 1 / weight - 1 / whole[s]
+    held = spread > 1e-9  # a unit alone in its stratum has no residual
+    residual = (mean - (np.bincount(s, weights=weight * mean) / whole)[s])[held] / np.sqrt(spread[held])
+    g, s = pd.factorize(g[held])[0], s[held]
+    out |= {"n_units": len(g), "n_groups": len(np.unique(g)), "likeness_in_a_unit": likeness}
+    square, size = float((residual**2).sum()), np.bincount(g).astype(float)
+    pairs = float((size * (size - 1)).sum())
+    if pairs == 0 or square == 0:
+        return out
+
+    def alike(labels: np.ndarray) -> float:
+        return (float((np.bincount(labels, weights=residual) ** 2).sum()) - square) / pairs / (square / len(g))
+
+    seen, rng, place = alike(g), np.random.default_rng(seed), np.lexsort((np.arange(len(g)), s))
+    null, moved = np.empty(n_orders), np.empty_like(g)
+    for i in range(n_orders):
+        moved[place] = g[np.lexsort((rng.random(len(g)), s))]
+        null[i] = alike(moved)
+    p = float((1 + (null >= seen).sum()) / (1 + n_orders))
+    return {**out, "icc": seen, "null_p95": float(np.percentile(null, 95)), "p": p}
+
+
+def correlation_test(a, b, *, n_orders: int, seed: int) -> dict:
+    """The rank correlation of the pairs, the share with one sign, and ``p`` against orders of ``b`` (one-sided)."""
+    a, b = np.asarray(a, dtype="float64"), np.asarray(b, dtype="float64")
+    out = {"n": len(a), "sign_agreement": float("nan"), "rank_corr": float("nan"), "p": float("nan")}
+    if len(a) < _MIN_TEAMS or np.ptp(a) == 0 or np.ptp(b) == 0:
+        return out
+    ra, rb = (pd.Series(x).rank().to_numpy() for x in (a, b))
+    rng, seen = np.random.default_rng(seed), float(np.corrcoef(ra, rb)[0, 1])
+    null = np.array([np.corrcoef(ra, rng.permutation(rb))[0, 1] for _ in range(n_orders)])
+    p = float((1 + (null >= seen).sum()) / (1 + n_orders))
+    return {**out, "sign_agreement": float(np.mean(np.sign(a) == np.sign(b))), "rank_corr": seen, "p": p}
+
+
 def _stable_half(game_id) -> int:
     """Deterministic 0/1 split of a match id (stable across runs / platforms)."""
     return int(hashlib.sha256(str(game_id).encode("utf-8")).hexdigest(), 16) % 2

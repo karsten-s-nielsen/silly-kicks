@@ -280,6 +280,15 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
 
         rest = _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))
         return _tables(_GAP) if pname == "tables" else rest
+    if entry.name == "add_xg" and pname == "actions":  # it refuses actions that hold an xG
+        return fixture("TA").drop(columns="xg")
+    if entry.module.startswith("silly_kicks.xg.") and pname in ("model", "features", "goals", "game_ids", "variant"):
+        from tests.xg.test_xg import fitted_model, made_shots
+
+        shots, goals = made_shots("players")
+        ids = pd.Series(np.arange(len(shots)) % 2 + 1)
+        made = {"model": fitted_model("players"), "features": shots, "goals": goals, "game_ids": ids}
+        return {**made, "variant": "players"}[pname]
     if entry.name == "compute_corner_gk_coverage":  # two matches, one with a corner that has no fraction
         return pd.DataFrame({"game_id": [7, 7, 8], "corner_id": [0, 1, 0], "gk_detected_fraction": [0.9, 0.4, np.nan]})
     if entry.name == "add_corner_gk":  # two corners a minute apart, and the frames around them, with number ids
@@ -466,6 +475,10 @@ def target(entry: Entry) -> Any:
         return cls
     if entry.owner[1] == "ExpectedThreat":
         return getattr(cat._fresh_xt(), entry.name)  # a fitted xT (the conftest grid)
+    if entry.owner[1] == "XGModel":
+        from tests.xg.test_xg import fitted_model
+
+        return getattr(fitted_model("players"), entry.name)
     for factory in ("bundled", "load_bundled", "default"):
         make = getattr(cls, factory, None)
         if callable(make):

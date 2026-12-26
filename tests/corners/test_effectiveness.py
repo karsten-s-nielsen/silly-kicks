@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from silly_kicks.corners import (
     CORNER_CHANCE_COLUMNS,
@@ -60,12 +61,8 @@ def test_corner_with_no_shots_keeps_zero_row():
 
 
 def test_missing_xg_column_raises():
-    try:
+    with pytest.raises(KeyError, match=r"post_shot_xg.*add_xg"):
         compute_corner_chance_quality(_corners(), _actions(), xg_column="post_shot_xg")
-    except KeyError as e:
-        assert "post_shot_xg" in str(e)
-    else:
-        raise AssertionError("expected KeyError")
 
 
 def test_model_free_omits_xg_honest_nan():
@@ -92,6 +89,22 @@ def test_aggregate_by_feature_is_weighted_mean_not_ranking():
     f1 = out[out["routine_feature"] == "routine_feat_1"].iloc[0]
     assert f0["weighted_mean_sum_xg"] == 0.7  # only corner 0 weighted in
     assert f1["weighted_mean_sum_xg"] == 0.0  # only corner 1
+
+
+def test_a_shot_with_no_xg_makes_the_sum_of_its_corner_unknown():
+    actions = _actions()
+    actions.loc[1, "xg"] = np.nan  # the second shot of corner 0
+    out = compute_corner_chance_quality(_corners(), actions, xg_column="xg")
+    assert out["n_shots"].tolist() == [2, 0]
+    assert np.isnan(out.loc[0, "sum_xg"]) and out.loc[1, "sum_xg"] == 0.0
+
+
+def test_a_corner_with_an_unknown_metric_stays_out_of_the_mean_of_that_metric():
+    quality = compute_corner_chance_quality(_corners(), _actions(), xg_column="xg")
+    quality.loc[1, "sum_xg"] = np.nan
+    features = _corners()[["game_id", "corner_id"]].assign(routine_feat_0=[1.0, 3.0])
+    out = aggregate_chance_quality_by_feature(features, quality).iloc[0]
+    assert (out["weighted_mean_n_shots"], out["weighted_mean_sum_xg"]) == (0.5, 0.7)
 
 
 def test_pure_does_not_mutate():

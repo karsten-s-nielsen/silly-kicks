@@ -334,8 +334,8 @@ class VAEP:
             self.n_rows_without_label_[col] = n = int(y[col].isna().sum())
             if n:
                 warnings.warn(
-                    f"VAEP.fit: label {col!r} is missing for {n} row(s); they are left out of its model. One known "
-                    "cause: the label of a row with no time or no period (ADR-141).",
+                    f"VAEP.fit: label {col!r} is missing for {n} row(s); they are left out of its model. Known "
+                    "causes: a row with no time or no period (ADR-141), and a goal with no xG in its window (ADR-152).",
                     stacklevel=2,
                 )
             x_train, y_label = _labelled(X_train, y_train[col])

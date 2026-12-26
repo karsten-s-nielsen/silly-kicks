@@ -30,3 +30,7 @@ bundle was produced from a clean tree). Pickle-free JSON + SHA256 envelope (`mod
 `SHA256SUMS`) with a feature contract + chirality probe; `load()` is fail-closed
 (ADR-011/016/040/044/050). Every bundled model carries a card (ADR-088). Attribution:
 expected-passing / pass-completion modelling -- see NOTICE.
+
+**Data source: StatsBomb.** The fit uses [StatsBomb Open Data](https://github.com/statsbomb/open-data).
+
+![StatsBomb](https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png)

@@ -134,6 +134,7 @@ __all__ = [
     "to_estimated_corner_kicks",
     "to_frames",
     "to_possession_starts",
+    "to_shot_frames",
     "to_visible_area",
 ]
 
@@ -931,11 +932,60 @@ def _known(values: pd.Series, where: np.ndarray | None = None) -> np.ndarray:
 
 
 def _freeze_frames(tables: Mapping[str, pa.Table], meta: Mapping[str, object]) -> pd.DataFrame:
-    """The frames of the 360 records. The ball is at the start of the event. A player with no known team or place is
-    no row."""
-    events = tables["events"].select([*_EVENT, "sequence", "period_id", "timestamp", "team_id", "x", "y"]).to_pandas()
+    """The frames of the 360 records."""
     seen = tables["freeze_frames_statsbomb"].select([*_EVENT, "x", "y", "teammate", "actor", "keeper"]).to_pandas()
     shown = tables["three_sixty_frames_statsbomb"].select([*_EVENT, "direction_team_id"]).to_pandas()
+    return _event_frames(tables, meta, seen, shown)
+
+
+def to_shot_frames(tables: Mapping[str, pa.Table]) -> pd.DataFrame:
+    """Return the frames of the shots of a StatsBomb match, from the freeze frame that its events file gives a shot.
+
+    The rows are those of :func:`to_frames` for a StatsBomb match. The list of a shot does not hold the shooter, so
+    ``is_actor`` is false in each row.
+
+    Args:
+        tables: The tables of :class:`~silly_kicks.ingest.MatchTables`. They are not changed.
+
+    Returns:
+        A new DataFrame with one frame for each shot that has a freeze frame.
+
+    Raises:
+        ValueError: for a provider other than StatsBomb.
+
+    Examples
+    --------
+    Give each shot of a match an xG from the players around it::
+
+        from silly_kicks.bridge import to_actions, to_shot_frames
+        from silly_kicks.xg import add_xg
+
+        actions = add_xg(to_actions(match.tables), to_shot_frames(match.tables), model=model)
+    """
+    meta = tables["metadata"].to_pylist()[0]
+    if meta["provider"] != "statsbomb":
+        raise ValueError(f"to_shot_frames reads the shots of StatsBomb, not of {meta['provider']!r}")
+    columns = [*_EVENT, "x", "y", "teammate", "position.name"]
+    seen = tables["shot_freeze_frame_players_statsbomb"].select(columns).to_pandas()
+    seen = seen.assign(actor=False, keeper=seen["position.name"].eq("Goalkeeper"))
+    shown = tables["events"].select([*_EVENT, "team_id"]).to_pandas().rename(columns={"team_id": "direction_team_id"})
+    given = tables["match_information_statsbomb"].to_pylist()[0]["shot_fidelity_version"]
+    if given is None:  # as the converter does it: a place between two whole cells shows the finer cell
+        cells = seen["x"].to_numpy(dtype=float) * SB_FIELD_LENGTH / spadlconfig.field_length
+        given = 1 if np.isclose(cells, np.round(cells), atol=1e-3).all() else 2
+    return _event_frames(tables, meta, seen.drop(columns="position.name"), shown, given)
+
+
+def _event_frames(
+    tables: Mapping[str, pa.Table],
+    meta: Mapping[str, Any],
+    seen: pd.DataFrame,
+    shown: pd.DataFrame,
+    fidelity: int | None = None,
+) -> pd.DataFrame:
+    """One frame for each event with ``seen`` players. The ball is at the start of the event. A player with no known
+    team or place is no row."""
+    events = tables["events"].select([*_EVENT, "sequence", "period_id", "timestamp", "team_id", "x", "y"]).to_pandas()
     rows = seen.dropna(subset=["x", "teammate"]).merge(events.drop(columns=["x", "y"]), on=_EVENT)
     rows = rows.merge(shown, on=_EVENT)
     ball = events[events["sequence"].isin(rows["sequence"])].assign(keeper=False, actor=False)
@@ -943,7 +993,7 @@ def _freeze_frames(tables: Mapping[str, pa.Table], meta: Mapping[str, object]) -
     is_ball = rows["teammate"].isna().to_numpy()
     own = rows["team_id"].eq(meta["home_team_id"]).to_numpy()
     home = own == rows["teammate"].eq(True).to_numpy()
-    x, y = _cell_centres(rows, tables, meta)
+    x, y = _cell_centres(rows, tables, meta, fidelity)
     frames = pd.DataFrame(
         {
             "game_id": meta["game_id"],
@@ -973,12 +1023,12 @@ def _freeze_frames(tables: Mapping[str, pa.Table], meta: Mapping[str, object]) -
 
 
 def _cell_centres(
-    rows: pd.DataFrame, tables: Mapping[str, pa.Table], meta: Mapping[str, Any]
+    rows: pd.DataFrame, tables: Mapping[str, pa.Table], meta: Mapping[str, Any], fidelity: int | None = None
 ) -> tuple[np.ndarray, np.ndarray]:
     """The ``x`` and ``y`` of ``rows`` on the pitch. A StatsBomb place names a cell, counted in the direction of
     ``direction_team_id``. The actions take its centre (``sb_xy_to_spadl``), so the frames do the same. A match file
     that states no fidelity has whole cells here; no file of a match with 360 records is known to be one."""
-    given = tables["match_information_statsbomb"].to_pylist()[0]["xy_fidelity_version"]
+    given = fidelity or tables["match_information_statsbomb"].to_pylist()[0]["xy_fidelity_version"]
     half = np.where(rows["direction_team_id"].eq(meta["home_team_id"]), 1, -1) * cell_side(given or 1) / 2
     x = rows["x"].to_numpy(dtype=float) + spadlconfig.field_length * (1 / 2 - half / SB_FIELD_LENGTH)
     y = rows["y"].to_numpy(dtype=float) + spadlconfig.field_width * (1 / 2 + half / SB_FIELD_WIDTH)

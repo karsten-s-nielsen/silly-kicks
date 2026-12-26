@@ -27,6 +27,10 @@ _NOT_A_PIPELINE: dict[str, str] = {
         "the DGX STAGING tool: it materialises the neutral flat corpus that `datasets record` then measures; "
         "it is the input side of every staged dataset, not a compute pipeline."
     ),
+    "stage_corner_gk_inputs": (
+        "a DGX STAGING tool: it adds the possession starts, the keepers by time and the seasons to the staged corner "
+        "corpus, from the raw events files; it fits and validates nothing."
+    ),
     "_xt_corpus": "a LIBRARY helper (the xT corpus pass) called by drivers; its pipeline is its caller's.",
     "_stages": (
         "the stage-contract ENGINE itself (ADR-128): it calls for_each only to run one ItemStage unit; every "
@@ -239,10 +243,12 @@ def test_the_compliant_set_is_the_cycle1_migration():
         "train_win_probability",
         "train_match_outcome_dependence",
         "train_pass_completion",
+        "train_xg",
         "train_xsuccess",
         "build_territory_ranking_census",
         "build_cross_definition",  # ADR-133: born ready (scaffolded)
         "validate_shape_graph_roles",  # local-only (owner ruling 2026-11-11)
         "train_gk_retention",
         "train_corner_routines",  # the first burn-down item (ruling 10)
+        "validate_corner_gk",  # the keeper battery of the corners (ADR-151)
     }

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import pathlib
 import types
 
@@ -41,6 +42,13 @@ def test_instance_recipe_args():
     ):
         for variant in ("default", "position_only"):
             assert _has(_instance(job, tier, variant).args, "--n-trials", "50"), (job, tier, variant)
+
+
+def test_a_driver_job_gets_its_second_dataset():
+    c = C.load_campaign(CYCLE1)
+    job = next(j for j in c.jobs if j.job == "build_territory_ranking_census")
+    (inst,) = C.instances(dataclasses.replace(c, jobs=(dataclasses.replace(job, pool_dataset="tc3"),)), COMMIT)
+    assert _has(inst.args, "--pool-dataset", "tc3") and "tc3" in {d.name for d in inst.datasets}
 
 
 def test_all_competitions_uses_the_manifest(monkeypatch):

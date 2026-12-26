@@ -180,12 +180,12 @@ def test_a_dfl_corner_with_the_time_source_column_is_identified():
 
 @pytest.mark.repo_guard
 def test_no_script_gives_an_estimated_kick():
-    """The fit and the memo read the kick that the detected ball shows. ``None`` is the name of a ``**`` argument."""
+    """The fit and the memos read the kick that the detected ball shows. ``None`` is the name of a ``**`` argument."""
     calls = [
         node
         for path in sorted((Path(__file__).parents[2] / "scripts").rglob("*.py"))
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "identify_corners"
     ]
-    assert len(calls) == 3
+    assert len(calls) == 4
     assert not {keyword.arg for call in calls for keyword in call.keywords} & {"estimated_kicks", None}

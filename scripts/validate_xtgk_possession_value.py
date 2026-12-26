@@ -67,7 +67,7 @@ def prepare_cohort(actions, *, pressure_column: str, frame_present_column: str):
 def reward_provenance_summary(shot_xg, *, ood_column: str, ci_columns) -> dict:
     """Q3 (S6): summarize the injected reward's certification for MarkovPossessionValue.provenance.
 
-    silly-kicks records but never interprets ood_flag/CI semantics (ships no xG model)."""
+    silly-kicks records but never interprets ood_flag/CI semantics (ships no fitted xG model)."""
     lo, hi = ci_columns
     return {
         "xg_source": "fct_shot_xg.xg",

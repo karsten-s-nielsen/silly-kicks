@@ -374,3 +374,11 @@ def test_chronological_strength_reads_no_shootout_shot():
 
     s = chronological_strength(pd.concat([pooled, later], ignore_index=True))
     assert abs(s[(2, 1)] - (0.4 - 0.1)) < 1e-12  # team 1's supremacy over the match rows of game 1
+
+
+def test_a_match_with_a_shot_of_no_xg_is_in_no_strength():
+    """The supremacy of such a match is not known: with 0 for the shot, its team reads as the weaker one (ADR-152)."""
+    pooled = _pooled(0.2)
+    pooled.loc[pooled["game_id"].eq("m2") & pooled["team_id"].eq(1), "xg"] = np.nan
+    strength = chronological_strength(pooled)
+    assert strength[("m3", 1)] == pytest.approx(1.0) and strength[("m3", 2)] == pytest.approx(-1.0)  # m1 alone

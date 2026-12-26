@@ -79,7 +79,7 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    coefficients; `cluster_corner_routines` groups corners (agglomerative, raw assignments only).
 6. `compute_corner_chance_quality(windowed, actions, xg_column=)` — descriptive per-corner `n_shots` /
    `n_goals` (model-free, always) + provider-native `sum_xg` (honest-NaN where absent — silly-kicks
-   ships no xG model, ADR-110).
+   ships no fitted xG model, ADR-152; `silly_kicks.xg` makes one).
 7. `add_corner_gk(windowed, frames, actions=)` — where the defending keeper stands at the kick (`gk_setup_*`) and at the
    first touch (`gk_touch_*`), how many attackers are within 2 m (a lower and an upper bound), how far the keeper moved,
    and if the keeper claimed or punched the ball (ADR-151). Only a place that the camera saw is read, and
@@ -142,13 +142,24 @@ retrain.
 
 ## Construct validity (§12)
 
-`docs/research/corner_routines/` (README + `metrics.json`): the per-routine chance-quality metric **discriminates
-teams on `n_shots` (p < 0.001) and survives netting out the opponent** (leave-one-out). **Whether it survives the
-routine mix is open:** 36% of the corners have a routine, and on those alone the signal is not shown. It
-is a corner shot-generation instrument, not a team-quality ranking. `n_goals` / `sum_xg` are underpowered;
+`docs/research/corner_routines/` (README + `metrics.json`): **it is not shown that teams differ in `n_shots` net of the
+opponent** (orders of whole matches inside one season of the opponent, p = 0.166). 4.162.0 said that the signal survives the
+opponent; its test also finds an effect on made data with none. The memo reads no `sum_xg` of SkillCorner: the level of the
+own xG after a corner is not shown to be right. The table describes corners and is no team ranking;
 season-to-season transfer is not established. Reported, not gated; §12.7 says how far the StatsBomb start places are
 from those of a tracked corner. The check of §12.6 is out: it compared two match clocks. No check shows which division
 into routines is better.
+
+**The keeper columns:** `scripts/validate_corner_gk.py` runs the validity gates on the columns of `add_corner_gk`, for each
+provider alone. The unit is all corners of one keeper in one match. Each answer has two readings, with and without the
+places that the library marks, and the main claim (the depth at the kick on SkillCorner) has a third one, without the
+Premier League 2024/25. **On SkillCorner the depth at the kick separates the keepers of one team in one season,** in each of
+the three readings; in the third one p = 0.039 lies near its limit of 0.04. This does not show that the keeper is the cause,
+and not that one depth is better. The start depth of the keeper is the main claim because of an earlier analysis of the
+owner on one league season. 369 of the 895 SkillCorner matches of the memo are of that season. The analysis also read a part
+of the next season, by team, and 267 of the matches are of that one. So the answer of the memo on the difference between
+keepers, and on the same keeper in another season, is a repeat in part. The words of the other columns:
+`docs/research/corner_gk_construct_validity/`.
 
 ## References
 

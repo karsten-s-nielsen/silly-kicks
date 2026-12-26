@@ -7,9 +7,9 @@ are unsupervised; name-by-mechanism).
 
 Legs (each pre-registered, aggregate-only; reversibility policy -- no reversible ids committed):
 - Responsiveness: per-metric corpus mean of the per-routine chance quality (moves off baseline).
-- Discrimination: one-way ICC by provider-qualified team vs a label-permutation null.
-- Net of team: team one-way + opponent-strength leave-one-out residual + routine fixed-effect residual
-  (does the team signal survive netting out the defence faced and the routine mix).
+- Discrimination: the team inside its provider against orders of its matches (``_reliability.icc_test``).
+- Net of team: the team inside one season of the defending team that it faced, and the team with the mean of each
+  routine out (does the team signal survive netting out the defence faced and the routine mix).
 - Transfer: season-to-season sign agreement + residual correlation (does a team's corner chance quality
   in one season predict the next, net of that season's league baseline).
 - Section 12.5 cross-provider stability: per-provider means of each metric.
@@ -31,64 +31,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from scripts._reliability import icc_test
+from silly_kicks.corners import compute_corner_chance_quality
+from silly_kicks.spadl import goal_mask, in_match_mask
+from silly_kicks.xg import XG_FEATURES, out_of_fold_xg, xg_features
+
 _MIN_PER_TEAM = 5
 _RNG_SEED = 20261016
-
-
-def icc_vs_permutation(
-    df: pd.DataFrame, value_col: str, group_col: str, *, n_perm: int = 1000, seed: int = _RNG_SEED
-) -> dict:
-    """One-way ICC of ``value_col`` by ``group_col`` vs a label-permutation null (reported, not gated).
-
-    ICC = between-group variance share. The null permutes group labels ``n_perm`` times; ``null_p95`` is
-    its 95th percentile and ``p`` the fraction of null ICCs >= the observed.
-    """
-    sub = df[[value_col, group_col]].dropna()
-    if sub[group_col].nunique() < 2 or len(sub) < 2:
-        return {"icc": float("nan"), "null_p95": float("nan"), "p": float("nan"), "n": len(sub)}
-
-    def _icc(vals: np.ndarray, groups: np.ndarray) -> float:
-        grand = vals.mean()
-        total = float(((vals - grand) ** 2).sum())
-        if total <= 0:
-            return 0.0
-        between = 0.0
-        for g in np.unique(groups):
-            v = vals[groups == g]
-            between += len(v) * (v.mean() - grand) ** 2
-        return float(between / total)
-
-    vals = sub[value_col].to_numpy(dtype=float)
-    groups = sub[group_col].to_numpy()
-    obs = _icc(vals, groups)
-    rng = np.random.default_rng(seed)
-    null = np.array([_icc(vals, rng.permutation(groups)) for _ in range(n_perm)])
-    return {
-        "icc": obs,
-        "null_p95": float(np.percentile(null, 95)),
-        "p": float((null >= obs).mean()),
-        "n": len(sub),
-    }
-
-
-def opponent_adjusted(df: pd.DataFrame, value_col: str, atk_col: str, def_col: str) -> pd.DataFrame:
-    """Net-of-opponent residual: value minus the LEAVE-ONE-ATTACKER-OUT defending-team mean.
-
-    The club-adjusted analog for a team-subject metric (``validate_gk_decision.club_adjusted_residuals``
-    with keeper->attacking-team, team->defending-team): a corner's value minus how much chance quality the
-    defending team concedes to OTHER attacking teams. Removes "faced weak defences". Returns the dropna'd
-    frame with a ``_resid`` column (NaN where the defending team has no other-attacker baseline).
-    """
-    s = df.dropna(subset=[value_col, def_col]).copy()
-    s["_v"] = s[value_col].astype(float)
-    dsum = s.groupby(def_col, observed=True)["_v"].transform("sum")
-    dcnt = s.groupby(def_col, observed=True)["_v"].transform("count")
-    csum = s.groupby([def_col, atk_col], observed=True)["_v"].transform("sum")
-    ccnt = s.groupby([def_col, atk_col], observed=True)["_v"].transform("count")
-    denom = dcnt - ccnt
-    loo = (dsum - csum) / denom.where(denom > 0)
-    s["_resid"] = s["_v"] - loo
-    return s
+_N_ORDERS = 1000
 
 
 def team_season_transfer(
@@ -172,14 +122,90 @@ def derive_season(date: object) -> str | None:
     return f"{y}/{y + 1}" if m >= 7 else f"{y - 1}/{y}"
 
 
-#: Chance-quality currencies, most-robust first. n_goals / n_shots are the MODEL-FREE backbone
-#: (fully observed, provider-uniform, no xG model -- silly-kicks ships none by design, ADR-110);
-#: sum_xg is a provider-native-xG companion present only where the provider supplies xG (statsbomb
-#: statsbomb_xg, sportec shot_x_g) and is read PER PROVIDER, never pooled across providers' xG models.
-_CHANCE_METRICS = ("n_goals", "n_shots", "sum_xg")
+#: Chance-quality currencies, most-robust first: the MODEL-FREE counts, which all providers share. ``sum_xg`` comes
+#: from another model for each provider, so :func:`reduce_xg` reads it PER PROVIDER, never pooled.
+_CHANCE_METRICS = ("n_goals", "n_shots")
+#: The largest error of the level of the own xG, as a share of the goals (:func:`xg_level`).
+_LEVEL_SHARE = 0.25
+#: What a shot row holds of its action; the features of the xG model stand beside them.
+_SHOT_COLUMNS = ["game_id", "period_id", "time_seconds", "type_id", "result_id"]
 
 
-def reduce_samples(samples: pd.DataFrame) -> dict:
+def xg_coverage(shots: pd.DataFrame) -> dict:
+    """The number of the shots of each provider with each mark that the xG reads (a mark that a converter does not give
+    is 0 here), and of those whose players are known."""
+    return {
+        str(provider): {
+            "n_shots": len(g),
+            "n_goals": int(goal_mask(g).sum()),
+            "n_headers": int(g["is_header"].sum()),
+            "n_free_kicks": int(g["is_free_kick"].sum()),
+            "n_penalties": int(g["is_penalty"].sum()),
+            "n_with_the_players": int(g[list(XG_FEATURES["players"])].notna().all(axis=1).sum()),
+        }
+        for provider, g in shots.groupby("provider", observed=True)
+    }
+
+
+def xg_level(corners: pd.DataFrame, shots: pd.DataFrame, *, n_boot: int = 1000, seed: int = _RNG_SEED) -> dict:
+    """The xG minus the goals of the shots after the corners, with a 95% interval from draws of whole matches: for all
+    shots, for the headers and for the others.
+
+    ``may_be_read``: the sums of the corners mean something if both the headers and the others have an interval that
+    holds 0 and that goes no farther from it than :data:`_LEVEL_SHARE` of their goals. The line of all shots is right by
+    the construction of the model, and a wide interval holds 0 for each model, so neither says that the level is right.
+    """
+    shots = shots[shots["xg"].notna()]
+    out, header = {}, shots["is_header"].eq(1)
+    for name, part in {"all": shots, "headers": shots[header], "foot": shots[~header]}.items():
+        q = compute_corner_chance_quality(corners, part, xg_column="xg").dropna(subset=["sum_xg"])
+        diff = (q["sum_xg"] - q["n_goals"].astype(float)).groupby(q["game_id"]).sum().to_numpy()
+        draws = np.random.default_rng(seed).choice(diff, (n_boot, len(diff))).sum(axis=1)
+        low, high = np.percentile(draws, [2.5, 97.5])
+        counts = {"n_shots": int(q["n_shots"].sum()), "n_goals": int(q["n_goals"].sum())}
+        out[name] = {**counts, "xg_minus_goals": float(diff.sum()), "low": float(low), "high": float(high)}
+    two = [out["headers"], out["foot"]]
+    holds = [p["low"] <= 0 <= p["high"] and max(-p["low"], p["high"]) <= _LEVEL_SHARE * p["n_goals"] for p in two]
+    return out | {"may_be_read": all(holds)}
+
+
+def own_xg(samples: pd.DataFrame, shots: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+    """Fill ``sum_xg`` for each provider that gives no xG, from a model of its own shots, and return the level of that
+    model (:func:`xg_level`) for both variants.
+
+    No shot gets its value from a model that saw its match. The sums are of the variant ``place``, which has a value
+    for each shot; ``players`` has none for a shot whose players are not known. A provider with too few shots for the
+    fit gets no xG, and ``no_fit`` holds the reason.
+    """
+    samples, level = samples.copy(), {}
+    for provider, corners in samples.groupby("provider", observed=True):
+        if corners["sum_xg"].notna().any():
+            continue
+        own, level[str(provider)] = shots[shots["provider"].eq(provider)], {}
+        for variant in XG_FEATURES:
+            try:
+                xg = out_of_fold_xg(own, goal_mask(own), own["game_id"], variant=variant)
+            except ValueError as error:
+                level[str(provider)][variant] = {"no_fit": str(error)}
+                continue
+            own = own.assign(xg=xg)
+            level[str(provider)][variant] = xg_level(corners, own)
+            if variant == "place":
+                sums = compute_corner_chance_quality(corners, own, xg_column="xg")["sum_xg"]
+                samples.loc[corners.index, "sum_xg"] = sums.to_numpy()
+    return samples, level
+
+
+def reduce_xg(samples: pd.DataFrame) -> dict:
+    """The verdicts on ``sum_xg``, one block for each provider that has it."""
+    return {
+        str(provider): reduce_samples(g.drop(columns="provider"), ("sum_xg",))
+        for provider, g in samples.groupby("provider", observed=True)
+        if g["sum_xg"].notna().any()
+    }
+
+
+def reduce_samples(samples: pd.DataFrame, chance_metrics: tuple[str, ...] = _CHANCE_METRICS) -> dict:
     """Pooled verdicts over all corpus corner-feature/chance-quality rows (the REDUCE).
 
     net_of_team / transfer legs are computed only when their confound columns are present
@@ -194,16 +220,19 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     # CANONICAL key (ADR-019): canonical_id normalizes the dtype, the provider prefix keeps the namespace.
     have_team = "team_id" in samples.columns
     prov_prefix = samples["provider"].astype("string") + ":" if "provider" in samples.columns else ""
+    samples["_provider"] = prov_prefix
     if have_team:
         samples["_team_key"] = prov_prefix + canonical_id_series(samples["team_id"]).astype("string")
     if "defending_team_id" in samples.columns:
         samples["_def_key"] = prov_prefix + canonical_id_series(samples["defending_team_id"]).astype("string")
+        if "season" in samples.columns:  # a defence that changes between two seasons is no attacking team
+            samples["_def_season"] = samples["_def_key"] + " " + samples["season"].astype("string")
     out: dict = {"n_corners": len(samples), "n_teams": int(samples["_team_key"].nunique()) if have_team else 0}
-    metrics = [m for m in _CHANCE_METRICS if m in samples.columns]
+    metrics = [m for m in chance_metrics if m in samples.columns]
 
     def _mean(frame: pd.DataFrame, col: str) -> float:
         vals = frame[col].to_numpy(dtype=float)
-        # all-NaN is legitimate (e.g. SkillCorner sum_xg: no native shot xG) -> honest NaN, no warning
+        # all-NaN is legitimate (a provider whose corners have no window) -> honest NaN, no warning
         return float(np.nanmean(vals)) if len(vals) and not bool(np.isnan(vals).all()) else float("nan")
 
     # A corner with no t_kick has no counts (ADR-145), so the report gives the number of corners behind each mean.
@@ -213,26 +242,33 @@ def reduce_samples(samples: pd.DataFrame) -> dict:
     out["n_behind_the_means"] = _counted(samples)
     # Responsiveness: per-metric corpus mean (the per-routine quality moves off baseline in the memo).
     out["responsiveness"] = {f"{m}_mean": _mean(samples, m) for m in metrics}
-    # Discrimination: one-way ICC of each metric by provider-qualified team vs a label-permutation null.
+    # Discrimination: the team against orders of its matches. The corners of a team in one match stay together.
     if have_team:
-        out["discrimination_one_way"] = {m: icc_vs_permutation(samples, m, "_team_key") for m in metrics}
-    # Net of team: team one-way + opponent leave-one-out residual + routine fixed-effect residual.
+        samples["_unit"] = samples["_team_key"] + " " + canonical_id_series(samples["game_id"]).astype("string")
+
+        def _separates(frame: pd.DataFrame, col: str, stratum: str) -> dict:
+            held = frame.dropna(subset=[col, "_team_key", stratum])
+            columns = (held[col].astype(float), held["_team_key"], held["_unit"])
+            return icc_test(*columns, strata=held[stratum], n_orders=_N_ORDERS, seed=_RNG_SEED)
+
+        out["discrimination_one_way"] = {m: _separates(samples, m, "_provider") for m in metrics}
+    # Net of team: the team inside one season of the defending team, and the team with the mean of each routine out.
     if have_team and "_def_key" in samples.columns:
         out["net_of_team"] = {}
         for m in metrics:
-            legs = {"team_one_way": icc_vs_permutation(samples, m, "_team_key")}
-            opp = opponent_adjusted(samples, m, "_team_key", "_def_key")
-            legs["opponent_adjusted"] = icc_vs_permutation(opp.dropna(subset=["_resid"]), "_resid", "_team_key")
+            legs = {"team_one_way": out["discrimination_one_way"][m]}
+            if "_def_season" in samples.columns:
+                legs["net_of_opponent_season"] = _separates(samples, m, "_def_season")
             if "dom_routine" in samples.columns:
                 rfe = samples.dropna(subset=[m]).copy()
                 rfe["_resid"] = rfe[m].astype(float) - rfe.groupby("dom_routine", observed=True)[m].transform("mean")
-                legs["routine_fixed_effect"] = icc_vs_permutation(rfe.dropna(subset=["_resid"]), "_resid", "_team_key")
+                legs["routine_fixed_effect"] = _separates(rfe, "_resid", "_provider")
             out["net_of_team"][m] = legs
     # Transfer: season-to-season sign agreement + residual correlation (net of the season-league baseline).
     if have_team and "season" in samples.columns:
         out["transfer"] = {m: team_season_transfer(samples, m, "_team_key", "season") for m in metrics}
     # Section 12.5 cross-provider stability: per-provider means of each metric (SkillCorner broadcast vs
-    # optical full-obs vs SB360 freeze). Reported, not gated. sum_xg is per-provider by construction.
+    # optical full-obs vs SB360 freeze). Reported, not gated.
     if "provider" in samples.columns:
         out["cross_provider"] = {
             str(p): {
@@ -250,6 +286,13 @@ def _work(item) -> pd.DataFrame:
     # Corpus orchestration is exercised at Task 14 (DGX); kept thin so the pure kernels above stay the
     # CI-tested surface. The fitted models are loaded in main() and threaded via a closure there.
     raise NotImplementedError("validate_corners._work is wired by main(); run the e2e corpus pass on the DGX.")
+
+
+def _shot_rows(item) -> pd.DataFrame:
+    """The shots of one match, without the shoot-out, with the features of the xG model."""
+    actions = item.actions[in_match_mask(item.actions)]
+    features = xg_features(actions, item.frames)
+    return pd.concat([actions.loc[features.index, _SHOT_COLUMNS], features], axis=1).assign(provider=item.provider)
 
 
 def _divergence_rows(item, zone_model) -> pd.DataFrame:
@@ -312,7 +355,6 @@ def main() -> None:
         CornerRoutineModel,
         RunZoneModel,
         add_corner_windows,
-        compute_corner_chance_quality,
         compute_corner_routine_features,
         compute_corner_run_encoding,
         identify_corners,
@@ -352,10 +394,10 @@ def main() -> None:
         # (short/unclear) corner keeps its own -1 bucket (ADR-042: never dropped).
         feat_cols = [c for c in feats.columns if c.startswith("routine_feat_")]
         feats["dom_routine"] = dominant_routine(feats[feat_cols].to_numpy(dtype=float))
-        # n_shots/n_goals are model-free (always computed); sum_xg only where the provider injects xG.
+        # n_shots/n_goals are model-free (always computed); sum_xg here only where the provider gives an xG.
         xg_col = "xg" if "xg" in item.actions.columns else None
         quality = compute_corner_chance_quality(windowed, item.actions, xg_column=xg_col)
-        keep = ["game_id", "corner_id", "attacking_team_id"]
+        keep = ["game_id", "corner_id", "attacking_team_id", "period_id", "t_kick", "t_outcome"]
         rows = feats.merge(windowed[keep], on=["game_id", "corner_id"])
         rows = rows.rename(columns={"attacking_team_id": "team_id"})
         rows["provider"] = item.provider  # for the section 12.5 cross-provider stability leg
@@ -369,7 +411,8 @@ def main() -> None:
             rows["defending_team_id"] = np.where(is_a, b, a)
         else:
             rows["defending_team_id"] = pd.NA
-        return rows.merge(quality, on=["game_id", "corner_id"], how="left")
+        rows = rows.merge(quality, on=["game_id", "corner_id"], how="left")
+        return pd.concat([rows, _shot_rows(item)], ignore_index=True)  # one table: the corners, then the shots
 
     refs, load = pining_source(
         providers=args.providers,
@@ -385,14 +428,22 @@ def main() -> None:
         load=load,
         work=_match_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-7", "frames_form": load.frames_form},
+        token_inputs={"metric": "corner_validity", "schema": "corner-validity-8", "frames_form": load.frames_form},
         label="match",
     )
     parts = [f for f in read_shards(res) if not f.empty]
-    samples = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
-    if not samples.empty:
+    verdicts: dict = {"n_corners": 0}
+    if parts:
+        rows = pd.concat(parts, ignore_index=True)
+        is_shot = rows["type_id"].notna()
+        samples, level = own_xg(rows[~is_shot], rows[is_shot])
         samples["season"] = samples["game_id"].map(lambda g: season_map.get(str(g)))
-    verdicts: dict = reduce_samples(samples) if not samples.empty else {"n_corners": 0}
+        verdicts = {
+            **reduce_samples(samples),
+            "sum_xg_of_each_provider": reduce_xg(samples),
+            "level_of_the_own_xg": level,
+            "xg_coverage": xg_coverage(rows[is_shot]),
+        }
     verdicts["n_manifest_listing_failed"] = n_manifest_listing_failed  # TF46-IMPL-06: provider listings that errored
 
     # Section 12.7 SB360 init divergence -- a SEPARATE pass over the IDSSE refs only (continuous tracking
@@ -433,7 +484,7 @@ def main() -> None:
     contract = declare_inputs(
         driver="validate_corners",
         min_per_team=_MIN_PER_TEAM,
-        seams=["RunZoneModel", "CornerRoutineModel", "compute_corner_chance_quality"],
+        seams=["RunZoneModel", "CornerRoutineModel", "compute_corner_chance_quality", "out_of_fold_xg"],
     )
     report = {
         "run_commit": prov["commit"],

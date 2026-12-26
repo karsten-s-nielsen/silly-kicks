@@ -143,6 +143,9 @@ DRIVERS: dict[str, DriverSpec] = {
     "cross_definition": DriverSpec(
         "cross_definition", "scripts.build_cross_definition", "rebaseline", "docs/research/cross-definition"
     ),
+    "validate_corner_gk": DriverSpec(
+        "validate_corner_gk", "scripts.validate_corner_gk", "rebaseline", "docs/research/corner_gk_construct_validity"
+    ),
     # --- scaffold: drivers above ---
 }
 

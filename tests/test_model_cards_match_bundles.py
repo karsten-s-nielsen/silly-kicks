@@ -37,6 +37,14 @@ _OWN_CARD = {
 }
 # What a card says of open data. A model that is not public learned from matches that cannot be redistributed.
 _OPEN_DATA = re.compile(r"open[- ]data|statsbomb-open|corpus_visibility: public", re.IGNORECASE)
+# A model that learned from open and from licensed matches, and the words of its card that count them (ADR-132).
+_PARTLY_OPEN = {"corners_run_zone": "Of the 327 StatsBomb matches, 291 are open data."}
+
+
+def _names_its_data(aid: str, card: str) -> bool:
+    if aid in _PARTLY_OPEN:
+        return _PARTLY_OPEN[aid] in card
+    return (_OPEN_DATA.search(card) is not None) == (MAN.artifacts[aid].tier == "public")
 
 
 def _card_path(a: M.Artifact) -> str:
@@ -108,9 +116,15 @@ def test_each_card_belongs_to_an_entry():
 
 @pytest.mark.parametrize("aid", sorted(_OWN_CARD))
 def test_a_card_calls_its_data_open_exactly_for_a_public_model(aid):
-    """The tier of the entry is the record: a public model learned from open matches alone."""
-    says_open = _OPEN_DATA.search(_OWN_CARD[aid].read_text(encoding="utf-8")) is not None
-    assert says_open == (MAN.artifacts[aid].tier == "public")
+    """The tier of the entry is the record: a public model learned from open matches alone. A model that learned from
+    open matches in part says how many they are."""
+    assert _names_its_data(aid, _OWN_CARD[aid].read_text(encoding="utf-8"))
+
+
+def test_a_model_with_licensed_matches_cannot_call_its_data_open():
+    claim = "The fit uses open data. "
+    assert not _names_its_data("receiver_default", claim) and not _names_its_data("corners_run_zone", claim)
+    assert _names_its_data("corners_run_zone", claim + _PARTLY_OPEN["corners_run_zone"])
 
 
 def test_a_stale_table_cell_fails_even_when_the_right_number_is_elsewhere():

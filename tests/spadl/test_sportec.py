@@ -368,6 +368,22 @@ def _df_shot_with_outcome(outcome: str) -> pd.DataFrame:
     return df
 
 
+@pytest.mark.parametrize(
+    ("event", "kind", "bodypart"),
+    [
+        ("ShotAtGoal", "head", "head"),
+        ("ShotAtGoal", "leftLeg", "foot"),
+        ("ShotAtGoal", None, "foot"),
+        ("Play", "head", "foot"),
+    ],
+)
+def test_a_header_shot_has_the_head_as_its_body_part(event, kind, bodypart):
+    """DFL states the body part of a shot in ``TypeOfShot``. It says nothing on another event."""
+    df = _df_shot_default().assign(event_type=event, shot_type_of_shot=kind)
+    actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+    assert actions["bodypart_id"].tolist() == [spadlconfig.bodypart_id[bodypart]]
+
+
 def _df_foul() -> pd.DataFrame:
     return pd.DataFrame(
         {

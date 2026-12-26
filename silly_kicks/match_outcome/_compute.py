@@ -38,7 +38,7 @@ def compute_match_outcome(
     actions : pd.DataFrame
         SPADL actions (``type_id`` / ``result_id`` int-coded) for one or more matches.
     xg_column : str
-        Name of the injected pre-shot xG column (silly-kicks ships no xG -- port pattern).
+        Name of the injected pre-shot xG column (silly-kicks ships no fitted xG model -- port pattern).
     params : MatchOutcomeParams
         Frozen thresholds; the two opt-in corrections (spec §4).
 

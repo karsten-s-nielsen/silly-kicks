@@ -7,6 +7,7 @@
 | **Version** | 4.99.0 |
 | **PR** | PR-S170 |
 | **Deciders** | Karsten S. Nielsen (owner); lakehouse session (consumer / reviewer) |
+| **Amended** | 2026-12-25 (N1): the glossary harness runs each public `add_*` now, also with `visible_area`, so it sees the companions. They still have no entry. `no_entry_by_decision` in `tests/invariants/glossary_emitted_columns.py` takes them out, by their names in the registry |
 
 ## Context
 
