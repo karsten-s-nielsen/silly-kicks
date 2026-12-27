@@ -560,7 +560,7 @@ So the turn reaches no function outside the table of section 3.4.
 
 Source: table `E` of `l2_moves2.out`.
 
-**Three other rows get another time.** The converter puts a made dribble (`derived`) in the middle between its two neighbours. Where the row after it is one of the 33 corners, its time moves too: 3 rows in 3 matches. The built form of `to_actions` gives the same 33 corner rows cell by cell, and no row comes or goes (`l2_built_row.out`). The table below counts the corners and these 3 rows together.
+**Three other rows get another time.** The converter puts a made dribble (`derived`) in the middle between its two neighbours. Where the row before it is one of the 33 corners, its time moves too: 3 rows in 3 matches. The built form of `to_actions` gives the same 33 corner rows cell by cell, and no row comes or goes (`l2_built_row.out`). The table below counts the corners and these 3 rows together.
 
 **The other values that change with the whole row** (time, start, end and type; `l2_corner_row_r2.out`). A function that is not named here changes nothing:
 
@@ -807,7 +807,7 @@ The set `xcross_probe` holds two Gradient Sports matches alone. No part of this 
 
 **What stays old in the set `corners`:**
 - Corner rows whose kick only the estimated ball shows. On the sample they are 33 of 275 corner rows, or 33 of the 70 that have a limit or no time. The set has 8,551 SkillCorner corner rows, and 2,340 of them have a limit or no time (`stage_corner_rows.out`). How many of these get a kick is not counted. By the part of the sample it is about 1,100, which is inferred.
-- The made dribbles directly before such a corner (3 on the sample).
+- The made dribbles directly after such a corner (3 on the sample).
 - The 3 penalties and 4 direct free kicks of its 7 DFL matches. The set has 0 rows of either type.
 
 No training row of the corner models rests on them (section 6). The same facts stand as a comment above `[datasets.corners]` in `scripts/hf_jobs/datasets.toml`. The next reader of the set must name it there, so that is the place where the reader looks.

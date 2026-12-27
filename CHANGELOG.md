@@ -96,6 +96,10 @@ with the actions that 4.163.0 gives):
   value. These are 33 of 275 corners. 31 of them had the first touch as a limit, and 2 had no time. The accuracy is not
   measured on SkillCorner, which codes no kick. `identify_corners` without `possessions=` gives these 33 corners a
   `t_kick`, and gives 31 of them no `t_kick_latest`: the first touch of a corner with a kick comes from `possessions=`.
+  The other rules of a detected kick hold too. The corner is `corner_short` or `corner_crossed` by the distance from the
+  flag of its kick, and a dribble made directly after it moves in time, or goes when the next action comes 10 s or more
+  after the kick. On 108 matches 117 corners have such a kick. One of them was short and is crossed, and 3 dribbles are
+  gone.
 - **A DFL penalty and a direct free kick at goal are shots** (ADR-137). The DFL file nests such a shot inside the
   `Penalty` or `FreeKick` event. `parse_dfl_events` and `bridge.to_actions` read its outcome, and
   `spadl.sportec.convert_to_actions` gives a `shot_penalty` or a `shot_freekick` with the real result. A penalty had no
@@ -158,6 +162,31 @@ with the actions that 4.163.0 gives):
   `incomplete_frame`.
 - **Two texts of `FEATURE_GLOSSARY` did not name each value of their column.** The text of `ghost_gk_source` names
   `goal_end_unresolved` and `direction_unresolved` now, and the text of `shape_graph_source` names `incomplete_frame`.
+
+### Changed (scripts only)
+
+- **The stored data sets `tc3`, `xshot115` and `xshot17` are made again with the code of this release**
+  (`scripts/hf_jobs/datasets.lock.json`). The matches are the same, and each frame file is equal byte for byte. The
+  actions of `tc3` (64 Gradient Sports, 7 DFL and 108 SkillCorner matches) have the changes above: 117 corners with an
+  estimated kick, 3 penalties and 4 direct free kicks as shots. The headed balls of 4.163.0 are in the data too. The
+  three data sets are private.
+- **The campaign `no_time_refit`** (`scripts/hf_jobs/campaigns/no_time_refit.toml`) fits the models again that learn
+  from changed rows. The rows that go hang on an action with no time, and no row is new:
+
+  | Model | Training rows before | Gone | Changed |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 328,671 | 5,992 | 4,653 |
+  | `ghost_gk` `position_only` | 329,043 | 5,992 | 4,665 |
+  | `ghost_gk` `sweeper` | 1,554,964 | 27,810 | 5,996 |
+  | `ghost_gk` `sweeper_position_only` | 1,557,217 | 27,812 | 6,012 |
+  | `ghost_outfield` `default` | 2,560,144 | 34,142 | 8,136 |
+  | `ghost_outfield` `position_only` | 2,562,622 | 34,142 | 8,176 |
+  | `xshot_occurrence`, 17 matches | 127,031 | 0 | 8 |
+  | `xshot_occurrence`, 115 matches | 711,265 | 206 | 8 |
+  | `xcross_attempt`, 115 matches | 407,058 | 0 | 1,825 |
+  | `gk_retention` `skillcorner` | 6,205 | 4 | 0 |
+
+  Most of the changed rows have another score: the 3 DFL penalty goals were not in the actions.
 
 ## [4.163.0] — 2026-12-25 — the xG of a shot; a validity check of the keeper at corners (PR-S229)
 
