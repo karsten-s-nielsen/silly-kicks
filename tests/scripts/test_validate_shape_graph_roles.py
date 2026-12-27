@@ -6,9 +6,11 @@ from __future__ import annotations
 import ast
 import json
 import math
+from datetime import timedelta
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pytest
 
 from scripts import validate_shape_graph_roles as R
@@ -57,7 +59,7 @@ def test_unknown_acronym_raises():
 
 
 def _player(pid, acr, start: str | None = "00:00", team=1):
-    return {"id": pid, "team_id": team, "player_role": {"acronym": acr}, "start_time": start}
+    return {"player_id": str(pid), "team_id": str(team), "position": acr, "start_time": start}
 
 
 def test_population_predicate():
@@ -70,6 +72,20 @@ def test_population_predicate():
         _player(6, "RM", start="61:30"),  # a substitute who came on with a real role
     ]
     assert R.scored_population(roster, labelled={"1", "2", "3", "4", "6"}) == frozenset({"1", "6"})
+
+
+def test_the_roster_joins_the_role_and_the_start_of_each_player():
+    players = {"player_id": ["2", "1", "3"], "team_id": ["8", "7", "7"], "position": ["CF", "GK", None]}
+    start = pa.array([None, 0, 3_690_000_000], pa.duration("us"))
+    tables = {
+        "players": pa.table(players),
+        "players_skillcorner": pa.table({"player_id": ["1", "2", "3"], "start_time": start}),
+    }
+    assert R.roster_of(tables) == [
+        {"player_id": "2", "team_id": "8", "position": "CF", "start_time": timedelta(0)},
+        {"player_id": "1", "team_id": "7", "position": "GK", "start_time": None},
+        {"player_id": "3", "team_id": "7", "position": None, "start_time": timedelta(seconds=3690)},
+    ]
 
 
 # ---- the modal labels ---------------------------------------------------------------------------------------------

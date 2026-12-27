@@ -128,6 +128,9 @@ def add_corner_gk(
     The kick is ``t_kick_ball`` of :func:`add_corner_windows`, the kick that the ball shows, else ``t_kick``. Only DFL
     has it: there ``t_kick`` is the time of the event, and on 4 of 57 corners the ball leaves more than 1 s from it.
     A StatsBomb 360 picture gives the reading at the kick alone, with no upper bound.
+    The touch of a SkillCorner corner with a kick needs the argument ``possessions`` of :func:`identify_corners`;
+    without it ``gk_touch_source`` is ``"moment_not_known"``. The window of ``gk_detected_fraction`` then lies around
+    the time 2 s after the kick (``no_touch_s`` of :class:`CornerKeeperParams`) in place of the touch.
     ``gk_*_source`` says why a reading is missing. ``gk_*_to_contact_m`` is the distance from the keeper at the moment
     to the place of the first touch. The own keeper of the corner's team is no near attacker and no nearest attacker.
 

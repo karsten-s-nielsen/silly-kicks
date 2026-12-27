@@ -21,6 +21,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.atomic.spadl import config as atomic_config
+from silly_kicks.atomic.spadl import convert_to_atomic
 from silly_kicks.atomic.spadl.utils import add_possessions
 from tests.atomic._atomic_test_fixtures import (
     _df,
@@ -29,6 +31,7 @@ from tests.atomic._atomic_test_fixtures import (
     _make_atomic_pass_action,
     _make_atomic_receival,
 )
+from tests.spadl._gk_test_fixtures import _make_action
 
 
 class TestAddPossessionsContract:
@@ -677,3 +680,61 @@ def test_one_type_team_ids_take_the_fast_path(monkeypatch, rules):
     one = _df([_make_atomic_action(action_id=i, time_seconds=float(i), team_id=t) for i, t in enumerate(teams)])
     for types in ({}, {"team_id": str}, {"team_id": object}, {"team_id": float}):  # int64, str, object ints, float
         add_possessions(one.astype(types), **rules)
+
+
+_NO_TIME = float("nan")
+
+
+@pytest.mark.parametrize(
+    ("rows", "want"),
+    [
+        # a card with no time has the possession of the row before it, and it opens nothing
+        ([("pass", 1.0), ("yellow_card", _NO_TIME), ("pass", 3.0)], [0, 0, 0]),
+        # the gap of 8 s holds a start or none, by the place of the pass with no time: the card beside it is open too
+        ([("pass", 1.0), ("pass", _NO_TIME), ("yellow_card", _NO_TIME), ("pass", 9.0)], [0, None, None, None]),
+        ([("pass", 1.0), ("yellow_card", 2.0), ("pass", _NO_TIME), ("pass", 9.0)], [0, 0, None, None]),
+        # the card at 5 s ends the range of the pass before it, so the gap of 7 s can stand only at the pass at 9 s, and
+        # the start at 40 s is sure again
+        (
+            [
+                ("pass", 1.0),
+                ("pass", _NO_TIME),
+                ("yellow_card", 5.0),
+                ("pass", 9.0),
+                ("yellow_card", 30.0),
+                ("pass", 40.0),
+            ],
+            [0, 0, 0, None, None, 1],
+        ),
+    ],
+)
+def test_a_card_beside_an_action_with_no_time_has_the_possession_of_the_row_before_it(rows, want):
+    kinds, times = zip(*rows, strict=True)
+    actions = [
+        _make_atomic_action(action_id=i, time_seconds=t, type_name=kind)
+        for i, (kind, t) in enumerate(zip(kinds, times, strict=True))
+    ]
+    got = add_possessions(_df(actions))["possession_id"]
+    assert [None if pd.isna(v) else int(v) for v in got] == want
+
+
+def _goal_kick_at(second: float) -> list[tuple[str, int | None]]:
+    """The atomic rows of a goal kick between a shot at 0 s and a throw-in of the other team at 40 s."""
+    rows = [("shot", 100, 0.0), ("goalkick", 200, second), ("throw_in", 100, 40.0)]
+    actions = [
+        _make_action(action_id=i, type_name=kind, team_id=team, time_seconds=t, result_name="fail")
+        for i, (kind, team, t) in enumerate(rows)
+    ]
+    out = add_possessions(convert_to_atomic(_df(actions)))
+    kinds = [atomic_config.actiontypes[t] for t in out["type_id"]]
+    return [(k, None if pd.isna(v) else int(v)) for k, v in zip(kinds, out["possession_id"], strict=True)]
+
+
+def test_a_goal_kick_with_no_time_has_a_number_and_the_row_made_of_it_has_none():
+    """The conversion makes the ``out`` of the goal kick halfway to the throw-in. An early goal kick is more than 7 s
+    before it and a late one is less, so the two rows are two possessions or one: one of them can have a number, and not
+    both. Fails when the goal kick has none, or when both have one."""
+    shot = [("shot", 0), ("out", 0)]
+    assert _goal_kick_at(1.0) == [*shot, ("goalkick", 1), ("out", 2), ("throw_in", 3)]
+    assert _goal_kick_at(39.0) == [*shot, ("goalkick", 1), ("out", 1), ("throw_in", 2)]
+    assert _goal_kick_at(_NO_TIME) == [*shot, ("goalkick", 1), ("out", None), ("throw_in", 2)]

@@ -104,6 +104,15 @@ def test_each_adapter_declares_every_field(name: str) -> None:
         assert hasattr(importlib.import_module(module), cls), name
 
 
+def test_an_adapter_that_names_no_time_sources_is_refused() -> None:
+    """A new trainer must say what it learns from, also when its corpus has no mark."""
+    adapter = reg.adapter_for("xg")
+    fields = {f.name: getattr(adapter, f.name) for f in dataclasses.fields(adapter)}
+    assert fields.pop("time_sources") is None
+    with pytest.raises(TypeError, match="time_sources"):
+        reg.TrainerAdapter(**fields)
+
+
 @pytest.mark.repo_guard
 def test_a_scaffolded_trainer_plugs_in_with_no_hf_job_module_edit(tmp_path: pathlib.Path) -> None:
     root = _copy(tmp_path)

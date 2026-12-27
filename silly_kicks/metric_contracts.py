@@ -166,6 +166,7 @@ METRIC_CONTRACTS: dict[str, MetricContract] = {
             "box_touches_post_recovery",
             "shots_post_recovery",
             "high_opportunity_shots_post_recovery",
+            "n_open_spells",
         ),
         "column_types": {
             "game_id": "object",
@@ -214,12 +215,13 @@ METRIC_CONTRACTS: dict[str, MetricContract] = {
             "box_touches_post_recovery": "Int64",
             "shots_post_recovery": "Int64",
             "high_opportunity_shots_post_recovery": "Int64",
+            "n_open_spells": "Int64",
         },
     },
     "match_outcome": {
         "keys": ("game_id", "team_id"),
         "metric_columns": ("p_win", "p_draw", "p_loss", "xpoints", "expected_goals"),
-        "columns": ("game_id", "team_id", "p_win", "p_draw", "p_loss", "xpoints", "expected_goals"),
+        "columns": ("game_id", "team_id", "p_win", "p_draw", "p_loss", "xpoints", "expected_goals", "n_open_shots"),
         "column_types": {
             "game_id": "object",
             "team_id": "object",
@@ -228,6 +230,7 @@ METRIC_CONTRACTS: dict[str, MetricContract] = {
             "p_loss": "float64",
             "xpoints": "float64",
             "expected_goals": "float64",
+            "n_open_shots": "Int64",
         },
     },
     "shot_stopping": {

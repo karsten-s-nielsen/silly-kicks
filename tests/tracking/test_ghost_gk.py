@@ -1559,6 +1559,120 @@ class TestGhostGkIncompleteFrame:
         assert np.isnan(xy[1]).all()
 
 
+def _no_time_between(type_name: str) -> pd.DataFrame:
+    """The two away actions of :func:`TestAggregatorAndXfns._make_actions` at 1 and 2 s, with a third one between them
+    that has no time."""
+    from silly_kicks.spadl import config as spadlconfig
+
+    one, two = (TestAggregatorAndXfns()._make_actions().iloc[[i]] for i in (0, 1))
+    lost = one.assign(action_id=2, time_seconds=np.nan, type_id=spadlconfig.actiontype_id[type_name])
+    return pd.concat([one, lost, two.assign(action_id=3)], ignore_index=True)
+
+
+def _two_frames() -> pd.DataFrame:
+    """A frame at 1 s and one at 2 s."""
+    return pd.concat([_make_ghost_gk_frames(frame_id=i, timestamp=float(i)) for i in (1, 2)], ignore_index=True)
+
+
+class TestGhostGkOpenContext:
+    """The score (a goal) or the phase (a corner) of the frame at 1 s hangs on an action with no time."""
+
+    def test_the_token_is_in_the_closed_vocabulary(self):
+        from silly_kicks.tracking import GHOST_GK_CONTEXT_UNKNOWN, GHOST_GK_SOURCE_VALUES
+
+        assert GHOST_GK_CONTEXT_UNKNOWN == "score_or_phase_unknown"
+        assert GHOST_GK_CONTEXT_UNKNOWN in GHOST_GK_SOURCE_VALUES
+
+    @pytest.mark.parametrize("type_name", ["shot", "corner_short"])
+    def test_the_ghost_is_missing_and_its_source_says_why(self, type_name):
+        from silly_kicks.tracking._ghost_gk import compute_ghost_gk, serve_ghost_gk_positions
+
+        model, _, _ = _fitted_model()
+        frames, table = _two_frames(), _no_time_between(type_name)
+        out = compute_ghost_gk(frames, model=model, home_team_id=1, actions=table)
+        keepers = out[out["is_goalkeeper"].astype(bool)]
+        first = keepers["frame_id"].eq(1)
+        assert keepers.loc[first, "ghost_gk_source"].tolist() == ["score_or_phase_unknown"] * 2
+        assert keepers.loc[~first, "ghost_gk_source"].tolist() == ["computed"] * 2
+        assert keepers["ghost_gk_x"].isna().equals(first) and keepers["ghost_gk_y"].isna().equals(first)
+        served = serve_ghost_gk_positions(frames, model=model, home_team_id=1, actions=table)
+        for column in ("ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"):
+            assert served[column].isna().equals(served["frame_id"].eq(1)), column
+
+    def test_an_incomplete_frame_keeps_its_own_token(self):
+        from silly_kicks.tracking._ghost_gk import compute_ghost_gk
+
+        model, _, _ = _fitted_model()
+        frames = _make_ghost_gk_frames()
+        frames.loc[_keeper(frames, 2), "y"] = np.nan
+        out = compute_ghost_gk(frames, model=model, home_team_id=1, actions=_no_time_between("shot"))
+        sources = [out.at[_keeper(out, team), "ghost_gk_source"] for team in (1, 2)]
+        assert sources == ["score_or_phase_unknown", "incomplete_frame"]
+
+    def test_an_action_at_such_a_frame_reads_the_token_and_not_no_keeper(self):
+        from silly_kicks.tracking.features import add_ghost_gk
+
+        model, _, _ = _fitted_model()
+        table = _no_time_between("shot")
+        out = add_ghost_gk(table, _two_frames(), model=model, home_team_id=1, actions_for_context=table)
+        assert out["ghost_gk_source"].tolist() == ["score_or_phase_unknown", "unlinked", "computed"]
+        assert out["ghost_gk_x"].isna().tolist() == [True, True, False]
+
+
+def _of_frame_2(frames: pd.DataFrame, case: str) -> pd.DataFrame:
+    """``frames`` whose frame 2 gives no ghost to the action at 2 s, for the reason ``case``."""
+    second = frames["frame_id"].eq(2)
+    home = second & frames["team_id"].eq(1)
+    if case == "no_keeper":
+        return frames[~(home & frames["is_goalkeeper"].astype(bool))].reset_index(drop=True)
+    if case == "incomplete_frame":
+        frames.loc[_home_defender(frames[second]), "x"] = np.nan
+        return frames
+    frames.loc[second, "period_id"] = 2  # a period with no other frame
+    if case == "goal_end_unresolved":
+        frames.loc[home, ["x", "y"]] = np.nan
+    elif case == "direction_unresolved":
+        frames["team_attacking_direction"] = frames["team_attacking_direction"].astype(object).mask(second)
+    return frames
+
+
+@pytest.mark.parametrize("freeze_frame", [False, True])
+@pytest.mark.parametrize(
+    "case", ["no_keeper", "incomplete_frame", "goal_end_unresolved", "direction_unresolved", "score_or_phase_unknown"]
+)
+def test_an_action_with_no_ghost_has_the_same_reason_on_freeze_frames(case, freeze_frame):
+    """The position_only variant serves the freeze frames, so a missing velocity is the reason of no action."""
+    from silly_kicks.tracking.features import add_ghost_gk
+
+    table = TestAggregatorAndXfns()._make_actions()
+    context = None
+    if case == "score_or_phase_unknown":
+        frames = _two_frames()
+        context = pd.concat([table, _no_time_between("shot").iloc[[1]].assign(action_id=3)], ignore_index=True)
+    else:
+        frames = _of_frame_2(_two_frames(), case)
+        table["period_id"] = frames.drop_duplicates("frame_id")["period_id"].to_numpy()
+    if freeze_frame:
+        frames = frames.drop(columns=["vx", "vy", "speed"], errors="ignore").assign(speed_source="unavailable")
+    out = add_ghost_gk(table, frames, home_team_id=1, actions_for_context=context)
+    assert out["ghost_gk_source"].tolist() == ["computed", case]
+
+
+@pytest.mark.parametrize("freeze_frame", [False, True])
+@pytest.mark.parametrize(
+    "change", [{"time_seconds": [1.0, 900.0]}, {"time_seconds": [1.0, np.nan]}, {"period_id": [1, 2]}]
+)
+def test_an_action_that_met_no_frame_is_unlinked(change, freeze_frame):
+    """It is far from each frame, it has no time, or its period has no frame."""
+    from silly_kicks.tracking.features import add_ghost_gk
+
+    frames = _two_frames()
+    if freeze_frame:
+        frames = frames.drop(columns=["vx", "vy", "speed"], errors="ignore").assign(speed_source="unavailable")
+    out = add_ghost_gk(TestAggregatorAndXfns()._make_actions().assign(**change), frames, home_team_id=1)
+    assert out["ghost_gk_source"].tolist() == ["computed", "unlinked"]
+
+
 def _five_defender_frames(n_frames: int = 3) -> pd.DataFrame:
     """The multi-frame scene with a fifth home defender, so the line (the median of the deepest four) can skip a row."""
     frames = _make_multi_frame_fixture(n_frames=n_frames)

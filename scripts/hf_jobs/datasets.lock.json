@@ -6801,7 +6801,7 @@
     "units_sha256": "5c662c4da0f11cb08f467819b55ff105e457913b122ece5535b64a296b8deff7"
   },
   "tc3": {
-    "generation": "94d941f03c2cb32a",
+    "generation": "ff4583ef41ebcde7",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -7138,9 +7138,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-21T11:07:28+00:00",
+    "recorded_at": "2026-12-27T03:19:43+00:00",
     "repo": "karstenskyt/hf-refit-tc3",
-    "revision": "93b442879dbe4d0e619845951649bd7a71909fef",
+    "revision": "22173cddfa66436078ef7e809b897cb6b9efc445",
     "units": [
       {
         "game": "10502",
@@ -8075,7 +8075,7 @@
     ]
   },
   "xshot115": {
-    "generation": "f4b7dd5901034957",
+    "generation": "ce5cbf0fdb279abc",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -8163,9 +8163,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-21T11:06:36+00:00",
+    "recorded_at": "2026-12-27T03:19:03+00:00",
     "repo": "karstenskyt/hf-refit-xshot115",
-    "revision": "eba11bbc58c44941168b705e762015d71ab613a2",
+    "revision": "6b8a5b168eeedb7081751e4dffbb514915a93c9b",
     "units": [
       {
         "game": "DFL-MAT-J03WMX",
@@ -8745,7 +8745,7 @@
     ]
   },
   "xshot17": {
-    "generation": "c26a44b8cd61919b",
+    "generation": "e02d89d17e509937",
     "home_teams": true,
     "identity": {
       "flat": {
@@ -8833,9 +8833,9 @@
         "2017461"
       ]
     ],
-    "recorded_at": "2026-12-21T11:06:25+00:00",
+    "recorded_at": "2026-12-27T03:18:54+00:00",
     "repo": "karstenskyt/hf-refit-xshot17",
-    "revision": "6422b4e65c4c95692e2cc63e50fec1f0291f2a5e",
+    "revision": "0dd579017644245f6ccf558adbca2f8194d6bcd1",
     "units": [
       {
         "game": "DFL-MAT-J03WMX",

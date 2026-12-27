@@ -31,6 +31,8 @@ from silly_kicks._missing import (
     measured_times,
     missing_rows,
     numeric_key,
+    scan_rows,
+    time_range,
     warn_left_out,
     whole_micros,
 )
@@ -814,7 +816,9 @@ def add_ball_contacts(
     ``"no_contact"``. The function reads the ball rows: it does not see a frame that holds no ball row, so such a
     frame is not a ball sample with no position.
     The value columns are NaN/``<NA>`` unless the state is ``"contact"``. The state is ``<NA>`` for an action that
-    opens no window: the action has no time, or its time is a limit and not a measured time.
+    opens no window: the action has no period, or its time is a limit and not a measured time.
+    An action with no time stands between its neighbours, so the window before it ends there and its own window starts
+    there. A first contact that is in one of the two at some of these seconds alone is ``"not_known"`` (ADR-141).
 
     A multi-game input runs one game at a time (spec 2026-11-08 tracking-batch section 4.9 W9.6, the
     game-split property): a period's ball trajectory and an action's window never mix two games.
@@ -884,22 +888,26 @@ def _add_ball_contacts_one_game(
         tvals = float_values(out[tcol])
         pvals = float_values(out["period_id"])
         # A time that is a limit ends the window before it and opens none: the first touch is the next row's (ADR-146).
-        opens = measured_times(out).notna().to_numpy() if tcol == "time_seconds" else np.ones(n, dtype=bool)
-        for period in pd.unique(pvals):
-            a_idx = np.where((pvals == period) & ~np.isnan(tvals))[0]  # no time: the edge of no window (ADR-141)
-            if len(a_idx) == 0:
-                continue
-            a_sorted = a_idx[np.argsort(tvals[a_idx], kind="stable")]
-            a_t = whole_micros(tvals[a_sorted])
-            a_end = np.append(a_t[1:], np.inf)
+        limits = np.zeros(n, dtype=bool)
+        if tcol == "time_seconds":
+            limits = measured_times(out).isna().to_numpy() & ~np.isnan(tvals)
+        first, last = time_range(out.assign(time_seconds=tvals))
+        order = np.argsort(first, kind="stable") if first is last else scan_rows(out, first)
+        for period in pd.unique(pvals[~np.isnan(pvals)]):
+            a_sorted = order[pvals[order] == period]
+            # A window starts between a_t and a_from, and it ends between a_until and a_end. These differ where an
+            # action has no time (ADR-141).
+            a_t, a_from = whole_micros(first[a_sorted]), whole_micros(last[a_sorted])
+            a_until, a_end = np.append(a_t[1:], np.inf), np.append(a_from[1:], np.inf)
             cper = res.loc[numeric_key(res["period_id"]) == period].sort_values(
                 "time_seconds", kind="stable", key=by_number
             )
             c_t = whole_micros(cper["time_seconds"])
             gp = np.sort(g_at[g_per == period])
-            unseen = no_track | _no_frame_shows(f_at[f_per == period], a_t, a_end)
+            seen = f_at[f_per == period]
+            unseen = no_track | _no_frame_shows(seen, a_t, a_until) | _no_frame_shows(seen, a_from, a_until)
             for j, ai in enumerate(a_sorted):
-                if not opens[ai]:
+                if limits[ai]:
                     continue
                 pos = np.searchsorted(c_t, a_t[j], side="left")
                 g = np.searchsorted(gp, a_t[j], side="left")
@@ -909,6 +917,8 @@ def _add_ball_contacts_one_game(
                 else:
                     first_gap = float(gp[g]) if g < len(gp) and gp[g] < a_end[j] else np.inf
                 fstate[ai] = _first_contact_state(contact_at, first_gap)
+                if fstate[ai] == "contact" and not a_from[j] <= contact_at < a_until[j]:
+                    fstate[ai] = "not_known"
                 if fstate[ai] == "contact":
                     row = cper.iloc[pos]
                     ft[ai] = row["time_seconds"]

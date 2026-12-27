@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.match_outcome import MatchOutcomeParams, compute_match_outcome
+from silly_kicks.match_outcome import (
+    MATCH_OUTCOME_COLUMNS,
+    MATCH_OUTCOME_METRIC_COLUMNS,
+    MatchOutcomeParams,
+    OpenFigure,
+    compute_match_outcome,
+)
+from tests.invariants._no_time import actions as made
 from tests.match_outcome._helpers import PASS, SHOT, make_actions, rows_by
 from tests.spadl.test_goals import _probe_ignoring_bad_touch
 
@@ -167,3 +175,84 @@ def test_a_shootout_row_is_no_part_of_the_match():
     s1, r1 = compute_match_outcome(with_so, xg_column="xg")
     pd.testing.assert_frame_equal(s0, s1)
     assert r1.n_shots == r0.n_shots
+
+
+# --- A shot beside an action with no time: the value, its mark and its range ---
+
+_COLLAPSE = MatchOutcomeParams(team_dependence="independent")
+
+
+def test_a_shot_that_can_be_in_the_possession_of_another_shot():
+    """The second shot has no time: 0 to 12 s, so 6 s in the middle, in the possession of the first one. Together they
+    are one chance of 1 - 0.8 * 0.7 = 0.44. From 7 s on they are two: one goal at 0.38 and two at 0.06."""
+    table = made("1 shot 0 fail xg=0.2", "1 shot ? fail xg=0.3", "1 pass 12", "2 shot 30 fail xg=0.5")
+    samples, report = compute_match_outcome(table, xg_column="xg", params=_COLLAPSE, with_range=True)
+    assert rows_by(samples)[1]["p_win"] == pytest.approx(0.44 * 0.5)
+    assert samples["n_open_shots"].tolist() == [2, 2] and samples["n_open_shots"].dtype == "Int64"
+    ranges = {(o.team_id, o.figure): o for o in report.open_figures or ()}
+    got = ranges[1, "p_win"]
+    assert isinstance(got, OpenFigure)
+    assert (got.lowest, got.highest) == (pytest.approx(0.22), pytest.approx(0.38 * 0.5 + 0.06))
+    assert {figure for _, figure in ranges} == {"p_win", "p_draw", "p_loss", "xpoints"}  # no goal more is expected
+    plain, report = compute_match_outcome(table, xg_column="xg", params=_COLLAPSE)
+    assert report.open_figures is None
+    pd.testing.assert_frame_equal(plain, samples)
+
+
+_OPEN_SHOTS = {
+    #: At both ends of the gap the two stand on one second. Between them they can be 7 s apart.
+    "two in one gap": (("1 pass 0", "1 shot ? fail", "1 shot ? fail", "1 pass 20", "2 shot 30"), 2),
+    #: The pass joins the two shots from 3 s to 7 s.
+    "beside a pass with no time": (("1 shot 0 fail", "1 pass ?", "1 shot 10 fail", "2 shot 30"), 2),
+    #: A gap of 15 s holds a break of 7 s at each place of the pass.
+    "far from each other": (("1 shot 0 fail", "1 pass ?", "1 shot 15 fail", "2 shot 30"), 0),
+    #: The gap is 14 s at least, so the pass is 7 s from one of the two at each place. With 13 s it can join them.
+    "two limits apart": (("1 shot 0 fail", "1 pass ?", "1 shot 14 fail", "2 shot 30"), 0),
+    "less than two limits apart": (("1 shot 0 fail", "1 pass ?", "1 shot 13 fail", "2 shot 30"), 2),
+    #: A shot of the other team ends the possession.
+    "a shot of each team": (("1 shot 0 fail", "2 shot ? fail", "1 shot 4 fail"), 0),
+    #: Alone it can be with the shot at 0 s or with none.
+    "a shot with no xG": (("1 shot 0 fail", "1 shot ? fail xg=nan", "1 pass 12", "2 shot 30"), 0),
+    "each time known": (("1 shot 0 fail", "1 shot 6 fail", "2 shot 30"), 0),
+}
+
+
+@pytest.mark.parametrize("case", list(_OPEN_SHOTS))
+def test_the_open_shots(case):
+    rows, want = _OPEN_SHOTS[case]
+    samples, _ = compute_match_outcome(made(*rows), xg_column="xg", params=_COLLAPSE)
+    assert samples["n_open_shots"].tolist() == [want, want]
+
+
+def test_a_match_with_each_time_looks_for_no_open_shot(monkeypatch):
+    from silly_kicks.match_outcome import _compute
+
+    monkeypatch.setattr(_compute, "_open_shots", lambda *a: pytest.fail("no shot of this match can be open"))
+    table = made(*_OPEN_SHOTS["each time known"][0])
+    samples, report = compute_match_outcome(table, xg_column="xg", params=_COLLAPSE, with_range=True)
+    assert samples["n_open_shots"].tolist() == [0, 0] and report.open_figures == ()
+
+
+def test_with_each_shot_alone_nothing_is_open():
+    table = made("1 shot 0 fail", "1 shot ? fail", "1 pass 12", "2 shot 30")
+    samples, report = compute_match_outcome(table, xg_column="xg", params=_INDEP, with_range=True)
+    assert samples["n_open_shots"].tolist() == [0, 0] and report.open_figures == ()
+
+
+def test_a_table_with_no_row_has_no_open_figure():
+    _, report = compute_match_outcome(made("1 shot 0").iloc[:0], xg_column="xg", with_range=True)
+    assert report.open_figures == ()
+
+
+def test_the_mark_is_no_figure():
+    assert list(MATCH_OUTCOME_COLUMNS)[-1] == "n_open_shots"
+    assert "n_open_shots" not in MATCH_OUTCOME_METRIC_COLUMNS
+
+
+def test_the_range_reads_the_gap_of_a_possession():
+    """The two shots of team 1 are one chance only with each gap under 7 s: at no end of the range, and not with the
+    two at one second."""
+    rows = ("1 shot 9 fail", "1 foul ?", "1 interception ?", "1 shot 24 fail", "2 shot 45 fail")
+    table = made(*rows).assign(xg=[0.3, np.nan, np.nan, 0.3, 0.3])
+    _, report = compute_match_outcome(table, xg_column="xg", params=_COLLAPSE, with_range=True)
+    assert "p_win" in {o.figure for o in report.open_figures or ()}

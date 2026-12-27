@@ -82,6 +82,12 @@ def test_every_source_token_reachable():
     cb, _cp, _ts, _r = compute_cluster_phase(_sig(blank, windows=period_windows(blank, length_s=1.0, step_s=1.0)))
     seen |= set(cb["coord_cluster_source"].dropna())
 
+    acts = make_coordination_actions(f, restarts=[(120.0, "throw_in")])
+    untimed = acts.assign(time_seconds=acts["time_seconds"].mask(acts["time_seconds"].eq(120.0)))
+    cut, _p, _r = compute_relative_phase(
+        _sig(f, dataclasses.replace(_FAST, max_stoppage_s=15.0), actions=untimed, stoppage_evidence="events")
+    )
+    seen |= set(cut["coord_rp_source"].dropna())  # stoppage_open: the throw-in with no time can end a long stoppage
     from silly_kicks.coordination._columns import COORD_SOURCE_VALUES
 
     missing = set(COORD_SOURCE_VALUES) - seen

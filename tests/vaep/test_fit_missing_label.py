@@ -1,4 +1,4 @@
-"""ADR-141, the training path: a row with no time or no period has no time-window label, and VAEP.fit leaves it out."""
+"""ADR-141, the training path: a row whose time-window label is not known is missing, and VAEP.fit leaves it out."""
 
 import pandas as pd
 import pytest
@@ -8,19 +8,23 @@ from silly_kicks.vaep import VAEP
 from silly_kicks.vaep import labels as lab
 
 
-@pytest.mark.parametrize("column", ["time_seconds", "period_id"])
-def test_the_fit_leaves_out_a_row_with_no_label_and_counts_it(game, actions, column):
-    """A label function gives a row with no time or no period no time-window label (``<NA>``). That row is no training
-    example: the fit leaves it out, counts it and says so. Before the form, the learner raised with no cause named."""
+@pytest.mark.parametrize(
+    ("column", "row", "lost"),
+    [("period_id", 5, {"scores": 1, "concedes": 1}), ("time_seconds", 2, {"scores": 1, "concedes": 0})],
+)
+def test_the_fit_leaves_out_a_row_with_no_label_and_counts_it(game, actions, column, row, lost):
+    """A row with no period has no time-window label (``<NA>``). A row with no time has the label that each of its
+    places gives: row 2 has no sure ``scores``. A row with no label is no training example: the fit leaves it out,
+    counts it and says so. Before the form, the learner raised with no cause named."""
     v = VAEP()
     X = v.compute_features(game, actions)
-    broken = add_names(actions.assign(**{column: actions[column].astype("float64").mask(actions.index == 5)}))
+    broken = add_names(actions.assign(**{column: actions[column].astype("float64").mask(actions.index == row)}))
     y = pd.concat([lab.scores(broken, window="time"), lab.concedes(broken, window="time")], axis=1)
-    assert y.loc[[5]].isna().all(axis=None)  # the precondition: R has no label
-    assert y.drop(index=5).notna().all(axis=None)  # and every other row has one
+    assert y.loc[row].isna().astype(int).to_dict() == lost  # the precondition: R has no label
+    assert y.drop(index=row).notna().all(axis=None)  # and every other row has one
     with pytest.warns(UserWarning, match="label 'scores' is missing for 1 row"):
         v.fit(X, y, random_state=0)
-    assert v.n_rows_without_label_ == {"scores": 1, "concedes": 1}
+    assert v.n_rows_without_label_ == lost
     assert v._estimate_probabilities(X).notna().all(axis=None)  # each model is fitted and scores every row
 
 

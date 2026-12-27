@@ -607,10 +607,28 @@ def test_add_ball_contacts_keeps_no_contact_where_no_gap_is_in_the_window(times,
 
 
 def test_an_action_that_opens_no_window_has_no_state():
-    actions = pd.DataFrame({"game_id": 1, "action_id": [0, 1], "period_id": 2, "time_seconds": [0.0, np.nan]})
-    out = bc.add_ball_contacts(actions, _synthetic_match_frames())
-    assert out["first_contact_state"].iloc[0] == "contact"  # the other side: an action with a time
-    assert out["first_contact_state"].isna().tolist() == [False, True]
+    """An action with no period opens no window. One with no time does, at a second that is not known: the contact at
+    0.4 s can be in its window or in the one of the action before it (ADR-141)."""
+    actions = pd.DataFrame({"game_id": 1, "action_id": [0, 1], "period_id": 2, "time_seconds": [0.0, 0.6]})
+    frames = _synthetic_match_frames()
+    out = bc.add_ball_contacts(actions.assign(period_id=[2, np.nan]), frames)["first_contact_state"]
+    assert out.iloc[0] == "contact"  # the other side: an action with a period
+    assert out.isna().tolist() == [False, True]
+    out = bc.add_ball_contacts(actions.assign(time_seconds=[0.0, np.nan]), frames)["first_contact_state"]
+    assert out.tolist() == ["not_known", "not_known"]
+    # and one whose time is a limit opens none
+    complete = _synthetic_match_frames(gap_period2=False)
+    assert bc.add_ball_contacts(actions, complete)["first_contact_state"].tolist() == ["contact", "contact"]
+    out = bc.add_ball_contacts(actions.assign(time_source=["native", "reception"]), complete)["first_contact_state"]
+    assert out.isna().tolist() == [False, True]
+
+
+def test_an_action_that_can_stand_after_the_last_frame_has_no_known_state():
+    """The frames end at 0.7 s, and the contact at 0.8 s is not in them."""
+    actions = pd.DataFrame({"game_id": 1, "action_id": range(3), "period_id": 1, "time_seconds": [0.44, np.nan, 50.0]})
+    frames = _synthetic_match_frames(gap_period2=False)
+    out = bc.add_ball_contacts(actions, frames[frames["time_seconds"] < 0.7])["first_contact_state"]
+    assert out.tolist() == ["no_contact", "not_known", "not_known"]
 
 
 def test_frames_with_no_temporal_history_give_not_known_for_each_window():

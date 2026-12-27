@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import dataclasses
+from functools import partial
+from typing import Any, Literal
 
 import numpy as np
+import pandas as pd
 import pytest
 import scipy.stats
 
 from silly_kicks.coordination._catalog import PairSpec
-from silly_kicks.coordination._compute import compute_relative_phase
+from silly_kicks.coordination._compute import compute_relative_phase, rsi_switch_times
 from silly_kicks.coordination._config import CoordinationParams
 from silly_kicks.coordination._series import compute_coordination_series
 from silly_kicks.coordination._signals import build_coordination_signals
 from silly_kicks.coordination._windows import period_windows
 from tests.coordination._fixtures import make_coordination_match
+from tests.invariants._no_time import actions, places
 
 pytestmark = pytest.mark.filterwarnings("ignore:vx/vy columns not found")
 _FAST = dataclasses.replace(CoordinationParams(), n_surrogates=0, welch_segment_s=20.0)
@@ -95,3 +99,60 @@ def test_long_table_columns(signals):
         "player_b_id",
         "value",
     ]
+
+
+_KINDS: tuple[tuple[Literal["relative_phase", "coupling_angle"], str, str], ...] = (
+    ("relative_phase", "team_team", "centroid_x"),
+    ("relative_phase", "dyad", "player_x"),
+    ("coupling_angle", "team_team", "centroid_x"),
+)
+
+
+@pytest.mark.parametrize(
+    "read",
+    [
+        pytest.param(rsi_switch_times, id="rsi_switch_times"),
+        *(
+            pytest.param(
+                partial(
+                    compute_coordination_series,
+                    kind=kind,
+                    pairs=[PairSpec(level, signal, signal, "canonical")],
+                ),
+                id=f"{kind}, {level}",
+            )
+            for kind, level, signal in _KINDS
+        ),
+        pytest.param(partial(compute_coordination_series, kind="cluster_amplitude"), id="cluster_amplitude"),
+    ],
+)
+def test_a_reader_of_the_prepared_signals_leaves_the_open_parts_out(read):
+    """The free kick at the end of a stoppage has no time, so a dead-ball interval can end at each second up to the
+    next action. A part that it can cut has other values at another place. Fails when the reader gives a value that one
+    place does not give, or when it leaves a part out that no place changes."""
+    frames = make_coordination_match(
+        seconds=120.0, hz=5.0, provider="sportec", phase_offset_deg=40.0, n_outfield=6, with_gk=False
+    )
+    params = dataclasses.replace(_FAST, max_stoppage_s=5.0)
+
+    def rows(table) -> tuple[set[tuple[Any, ...]], Any]:
+        signals = build_coordination_signals(
+            frames, windows=period_windows(frames), params=params, actions=table, stoppage_evidence="events"
+        )
+        out = read(signals).drop(columns="segment_id", errors="ignore").astype(object)
+        return {tuple(None if pd.isna(v) else v for v in row) for row in out.itertuples(index=False)}, signals
+
+    table = actions(
+        "1 foul 20", "2 freekick_short 30", "1 foul 50", "2 freekick_short ?", "2 pass 62", "1 foul 80", "2 throw_in 90"
+    )
+    got, signals = rows(table)
+    at_places = [rows(place)[0] for place in places(table, limits=(5.0,))]
+    assert not got - set.intersection(*at_places)
+    first, last = 30.0, 80.0  # the sure intervals bound the part that the open one can cut
+    time = 3 if read is rsi_switch_times else 2
+    beside = {row for row in at_places[0] if not first <= row[time] <= last}
+    assert beside and beside == got
+    assert set.union(*at_places) - set.intersection(*at_places)  # non-vacuity: a place changes a value
+    (period,) = signals.periods
+    held = np.any(list(period.open_samples.values()), axis=0)
+    assert set(period.t[held]) == {t for t in period.t if first <= t < last}  # the docstrings name this mask

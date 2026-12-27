@@ -8,6 +8,7 @@ import pytest
 
 import silly_kicks.spadl.config as spadl
 import silly_kicks.vaep.labels as lab
+from tests.invariants._no_time import actions as actions_of
 
 
 def _make_actions(
@@ -277,20 +278,44 @@ def _spell(df: pd.DataFrame, col: str, row: int, how: str) -> pd.DataFrame:
 
 
 @pytest.mark.parametrize("how", _SPELLINGS)
-@pytest.mark.parametrize("col", ["period_id", "time_seconds"])
 @pytest.mark.parametrize("fn", [lab.scores, lab.concedes])
-def test_a_time_window_label_of_an_action_with_no_period_or_time_is_missing(fn, col, how) -> None:
-    """Fails when the time window gives an action with no period or time a label, or lets it change the label of
-    another action (4.154.0: a missing time raises a ValueError that names the row order, or a TypeError; a missing
-    period labels the action False). ADR-141: such an action has no label and is in no window."""
+def test_a_time_window_label_of_an_action_with_no_period_is_missing(fn, how) -> None:
+    """ADR-141: an action with no period has no label and is in no window."""
     actions = _make_actions(8, goal_at=5)
     full = fn(actions, window="time", window_seconds=15.0)
-    got = fn(_spell(actions, col, 5, how), window="time", window_seconds=15.0)
+    got = fn(_spell(actions, "period_id", 5, how), window="time", window_seconds=15.0)
     without = fn(actions.drop(index=[5]), window="time", window_seconds=15.0)
     name = without.columns[0]
     assert full[name].drop(index=[5]).tolist() != without[name].tolist(), "the goal must change another label"
-    assert pd.isna(got[name].iloc[5]), "the goal with no period or time has no label"
+    assert pd.isna(got[name].iloc[5]), "the goal with no period has no label"
     assert got[name].drop(index=[5]).astype(bool).tolist() == without[name].astype(bool).tolist()
+
+
+@pytest.mark.parametrize("how", _SPELLINGS)
+@pytest.mark.parametrize(
+    ("fn", "want"),
+    [(lab.scores, [0, None, 0, 1, 0, 1, 0, 0]), (lab.concedes, [None, 0, 1, 0, 1, 0, 0, 0])],
+)
+def test_a_goal_with_no_time_is_in_the_window_that_holds_its_whole_range(fn, want, how) -> None:
+    """The goal lies between 12 and 18 s, so the window of 15 s of the action at 3 s holds it at some places alone.
+    The goal itself has the label of a goal. A table that is sorted with the missing time at its end has the same
+    labels."""
+    actions = _spell(_make_actions(8, goal_at=5), "time_seconds", 5, how)
+    for table in (actions, actions.sort_values("time_seconds")):
+        got = fn(table, window="time", window_seconds=15.0).iloc[:, 0].sort_index()
+        assert got.dtype == "boolean"
+        assert [None if pd.isna(v) else int(v) for v in got] == want
+
+
+def test_a_label_with_xg_compares_the_two_largest() -> None:
+    """The largest xG of the goals that are in the window for certain, and of those that can be in it."""
+    table = actions_of("1 pass 0", "1 shot 5 xg=0.1", "1 shot ? xg=0.5", "1 pass 30")
+    small = table.assign(xg=[np.nan, 0.1, 0.05, np.nan])
+    for given, label in ((table, np.nan), (small, 0.1)):
+        got = lab.scores(given, window="time", window_seconds=10.0, xg_column="xg")["scores"]
+        assert got.iloc[0] == pytest.approx(label, nan_ok=True)
+        assert got.iloc[2] == given["xg"].iloc[2]
+    assert lab.scores(table, window="time", window_seconds=10.0)["scores"].tolist() == [True, True, True, False]
 
 
 @pytest.mark.parametrize("fn", [lab.scores, lab.concedes])

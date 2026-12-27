@@ -36,6 +36,7 @@ _NO_CONTAINER = {
     "_missing",
     "_nan_safety",
     "_numba_dispatch",
+    "_open_figures",
     "_polygon",
     "_version",
     "_visible_area",

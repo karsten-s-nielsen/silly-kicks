@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking import add_defensive_credit, compute_defensive_credits
 from tests.tracking._defensive_credit_fixtures import frame_with_defender, one_action
 
@@ -44,8 +45,8 @@ def test_aggregate_is_pure(fitted_xt):
 
 @pytest.mark.parametrize("column", ["time_seconds", "period_id"])
 def test_an_action_with_no_time_or_period_has_a_missing_credit(fitted_xt, column):
-    """An action with no time or no period has no place in its game, so its four credit values are missing whether
-    or not a rule can credit it, not the 0 of an action that no defender credits (line B, ADR-141). Fails when the
+    """An action with no time or no period links to no frame, so the rule that can credit it cannot decide: its four
+    credit values are missing, not the 0 of an action that no defender credits (line B, ADR-141). Fails when the
     action with no time or no period gets 0.0 or 0. The other action, at the same place with its time and its
     period, keeps its credit."""
     a, f = _pass_scene(fitted_xt)
@@ -60,6 +61,18 @@ def test_an_action_with_no_time_or_period_has_a_missing_credit(fitted_xt, column
     assert out["n_defensive_credits"].isna().tolist() == [False, True]
     keep = [*cols, "n_defensive_credits"]
     pd.testing.assert_frame_equal(out[keep].iloc[[0]], complete[keep].iloc[[0]])
+
+
+@pytest.mark.parametrize(("column", "lost"), [("time_seconds", False), ("period_id", True)])
+def test_a_goal_kick_with_no_time_keeps_the_zero_that_no_rule_changes(fitted_xt, column, lost):
+    """No rule credits a goal kick, wherever it stands in its period. With no period it has no place in its game."""
+    a, f = _pass_scene(fitted_xt)
+    out = add_defensive_credit(
+        a.assign(type_id=spadlconfig.actiontype_id["goalkick"], **{column: np.nan}), f, xg_column="xg", xt=fitted_xt
+    )
+    four = out[["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus", "n_defensive_credits"]]
+    assert four.isna().to_numpy().tolist() == [[lost] * 4]
+    assert four.fillna(0).eq(0).to_numpy().all()
 
 
 _CREDIT = ["defensive_credit_net", "defensive_credit_plus", "defensive_credit_minus"]

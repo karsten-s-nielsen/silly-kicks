@@ -47,6 +47,7 @@ _WEIGHTS_ROOT = pathlib.Path(_gg.__file__).parent
 #   _C9 = 6771c1d  cycle 6 (4.150.0, ADR-138): the ghost bundles re-fit on the cycle6_refit campaign
 #   _C10 = e3216c1  4.159.0 (ADR-146): xShot, xCross and ghost bundles re-fit on the frames and actions of the bridge
 #   _C11 = 244e1ba  4.160.0 (ADR-147, ADR-148): the same bundles and the sweepers, on the repaired frames and actions
+#   _C12 = e3bc4ea  4.164.0 (ADR-137, ADR-141): the same bundles, with the rule for an action with no time
 _MAN = M.load()
 
 
@@ -92,25 +93,25 @@ def test_bundled_position_only_carry_training_provenance():
     # over the whole surface; pinned here to the position_only trio for a focused, in-place check).
     # The manifest names the commit of each one.
     expected = {
-        "_xshot_weights": _MAN.artifacts["xshot_position_only"].training_commit,  # _C11
-        "_xcross_weights": _MAN.artifacts["xcross_position_only"].training_commit,  # _C11
-        "_ghost_gk_weights": _MAN.artifacts["ghost_position_only"].training_commit,  # _C11
+        "_xshot_weights": _MAN.artifacts["xshot_position_only"].training_commit,  # _C12
+        "_xcross_weights": _MAN.artifacts["xcross_position_only"].training_commit,  # _C12
+        "_ghost_gk_weights": _MAN.artifacts["ghost_position_only"].training_commit,  # _C12
     }
     for root, want in expected.items():
         meta = json.loads((_WEIGHTS_ROOT / root / "position_only" / "metadata.json").read_text(encoding="utf-8"))
         assert meta.get("training_commit") == want, f"{root}/position_only training_commit"
 
 
-def test_bundled_ghost_default_is_the_bridge_refit():
-    # The bundled ghost `default` was last re-fit on the repaired frames and actions of the bridge (4.160.0, ADR-148) at
-    # commit _C11. Still the same 179-match corpus (incl. skillcorner), still faithful/26-feature.
+def test_bundled_ghost_default_is_the_no_time_refit():
+    # The bundled ghost `default` was last re-fit with the rule for an action with no time (4.164.0, ADR-141) at
+    # commit _C12. Still the same 179-match corpus (incl. skillcorner), still faithful/26-feature.
     _clear_variant_caches()
     m = _gg.GhostGkModel.from_variant("default")
     assert m.feature_set == "faithful"
     meta = json.loads((_WEIGHTS_ROOT / "_ghost_gk_weights" / "default" / "metadata.json").read_text(encoding="utf-8"))
     ghost_default = _MAN.artifacts["ghost_default"]
-    assert ghost_default.refit_event == "bridge"
-    assert meta["training_commit"] == ghost_default.training_commit == "244e1badf888a588636ef77cfb4c4aa6089e3978"
+    assert ghost_default.refit_event == "no_time"
+    assert meta["training_commit"] == ghost_default.training_commit == "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60"
     assert meta["feature_set"] == "faithful"
     assert len(meta["feature_names"]) == 26
     assert "skillcorner" in meta["corpus_provenance"]["providers"]

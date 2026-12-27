@@ -52,6 +52,7 @@ _LOADER_NON_CORPUS: dict[str, str] = {
     "open_data_source": "(refs, load) open-data factory: composes list_open_data_refs + load_open_data_match",
     "read_match_list": "reads the list of matches of a run and its hash from one file; consumes no corpus",
     "open_lineups": "returns ONE match's lineups (the census team map), cached like the events; not a corpus call",
+    "skillcorner_events": "renames the events of ONE match, whose typed tables the caller holds; consumes no corpus",
 }
 
 #: Rule A exemption, function-granular (spec section 5.3). ``(module, function)``.

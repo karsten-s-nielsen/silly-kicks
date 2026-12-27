@@ -72,6 +72,13 @@ def endlocation(actions: Actions) -> Features:
     return actions[["end_x", "end_y"]]  # type: ignore[reportReturnType]
 
 
+def _angle_to_goal(dx: np.ndarray, dy: np.ndarray) -> np.ndarray:
+    """The angle of a place ``dx`` and ``dy`` from the centre of the goal: 0 in the centre, missing for no place."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        angle = np.nan_to_num(np.arctan(dy / dx))  # 0 / 0 in the centre
+    return np.where(np.isnan(dx) | np.isnan(dy), np.nan, angle)
+
+
 @simple
 def startpolar(actions: Actions) -> Features:
     """Get the polar coordinates of each action's start location.
@@ -86,7 +93,7 @@ def startpolar(actions: Actions) -> Features:
     Returns
     -------
     Features
-        The 'start_dist_to_goal' and 'start_angle_to_goal' of each action.
+        The 'start_dist_to_goal' and 'start_angle_to_goal' of each action; both are missing with no start location.
 
     Examples
     --------
@@ -100,8 +107,7 @@ def startpolar(actions: Actions) -> Features:
     dx = (spadlcfg.field_length - actions["start_x"]).abs().to_numpy()
     dy = (spadlcfg.field_width / 2 - actions["start_y"]).abs().to_numpy()
     polardf["start_dist_to_goal"] = np.sqrt(dx**2 + dy**2)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        polardf["start_angle_to_goal"] = np.nan_to_num(np.arctan(dy / dx))
+    polardf["start_angle_to_goal"] = _angle_to_goal(dx, dy)
     return polardf
 
 
@@ -119,7 +125,7 @@ def endpolar(actions: Actions) -> Features:
     Returns
     -------
     Features
-        The 'end_dist_to_goal' and 'end_angle_to_goal' of each action.
+        The 'end_dist_to_goal' and 'end_angle_to_goal' of each action; both are missing with no end location.
 
     Examples
     --------
@@ -133,8 +139,7 @@ def endpolar(actions: Actions) -> Features:
     dx = (spadlcfg.field_length - actions["end_x"]).abs().to_numpy()
     dy = (spadlcfg.field_width / 2 - actions["end_y"]).abs().to_numpy()
     polardf["end_dist_to_goal"] = np.sqrt(dx**2 + dy**2)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        polardf["end_angle_to_goal"] = np.nan_to_num(np.arctan(dy / dx))
+    polardf["end_angle_to_goal"] = _angle_to_goal(dx, dy)
     return polardf
 
 

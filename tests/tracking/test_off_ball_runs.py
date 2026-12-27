@@ -79,7 +79,7 @@ def _make_multi_frame_fixture(
 
 def _make_action_at(
     *,
-    time_seconds: float,
+    time_seconds: float | None,
     player_id: int,
     team_id: int,
     start_x: float = 50.0,
@@ -107,6 +107,75 @@ def _make_action_at(
             "type_id": [type_id],
         }
     )
+
+
+_RUNS = [
+    "n_off_ball_runners_pre_window",
+    "max_off_ball_run_displacement_pre_window",
+    "mean_off_ball_run_speed_pre_window",
+    "n_off_ball_runners_toward_goal_pre_window",
+]
+
+
+def _run_between(start: float, end: float, *times: float | None, metres: float = 5.0) -> pd.DataFrame:
+    """The runs at actions of player 10. The frames are 0.1 s apart up to 20 s, and player 11 runs ``metres`` to the
+    goal between ``start`` and ``end``."""
+    from silly_kicks.tracking._off_ball_runs import _off_ball_runs_kernel
+
+    at = np.arange(201) / 10.0
+    run = np.interp(at, [start, end], [50.0, 50.0 + metres])
+    players = [
+        {"player_id": 10, "team_id": 1, "positions": [(50.0, 34.0)] * len(at)},
+        {"player_id": 11, "team_id": 1, "positions": [(x, 40.0) for x in run]},
+        {"player_id": 20, "team_id": 2, "positions": [(80.0, 34.0)] * len(at)},
+    ]
+    frames = _make_multi_frame_fixture(players=players, n_frames=len(at), frame_rate=10.0)
+    rows = [_make_action_at(action_id=i, time_seconds=at, player_id=10, team_id=1) for i, at in enumerate(times)]
+    actions = pd.concat(rows, ignore_index=True).astype({"time_seconds": "float64"})
+    return _off_ball_runs_kernel(actions, frames)[_RUNS]
+
+
+@pytest.mark.parametrize(
+    ("times", "runners"),
+    [
+        ((7.0, None, 12.0), 0),  # the run has ended more than 1.5 s before the first place
+        ((4.0, None, 5.0), None),  # the first window ends before the run, and the last one holds it
+        ((2.0, None, 18.0), None),  # no run at the two ends and in the middle, and one between them
+        ((5.2, None, 5.6), 1),  # each window holds the whole run
+        ((5.2, None, 5.2), 1),  # one place alone
+        ((7.0, 12.0, None), None),  # the last place is after the last frame
+    ],
+)
+def test_an_action_with_no_time_has_the_runs_that_each_moment_gives(times, runners):
+    """ADR-141: fails when the runs of such an action are read at some of its moments, or at none."""
+    got = _run_between(4.2, 5.1, *times)
+    r = times.index(None)
+    ends = [t for t in times if t is not None]
+    if runners is None:
+        assert got.iloc[r].isna().all()
+    else:
+        want = _run_between(4.2, 5.1, times[0], times[0], times[2]).iloc[[r]]
+        assert want["n_off_ball_runners_pre_window"].iloc[0] == runners  # non-vacuous
+        pd.testing.assert_frame_equal(got.iloc[[r]], want)
+    others = _run_between(4.2, 5.1, *ends).set_axis([i for i in range(3) if i != r])
+    pd.testing.assert_frame_equal(got.drop(index=r), others)
+
+
+def test_an_action_with_no_time_keeps_the_count_of_runs_that_have_another_length():
+    """The run goes on through the whole range, so its length hangs on the moment and the count does not."""
+    got = _run_between(0.0, 10.0, 2.0, None, 3.0, metres=30.0).iloc[1]
+    first, later = (_run_between(0.0, 10.0, at, metres=30.0).iloc[0] for at in (2.0, 2.05))
+    assert first[_RUNS[1]] != later[_RUNS[1]]  # non-vacuous
+    assert got.isna().tolist() == [False, True, True, False]
+    assert [got[_RUNS[0]], got[_RUNS[3]]] == [1, 1]
+
+
+def test_an_action_with_no_time_is_read_at_the_time_of_each_frame():
+    """At the time of a frame the window holds one frame more than between two frames, and the run is long enough
+    there alone. Fails when the moments between two frames are the only ones."""
+    between, at_a_frame = (_run_between(0.0, 10.0, at, metres=20.7).iloc[0] for at in (2.05, 2.1))
+    assert [between[_RUNS[0]], at_a_frame[_RUNS[0]]] == [0, 1]  # non-vacuous
+    assert _run_between(0.0, 10.0, 2.05, None, 2.95, metres=20.7).iloc[1].isna().all()
 
 
 class TestOffBallRunsKernel:

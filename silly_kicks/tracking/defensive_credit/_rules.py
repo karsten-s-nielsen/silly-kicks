@@ -21,7 +21,7 @@ from silly_kicks.spadl._goals import _SHOT_TYPE_IDS
 from silly_kicks.tracking._action_orientation import acting_team_attacks_rtl
 from silly_kicks.tracking._opponent_resolution import OpponentPositionMissingError
 
-from ._chaining import recovery_after_pass, resulting_shot_in_possession, with_possessions
+from ._chaining import possession_tables, recovery_after_pass, resulting_shot_in_possession, with_possessions
 from ._line_break_signal import precompute_line_break_between_lines
 from ._params import (
     ANCHOR_BAD_TOUCH,
@@ -110,6 +110,8 @@ class RuleContext:
     # path), or the direction of its linked frame does not resolve (frame_id names that frame). True on the
     # unit-test path (build_single), where every action reads the one frame.
     linked: bool = True
+    # `actions` by each reading of its possessions (possession_tables), built once per game.
+    chains: tuple[pd.DataFrame, ...] = ()
     # The inputs that a rule needs after its event gates and that are missing (ADR-141, line B): a rule that could give
     # the action a row and cannot decide it records one entry here, and the action's aggregate credit is missing.
     undetermined: list[str] = field(default_factory=list)
@@ -174,6 +176,7 @@ class RuleContext:
             acting_team_id=act.iloc[idx]["team_id"],
             flip=bool(flip_series.fillna(False).iloc[idx]),
             line_break_between_lines=line_break,
+            chains=possession_tables(act),
         )
 
 
@@ -438,12 +441,21 @@ def rule_recovery_double_credit(ctx: RuleContext) -> list[CreditRow]:
 
 # --- chained rules (resulting-shot xG-sized) ---
 def _resulting_shot(ctx: RuleContext):
-    return resulting_shot_in_possession(
-        ctx.actions,
-        ctx.idx,
-        attacking_team_id=ctx.action["team_id"],
-        max_actions=ctx.params.resulting_shot_max_actions,
-    )
+    """The shot that the action leads to in its possession. Where that hangs on an action whose possession is not
+    known, the rule that asks cannot decide: the call records it in ``undetermined`` and gives no shot."""
+    shots = [
+        resulting_shot_in_possession(
+            actions,
+            ctx.idx,
+            attacking_team_id=ctx.action["team_id"],
+            max_actions=ctx.params.resulting_shot_max_actions,
+        )
+        for actions in ctx.chains
+    ]
+    if len({None if shot is None else shot.name for shot in shots}) > 1:
+        ctx.undetermined.append("resulting shot")
+        return None
+    return shots[0]
 
 
 def rule_beaten_1v1(ctx: RuleContext) -> list[CreditRow]:

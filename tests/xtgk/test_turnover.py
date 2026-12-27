@@ -8,6 +8,7 @@ import silly_kicks.spadl.config as spadlconfig
 from silly_kicks.xtgk import MarkovPossessionValue, PressureLevels
 from silly_kicks.xtgk._possession_value import mirror_zone, zone_of
 from silly_kicks.xthreat._grid import M, N  # M=12 (w), N=16 (l)
+from tests.invariants._no_time import actions
 from tests.xtgk.conftest import three_band_cohort
 
 
@@ -190,9 +191,9 @@ def test_deep_loss_has_higher_cost_than_final_third_loss():
 
 @pytest.mark.parametrize("spelling", ["float NaN", "object None", "Float64 NA"])
 @pytest.mark.parametrize("column", ["period_id", "time_seconds"])
-def test_an_action_with_no_period_or_no_time_is_no_next_action_of_a_turnover(column, spelling):
-    """The shot R has no period or no time, so it has no place in the fit's time order. It is not the next action of
-    the later turnover, so the fit equals the fit without R, and one warning counts R."""
+def test_the_shot_with_no_time_is_the_next_action_of_a_turnover_and_the_one_with_no_period_is_not(column, spelling):
+    """A shot with no time has its place between its neighbours, so the fit is the one of the table with its time. A
+    shot with no period has none: the fit equals the fit without it, and one warning counts it."""
     from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
 
     pass_, shot = spadlconfig.actiontype_id["pass"], spadlconfig.actiontype_id["shot"]
@@ -220,16 +221,16 @@ def test_an_action_with_no_period_or_no_time_is_no_next_action_of_a_turnover(col
         return EmpiricalTurnoverValue(min_support=1).fit(table, xg_column="xg", pressure_column="pressure")
 
     without = fit(actions.drop(index=1))
-    assert fit(actions).value(zone_of(5.0, 34.0), 1) != without.value(zone_of(5.0, 34.0), 1)  # R's shot counts
+    assert fit(actions).value(zone_of(5.0, 34.0), 1) != without.value(zone_of(5.0, 34.0), 1)  # the shot counts
+    want = without if column == "period_id" else fit(actions)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         got = fit(actions.assign(**{column: pd.Series(values, dtype=spelled)}))
     for p in (1, 2, 3):
-        assert np.array_equal(got.surface(p), without.surface(p))
-        assert np.array_equal(got.support(p), without.support(p))
-    assert [str(w.message) for w in caught if "left out" in str(w.message)] == [
-        "EmpiricalTurnoverValue.fit: 1 row(s) have no period_id or no time_seconds, so they are left out."
-    ]
+        assert np.array_equal(got.surface(p), want.surface(p))
+        assert np.array_equal(got.support(p), want.support(p))
+    count = "EmpiricalTurnoverValue.fit: 1 row(s) have no period_id, so they are left out."
+    assert [str(w.message) for w in caught if "left out" in str(w.message)] == [count] * (column == "period_id")
 
 
 def test_a_turnover_before_a_shot_with_no_xg_is_in_no_mean():
@@ -245,3 +246,17 @@ def test_a_turnover_before_a_shot_with_no_xg_is_in_no_mean():
     actions = actions.assign(action_id=range(4), time_seconds=[0.0, 1.0, 100.0, 101.0])
     etv = EmpiricalTurnoverValue(min_support=1).fit(actions, xg_column="xg", pressure_column="pressure")
     assert etv.value(zone_of(5.0, 34.0), 1) == pytest.approx(0.4)
+
+
+@pytest.mark.parametrize(("before", "after", "cost"), [(5, 14, None), (5, 9, 0.4), (11, 14, 0.0)])
+def test_a_shot_that_can_be_in_the_window_takes_its_loss_out_of_the_mean(before, after, cost):
+    """The shot of the opponent has no time: it lies between the rows beside it, and the window ends after 10 s."""
+    from silly_kicks.xtgk._turnover import EmpiricalTurnoverValue
+
+    table = actions("1 pass 0 fail at=5,34", f"2 pass {before}", "2 shot ? xg=0.4", f"1 goalkick {after}")
+    etv = EmpiricalTurnoverValue(window_seconds=10.0, min_support=1).fit(
+        table, xg_column="xg", pressure_column="pressure"
+    )
+    zone = zone_of(5.0, 34.0)
+    costs = [etv.value(zone, p) for p in (1, 2, 3) if etv.support(p).ravel()[zone]]
+    assert costs == ([] if cost is None else [pytest.approx(cost)])

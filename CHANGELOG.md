@@ -5,6 +5,258 @@ All notable changes to silly-kicks will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.164.0] — 2026-12-27 — an action with no time counts at its place, and a value that hangs on it goes missing (PR-S230)
+
+### Changed (behaviour notice)
+
+> **SkillCorner actions with no time.** An action with no `time_seconds` lies between the actions beside it. A value of
+> another action that is the same at each of its possible times stays. Another value is missing now, with a mark. It was
+> a wrong value or a value with no mark. On 30 SkillCorner matches 101 of 49,039 actions had no time in 4.163.0. 99 have
+> none now, because two corners get an estimated kick (see below). 100 of the 101 are restarts, so the counts below say
+> little on an open-play action with no time; made tables test that case. A provider that gives each action a time sees
+> no change from this.
+>
+> **Make stored ids again.** `possession_id`, `window_id` and `corner_id` count each action at its place, so other
+> numbers name the same possessions, windows and corners. Compute each table that holds one of them again, and join on
+> the new numbers. A number is equal only within one call.
+>
+> **Parse the DFL events again.** A penalty and a direct free kick at goal are shots now. A stored event table of 4.163.0
+> or earlier does not have their outcome.
+>
+> **Compute the stored values of the models again.** Both ghosts, xShot, xCross and the keeper retention of SkillCorner are
+> new fits ("The models" below).
+
+**An action with no time** (ADR-141, the amendment of 2026-12-26; the counts are from the same 30 matches,
+with the actions that 4.163.0 gives):
+
+- **It is an action like another one where a function reads the order.** It can be the next touch
+  (`resolve_next_touch_receiver`), it counts in a look-back (`add_gk_role`, `add_pre_shot_gk_context`, `xg_features`),
+  and it has a possession where the order or the gap decides it (32 of 101). In the atomic form 32 of the 241 rows with
+  no time have one: a row that the conversion makes of such an action can be in its possession or in the next one, so
+  one of the two has a number and not both. A table with no time at all has no possession, as before.
+- **`possession_id` of `add_possessions` is another number for 14,841 of 48,938 actions with a time,** in 17 of the 30
+  matches, and for 22,716 of 75,286 atomic ones in the same count of matches. The rows of each possession stay the same;
+  in one match 6 atomic rows lose their number. `window_id` of `possession_windows_from_actions` is another number for
+  3,286 of 8,076 windows in 29 matches. `corner_id` is another number for 21 of 275 corners in 6 matches: a corner with
+  no time had the last number of its period, so each corner after it was one too low.
+- **Labels.** A label whose window can hold such an action is NaN where its answer hangs on it: `retains` (138 rows), the
+  VAEP `scores` and `concedes` by time (52) and by possession (38). The label of the action itself is there now. The xShot
+  and the xCross label at a frame are NaN beside such a shot or cross.
+- **`value`, `offensive_value` and `defensive_value`** are NaN for the action after one with no time where the gap of
+  10 s is open (93 rows). A corner and a penalty with no time have an `offensive_value` now.
+- **The score and the phase at a frame** are missing where a goal or a set piece with no time can stand before or after
+  the frame (1,538 and 6,141 of 180,119 frames). Both ghosts then give no position, and `ghost_gk_source` and
+  `ghost_outfield_source` say `score_or_phase_unknown`, a new value of both. `compute_xcross_attempt` leaves such a frame
+  out and counts it in its warning. `build_opportunities` leaves the spell out (5 of 8,390).
+- **`add_packing`, `add_ball_contacts`, `add_elastic_sync`, `compute_defensive_credits`, `add_off_ball_run_values`** give
+  no value where the receiver, the window, the frame or the chain is open. `add_elastic_sync` aligns the events three
+  times, with such an action at its earliest, its middle and its latest second, and keeps the frame on which the three
+  agree. Three places show agreement at three places and prove no more. `sync_action_times` gives the action the time of that
+  frame.
+- **`compute_rest_defense`:** `is_possession_loss` is `<NA>` where the end of the possession is open, and the column is then
+  nullable `boolean`. The drop reason `not_in_possession` also says that the owner of the possession is not known.
+- **`possession_windows_from_actions`** gives no window with an open edge (119 of 8,195), and its warning says so in other
+  words. **`compute_team_coordination`** reads the dead-ball intervals from the actions of SkillCorner. A row that an open
+  interval can change loses its score: `stoppage_open` is a new value of its source column, and `events_open` one of
+  `coord_stoppage_source`. An open row with no score loses its three counts. `rsi_switch_times` and
+  `compute_coordination_series` give no row for a part that such an interval can change. `StoppageEvidence.open_intervals`
+  and `CoordinationReport.n_open_stoppages` hold the open intervals.
+- **`event_stoppage_spans`:** a span with an open edge is `unknown`, and the anchors have a column `open`.
+  `stoppage_summary` has a key `labels_no_time`; such a label counted as one in a dropped frame.
+- **The fits.** `EmpiricalPossessionValue`, `EmpiricalTurnoverValue` and `WinProbabilityModel` leave a row out whose answer
+  is open, and count it in a warning. A match whose last action has no time has no known end: `compute_win_probability`
+  then counts to the last known time, and `win_prob_source` is `scored_end_unknown`, a new value.
+  `goal_leverage` counts to the same end, and its Series has no mark.
+- **`n_candidate_frames` is missing where no frame was searched,** and not 0: for an action with no time, and in
+  `link_actions_to_frames` also for one whose time is a limit (`time_source` is `reception`), 101 and 1,812 of 49,039 rows
+  (99 and 1,781 with the estimated kicks of this release). In `link_actions_to_frames_elastic` it is missing for the
+  actions with no time alone. The column is `Int64` where a count is missing. A 0 says that the function searched and
+  found none.
+- **The action itself has a value that is the same at each of its possible times:** its `game_state`, its labels, its
+  credits (94 of 101), and its off-ball runs where each moment gives the same (4 of 101). The last point of this list
+  names the exceptions.
+- **An action whose time is a limit (`reception`) counts as one with a time.** The mark on its row says what the time is.
+- **Some values go missing that are certain.** The rule reads several such actions as if each one moved alone, and a
+  possession column does not say which action is open. `add_defensive_credit` gives its four columns or none, and
+  `event_stoppage_spans` marks the whole span beside such an action. On the sample the actions with a time lose 5 of
+  48,938 answers of `is_possession_loss`, 2 of `scores` by possession and 7 of `defensive_credit_plus`. The 101 with no
+  time lose 24 of `is_possession_loss` and 3 of `defensive_credit_plus`, and `EmpiricalPossessionValue` leaves 2 of them
+  out. 2,997 of 180,119 frames are dead at each possible time and say `unknown`. The coordination loses at most 2 scored
+  rows, and counts in rows with no score. The fit of `WinProbabilityModel` also leaves out the later minutes of a match
+  where a goal or a red card with no time ends a period; the sample has none.
+
+**The figures of a whole match** keep their value and get a mark:
+
+- **`compute_team_kpis` has a column `n_open_spells`, and `compute_match_outcome` a column `n_open_shots`,** for each
+  provider. An action with no time stands in the middle of its possible times. The column counts the possessions, or the
+  shots, of the match that change with that time; it is 0 with no such action. `summarize_rest_defense` has a column
+  `n_losses_open`: the losses that can be none.
+
+**The other changes:**
+
+- **The kick of a corner that only the provider's estimate of the ball shows is in the action row** (SkillCorner):
+  `bridge.to_actions` gives the time, the start and the side of that kick, and `time_source` is `kick_estimated`, a new
+  value. These are 33 of 275 corners. 31 of them had the first touch as a limit, and 2 had no time. The accuracy is not
+  measured on SkillCorner, which codes no kick. `identify_corners` without `possessions=` gives these 33 corners a
+  `t_kick`, and gives 31 of them no `t_kick_latest`: the first touch of a corner with a kick comes from `possessions=`.
+  The other rules of a detected kick hold too. The corner is `corner_short` or `corner_crossed` by the distance from the
+  flag of its kick, and a dribble made directly after it moves in time, or goes when the next action comes 10 s or more
+  after the kick. On 108 matches 117 corners have such a kick. One of them was short and is crossed, and 3 dribbles are
+  gone.
+- **A DFL penalty and a direct free kick at goal are shots** (ADR-137). The DFL file nests such a shot inside the
+  `Penalty` or `FreeKick` event. `parse_dfl_events` and `bridge.to_actions` read its outcome, and
+  `spadl.sportec.convert_to_actions` gives a `shot_penalty` or a `shot_freekick` with the real result. A penalty had no
+  action, and a direct free kick was a `freekick_short` that succeeded. In the 7 public matches 3 penalties (3 goals) and
+  4 direct free kicks (no goal) are now shots, so the actions hold 19 of the 19 goals and not 16. The time of the 4 free
+  kicks comes from the tracking (`elastic`) and moves by 0.35 s to 1.87 s. For the ghosts the 10 s after a DFL direct free
+  kick are open play, as with the other providers. A nested shot with no outcome keeps its event type, with a warning.
+- **`startpolar`, `endpolar` and the atomic `polar` give no angle for an action with no place.** They gave 0.0, the angle
+  of a place straight in front of the goal. On the 30 matches 150 start angles, 10 end angles and 160 atomic angles go
+  missing, and no other value changes. Fit a VAEP model that reads them again.
+- **A trainer names the marks of `time_source` whose actions it learns from** (`TrainerAdapter.time_sources`, no default).
+  An action with another mark has no time for the fit and for the owner evaluation, and a SkillCorner or DFL table with no
+  `time_source` is refused. A training row with an open score, phase or label is left out: 5,553 of 246,452 rows of
+  `ghost_gk` (5,934 of 255,593 on the wide grid), 6,441 of 420,431 of `ghost_outfield`, 53 of 160,500 of
+  `xshot_occurrence`, 5 of 1,900 of `gk_retention`, and none of `xcross_attempt` and `corner_routines`. `metrics.json` holds the
+  number by cause and the actions by mark. `corner_routines` does not learn from a `kick_estimated`.
+- **`xshot_occurrence` reads all actions beside a shot,** not the shots alone, because the neighbours bound its time.
+- **Four scripts read the typed tables** and no raw provider file. The ids in the side table of the corners and in the
+  shards of `validate_gk_decision.py` are text, and the tokens are `corner-gk-inputs-2` and `gk-decision-native-3`, so no old
+  shard is read.
+
+### The models
+
+- **The models that learn from changed rows are fit again** (ADR-137, ADR-141; `training_commit` `e3bc4ea`; the campaign
+  `no_time_refit` below): the four goalkeeper ghosts, both outfield ghosts, both bundled xShot, both xCross and the keeper
+  retention of SkillCorner. On the Hub the ghost `full` and the two large xShot models are new too. Each fit passes its
+  limits. **Stored values of these models are stale.** The keeper retention of Gradient Sports, the corner models and the
+  receiver model stay, because none of their training rows changed.
+- **The held-out scores.** 4.163.0 ships the models of 4.160.0, so this entry names 4.160.0 for the old ones. Its keeper
+  retention of SkillCorner is the model of 4.159.0. A ghost is scored on the rows that are left, so the two errors of a
+  ghost count different rows:
+
+  | Model | Training rows | 4.160.0 | 4.164.0 |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 322,679 | 1.303 m | 1.306 m |
+  | `ghost_gk` `position_only` | 323,051 | 1.351 m | 1.352 m |
+  | `ghost_gk` `sweeper` | 1,527,154 | 1.330 m | 1.329 m |
+  | `ghost_gk` `sweeper_position_only` | 1,529,405 | 1.372 m | 1.369 m |
+  | `ghost_outfield` `default` | 2,526,002 | 5.707 m | 5.709 m |
+  | `ghost_outfield` `position_only` | 2,528,480 | 5.773 m | 5.776 m |
+  | `xshot_occurrence` `default`, 17 matches | 127,031 | PR-AUC 0.3012 | PR-AUC 0.2956 |
+  | `xshot_occurrence` `position_only`, 17 matches | 127,031 | PR-AUC 0.2884 | PR-AUC 0.2877 |
+  | `xshot_occurrence` `sc_extended`, 115 matches | 711,059 | PR-AUC 0.3302 | PR-AUC 0.3401 |
+  | `xshot_occurrence` `sc_extended_position_only`, 115 matches | 711,059 | PR-AUC 0.3100 | PR-AUC 0.3204 |
+  | `xcross_attempt` `default` | 407,058 | PR-AUC 0.1328 | PR-AUC 0.1319 |
+  | `xcross_attempt` `position_only` | 407,058 | PR-AUC 0.1256 | PR-AUC 0.1261 |
+  | `gk_retention` `skillcorner` | 6,201 | AUC 0.753 | AUC 0.753 |
+
+  Each difference of a PR-AUC is smaller than the spread between the five folds of the new fit (0.013 to 0.036).
+  `tf19_ready` stays false for both xCross models.
+- **The bundled xShot `position_only` scores its own training rows lower than before.** The PR-AUC on held-out matches is
+  0.2877 (0.2884 before). On the rows that the model learned from it is 0.5021 (0.5457 before). The comparison with the
+  shipped model allows a drop of 0.01 there. It is reported and is no gate (ADR-130, point 5), so the model ships. The
+  search chose other settings: 264 trees, `learning_rate` 0.048, `min_child_weight` 8 and `reg_lambda` 2.28, where the old
+  model had 236, 0.066, 3 and 1.84. They are the settings that `default` had in 4.160.0. That the lower number follows from
+  the settings is an inference. For `default` the two numbers are 0.2956 (0.3012) on held-out matches and 0.5699 (0.5111)
+  on its training rows.
+- **How far a served value moves (exploratory).** The table is of the 47 matches of the standing sample (10 Gradient Sports,
+  7 DFL, 30 SkillCorner), with the inputs that this release builds. It gives the step from the model of 4.160.0 to the new one.
+  The count reads the first frame of each 5 seconds: each keeper, each modelled defender, or one probability. For the
+  retention it reads each training row of the 30 SkillCorner matches. No limit was set for the step, so it is a fact and not a
+  verdict. The table of 4.160.0 named 48 matches. The 48th (SkillCorner 1666921) came from another test and is not in the
+  sample.
+
+  | Model | Median | 95th percentile | Largest | Counted |
+  |---|---|---|---|---|
+  | `ghost_gk` `default`, `full` | 0.34 m | 1.28 m | 10.09 m | 82,580 places |
+  | `ghost_gk` `position_only` | 0.33 m | 1.24 m | 9.90 m | 82,670 places |
+  | `ghost_gk` `sweeper` | 0.20 m | 0.71 m | 4.61 m | 82,580 places |
+  | `ghost_gk` `sweeper_position_only` | 0.18 m | 0.66 m | 5.52 m | 82,670 places |
+  | `ghost_outfield` `default` | 0.48 m | 1.34 m | 11.10 m | 103,996 places |
+  | `ghost_outfield` `position_only` | 0.46 m | 1.31 m | 6.87 m | 104,072 places |
+  | `xshot_occurrence` `default`, 17 matches | 0.0002 | 0.0048 | 0.2167 | 26,366 frames |
+  | `xshot_occurrence` `position_only`, 17 matches | 0.0002 | 0.0041 | 0.3817 | 26,373 frames |
+  | `xshot_occurrence` `sc_extended`, 115 matches | under 0.0001 | 0.0032 | 0.2702 | 26,366 frames |
+  | `xshot_occurrence` `sc_extended_position_only`, 115 matches | under 0.0001 | 0.0029 | 0.2046 | 26,373 frames |
+  | `xcross_attempt` `default` | 0.0004 | 0.0113 | 0.5124 | 26,337 frames |
+  | `xcross_attempt` `position_only` | 0.0001 | 0.0023 | 0.0464 | 26,344 frames |
+  | `gk_retention` `skillcorner` | 0.0005 | 0.0024 | 0.0033 | 1,895 rows |
+
+- **The nine Hub models that the library pins have new files,** and this release reads them at the commits of its map
+  (ADR-149). 4.160.0 to 4.163.0 read the commits of their own map, so nothing changes there. 4.159.0 and older read `main`,
+  so they get the new weights at the next download. 4.159.0 retired the names of the two large xShot models, so it loads
+  these two with `from_hub` alone. 4.158.0 and 4.159.0 load the new files.
+- **The tests of 4.160.0 on 100 matches and on the estimated keepers scored the files and the recipes of that release.** No
+  file of this release was scored there, and the cards say so.
+
+### Added
+
+- **`with_range=True` on `compute_team_kpis` and `compute_match_outcome`:** the lowest and the highest value of each figure
+  that hangs on an action with no time, as `report.open_figures`, a tuple of `OpenFigure`. It is `None` without the
+  argument. It computes the figures of such a match some hundred times. With such actions in one gap of a match the
+  range holds each value, but for the last 0.01%. It can be narrower than the true one, or a figure can be missing in it,
+  with two gaps near each other, with a mean or a share over more than one gap, and with three or more such actions in one
+  gap. A count per minute of a team whose minutes can go to 0 has no highest value: `can_be_missing` is then true.
+- **`return_left_out=True` on `prepare_ghost_gk_training_data`, `prepare_ghost_outfield_training_data`,
+  `prepare_xshot_training_data` and `prepare_xcross_training_data`:** the last element is then a dict with the number of
+  the training rows left out by cause (`score`, `phase` or `label`). A warning gives the number without it.
+
+### Removed
+
+- **`bridge.to_estimated_corner_kicks` and the argument `estimated_kicks=` of `identify_corners`.** The action row holds
+  the kick now: call `identify_corners(actions, provider="skillcorner", possessions=...)`.
+
+### Fixed
+
+- **`compute_match_outcome` lost the xG of a shot with no possession.** The sum by possession dropped a missing number,
+  while `n_shots_with_xg` counted the shot. Such a shot is an opportunity of its own now.
+- **The brief merge of `add_possessions`** (`merge_brief_opposing_actions`, off by default) read over the break of two
+  periods. It took away the first possession of the second half where the team had the ball before the break: 5 starts in
+  30 matches. The atomic one has the same repair.
+- **The search of `EmpiricalTurnoverValue` for the first shot of the opponent ends with the period.** 0 of 8,124 turnovers of
+  47 matches had their shot from the next one.
+- **`boundary_metrics` raised a `TypeError` for a column with a missing number,** so for each SkillCorner match with an
+  action with no time. A pair of rows with a missing number is in none of the three figures.
+- **`add_ghost_gk` named the wrong reason in `ghost_gk_source` in two cases.** An action that met no frame said `no_keeper`
+  and says `unlinked` now: 1,948 of 71,999 actions of 47 matches. On frames that are declared to have no velocity, each
+  action with no ghost said `velocity_unavailable`, also where a model was served. That token stands only where no model was
+  served now, and the row names its own reason. How many rows this changes is not measured.
+- **`identify_corners(..., possessions=)` raised a `TypeError`** for a possession with a missing start in an `object` column.
+- **A game whose id has two spellings in one table (`1` and `"1"`) is one game** for `secured_reception`, `add_packing`,
+  `retains` and `EmpiricalTurnoverValue` (ADR-019). They read each spelling as a game of its own. On 300 made tables with
+  such a game `secured_reception` lost 753 of 810 answers and had 17 wrong ones, and `retains` lost 254 of 1,739 and had
+  447 wrong ones. On 47 matches no table has two spellings.
+- **`CoordinationReport.windows_dropped` counted a window with an incomplete frame as `too_short`.** It counts as
+  `incomplete_frame`.
+- **Two texts of `FEATURE_GLOSSARY` did not name each value of their column.** The text of `ghost_gk_source` names
+  `goal_end_unresolved` and `direction_unresolved` now, and the text of `shape_graph_source` names `incomplete_frame`.
+
+### Changed (scripts only)
+
+- **The stored data sets `tc3`, `xshot115` and `xshot17` are made again with the code of this release**
+  (`scripts/hf_jobs/datasets.lock.json`). The matches are the same, and each frame file is equal byte for byte. The
+  actions of `tc3` (64 Gradient Sports, 7 DFL and 108 SkillCorner matches) have the changes above: 117 corners with an
+  estimated kick, 3 penalties and 4 direct free kicks as shots. The headed balls of 4.163.0 are in the data too. The
+  three data sets are private.
+- **The campaign `no_time_refit`** (`scripts/hf_jobs/campaigns/no_time_refit.toml`) fits the models again that learn
+  from changed rows. The rows that go hang on an action with no time, and no row is new:
+
+  | Model | Training rows before | Gone | Changed |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 328,671 | 5,992 | 4,653 |
+  | `ghost_gk` `position_only` | 329,043 | 5,992 | 4,665 |
+  | `ghost_gk` `sweeper` | 1,554,964 | 27,810 | 5,996 |
+  | `ghost_gk` `sweeper_position_only` | 1,557,217 | 27,812 | 6,012 |
+  | `ghost_outfield` `default` | 2,560,144 | 34,142 | 8,136 |
+  | `ghost_outfield` `position_only` | 2,562,622 | 34,142 | 8,176 |
+  | `xshot_occurrence`, 17 matches | 127,031 | 0 | 8 |
+  | `xshot_occurrence`, 115 matches | 711,265 | 206 | 8 |
+  | `xcross_attempt`, 115 matches | 407,058 | 0 | 1,825 |
+  | `gk_retention` `skillcorner` | 6,205 | 4 | 0 |
+
+  Most of the changed rows have another score: the 3 DFL penalty goals were not in the actions.
+
 ## [4.163.0] — 2026-12-25 — the xG of a shot; a validity check of the keeper at corners (PR-S229)
 
 ### Changed (behaviour notice)

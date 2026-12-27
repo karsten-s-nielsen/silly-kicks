@@ -232,7 +232,8 @@ def _spelled(actions: pd.DataFrame, column: str, row: int, how: str) -> pd.DataF
 @pytest.mark.parametrize("column", ["time_seconds", "period_id"])
 def test_an_action_with_no_time_or_period_links_to_no_frame(column, how):
     """ADR-141, Part 2: an action with no time or no period keeps its pointer row with a missing frame,
-    ``LinkReport`` counts it as unlinked, and every other action keeps the pointer of the complete input."""
+    ``LinkReport`` counts it as unlinked, and every other action keeps the pointer of the complete input. No frame was
+    searched for an action with no time, so its count of candidates is missing."""
     actions, frames = make_single_game_inputs()
     full, full_report = link_actions_to_frames(actions, frames, on_low_coverage="ignore")
     r = len(actions) // 3
@@ -241,11 +242,12 @@ def test_an_action_with_no_time_or_period_links_to_no_frame(column, how):
     own = ptr[ptr["action_row"] == r]
     assert len(own) == 1
     assert pd.isna(own["frame_id"].iloc[0])
+    assert own["n_candidate_frames"].isna().item() is (column == "time_seconds")
     assert report.n_actions_in == full_report.n_actions_in
     assert report.n_actions_unlinked == full_report.n_actions_unlinked + 1
     others = ptr[ptr["action_row"] != r].sort_values("action_row")[_POINTER_COLUMNS].reset_index(drop=True)
     want = full[full["action_row"] != r].sort_values("action_row")[_POINTER_COLUMNS].reset_index(drop=True)
-    assert_bits_equal(others, want)
+    assert_bits_equal(others.astype({"n_candidate_frames": "int64"}), want)
 
 
 def test_a_frame_row_with_no_time_is_no_candidate():

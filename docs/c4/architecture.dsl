@@ -45,7 +45,7 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
             providers = container "silly_kicks.providers" "Raw-data parse ports (bytes -> bronze): Sportec/DFL; the owner of each SB360 picture; keeper-appearance extractors (4 providers) -> KeeperAppearances port. ADR-031/054/084." "Python" "Library"
             ingest = container "silly_kicks.ingest" "One typed format at ingestion: provider files (DFL, Gradient Sports, SkillCorner, StatsBomb, Wyscout) to typed Arrow tables, checked on schema, domain, key and id form. ADR-142." "Python, pyarrow" "Library"
             bridge = container "silly_kicks.bridge" "The one reader from the typed tables to the calculations: frames, StatsBomb 360 pictures, seen areas, and the actions of five providers. Pure; missing stays missing. ADR-145-148, 150." "Python" "Library"
-            glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 579 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
+            glossary = container "silly_kicks.feature_glossary + reporting" "Machine-readable glossary of all 582 derived feature columns (CI-gated, NOTICE-linked, inspection-enumerated) + describe_level direction-aware z-bucket reporting helper. ADR-048." "Python" "Library"
             keeper_identity = container "silly_kicks.keeper_identity" "Public keeper-identity resolver (event-only or frame-native) + injected KeeperAppearances interval port + per-period builder + defending-GK attribution at the sub minute. ADR-078/084." "Python" "Library"
             positioning = container "silly_kicks.positioning" "TF-56 prescriptive positioning optimiser: SA solver (optimise_positions) for the best REACHABLE shape + measured positioning_gap = threat(actual) - threat(optimum). compute_*; xt injected." "Python" "Library"
             coordination = container "silly_kicks.coordination" "TF-58 team-coordination dynamics: relative phase, cross-correlation, vector coding, spectral, cluster phase, relative stretch between the two teams; per-segment surrogate baselines. ADR-110." "Python" "Library"
@@ -150,10 +150,10 @@ workspace "silly-kicks" "Football action classification (SPADL) and valuation (V
         ingest -> spadl "Reads the SkillCorner period start offsets of" "Python import"
         bridge -> ingest "Reads the typed tables of" "MatchTables.tables"
         bridge -> tracking "Gives tracking frames and seen areas in the schema of" "to_frames(), to_visible_area()"
-        bridge -> spadl "Gives the events of each provider to the converters of, and reads the SkillCorner possessions with" "to_actions(), to_possession_starts(), to_estimated_corner_kicks()"
+        bridge -> spadl "Gives the events of each provider to the converters of, and reads the SkillCorner possessions with" "to_actions(), to_possession_starts()"
         bridge -> providers "Parses the DFL events with" "silly_kicks.providers.sportec.parse"
         bridge -> tracking "Gives each DFL action the time of its frame by the ELASTIC alignment of" "to_actions(tables, frames), ADR-147"
-        analyst -> bridge "Makes tracking frames, actions and the corner tables of SkillCorner from the typed tables via" "to_frames(), to_actions(), to_possession_starts(), to_estimated_corner_kicks()"
+        analyst -> bridge "Makes tracking frames, actions and the corner tables of SkillCorner from the typed tables via" "to_frames(), to_actions(), to_possession_starts()"
         calibration -> bridge "Builds the frames and the actions of its loaders via" "to_frames(), to_actions(); the pining tables are stored beside the raw files"
 
         // --- Relationships: TF-59 GK shot-stopping (ADR-085) ---

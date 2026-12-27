@@ -13,9 +13,10 @@ a fixed toy input, so the move must keep it:
 - the rows of each mirror card.
 
 The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). A new fit of a bundled model moves its
-scorer value alone: the two ghosts and the keeper retention have the values of the 4.160.0 fit, and expected success and
-pass completion have those of the 4.161.0 fit. The rows of the ghost_gk cards hold the count of the training rows with
-an estimated keeper since 4.160.0. Each test was shown to fail against a mutant of the line that it pins.
+scorer value alone: the two ghosts have the values of the 4.164.0 fit, the keeper retention has that of the 4.160.0 fit,
+and expected success and pass completion have those of the 4.161.0 fit. The rows of the ghost_gk cards hold the count of
+the training rows with an estimated keeper since 4.160.0, and the rows of both ghosts hold the rows left out because an
+action has no time since 4.164.0. Each test was shown to fail against a mutant of the line that it pins.
 """
 
 from __future__ import annotations
@@ -35,8 +36,8 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 
 #: The scorer's paired output on ``synthetic_bundle`` with the committed model as both operands.
 _SCORER: dict[str, dict[str, float]] = {
-    "ghost_gk": {"committed_cv_mae_euclidean": 29.765398051808354, "fresh_cv_mae_euclidean": 29.765398051808354},
-    "ghost_outfield": {"committed_cv_mae": 2.0534644638484325, "fresh_cv_mae": 2.0534644638484325},
+    "ghost_gk": {"committed_cv_mae_euclidean": 28.784962008213338, "fresh_cv_mae_euclidean": 28.784962008213338},
+    "ghost_outfield": {"committed_cv_mae": 2.170458696414181, "fresh_cv_mae": 2.170458696414181},
     "gk_retention": {"committed_ece": 0.02883464092441468, "fresh_ece": 0.02883464092441468},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
     "pass_completion": {"committed_ece": 0.2967759347108141, "fresh_ece": 0.2967759347108141},
@@ -78,15 +79,16 @@ _INTEGRITY = frozenset({"xcross_attempt", "xshot_occurrence"})
 _OPEN_DATA = frozenset({"match_outcome_dependence", "pass_completion", "win_probability", "xsuccess"})
 #: sha256 of ``repr(campaign.instances(<campaign>, "0" * 40))`` for each committed campaign.
 _CAMPAIGN: dict[str, str] = {
-    "cycle1.toml": "59cc56842a318941bab90308362bdf9fbeee09c870c2b35d3c113bf32c667283",
-    "cycle6_refit.toml": "1964e86511fc8bdd0a41f270e8dd8e4b55a98111b07aa487ab43e18f8e8f2d7a",
-    "tf46_refit.toml": "32b190c1fedd8dd6183ffec032bbc657063a1f5af877959441de68a552706330",
-    "xg_fit.toml": "d75baf4724b5f30ee27b13600127b84fdebf6423780383c04a4c30666d37a864",
+    "cycle1.toml": "0459ca9c05fb14ba9e076cd00a855ae8a0c8bcd0b3c52235dbb2144262e0271f",
+    "cycle6_refit.toml": "046488de7722f8a2825a4956442cf47a94d462076a82dcfb5e346c26ff5d19b9",
+    "no_time_refit.toml": "6f277eee85060653040295ec4c866158f88879a851c831d590e443affff1e592",
+    "tf46_refit.toml": "79dc364dbfbe849825fd86c4f421e6a5c0c17f79e7d8ebced239a95c9be5ee83",
+    "xg_fit.toml": "fe0907ab418b998d32e7f9272fccb2abd969f38357cca284a21c7b2ef0ac995e",
 }
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {
-    "ghost_gk": "e9ebc97d2833ea274e9fa87c369750ab19cd90b9a6f1c691da4b69d7cb8b317f",
-    "ghost_outfield": "956e7be2404ba1930296c5656dba520eda138034a48f72673b6c6ae9bbda4869",
+    "ghost_gk": "9bbcb0822fd69e4206e1b2de08650a90efd74186b02b9de939ad25943ecdb73f",
+    "ghost_outfield": "80f082e8e34c0baa6f3bc8f80d96fd44986a92d8223f239b6dfd638a22b4eb4d",
 }
 
 

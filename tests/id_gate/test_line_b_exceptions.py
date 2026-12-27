@@ -1,9 +1,9 @@
-"""The named exceptions to line B that stay in this cycle (ADR-141, "The exceptions to line B"), held at their values.
+"""A named exception to line B (ADR-141, "The exceptions to line B"), held at its value, and one that is repaired.
 
-Line B asks that each output of R's own row that needs its missing value is missing. The two outputs below need the
-keeper who acted or defended at the action's time, and give a present value for an action with no time. Each test
-holds the value that the library gives now, so a change of it fails here and the exception is reviewed. The missing-
-value gate does not see these values: its case for each function does not reach them.
+Line B asks that each output of R's own row that needs its missing value is missing. ``gk_distribution_mask`` needs the
+keeper who acted at the action's time, and gives a present value for an action with no time. Its test holds the value
+that the library gives now, so a change of it fails here and the exception is reviewed. The missing-value gate does not
+see the values of the two functions below: its case for each function does not reach them.
 """
 
 from __future__ import annotations
@@ -88,10 +88,9 @@ def test_gk_distribution_mask_of_a_keeper_pass_with_no_time_is_false() -> None:
         assert bool(untimed.iloc[0]) is False
 
 
-def test_add_pre_shot_gk_context_of_a_shot_with_no_time_counts_no_keeper_action() -> None:
-    """Exception: ``add_pre_shot_gk_context`` gives a shot with no time a missing defending keeper (line B holds), but
-    ``gk_was_distributing`` False, ``gk_was_engaged`` False and ``gk_actions_in_possession`` 0, which need that keeper
-    (line B: missing). Fails when the values change."""
+def test_add_pre_shot_gk_context_of_a_shot_with_no_time_keeps_the_sure_answer_alone() -> None:
+    """The save at 52 s is in the 10 s before the shot at each place of the shot up to 62 s, and out of them after it.
+    So the engagement and the count are missing, and no distribution is sure."""
     actions = _actions(
         [
             {"time_seconds": 50.0, "team_id": 2, "player_id": 201, "type_id": PASS},
@@ -103,5 +102,4 @@ def test_add_pre_shot_gk_context_of_a_shot_with_no_time_counts_no_keeper_action(
     complete = add_pre_shot_gk_context(actions, frames=_frames())[columns].iloc[2].tolist()
     assert complete == [150, False, True, 1]  # non-vacuity: keeper 150 defends the shot and acted at t=52
     untimed = add_pre_shot_gk_context(_without_time(actions, 2), frames=_frames())[columns].iloc[2].tolist()
-    assert pd.isna(untimed[0])
-    assert untimed[1:] == [False, False, 0]
+    assert [None if pd.isna(value) else value for value in untimed] == [None, False, None, None]

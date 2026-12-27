@@ -39,7 +39,7 @@ import pytest
 
 import silly_kicks.spadl as sp
 from silly_kicks.atomic import spadl as asp
-from silly_kicks.bridge import on_pitch_view, to_estimated_corner_kicks
+from silly_kicks.bridge import on_pitch_view
 from silly_kicks.corners import add_corner_gk, add_corner_windows
 from silly_kicks.tracking import features as F
 from silly_kicks.xg import add_xg
@@ -131,13 +131,6 @@ def _view_inputs(provider):
     return [to_frames(typed), typed]
 
 
-def _estimate_inputs():
-    """The tables of a made match and its frames, with a rest at the flag that only the estimated ball shows."""
-    from tests.spadl.test_restart_kicks import _GAP, _frames, _tables
-
-    return [_tables(_GAP), _frames({(150, 180): (104.6, 0.4)}, undetected=range(150, 181))]
-
-
 # ---------------------------------------------------------------------------
 # The ONE canonical registry. Key = "<package>:<add_name>".
 # Variant = (variant_name, build_inputs: () -> list, invoke: (inputs) -> result_df).
@@ -221,8 +214,6 @@ PURITY_ENTRIES: dict[str, list[tuple]] = {
         ("with_marks", lambda: _view_inputs("gradientsports"), lambda i: on_pitch_view(i[0], i[1])),
         ("no_tracking_rows", lambda: _view_inputs("statsbomb"), lambda i: on_pitch_view(i[0], i[1])),
     ],
-    # It assigns columns to the frames that it is given, for a second search on each ball row.
-    "bridge:to_estimated_corner_kicks": _one(_estimate_inputs, lambda i: to_estimated_corner_kicks(i[0], i[1])),
     "xg:add_xg": [
         ("place", lambda: [made_actions({})], lambda i: add_xg(i[0], model=fitted_model("place"))),
         (

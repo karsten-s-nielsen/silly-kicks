@@ -261,3 +261,14 @@ The data-repairs L1a cycle (H10) replaces the per-call covariance memo of W7.1 w
 - **Research:** `docs/research/tracking-compute-perf/`, `docs/research/shape-graph-positions/`
 - **ADRs:** supersedes ADR-045 D5; amends ADR-008 and ADR-105 (pitch-control batch), ADR-068 (frame index), and
   ADR-031 (DFL parse port).
+
+## Amendment (2026-12-26): the shot inside a DFL penalty or direct free kick
+
+The DFL file nests the shot of a penalty or of a direct free kick inside the `Penalty` or `FreeKick` event. The parser
+did not name the outcome of a nested shot, so the converter made no row for the penalty and a successful
+`freekick_short` for the free kick. `parse_dfl_events` and `bridge.to_actions` read the outcome now, and the rows are
+`shot_penalty` and `shot_freekick` with their real result. The 7 public matches hold 3 such penalties, each a goal, and
+4 such free kicks, none a goal. Their actions hold 19 of the 19 goals now, and held 16.
+
+A nested shot with no outcome keeps its event type, with a warning, because a guess would be a wrong result. An event
+table of an earlier release has no nested outcome: the warning names `parse_dfl_events` as the way out.

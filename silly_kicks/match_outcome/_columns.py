@@ -23,4 +23,5 @@ MATCH_OUTCOME_COLUMNS: dict[str, str] = {
     "game_id": "object",
     "team_id": "object",
     **MATCH_OUTCOME_METRIC_COLUMNS,
+    "n_open_shots": "Int64",  # a mark, no figure
 }
