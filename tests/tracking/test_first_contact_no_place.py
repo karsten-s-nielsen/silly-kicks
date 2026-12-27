@@ -10,7 +10,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from silly_kicks.tracking import BALL_HAS_EACH_POSITION, first_contact_in_window
+from silly_kicks.tracking import BALL_HAS_EACH_POSITION, add_ball_contacts, first_contact_in_window
+from tests.invariants._no_time import actions
+from tests.tracking._add_star_catalogue import _ball_contact_scene
 
 
 def _contacts() -> pd.DataFrame:
@@ -40,3 +42,17 @@ def test_a_contact_with_no_place_is_no_candidate(column):
     contacts.loc[0, column] = np.nan
     found = first_contact_in_window(contacts, 1, 0.0, 5.0, ball_gaps=BALL_HAS_EACH_POSITION)
     assert found.contact is not None and found.contact["player_id"] == 8
+
+
+@pytest.mark.parametrize(
+    ("after", "states"),
+    [
+        (0.3, ["no_contact", "no_contact", "contact"]),  # the first contact is at 0.4 s
+        (0.7, ["not_known", "not_known", "contact"]),
+    ],
+)
+def test_a_contact_before_the_latest_second_of_the_next_action_is_not_known(after, states):
+    """The action in the middle has no time. The window before it ends with it, and its own window starts there."""
+    out = add_ball_contacts(actions("1 pass 0", "1 pass ?", f"2 pass {after}"), _ball_contact_scene()[1])
+    assert out["first_contact_state"].tolist() == states
+    assert out["first_contact_time"].notna().tolist() == [state == "contact" for state in states]

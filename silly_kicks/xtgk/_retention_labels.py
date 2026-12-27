@@ -4,8 +4,7 @@ Per action, within window_seconds either (a) the actor's team still holds the ba
 (no opponent possession boundary intervenes) OR (b) the actor's team takes a shot -> label 1.0;
 if the opponent takes over before either -> label 0.0. A window TRUNCATED by end-of-period data
 with no decisive event -> NaN (retention was NOT observed; excluded from training) rather than a
-falsely-optimistic 1.0. Returns FLOAT (1.0/0.0/NaN). Searchsorted boundary skeleton borrowed from
-vaep.labels._scores_time; the retain/loss payload + add_possessions coupling + truncation-NaN are new.
+falsely-optimistic 1.0. Returns FLOAT (1.0/0.0/NaN).
 
 PR-S117 hardening (the packing secured-seam rules, ADR-039 relay item 1): non_action / foul /
 NaN-team rows never DECIDE another row's label (none is a possession-implying ball event --
@@ -29,8 +28,8 @@ import numpy as np
 import pandas as pd
 
 import silly_kicks.spadl.config as spadlconfig
-from silly_kicks._missing import by_number, float_values
-from silly_kicks.spadl.utils import add_possessions
+from silly_kicks._missing import _places, missing_rows, scan_rows, time_range
+from silly_kicks.spadl.utils import _other_possession
 
 _SHOT = spadlconfig.actiontype_id["shot"]
 _SKIP_TYPES = frozenset({spadlconfig.actiontype_id["non_action"], spadlconfig.actiontype_id["foul"]})
@@ -42,53 +41,54 @@ def _same(a, b) -> bool:
 
 
 def retains(actions: pd.DataFrame, *, window_seconds: float = 10.0) -> pd.Series:
-    a = actions.reset_index(drop=True)  # the scan reads positions: one RangeIndex in the caller's row order
-    if "possession_id" not in a.columns:
-        # add_possessions returns its own sort order: each row carries its position back
-        a = add_possessions(a.assign(_row=a.index)).sort_values("_row").reset_index(drop=True)
+    """The label of each action (module docstring): 1.0, 0.0 or NaN.
+
+    An action with no time stands in the order of its neighbours, and the window can hold it or stop before it. The
+    scan collects each answer that a second between them can give, so a label is NaN where there is more than one
+    (ADR-141). It holds no wrong label; with two such actions it can leave a right one out."""
+    first, last = time_range(actions)
+    # Canonical (time_seconds, action_id) scan order (PR-S117): time ties break
+    # deterministically, so labels are input-row-order-INSENSITIVE. This is exactly
+    # the rho loader's sort -> a stable no-op on the live cohorts (gate-verified;
+    # 9,649 GS time-tie pairs would otherwise expose positional-order sensitivity).
+    # NOTE: sorting by bare action_id instead would RAISE on the live GS cohort --
+    # the mart's action_id order genuinely disagrees with time_seconds there.
+    rows = scan_rows(actions, first)
+    a, first, last = actions.iloc[rows], first[rows], last[rows]
     team = np.asarray(a["team_id"].values)
     team_na = pd.isna(team)
     typ = a["type_id"].to_numpy()
-    poss = a["possession_id"].to_numpy()
-    poss_na = pd.isna(poss)
-    time_s = float_values(a["time_seconds"])
-    result = np.full(len(a), np.nan, dtype=float)
-
-    group_keys = [k for k in ("game_id", "period_id") if k in a.columns]
-    groups = a.groupby(group_keys) if group_keys else [(None, a)]
-    for _key, grp in groups:
-        # Canonical (time_seconds, action_id) scan order (PR-S117): time ties break
-        # deterministically, so labels are input-row-order-INSENSITIVE. This is exactly
-        # the rho loader's sort -> a stable no-op on the live cohorts (gate-verified;
-        # 9,649 GS time-tie pairs would otherwise expose positional-order sensitivity).
-        # NOTE: sorting by bare action_id instead would RAISE on the live GS cohort --
-        # the mart's action_id order genuinely disagrees with time_seconds there.
-        sort_keys = ["time_seconds"] + (["action_id"] if "action_id" in grp.columns else [])
-        idx = np.asarray(grp.sort_values(sort_keys, kind="stable", key=by_number).index)
-        idx = idx[~np.isnan(time_s[idx])]  # an action with no time has no label and is no neighbour (ADR-141)
-        t = time_s[idx]
-        boundaries = np.searchsorted(t, t + window_seconds, side="left")
-        t_last = t[-1] if len(t) else 0.0
-        for li in range(len(idx)):
-            gi = idx[li]
-            if team_na[gi]:
-                continue  # unknown anchor team -> no knowable "whose team retained" -> NaN (ADR-027)
-            end = min(boundaries[li], len(idx))
-            label: float | None = None
-            for lj in range(li + 1, end):
-                gj = idx[lj]
-                if typ[gj] in _SKIP_TYPES or team_na[gj]:
-                    continue  # fouls / non_action / null-actor rows never decide (PR-S117)
-                if typ[gj] == _SHOT and _same(team[gj], team[gi]):
-                    label = 1.0  # (b) actor's team shoots -> decisive retain
+    other_possession = _other_possession(a)
+    place = _places(a)
+    end = np.searchsorted(place, place, side="right")
+    keys = [k for k in ("game_id", "period_id") if k in a.columns]
+    # An unknown anchor team has no knowable "whose team retained" (ADR-027); a row with no place has no window.
+    labeled = ~(missing_rows(a, *keys) | np.isnan(first) | team_na)
+    out = np.full(len(a), np.nan)
+    for i in np.flatnonzero(labeled).tolist():
+        answers: set[float] = set()
+        for j in range(i + 1, end[i]):
+            if not last[j] < first[i] + window_seconds:
+                answers.add(1.0)  # the window can stop before this row, and nothing up to there is a loss
+                if not first[j] < last[i] + window_seconds:
                     break
-                if (not _same(team[gj], team[gi])) and not poss_na[gj] and not poss_na[gi] and poss[gj] != poss[gi]:
-                    label = 0.0  # opponent possession boundary intervened -> decisive loss
+            if typ[j] in _SKIP_TYPES or team_na[j]:
+                continue  # fouls / non_action / null-actor rows never decide (PR-S117)
+            if typ[j] == _SHOT and _same(team[j], team[i]):
+                answers.add(1.0)  # (b) actor's team shoots -> decisive retain
+                break
+            if not _same(team[j], team[i]):
+                can, sure = other_possession(i, j)
+                if can:
+                    answers.add(0.0)  # opponent possession boundary intervened -> decisive loss
+                if sure:
                     break
-            if label is None:
-                # No decisive event observed. If the FULL window was observable (>= window_seconds of
-                # subsequent data), the team retained -> 1.0; if the window was truncated by the end
-                # of the (game, period) data, retention was NOT observed -> NaN.
-                label = 1.0 if (t_last - t[li]) >= window_seconds - 1e-9 else np.nan
-            result[gi] = label
+        else:
+            # No decisive event up to the end of the (game, period) data. Retention was observed only where
+            # window_seconds of data follow for certain, else it is NaN.
+            answers.add(1.0 if first[end[i] - 1] - last[i] >= window_seconds - 1e-9 else np.nan)
+        if len(answers) == 1:
+            (out[i],) = answers
+    result = np.empty(len(a))
+    result[rows] = out
     return pd.Series(result, index=actions.index, name="retains")

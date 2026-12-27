@@ -384,6 +384,15 @@ def test_a_header_shot_has_the_head_as_its_body_part(event, kind, bodypart):
     assert actions["bodypart_id"].tolist() == [spadlconfig.bodypart_id[bodypart]]
 
 
+@pytest.mark.parametrize("event_type", ["Penalty", "FreeKick"])
+def test_a_nested_shot_with_no_outcome_is_named_and_stays_no_shot(event_type):
+    """The bronze of silly-kicks 4.163.0 or earlier holds no outcome for these rows: a result would be a guess."""
+    df = _df_shot_default().assign(event_type=event_type, shot_player="P1")
+    with pytest.warns(UserWarning, match="1 Penalty or FreeKick event.*no shot_outcome_type"):
+        actions, _ = sportec_mod.convert_to_actions(df, home_team_id="T-HOME", home_team_start_left=True)
+    assert not actions["type_id"].isin([spadlconfig.actiontype_id[t] for t in ("shot_penalty", "shot_freekick")]).any()
+
+
 def _df_foul() -> pd.DataFrame:
     return pd.DataFrame(
         {

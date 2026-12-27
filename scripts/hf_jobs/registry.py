@@ -171,6 +171,8 @@ class TrainerAdapter:
     - ``campaign_params``: ``(job) -> extra arguments`` of a campaign job of this model, or ``None``.
     - ``card_rows``: the mirror card's table rows (label -> ``[(metrics key, format)]``), or ``None`` for a model
       with no mirror card (``manifest.table_rows`` refuses it).
+    - ``time_sources``: the marks of ``time_source`` whose actions this trainer learns from; ``None``: its corpus has
+      no mark (``scripts/_time_sources.py``).
     - ``bundle_classes``: for a job that gives more than one bundle, the ``module:Class`` that loads each, by the
       folder that the manifest entry names (``output_dir``); ``None`` for one bundle (``model_class``).
     """
@@ -186,6 +188,7 @@ class TrainerAdapter:
     integrity_family: bool
     campaign_params: Callable[[Any], tuple[str, ...]] | None
     card_rows: Mapping[str, Sequence[tuple[Any, str]]] | None
+    time_sources: tuple[str, ...] | None
     bundle_classes: Mapping[str, str] | None = None
 
 

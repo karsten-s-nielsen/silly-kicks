@@ -7,12 +7,16 @@ match + shot-xG population in a :class:`TeamKpiReport`. Pure: never mutates ``ac
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values
+from silly_kicks._missing import float_values, in_the_middle, scan_rows, time_range
+from silly_kicks._open_figures import figures_over_range
 from silly_kicks.id_compat import canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl import config as spadlconfig
+from silly_kicks.spadl.utils import _possession_starts
 
 from ._buildup import compute_buildup_kpis
 from ._columns import (
@@ -41,6 +45,7 @@ def compute_team_kpis(
     *,
     xg_column: str | None = None,
     params: TeamKpiParams = _DEFAULT_PARAMS,
+    with_range: bool = False,
 ) -> tuple[pd.DataFrame, TeamKpiReport]:
     """Per-``(game_id, team_id)`` event-only team KPIs + a conserving census.
 
@@ -52,12 +57,18 @@ def compute_team_kpis(
         Name of an injected pre-shot xG column; only the high-opportunity-shots KPI reads it.
     params : TeamKpiParams
         Frozen thresholds (defaults from :meth:`TeamKpiParams.default`).
+    with_range : bool
+        Also search the lowest and the highest value of each figure that hangs on an action with no time. It computes
+        the figures of such a match some hundred times.
 
     Returns
     -------
     (samples, report)
-        ``samples``: one row per ``(game_id, team_id)`` over the columns in ``TEAM_KPI_COLUMNS``.
-        ``report``: a :class:`TeamKpiReport` conserving the match + shot-xG population.
+        ``samples``: one row per ``(game_id, team_id)`` over the columns in ``TEAM_KPI_COLUMNS``. An action with no
+        time stands in the middle of its possible times. ``n_open_spells`` is the number of possessions of the match,
+        of both teams, with other actions, another team, or another first or last second at another of these times.
+        ``report``: a :class:`TeamKpiReport` conserving the match + shot-xG population. With ``with_range`` its
+        ``open_figures`` hold the range of each open figure; :class:`OpenFigure` says what a range does not prove.
 
     Examples
     --------
@@ -82,17 +93,15 @@ def compute_team_kpis(
     scored_mask = canonical_id_series(actions["game_id"]).isin(scored_canon).to_numpy()
     a_scored = actions.iloc[scored_mask]
 
-    ctx = add_possession_context(a_scored, params=params)
-    spells = build_spells(ctx)
-    minutes = possession_minutes(spells)
-
-    pressing = compute_pressing_kpis(ctx, spells, minutes, params=params)
-    progression = compute_progression_kpis(ctx, spells, minutes, xg_column=xg_column, params=params)
-    buildup = compute_buildup_kpis(ctx, spells, params=params)
-
-    samples = pressing.merge(progression, on=TEAM_KPI_KEYS, how="outer").merge(buildup, on=TEAM_KPI_KEYS, how="outer")
-    samples = _add_post_recovery_companions(samples, ctx, spells, xg_column, params)
-    samples = _finalize(samples)
+    figures = partial(_figures, xg_column=xg_column, params=params)
+    middle = in_the_middle(a_scored)
+    samples = figures(middle)
+    samples["n_open_spells"] = pd.Series(0, index=samples.index, dtype="Int64")
+    if middle is not a_scored:
+        n_open = _open_spells(a_scored, middle["time_seconds"], params)
+        samples["n_open_spells"] = canonical_id_series(samples["game_id"]).map(n_open).astype("Int64")
+    limits = {0.0, params.possession_max_gap_seconds, params.counterpress_seconds, params.retained_after_seconds}
+    limits |= {params.post_recovery_window_seconds, params.counterpress_window.seconds or 0.0}
 
     n_shots, n_with_xg, n_null_xg = _shot_census(a_scored, xg_column)
     report = TeamKpiReport(
@@ -103,8 +112,41 @@ def compute_team_kpis(
         n_shots=n_shots,
         n_shots_with_xg=n_with_xg,
         n_shots_null_xg=n_null_xg,
+        open_figures=figures_over_range(a_scored, figures, limits) if with_range else None,
     )
     return samples, report
+
+
+def _figures(actions: pd.DataFrame, *, xg_column: str | None, params: TeamKpiParams) -> pd.DataFrame:
+    """The figures of each match, one row per team, with no mark."""
+    ctx = add_possession_context(actions, params=params)
+    spells = build_spells(ctx)
+    minutes = possession_minutes(spells)
+
+    pressing = compute_pressing_kpis(ctx, spells, minutes, params=params)
+    progression = compute_progression_kpis(ctx, spells, minutes, xg_column=xg_column, params=params)
+    buildup = compute_buildup_kpis(ctx, spells, params=params)
+
+    samples = pressing.merge(progression, on=TEAM_KPI_KEYS, how="outer").merge(buildup, on=TEAM_KPI_KEYS, how="outer")
+    return _finalize(_add_post_recovery_companions(samples, ctx, spells, xg_column, params))
+
+
+def _open_spells(actions: pd.DataFrame, middle: pd.Series, params: TeamKpiParams) -> pd.Series:
+    """The number of open spells by match (canonical id). A spell is open where it or the next one starts at some of the
+    possible times alone, and where its first or its last action has no time."""
+    keyed = actions.assign(game_id=canonical_id_series(actions["game_id"]))
+    first, last = time_range(keyed)
+    order = scan_rows(keyed, first)
+    keyed, untimed = keyed.iloc[order], (first < last)[order]
+    rules = {
+        "max_gap_seconds": params.possession_max_gap_seconds,
+        "retain_on_set_pieces": params.possession_retain_on_set_pieces,
+    }
+    sure, possible = _possession_starts(keyed, **rules)
+    begins, _ = _possession_starts(keyed.assign(time_seconds=middle.to_numpy()[order]), **rules)
+    moved = possible & ~sure
+    open_ = moved | np.append(moved[1:], False) | (untimed & (begins | np.append(begins[1:], True)))
+    return pd.Series(np.cumsum(begins)).where(open_).groupby(keyed["game_id"].to_numpy()).nunique()
 
 
 def _shot_census(a_scored: pd.DataFrame, xg_column: str | None) -> tuple[int, int, int]:

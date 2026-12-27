@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from silly_kicks._open_figures import OpenFigure
+
 from ._config import MatchOutcomeParams
 
 
@@ -38,3 +40,4 @@ class MatchOutcomeReport:
     n_shots_with_xg: int
     n_shots_null_xg: int
     n_own_goals: int
+    open_figures: tuple[OpenFigure, ...] | None = None  # None: called without with_range

@@ -6,7 +6,6 @@ from typing import Final
 import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values, missing_rows
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import _raw_ids
 from silly_kicks.reflection import ATOMIC_SPADL_REFLECTION_KINDS, reflect
@@ -15,10 +14,9 @@ from silly_kicks.spadl.utils import (
     CoverageMetrics,
     _add_gk_distribution_metrics,
     _add_names,
+    _add_possessions,
     _add_pre_shot_gk_context,
-    _canonical_game_sort,
     _coverage_metrics,
-    _no_possession_without_place,
 )
 
 from . import config as spadlconfig
@@ -46,15 +44,6 @@ def _strip_standard(out: pd.DataFrame) -> pd.DataFrame:
     out = out.drop(columns=[c for c in _STANDARD_ENDPOINTS if c in out.columns])
     return out.rename(columns={_CALLER + c: c for c in _STANDARD_ENDPOINTS})
 
-
-_ADD_POSSESSIONS_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (
-    "game_id",
-    "period_id",
-    "action_id",
-    "time_seconds",
-    "team_id",
-    "type_id",
-)
 
 _ATOMIC_SET_PIECE_RESTART_TYPE_NAMES: Final[frozenset[str]] = frozenset({"freekick", "corner", "throw_in", "goalkick"})
 """Atomic-SPADL action types that represent a stoppage-restart taken by the
@@ -299,8 +288,9 @@ def add_possessions(
         A copy of ``actions`` with an additional ``possession_id: int64``
         column, in the sort order above; a game spelled two ways sorts by its
         canonical key (ADR-019), so such a frame's games come in that key's order.
-        A row with no period or no time has no possession: its ``possession_id``
-        is ``<NA>``, and the column is ``Int64`` for such a table only (ADR-141).
+        A number is equal only within one call, and an action with no time has the
+        possession that its place gives, or a missing one: see the standard
+        ``add_possessions`` (ADR-141).
 
     Raises
     ------
@@ -320,189 +310,17 @@ def add_possessions(
         atomic = add_possessions(atomic)
         # atomic["possession_id"] now contains a per-match possession sequence.
     """
-    missing = [c for c in _ADD_POSSESSIONS_REQUIRED_COLUMNS if c not in actions.columns]
-    if missing:
-        raise ValueError(
-            f"add_possessions: actions missing required columns: {sorted(missing)}. Got: {sorted(actions.columns)}"
-        )
-    if max_gap_seconds < 0:
-        raise ValueError(f"add_possessions: max_gap_seconds must be >= 0, got {max_gap_seconds}")
-    if merge_brief_opposing_actions < 0:
-        raise ValueError(
-            f"add_possessions: merge_brief_opposing_actions must be >= 0, got {merge_brief_opposing_actions}"
-        )
-    if brief_window_seconds < 0:
-        raise ValueError(f"add_possessions: brief_window_seconds must be >= 0, got {brief_window_seconds}")
-    if (merge_brief_opposing_actions > 0) != (brief_window_seconds > 0):
-        raise ValueError(
-            "add_possessions: merge_brief_opposing_actions and brief_window_seconds must "
-            "both be > 0 to enable the brief-opposing-merge rule, or both 0 to disable. "
-            f"Got merge_brief_opposing_actions={merge_brief_opposing_actions}, "
-            f"brief_window_seconds={brief_window_seconds}."
-        )
-    invalid_defensive = [t for t in defensive_transition_types if t not in spadlconfig.actiontype_id]
-    if invalid_defensive:
-        raise ValueError(
-            f"add_possessions: defensive_transition_types contains unknown action types: "
-            f"{sorted(invalid_defensive)}. Valid types: {sorted(spadlconfig.actiontype_id.keys())}"
-        )
-
-    sorted_actions, own_spelling = _canonical_game_sort(actions)  # ADR-019: as the standard add_possessions
-
-    n = len(sorted_actions)
-    if n == 0:
-        sorted_actions["possession_id"] = pd.Series([], dtype=np.int64)
-        return sorted_actions
-
-    type_id_arr = sorted_actions["type_id"].to_numpy()
-    transparent_ids = {spadlconfig.actiontype_id[name] for name in _TRANSPARENT_TYPE_NAMES}
-    # ADR-141: a row with no period or no time is not the previous action of another row: left out like a card
-    is_card = np.isin(type_id_arr, list(transparent_ids)) | missing_rows(sorted_actions, "period_id", "time_seconds")
-
-    if not is_card.any():
-        # Fast path: no cards → identical algorithm to standard SPADL.
-        sorted_actions = _compute_possessions(
-            sorted_actions,
-            max_gap_seconds,
-            retain_on_set_pieces,
-            merge_brief_opposing_actions=merge_brief_opposing_actions,
-            brief_window_seconds=brief_window_seconds,
-            defensive_transition_types=defensive_transition_types,
-        )
-        return own_spelling(_no_possession_without_place(sorted_actions))
-
-    # Slow path: drop cards, compute boundaries on the reduced subset,
-    # then forward-fill card rows within game.
-    non_card_idx = np.where(~is_card)[0]
-    non_card_subset = sorted_actions.iloc[non_card_idx].reset_index(drop=True)
-    non_card_with_pids = _compute_possessions(
-        non_card_subset,
-        max_gap_seconds,
-        retain_on_set_pieces,
+    return _add_possessions(
+        actions,
+        max_gap_seconds=max_gap_seconds,
+        retain_on_set_pieces=retain_on_set_pieces,
         merge_brief_opposing_actions=merge_brief_opposing_actions,
         brief_window_seconds=brief_window_seconds,
         defensive_transition_types=defensive_transition_types,
+        type_ids=spadlconfig.actiontype_id,
+        set_pieces=_ATOMIC_SET_PIECE_RESTART_TYPE_NAMES,
+        transparent=_TRANSPARENT_TYPE_NAMES,
     )
-
-    pids_full = pd.array([pd.NA] * n, dtype="Int64")
-    pids_full[non_card_idx] = non_card_with_pids["possession_id"].to_numpy()
-    pids_series = pd.Series(pids_full, index=sorted_actions.index)
-    pids_series = pids_series.groupby(sorted_actions["game_id"], sort=False, dropna=False).ffill()
-    pids_series = pids_series.groupby(sorted_actions["game_id"], sort=False, dropna=False).bfill()
-    pids_series = pids_series.fillna(0).astype(np.int64)
-
-    sorted_actions["possession_id"] = pids_series.to_numpy()
-    return own_spelling(_no_possession_without_place(sorted_actions))
-
-
-def _compute_possessions(
-    sorted_actions: pd.DataFrame,
-    max_gap_seconds: float,
-    retain_on_set_pieces: bool,
-    *,
-    merge_brief_opposing_actions: int = 0,
-    brief_window_seconds: float = 0.0,
-    defensive_transition_types: tuple[str, ...] = (),
-) -> pd.DataFrame:
-    """Compute possession_id on a card-free, pre-sorted Atomic-SPADL frame.
-
-    Mirrors the boundary logic of :func:`silly_kicks.spadl.utils.add_possessions`,
-    using atomic-collapsed set-piece names + atomic action vocabulary for the
-    PR-S12 opt-in rules. Mutates and returns *sorted_actions*.
-    """
-    from silly_kicks.id_compat import _is_one_type, ids_equal
-
-    n = len(sorted_actions)
-    if n == 0:  # a table of cards, or with no time at all
-        return sorted_actions.assign(possession_id=np.zeros(0, dtype=np.int64))
-    game_id = _raw_ids(sorted_actions["game_id"])
-    period_id = float_values(sorted_actions["period_id"])
-    team_id = _raw_ids(sorted_actions["team_id"])
-    time_seconds = float_values(sorted_actions["time_seconds"])
-    type_id = sorted_actions["type_id"].to_numpy()
-
-    prev_period = np.empty(n, dtype=period_id.dtype)
-    prev_team = np.empty(n, dtype=team_id.dtype)
-    prev_time = np.empty(n, dtype=time_seconds.dtype)
-    prev_type = np.empty(n, dtype=type_id.dtype)
-    prev_period[0] = period_id[0]
-    prev_team[0] = team_id[0]
-    prev_time[0] = time_seconds[0]
-    prev_type[0] = type_id[0]
-    prev_period[1:] = period_id[:-1]
-    prev_team[1:] = team_id[:-1]
-    prev_time[1:] = time_seconds[:-1]
-    prev_type[1:] = type_id[:-1]
-
-    game_change = np.empty(n, dtype=bool)
-    game_change[0] = True
-    game_change[1:] = game_id[1:] != game_id[:-1]
-
-    period_change_within_game = (~game_change) & (period_id != prev_period)
-    gap_timeout = (~game_change) & (~period_change_within_game) & ((time_seconds - prev_time) >= max_gap_seconds)
-    # A team spelled two ways (366 and "366") is one team (ADR-019). A missing id reads as NaN and matches no team.
-    # A one-type column cannot spell a team two ways, so it keeps the raw compare (the fast path).
-    one_type = _is_one_type(sorted_actions["team_id"])
-    same_team = np.zeros(n, dtype=bool) if one_type else ids_equal(pd.Series(team_id), pd.Series(prev_team)).to_numpy()
-    team_change = (~game_change) & (team_id != prev_team) & ~same_team
-
-    set_piece_ids = {spadlconfig.actiontype_id[name] for name in _ATOMIC_SET_PIECE_RESTART_TYPE_NAMES}
-    foul_id = spadlconfig.actiontype_id["foul"]
-    is_set_piece = np.isin(type_id, list(set_piece_ids))
-    prev_is_foul = prev_type == foul_id
-    set_piece_carve_out = retain_on_set_pieces & team_change & is_set_piece & prev_is_foul
-
-    boundary = team_change & ~set_piece_carve_out
-
-    # Rule 2 (PR-S12, 2.1.0): defensive_transition_types — listed types do
-    # not trigger team-change boundaries on their own.
-    if defensive_transition_types:
-        defensive_ids = {spadlconfig.actiontype_id[name] for name in defensive_transition_types}
-        is_defensive = np.isin(type_id, list(defensive_ids))
-        boundary = boundary & ~is_defensive
-
-    # Rule 1 (PR-S12, 2.1.0): brief-opposing-action merge. Vectorized look-ahead.
-    if merge_brief_opposing_actions > 0 and brief_window_seconds > 0:
-        suppress_at_i = np.zeros(n, dtype=bool)
-        suppress_at_k = np.zeros(n, dtype=bool)
-        for k in range(1, merge_brief_opposing_actions + 1):
-            team_at_k = np.empty(n, dtype=team_id.dtype)
-            time_at_k = np.empty(n, dtype=time_seconds.dtype)
-            game_at_k = np.empty(n, dtype=game_id.dtype)
-            period_at_k = np.empty(n, dtype=period_id.dtype)
-            if n > k:
-                team_at_k[: n - k] = team_id[k:]
-                time_at_k[: n - k] = time_seconds[k:]
-                game_at_k[: n - k] = game_id[k:]
-                period_at_k[: n - k] = period_id[k:]
-            team_at_k[n - k :] = team_id[-1]
-            time_at_k[n - k :] = np.inf
-            game_at_k[n - k :] = -1
-            period_at_k[n - k :] = -1
-
-            same_game_period = (game_at_k == game_id) & (period_at_k == period_id)
-            within_time = (time_at_k - time_seconds) <= brief_window_seconds
-            team_back = team_at_k == prev_team
-            if not one_type:
-                team_back |= ids_equal(pd.Series(team_at_k), pd.Series(prev_team)).to_numpy()
-            match = boundary & same_game_period & within_time & team_back
-
-            suppress_at_i |= match
-            shifted = np.zeros(n, dtype=bool)
-            if n > k:
-                shifted[k:] = match[: n - k]
-            suppress_at_k |= shifted
-
-        boundary = boundary & ~suppress_at_i & ~suppress_at_k
-
-    new_possession_mask = game_change | period_change_within_game | gap_timeout | boundary
-
-    sorted_actions["_new_possession"] = new_possession_mask.astype(np.int64)
-    sorted_actions["possession_id"] = (
-        sorted_actions.groupby("game_id", sort=False, dropna=False)["_new_possession"].cumsum() - 1
-    ).astype(np.int64)
-    sorted_actions = sorted_actions.drop(columns=["_new_possession"])
-    return sorted_actions
 
 
 _ADD_GK_DISTRIBUTION_REQUIRED_COLUMNS: Final[tuple[str, ...]] = (

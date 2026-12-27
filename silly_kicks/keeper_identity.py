@@ -328,7 +328,7 @@ class KeeperIdentityReport:
     source_counts: dict[str, int]
     n_actions_left_out: int = 0
     """The actions that the resolution reads and leaves out (ADR-141): each action with no ``period_id`` (it keys no
-    side of a period), and on the roster path each goal kick with no time (it is never the latest goal kick)."""
+    side of a period), and on the roster path each goal kick with no time (the path reads the times, not its place)."""
     n_frame_rows_left_out: int = 0
     """The frame rows with no ``period_id`` that the resolution reads and leaves out (ADR-141): on the roster
     path a seed row of a team; on the native path the rows that the link leaves out."""
@@ -895,8 +895,8 @@ def _resolve_from_roster(
     # so it beats a stale roster after a substitution. Restricted to (game, period, team) tuples the
     # frames already witnessed -- an event cannot introduce a team the match's frames never showed.
     is_goalkick = (actions["type_name"] == _GOALKICK_TYPE_NAME) & actions["player_id"].notna()
-    # A goal kick with no time has no place in the time order, so it is never the latest (ADR-141): it is left out
-    # of the override and counted. (Sorted, its NaN would come last and win.)
+    # The latest goal kick is found by the times and not by the places (ADR-141), so a goal kick with no time is left
+    # out of the override and counted. (Sorted, its NaN would come last and win.)
     no_kick_time = is_goalkick.to_numpy(dtype=bool) & missing_rows(actions, "time_seconds")
     goalkicks = actions.loc[
         is_goalkick & ~no_kick_time, ["game_id", "period_id", "team_id", "player_id", "time_seconds"]
@@ -935,7 +935,7 @@ def _resolve_from_roster(
             )
 
     # The rows that the path reads and leaves out for a missing value (ADR-141): a goal kick with no period keys no
-    # override, and one with no time has no place in the order (above); on the event-only path an action with no
+    # override, and one with no time is left out (above); on the event-only path an action with no
     # period seeds no team; else a non-ball frame row of a team with no period seeds none.
     no_period = missing_rows(actions, "period_id")
     kicks_out = (is_goalkick.to_numpy(dtype=bool) & no_period) | no_kick_time

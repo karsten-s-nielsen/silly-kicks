@@ -8,13 +8,12 @@ same-team goals of decreasing xG (proves reverse-cumulative MAX, not first)."""
 import pandas as pd
 import pytest
 
+from silly_kicks.id_compat import same_id
 from silly_kicks.spadl import config as spadl
 from silly_kicks.vaep.labels import (
     _concedes_possession,
     _is_goal,
     _is_owngoal,
-    _other_team_scalar,
-    _same_team_scalar,
     _scores_possession,
 )
 from tests._perf_structural import call_counter
@@ -50,15 +49,16 @@ def _rich_corpus():
         # poss 5: a NULL-team row (must not be promoted to opponent) followed by a goal
         _row(5, None, "pass"),
         _row(5, "A", "goal", 0.25),
-        # NaN group key: groupby(dropna=True) drops these rows, so the old nested loop never applied
-        # their self-event -- a NaN-possession goal/owngoal must stay 0.0/False, NOT self-score
-        # (byte-identity guard for the global self-event init; ADR-068). Covers both the scores
-        # self_event=goal and concedes self_event=owngoal paths, and (via game=None) the game_id key.
-        _row(None, "A", "goal", 0.35),
-        _row(None, "B", "owngoal", 0.45),
+        # NaN group key: groupby(dropna=True) drops this row, so the old nested loop never applied its
+        # self-event -- the goal of no game must stay 0.0/False, NOT self-score (byte-identity guard for the
+        # global self-event init; ADR-068). A row with no possession: tests/invariants/test_action_with_no_time.py.
         _row(6, "A", "goal", 0.55, game=None),
     ]
     return pd.DataFrame(rows)
+
+
+def _other_team(a, b) -> bool:
+    return not (pd.isna(a) or pd.isna(b)) and not same_id(a, b)
 
 
 # --- reference: the pre-ADR-068 nested-loop implementation, verbatim ---
@@ -78,9 +78,9 @@ def _ref(actions, xg_column, *, col, same_is_goal):
             for j_pos in idx[i + 1 :]:
                 if goal.loc[j_pos]:
                     ok = (
-                        _same_team_scalar(team_id.loc[pos], team_id.loc[j_pos])
+                        same_id(team_id.loc[pos], team_id.loc[j_pos])
                         if same_is_goal
-                        else _other_team_scalar(team_id.loc[pos], team_id.loc[j_pos])
+                        else _other_team(team_id.loc[pos], team_id.loc[j_pos])
                     )
                     if ok:
                         if xg_column is not None:
@@ -90,9 +90,9 @@ def _ref(actions, xg_column, *, col, same_is_goal):
                             break
                 if owngoal.loc[j_pos]:
                     ok = (
-                        _other_team_scalar(team_id.loc[pos], team_id.loc[j_pos])
+                        _other_team(team_id.loc[pos], team_id.loc[j_pos])
                         if same_is_goal
-                        else _same_team_scalar(team_id.loc[pos], team_id.loc[j_pos])
+                        else same_id(team_id.loc[pos], team_id.loc[j_pos])
                     )
                     if ok:
                         if xg_column is not None:

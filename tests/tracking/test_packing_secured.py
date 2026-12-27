@@ -18,6 +18,7 @@ import pytest
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.utils import _resolve_next_touch_positions, add_possessions
 from silly_kicks.tracking._packing import secured_reception
+from tests.invariants._no_time import actions
 
 _T = spadlconfig.actiontype_id
 
@@ -421,3 +422,18 @@ def test_nan_time_row_does_not_crash_group_and_resolves_na():
     out = secured_reception(a_nan, _line_x(n + 1))  # pre-fix: ValueError (np.diff over NaN)
     assert pd.isna(out.iloc[-1])  # NaN-time row -> <NA>
     pd.testing.assert_series_equal(out.iloc[:n].reset_index(drop=True), base.reset_index(drop=True), check_names=False)
+
+
+def test_the_answers_follow_the_rows_of_the_table():
+    table = actions("1 pass 0", "1 pass 1", "2 pass 2", "1 pass 3", "1 pass 4", "1 pass 20")
+    line = pd.Series(0.0, index=table.index)
+    want, order = secured_reception(table, line), np.array([4, 0, 5, 2, 1, 3])
+    assert want.nunique() == 2  # non-vacuity: a secured one and a lost one
+    pd.testing.assert_series_equal(secured_reception(table.iloc[order], line), want.iloc[order])
+
+
+@pytest.mark.parametrize(("second", "missing"), [("3.9", True), ("4", False)])
+def test_the_open_end_of_a_period_is_no_observed_second(second, missing):
+    """The reception is at 1 s, and its window of 3 s is whole when the period is seen up to 4 s."""
+    table = actions("1 pass 0", "1 pass 1", f"1 pass {second}", "1 pass ?")
+    assert pd.isna(secured_reception(table, pd.Series(0.0, index=table.index)).iloc[0]) == missing

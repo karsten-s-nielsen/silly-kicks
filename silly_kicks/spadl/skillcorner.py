@@ -264,7 +264,8 @@ def convert_to_actions(
         Adds nothing: the output always has ``original_event_id`` (the SC ``event_id``).
     frames : pd.DataFrame or None, default None
         The tracking frames of the match, left to right or not. The ball then gives the time of each restart
-        that it shows, and the side of a corner.
+        that it shows, and the side of a corner. For a corner whose kick no detected ball shows, the provider's
+        estimate of the ball counts too.
 
     Returns
     -------
@@ -292,8 +293,9 @@ def convert_to_actions(
     interception derived from its ``start_type`` keeps the same missing period and pairs with no engagement.
     Each corner, free kick, goal kick, throw-in and penalty is a row of its own, from the restart markers: the files
     name no taker and no time for it (ADR-146). ``time_source`` says what the time of a row is: ``"event"``,
-    ``"derived"`` (a dribble), ``"kick"`` (a restart that the ball shows) or ``"reception"`` (a limit, just before
-    the first touch). It is missing for a restart with no possession of its own, which has no time.
+    ``"derived"`` (a dribble), ``"kick"`` (a restart that the detected ball shows), ``"kick_estimated"`` (a corner
+    that only the provider's estimate of the ball shows) or ``"reception"`` (a limit, just before the first touch). It
+    is missing for a restart with no possession of its own whose kick is not seen: that row has no time.
     A goal that the possessions do not show as one comes from the goal markers, the score and the result of the match
     file: the shot beside it, or a row with no place and no time (ADR-146).
     Deliveries follow :func:`silly_kicks.spadl.base.classify_deliveries` and its event-only limits (ADR-133).

@@ -63,8 +63,8 @@ class DuelExtractReport:
     n_derived: int
     n_excluded: int
     n_actions_left_out: int = 0
-    """The actions with no ``period_id`` or no ``time_seconds``: each has no place in the time order, so it is
-    in no candidate duel (ADR-141)."""
+    """The actions with no ``period_id`` or no ``time_seconds``: the duels are read in the order of the times, so
+    each is in no candidate duel (ADR-141)."""
 
 
 def _sorted(actions: pd.DataFrame) -> pd.DataFrame:
@@ -83,8 +83,8 @@ def extract_duels(actions: pd.DataFrame) -> tuple[list[DuelGame], DuelExtractRep
     The strategy is chosen at frame-set granularity: native (sportec ``tackle_winner/loser``) if a
     populated winner column is present, else derived from the ``tackle`` / ``take_on`` adjacency.
 
-    An action with no period or no time has no place in the time order, so it is no neighbour of another row and
-    forms no duel: it is left out, with one warning (line C1, ADR-141).
+    The duels are read in the order of the times. An action with no period or no time is left out there, with one
+    warning: it is no neighbour of another row and forms no duel (line C1, ADR-141).
 
     Examples
     --------

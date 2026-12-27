@@ -41,9 +41,7 @@ from silly_kicks.spadl import skillcorner as _skillcorner
 from silly_kicks.spadl import sportec as _sportec
 from silly_kicks.spadl import statsbomb as _statsbomb
 from silly_kicks.spadl import wyscout as _wyscout
-from silly_kicks.spadl._restart_kicks import restart_kicks
 from silly_kicks.spadl._sb_coordinates import SB_FIELD_LENGTH, SB_FIELD_WIDTH, cell_side
-from silly_kicks.spadl._skillcorner_inference import infer_restarts
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess._dedup import fill_held_samples
 from silly_kicks.tracking.schema import KLOPPY_TRACKING_FRAMES_COLUMNS, SPEED_SOURCE_UNAVAILABLE
@@ -131,7 +129,6 @@ __all__ = [
     "FRAME_TABLES",
     "on_pitch_view",
     "to_actions",
-    "to_estimated_corner_kicks",
     "to_frames",
     "to_possession_starts",
     "to_shot_frames",
@@ -384,8 +381,10 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
             ``left_out`` and the provider's event tables. They are not changed. A StatsBomb or Wyscout event of
             ``left_out`` gives no action (ADR-142).
         frames: The frames of the match (:func:`to_frames`). SkillCorner: the ball then gives the time of each restart
-            that it shows, and the side of a corner; without them each restart has the mark ``"reception"``, or no
-            time. DFL: each action then takes the time of the frame that ELASTIC aligns it to in the frames of
+            that it shows, and the side of a corner. The mark is ``"kick"``, or ``"kick_estimated"`` for a corner whose
+            kick only the provider's estimate of the ball shows. Without them each restart has the mark
+            ``"reception"``, or no time.
+            DFL: each action then takes the time of the frame that ELASTIC aligns it to in the frames of
             :func:`on_pitch_view`, with the mark ``"elastic"`` (ADR-147); without them the times are those of the
             events file. Gradient Sports reads no frames: the direction of its actions comes from the direction flag of
             the metadata file, and a null flag reads as "the home team starts on the left". The frames of such a match
@@ -439,54 +438,14 @@ def to_possession_starts(tables: Mapping[str, pa.Table]) -> pd.DataFrame:
         from silly_kicks.bridge import to_possession_starts
         corners = identify_corners(actions, provider="skillcorner", possessions=to_possession_starts(match.tables))
     """
-    rows = _skillcorner_possessions(tables, "to_possession_starts")
-    names = {"event_id": "original_event_id", "period": "period_id", "start_seconds": "time_seconds"}
-    return rows[["game_id", *names]].rename(columns=names)
-
-
-def to_estimated_corner_kicks(tables: Mapping[str, pa.Table], frames: pd.DataFrame) -> pd.DataFrame:
-    """The kick of each SkillCorner corner that the provider's estimate of the ball alone shows (ADR-146).
-
-    A corner whose kick no detected ball of ``frames`` shows is searched again on each ball row, by the same rules.
-    :func:`to_actions` holds no such kick; ``identify_corners(..., estimated_kicks=...)`` reads this table. SkillCorner
-    codes no kick, so the accuracy is not measured there. On Gradient Sports the rule lies within 0.5 s of the coded
-    kick on 74% of 125 corners, and within 1 s on 92% (exploratory).
-
-    Returns:
-        ``game_id``, ``original_event_id`` of the corner row, ``period_id`` and ``time_seconds`` of the kick, and
-        ``start_y``, the side of the corner in the direction of its team.
-
-    Raises:
-        ValueError: if the match is of another provider, or ``frames`` are not the frames of the match.
-
-    Examples
-    --------
-    Give a corner the kick that only the estimated ball shows::
-
-        from silly_kicks.bridge import to_estimated_corner_kicks
-        kicks = to_estimated_corner_kicks(match.tables, frames)
-        corners = identify_corners(actions, provider="skillcorner", estimated_kicks=kicks)
-    """
-    rows, meta = _skillcorner_possessions(tables, "to_estimated_corner_kicks"), tables["metadata"].to_pylist()[0]
-    if {canonical_id(g) for g in frames["game_id"].dropna().unique()} != {canonical_id(meta["game_id"])}:
-        raise ValueError("to_estimated_corner_kicks: the frames are not those of the match of the tables.")
-    restarts = restart_kicks(
-        infer_restarts(_skillcorner._places(rows, meta["pitch_length"], meta["pitch_width"])), frames
-    )
-    corner = restarts["type_id"].isin([spadlconfig.actiontype_id[t] for t in ("corner_crossed", "corner_short")])
-    unseen = restarts[corner & restarts["time_source"].ne("kick")]
-    estimate = frames[["period_id", "time_seconds", "x", "y", "is_ball", "frame_rate"]].assign(visibility=True)
-    found = restart_kicks(unseen, estimate).query("time_source == 'kick'").assign(game_id=str(meta["game_id"]))
-    return found[["game_id", "original_event_id", "period_id", "time_seconds", "start_y"]].reset_index(drop=True)
-
-
-def _skillcorner_possessions(tables: Mapping[str, pa.Table], reader: str) -> pd.DataFrame:
-    """The possessions of one SkillCorner match as the converter reads them, with the id of the match."""
     meta = tables["metadata"].to_pylist()[0]
     if meta["provider"] != "skillcorner":
-        raise ValueError(f"{reader} has no rule for the provider {meta['provider']!r}; it reads ['skillcorner']")
-    rows = _skillcorner._possessions(_skillcorner_events(tables, meta))
-    return rows.assign(game_id=str(meta["game_id"])).reset_index(drop=True)
+        raise ValueError(
+            f"to_possession_starts has no rule for the provider {meta['provider']!r}; it reads ['skillcorner']"
+        )
+    rows = _skillcorner._possessions(_skillcorner_events(tables, meta)).assign(game_id=str(meta["game_id"]))
+    names = {"event_id": "original_event_id", "period": "period_id", "start_seconds": "time_seconds"}
+    return rows[["game_id", *names]].rename(columns=names).reset_index(drop=True)
 
 
 def _skillcorner_events(tables: Mapping[str, pa.Table], meta: Mapping[str, Any]) -> pd.DataFrame:
@@ -588,7 +547,8 @@ def _dfl_snapshots(tables: Mapping[str, pa.Table]) -> tuple[list[_EventSnapshot]
 
 
 def _dfl_snapshot(kind: str, attributes: Mapping[str, str], bare: Sequence[str]) -> _EventSnapshot:
-    """One event as the XML parse captures it: its attributes, its type element's, and those of each child of it."""
+    """One event as the XML parse captures it: its attributes, its type element's, those of each child of it, and those
+    of the children of a nested ``ShotAtGoal``."""
     own: dict[str, str] = {}
     child: dict[str, str] = {}
     nested: dict[str, dict[str, str]] = {}
@@ -599,12 +559,12 @@ def _dfl_snapshot(kind: str, attributes: Mapping[str, str], bare: Sequence[str])
             own[name] = text
         elif parts[0] == kind and len(parts) == 1:
             child[name] = text
-        elif parts[0] == kind and len(parts) == 2:
-            nested.setdefault(parts[1], {})[name] = text
+        elif parts[0] == kind and (len(parts) == 2 or parts[1:-1] == ["ShotAtGoal"]):
+            nested.setdefault(parts[-1], {})[name] = text
     for path in bare:
         parts = path.split("/")
-        if parts[0] == kind and len(parts) == 2:
-            nested.setdefault(parts[1], {})
+        if parts[0] == kind and (len(parts) == 2 or parts[1:-1] == ["ShotAtGoal"]):
+            nested.setdefault(parts[-1], {})
     return _EventSnapshot(attrs=own, tag=kind, child_attrs=child, nested=list(nested.items()))
 
 

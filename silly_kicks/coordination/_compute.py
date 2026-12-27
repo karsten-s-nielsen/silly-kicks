@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import warnings
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -83,6 +83,7 @@ from silly_kicks.coordination._signals import (
     CoordinationSignals,
     PeriodSignals,
     PlayerSeries,
+    _sure_runs,
     build_coordination_signals,
 )
 from silly_kicks.coordination._windows import (
@@ -271,17 +272,55 @@ def _report_from(
         surrogate_rows_by_source=surrogate_rows,
         dead_seconds=float(signals.stoppage.dead_seconds),
         n_stoppage_splits=int(signals.stoppage.n_splits),
+        n_open_stoppages=sum(len(spans) for spans in signals.stoppage.open_intervals.values()),
         iaaft_nonconverged=iaaft_nonconverged,
         n_frame_rows_left_out=int(signals.counters.get("n_frame_rows_left_out", 0)),
         n_periods_one_team=int(signals.counters.get("n_periods_one_team", 0)),
     )
 
 
-def _accum_from_rows(family: str, rows: list[dict[str, Any]], source_col: str, surr_col: str | None) -> _Accum:
-    """Derive a family accum from its emitted rows (one source + one surrogate token per row)."""
+def _reads_open(family: str, row: Mapping[str, Any], parts: set[tuple[object, object]]) -> bool:
+    """Whether a row reads one of the open ``parts`` of its window (``PeriodSignals.open_samples``): a pair its two
+    sides, a cluster the runs of its team's players, the synchrony of the two teams each part, and another row the
+    segments of its team, or of both teams where it names none."""
+    if "player_a_id" in row:
+        sides = [(row[f"team_{side}_id"], row[f"player_{side}_id"]) for side in "ab"]
+        return any((team, None if pd.isna(player) else player) in parts for team, player in sides)
+    own, runs = row.get("team_id"), family.startswith("coordination_cluster")
+    return any(
+        family == "coordination_team_sync" or ((player is not None) == runs and (pd.isna(own) or same_id(team, own)))
+        for team, player in parts
+    )
+
+
+def _open_row(row: dict[str, Any], source_col: str, surr_col: str | None) -> None:
+    """Mark a row that reads an open part (ADR-141). It loses its values and its counts, but not the detection and the
+    time on the pitch, which no dead-ball interval changes. A row with no score keeps its token."""
+    kept = ("coord_detected_share", "coord_observed_fraction", "coord_on_pitch_s")
+    lost = [c for c in row if c.startswith("coord_") and not c.endswith("_source") and not c.startswith(kept)]
+    row.update(dict.fromkeys(lost, float("nan")), coord_stoppage_source="events_open")
+    if row[source_col] == "scored":
+        tokens = (source_col, source_col.replace("_source", "_sampen_source"))
+        row.update(dict.fromkeys((c for c in tokens if c in row), "stoppage_open"))
+        if surr_col is not None:
+            row[surr_col] = "not_scored"
+
+
+def _accum_from_rows(
+    signals: CoordinationSignals, family: str, rows: list[dict[str, Any]], source_col: str, surr_col: str | None
+) -> _Accum:
+    """Derive a family accum from its emitted rows (one source + one surrogate token per row), after each row that an
+    open dead-ball interval can change has its mark (:func:`_open_row`)."""
     acc = _Accum.new(family)
+    open_parts = {
+        _wkey(ps, wrow): {part for part, samples in ps.open_samples.items() if samples[s:e].any()}
+        for ps, wrow, s, e in _iter_windows(signals)
+        if ps.open_samples
+    }
     for row in rows:
         wk = (str(_cid(row["game_id"])), int(row["period_id"]), row["window_kind"], int(row["window_id"]))
+        if _reads_open(family, row, open_parts.get(wk, set())):
+            _open_row(row, source_col, surr_col)
         acc.note(wk, row[source_col])
         if surr_col is not None:
             acc.note_surrogate(row[surr_col])
@@ -1122,8 +1161,8 @@ def compute_relative_phase(
                 for prow, _psrc in _rp_pair_phase(ps, wrow, spec, b, ctx, s, e, fs, cos_thr, params, signals):
                     prow["coord_detected_share"] = row["coord_detected_share"]
                     prows.append(prow)
-    acc = _accum_from_rows("coordination_pair", rows, "coord_rp_source", "coord_rp_surrogate_source")
-    acc_ph = _accum_from_rows("coordination_pair_phase", prows, "coord_rp_source", None)
+    acc = _accum_from_rows(signals, "coordination_pair", rows, "coord_rp_source", "coord_rp_surrogate_source")
+    acc_ph = _accum_from_rows(signals, "coordination_pair_phase", prows, "coord_rp_source", None)
     report = _report_from(signals, [acc, acc_ph], iaaft_nonconverged=iaaft_nc)
     object.__setattr__(report, "_family_accums", [acc, acc_ph])
     if (message := _coverage_message(report)) is not None:
@@ -1229,7 +1268,7 @@ def compute_cross_correlation(
                 row["coord_xc_max_abs_r_excess"] = ex
                 row["coord_xc_surrogate_source"] = src
                 rows.append(row)
-    acc = _accum_from_rows("coordination_pair", rows, "coord_xc_source", "coord_xc_surrogate_source")
+    acc = _accum_from_rows(signals, "coordination_pair", rows, "coord_xc_source", "coord_xc_surrogate_source")
     report = _report_from(signals, [acc], iaaft_nonconverged=iaaft_nc)
     object.__setattr__(report, "_family_accums", [acc])
     if (message := _coverage_message(report)) is not None:
@@ -1367,9 +1406,9 @@ def compute_vector_coding(
                 for prow, _psrc in _vc_pair_phase(ps, wrow, spec, b, ctx, s, e, fs, eps_a, eps_b, params, signals):
                     prow["coord_detected_share"] = row["coord_detected_share"]
                     prows.append(prow)
-    acc = _accum_from_rows("coordination_pair", rows, "coord_vc_source", "coord_vc_surrogate_source")
+    acc = _accum_from_rows(signals, "coordination_pair", rows, "coord_vc_source", "coord_vc_surrogate_source")
     acc.samples_stationary = n_stationary  # A-19
-    acc_ph = _accum_from_rows("coordination_pair_phase", prows, "coord_vc_source", None)
+    acc_ph = _accum_from_rows(signals, "coordination_pair_phase", prows, "coord_vc_source", None)
     report = _report_from(signals, [acc, acc_ph], iaaft_nonconverged=iaaft_nc)
     object.__setattr__(report, "_family_accums", [acc, acc_ph])
     if (message := _coverage_message(report)) is not None:
@@ -1501,7 +1540,7 @@ def compute_coherence(
                 row["coord_coh_band_mean_excess"] = ex
                 row["coord_coh_surrogate_source"] = src
                 rows.append(row)
-    acc = _accum_from_rows("coordination_pair", rows, "coord_coh_source", "coord_coh_surrogate_source")
+    acc = _accum_from_rows(signals, "coordination_pair", rows, "coord_coh_source", "coord_coh_surrogate_source")
     report = _report_from(signals, [acc], iaaft_nonconverged=iaaft_nc)
     object.__setattr__(report, "_family_accums", [acc])
     if (message := _coverage_message(report)) is not None:
@@ -1521,6 +1560,9 @@ def _segments_in(segments: np.ndarray, s: int, e: int) -> list[tuple[int, int]]:
 # --------------------------------------------------------------------------- spectral
 def compute_spectral(signals: CoordinationSignals) -> tuple[pd.DataFrame, CoordinationReport]:
     """Median-frequency spectral table: one row per (team, signal, window) + a possession row (spec 7.8.4).
+
+    The signal ``possession`` holds the last team across a possession that has no window because one of its edges is an
+    action with no time, so its row for a window of a half can hold the wrong team for that time.
 
     Examples
     --------
@@ -1560,7 +1602,7 @@ def compute_spectral(signals: CoordinationSignals) -> tuple[pd.DataFrame, Coordi
         # the possession row has no per-side detection gate and carries no share (owner ruling 2026-10-04: D1 reports
         # its occlusion error as the evidence)
         rows.append(_possession_spectral_row(ps, wrow, s, e, fs, min_n, signals))
-    acc = _accum_from_rows("coordination_spectral", rows, "coord_spectral_source", None)
+    acc = _accum_from_rows(signals, "coordination_spectral", rows, "coord_spectral_source", None)
     report = _report_from(signals, [acc])
     object.__setattr__(report, "_family_accums", [acc])  # the orchestrator's merged report counts these rows too
     if (message := _coverage_message(report)) is not None:
@@ -1803,7 +1845,7 @@ def _amplitude_series(
     rel: np.ndarray,
     valid: np.ndarray,
     usable: np.ndarray,
-    segments: np.ndarray,
+    segments: np.ndarray | list[tuple[int, int]],
     stats: Callable[[np.ndarray, np.ndarray, np.ndarray, int, int], ClusterWindowStats],
 ) -> np.ndarray:
     """The team's instantaneous group synchrony per usable sample, segment by segment (C20; the team-sync input),
@@ -2135,12 +2177,12 @@ def compute_cluster_phase(
             for axis in ("x", "y"):
                 s_rows.append(_team_sync_row(ps, wrow, axis, cache, s, e, fs, params, signals, kern))
     acc_t = _accum_from_rows(
-        "coordination_cluster_team", t_rows, "coord_cluster_source", "coord_cluster_surrogate_source"
+        signals, "coordination_cluster_team", t_rows, "coord_cluster_source", "coord_cluster_surrogate_source"
     )
     acc_t.samples_below_min_players = n_below_min  # A-19
-    acc_p = _accum_from_rows("coordination_cluster_player", p_rows, "coord_cluster_player_source", None)
+    acc_p = _accum_from_rows(signals, "coordination_cluster_player", p_rows, "coord_cluster_player_source", None)
     acc_s = _accum_from_rows(
-        "coordination_team_sync", s_rows, "coord_team_sync_source", "coord_team_sync_surrogate_source"
+        signals, "coordination_team_sync", s_rows, "coord_team_sync_source", "coord_team_sync_surrogate_source"
     )
     report = _report_from(signals, [acc_t, acc_p, acc_s])
     object.__setattr__(report, "_family_accums", [acc_t, acc_p, acc_s])
@@ -2204,7 +2246,7 @@ def compute_relative_stretch(signals: CoordinationSignals) -> tuple[pd.DataFrame
             row["coord_rsi_bimodality_coefficient"] = (g**2 + 1.0) / (k + 3.0 * (n - 1) ** 2 / ((n - 2) * (n - 3)))
             row["coord_rsi_source"] = "scored"
             rows.append(row)
-    acc = _accum_from_rows("coordination_rsi", rows, "coord_rsi_source", None)
+    acc = _accum_from_rows(signals, "coordination_rsi", rows, "coord_rsi_source", None)
     report = _report_from(signals, [acc])
     object.__setattr__(report, "_family_accums", [acc])  # the orchestrator's merged report counts these rows too
     if (message := _coverage_message(report)) is not None:
@@ -2260,6 +2302,9 @@ def rsi_switch_times(signals: CoordinationSignals) -> pd.DataFrame:
     Single-sourced with :func:`compute_relative_stretch` (the same ``SI_A - SI_B`` series over ``_both_runs``) and
     :func:`_switch_count` (the same sign-change rule); computed over the period (match-half) windows only.
 
+    A part that an action with no time can change gives no row (ADR-141). ``open_samples`` of each entry of
+    ``signals.periods`` names these samples, by (team, player), with ``None`` for the segments of a team.
+
     Examples
     --------
     The H7 input: when the more-stretched team changes, per half and axis (needs a real match)::
@@ -2275,7 +2320,7 @@ def rsi_switch_times(signals: CoordinationSignals) -> pd.DataFrame:
         ta, tb = ps.team_ids
         for axis, sig in axis_signal.items():
             si_a, si_b = ps.team_signal[(ta, sig)], ps.team_signal[(tb, sig)]
-            runs = _both_runs(ps.segments[ta], ps.segments[tb], s, e)
+            runs = _sure_runs(ps, _both_runs(ps.segments[ta], ps.segments[tb], s, e), (ta, None), (tb, None))
             idx = np.concatenate([np.arange(lo, hi) for lo, hi in runs]) if runs else np.empty(0, dtype=np.int64)
             rsi = (si_a[idx] - si_b[idx]) if idx.size else np.empty(0)
             if rsi.size < 4:

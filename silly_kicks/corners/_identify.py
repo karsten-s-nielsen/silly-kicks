@@ -67,7 +67,6 @@ def identify_corners(
     provider: str,
     gi: pd.DataFrame | None = None,
     possessions: pd.DataFrame | None = None,
-    estimated_kicks: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """Per-corner identification table at grain ``(game_id, corner_id)``.
 
@@ -79,15 +78,22 @@ def identify_corners(
         ``time_seconds`` (aligned to the corner action time), ``game_interruption_before``, ``start_type``. Only for
         SkillCorner actions with no ``time_source``: a corner row of its own has no time in common with a token. Any
         other provider ignores it.
-    possessions: optional, the start of each SkillCorner possession (``bridge.to_possession_starts``). It gives the
-        first touch after a corner whose kick the ball shows. Only for SkillCorner actions with ``time_source``.
-    estimated_kicks: optional, the kicks that the provider's estimate of the ball alone shows
-        (``bridge.to_estimated_corner_kicks``). Such a corner has ``kick_time_source`` ``"kick_estimated"``. A kick
-        that the detected ball shows stays. Only for SkillCorner actions with ``time_source``.
+    possessions: optional, the start of each SkillCorner possession (``bridge.to_possession_starts``). A corner with a
+        kick, detected or estimated, has its first touch (``t_kick_latest``) from this table alone. Only for
+        SkillCorner actions with ``time_source``.
 
     Returns
     -------
     A new DataFrame; short/unclear corners are KEPT (``corner_kind``), never silently dropped (ADR-042).
+    ``corner_id`` is the place of the corner in the order of its game. It is a name: a number is equal only within one
+    call, because a time that another call lacks can move it.
+
+    Notes
+    -----
+    ``kick_time_source`` ``"kick_estimated"`` is a SkillCorner kick that only the provider's estimate of the ball shows.
+    4.163.0 gave these kicks as a table of their own. The action rows hold them now, so a call with no ``possessions``
+    gives ``t_kick`` for 33 more of the 275 corners of 30 matches, and no ``t_kick_latest`` for 31 of them
+    (exploratory).
 
     Examples
     --------
@@ -110,10 +116,8 @@ def identify_corners(
     own_rows = provider == "skillcorner" and "time_source" in actions.columns
     if own_rows and gi is not None:
         raise ValueError("identify_corners: gi does not fit actions with time_source: a corner is a row of its own.")
-    if not own_rows and (possessions is not None or estimated_kicks is not None):
-        raise ValueError(
-            "identify_corners: possessions and estimated_kicks fit SkillCorner actions with time_source alone."
-        )
+    if not own_rows and possessions is not None:
+        raise ValueError("identify_corners: possessions fits SkillCorner actions with time_source alone.")
     actions = actions.reset_index(drop=True)  # by position: a table of two matches can repeat an index label
     is_corner = actions["type_id"].isin(_CORNER_TYPE_IDS)
     if not bool(is_corner.any()):
@@ -130,19 +134,16 @@ def identify_corners(
     c = actions.loc[
         is_corner, [*_REQUIRED, *(x for x in ("player_id", "end_x", "end_y", *_OPTIONAL) if x in actions.columns)]
     ].copy()
-    if own_rows:  # the bounds come from the limit in the row, not from an estimate
+    if own_rows:
         c["t_kick_earliest"], c["t_kick_latest"] = _bounds(actions, c, possessions)
-        c[["touch_x", "touch_y"]] = _first_touch(c)  # before an estimated kick changes start_y
-    if own_rows and estimated_kicks is not None:  # before the sort: a corner with no time gets its place from the kick
-        kicks = _by_event(estimated_kicks, c)
-        new = c["time_source"].ne("kick") & kicks["time_seconds"].notna()
-        c = c.assign(**{column: c[column].mask(new, kicks[column]) for column in ("time_seconds", "start_y")})
-        c["time_source"] = c["time_source"].mask(new, "kick_estimated")
+        c[["touch_x", "touch_y"]] = _first_touch(c)
     # A corner with no period stays (ADR-003, ADR-141): it sorts last in its game, and `period_id` is then nullable.
     c["period_id"] = float_values(c["period_id"])
-    # the time restarts in each period, so it does not order corners that have no period: they keep the caller's order
-    c = c.assign(_t=numeric_key(c["time_seconds"]).where(c["period_id"].notna()))
-    c = c.sort_values(["game_id", "period_id", "_t"], kind="stable").drop(columns="_t")
+    # A corner with no time has its place in the order of the actions. The time restarts in each period, so it does not
+    # order corners that have no period: they keep the caller's order.
+    order = _chronological_order(c if "action_id" in c.columns else c.assign(action_id=np.arange(len(c))))
+    c = c.assign(_place=pd.Series(np.argsort(order), index=c.index).where(c["period_id"].notna()))
+    c = c.sort_values(["game_id", "period_id", "_place"], kind="stable").drop(columns="_place")
 
     out = pd.DataFrame(index=c.index)
     out["game_id"] = c["game_id"].to_numpy()
@@ -197,8 +198,8 @@ def _bounds(actions: pd.DataFrame, c: pd.DataFrame, possessions: pd.DataFrame | 
     """The end of the possession before each SkillCorner corner of ``c``, and the first touch after it (ADR-146).
 
     The row of a possession has the time of its end, so the last such row before the corner gives the first bound. It
-    is missing for a kick that the ball shows. The limit of a corner whose kick is not seen gives the first touch. Else
-    the touch is the start of the possession of the same event in ``possessions``.
+    is missing for a kick that the detected ball shows. The limit of a corner whose kick is not seen gives the first
+    touch. Else the touch is the start of the possession of the same event in ``possessions``.
     """
     unseen, limit = ~c["time_source"].eq("kick"), c["time_source"].eq("reception")
     before = pd.Series(np.nan, index=c.index)
@@ -210,7 +211,8 @@ def _bounds(actions: pd.DataFrame, c: pd.DataFrame, possessions: pd.DataFrame | 
         before = before.where(unseen & c["action_id"].notna())
     touch = (pd.Series(float_values(c["time_seconds"]), index=c.index) + TO_TOUCH_S).where(limit)
     if possessions is not None:
-        touch = touch.fillna(_by_event(possessions, c)["time_seconds"].where(_first_touch(c)["end_x"].notna()))
+        starts = pd.Series(float_values(_by_event(possessions, c)["time_seconds"]), index=c.index)
+        touch = touch.fillna(starts.where(_first_touch(c)["end_x"].notna()))
     return before.to_numpy(), touch.to_numpy()
 
 

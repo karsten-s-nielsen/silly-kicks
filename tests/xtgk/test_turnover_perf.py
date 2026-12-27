@@ -121,6 +121,7 @@ def test_numba_kernel_is_active_by_default(monkeypatch):
 
 def test_numba_and_python_kernels_agree():
     # The @njit kernel (if compiled) reproduces the pure-Python kernel exactly.
+    from silly_kicks._missing import possession_ends, time_range
     from silly_kicks.xtgk._turnover import _equality_codes
 
     a = _churny_corpus()
@@ -128,10 +129,11 @@ def test_numba_and_python_kernels_agree():
         a["_turnover"].to_numpy(dtype=bool),
         _equality_codes(a["game_id"]),
         _equality_codes(a["possession_id"]),
+        *possession_ends(a),
         _equality_codes(a["team_id"]),
         a["type_id"].to_numpy(dtype=np.int64),
         a["xg"].to_numpy(dtype=float),
-        a["time_seconds"].to_numpy(dtype=float),
+        *time_range(a),
         _SHOT,
         np.inf,
     )

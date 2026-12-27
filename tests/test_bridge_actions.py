@@ -26,6 +26,7 @@ from silly_kicks.ingest.statsbomb import read_statsbomb_match
 from silly_kicks.ingest.wyscout import read_wyscout_matches
 from silly_kicks.providers import sportec as dfl
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
+from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl import gradientsports, skillcorner, sportec, statsbomb, use_tackle_winner_as_actor, wyscout
 from silly_kicks.spadl._goals import match_goal_counts
 from silly_kicks.spadl.schema import (
@@ -123,9 +124,8 @@ _ID_KIND = {
 """Each id column of the actions, and the column of the frames that holds ids of its kind."""
 
 
-def _dfl_from_the_file() -> pd.DataFrame:
+def _dfl_from_the_file(files: Mapping[str, Path] = FILES["dfl"]) -> pd.DataFrame:
     """The DFL actions of the events XML, as the released loader made them: the bare DFL MatchId."""
-    files = FILES["dfl"]
     info = dfl.parse_dfl_match_info(str(files["metadata"]))
     native = dfl.shape_events_to_native(dfl.parse_dfl_events(str(files["events"]), match_info=info, match_id="J03WMX"))
     actions, _ = sportec.convert_to_actions(
@@ -136,6 +136,10 @@ def _dfl_from_the_file() -> pd.DataFrame:
     )
     side = {"home": info.home_team_id, "away": info.away_team_id}
     return actions.assign(team_id=actions["team_id"].map(side).fillna(actions["team_id"]))
+
+
+DATA = Path(__file__).parent / "datasets" / "sportec"
+_DFL_ROLES = {"metadata": "info", "events": "events", "tracking": "positions"}
 
 
 def _gs_from_the_file() -> pd.DataFrame:
@@ -365,6 +369,23 @@ def test_dfl_actions_equal_the_converter_on_the_providers_own_file():
     assert len(expected) > 5
     assert set(expected["game_id"]) == {"J03WMX"}  # the released form: the bare DFL MatchId
     _assert_equal_but_the_id_form(to_actions(tables("dfl")), expected, game_id="DFL-MAT-J03WMX")
+
+
+@pytest.mark.parametrize(
+    ("folder", "kind", "result", "headers"),
+    [("idsse_substitution", "shot_penalty", "success", 7), ("idsse_t10", "shot_freekick", "fail", 1)],
+)
+def test_a_dfl_shot_inside_a_penalty_or_a_free_kick_is_a_shot(folder, kind, result, headers):
+    """DFL nests the shot of a penalty and of a direct free kick, with its outcome one level below. Both matches are
+    open data; the XML and the typed tables give the same actions."""
+    files = {role: DATA / folder / f"{name}.xml" for role, name in _DFL_ROLES.items()}
+    given = read_dfl_match(files["metadata"], files["events"], files["tracking"]).tables
+    expected, actions = _dfl_from_the_file(files), to_actions(given)
+    _assert_equal_but_the_id_form(actions, expected, game_id=given["metadata"]["game_id"][0].as_py())
+    (shot,) = actions[actions["type_id"].eq(spadlconfig.actiontype_id[kind])].to_dict("records")
+    assert (shot["result_id"], pd.notna(shot["player_id"])) == (spadlconfig.result_id[result], True)
+    shots = actions["type_id"].isin([spadlconfig.actiontype_id[t] for t in ("shot", "shot_penalty", "shot_freekick")])
+    assert (shots & actions["bodypart_id"].eq(spadlconfig.bodypart_id["head"])).sum() == headers
 
 
 def test_gradientsports_actions_equal_the_converter_on_the_providers_own_file():

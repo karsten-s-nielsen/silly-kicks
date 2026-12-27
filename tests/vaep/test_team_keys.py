@@ -42,16 +42,19 @@ _SCORES, _CONCEDES = pd.Series([0.1, 0.4, 0.2, 0.3, 0.5, 0.1]), pd.Series([0.05,
 
 
 @pytest.mark.parametrize(("mod", "types"), _FORMULAS)
-def test_value_and_its_halves_agree_and_key_a_team_spelled_two_ways_as_one(mod, types) -> None:
+def test_value_and_its_halves_agree_and_key_a_team_spelled_two_ways_as_one(mod, types, monkeypatch) -> None:
     """``value``'s halves share one team-key scan: each equals its public function and reads the team."""
     acts = _actions(types)
     for fn in (mod.value, mod.offensive_value, mod.defensive_value):
         want, got = fn(acts, _SCORES, _CONCEDES), fn(_two_ways(acts), _SCORES, _CONCEDES)
         pd.testing.assert_frame_equal(pd.DataFrame(got), pd.DataFrame(want))  # a Series as its one-column frame
-    v = mod.value(acts, _SCORES, _CONCEDES)
-    for half in ("offensive_value", "defensive_value"):
+    v, same_team = mod.value(acts, _SCORES, _CONCEDES), mod._same_team
+    halves = ("offensive_value", "defensive_value")
+    for half in halves:
         pd.testing.assert_series_equal(v[half], getattr(mod, half)(acts, _SCORES, _CONCEDES), check_names=False)
-        assert not getattr(mod, f"_{half}")(acts, _SCORES, _CONCEDES, ~mod._same_team(acts)).equals(v[half])
+    monkeypatch.setattr(mod, "_same_team", lambda actions: ~same_team(actions))
+    for half in halves:
+        assert not getattr(mod, half)(acts, _SCORES, _CONCEDES).equals(v[half])
 
 
 def test_the_atomic_goalscore_keys_a_team_spelled_two_ways_as_one() -> None:

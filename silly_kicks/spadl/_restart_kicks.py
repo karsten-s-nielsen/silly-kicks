@@ -5,6 +5,10 @@ the detected ball between the possession before the restart and the one after it
 at the corner flag, or at the place of a free kick, that a release follows. The flight of the ball gives the kick of a
 corner whose rest no detected frame shows. A throw-in starts when the ball crosses the touchline into the pitch. A goal
 kick and a penalty get no time from the ball: on 32 matches with a coded time, no rule found enough of them within 1 s.
+
+A corner whose kick no detected ball shows is searched again, by the same rules, with the provider's estimate of the
+ball too. SkillCorner codes no kick, so the accuracy of this search is not measured there. On Gradient Sports the rule
+lies within 0.5 s of the coded kick on 74% of 125 corners, and within 1 s on 92% (exploratory).
 """
 
 from __future__ import annotations
@@ -20,6 +24,7 @@ from . import config as spadlconfig
 _LENGTH, _WIDTH = float(spadlconfig.field_length), float(spadlconfig.field_width)
 _CROSSED, _SHORT = spadlconfig.actiontype_id["corner_crossed"], spadlconfig.actiontype_id["corner_short"]
 _FREE_KICKS = [spadlconfig.actiontype_id["freekick_crossed"], spadlconfig.actiontype_id["freekick_short"]]
+_THROW_IN = spadlconfig.actiontype_id["throw_in"]
 SHORT_RESTART_M = 15.0  # a corner or a free kick to a team-mate nearer than this is short
 
 #: The limits of a kick (ADR-145). "The pilot" is the maintainer's corner study of 2026-11, not in this repository.
@@ -181,31 +186,18 @@ def _comes_in(x: np.ndarray, y: np.ndarray, d: np.ndarray, i: int, k: int) -> bo
     return bool(((np.hypot(x[s] - x[i], y[s] - y[i]) > 3.0) & (d[s] >= max(d[i], 0.0) + 1.0)).any())
 
 
-def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
-    """``restarts`` (:func:`infer_restarts`) with the time of each kick that the ball shows, marked ``"kick"``.
-
-    ``frames``: the tracking frames of the same match, left to right or not. A corner also gets its side, which is the
-    flag of its kick, and is short or crossed by the distance from that flag. Goal kicks and penalties stay as they
-    are, and so does a free kick or a throw-in with no possession of its own.
-    """
-    if not len(restarts):
-        return restarts
-    ball = frames[_flag(frames["is_ball"]).to_numpy()]
-    ball = ball[_flag(ball["visibility"]).to_numpy()]
+def _search(out: pd.DataFrame, ask: np.ndarray, ball: pd.DataFrame, rate: float) -> tuple[np.ndarray, np.ndarray]:
+    """The time of the kick of each restart of ``out`` that ``ask`` marks, and the side of a corner, from the rows of
+    ``ball``. NaN where they show no kick."""
     rows = np.column_stack([float_values(ball[c]) for c in ("period_id", "time_seconds", "x", "y")])
     rows = rows[~np.isnan(rows).any(axis=1)]  # a row with a missing value shows no ball (ADR-141)
     rows = rows[np.argsort(rows[:, 1], kind="stable")]
     tracks = {p: rows[rows[:, 0] == p, 1:] for p in np.unique(rows[:, 0])}
-    rate = float(frames["frame_rate"].iloc[0])
 
-    out = restarts.reset_index(drop=True)
     own = out["time_source"].eq("reception").to_numpy()
     kick, side = np.full(len(out), np.nan), np.full(len(out), np.nan)
-    corner, free_kick = out["type_id"].isin([_CROSSED, _SHORT]).to_numpy(), out["type_id"].isin(_FREE_KICKS).to_numpy()
-    throw_in = out["type_id"].eq(spadlconfig.actiontype_id["throw_in"]).to_numpy()
-    for i in np.flatnonzero(
-        (corner | ((free_kick | throw_in) & own)) & out["period_id"].isin(list(tracks)).to_numpy()
-    ).tolist():
+    free_kick, throw_in = out["type_id"].isin(_FREE_KICKS).to_numpy(), out["type_id"].eq(_THROW_IN).to_numpy()
+    for i in np.flatnonzero(ask & out["period_id"].isin(list(tracks)).to_numpy()).tolist():
         track, (gap_start, touch) = tracks[out.at[i, "period_id"]], out.loc[i, ["gap_start", "touch"]].astype(float)
         at = whole_micros(track[:, 0])
         gap = track[(at >= whole_micros(gap_start)) & (at <= whole_micros(touch))]
@@ -222,11 +214,35 @@ def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
         if t >= gap_start:  # a flight can point back to a time before the gap
             # the team of the corner attacks toward the flag of its kick
             kick[i], side[i] = t, 0.0 if (y < _WIDTH / 2) == (x >= _LENGTH / 2) else _WIDTH
+    return kick, side
+
+
+def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
+    """``restarts`` (:func:`infer_restarts`) with the time of each kick that the ball shows.
+
+    A kick of the detected ball has the mark ``"kick"``. A corner with no such kick is searched again on each ball row
+    of ``frames``, and a kick found there has the mark ``"kick_estimated"``.
+
+    ``frames``: the tracking frames of the same match, left to right or not. A corner also gets its side, which is the
+    flag of its kick, and is short or crossed by the distance from that flag. Goal kicks and penalties stay as they
+    are, and so does a free kick or a throw-in with no possession of its own.
+    """
+    if not len(restarts):
+        return restarts
+    ball, rate = frames[_flag(frames["is_ball"]).to_numpy()], float(frames["frame_rate"].iloc[0])
+    out = restarts.reset_index(drop=True)
+    own = out["time_source"].eq("reception").to_numpy()
+    corner = out["type_id"].isin([_CROSSED, _SHORT]).to_numpy()
+    ask = corner | (out["type_id"].isin([*_FREE_KICKS, _THROW_IN]).to_numpy() & own)
+    kick, side = _search(out, ask, ball[_flag(ball["visibility"]).to_numpy()], rate)
+    detected = ~np.isnan(kick)
+    estimated_kick, estimated_side = _search(out, corner & ~detected, ball, rate)
+    kick, side = np.where(detected, kick, estimated_kick), np.where(detected, side, estimated_side)
     seen = ~np.isnan(kick)
     passed = out["result_id"].eq(spadlconfig.result_id["success"]).to_numpy() & own
     near = np.asarray(np.hypot(out["end_x"] - out["start_x"], out["end_y"] - side)) < SHORT_RESTART_M
     out["time_seconds"] = np.where(seen, kick, out["time_seconds"])
-    out["time_source"] = out["time_source"].where(~seen, "kick")
+    out["time_source"] = out["time_source"].where(~seen, "kick_estimated").where(~detected, "kick")
     # A restart with no time has only a place in the order: before the other restart of its gap, also when that one has
     # a kick. At the same time it stands first, because it is the first of the two rows.
     place = out.groupby(["period_id", "touch"])["time_seconds"].transform("min")
