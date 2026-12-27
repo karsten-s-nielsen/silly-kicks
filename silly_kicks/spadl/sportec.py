@@ -529,6 +529,28 @@ def _resolve_per_period_flips_sportec(
     )
 
 
+def _name_nested_shots(events: pd.DataFrame) -> pd.DataFrame:
+    """The shot inside a DFL ``Penalty`` or direct ``FreeKick`` is the action: such a row becomes a ``ShotAtGoal``.
+
+    Its own columns keep the restart (``penalty_team``, ``shot_after_free_kick``), and the shot type comes from them. A
+    nested shot with no ``shot_outcome_type`` keeps its event type, with a warning: its result would be a guess.
+    """
+
+    def filled(col: str) -> pd.Series:
+        return events[col].fillna("").astype(str).ne("") if col in events.columns else events["event_type"].isna()
+
+    nested = events["event_type"].isin(("Penalty", "FreeKick")) & filled("shot_player")
+    typed = nested & filled("shot_outcome_type")
+    if (nested & ~typed).any():
+        warnings.warn(
+            f"Sportec: {int((nested & ~typed).sum())} Penalty or FreeKick event(s) hold a shot with no "
+            "shot_outcome_type and give no shot. A bronze of silly-kicks 4.163.0 or earlier has none: parse the raw "
+            "file again with parse_dfl_events.",
+            stacklevel=3,
+        )
+    return events.assign(event_type=events["event_type"].mask(typed, "ShotAtGoal")) if typed.any() else events
+
+
 def convert_to_actions(
     events: pd.DataFrame,
     home_team_id: str,
@@ -625,6 +647,7 @@ def convert_to_actions(
     if events["event_type"].isin(_EVENT_TYPE_ALIASES).any():
         events = events.copy()
         events["event_type"] = events["event_type"].replace(_EVENT_TYPE_ALIASES)
+    events = _name_nested_shots(events)
 
     event_type_counts = Counter(events["event_type"])
 

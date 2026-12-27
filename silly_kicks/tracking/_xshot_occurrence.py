@@ -16,13 +16,20 @@ import json
 import math
 import warnings
 from pathlib import Path
-from typing import Literal, overload
+from typing import Any, Literal, overload
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import _outside_stacklevel, float_columns, frame_time, id_set, missing_rows
+from silly_kicks._missing import (
+    _outside_stacklevel,
+    float_columns,
+    frame_time,
+    id_set,
+    missing_rows,
+    without_open,
+)
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series, ids_match
 from silly_kicks.spadl import config as _spc
@@ -242,8 +249,8 @@ def _warn_incomplete_frames(model_name: str, n_skipped: int, n_groups: int) -> N
     if n_skipped:
         warnings.warn(
             f"{model_name}: {n_skipped}/{n_groups} frame-groups not scored (NaN): a row the features need has no "
-            "position, the ball has no velocity (velocity model), or the frame has no ball row or no defending "
-            "keeper row (ADR-143).",
+            "position, the ball has no velocity (velocity model), the frame has no ball row or no defending "
+            "keeper row (ADR-143), or the score is not known (a goal with no time).",
             stacklevel=_outside_stacklevel(),
         )
 
@@ -404,24 +411,31 @@ def build_xshot_labels(
         ``time_seconds``, ``team_in_possession``.
     shots : pd.DataFrame
         Shot (or full) actions; columns ``game_id``, ``period_id``, ``team_id``,
-        ``time_seconds``, and ``type_id`` (required for the shot-type filter).
+        ``time_seconds``, and ``type_id`` (required for the shot-type filter). A shot with no time
+        lies between the actions beside it, so a table with such a shot is the full one.
     shot_types : tuple[str, ...]
         SPADL action-type names counted as shots (default ``_DEFAULT_SHOT_TYPES``).
 
     Returns
     -------
     pd.Series
-        int (0/1), aligned to ``frames_index.index``.
+        int (0/1), aligned to ``frames_index.index``; float with NaN where the label hangs on a shot
+        with no time.
 
     Examples
     --------
     >>> # y = build_xshot_labels(fidx, shots, horizon_seconds=1.0)
     """
-    # Filter to shot type_ids FIRST (ADR-126), then the shared occurrence helper (M-3). frames
+    # The shot type_ids (ADR-126) mark the events of the shared occurrence helper (M-3). frames
     # carry the possessing team as `team_in_possession`; shots carry the acting team as `team_id`.
     type_ids = {_spc.actiontype_id[t] for t in shot_types}
-    shots_f = shots[shots["type_id"].isin(type_ids)]
-    y = _build_occurrence_labels(frames_index, shots_f, horizon=horizon_seconds, frame_team_col="team_in_possession")
+    y = _build_occurrence_labels(
+        frames_index,
+        shots,
+        horizon=horizon_seconds,
+        frame_team_col="team_in_possession",
+        is_event=shots["type_id"].isin(type_ids),
+    )
     return pd.Series(y, index=frames_index.index)
 
 
@@ -848,6 +862,7 @@ def prepare_xshot_training_data(
     shot_types: tuple[str, ...] | None = ...,
     carrier_params: dict | None = ...,
     return_keys: Literal[False] = ...,
+    return_left_out: Literal[False] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]: ...
 
 
@@ -863,7 +878,24 @@ def prepare_xshot_training_data(
     shot_types: tuple[str, ...] | None = ...,
     carrier_params: dict | None = ...,
     return_keys: Literal[True],
+    return_left_out: Literal[False] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]: ...
+
+
+@overload
+def prepare_xshot_training_data(
+    frames: pd.DataFrame,
+    shots: pd.DataFrame,
+    *,
+    home_team_id: int | str,
+    feature_set: XShotFeatureSet = ...,
+    horizon_seconds: float = ...,
+    attacking_third_only: bool = ...,
+    shot_types: tuple[str, ...] | None = ...,
+    carrier_params: dict | None = ...,
+    return_keys: bool = ...,
+    return_left_out: Literal[True],
+) -> tuple[Any, ...]: ...
 
 
 def prepare_xshot_training_data(
@@ -877,7 +909,8 @@ def prepare_xshot_training_data(
     shot_types: tuple[str, ...] | None = None,
     carrier_params: dict | None = None,
     return_keys: bool = False,
-) -> tuple[pd.DataFrame, np.ndarray, np.ndarray] | tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]:
+    return_left_out: bool = False,
+) -> tuple[Any, ...]:
     """Build (features, labels, groups) for one match's frames -- the shared,
     public train/serve-parity entry point (spec §3.5).
 
@@ -914,7 +947,9 @@ def prepare_xshot_training_data(
         per-row ``game_id``. With ``return_keys=True`` a 4th element is appended: a
         ``(game_id, period_id, frame_id)`` DataFrame row-aligned to ``features`` (the
         selected-frame identity, for keyed comparison across two feature computations;
-        purely additive -- the default 3-tuple path is byte-identical).
+        purely additive -- the default 3-tuple path is byte-identical). A frame whose label hangs
+        on a shot with no time is left out, and one warning gives the count. With
+        ``return_left_out=True`` the last element is that count, as ``{"label": n}``.
 
     Examples
     --------
@@ -938,14 +973,9 @@ def prepare_xshot_training_data(
                 XSHOT_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else XSHOT_FEATURE_NAMES_FAITHFUL
             )
         )
-        if return_keys:
-            return (
-                empty,
-                np.zeros(0, dtype=int),
-                np.zeros(0),
-                pd.DataFrame(columns=["game_id", "period_id", "frame_id"]),
-            )
-        return empty, np.zeros(0, dtype=int), np.zeros(0)
+        keys = [pd.DataFrame(columns=["game_id", "period_id", "frame_id"])] if return_keys else []
+        left_out = [{"label": 0}] if return_left_out else []
+        return (empty, np.zeros(0, dtype=int), np.zeros(0), *keys, *left_out)
 
     carrier = infer_ball_carrier(work, **cp)
     poss = derive_team_in_possession(work, carrier)
@@ -991,24 +1021,20 @@ def prepare_xshot_training_data(
 
     if not feat_rows:
         empty = pd.DataFrame(columns=_names)
-        if return_keys:
-            return (
-                empty,
-                np.zeros(0, dtype=int),
-                np.zeros(0),
-                pd.DataFrame(columns=["game_id", "period_id", "frame_id"]),
-            )
-        return empty, np.zeros(0, dtype=int), np.zeros(0)
+        keys = [pd.DataFrame(columns=["game_id", "period_id", "frame_id"])] if return_keys else []
+        left_out = [{"label": 0}] if return_left_out else []
+        return (empty, np.zeros(0, dtype=int), np.zeros(0), *keys, *left_out)
 
     features = pd.concat(feat_rows, ignore_index=True)[_names]
     fidx = pd.DataFrame(labels_idx)
 
     # ADR-126: the shot-type filter lives in build_xshot_labels (by type_id); pass the raw table.
     labels = build_xshot_labels(fidx, shots, horizon_seconds=horizon_seconds, shot_types=types).to_numpy()
-    groups = fidx["game_id"].to_numpy()
-    if return_keys:
-        return features, labels, groups, pd.DataFrame(key_rows, columns=["game_id", "period_id", "frame_id"])
-    return features, labels, groups
+    kept, left_out = without_open("prepare_xshot_training_data", label=np.isnan(labels))
+    keys = [pd.DataFrame(key_rows, columns=["game_id", "period_id", "frame_id"])] if return_keys else []
+    features, *keys = (t[kept].reset_index(drop=True) for t in (features, *keys))
+    out = (features, labels[kept].astype(int), fidx["game_id"].to_numpy()[kept], *keys)
+    return (*out, left_out) if return_left_out else out
 
 
 def compute_xshot_occurrence(

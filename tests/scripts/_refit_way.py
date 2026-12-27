@@ -18,6 +18,7 @@ from scripts._provenance import git_provenance
 from scripts.hf_jobs import adopt as A
 from scripts.hf_jobs import campaign as C
 from scripts.hf_jobs import manifest as M
+from scripts.hf_jobs.registry import adapter_for
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
@@ -70,6 +71,8 @@ def assert_adoptable(module: str, out: pathlib.Path, tmp_path: pathlib.Path) -> 
     gates = docs[names[0]]["acceptance"]
     assert gates and all(isinstance(v, bool) for v in gates.values())
     assert all(d["acceptance"].keys() == gates.keys() for d in docs.values())
+    named = adapter_for(module.partition("train_")[2]).time_sources  # with them stand the rows left out
+    assert all(d.get("time_sources") == (named and list(named)) for d in docs.values())
     tier = docs[names[0]].get("shipped_variant")
     c, inst = next((c, i) for c, i in refit_instances(commit) if i.module == module and tier in (None, i.tier))
     targets = A.artifacts_for(inst, M.load())

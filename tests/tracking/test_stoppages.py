@@ -13,6 +13,7 @@ from silly_kicks.tracking._stoppages import (
     event_stoppage_spans,
     require_stoppage_state,
     skillcorner_stoppage_spans,
+    stoppage_summary,
     training_frame_mask,
     with_stoppage_state,
 )
@@ -98,6 +99,59 @@ def test_each_restart_type_closes_a_dead_span_from_the_previous_action(restart):
 def test_a_goal_opens_a_dead_span_to_the_next_action(shot, result):
     sp = event_stoppage_spans(_acts([(1, 10.0, shot, result), (1, 40.0, "pass", "success")]))
     assert sp.spans.to_dict("records") == [{"period_id": 1, "start": 10.0, "end": 40.0, "state": "dead"}]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [(1, 10.0, "pass", "fail"), (1, np.nan, "throw_in", "success"), (1, 20.0, "pass", "success")],
+        [(1, 10.0, "pass", "fail"), (1, np.nan, "pass", "fail"), (1, 20.0, "throw_in", "success")],
+        [(1, 10.0, "shot", "success"), (1, np.nan, "pass", "success"), (1, 20.0, "pass", "success")],
+        [(1, 10.0, "pass", "success"), (1, np.nan, "shot", "success"), (1, 20.0, "pass", "success")],
+    ],
+)
+def test_a_span_whose_edge_has_no_time_is_unknown(rows):
+    """The edge is between 10 and 20 s, so the ball can be dead at each moment between them, and it can be in play."""
+    sp = event_stoppage_spans(_acts(rows).assign(action_id=range(len(rows))))
+    assert sp.spans.to_dict("records") == [{"period_id": 1, "start": 10.0, "end": 20.0, "state": "unknown"}]
+
+
+def test_a_last_restart_with_no_time_leaves_the_rest_of_its_period_unknown():
+    rows = [(1, 1.0, "pass", "success"), (1, 5.0, "pass", "fail"), (1, np.nan, "throw_in", "success")]
+    state = _state(_frames(range(100)), event_stoppage_spans(_acts(rows).assign(action_id=range(3))))
+    assert {state[k] for k in range(10)} == {"dead"}  # before the first action
+    assert {state[k] for k in range(10, 50)} == {"live"}
+    assert {state[k] for k in range(50, 100)} == {"unknown"}
+
+
+def test_a_first_action_with_no_time_leaves_the_start_of_its_period_unknown():
+    """The ball is dead before the first action, and that one can be at each second up to the next one."""
+    rows = [(1, np.nan, "pass", "success"), (1, 5.0, "pass", "success"), (1, 9.0, "pass", "success")]
+    state = _state(_frames(range(100)), event_stoppage_spans(_acts(rows).assign(action_id=range(3))))
+    assert {state[k] for k in range(50)} == {"unknown"}
+    assert {state[k] for k in range(50, 90)} == {"live"}
+
+
+def test_a_ball_out_before_an_action_with_no_time_is_unknown_up_to_the_next_timed_one():
+    """The dead time ends at the action with no time if that is after the ball went out, else at the timed one."""
+    rows = [(1, 1.0, "pass", "fail"), (1, np.nan, "pass", "fail"), (1, 5.0, "pass", "fail"), (1, 9.0, "pass", "fail")]
+    frames = _frames(range(100), ball_xy={20: (52.5, 70.0)})
+    spans = event_stoppage_spans(_acts(rows).assign(action_id=range(4)))
+    state = _state(frames, spans)
+    assert {state[k] for k in range(10, 20)} == {"live"}
+    assert {state[k] for k in range(20, 90)} == {"unknown"}  # to 5 s, and the span of the action at 5 s
+    # Anchors with no `open` column (SkillCorner, or a table of an older release) read as before the column.
+    state = _state(frames, StoppageSpans(spans.key, spans.spans, spans.anchors.drop(columns="open")))
+    assert {state[k] for k in range(20, 50)} == {"dead"}
+    assert {state[k] for k in range(50, 90)} == {"unknown"}
+
+
+def test_a_label_with_no_time_is_in_no_frame_of_the_summary():
+    states = ["live", "live", "dead", "dead"]
+    frames = _frames(range(4)).query("is_ball").assign(stoppage_state=states, stoppage_source="events")
+    labels = pd.DataFrame({"period_id": 1, "time_seconds": [0.05, 0.25, np.nan]})
+    counts = stoppage_summary(frames, horizon_seconds=0.05, label_times=labels)
+    assert (counts["labels_in_dropped"], counts["labels_no_time"]) == (1, 1)
 
 
 def test_a_restart_or_goal_at_a_period_boundary_makes_no_cross_period_span():

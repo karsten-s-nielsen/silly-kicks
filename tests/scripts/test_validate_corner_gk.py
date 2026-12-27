@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -46,6 +47,22 @@ def test_a_keeper_is_named_by_time_and_a_period_with_two_keepers_names_none_with
     on = pd.DataFrame(spells, columns=["period_id", "player_id", "start_time_seconds", "end_time_seconds"])
     got = V.keepers_of(corners, match, on.assign(game_id="g", team_id="b", source="starting_xi"))
     assert got["keeper"].fillna("none").tolist() == ["b1", "b2", "b2", "none"]
+
+
+def test_a_table_of_keepers_with_ids_as_numbers_or_as_text_gives_the_same_rows(tmp_path):
+    """The staged tables have numbers, and a later staging writes text. The actions and the frames have text."""
+    from scripts._toy_corpora import _corner_gk_toy
+
+    ctx = SimpleNamespace(data_root=_corner_gk_toy(tmp_path), params={"dataset": "toycorner"})
+    (ref, *_) = [r for r in V._refs(ctx) if r.provider == "statsbomb"]
+    match, possessions, keepers = V._load(ref, ctx)
+    assert keepers is not None
+    ids = ["game_id", "team_id", "player_id"]
+    rows: dict[type, Any] = {
+        kind: V._work((match, possessions, keepers.astype(dict.fromkeys(ids, kind))), ctx) for kind in (int, str)
+    }
+    assert rows[str]["keeper"].isin(["11", "21"]).all()
+    pd.testing.assert_frame_equal(rows[int], rows[str])
 
 
 def test_the_side_of_the_first_touch_is_the_contact_and_else_the_possession():

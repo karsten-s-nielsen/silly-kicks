@@ -280,7 +280,9 @@ def compute_rest_defense(
     The samples table has one row per in-possession on-ball action that passed the committed-forward
     gate, with ``rd_geometry_source`` in ``{"resolved", "guessed"}`` (a clear-GK end vs a GoalMap
     ``allow_guess`` inference; IMPL-02), plus any that passed but whose goal end did not resolve at all
-    (``"unresolved"``, honest-NaN metrics). Every other action is dropped-and-counted in the report.
+    (``"unresolved"``, honest-NaN metrics). Every other action is dropped-and-counted in the report;
+    ``not_in_possession`` counts also each action whose possession, or the owner of it, is not known because of an
+    action with no time.
 
     When ``visible_area`` (an ``action_id`` -> polygon table) is supplied, each count/region column
     gains an opt-in ``<col>_observed_fraction`` / ``_observed_source`` FOV companion (ADR-077); the
@@ -348,7 +350,8 @@ def compute_rest_defense(
     for c in _FLOAT_METRIC_COLS:
         samples[c] = pd.to_numeric(samples[c], errors="coerce").astype("float64")
     samples[RD_SHAPE_STAGGER] = samples[RD_SHAPE_STAGGER].astype("object")
-    samples["is_possession_loss"] = samples["is_possession_loss"].astype(bool)
+    loss = samples["is_possession_loss"]
+    samples["is_possession_loss"] = loss.astype("boolean" if loss.isna().any() else bool)
     samples = samples[_OUTPUT_COLS]
 
     if visible_area is not None:
@@ -374,7 +377,11 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
     out a resolved sample whose count is ``pd.NA`` (a counted row with no position, ADR-143 point 7), so
     ``n_samples`` is not the denominator of that mean. The moment-of-loss snapshot
     is not duplicated here -- it is a row in the samples table (``is_possession_loss``), which keeps the
-    rollup a pure reduction the consumer can re-aggregate with its own policy.
+    rollup a pure reduction the consumer can re-aggregate with its own policy. ``n_losses`` counts each sample that is
+    a loss or can be one, and ``n_losses_open`` those of them that can be none (a possession whose end hangs on an
+    action with no time). The lowest number of losses is the first less the second.
+
+    With ``by="possession"`` the samples of one game, period and team that have no ``possession_id`` stand in one row.
 
     Examples
     --------
@@ -392,6 +399,8 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
         raise ValueError(f"by must be 'possession' or 'match', got {by!r}")
 
     resolved = samples[samples[RD_GEOMETRY_SOURCE] == "resolved"]
+    lost = resolved["is_possession_loss"].fillna(True).astype(bool)  # a sample that can be a loss counts as one
+    resolved = resolved.assign(is_possession_loss=lost, n_losses_open=resolved["is_possession_loss"].isna())
     numeric = [*_COUNT_COLS, *_FLOAT_METRIC_COLS]
     # TF-60 Layer-3: also mean any arm columns present in a merged table (spec 6.4). "if present" so a
     # Layer-1/2-only samples table (no arm columns) is byte-identical to PR1/PR2.
@@ -400,4 +409,5 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
     agg = grouped[numeric].mean(numeric_only=True)
     agg["n_samples"] = grouped.size()
     agg["n_losses"] = grouped["is_possession_loss"].sum(min_count=1)
+    agg["n_losses_open"] = grouped["n_losses_open"].sum(min_count=1)
     return agg.reset_index()

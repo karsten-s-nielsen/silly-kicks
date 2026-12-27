@@ -8,6 +8,8 @@ import pandas as pd
 from silly_kicks.restdefense._config import RestDefenseParams
 from silly_kicks.restdefense._windows import GATE_DROP_REASONS, select_rest_defense_samples
 from silly_kicks.tracking import resolve_defended_goals
+from tests.invariants._no_time import actions as made
+from tests.invariants._no_time import frames as made_frames
 from tests.restdefense._fixtures import make_rest_defense_fixture
 
 _KEYS = ["game_id", "period_id", "team_id", "action_id"]
@@ -126,3 +128,25 @@ def test_a_ball_with_no_position_is_not_read_as_not_committed():
 def test_the_gate_reads_only_the_x_of_the_ball():
     # The other side: the gate reads the ball's x and not its y, so a ball with an x and no y keeps the action.
     assert pd.isna(_gate_reason_of_a3(("y",)))
+
+
+def _samples(*rows: str, stride: int = 1) -> pd.DataFrame:
+    """The samples of a made table, with a frame at the second of each action that has one."""
+    table = made(*rows)
+    frames = made_frames(*table["time_seconds"].dropna())
+    params = RestDefenseParams(possession_stride=stride)
+    return select_rest_defense_samples(table, frames, goal_map=resolve_defended_goals(frames), params=params)
+
+
+def test_an_action_with_no_possession_number_is_not_in_possession():
+    """A possession starts at each place of the third action, before it or after it, and both are of its team."""
+    s = _samples("1 pass 1", "1 pass 2", "1 pass ?", "1 pass 22", "2 pass 24")
+    assert s["possession_id"].isna().tolist() == [False, False, True, False, False]
+    assert s["gate_drop_reason"].iloc[2] == "not_in_possession"
+
+
+def test_the_stride_skips_no_action_that_can_be_the_loss():
+    sure = _samples("1 pass 1", "1 pass 2", "1 pass 6", "2 pass 8", stride=2)
+    assert sure["gate_drop_reason"].iloc[1] == "stride_skip"
+    s = _samples("1 pass 1", "1 pass 2", "1 pass ?", "1 pass 14", "2 pass 16", stride=2)
+    assert s[["is_possession_loss", "gate_drop_reason"]].iloc[1].isna().all()

@@ -1,7 +1,6 @@
-"""A row with no period or no time has no game state (ADR-141, line B): the state is the score at the row's place.
-
-The row keeps its place in the result (last in its game, as the sort puts it), its ``game_state`` is missing, and
-every other row's state equals the complete input's.
+"""The state is the score at the row's place (ADR-141). A row with no time has a place, between its neighbours, so it
+has its state. A row with no period has none: it stands last in its game, and its ``game_state`` is missing. Every
+other row's state equals the complete input's.
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ def _actions() -> pd.DataFrame:
 
 @pytest.mark.parametrize("spelling", list(_SPELLINGS))
 @pytest.mark.parametrize("column", ["period_id", "time_seconds"])
-def test_a_row_with_no_period_or_time_has_no_game_state(column, spelling):
+def test_a_row_with_no_time_has_the_state_at_its_place_and_one_with_no_period_has_none(column, spelling):
     dtype, missing = _SPELLINGS[spelling]
     complete = add_game_state(_actions()).set_index("action_id")["game_state"]
     assert complete.loc[3] == "losing"  # non-vacuous: R has a state in the complete input
@@ -52,6 +51,6 @@ def test_a_row_with_no_period_or_time_has_no_game_state(column, spelling):
     col = acts[column].astype(dtype)
     col.iloc[3] = missing
     got = add_game_state(acts.assign(**{column: col})).set_index("action_id")["game_state"]
-    assert pd.isna(got.loc[3])
+    assert pd.isna(got.loc[3]) if column == "period_id" else got.loc[3] == "losing"
     others = [a for a in complete.index if a != 3]
     assert got.loc[others].tolist() == complete.loc[others].tolist()

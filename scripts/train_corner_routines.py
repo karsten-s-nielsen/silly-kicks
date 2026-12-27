@@ -23,6 +23,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
+from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 from silly_kicks.spadl.config import field_length, field_width
 
@@ -41,17 +42,26 @@ _PARAMS = (
 _N_FOLDS = 5  # games per held-out fold: GroupKFold over game_id (a corner never splits across folds)
 
 
+#: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``). Not
+#: ``kick_estimated``: how near these kicks are to the true ones is not measured on SkillCorner.
+TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic")
+
+
 def _snapshot_rows(item) -> pd.DataFrame:
     """The place of each attacking player at the start (``init``) and at the end (``target``) of each corner window of
-    one match, in the canonical corner frame."""
+    one match, in the canonical corner frame. A corner whose time source the trainer does not name has no kick time,
+    so it gives no place."""
     from silly_kicks.corners import FrameSnapshots, add_corner_windows, identify_corners
     from silly_kicks.tracking import detect_ball_contacts
 
-    actions, frames = item.actions, item.frames
+    actions, by_mark = only_named_times(item.actions, TIME_SOURCES, provider=item.provider)
+    frames = item.frames
+    record_unit(by_mark, {})
     if frames is None or frames.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
     corners = identify_corners(actions, provider=item.provider)
     corners = corners[corners["corner_kind"] == "direct"]
+    record_unit(by_mark, {"kick": int(corners["t_kick"].isna().sum())})
     if corners.empty:
         return pd.DataFrame(columns=list(_EMITTED_SHARD_COLUMNS))
     contacts = detect_ball_contacts(frames)
@@ -366,6 +376,7 @@ def _fit_work(key, ctx) -> FileSet:
             models=["RunZoneModel", "CornerRoutineModel"],
         ),
         "verdicts": summary,
+        **time_source_metrics(ctx, "snapshots", TIME_SOURCES, left_out_key="n_corners_left_out"),
         "acceptance": summary.get("acceptance", {}),  # ADR-130: adopt reads a refit by these; none fails
     }
     blob = json.dumps(report, indent=2, sort_keys=True, default=float).encode("utf-8")
@@ -385,6 +396,8 @@ PIPELINE = Pipeline(
             key=lambda ref: ref.key,
             load=_load,
             work=lambda item, ctx: _snapshot_rows(item),
+            counters=lambda _item, _frame: unit_counts(),
+            declare=lambda _params: {"time_sources": list(TIME_SOURCES)},
             reduce=_combine,
             cross_commit_version=_SHARD_SCHEMA_VERSION,
             uses_dataset=True,
@@ -454,6 +467,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=False,
     campaign_params=None,
     card_rows=None,
+    time_sources=TIME_SOURCES,
     bundle_classes={
         "run_zone": "silly_kicks.corners:RunZoneModel",
         "routine": "silly_kicks.corners:CornerRoutineModel",

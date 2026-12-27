@@ -23,6 +23,7 @@ import pandas as pd
 
 from scripts._stages import FileSet
 from scripts._study_shared import artifact_size_gate
+from scripts._time_sources import only_named_times, time_source_metrics, unit_counts
 from silly_kicks.tracking import TwoArmTraining, subsample_negatives
 
 
@@ -38,6 +39,7 @@ class TwoArmSpec:
     extractor: str  # the extract token's extractor name, for example "prepare_xshot_training_data"
     region_flag: str  # the extract token's region key: "attacking_third_only" (xShot) or "wide_area_only" (xCross)
     extra_metrics: Callable[..., dict] | None  # xCross: the TF-19 block of metrics.json; xShot: None
+    time_sources: tuple[str, ...]  # the marks of `time_source` whose actions the trainer learns from
 
 
 # ---- the defs with no trainer-specific part ----------------------------------------------------
@@ -118,6 +120,7 @@ def extract_declare(spec: TwoArmSpec, p) -> dict:
         "horizon_seconds": p["horizon_seconds"],
         spec.region_flag: True,
         "carrier_params": dict(spec.training.carrier_params),
+        "time_sources": list(spec.time_sources),
     }
 
 
@@ -648,6 +651,7 @@ def assemble_work(spec: TwoArmSpec, key, ctx):
         "stoppage": cfg.get("stoppage"),  # ADR-130
         "estimates_are_cv_not_shipped_fit": True,
         "artifact_size_bytes": sum(len(b) for b in fit.files.values()),
+        **time_source_metrics(ctx, "extract", spec.time_sources),
     }
     if spec.extra_metrics is not None:
         metrics.update(spec.extra_metrics(ctx, inp, fit, shipped, candidates))
@@ -660,11 +664,12 @@ def assemble_work(spec: TwoArmSpec, key, ctx):
 def extract_counters(item, _frame, *, training: TwoArmTraining) -> dict:
     """The ADR-126 integrity inputs of one match (the labelled actions by the label's own ``type_id`` set, frames,
     duration): counters only, never in a token or the artifact (ADR-128 plan Task 20). ``training`` is the model's
-    public training interface (``XSHOT_TRAINING`` or ``XCROSS_TRAINING``)."""
+    public training interface (``XSHOT_TRAINING`` or ``XCROSS_TRAINING``). With them go the actions by time source and
+    the rows left out, which ``metrics.json`` names."""
     from scripts._integrity_counters import integrity_counters
 
     _prov, _mid, actions, frames, _home = item
-    return integrity_counters(frames, actions, training.default_action_types)
+    return {**integrity_counters(frames, actions, training.default_action_types), **unit_counts()}
 
 
 # ---- the head-to-head owner eval of the two models (cycle 3a: moved from scripts/hf_jobs/headtohead.py) ----
@@ -680,12 +685,15 @@ def _with_type_name(actions: pd.DataFrame) -> pd.DataFrame:
     return actions.assign(type_name=actions["type_id"].map(name_by_id))
 
 
-def _owner_eval_classifier(shards, home, actions_dir, prepare, feature_set: str = "faithful") -> dict:
+def _owner_eval_classifier(
+    shards, home, actions_dir, prepare, feature_set: str = "faithful", *, time_sources: tuple[str, ...]
+) -> dict:
     """Shared owner-eval for the xgboost occurrence classifiers (xshot/xcross): per game, frames + actions
     -> ``prepare_<model>_training_data`` -> (features, 0/1 labels, game-id groups).
 
     ``feature_set`` is threaded to ``prepare`` so the eval frame matches the scored variant's vintage
-    (26-feat position_only vs 27-feat faithful); xgboost ``predict_proba`` is strict on feature names."""
+    (26-feat position_only vs 27-feat faithful); xgboost ``predict_proba`` is strict on feature names.
+    ``time_sources``: the marks that the trainer names, so that a score rests on the rows of its fit."""
     from scripts._parquet_bytes import read_parquet_file
     from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _home_for
 
@@ -697,9 +705,8 @@ def _owner_eval_classifier(shards, home, actions_dir, prepare, feature_set: str 
         apath = actions_dir / f.name
         if hid is None or not apath.exists():
             continue
-        feats, labels, grp = prepare(
-            frames, _with_type_name(read_parquet_file(apath)), home_team_id=hid, feature_set=feature_set
-        )
+        actions, _ = only_named_times(read_parquet_file(apath), time_sources, provider=f.name.partition("__")[0])
+        feats, labels, grp = prepare(frames, _with_type_name(actions), home_team_id=hid, feature_set=feature_set)
         if len(feats) == 0:
             continue
         feats_list.append(feats.reset_index(drop=True))

@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `f
 from scripts._corpus_visibility import validate_corpus_visibility
 from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, int_key, main
+from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.headtohead import (
     EvalDataUnavailableError,
     _fold_frame,
@@ -90,6 +91,9 @@ def _trains_unseen_rows(p) -> bool:
     """True for a variant that trains on the rows whose keeper is not seen."""
     return p["variant"] in _SWEEPER_VARIANTS
 
+
+#: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
+TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
 
 #: The selection-bias diagnostic, carried as (sum, count) pairs through `for_each`'s `counters`
 #: channel. See `_work` in `main` for why it cannot ride the frame, and why a list would be wrong.
@@ -231,6 +235,7 @@ def build_extraction_inputs(*, feature_set, grid_x_max, subsample_fps, carrier_p
         "carrier_params": dict(carrier_params),
         "with_actions": with_actions,
         "detected_targets_only": True,
+        "time_sources": list(TIME_SOURCES),
     }
 
 
@@ -468,11 +473,15 @@ def _extract_work(item, ctx):
     _assert_no_column_collision(GHOST_GK_FEATURE_NAMES)
     _ref, file_frames, actions = item
     p = ctx.params
+    by_mark: dict[str, int] = {}
+    left_out: dict[str, int] = {}
     cp = _carrier(p)
     grid_spec = grid_spec_from_args(p["grid_x_max"])
     home_map = _home_map(ctx)
-    actions_by_game = dict(list(actions.groupby("game_id"))) if actions is not None and len(actions) else {}
     prov = str(file_frames["source_provider"].iloc[0]) if "source_provider" in file_frames.columns else "unknown"
+    if actions is not None:
+        actions, by_mark = only_named_times(actions, TIME_SOURCES, provider=prov)
+    actions_by_game = dict(list(actions.groupby("game_id"))) if actions is not None and len(actions) else {}
     _UNIT_BIAS.clear()
     _UNIT_BIAS.update(dict.fromkeys(_BIAS_COUNTERS, 0.0))
     totals = _UNIT_BIAS
@@ -489,7 +498,7 @@ def _extract_work(item, ctx):
             continue
         game_frames = file_frames[file_frames["game_id"] == game_id]
         game_actions = actions_by_game.get(game_id) if actions_by_game else None
-        feats, labs, meta = prepare_ghost_gk_training_data(
+        feats, labs, meta, open_rows = prepare_ghost_gk_training_data(
             game_frames,
             home_team_id=home,
             actions=game_actions,
@@ -498,7 +507,10 @@ def _extract_work(item, ctx):
             feature_set=p["feature_set"],
             grid_spec=grid_spec,
             return_meta=True,
+            return_left_out=True,
         )
+        for cause, n in open_rows.items():
+            left_out[cause] = left_out.get(cause, 0) + n
         if not len(feats):
             continue
         if prov in DETECTION_AWARE_PROVIDERS and len(meta):
@@ -526,6 +538,7 @@ def _extract_work(item, ctx):
         seen = keeper_detection_mask(meta["gk_visibility"], provider=prov)
         keepers = meta["gk_player_id"].astype(str)
         packs.append(_pack(feats, labs, game_id=game_id, provider=prov, keepers=keepers, seen=seen))
+    record_unit(by_mark, left_out)
     return pd.concat(packs, ignore_index=True) if packs else None
 
 
@@ -922,6 +935,8 @@ def _assemble_work(key, ctx):
                 "distance, which IS the selection mechanism). See spec 4.3 rev 5."
             ),
         }
+    # The count is the one of the extract: a fit on seen keepers alone takes its rows from it later.
+    metrics |= time_source_metrics(ctx, "extract", TIME_SOURCES, left_out_key="n_extract_rows_left_out")
     files = dict(fit.files)
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
     print("\n=== Acceptance Criteria ===")
@@ -952,7 +967,7 @@ PIPELINE = Pipeline(
             key=lambda ref: ref.stem,  # one game per staged flat file; the dataset identity keys `home`
             load=_extract_load,
             work=_extract_work,
-            counters=lambda _item, _frame: dict(_UNIT_BIAS),
+            counters=lambda _item, _frame: {**_UNIT_BIAS, **unit_counts()},
             needs=("validate",),
             declare=_extraction_declare,
             # 2: the extract keeps every row with its `_seen` flag (ADR-069).
@@ -1036,6 +1051,8 @@ def _owner_eval_ghost_gk(shards: list[Path], home: dict, actions_dir: Path) -> d
             continue
         apath = actions_dir / f.name
         actions = read_parquet_file(apath) if apath.exists() else None
+        if actions is not None:
+            actions = only_named_times(actions, TIME_SOURCES, provider=f.name.partition("__")[0])[0]
         feats, labs, meta = prepare_ghost_gk_training_data(
             frames,
             home_team_id=hid,
@@ -1142,6 +1159,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=False,
     campaign_params=None,
     card_rows=_GK_ROWS,
+    time_sources=TIME_SOURCES,
 )
 
 if __name__ == "__main__":

@@ -30,18 +30,19 @@ def test_owner_eval_classifier_threads_feature_set_to_prepare(tmp_path):
     frames.to_parquet(fpath)
     actions_dir = tmp_path / "_actions"
     actions_dir.mkdir()
-    pd.DataFrame({"type_id": [21], "type_name": ["shot"]}).to_parquet(actions_dir / "idsse__g1.parquet")
+    shot = {"type_id": [21], "type_name": ["shot"], "time_seconds": [1.0], "time_source": ["elastic"]}
+    pd.DataFrame(shot).to_parquet(actions_dir / "idsse__g1.parquet")
 
     seen = {}
 
     def fake_prepare(frames_arg, actions_arg, *, home_team_id, feature_set):
-        seen["feature_set"] = feature_set
+        seen["feature_set"], seen["time"] = feature_set, actions_arg["time_seconds"].tolist()
         return pd.DataFrame({"f0": [0.1, 0.2]}), np.array([0, 1]), np.array(["g1", "g1"])
 
     bundle = _two_arm_trainer._owner_eval_classifier(
-        [fpath], {"g1": "home1"}, actions_dir, fake_prepare, feature_set="position_only"
+        [fpath], {"g1": "home1"}, actions_dir, fake_prepare, "position_only", time_sources=("elastic",)
     )
-    assert seen["feature_set"] == "position_only"
+    assert seen == {"feature_set": "position_only", "time": [1.0]}
     assert len(bundle["features"]) == 2 and list(bundle["y"]) == [0, 1]
 
 

@@ -6,7 +6,9 @@ import dataclasses
 
 import pytest
 
+from silly_kicks.coordination._columns import COORD_SOURCE_VALUES
 from silly_kicks.coordination._report import (
+    DROP_REASON_PRECEDENCE,
     CoordinationCoverageWarning,
     CoordinationReport,
     first_drop_reason,
@@ -51,6 +53,7 @@ def test_merge_sums_and_rejects_provenance_mismatch():
         rows_by_source={"pair": {"scored": 1}},
         surrogate_rows_by_source={"pair": {"computed": 1}},
         dead_seconds=5.0,
+        n_open_stoppages=1,
     )
     b = _report(
         n_windows_in=3,
@@ -59,6 +62,7 @@ def test_merge_sums_and_rejects_provenance_mismatch():
         rows_by_source={"pair": {"scored": 2}},
         surrogate_rows_by_source={"pair": {"computed": 2}},
         dead_seconds=2.5,
+        n_open_stoppages=2,
     )
     merged = a.merge(b)
     assert merged.n_windows_in == 5
@@ -66,6 +70,7 @@ def test_merge_sums_and_rejects_provenance_mismatch():
     assert merged.windows_dropped == {"too_short": 2}
     assert merged.rows_by_source == {"pair": {"scored": 3}}
     assert merged.dead_seconds == 7.5
+    assert merged.n_open_stoppages == 3
     with pytest.raises(ValueError, match="provider differs"):
         a.merge(dataclasses.replace(b, provider="idsse"))
 
@@ -84,3 +89,9 @@ def test_drop_reason_precedence():
     assert first_drop_reason({"goal_end_unresolved", "too_short"}) == "goal_end_unresolved"
     assert first_drop_reason({"entropy_undefined"}) == "entropy_undefined"
     assert first_drop_reason(set()) is None
+
+
+def test_each_token_of_a_row_with_no_score_is_a_drop_reason():
+    """Fails when a source token has no place in the order: the report then counts its windows as ``too_short``."""
+    assert set(DROP_REASON_PRECEDENCE) == set(COORD_SOURCE_VALUES) - {"scored"}
+    assert first_drop_reason({"incomplete_frame"}) == "incomplete_frame"

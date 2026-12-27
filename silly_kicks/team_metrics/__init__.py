@@ -16,6 +16,8 @@ See NOTICE for full bibliographic citations.
 
 from __future__ import annotations
 
+from silly_kicks._open_figures import OpenFigure
+
 from ._columns import TEAM_KPI_COLUMNS, TEAM_KPI_KEYS, TEAM_KPI_METRIC_COLUMNS
 from ._compute import compute_team_kpis
 from ._config import COUNTERPRESS_PRESETS, CounterpressWindow, TeamKpiParams
@@ -27,6 +29,7 @@ __all__ = [
     "TEAM_KPI_KEYS",
     "TEAM_KPI_METRIC_COLUMNS",
     "CounterpressWindow",
+    "OpenFigure",
     "TeamKpiParams",
     "TeamKpiReport",
     "compute_team_kpis",

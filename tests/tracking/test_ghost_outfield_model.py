@@ -274,7 +274,7 @@ def _velocityless_frame(base=None):
 
 def test_serve_source_vocab_is_closed():
     assert GHOST_OUTFIELD_SOURCE_VALUES == frozenset(
-        {"computed", "variant_unavailable", "fov_cropped", "incomplete_frame"}
+        {"computed", "variant_unavailable", "fov_cropped", "incomplete_frame", "score_or_phase_unknown"}
     )
 
 
@@ -739,6 +739,42 @@ def test_serve_gives_nan_and_the_token_for_an_incomplete_frame(what, incomplete)
     assert out[["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]].isna().all().all() == incomplete
     assert out[["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]].notna().all().all() != incomplete
     assert (out["ghost_outfield_source"] == ("incomplete_frame" if incomplete else "computed")).all()
+
+
+def _with_no_time(type_name: str, *, until: float) -> pd.DataFrame:
+    """The actions of the toy match with ``type_name`` between its pass at 50 s and one at ``until``, with no time."""
+    one = _toy_actions()
+    lost = one.assign(type_name=type_name, time_seconds=np.nan)
+    return pd.concat([one, lost, one.assign(time_seconds=until)], ignore_index=True)
+
+
+@pytest.mark.parametrize("type_name", ["shot", "corner_short"])
+def test_serve_gives_nan_and_a_token_for_an_open_score_or_phase(type_name):
+    model, frames = _fit_toy()
+    one = frames[frames["frame_id"] == frames["frame_id"].iloc[0]]  # at 100 s
+    places = ["ghost_gr_x", "ghost_gr_y", "ghost_x", "ghost_y"]
+    for until, source in ((101.0, "score_or_phase_unknown"), (52.0, "computed")):
+        table = _with_no_time(type_name, until=until)
+        out = serve_ghost_outfield_positions(one, model=model, home_team_id=1, actions=table)
+        assert out["ghost_outfield_source"].tolist() == [source] * 4
+        assert out[places].isna().all(axis=None) == (source != "computed")
+    blank = serve_ghost_outfield_positions(
+        _blank(one, "opponent_x"), model=model, home_team_id=1, actions=_with_no_time(type_name, until=101.0)
+    )
+    assert blank["ghost_outfield_source"].eq("incomplete_frame").all()  # it keeps its own token
+
+
+def test_the_fit_reads_no_row_with_an_open_score():
+    frames, table = _toy_training_frames(60), _with_no_time("shot", until=110.0)
+    whole, later = (
+        GhostOutfieldModel(n_estimators=10, max_depth=3).fit(part, table, home_team_id=1)
+        for part in (frames, frames[frames["time_seconds"] >= 110.0])
+    )
+    one, other = (
+        serve_ghost_outfield_positions(frames, model=model, home_team_id=1, actions=table) for model in (whole, later)
+    )
+    pd.testing.assert_frame_equal(one, other)
+    assert one["ghost_x"].notna().any()
 
 
 @pytest.mark.parametrize("player", [103, 106])  # a rearguard player, and a field player not in the rearguard

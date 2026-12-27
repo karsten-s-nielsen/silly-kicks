@@ -467,3 +467,29 @@ number of matches stands.
   coded kick on 0.744 of 125 corners, and within 1 s on 0.920. The corner fit and the validity script never read it.
 - **The table leads back to the action row** by `action_id`, `original_event_id`, `action_provenance` and
   `source_provider`.
+
+## Amendment (2026-12-26): a restart with no time counts in the order, and the estimated kick stands in the action row
+
+**The two answers of the third point turn round.** "A lookback over the actions leaves out one with no time" and "the
+possessions of the other rows are those of a table without it" rested on point 2c of ADR-141, and that ground is gone
+(ADR-141, the amendment of 2026-12-26). A restart with no time is the previous action of the row after it. It has a
+possession where the order or the gap decides it. A goal with no time counts in a score from the latest second of
+its range, as before, and a frame between its earliest and its latest second has no score. `score_times` is gone,
+because `_missing.time_range` gives both limits.
+
+**The estimated kick of a corner is in the action row.** `to_actions` searches the kick on each ball row when the
+detected ball shows none. The row then has the time, the start and the side of that kick, with the mark
+`kick_estimated`, a sixth value of `time_source`. On 30 matches these are 33 of 275 corners: 31 had a limit and 2 had no
+time. The accuracy is not measured on SkillCorner, which codes no kick. `kick_estimated` is a moment and no limit, so
+`measured_times` keeps it. This replaces the two points of the amendment of 2026-12-24 on the estimated kick:
+`bridge.to_estimated_corner_kicks` and the argument `estimated_kicks=` of `identify_corners` are gone, because one fact
+has one source.
+
+**The first touch comes from `possessions=` alone for each kick.** A caller that passes nothing has `t_kick` for the
+33 corners and has no `t_kick_latest` for the 31 that had the limit.
+
+**A corner with no time has the number of its place.** It had the last number of its period, so each corner after it had
+another number than its place. 21 of 275 corners have another `corner_id`, in 6 of 30 matches.
+
+**`corner_routines` does not learn from an estimated kick.** Each trainer names the marks that it learns from
+(ADR-140, the amendment of the same day).

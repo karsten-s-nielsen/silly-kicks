@@ -34,6 +34,7 @@ __all__ = [
     "FIRST_CONTACT_STATES",
     "FOV_REGIME_VALUES",
     "GHOST_GK_COMPUTED",
+    "GHOST_GK_CONTEXT_UNKNOWN",
     "GHOST_GK_DIRECTION_UNRESOLVED",
     "GHOST_GK_FEATURE_NAMES",
     "GHOST_GK_GOAL_END_UNRESOLVED",
@@ -403,6 +404,7 @@ from ._elastic_sync import ElasticSyncParams, align_events_to_frames, extract_ba
 from ._ghost_gk import (
     DEFAULT_GHOST_GRID,
     GHOST_GK_COMPUTED,
+    GHOST_GK_CONTEXT_UNKNOWN,
     GHOST_GK_DIRECTION_UNRESOLVED,
     GHOST_GK_FEATURE_NAMES,
     GHOST_GK_GOAL_END_UNRESOLVED,

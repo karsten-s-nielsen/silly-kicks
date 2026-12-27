@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root, so `f
 from scripts._driver_sources import home_map_or_none
 from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import ItemStage, Param, Pipeline, Stage, main
+from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.floor import PUBLIC_CV_REL_TOL
 from scripts.hf_jobs.headtohead import (
     EvalDataUnavailableError,
@@ -41,6 +42,10 @@ from scripts.hf_jobs.headtohead import (
 from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
 
 _FeatureSet = Literal["faithful", "position_only"]
+
+
+#: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
+TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
 
 
 def feature_set_for_variant(variant: str) -> _FeatureSet:
@@ -64,6 +69,7 @@ def extraction_inputs(variant: str, subsample_fps: float | None = 1.0) -> dict:
         # in-possession-only shard is NOT interchangeable, so the token change forces a fresh generation.
         "extractor": "ghost_outfield_v2",
         "subsample_fps": subsample_fps,
+        "time_sources": list(TIME_SOURCES),
     }
 
 
@@ -109,10 +115,18 @@ def extract_match(
     ball carrier is inferred (the rearguard's owner). ``home_team_id`` (score perspective) is
     caller-supplied (the tc3 ``meta.json`` home); when ``None`` it falls back to the first non-ball
     team --- consulted only when ``actions`` carry a goal, and only for the sign of ``score_diff``
-    (never orientation).
+    (never orientation). An action whose time source the trainer does not name has no time here, for the extract and
+    for the owner evaluation.
     """
     from silly_kicks.tracking import DEFAULT_CARRIER_PARAMS, infer_ball_carrier, prepare_ghost_outfield_training_data
 
+    # A match has ONE provider; absent -> "unknown".
+    present = frames.get("source_provider", pd.Series(dtype=object)).dropna()
+    prov = str(present.iloc[0]) if len(present) else "unknown"
+    by_mark: dict[str, int] = {}
+    if actions is not None:
+        actions, by_mark = only_named_times(actions, TIME_SOURCES, provider=prov)
+    record_unit(by_mark, {})
     frames = _subsample_frames(frames, subsample_fps)
     non_ball = frames[~frames["is_ball"].astype(bool)]
     ids = non_ball["team_id"].dropna()
@@ -124,7 +138,7 @@ def extract_match(
         carrier_params: dict = dict(DEFAULT_CARRIER_PARAMS)
         c = infer_ball_carrier(frames, **carrier_params)
         carrier = c[["game_id", "period_id", "frame_id", "ball_carrier_team_id"]]
-    feats = prepare_ghost_outfield_training_data(
+    feats, left_out = prepare_ghost_outfield_training_data(
         frames,
         actions,
         home_team_id=home,
@@ -132,16 +146,12 @@ def extract_match(
         feature_set=feature_set,
         n_rearguard=n_rearguard,
         both_teams=True,  # possession-conditioned training: model BOTH teams' deepest-n per frame
+        return_left_out=True,
     )
+    record_unit(by_mark, left_out)
     if feats is None or len(feats) == 0:
         return None
-    # Tag the match's provider for the StratifiedGroupKFold(match+provider) CV + per-provider MAE
-    # (spec 6). A match has ONE provider; absent -> "unknown".
-    prov = "unknown"
-    if "source_provider" in frames.columns:
-        present = frames["source_provider"].dropna()
-        if len(present):
-            prov = str(present.iloc[0])
+    # Tag the match's provider for the StratifiedGroupKFold(match+provider) CV + per-provider MAE (spec 6).
     feats = feats.copy()
     feats["source_provider"] = prov
     return feats
@@ -511,6 +521,7 @@ def _assemble_work(key, ctx):
         "run_commit": None if ctx.prov["commit"] == "unknown" else ctx.prov["commit"],
         "run_tree_dirty": bool(ctx.prov["dirty"]),
         "training_platform": p["training_platform"],
+        **time_source_metrics(ctx, "extract", TIME_SOURCES),
     }
     files = {name: data_ for name, data_ in fit.files.items() if name != "coherence.json"}
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
@@ -528,6 +539,7 @@ PIPELINE = Pipeline(
             key=lambda ref: ref.stem,  # the legacy flat-layout `_key`: the shard stem; _KEY_EXCEPTIONS
             load=_extract_load,
             work=_extract_work,
+            counters=lambda _item, _frame: unit_counts(),
             reduce=_extract_reduce,
             # extraction_inputs is the legacy token; n_rearguard is declared too, so a changed rearguard
             # size can never reuse stale shards.
@@ -661,6 +673,7 @@ ADAPTER = TrainerAdapter(
     integrity_family=False,
     campaign_params=None,
     card_rows=_OUTFIELD_ROWS,
+    time_sources=TIME_SOURCES,
 )
 
 if __name__ == "__main__":

@@ -40,6 +40,7 @@ COORD_SOURCE_VALUES = (
     "degenerate_constant",
     "entropy_undefined",
     "incomplete_frame",  # a blank on-pitch player left the window without enough usable samples (ADR-143 point 7)
+    "stoppage_open",  # the row had a score, and an action with no time can change what it reads (ADR-141)
 )
 COORD_SURROGATE_SOURCE_VALUES = (
     "computed",
@@ -49,7 +50,8 @@ COORD_SURROGATE_SOURCE_VALUES = (
     "not_scored",
 )
 COORD_DETECTION_SOURCE_VALUES = ("fully_observed", "detection_aware")
-COORD_STOPPAGE_SOURCE_VALUES = ("ball_state", "events", "unavailable")
+#: ``events_open``: the intervals come from the actions, and an open one can change what the row reads.
+COORD_STOPPAGE_SOURCE_VALUES = ("ball_state", "events", "events_open", "unavailable")
 
 
 # --------------------------------------------------------------------------- signal catalogue

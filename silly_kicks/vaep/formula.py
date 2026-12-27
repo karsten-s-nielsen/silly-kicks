@@ -1,8 +1,11 @@
 """Implements the formula of the VAEP framework."""
 
+from collections.abc import Callable
+
+import numpy as np
 import pandas as pd
 
-from silly_kicks._missing import float_values, missing_rows
+from silly_kicks._missing import agreed, time_range
 from silly_kicks.id_compat import _id_keys
 from silly_kicks.spadl._goals import goal_mask, owngoal_mask
 
@@ -26,16 +29,21 @@ def _same_team(actions: pd.DataFrame) -> pd.Series:
     return same.astype("boolean") if isinstance(same.dtype, pd.ArrowDtype) else same
 
 
-def _too_long(actions: pd.DataFrame) -> pd.Series:
-    """The rows whose previous action is more than ``_SAMEPHASE_NB`` seconds before; the time is read as a number."""
-    time = pd.Series(float_values(actions["time_seconds"]), index=actions.index)
-    return abs(time - _prev(time)) > _SAMEPHASE_NB
+def _in_each_gap(values: Callable[..., pd.Series], actions: pd.DataFrame, *given: pd.Series) -> pd.Series:
+    """``values(actions, *given, too_long)``, where ``too_long`` says which rows have their previous action more than
+    ``_SAMEPHASE_NB`` seconds before them.
 
-
-def _no_value_without_time(actions: pd.DataFrame, values: pd.Series) -> pd.Series:
-    """A row's value reads the gap to the previous action, so a row with no time has no value (ADR-141, line B)."""
-    untimed = missing_rows(actions, "time_seconds")
-    return values.mask(untimed) if untimed.any() else values
+    A row with no time, and the row after it, have a shortest and a longest gap: their value stays where the two give
+    the same one, and else it is missing. So is that of a row with no time and no period (ADR-141)."""
+    first, last = time_range(actions)
+    before, until = (_prev(pd.Series(ends)).to_numpy() for ends in (first, last))
+    shortest = np.maximum(0, np.maximum(first - until, before - last))
+    out = values(actions, *given, shortest > _SAMEPHASE_NB)
+    if first is last:
+        return out
+    longest = np.maximum(last - before, until - first)
+    longest[0] = 0  # the first row has no row before it
+    return agreed(out, values(actions, *given, longest > _SAMEPHASE_NB)).mask(np.isnan(first))
 
 
 def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:
@@ -64,7 +72,8 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     Returns
     -------
     pd.Series
-        The offensive value of each action. A row with no time has no value: it is NaN (ADR-141).
+        The offensive value of each action. It is NaN where the action or the previous one has no time and the gap
+        between them, more than 10 seconds or not, is open and changes the value (ADR-141).
 
     Examples
     --------
@@ -79,15 +88,16 @@ def offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         ov = offensive_value(actions_with_names, p_scores, p_concedes)
         # Returns a pd.Series of per-action offensive values.
     """
-    return _offensive_value(actions, scores, concedes, _same_team(actions))
+    return _in_each_gap(_offensive_value, actions, scores, concedes, _same_team(actions))
 
 
-def _offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
+def _offensive_value(
+    actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series, too_long: np.ndarray
+) -> pd.Series:
     prev_scores = (_prev(scores) * sameteam + _prev(concedes) * (~sameteam)).astype(float)
 
     # if the previous action was too long ago, the odds of scoring are now 0
-    toolong_idx = _too_long(actions)
-    prev_scores[toolong_idx] = 0.0
+    prev_scores[too_long] = 0.0
 
     # if the previous action was a goal (the library rule, own goals included), the odds of scoring are now 0
     prevgoal_idx = _prev(goal_mask(actions) | owngoal_mask(actions)).astype(bool)
@@ -101,7 +111,7 @@ def _offensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Seri
     corner_idx = actions.type_name.isin(["corner_crossed", "corner_short"])
     prev_scores[corner_idx] = _CORNER_SCORING_PROB
 
-    return _no_value_without_time(actions, scores - prev_scores)
+    return scores - prev_scores
 
 
 def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series) -> pd.Series:
@@ -130,7 +140,8 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
     Returns
     -------
     pd.Series
-        The defensive value of each action. A row with no time has no value: it is NaN (ADR-141).
+        The defensive value of each action. It is NaN where the action or the previous one has no time and the gap
+        between them, more than 10 seconds or not, is open and changes the value (ADR-141).
 
     Examples
     --------
@@ -145,20 +156,21 @@ def defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Serie
         # a successful defensive action that lowers conceding probability is
         # positive).
     """
-    return _defensive_value(actions, scores, concedes, _same_team(actions))
+    return _in_each_gap(_defensive_value, actions, scores, concedes, _same_team(actions))
 
 
-def _defensive_value(actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series) -> pd.Series:
+def _defensive_value(
+    actions: pd.DataFrame, scores: pd.Series, concedes: pd.Series, sameteam: pd.Series, too_long: np.ndarray
+) -> pd.Series:
     prev_concedes = (_prev(concedes) * sameteam + _prev(scores) * (~sameteam)).astype(float)
 
-    toolong_idx = _too_long(actions)
-    prev_concedes[toolong_idx] = 0.0
+    prev_concedes[too_long] = 0.0
 
     # if the previous action was a goal (the library rule, own goals included), the odds of conceding are now 0
     prevgoal_idx = _prev(goal_mask(actions) | owngoal_mask(actions)).astype(bool)
     prev_concedes[prevgoal_idx] = 0.0
 
-    return _no_value_without_time(actions, -(concedes - prev_concedes))
+    return -(concedes - prev_concedes)
 
 
 def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd.DataFrame:
@@ -183,8 +195,9 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
     Returns
     -------
     pd.DataFrame
-        The 'offensive_value', 'defensive_value' and 'vaep_value' of each action. A row with no time has
-        no value: the three are NaN (ADR-141).
+        The 'offensive_value', 'defensive_value' and 'vaep_value' of each action. One is NaN where the
+        action or the previous one has no time and the gap between them, more than 10 seconds or not, is open and
+        changes it (ADR-141).
 
     See Also
     --------
@@ -206,7 +219,7 @@ def value(actions: pd.DataFrame, Pscores: pd.Series, Pconcedes: pd.Series) -> pd
     """
     sameteam = _same_team(actions)  # one key scan for both halves
     v = pd.DataFrame()
-    v["offensive_value"] = _offensive_value(actions, Pscores, Pconcedes, sameteam)
-    v["defensive_value"] = _defensive_value(actions, Pscores, Pconcedes, sameteam)
+    v["offensive_value"] = _in_each_gap(_offensive_value, actions, Pscores, Pconcedes, sameteam)
+    v["defensive_value"] = _in_each_gap(_defensive_value, actions, Pscores, Pconcedes, sameteam)
     v["vaep_value"] = v["offensive_value"] + v["defensive_value"]
     return v

@@ -31,7 +31,16 @@ import pandas as pd
 
 from silly_kicks._flags import _flag
 from silly_kicks._frame_index import group_rows
-from silly_kicks._missing import by_number, float_value, float_values, frame_time, numeric_key, whole_micros
+from silly_kicks._missing import (
+    by_number,
+    float_value,
+    float_values,
+    frame_time,
+    numeric_key,
+    time_range,
+    warn_left_out,
+    whole_micros,
+)
 from silly_kicks.id_compat import ids_match, same_id
 from silly_kicks.spadl import config as _spc
 from silly_kicks.spadl._goals import _SHOT_TYPE_NAMES
@@ -238,6 +247,9 @@ def build_opportunities(
     byte-identical to the pre-config builder. Pass ``shot_arm_config(...)`` (or any
     ``OpportunityConfig``) to re-target treatment/outcome/domain/extractor.
 
+    A spell whose score, treatment or outcome hangs on an action with no time is left out, and one warning gives the
+    count of such spells.
+
     Examples
     --------
     >>> import pandas as pd
@@ -305,8 +317,13 @@ def build_opportunities(
             spells.append(spell)
 
     # The actions' period is read once, as its number (ADR-141); each spell selects its actions by that number.
-    actions = actions.assign(period_id=numeric_key(actions["period_id"]))
+    first, last = time_range(actions)
+    actions = actions.assign(period_id=numeric_key(actions["period_id"]), _first=first, _last=last)
+    actions = actions.reset_index(drop=True)
     rows = [_row(sp, actions, cfg, score_fn, home_team_id) for sp in spells]
+    known = ("known score", "known treatment", "known outcome")
+    warn_left_out(sum(row is None for row in rows), *known, where="build_opportunities", what="spell(s)")
+    rows = [row for row in rows if row is not None]
     cols = list(cfg.confounders) + list(cfg.gk_block) + _PROV_COLS + ["Z", "Y"]
     # The column list is EXPLICIT (it fixes ordering and drops anything unregistered), so a config
     # that emits extra columns must extend it -- otherwise `_row` builds them and `pd.DataFrame`
@@ -339,7 +356,8 @@ def _frame_domain_state(grp, goal_map, gid, per, advance_m, cfg):
     return poss_team, goal_x, _in_wide_area(bx, by, goal_x, advance_m)
 
 
-def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
+def _row(sp, actions, cfg, score_fn, home_team_id) -> dict | None:
+    """The row of a spell; ``None`` where its score, its treatment or its outcome is not known."""
     grp, gid, per, team, goal_x = sp["grp"], sp["gid"], sp["per"], sp["team"], sp["goal_x"]
     carrier_s = grp["ball_carrier_player_id"].dropna()
     carrier_pid = carrier_s.iloc[0] if not carrier_s.empty else None
@@ -347,8 +365,10 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
     defending = [d for d in non_ball["team_id"].dropna().unique() if not same_id(d, team)]
     sd = np.nan
     if score_fn is not None:
-        # R2-L1: _build_score_lookup scores 0.0 for a game with no goal rows -> raw is never None/NaN.
+        # R2-L1: _build_score_lookup scores 0.0 for a game with no goal rows -> raw is NaN beside a goal with no time.
         raw = score_fn(gid, int(per), sp["entry_time"])  # home - away; the spell's period
+        if np.isnan(raw):
+            return None
         sd = float(raw) if same_id(team, home_team_id) else -float(raw)
     time_s = frame_time(grp[_TIME_READ].to_numpy(dtype=np.float64))  # the slice of the one read (ADR-141)
     feats = _extract_row(
@@ -359,10 +379,17 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
     if cfg.treatment_covariate is not None:
         # D5: covariate-threshold treatment. No treatment ACTION exists, so there is no anchor to
         # inherit -- `_resolve_anchor` puts BOTH arms on the spell entry.
-        z, t_anchor = _label_treatment_covariate(feats, cfg.treatment_covariate, cfg.treatment_threshold_m), None
+        z, at = _label_treatment_covariate(feats, cfg.treatment_covariate, cfg.treatment_threshold_m), None
     else:
-        z, t_anchor = _label_treatment(actions, gid, sp["per_n"], team, cfg, entry, sp["end_time"])
-    anchor = _resolve_anchor(z=z, t_anchor=t_anchor, entry=entry)
+        z, at = _label_treatment(actions, gid, sp["per_n"], team, cfg, entry, sp["end_time"])
+        if z is None:
+            return None
+    first, last, own = at or (None, None, None)
+    anchor = [_resolve_anchor(z=z, t_anchor=t, entry=entry) for t in (first, last)]
+    # The outcome with the outcome actions that are in the window for certain, and with each one that can be in it.
+    low, high = (_outcomes(d, cfg) for d in _outcome_distances(actions, gid, sp["per_n"], team, anchor, own, cfg))
+    if low != high:
+        return None
     row.update(
         game_id=gid,
         period_id=per,
@@ -373,12 +400,9 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
         possessing_team=team,
         carrier_resolved=carrier_pid is not None,
         Z=z,
-        Y=_label_outcome(actions, gid, sp["per_n"], team, anchor, cfg),
+        **low,
     )
     if cfg.emit_outcome_partition:
-        d = _outcome_distances(actions, gid, sp["per_n"], team, anchor, cfg)
-        y_att, y_close, y_far = _partition_from_distances(d, float(cfg.outcome_max_distance_m or 16.5))
-        row.update(Y_attempt=y_att, Y_close_attempt=y_close, Y_far_attempt=y_far)
         # `sd` is ALREADY computed above and available for every config -- `score_fn` is built
         # whenever the actions carry results, regardless of extractor. It is simply never EMITTED,
         # because the xS extractor adapter ignores its `sd` argument (xcross takes
@@ -389,7 +413,7 @@ def _row(sp, actions, cfg, score_fn, home_team_id) -> dict:
     return row
 
 
-def _team_period_action_times(actions, gid, per, team, type_names) -> np.ndarray:
+def _team_period_actions(actions, gid, per, team, type_names) -> pd.DataFrame:
     type_ids = {_spc.actiontype_id[n] for n in type_names}
     sel = (  # ids_match: dtype-safe action<->frame team/game id seam (ADR-019)
         ids_match(actions["game_id"], gid)
@@ -397,7 +421,7 @@ def _team_period_action_times(actions, gid, per, team, type_names) -> np.ndarray
         & ids_match(actions["team_id"], team)
         & actions["type_id"].isin(type_ids)
     )
-    return np.sort(actions.loc[sel, "time_seconds"].to_numpy(dtype=float))
+    return actions[sel]
 
 
 def _covariate_depth(feats) -> float:
@@ -441,12 +465,19 @@ def _resolve_anchor(*, z: int, t_anchor: float | None, entry: float) -> float:
     return float(t_anchor) if (z and t_anchor is not None) else float(entry)
 
 
-def _label_treatment(actions, gid, per, team, cfg, entry, end_time) -> tuple[int, float | None]:
+def _label_treatment(actions, gid, per, team, cfg, entry, end_time) -> tuple[int | None, tuple | None]:
+    """``Z``, and the first treatment action: its earliest and its latest second, and its row (``None`` where more
+    than one action can be the first). ``Z`` is ``None`` where only an action with no time can be in the window."""
     hi = min(entry + cfg.exposure_window_seconds, end_time)  # R3-M1: clamp the Z-window to possession continuity
-    ts = _team_period_action_times(actions, gid, per, team, cfg.treatment_type_names)
-    at = whole_micros(ts)
-    win = ts[(at > whole_micros(entry)) & (at <= whole_micros(hi))]
-    return (1, float(win[0])) if len(win) else (0, None)
+    acts = _team_period_actions(actions, gid, per, team, cfg.treatment_type_names)
+    lo, hi = whole_micros(entry), whole_micros(hi)
+    acts = acts[(whole_micros(acts["_last"]) > lo) & (whole_micros(acts["_first"]) <= hi)]  # each that can be in it
+    sure = acts[(whole_micros(acts["_first"]) > lo) & (whole_micros(acts["_last"]) <= hi)]
+    if sure.empty:
+        return (None if len(acts) else 0), None
+    end = sure["_last"].min()
+    lead = acts[(acts["_first"] < end) | (acts["_last"] == end)]
+    return 1, (max(lead["_first"].min(), entry), end, lead.index[0] if len(lead) == 1 else None)
 
 
 _GOAL_XY = (105.0, 34.0)  # SPADL action-LTR: the attacked goal centre, for BOTH teams
@@ -472,33 +503,33 @@ def _partition_from_distances(distances: np.ndarray, d_max: float) -> tuple[int,
     return (1, close, int(not close))
 
 
-def _outcome_distances(actions, gid, per, team, anchor, cfg) -> np.ndarray:
-    """In-window outcome actions' distances to the attacked goal centre (empty if none)."""
-    type_ids = {_spc.actiontype_id[n] for n in cfg.outcome_type_names}
-    sel = (
-        ids_match(actions["game_id"], gid)
-        & (actions["period_id"] == per)  # both are numbers here (build_opportunities, ADR-141)
-        & ids_match(actions["team_id"], team)
-        & actions["type_id"].isin(type_ids)
-    )
+def _outcome_distances(actions, gid, per, team, anchor, own, cfg) -> tuple[np.ndarray, np.ndarray]:
+    """The distances to the attacked goal centre of the outcome actions that are in the window for certain, and of
+    those that can be in it. ``anchor`` is the earliest and the latest second at which the window can begin, and
+    ``own`` the row of the action at its begin."""
+    sub = _team_period_actions(actions, gid, per, team, cfg.outcome_type_names)
     if cfg.outcome_result_ids is not None:
-        sel &= actions["result_id"].isin(cfg.outcome_result_ids)
-    sub = actions.loc[sel]
-    ts = sub["time_seconds"].to_numpy(dtype=float)
+        sub = sub[sub["result_id"].isin(cfg.outcome_result_ids)]
+    first, last = whole_micros(sub["_first"]), whole_micros(sub["_last"])
+    (lo, hi), (lo_end, hi_end) = whole_micros(anchor), whole_micros(np.add(anchor, cfg.outcome_window_seconds))
     # Anchor-inclusive (shot arm) vs legacy strictly-post (xCross) -- P1: an own-result
     # 'None' window is banned (control Y would be structurally 0).
-    at, start = whole_micros(ts), whole_micros(anchor)
-    in_window = (at >= start) if cfg.outcome_window_anchor_inclusive else (at > start)
-    keep = in_window & (at <= whole_micros(anchor + cfg.outcome_window_seconds))
-    if not keep.any():
-        return np.empty(0, dtype=float)
-    xs = sub.loc[keep, "start_x"].to_numpy(dtype=float)
-    ys = sub.loc[keep, "start_y"].to_numpy(dtype=float)
-    return np.hypot(_GOAL_XY[0] - xs, _GOAL_XY[1] - ys)
+    if cfg.outcome_window_anchor_inclusive:
+        sure, can = (first >= hi) & (last <= lo_end) | (sub.index == own), (last >= lo) & (first <= hi_end)
+    else:
+        sure, can = (first > hi) & (last <= lo_end), (last > lo) & (first <= hi_end) & (sub.index != own)
+    xs, ys = sub["start_x"].to_numpy(dtype=float), sub["start_y"].to_numpy(dtype=float)
+    distances = np.hypot(_GOAL_XY[0] - xs, _GOAL_XY[1] - ys)
+    return distances[sure], distances[can]
 
 
-def _label_outcome(actions, gid, per, team, anchor, cfg) -> int:
-    d = _outcome_distances(actions, gid, per, team, anchor, cfg)
+def _outcomes(d: np.ndarray, cfg) -> dict[str, int]:
+    """``Y``, and its partition where the config asks for it, from the distances of the outcome actions."""
     if cfg.outcome_max_distance_m is None:
-        return int(d.size > 0)  # legacy: presence only, byte-identical to the pre-D3 form
-    return int(bool((d <= cfg.outcome_max_distance_m).any()))
+        out = {"Y": int(d.size > 0)}  # legacy: presence only, byte-identical to the pre-D3 form
+    else:
+        out = {"Y": int(bool((d <= cfg.outcome_max_distance_m).any()))}
+    if cfg.emit_outcome_partition:
+        parts = _partition_from_distances(d, float(cfg.outcome_max_distance_m or 16.5))
+        out.update(zip(("Y_attempt", "Y_close_attempt", "Y_far_attempt"), parts, strict=True))
+    return out

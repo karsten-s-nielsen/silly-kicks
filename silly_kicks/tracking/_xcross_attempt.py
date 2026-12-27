@@ -13,13 +13,21 @@ import json
 import math
 import warnings
 from pathlib import Path
-from typing import Literal, overload
+from typing import Any, Literal, overload
 
 import numpy as np
 import pandas as pd
 
 from silly_kicks._flags import _flag
-from silly_kicks._missing import float_columns, float_value, float_values, frame_key, frame_time, id_set
+from silly_kicks._missing import (
+    float_columns,
+    float_value,
+    float_values,
+    frame_key,
+    frame_time,
+    id_set,
+    without_open,
+)
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks.id_compat import align_join_keys, canonical_id, canonical_id_series, same_id
 from silly_kicks.spadl import config as _spc
@@ -398,11 +406,18 @@ def build_xcross_labels(
     """Per-frame xCross label: 1 iff a same-team cross occurs in [t, t+horizon] (same period).
 
     Open-play ``cross`` only by default; ``cross_types`` can add ``corner_crossed`` /
-    ``freekick_crossed`` for sensitivity. Thin wrapper over the shared occurrence helper.
+    ``freekick_crossed`` for sensitivity. Thin wrapper over the shared occurrence helper. The label is
+    NaN where it hangs on a cross with no time, which lies between the actions beside it: ``actions`` is
+    the full table.
     """
     type_ids = {_spc.actiontype_id[t] for t in cross_types}
-    crosses = actions[actions["type_id"].isin(type_ids)]
-    y = _build_occurrence_labels(frames_index, crosses, horizon=horizon_seconds, frame_team_col=frame_team_col)
+    y = _build_occurrence_labels(
+        frames_index,
+        actions,
+        horizon=horizon_seconds,
+        frame_team_col=frame_team_col,
+        is_event=actions["type_id"].isin(type_ids),
+    )
     return pd.Series(y, index=frames_index.index)
 
 
@@ -433,6 +448,7 @@ def prepare_xcross_training_data(
     cross_types: tuple[str, ...] = ...,
     carrier_params: dict | None = ...,
     return_meta: Literal[False] = ...,
+    return_left_out: Literal[False] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]: ...
 
 
@@ -449,7 +465,25 @@ def prepare_xcross_training_data(
     cross_types: tuple[str, ...] = ...,
     carrier_params: dict | None = ...,
     return_meta: Literal[True],
+    return_left_out: Literal[False] = ...,
 ) -> tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]: ...
+
+
+@overload
+def prepare_xcross_training_data(
+    frames: pd.DataFrame,
+    actions: pd.DataFrame,
+    *,
+    home_team_id,
+    feature_set: XCrossFeatureSet = ...,
+    horizon_seconds: float = ...,
+    wide_area_only: bool = ...,
+    advance_m: float = ...,
+    cross_types: tuple[str, ...] = ...,
+    carrier_params: dict | None = ...,
+    return_meta: bool = ...,
+    return_left_out: Literal[True],
+) -> tuple[Any, ...]: ...
 
 
 def prepare_xcross_training_data(
@@ -464,7 +498,8 @@ def prepare_xcross_training_data(
     cross_types: tuple[str, ...] = _DEFAULT_CROSS_TYPES,
     carrier_params: dict | None = None,
     return_meta: bool = False,
-) -> tuple[pd.DataFrame, np.ndarray, np.ndarray] | tuple[pd.DataFrame, np.ndarray, np.ndarray, pd.DataFrame]:
+    return_left_out: bool = False,
+) -> tuple[Any, ...]:
     """Return (features, labels, groups=game_id) for one match. Shared train/serve extractor =
     anti-skew guarantee. ``home_team_id`` is USED to sign score_differential (PA-H1).
 
@@ -472,7 +507,10 @@ def prepare_xcross_training_data(
     ghost-verbatim contract) carrying the behind-line box detail for the keeper-box gr_x decision:
     ``n_off``/``n_def``/``n_off_behind``/``n_def_behind``, ``box_off_def_ratio_clamped`` (the ratio
     with behind-line box players removed), and ``behind_line_box_gr_x``. Default False leaves the
-    training path byte-identical."""
+    training path byte-identical.
+
+    A frame whose score or label hangs on an action with no time is left out, and one warning gives the count. With
+    ``return_left_out=True`` the last element is that count, as ``{"score": n, "label": n}``."""
     # PA-H1: confounder #1 score_differential -- the ghost models' score lookup (ADR-138; local keeps
     # `import _xcross_attempt` light + avoids pulling the ghost-GK model at module load).
     # The callback is _score(game_id, period_id, time) -> home_score - away_score (negate for away possessor).
@@ -590,21 +628,24 @@ def prepare_xcross_training_data(
                 XCROSS_FEATURE_NAMES_POSITION_ONLY if feature_set == "position_only" else XCROSS_FEATURE_NAMES_FAITHFUL
             )
         )
-        if return_meta:
-            return empty, np.array([], dtype=int), np.array([], dtype=object), pd.DataFrame()
-        return empty, np.array([], dtype=int), np.array([], dtype=object)
+        no_meta = [pd.DataFrame()] if return_meta else []
+        out: tuple[Any, ...] = (empty, np.array([], dtype=int), np.array([], dtype=object), *no_meta)
+        return (*out, {"score": 0, "label": 0}) if return_left_out else out
 
     features = pd.concat(feat_rows, ignore_index=True)
     frame_index = pd.DataFrame(frame_index_rows)  # carries team_in_possession (matches label helper)
     y = np.asarray(build_xcross_labels(frame_index, actions, horizon_seconds=horizon_seconds, cross_types=cross_types))
-    groups = frame_index["game_id"].to_numpy()
+    # With no score lookup, each score is missing. That is a complete answer, not an open one.
+    unknown = features["score_differential"].isna() & (score_fn is not None)
+    kept, left_out = without_open("prepare_xcross_training_data", score=unknown, label=np.isnan(y))
+    out = (features[kept].reset_index(drop=True), y[kept].astype(int), frame_index["game_id"].to_numpy()[kept])
     if return_meta:
         meta = frame_index.copy()
         for _k in ("n_off", "n_def", "n_off_behind", "n_def_behind", "box_off_def_ratio_clamped"):
             meta[_k] = [d[_k] for d in meta_details]
         meta["behind_line_box_gr_x"] = [d["behind_line_box_gr_x"] for d in meta_details]
-        return features, y, groups, meta
-    return features, y, groups
+        out = (*out, meta[kept].reset_index(drop=True))
+    return (*out, left_out) if return_left_out else out
 
 
 def _chirality_block(model: XCrossAttemptModel) -> dict:
@@ -1022,6 +1063,9 @@ def compute_xcross_attempt(
         sd = np.nan
         if score_fn is not None:
             raw = score_fn(gid, pid, time_s)
+            if np.isnan(raw):  # a goal with no time: the model never learned a missing score beside known ones
+                n_skipped_incomplete += 1
+                continue
             # ADR-019: see the sibling site above -- a naive str compare flips every sign.
             sd = raw if same_id(tip, home_team_id) else -raw
         feat_rows.append(

@@ -29,6 +29,7 @@ import numpy as np
 import pandas as pd
 
 from scripts._parquet_bytes import read_parquet_file
+from scripts._time_sources import MARKED_PROVIDERS
 
 #: The generation directory name of every toy flat corpus (a staged corpus has exactly one).
 TOY_GENERATION = "0123456789abcdef"
@@ -93,9 +94,12 @@ def staged_frames(frames: pd.DataFrame, kind: str) -> pd.DataFrame:
     return out
 
 
-def staged_actions(actions: pd.DataFrame, kind: str) -> pd.DataFrame:
-    """A toy actions table with the id dtypes a provider of ``kind`` really stages (`PROVIDER_ID_KIND`)."""
-    out = actions.copy()
+def staged_actions(actions: pd.DataFrame, provider: str) -> pd.DataFrame:
+    """A toy actions table as ``provider`` really stages it: its id dtypes (`PROVIDER_ID_KIND`), and the time source
+    of each action where the provider's actions have one."""
+    out, kind = actions.copy(), PROVIDER_ID_KIND[provider]
+    if provider in MARKED_PROVIDERS and "time_source" not in out.columns:
+        out["time_source"] = "event"
     for c in (c for c in _ID_COLUMNS if c in out.columns):
         if kind == "int":
             out[c] = out[c].map(_as_int_id).astype("int64")
@@ -319,7 +323,7 @@ def build_flat_corpus(
         n = heavy_frames if (heavy_frames is not None and g == 0) else n_frames
         frames = _game_frames(game, provider, n_frames=n, seed=seed, dt=dt)
         staged_frames(frames, kind).to_parquet(shards / f"{stem}.parquet", index=False)
-        actions = staged_actions(_game_actions(game, n_frames=n, home=1, away=2), kind)
+        actions = staged_actions(_game_actions(game, n_frames=n, home=1, away=2), provider)
         actions.to_parquet(actions_dir / f"{stem}.parquet", index=False)
         home_teams[game] = staged_home(1, kind)
     (root / "home_teams.json").write_text(json.dumps(home_teams, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -346,7 +350,7 @@ def build_pergame_corpus(
         kind = PROVIDER_ID_KIND[provider]
         frames = staged_frames(_game_frames(game, provider, n_frames=n_frames, seed=seed), kind)
         frames.to_parquet(gdir / "frames.parquet", index=False)
-        actions = staged_actions(_game_actions(game, n_frames=n_frames, home=1, away=2), kind)
+        actions = staged_actions(_game_actions(game, n_frames=n_frames, home=1, away=2), provider)
         actions.to_parquet(gdir / "actions.parquet", index=False)
         actions[actions["type_id"] == 11].to_parquet(gdir / "shots.parquet", index=False)
     return root
@@ -504,7 +508,7 @@ def build_xshot_corpus(
         frames["source_provider"] = provider
         stem = f"{provider}__{game}"
         staged_frames(frames, kind).to_parquet(shards / f"{stem}.parquet", index=False)
-        staged_actions(shots, kind).to_parquet(actions_dir / f"{stem}.parquet", index=False)
+        staged_actions(shots, provider).to_parquet(actions_dir / f"{stem}.parquet", index=False)
         home[str(game)] = staged_home(1, kind)
     (root / "home_teams.json").write_text(json.dumps(home, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return root
@@ -641,7 +645,7 @@ def build_xcross_corpus(
         frames, actions = xcross_game(game, episodes=n_ep, learnable=learnable, provider=provider)
         stem = f"{provider}__{game}"
         staged_frames(frames, kind).to_parquet(shards / f"{stem}.parquet", index=False)
-        staged_actions(actions, kind).to_parquet(actions_dir / f"{stem}.parquet", index=False)
+        staged_actions(actions, provider).to_parquet(actions_dir / f"{stem}.parquet", index=False)
         home[str(game)] = staged_home(1, kind)
     (root / "home_teams.json").write_text(json.dumps(home, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return root
@@ -663,7 +667,7 @@ def build_xcross_probe_corpus(
         gdir = root / pergame_name(provider, str(game))
         gdir.mkdir(parents=True, exist_ok=True)
         staged_frames(frames, kind).to_parquet(gdir / "frames.parquet", index=False)
-        staged_actions(actions, kind).to_parquet(gdir / "actions.parquet", index=False)
+        staged_actions(actions, provider).to_parquet(gdir / "actions.parquet", index=False)
     return root
 
 
@@ -959,7 +963,7 @@ def build_receiver_corpus(root: str | pathlib.Path, *, n_games: int = 4, heavy_p
         actions, frames = receiver_match(game, n_passes=heavy_passes if g == 0 else 3)
         kind = PROVIDER_ID_KIND["statsbomb"]
         staged_frames(frames, kind).to_parquet(shards / f"statsbomb__{game}.parquet", index=False)
-        staged_actions(actions, kind).to_parquet(actions_dir / f"statsbomb__{game}.parquet", index=False)
+        staged_actions(actions, "statsbomb").to_parquet(actions_dir / f"statsbomb__{game}.parquet", index=False)
     return root
 
 
@@ -1021,7 +1025,7 @@ def build_gk_retention_corpus(root: str | pathlib.Path, *, games: int, episodes:
     for game in range(100, 100 + games):
         actions, frames = gk_retention_match(game, episodes=episodes, rng=rng)
         staged_frames(frames, kind).to_parquet(shards / f"skillcorner__{game}.parquet", index=False)
-        staged_actions(actions, kind).to_parquet(actions_dir / f"skillcorner__{game}.parquet", index=False)
+        staged_actions(actions, "skillcorner").to_parquet(actions_dir / f"skillcorner__{game}.parquet", index=False)
     return root
 
 
@@ -1250,7 +1254,7 @@ def build_corner_corpus(
         kind = PROVIDER_ID_KIND[provider]
         frames, actions = _corner_game(game, provider, n_corners=n_corners, seed=seed)
         staged_frames(frames, kind).to_parquet(shards / f"{provider}__{game}.parquet", index=False)
-        staged_actions(actions, kind).to_parquet(actions_dir / f"{provider}__{game}.parquet", index=False)
+        staged_actions(actions, provider).to_parquet(actions_dir / f"{provider}__{game}.parquet", index=False)
         home_teams[game] = staged_home(1, kind)
     (root / "home_teams.json").write_text(json.dumps(home_teams, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return root

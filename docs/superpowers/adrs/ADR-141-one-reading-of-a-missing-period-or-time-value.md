@@ -277,3 +277,59 @@ that does not resolve, all Gradient Sports. The three other missing inputs of th
 The same release adds a fifth missing input to the four of "a rule that cannot decide": the position of an opponent
 that the rule reads (ADR-143 point 7, ADR-148). The long form then changes too: `compute_defensive_credits` gives no row
 for that rule, where 4.159.0 could name a defender from the other opponents.
+
+## Amendment (2026-12-26): an action with no time has a place in the order
+
+**What goes.** Point 2c of the amendment of 4.155.0 says that an action with no time "has no place in a time order".
+The SkillCorner converter gives such an action its place now (ADR-146), so that ground is gone. "The limit until L2" goes with
+it. The text above stays as the record. An action with no period keeps the answers of part 3: no action of the
+sample has no period (0 of 193,017), and no frame row has no period or no time (0 of 97,524,082).
+
+**Line E, the rule for the values of other rows.** R is an action with no time. Its time lies between the last time
+before it and the next time after it, in its game and period (`_missing.time_range`). A value is kept when each place of
+R in that range gives it. Another value is missing, with the mark of its function. A place is read in one of four forms:
+
+| Form | The value reads | How |
+|---|---|---|
+| Order | the place of R and no time | R keeps its place, and nothing goes missing |
+| Window at a row | the rows in a window that starts at an action | the shortest and the longest time between two rows; the scan holds each answer that is still possible |
+| Moment of a frame | the actions before a frame | each R is before, after or open for the frame |
+| Gap | if a gap reaches a limit | the shortest and the longest gap |
+
+- R is an action like another one where a function reads the order. It is the next touch, it counts in a look-back, and
+  it has a possession where the order or the gap decides it. A game with no time at all has no possession.
+- **Numbers are names.** `possession_id`, `window_id` and `corner_id` count each action at its place. A number is
+  equal only within one call.
+- **R's own row keeps line B.** An output that is the same at each place of R does not need the time, so R has it:
+  its `game_state`, its possession, its labels, its off-ball runs, and the 0 of its credit where no rule can credit it
+  (the text of 4.155.0 above set that credit missing). No frame of R is sure, so a value that is read in the linked
+  frame stays missing, and so does the credit that a rule needs that frame for. `n_candidate_frames` is missing for an
+  action that no frame was searched for, and not 0.
+- **A figure of a whole match keeps a value** (the owner, 2026-12-26). R stands in the middle of its range, a new column
+  counts what is open, and `with_range=True` gives the lowest and the highest value of each figure that can differ
+  (`silly_kicks/_open_figures.py`).
+- **A training row with an open score, phase or label is left out and counted.** No server gives a value for such a row,
+  so no fit learns from it.
+
+**What the rule does not promise.** It keeps no value that a place of R changes, with these limits:
+- An event whose own file has no time has no known place. Its converter puts it last in its period
+  (`spadl.base._run_ordered`), and the rule reads that place, so a value beside the true one has no mark. No such action
+  is known: each R of the sample is a SkillCorner row at its place.
+- `extract_duels` and the roster path of `resolve_keeper_identities` read the times and not the place of R. They leave R
+  out and count it. No case is known where that changes their answer.
+- The elastic alignment is read at three places of R. They show agreement at three places and prove no more.
+- Several R are read as if each one moved alone, so a value can go missing that is certain. The same holds for a
+  possession that more than one row with no number can join.
+- `add_defensive_credit` gives its four columns or none, so a `defensive_credit_plus` that is 0 at each place can be
+  missing (3 R and 7 other actions of the sample). `event_stoppage_spans` marks the whole span beside R `unknown`, also
+  a frame that is dead at each place of R (2,997 of 180,119).
+- A goal or a red card with no time that ends a period has no latest minute. The fit of the win probability then leaves
+  the later minutes of that match out too, though the next period comes after it (0 of the 101).
+- With R in two gaps near each other, the range of a figure of a whole match can be narrower than the true one, and a
+  figure can be open with no entry in the range. The docstrings name the cases.
+
+**The gate.** `tests/invariants/test_action_with_no_time.py` holds a table for each function and compares its answer
+with a sweep over the places of R. The rows of `tests/id_gate/missing_value_line_b.txt` that wait for a cycle are gone:
+a repaired case left the file, and each other row has a reason of its own (`test_no_declared_reason_names_a_cycle`).
+Of the two exceptions that the gate does not reach, the one of `add_pre_shot_gk_context` is repaired: a value that hangs
+on the time of the shot is missing. The one of `gk_distribution_mask` stays.
