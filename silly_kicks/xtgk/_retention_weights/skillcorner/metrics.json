@@ -1,17 +1,36 @@
 {
-  "auc": 0.7530453475398536,
-  "ece": 0.013038221249176208,
-  "reliability_slope": 0.9900862546681805,
+  "auc": 0.7527413207783262,
+  "ece": 0.015753487275025242,
+  "reliability_slope": 0.9949549177961121,
   "ece_max": 0.1,
   "slope_tol": 0.25,
   "acceptance": {
     "ece_within_max": true,
     "slope_within_tol": true
   },
-  "n_rows": 6205,
+  "time_sources": [
+    "event",
+    "derived",
+    "kick",
+    "reception",
+    "elastic",
+    "kick_estimated"
+  ],
+  "n_actions_by_time_source": {
+    "derived": 44516,
+    "event": 131614,
+    "kick": 1940,
+    "kick_estimated": 117,
+    "reception": 6322
+  },
+  "n_rows_left_out": {
+    "label": 4,
+    "time": 147
+  },
+  "n_rows": 6201,
   "n_games": 108,
   "provider": "skillcorner",
-  "run_commit": "244e1badf888a588636ef77cfb4c4aa6089e3978",
+  "run_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
   "run_tree_dirty": false,
   "run_tree_state": "clean"
 }

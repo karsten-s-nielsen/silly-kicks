@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 >
 > **Parse the DFL events again.** A penalty and a direct free kick at goal are shots now. A stored event table of 4.163.0
 > or earlier does not have their outcome.
+>
+> **Compute the stored values of the models again.** Both ghosts, xShot, xCross and the keeper retention of SkillCorner are
+> new fits ("The models" below).
 
 **An action with no time** (ADR-141, the amendment of 2026-12-26; the counts are from the same 30 matches,
 with the actions that 4.163.0 gives):
@@ -120,6 +123,72 @@ with the actions that 4.163.0 gives):
 - **Four scripts read the typed tables** and no raw provider file. The ids in the side table of the corners and in the
   shards of `validate_gk_decision.py` are text, and the tokens are `corner-gk-inputs-2` and `gk-decision-native-3`, so no old
   shard is read.
+
+### The models
+
+- **The models that learn from changed rows are fit again** (ADR-137, ADR-141; `training_commit` `e3bc4ea`; the campaign
+  `no_time_refit` below): the four goalkeeper ghosts, both outfield ghosts, both bundled xShot, both xCross and the keeper
+  retention of SkillCorner. On the Hub the ghost `full` and the two large xShot models are new too. Each fit passes its
+  limits. **Stored values of these models are stale.** The keeper retention of Gradient Sports, the corner models and the
+  receiver model stay, because none of their training rows changed.
+- **The held-out scores.** 4.163.0 ships the models of 4.160.0, so this entry names 4.160.0 for the old ones. Its keeper
+  retention of SkillCorner is the model of 4.159.0. A ghost is scored on the rows that are left, so the two errors of a
+  ghost count different rows:
+
+  | Model | Training rows | 4.160.0 | 4.164.0 |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 322,679 | 1.303 m | 1.306 m |
+  | `ghost_gk` `position_only` | 323,051 | 1.351 m | 1.352 m |
+  | `ghost_gk` `sweeper` | 1,527,154 | 1.330 m | 1.329 m |
+  | `ghost_gk` `sweeper_position_only` | 1,529,405 | 1.372 m | 1.369 m |
+  | `ghost_outfield` `default` | 2,526,002 | 5.707 m | 5.709 m |
+  | `ghost_outfield` `position_only` | 2,528,480 | 5.773 m | 5.776 m |
+  | `xshot_occurrence` `default`, 17 matches | 127,031 | PR-AUC 0.3012 | PR-AUC 0.2956 |
+  | `xshot_occurrence` `position_only`, 17 matches | 127,031 | PR-AUC 0.2884 | PR-AUC 0.2877 |
+  | `xshot_occurrence` `sc_extended`, 115 matches | 711,059 | PR-AUC 0.3302 | PR-AUC 0.3401 |
+  | `xshot_occurrence` `sc_extended_position_only`, 115 matches | 711,059 | PR-AUC 0.3100 | PR-AUC 0.3204 |
+  | `xcross_attempt` `default` | 407,058 | PR-AUC 0.1328 | PR-AUC 0.1319 |
+  | `xcross_attempt` `position_only` | 407,058 | PR-AUC 0.1256 | PR-AUC 0.1261 |
+  | `gk_retention` `skillcorner` | 6,201 | AUC 0.753 | AUC 0.753 |
+
+  Each difference of a PR-AUC is smaller than the spread between the five folds of the new fit (0.013 to 0.036).
+  `tf19_ready` stays false for both xCross models.
+- **The bundled xShot `position_only` scores its own training rows lower than before.** The PR-AUC on held-out matches is
+  0.2877 (0.2884 before). On the rows that the model learned from it is 0.5021 (0.5457 before). The comparison with the
+  shipped model allows a drop of 0.01 there. It is reported and is no gate (ADR-130, point 5), so the model ships. The
+  search chose other settings: 264 trees, `learning_rate` 0.048, `min_child_weight` 8 and `reg_lambda` 2.28, where the old
+  model had 236, 0.066, 3 and 1.84. They are the settings that `default` had in 4.160.0. That the lower number follows from
+  the settings is an inference. For `default` the two numbers are 0.2956 (0.3012) on held-out matches and 0.5699 (0.5111)
+  on its training rows.
+- **How far a served value moves (exploratory).** The table is of the 47 matches of the standing sample (10 Gradient Sports,
+  7 DFL, 30 SkillCorner), with the inputs that this release builds. It gives the step from the model of 4.160.0 to the new one.
+  The count reads the first frame of each 5 seconds: each keeper, each modelled defender, or one probability. For the
+  retention it reads each training row of the 30 SkillCorner matches. No limit was set for the step, so it is a fact and not a
+  verdict. The table of 4.160.0 named 48 matches. The 48th (SkillCorner 1666921) came from another test and is not in the
+  sample.
+
+  | Model | Median | 95th percentile | Largest | Counted |
+  |---|---|---|---|---|
+  | `ghost_gk` `default`, `full` | 0.34 m | 1.28 m | 10.09 m | 82,580 places |
+  | `ghost_gk` `position_only` | 0.33 m | 1.24 m | 9.90 m | 82,670 places |
+  | `ghost_gk` `sweeper` | 0.20 m | 0.71 m | 4.61 m | 82,580 places |
+  | `ghost_gk` `sweeper_position_only` | 0.18 m | 0.66 m | 5.52 m | 82,670 places |
+  | `ghost_outfield` `default` | 0.48 m | 1.34 m | 11.10 m | 103,996 places |
+  | `ghost_outfield` `position_only` | 0.46 m | 1.31 m | 6.87 m | 104,072 places |
+  | `xshot_occurrence` `default`, 17 matches | 0.0002 | 0.0048 | 0.2167 | 26,366 frames |
+  | `xshot_occurrence` `position_only`, 17 matches | 0.0002 | 0.0041 | 0.3817 | 26,373 frames |
+  | `xshot_occurrence` `sc_extended`, 115 matches | under 0.0001 | 0.0032 | 0.2702 | 26,366 frames |
+  | `xshot_occurrence` `sc_extended_position_only`, 115 matches | under 0.0001 | 0.0029 | 0.2046 | 26,373 frames |
+  | `xcross_attempt` `default` | 0.0004 | 0.0113 | 0.5124 | 26,337 frames |
+  | `xcross_attempt` `position_only` | 0.0001 | 0.0023 | 0.0464 | 26,344 frames |
+  | `gk_retention` `skillcorner` | 0.0005 | 0.0024 | 0.0033 | 1,895 rows |
+
+- **The nine Hub models that the library pins have new files,** and this release reads them at the commits of its map
+  (ADR-149). 4.160.0 to 4.163.0 read the commits of their own map, so nothing changes there. 4.159.0 and older read `main`,
+  so they get the new weights at the next download. 4.159.0 retired the names of the two large xShot models, so it loads
+  these two with `from_hub` alone. 4.158.0 and 4.159.0 load the new files.
+- **The tests of 4.160.0 on 100 matches and on the estimated keepers scored the files and the recipes of that release.** No
+  file of this release was scored there, and the cards say so.
 
 ### Added
 

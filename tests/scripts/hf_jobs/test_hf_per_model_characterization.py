@@ -13,9 +13,10 @@ a fixed toy input, so the move must keep it:
 - the rows of each mirror card.
 
 The values were measured on ``cd0e2bbe``, on pandas 2.3.3 and 3.1.2 (equal). A new fit of a bundled model moves its
-scorer value alone: the two ghosts and the keeper retention have the values of the 4.160.0 fit, and expected success and
-pass completion have those of the 4.161.0 fit. The rows of the ghost_gk cards hold the count of the training rows with
-an estimated keeper since 4.160.0. Each test was shown to fail against a mutant of the line that it pins.
+scorer value alone: the two ghosts have the values of the 4.164.0 fit, the keeper retention has that of the 4.160.0 fit,
+and expected success and pass completion have those of the 4.161.0 fit. The rows of the ghost_gk cards hold the count of
+the training rows with an estimated keeper since 4.160.0, and the rows of both ghosts hold the rows left out because an
+action has no time since 4.164.0. Each test was shown to fail against a mutant of the line that it pins.
 """
 
 from __future__ import annotations
@@ -35,8 +36,8 @@ REPO = pathlib.Path(__file__).resolve().parents[3]
 
 #: The scorer's paired output on ``synthetic_bundle`` with the committed model as both operands.
 _SCORER: dict[str, dict[str, float]] = {
-    "ghost_gk": {"committed_cv_mae_euclidean": 29.765398051808354, "fresh_cv_mae_euclidean": 29.765398051808354},
-    "ghost_outfield": {"committed_cv_mae": 2.0534644638484325, "fresh_cv_mae": 2.0534644638484325},
+    "ghost_gk": {"committed_cv_mae_euclidean": 28.784962008213338, "fresh_cv_mae_euclidean": 28.784962008213338},
+    "ghost_outfield": {"committed_cv_mae": 2.170458696414181, "fresh_cv_mae": 2.170458696414181},
     "gk_retention": {"committed_ece": 0.02883464092441468, "fresh_ece": 0.02883464092441468},
     "match_outcome_dependence": {"committed_log_loss": 0.4521085291403213, "fresh_log_loss": 0.4521085291403213},
     "pass_completion": {"committed_ece": 0.2967759347108141, "fresh_ece": 0.2967759347108141},
@@ -86,8 +87,8 @@ _CAMPAIGN: dict[str, str] = {
 }
 #: sha256 of ``repr(manifest.table_rows(a))`` for the first manifest artifact of each mirrored model.
 _CARD_ROWS: dict[str, str] = {
-    "ghost_gk": "e9ebc97d2833ea274e9fa87c369750ab19cd90b9a6f1c691da4b69d7cb8b317f",
-    "ghost_outfield": "956e7be2404ba1930296c5656dba520eda138034a48f72673b6c6ae9bbda4869",
+    "ghost_gk": "9bbcb0822fd69e4206e1b2de08650a90efd74186b02b9de939ad25943ecdb73f",
+    "ghost_outfield": "80f082e8e34c0baa6f3bc8f80d96fd44986a92d8223f239b6dfd638a22b4eb4d",
 }
 
 
