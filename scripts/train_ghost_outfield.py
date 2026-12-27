@@ -636,6 +636,7 @@ _OUTFIELD_ROWS: dict[str, list[tuple[Any, str]]] = {
     "Per-possession CV MAE": [(("cv_mae_by_possession", p), ".2f") for p in ("in_possession", "out_of_possession")],
     "Per-slot CV MAE (slots 1&ndash;4)": [(("cv_mae_by_slot", s), ".2f") for s in ("1", "2", "3", "4")],
     "Training corpus": [("n_games", "d"), ("n_rows", "d")],
+    "Rows left out because an action has no time": [(("n_rows_left_out", c), "d") for c in ("phase", "score")],
 }
 
 

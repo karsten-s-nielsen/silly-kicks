@@ -50,19 +50,18 @@ Only learned parameters — **no raw provider tracking data**. `metrics.json` ho
 
 | Metric | Value | Baseline |
 |---|---|---|
-| PR-AUC | 0.1256 (± 0.0137) | base rate 0.0440 |
+| PR-AUC | 0.1261 (± 0.0133) | base rate 0.0440 |
 | Brier | 0.0403 | base-rate Brier 0.0421 |
 | Log loss | 0.1606 | 0.1805 (the rate of the training folds) |
 
 All ten acceptance gates pass. The Brier skill is +0.043 on SkillCorner and +0.045 on IDSSE, which has 7 matches.
 Estimates are **CV, not the shipped fit**. Dropping velocity costs little here
-(PR-AUC 0.133 → 0.126).
+(PR-AUC 0.132 → 0.126).
 
-**Do not compare the PR-AUC with the 0.121 of the last fit** (4.159.0), because the DFL labels changed. Since 4.160.0 the time
-of a DFL action comes from the tracking and not from the event clock. The same 114 crosses of the 7 DFL matches now mark
-2,561 of 44,055 rows as positive, where they marked 1,680; 4 crosses mark no row, where 24 did (DGX `nc/s6/r2_sum.json`,
-sha256 `76d9dcf201422f31`). The Brier skill on IDSSE goes from +0.012 to +0.045. SkillCorner has as many positive rows as
-before (15,357), and there it goes from +0.0436 to +0.0432. No fit changed the labels alone: the frames changed too (ADR-147, ADR-148).
+**The fit of 4.160.0 had a PR-AUC of 0.1256 (± 0.0137)** and a Brier skill of +0.044; this one has +0.044. Both learned
+from the same 407,058 rows, and the same 17,918 of them are positive. 1,825 rows have another score, because the DFL
+score now holds the 3 goals from a penalty (ADR-137). Do not compare either PR-AUC with the 0.121 of 4.159.0: the labels
+of the 7 DFL matches changed with 4.160.0 (ADR-147).
 
 ## TF-19 GK-substitution probe
 
@@ -71,14 +70,14 @@ two-prong gate — ratio ≥ 2.0 × the nearest-defender control **and** an abso
 
 | Metric | Value |
 |---|---|
-| `gk_median_abs_delta` | 0.00189 |
-| `nearest_def_median_abs_delta` | 0.00226 |
-| ratio (gk / control) | 0.84× — **misses** (needs ≥ 2.0) |
-| absolute floor | 0.00189 < 0.01 — **misses** |
+| `gk_median_abs_delta` | 0.00203 |
+| `nearest_def_median_abs_delta` | 0.00254 |
+| ratio (gk / control) | 0.80× — **misses** (needs ≥ 2.0) |
+| absolute floor | 0.00203 < 0.01 — **misses** |
 | **`tf19_ready`** | **false** |
 
-**The fit of 4.140.0 cleared this gate. The fits of 4.159.0 and 4.160.0 do not.** Without the GK block the held-out PR-AUC
-drops by 0.0010, so the keeper adds little here. Do not build a TF-19 consumer on this surface. See ADR-037 for the gate definition.
+**The fit of 4.140.0 cleared this gate. The fits of 4.159.0, 4.160.0 and 4.164.0 do not.** Without the GK block the held-out PR-AUC
+drops by 0.0006, so the keeper adds little here. Do not build a TF-19 consumer on this surface. See ADR-037 for the gate definition.
 
 ## Usage
 
@@ -89,7 +88,7 @@ model = XCrossAttemptModel.from_variant("position_only")              # recommen
 model = XCrossAttemptModel.from_variant("sc_extended_position_only")  # this repo, downloads from the Hub
 ```
 
-Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.160.0**, which builds the inputs of this fit (see the end
+Requires `pip install silly-kicks[xcross]` and **silly-kicks >= 4.164.0**, which builds the inputs of this fit (see the end
 of this page). These weights learned the score per period (ADR-138). A release before 4.159.0 loads them with a warning and
 gives them another score. A release that pins this repo
 (`silly_kicks._hub_revisions`, ADR-149) reads the commit that it was tested with, so a later upload does not change the
@@ -106,8 +105,8 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
 
 - **Nobody can fit this model again from public matches alone.**
 - **The test that a larger model must pass before it takes the place of the public one was not run** (ADR-038, ADR-132). On the
-  17 public matches it has a mean Brier of 0.0387, and the small positions-only model 0.0389. The fits had other folds, so
-  this describes and does not test (ADR-146).
+  17 public matches the fit of 4.159.0 had a mean Brier of 0.0387, and the small positions-only model 0.0389. The fits had
+  other folds, so this describes and does not test (ADR-146). The fit of this repo was not scored there.
 - **Weaker than the faithful `sc_extended`** by construction (velocity dropped) — use only when frames
   lack velocity.
 - `tf19_ready = false` (see the TF-19 section).
@@ -139,19 +138,24 @@ See the `NOTICE` file in the silly-kicks repository for full bibliographic citat
 
 https://github.com/karsten-s-nielsen/silly-kicks
 
-## Wheel sibling (4.160.0)
+## Wheel sibling (4.164.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.160.0 the wheel's bundled `position_only` was re-fit on the repaired frames and actions of the bridge (ADR-147, ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.160.0 (ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_refit --> The wheel bundles the model of this repo, with the same `model.json`. The frames and the actions come from the typed tables
+<!-- generated:hub_note -->In silly-kicks 4.164.0 the wheel's bundled `position_only` was re-fit with the rule for an action with no time (ADR-137, ADR-141, `training_commit=e3bc4ea`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.164.0 (ADR-141, `training_commit=e3bc4ea`).<!-- /generated:hub_refit --> The wheel bundles the model of this repo, with the same `model.json`. The frames and the actions come from the typed tables
 of the bridge, and the score counts the goals of one period and not of the other half (ADR-146).
 
-**Build the inputs as the fit did.** Read the match with silly-kicks 4.160.0 or later. Take the frames from
-`on_pitch_view(to_frames(tables), tables)`, and the DFL actions from `to_actions(tables, frames)`. 4.159.0 loads these
-weights too, but it builds other inputs: it keeps the players who are not on the pitch, it keeps the positions that the
-Gradient Sports feed only copied, and its DFL action times come from the event clock. On 48 matches, 20 % of the 54,691
-rows that 4.159.0 serves have such an input: 99 % for DFL, 77 % for Gradient Sports and none for SkillCorner. On the
-inputs of 4.159.0, the step from its weights to these moves the served value by 0.0008 (median), 0.0084 (95th
-percentile) and 0.1356 (largest). The mean probability goes from 0.0131 to 0.0127; the held-out Brier score of this
-model is 0.0403. No limit was set for this step, so it is a fact and not a verdict.
+**Build the inputs as the fit did.** Read the match with silly-kicks 4.164.0 or later. Take the frames from
+`on_pitch_view(to_frames(tables), tables)`, and the actions from `to_actions(tables, frames)`. 4.160.0 to 4.163.0 load
+these weights too, but they build the score by other rules. It lacks a goal from a DFL penalty or a DFL direct free kick,
+and beside a goal with no time it can be wrong, where 4.164.0 gives no probability. 4.159.0 and older differ more: they
+keep the players who are not on the pitch, they keep the positions that the Gradient Sports feed only copied, and their
+DFL action times come from the event clock.
 
-**The data.** The training data set is `xshot115` (115 matches, revision `eba11bb`). It is private, and only the learned
+**How far a served probability moves (exploratory).** On 47 matches (10 Gradient Sports, 7 DFL, 30 SkillCorner), with
+the inputs that 4.164.0 builds, the step from the file of 4.160.0 to this one moves the probability of a cross by 0.0001
+(median), 0.0023 (95th percentile) and 0.0464 (largest). The mean goes from 0.0135 to 0.0135. The count reads 26,344
+served frames, the first of each 5 seconds. The held-out Brier score of this model is 0.0403 (lower is better; the
+average rate alone gives 0.0421). Some of the matches are in the training data, so this is no held-out score. No limit
+was set for this step, so it is a fact and not a verdict.
+
+**The data.** The training data set is `xshot115` (115 matches, revision `6b8a5b1`). It is private, and only the learned
 parameters are published.

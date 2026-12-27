@@ -14,23 +14,26 @@ library_name: silly-kicks
 # xShotOccurrence v1 (`sc_extended_position_only`) &mdash; Shot Propensity for Velocity-less Frames
 
 > **Back in silly-kicks 4.160.0 (ADR-146).** `from_variant("sc_extended_position_only")` loads this repo again. 4.159.0 retired the model,
-> because its fit of that release was worse than the base rate on Sportec. The fit of 4.160.0 passes each gate.
+> because its fit of that release was worse than the base rate on Sportec. The fits of 4.160.0 and 4.164.0 pass each gate.
 >
-> **Exploratory test of the file of this repo**, against the bundled `position_only` of 4.160.0, on 100 SkillCorner matches. They are
-> a random draw from 779 matches that neither model learned from and that do not have the one club of the earlier test.
-> Brier skill 0.196 against 0.153, difference +0.043 (95% range +0.035 to +0.051). On the 71 of them where this model saw neither
+> **Exploratory test of the file of 4.160.0** (commit `660e4435` of this repo). The file of this repo now was not
+> scored there. It learned from the same 115 matches as that file, and from none of the 100 test matches.
+> The test is against the bundled `position_only` of 4.160.0, on 100 SkillCorner matches. They are a random draw
+> from 779 matches that neither model learned from and that do not have the one club of the earlier test.
+> Brier skill 0.196 against 0.153, difference +0.043 (95% range +0.035 to +0.051). On the 71 of them where that model saw neither
 > team in its SkillCorner training matches, the difference is +0.041 (+0.031 to +0.049). Limits: SkillCorner alone; the test does not say
 > whether the number or the choice of the training matches makes the difference. Record, off-repo with the author: `xs100.json`
 > `244bd913d7c12028`, plan `674e5ea6d63ea266`, script `0923a79c96932865`.
 >
 > **An earlier exploratory test** on 98 SkillCorner matches gave +0.055 (+0.047 to +0.063), but those matches are all of one club,
-> and this model had learned from other matches of that club. On 7 DFL matches: 0.181 against 0.168, difference +0.013 (+0.002 to +0.026).
-> Limits: this model is scored there by its five held-out fits, not by the file of this repo; 7 DFL matches are few. Two
+> and the model of 4.160.0 had learned from other matches of that club. On 7 DFL matches: 0.181 against 0.168, difference +0.013 (+0.002 to +0.026).
+> Limits: that model is scored there by its five held-out fits, not by its file; 7 DFL matches are few. Two
 > checks of that test's own script failed first and were corrected before a score was read. Record, off-repo with the author:
 > `xs98.json` `636a0be2b0ac9c3f`, plan `60326dd1190fa6d1`, script `883d4ae87d846cbd`. No test says why the earlier fit failed.
 >
-> **The file of before.** A silly-kicks of 4.158.0 or older that names this variant reads the newest commit of this repo, so
-> it gets this file. That load is not tested. The file of 4.140.0 is commit `7aa47a1b4e02d95b44f1fe2cd08adf1f014dc0e7`:
+> **The files of before.** A silly-kicks of 4.158.0 or older that names this variant reads the newest commit of this repo, so
+> it gets this file. 4.158.0 loads it; an older release is not tested. The file of 4.160.0 to 4.163.0 is commit
+> `660e4435c2de18d4e94f498cfb939fe27599d98f`, and the file of 4.140.0 is commit `7aa47a1b4e02d95b44f1fe2cd08adf1f014dc0e7`:
 > `snapshot_download("silly-kicks/xshot-occurrence-position-only-v1", revision=...)` of `huggingface_hub`, then `XShotOccurrenceModel.load(folder)`.
 
 > **Read this first.** This repo serves the **`sc_extended_position_only`** (owner-tier,
@@ -48,20 +51,24 @@ are **dropped** (not NaN-filled), so the model scores frames that carry no per-p
 
 - **26 features** (`position_only`), goal-relative coordinates via the shared `_geometry` helper
 - Domain filter: alive-ball, **attacking third**
-- Trained on **711,265** rows / **19,765** positives (**2.78%** positive rate) — same owner-tier corpus
+- Trained on **711,059** rows / **19,773** positives (**2.78%** positive rate) — same owner-tier corpus
   as the faithful `sc_extended` variant
 
-> **The files before this one.** Do not compare their PR-AUC with the one of this file: each learned from other labels.
+> **The files before this one.** Do not compare the PR-AUC of a file up to 4.140.0 with the one of this file: those
+> files learned from other labels.
 > The first file (`1ce63ef`, positive rate 18.9%, PR-AUC 0.528) was defective: its label counted any action as a shot
-> (ADR-126). The files of 4.138.0 and 4.140.0 had the corrected label (1.34%, PR-AUC 0.115). In this file the shots of the
-> 7 DFL matches have the time of the tracking (ADR-147), and the frames and actions come from the bridge (ADR-148).
+> (ADR-126). The files of 4.138.0 and 4.140.0 had the corrected label (1.34%, PR-AUC 0.115). Since 4.160.0 the shots
+> of the 7 DFL matches have the time of the tracking (ADR-147), and the frames and actions come from the bridge (ADR-148).
+> The file of 4.160.0 learned from 711,265 rows. 206 of them are gone, because a SkillCorner shot with no time can lie
+> in their second (ADR-141). 8 more rows are positive, because a DFL penalty and a direct free kick at goal are shots now
+> (ADR-137).
 
 ## When to use this vs the bundled `position_only`
 
 | Variant | Corpus | Where it lives | Use it? |
 |---|---|---|---|
 | `position_only` (bundled) | public corpus | **bundled in the wheel** | **Default** for velocity-less frames |
-| `sc_extended_position_only` | **115 matches** — 7 IDSSE + 108 SkillCorner (incl. **98 owner-tier**) | **this repo** (HF-only) | Yes, where a download is possible; it had the higher Brier skill in the test above |
+| `sc_extended_position_only` | **115 matches** — 7 IDSSE + 108 SkillCorner (incl. **98 owner-tier**) | **this repo** (HF-only) | Yes, where a download is possible; the file of 4.160.0 had the higher Brier skill in the test above |
 
 Use a position-only model when your frames genuinely lack velocity. For velocity-bearing tracking, prefer the bundled
 `default` model — velocity features carry real signal.
@@ -77,12 +84,15 @@ owner-tier tier. The `training_commit` is in `metadata.json`.
 
 | Metric | Value | Baseline |
 |---|---|---|
-| PR-AUC | 0.3100 (± 0.0062) | positive rate 0.0278 |
-| Brier | 0.0220 | base-rate Brier 0.0270 |
-| Brier skill | +0.186 | 0 |
+| PR-AUC | 0.3204 (± 0.0129) | positive rate 0.0278 |
+| Brier | 0.0219 | base-rate Brier 0.0270 |
+| Brier skill | +0.190 | 0 |
 
-All ten acceptance gates pass (ADR-131, ADR-132). Estimates are **CV, not the shipped fit**. As expected, dropping
-velocity costs some discrimination vs the faithful model (PR-AUC 0.330 → 0.310) — the trade is that
+All ten acceptance gates pass (ADR-131, ADR-132). Estimates are **CV, not the shipped fit**. The fit of 4.160.0 had a PR-AUC of
+0.3100 (± 0.0062) and a Brier skill of +0.186. The gain in PR-AUC is smaller than the spread between the folds of this fit (0.0129).
+
+As expected, dropping
+velocity costs some discrimination vs the faithful model (PR-AUC 0.340 → 0.320) — the trade is that
 this model *runs at all* on velocity-less frames.
 
 ## Usage
@@ -111,8 +121,9 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
   lack velocity.
 - No GK measurement exists for the xS arm (the TF-19 xS probe is blocked; unmeasured, not validated).
 - Trained on **115 matches, heavily one-club**; club/style confounding is real and unquantified.
-- The estimates under "Held-out CV" are cross-validated, not a held-out test of the shipped fit. Only the exploratory test on 100
-  matches at the top of this card scores the shipped file on matches that it did not learn from.
+- The estimates under "Held-out CV" are cross-validated, not a held-out test of the shipped fit. The exploratory test on 100
+  matches at the top of this card scores the file of 4.160.0 on matches that it did not learn from. The file of this repo was
+  not scored there.
 
 ## References
 
@@ -136,23 +147,22 @@ See the `NOTICE` file in the silly-kicks repository for full bibliographic citat
 
 https://github.com/karsten-s-nielsen/silly-kicks
 
-## Wheel sibling (4.160.0)
+## Wheel sibling (4.164.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.160.0 the wheel's bundled `position_only` was re-fit on the repaired frames and actions of the bridge (ADR-147, ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.160.0 (ADR-148, `training_commit=244e1ba`).<!-- /generated:hub_refit --> The two models are
+<!-- generated:hub_note -->In silly-kicks 4.164.0 the wheel's bundled `position_only` was re-fit with the rule for an action with no time (ADR-137, ADR-141, `training_commit=e3bc4ea`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.164.0 (ADR-141, `training_commit=e3bc4ea`).<!-- /generated:hub_refit --> The two models are
 different fits: this one learned from 115 matches, and the bundled one from 17.
 
-**Build the inputs as the fit did.** Read the match with silly-kicks 4.160.0 or later. Take the frames from
-`on_pitch_view(to_frames(tables), tables)`, and the DFL actions from `to_actions(tables, frames)`. 4.159.0 builds other
-inputs: it keeps the players who are not on the pitch, it keeps the positions that the Gradient Sports feed only copied, and
-its DFL action times come from the event clock. On 48 matches, 20 % of the 54,691 served rows have such an
-input: 99 % for DFL, 77 % for Gradient Sports and none for SkillCorner. On the inputs of 4.159.0, the step from
-the file of 4.140.0 to this one moves the served value by 0.0007 (median), 0.0158 (95th percentile) and 0.6534 (largest).
-The mean probability goes from 0.0046 to 0.0073; the held-out Brier score of this model is 0.0220 (lower is
-better; the average rate alone gives 0.0270). No limit was set for
-this step, so it is a fact and not a verdict. The file of 4.140.0 also learned from other labels and other rows. Of the rows,
-809 move by more than 0.1, and 782 of these go up. On the 699 rows with a shot within 1 second the mean goes from 0.087 to 0.205,
-and on all others from 0.0036 to 0.0047. Some of these matches are in the training data, so this is no held-out score. The cause
-of the large steps is not measured.
+**Build the inputs as the fit did.** Read the match with silly-kicks 4.160.0 or later, and take the frames from
+`on_pitch_view(to_frames(tables), tables)`. The features read the frames alone, and 4.160.0 to 4.164.0 build the same
+frames. 4.159.0 and older build others: they keep the players who are not on the pitch, and the positions that the
+Gradient Sports feed only copied.
 
-**The data.** The training data set is `xshot115` (115 matches, revision `eba11bb`). It is private, and only the learned
+**How far a served probability moves (exploratory).** On 47 matches (10 Gradient Sports, 7 DFL, 30 SkillCorner), with
+the inputs that 4.164.0 builds, the step from the file of 4.160.0 to this one moves the probability of a shot by less
+than 0.0001 (median), 0.0029 (95th percentile) and 0.2046 (largest). The mean goes from 0.0071 to 0.0071. The count
+reads 26,373 served frames, the first of each 5 seconds. The held-out Brier score of this model is 0.0219 (lower is
+better; the average rate alone gives 0.0270). Some of the matches are in the training data, so this is no held-out
+score. No limit was set for this step, so it is a fact and not a verdict.
+
+**The data.** The training data set is `xshot115` (115 matches, revision `6b8a5b1`). It is private, and only the learned
 parameters are published.

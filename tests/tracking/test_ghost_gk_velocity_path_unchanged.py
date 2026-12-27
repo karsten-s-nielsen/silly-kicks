@@ -83,6 +83,12 @@ re-fit that this baseline moves on. Measured effect on the original 6-action sce
 4.159.0 (e3216c1) versus the new ones, 6 rows, all finite, equal bits on pandas 2.3.3 and 3.1.2:
 **max |dx| 0.4542 m, max |dy| 1.6058 m, mean 0.8782 m, median 0.6698 m**.
 
+**RE-CAPTURED AGAIN at the re-fit with the rule for an action with no time (ADR-141, 4.164.0) -- revisited, not
+absorbed.** The bundled ghost-GK `default` was re-fit (``training_commit=e3bc4ea``) without the rows whose score or
+phase is open. This is the DECLARED re-fit that this baseline moves on. Measured effect on the original 6-action scene
+(``sb360-fixture-3``), the weights of 4.160.0 (244e1ba) versus the new ones, 6 rows, all finite, equal bits on pandas
+2.3.3 and 3.1.2: **max |dx| 1.2047 m, max |dy| 1.7221 m, mean 0.9786 m, median 0.8624 m**.
+
 Corollary worth keeping: this is the ONLY committed golden that pins bundled-model OUTPUT.
 ``ghost_gk_kde_golden.npz`` stores input FEATURES (outputs are computed fresh) and
 ``ghost_gk_refactor_golden.npz`` uses locally-fit models, so neither moves on a re-fit -- verified

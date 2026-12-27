@@ -291,14 +291,15 @@ def figures_over_range(
 - [ ] **Step 1:** The preflight, the launch and the retrieve, from commit 2. **Each an owner's gate.** A failed check or job stops there, and its log goes to the supervisor.
 - [ ] **Step 2:** Adopt the models that pass. Run the changed test files by path. A model that fails a gate does not ship: the run stops, the shipped model stays, and the failure goes to the owner. No second fit with a changed gate.
 - [ ] **Step 3:** The reviews of the fitted part by A, B and the supervisor.
-- [ ] **Step 4:** One full CI run on a throwaway branch. **Owner's gate.**
-- [ ] **Step 5:** `/final-review` and `/c4` with a written record. The supervisor reads it against the final diff.
-- [ ] **Step 6:** Commit 3 of three, the models. **Owner's gate.** Then the push. **Owner's gate.**
+- [ ] **Step 4:** The upload of the nine models of the Hub with their cards. **Owner's gate.** Then their nine new commit ids go into `silly_kicks/_hub_revisions.py`, so commit 3 holds them (ADR-149; `docs/howto/hf-jobs-training.md`, steps 10 to 12).
+- [ ] **Step 5:** One full CI run on a throwaway branch. **Owner's gate.**
+- [ ] **Step 6:** `/final-review` and `/c4` with a written record. The supervisor reads it against the final diff.
+- [ ] **Step 7:** Commit 3 of three, the models. **Owner's gate.** Then the push. **Owner's gate.**
 
 ## Phase C: the release
 
 - [ ] **Step 1:** The end of the draft state of the pull request of A16 with its merge, the tag and the release, each on the owner's word, the tag after a green CI of `main`.
-- [ ] **Step 2:** The upload of the models with their cards, on the owner's word.
+- [ ] **Step 2:** The check of the Hub on the released commit (`docs/howto/hf-jobs-training.md`, step 12), on the owner's word. The approved plan had the upload of the models here. ADR-149 puts it before the commit that holds the new ids, so it is Step 4 of Task B2 (1).
 
 ## Self-check of this plan against the spec
 

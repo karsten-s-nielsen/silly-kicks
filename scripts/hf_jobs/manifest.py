@@ -227,6 +227,7 @@ _ROW_SLUG: dict[str, str] = {
     "Training rows with an estimated keeper": "unseen-rows",
     "Per-possession CV MAE": "possession-mae",
     "Per-slot CV MAE (slots 1&ndash;4)": "slot-mae",
+    "Rows left out because an action has no time": "left-out",
 }
 
 
