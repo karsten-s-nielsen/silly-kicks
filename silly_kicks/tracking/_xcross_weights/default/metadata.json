@@ -46,7 +46,7 @@
   "pitch_width": 68.0,
   "geometry_version": "goal-relative-2",
   "xgboost_version": "3.4.1",
-  "training_platform": "Linux-6.12.120-145.220.amzn2023.x86_64-x86_64-with-glibc2.36",
+  "training_platform": "Linux-6.12.115-140.210.amzn2023.x86_64-x86_64-with-glibc2.36",
   "shipped_variant": "sc_extended",
   "provider_list": [
     "idsse",
@@ -87,7 +87,7 @@
       "match_context_revision": 1.0
     }
   },
-  "training_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "training_commit": "d004c73ab384937c211870667b226baf1addc065",
   "stoppage_provenance": {
     "rule_version": 1,
     "providers": {

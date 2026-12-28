@@ -3,33 +3,33 @@
   "feature_set": "faithful",
   "subsample_fps": 1.0,
   "n_games": 179,
-  "n_rows": 2526002,
-  "cv_mae": 5.708849908059936,
+  "n_rows": 2526143,
+  "cv_mae": 5.709013745343222,
   "cv_mae_by_slot": {
-    "1": 5.640788013243283,
-    "2": 5.780417017383971,
-    "3": 5.755804813729104,
-    "4": 5.662019395521648
+    "1": 5.640710986977663,
+    "2": 5.780578169889582,
+    "3": 5.755552345234894,
+    "4": 5.662806174549315
   },
   "cv_mae_by_provider": {
-    "gradientsports": 5.938874801383921,
-    "skillcorner": 5.536438951258984,
-    "sportec": 6.567100885646626
+    "gradientsports": 5.940401274852887,
+    "skillcorner": 5.535763419712602,
+    "sportec": 6.569242070857693
   },
   "cv_mae_by_possession": {
-    "in_possession": 6.635250033811303,
-    "out_of_possession": 4.697402253822477
+    "in_possession": 6.634760922227093,
+    "out_of_possession": 4.69831776901778
   },
   "acceptance": {
     "overall_mae_within_5pct": true,
     "per_provider_mae_within_5pct": true
   },
   "coherence": {
-    "n_groups": 699902,
-    "ordering_fraction": 1.0,
-    "min_pairwise_distance_m": 0.7694240887293254
+    "n_groups": 699940,
+    "ordering_fraction": 0.9999971426122239,
+    "min_pairwise_distance_m": 0.14692867775138502
   },
-  "run_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
   "run_tree_dirty": false,
   "training_platform": null,
   "time_sources": [
@@ -40,16 +40,21 @@
     "elastic",
     "kick_estimated"
   ],
+  "estimated_positions": {
+    "keeper": "not_read",
+    "outfield": "learned_not_as_target",
+    "ball": "learned"
+  },
   "n_actions_by_time_source": {
-    "derived": 45085,
+    "derived": 45082,
     "elastic": 7922,
     "event": 131701,
-    "kick": 1940,
-    "kick_estimated": 117,
-    "reception": 6322
+    "kick": 1937,
+    "kick_estimated": 390,
+    "reception": 6052
   },
   "n_rows_left_out": {
-    "phase": 31436,
-    "score": 2706
+    "phase": 31302,
+    "score": 2699
   }
 }

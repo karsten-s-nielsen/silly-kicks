@@ -32,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > and `first_contact_is_aerial` to missing where the mark says so (ADR-125, the amendment of 2026-12-28).
 >
 > **Convert stored SkillCorner actions again.** 779 of the 49,037 rows of the sample have another `action_id`.
+>
+> **Compute the stored values of the models again.** The four goalkeeper ghosts, both outfield ghosts, the two xShot models
+> with speed and the keeper retention of SkillCorner give other values ("The models" below).
 
 The counts are from a sample of 47 matches: 7 DFL, 10 Gradient Sports (GS) and 30 SkillCorner (SC). They are exploratory.
 
@@ -121,6 +124,69 @@ What else to know:
   for a player.
 - **The four stored snapshots of the preprocess tests were made again.** Each has the new column. Two of them (`savgol`,
   `ema`) also have the accelerations of the ball that came back. No stored value became another value.
+
+### The models
+
+- **The 12 models that learn from a changed row are fit again** (ADR-146, ADR-153; `training_commit` `d004c73`; the
+  campaign `exact_filter_refit` below): the four goalkeeper ghosts and `full` on the Hub, both outfield ghosts, the two
+  xShot models with speed, xCross `default` and both keeper retentions. Each fit passes its limits. **Stored values of
+  these models are stale,** but for two. The new `model.json` of xCross is the old one, byte for byte. No number in the
+  `model.json` of the keeper retention of Gradient Sports moved by more than 0.0000000032. The `position_only` models of
+  xShot and xCross, the corner models and the receiver model stay.
+- **The held-out scores:**
+
+  | Model | Training rows | 4.164.0 | 4.165.0 |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 322,682 | 1.306 m | 1.304 m |
+  | `ghost_gk` `position_only` | 323,054 | 1.352 m | 1.353 m |
+  | `ghost_gk` `sweeper` | 1,527,202 | 1.329 m | 1.327 m |
+  | `ghost_gk` `sweeper_position_only` | 1,529,453 | 1.369 m | 1.370 m |
+  | `ghost_outfield` `default` | 2,526,143 | 5.709 m | 5.709 m |
+  | `ghost_outfield` `position_only` | 2,528,621 | 5.776 m | 5.774 m |
+  | `xshot_occurrence` `default`, 17 matches | 127,031 | PR-AUC 0.2956 | PR-AUC 0.2922 |
+  | `xshot_occurrence` `sc_extended`, 115 matches | 711,059 | PR-AUC 0.3401 | PR-AUC 0.3427 |
+  | `xcross_attempt` `default` | 407,058 | PR-AUC 0.1319 | PR-AUC 0.1319, the same file |
+  | `gk_retention` `skillcorner` | 6,201 | AUC 0.753 | AUC 0.753 |
+  | `gk_retention` `default` | 3,480 | AUC 0.787 | AUC 0.787 |
+
+  Each difference of a PR-AUC is smaller than the spread between the five folds of the new fit (0.017 for `sc_extended`,
+  0.037 for `default`). In three releases the bundled xShot `default` had 0.3012 (4.160.0), 0.2956 (4.164.0) and 0.2922.
+- **The bundled xShot `default` scores its own training rows lower than before.** The PR-AUC on held-out matches is
+  0.2922 (0.2956 before). On the rows that the model learned from it is 0.5372 (0.5699 before). The comparison with the
+  shipped model allows a drop of 0.01 there. It is reported and is no gate (ADR-130, point 5), so the model ships. The
+  search chose other settings: 254 trees with `learning_rate` 0.0556, where the old model had 171 with 0.0933. Both have
+  a depth of 3. That the lower number follows from the settings is an inference.
+- **How far a served value moves (exploratory).** The table is of the 47 matches of the standing sample (10 Gradient
+  Sports, 7 DFL, 30 SkillCorner), with the inputs that this release builds. It gives the step from the model of 4.164.0
+  to the new one. The count reads the first frame of each 5 seconds: each keeper, each modelled defender, or one
+  probability. For the retention it reads each training row of the 30 SkillCorner matches. No limit was set for the
+  step, so it is a fact and not a verdict.
+
+  | Model | Median | 95th percentile | Largest | Counted |
+  |---|---|---|---|---|
+  | `ghost_gk` `default`, `full` | 0.36 m | 1.37 m | 10.62 m | 82,582 places |
+  | `ghost_gk` `position_only` | 0.33 m | 1.26 m | 8.85 m | 82,672 places |
+  | `ghost_gk` `sweeper` | 0.19 m | 0.71 m | 8.01 m | 82,582 places |
+  | `ghost_gk` `sweeper_position_only` | 0.17 m | 0.61 m | 6.91 m | 82,672 places |
+  | `ghost_outfield` `default` | 0.46 m | 1.27 m | 6.52 m | 104,000 places |
+  | `ghost_outfield` `position_only` | 0.43 m | 1.23 m | 5.33 m | 104,076 places |
+  | `xshot_occurrence` `default`, 17 matches | 0.0001 | 0.0042 | 0.2077 | 26,366 frames |
+  | `xshot_occurrence` `sc_extended`, 115 matches | under 0.0001 | 0.0021 | 0.1601 | 26,366 frames |
+  | `gk_retention` `skillcorner` | 0.0004 | 0.0014 | 0.0032 | 1,895 rows |
+
+  A few changed rows give a step of this size too: `ghost_gk` `position_only` has 205 new or changed rows of 323,054,
+  and its places move by 0.33 m (median). In 4.164.0 the step of this model was 0.33 m as well.
+
+  Not in the table: xCross, whose file is the same, and the keeper retention of Gradient Sports. 19 of its 3,480 rows
+  changed, and no number of its `model.json` moved by more than 0.0000000032.
+- **Seven Hub models that the library pins have new files,** and this release reads them at the commits of its map
+  (ADR-149). In `xcross-attempt-v1` the `model.json` is the same and the records are new. 4.160.0 to 4.164.0 read the
+  commits of their own map, so nothing changes there. 4.159.0 and older read `main`, so they get the new weights at the
+  next download. 4.158.0 to 4.164.0 load the new files, and 4.158.0 warns at the one of xCross. 4.159.0 retired the name
+  of the large xShot model, so it loads that model with `from_hub` alone. The cards of the two large `position_only`
+  models of xShot and xCross are new, and their weights are not.
+- **No file of this release was scored in the tests of 4.160.0** on 100 matches and on the estimated keepers. The cards
+  say so.
 
 ### Added
 
