@@ -96,6 +96,7 @@ modeled team's defended goal.
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: not read. Outfield players: read as a feature, and a row whose target is an estimate is left out. Ball: read as the provider gives it, estimate or not.
 - League-average positioning, not a specific player's or team's tactical style.
 - Static per-frame estimate; inherits tracking-system noise.
 - LTR normalization required.

@@ -106,6 +106,7 @@ Input frames must be LTR-normalized (home attacks right). All coordinates are go
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - League-average positioning, not a specific keeper's style; no shot-stopping ability.
 - **No KDE density** on the extended grid (mean/serve path only).
 - Inherits tracking-system noise; **Gradient Sports keeper positions are unusable past 27.5 m** (above).

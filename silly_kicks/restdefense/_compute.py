@@ -32,6 +32,8 @@ from ._columns import (
     RD_ARM_COLUMNS,
     RD_FRAME_KEYS,
     RD_GEOMETRY_SOURCE,
+    RD_GK_DETER_READS_ESTIMATE,
+    RD_GK_READS_ESTIMATE,
     RD_METRIC_COLUMNS,
     RD_NUM_SUPERIORITY,
     RD_NUM_SUPERIORITY_GK,
@@ -49,7 +51,7 @@ from ._windows import _GOAL_UNRESOLVED, select_rest_defense_samples
 _COUNT_COLS = [RD_NUM_SUPERIORITY, RD_NUM_SUPERIORITY_GK, RD_ZONE_OCCUPANCY]
 _FLOAT_METRIC_COLS = [c for c in RD_METRIC_COLUMNS if c not in _COUNT_COLS and c != RD_SHAPE_STAGGER]
 _SAMPLE_META = ["possession_id", "is_possession_loss"]
-_OUTPUT_COLS = [*RD_SAMPLE_KEYS, *_SAMPLE_META, *RD_METRIC_COLUMNS, RD_GEOMETRY_SOURCE]
+_OUTPUT_COLS = [*RD_SAMPLE_KEYS, *_SAMPLE_META, *RD_METRIC_COLUMNS, RD_GEOMETRY_SOURCE, RD_GK_READS_ESTIMATE]
 # The engine columns (compute_defensive_line / compute_team_shape names) threaded into each
 # SampleContext -- NOT the RD_* output names (e.g. rd_compactness_x IS compute_defensive_line's
 # compactness_x, but the emitted column is renamed).
@@ -190,7 +192,7 @@ def _score_samples(
         if pd.isna(row.gate_drop_reason):  # scored (own goal resolved-or-guessed + committed forward)
             scored_positions.append(i)
         else:  # goal_end_unresolved -> honest-NaN row (ADR-055)
-            m: dict[str, object] = {c: pd.NA for c in RD_METRIC_COLUMNS}
+            m: dict[str, object] = {c: pd.NA for c in [*RD_METRIC_COLUMNS, RD_GK_READS_ESTIMATE]}
             m[RD_GEOMETRY_SOURCE] = "unresolved"
             rows[i] = m
 
@@ -284,6 +286,11 @@ def compute_rest_defense(
     ``not_in_possession`` counts also each action whose possession, or the owner of it, is not known because of an
     action with no time.
 
+    ``rd_gk_reads_estimate`` is true where the provider placed the keeper of the team in possession and no camera
+    saw them (ADR-109). That keeper is far from the ball, so it is nearly always true: a camera saw them at 11 of
+    21,964 samples of SkillCorner and at 0 of 5,734 of Gradient Sports. Gradient Sports holds a keeper at 27.5 m
+    from the goal line (ADR-083), so there ``rd_gk_line_height`` 27.5 is a lower bound.
+
     When ``visible_area`` (an ``action_id`` -> polygon table) is supplied, each count/region column
     gains an opt-in ``<col>_observed_fraction`` / ``_observed_source`` FOV companion (ADR-077); the
     primary columns are BYTE-IDENTICAL with and without it (additive -- no VAEP change, ADR-062).
@@ -350,6 +357,7 @@ def compute_rest_defense(
     for c in _FLOAT_METRIC_COLS:
         samples[c] = pd.to_numeric(samples[c], errors="coerce").astype("float64")
     samples[RD_SHAPE_STAGGER] = samples[RD_SHAPE_STAGGER].astype("object")
+    samples[RD_GK_READS_ESTIMATE] = samples[RD_GK_READS_ESTIMATE].astype("boolean")
     loss = samples["is_possession_loss"]
     samples["is_possession_loss"] = loss.astype("boolean" if loss.isna().any() else bool)
     samples = samples[_OUTPUT_COLS]
@@ -381,6 +389,10 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
     a loss or can be one, and ``n_losses_open`` those of them that can be none (a possession whose end hangs on an
     action with no time). The lowest number of losses is the first less the second.
 
+    ``keeper_estimated_share`` is the share of the samples with a mark whose keeper is an estimate, by
+    ``rd_gk_reads_estimate`` or by the mark of a merged keeper arm (ADR-109). A table with neither mark gives no
+    such column.
+
     With ``by="possession"`` the samples of one game, period and team that have no ``possession_id`` stand in one row.
 
     Examples
@@ -405,6 +417,10 @@ def summarize_rest_defense(samples: pd.DataFrame, *, by: Literal["possession", "
     # TF-60 Layer-3: also mean any arm columns present in a merged table (spec 6.4). "if present" so a
     # Layer-1/2-only samples table (no arm columns) is byte-identical to PR1/PR2.
     numeric += [c for c in RD_ARM_COLUMNS if c in samples.columns]
+    marks = [c for c in (RD_GK_READS_ESTIMATE, RD_GK_DETER_READS_ESTIMATE) if c in samples.columns]
+    if marks:
+        estimated = resolved[marks].astype("Float64").max(axis=1).astype("float64")
+        resolved, numeric = resolved.assign(keeper_estimated_share=estimated), [*numeric, "keeper_estimated_share"]
     grouped = resolved.groupby(keys, dropna=False, sort=False)
     agg = grouped[numeric].mean(numeric_only=True)
     agg["n_samples"] = grouped.size()

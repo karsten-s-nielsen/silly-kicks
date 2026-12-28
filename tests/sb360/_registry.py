@@ -325,7 +325,15 @@ SB360_ENTRIES: dict[str, Sb360Entry] = {}
 #: 79 -> 85 (+6): `xg.add_xg` (boundary entry) with a model of the players. Its one shot is the home team's, so the
 #: rosters `gk_absent` and `gk_one_end` hold no row of the keeper who defends it: no value, no source and no mark of an
 #: estimate, by contract.
-NOT_EXERCISED_BUDGET = 85
+#:
+#: 85 -> 90 (+5): the marks of an estimated keeper, `gk_influence_reads_estimate` (1) and `pre_shot_gk_reads_estimate`
+#: (2 entries on `gk_absent` and on `gk_one_end`). With no keeper against the actor there is no value and no mark.
+#:
+#: 90 -> 92 (+2): `add_detection_coverage` on `gk_absent` ONLY. With no row of a keeper, `own_keeper_detected` and
+#: `opponent_keeper_detected` say nothing on any frame.
+#:
+#: 92 -> 94 (+2): the two marks of `corners.add_corner_gk` on `gk_absent` ONLY, for the reason of its 16 other columns.
+NOT_EXERCISED_BUDGET = 94
 
 
 def _entry(

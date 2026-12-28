@@ -3,9 +3,8 @@
 Every GK decision is dropped-and-counted, never a fabricated 0 (ADR-042); the report is a frozen
 conserving Report (ADR-043 ``GkdvReport`` idiom):
 ``n_decisions_in == n_scored + n_too_few_options + n_no_unique_chosen + n_chosen_unvalued
-+ n_no_frame + n_fov_cropped + n_keeper_position_missing + n_player_position_missing + n_keeper_undetected``
-(the last five are the reconstruction adapter's own drops: PR2, a row with no position, ADR-143, and a keeper
-that a detection-aware provider did not detect, TF-64).
++ n_no_frame + n_fov_cropped + n_keeper_position_missing + n_player_position_missing``
+(the last four are the reconstruction adapter's own drops: PR2, and a row with no position, ADR-143).
 """
 
 from __future__ import annotations
@@ -39,6 +38,6 @@ class GkDecisionReport:
     n_fov_cropped: int = 0  # reconstruction: keeper neighbourhood under-observed (PR2; ADR-077)
     n_keeper_position_missing: int = 0  # reconstruction: the keeper row has no position (ADR-143)
     n_player_position_missing: int = 0  # reconstruction: a row that the valuation reads has no position (ADR-143)
-    n_keeper_undetected: int = 0  # reconstruction: a detection-aware keeper that was not detected (TF-64)
+    n_keeper_estimated: int = 0  # of n_scored: the place of the keeper is an estimate (ADR-109)
     n_frame_rows_left_out: int = 0  # reconstruction: frame rows with no period, in no frame (ADR-141)
     n_actions_no_player_id: int = 0  # reconstruction: actions with no player_id: no known keeper, no census

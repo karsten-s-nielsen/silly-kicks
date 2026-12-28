@@ -28,8 +28,8 @@ def add_xg(actions: pd.DataFrame, frames: pd.DataFrame | None = None, *, model: 
         A new DataFrame with three more columns. ``xg`` is NaN for an action that is no shot, for a shot of no known
         team and for a shot whose features are not known: a model of the players never gives the value of the place
         alone. ``xg_source`` is the variant of the model, or ``"penalty_rate"``. ``xg_reads_estimate`` is
-        true where the xG of the shot reads the place of a defender whom the provider estimated and no camera saw. It
-        is missing where the xG reads no player: a model of the place, a penalty and a shot with no xG.
+        true where the xG of the shot reads the place of a defender or of the keeper whom the provider estimated and no
+        camera saw. It is missing where the xG reads no player: a model of the place, a penalty and a shot with no xG.
 
     Raises:
         ValueError: if ``actions`` has one of the columns already (a provider's own xG is not replaced), or if a model

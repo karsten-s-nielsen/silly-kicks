@@ -293,3 +293,21 @@ def test_a_frame_with_no_row_of_a_keeps_its_released_reason(which, remove, reaso
     )
     assert rep.drop_reasons == {reason: 1}
     pd.testing.assert_frame_equal(cf, frames)
+
+
+@pytest.mark.parametrize(("which", "player"), [("keeper", "h_gk"), ("rearguard", "h2")])
+def test_the_provenance_marks_the_player_whose_place_is_an_estimate(which, player):
+    model = (_fitted_model() if which == "keeper" else _fit_toy())[0]
+    frames = _committed_frame()
+
+    def build(table):
+        return build_restdefense_ghost_frames(table, which=which, model=model, home_team_id=1, carrier=_carrier())[:2]
+
+    cf_seen, seen = build(frames)
+    frames.loc[frames["player_id"] == player, "visibility"] = False
+    cf, prov = build(frames)
+    pd.testing.assert_frame_equal(cf_seen.drop(columns="visibility"), cf.drop(columns="visibility"))
+    mark = "actual_reads_estimate"
+    pd.testing.assert_frame_equal(seen.drop(columns=mark), prov.drop(columns=mark))
+    assert prov[mark].dtype == "boolean" and len(prov) and not seen[mark].any()
+    assert prov[mark].tolist() == (prov["player_id"] == player).tolist() and prov[mark].any()

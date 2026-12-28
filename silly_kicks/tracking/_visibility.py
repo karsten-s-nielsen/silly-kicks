@@ -23,6 +23,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+from silly_kicks._missing import missing_rows
 from silly_kicks._nan_safety import nan_safe_enrichment
 from silly_kicks._polygon import (
     MIN_VERTICES,
@@ -34,8 +36,20 @@ from silly_kicks._polygon import (
     shoelace_area,
 )
 from silly_kicks._visible_area import polygons_by_action_row
+from silly_kicks.id_compat import align_join_keys, ids_differ, ids_equal
 from silly_kicks.spadl import config as spadlconfig
-from silly_kicks.tracking._link_identity import require_links_bound, resolve_link_positions
+from silly_kicks.tracking._link_identity import (
+    frame_join_keys,
+    iter_game_positions,
+    pointers_by_action_row,
+    require_links_bound,
+    resolve_link_positions,
+)
+from silly_kicks.tracking._provider_visibility import (
+    _FULLY_OBSERVED_PROVIDERS,
+    DETECTION_AWARE_PROVIDERS,
+    seen_rows,
+)
 
 #: Closed vocabulary for ``visible_area_source`` (the ``DAS_SOURCE_VALUES`` /
 #: ``GHOST_GK_SOURCE_VALUES`` pattern). Each token is exported so a consumer enum pins to this
@@ -72,6 +86,17 @@ REGION_OBSERVATION_SOURCE_VALUES: tuple[str, ...] = (
     VISIBLE_AREA_NO_POLYGON,
     VISIBLE_AREA_DEGENERATE_POLYGON,
     REGION_OBSERVATION_DEGENERATE_REGION,
+)
+
+#: Closed vocabulary for ``detection_coverage_source``. ``provider_flag``: the provider says for each player if a camera
+#: saw them. ``all_seen``: the provider sees each player. ``freeze_frame``: a StatsBomb 360 picture lists only whom it
+#: shows, so there is no share, and :func:`add_visible_area_coverage` answers the question. ``unlinked``: no frame.
+DETECTION_COVERAGE_SOURCE_VALUES: tuple[str, ...] = (
+    "provider_flag",
+    "all_seen",
+    "freeze_frame",
+    "unlinked",
+    "provider_not_classified",
 )
 
 
@@ -323,4 +348,108 @@ def add_visible_area_coverage(
             f"visible_area_source emitted values outside its closed vocabulary: "
             f"{sorted(emitted - set(VISIBLE_AREA_SOURCE_VALUES))}"
         )
+    return out
+
+
+def _coverage_source(frames: pd.DataFrame) -> str:
+    """The ``detection_coverage_source`` of the frames of one match, by their provider."""
+    names = frames["source_provider"].dropna().unique() if "source_provider" in frames.columns else ()
+    providers = {str(name).lower() for name in names}
+    if providers & DETECTION_AWARE_PROVIDERS:
+        return "provider_flag"
+    if providers == {"snapshot"}:
+        return "freeze_frame"
+    return "all_seen" if providers and providers <= _FULLY_OBSERVED_PROVIDERS else "provider_not_classified"
+
+
+@nan_safe_enrichment
+def add_detection_coverage(
+    actions: pd.DataFrame, frames: pd.DataFrame, *, links: pd.DataFrame | None = None
+) -> pd.DataFrame:
+    """Enrich actions with the share of the players whom a camera saw in the linked frame, plus provenance.
+
+    Gradient Sports and SkillCorner also give a place to a player whom no camera saw. The features of this package read
+    such a place as each other one. This table says for each action how much of its frame is seen, so that a consumer
+    can decide which actions to use. It changes no other column.
+
+    Parameters
+    ----------
+    actions : pd.DataFrame
+        SPADL actions, of one match or of more.
+    frames : pd.DataFrame
+        Long-form tracking frames (``TRACKING_FRAMES_COLUMNS``). The provider is read for each match.
+    links : pd.DataFrame or None
+        Optional ``link_actions_to_frames`` pointers of exactly these actions.
+
+    Returns
+    -------
+    pd.DataFrame
+        A copy of ``actions`` with seven columns:
+
+        - ``detected_share_own_outfield``, ``detected_share_opponent_outfield``: the seen outfield players of the acting
+          team and of the other team, over those with a row in the frame. A player with a row and no place was not seen.
+        - ``own_keeper_detected``, ``opponent_keeper_detected``, ``actor_detected``, ``ball_detected``: nullable
+          booleans, missing when the frame has no such row, or two.
+        - ``detection_coverage_source``, over :data:`DETECTION_COVERAGE_SOURCE_VALUES`.
+
+        An action with no team has no side, so its shares and its keepers are missing.
+
+    Raises
+    ------
+    ValueError
+        When a provider that has a flag for each player gives a match with no flag at all (ADR-109).
+
+    Examples
+    --------
+    Keep the actions for which a camera saw 8 of 10 outfield players of each team::
+
+        from silly_kicks.tracking import add_detection_coverage
+
+        seen = add_detection_coverage(actions, frames)
+        shares = seen[["detected_share_own_outfield", "detected_share_opponent_outfield"]]
+        well_seen = seen[shares.min(axis=1, skipna=False) >= 0.8]
+    """
+    from silly_kicks.tracking.utils import link_actions_to_frames  # utils reads this module
+
+    if links is None:
+        links, _report = link_actions_to_frames(actions, frames)
+    n, keys = len(actions), frame_join_keys(actions, frames)
+    source, seen = np.empty(n, dtype=object), ~missing_rows(frames, "x", "y")
+    for rows, at in iter_game_positions(actions, frames):  # one match at a time: a match with no flag at all raises
+        game, at = (frames, slice(None)) if at is None else (frames.iloc[at], at)
+        source[rows] = _coverage_source(game)
+        seen[at] &= seen_rows(game)
+
+    ids = ["team_id", "player_id"]
+    asked = actions[[*keys[:-1], *ids]].reset_index(drop=True).assign(row=np.arange(n))
+    asked["frame_id"] = pointers_by_action_row(actions, links)["frame_id"]
+    there = frames[[*keys, *ids, "is_ball", "is_goalkeeper"]].assign(seen=seen)
+    asked, there = align_join_keys(asked[asked["frame_id"].notna()], there, keys)
+    in_frame = asked.merge(there, on=keys, suffixes=("", "_there"))
+    row, seen = in_frame["row"].to_numpy(), in_frame["seen"].to_numpy(dtype=bool)
+    ball, keeper = (_flag(in_frame[c]).to_numpy(dtype=bool) for c in ("is_ball", "is_goalkeeper"))
+    own, other = (
+        same(in_frame["team_id"], in_frame["team_id_there"]).to_numpy() & ~ball for same in (ids_equal, ids_differ)
+    )
+    actor = ids_equal(in_frame["player_id"], in_frame["player_id_there"]).to_numpy() & ~ball
+
+    def count(rows: np.ndarray) -> np.ndarray:
+        return np.bincount(row[rows], minlength=n)
+
+    source[np.bincount(row, minlength=n) == 0] = "unlinked"
+    out = actions.copy()
+    has_share = np.isin(source, ("provider_flag", "all_seen"))
+    for name, side in (("own", own & ~keeper), ("opponent", other & ~keeper)):
+        share, players = np.full(n, np.nan), count(side)
+        np.divide(count(side & seen), players, out=share, where=has_share & (players > 0))
+        out[f"detected_share_{name}_outfield"] = share
+    for name, one in (
+        ("own_keeper", own & keeper),
+        ("opponent_keeper", other & keeper),
+        ("actor", actor),
+        ("ball", ball),
+    ):
+        missing = (count(one) != 1) | (source == "provider_not_classified")
+        out[f"{name}_detected"] = pd.arrays.BooleanArray(count(one & seen) > 0, missing)
+    out["detection_coverage_source"] = source
     return out

@@ -95,6 +95,7 @@ extended grid &mdash; use the mean/serve path.
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - League-average positioning, not a specific keeper's style; no shot-stopping ability.
 - Velocity-less by design (21 features) &mdash; use the 26-feature `ghost-gk-sweeper-v1` on
   velocity-bearing continuous tracking.

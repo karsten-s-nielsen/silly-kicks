@@ -451,6 +451,10 @@ _AGREED = {
     "int": ([1, 2, 3, 4], [1, 5, 3, 6], "int64", "Int64"),
     "bool": ([True, False, True, False], [True, True, True, True], "bool", "boolean"),
     "text": (["a", "b", None, None], ["a", "c", None, "d"], object, object),
+    "text with pd.NA": (["a", "b", pd.NA, pd.NA], ["a", "c", pd.NA, "d"], object, object),
+    "string": (["a", "b", None, None], ["a", "c", None, "d"], "string", "string"),
+    "Int64": ([1, 2, None, None], [1, 5, None, 6], "Int64", "Int64"),
+    "boolean": ([True, False, None, None], [True, True, None, True], "boolean", "boolean"),
 }
 
 

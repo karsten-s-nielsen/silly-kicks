@@ -85,7 +85,8 @@ which-routine-wins rankings stay consumer-side. Arm 1 is offence (unsupervised, 
    ships no fitted xG model, ADR-152; `silly_kicks.xg` makes one).
 7. `add_corner_gk(windowed, frames, actions=)` — where the defending keeper stands at the kick (`gk_setup_*`) and at the
    first touch (`gk_touch_*`), how many attackers are within 2 m (a lower and an upper bound), how far the keeper moved,
-   and if the keeper claimed or punched the ball (ADR-151). Only a place that the camera saw is read, and
+   and if the keeper claimed or punched the ball (ADR-151). A place that the camera saw goes first.
+   Where too few frames show the keeper, the provider's estimate is read and `gk_*_reads_estimate` is true.
    `gk_*_source` says why a reading is missing. `compute_corner_gk_coverage` gives the camera's share for each match. On
    16 SkillCorner matches 71 of 155 corners have a reading at the kick, 120 at the first touch and 62 at both
    (exploratory). It does not measure the quality of a position. The settings are in `CornerKeeperParams`.
@@ -162,7 +163,11 @@ and not that one depth is better. The start depth of the keeper is the main clai
 owner on one league season. 369 of the 895 SkillCorner matches of the memo are of that season. The analysis also read a part
 of the next season, by team, and 267 of the matches are of that one. So the answer of the memo on the difference between
 keepers, and on the same keeper in another season, is a repeat in part. The words of the other columns:
-`docs/research/corner_gk_construct_validity/`.
+`docs/research/corner_gk_construct_validity/`. The run read seen keepers alone, and a next run does the same
+(`readings_of_seen_keepers`).
+
+**The xG of the corner routines:** the level of the variant `players` in `docs/research/corner_routines/` rests on shots with
+a seen keeper alone. A next run also has the shots with an estimated keeper, and `xg_coverage` counts them.
 
 ## References
 

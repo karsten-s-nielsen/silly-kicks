@@ -1,15 +1,9 @@
-"""TF-64 GK detection-gate -- end-to-end FIRING tests for the three wired consumers whose gate
-``test_gk_detection_gate.py`` leaves unexercised (gkdv engine, gk_decision Tier B reconstruction,
-``pre_shot_gk_*``). Each is driven from a provider-tagged SYNTHETIC fixture rather than the
-SkillCorner slim: the slim's per-player detection flag was not preserved (all-null), so these tag a
-hand-built in-domain fixture with each detection-aware ``source_provider`` and flip the DEFENDING keeper's
-``visibility`` -- the same idiom the restdefense test in the sibling file already uses.
+"""An estimated keeper in the ``gkdv`` engine, in the reconstruction of ``gk_decision``, in ``pre_shot_gk_*`` and at
+a goal kick (ADR-109). Each test makes a frame of a detection-aware provider and changes the ``visibility`` of the
+defending keeper: a seen keeper gives the value and a false mark, an estimated one the same value and a true mark.
 
-Both sides per consumer (spec 2026-10-01 §4 test 1): ``visibility`` True -> numeric / scored, False
--> honest-NaN / counted drop, with a non-vacuity guard that the gate actually MOVED the output.
-Without these, ``test_keeper_position_reader_gate`` (mechanical ADR-056, string-presence only) would
-stay green through a refactor that keeps the gate symbol but breaks the drop -- a silent E7 regression
-on exactly these three sites (reviewer A TF64-IMPL-02).
+``test_keeper_position_reader_gate`` reads names in the code alone, so it stays green when a mark is wrong. These tests
+hold the values.
 """
 
 from __future__ import annotations
@@ -20,10 +14,11 @@ import pytest
 
 from silly_kicks.id_compat import ids_match
 
+_MARK = "gk_reads_estimate"
 pytestmark = pytest.mark.parametrize("provider", ["gradientsports", "skillcorner"])
 
 
-def _keeper_undetected_mask(frames: pd.DataFrame, player_id: object) -> np.ndarray:
+def _keeper_mask(frames: pd.DataFrame, player_id: object) -> np.ndarray:
     """Positional mask for the keeper rows of ``player_id`` (dtype-safe; numpy throughout so the
     fresh-RangeIndex of ``ids_match`` never mis-aligns against a labelled Series)."""
     return (
@@ -33,10 +28,12 @@ def _keeper_undetected_mask(frames: pd.DataFrame, player_id: object) -> np.ndarr
     )
 
 
-# --- gkdv engine (build_ghost_frames domain cascade: _DROP_KEEPER_UNDETECTED) -------------------
+# --- the gkdv engine ------------------------------------------------------------------------------
 
 
-def test_gkdv_engine_drops_undetected_defending_keeper_frame(provider):
+@pytest.mark.parametrize("estimated", ["p1", "a1"])
+def test_a_frame_with_an_estimated_keeper_is_scored_with_the_mark_of_each_keeper(provider, estimated):
+    """``p1`` defends, ``a1`` is the keeper of the team with the ball. Each row has the mark of its own keeper."""
     from silly_kicks.gkdv import build_ghost_frames
     from tests.gkdv._fixtures import in_domain_frames
     from tests.tracking.test_ghost_gk import _fitted_model
@@ -45,28 +42,46 @@ def test_gkdv_engine_drops_undetected_defending_keeper_frame(provider):
     base = in_domain_frames()
     base["source_provider"] = provider
     base["visibility"] = True
+    cf_seen, prov_seen, rep_seen = build_ghost_frames(base, model=model, home_team_id=1)
+    assert rep_seen.n_frames_scored == 1, rep_seen.drop_reasons
 
-    # observed: the detection-aware frame is in-domain and scores, no keeper_undetected drop.
-    _cf, _prov, rep_obs = build_ghost_frames(base, model=model, home_team_id=1)
-    assert rep_obs.n_frames_scored == 1, rep_obs.drop_reasons
-    assert rep_obs.drop_reasons.get("keeper_undetected", 0) == 0
-
-    # gated: the DEFENDING keeper (home team 1, player p1) is present-but-undetected -> the frame
-    # drops under _DROP_KEEPER_UNDETECTED rather than scoring on an ~80%-extrapolated position.
-    und = base.copy()
-    home_gk = _keeper_undetected_mask(und, "p1") & ids_match(und["team_id"], 1).to_numpy()
-    und.loc[home_gk, "visibility"] = False
-    _cf2, _prov2, rep_gate = build_ghost_frames(und, model=model, home_team_id=1)
-    assert rep_gate.drop_reasons.get("keeper_undetected", 0) >= 1
-    assert rep_gate.n_frames_scored == 0
-    # non-vacuity: the gate moved a frame out of the scored set (not an already-empty domain).
-    assert rep_obs.n_frames_scored > rep_gate.n_frames_scored
+    changed = base.copy()
+    changed.loc[_keeper_mask(changed, estimated), "visibility"] = False
+    cf, prov, rep = build_ghost_frames(changed, model=model, home_team_id=1)
+    assert rep.n_frames_scored == 1 and rep.drop_reasons == {}
+    pd.testing.assert_frame_equal(cf.drop(columns="visibility"), cf_seen.drop(columns="visibility"))
+    pd.testing.assert_frame_equal(prov.drop(columns=_MARK), prov_seen.drop(columns=_MARK))
+    assert prov[_MARK].dtype == "boolean" == prov_seen[_MARK].dtype
+    assert set(prov["player_id"]) == {"p1", "a1"} and not prov_seen[_MARK].any()
+    assert dict(zip(prov["player_id"], prov[_MARK], strict=True)) == {k: k == estimated for k in ("p1", "a1")}
 
 
-# --- gk_decision Tier B reconstruction (ReconstructedOptionSet: keeper_undetected drop) ----------
+@pytest.mark.parametrize(("player", "reason"), [("p1", "defending_gk_position_missing"), ("a1", None)])
+def test_a_keeper_with_no_place_has_no_mark(provider, player, reason):
+    """``p1`` defends, so the frame drops. ``a1`` is the keeper of the team with the ball: the frame counts."""
+    from silly_kicks.gkdv import build_ghost_frames
+    from silly_kicks.tracking import infer_ball_carrier
+    from tests.gkdv._fixtures import in_domain_frames
+    from tests.tracking.test_ghost_gk import _fitted_model
+
+    # the end of each team comes from its keepers over the match: the second frame has the keeper
+    pair = [in_domain_frames(frame_id=i).assign(time_seconds=900.0 + i) for i in (1, 2)]
+    both = pd.concat(pair, ignore_index=True).assign(source_provider=provider, visibility=True)
+    carrier = infer_ball_carrier(both)  # from the full frames: with a keeper gone the engine infers none
+    keeper = _keeper_mask(both, player) & both["frame_id"].eq(1).to_numpy()
+    both.loc[keeper, ["x", "y"]], both.loc[keeper, "visibility"] = np.nan, False
+    _cf, prov, _rep = build_ghost_frames(both, model=_fitted_model()[0], home_team_id=1, carrier=carrier)
+    first = prov[prov["frame_id"].eq(1)]
+    if reason is None:
+        assert first.set_index("player_id")[_MARK].isna().to_dict() == {"p1": False, "a1": True}
+    else:
+        assert first["drop_reason"].tolist() == [reason] and first[_MARK].isna().all()
 
 
-def test_gk_decision_reconstruct_drops_undetected_keeper(provider):
+# --- the reconstruction of gk_decision ------------------------------------------------------------
+
+
+def test_the_options_of_an_estimated_keeper_come_with_the_mark(provider):
     from silly_kicks.gk_decision import GkDecisionParams, ReconstructedOptionSet
     from tests.gk_decision.test_reconstruct import _FakeXPass, _one_decision
 
@@ -86,27 +101,33 @@ def test_gk_decision_reconstruct_drops_undetected_keeper(provider):
         )
         return os_.option_rows(), os_.drop_counts()
 
-    rows_obs, drops_obs = _rows(frames)
-    assert len(rows_obs) >= 1
-    assert drops_obs.get("keeper_undetected", 0) == 0
+    seen, drops = _rows(frames)
+    assert len(seen) >= 1 and "keeper_undetected" not in drops
 
-    und = frames.copy()
-    und.loc[_keeper_undetected_mask(und, 99), "visibility"] = False
-    rows_gate, drops_gate = _rows(und)
-    assert drops_gate.get("keeper_undetected", 0) == 1
-    assert len(rows_gate) == 0
-    # non-vacuity: the observed decision really produced options the gate then suppressed.
-    assert len(rows_obs) > len(rows_gate)
+    changed = frames.copy()
+    changed.loc[_keeper_mask(changed, 99), "visibility"] = False
+    estimated, drops_estimated = _rows(changed)
+    assert drops_estimated == drops and sum(drops.values()) == 0
+    pd.testing.assert_frame_equal(seen.drop(columns=_MARK), estimated.drop(columns=_MARK))
+    assert seen[_MARK].dtype == "boolean" == estimated[_MARK].dtype
+    assert not seen[_MARK].any() and estimated[_MARK].all()
+
+    changed.loc[_keeper_mask(changed, 99), ["x", "y"]] = np.nan
+    none, drops = _rows(changed)
+    assert len(none) == 0 and {k: n for k, n in drops.items() if n} == {"keeper_position_missing": 1}
 
 
-# --- pre_shot_gk_* enrichers (utils._resolve_action_frame_context defending_gk_rows gate) --------
+# --- pre_shot_gk_*: the values of an estimated keeper, and the mark -------------------------------
 
-_PRE_SHOT_GK_COLS = (
-    "pre_shot_gk_x",
-    "pre_shot_gk_y",
-    "pre_shot_gk_distance_to_goal",
-    "pre_shot_gk_distance_to_shot",
-)
+_SHOT_VALUES = {
+    "pre_shot_gk_x": 104.0,
+    "pre_shot_gk_y": 34.0,
+    "pre_shot_gk_distance_to_goal": 1.0,
+    "pre_shot_gk_distance_to_shot": 14.0,
+    "pre_shot_gk_angle_to_shot_trajectory": 0.0,
+    "pre_shot_gk_angle_off_goal_line": 0.0,
+}
+_SHOT_MARK = "pre_shot_gk_reads_estimate"
 
 
 def _pre_shot_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -164,22 +185,77 @@ def _pre_shot_fixture() -> tuple[pd.DataFrame, pd.DataFrame]:
     return actions, frames
 
 
-def test_pre_shot_gk_position_nan_when_defending_keeper_undetected(provider):
+def _shot_row(actions, frames, *, atomic=False) -> pd.Series:
+    """The row of the shot after both enrichers, with the Series of the mark beside the column."""
+    from silly_kicks.atomic.tracking import features as atomic_features
+    from silly_kicks.tracking import features as standard_features
+
+    module = atomic_features if atomic else standard_features
+    if atomic:
+        actions = actions.rename(columns={"start_x": "x", "start_y": "y"}).drop(columns=["end_x", "end_y"])
+        actions = actions.assign(dx=15.0, dy=0.0)
+    out = module.add_pre_shot_gk_angle(module.add_pre_shot_gk_position(actions, frames), frames)
+    assert out[_SHOT_MARK].dtype == "boolean"
+    pd.testing.assert_series_equal(module.pre_shot_gk_reads_estimate(actions, frames), out[_SHOT_MARK])
+    return out.iloc[0]
+
+
+@pytest.mark.parametrize("atomic", [False, True])
+@pytest.mark.parametrize("seen", [True, False])
+def test_the_six_values_of_a_shot_come_with_the_mark(provider, seen, atomic):
+    actions, frames = _pre_shot_fixture()
+    frames["source_provider"] = provider
+    frames.loc[_keeper_mask(frames, 99), "visibility"] = seen
+    row = _shot_row(actions, frames, atomic=atomic)
+    assert row[list(_SHOT_VALUES)].astype(float).to_dict() == pytest.approx(_SHOT_VALUES)
+    assert row[_SHOT_MARK] == (not seen)
+
+
+@pytest.mark.parametrize("case", ["no row", "no place", "no shot"])
+def test_a_shot_with_no_place_of_the_keeper_has_no_value_and_no_mark(provider, case):
+    actions, frames = _pre_shot_fixture()
+    frames["source_provider"] = provider
+    keeper = _keeper_mask(frames, 99)
+    if case == "no row":
+        frames = frames[~keeper].reset_index(drop=True)
+    elif case == "no place":
+        frames.loc[keeper, ["x", "y"]] = np.nan
+        frames["visibility"] = frames["visibility"].astype(object)
+        frames.loc[keeper, "visibility"] = None
+    else:
+        actions["type_id"] = 0
+    row = _shot_row(actions, frames)
+    assert row[[*_SHOT_VALUES, _SHOT_MARK]].isna().all()
+
+
+@pytest.mark.parametrize("seen_first", [True, False])
+def test_two_rows_of_one_keeper_give_the_seen_one(provider, seen_first):
+    actions, frames = _pre_shot_fixture()
+    frames["source_provider"] = provider
+    keeper = frames[_keeper_mask(frames, 99)]
+    two = [keeper, keeper.assign(x=100.0, visibility=False)]
+    rest = frames[~_keeper_mask(frames, 99)]
+    row = _shot_row(actions, pd.concat([rest, *(two if seen_first else two[::-1])], ignore_index=True))
+    assert row["pre_shot_gk_x"] == 104.0 and row[_SHOT_MARK] == False  # noqa: E712
+
+
+@pytest.mark.parametrize("estimated", [99, 11])
+def test_the_mark_speaks_of_the_keeper_that_the_value_reads(provider, estimated):
+    """Both teams have a keeper in the frame. The mark is that of the keeper who defends, here player 99."""
+    actions, frames = _pre_shot_fixture()
+    frames["source_provider"] = provider
+    frames.loc[frames["player_id"] == 11, "is_goalkeeper"] = True
+    frames.loc[frames["player_id"] == estimated, "visibility"] = False
+    row = _shot_row(actions, frames)
+    assert row["pre_shot_gk_x"] == 104.0 and row[_SHOT_MARK] == (estimated == 99)
+
+
+def test_a_flag_that_is_missing_in_every_row_raises(provider):
     from silly_kicks.tracking.features import add_pre_shot_gk_position
 
     actions, frames = _pre_shot_fixture()
-    frames["source_provider"] = provider
-
-    obs = add_pre_shot_gk_position(actions, frames)
-    assert np.isfinite(obs["pre_shot_gk_x"].iloc[0]), "observed keeper must yield a numeric position"
-
-    und = frames.copy()
-    und.loc[_keeper_undetected_mask(und, 99), "visibility"] = False
-    gate = add_pre_shot_gk_position(actions, und)
-    for col in _PRE_SHOT_GK_COLS:
-        assert gate[col].isna().iloc[0], f"{col}: undetected keeper must honest-NaN, got {gate[col].iloc[0]}"
-    # non-vacuity: observed numeric, gated NaN -> the gate changed the output.
-    assert np.isfinite(obs["pre_shot_gk_x"].iloc[0]) and bool(gate["pre_shot_gk_x"].isna().iloc[0])
+    with pytest.raises(ValueError, match="discarded"):
+        add_pre_shot_gk_position(actions, frames.assign(source_provider=provider, visibility=None))
 
 
 # --- the place of a goal kick (add_restart_coordinates) ------------------------------------------
@@ -196,5 +272,5 @@ def test_the_place_of_a_goal_kick_is_the_rule_point_when_the_keeper_is_not_seen(
     frames = frames.assign(
         source_provider=provider, team_attacking_direction=frames["team_id"].map({1: "ltr", 2: "rtl"})
     )
-    frames.loc[_keeper_undetected_mask(frames, 99), "visibility"] = seen
+    frames.loc[_keeper_mask(frames, 99), "visibility"] = seen
     assert add_restart_coordinates(actions, frames=frames)["start_coord_source"].tolist() == [source]

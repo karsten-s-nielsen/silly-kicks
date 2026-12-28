@@ -481,13 +481,9 @@ _entry(
         **{c: ("support_data_defined" if c in _RD_GK_COLS else "no_support") for c in _RD_L1},
         "rd_attacker_space_control": "support_data_defined",
         "rd_danger_behind_line": "region_support",
-        # TF-64: the GK-included danger leg is detection-gated -> NaN when the region-crop probe hides
-        # the keeper, so the probe measures no region response (no_support). The GK-blind
-        # rd_danger_behind_line is unchanged (region_support) -- it removes the keeper by a
-        # detection-agnostic id, never reading its position.
+        # In the scene the id 20 belongs to a home player and to the away keeper, so the keeper metrics
+        # are missing in the frames where the probes move a player (no_support).
         "rd_danger_behind_line_gk": "no_support",
-        # TF-64: the keeper coverage-share is detection-gated too -> NaN under the keeper-cropping
-        # probe -> no measurable region response (no_support).
         "rd_gk_coverage_behind_line": "no_support",
         _RD_REACHABLE: "no_support",
     },
@@ -496,7 +492,7 @@ _entry(
         "rd_gk_line_height": {"extreme": 4.1871955840515085, "near": 0.0},
         "rd_gk_to_line_distance": {"extreme": 4.187195584051494, "near": 0.0},
         "rd_attacker_space_control": {"extreme": 0.09693340625715541, "near": 0.1514530228682487},
-        "rd_danger_behind_line": {"extreme": 0.0, "near": 53.55889976083222},
+        "rd_danger_behind_line": {"extreme": 0.0, "near": 51.987413737705765},
         "rd_danger_behind_line_gk": {"extreme": 0.0, "near": 0.0},
         "rd_gk_coverage_behind_line": {"extreme": 0.0, "near": 0.0},
         _RD_REACHABLE: {"extreme": 0.0, "near": 0.0},
@@ -606,12 +602,12 @@ def _call_corner_gk(actions, frames, links, home_team_id):
 
 
 _CGK_PLACES = ("gk_setup_depth_m", "gk_setup_lateral_m", "gk_setup_nearest_attacker_m", "gk_setup_to_contact_m")
-_CGK_COUNT = "gk_setup_n_attackers_within_2m"
+_CGK_SAME = ("gk_setup_n_attackers_within_2m", "gk_setup_reads_estimate")
 _CGK_EVENTS = ("gk_intervention", "gk_intervention_type")
 _CGK_TOUCH = tuple(
     c
     for c in CORNER_GK_COLUMNS
-    if c not in (*_CGK_PLACES, _CGK_COUNT, *_CGK_EVENTS, "gk_setup_source", "gk_touch_source")
+    if c not in (*_CGK_PLACES, *_CGK_SAME, *_CGK_EVENTS, "gk_setup_source", "gk_touch_source")
 )
 _CGK_ONE_PICTURE = (
     "Tracking gives the median place of the frames around the kick. An event has one picture, so the reading is that "
@@ -628,11 +624,11 @@ def _cgk_axis(*, keeper: bool) -> dict:
     out = {c: AxisVerdict("identical", _WORKS) for c in ("gk_setup_source", *_CGK_EVENTS)}
     out["gk_touch_source"] = by_design
     if keeper:
-        out |= dict.fromkeys(_CGK_PLACES, by_design) | {_CGK_COUNT: AxisVerdict("identical", _WORKS)}
+        out |= dict.fromkeys(_CGK_PLACES, by_design) | dict.fromkeys(_CGK_SAME, AxisVerdict("identical", _WORKS))
         out |= dict.fromkeys(_CGK_TOUCH, AxisVerdict("all_nan", "honest_nan"))
     else:
         dark = AxisVerdict("no_signal", "not_exercised", rationale=_CGK_NO_KEEPER)
-        out |= dict.fromkeys((*_CGK_PLACES, _CGK_COUNT, *_CGK_TOUCH), dark)
+        out |= dict.fromkeys((*_CGK_PLACES, *_CGK_SAME, *_CGK_TOUCH), dark)
     return out
 
 

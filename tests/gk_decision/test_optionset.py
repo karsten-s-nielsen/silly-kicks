@@ -29,3 +29,4 @@ def test_gi_optionset_uniform_schema_and_gk_filter():
     assert set(rows["decision_id"]) == {"p1"}  # outfielder possession p9 excluded
     assert (rows["option_set_source"] == "native").all()
     assert rows["is_chosen"].sum() == 1
+    assert rows["gk_reads_estimate"].dtype == "boolean" and rows["gk_reads_estimate"].isna().all()  # it reads no place

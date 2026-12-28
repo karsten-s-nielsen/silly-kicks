@@ -3,6 +3,8 @@
 import dataclasses
 
 from silly_kicks.tracking.schema import (
+    FRAME_FLOAT_STORAGE_DTYPE,
+    KINEMATICS_REMOVED_VALUES,
     KLOPPY_TRACKING_FRAMES_COLUMNS,
     TRACKING_CATEGORICAL_DOMAINS,
     TRACKING_CONSTRAINTS,
@@ -48,7 +50,11 @@ def test_coordinate_and_kinematic_columns_are_float32():
     # F1b (ADR-106): coordinate + kinematic STORAGE is float32 (compute upcasts to float64 at the
     # kernel boundary). Halves the dominant frame column memory.
     for col in ("x", "y", "z", "speed"):
-        assert TRACKING_FRAMES_COLUMNS[col] == "float32", col
+        assert TRACKING_FRAMES_COLUMNS[col] == FRAME_FLOAT_STORAGE_DTYPE == "float32", col
+
+
+def test_the_words_of_a_removed_kinematic():
+    assert KINEMATICS_REMOVED_VALUES == ("speed", "acceleration", "speed_and_acceleration")
 
 
 def test_float32_coordinate_columns_preserve_na():

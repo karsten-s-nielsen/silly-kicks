@@ -164,18 +164,40 @@ def detected_mask(
     return _flag(visibility).to_numpy()
 
 
-# --- TF-64 GK detection-gate: public keeper-row wrappers over detected_mask (ADR-109) -----------
-# The keeper-metric wiring ADR-109 explicitly deferred ("the ~14 GK outputs ... a separate, later
-# change"). These two wrappers are that seam: a keeper-position consumer passes the frame it already
-# holds, and the wrapper returns the defending keeper's detected position (or NaN) / a per-keeper
-# detection verdict, so an undetected keeper goes honest-NaN/drop instead of being read
-# as an extrapolated position (anti-pattern E7).
+def seen_rows(frame_rows: pd.DataFrame) -> np.ndarray:
+    """Per row of frames: was the player seen? Each row is judged by the provider of its own row, so a table with
+    matches of two providers gives each its own answer. A row of a provider with no flag, or with no provider, counts
+    as seen.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> providers = ["skillcorner", "skillcorner", "sportec"]
+    >>> seen_rows(pd.DataFrame({"source_provider": providers, "visibility": [True, False, None], "x": 1.0})).tolist()
+    [True, False, True]
+    """
+    seen = np.ones(len(frame_rows), dtype=bool)
+    if "source_provider" not in frame_rows.columns:
+        return seen
+    names = frame_rows["source_provider"]
+    for name in names.dropna().unique():
+        provider = str(name).lower()
+        if provider in DETECTION_AWARE_PROVIDERS:
+            own = names.eq(name).to_numpy(dtype=bool, na_value=False)
+            of = frame_rows.loc[own]
+            seen[own] = detected_mask(of["visibility"], provider=provider, x=of["x"])
+    return seen
+
+
+# --- The keeper of one frame (ADR-109) ----------------------------------------------------------
+# A keeper whom no camera saw has a place too, which the provider estimated. Each reader takes it and says so with a
+# mark. A keeper with no row, or with a row that has no place, gives no value.
 
 
 def detection_aware_provider(frames: pd.DataFrame) -> str | None:
     """The detection-aware provider of a frame slice, or ``None`` when the slice is not gated.
 
-    The keeper detection-gate ACTIVATES only for a provider in :data:`DETECTION_AWARE_PROVIDERS`
+    A place counts as an estimate only for a provider in :data:`DETECTION_AWARE_PROVIDERS`
     (``gradientsports`` and ``skillcorner``). Every other frame set -- fully observed, SB360 ``snapshot``, or a
     ``source_provider`` this taxonomy does not classify (synthetic test fixtures, a not-yet-wired
     feed) -- is read AS-OBSERVED, byte-identical to the pre-gate behaviour. Returns the detection-aware
@@ -226,8 +248,8 @@ def keeper_detected(frame_rows: pd.DataFrame, gk_id: object, *, assume_keeper_ob
     ``frame_rows`` is the frame (all players, carrying ``source_provider``); the keeper row is
     selected by ``gk_id`` (dtype-safe via :func:`silly_kicks.id_compat.ids_match`, never raw ``==``)
     and ``~is_ball``, the provider derived via :func:`detection_aware_provider`. Returns ``True`` /
-    ``False`` / ``None``. **Callers must map BOTH ``False`` and ``None`` to honest-NaN/drop** --
-    treating ``None`` ("not observed") as observed is the fail-OPEN E7 hole this forbids.
+    ``False`` / ``None``. ``False`` gives a value with a mark: the place is the estimate of the provider. ``None``
+    (no row of the keeper, or more than one) gives no value.
     """
     from silly_kicks.id_compat import ids_match
 
@@ -236,21 +258,17 @@ def keeper_detected(frame_rows: pd.DataFrame, gk_id: object, *, assume_keeper_ob
     return _keeper_rows_verdict(kr, provider=provider, assume_keeper_observed=assume_keeper_observed)
 
 
-def resolve_detected_keeper_xy(
-    frame_rows: pd.DataFrame, *, assume_keeper_observed: bool = False
-) -> tuple[float, float]:
-    """The DETECTED defending-keeper position in ``frame_rows``, or ``(nan, nan)`` (spec §3.1).
+def resolve_keeper_xy(frame_rows: pd.DataFrame) -> tuple[float, float, bool | None]:
+    """The place of the keeper in ``frame_rows`` and its mark: ``(x, y, estimated)``.
 
-    ``frame_rows`` is the keeper candidate set for one team (caller pre-filters ``is_goalkeeper``, as
-    the existing ``_gk_x``/``defending_gk_rows`` sites already do; ``~is_ball`` is enforced here). The
-    provider is derived from the slice via :func:`detection_aware_provider`. Returns the single
-    detected keeper's ``(x, y)``; returns ``(nan, nan)`` when the keeper is absent, ambiguous (not
-    exactly one), or present-but-undetected on a detection-aware provider -- so the dependent metric
-    honest-NaNs rather than consuming an extrapolated position.
+    ``frame_rows`` are the rows of one team in one frame (``is_goalkeeper`` and ``~is_ball`` are enforced here).
+    ``estimated`` is ``True`` when the provider placed the keeper and no camera saw them, and ``False`` when they
+    were seen or the provider has no flag. No keeper, two keepers and a keeper with no place give
+    ``(nan, nan, None)``.
     """
+    rows = frame_rows[_flag(frame_rows["is_goalkeeper"]) & ~_flag(frame_rows["is_ball"])]
     provider = detection_aware_provider(frame_rows)
-    kr = frame_rows[_flag(frame_rows["is_goalkeeper"]) & ~_flag(frame_rows["is_ball"])]
-    if _keeper_rows_verdict(kr, provider=provider, assume_keeper_observed=assume_keeper_observed) is not True:
-        return (float("nan"), float("nan"))
-    row = kr.iloc[0]
-    return (float(row["x"]), float(row["y"]))
+    seen = _keeper_rows_verdict(rows, provider=provider, assume_keeper_observed=False)
+    if seen is None or rows.iloc[0][["x", "y"]].isna().any():
+        return float("nan"), float("nan"), None
+    return float(rows.iloc[0]["x"]), float(rows.iloc[0]["y"]), not seen

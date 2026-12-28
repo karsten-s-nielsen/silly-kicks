@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.signal import savgol_filter
 
 from silly_kicks._missing import numeric_key
 
+from ..schema import FRAME_FLOAT_STORAGE_DTYPE
 from ._config_dataclass import PreprocessConfig
 from ._densify import bridge_small, densify_group, entity_order, segments, sorted_group_slices
+from ._savgol import savgol_filter
 
 # game_id in the key so a two-game frame never smooths one entity's series across the game boundary (review A-31;
 # the defect fixed in resample_frames this cycle). Single-game frames are byte-identical (game_id is constant).
@@ -75,11 +76,7 @@ def _savgol_per_group(values: np.ndarray, window_frames: int, poly_order: int) -
     if len(nan_idx) > 0:
         idx = np.arange(len(values))
         out[nan_idx] = np.interp(idx[nan_idx], idx[valid_idx], values[valid_idx])
-    # np.asarray cast pins the savgol_filter return type so pyright sees a concrete
-    # NDArray rather than the union it infers from scipy stubs.
-    smoothed: np.ndarray = np.asarray(
-        savgol_filter(out, window_length=window_frames, polyorder=poly_order), dtype=np.float64
-    )
+    smoothed = savgol_filter(out, window_frames, poly_order)
     if len(nan_idx) > 0:
         smoothed[nan_idx] = np.nan
     return smoothed
@@ -254,8 +251,8 @@ def smooth_frames(
             y_smoothed[rows] = ys
 
     # F1b (ADR-106): smoothed-position STORAGE is float32, matching the float32 coordinate columns.
-    sorted_frames["x_smoothed"] = x_smoothed.astype(np.float32)
-    sorted_frames["y_smoothed"] = y_smoothed.astype(np.float32)
+    sorted_frames["x_smoothed"] = x_smoothed.astype(FRAME_FLOAT_STORAGE_DTYPE)
+    sorted_frames["y_smoothed"] = y_smoothed.astype(FRAME_FLOAT_STORAGE_DTYPE)
 
     sorted_frames = sorted_frames.iloc[np.argsort(original_index)].reset_index(drop=True)
     # ADR-103 F1a: `category` -- a match-constant string across every row (the single biggest object

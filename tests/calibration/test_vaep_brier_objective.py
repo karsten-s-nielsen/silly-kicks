@@ -91,3 +91,19 @@ def test_provider_cv_keeps_labels_aligned_on_single_class_fold():
     y_concedes[mids == "m0"] = 0  # makes some train folds single-class for concedes
     mean_b, _se = _provider_cv(x, y_scores, y_concedes, mids, seed=42)
     assert mean_b is None or np.isfinite(mean_b)  # no crash, finite-or-None
+
+
+@pytest.mark.slow
+def test_the_fit_takes_a_seen_an_estimated_and_a_missing_keeper(stage2_fold, frozen_xt):
+    def change(frames):
+        turn = frames["frame_id"].rank(method="dense") % 3
+        keeper = frames["is_goalkeeper"].astype("boolean").fillna(False).astype(bool)
+        frames = frames.assign(visibility=~(keeper & (turn == 1)))
+        return frames[~(keeper & (turn == 2))].reset_index(drop=True)
+
+    fold = {p: [(actions, change(frames), home) for actions, frames, home in m] for p, m in stage2_fold.items()}
+    obj, params = _obj(fold, frozen_xt), dict(_candidates()[0].params)
+    table = obj._build_per_provider(obj.prepare(), params, use_full=False)["skillcorner"]["X"]
+    mark = table["gk_influence_reads_estimate"]
+    assert mark.dtype == "float64" and set(mark.dropna()) == {0.0, 1.0} and mark.isna().any()
+    assert np.isfinite(obj.evaluate(_candidates()[0])["brier"])

@@ -112,7 +112,6 @@ class ReconstructedOptionSet:
         self._drops = {
             "no_frame": 0,
             "fov_cropped": 0,
-            "keeper_undetected": 0,
             "keeper_position_missing": 0,
             "player_position_missing": 0,
             "frame_rows_left_out": 0,
@@ -125,8 +124,7 @@ class ReconstructedOptionSet:
 
     def drop_counts(self) -> dict[str, int]:
         """The adapter's own dropped-and-counted decisions (``no_frame`` / ``fov_cropped``, and a row with no
-        position: ``keeper_position_missing`` / ``player_position_missing``, ADR-143; a keeper that a
-        detection-aware provider did not detect: ``keeper_undetected``, TF-64), and the frame rows with no
+        position: ``keeper_position_missing`` / ``player_position_missing``, ADR-143), and the frame rows with no
         ``period_id`` (``frame_rows_left_out``): each is in no decision's frame (ADR-141). The actions with no
         ``player_id`` (``actions_no_player_id``) have no known keeper, so they are no known decision: they are
         counted beside the census, never in it. The count reads the rows of the given ``actions``: it counts
@@ -176,7 +174,7 @@ class ReconstructedOptionSet:
     # -- steps 1-3: link -> orient to action-LTR -> FOV gate (the testable framing helper) --------
 
     def _frame_and_anchors_action_ltr(self, a: pd.Series, gk_acts: pd.DataFrame, match_map, action_row: int):
-        """Return ``(frame_ltr, keeper_xy, keeper_team, opponent_team)`` or ``None`` (drop counted).
+        """Return ``(frame_ltr, keeper_xy, keeper_team, opponent_team, estimated)`` or ``None`` (drop counted).
 
         The frame is put in action-LTR (reflected iff match-LTR and the keeper attacks x=0). The keeper
         + candidates come from THIS frame; the pass end (an action anchor) is already action-LTR.
@@ -217,18 +215,15 @@ class ReconstructedOptionSet:
                     field_length=_FL,
                     field_width=_FW,
                 )
-        krow = frame[ids_match(frame["player_id"], a["player_id"]).to_numpy() & ~_ball_mask(frame)]
-        if krow.empty and "is_actor" in frame.columns:  # SB360 fallback: the actor row is the keeper
-            krow = frame[frame["is_actor"].astype("boolean").fillna(False).to_numpy(dtype=bool)]
-        if krow.empty:
+        own = ids_match(frame["player_id"], a["player_id"]).to_numpy() & ~_ball_mask(frame)
+        if not own.any() and "is_actor" in frame.columns:
+            # a StatsBomb 360 frame names nobody: its actor is the keeper, and the id keeps them from the teammates
+            own = _flag(frame["is_actor"]).to_numpy()
+            frame["player_id"] = frame["player_id"].astype(object).mask(own, a["player_id"])
+        krow = frame[own]
+        seen = keeper_detected(frame, a["player_id"])  # False: the place is an estimate, and it counts (ADR-109)
+        if seen is None:  # not exactly one row of the keeper
             self._drops["no_frame"] += 1
-            return None
-        if keeper_detected(frame, a["player_id"]) is not True:
-            # TF-64 detection-gate: keeper present-but-undetected on a detection-aware provider
-            # -> a counted drop parallel to fov_cropped; never value a reconstruction
-            # on an extrapolated keeper position (E7, ADR-109). SB360 ("snapshot") + fully
-            # observed feeds are not detection-aware -> never dropped here.
-            self._drops["keeper_undetected"] += 1
             return None
         keeper_xy = (float(krow.iloc[0]["x"]), float(krow.iloc[0]["y"]))
         if not (np.isfinite(keeper_xy[0]) and np.isfinite(keeper_xy[1])):
@@ -246,7 +241,7 @@ class ReconstructedOptionSet:
             if not (np.isfinite(frac) and frac >= self._params.fov_min_observed_fraction):
                 self._drops["fov_cropped"] += 1
                 return None
-        return frame, keeper_xy, keeper_team, opp_team
+        return frame, keeper_xy, keeper_team, opp_team, not seen
 
     # -- steps 4-8: value every option -> reachability -> assemble (the valuation core) -----------
 
@@ -254,7 +249,7 @@ class ReconstructedOptionSet:
         got = self._frame_and_anchors_action_ltr(a, gk_acts, match_map, action_row)
         if got is None:
             return None
-        frame, keeper_xy, keeper_team, opp_team = got
+        frame, keeper_xy, keeper_team, opp_team, estimated = got
         is_team = ids_match(frame["team_id"], keeper_team).to_numpy(dtype=bool)
         is_keeper = ids_match(frame["player_id"], a["player_id"]).to_numpy(dtype=bool)
         cand = frame[is_team & ~_ball_mask(frame) & ~is_keeper].reset_index(drop=True)
@@ -314,6 +309,7 @@ class ReconstructedOptionSet:
                 "completion": comp[keep],
                 "opponents_bypassed": byp[keep],
                 "option_set_source": "reconstructed",
+                "gk_reads_estimate": estimated,
             }
         )
 
@@ -331,7 +327,6 @@ class ReconstructedOptionSet:
         self._drops = {
             "no_frame": 0,
             "fov_cropped": 0,
-            "keeper_undetected": 0,
             "keeper_position_missing": 0,
             "player_position_missing": 0,
             "frame_rows_left_out": 0,
@@ -351,6 +346,5 @@ class ReconstructedOptionSet:
             for action_row, (_, a) in enumerate(acts.iterrows())
             if (rows := self._rows_for_decision(a, acts, match_map, action_row)) is not None
         ]
-        if not out:
-            return pd.DataFrame(columns=list(OPTION_ROW_COLUMNS))
-        return pd.concat(out, ignore_index=True)[list(OPTION_ROW_COLUMNS)]
+        rows = pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=list(OPTION_ROW_COLUMNS))
+        return rows[list(OPTION_ROW_COLUMNS)].astype({"gk_reads_estimate": "boolean"})

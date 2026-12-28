@@ -44,7 +44,11 @@ from silly_kicks.spadl import wyscout as _wyscout
 from silly_kicks.spadl._sb_coordinates import SB_FIELD_LENGTH, SB_FIELD_WIDTH, cell_side
 from silly_kicks.tracking._action_time import sync_action_times
 from silly_kicks.tracking.preprocess._dedup import fill_held_samples
-from silly_kicks.tracking.schema import KLOPPY_TRACKING_FRAMES_COLUMNS, SPEED_SOURCE_UNAVAILABLE
+from silly_kicks.tracking.schema import (
+    FRAME_FLOAT_STORAGE_DTYPE,
+    KLOPPY_TRACKING_FRAMES_COLUMNS,
+    SPEED_SOURCE_UNAVAILABLE,
+)
 
 _LOG = logging.getLogger(__name__)
 _DFL_KIND = dict(EVENT_ATTRIBUTE_PATHS)
@@ -381,9 +385,9 @@ def to_actions(tables: Mapping[str, pa.Table], frames: pd.DataFrame | None = Non
             ``left_out`` and the provider's event tables. They are not changed. A StatsBomb or Wyscout event of
             ``left_out`` gives no action (ADR-142).
         frames: The frames of the match (:func:`to_frames`). SkillCorner: the ball then gives the time of each restart
-            that it shows, and the side of a corner. The mark is ``"kick"``, or ``"kick_estimated"`` for a corner whose
-            kick only the provider's estimate of the ball shows. Without them each restart has the mark
-            ``"reception"``, or no time.
+            that it shows, and the side of a corner. The mark is ``"kick"``, or ``"kick_estimated"`` for a corner, a
+            free kick or a throw-in whose kick only the provider's estimate of the ball shows. Without them each
+            restart has the mark ``"reception"``, or no time.
             DFL: each action then takes the time of the frame that ELASTIC aligns it to in the frames of
             :func:`on_pitch_view`, with the mark ``"elastic"`` (ADR-147); without them the times are those of the
             events file. Gradient Sports reads no frames: the direction of its actions comes from the direction flag of
@@ -879,8 +883,8 @@ def _pitch_coordinate(centred: pd.Series, size: float, target: float, turned: np
     ``turned`` rows are stored in the source's direction first. The tables have them in the turned one already.
     """
     half = target / 2
-    stored = (np.where(turned, -centred, centred) / (size / 2) * half + half).astype("float32")
-    return np.where(turned, np.float32(target) - stored, stored)
+    stored = (np.where(turned, -centred, centred) / (size / 2) * half + half).astype(FRAME_FLOAT_STORAGE_DTYPE)
+    return np.where(turned, np.array(target, dtype=stored.dtype) - stored, stored)
 
 
 def _known(values: pd.Series, where: np.ndarray | None = None) -> np.ndarray:

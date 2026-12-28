@@ -311,6 +311,13 @@ def _measure_match(item) -> pd.DataFrame:
     return samples.assign(season=season)
 
 
+def _of_seen_keepers(table: pd.DataFrame) -> pd.DataFrame:
+    """The rows less those that read a keeper whom the provider estimated and no camera saw (ADR-109)."""
+    if "gk_reads_estimate" not in table.columns:
+        return table
+    return table[~table["gk_reads_estimate"].fillna(False).astype(bool)]
+
+
 def _recon_samples(actions, frames, *, xpass, convention, reachability, visible_area=None, apply_bridge=False):
     """Reconstructed GK-decision samples for ONE match (owner-run; not CI-exercised).
 
@@ -339,7 +346,7 @@ def _recon_samples(actions, frames, *, xpass, convention, reachability, visible_
         visible_area=visible_area,
     )
     samples, _report = compute_gk_decision_value(os_)
-    return samples
+    return _of_seen_keepers(samples)
 
 
 def _recon_option_rows(actions, frames, *, xpass, convention, visible_area=None, apply_bridge=False):
@@ -367,7 +374,7 @@ def _recon_option_rows(actions, frames, *, xpass, convention, visible_area=None,
         frame_convention=convention,
         visible_area=visible_area,
     )
-    return os_.option_rows()
+    return _of_seen_keepers(os_.option_rows())
 
 
 def _per_keeper_match(samples: pd.DataFrame, value_col: str) -> pd.DataFrame:
@@ -421,7 +428,7 @@ def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids
             token_inputs={
                 "leg": "sc_fidelity_recon",
                 "reachability": default_reach,
-                "schema": "gk-decision-recon-1",
+                "schema": "gk-decision-recon-2",
                 "frames_form": sc_load.frames_form,
             },
             label="match",
@@ -459,7 +466,7 @@ def _reconstruction_verdicts(*, native_samples, token, cache_dir, gi_ids, sb_ids
         shard_root=dest / "sb360_shards",
         token_inputs={
             "leg": "sb360_reachability_sweep",
-            "schema": "gk-decision-sb360-1",
+            "schema": "gk-decision-sb360-2",
             "frames_form": sb_load.frames_form,
         },
         label="match",

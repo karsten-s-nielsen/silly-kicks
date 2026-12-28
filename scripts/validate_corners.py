@@ -133,7 +133,9 @@ _SHOT_COLUMNS = ["game_id", "period_id", "time_seconds", "type_id", "result_id"]
 
 def xg_coverage(shots: pd.DataFrame) -> dict:
     """The number of the shots of each provider with each mark that the xG reads (a mark that a converter does not give
-    is 0 here), and of those whose players are known."""
+    is 0 here), of those whose players are known, and of those whose xG reads the place of an estimated player."""
+    known = shots[list(XG_FEATURES["players"])].notna().all(axis=1)
+    estimate = known & shots["is_penalty"].eq(False) & shots["xg_reads_estimate"].fillna(False).astype(bool)
     return {
         str(provider): {
             "n_shots": len(g),
@@ -141,7 +143,8 @@ def xg_coverage(shots: pd.DataFrame) -> dict:
             "n_headers": int(g["is_header"].sum()),
             "n_free_kicks": int(g["is_free_kick"].sum()),
             "n_penalties": int(g["is_penalty"].sum()),
-            "n_with_the_players": int(g[list(XG_FEATURES["players"])].notna().all(axis=1).sum()),
+            "n_with_the_players": int(known[g.index].sum()),
+            "n_with_an_estimate": int(estimate[g.index].sum()),
         }
         for provider, g in shots.groupby("provider", observed=True)
     }
@@ -428,7 +431,7 @@ def main() -> None:
         load=load,
         work=_match_rows,
         shard_root=dest / "shards",
-        token_inputs={"metric": "corner_validity", "schema": "corner-validity-8", "frames_form": load.frames_form},
+        token_inputs={"metric": "corner_validity", "schema": "corner-validity-9", "frames_form": load.frames_form},
         label="match",
     )
     parts = [f for f in read_shards(res) if not f.empty]

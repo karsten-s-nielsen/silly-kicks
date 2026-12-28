@@ -181,7 +181,7 @@ def _restdefense_columns() -> set[str]:
     actions, frames = make_rest_defense_fixture()
     samples, _report = compute_rest_defense(actions, frames)
     structural = {"possession_id", "is_possession_loss", "rd_geometry_source"}
-    marks = {"n_losses_open"} & set(summarize_rest_defense(samples).columns)
+    marks = {"n_losses_open", "keeper_estimated_share"} & set(summarize_rest_defense(samples).columns)
     return (set(samples.columns) - structural) | marks
 
 
@@ -383,7 +383,7 @@ def _gk_decision_columns() -> set[str]:
         ]
     )
     samples, _ = compute_gk_decision_value(SkillCornerGIOptionSet(parsed, keeper_ids=[99]))
-    return set(GK_DECISION_METRIC_COLUMNS) & set(samples.columns)
+    return {*GK_DECISION_METRIC_COLUMNS, "gk_reads_estimate"} & set(samples.columns)
 
 
 def _team_metrics_columns() -> set[str]:

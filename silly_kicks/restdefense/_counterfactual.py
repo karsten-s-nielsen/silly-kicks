@@ -59,6 +59,7 @@ _PROVENANCE_COLUMNS = [
     "ghost_y",
     "actual_x",
     "actual_y",
+    "actual_reads_estimate",
     "displacement_m",
     "ghost_source",
     "drop_reason",
@@ -319,10 +320,17 @@ def _build_provenance(
     eligible: pd.DataFrame,
     dropped: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Per-(frame, substituted-player) provenance for eligible frames + one row per dropped frame."""
+    """Per-(frame, substituted-player) provenance for eligible frames + one row per dropped frame.
+
+    ``actual_reads_estimate`` is true where the provider placed that player and no camera saw them (ADR-109)."""
+    from silly_kicks.tracking import seen_rows
+
     players = frames[~_flag(frames["is_ball"])]
-    actual = players[[*RD_FRAME_KEYS, "team_id", "player_id", "x", "y"]].rename(
-        columns={"x": "actual_x", "y": "actual_y"}
+    estimated = pd.Series(~seen_rows(players), index=players.index, dtype="boolean")
+    actual = (
+        players[[*RD_FRAME_KEYS, "team_id", "player_id", "x", "y"]]
+        .rename(columns={"x": "actual_x", "y": "actual_y"})
+        .assign(actual_reads_estimate=estimated.where(players[["x", "y"]].notna().all(axis=1)))
     )
 
     # served rows in ELIGIBLE frames, with a finite ghost -> scored; carry actual_x/y for displacement.
@@ -372,7 +380,7 @@ def _build_provenance(
     for col in _PROVENANCE_COLUMNS:
         if col not in out.columns:
             out[col] = pd.NA
-    return out[_PROVENANCE_COLUMNS].reset_index(drop=True)
+    return out[_PROVENANCE_COLUMNS].astype({"actual_reads_estimate": "boolean"}).reset_index(drop=True)
 
 
 def _idk(values) -> list:

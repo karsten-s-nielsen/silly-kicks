@@ -81,9 +81,17 @@ _SUPPRESSION_BASE: dict[int, tuple[float, float]] = {
 #: the home keeper at the goal kick, so the credit does not move; the same move of #27 there moved 14 observations and
 #: 23 classes of other entries (measured). Here away #27 stands 0.5 m goal-side of the ball in the shot's frames
 #: (action 2): the nearest row, inside the radius. Base = target minus ``_offset`` at the shot's time (layout index 18).
-_VARIANT_BASE: dict[str, dict[int, dict[int, tuple[float, float]]]] = {"shot_pressed": {2: {27: (96.2614, 35.7776)}}}
+#: ``each_player_seen`` (add_detection_coverage) moves nobody: the stream of Leg B is of a provider that sees each
+#: player, because that function has no answer for the provider ``synthetic``.
+_VARIANT_BASE: dict[str, dict[int, dict[int, tuple[float, float]]]] = {
+    "shot_pressed": {2: {27: (96.2614, 35.7776)}},
+    "each_player_seen": {},
+}
 #: entry name -> its scene variant (read by the harness, the applicability probe and the regenerator).
-ENTRY_VARIANTS: dict[str, str] = {"add_defensive_credit": "shot_pressed"}
+ENTRY_VARIANTS: dict[str, str] = {
+    "add_defensive_credit": "shot_pressed",
+    "add_detection_coverage": "each_player_seen",
+}
 
 #: Acting player per action_id (for the `is_actor` freeze-frame flag, TF-54b actor bridge).
 _ACTOR_BY_ACTION: dict[int, int] = {aid: pid for aid, _, _, pid, _, _, _, _, _ in _ACTIONS}
@@ -432,6 +440,7 @@ def build_leg_b(*, roster: str = "full", id_dtype: str = "int64", variant: str |
     """Velocity-bearing leg: same positions at the linked frame, plus a real neighbourhood."""
     actions = _cast_ids(_actions_frame(), id_dtype)
     layout = _player_layout(roster)
+    provider = "sportec" if variant == "each_player_seen" else "synthetic"
     half = required_neighbourhood_seconds()
     step = 1.0 / _FRAME_HZ
 
@@ -474,7 +483,7 @@ def build_leg_b(*, roster: str = "full", id_dtype: str = "int64", variant: str |
                         "team_attacking_direction": "ltr",
                         "confidence": np.nan,
                         "visibility": np.nan,
-                        "source_provider": "synthetic",
+                        "source_provider": provider,
                         "is_goalkeeper_source": "native",
                     }
                 )
@@ -503,7 +512,7 @@ def build_leg_b(*, roster: str = "full", id_dtype: str = "int64", variant: str |
                     "team_attacking_direction": "ltr",
                     "confidence": np.nan,
                     "visibility": np.nan,
-                    "source_provider": "synthetic",
+                    "source_provider": provider,
                     "is_goalkeeper_source": "native",
                 }
             )

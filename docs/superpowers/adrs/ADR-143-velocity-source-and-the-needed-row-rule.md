@@ -193,3 +193,14 @@ carrier, and the corner run vector: a snapshot row with no position gives a miss
 The release of ADR-148 builds these repairs, except these parts of earlier releases: the drop of an undetected keeper
 (4.135.0), the route of a missing line-break signal to the undetermined ids (4.155.0), `packing_goal_threat` and the
 movable defender with no position (4.156.0), and the expected receiver (4.158.0). ADR-148 holds the table of the sites.
+
+## Amendment (2026-12-27): a removed speed or acceleration has a mark
+
+`apply_plausibility_guard` sets a speed above 40 m/s and an acceleration above 10 m/s² to missing. One warning gave the
+sums, and no row said it. The column `kinematics_removed` says it now: `speed`, `acceleration`, `speed_and_acceleration`,
+and missing where nothing was removed.
+
+**The acceleration of the ball has no bound.** 10 m/s² is a bound for a player, and a kicked ball is above it. On the
+47 matches of the sample 522,392 rows (Gradient Sports), 335,610 (SkillCorner) and 162,448 (DFL) have their value back.
+A ball above 40 m/s still loses its speed, keeps its acceleration and has the mark `speed`. No function of the library
+makes a value from a stored acceleration, so no metric and no fit changes.

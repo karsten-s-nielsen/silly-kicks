@@ -13,6 +13,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
 from silly_kicks.id_compat import canonical_id_series
 
 from ._columns import GK_DECISION_SAMPLE_COLUMNS
@@ -33,12 +34,14 @@ def compute_gk_decision_value(
     """Score each GK build-up decision as chosen-vs-available. Returns (samples, report).
 
     The reconstruction adapter's ``no_frame`` / ``fov_cropped`` counts (PR2) and its position drops
-    (``keeper_position_missing`` / ``player_position_missing``, ADR-143) and its ``keeper_undetected`` count
-    (TF-64) are folded into the Report
+    (``keeper_position_missing`` / ``player_position_missing``, ADR-143) are folded into the Report
     AND into ``n_decisions_in`` so the census stays the TRUE decision population -- a decision the adapter
     drops before it yields any option row would otherwise be uncounted. They are pulled from the
     option_set's ``drop_counts()`` automatically (AFTER ``option_rows()`` runs); pass ``extra_drops``
     only to override. The native path (no ``drop_counts``) is byte-identical to Phase 1.
+
+    ``gk_reads_estimate`` is true where the provider placed the keeper with the ball and no camera saw them
+    (ADR-109), and missing where the option set reads no place of a keeper. The report counts the true ones.
 
     Examples
     --------
@@ -87,6 +90,7 @@ def compute_gk_decision_value(
                 decision_pct=dpct,
                 n_options=len(valid),
                 option_set_source=first["option_set_source"],
+                gk_reads_estimate=first.get("gk_reads_estimate", pd.NA),
             )
         )
         n_scored += 1
@@ -101,17 +105,14 @@ def compute_gk_decision_value(
     n_fov_cropped = int(_extra.get("fov_cropped", 0))
     n_keeper_position_missing = int(_extra.get("keeper_position_missing", 0))
     n_player_position_missing = int(_extra.get("player_position_missing", 0))
-    n_keeper_undetected = int(_extra.get("keeper_undetected", 0))
     # the decisions that the adapter drops before it yields an option row: each is in the census
-    n_adapter_dropped = (
-        n_no_frame + n_fov_cropped + n_keeper_position_missing + n_player_position_missing + n_keeper_undetected
-    )
+    n_adapter_dropped = n_no_frame + n_fov_cropped + n_keeper_position_missing + n_player_position_missing
     # The frame rows with no period come from the option set on every path: a caller's extra_drops names its
     # adapter drops, and it cannot know the rows that the reconstruction left out (ADR-141).
     _own = _dc() if _dc is not None else _extra
     n_frame_rows_left_out = int(_own.get("frame_rows_left_out", 0))  # frame rows, not decisions: no census
     n_actions_no_player_id = int(_own.get("actions_no_player_id", 0))  # no known keeper: no census
-    samples = pd.DataFrame(out, columns=list(GK_DECISION_SAMPLE_COLUMNS))
+    samples = pd.DataFrame(out, columns=list(GK_DECISION_SAMPLE_COLUMNS)).astype({"gk_reads_estimate": "boolean"})
     report = GkDecisionReport(
         params,
         n_decisions_in=n_in + n_adapter_dropped,
@@ -123,7 +124,7 @@ def compute_gk_decision_value(
         n_fov_cropped=n_fov_cropped,
         n_keeper_position_missing=n_keeper_position_missing,
         n_player_position_missing=n_player_position_missing,
-        n_keeper_undetected=n_keeper_undetected,
+        n_keeper_estimated=int(_flag(samples["gk_reads_estimate"]).sum()),
         n_frame_rows_left_out=n_frame_rows_left_out,
         n_actions_no_player_id=n_actions_no_player_id,
     )
@@ -133,6 +134,9 @@ def compute_gk_decision_value(
 def summarize_gk_decision(samples: pd.DataFrame) -> pd.DataFrame:
     """Per-``(keeper, game_id)`` means + decision counts (the coach-facing aggregate).
 
+    ``keeper_estimated_share`` is the share of the decisions with a mark that rest on an estimated keeper
+    (ADR-109). A table with no ``gk_reads_estimate`` gives no such column.
+
     Examples
     --------
     Aggregate the per-decision samples to one row per keeper-match::
@@ -141,10 +145,15 @@ def summarize_gk_decision(samples: pd.DataFrame) -> pd.DataFrame:
         per_keeper_match = summarize_gk_decision(samples)
         per_keeper_match[["keeper", "game_id", "n_decisions", "decision_pct_mean"]]
     """
+    share = {}
+    if "gk_reads_estimate" in samples.columns:
+        samples = samples.assign(gk_reads_estimate=samples["gk_reads_estimate"].astype("float64"))
+        share = {"keeper_estimated_share": ("gk_reads_estimate", "mean")}
     g = samples.groupby(["keeper", "game_id"], dropna=False)
     return g.agg(
         n_decisions=("decision_value", "size"),
         decision_value_mean=("decision_value", "mean"),
         sel_efficiency_mean=("sel_efficiency", "mean"),
         decision_pct_mean=("decision_pct", "mean"),
+        **share,
     ).reset_index()

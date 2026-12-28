@@ -87,7 +87,7 @@ def delta_threat_suppression(
     Score one frame against its ghost counterfactual. Both legs must come from the SAME
     :func:`~silly_kicks.gkdv.build_ghost_frames` call, and only frames the engine actually
     scored may be differenced -- a dropped frame is byte-identical across the two legs and
-    would contribute a spurious ``0.0``::
+    would contribute a spurious ``0.0``. ``gk_reads_estimate`` marks a scored row with an estimated keeper::
 
         from silly_kicks.gkdv import build_ghost_frames, delta_threat_suppression
         from silly_kicks.tracking import resolve_defended_goals
@@ -171,7 +171,7 @@ def delta_das(
     Examples
     --------
     Same call shape as :func:`delta_threat_suppression`, so the two arms can be scored
-    over one pass of the engine's output::
+    over one pass of the engine's output. ``gk_reads_estimate`` marks a scored row with an estimated keeper::
 
         from silly_kicks.gkdv import build_ghost_frames, delta_das
 
@@ -255,7 +255,7 @@ def delta_das_batch(actual_frames, ghost_frames, *, attacking_team_id_by_frame, 
     Examples
     --------
     Both legs MUST come from the SAME ``build_ghost_frames`` call, restricted identically to the
-    engine's scored set::
+    engine's scored set, where ``gk_reads_estimate`` marks a row with an estimated keeper::
 
         from silly_kicks.gkdv import build_ghost_frames, delta_das_batch
 

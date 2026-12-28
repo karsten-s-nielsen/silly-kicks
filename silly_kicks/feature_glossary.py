@@ -475,6 +475,15 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         emitting_module=_M_KERNELS,
         attribution=_A_ANZER_BAUER,
     ),
+    FeatureColumn(
+        name="pre_shot_gk_reads_estimate",
+        definition=(
+            "True where the pre_shot_gk_* values of the shot rest on a place of the defending goalkeeper that the "
+            "provider estimated and no camera saw. <NA> where the row has none of these values."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_KERNELS,
+    ),
     # -- Actor pre-window motion (TF-3) ---------------------------------------------------------
     FeatureColumn(
         name="actor_arc_length_pre_window",
@@ -1139,6 +1148,49 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         emitting_module=_M_VISIBILITY,
         attribution=_A_SB360,
     ),
+    # -- Players whom a camera saw (the provider estimated the others) -----------------------------
+    *(
+        FeatureColumn(
+            name=f"detected_share_{side}_outfield",
+            definition=(
+                f"Outfield players of the {team} team whom a camera saw in the frame of the action, over its outfield "
+                "players in that frame. 1.0 means that each of their positions was measured; below 1.0 the provider "
+                "estimated some, or gave no place. Missing when detection_coverage_source is not provider_flag or "
+                "all_seen. It speaks of the evidence, not of the play."
+            ),
+            unit="ratio",
+            emitting_module=_M_VISIBILITY,
+            higher_is_better=True,
+        )
+        for side, team in (("own", "acting"), ("opponent", "other"))
+    ),
+    *(
+        FeatureColumn(
+            name=f"{who}_detected",
+            definition=(
+                f"True when a camera saw {what} in the frame of the action. False: the provider estimated the "
+                "position, or gave none. Missing when the frame has no such row, or two."
+            ),
+            unit="dimensionless",
+            emitting_module=_M_VISIBILITY,
+        )
+        for who, what in (
+            ("own_keeper", "the keeper of the acting team"),
+            ("opponent_keeper", "the keeper of the other team"),
+            ("actor", "the player of the action"),
+            ("ball", "the ball"),
+        )
+    ),
+    FeatureColumn(
+        name="detection_coverage_source",
+        definition=(
+            "What the detected columns of the action rest on: provider_flag (the provider says it for each player) / "
+            "all_seen (the provider sees each player) / freeze_frame (a picture lists only whom it shows, so there is "
+            "no share: read visible_area_fraction) / unlinked (no frame) / provider_not_classified."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_VISIBILITY,
+    ),
     FeatureColumn(
         name="das_source",
         definition=(
@@ -1247,8 +1299,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="gk_pitch_control_share_weighted",
         definition=(
             "Defending goalkeeper's threat-weighted share of pitch control at the frame (dominance where it matters). "
-            "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
+            "Where no camera saw the keeper it rests on the place that the provider estimated, and "
+            "gk_influence_reads_estimate is true (ADR-109)."
         ),
         unit="ratio",
         emitting_module=_M_GK_INFLUENCE,
@@ -1258,8 +1310,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="gk_reachable_area_m2",
         definition=(
             "Pitch area (m^2) the defending goalkeeper uniquely reaches first at the frame. "
-            "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
+            "Where no camera saw the keeper it rests on the place that the provider estimated, and "
+            "gk_influence_reads_estimate is true (ADR-109)."
         ),
         unit="m^2",
         emitting_module=_M_GK_INFLUENCE,
@@ -1269,8 +1321,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="gk_closing_time_min_s__six_yard_box",
         definition=(
             "Minimum time (s) for the defending goalkeeper to reach the six-yard-box zone. "
-            "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
+            "Where no camera saw the keeper it rests on the place that the provider estimated, and "
+            "gk_influence_reads_estimate is true (ADR-109)."
         ),
         unit="seconds",
         emitting_module=_M_GK_INFLUENCE,
@@ -1280,12 +1332,21 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="gk_closing_time_mean_s__six_yard_box",
         definition=(
             "Mean time (s) for the defending goalkeeper to reach points across the six-yard-box zone. "
-            "Data quality: honest-NaN when the keeper is not detected on a detection-aware provider "
-            "(SkillCorner, Gradient Sports), rather than computed from an extrapolated position (ADR-109)."
+            "Where no camera saw the keeper it rests on the place that the provider estimated, and "
+            "gk_influence_reads_estimate is true (ADR-109)."
         ),
         unit="seconds",
         emitting_module=_M_GK_INFLUENCE,
         attribution=_A_SPEARMAN_2018,
+    ),
+    FeatureColumn(
+        name="gk_influence_reads_estimate",
+        definition=(
+            "True where the gk_* influence values of the action rest on a place of the defending goalkeeper that the "
+            "provider estimated and no camera saw. <NA> where the row has none of these values."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_GK_INFLUENCE,
     ),
     # -- Cover shadows (TF-30) ------------------------------------------------------------------
     FeatureColumn(
@@ -1597,7 +1658,7 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         name="defending_gk_player_id",
         definition=(
             "Identifier of the goalkeeper defending against the action (resolved from frames/roster; NaN before "
-            "engagement)."
+            "engagement). From events alone, the player of the last keeper action, who can be an outfield player."
         ),
         unit="dimensionless",
         emitting_module=_M_GK_RESOLVE,
@@ -1909,6 +1970,24 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         unit="metres",
         emitting_module=_M_RESTDEFENSE,
         attribution=_A_FIFA_2022,
+    ),
+    FeatureColumn(
+        name="rd_gk_reads_estimate",
+        definition=(
+            "True where the rest-defense metrics that read the keeper rest on a place that the provider estimated and "
+            "no camera saw (ADR-109); nearly always so on Gradient Sports and SkillCorner. <NA>: no keeper value."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_RESTDEFENSE,
+    ),
+    FeatureColumn(
+        name="keeper_estimated_share",
+        definition=(
+            "In a summary of a keeper or a match: of the rows with a mark, the share whose keeper is a place that the "
+            "provider estimated and no camera saw (ADR-109). 0 = each keeper was seen."
+        ),
+        unit="ratio",
+        emitting_module="silly_kicks.restdefense._compute",
     ),
     # -- TF-60 rest-defense Layer-2 danger valuation (restdefense._danger; PR2, ADR-081) ----------
     FeatureColumn(
@@ -2263,8 +2342,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
             "(1 + opponents bypassed)). Scores the CHOICE, normalising out the team-created option set. "
             "Data quality (TF-64): the SkillCorner NATIVE tier reads the vendor's opaque Game-Intelligence "
             "feed, not an auditable frame keeper row, so its per-detection quality cannot be verified -- "
-            "treat native-tier GK decisions on SkillCorner as caveat-only. The reconstruction tier IS "
-            "detection-gated (undetected keeper -> counted drop, ADR-109)."
+            "treat native-tier GK decisions on SkillCorner as caveat-only. The reconstruction tier marks an "
+            "estimated keeper in gk_reads_estimate (ADR-109)."
         ),
         unit="dimensionless",
         emitting_module=_M_GK_DECISION,
@@ -2313,6 +2392,15 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         emitting_module=_M_GK_DECISION,
         attribution=_A_GK_DECISION,
         higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_reads_estimate",
+        definition=(
+            "True where the provider estimated the place of the keeper and no camera saw them (ADR-109): the keeper "
+            "with the ball in the GK-decision table, the keeper of the row in the provenance of gkdv. <NA>: no place."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_GK_DECISION,
     ),
     # --- TF-52 team KPIs: pressing / defensive (silly_kicks.team_metrics._pressing) ---
     FeatureColumn(
@@ -3804,6 +3892,15 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         higher_is_better=None,
     ),
     FeatureColumn(
+        name="gk_setup_reads_estimate",
+        definition=(
+            "True where the reading of the defending keeper at the kick of a corner rests on a place that "
+            "the provider estimated and no camera saw (ADR-109). <NA>: no reading."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_KEEPER,
+    ),
+    FeatureColumn(
         name="gk_setup_source",
         definition=(
             "Why the reading of the defending keeper at the kick of a corner is there or missing: computed / "
@@ -3814,6 +3911,15 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
         unit="dimensionless",
         emitting_module=_M_CORNER_KEEPER,
         higher_is_better=None,
+    ),
+    FeatureColumn(
+        name="gk_touch_reads_estimate",
+        definition=(
+            "True where the reading of the defending keeper at the first touch of a corner rests on a place that "
+            "the provider estimated and no camera saw (ADR-109). <NA>: no reading."
+        ),
+        unit="dimensionless",
+        emitting_module=_M_CORNER_KEEPER,
     ),
     FeatureColumn(
         name="gk_touch_source",
@@ -3953,8 +4059,8 @@ FEATURE_GLOSSARY: dict[str, FeatureColumn] = _register(
     FeatureColumn(
         name="xg_reads_estimate",
         definition=(
-            "True where the xG of a shot reads the place of a defender whom the provider estimated and no camera saw: "
-            "without that place the shot has other features. <NA> where the xG reads no player."
+            "True where the xG of a shot reads the place of a defender or of the keeper whom the provider estimated "
+            "and no camera saw: without that place the shot has other features. <NA> where the xG reads no player."
         ),
         unit="dimensionless",
         emitting_module=_M_XG,

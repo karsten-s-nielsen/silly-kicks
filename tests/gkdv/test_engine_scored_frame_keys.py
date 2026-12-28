@@ -162,3 +162,31 @@ def test_a_complete_input_with_mixed_period_dtypes_selects_the_same_frames(frame
         carrier=carrier.assign(period_id=carrier["period_id"].astype(carrier_dtype)),
     )
     assert got["frame_id"].tolist() == want["frame_id"].tolist()
+
+
+def _in_turn(n_frames: int = 24) -> tuple[pd.DataFrame, set[int]]:
+    """Frames of a provider with a flag. The defending keeper is an estimate in each third frame."""
+    frames = multi_frame_in_domain(n_frames=n_frames).assign(source_provider="skillcorner", visibility=True)
+    estimated = set(range(1, n_frames, 3))
+    frames.loc[(frames["player_id"] == "p1") & frames["frame_id"].isin(estimated), "visibility"] = False
+    return frames, estimated
+
+
+def test_a_scored_frame_stays_when_an_estimated_keeper_comes():
+    """The frames with an estimated keeper have numbers of their own, so they move no frame with a seen one."""
+    frames, estimated = _in_turn()
+    keeper = (frames["player_id"] == "p1") & frames["frame_id"].isin(estimated)
+    _cf, prov, _rep = _build(frames[~keeper])
+    before = _scored_keys(prov)["frame_id"].tolist()
+    seen_ids = sorted(set(range(24)) - estimated)
+    assert before == seen_ids[::5] and len(before) == 4  # each fifth frame with a seen keeper
+
+    _cf, prov, report = _build(frames)
+    scored = prov[prov["drop_reason"].isna() & (prov["player_id"] == "p1")]
+    mark = scored["gk_reads_estimate"]
+    assert sorted(scored["frame_id"][~mark]) == before
+    assert sorted(scored["frame_id"][mark]) == sorted(estimated)[::5] == [1, 16]
+    assert report.n_frames_scored == 6 and report.drop_reasons == {"stride_skipped": 18}
+    selected = select_gkdv_scored_frames(frames)
+    assert sorted(selected["frame_id"]) == sorted([*before, 1, 16])
+    assert select_gkdv_scored_frames(frames[~keeper])["frame_id"].tolist() == before

@@ -215,3 +215,24 @@ def test_das_ok_workaround_is_deleted():
             ):
                 offenders.append(f"{path.name}:{node.lineno}")
     assert offenders == [], f"das_ok resurrected at {offenders}; read das_source instead (ADR-043)"
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_the_mark_of_the_keeper_is_a_number_of_the_feature_list(synth, frozen_xt, full):
+    """A fit can tell an estimated keeper from a seen one: the mark stands in the list as 1.0, 0.0 or missing."""
+    actions, frames, home = synth
+    keepers = frames["is_goalkeeper"].astype("boolean").fillna(False).astype(bool)
+    frames = frames.assign(visibility=~(keepers & (frames["frame_id"] % 2 == 1)))
+    if full:
+        out = enrich_full(
+            actions=actions, frames=frames, xt=frozen_xt.xt, home_team_id=home, carrier_params=_CP,
+            k3=1.0, pre_seconds=0.8, min_displacement_m=2.0,
+        )  # fmt: skip
+    else:
+        out, _links = enrich_invariant(actions=actions, frames=frames, xt=frozen_xt.xt, carrier_params=_CP)
+    mark = "gk_influence_reads_estimate"
+    assert mark in ALL_FEATURES and out[mark].dtype == "float64"
+    assert set(out[mark].dropna()) == {0.0, 1.0}
+    values = ["gk_pitch_control_share_weighted", "gk_reachable_area_m2"]
+    values += [f"gk_closing_time_{of}_s__six_yard_box" for of in ("min", "mean")]
+    assert out[mark].notna().tolist() == out[values].notna().any(axis=1).tolist()

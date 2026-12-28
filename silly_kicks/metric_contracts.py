@@ -289,6 +289,7 @@ METRIC_CONTRACTS: dict[str, MetricContract] = {
             "decision_pct",
             "n_options",
             "option_set_source",
+            "gk_reads_estimate",
         ),
         "column_types": None,
     },

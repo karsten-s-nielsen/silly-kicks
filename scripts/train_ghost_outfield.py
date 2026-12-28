@@ -46,6 +46,8 @@ _FeatureSet = Literal["faithful", "position_only"]
 
 #: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
 TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
+#: What the fit does with an estimated position (``TrainerAdapter.estimated_positions``).
+ESTIMATED_POSITIONS = {"keeper": "not_read", "outfield": "learned_not_as_target", "ball": "learned"}
 
 
 def feature_set_for_variant(variant: str) -> _FeatureSet:
@@ -521,7 +523,7 @@ def _assemble_work(key, ctx):
         "run_commit": None if ctx.prov["commit"] == "unknown" else ctx.prov["commit"],
         "run_tree_dirty": bool(ctx.prov["dirty"]),
         "training_platform": p["training_platform"],
-        **time_source_metrics(ctx, "extract", TIME_SOURCES),
+        **time_source_metrics(ctx, "extract", TIME_SOURCES, ESTIMATED_POSITIONS),
     }
     files = {name: data_ for name, data_ in fit.files.items() if name != "coherence.json"}
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
@@ -675,6 +677,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=_OUTFIELD_ROWS,
     time_sources=TIME_SOURCES,
+    estimated_positions=ESTIMATED_POSITIONS,
 )
 
 if __name__ == "__main__":

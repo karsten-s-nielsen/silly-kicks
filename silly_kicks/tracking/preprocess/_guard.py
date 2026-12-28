@@ -14,6 +14,9 @@ import warnings
 import numpy as np
 import pandas as pd
 
+from silly_kicks._flags import _flag
+
+from ..schema import KINEMATICS_REMOVED_VALUES
 from ._config_dataclass import PreprocessConfig
 
 
@@ -26,35 +29,21 @@ class PlausibilityWarning(UserWarning):
 
 
 def apply_plausibility_guard(frames: pd.DataFrame, config: PreprocessConfig | None = None) -> pd.DataFrame:
-    """NaN ``vx``/``vy``/``speed`` where ``speed > max_plausible_speed`` and ``ax``/``ay``/``accel``
-    where ``accel > max_plausible_accel``; count + warn. Returns a copy; never raises."""
+    """NaN ``vx``/``vy``/``speed`` where ``speed > max_plausible_speed``, and ``accel_x``/``accel_y``/``accel`` of a
+    player where ``accel > max_plausible_accel``. ``kinematics_removed`` names what went at each row; count + warn.
+    Returns a copy, and an implausible value never raises. The frames need these six columns and ``is_ball``."""
     cfg = config or PreprocessConfig.default()
     out = frames.copy()
-
-    n_speed = 0
-    if "speed" in out.columns:
-        speed = out["speed"].to_numpy(dtype=float)
-        bad = speed > cfg.max_plausible_speed  # NaN compares False -> untouched
-        n_speed = int(np.count_nonzero(bad))
-        if n_speed:
-            for col in ("vx", "vy", "speed"):
-                if col in out.columns:
-                    out.loc[bad, col] = np.nan
-
-    n_accel = 0
-    if "accel" in out.columns:
-        accel = out["accel"].to_numpy(dtype=float)
-        bad = accel > cfg.max_plausible_accel
-        n_accel = int(np.count_nonzero(bad))
-        if n_accel:
-            for col in ("accel_x", "accel_y", "accel"):
-                if col in out.columns:
-                    out.loc[bad, col] = np.nan
-
-    if n_speed or n_accel:
+    fast = out["speed"].to_numpy(dtype=float) > cfg.max_plausible_speed  # NaN compares False -> untouched
+    sharp = (out["accel"].to_numpy(dtype=float) > cfg.max_plausible_accel) & ~_flag(out["is_ball"]).to_numpy()
+    out.loc[fast, ["vx", "vy", "speed"]] = np.nan
+    out.loc[sharp, ["accel_x", "accel_y", "accel"]] = np.nan
+    words = np.array([None, *KINEMATICS_REMOVED_VALUES], dtype=object)
+    out["kinematics_removed"] = pd.Categorical(words[fast + 2 * sharp], categories=KINEMATICS_REMOVED_VALUES)
+    if fast.any() or sharp.any():
         warnings.warn(
-            f"Plausibility guard: NaN'd {n_speed} frame(s) with speed > {cfg.max_plausible_speed} m/s "
-            f"and {n_accel} with |accel| > {cfg.max_plausible_accel} m/s^2.",
+            f"Plausibility guard: NaN'd {fast.sum()} frame(s) with speed > {cfg.max_plausible_speed} m/s "
+            f"and {sharp.sum()} player frame(s) with |accel| > {cfg.max_plausible_accel} m/s^2.",
             PlausibilityWarning,
             stacklevel=2,
         )

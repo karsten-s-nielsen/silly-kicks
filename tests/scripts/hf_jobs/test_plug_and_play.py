@@ -104,13 +104,44 @@ def test_each_adapter_declares_every_field(name: str) -> None:
         assert hasattr(importlib.import_module(module), cls), name
 
 
-def test_an_adapter_that_names_no_time_sources_is_refused() -> None:
-    """A new trainer must say what it learns from, also when its corpus has no mark."""
+@pytest.mark.parametrize("field", ["time_sources", "estimated_positions"])
+def test_an_adapter_that_does_not_name_a_field_of_its_data_is_refused(field: str) -> None:
+    """A new trainer must say what it learns from, also when its corpus has no mark and no estimate."""
     adapter = reg.adapter_for("xg")
     fields = {f.name: getattr(adapter, f.name) for f in dataclasses.fields(adapter)}
-    assert fields.pop("time_sources") is None
-    with pytest.raises(TypeError, match="time_sources"):
+    assert fields.pop(field) is None
+    with pytest.raises(TypeError, match=field):
         reg.TrainerAdapter(**fields)
+
+
+@pytest.mark.parametrize("name", ["ghost_gk", "ghost_outfield"])
+def test_an_adapter_names_its_time_sources_and_its_estimated_positions_or_neither(name: str) -> None:
+    for field in ("time_sources", "estimated_positions"):
+        with pytest.raises(ValueError, match=f"{name}.*or neither"):
+            dataclasses.replace(reg.adapter_for(name), **{field: None})
+
+
+@pytest.mark.parametrize("change", [{"ball": "seen"}, {"referee": "learned"}, {"ball": None}])
+def test_a_word_or_a_key_that_is_not_in_the_list_is_refused(change: dict) -> None:
+    """In a form alone and in a form by variant."""
+    flat, by_variant = reg.adapter_for("ghost_outfield"), reg.adapter_for("ghost_gk")
+    words = {k: v for k, v in {**(flat.estimates_for("default") or {}), **change}.items() if v is not None}
+    with pytest.raises(ValueError, match=r"ghost_outfield.*estimated_positions"):
+        dataclasses.replace(flat, estimated_positions=words)
+    with pytest.raises(ValueError, match=r"ghost_gk.*estimated_positions"):
+        dataclasses.replace(by_variant, estimated_positions={**(by_variant.estimated_positions or {}), "full": words})
+
+
+def test_each_card_says_what_the_fit_does_with_an_estimated_position() -> None:
+    """The card of each model whose data hold estimates has the line of its adapter's field, for its variant."""
+    checked = set()
+    for a in manifest.load().artifacts.values():
+        words = reg.adapter_for(a.job).estimates_for(a.variant) if a.job in reg.trainer_names() else None
+        card = REPO / (a.card or f"{a.path}/MODEL_CARD.md")
+        if words is not None and card.is_file():
+            assert reg.estimates_line(words) in " ".join(card.read_text(encoding="utf-8").split()), card
+            checked.add(a.job)
+    assert checked == {name for name, adapter in reg.adapters().items() if adapter.estimated_positions is not None}
 
 
 @pytest.mark.repo_guard

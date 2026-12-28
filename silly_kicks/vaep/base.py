@@ -117,7 +117,8 @@ class VAEP:
         nb_prev_actions: int = 3,
     ) -> None:
         self.__models: dict[str, Any] = {}
-        self.xfns = list(xfns_default) if xfns is None else xfns
+        # Two lists can share a function, such as a mark. It goes in once: a learner refuses a column name two times.
+        self.xfns = list({id(fn): fn for fn in (xfns_default if xfns is None else xfns)}.values())
         self.yfns = yfns if yfns is not None else [self._lab.scores, self._lab.concedes]
         self.nb_prev_actions = nb_prev_actions
 

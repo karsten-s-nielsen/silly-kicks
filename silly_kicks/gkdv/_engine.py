@@ -58,11 +58,6 @@ _DROP_NO_DEFENDING_GK = "no_defending_gk"
 # A defending keeper row with no position: the keeper is there and its place is not known, so the frame is
 # dropped-and-counted under its own reason, never read as a frame with no keeper (ADR-143 point 7).
 _DROP_DEFENDING_GK_POSITION_MISSING = "defending_gk_position_missing"
-# TF-64: a keeper PRESENT with finite but extrapolated coordinates (visibility False on a
-# detection-aware provider) passes the has_defending_gk finite-coord test; this reason drops-and-
-# counts it so Delta is never scored on an ~80%-extrapolated keeper (E7, ADR-109). Distinct from
-# _DROP_NO_DEFENDING_GK (keeper absent) and _DROP_DEFENDING_GK_POSITION_MISSING (keeper row, no position).
-_DROP_KEEPER_UNDETECTED = "keeper_undetected"
 _DROP_STRIDE = "stride_skipped"
 # The serving seam returned no ghost for the frame, or (ADR-143) it served the DEFENDING keeper a ghost with no
 # position. The token means both.
@@ -91,6 +86,7 @@ _PROVENANCE_COLUMNS = [
     "displacement_m",
     "ghost_clamped",
     "ghost_out_of_box",
+    "gk_reads_estimate",
     "drop_reason",
 ]
 
@@ -333,29 +329,22 @@ def _apply_domain(
         )
     ]
 
-    # TF-64 detection-gate: a keeper present-but-undetected on a detection-aware provider
-    # has finite EXTRAPOLATED coords, so it passes `has_defending_gk`; exclude it from the detected set
-    # (function-local import -- the gkdv<->tracking idiom). Non-detection-aware providers and an empty
-    # keeper set leave `gk_det == gk_ok`, so `has_detected_defending_gk == has_defending_gk` and the
-    # new drop never fires (byte-identical).
-    from silly_kicks.tracking import detected_mask, detection_aware_provider
+    # The frames whose defending keeper was seen (ADR-109): the stride below numbers them apart
+    # (function-local import -- the gkdv<->tracking idiom).
+    from silly_kicks.tracking import seen_rows
 
-    _gk_prov = detection_aware_provider(players)
-    if _gk_prov is None or gk_ok.empty:
-        gk_det = gk_ok
-    else:
-        gk_det = gk_ok[detected_mask(gk_ok["visibility"], provider=_gk_prov)]
-    gk_detected_present = set(
+    gk_seen = gk_ok[seen_rows(gk_ok)]
+    seen_keys = set(
         zip(
-            _id_key(gk_det["game_id"]),
-            _id_key(gk_det["period_id"]),
-            _id_key(gk_det["frame_id"]),
-            _id_key(gk_det["team_id"]),
+            _id_key(gk_seen["game_id"]),
+            _id_key(gk_seen["period_id"]),
+            _id_key(gk_seen["frame_id"]),
+            _id_key(gk_seen["team_id"]),
             strict=True,
         )
     )
-    work["has_detected_defending_gk"] = [
-        (g, p, f, t) in gk_detected_present
+    work["defending_gk_seen"] = [
+        (g, p, f, t) in seen_keys
         for g, p, f, t in zip(
             _id_key(work["game_id"]),
             _id_key(work["period_id"]),
@@ -408,12 +397,6 @@ def _apply_domain(
     )
     _mark(has_gk_row & ~has_gk, _DROP_DEFENDING_GK_POSITION_MISSING)
     _mark(~has_gk, _DROP_NO_DEFENDING_GK)
-    # TF-64: keeper present (has_defending_gk) but undetected (extrapolated) -> counted drop, after
-    # the absent-keeper reason so the two never collide in the first-failing cascade.
-    _mark(
-        work["has_defending_gk"].to_numpy(dtype=bool) & ~work["has_detected_defending_gk"].to_numpy(dtype=bool),
-        _DROP_KEEPER_UNDETECTED,
-    )
 
     # NOTE on `_DROP_NO_GOAL_MAP`: it is now a REACHABLE branch, and this note used to say the
     # opposite. Pre-ADR-055 the claim held -- `defended_goal_x` was total, returning some end for
@@ -462,7 +445,9 @@ def _apply_domain(
     else:
         stride = int(params.possession_stride)
         if stride > 1:
-            rank = work.loc[surviving].groupby(["game_id", "period_id"], dropna=False).cumcount()
+            # An estimated keeper gets numbers of its own, so no frame with a seen one leaves the set (ADR-109).
+            numbered = ["game_id", "period_id", "defending_gk_seen"]
+            rank = work.loc[surviving].groupby(numbered, dropna=False).cumcount()
             reason.loc[surviving[(rank % stride != 0).to_numpy()]] = _DROP_STRIDE
 
     work["drop_reason"] = reason
@@ -483,9 +468,13 @@ def _build_provenance(
     Both teams' keepers are kept (that is what the serving seam returns, and ``_metric``
     consumes the pair); selecting the DEFENDING one is :func:`provenance_to_targets`'s job.
     """
+    from silly_kicks.tracking import seen_rows
+
     players = frames[~_flag(frames["is_ball"])]
     gk_rows = players[_flag(players["is_goalkeeper"])].drop_duplicates(subset=[*_FRAME_KEYS, "team_id"], keep="first")
-    actual_cols = [*_FRAME_KEYS, "team_id", "x", "y", "player_id"]
+    estimated = pd.Series(~seen_rows(gk_rows), index=gk_rows.index, dtype="boolean")
+    gk_rows = gk_rows.assign(gk_reads_estimate=estimated.where(gk_rows[["x", "y"]].notna().all(axis=1)))
+    actual_cols = [*_FRAME_KEYS, "team_id", "x", "y", "player_id", "gk_reads_estimate"]
     if "is_goalkeeper_source" in gk_rows.columns:
         actual_cols.append("is_goalkeeper_source")
     actual = gk_rows[actual_cols].rename(columns={"team_id": "gk_team_id", "x": "actual_x", "y": "actual_y"})
@@ -554,7 +543,7 @@ def _build_provenance(
             out[col] = pd.NA
     # bool(NaN) is True, so a null flag would silently widen the probe's trusted stratum.
     # Nullable "boolean" keeps DROPPED rows honestly NA while scored rows stay real booleans.
-    for col in ("ghost_clamped", "ghost_out_of_box"):
+    for col in ("ghost_clamped", "ghost_out_of_box", "gk_reads_estimate"):
         out[col] = out[col].astype("boolean")
     prov = out[_PROVENANCE_COLUMNS]
     prov = prov.sort_values(["game_id", "period_id", "frame_id", "gk_team_id"], na_position="last", key=by_number)
@@ -610,7 +599,8 @@ def select_gkdv_scored_frames(
     PURE: never mutates ``frames``.
 
     The ``possession_stride`` survivor set is a whole-unit rank -- a ``cumcount`` over the
-    globally-ordered eligible frames of each ``(game_id, period_id)`` (spec §5). A windowed caller
+    globally-ordered eligible frames of each ``(game_id, period_id)`` (spec §5), where the frames with an
+    estimated defending keeper have numbers of their own (ADR-109). A windowed caller
     cannot reproduce it window-by-window: re-ranking over a smaller eligible set shifts the phase and
     keeps DIFFERENT frames. This runs the §4.1 domain + stride ONCE over the whole unit and returns
     the survivor keys, to inject into every window via
@@ -671,6 +661,11 @@ def build_ghost_frames(
     no position (``defending_gk_position_missing``), are **dropped-and-counted, never scored as
     Delta = 0** -- a zero delta from a missing keeper reads as "no deterrence" and biases
     keeper aggregates toward the null.
+
+    A frame whose defending keeper was placed by the provider and seen by no camera is scored, and
+    ``gk_reads_estimate`` is true in the provenance row of that keeper (ADR-109). The domain holds 1.53
+    times (Gradient Sports) and 1.46 times (SkillCorner) the frames with a seen keeper, and a call takes
+    longer by about that factor.
 
     ``counterfactual_frames`` is the FULL input with the defending keeper substituted, so
     consumers MUST restrict to the scored frames (``provenance["drop_reason"].isna()``, or
@@ -802,6 +797,11 @@ def build_ghost_frames(
     return cf, prov, report
 
 
+def _with_seen_keeper(rows: pd.DataFrame) -> pd.DataFrame:
+    """The provenance rows with no estimated keeper: a probe moves only a keeper whom a camera saw (ADR-109)."""
+    return rows[~_flag(rows["gk_reads_estimate"])] if "gk_reads_estimate" in rows.columns else rows
+
+
 def _select_defending_keeper(
     scored: pd.DataFrame,
     *,
@@ -846,7 +846,8 @@ def provenance_to_targets(
     only supported bridge (spec §4.6):
 
     * renames ``ghost_x``/``ghost_y`` -> ``target_x``/``target_y``;
-    * DROPS dropped frames (the probe requires finite coordinates on every row);
+    * DROPS dropped frames (the probe requires finite coordinates on every row), and each frame whose
+      defending keeper is an estimate (``gk_reads_estimate``);
     * selects the **defending-team** keeper via the pinned goal map, so the result carries
       exactly one row per ``(game_id, period_id, frame_id)`` -- the serving seam writes
       BOTH teams' keepers and a naive pass-through would either trip the probe's uniqueness
@@ -875,7 +876,7 @@ def provenance_to_targets(
     (``bool(NaN)`` is ``True``, which would quietly inflate the probe's trusted stratum).
     """
     scored = provenance[provenance["drop_reason"].isna()].copy()
-    defending = _select_defending_keeper(scored, frames=frames, home_team_id=home_team_id)
+    defending = _with_seen_keeper(_select_defending_keeper(scored, frames=frames, home_team_id=home_team_id))
     out = defending.rename(columns={"ghost_x": "target_x", "ghost_y": "target_y"})
     out["ghost_clamped"] = out["ghost_clamped"].fillna(False).astype(bool)
     out["ghost_out_of_box"] = out["ghost_out_of_box"].fillna(False).astype(bool)

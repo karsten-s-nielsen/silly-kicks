@@ -94,6 +94,11 @@ def _trains_unseen_rows(p) -> bool:
 
 #: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
 TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
+#: What the fit does with an estimated position, by variant (``TrainerAdapter.estimated_positions``).
+ESTIMATED_POSITIONS = {
+    v: {"keeper": "learned" if v in _SWEEPER_VARIANTS else "left_out", "outfield": "learned", "ball": "learned"}
+    for v in ("default", "position_only", "full", *_SWEEPER_VARIANTS)
+}
 
 #: The selection-bias diagnostic, carried as (sum, count) pairs through `for_each`'s `counters`
 #: channel. See `_work` in `main` for why it cannot ride the frame, and why a list would be wrong.
@@ -936,7 +941,8 @@ def _assemble_work(key, ctx):
             ),
         }
     # The count is the one of the extract: a fit on seen keepers alone takes its rows from it later.
-    metrics |= time_source_metrics(ctx, "extract", TIME_SOURCES, left_out_key="n_extract_rows_left_out")
+    estimates = ESTIMATED_POSITIONS[p["variant"]]
+    metrics |= time_source_metrics(ctx, "extract", TIME_SOURCES, estimates, left_out_key="n_extract_rows_left_out")
     files = dict(fit.files)
     files["metrics.json"] = json.dumps(metrics, indent=2).encode("utf-8")  # the legacy json.dump bytes
     print("\n=== Acceptance Criteria ===")
@@ -1161,6 +1167,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=_GK_ROWS,
     time_sources=TIME_SOURCES,
+    estimated_positions=ESTIMATED_POSITIONS,
 )
 
 if __name__ == "__main__":

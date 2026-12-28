@@ -5,6 +5,7 @@ P(retain | GK distribution) for xT-GK v2 (ADR-036 Part 3). Logistic, pure-numpy 
 - Provider: **gradientsports** (64 matches, 3480 GK-distribution actions)
 - Label: `retains(window_seconds=10)` (truncated windows excluded)
 - 8 features of the library's actions and frames (geometry + `pressure_on_actor__bekkers_pi`)
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - Out-of-fold (GroupKFold by match): **AUC 0.787**, **ECE 0.030**, reliability slope 1.01
 - Calibration gate (ECE<=0.10 AND |slope-1|<=0.25): **PASS**
 

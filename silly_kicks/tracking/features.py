@@ -113,7 +113,7 @@ from ._packing import PackingParams, secured_reception
 from ._provider_visibility import keeper_detected
 from ._shot_goalmouth import STANDARD_SHOT_TYPE_IDS, ShotGoalmouthParams, compute_shot_goalmouth
 from ._structural_pass import StructuralPassParams
-from ._visibility import add_visible_area_coverage
+from ._visibility import add_detection_coverage, add_visible_area_coverage
 from ._warnings import IgnoredSurfaceInputsWarning, SyntheticEPVWarning
 from ._xcross_attempt import xcross_attempt_xfns
 from ._xshot_occurrence import xshot_occurrence_xfns
@@ -147,6 +147,7 @@ __all__ = [
     "add_cover_shadows",
     "add_das",
     "add_defensive_line",
+    "add_detection_coverage",
     "add_elastic_sync",
     "add_ghost_gk",
     "add_gk_influence",
@@ -183,6 +184,7 @@ __all__ = [
     "gk_closing_time_mean_s",
     "gk_closing_time_min_s",
     "gk_distribution_mask",
+    "gk_influence_reads_estimate",
     "gk_influence_xfns",
     "gk_pitch_control_share_weighted",
     "gk_reachable_area_m2",
@@ -211,6 +213,7 @@ __all__ = [
     "pre_shot_gk_distance_to_goal",
     "pre_shot_gk_distance_to_shot",
     "pre_shot_gk_full_default_xfns",
+    "pre_shot_gk_reads_estimate",
     "pre_shot_gk_x",
     "pre_shot_gk_y",
     "pressure_default_xfns",
@@ -729,6 +732,26 @@ def pre_shot_gk_distance_to_shot(actions: pd.DataFrame, frames: pd.DataFrame) ->
     return df["pre_shot_gk_distance_to_shot"].rename("pre_shot_gk_distance_to_shot")
 
 
+def pre_shot_gk_reads_estimate(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.Series:
+    """True where the provider estimated the place of the defending GK and no camera saw them.
+
+    It speaks of the keeper whom each ``pre_shot_gk_*`` value of the row reads (nullable boolean): ``False`` for a
+    keeper who was seen, and for a provider with no flag; ``<NA>`` where those values are missing. In a feature list
+    it is a number (1.0, 0.0 or missing). REQUIRES ``defending_gk_player_id`` column in ``actions``.
+
+    Examples
+    --------
+    ::
+
+        from silly_kicks.spadl.utils import add_pre_shot_gk_context
+        from silly_kicks.tracking.features import pre_shot_gk_reads_estimate
+        actions = add_pre_shot_gk_context(actions)
+        seen = ~pre_shot_gk_reads_estimate(actions, frames)
+    """
+    ctx = _resolve_action_frame_context(actions, frames)
+    return _kernels._shot_keeper(ctx, _STANDARD_SHOT_TYPE_IDS)["reads_estimate"].rename("pre_shot_gk_reads_estimate")
+
+
 @nan_safe_enrichment
 def add_pre_shot_gk_position(
     actions: pd.DataFrame,
@@ -736,7 +759,7 @@ def add_pre_shot_gk_position(
     *,
     links: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Enrich actions with 4 GK-position columns + 4 linkage-provenance columns.
+    """Enrich actions with 4 GK-position columns, their mark + 4 linkage-provenance columns.
 
     REQUIRES the actions DataFrame to have a ``defending_gk_player_id`` column
     (run ``silly_kicks.spadl.utils.add_pre_shot_gk_context`` first).
@@ -749,13 +772,15 @@ def add_pre_shot_gk_position(
         - pre_shot_gk_y (float64, m)
         - pre_shot_gk_distance_to_goal (float64, m)
         - pre_shot_gk_distance_to_shot (float64, m)
+        - pre_shot_gk_reads_estimate (boolean; true where no camera saw the keeper)
         - frame_id (Int64; NaN if unlinked)
         - time_offset_seconds (float64; NaN if unlinked)
         - link_quality_score (float64; NaN if unlinked)
         - n_candidate_frames (int64; Int64 with a missing count)
 
     All 4 GK columns are NaN for non-shot / unlinked / pre-engagement /
-    GK-absent-from-frame rows.
+    GK-absent-from-frame rows, and where the frame flags another keeper than
+    the player in ``defending_gk_player_id``.
 
     Raises
     ------
@@ -798,7 +823,7 @@ def _add_pre_shot_gk_position(
     ctx = _resolve_action_frame_context(actions, frames, links=links)
     df = _kernels._pre_shot_gk_position(actions["start_x"], actions["start_y"], ctx, shot_type_ids=shot_type_ids)
     out = actions.copy()
-    for col in ("pre_shot_gk_x", "pre_shot_gk_y", "pre_shot_gk_distance_to_goal", "pre_shot_gk_distance_to_shot"):
+    for col in df.columns:
         out[col] = df[col]
     # Provenance: skip if already present (idempotent with other add_* enrichments)
     provenance_cols = ["frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score"]
@@ -807,11 +832,15 @@ def _add_pre_shot_gk_position(
     return out
 
 
+# ONE object, which both lists of the shot hold: a learner refuses two columns with one name.
+_pre_shot_gk_mark = lift_to_states(pre_shot_gk_reads_estimate)
+
 pre_shot_gk_default_xfns = [
     lift_to_states(pre_shot_gk_x),
     lift_to_states(pre_shot_gk_y),
     lift_to_states(pre_shot_gk_distance_to_goal),
     lift_to_states(pre_shot_gk_distance_to_shot),
+    _pre_shot_gk_mark,
 ]
 
 
@@ -869,7 +898,7 @@ def add_pre_shot_gk_angle(
     *,
     links: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Add 2 GK-angle columns at the linked frame for each shot action.
+    """Add 2 GK-angle columns and their mark at the linked frame for each shot action.
 
     REQUIRES ``defending_gk_player_id`` column (run
     ``silly_kicks.spadl.utils.add_pre_shot_gk_context`` first).
@@ -880,6 +909,7 @@ def add_pre_shot_gk_angle(
         Input actions with the columns:
         - pre_shot_gk_angle_to_shot_trajectory (float64, radians, signed)
         - pre_shot_gk_angle_off_goal_line (float64, radians, signed)
+        - pre_shot_gk_reads_estimate (boolean), as in ``add_pre_shot_gk_position``
 
     NaN for non-shot / unlinked / pre-engagement / GK-absent rows. Standalone
     aggregator -- does NOT extend ``add_pre_shot_gk_position`` (preserves the
@@ -919,7 +949,7 @@ def _add_pre_shot_gk_angle(
     ctx = _resolve_action_frame_context(actions, frames, links=links)
     df = _kernels._pre_shot_gk_angle(actions["start_x"], actions["start_y"], ctx, shot_type_ids=shot_type_ids)
     out = actions.copy()
-    for col in ("pre_shot_gk_angle_to_shot_trajectory", "pre_shot_gk_angle_off_goal_line"):
+    for col in df.columns:
         out[col] = df[col]
     return out
 
@@ -927,6 +957,7 @@ def _add_pre_shot_gk_angle(
 pre_shot_gk_angle_default_xfns = [
     lift_to_states(pre_shot_gk_angle_to_shot_trajectory),
     lift_to_states(pre_shot_gk_angle_off_goal_line),
+    _pre_shot_gk_mark,
 ]
 
 
@@ -938,7 +969,10 @@ pre_shot_gk_angle_default_xfns = [
 # Wired in regardless of the model's tf19_ready flag -- a VAEP feature factory exposes inputs to a
 # learner; the column is not asserted "validated useful" (an inert-GK model still ships its column).
 pre_shot_gk_full_default_xfns = (
-    pre_shot_gk_default_xfns + pre_shot_gk_angle_default_xfns + xshot_occurrence_xfns() + xcross_attempt_xfns()
+    pre_shot_gk_default_xfns
+    + pre_shot_gk_angle_default_xfns[:-1]  # its last function is the mark, which the first list holds
+    + xshot_occurrence_xfns()
+    + xcross_attempt_xfns()
 )
 
 
@@ -3457,6 +3491,23 @@ das_xfns = [_make_das_transformer()]
 # ---------------------------------------------------------------------------
 
 
+def _keeper_against(frame_data: pd.DataFrame, team_id):
+    """The keeper whose influence ``team_id`` meets in one frame: ``(player_id, team_id, estimated)``.
+
+    It is the first keeper row of the other team. ``estimated`` is true when no camera saw them. ``None`` when the
+    frame holds no place of that keeper.
+    """
+    rows = frame_data[
+        _flag(frame_data["is_goalkeeper"])
+        & (~_flag(frame_data["is_ball"]))
+        & (~ids_match(frame_data["team_id"], team_id))
+    ]
+    if rows.empty or rows.iloc[0][["x", "y"]].isna().any():
+        return None
+    seen = keeper_detected(frame_data, rows.iloc[0]["player_id"])
+    return None if seen is None else (rows.iloc[0]["player_id"], rows.iloc[0]["team_id"], not seen)
+
+
 def _gk_influence_at_actions(
     actions: pd.DataFrame,
     frames: pd.DataFrame,
@@ -3476,7 +3527,8 @@ def _gk_influence_at_actions(
 
     Returns (result_df, pointers) — result_df aligned with actions.index
     containing gk_pitch_control_share_weighted, gk_reachable_area_m2,
-    gk_closing_time_{min,mean}_s__<zone_name>; pointers from
+    gk_closing_time_{min,mean}_s__<zone_name> and their mark
+    gk_influence_reads_estimate; pointers from
     link_actions_to_frames for caller reuse.
     """
     from ._gk_influence import GkInfluence, Zone, compute_gk_influence
@@ -3497,6 +3549,8 @@ def _gk_influence_at_actions(
         {col: np.full(len(actions), np.nan) for col in col_names},
         index=actions.index,
     )
+
+    result["gk_influence_reads_estimate"] = pd.array([pd.NA] * len(actions), dtype="boolean")
 
     if len(frames) == 0:
         return result, pd.DataFrame()
@@ -3522,8 +3576,8 @@ def _gk_influence_at_actions(
     _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
     frame_rows = LinkedFrameRows(actions, frames)  # the frame of the action's own game and period
 
-    # Cache: (game, period_id, frame_id, team_id) -> GkInfluence | None
-    cache: dict[tuple, GkInfluence | None] = {}
+    # Cache: (game, period_id, frame_id, team_id) -> (GkInfluence, estimated) | None
+    cache: dict[tuple, tuple[GkInfluence, bool] | None] = {}
 
     for i, (_idx, action_row) in enumerate(actions.iterrows()):
         tid = action_row["team_id"]
@@ -3543,23 +3597,11 @@ def _gk_influence_at_actions(
                 cache[cache_key] = None
                 continue
 
-            gk_rows = frame_data[
-                _flag(frame_data["is_goalkeeper"])
-                & (~_flag(frame_data["is_ball"]))
-                & (~ids_match(frame_data["team_id"], tid))
-            ]
-            if gk_rows.empty:
+            keeper = _keeper_against(frame_data, tid)
+            if keeper is None:
                 cache[cache_key] = None
                 continue
-
-            gk_pid = gk_rows.iloc[0]["player_id"]
-            if keeper_detected(frame_data, gk_pid) is not True:
-                # TF-64 detection-gate: the keeper is present-but-undetected on a detection-aware
-                # provider -> honest-NaN the gk_influence row rather than consume an
-                # ~80%-extrapolated position (E7, ADR-109). None caches like the no-gk-rows miss.
-                cache[cache_key] = None
-                continue
-            gk_team = gk_rows.iloc[0]["team_id"]
+            gk_pid, gk_team, estimated = keeper
             goal_x = _goal_map.get(*frame_key(frame_data, "_gk_influence_at_actions"), gk_team, allow_guess=True)
             if goal_x is None:
                 # No usable end: NaN row, never a fabricated one. Cached as None so the next
@@ -3600,7 +3642,7 @@ def _gk_influence_at_actions(
                     tau_seconds=tau_seconds,
                     pitch_control_cache=pitch_control_cache,
                 )
-                cache[cache_key] = gi
+                cache[cache_key] = (gi, estimated)
             except GoalEndUnresolvedError:
                 # Policy at the EDGE (ADR-055): the per-frame function REFUSES an unresolvable
                 # end, and this aggregator turns that refusal into a NaN row. Caught BY NAME and
@@ -3617,17 +3659,21 @@ def _gk_influence_at_actions(
                 )
                 cache[cache_key] = None
 
-        gi = cache[cache_key]
-        if gi is None:
+        cached = cache[cache_key]
+        if cached is None:
             continue
+        gi, estimated = cached
 
         idx = actions.index[i]
+        result.at[idx, "gk_influence_reads_estimate"] = estimated
         result.at[idx, "gk_pitch_control_share_weighted"] = gi.pitch_control_share_weighted
         result.at[idx, "gk_reachable_area_m2"] = gi.reachable_area_m2
         for zn, zct in gi.closing_times.items():
             result.at[idx, f"gk_closing_time_min_s__{zn}"] = zct.min_s
             result.at[idx, f"gk_closing_time_mean_s__{zn}"] = zct.mean_s
 
+    mark = result["gk_influence_reads_estimate"]
+    result["gk_influence_reads_estimate"] = mark.where(result[col_names].notna().any(axis=1))  # no value, no mark
     return result, pointers
 
 
@@ -3715,7 +3761,8 @@ def gk_closing_time_min_s(
     """GK minimum closing time (seconds) to the specified zone.
 
     Lightweight: uses compute_zone_closing_times directly (no pitch
-    control computation).
+    control computation). Missing where the provider has no velocity
+    (``speed_source`` "unavailable", ADR-063).
 
     .. versionchanged:: ADR-055
        ``home_team_id`` is **removed** and replaced by an optional ``goal_map``.
@@ -3752,7 +3799,8 @@ def gk_closing_time_mean_s(
     """GK mean closing time (seconds) to the specified zone.
 
     Lightweight: uses compute_zone_closing_times directly (no pitch
-    control computation).
+    control computation). Missing where the provider has no velocity
+    (``speed_source`` "unavailable", ADR-063).
 
     .. versionchanged:: ADR-055
        ``home_team_id`` is **removed** and replaced by an optional ``goal_map``.
@@ -3779,6 +3827,34 @@ def gk_closing_time_mean_s(
     )
 
 
+def gk_influence_reads_estimate(
+    actions: pd.DataFrame,
+    frames: pd.DataFrame | None,
+    *,
+    goal_map: GoalMap | None = None,
+) -> pd.Series:
+    """True where the provider estimated the place of the defending GK and no camera saw them.
+
+    It speaks of the keeper whom the ``gk_*`` values of the row read (nullable boolean): ``False`` for a keeper who
+    was seen, and for a provider with no flag; ``<NA>`` where the frame gives no place of them, or its velocity
+    columns no velocity.
+
+    Examples
+    --------
+    Keep the actions whose keeper the camera saw::
+
+        from silly_kicks.tracking.features import gk_influence_reads_estimate
+        seen = actions[~gk_influence_reads_estimate(actions, frames).fillna(True)]
+    """
+    name = "gk_influence_reads_estimate"
+    if frames is None:
+        return pd.Series(pd.NA, index=actions.index, name=name, dtype="boolean")
+    mark = _closing_time_per_series(
+        actions, frames, goal_map=goal_map, zone_name="six_yard_box", extract=None, col_name=name
+    )
+    return mark.astype("boolean")
+
+
 def _closing_time_per_series(
     actions,
     frames,
@@ -3788,9 +3864,13 @@ def _closing_time_per_series(
     extract,
     col_name,
 ) -> pd.Series:
-    """Lightweight closing-time path — calls compute_zone_closing_times directly."""
+    """Lightweight closing-time path — calls compute_zone_closing_times directly. ``extract=None`` gives the mark of
+    the keeper (1.0, 0.0 or NaN) in place of a time."""
     from ._gk_influence import Zone, compute_zone_closing_times
+    from ._velocity_availability import velocity_unavailable_by_design
 
+    if extract is not None and velocity_unavailable_by_design(frames):
+        return pd.Series(np.nan, index=actions.index, name=col_name)  # seconds need a velocity (ADR-063)
     pointers, _ = link_actions_to_frames(actions, frames)
     results = np.full(len(actions), np.nan)
     link_frame_id = pointers_by_action_row(actions, pointers)["frame_id"]  # by action ROW (W9.4)
@@ -3815,23 +3895,17 @@ def _closing_time_per_series(
         if frame_data.empty:
             continue
 
-        gk_rows = frame_data[
-            _flag(frame_data["is_goalkeeper"])
-            & (~_flag(frame_data["is_ball"]))
-            & (~ids_match(frame_data["team_id"], tid))
-        ]
-        if gk_rows.empty:
+        keeper = _keeper_against(frame_data, tid)
+        if keeper is None:
             continue
-        gk_pid = gk_rows.iloc[0]["player_id"]
-        if keeper_detected(frame_data, gk_pid) is not True:
-            # TF-64 detection-gate (the gk_closing_time_* lightweight path, twin of the
-            # add_gk_influence sites): undetected keeper on a detection-aware provider -> skip (NaN
-            # row), never a closing time off an ~80%-extrapolated keeper position (E7, ADR-109).
-            continue
-        gk_team = gk_rows.iloc[0]["team_id"]
+        gk_pid, gk_team, estimated = keeper
         goal_x = _goal_map.get(*frame_key(frame_data, "_closing_time_per_series"), gk_team, allow_guess=True)
         if goal_x is None:
             continue  # no usable end for this frame; the row is skipped, never fabricated
+        if extract is None:
+            velocity = frame_data.loc[ids_match(frame_data["player_id"], gk_pid), frame_data.columns.isin(["vx", "vy"])]
+            results[i] = estimated if velocity.notna().all(axis=None) else np.nan  # no value, no mark
+            continue
 
         ball_rows = frame_data[_flag(frame_data["is_ball"])]
         ball_y = float(ball_rows.iloc[0]["y"]) if not ball_rows.empty and pd.notna(ball_rows.iloc[0]["y"]) else None
@@ -3882,6 +3956,10 @@ def add_gk_influence(
     Default zone_names (["six_yard_box"]) emit 4 columns. Additional zone
     names ("near_post", "far_post") add closing-time columns. Zones are
     constructed per-action with the correct goal_x and ball_y.
+
+    ``gk_influence_reads_estimate`` is their mark (nullable boolean): true where the provider estimated the place of
+    the keeper and no camera saw them, missing where the row has no value. Gradient Sports holds a keeper at 27.5 m
+    from the goal line (ADR-083), so there a value of a keeper who stands higher rests on 27.5 m.
 
     .. versionchanged:: ADR-055
        ``home_team_id`` is **removed** and replaced by an optional ``goal_map``.
@@ -3949,8 +4027,9 @@ def gk_influence_xfns(
 ) -> list:
     """Factory returning a list with one FrameAwareTransformer for GK influence.
 
-    Default zones (six_yard_box only): 4 columns x 3 game states = 12 VAEP columns.
-    With near_post + far_post: 8 columns x 3 states = 24 columns.
+    Default zones (six_yard_box only): 4 values and their mark x 3 game states = 15 VAEP columns.
+    With near_post + far_post: 8 values and the mark x 3 states = 27 columns. The mark is a number here: 1.0, 0.0 or
+    missing.
 
     The transformer precomputes compute_gk_influence per unique
     (period_id, frame_id, team_id), avoiding redundant pitch control computation
@@ -4001,6 +4080,7 @@ def gk_influence_xfns(
     for zn in resolved_zone_names:
         col_names.append(f"gk_closing_time_min_s__{zn}")
         col_names.append(f"gk_closing_time_mean_s__{zn}")
+    mark_name = "gk_influence_reads_estimate"
 
     def _gk_influence_transformer(states, frames):
         """Multi-column GK influence xfn with frame precomputation cache."""
@@ -4008,7 +4088,7 @@ def gk_influence_xfns(
 
         if frames is None:
             for i in range(3):
-                for col in col_names:
+                for col in [*col_names, mark_name]:
                     out[f"{col}_a{i}"] = np.nan
             return out
 
@@ -4020,8 +4100,8 @@ def gk_influence_xfns(
 
         frames = zero_velocity_if_unavailable(frames, method=method)
 
-        # Shared cache across all 3 slots: (period_id, frame_id, team_id) -> GkInfluence
-        cache: dict[tuple, _gk_mod.GkInfluence | None] = {}
+        # Shared cache across all 3 slots: (period_id, frame_id, team_id) -> (GkInfluence, estimated)
+        cache: dict[tuple, tuple[_gk_mod.GkInfluence, bool] | None] = {}
         # ONCE per match, from the FULL frames: the seam's quantity is the MEAN GK x per
         # (game, period, team), and a per-frame map is a different estimator.
         _goal_map = goal_map if goal_map is not None else resolve_defended_goals(frames)
@@ -4038,21 +4118,11 @@ def gk_influence_xfns(
                 cache[key] = None
                 return None
 
-            gk_rows = frame_data[
-                _flag(frame_data["is_goalkeeper"])
-                & (~_flag(frame_data["is_ball"]))
-                & (~ids_match(frame_data["team_id"], team_id))
-            ]
-            if gk_rows.empty:
+            keeper = _keeper_against(frame_data, team_id)
+            if keeper is None:
                 cache[key] = None
                 return None
-            gk_pid = gk_rows.iloc[0]["player_id"]
-            if keeper_detected(frame_data, gk_pid) is not True:
-                # TF-64 detection-gate (see the add_gk_influence twin): undetected keeper on a
-                # detection-aware provider -> honest-NaN, not an extrapolated position (E7, ADR-109).
-                cache[key] = None
-                return None
-            gk_team = gk_rows.iloc[0]["team_id"]
+            gk_pid, gk_team, estimated = keeper
             goal_x = _goal_map.get(*frame_key(frame_data, "_gk_influence_transformer"), gk_team, allow_guess=True)
             if goal_x is None:
                 # `_get_gi` RETURNS a cached value, it does not loop -- and a cached None is
@@ -4096,12 +4166,13 @@ def gk_influence_xfns(
                 )
                 gi = None
 
-            cache[key] = gi
-            return gi
+            cache[key] = None if gi is None else (gi, estimated)
+            return cache[key]
 
         # C-1 fix: link_actions_to_frames per-slot (each slot has different action_ids)
         for i, slot in enumerate(states[:3]):
             slot_results = {col: np.full(len(slot), np.nan) for col in col_names}
+            mark = np.full(len(slot), np.nan)
 
             # Dup-action_id-safe frame-id resolution by position (ADR: frame-aware xfns
             # resolve frame_id by position, never .at on a non-unique action_id).
@@ -4115,9 +4186,10 @@ def gk_influence_xfns(
                 pid = int(row["period_id"])
                 fid = int(fid_by_pos[j])
 
-                gi = _get_gi(row.get("game_id"), pid, fid, tid)
-                if gi is None:
+                cached = _get_gi(row.get("game_id"), pid, fid, tid)
+                if cached is None:
                     continue
+                gi, mark[j] = cached
 
                 slot_results["gk_pitch_control_share_weighted"][j] = gi.pitch_control_share_weighted
                 slot_results["gk_reachable_area_m2"][j] = gi.reachable_area_m2
@@ -4128,6 +4200,8 @@ def gk_influence_xfns(
 
             for col in col_names:
                 out[f"{col}_a{i}"] = slot_results[col]
+            no_value = np.isnan(list(slot_results.values())).all(axis=0)
+            out[f"{mark_name}_a{i}"] = np.where(no_value, np.nan, mark)
 
         return out
 

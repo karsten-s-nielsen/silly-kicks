@@ -81,7 +81,7 @@ _OBSERVABILITY_EXEMPT: dict[str, str] = {
     RD_WIDTH: "a team-shape SPREAD (width), not a region count",
     RD_DEPTH: "a team-shape SPREAD (length), not a region count",
     RD_SHAPE_STAGGER: "a categorical stagger LABEL, not a region count",
-    RD_GK_LINE_HEIGHT: "a GK POSITION; honest-NaN when the keeper is cropped (via _gk_x), not a region count",
+    RD_GK_LINE_HEIGHT: "a GK POSITION; honest-NaN when the keeper is cropped (via _keeper), not a region count",
     RD_GK_TO_LINE_DISTANCE: "a GK-to-line GAP (position-derived); honest-NaN on a crop, not a region count",
 }
 

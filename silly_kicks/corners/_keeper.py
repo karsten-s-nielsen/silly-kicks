@@ -4,10 +4,11 @@ The places are in the canonical corner frame (the corner's team attacks toward x
 ``depth`` is the distance from the goal line; ``lateral`` is the distance from the middle of the goal, positive toward
 the near post.
 
-A place is the median over the frames nearest to the moment in which the camera detected the player. A player whom the
-camera shows in too few of these frames has no place: the provider's estimate is never read as a place. So the count of
-the attackers near the keeper is a lower bound. ``..._max`` adds each attacker with no place whom the provider
-estimates near the keeper, with a margin (``hidden_margin_m``) for the error of the estimate.
+A place is the median over the frames nearest to the moment in which the camera detected the player. A keeper whom the
+camera shows in too few of these frames has the median over all of them, with ``gk_*_reads_estimate`` true (ADR-109).
+An attacker in too few frames has no place, so the count of the attackers near the keeper is a lower bound. ``..._max``
+adds each attacker with no place whom the provider estimates near the keeper, with a margin (``hidden_margin_m``) for
+the error of the estimate.
 
 The keeper is the one player of the other team whom the roster names as a keeper and who has rows at the moment. It is
 never found by its position (``gk_*_source``).
@@ -58,6 +59,9 @@ def _reading(rows: pd.DataFrame, team: object, params: CornerKeeperParams, clamp
     if keeper["player"].nunique() != 1:
         return {"source": "keeper_absent" if keeper.empty else "keeper_ambiguous"}
     gk_x, gk_y = _places(keeper, params.min_frames).to_numpy(dtype=np.float64)[0]
+    reads_estimate = bool(np.isnan(gk_x))
+    if reads_estimate:  # too few frames show the keeper: the median over each frame with a place
+        gk_x, gk_y = _places(keeper.assign(seen=True), params.min_frames).to_numpy(dtype=np.float64)[0]
     if np.isnan(gk_x):
         return {"source": "keeper_undetected"}
     depth = _LENGTH - gk_x
@@ -75,6 +79,7 @@ def _reading(rows: pd.DataFrame, team: object, params: CornerKeeperParams, clamp
         "n_attackers_within_2m": near,
         "n_attackers_within_2m_max": near + hidden,
         "nearest_attacker_m": np.nanmin(away) if not np.isnan(away).all() else np.nan,
+        "reads_estimate": reads_estimate,
     }
 
 
@@ -133,6 +138,8 @@ def add_corner_gk(
     the time 2 s after the kick (``no_touch_s`` of :class:`CornerKeeperParams`) in place of the touch.
     ``gk_*_source`` says why a reading is missing. ``gk_*_to_contact_m`` is the distance from the keeper at the moment
     to the place of the first touch. The own keeper of the corner's team is no near attacker and no nearest attacker.
+    ``gk_*_reads_estimate`` is true where the reading rests on frames in which the provider placed the keeper and no
+    camera saw them. A change or a displacement rests on an estimate where one of the two marks is true.
 
     ``actions`` gives ``gk_intervention`` and its type: a claim, a punch or a pick-up from the kick to ``t_outcome`` of
     :func:`add_corner_windows`. A save is none. It is False only for a provider whose events name each of them, else

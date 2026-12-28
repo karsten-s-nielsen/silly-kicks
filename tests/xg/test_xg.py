@@ -170,16 +170,38 @@ def test_a_shot_reads_the_players_of_its_own_game():
         pytest.param(made_frame(KEEPER, (103.0, 30.0, True, True)), id="two keepers"),
         pytest.param(made_frame(KEEPER, (np.nan, np.nan, False, True)), id="a defender with no place"),
         pytest.param(made_frame(KEEPER, time=200.0), id="no frame at the time of the shot"),
-        pytest.param(made_frame((104.0, 34.0, True, False), _IN, provider="skillcorner"), id="an estimated keeper"),
+        pytest.param(
+            made_frame((np.nan, np.nan, True, False), _IN, provider="skillcorner"), id="a keeper with no place"
+        ),
+        pytest.param(
+            made_frame(*[(x, 34.0, True, False) for x in (104.0, 103.0)], _IN, provider="skillcorner"),
+            id="two estimated keepers",
+        ),
     ],
 )
 @pytest.mark.filterwarnings("ignore")
 def test_players_that_nobody_knows_give_no_value(frame):
-    """Never the value of the place alone. The mark of an estimate is missing where the defenders are not known."""
+    """Never the value of the place alone. The mark of an estimate is missing where no value of a player is known."""
     out = add_xg(made_actions({}), frame, model=fitted_model("players"))
     assert out["xg"].isna().all() and out["xg_source"].isna().all()
     f = xg_features(made_actions({}), frame)
-    assert f["xg_reads_estimate"].isna().tolist() == f["defenders_in_triangle"].isna().tolist()
+    known = f[["keeper_line_distance", "defenders_in_triangle"]].notna().any(axis=1)
+    assert f["xg_reads_estimate"].notna().tolist() == known.tolist()
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_a_defender_with_no_place_takes_no_mark_from_the_distance_of_the_keeper(seen):
+    """The count of the defenders is missing then, and the distance of the keeper stays."""
+    frame = made_frame((104.0, 34.0, True, seen), (np.nan, np.nan, False, True), provider="skillcorner")
+    f = xg_features(made_actions({}), frame)
+    assert f["defenders_in_triangle"].isna().all() and f["keeper_line_distance"].tolist() == [1.0]
+    assert f["xg_reads_estimate"].tolist() == [not seen]
+
+
+def test_a_shot_with_no_value_of_a_player_has_no_mark():
+    frame = made_frame((np.nan, np.nan, True, False), (np.nan, np.nan, False, True), provider="skillcorner")
+    f = xg_features(made_actions({}), frame)
+    assert f[["keeper_line_distance", "defenders_in_triangle", "xg_reads_estimate"]].isna().all(axis=None)
 
 
 @pytest.mark.parametrize(
@@ -201,17 +223,36 @@ def test_the_mark_of_an_estimate_says_if_a_feature_reads_it(estimated, reads):
     assert out["xg"].notna().all() and out["xg_reads_estimate"].tolist() == [reads]
 
 
-def test_an_estimated_keeper_is_no_estimated_defender():
-    frame = made_frame((104.0, 34.0, True, False), _IN, provider="skillcorner")
-    assert xg_features(made_actions({}), frame)["xg_reads_estimate"].tolist() == [False]
+def test_a_shot_reads_the_place_of_an_estimated_keeper_and_the_mark_says_so():
+    seen, estimated = (
+        add_xg(
+            made_actions({}),
+            made_frame((104.0, 34.0, True, flag), _IN, provider="skillcorner"),
+            model=fitted_model("players"),
+        )
+        for flag in (True, False)
+    )
+    assert estimated["xg"].notna().all() and estimated["xg_reads_estimate"].tolist() == [True]
+    assert seen["xg_reads_estimate"].tolist() == [False]
+    pd.testing.assert_frame_equal(seen.drop(columns="xg_reads_estimate"), estimated.drop(columns="xg_reads_estimate"))
+
+
+@pytest.mark.parametrize("seen_first", [True, False])
+def test_a_seen_keeper_goes_before_an_estimated_one(seen_first):
+    two = [KEEPER, (100.0, 34.0, True, False)]
+    f = xg_features(made_actions({}), made_frame(*(two if seen_first else two[::-1]), _IN, provider="skillcorner"))
+    assert f["keeper_line_distance"].tolist() == [1.0] and f["xg_reads_estimate"].tolist() == [False]
 
 
 @pytest.mark.parametrize(
-    ("shot", "keeper_seen"),
-    [pytest.param({"type_id": "shot_penalty"}, True, id="a penalty"), pytest.param({}, False, id="a shot with no xG")],
+    ("shot", "keeper_x"),
+    [
+        pytest.param({"type_id": "shot_penalty"}, 104.0, id="a penalty"),
+        pytest.param({}, np.nan, id="a shot with no xG"),
+    ],
 )
-def test_an_xg_that_reads_no_player_has_no_mark_of_an_estimate(shot, keeper_seen):
-    frame = made_frame((104.0, 34.0, True, keeper_seen), (100.0, 34.5, False, False), provider="skillcorner")
+def test_an_xg_that_reads_no_player_has_no_mark_of_an_estimate(shot, keeper_x):
+    frame = made_frame((keeper_x, 34.0, True, True), (100.0, 34.5, False, False), provider="skillcorner")
     assert add_xg(made_actions(shot), frame, model=fitted_model("players"))["xg_reads_estimate"].isna().all()
 
 

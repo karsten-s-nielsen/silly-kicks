@@ -134,6 +134,7 @@ silently drops to `0.5`.
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - **Not the bundled model** (restricted corpus). This is a redistribution limit, not a performance one.
 - **No GK measurement exists for this arm at all** — see the TF-19 section.
 - Trained on **115 matches, heavily one-club** — the 98 owner-tier additions are a single club, so

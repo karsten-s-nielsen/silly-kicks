@@ -7,6 +7,9 @@ and docs/superpowers/specs/2026-04-30-tracking-namespace-pr1-design.md s 4.2.
 import dataclasses
 from typing import Any
 
+#: The storage type of a position and of a kinematic of a frame (ADR-106). Compute runs in float64.
+FRAME_FLOAT_STORAGE_DTYPE = "float32"
+
 TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     "game_id": "int64",
     "period_id": "int64",
@@ -35,10 +38,10 @@ TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     # column memory. float32 holds NaN, so NA-on-ball-row (z) / positional-only (speed) are preserved.
     # `vx`/`vy`/`x_smoothed`/`y_smoothed` are added by preprocess (not declared here) and are cast to
     # float32 at the end of derive_velocities/smooth_frames.
-    "x": "float32",
-    "y": "float32",
-    "z": "float32",
-    "speed": "float32",
+    "x": FRAME_FLOAT_STORAGE_DTYPE,
+    "y": FRAME_FLOAT_STORAGE_DTYPE,
+    "z": FRAME_FLOAT_STORAGE_DTYPE,
+    "speed": FRAME_FLOAT_STORAGE_DTYPE,
     # ADR-103 F1a: only STATIC, set-once low-cardinality columns are `category` (int codes + tiny dict,
     # ~30-50x smaller than object over a match's rows) -- value-transparent for ==/.dropna()/pd.unique/
     # presence. DYNAMIC columns that are mutated post-build stay `object`, because `category` is NOT
@@ -67,6 +70,9 @@ TRACKING_FRAMES_COLUMNS: dict[str, str] = {
     # KLOPPY-mirror gate stays green). See feedback_category_dtype_only_for_static_columns.
     "z_source": "category",
 }
+
+#: What the plausibility guard removed at a row: the closed domain of ``kinematics_removed`` (ADR-143).
+KINEMATICS_REMOVED_VALUES: tuple[str, ...] = ("speed", "acceleration", "speed_and_acceleration")
 
 #: Closed vocabulary for the ``z_source`` frame column (ADR-125).
 Z_SOURCE_VALUES: tuple[str, ...] = ("measured", "estimated", "absent")
