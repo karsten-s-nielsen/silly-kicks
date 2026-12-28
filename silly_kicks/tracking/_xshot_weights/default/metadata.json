@@ -41,9 +41,9 @@
     "gamma": 0.25
   },
   "params": {
-    "n_estimators": 171,
+    "n_estimators": 254,
     "max_depth": 3,
-    "learning_rate": 0.0933301225364251,
+    "learning_rate": 0.05561356988822835,
     "tree_method": "hist",
     "n_jobs": 1,
     "subsample": 1.0,
@@ -51,8 +51,8 @@
     "random_state": 42,
     "eval_metric": "logloss",
     "verbosity": 0,
-    "min_child_weight": 7,
-    "reg_lambda": 0.6263782632681845
+    "min_child_weight": 9,
+    "reg_lambda": 2.2800608516460557
   },
   "version": "1.0.0",
   "pitch_length": 105.0,
@@ -69,7 +69,7 @@
     "version": "chirality-probe-1",
     "frame_sha256": "60ac605a31b32c94cd56ab8f4d730b65d37f26b3221ad26e9d75d161d817ee89",
     "outputs": [
-      0.0010216263
+      0.0015343401
     ]
   },
   "feature_contract": {
@@ -108,7 +108,7 @@
       "goal_width": 7.32
     }
   },
-  "training_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "training_commit": "d004c73ab384937c211870667b226baf1addc065",
   "stoppage_provenance": {
     "rule_version": 1,
     "providers": {

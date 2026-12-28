@@ -1,7 +1,7 @@
 {
-  "auc": 0.7527413207783262,
-  "ece": 0.015753487275025242,
-  "reliability_slope": 0.9949549177961121,
+  "auc": 0.7527536380992912,
+  "ece": 0.015582577585096746,
+  "reliability_slope": 0.9941526195581857,
   "ece_max": 0.1,
   "slope_tol": 0.25,
   "acceptance": {
@@ -16,12 +16,17 @@
     "elastic",
     "kick_estimated"
   ],
+  "estimated_positions": {
+    "keeper": "learned",
+    "outfield": "learned",
+    "ball": "learned"
+  },
   "n_actions_by_time_source": {
-    "derived": 44516,
+    "derived": 44513,
     "event": 131614,
-    "kick": 1940,
-    "kick_estimated": 117,
-    "reception": 6322
+    "kick": 1937,
+    "kick_estimated": 390,
+    "reception": 6052
   },
   "n_rows_left_out": {
     "label": 4,
@@ -30,7 +35,7 @@
   "n_rows": 6201,
   "n_games": 108,
   "provider": "skillcorner",
-  "run_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
   "run_tree_dirty": false,
   "run_tree_state": "clean"
 }

@@ -68,7 +68,7 @@ All coordinates are goal-relative: the defending goal is at x=0, pitch center at
 
 | Variant | Training corpus | File size | Source |
 |---------|----------------|-----------|--------|
-| `default` | 179 matches / 322,679 frames | ~2.3 MB | Bundled in `pip install silly-kicks` |
+| `default` | 179 matches / 322,682 frames | ~2.3 MB | Bundled in `pip install silly-kicks` |
 | `full` | the same file | ~2.3 MB | Downloaded from this HF repo via `pip install silly-kicks[ghost-gk]` |
 
 Both names give the same **parameters-only** artifact (no per-sample training data is stored or redistributed). The KDE **density** read-out (`predict_density`) is available only on a **locally fit** model &mdash; see Usage.
@@ -83,7 +83,7 @@ Trained on licensed tracking data from professional football matches:
 | SkillCorner | Multiple leagues | Derived GK identification (ADR-007) |
 | Gradient Sports | FIFA World Cup 2022 | Owner-tier source — only the trained model weights are distributed here; the underlying raw tracking data is **not** redistributed |
 
-The model is trained on 179 matches / 322,679 frames across all three providers above (the SkillCorner cohort was expanded to include owner-tier matches — silly-kicks 4.51.0 / TF-19 PR-2). A frame counts only where the provider saw the keeper. Only the learned model parameters are published: the two gradient-boosted tree ensembles (split thresholds, feature indices, leaf values) and their additive baselines. **No per-sample training data and no raw provider tracking data is redistributed** (parameters-only artifact, silly-kicks 4.54.0 — the per-sample density arrays were removed; see ADR-044).
+The model is trained on 179 matches / 322,682 frames across all three providers above (the SkillCorner cohort was expanded to include owner-tier matches — silly-kicks 4.51.0 / TF-19 PR-2). A frame counts only where the provider saw the keeper. Only the learned model parameters are published: the two gradient-boosted tree ensembles (split thresholds, feature indices, leaf values) and their additive baselines. **No per-sample training data and no raw provider tracking data is redistributed** (parameters-only artifact, silly-kicks 4.54.0 — the per-sample density arrays were removed; see ADR-044).
 
 Training targets are restricted to a fixed goal-relative box — x &isin; [0, 30] m from the defended goal line, y &isin; [18, 50] m — a **purely geometric filter with no action or possession condition**. A keeper that has rushed far upfield (a sweeper action) falls outside this box and is naturally excluded, so the model represents normal in-goal positioning; the exclusion is geometric, not action-based.
 
@@ -146,7 +146,7 @@ while production served the KDE **mode** (≈4.65 m):
 |-----------|------------------------|---------|
 | old card number (`predict_mean`, sklearn, phase-categorical) | ≈1.1 m | never served (unavailable after `load()`) |
 | KDE mode (≤ v4.12) | ≈4.65 m | served through 4.12 |
-| **boosted mean (reconstructed pickle-free)** | **1.306 m** (4.164.0; 5-fold aggregate euclidean, seen keepers alone) | **served now** |
+| **boosted mean (reconstructed pickle-free)** | **1.304 m** (4.165.0; 5-fold aggregate euclidean, seen keepers alone) | **served now** |
 
 The 4.14.0 number is re-measured at re-fit on the same held-out split as the mode (not copied from the
 old ≈1.1 m card, which was a *different*, phase-categorical model). An intermediate design that served
@@ -203,7 +203,7 @@ Features are extracted in **goal-relative coordinates**:
 - **League-average ghost**: The model predicts where an *average* goalkeeper would stand, not where a *specific* goalkeeper would stand. Stylistic differences (sweeper-keeper vs. line-keeper) are averaged out.
 - **No shot-stopping ability**: Ghost-GK models positioning, not reactions. It does not predict save probability or diving reach.
 - **Tracking data quality**: Predictions inherit noise from the underlying tracking system. SkillCorner broadcast-derived coordinates are noisier than optical systems (Sportec DFL).
-- **Seen keepers alone:** the model learns only from keepers whom the provider saw. On SkillCorner and Gradient Sports these stand 5 m in front of the goal line that they defend and 23 m from the ball in the mean, and the keepers who were not seen 16 m and 48 m (`detection_selection_bias` in `metrics.json`: 254,547 and 1,162,781 rows, one frame a second). So a keeper far from the play rests on Sportec, which shows all players.
+- **Seen keepers alone:** the model learns only from keepers whom the provider saw. On SkillCorner and Gradient Sports these stand 5 m in front of the goal line that they defend and 23 m from the ball in the mean, and the keepers who were not seen 16 m and 48 m (`detection_selection_bias` in `metrics.json`: 254,550 and 1,162,826 rows, one frame a second). So a keeper far from the play rests on Sportec, which shows all players.
 - **LTR normalization required**: Input frames must be LTR-normalized. Feeding raw provider coordinates produces incorrect goal-relative features.
 - **Static density**: Each frame produces an independent density estimate. Temporal smoothing is not built into the model (apply externally if needed).
 
@@ -257,46 +257,50 @@ Features are extracted in **goal-relative coordinates**:
 ## More Information
 
 - **License**: [MIT](https://opensource.org/licenses/MIT) (same as silly-kicks)
-- **Library**: [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.164.0+** builds the inputs of this fit; a release before 4.150.0 also gives it the score input of the old rule, with a warning)
+- **Library**: [silly-kicks](https://pypi.org/project/silly-kicks/) (**v4.165.0+** builds the inputs of this fit; a release before 4.150.0 also gives it the score input of the old rule, with a warning)
 - **Documentation**: [silly-kicks GitHub](https://github.com/karsten-s-nielsen/silly-kicks)
 - **Research program**: GKDV (GK Deterrent Value) &mdash; TF-15 through TF-19
 
-## Wheel sibling (4.164.0)
+## Wheel sibling (4.165.0)
 
-<!-- generated:hub_note -->In silly-kicks 4.164.0 the wheel's bundled `default` was re-fit with the rule for an action with no time (ADR-137, ADR-141, `training_commit=e3bc4ea`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.164.0 (ADR-141, `training_commit=e3bc4ea`).<!-- /generated:hub_refit --> The frames and the actions come from the typed tables
+<!-- generated:hub_note -->In silly-kicks 4.165.0 the wheel's bundled `default` was re-fit with the exact velocity filter (ADR-153, `training_commit=d004c73`).<!-- /generated:hub_note --> <!-- generated:hub_refit -->This Hub artifact was last re-fit in silly-kicks 4.165.0 (ADR-153, `training_commit=d004c73`).<!-- /generated:hub_refit --> The frames and the actions come from the typed tables
 of the bridge. A keeper position is a label only where the provider saw the keeper.
 
-| Held-out error | 4.160.0 (328,671 rows) | 4.164.0 (322,679 rows) |
+| Held-out error | 4.164.0 (322,679 rows) | 4.165.0 (322,682 rows) |
 |---|---|---|
-| All | 1.303 m | 1.306 m |
+| All | 1.306 m | 1.304 m |
 | Gradient Sports | 1.346 m | 1.346 m |
-| SkillCorner | 1.123 m | 1.119 m |
-| Sportec | 1.743 m | 1.763 m |
+| SkillCorner | 1.119 m | 1.119 m |
+| Sportec | 1.763 m | 1.745 m |
 
-**5,992 rows of SkillCorner are gone, so the two errors count different rows.** Beside an action with no time the score
-or the phase of play is open, and the fit leaves such a row out (ADR-141). The DFL score now holds the 3 goals from a
-penalty (ADR-137). In other rows the phase of play changed. The set-piece phase of a SkillCorner corner whose kick is
-estimated starts at that kick and not at the first touch. The 10 s after a DFL direct free kick at goal are open play.
+**This fit has 3 rows more, all of SkillCorner.** In the training matches, 138 free kicks and 135 throw-ins with an
+estimated kick have the time of that kick now (ADR-146). Beside them the phase of play or the score was open, and the
+fit of 4.164.0 left such a row out. In 202 other rows the phase of play changed for the same reason. The fit of 4.164.0
+had 5,992 rows fewer than the fit of 4.160.0, because beside an action with no time the score or the phase is open
+(ADR-141).
 
 **Do not compare these errors with the 1.126 m of 4.150.0** (1,039,502 frames). Until 4.158.0 an estimated Gradient Sports
 keeper was a label too, so the two errors count different rows. A test on the same folds, with the fit of 4.159.0, gives the
 price of the seen labels: 0.065 m more error on Sportec, 0.027 m less on SkillCorner and 0.017 m less on Gradient Sports
 (ADR-146). A file from before 4.150.0 is refused by name (ADR-138).
 
-**Build the inputs as the fit did.** Read the match with silly-kicks 4.164.0 or later. Take the frames from
-`on_pitch_view(to_frames(tables), tables)`, and the actions from `to_actions(tables, frames)`. 4.160.0 to 4.163.0 load
-these weights too, but they build the score and the phase of play by other rules. Their score lacks a goal from a DFL
-penalty or a DFL direct free kick. Their set-piece phase starts at the first touch of a SkillCorner corner whose kick is
-estimated, and it holds the 10 s after a DFL direct free kick at goal. Beside an action with no time they give a score
-and a phase that can be wrong, where 4.164.0 gives no position. 4.159.0 and older differ more: they keep the players who
-are not on the pitch, they keep the positions that the Gradient Sports feed only copied, and their DFL action times come
-from the event clock.
+**Build the inputs as the fit did.** Read the match with silly-kicks 4.165.0 or later. Take the frames from
+`on_pitch_view(to_frames(tables), tables)`, and the actions from `to_actions(tables, frames)`. 4.160.0 to 4.164.0 read
+the commit of their own fit by themselves (ADR-149). They load this file too, where `from_hub(revision=...)` names its
+commit, but they build other inputs. In 4.164.0 the speeds have other last digits, at most 0.00012 m/s on the training
+rows. Also, a SkillCorner free kick or throw-in whose kick is estimated has the time of its first touch, or none. So the
+phase of play beside it can differ, or 4.164.0 gives no position. 4.160.0 to 4.163.0 build the score and the phase of
+play by other rules too. Their score lacks a goal from a DFL penalty or a DFL direct free kick. Their set-piece phase
+starts at the first touch of a SkillCorner corner whose kick is estimated, and it holds the 10 s after a DFL direct free
+kick at goal. Beside an action with no time they give a score and a phase that can be wrong. 4.159.0 and older differ
+more: they keep the players who are not on the pitch, they keep the positions that the Gradient Sports feed only copied,
+and their DFL action times come from the event clock.
 
 **How far a served position moves (exploratory).** On 47 matches (10 Gradient Sports, 7 DFL, 30 SkillCorner), with the
-inputs that 4.164.0 builds, the step from the weights of 4.160.0 to these moves a served position by 0.34 m (median),
-1.28 m (95th percentile) and 10.09 m (largest). The count reads 82,580 served places: each keeper on the first frame of
-each 5 seconds. The held-out error of this model is 1.31 m. Some of the matches are in the training data. No limit was
+inputs that 4.165.0 builds, the step from the weights of 4.164.0 to these moves a served position by 0.36 m (median),
+1.37 m (95th percentile) and 10.62 m (largest). The count reads 82,582 served places: each keeper on the first frame of
+each 5 seconds. The held-out error of this model is 1.30 m. Some of the matches are in the training data. No limit was
 set for this step, so it is a fact and not a verdict.
 
-**The data.** The training data set is `tc3` (179 matches, revision `22173cd`). It is private, and only the learned
+**The data.** The training data set is `tc3` (179 matches, revision `d1a15e4`). It is private, and only the learned
 parameters are published.

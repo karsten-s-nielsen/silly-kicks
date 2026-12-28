@@ -3,33 +3,33 @@
   "feature_set": "position_only",
   "subsample_fps": 1.0,
   "n_games": 179,
-  "n_rows": 2528480,
-  "cv_mae": 5.775666849008879,
+  "n_rows": 2528621,
+  "cv_mae": 5.773858527469343,
   "cv_mae_by_slot": {
-    "1": 5.711244188468028,
-    "2": 5.84347250314277,
-    "3": 5.821425969908331,
-    "4": 5.730052047157637
+    "1": 5.707434792469463,
+    "2": 5.843141661111104,
+    "3": 5.821339985452683,
+    "4": 5.727130653029027
   },
   "cv_mae_by_provider": {
-    "gradientsports": 6.001355645391515,
-    "skillcorner": 5.604697003315532,
-    "sportec": 6.638619815110053
+    "gradientsports": 5.999918061264475,
+    "skillcorner": 5.603080520287487,
+    "sportec": 6.630845100403624
   },
   "cv_mae_by_possession": {
-    "in_possession": 6.69576637621591,
-    "out_of_possession": 4.771262793792755
+    "in_possession": 6.694189980500876,
+    "out_of_possession": 4.769251531158224
   },
   "acceptance": {
     "overall_mae_within_5pct": true,
     "per_provider_mae_within_5pct": true
   },
   "coherence": {
-    "n_groups": 700600,
+    "n_groups": 700638,
     "ordering_fraction": 1.0,
-    "min_pairwise_distance_m": 0.6746609713282986
+    "min_pairwise_distance_m": 0.8559238063769746
   },
-  "run_commit": "e3bc4eae74ed9afe34479a2ed56ecfa0ef7a6c60",
+  "run_commit": "d004c73ab384937c211870667b226baf1addc065",
   "run_tree_dirty": false,
   "training_platform": null,
   "time_sources": [
@@ -40,16 +40,21 @@
     "elastic",
     "kick_estimated"
   ],
+  "estimated_positions": {
+    "keeper": "not_read",
+    "outfield": "learned_not_as_target",
+    "ball": "learned"
+  },
   "n_actions_by_time_source": {
-    "derived": 45085,
+    "derived": 45082,
     "elastic": 7922,
     "event": 131701,
-    "kick": 1940,
-    "kick_estimated": 117,
-    "reception": 6322
+    "kick": 1937,
+    "kick_estimated": 390,
+    "reception": 6052
   },
   "n_rows_left_out": {
-    "phase": 31436,
-    "score": 2706
+    "phase": 31302,
+    "score": 2699
   }
 }
