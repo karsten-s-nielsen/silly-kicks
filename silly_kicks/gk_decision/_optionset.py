@@ -26,7 +26,8 @@ class OptionSet(Protocol):
         class MyOptionSet:
             def option_rows(self):
                 return df  # cols: game_id, period_id, decision_id, keeper_id, team_id,
-                #                  is_chosen, completion, opponents_bypassed, option_set_source
+                #                  is_chosen, completion, opponents_bypassed, option_set_source,
+                #                  gk_reads_estimate (a table without it gives a missing mark)
     """
 
     def option_rows(self) -> pd.DataFrame:
@@ -83,6 +84,7 @@ class SkillCornerGIOptionSet:
                 "completion": gk["completion"],
                 "opponents_bypassed": gk["opponents_bypassed"],
                 "option_set_source": "native",
+                "gk_reads_estimate": pd.array([pd.NA] * len(gk), dtype="boolean"),  # it reads no place of a keeper
             }
         )
         return out.reset_index(drop=True)[list(OPTION_ROW_COLUMNS)]

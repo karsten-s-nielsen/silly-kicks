@@ -132,6 +132,7 @@ _TRACKING_REFLECTION_KINDS: dict[str, ReflectionKind] = {
     "vel_var": "invariant",
     "accel_var": "invariant",
     "velocity_source": "invariant",  # a provenance mark of the velocity, unchanged under reflection (ADR-143)
+    "kinematics_removed": "invariant",  # as the line above: what the plausibility guard took away
     # --- labels / identity / provenance ---
     "team_attacking_direction": "direction_label",
     "game_id": "invariant",

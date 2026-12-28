@@ -116,6 +116,7 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - **Not the bundled model** (restricted corpus). Redistribution limit, not a performance one.
 - **Weaker than the faithful `sc_extended`** by construction (velocity dropped) — use only when frames
   lack velocity.

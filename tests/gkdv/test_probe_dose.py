@@ -117,3 +117,15 @@ def test_multi_keeper_frame_does_not_fan_out():
     assert (_defending_gk(frames)["x"] != 0.0).all(), "factual keeper already at the goal line -- vacuous"
     # the away keeper is untouched
     assert float(_away_gk(imposed)["x"].iloc[0]) == 100.0
+
+
+def test_a_dose_moves_no_estimated_keeper():
+    from silly_kicks.gkdv._probe import impose_defending_keeper_dose
+    from tests.gkdv._fixtures import multi_frame_in_domain
+
+    frames = multi_frame_in_domain(6).assign(source_provider="skillcorner", visibility=True)
+    frames.loc[(frames["player_id"] == "p1") & (frames["frame_id"] == 5), "visibility"] = False
+    imposed, targets = impose_defending_keeper_dose(frames, home_team_id=1, dose="saturating_goalline", model=_model())
+    assert targets["frame_id"].tolist() == [0]
+    keeper = _defending_gk(imposed).set_index("frame_id")["x"]
+    assert keeper[0] == 0.0 and keeper[5] == _defending_gk(frames).set_index("frame_id")["x"][5] != 0.0

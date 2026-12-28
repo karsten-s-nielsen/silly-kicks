@@ -7,7 +7,7 @@ action that never had a time.
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 
 import pandas as pd
 
@@ -55,15 +55,22 @@ def unit_counts() -> dict[str, dict[str, int]]:
 
 
 def time_source_metrics(
-    ctx, stage: str, time_sources: Collection[str], *, left_out_key: str = "n_rows_left_out"
+    ctx,
+    stage: str,
+    time_sources: Collection[str],
+    estimated_positions: Mapping[str, str],
+    *,
+    left_out_key: str = "n_rows_left_out",
 ) -> dict[str, object]:
-    """What a trainer writes into its ``metrics.json``: the marks that it names, the actions by mark, and by cause the
-    rows left out because an action has no time. The two counts are sums over the units of ``stage``."""
+    """What a trainer writes into its ``metrics.json``: the marks that it names, what it does with an estimated position
+    (``TrainerAdapter.estimated_positions``), the actions by mark, and by cause the rows left out because an action has
+    no time. The two counts are sums over the units of ``stage``."""
     from scripts._stages import item_counters
 
     totals, _unrecorded = item_counters(ctx, stage)
     return {
         "time_sources": list(time_sources),
+        "estimated_positions": dict(estimated_positions),
         "n_actions_by_time_source": dict(sorted(totals.get("actions_by_time_source", {}).items())),
         left_out_key: dict(sorted(totals.get("rows_left_out", {}).items())),
     }

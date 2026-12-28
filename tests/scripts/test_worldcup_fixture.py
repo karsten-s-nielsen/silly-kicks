@@ -10,6 +10,7 @@ from typing import cast
 
 import pandas as pd
 import pytest
+import tables
 
 from scripts import build_worldcup_fixture as builder
 from scripts._toy_corpora import build_open_data
@@ -39,6 +40,7 @@ def test_the_worldcup_file_holds_what_the_converter_gives(sb_worldcup_data: pd.H
     pd.testing.assert_frame_equal(made.drop(columns="original_event_id"), stored.drop(columns="original_event_id"))
 
 
+@pytest.mark.skipif(int(tables.hdf5_version.partition(".")[0]) > 1, reason="the script refuses HDF5 2")
 def test_two_runs_write_the_same_bytes(monkeypatch: pytest.MonkeyPatch, cache: Path, tmp_path: Path) -> None:
     first, second = tmp_path / "first.h5", tmp_path / "second.h5"
     assert _run(monkeypatch, cache, first) == 0
@@ -53,6 +55,16 @@ def test_the_script_refuses_pandas_3(
     with pytest.raises(SystemExit):
         _run(monkeypatch, cache, tmp_path / "never.h5", pandas="3.1.2")
     assert "run this script on pandas 2" in capsys.readouterr().err
+    assert not (tmp_path / "never.h5").exists()
+
+
+def test_the_script_refuses_hdf5_2(
+    monkeypatch: pytest.MonkeyPatch, cache: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(tables, "hdf5_version", "2.2.0")
+    with pytest.raises(SystemExit):
+        _run(monkeypatch, cache, tmp_path / "never.h5")
+    assert "run this script on HDF5 1" in capsys.readouterr().err
     assert not (tmp_path / "never.h5").exists()
 
 

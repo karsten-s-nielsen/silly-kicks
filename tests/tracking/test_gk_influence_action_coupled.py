@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from tests.tracking._gk_test_helpers import _make_two_team_frame
 from tests.tracking._goal_map_helpers import goal_map_for
@@ -93,6 +94,108 @@ def _make_actions_and_frames():
         }
     )
     return actions, frame
+
+
+_MARK = "gk_influence_reads_estimate"
+
+
+def _with_flags(frames, **estimated):
+    """The frame as one of SkillCorner: each player is seen but the players of ``estimated`` (``p1=False``)."""
+    flags = frames["player_id"].map({int(name[1:]): flag for name, flag in estimated.items()})
+    return frames.assign(source_provider="skillcorner", visibility=flags.astype(object).where(flags.notna(), True))
+
+
+def _influence_row(frames, fitted_xt):
+    from silly_kicks.tracking.features import add_gk_influence
+
+    actions, _ = _make_actions_and_frames()
+    return add_gk_influence(actions, frames, fitted_xt, goal_map=HOME_GOAL_MAP).iloc[0]
+
+
+def test_the_influence_reads_the_first_of_two_keepers_and_so_does_the_mark(fitted_xt):
+    """The mark is the one of the row that is read, whatever the second row says."""
+    _, frames = _make_actions_and_frames()
+    keeper = frames[frames["player_id"] == 1]
+    frames = pd.concat([frames, keeper.assign(player_id=77, x=keeper["x"] + 5.0)], ignore_index=True)
+    alone = _influence_row(_with_flags(frames[frames["player_id"] != 77]), fitted_xt)
+    for first, mark in ((True, False), (False, True)):
+        row = _influence_row(_with_flags(frames, p1=first, p77=not first), fitted_xt)
+        assert row["gk_closing_time_min_s__six_yard_box"] == alone["gk_closing_time_min_s__six_yard_box"]
+        assert row[_MARK] == mark
+
+
+_VALUES = ["gk_pitch_control_share_weighted", "gk_reachable_area_m2"]
+_VALUES += [f"gk_closing_time_{kind}_s__six_yard_box" for kind in ("min", "mean")]
+
+
+def _influence_everywhere(frames, xt, method):
+    """The four values and the mark of one action: the row of ``add_gk_influence`` and the row of the features."""
+    from silly_kicks.tracking.features import add_gk_influence, gk_influence_xfns
+
+    actions, _ = _make_actions_and_frames()
+    row = add_gk_influence(actions, frames, xt, goal_map=HOME_GOAL_MAP, method=method).iloc[0]
+    transformer = gk_influence_xfns(xt, goal_map=HOME_GOAL_MAP, method=method)[0]
+    return row[[*_VALUES, _MARK]], transformer([actions] * 3, frames)[[f"{c}_a0" for c in (*_VALUES, _MARK)]].iloc[0]
+
+
+@pytest.mark.parametrize(
+    ("columns", "method", "has"),
+    [
+        (["x", "y"], "spearman", [False] * 4),
+        (["x", "y"], "voronoi", [False] * 4),
+        (["vx", "vy"], "spearman", [False] * 4),
+        (["vx", "vy"], "voronoi", [True, False, False, False]),  # its share reads no velocity
+    ],
+)
+def test_a_keeper_row_with_a_gap_gives_the_values_of_the_rest_and_their_mark(columns, method, has, fitted_xt):
+    _, frames = _make_actions_and_frames()
+    frames.loc[frames["player_id"] == 1, columns] = np.nan
+    for table in (_with_flags(frames), _with_flags(frames, p1=False), frames):
+        for row in _influence_everywhere(table, fitted_xt, method):
+            assert row.notna().tolist() == [*has, any(has)]
+
+
+@pytest.mark.parametrize(
+    ("columns", "value", "has"),
+    [
+        (["x", "y"], np.nan, [False] * 4),
+        (["vx", "vy"], np.nan, [False] * 4),
+        (["vx"], np.inf, [True, False, False, False]),  # the share alone has a value, and the mark stands beside it
+        (["vx", "vy"], None, [True, False, False, False]),  # a provider with no velocity has no such columns (ADR-063)
+    ],
+)
+def test_the_function_of_the_mark_has_one_where_a_function_of_the_values_has_a_value(columns, value, has, fitted_xt):
+    from silly_kicks.tracking import features
+
+    actions, frames = _make_actions_and_frames()
+    if value is None:
+        frames = frames.drop(columns=columns).assign(speed_source="unavailable")
+    else:
+        frames.loc[frames["player_id"] == 1, columns] = value
+    for table in (_with_flags(frames), _with_flags(frames, p1=False), frames):
+        found = [
+            features.gk_pitch_control_share_weighted(actions, table, fitted_xt, goal_map=HOME_GOAL_MAP),
+            features.gk_reachable_area_m2(actions, table, fitted_xt, goal_map=HOME_GOAL_MAP),
+            features.gk_closing_time_min_s(actions, table, goal_map=HOME_GOAL_MAP),
+            features.gk_closing_time_mean_s(actions, table, goal_map=HOME_GOAL_MAP),
+        ]
+        mark = features.gk_influence_reads_estimate(actions, table, goal_map=HOME_GOAL_MAP)
+        assert [pd.notna(s.iloc[0]) for s in (*found, mark)] == [*has, any(has)]
+
+
+def test_a_picture_with_no_value_has_no_mark(fitted_xt):
+    """A 360 picture has no velocity, so the share of the pitch control is its one value, and it needs the ball."""
+    from silly_kicks.tracking.features import gk_influence_xfns
+
+    actions, frames = _make_actions_and_frames()
+    frames = frames.drop(columns=["vx", "vy"]).assign(source_provider="snapshot", speed_source="unavailable")
+    share = "gk_pitch_control_share_weighted"
+    for ball_x, missing in ((None, True), (50.0, False)):
+        frames.loc[frames["is_ball"].astype(bool), "x"] = ball_x
+        row = _influence_row(frames, fitted_xt)
+        features = gk_influence_xfns(fitted_xt, goal_map=HOME_GOAL_MAP)[0]([actions] * 3, frames).iloc[0]
+        assert row[[share, _MARK]].isna().tolist() == [missing] * 2
+        assert features[[f"{share}_a0", f"{_MARK}_a0"]].isna().tolist() == [missing] * 2
 
 
 class TestPerSeriesHelpers:
@@ -246,8 +349,8 @@ class TestXfnsFactory:
 
         result = transformer(states, None)  # frames=None -> introspection
         assert result.isna().all().all()
-        # 4 cols x 3 states = 12 columns
-        assert len(result.columns) == 12
+        # 4 values and the mark, x 3 states = 15 columns
+        assert len(result.columns) == 15
 
     def test_full_mode_column_count(self, fitted_xt):
         from silly_kicks.tracking.features import gk_influence_xfns
@@ -257,7 +360,7 @@ class TestXfnsFactory:
         transformer = xfns[0]
         states = [actions.copy() for _ in range(3)]
         result = transformer(states, frames)
-        assert len(result.columns) == 12
+        assert len(result.columns) == 15
 
     def test_column_naming_convention(self, fitted_xt):
         from silly_kicks.tracking.features import gk_influence_xfns

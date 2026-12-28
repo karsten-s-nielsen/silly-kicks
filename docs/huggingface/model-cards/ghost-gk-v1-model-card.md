@@ -199,6 +199,7 @@ Features are extracted in **goal-relative coordinates**:
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: a row that rests on an estimate is left out. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - **League-average ghost**: The model predicts where an *average* goalkeeper would stand, not where a *specific* goalkeeper would stand. Stylistic differences (sweeper-keeper vs. line-keeper) are averaged out.
 - **No shot-stopping ability**: Ghost-GK models positioning, not reactions. It does not predict save probability or diving reach.
 - **Tracking data quality**: Predictions inherit noise from the underlying tracking system. SkillCorner broadcast-derived coordinates are noisier than optical systems (Sportec DFL).

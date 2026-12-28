@@ -11,7 +11,8 @@ with the structure expected by ``tests/conftest.py::sb_worldcup_data``:
 
 Raw event JSONs are cached at ``tests/datasets/statsbomb/raw/.cache/`` (gitignored)
 so re-runs are fast. The cache is keyed by match_id only: after a change of the
-pinned open-data revision, run with ``--no-cache``. Run the script on pandas 2.
+pinned open-data revision, run with ``--no-cache``. Run the script on pandas 2 and
+HDF5 1 (``tables`` before 3.12).
 
 Usage:
 
@@ -65,6 +66,7 @@ _DOWNLOAD_BACKOFF_SECONDS = (1, 2, 4)
 _HDF_COMPLIB = "zlib"
 _HDF_COMPLEVEL = 9
 #: HDF5 stores a creation time in each table and in its query index: without both, two runs give the same bytes.
+#: With HDF5 2 the file holds the time of the run in other places too, and ``tables`` has no option for them.
 _HDF_TABLE: dict[str, Any] = {"format": "table", "index": False, "track_times": False}
 _HDF_SIZE_WARN_BYTES = 50 * 1024 * 1024  # 50 MB
 _MIN_ACTIONS_PER_MATCH = 100  # sanity floor
@@ -251,6 +253,10 @@ def main() -> int:
     args = parser.parse_args()
     if int(pd.__version__.partition(".")[0]) > 2:
         parser.error("run this script on pandas 2: pandas 2 cannot read the text columns of an HDF file from pandas 3")
+    import tables
+
+    if int(tables.hdf5_version.partition(".")[0]) > 1:
+        parser.error("run this script on HDF5 1 (tables before 3.12): with HDF5 2 two runs give different bytes")
 
     if args.verbose and args.quiet:
         parser.error("--verbose and --quiet are mutually exclusive")

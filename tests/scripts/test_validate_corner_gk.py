@@ -10,6 +10,8 @@ import pandas as pd
 import pytest
 
 from scripts import validate_corner_gk as V
+from silly_kicks.corners import add_corner_gk
+from tests.corners.test_keeper import corner_table, keeper_frames
 
 DEPTH = "gk_setup_depth_m"
 
@@ -88,6 +90,20 @@ def test_the_second_reading_leaves_out_marked_places_and_corners_that_are_mostly
     assert out.index.tolist() == [0, 2, 3]
     first = out.iloc[0]
     assert first[["gk_touch_depth_m", "gk_change_depth_m"]].isna().all() and pd.notna(first[DEPTH])
+
+
+def test_the_study_reads_a_keeper_whom_the_camera_saw():
+    """The keeper is an estimate at the kick alone: the reading at the first touch stays, the change goes."""
+    seen, estimated = (
+        V.readings_of_seen_keepers(add_corner_gk(corner_table(), keeper_frames(hide={"gk": hidden}))).iloc[0]
+        for hidden in ((), range(80, 111))
+    )
+    gone = [c for c in seen.index if c.startswith(("gk_setup_", "gk_change_", "gk_displacement_"))]
+    assert len(gone) == 8 and seen[gone].notna().all() and estimated[gone].isna().all()
+    kept = [c for c in seen.index if c.startswith("gk_touch_")]
+    assert len(kept) == 5 and estimated[kept].notna().all()
+    pd.testing.assert_series_equal(estimated[kept], seen[kept], check_exact=True)
+    assert 0 < estimated["gk_detected_fraction"] < 1
 
 
 def test_a_team_effect_alone_is_found_one_way_and_not_net_of_the_team():

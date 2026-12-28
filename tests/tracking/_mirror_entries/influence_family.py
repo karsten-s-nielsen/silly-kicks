@@ -65,6 +65,7 @@ def register() -> None:
             "gk_reachable_area_m2": "invariant",
             "gk_closing_time_min_s__six_yard_box": "invariant",
             "gk_closing_time_mean_s__six_yard_box": "invariant",
+            "gk_influence_reads_estimate": "exempt",
             "frame_id": "exempt",
             "time_offset_seconds": "exempt",
             "n_candidate_frames": "exempt",
@@ -72,7 +73,7 @@ def register() -> None:
         },
         tol=1e-9,
         basis=(
-            f"{_PC_SYMMETRY_NOTE}. Measured Gate A max 4.44e-16 across all four columns "
+            f"{_PC_SYMMETRY_NOTE}. Measured Gate A max 4.44e-16 across the four values "
             "(share ~0.12, area 9.40 m^2, closing times ~1.4 s). 1e-9 sits ~6 orders above that "
             "measurement and ~8 orders below the O(1) movement an orientation defect produces "
             "here (the identity-keyed goal-end resolution moves the closing times by 4.38 s)."
@@ -108,6 +109,7 @@ def register() -> None:
         ),
         non_vacuity=("gk_pitch_control_share_weighted", "gk_closing_time_min_s__six_yard_box"),
         exempt={
+            "gk_influence_reads_estimate": "says whether a camera saw the keeper, not geometry",
             "frame_id": _PROVENANCE_REASON,
             "time_offset_seconds": _PROVENANCE_REASON,
             "n_candidate_frames": _PROVENANCE_REASON,

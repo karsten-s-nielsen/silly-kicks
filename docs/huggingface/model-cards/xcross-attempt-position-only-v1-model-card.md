@@ -103,6 +103,7 @@ non-finite (NaN-filled) velocity feature — this model expects those columns **
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: read as the provider gives it, estimate or not.
 - **Nobody can fit this model again from public matches alone.**
 - **The test that a larger model must pass before it takes the place of the public one was not run** (ADR-038, ADR-132). On the
   17 public matches the fit of 4.159.0 had a mean Brier of 0.0387, and the small positions-only model 0.0389. The fits had

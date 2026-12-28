@@ -125,6 +125,19 @@ def _attacking_team_id(frame_slice, defending_team_id):
     return other[0] if other else None
 
 
+def _seen_keepers(scored, report):
+    """The scored frames whose keeper was seen, and the counts of the match for its manifest.
+
+    A frame whose keeper the provider estimated (ADR-109) gets no row, and its reason is ``keeper_estimated``.
+    """
+    estimated = scored["gk_reads_estimate"].fillna(False).astype(bool)
+    n, reasons = int(estimated.sum()), dict(report.drop_reasons)
+    if n:
+        reasons["keeper_estimated"] = n
+    counts = {"n_frames_in": report.n_frames_in, "n_frames_scored": report.n_frames_scored - n}
+    return scored[~estimated], {**counts, "drop_reasons": reasons, "n_matches": 1}
+
+
 def main() -> None:
     from scripts._parquet_bytes import read_parquet_file
 
@@ -254,15 +267,6 @@ def main() -> None:
             carrier=carrier,
         )
         _last_report.clear()
-        _last_report.update(
-            {
-                "n_frames_in": report.n_frames_in,
-                "n_frames_scored": report.n_frames_scored,
-                "drop_reasons": dict(report.drop_reasons),
-                "n_matches": 1,
-            }
-        )
-
         # Conservation (the engine guarantees it): a silent shortfall means frames vanished.
         # A raise, not an assert: asserts vanish under -O, and a frame that is neither scored nor
         # counted as a drop is exactly the silent-null shape this package exists to refuse.
@@ -288,7 +292,8 @@ def main() -> None:
         # the index stayed contiguous; the real provenance always has gaps.
         scored = provenance[provenance["drop_reason"].isna()].reset_index(drop=True)
         keep = np.asarray(ids_equal(scored["gk_team_id"], scored["defending_team_id"]), dtype=bool)
-        scored = scored[keep]
+        scored, counts = _seen_keepers(scored[keep], report)
+        _last_report.update(counts)
         # ONCE per match, from the FULL frames: the seam's quantity is the MEAN GK x per
         # (game, period, team), so a per-frame map would be a different estimator.
         goal_map = resolve_defended_goals(frames)
@@ -359,6 +364,7 @@ def main() -> None:
         # have raised AttributeError on the first real run). If a variant flag is ever added,
         # thread it here -- that is exactly the kind of change the token has to see.
         "ghost_model": "default",
+        "estimated_keepers": "left out",
         "frames_form": load.frames_form,
         "pitch_control_method": "spearman",
         "arms": sorted(a for a, want in (("delta_das", want_das), ("delta_threat", want_threat)) if want),

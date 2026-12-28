@@ -29,6 +29,7 @@ _PREPROCESS_VALUES = [
     "vel_var",
     "accel_var",
     "velocity_source",  # ADR-143: how each velocity was derived
+    "kinematics_removed",  # ADR-143: what the plausibility guard removed
 ]
 
 

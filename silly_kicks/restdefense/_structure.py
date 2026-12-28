@@ -26,12 +26,13 @@ import pandas as pd
 from pandas.api.typing import NAType
 
 from silly_kicks.id_compat import ids_match
-from silly_kicks.tracking import resolve_detected_keeper_xy
+from silly_kicks.tracking import resolve_keeper_xy
 
 from ._columns import (
     RD_COMPACTNESS_X,
     RD_DEPTH,
     RD_GK_LINE_HEIGHT,
+    RD_GK_READS_ESTIMATE,
     RD_GK_TO_LINE_DISTANCE,
     RD_LINE_HEIGHT,
     RD_LINE_HEIGHT_RELATIVE,
@@ -71,28 +72,14 @@ def _goal_relative_x(x: float, own_goal_x: float) -> float:
     return abs(x - own_goal_x)
 
 
-def _gk_x(frame_rows: pd.DataFrame, team_id) -> float:
-    """The x of ``team_id``'s DETECTED keeper in this frame; NaN if none observed/detected.
-
-    TF-64 detection-gate: on a detection-aware provider an UNDETECTED keeper -> NaN
-    (honest-NaN, not the ~80%-extrapolated position; anti-pattern E7, ADR-109). Fully-observed /
-    snapshot / unclassified providers are read as-observed (byte-identical) via
-    :func:`resolve_detected_keeper_xy`, which also NaNs an absent/ambiguous keeper.
-    """
+def _keeper(frame_rows: pd.DataFrame, team_id) -> tuple[float, bool | None]:
+    """The x of ``team_id``'s keeper in this frame and its mark (:func:`resolve_keeper_xy`); ``(nan, None)`` where
+    the frame has no keeper, two of them, or one with no place."""
     if "is_goalkeeper" not in frame_rows.columns:
-        return math.nan
+        return math.nan, None
     mask = ids_match(frame_rows["team_id"], team_id).to_numpy() & bool_flag(frame_rows["is_goalkeeper"])
-    x, _ = resolve_detected_keeper_xy(frame_rows.loc[mask])
-    return x
-
-
-def _gk_detected(frame_rows: pd.DataFrame, team_id) -> bool:
-    """True iff ``team_id``'s keeper is observed/detected this frame (TF-64 gate for the GK counts)."""
-    if "is_goalkeeper" not in frame_rows.columns:
-        return True
-    mask = ids_match(frame_rows["team_id"], team_id).to_numpy() & bool_flag(frame_rows["is_goalkeeper"])
-    x, _ = resolve_detected_keeper_xy(frame_rows.loc[mask])
-    return math.isfinite(x)
+    x, _, estimated = resolve_keeper_xy(frame_rows.loc[mask])
+    return x, estimated
 
 
 def rd_num_superiority(frame_rows: pd.DataFrame, ctx: SampleContext, *, include_a_gk: bool = False):
@@ -134,12 +121,12 @@ def rd_line_height_relative(ctx: SampleContext) -> float:
 
 def rd_gk_line_height(frame_rows: pd.DataFrame, ctx: SampleContext) -> float:
     """A's keeper distance from its OWN goal (FIFA EFI; StatsBomb/Wyscout sweeper distance)."""
-    return _goal_relative_x(_gk_x(frame_rows, ctx.team_id), ctx.own_goal_x)
+    return _goal_relative_x(_keeper(frame_rows, ctx.team_id)[0], ctx.own_goal_x)
 
 
 def rd_gk_to_line_distance(frame_rows: pd.DataFrame, ctx: SampleContext) -> float:
     """A's keeper height MINUS rearguard-line height (the FIFA coupled-unit gap); usually negative."""
-    return _goal_relative_x(_gk_x(frame_rows, ctx.team_id), ctx.own_goal_x) - _goal_relative_x(
+    return _goal_relative_x(_keeper(frame_rows, ctx.team_id)[0], ctx.own_goal_x) - _goal_relative_x(
         ctx.defensive_line_x, ctx.own_goal_x
     )
 
@@ -178,13 +165,12 @@ def rd_shape_stagger(frame_rows: pd.DataFrame, ctx: SampleContext):
 
 def layer1_metrics(frame_rows: pd.DataFrame, ctx: SampleContext, *, params) -> dict:
     """All Layer-1 metrics for one sample, keyed by the ``RD_*`` column names."""
-    # TF-64: both keeper-inclusive headcounts read A's keeper position via count_goalside(include_gk=
-    # True) -> honest-NaN when A's keeper is undetected. RD_NUM_SUPERIORITY_GK keeps its
-    # keeper-free sibling RD_NUM_SUPERIORITY computed (spec §7); RD_ZONE_OCCUPANCY has no keeper-free
-    # variant, so the whole headcount honest-NaNs (test-8-surfaced; the twin of rd_num_superiority_gk).
-    a_gk_detected = _gk_detected(frame_rows, ctx.team_id)
-    gk_num_superiority = rd_num_superiority(frame_rows, ctx, include_a_gk=True) if a_gk_detected else pd.NA
-    zone_occupancy = rd_zone_occupancy(frame_rows, ctx, params=params) if a_gk_detected else pd.NA
+    # Both keeper-inclusive headcounts read the place of A's keeper: with no such place they are missing.
+    # RD_NUM_SUPERIORITY has no keeper in it, so it stays.
+    _, estimated = _keeper(frame_rows, ctx.team_id)
+    known = estimated is not None or "is_goalkeeper" not in frame_rows.columns
+    gk_num_superiority = rd_num_superiority(frame_rows, ctx, include_a_gk=True) if known else pd.NA
+    zone_occupancy = rd_zone_occupancy(frame_rows, ctx, params=params) if known else pd.NA
     return {
         RD_NUM_SUPERIORITY: rd_num_superiority(frame_rows, ctx, include_a_gk=False),
         RD_NUM_SUPERIORITY_GK: gk_num_superiority,
@@ -197,4 +183,5 @@ def layer1_metrics(frame_rows: pd.DataFrame, ctx: SampleContext, *, params) -> d
         RD_SHAPE_STAGGER: rd_shape_stagger(frame_rows, ctx),
         RD_GK_LINE_HEIGHT: rd_gk_line_height(frame_rows, ctx),
         RD_GK_TO_LINE_DISTANCE: rd_gk_to_line_distance(frame_rows, ctx),
+        RD_GK_READS_ESTIMATE: pd.NA if estimated is None else estimated,
     }

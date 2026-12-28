@@ -51,7 +51,7 @@ from scripts._input_contract import declare_inputs
 #: column change with an un-bumped token resolves to the SAME generation directory, skips every
 #: existing shard as already-done, and combines the OLD schema while reporting a clean pass (the
 #: 4.77.1 stale-shard trap). tests/scripts/test_build_tf60_layer3_arm_values.py pins the pair.
-_SHARD_SCHEMA_VERSION = "tf60-layer3-arms-1"
+_SHARD_SCHEMA_VERSION = "tf60-layer3-arms-2"
 _EMITTED_SHARD_COLUMNS = (
     "game_id",
     "period_id",
@@ -64,6 +64,7 @@ _EMITTED_SHARD_COLUMNS = (
     "rd_outfield_deter_space",
     "rd_gk_deter_threat",
     "rd_gk_deter_space",
+    "rd_gk_deter_reads_estimate",
     "rd_outfield_source",
     "rd_gk_source",
 )
@@ -194,6 +195,7 @@ def measure_match(
         RD_OUTFIELD_DETER_SPACE,
         RD_GK_DETER_THREAT,
         RD_GK_DETER_SPACE,
+        "rd_gk_deter_reads_estimate",
         RD_OUTFIELD_SOURCE,
         RD_GK_SOURCE,
     ):

@@ -310,6 +310,7 @@ def _install_gkdv_corpus(monkeypatch, keys):
             "period_id": [1],
             "frame_id": [1],
             "player_id": [9],
+            "gk_reads_estimate": pd.array([pd.NA], dtype="boolean"),
         }
     )
     monkeypatch.setattr(trk, "infer_ball_carrier", lambda f: None)
@@ -389,3 +390,22 @@ def test_a_COUNTING_pass_over_finished_partitions_is_refused(tmp_path, monkeypat
     _gkdv_run(monkeypatch, tmp_path, out, _GS[1:])
     with pytest.raises(ValueError, match="overlap"):
         _gkdv_run(monkeypatch, tmp_path, out, _GS, "pop")
+
+
+def test_a_frame_with_an_estimated_keeper_has_no_row_and_a_named_reason():
+    """Four rows of the defending keeper: seen, estimated, seen, and a keeper of a provider with no flag."""
+    import types
+
+    scored = pd.DataFrame(
+        {"frame_id": [1, 2, 3, 4], "gk_reads_estimate": pd.array([False, True, False, False], dtype="boolean")}
+    )
+    report = types.SimpleNamespace(n_frames_in=10, n_frames_scored=4, drop_reasons={"no_possession": 6})
+    kept, counts = mod._seen_keepers(scored, report)
+    assert kept["frame_id"].tolist() == [1, 3, 4]
+    assert counts.pop("drop_reasons") == {"no_possession": 6, "keeper_estimated": 1}
+    assert counts == {"n_frames_in": 10, "n_frames_scored": 3, "n_matches": 1}
+    counts["drop_reasons"] = {"no_possession": 6, "keeper_estimated": 1}
+    assert mod._with_conservation(dict(counts))["conservation_holds"] is True
+    assert report.drop_reasons == {"no_possession": 6}  # the report of the engine stays as it is
+    kept, counts = mod._seen_keepers(kept, report)
+    assert len(kept) == 3 and counts["n_frames_scored"] == 4 and "keeper_estimated" not in counts["drop_reasons"]

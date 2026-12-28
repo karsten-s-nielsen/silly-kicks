@@ -146,3 +146,14 @@ measures no size of the difference inside one season.
 - **ADRs:** ADR-146 (the corner table, the first touch, the estimated kick), ADR-109 (`detected_mask`), ADR-110 (raw
   primitives), ADR-028 (the direction from the frames), ADR-141 (a missing period or time), ADR-083, ADR-042.
 - **Context:** `docs/context/corners.md`.
+
+## Amendment (2026-12-27): a keeper whom too few frames show has a place, with a mark
+
+A seen place goes first: enough frames that show the keeper give the median over them, as before. Too few of them give the
+median over all frames with a place, and `gk_setup_reads_estimate` or `gk_touch_reads_estimate` is true. No reading of
+4.164.0 changes. `gk_detected_fraction` does not change. A change or a displacement rests on an estimate where one of the
+two marks is true.
+On the standing sample 37 of 87 corners of Gradient Sports and 89 of 275 of SkillCorner get a place at the kick, and 8 and 41
+at the first touch.
+
+The validity check of the amendment of 2026-12-25 read seen keepers alone, and so does its script.

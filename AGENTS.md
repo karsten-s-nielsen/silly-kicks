@@ -43,7 +43,7 @@ Hexagonal: all core functions are pure (pandas in, pandas out), zero I/O, zero g
 | TF-49 | `_packing.py` | `compute_packing_metrics`/`add_packing`/`packing_xfns` (no default list) |
 | TF-51 | `defensive_credit/` | `compute_defensive_credits`/`add_defensive_credit`/`compute_bravery`/`add_press_commitment` — no xfns |
 | TF-79 | `_ball_contact.py` | `detect_ball_contacts`/`add_ball_contacts`/`first_contact_in_window`/`BallContactParams` — no xfns (ADR-124/125) |
-| -- | `_visibility.py` | `point_observed`/`region_observed_fraction`/`add_visible_area_coverage` — no xfns |
+| -- | `_visibility.py` | `point_observed`/`region_observed_fraction`/`add_visible_area_coverage`/`add_detection_coverage` — no xfns |
 | -- | orchestrator | `run_tracking_features` (provider-agnostic producer; not an aggregator) |
 
 - **VAEP** (`vaep/`): GBM classifiers; `HybridVAEP` removes a0 result leakage; `xg_column` labels; own goals counted by RESULT (`_is_owngoal`, ADR-018); `rate_adjusted` (ADR-095), `rate_ximpact` (ADR-101). → `docs/context/vaep.md`.
@@ -108,7 +108,7 @@ Procedural checklists in `docs/howto/` (class-2) — read the one the task hits:
 - **Ghost-GK leaf walk numba-accelerated bit-identically** — `_vectorized_leaf_values`/`_FlatTrees` numpy port, `SILLY_KICKS_GHOST_FORCE_NUMPY`, default `kde_backend="auto"` exact. (ADR-076; `docs/context/trained-models.md`)
 - **Every model publish uses `publish_model_with_card`** (requires `--model-card`, `create_repo(exist_ok=True)`, card→README, allowlist) — never `upload_model_only` directly; a card-only push uses `publish_card_only` (registered card, existing repo, LF, read-back). (ADR-088; `docs/context/trained-models.md`)
 - **Velocity-keyed model auto-select** serves `position_only` variants on freeze-frames (`variant_key_for_velocity`, `_resolve_ghost_model_for_frames`, `feature_set`); missing → NaN never `default`. (ADR-067; `docs/context/trained-models.md`)
-- **Detection-aware provider visibility fails loud** — `_provider_visibility`/`DETECTION_AWARE_PROVIDERS`/`assert_detection_aware_visibility`; the general per-player gate `detected_mask` (fail-closed, `assume_observed` opt-out; `keeper_detection_mask` delegates; PARALLEL to polygon-FOV, ADR-109); consume-time `validate_corpus_visibility`. (ADR-069/109; `docs/context/trained-models.md`)
+- **Detection-aware provider visibility fails loud** — `_provider_visibility`/`DETECTION_AWARE_PROVIDERS`/`assert_detection_aware_visibility`; per player `detected_mask`/`seen_rows` (fail-closed; PARALLEL to polygon-FOV); a keeper value or xG on an estimate has `*_reads_estimate`; consume-time `validate_corpus_visibility`. (ADR-069/109; `docs/context/trained-models.md`)
 - **Geometry constants canonical + CI-enumerated** — `spadlconfig.penalty_area_half_width`, `in_penalty_area_absolute`/`in_penalty_area_goal_relative` (frame-explicit). (ADR-050; `docs/context/conventions-core.md`)
 - **"Nothing there" ≠ "nothing VISIBLE there"** — `point_observed`/`region_observed_fraction`/`add_visible_area_coverage` (NaN on non-observed, never 1.0/0.0). (ADR-055; `docs/context/conventions-core.md`)
 - **SB360 visibility companions are OPT-IN + additive** — `classify_region_observation`/`REGION_OBSERVATION_SOURCE_VALUES` (ADR-062). FOV single-sourced through `_fov_registry` (`validate_fov`/`FovDiagnosis`/`append_observability_companions`/`ObservabilityEntry`; observed-AREA of a convex region, ADR-077). (`docs/context/velocity-fov.md`)

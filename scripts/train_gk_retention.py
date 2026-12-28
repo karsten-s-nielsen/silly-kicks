@@ -30,7 +30,7 @@ from scripts._parquet_bytes import read_parquet_file
 from scripts._stages import FileSet, ItemStage, Param, Pipeline, Stage, combine_frames, main
 from scripts._time_sources import only_named_times, record_unit, time_source_metrics, unit_counts
 from scripts.hf_jobs.headtohead import EvalDataUnavailableError, _fold_frame, _synthetic_feature_frame
-from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild
+from scripts.hf_jobs.registry import TrainerAdapter, TrainerSpec, VariantBuild, estimates_line
 from silly_kicks.calibration_metrics import ece, reliability_slope
 from silly_kicks.spadl import add_possessions
 from silly_kicks.spadl import config as spadlconfig
@@ -44,6 +44,9 @@ from silly_kicks.xtgk import GkRetentionModel, apply_resolved_gk_geometry, extra
 
 #: The marks of ``time_source`` whose actions this trainer learns from (``scripts/_time_sources.py``).
 TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic", "kick_estimated")
+#: What the fit does with an estimated position (``TrainerAdapter.estimated_positions``): the pressure reads each. The
+#: place of a goal kick reads a seen keeper alone.
+ESTIMATED_POSITIONS = {"keeper": "learned", "outfield": "learned", "ball": "learned"}
 _ECE_MAX = 0.10
 _SLOPE_TOL = 0.25
 _WINDOW_S = 10.0  # the seconds of play that decide the label
@@ -181,6 +184,7 @@ def _model_card(variant: str, provider: str, n_games: int, n_rows: int, auc: flo
         f"- Left out because an action has no time: {left_out.get('time', 0)} distributions with no time of their own, "
         f"{left_out.get('label', 0)} with an open label\n"
         f"- 8 features of the library's actions and frames (geometry + `pressure_on_actor__bekkers_pi`)\n"
+        f"- {estimates_line(metrics['estimated_positions'])}\n"
         f"- Out-of-fold (GroupKFold by match): **AUC {auc:.3f}**, **ECE {metrics['ece']:.3f}**, "
         f"reliability slope {metrics['reliability_slope']:.2f}\n"
         f"- Calibration gate (ECE<=0.10 AND |slope-1|<=0.25): **PASS**\n"
@@ -206,7 +210,7 @@ def _fit_work(key, ctx) -> FileSet:
     model = GkRetentionModel().fit(X, pd.Series(y))
     model.shipped_variant = variant
     model.provider_list = [provider]
-    metrics |= time_source_metrics(ctx, "cohort", TIME_SOURCES)
+    metrics |= time_source_metrics(ctx, "cohort", TIME_SOURCES, ESTIMATED_POSITIONS)
     prov = ctx.prov
     doc = {
         "auc": auc,
@@ -324,6 +328,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=None,
     time_sources=TIME_SOURCES,
+    estimated_positions=ESTIMATED_POSITIONS,
 )
 
 if __name__ == "__main__":

@@ -6,9 +6,10 @@ at the corner flag, or at the place of a free kick, that a release follows. The 
 corner whose rest no detected frame shows. A throw-in starts when the ball crosses the touchline into the pitch. A goal
 kick and a penalty get no time from the ball: on 32 matches with a coded time, no rule found enough of them within 1 s.
 
-A corner whose kick no detected ball shows is searched again, by the same rules, with the provider's estimate of the
-ball too. SkillCorner codes no kick, so the accuracy of this search is not measured there. On Gradient Sports the rule
-lies within 0.5 s of the coded kick on 74% of 125 corners, and within 1 s on 92% (exploratory).
+A corner, a free kick or a throw-in whose kick no detected ball shows is searched again, by the same rules, with the
+provider's estimate of the ball too. SkillCorner codes no kick, so the accuracy of this search is not measured there. On
+Gradient Sports the rule of a corner lies within 0.5 s of the coded kick on 74% of 125 corners, and within 1 s on 92%
+(exploratory).
 """
 
 from __future__ import annotations
@@ -158,14 +159,16 @@ def _over_the_line(ball: np.ndarray, start: float, received: float, x0: float, y
     """The time when the ball of a throw-in crosses the touchline into the pitch, or NaN. Each direction counts.
 
     The ball is in the band of the line and near the place of the throw-in. In the next 0.5 s it moves more than 3 m
-    and at least 1 m into the pitch. The last such group of frames counts, from its first frame faster than 4 m/s.
+    and at least 1 m into the pitch. The last such group of frames counts, from its first frame faster than 4 m/s. The
+    kick is before the first touch, so the frame of the touch is in no group.
     """
     t, x, y = ball.T
+    before_touch = whole_micros(t) < whole_micros(received)
     best = np.nan
     for px, py in ((x0, y0), (_LENGTH - x0, _WIDTH - y0)):
         for line in (0.0, _WIDTH) if np.isnan(py) else (0.0 if py < _WIDTH / 2 else _WIDTH,):
             d = y if line == 0.0 else _WIDTH - y
-            band = (d >= -_BAND_OUT_M) & (d <= _BAND_IN_M) & (t >= start) & (t <= received)
+            band = (d >= -_BAND_OUT_M) & (d <= _BAND_IN_M) & (t >= start) & before_touch
             at = np.flatnonzero(band & ~(np.abs(x - px) > _ALONG_M))
             until = np.searchsorted(t, t[at] + 0.5, side="right")
             at = np.array(
@@ -220,7 +223,7 @@ def _search(out: pd.DataFrame, ask: np.ndarray, ball: pd.DataFrame, rate: float)
 def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
     """``restarts`` (:func:`infer_restarts`) with the time of each kick that the ball shows.
 
-    A kick of the detected ball has the mark ``"kick"``. A corner with no such kick is searched again on each ball row
+    A kick of the detected ball has the mark ``"kick"``. A restart with no such kick is searched again on each ball row
     of ``frames``, and a kick found there has the mark ``"kick_estimated"``.
 
     ``frames``: the tracking frames of the same match, left to right or not. A corner also gets its side, which is the
@@ -236,7 +239,7 @@ def restart_kicks(restarts: pd.DataFrame, frames: pd.DataFrame) -> pd.DataFrame:
     ask = corner | (out["type_id"].isin([*_FREE_KICKS, _THROW_IN]).to_numpy() & own)
     kick, side = _search(out, ask, ball[_flag(ball["visibility"]).to_numpy()], rate)
     detected = ~np.isnan(kick)
-    estimated_kick, estimated_side = _search(out, corner & ~detected, ball, rate)
+    estimated_kick, estimated_side = _search(out, ask & ~detected, ball, rate)
     kick, side = np.where(detected, kick, estimated_kick), np.where(detected, side, estimated_side)
     seen = ~np.isnan(kick)
     passed = out["result_id"].eq(spadlconfig.result_id["success"]).to_numpy() & own

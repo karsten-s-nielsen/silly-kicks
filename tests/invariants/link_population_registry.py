@@ -346,6 +346,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.atomic.tracking.features:pre_shot_gk_angle_to_shot_trajectory",
         "silly_kicks.atomic.tracking.features:pre_shot_gk_distance_to_goal",
         "silly_kicks.atomic.tracking.features:pre_shot_gk_distance_to_shot",
+        "silly_kicks.atomic.tracking.features:pre_shot_gk_reads_estimate",
         "silly_kicks.atomic.tracking.features:pre_shot_gk_x",
         "silly_kicks.atomic.tracking.features:pre_shot_gk_y",
         "silly_kicks.atomic.tracking.features:pressure_on_actor",
@@ -405,6 +406,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.tracking._run_features:run_tracking_features",
         "silly_kicks.tracking._run_values:value_off_ball_runs",
         "silly_kicks.tracking._shot_goalmouth:compute_shot_goalmouth",
+        "silly_kicks.tracking._visibility:add_detection_coverage",
         "silly_kicks.tracking._visibility:add_visible_area_coverage",
         "silly_kicks.tracking._xcross_attempt:add_xcross_attempt",
         "silly_kicks.tracking._xcross_attempt:xcross_attempt_xfns",
@@ -479,6 +481,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.tracking.features:ghost_gk_xfns.<locals>._ghost_gk_transformer",
         "silly_kicks.tracking.features:gk_closing_time_mean_s",
         "silly_kicks.tracking.features:gk_closing_time_min_s",
+        "silly_kicks.tracking.features:gk_influence_reads_estimate",
         "silly_kicks.tracking.features:gk_influence_xfns",
         "silly_kicks.tracking.features:gk_influence_xfns.<locals>._gk_influence_transformer",
         "silly_kicks.tracking.features:gk_influence_xfns.<locals>._gk_influence_transformer.<locals>._get_gi",
@@ -515,6 +518,7 @@ LINK_POPULATION: frozenset[str] = frozenset(
         "silly_kicks.tracking.features:pre_shot_gk_angle_to_shot_trajectory",
         "silly_kicks.tracking.features:pre_shot_gk_distance_to_goal",
         "silly_kicks.tracking.features:pre_shot_gk_distance_to_shot",
+        "silly_kicks.tracking.features:pre_shot_gk_reads_estimate",
         "silly_kicks.tracking.features:pre_shot_gk_x",
         "silly_kicks.tracking.features:pre_shot_gk_y",
         "silly_kicks.tracking.features:pressure_on_actor",
@@ -582,6 +586,7 @@ PREREQUISITE_ADAPTERS: dict[str, str] = {
         "pre_shot_gk_distance_to_shot",
         "pre_shot_gk_angle_to_shot_trajectory",
         "pre_shot_gk_angle_off_goal_line",
+        "pre_shot_gk_reads_estimate",
     )
 }
 

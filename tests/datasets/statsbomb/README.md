@@ -30,8 +30,9 @@ The file has one column more than the bridge: `possession`, the possession numbe
 for the 2,090 actions with no event of their own. All of them are dribbles that the converter adds.
 
 `tests/scripts/test_worldcup_fixture.py` compares match 7584 with the converter. When it fails after a change of the
-converter, make the file again on pandas 2: pandas 2 cannot read the text columns of an HDF file from pandas 3. Two runs
-with the same package versions give the same bytes.
+converter, make the file again on pandas 2 and HDF5 1 (`tables` before 3.12). Pandas 2 cannot read the text columns of an
+HDF file from pandas 3. With HDF5 2 the file holds the time of the run. Two runs with the same package versions give the
+same bytes. The script refuses the other versions.
 
 ## `three-sixty/` — SB360 freeze-frame slice
 

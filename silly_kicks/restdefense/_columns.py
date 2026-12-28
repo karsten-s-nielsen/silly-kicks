@@ -52,6 +52,9 @@ RD_LAYER2_COLUMNS = [
 #: All emitted metric columns (Layer 1 + Layer 2); the canonical list every gate iterates.
 RD_METRIC_COLUMNS = [*RD_LAYER1_COLUMNS, *RD_LAYER2_COLUMNS]
 
+#: True where the metrics that read A's keeper rest on a place that the provider estimated (ADR-109).
+RD_GK_READS_ESTIMATE = "rd_gk_reads_estimate"
+
 #: Provenance for the goal-end resolution behind every geometry-dependent metric.
 RD_GEOMETRY_SOURCE = "rd_geometry_source"  # {"resolved", "guessed", "unresolved"}
 
@@ -66,6 +69,7 @@ RD_GEOMETRY_SOURCE_VALUES = ("resolved", "guessed", "unresolved")
 RD_GK_DETER_THREAT = "rd_gk_deter_threat"
 RD_GK_DETER_SPACE = "rd_gk_deter_space"
 RD_GK_SOURCE = "rd_gk_source"
+RD_GK_DETER_READS_ESTIMATE = "rd_gk_deter_reads_estimate"  # the mark of the keeper arm (ADR-109)
 RD_OUTFIELD_DETER_THREAT = "rd_outfield_deter_threat"
 RD_OUTFIELD_DETER_SPACE = "rd_outfield_deter_space"
 RD_OUTFIELD_SOURCE = "rd_outfield_source"

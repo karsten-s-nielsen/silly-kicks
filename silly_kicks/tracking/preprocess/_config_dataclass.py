@@ -57,10 +57,9 @@ class PreprocessConfig:
     # Kalman/RTS noise params (used by smoothing_method="kalman" and the always-on uncertainty pass).
     # Appended after the pre-existing fields so positional construction + the codegen are unaffected.
     max_plausible_speed: float = 40.0
-    # PROVISIONAL (owner-approved 2026-10-09): 10 m/s^2 is a human-player bound and NaNs real ball-kick
-    # acceleration. Accel is not consumed downstream yet (gates TF-50) and SG accel is noise-dominated,
-    # so a single bound is acceptable for C1; re-tuned (ball-vs-player, or dropped) at the A/B / TF-50
-    # when accel is actually consumed and a cleaner-accel smoother is chosen.
+    # For players alone: a kicked ball is above it, so the ball's acceleration has no bound (ADR-143, amended).
+    # PROVISIONAL (owner-approved 2026-10-09): accel is not consumed downstream yet (gates TF-50) and SG accel is
+    # noise-dominated; re-tuned or dropped when accel is consumed and a cleaner-accel smoother is chosen.
     max_plausible_accel: float = 10.0
     kalman_jerk_std: float = 4.0
     kalman_meas_noise_m: float = 0.15

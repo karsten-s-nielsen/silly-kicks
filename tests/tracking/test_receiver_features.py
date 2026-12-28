@@ -152,6 +152,17 @@ def test_owner_ball_less_frame_raises_no_release_direction_but_missing_columns_s
         receiver_candidate_features(_action(), _frame(with_velocity=False), feature_set="owner")
 
 
+@pytest.mark.parametrize("vx", [0.0, -0.0])
+def test_a_ball_at_rest_has_no_release_direction(vx):
+    """A ball with the speed 0 has a row and a velocity, and no direction: refused, never 0 divided by 0."""
+    from silly_kicks.tracking._receiver import NoReleaseDirectionError
+
+    frame = _frame(with_velocity=True)
+    frame.loc[frame["is_ball"], ["vx", "vy"]] = [vx, 0.0]
+    with pytest.raises(NoReleaseDirectionError, match="~0"):
+        receiver_candidate_features(_action(), frame, feature_set="owner")
+
+
 def _no_position(frame: pd.DataFrame, player_id: int) -> pd.DataFrame:
     row = frame["player_id"].eq(player_id).fillna(False)
     return frame.assign(x=frame["x"].mask(row), y=frame["y"].mask(row))

@@ -6,7 +6,12 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from silly_kicks.gk_decision import GkDecisionParams, ReconstructedOptionSet, compute_gk_decision_value
+from silly_kicks.gk_decision import (
+    GkDecisionParams,
+    ReconstructedOptionSet,
+    compute_gk_decision_value,
+    summarize_gk_decision,
+)
 
 
 class _FakeXPass:
@@ -228,8 +233,8 @@ def test_reconstruction_report_conserves_the_position_drops():
     assert samples["decision_id"].tolist() == [1]
 
 
-def test_reconstruction_report_counts_an_undetected_keeper():
-    # A detection-aware provider: d1 SCORED (keeper seen); d2 the keeper is not detected (keeper_undetected).
+def test_the_report_counts_the_scored_decisions_of_an_estimated_keeper():
+    # The keeper of d1 was seen and the one of d2 was not. Both are scored, and the count is a part of them.
     actions = pd.DataFrame(
         [
             dict(game_id="g", period_id=1, action_id=fid, type_id=22, player_id=99, team_id=7,
@@ -257,10 +262,15 @@ def test_reconstruction_report_counts_an_undetected_keeper():
         frame_convention="per_action_ltr",
     )
     samples, report = compute_gk_decision_value(os_)
-    assert report.n_scored == 1
-    assert report.n_keeper_undetected == 1
-    assert report.n_decisions_in == 2
-    assert samples["decision_id"].tolist() == [1]
+    assert (report.n_scored, report.n_keeper_estimated, report.n_decisions_in) == (2, 1, 2)
+    assert samples["decision_id"].tolist() == [1, 2]
+    assert samples["gk_reads_estimate"].dtype == "boolean" and samples["gk_reads_estimate"].tolist() == [False, True]
+    values = samples.drop(columns=["decision_id", "gk_reads_estimate"])
+    pd.testing.assert_series_equal(values.iloc[0], values.iloc[1], check_names=False)  # the two frames are equal
+    summary = summarize_gk_decision(samples)
+    assert summary["keeper_estimated_share"].tolist() == [0.5]
+    old = summarize_gk_decision(samples.drop(columns="gk_reads_estimate"))
+    pd.testing.assert_frame_equal(old, summary.drop(columns="keeper_estimated_share"))
 
 
 def test_an_action_with_no_player_is_counted_beside_the_census():

@@ -32,7 +32,14 @@ from silly_kicks._flags import _flag
 from silly_kicks.id_compat import align_join_keys
 from silly_kicks.spadl import config as _spadlconfig
 
-from ._engine import GkdvParams, _goal_lookup, _pin_defended_goal, _same_team, build_ghost_frames
+from ._engine import (
+    GkdvParams,
+    _goal_lookup,
+    _pin_defended_goal,
+    _same_team,
+    _with_seen_keeper,
+    build_ghost_frames,
+)
 
 _DEFAULT_PARAMS = GkdvParams()
 _FIELD_LENGTH = _spadlconfig.field_length  # 105.0
@@ -62,6 +69,7 @@ def _build_dose_targets(frames: pd.DataFrame, provenance: pd.DataFrame) -> pd.Da
     scored = provenance[provenance["drop_reason"].isna()]
     # defending keeper rows only (gk_team_id == defending_team_id), ADR-019-safe via the engine helper.
     defending = scored[_same_team(scored["gk_team_id"], scored["defending_team_id"])]
+    defending = _with_seen_keeper(defending)  # no frame with a true gk_reads_estimate (ADR-109)
     defending = defending[[*_FRAME_KEYS, "defending_team_id", "ghost_x", "ghost_y", "displacement_m"]]
 
     players = frames[~_flag(frames["is_ball"])]
@@ -139,7 +147,8 @@ def impose_defending_keeper_dose(
     Returns ``(imposed_frames, targets)``. ``imposed_frames`` is a NEW frame with only the defending
     keeper moved to the dose position; ``targets`` carries the per-scored-frame contract
     (``_FRAME_KEYS``, ``defending_team_id``, ``actual_x/actual_y``, ``defended_goal_x``,
-    ``ghost_x/ghost_y``, ``displacement_m``) with ``imp_x/imp_y`` (the applied dose) attached.
+    ``ghost_x/ghost_y``, ``displacement_m``) with ``imp_x/imp_y`` (the applied dose) attached. A frame whose
+    defending keeper is an estimate (``gk_reads_estimate``, ADR-109) is not in it, and that keeper does not move.
 
     ``model`` is threaded to :func:`build_ghost_frames` (which produces the domain + provenance the
     imposer reuses); the ``realistic`` dose additionally uses the model's own ghost position filtered
@@ -215,6 +224,9 @@ def layer0_instrument_verdict(*, realistic_abs, saturating_abs, placebo_p95, n_d
     arm) would make ``sat_med >= 5 * 0`` trivially true and vacuously validate a dead instrument, so
     when there is no realistic baseline the placebo leg is the sole backstop.
 
+    The verdict holds for the frames of these numbers. :func:`impose_defending_keeper_dose` gives frames with a
+    seen keeper alone (ADR-109).
+
     Parameters
     ----------
     realistic_abs, saturating_abs
@@ -282,7 +294,8 @@ def layer1_responsiveness_verdict(*, gk_med, nd_med, placebo_p95, n_domain) -> s
 
     The shipped idiom ``gk_med >= PHYSICS_ARM_PROBE_RATIO * max(nd_med, placebo_p95)`` with the same
     ``arm_unscoreable`` short-circuits as :func:`layer0_instrument_verdict` (thin domain OR any NaN
-    scalar). Layer 1 is comparable-not-decisive, so there is deliberately NO absolute floor.
+    scalar). Layer 1 is comparable-not-decisive, so there is deliberately NO absolute floor. The verdict holds
+    for the frames of these numbers, as in :func:`layer0_instrument_verdict`.
 
     Parameters
     ----------

@@ -150,6 +150,25 @@ DRIVERS: dict[str, DriverSpec] = {
 }
 
 
+#: What a fit does with a position that the provider estimated, because no camera saw the player or the ball: each word
+#: of ``TrainerAdapter.estimated_positions`` with its meaning, as a model card gives it. The word speaks of the place
+#: and the speed that a training row holds. The team on the ball and the defended goal come from all players as the
+#: provider gives them.
+ESTIMATE_WORDS = {
+    "learned": "read as the provider gives it, estimate or not",
+    "learned_not_as_target": "read as a feature, and a row whose target is an estimate is left out",
+    "left_out": "a row that rests on an estimate is left out",
+    "not_read": "not read",
+}
+_ESTIMATED = {"keeper": "Keeper", "outfield": "Outfield players", "ball": "Ball"}
+
+
+def estimates_line(words: Mapping[str, str]) -> str:
+    """The line of a model card for one set of ``estimated_positions``."""
+    said = " ".join(f"{label}: {ESTIMATE_WORDS[words[key]]}." for key, label in _ESTIMATED.items())
+    return f"**Positions that the provider estimated.** {said}"
+
+
 @dataclass(frozen=True)
 class TrainerAdapter:
     """What the HF job modules read of one model; its trainer declares it as ``ADAPTER`` (cycle 3a, spec 4.2).
@@ -173,6 +192,9 @@ class TrainerAdapter:
       with no mirror card (``manifest.table_rows`` refuses it).
     - ``time_sources``: the marks of ``time_source`` whose actions this trainer learns from; ``None``: its corpus has
       no mark (``scripts/_time_sources.py``).
+    - ``estimated_positions``: a word of ``ESTIMATE_WORDS`` for each of ``keeper``, ``outfield`` and ``ball``, or such a
+      set for each variant; ``None``: its fit has no row with an estimate. A trainer names both this and
+      ``time_sources``, or neither.
     - ``bundle_classes``: for a job that gives more than one bundle, the ``module:Class`` that loads each, by the
       folder that the manifest entry names (``output_dir``); ``None`` for one bundle (``model_class``).
     """
@@ -189,7 +211,21 @@ class TrainerAdapter:
     campaign_params: Callable[[Any], tuple[str, ...]] | None
     card_rows: Mapping[str, Sequence[tuple[Any, str]]] | None
     time_sources: tuple[str, ...] | None
+    estimated_positions: Mapping[str, Any] | None
     bundle_classes: Mapping[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        field = self.estimated_positions
+        if (field is None) != (self.time_sources is None):
+            raise ValueError(f"{self.spec.name}: name both time_sources and estimated_positions, or neither")
+        for words in () if field is None else field.values() if "keeper" not in field else (field,):
+            if words.keys() != _ESTIMATED.keys() or not ESTIMATE_WORDS.keys() >= set(words.values()):
+                raise ValueError(f"{self.spec.name}: estimated_positions has a wrong key or word: {dict(words)}")
+
+    def estimates_for(self, variant: str) -> Mapping[str, str] | None:
+        """The words of ``estimated_positions`` for one variant."""
+        field = self.estimated_positions
+        return field if field is None or "keeper" in field else field[variant]
 
 
 _SCRIPTS = pathlib.Path(__file__).resolve().parents[1]

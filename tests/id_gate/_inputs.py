@@ -253,6 +253,18 @@ def _frames_with_ball_gaps() -> pd.DataFrame:
     return frames
 
 
+#: The entries that say which player the provider estimated: their answer needs a provider with such a flag.
+_SEEN_ENTRIES = frozenset({"seen_rows", "pre_shot_gk_reads_estimate", "gk_influence_reads_estimate"})
+
+
+def _frames_with_unseen_keepers() -> pd.DataFrame:
+    """The tracking fixture from a provider with a detection flag: no camera saw the keepers of the first game."""
+    frames = fixture("TF")
+    first = frames["game_id"].eq(frames["game_id"].iloc[0])
+    seen = ~(frames["is_goalkeeper"].astype(bool) & first)
+    return frames.assign(source_provider="skillcorner", visibility=seen)
+
+
 def build_value(pname: str, fam: str, entry: Entry) -> Any:
     """The input for one parameter, or :class:`NeedInput`."""
     import silly_kicks.tracking as T
@@ -275,6 +287,9 @@ def build_value(pname: str, fam: str, entry: Entry) -> Any:
             return tables("statsbomb")
         events = tables("statsbomb")["events"].select(["event_id", "team_id", "player_id"]).to_pandas()
         return events.rename(columns={"event_id": "original_event_id"}).assign(game_id="3893795", action_id=range(6))
+    if entry.name in _SEEN_ENTRIES and pname in (*FRAMES_PARAMS, *ONE_FRAME_PARAMS):
+        frames = _frames_with_unseen_keepers()
+        return frames if pname in FRAMES_PARAMS else _one_frame(frames, fixture("TL"))
     if entry.name == "add_xg" and pname == "actions":  # it refuses actions that hold an xG
         return fixture("TA").drop(columns="xg")
     if entry.module.startswith("silly_kicks.xg.") and pname in ("model", "features", "goals", "game_ids", "variant"):

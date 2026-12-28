@@ -29,6 +29,38 @@ def test_registry_meta_every_wrapper_has_a_pinned_rule_test():
             assert rc[k] == v, (name, k)
 
 
+@pytest.mark.parametrize(("team", "carrier"), [(20, 1), (20.0, 1.0), ("20", "1")])
+@pytest.mark.parametrize("dtype", ["Int64", "float64", "string"])
+def test_the_nearest_defender_is_found_with_ids_of_another_type(dtype, team, carrier):
+    grp = pd.DataFrame(
+        {
+            "player_id": pd.array([1, 2, 3, 4, pd.NA], dtype="Int64"),
+            "team_id": pd.array([10, 20, 20, 20, pd.NA], dtype="Int64"),
+            "x": [96.0, 90.0, 95.0, 104.0, 96.0],
+            "y": [8.0, 30.0, 10.0, 34.0, 8.0],
+            "is_ball": [False, False, False, False, True],
+            "is_goalkeeper": [False, False, False, True, False],
+        }
+    ).astype({"player_id": dtype, "team_id": dtype})
+    mask = me._nearest_def_mask(grp, team, carrier)
+    assert mask is not None and np.flatnonzero(mask).tolist() == [2]
+
+
+@pytest.mark.parametrize("mode", ["panel", "targets"])
+def test_ids_in_a_string_column_give_the_values_of_object_ids(mode):
+    frames = probe_frames()
+    kw = {"mode": mode}
+    if mode == "targets":
+        keeper = frames.loc[frames["is_goalkeeper"], ["game_id", "period_id", "frame_id"]]
+        spot = {"target_x": 90.0, "target_y": 34.0, "ghost_clamped": False, "ghost_out_of_box": False}
+        kw |= {"targets": keeper.assign(**spot), "placebo": "model_relevant_def"}
+    want = me.substitution_deltas(planted_model("mixed"), frames, arm="xs", seed=42, **kw)
+    text = frames.astype({"team_id": "string", "player_id": "string"})
+    got = me.substitution_deltas(planted_model("mixed"), text, arm="xs", seed=42, **kw)
+    pd.testing.assert_frame_equal(got, want)
+    assert {"placebo_out", *(["attacker_diag"] if mode == "targets" else [])} <= set(want["actor_role"])
+
+
 def test_substitution_deltas_panel_mode_produces_tidy_rows():
     frames = probe_frames()
     out = me.substitution_deltas(planted_model("mixed"), frames, arm="xcross", mode="panel", seed=42)

@@ -40,6 +40,7 @@ class TwoArmSpec:
     region_flag: str  # the extract token's region key: "attacking_third_only" (xShot) or "wide_area_only" (xCross)
     extra_metrics: Callable[..., dict] | None  # xCross: the TF-19 block of metrics.json; xShot: None
     time_sources: tuple[str, ...]  # the marks of `time_source` whose actions the trainer learns from
+    estimated_positions: Mapping[str, str]  # what the fit does with an estimated position (`TrainerAdapter`)
 
 
 # ---- the defs with no trainer-specific part ----------------------------------------------------
@@ -651,7 +652,7 @@ def assemble_work(spec: TwoArmSpec, key, ctx):
         "stoppage": cfg.get("stoppage"),  # ADR-130
         "estimates_are_cv_not_shipped_fit": True,
         "artifact_size_bytes": sum(len(b) for b in fit.files.values()),
-        **time_source_metrics(ctx, "extract", spec.time_sources),
+        **time_source_metrics(ctx, "extract", spec.time_sources, spec.estimated_positions),
     }
     if spec.extra_metrics is not None:
         metrics.update(spec.extra_metrics(ctx, inp, fit, shipped, candidates))

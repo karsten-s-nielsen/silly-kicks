@@ -57,7 +57,8 @@ _KEY_COLUMNS = ("game_id", "period_id", "frame_id", "player_id", "x", "y", "team
 #: different", not "when a column changed".**
 # tc3-frames-3: TF-65 dense-grid preprocess adds accel_x/accel_y/accel + pos_var/vel_var/accel_var
 # and moves vx/vy/x_smoothed (shape + content change -> a new generation).
-_SHARD_SCHEMA_VERSION = "tc3-frames-4"  # ADR-130: the stoppage columns
+# tc3-frames-4: the stoppage columns (ADR-130).
+_SHARD_SCHEMA_VERSION = "tc3-frames-5"  # the exact filter weights (ADR-153), and `kinematics_removed`
 
 
 def _checksum(df: pd.DataFrame) -> str:

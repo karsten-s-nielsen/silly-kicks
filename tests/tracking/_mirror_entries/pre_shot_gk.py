@@ -40,6 +40,7 @@ def _with_defending_gk(actions, frames):
 
 _PROVENANCE = ("frame_id", "time_offset_seconds", "n_candidate_frames", "link_quality_score")
 _PROVENANCE_REASON = "linkage provenance, not geometry"
+_MARK_REASON = "says whether a camera saw the keeper, not geometry"
 
 
 def register() -> None:
@@ -63,6 +64,7 @@ def register() -> None:
             "pre_shot_gk_y": "invariant",
             "pre_shot_gk_distance_to_goal": "invariant",
             "pre_shot_gk_distance_to_shot": "invariant",
+            "pre_shot_gk_reads_estimate": "exempt",
             **dict.fromkeys(_PROVENANCE, "exempt"),
         },
         tol=1e-9,
@@ -73,7 +75,7 @@ def register() -> None:
         ),
         role="unused",
         non_vacuity=("pre_shot_gk_x", "pre_shot_gk_distance_to_shot"),
-        exempt=dict.fromkeys(_PROVENANCE, _PROVENANCE_REASON),
+        exempt={**dict.fromkeys(_PROVENANCE, _PROVENANCE_REASON), "pre_shot_gk_reads_estimate": _MARK_REASON},
     )
 
     # -- TF-12 / PR-S24 -------------------------------------------------------------------
@@ -86,6 +88,7 @@ def register() -> None:
         {
             "pre_shot_gk_angle_to_shot_trajectory": "invariant",
             "pre_shot_gk_angle_off_goal_line": "invariant",
+            "pre_shot_gk_reads_estimate": "exempt",
         },
         tol=1e-9,
         basis=(
@@ -94,6 +97,7 @@ def register() -> None:
         ),
         role="unused",
         non_vacuity=("pre_shot_gk_angle_to_shot_trajectory", "pre_shot_gk_angle_off_goal_line"),
+        exempt={"pre_shot_gk_reads_estimate": _MARK_REASON},
     )
 
     # -- TF-48 / PR-S93 -------------------------------------------------------------------

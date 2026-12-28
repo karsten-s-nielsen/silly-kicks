@@ -127,6 +127,20 @@ class TestStationaryGuard:
         # Should produce near-identical surfaces (both isotropic)
         np.testing.assert_allclose(s_still.surface, s_tiny.surface, atol=0.01)
 
+    def test_a_player_at_rest_has_a_circle_with_no_axis(self):
+        """The speed 0 has no direction, and ``arctan2(0, -0.0)`` is pi: the influence is the same on every side."""
+        params = FernandezBornnParams(grid_cells_x=106, grid_cells_y=69)  # one cell for each metre
+        influence = {}
+        for vx in (0.0, -0.0):
+            frame = _make_frame([(52.0, 34.0)], [(90.0, 34.0)], att_vel=[(vx, 0.0)])
+            surface = compute_fernandez_bornn(frame, 1, params, decompose=True)
+            assert surface.per_player_influence is not None
+            influence[str(vx)] = surface.per_player_influence[0]
+        np.testing.assert_allclose(influence["0.0"], influence["-0.0"], rtol=1e-12)
+        ahead, beside = influence["0.0"][34, 58], influence["0.0"][40, 52]  # both 6 m from the player
+        assert 0 < ahead < influence["0.0"][34, 52]
+        np.testing.assert_allclose(ahead, beside, rtol=1e-12)
+
 
 class TestDecomposition:
     def test_decompose_returns_per_player(self):

@@ -200,3 +200,16 @@ def test_home_team_id_from_a_DIFFERENT_match_raises():
     frames, prov = _prov()
     with pytest.raises(ValueError, match="matches no team"):
         provenance_to_targets(prov, frames=frames, home_team_id=99)
+
+
+def test_a_frame_with_an_estimated_defending_keeper_is_no_target():
+    """The probe reads seen keepers alone. An estimated keeper of the other team changes nothing."""
+    frames = multi_frame_in_domain(6).assign(source_provider="skillcorner", visibility=True)
+    frames.loc[(frames["player_id"] == "p1") & (frames["frame_id"] == 5), "visibility"] = False
+    frames.loc[frames["player_id"] == "a1", "visibility"] = False
+    _cf, prov, _r = build_ghost_frames(frames, model=_fitted_model()[0], home_team_id=1)
+    assert set(prov["frame_id"][prov["drop_reason"].isna()]) == {0, 5}
+    t = provenance_to_targets(prov, frames=frames, home_team_id=1)
+    assert t["frame_id"].tolist() == [0]
+    _validate_targets(t)
+    assert len(provenance_to_targets(prov.drop(columns="gk_reads_estimate"), frames=frames, home_team_id=1)) == 2

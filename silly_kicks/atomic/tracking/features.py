@@ -49,6 +49,7 @@ from silly_kicks.tracking.features import (
     ghost_gk_xfns,
     gk_closing_time_mean_s,
     gk_closing_time_min_s,
+    gk_influence_reads_estimate,
     gk_influence_xfns,
     gk_pitch_control_share_weighted,
     gk_reachable_area_m2,
@@ -111,6 +112,7 @@ __all__ = [
     "ghost_gk_xfns",
     "gk_closing_time_mean_s",
     "gk_closing_time_min_s",
+    "gk_influence_reads_estimate",
     "gk_influence_xfns",
     "gk_pitch_control_share_weighted",
     "gk_reachable_area_m2",
@@ -127,6 +129,7 @@ __all__ = [
     "pre_shot_gk_angle_to_shot_trajectory",
     "pre_shot_gk_distance_to_goal",
     "pre_shot_gk_distance_to_shot",
+    "pre_shot_gk_reads_estimate",
     "pre_shot_gk_x",
     "pre_shot_gk_y",
     "pressure_on_actor",
@@ -896,6 +899,26 @@ def pre_shot_gk_distance_to_shot(actions: pd.DataFrame, frames: pd.DataFrame) ->
     return df["pre_shot_gk_distance_to_shot"].rename("pre_shot_gk_distance_to_shot")
 
 
+def pre_shot_gk_reads_estimate(actions: pd.DataFrame, frames: pd.DataFrame) -> pd.Series:
+    """Atomic-SPADL: True where the provider estimated the place of the defending GK and no camera saw them.
+
+    It speaks of the keeper whom each ``pre_shot_gk_*`` value of the row reads (nullable boolean): ``False`` for a
+    keeper who was seen, and for a provider with no flag; ``<NA>`` where those values are missing. In a feature list
+    it is a number (1.0, 0.0 or missing). REQUIRES ``defending_gk_player_id`` column in ``actions``.
+
+    Examples
+    --------
+    ::
+
+        from silly_kicks.atomic.spadl.utils import add_pre_shot_gk_context
+        from silly_kicks.atomic.tracking.features import pre_shot_gk_reads_estimate
+        atomic = add_pre_shot_gk_context(atomic)
+        seen = ~pre_shot_gk_reads_estimate(atomic, frames)
+    """
+    ctx = _resolve_action_frame_context(actions, frames)
+    return _kernels._shot_keeper(ctx, _ATOMIC_SHOT_TYPE_IDS)["reads_estimate"].rename("pre_shot_gk_reads_estimate")
+
+
 @nan_safe_enrichment
 def add_pre_shot_gk_position(
     actions: pd.DataFrame,
@@ -903,7 +926,7 @@ def add_pre_shot_gk_position(
     *,
     links: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Atomic-SPADL aggregator: 4 GK-position columns + 4 linkage-provenance columns.
+    """Atomic-SPADL aggregator: 4 GK-position columns, their mark + 4 linkage-provenance columns.
 
     Mirrors :func:`silly_kicks.tracking.features.add_pre_shot_gk_position` with atomic
     column reads (``x``, ``y``) and atomic shot type ids (``{shot, shot_penalty}``).
@@ -919,6 +942,7 @@ def add_pre_shot_gk_position(
         - pre_shot_gk_y (float64, m)
         - pre_shot_gk_distance_to_goal (float64, m)
         - pre_shot_gk_distance_to_shot (float64, m)
+        - pre_shot_gk_reads_estimate (boolean; true where no camera saw the keeper)
         - frame_id (Int64; NaN if unlinked)
         - time_offset_seconds (float64; NaN if unlinked)
         - link_quality_score (float64; NaN if unlinked)
@@ -951,11 +975,14 @@ def add_pre_shot_gk_position(
     return _strip_standard(out)
 
 
+_pre_shot_gk_mark = lift_to_states(pre_shot_gk_reads_estimate)  # one object for both lists, as in the standard module
+
 atomic_pre_shot_gk_default_xfns = [
     lift_to_states(pre_shot_gk_x),
     lift_to_states(pre_shot_gk_y),
     lift_to_states(pre_shot_gk_distance_to_goal),
     lift_to_states(pre_shot_gk_distance_to_shot),
+    _pre_shot_gk_mark,
 ]
 
 
@@ -1008,7 +1035,7 @@ def add_pre_shot_gk_angle(
     *,
     links: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """Atomic-SPADL aggregator: 2 GK-angle columns at the linked frame.
+    """Atomic-SPADL aggregator: 2 GK-angle columns and their mark at the linked frame.
 
     Mirrors :func:`silly_kicks.tracking.features.add_pre_shot_gk_angle` with atomic
     column reads (``x``, ``y``) and atomic shot type ids (``{shot, shot_penalty}``).
@@ -1033,6 +1060,7 @@ def add_pre_shot_gk_angle(
 atomic_pre_shot_gk_angle_default_xfns = [
     lift_to_states(pre_shot_gk_angle_to_shot_trajectory),
     lift_to_states(pre_shot_gk_angle_off_goal_line),
+    _pre_shot_gk_mark,
 ]
 
 
@@ -1041,7 +1069,7 @@ atomic_pre_shot_gk_angle_default_xfns = [
 # possessing team's shot probability at the linked frame, independent of atomic sub-actions).
 atomic_pre_shot_gk_full_default_xfns = (
     atomic_pre_shot_gk_default_xfns
-    + atomic_pre_shot_gk_angle_default_xfns
+    + atomic_pre_shot_gk_angle_default_xfns[:-1]  # its last function is the mark, which the first list holds
     + xshot_occurrence_xfns()
     + xcross_attempt_xfns()
 )

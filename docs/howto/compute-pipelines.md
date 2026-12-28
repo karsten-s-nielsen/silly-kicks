@@ -176,7 +176,12 @@ The scaffolder writes the module, its parity test and its toy input (`TOY_PARAMS
 - A trainer declares `ADAPTER = TrainerAdapter(...)` in its own module: its `TrainerSpec` and what the HF job
   modules read of the model (scorer, evals, model class, campaign parameters, card rows). `time_sources` names the
   marks of `time_source` whose actions the fit learns from, or is `None` for a corpus with no mark. The extract and
-  the owner evaluation pass the actions through `only_named_times` (`scripts/_time_sources.py`). The registry finds the
+  the owner evaluation pass the actions through `only_named_times` (`scripts/_time_sources.py`). `estimated_positions`
+  says what the fit does with a position that the provider estimated: a word of `ESTIMATE_WORDS`
+  (`scripts/hf_jobs/registry.py`) for the keeper, the outfield players and the ball, by variant where the variants
+  differ, or `None` for a fit with no estimate in its rows. The word speaks of the place and the speed that a training row
+  holds. The team on the ball and the defended goal come from all players as the provider gives them. A trainer names both
+  fields or neither. `metrics.json` holds the words, and the card has their line (`estimates_line`). The registry finds the
   trainer by its file name, `scripts/train_<name>.py`, so the scaffolder edits no HF job module. A trainer also
   gets a commented `[[artifacts]]` stub in `docs/artifacts/manifest.toml`.
 - A job that gives more than one bundle writes each bundle into a folder of its output. Each manifest entry names its

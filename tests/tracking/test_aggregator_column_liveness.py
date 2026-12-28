@@ -90,13 +90,13 @@ def test_ball_contact_fixture_has_resolvable_contacts():
     assert resolved["player_id"].nunique() >= 2, (
         f"ball-contact liveness scene resolves {resolved['player_id'].nunique()} player(s); need >=2"
     )
-    # ADR-125 teeth guard: first_contact_is_aerial is only live when the scene declares measured z AND
+    # ADR-125 teeth guard: first_contact_is_aerial is only live when the scene declares a source of z AND
     # a resolved contact carries a non-null is_aerial; without this a scene refactor that drops the
-    # measured-z lift makes is_aerial all-<NA> and the liveness `dead` check passes vacuously. Pin the
+    # source of z makes is_aerial all-<NA> and the liveness `dead` check passes vacuously. Pin the
     # both-sided design (one aerial turn, one ground dead-stop) the fixture is built to exercise.
-    assert (frames["z_source"] == "measured").any(), "scene must declare measured z (else is_aerial is <NA>)"
+    assert (frames["z_source"] == "measured").any(), "scene must declare a source of z (else is_aerial is <NA>)"
     aerials = resolved["is_aerial"].dropna()
-    assert not aerials.empty, "no resolved contact carries a non-null is_aerial -- the measured-z teeth are vacuous"
+    assert not aerials.empty, "no resolved contact carries a non-null is_aerial -- the teeth are vacuous"
     assert {bool(v) for v in aerials.unique()} == {True, False}, (
         "is_aerial must be exercised both-sided (one aerial contact, one ground)"
     )

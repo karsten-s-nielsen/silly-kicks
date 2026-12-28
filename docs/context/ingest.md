@@ -34,8 +34,8 @@ ADR-144 (the off-pitch mark), ADR-145, ADR-146 and ADR-150 (the bridge) and ADR-
   `"elastic"`, `"event"` or `"derived"` (ADR-147); with no `frames` the times are those of the events file.
 - **One more table of a SkillCorner match** (ADR-146), which `identify_corners` reads. It changes no action:
   `silly_kicks.bridge.to_possession_starts(tables)`, the start of each possession. Its action row has the time of its end.
-- **The kick of a SkillCorner corner that only the provider's estimate of the ball shows** is in the action row, with
-  `time_source` `"kick_estimated"`. Its accuracy cannot be measured on SkillCorner.
+- **The kick of a SkillCorner corner, free kick or throw-in that only the provider's estimate of the ball shows** is in
+  the action row, with `time_source` `"kick_estimated"`. Its accuracy cannot be measured on SkillCorner.
 - **StatsBomb and Wyscout actions** (ADR-150): `to_actions(tables)` gives the converter the facts of the typed tables in
   the form of the provider's file, so the converter keeps each rule. Frames change nothing. An event of `left_out` gives
   no action. A Wyscout action whose player the file does not name (`playerId` 0) has a missing player. The converters

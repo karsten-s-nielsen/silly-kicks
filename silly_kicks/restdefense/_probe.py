@@ -97,8 +97,8 @@ def _scored_targets(frames: pd.DataFrame, provenance: pd.DataFrame, goal_map) ->
     committed-forward, GoalMap resolvable), so this only annotates it.
     """
     scored = provenance[provenance["drop_reason"].isna()].copy()
-    cols = [*RD_FRAME_KEYS, "team_id", "player_id", "actual_x", "actual_y", "ghost_x", "ghost_y", "displacement_m"]
-    scored = scored[cols].reset_index(drop=True)
+    place = ["actual_x", "actual_y", "actual_reads_estimate", "ghost_x", "ghost_y", "displacement_m"]
+    scored = scored[[*RD_FRAME_KEYS, "team_id", "player_id", *place]].reset_index(drop=True)
     scored["own_goal_x"] = [
         _goal_lookup(goal_map, g, p, t)
         for g, p, t in zip(scored["game_id"], scored["period_id"], scored["team_id"], strict=True)
@@ -122,7 +122,8 @@ def impose_rearguard_dose(
     ``dose`` position. PURE (a new frame). Returns ``(imposed_frames, targets)``.
 
     ``targets`` carries the per-scored (frame, team=A, player) contract (``RD_FRAME_KEYS``, ``team_id``,
-    ``player_id``, ``actual_x/actual_y``, ``own_goal_x``, ``ghost_x/ghost_y``, ``displacement_m``) plus
+    ``player_id``, ``actual_x/actual_y``, ``actual_reads_estimate`` (true for a player whom the provider placed
+    and no camera saw, ADR-109), ``own_goal_x``, ``ghost_x/ghost_y``, ``displacement_m``) plus
     ``imp_x/imp_y`` (the applied dose) and the per-frame representative vector ``frame_vec_x/frame_vec_y``
     (the MEAN ``(imp - actual)`` over that frame's targets) that :func:`paired_vector_controls` displaces
     a single control player by.
@@ -158,6 +159,7 @@ def impose_rearguard_dose(
         "player_id",
         "actual_x",
         "actual_y",
+        "actual_reads_estimate",
         "own_goal_x",
         "ghost_x",
         "ghost_y",

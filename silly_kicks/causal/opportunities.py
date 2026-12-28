@@ -248,7 +248,7 @@ def build_opportunities(
     ``OpportunityConfig``) to re-target treatment/outcome/domain/extractor.
 
     A spell whose score, treatment or outcome hangs on an action with no time is left out, and one warning gives the
-    count of such spells.
+    count of such spells. The GK block reads each keeper of the frames, seen or estimated, with no mark (ADR-109).
 
     Examples
     --------

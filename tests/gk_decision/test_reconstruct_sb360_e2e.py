@@ -93,7 +93,6 @@ def test_sb360_goalkick_scores_through_producer_bridge_and_bundled_xpass():
         + report.n_fov_cropped
         + report.n_keeper_position_missing
         + report.n_player_position_missing
-        + report.n_keeper_undetected
         == report.n_decisions_in
     )
     row = samples.iloc[0]

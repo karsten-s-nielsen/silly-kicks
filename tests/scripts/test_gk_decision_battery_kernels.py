@@ -247,3 +247,10 @@ def test_a_kept_block_names_the_run_that_made_it(tmp_path):
     assert kept == {"run_commit": "a1", **block}
     path.write_text(json.dumps({"run_commit": "b2", "verdicts": {"reconstruction": kept}}), encoding="utf-8")
     assert vgd.kept_reconstruction(str(path)) == kept
+
+
+def test_the_reconstructed_legs_leave_out_a_decision_of_an_estimated_keeper():
+    """A decision with no mark comes from a provider with no flag, or from the options of the provider."""
+    marks = pd.array([False, True, pd.NA], dtype="boolean")
+    table = pd.DataFrame({"decision_id": [1, 2, 3], "gk_reads_estimate": marks})
+    assert vgd._of_seen_keepers(table)["decision_id"].tolist() == [1, 3]

@@ -26,6 +26,9 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from silly_kicks import spadl, tracking
+from silly_kicks.atomic import spadl as atomic_spadl
+from silly_kicks.atomic.tracking import features as atomic_tracking
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.spadl.utils import add_pre_shot_gk_context
 from tests.spadl._gk_test_fixtures import (
@@ -690,3 +693,119 @@ class TestFramesKwargNanSafety:
         # Frame-based fallback resolves defending GK (player 999).
         assert out["defending_gk_player_id"].iloc[0] == 999
         assert pd.notna(out["pre_shot_gk_x"].iloc[0])
+
+
+# --- a keeper action of an outfield player ---------------------------------------------------------
+# Gradient Sports and SkillCorner actions hold a keeper_save of a player who is not the keeper.
+
+_KEEPER, _OUTFIELD = 999, 205
+
+
+def _shot_after(form: str, before: list, *, flagged: tuple = (_KEEPER,)):
+    """The modules of ``form``, a shot at 8 s after the actions ``before`` of the defending team, and its frame: the
+    keeper is at x = 104 and the outfield player at x = 80. The players of ``flagged`` have the keeper flag."""
+    rows = [
+        _make_action(action_id=i, time_seconds=2.0 + i, team_id=100, player_id=player, type_name=kind)
+        for i, (player, kind) in enumerate(before)
+    ]
+    actions = _df([*rows, _make_shot_action(action_id=5, time_seconds=8.0, team_id=200, player_id=704)])
+    frames = TestFramesKwargWithTracking._build_frames_for_pr_s21_actions()
+    outfield = frames.iloc[[1]].assign(player_id=_OUTFIELD, x=80.0, y=40.0)
+    frames = pd.concat([frames, outfield], ignore_index=True)
+    frames["is_goalkeeper"] = frames["player_id"].isin(flagged)
+    if form == "atomic":
+        return atomic_spadl, atomic_tracking, atomic_spadl.convert_to_atomic(actions), frames
+    return spadl, tracking, actions, frames
+
+
+def _keeper_of_the_shot(out: pd.DataFrame) -> list:
+    shot = out[out["time_seconds"].eq(8.0) & out["player_id"].eq(704)].iloc[0]
+    names = ["defending_gk_player_id", "gk_was_engaged", "gk_was_distributing", "gk_actions_in_possession"]
+    return [*shot[names].tolist(), shot["pre_shot_gk_x"]]
+
+
+@pytest.mark.parametrize("form", ["standard", "atomic"])
+@pytest.mark.parametrize(
+    ("before", "flagged", "want"),
+    [
+        pytest.param(
+            [(_OUTFIELD, "keeper_save")], (_KEEPER,), [_KEEPER, False, False, 0, 104.0], id="an outfield player"
+        ),
+        pytest.param(
+            [(_KEEPER, "keeper_save"), (_KEEPER, "pass"), (_OUTFIELD, "keeper_save")],
+            (_KEEPER,),
+            [_KEEPER, True, True, 1, 104.0],
+            id="the keeper, then an outfield player",
+        ),
+        pytest.param(
+            [(_KEEPER, "keeper_save"), (None, "keeper_save")],
+            (_KEEPER,),
+            [_KEEPER, True, False, 1, 104.0],
+            id="the keeper, then an action with no player",
+        ),
+        pytest.param(
+            [(_KEEPER, "keeper_save")],
+            (_KEEPER, _OUTFIELD),
+            [_OUTFIELD, False, False, 0, 80.0],
+            id="two are flagged, and the lowest id counts",
+        ),
+        pytest.param([(_KEEPER, "keeper_save")], (_KEEPER,), [_KEEPER, True, False, 1, 104.0], id="the keeper"),
+        pytest.param([(_OUTFIELD, "keeper_save")], (), [_OUTFIELD, True, False, 1, 80.0], id="nobody is flagged"),
+        pytest.param(
+            [(_OUTFIELD, "keeper_save")], (704,), [_OUTFIELD, True, False, 1, 80.0], id="the shooter is flagged"
+        ),
+    ],
+)
+def test_the_keeper_whom_the_frame_flags_is_the_keeper_of_the_shot(form, before, flagged, want):
+    """All five values speak of one player. A frame that flags nobody leaves the player of the events."""
+    module, _tracking, actions, frames = _shot_after(form, before, flagged=flagged)
+    assert _keeper_of_the_shot(module.add_pre_shot_gk_context(actions, frames=frames)) == want
+
+
+@pytest.mark.parametrize("form", ["standard", "atomic"])
+@pytest.mark.parametrize("other", [False, True])
+def test_the_links_of_the_caller_say_which_frame_names_the_keeper(form, other):
+    """The clock of the frames is 5 s late. With ``other``, a frame at the raw time of the shot flags another player."""
+    module, _tracking, actions, frames = _shot_after(form, [(_KEEPER, "keeper_save"), (_OUTFIELD, "keeper_save")])
+    links, _report = tracking.link_actions_to_frames(actions, frames)
+    late = frames.assign(time_seconds=frames["time_seconds"] + 5.0)
+    if other:
+        wrong = frames.assign(frame_id=1, is_goalkeeper=frames["player_id"].eq(_OUTFIELD))
+        late = pd.concat([wrong, late], ignore_index=True)
+    out = module.add_pre_shot_gk_context(actions, frames=late, links=links)
+    assert _keeper_of_the_shot(out) == [_KEEPER, True, False, 1, 104.0]
+
+
+@pytest.mark.parametrize("form", ["standard", "atomic"])
+@pytest.mark.parametrize(("flagged", "x"), [((_KEEPER,), None), ((), 80.0), (None, 80.0)])
+def test_the_place_of_an_outfield_player_is_not_the_place_of_a_flagged_keeper(form, flagged, x):
+    """A call with no frames names the player of the events, and the four columns keep that player."""
+    module, features, actions, frames = _shot_after(form, [(_OUTFIELD, "keeper_save")], flagged=flagged or ())
+    if flagged is None:
+        frames = frames.drop(columns="is_goalkeeper")
+    named = module.add_pre_shot_gk_context(actions)
+    placed = features.add_pre_shot_gk_position(named, frames)
+    *context, got = _keeper_of_the_shot(placed)
+    assert context == [_OUTFIELD, True, False, 1]
+    assert pd.isna(got) if x is None else got == x
+    assert placed["pre_shot_gk_reads_estimate"].notna().tolist() == placed["pre_shot_gk_x"].notna().tolist()
+
+
+@pytest.mark.parametrize("kind", ["object", "string"])
+def test_the_ids_of_the_frames_can_have_another_type(kind):
+    before = [(_KEEPER, "keeper_save"), (_OUTFIELD, "keeper_save")]
+    _spadl, _tracking, actions, frames = _shot_after("standard", before)
+    text = [None if pd.isna(i) else str(int(i)) for i in frames["player_id"]]
+    frames["player_id"] = pd.Series(text, frames.index, dtype=kind)
+    out = spadl.add_pre_shot_gk_context(actions, frames=frames)
+    assert _keeper_of_the_shot(out) == [_KEEPER, True, False, 1, 104.0]
+
+
+@pytest.mark.parametrize("keeper", [_KEEPER, 2])
+def test_the_made_up_ids_of_a_360_picture_name_no_keeper(keeper):
+    """A StatsBomb 360 picture numbers its players, and the number of an outfield player can be the id of the keeper."""
+    _spadl, _tracking, actions, _frames = _shot_after("standard", [(keeper, "keeper_save")])
+    picture = pd.DataFrame({"action_id": 5, "team_id": [200, 100, 100], "is_goalkeeper": [False, True, False]})
+    frames, links = tracking.snapshot_to_tracking_frames(picture.assign(x=[95.0, 104.0, 98.0], y=34.0), actions)
+    *context, x = _keeper_of_the_shot(spadl.add_pre_shot_gk_context(actions, frames=frames, links=links))
+    assert context == [keeper, True, False, 1] and pd.isna(x)

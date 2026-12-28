@@ -12,7 +12,7 @@ from silly_kicks._flags import _flag
 from silly_kicks._missing import time_range
 from silly_kicks.spadl import config as spadlconfig
 from silly_kicks.tracking._kernels import _defenders_in_triangle_to_goal, _nearest_defender_distance
-from silly_kicks.tracking._provider_visibility import detected_mask, detection_aware_provider
+from silly_kicks.tracking._provider_visibility import seen_rows
 from silly_kicks.tracking._xshot_occurrence import GOAL_WIDTH, _open_goal_fraction
 from silly_kicks.tracking.utils import _resolve_action_frame_context
 
@@ -57,9 +57,10 @@ def xg_features(actions: pd.DataFrame, frames: pd.DataFrame | None = None) -> pd
 
     A shot with no body part has NaN in the mark that reads it, and so has a shot that the 10 seconds after a set piece
     hold at some seconds of an action with no time alone (ADR-141). A shot whose players are not known has NaN
-    there: no frame, not one keeper whom the provider saw, a defender with no place, or a shot from the goal line. The
-    estimated place of a defender counts as the place, and ``xg_reads_estimate`` is true where the shot has other
-    features without it, also for a penalty and for a shot whose keeper is not known. :func:`add_xg` marks neither.
+    there: no frame, not one keeper with a place, a defender with no place, or a shot from the goal line. The
+    estimated place of a defender counts as the place, and so does the one of the keeper where no camera saw them.
+    ``xg_reads_estimate`` is true where the shot has other features without it, also for a penalty and for a shot
+    whose keeper is not known. :func:`add_xg` marks neither.
 
     Args:
         actions: SPADL actions in the order of their ``action_id``. The set pieces are read from them, so give all
@@ -111,10 +112,7 @@ def _players(shots: pd.DataFrame, frames: pd.DataFrame, x: np.ndarray, y: np.nda
     """The features of the players. ``x`` and ``y`` are the place of each shot, from the centre of the goal."""
     context = _resolve_action_frame_context(shots, frames)
     rows = context.opposite_rows_per_action
-    keeper, provider = _flag(rows["is_goalkeeper"]).to_numpy(), detection_aware_provider(frames)
-    seen = np.ones(len(rows), dtype=bool)
-    if provider is not None:
-        seen = detected_mask(rows["visibility"], provider=provider, x=rows["x"])
+    keeper, seen = _flag(rows["is_goalkeeper"]).to_numpy(), seen_rows(rows)
 
     def defence(which: np.ndarray) -> pd.DataFrame:
         part = dataclasses.replace(context, opposite_rows_per_action=rows[which])
@@ -135,10 +133,13 @@ def _players(shots: pd.DataFrame, frames: pd.DataFrame, x: np.ndarray, y: np.nda
         )
 
     every = defence(~keeper)
-    other = every.fillna(-1).ne(defence(~keeper & seen).fillna(-1)).any(axis=1).astype("boolean")
+    counted = every["defenders_in_triangle"].notna()
+    other = (every.fillna(-1).ne(defence(~keeper & seen).fillna(-1)).any(axis=1) & counted).astype("boolean")
 
-    one = rows[keeper & seen].drop_duplicates("action_row", keep=False).set_index("action_row")
-    one = one.reindex(range(len(shots)))
+    known = keeper & (seen | rows[["x", "y"]].notna().all(axis=1).to_numpy())
+    one = rows[known].assign(estimated=~seen[known])
+    one = one[one["estimated"].eq(one.groupby("action_row")["estimated"].transform("min"))]  # a seen keeper goes first
+    one = one.drop_duplicates("action_row", keep=False).set_index("action_row").reindex(range(len(shots)))
     kx = spadlconfig.field_length - one["x"].to_numpy(dtype=float)
     ky = one["y"].to_numpy(dtype=float) - spadlconfig.field_width / 2
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -147,5 +148,5 @@ def _players(shots: pd.DataFrame, frames: pd.DataFrame, x: np.ndarray, y: np.nda
         "keeper_line_distance": kx,
         "keeper_lane_distance": np.hypot(kx - along * x, ky - along * y),
         **every,
-        "xg_reads_estimate": other.where(every["defenders_in_triangle"].notna()),
+        "xg_reads_estimate": (other | one["estimated"].eq(True).to_numpy()).where(counted | ~np.isnan(kx)),
     }

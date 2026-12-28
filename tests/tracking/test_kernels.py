@@ -203,7 +203,7 @@ def _stub_ctx(actions, defending_gk_rows):
         actor_rows=actor_rows,
         opposite_rows_per_action=pd.DataFrame(),
         flip_by_action=pd.Series(dtype=bool),
-        defending_gk_rows=defending_gk_rows,
+        defending_gk_rows=defending_gk_rows.assign(reads_estimate=False),
     )
 
 

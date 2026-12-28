@@ -116,3 +116,10 @@ Three faults came with that.
   `scripts/validate_team_kpi_reliability.py`, `scripts/build_worldcup_fixture.py`
 - **Tests:** `tests/test_bridge_actions.py`, `tests/scripts/test_worldcup_fixture.py`, `tests/scripts/test_frames_form.py`,
   `tests/scripts/test_team_kpi_reliability.py`
+
+## Amendment (2026-12-28): the script of the World Cup file refuses HDF5 2
+
+Point 6 says that two runs give the same bytes. `tables` 3.12.0 brings HDF5 2.2.0, and there the file holds the time of the
+run in places for which `tables` has no option. The owner decided on 2026-12-28 (decision 273) that the script
+refuses HDF5 2, as it refuses pandas 3. The test on equal bytes runs where the script runs, and a second test proves the
+refusal.

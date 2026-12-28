@@ -47,6 +47,16 @@ _N_FOLDS = 5  # games per held-out fold: GroupKFold over game_id (a corner never
 TIME_SOURCES = ("event", "derived", "kick", "reception", "elastic")
 
 
+def estimated_positions(places: str) -> dict[str, str]:
+    """What a fit of the form ``places`` does with an estimated position (``TrainerAdapter.estimated_positions``).
+
+    The keeper of the attacking team is one of the players. A corner whose kick only the estimated ball shows is left
+    out.
+    """
+    players = "learned" if places == "all" else "left_out"
+    return {"keeper": players, "outfield": players, "ball": "left_out"}
+
+
 def _snapshot_rows(item) -> pd.DataFrame:
     """The place of each attacking player at the start (``init``) and at the end (``target``) of each corner window of
     one match, in the canonical corner frame. A corner whose time source the trainer does not name has no kick time,
@@ -376,7 +386,13 @@ def _fit_work(key, ctx) -> FileSet:
             models=["RunZoneModel", "CornerRoutineModel"],
         ),
         "verdicts": summary,
-        **time_source_metrics(ctx, "snapshots", TIME_SOURCES, left_out_key="n_corners_left_out"),
+        **time_source_metrics(
+            ctx,
+            "snapshots",
+            TIME_SOURCES,
+            estimated_positions(ctx.params["places"]),
+            left_out_key="n_corners_left_out",
+        ),
         "acceptance": summary.get("acceptance", {}),  # ADR-130: adopt reads a refit by these; none fails
     }
     blob = json.dumps(report, indent=2, sort_keys=True, default=float).encode("utf-8")
@@ -468,6 +484,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=None,
     time_sources=TIME_SOURCES,
+    estimated_positions=estimated_positions("all"),
     bundle_classes={
         "run_zone": "silly_kicks.corners:RunZoneModel",
         "routine": "silly_kicks.corners:CornerRoutineModel",

@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from silly_kicks.reflection import TRACKING_REFLECTION_KINDS
 from silly_kicks.tracking.preprocess import (
     PreprocessConfig,
     derive_velocities,
@@ -66,12 +67,14 @@ def test_emits_only_velocity_columns():
     new_cols = set(out.columns) - pre_cols
     # TF-65 §7: derive_velocities now also emits acceleration + the always-on Kalman/RTS uncertainty
     # columns (speed is overwritten in place). It still does NOT re-add x_smoothed/_preprocessed_with (S4).
-    # ADR-143 adds the provenance mark ``velocity_source``.
+    # ADR-143 adds the provenance mark ``velocity_source``, and its amendment the mark ``kinematics_removed``.
     expected = {"vx", "vy", "accel_x", "accel_y", "accel", "pos_var", "vel_var", "accel_var", "velocity_source"}
+    expected |= {"kinematics_removed"}
     assert new_cols == expected, (
         f"derive_velocities must add vx/vy + accel + uncertainty as new columns; speed overwritten in place. "
         f"Got new_cols={new_cols}"
     )
+    assert new_cols <= set(TRACKING_REFLECTION_KINDS)  # each says what a reflection does to it (ADR-045)
     # speed is a known column from input schema; verify it is now populated where positions allowed.
     valid = out["x_smoothed"].notna() & out["y_smoothed"].notna()
     assert out.loc[valid, "speed"].notna().any(), "derive_velocities did not populate speed"

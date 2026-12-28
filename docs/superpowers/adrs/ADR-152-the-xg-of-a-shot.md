@@ -63,3 +63,9 @@ The skill of the shooter, the quality of the contact, or anything after the ball
 
 - **ADRs:** ADR-011 (artifacts without pickle), ADR-055 (a missing value and an unseen player), ADR-109 (detected players), ADR-128 (the pipeline), ADR-138 (the goal rule), ADR-141 (missing values), ADR-146 (corners).
 - **Measured in:** `docs/research/xg_model/`, `docs/research/corner_routines/`.
+
+## Amendment (2026-12-27): an estimated keeper gives an xG too
+
+Point 6 says "An estimated keeper gives no value". The owner's ruling of 2026-12-07 replaces that sentence: the xG of the
+variant `players` reads the estimated place of the keeper, and `xg_reads_estimate` is true. A seen keeper goes first where a
+frame holds one of each kind. On Gradient Sports the depth of a keeper is held at 27.5 m (ADR-083).

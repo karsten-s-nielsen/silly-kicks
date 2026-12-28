@@ -201,18 +201,25 @@ def _make_game_actions_with_gk_id_and_frames():
 
 
 def test_compute_features_dispatches_pre_shot_gk_default_xfns():
-    """xfns=pre_shot_gk_default_xfns + frames -> 4 features x nb_states columns emitted."""
+    """xfns=pre_shot_gk_default_xfns + frames -> 4 values and the mark x nb_states columns emitted."""
     from silly_kicks.tracking.features import pre_shot_gk_default_xfns
     from silly_kicks.vaep.base import VAEP
 
     game, actions, frames = _make_game_actions_with_gk_id_and_frames()
     v = VAEP(xfns=pre_shot_gk_default_xfns)  # type: ignore[arg-type]  # FrameAwareTransformer wraps FeatureTransfomer
     X = v.compute_features(game, actions, frames=frames)
-    # 4 features x nb_states (default 3) = 12 columns
-    expected_cols = {
-        f"pre_shot_gk_{name}_a{i}" for name in ("x", "y", "distance_to_goal", "distance_to_shot") for i in range(3)
-    }
-    assert expected_cols.issubset(set(X.columns))
+    # 5 features x nb_states (default 3) = 15 columns
+    names = ("x", "y", "distance_to_goal", "distance_to_shot", "reads_estimate")
+    assert set(X.columns) == {f"pre_shot_gk_{name}_a{i}" for name in names for i in range(3)}
+
+
+def test_a_function_that_stands_two_times_in_the_list_goes_in_once():
+    """By identity, in the order of the list: the sum of two lists that share a function is a list of a user."""
+    from silly_kicks.vaep import features as fs
+    from silly_kicks.vaep.base import VAEP
+
+    v = VAEP(xfns=[fs.actiontype_onehot, fs.startlocation, fs.actiontype_onehot, fs.bodypart_onehot])
+    assert v.xfns == [fs.actiontype_onehot, fs.startlocation, fs.bodypart_onehot]
 
 
 def test_compute_features_pre_shot_gk_xfn_silent_nan_when_defending_gk_player_id_missing():

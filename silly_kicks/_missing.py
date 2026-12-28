@@ -146,7 +146,8 @@ def agreed(first: pd.Series, second: pd.Series) -> pd.Series:
 
     A missing value equals a missing value. With a difference an int column comes back as ``Int64`` and a bool column
     as ``boolean``; with none, ``first`` comes back as it is."""
-    same = (first.eq(second).fillna(False).astype(bool) | (first.isna() & second.isna())).to_numpy(dtype=bool)
+    known = [s.where(s.notna()) for s in (first, second)]  # an object column with pd.NA has no truth value
+    same = (known[0].eq(known[1]).fillna(False).astype(bool) | (first.isna() & second.isna())).to_numpy(dtype=bool)
     if same.all():
         return first
     nullable = {"b": pd.BooleanDtype(), "i": pd.Int64Dtype(), "u": pd.Int64Dtype()}.get(first.dtype.kind)

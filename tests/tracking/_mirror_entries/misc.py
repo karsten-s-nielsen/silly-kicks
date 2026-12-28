@@ -29,6 +29,7 @@ def register() -> None:
     from silly_kicks.tracking import (
         ElasticSyncParams,
         add_defensive_credit,
+        add_detection_coverage,
         add_elastic_sync,
         add_gradientsports_player_ids,
         add_sync_score,
@@ -223,6 +224,32 @@ def register() -> None:
             "player_id": _ROSTER_JOIN,
             "is_goalkeeper": _ROSTER_JOIN,
         },
+    )
+
+    # ------------------------------------------------------------------
+    # add_detection_coverage: it counts rows and flags, and reads a place only to know that there is one
+    # ------------------------------------------------------------------
+    def _call_detection_coverage(actions, frames, _home):
+        flag = np.arange(len(frames)) % 3 != 0  # the mirror keeps the order of the rows
+        return add_detection_coverage(actions, frames.assign(source_provider="skillcorner", visibility=flag))
+
+    _entry(
+        "add_detection_coverage",
+        _call_detection_coverage,
+        {
+            "detected_share_own_outfield": "invariant",
+            "detected_share_opponent_outfield": "invariant",
+            "own_keeper_detected": "invariant",
+            "opponent_keeper_detected": "invariant",
+            "actor_detected": "invariant",
+            "ball_detected": "invariant",
+            "detection_coverage_source": "exempt",
+        },
+        tol=1e-12,
+        basis="a count of rows over a count of rows: both legs hold the same rows, so the measured residual is 0.0",
+        role="unused",
+        non_vacuity=("detected_share_own_outfield", "detected_share_opponent_outfield"),
+        exempt={"detection_coverage_source": "a word of a closed list, not geometry"},
     )
 
     # ------------------------------------------------------------------

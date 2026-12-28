@@ -75,6 +75,7 @@ coeffs = model.transform(term_matrix)   # (n_corners, rank), non-negative
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: a row that rests on an estimate is left out.
 - Descriptive / unsupervised: the basis is a mechanism decomposition, carrying no accuracy claim.
 - Archetype naming / which-routine-beats-which ranking stay consumer-side (ADR-110).
 - **Compute stored routine features again.** Routines 2, 11 and 13 are new: a stored value of one of them means something

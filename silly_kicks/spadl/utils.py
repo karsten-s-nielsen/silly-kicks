@@ -12,7 +12,7 @@ import pandas as pd
 
 from silly_kicks._missing import agreed, by_number, float_values, missing_rows, possession_ends, time_range
 from silly_kicks._nan_safety import nan_safe_enrichment
-from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids
+from silly_kicks.id_compat import _id_keys, _nullable_int_ids, _raw_ids, ids_match
 from silly_kicks.reflection import SPADL_REFLECTION_KINDS, reflect
 from silly_kicks.spadl._goals import goal_mask, in_match_mask, owngoal_mask
 
@@ -579,11 +579,13 @@ def add_pre_shot_gk_context(
       by the defending GK in the lookback window.
     - ``defending_gk_player_id`` — ``player_id`` of the most recent defending-team ``keeper_*`` action
       in the window: numeric ids are ``float64`` with ``NaN`` when none is identifiable; with ``frames``,
-      nullable ``Float64`` with ``pd.NA``, filled from the frames where the events leave it empty.
+      nullable ``Float64`` with ``pd.NA``, and the keeper whom the frame flags, if it flags one.
 
     When ``frames`` is supplied, additionally emits 4 GK-position columns
     (``pre_shot_gk_x``, ``pre_shot_gk_y``, ``pre_shot_gk_distance_to_goal``,
-    ``pre_shot_gk_distance_to_shot``) plus 4 linkage-provenance columns
+    ``pre_shot_gk_distance_to_shot``), 2 GK-angle columns, their mark
+    ``pre_shot_gk_reads_estimate`` (true where the provider estimated the place
+    of the GK and no camera saw them) and 4 linkage-provenance columns
     (``frame_id``, ``time_offset_seconds``, ``link_quality_score``,
     ``n_candidate_frames``) via the ``silly_kicks.tracking.features``
     canonical compute. When ``frames=None`` (default), behavior is bit-identical
@@ -593,6 +595,18 @@ def add_pre_shot_gk_context(
     GK is identified as the ``player_id`` of the most recent ``keeper_*``
     action by a team OTHER than the shooter's team; this is approximate
     but works on canonical SPADL streams without external GK metadata.
+    With ``frames``, only the actions of the keeper whom the frame of the shot
+    (the one of ``links``, if given) flags count, if it flags one: of two, the
+    one with the lowest ``player_id``.
+    An action with no ``player_id`` does not count there. If the ``frames`` hold
+    a snapshot (``source_provider`` "snapshot", as StatsBomb 360), each keeper
+    action counts, because the players of a snapshot have made-up ids. A shot
+    with a named keeper has no place there, until ``apply_keeper_identities_to_frames``
+    gives the keeper rows their real ids.
+    Without ``frames`` the four columns can name an outfield player: Gradient
+    Sports and SkillCorner actions have a ``keeper_save`` of such players.
+    ``add_pre_shot_gk_position`` and ``add_pre_shot_gk_angle`` give them no value
+    where the frame flags a keeper.
 
     .. note::
 
@@ -749,6 +763,18 @@ def _add_pre_shot_gk_context(
 
     is_shot = np.isin(type_id, list(shot_type_ids))
     is_keeper = np.isin(type_id, list(keeper_type_ids))
+    # The keeper whom the frame of the shot flags. An outfield player can have a keeper action, and it does not count.
+    # A snapshot has made-up ids, so no id says there who the keeper is, and each keeper action counts.
+    flagged = known = None
+    if frames is not None:
+        from silly_kicks.tracking._gk_resolve import defending_gk_from_frames
+        from silly_kicks.tracking._link_identity import remap_links
+
+        # W9.5: the caller's links bind to the row order of `actions`: verify them against it, then map them
+        # through the re-sort. The frame that names the keeper is the frame that gives their place.
+        links = remap_links(links, order, sorted_actions, actions=actions)
+        flagged = defending_gk_from_frames(sorted_actions, frames, links=links)
+        known = None if frames["source_provider"].eq("snapshot").any() else flagged
 
     shot_indices = np.where(is_shot)[0]
     for shortest, shot_idx in product(range(answers), shot_indices):
@@ -766,6 +792,8 @@ def _add_pre_shot_gk_context(
         defending_in_window = in_window & (team_id[win] != shooter_team)
 
         defending_keeper_in_window = defending_in_window & is_keeper[win]
+        if known is not None and pd.notna(known[shot_idx]):
+            defending_keeper_in_window &= ids_match(pd.Series(player_id[win]), known[shot_idx]).to_numpy()
         if not defending_keeper_in_window.any():
             continue
 
@@ -813,12 +841,9 @@ def _add_pre_shot_gk_context(
     # events-based lookback above leaves most shots with NaN.  The
     # frame-based resolver finds the opposing team's is_goalkeeper=True
     # row in the nearest tracking frame.
-    if frames is not None:
-        from silly_kicks.tracking._gk_resolve import defending_gk_from_frames
-
-        gk_series = defending_gk_from_frames(sorted_actions, frames)
+    if flagged is not None:
         orig_dtype = sorted_actions["defending_gk_player_id"].dtype
-        filled = agreed(*(pd.Series(defending_gk_player_id[i]).fillna(gk_series) for i in (0, -1)))
+        filled = agreed(*(pd.Series(defending_gk_player_id[i]).fillna(flagged) for i in (0, -1)))
         # pandas >=3.0 no longer silently downcasts an object fill back to the numeric column
         # dtype (the 2.x FutureWarning became the behaviour). `defending_gk_from_frames` returns
         # an object Series, so for the numeric-id contract ("float, NaN-coded int") the fill would
@@ -832,11 +857,6 @@ def _add_pre_shot_gk_context(
     # PR-S21/PR-S24: with frames, merge the GK-position and GK-angle columns (6 in all) from the caller's
     # tracking functions, which the public wrappers import at call time (ADR-005 § 5: no import-time cycle).
     if frames is not None:
-        from silly_kicks.tracking._link_identity import remap_links
-
-        # W9.5: the caller's links bind to the row order of `actions`: verify them against it, then map them
-        # through the re-sort.
-        links = remap_links(links, order, sorted_actions, actions=actions)
         sorted_actions = position(sorted_actions, frames, links=links)
         sorted_actions = angle(sorted_actions, frames=frames, links=links)
 

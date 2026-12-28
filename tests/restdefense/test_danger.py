@@ -3,9 +3,10 @@
 import math
 
 import numpy as np
+import pytest
 
 from silly_kicks.restdefense import RD_LAYER2_COLUMNS, RestDefenseParams
-from silly_kicks.restdefense._danger import layer2_metrics
+from silly_kicks.restdefense._danger import batch_threat_values, layer2_metrics
 from silly_kicks.restdefense._structure import SampleContext
 from silly_kicks.tracking import resolve_defended_goals
 from tests.restdefense._fixtures import make_keeper_sensitive_fixture
@@ -80,3 +81,32 @@ def test_unresolvable_zone_yields_all_nan():
     m = layer2_metrics(frame_rows, bad_ctx, xt=xt, goal_map=gm, params=RestDefenseParams())
     for c in RD_LAYER2_COLUMNS:
         assert math.isnan(m[c])
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_an_id_of_two_players_gives_no_keeper_value(seen):
+    """The surface and the reachable area find the keeper by the id. Where a player of the other team has that id too,
+    they can read the other player, so the three values are missing, for a seen and for an estimated keeper."""
+    frame_rows, ctx, gm, xt = _ctx_and_frame()
+    keeper = (frame_rows["team_id"] == 1) & frame_rows["is_goalkeeper"].astype(bool)
+    rows = frame_rows.assign(source_provider="skillcorner", visibility=~keeper | seen)
+    three = ["rd_danger_behind_line_gk", "rd_gk_coverage_behind_line", "rd_gk_reachable_coverage_m2"]
+    own = layer2_metrics(rows, ctx, xt=xt, goal_map=gm, params=RestDefenseParams())
+    assert all(np.isfinite(own[c]) for c in three)
+    other = rows.index[(rows["team_id"] == 2) & ~rows["is_goalkeeper"].astype(bool)][0]
+    rows.loc[other, "player_id"] = rows.loc[keeper, "player_id"].iloc[0]
+    shared = layer2_metrics(rows, ctx, xt=xt, goal_map=gm, params=RestDefenseParams())
+    assert all(math.isnan(shared[c]) for c in three)
+
+
+def test_the_keeper_blind_danger_takes_out_the_keeper_alone():
+    """A player of the other team with the keeper's id stays in the frame, on the direct path and in a batch."""
+    frame_rows, ctx, gm, xt = _ctx_and_frame()
+    rows, kw = frame_rows.copy(), {"xt": xt, "goal_map": gm, "params": RestDefenseParams()}
+    own = layer2_metrics(frame_rows, ctx, **kw)["rd_danger_behind_line"]
+    keeper = (rows["team_id"] == 1) & rows["is_goalkeeper"].astype(bool)
+    other = rows.index[(rows["team_id"] == 2) & ~rows["is_goalkeeper"].astype(bool)][0]
+    rows.loc[other, "player_id"] = rows.loc[keeper, "player_id"].iloc[0]
+    assert layer2_metrics(rows, ctx, **kw)["rd_danger_behind_line"] == own
+    batch = batch_threat_values([(rows, ctx)], **kw)
+    assert batch is not None and batch[0][1] == own

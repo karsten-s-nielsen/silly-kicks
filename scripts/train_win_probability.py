@@ -361,6 +361,7 @@ ADAPTER = TrainerAdapter(
     campaign_params=None,
     card_rows=None,
     time_sources=None,
+    estimated_positions=None,
 )
 
 if __name__ == "__main__":

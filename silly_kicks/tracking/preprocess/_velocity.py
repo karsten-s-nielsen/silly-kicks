@@ -13,13 +13,13 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from scipy.signal import savgol_filter
 
-from ..schema import SPEED_SOURCE_UNAVAILABLE
+from ..schema import FRAME_FLOAT_STORAGE_DTYPE, SPEED_SOURCE_UNAVAILABLE
 from ._config_dataclass import PreprocessConfig
 from ._densify import bridge_small, entity_order, segments, sorted_group_slices
 from ._guard import apply_plausibility_guard
 from ._kalman import KalmanOut, kalman_ca, kalman_ca_many
+from ._savgol import savgol_filter
 
 # game_id in the key so a two-game frame never derives velocity across the game boundary (TF-65 §4.1a;
 # mirrors the A-31 fix in _smoothing.py). Single-game frames are byte-identical (game_id is constant).
@@ -190,6 +190,9 @@ def derive_velocities(
     come from the smoother named in ``_preprocessed_with`` (savgol derivative; butterworth/ema finite
     differences; or the coherent Kalman state); a soft plausibility guard then NaNs implausible values.
 
+    ``kinematics_removed`` says what the guard removed at a row: a ``category`` over
+    :data:`~silly_kicks.tracking.schema.KINEMATICS_REMOVED_VALUES`, ``<NA>`` where it removed nothing.
+
     ``velocity_source`` (ADR-143) says how each velocity was derived: a ``category`` over
     :data:`VELOCITY_SOURCE_VALUES`. ``savgol_centred`` = a savgol fit with a full centred window;
     ``one_sided_fit`` = the savgol fit on one side, on the first and last ``r`` rows of a fitted segment
@@ -276,17 +279,20 @@ def derive_velocities(
             mark[rows] = gsrc
 
     # F1b (ADR-106): kinematic STORAGE is float32 (compute upcasts at kernel boundaries). NaN preserved.
-    sorted_frames["vx"] = np.asarray(vx, dtype=np.float32)
-    sorted_frames["vy"] = np.asarray(vy, dtype=np.float32)
-    sorted_frames["speed"] = np.sqrt(vx * vx + vy * vy).astype(np.float32)
     # accel COMPONENT columns are accel_x/accel_y (NOT ax/ay -- _kernels.py uses ax/ay as triangle
     # anchor-coordinate columns in add_action_context's merge; a frame "ax"/"ay" collides there).
-    sorted_frames["accel_x"] = np.asarray(ax, dtype=np.float32)
-    sorted_frames["accel_y"] = np.asarray(ay, dtype=np.float32)
-    sorted_frames["accel"] = np.sqrt(ax * ax + ay * ay).astype(np.float32)
-    sorted_frames["pos_var"] = np.asarray(pos_var, dtype=np.float32)
-    sorted_frames["vel_var"] = np.asarray(vel_var, dtype=np.float32)
-    sorted_frames["accel_var"] = np.asarray(acc_var, dtype=np.float32)
+    for name, values in {
+        "vx": vx,
+        "vy": vy,
+        "speed": np.sqrt(vx * vx + vy * vy),
+        "accel_x": ax,
+        "accel_y": ay,
+        "accel": np.sqrt(ax * ax + ay * ay),
+        "pos_var": pos_var,
+        "vel_var": vel_var,
+        "accel_var": acc_var,
+    }.items():
+        sorted_frames[name] = values.astype(FRAME_FLOAT_STORAGE_DTYPE)
     # Soft plausibility guard (TF-65 §4.3): NaN implausible velocity/accel + warn, never raise.
     sorted_frames = apply_plausibility_guard(sorted_frames, cfg)
     # ADR-143: one mark on every row, written AFTER the guard; a row with no velocity (the guard, a missing

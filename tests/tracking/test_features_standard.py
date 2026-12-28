@@ -316,4 +316,4 @@ def test_add_pre_shot_gk_position_provenance_columns_match_link_actions_to_frame
 def test_pre_shot_gk_default_xfns_count():
     from silly_kicks.tracking.features import pre_shot_gk_default_xfns
 
-    assert len(pre_shot_gk_default_xfns) == 4
+    assert len(pre_shot_gk_default_xfns) == 5  # four values and the mark

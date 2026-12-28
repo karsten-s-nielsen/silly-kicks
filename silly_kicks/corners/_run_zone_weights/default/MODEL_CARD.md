@@ -83,6 +83,7 @@ run_vectors = model.encode_runs(init_xy, target_xy)
 
 ## Limitations
 
+- **Positions that the provider estimated.** Keeper: read as the provider gives it, estimate or not. Outfield players: read as the provider gives it, estimate or not. Ball: a row that rests on an estimate is left out.
 - Descriptive / unsupervised: the zones are a mechanism encoding, carrying no accuracy claim.
 - Reflected to the canonical corner side; serve on the same reflection convention.
 - **Compute stored run vectors again.** The 13 end zones are equal to those of 4.161.0. Each of the 6 start zones has the

@@ -20,9 +20,12 @@ def test_rest_defense_byte_identical_to_pre_batch_golden():
     actions, frames = make_rest_defense_fixture()
     samples, _ = compute_rest_defense(actions, frames, xt=make_fitted_xt())
     golden = pd.read_parquet(_GOLDEN)
-    assert list(samples.columns) == list(golden.columns)
+    assert list(samples.columns) == [*golden.columns, "rd_gk_reads_estimate"]  # the mark came after the capture
     pd.testing.assert_frame_equal(
-        samples.reset_index(drop=True), golden.reset_index(drop=True), check_dtype=False, check_categorical=False
+        samples[list(golden.columns)].reset_index(drop=True),
+        golden.reset_index(drop=True),
+        check_dtype=False,
+        check_categorical=False,
     )
 
 

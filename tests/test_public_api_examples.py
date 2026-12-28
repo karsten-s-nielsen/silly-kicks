@@ -545,7 +545,7 @@ _EXAMPLES_DEBT: dict[str, str] = {
     # exported for restdefense._danger). These three are INTERNAL ADR-063/067 helpers, in no __all__ --
     # they ride the module's discovery. Deferred rather than documented; the module is public only via
     # zero_velocity_if_unavailable, which carries a real example.
-    # --- TF-64: _provider_visibility.py became a public module (keeper_detected / resolve_detected_keeper_xy
+    # --- TF-64: _provider_visibility.py became a public module (keeper_detected / resolve_keeper_xy
     # / detection_aware_provider / detected_mask exported for the GK detection-gate choke points). All are
     # frame-/Series-consuming (a doctest needs a constructed tracking frame), exercised by
     # tests/tracking/test_detection_aware_visibility.py + test_gk_detection_gate.py. Deferred per-symbol;
@@ -553,8 +553,8 @@ _EXAMPLES_DEBT: dict[str, str] = {
     "silly_kicks/tracking/_provider_visibility.py::keeper_detected": (
         "Frame-consuming keeper-row detection verdict; exercised by test_detection_aware_visibility.py."
     ),
-    "silly_kicks/tracking/_provider_visibility.py::resolve_detected_keeper_xy": (
-        "Frame-consuming detected-keeper (x,y) resolver; exercised by test_detection_aware_visibility.py."
+    "silly_kicks/tracking/_provider_visibility.py::resolve_keeper_xy": (
+        "Frame-consuming resolver of the keeper's place and its mark; exercised by test_detection_aware_visibility.py."
     ),
     "silly_kicks/tracking/_provider_visibility.py::detection_aware_provider": (
         "Frame-consuming provider classifier; exercised by test_detection_aware_visibility.py."
