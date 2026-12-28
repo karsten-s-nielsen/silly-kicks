@@ -35,8 +35,8 @@ from scripts._time_sources import MARKED_PROVIDERS
 TOY_GENERATION = "0123456789abcdef"
 
 #: The id dtypes each provider's STAGED data really carries: the ``provider_id_kinds`` that `datasets record` reads
-#: from the staged shards into ``scripts/hf_jobs/datasets.lock.json`` (xcross_probe, 2026-12-21; sb360, 2026-12-24;
-#: corners, 2026-12-25; tc3, xshot17 and xshot115, 2026-12-27). Each staged provider has ``"str"`` since 4.161.0
+#: from the staged shards into ``scripts/hf_jobs/datasets.lock.json`` (sb360, 2026-12-24; corners,
+#: 2026-12-25; xcross_probe, xshot17, xshot115 and tc3, 2026-12-28). Each staged provider has ``"str"`` since 4.161.0
 #: (ADR-150): ``game_id`` / ``player_id`` str (None on the ball row); frames ``team_id`` a category of str; actions ids
 #: str.
 #: ``"int"`` is the form that Gradient Sports and StatsBomb units had before: ``game_id`` int64; frames

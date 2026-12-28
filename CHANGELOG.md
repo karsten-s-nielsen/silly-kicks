@@ -164,6 +164,35 @@ What else to know:
 - **`scripts/build_worldcup_fixture.py` refuses HDF5 2,** which the package `tables` brings from 3.12.0 on. With HDF5 2 the
   file holds the time of the run, so two runs give different bytes. The committed World Cup file does not change.
 
+### Changed (scripts only)
+
+- **The stored data sets `tc3`, `xshot115`, `xshot17` and `xcross_probe` are made again with the code of this release**
+  (`scripts/hf_jobs/datasets.lock.json`). The matches are the same. The frames have the exact velocities, the column
+  `kinematics_removed` and the accelerations of the ball. In `tc3` (64 Gradient Sports, 7 DFL and 108 SkillCorner matches)
+  138 free kicks and 135 throw-ins of SkillCorner have the time of an estimated kick, and 3 made dribbles are gone. The two
+  matches of `xcross_probe` have the headed balls of 4.163.0 now. The four data sets are private.
+- **The campaign `exact_filter_refit`** (`scripts/hf_jobs/campaigns/exact_filter_refit.toml`) fits the 12 models again that
+  learn from a changed row. "Changed" counts a row with another value in any number that the fit reads, and a new row:
+
+  | Model | Training rows | Changed | Of these with another phase of play, or new |
+  |---|---|---|---|
+  | `ghost_gk` `default`, `full` | 322,682 | 28,810 | about 200 |
+  | `ghost_gk` `position_only` | 323,054 | 205 | 205 |
+  | `ghost_gk` `sweeper` | 1,527,202 | 42,962 | about 1,450 |
+  | `ghost_gk` `sweeper_position_only` | 1,529,453 | 1,450 | 1,450 |
+  | `ghost_outfield` `default` | 2,526,143 | 20,037 | about 1,930 |
+  | `ghost_outfield` `position_only` | 2,528,621 | 1,927 | 1,927 |
+  | `gk_retention` `skillcorner` | 6,201 | 43 | 0 (one label changed) |
+  | `gk_retention` `default` | 3,480 | 19 | 0 |
+  | `xshot_occurrence`, 17 matches | 127,031 | 340 | 0 |
+  | `xshot_occurrence`, 115 matches | 711,059 | 3,537 | 0 |
+  | `xcross_attempt`, 115 matches | 407,058 | 2,672 | 0 |
+
+  The other changes are the last digits of a speed or of the pressure: no speed moves by more than 0.00012 m/s. Of the
+  28,810 rows 26,771 are from the 7 DFL matches. In stopped play their ball stands still, and its speed is 0 now where it was
+  about 0.00001 m/s. The `position_only` models of `xshot_occurrence` and `xcross_attempt` have no changed row and are not
+  fit again.
+
 ## [4.164.0] — 2026-12-27 — an action with no time counts at its place, and a value that hangs on it goes missing (PR-S230)
 
 ### Changed (behaviour notice)
